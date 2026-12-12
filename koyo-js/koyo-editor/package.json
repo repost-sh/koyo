@@ -1,0 +1,71 @@
+{
+  "name": "koyo-editor",
+  "displayName": "Koyo",
+  "description": "Links the VS Code an Editor tab shows to Koyo, and makes it look and behave as part of Koyo.",
+  "version": "1.0.0",
+  "publisher": "koyo",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "vscode": "^1.150.0"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "*"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "themes": [
+      {
+        "id": "Koyo Dark",
+        "label": "Koyo Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/koyo-dark.json"
+      },
+      {
+        "id": "Koyo Light",
+        "label": "Koyo Light",
+        "uiTheme": "vs",
+        "path": "./themes/koyo-light.json"
+      }
+    ],
+    "configurationDefaults": {
+      "window.commandCenter": false,
+      "workbench.layoutControl.enabled": false,
+      "workbench.statusBar.visible": false,
+      "workbench.tips.enabled": false,
+      "workbench.enableExperiments": false,
+      "update.mode": "none",
+      "extensions.ignoreRecommendations": true,
+      "git.openRepositoryInParentFolders": "always",
+      "files.autoSave": "afterDelay",
+      "files.autoSaveDelay": 1000,
+      "window.autoDetectColorScheme": true,
+      "workbench.colorTheme": "Koyo Dark",
+      "workbench.preferredDarkColorTheme": "Koyo Dark",
+      "workbench.preferredLightColorTheme": "Koyo Light",
+      "workbench.tree.indent": 14,
+      "workbench.tree.renderIndentGuides": "none",
+      "explorer.compactFolders": false,
+      "editor.stickyScroll.enabled": false,
+      "editor.folding": false,
+      "workbench.sideBar.location": "right",
+      "editor.minimap.enabled": false,
+      "editor.cursorStyle": "block",
+      "editor.guides.indentation": false,
+      "editor.lineHeight": 2
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/vscode": "1.150.0"
+  }
+}

@@ -1,7 +1,9 @@
 //! What a tool gave back, in the box it shows in: a terminal's text in the theme's colours, or a
-//! diff coloured as the changes tab colours it (`docs/chat.md` 5.3). Its text can be selected and
+//! diff, its code coloured by its syntax (`docs/chat.md` 5.3). Its text can be selected and
 //! copied, a diff's code without its line numbers.
 
+mod highlight;
+mod spans;
 mod terminal;
 
 use gpui_kit::base::SelectableText;
@@ -15,11 +17,12 @@ use koyo_agent::protocol::ids::ItemId;
 use koyo_agent::protocol::model::Hunk;
 use koyo_git::changed_words;
 
-use crate::changes::{
-    CODE_LEFT, CODE_RIGHT, LINE_TINT, LineTokens, NUMBER_RIGHT, NUMBERS_TINT, Span, WORDS_TINT,
-    highlight_lines, number_width, spans, token_colour,
-};
 use crate::theme::Palette;
+use highlight::{LineTokens, highlight_lines, token_colour};
+use spans::{
+    CODE_LEFT, CODE_RIGHT, LINE_TINT, NUMBER_RIGHT, NUMBERS_TINT, Span, WORDS_TINT, number_width,
+    spans,
+};
 use terminal::{colours_of, terminal_colour};
 
 /// The tallest a tool's output gets before it scrolls.
@@ -127,7 +130,7 @@ struct LineColours {
 
 /// The colours of `patch`, a change to the file at path `file`: each hunk's lines as that
 /// stretch of the file had them and has them now, and the nth line a run of removed ones replaced
-/// paired with the nth of the added ones after them, as the changes tab pairs them.
+/// paired with the nth of the added ones after them.
 pub(super) fn patch_colours(file: &str, patch: &[Hunk]) -> PatchColours {
     let hunks = patch.iter().map(|hunk| hunk_colours(file, &hunk.lines));
     PatchColours {
@@ -201,6 +204,23 @@ pub(super) fn patch_counts(patch: &[Hunk]) -> (u64, u64) {
         Mark::Removed => (added, removed + 1),
         _ => (added, removed),
     })
+}
+
+/// `+added −removed`, leaving out a side with none.
+pub(super) fn counts(added: impl Into<u64>, removed: impl Into<u64>, p: Palette) -> Div {
+    let (added, removed) = (added.into(), removed.into());
+    div()
+        .flex_shrink_0()
+        .flex()
+        .gap_1()
+        .text_xs()
+        .font_family(p.mono)
+        .when(added > 0, |counts| {
+            counts.child(div().text_color(p.added).child(format!("+{added}")))
+        })
+        .when(removed > 0, |counts| {
+            counts.child(div().text_color(p.removed).child(format!("−{removed}")))
+        })
 }
 
 /// `patch`, each line numbered as the file has it now, or had it if it's gone, and coloured once

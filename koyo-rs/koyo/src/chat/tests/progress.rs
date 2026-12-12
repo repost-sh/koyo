@@ -10,7 +10,7 @@ use koyo_agent::protocol::requests::RequestStatus;
 use super::super::view::ChatView;
 use super::AT;
 use super::asks::request;
-use super::drawing::{card_up, settled, shell_with_chat, shows};
+use super::drawing::{card_open, card_up, settled, shell_with_chat, shows};
 use crate::settings::{self, DetailsItem};
 use crate::test_support::{click, draw};
 
@@ -84,7 +84,7 @@ fn closed_card_with(
     let mut shown = settled("0001");
     change(&mut shown);
     let (window, _, view, _) = shell_with_chat(name, shown, cx);
-    card_up(window, &view, cx);
+    card_up(window, cx);
     draw(window, cx);
     (window, view)
 }
@@ -229,17 +229,14 @@ fn a_plan_nothing_runs_says_why(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_cards_controls_say_how_far_the_plan_has_come_while_it_is_down(cx: &mut TestAppContext) {
-    let (window, view) = card_with("chat-progress-pill", has_plan, cx);
+    let (window, _) = card_with("chat-progress-pill", has_plan, cx);
     assert!(!shows("chat-details-share", window, cx), "the card says it");
 
     cx.simulate_keystrokes(window, "cmd-shift-b");
     draw(window, cx);
-    assert!(!view.read_with(cx, ChatView::details_up));
+    assert!(!card_open(cx));
     assert!(shows("chat-details-share", window, cx));
 
     click(window, "chat-details-share", cx);
-    assert!(
-        view.read_with(cx, ChatView::details_up),
-        "it brings the card up"
-    );
+    assert!(card_open(cx), "it brings the card up");
 }

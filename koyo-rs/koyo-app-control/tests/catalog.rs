@@ -30,7 +30,7 @@ fn names_are_valid_unique_and_clear_of_the_terminals() {
         );
         assert_ne!(terminal.name, APP_LAUNCH);
     }
-    assert_eq!(names.len(), 95);
+    assert_eq!(names.len(), 94);
 }
 
 #[test]
@@ -242,10 +242,6 @@ fn settings_tell_a_reset_from_a_field_left_out() {
         parse(json!({ "worktreesDir": "/w" })).worktrees_dir,
         Some(Some("/w".into()))
     );
-    assert_eq!(
-        parse(json!({ "mostLanguageServers": null })).most_language_servers,
-        Some(None)
-    );
     let prefixes = [
         (json!("githubUser"), BranchPrefix::GithubUser),
         (json!("none"), BranchPrefix::None),
@@ -280,10 +276,10 @@ fn summaries_read_the_outputs_of_their_operation() {
     let text = summarize("browser_navigate", &page).unwrap();
     assert!(text.contains("Home") && text.contains("pane 3"), "{text}");
     assert_eq!(
-        summarize("file_save", &json!({ "saved": ["/w/a.rs", "/w/b.rs"] })).unwrap(),
-        "Saved 2 files"
+        summarize("tab_close", &json!({ "closed": true })).unwrap(),
+        "Closed the tab"
     );
-    assert_eq!(summarize("file_save", &json!({ "nope": 1 })), None);
+    assert_eq!(summarize("tab_close", &json!({ "nope": 1 })), None);
     assert_eq!(summarize("terminal_list", &json!({})), None);
 }
 

@@ -111,6 +111,12 @@ pub fn page_closed(pane: PaneId) {
     seam::page_closed(pane);
 }
 
+/// The page in `pane` hears its keys first: while it has the keyboard, its shortcuts come
+/// before Koyo's.
+pub fn page_hears_first(pane: PaneId) {
+    seam::page_hears_first(pane);
+}
+
 /// An agent holds the page in `pane`, or no longer does: while it does, the person's keys
 /// don't reach the page.
 pub fn page_watched(pane: PaneId, watched: bool) {

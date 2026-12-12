@@ -1,0 +1,81 @@
+#!/bin/sh
+# Assembles the editor server, the VS Code an Editor tab shows: code-server, pinned into .tools
+# from its GitHub release so a build never depends on what the machine has, with Koyo's
+# companion extension (koyo-js/koyo-editor) among its built-in extensions:
+#
+#   script/editor-server      koyo-rs/target/editor-server/
+#
+# The tree is a clone of code-server's release as it ships, with the built extension added at
+# lib/vscode/extensions/koyo-editor; none of the server's own files is changed. Koyo runs
+# `bin/code-server --config <file>` from it: a debug app from koyo-rs/target/editor-server, a
+# bundled app from its Contents/Resources/editor-server, where script/bundle copies the tree.
+#
+# The extension is built first, into koyo-js/koyo-editor/dist, when its sources, the
+# workspace's packages or the pinned Bun are newer than the last build. The tree is assembled
+# again whole when it's missing or this script, which pins the server, is newer than it; when
+# only the build is newer, only the extension's folder in it is replaced. script/dev runs this
+# before the app, and a run with nothing changed does nothing. Progress goes to stderr.
+set -eu
+cd "$(dirname "$0")/.."
+
+CODE_SERVER_VERSION=4.150.0
+case "$(uname -m)" in
+  arm64)
+    CODE_SERVER_TARGET=macos-arm64
+    CODE_SERVER_SHA256=5c2c2183b4d4f4e797d8335c5a3b530c1a0e7115aefaa8c8898240249ea792ac
+    ;;
+  *)
+    CODE_SERVER_TARGET=macos-amd64
+    CODE_SERVER_SHA256=ffd5e99fd5a053b371c9307b1b93de45bfade8bc23d838400c6748af79a5f598
+    ;;
+esac
+CODE_SERVER_NAME="code-server-$CODE_SERVER_VERSION-$CODE_SERVER_TARGET"
+CODE_SERVER_DIR=".tools/code-server-$CODE_SERVER_VERSION"
+CODE_SERVER="$CODE_SERVER_DIR/$CODE_SERVER_NAME"
+
+EXTENSION=koyo-js/koyo-editor
+# The build writes its manifest last, so a build that stopped part way is built again.
+BUILT="$EXTENSION/dist/package.json"
+SOURCES="$EXTENSION/src $EXTENSION/scripts $EXTENSION/package.json koyo-js/package.json
+  koyo-js/bun.lock script/bun"
+
+# The workspace's KOYO_TARGET_DIR (koyo-rs/.cargo/config.toml), where a debug app looks.
+OUT=koyo-rs/target/editor-server
+INSTALLED="$OUT/lib/vscode/extensions/koyo-editor"
+# The extension's manifest in the tree is copied, not cloned, so its time is the assembly's.
+ASSEMBLED="$INSTALLED/package.json"
+
+# Unpacked beside its final place and moved there whole, so an archive that stopped part way
+# leaves nothing a later run would take for the server.
+if [ ! -x "$CODE_SERVER/bin/code-server" ]; then
+  echo "Installing code-server $CODE_SERVER_VERSION into $CODE_SERVER_DIR" >&2
+  rm -rf "$CODE_SERVER_DIR"
+  mkdir -p "$CODE_SERVER_DIR/unpacking"
+  curl -fsSL -o "$CODE_SERVER_DIR/code-server.tar.gz" \
+    "https://github.com/coder/code-server/releases/download/v$CODE_SERVER_VERSION/$CODE_SERVER_NAME.tar.gz"
+  echo "$CODE_SERVER_SHA256  $CODE_SERVER_DIR/code-server.tar.gz" | shasum -a 256 -c - >&2
+  tar -xzf "$CODE_SERVER_DIR/code-server.tar.gz" -C "$CODE_SERVER_DIR/unpacking"
+  mv "$CODE_SERVER_DIR/unpacking/$CODE_SERVER_NAME" "$CODE_SERVER"
+  rm -rf "$CODE_SERVER_DIR/unpacking" "$CODE_SERVER_DIR/code-server.tar.gz"
+fi
+
+# shellcheck disable=SC2086 # the sources are split into paths on purpose
+if [ ! -f "$BUILT" ] || [ -n "$(find $SOURCES -newer "$BUILT" -print -quit)" ]; then
+  echo "Building the editor extension into $EXTENSION/dist" >&2
+  script/bun install --frozen-lockfile --silent
+  # script/bun runs in koyo-js/.
+  script/bun koyo-editor/scripts/build.ts
+fi
+
+if [ ! -f "$ASSEMBLED" ] || [ "$0" -nt "$ASSEMBLED" ]; then
+  echo "Assembling the editor server in $OUT" >&2
+  rm -rf "$OUT"
+  # -c clones the server's few hundred megabytes rather than copying them.
+  cp -cR "$CODE_SERVER" "$OUT"
+elif [ "$BUILT" -nt "$ASSEMBLED" ]; then
+  echo "Replacing the editor extension in $INSTALLED" >&2
+  rm -rf "$INSTALLED"
+else
+  exit 0
+fi
+cp -R "$EXTENSION/dist" "$INSTALLED"

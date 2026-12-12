@@ -27,8 +27,8 @@ pub enum Scope {
     Devices,
     /// `settings_set`, on the allowlisted fields.
     Settings,
-    /// Deleting worktrees and closing tabs that discard unsaved edits; the person confirms
-    /// each call in the window.
+    /// Deleting worktrees and closing tabs that stop chats at work; the person confirms each
+    /// call in the window.
     Destructive,
 }
 

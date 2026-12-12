@@ -9,9 +9,9 @@ use gpui_kit::{
 
 use super::{Kind, Launcher, kind, launch, launch_floating, shell};
 use crate::browser::BrowserView;
-use crate::files::tests::{dialog, tabs};
+use crate::test_support::{dialog, tabs};
 use crate::history;
-use crate::model::{Edge, Pane, PaneKind};
+use crate::model::{Edge, Pane, NewPane};
 use crate::settings::{self, AddressBar};
 use crate::shell::Shell;
 use crate::test_support::{click_pane, draw, open_page, press};
@@ -196,7 +196,7 @@ fn the_address_is_not_text_dismissed_nor_replaced_by_it(cx: &mut TestAppContext)
 #[gpui_kit::test]
 fn with_no_page_in_the_tab_cmd_l_opens_nothing(cx: &mut TestAppContext) {
     let (window, shell, _, view) = on_page("launcher-address-none", AddressBar::Sidebar, cx);
-    shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));
+    shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     for address_bar in [AddressBar::Sidebar, AddressBar::Page] {
         cx.update(|cx| settings::update(cx, |settings| settings.address_bar = address_bar));
         draw(window, cx);
@@ -261,7 +261,7 @@ fn with_the_address_bar_in_the_page_cmd_l_puts_the_keyboard_in_the_pages_own_fie
     cx: &mut TestAppContext,
 ) {
     let (window, shell, _, view) = on_page("launcher-address-in-page", AddressBar::Page, cx);
-    shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));
+    shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     draw(window, cx);
     let chat = cx.read(|cx| {
         shell

@@ -5,7 +5,7 @@
 # script/dev's builds use too.
 #
 #   script/cargo test -p koyo-termd
-#   script/cargo run -p koyo --features visual-check -- --visual-check
+#   script/cargo run -p koyo --features visual-check -- --visual-check-sidebar
 #
 # Paths among the arguments are koyo-rs's; paths in the environment, expanded before it
 # runs, are the caller's.

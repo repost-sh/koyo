@@ -1,6 +1,6 @@
 //! Tabs: listed with their panes' layout, the person's own pages, pinned and loose, listed
-//! apart; opened of any kind, selected, moved in the strip, closed (refused over unsaved edits
-//! or a chat at work unless they're discarded, which the person confirms) and reopened.
+//! apart; opened of any kind, selected, moved in the strip, closed (refused over a chat at work
+//! unless it's discarded, which the person confirms) and reopened.
 
 use gpui_kit::{App, Context, Window};
 use koyo_app_control::ControlError;
@@ -222,9 +222,8 @@ fn to_ask(
 }
 
 /// Closes the tab holding a pane, keeping it to reopen, or with `whole_tab` false takes just
-/// the pane out of it, the tab with it when it's the only one; refused with
-/// `unsaved_changes` when an editor closed has unsaved edits, and with `chat_at_work` when a
-/// chat it stops is at work, unless they're discarded.
+/// the pane out of it, the tab with it when it's the only one; refused with `chat_at_work`
+/// when a chat it stops is at work, unless it's discarded.
 pub(crate) fn close(
     input: &CloseInput,
     whole_tab: bool,
@@ -232,29 +231,20 @@ pub(crate) fn close(
 ) -> Result<Value, ControlError> {
     try_update_shell(cx, |shell, window, cx| {
         let (at, ask) = to_ask(shell, input.pane, whole_tab, window, cx)?;
-        let files = ask.unsaved_paths(cx);
-        if !input.discards() {
-            if !files.is_empty() {
-                return Err(ControlError::unsaved_changes(&files));
-            }
-            if !ask.chats().is_empty() {
-                return Err(ControlError::chat_at_work(ask.chats()));
-            }
+        if !input.discards() && !ask.chats().is_empty() {
+            return Err(ControlError::chat_at_work(ask.chats()));
         }
         if whole_tab {
             shell.close_tab_now(at, cx);
         } else {
             shell.close_pane_now(input.pane, cx);
         }
-        output(&Closed {
-            closed: true,
-            discarded: files,
-        })
+        output(&Closed { closed: true })
     })
 }
 
-/// What the person is asked before a close discards unsaved edits or stops chats at work: the
-/// tab, or the pane, the files and the chats.
+/// What the person is asked before a close stops chats at work: the tab, or the pane, and the
+/// chats.
 pub(crate) fn close_question(
     who: &str,
     input: &CloseInput,
@@ -272,28 +262,13 @@ pub(crate) fn close_question(
             })
             .map(|pane| pane.title.to_string())
             .unwrap_or_default();
-        let (files, chats) = (ask.unsaved_paths(cx), ask.chats());
-        let (losing, said): (Vec<&str>, Vec<String>) = [
-            (!files.is_empty()).then(|| {
-                let said = format!("Unsaved edits in these files are lost: {}.", files.join(", "));
-                ("discarding unsaved edits", said)
-            }),
-            (!chats.is_empty()).then(|| {
-                let said = format!("These chats are working, and stop: {}.", chats.join(", "));
-                ("stopping a chat that's working", said)
-            }),
-        ]
-        .into_iter()
-        .flatten()
-        .unzip();
-        let (losing, detail) = if said.is_empty() {
-            (
-                "discarding unsaved edits".to_owned(),
-                "Nothing in it has unsaved edits, and no chat in it is working.".to_owned(),
-            )
+        let chats = ask.chats();
+        let detail = if chats.is_empty() {
+            "No chat in it is working.".to_owned()
         } else {
-            (losing.join(" and "), said.join(" "))
+            format!("These chats are working, and stop: {}.", chats.join(", "))
         };
+        let losing = "stopping a chat that's working";
         Ok(Question {
             message: format!("“{who}” wants to close the {what} “{title}”, {losing}"),
             detail: Some(detail),

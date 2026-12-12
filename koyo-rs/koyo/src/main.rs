@@ -8,7 +8,6 @@ mod bottom;
 mod browser;
 #[cfg(test)]
 mod budget;
-mod changes;
 mod chat;
 mod chat_backdrop;
 mod checkout;
@@ -18,6 +17,7 @@ mod control;
 mod delete_worktree;
 mod devices;
 mod edit_menu;
+mod editor;
 mod fade;
 mod files;
 mod former_name;
@@ -28,10 +28,10 @@ mod hosted;
 mod kept_file;
 mod key_repeat;
 mod keyboard;
-mod language;
 mod launcher;
 mod links;
 mod list;
+mod login_shell;
 mod logs;
 mod marks;
 mod menu;
@@ -48,7 +48,6 @@ mod projects;
 mod providers;
 mod quitting;
 mod responsive;
-mod right_panel;
 mod ring;
 mod settings;
 mod settings_view;
@@ -58,7 +57,6 @@ mod spaces;
 #[cfg(target_os = "macos")]
 mod stall;
 mod surfaces;
-mod symbols;
 mod terminals;
 #[cfg(any(test, feature = "visual-check"))]
 mod test_support;
@@ -99,15 +97,13 @@ fn init(cx: &mut App, may: Blocking<'_>) {
     devices::init(cx);
     devices::bind_keys(cx);
     browser::init(cx, may);
-    right_panel::init(cx);
-    files::init(cx);
+    editor::init(cx);
     viewer::init(cx);
     navigation::bind_keys(cx);
     shell::spaces::bind_keys(cx);
     go_to_file::init(cx);
     chat::init(cx, may);
     chat_backdrop::init(cx);
-    symbols::init(cx);
     koyo_term::init(cx);
     terminals::init(cx);
     #[cfg(target_os = "macos")]
@@ -156,7 +152,9 @@ fn check_for_updates(cx: &mut App) {
 /// a command of a page is heard by the page's own view alone and bound in its contexts, so it's
 /// disabled outside a page. Go to File is the one exception: its ⌘P is bound outside a page only
 /// (`!BrowserPage`), and in a page ⌘P is the page's Print, so some binding takes ⌘P wherever the
-/// keyboard is (`docs/native-layer.md` 7, `tests/menu_bar.rs`).
+/// keyboard is. A page of the web's is offered a ⌘ or ⌃ key only after Koyo's bindings declined
+/// it; the Editor's workbench is offered every key before Koyo's bindings, which take what it
+/// hands back (`docs/native-layer.md` 7, `tests/menu_bar.rs`).
 fn bar() -> Vec<Menu> {
     let named = |(name, action): (&'static str, Box<dyn Action>)| MenuItem::Action {
         name: name.into(),
@@ -165,7 +163,7 @@ fn bar() -> Vec<Menu> {
         checked: false,
         disabled: false,
     };
-    let help = |name, url: &str| MenuItem::action(name, files::OpenLinkedPage { url: url.to_owned() });
+    let help = |name, url: &str| MenuItem::action(name, chat::OpenLinkedPage { url: url.to_owned() });
     let [worktree, project, space] = shell::sidebar::foot::new_commands().map(named);
     let edit = edit_menu::items().into_iter().chain([
         MenuItem::separator(),
@@ -190,9 +188,6 @@ fn bar() -> Vec<Menu> {
             space,
             MenuItem::separator(),
             MenuItem::action("Go to File…", go_to_file::GoToFile),
-            MenuItem::action("Go to Symbol in File…", symbols::DocumentSymbols),
-            MenuItem::action("Go to Symbol in Workspace…", symbols::WorkspaceSymbols),
-            MenuItem::action("Save", files::Save),
             MenuItem::separator(),
             MenuItem::action("Close Tab", shell::CloseTab),
             MenuItem::action("Reopen Closed Tab", shell::ReopenClosedTab),
@@ -202,17 +197,14 @@ fn bar() -> Vec<Menu> {
         Menu::new("Edit").items(edit),
         Menu::new("View").items([
             MenuItem::action("Toggle Sidebar", shell::ToggleSidebar),
-            MenuItem::action("Toggle Right Panel", shell::ToggleRightPanel),
             MenuItem::action("Toggle Bottom Panel", shell::ToggleBottomPanel),
             MenuItem::separator(),
             MenuItem::action("Split Right", shell::SplitRight),
             MenuItem::action("Split Down", shell::SplitDown),
             MenuItem::separator(),
-            MenuItem::action("Files", right_panel::ShowFiles),
-            MenuItem::action("Changes", right_panel::ToggleChanges),
+            MenuItem::action("Editor", editor::ShowEditor),
+            MenuItem::action("Changes", editor::ShowChanges),
             MenuItem::action("Downloads", browser::ToggleDownloads),
-            MenuItem::separator(),
-            MenuItem::action("Markdown Preview", files::TogglePreview),
             MenuItem::separator(),
             MenuItem::action("Edit Theme…", shell::EditTheme),
         ]),
@@ -270,8 +262,8 @@ fn in_open_window(
     }
 }
 
-/// The app's window, bringing back what `kept` holds: most of the screen, so the chat, the
-/// sidebar and the changes fit side by side.
+/// The app's window, bringing back what `kept` holds: most of the screen, so the sidebar and the
+/// tab beside it have room.
 fn open_main_window(cx: &mut App, kept: shell::KeptWindow) -> gpui_kit::Result<()> {
     let screen = cx
         .primary_display()
@@ -342,16 +334,8 @@ fn main() -> ExitCode {
         former_name::move_data(may);
     });
     #[cfg(feature = "visual-check")]
-    if std::env::args().any(|arg| arg == "--visual-check") {
-        return files::visual::run();
-    }
-    #[cfg(feature = "visual-check")]
     if std::env::args().any(|arg| arg == "--visual-check-finder") {
         return go_to_file::visual::run();
-    }
-    #[cfg(feature = "visual-check")]
-    if std::env::args().any(|arg| arg == "--visual-check-lsp") {
-        return language::visual::run();
     }
     #[cfg(feature = "visual-check")]
     if std::env::args().any(|arg| arg == "--visual-check-launcher") {
@@ -432,18 +416,23 @@ fn main() -> ExitCode {
 /// kept on the main thread, timed (`blocking::at_launch`), and then opens the links macOS
 /// handed it, the one it was started for among them.
 fn launch(links: links::Links, cx: &mut App) {
-    blocking::at_launch("the launch", |may| {
+    let has_editor = blocking::at_launch("the launch", |may| {
         init(cx, may);
         cx.on_action(|_: &updates::CheckForUpdates, cx| cx.defer(check_for_updates));
-        language::init(cx);
         cx.set_menus(bar());
         control::start(cx);
         let kept = shell::KeptWindow::read(may);
+        let has_editor = kept.has_editor();
         history::read_icons(&kept.addresses(), may, cx);
         #[expect(clippy::expect_used, reason = "with no window there's no app to run")]
         open_main_window(cx, kept).expect("failed to open window");
+        has_editor
     });
     links::open_as_they_come(links, open_handed_pages, cx);
+    login_shell::warm(cx);
+    if has_editor {
+        browser::editor::warm(cx);
+    }
     #[cfg(all(target_os = "macos", debug_assertions, not(test)))]
     browser::native::probe::start(cx);
 }

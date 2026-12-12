@@ -26,7 +26,7 @@ pub(super) fn workspace(worktrees: &[&str]) -> Workspace {
 
 /// A chat's tab, titled `title`.
 pub(crate) fn chat(title: &str) -> Tab {
-    let mut pane = Pane::new(PaneKind::Chat);
+    let mut pane = Pane::new(NewPane::Chat);
     pane.title = title.to_owned().into();
     Tab::Single(pane)
 }
@@ -58,7 +58,7 @@ pub(crate) fn page(address: &str) -> Tab {
 /// at `addresses`, the last shown.
 pub(super) fn with_pages(addresses: &[&str]) -> Workspace {
     let mut workspace = workspace(&["feature"]);
-    workspace.new_tab(PaneKind::Chat);
+    workspace.new_tab(NewPane::Chat);
     for address in addresses {
         workspace.push_tab(page(address));
     }
@@ -77,7 +77,7 @@ fn unit_with_tabs(count: usize, active: usize) -> Workspace {
     for _ in 0..count {
         unit.push(Tab::Single(Pane {
             title: "chat".into(),
-            ..Pane::new(PaneKind::Chat)
+            ..Pane::new(NewPane::Chat)
         }));
     }
     unit.show(active);
@@ -122,6 +122,35 @@ fn a_closed_tab_comes_back_where_it_was_and_shows(cx: &mut gpui_kit::TestAppCont
         workspace.take_closed(|_| true).is_none(),
         "each closed tab comes back once"
     );
+}
+
+/// A checkout has one Editor at most: a tab closed with its Editor, brought back once the
+/// checkout has another, comes back without it, and a tab that held only the Editor shows the
+/// checkout's in its place.
+#[test]
+fn a_tab_brought_back_leaves_its_editor_to_the_one_the_checkout_has() {
+    let mut workspace = unit_with_tabs(1, 0);
+    let editor = || Pane::of(Content::Editor(None));
+    let chat = Pane::new(NewPane::Chat);
+    let chat_id = chat.id;
+    let split = Tab::beside(Tab::Single(chat), Tab::Single(editor()));
+    let alone = Tab::Single(editor());
+    let unit = workspace.branch_mut().unwrap();
+    unit.push(Tab::Single(editor()));
+    let editors = |workspace: &Workspace| {
+        let tabs = workspace.branch().unwrap().tabs();
+        (tabs.iter().flat_map(Tab::panes))
+            .filter(|pane| pane.kind() == PaneKind::Editor)
+            .count()
+    };
+    let back = workspace.restore_tab((0, 0, 0), split);
+    assert_eq!(editors(&workspace), 1);
+    let tab = &workspace.branch().unwrap().tabs()[back];
+    assert_eq!(tab.panes().iter().map(|pane| pane.id).collect::<Vec<_>>(), [chat_id]);
+    let back = workspace.restore_tab((0, 0, 0), alone);
+    assert_eq!(editors(&workspace), 1);
+    assert_eq!(workspace.branch().unwrap().tabs()[back].first().kind(), PaneKind::Editor);
+    assert_eq!(workspace.branch().unwrap().shown(), Some(back));
 }
 
 #[gpui_kit::test]
@@ -195,7 +224,7 @@ fn a_tab_moves_to_another_checkout_and_shows_there() {
             .unwrap()
             .push(Tab::Single(Pane {
                 title: title.into(),
-                ..Pane::new(PaneKind::Chat)
+                ..Pane::new(NewPane::Chat)
             }));
     }
     workspace
@@ -203,7 +232,7 @@ fn a_tab_moves_to_another_checkout_and_shows_there() {
         .unwrap()
         .push(Tab::Single(Pane {
             title: "three".into(),
-            ..Pane::new(PaneKind::Chat)
+            ..Pane::new(NewPane::Chat)
         }));
     let titles = |workspace: &Workspace, branch: usize| -> Vec<String> {
         (workspace.projects[0].branches[branch].tabs().iter())
@@ -222,6 +251,12 @@ fn a_tab_moves_to_another_checkout_and_shows_there() {
     assert_eq!(titles(&workspace, 1), ["two", "three", "one"]);
     assert!(!workspace.move_tab_to_checkout((0, 1, 0), (0, 1), 2));
     assert!(!workspace.move_tab_to_checkout((0, 1, 0), (0, 5), 0));
+    let unit = workspace.unit_mut(0, 1).unwrap();
+    unit.push(Tab::Single(Pane::of(Content::Editor(None))));
+    assert!(
+        !workspace.move_tab_to_checkout((0, 1, 3), (0, 0), 0),
+        "the Editor stays with its checkout"
+    );
 }
 
 #[test]
@@ -235,7 +270,7 @@ fn projects_are_called_by_their_folder() {
 fn rereading_worktrees_keeps_tabs_and_selection() {
     let mut workspace = workspace(&["feat", "fix"]);
     workspace.select_branch(0, 2);
-    workspace.new_tab(PaneKind::Terminal);
+    workspace.new_tab(NewPane::Terminal);
     workspace.set_worktrees(
         0,
         vec![
@@ -355,16 +390,19 @@ fn removing_the_selected_last_project_selects_the_one_before() {
 #[test]
 fn a_workspace_without_projects_has_nothing_selected() {
     let mut workspace = Workspace::default();
-    workspace.new_tab(PaneKind::Chat);
+    workspace.new_tab(NewPane::Chat);
     assert!(workspace.branch().is_none());
 }
 
 #[test]
 fn a_pane_is_the_persons_unless_it_is_a_page_an_agent_opened() {
-    for kind in PaneKind::ALL {
+    for kind in NewPane::ALL {
         assert_eq!(Pane::new(kind).by(), By::Person, "{kind:?}");
     }
-    let waiting = [Pane::of_path("/src/app/README.md".into()), Pane::of_changes(None)];
+    let waiting = [
+        Pane::of_unopened_viewer("/src/app/shot.png".into()),
+        Pane::of(Content::Editor(None)),
+    ];
     for pane in waiting {
         assert_eq!(pane.by(), By::Person);
     }
@@ -380,11 +418,11 @@ fn a_pane_is_the_persons_unless_it_is_a_page_an_agent_opened() {
 
 #[test]
 fn a_pane_waiting_to_open_is_titled_as_what_it_opens() {
-    let file = Pane::of_path("/src/app/src/main.rs".into());
+    let picture = Pane::of_unopened_viewer("/src/app/shot.png".into());
     assert_eq!(
-        (file.kind(), file.title.as_ref()),
-        (PaneKind::Editor, "main.rs")
+        (picture.kind(), picture.title.as_ref()),
+        (PaneKind::Viewer, "shot.png")
     );
-    let changes = Pane::of_changes(None);
-    assert_eq!((changes.kind(), changes.title.as_ref()), (PaneKind::Editor, "Changes"));
+    let editor = Pane::of(Content::Editor(None));
+    assert_eq!((editor.kind(), editor.title.as_ref()), (PaneKind::Editor, "Editor"));
 }

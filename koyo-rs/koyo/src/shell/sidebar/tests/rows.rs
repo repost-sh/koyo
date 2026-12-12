@@ -8,14 +8,12 @@ use std::path::PathBuf;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, VisualTestContext, point, px};
 use koyo_agent::protocol::model::{Status, ThreadSummary};
 
-use crate::model::PaneKind;
+use crate::model::NewPane;
 use crate::projects::read_worktrees;
-use crate::right_panel::View;
-use crate::settings;
+use crate::settings::{self, Tabs};
 use crate::shell::Shell;
 use crate::test_support::{
-    center_of, click, draw, drawn, git, hold, hover, let_go, move_held, repo, shell_on,
-    shell_on_chat, shell_with,
+    center_of, click, draw, drawn, git, hold, hover, let_go, move_held, repo, shell_on, shell_with,
 };
 
 /// A project's row folds its branches away and brings them back, kept in the settings; folded, it
@@ -115,28 +113,17 @@ fn projects_and_their_branches_are_dragged_into_the_order_the_person_likes(
     assert_eq!(kept, 3, "the order saved");
 }
 
-/// The selected worktree's Changes and Files buttons, in its pane's header, open and close its
-/// panel on their view (where they are: `tab_places.rs`).
-#[gpui_kit::test]
-fn the_panel_buttons_open_and_close_the_selected_worktrees_panel(cx: &mut TestAppContext) {
-    let (window, shell) = shell_on_chat("rail-buttons", cx);
-    let shown = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).right_panel.shown_view());
-    click(window, "toggle-files-0-0", cx);
-    assert_eq!(shown(cx), Some(View::Files));
-    click(window, "toggle-changes-0-0", cx);
-    assert_eq!(shown(cx), Some(View::Changes));
-    click(window, "toggle-changes-0-0", cx);
-    assert_eq!(shown(cx), None, "pressed again, closed");
-}
-
 /// ⌘B folds the sidebar away, compact mode, and leaves the top rail with the selected checkout's
 /// tabs, which stay to pick.
 #[gpui_kit::test]
 fn compact_mode_keeps_the_tabs_in_the_top_rail(cx: &mut TestAppContext) {
     let (window, shell, _) = shell_on("sidebar-compact-tabs", cx);
-    cx.update(|cx| cx.set_reduce_motion(true));
+    cx.update(|cx| {
+        settings::update(cx, |settings| settings.tabs = Tabs::TopRail);
+        cx.set_reduce_motion(true);
+    });
     shell.update(cx, |shell, cx| {
-        shell.workspace.new_tab(PaneKind::Chat);
+        shell.workspace.new_tab(NewPane::Chat);
         cx.notify();
     });
     draw(window, cx);
@@ -146,11 +133,12 @@ fn compact_mode_keeps_the_tabs_in_the_top_rail(cx: &mut TestAppContext) {
     assert!(new_tab.y < px(crate::theme::TITLE_BAR_HEIGHT), "the tabs in the rail: {new_tab:?}");
 }
 
-/// A branch's row says how its checkout's doing at its end, as a tab's row does: the spinner while
-/// a chat in it works.
+/// With the tabs on the top rail, a branch's row says how its checkout's doing at its end, as a
+/// tab's row does: the spinner while a chat in it works.
 #[gpui_kit::test]
 fn a_branch_row_says_its_chat_works_at_its_end(cx: &mut TestAppContext) {
     let (window, shell, root) = shell_on("sidebar-branch-mark", cx);
+    cx.update(|cx| settings::update(cx, |settings| settings.tabs = Tabs::TopRail));
     let summary = ThreadSummary {
         status: Status::Working,
         ..crate::chat::tests::summary("0001", &root, "A chat", true)

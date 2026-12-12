@@ -1,18 +1,22 @@
-//! Panes the window has one of, the agent desktop's and each device's: the one that's open,
-//! wherever it is, or a new one in a tab of its own at a [`Place`]. Whoever opens it names
-//! the place: the person's menus on the selected checkout, an agent's tool where the agent
-//! is (`control/exec/beside.rs`).
+//! Panes the window has one of, the agent desktop's, each device's and a checkout's Editor:
+//! the one that's open, wherever it is, or a new one at a [`Place`]. Whoever opens it names
+//! the place: the person's menus on the selected checkout, the person in a chat or a terminal
+//! beside it (`editor_tab`), an agent's tool where the agent is (`control/exec/beside.rs`).
 
 use gpui_kit::Context;
 
 use super::Shell;
-use crate::model::{BranchUnit, Pane, Tab};
+use crate::model::{BranchUnit, Edge, Pane, Tab};
 
-/// Where the tab of such a pane opens, and whether one that's open already is shown.
+/// Where such a pane opens, and whether one that's open already is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Place {
-    /// On the selected checkout, shown; one open already is shown where it is.
+    /// On the selected checkout, shown, in a tab of its own; one open already is shown where
+    /// it is.
     Shown,
+    /// On the selected checkout, shown, at the right of this pane in its tab; one open
+    /// already is brought there from wherever it is.
+    Beside(u64),
     /// Out of sight on the checkout at `(project, branch)`, right after its tab at the place
     /// given, the tab the checkout shows left shown; given no tab, as a checkout with none
     /// gives, it's the one that checkout shows. `None`, there's no checkout to open on. One
@@ -32,8 +36,8 @@ impl Shell {
         }
     }
 
-    /// The pane `open` found, shown when `place` says; else the one `make` makes, in a tab
-    /// of its own at `place`. `None` with no checkout to open it on.
+    /// The pane `open` found, shown where `place` says; else the one `make` makes, at
+    /// `place`. `None` with no checkout to open it on.
     pub(crate) fn one_pane(
         &mut self,
         open: Option<((usize, usize, usize), u64)>,
@@ -42,14 +46,18 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<u64> {
         if let Some(((project, branch, tab), pane)) = open {
-            if place == Place::Shown {
-                self.workspace.select_tab(project, branch, tab);
-                cx.notify();
+            match place {
+                Place::Shown => self.workspace.select_tab(project, branch, tab),
+                Place::Beside(beside) => {
+                    self.move_beside(pane, beside, Edge::Right);
+                }
+                Place::After(_) => return Some(pane),
             }
+            cx.notify();
             return Some(pane);
         }
         let after = match place {
-            Place::Shown => None,
+            Place::Shown | Place::Beside(_) => None,
             Place::After(after) => Some(after?),
         };
         let pane = make(self, cx);
@@ -61,6 +69,9 @@ impl Shell {
                 let unit = self.workspace.unit_mut(project, branch)?;
                 unit.insert(after.map_or(0, |after| after + 1), tab);
             }
+        }
+        if let Place::Beside(beside) = place {
+            self.move_beside(id, beside, Edge::Right);
         }
         cx.notify();
         (self.workspace.find_pane(|pane| pane.id == id)).map(|_| id)

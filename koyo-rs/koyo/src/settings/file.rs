@@ -56,10 +56,7 @@ pub(super) fn read(path: &Path, _: Blocking<'_>) -> Result<Settings, String> {
     let bytes = fs::read(path).map_err(|error| error.to_string())?;
     let mut value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
     migrate(&mut value);
-    let mut settings: Settings =
-        serde_json::from_value(value).map_err(|error| error.to_string())?;
-    settings.list_every_server();
-    Ok(settings)
+    serde_json::from_value(value).map_err(|error| error.to_string())
 }
 
 pub(super) fn load(path: &Path, may: Blocking<'_>) -> Settings {

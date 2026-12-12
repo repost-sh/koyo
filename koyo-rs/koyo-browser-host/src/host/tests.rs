@@ -3,7 +3,7 @@ use crate::native;
 
 /// A pane with a page no pane draws, which an agent keeps on screen for the engine or not.
 fn page(pane: u64, kept: bool) {
-    with(|host| host.panes.insert(pane, Pane::new("https://example.com")));
+    with(|host| host.panes.insert(pane, Pane::new("https://example.com", false)));
     native::tests::opened(pane);
     native::sight(pane, kept, true);
 }
@@ -29,7 +29,7 @@ fn what_the_engine_works_for_follows_what_is_open() {
     native::sight(2, true, true);
     assert_eq!(load(), Load::Shown, "one on screen");
     native::sight(2, false, true);
-    with(|host| host.panes.insert(3, Pane::new("https://example.com")));
+    with(|host| host.panes.insert(3, Pane::new("https://example.com", false)));
     assert_eq!(load(), Load::Shown, "one being opened, with no page yet");
 }
 

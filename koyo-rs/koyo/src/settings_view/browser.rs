@@ -10,7 +10,7 @@ use super::native_switch::NativeSwitch;
 use crate::browser::profiles::{
     self, AgentPages, DeleteProfile, NewProfile, RenameProfile, SetAgentPages,
 };
-use crate::files::open_linked_page;
+use crate::chat::open_linked_page;
 use crate::model::project_name;
 use crate::projects::{display_path, pick_folder};
 use crate::settings::checked_menu;

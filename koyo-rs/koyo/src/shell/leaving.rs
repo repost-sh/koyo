@@ -1,28 +1,37 @@
 //! A page the person closes is asked first, as Chrome asks a tab it closes (`docs/browser.md`
-//! 17): one that asks to confirm leaving asks them, shown as it does. What they close goes once
+//! 17), and so is the page an Editor's workbench is in: one that asks to confirm leaving asks
+//! them, shown as it does. What they close goes once
 //! every page of it may be left, as it goes when nothing asks; when they stay on one, nothing
 //! changes. An agent's close lets pages go unasked.
 
-use gpui_kit::{AsyncApp, Context, Entity, WeakEntity, Window};
+use gpui_kit::{App, AsyncApp, Context, Entity, WeakEntity, Window};
 
 use super::Shell;
 use crate::browser::{BrowserView, Leave};
 use crate::model::{Pane, Spot, Tab};
 
-/// The pages `panes` show, but `DevTools`.
-pub(super) fn pages<'a>(panes: impl IntoIterator<Item = &'a Pane>) -> Vec<WeakEntity<BrowserView>> {
+/// The pages `panes` show, but `DevTools`, the pages their Editors' workbenches are in among
+/// them.
+pub(super) fn pages<'a>(
+    panes: impl IntoIterator<Item = &'a Pane>,
+    cx: &App,
+) -> Vec<WeakEntity<BrowserView>> {
     (panes.into_iter())
         .filter(|pane| !pane.is_inspector())
-        .filter_map(Pane::view)
+        .filter_map(|pane| pane.page_within(cx))
         .map(Entity::downgrade)
         .collect()
 }
 
 impl Shell {
     /// The pages of the tabs where `held` is true.
-    pub(crate) fn pages_of(&self, held: impl Fn(Spot) -> bool) -> Vec<WeakEntity<BrowserView>> {
+    pub(crate) fn pages_of(
+        &self,
+        held: impl Fn(Spot) -> bool,
+        cx: &App,
+    ) -> Vec<WeakEntity<BrowserView>> {
         let tabs = (self.workspace.everywhere()).filter(|visited| held(visited.spot));
-        pages(tabs.map(|visited| visited.tab).flat_map(Tab::panes))
+        pages(tabs.map(|visited| visited.tab).flat_map(Tab::panes), cx)
     }
 
     /// Does `then` once the person may leave each of `pages`, asked one after the other

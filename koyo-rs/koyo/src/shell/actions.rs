@@ -10,8 +10,7 @@ use gpui_kit::{
 
 use super::layout_menus::layout_items;
 use super::{Shell, shown_page, spaces, splitting, switcher, with_menu};
-use crate::files;
-use crate::model::PaneKind;
+use crate::model::NewPane;
 use crate::model::SettingsTab;
 use crate::navigation::{CloseSettings, GoBack, GoForward};
 use crate::projects::{self, NewWorktree};
@@ -24,7 +23,6 @@ actions!(
     koyo,
     [
         ToggleSidebar,
-        ToggleRightPanel,
         ToggleBottomPanel,
         NewChat,
         NewTerminal,
@@ -45,7 +43,6 @@ actions!(
 pub fn init(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-b", ToggleSidebar, None),
-        KeyBinding::new("cmd-alt-b", ToggleRightPanel, None),
         KeyBinding::new("cmd-j", ToggleBottomPanel, None),
         KeyBinding::new("cmd-shift-t", ReopenClosedTab, None),
         KeyBinding::new("alt-cmd-l", browser::ToggleDownloads, None),
@@ -91,10 +88,12 @@ impl Shell {
             .on_action(cx.listener(|this, _: &browser::ToggleDownloads, window, cx| {
                 browser::DownloadsButton::toggle(&this.downloads, window, cx);
             }))
-            .map(|root| Self::handle_right_panel(root, cx))
+            .map(|root| Self::handle_go_to_file(root, cx))
+            .map(|root| Self::handle_links(root, cx))
+            .map(|root| Self::handle_editor(root, cx))
             .map(|root| Self::handle_splitting(root, cx))
             .on_action(cx.listener(Self::toggle_bottom_panel))
-            .on_action(cx.listener(|this, _: &NewChat, _, cx| this.new_tab(PaneKind::Chat, cx)))
+            .on_action(cx.listener(|this, _: &NewChat, _, cx| this.new_tab(NewPane::Chat, cx)))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
                 if this.workspace.settings_shown().is_some() {
                     this.close_settings(cx);
@@ -114,7 +113,7 @@ impl Shell {
                 }
             })
             .on_action(
-                cx.listener(|this, _: &NewTerminal, _, cx| this.new_tab(PaneKind::Terminal, cx)),
+                cx.listener(|this, _: &NewTerminal, _, cx| this.new_tab(NewPane::Terminal, cx)),
             )
             .on_action(cx.listener(|this, _: &StopTerminal, window, cx| {
                 this.stop_shown_terminal(window, cx);
@@ -139,6 +138,7 @@ impl Shell {
                 settings_view::edit_pages_open_at(window, cx);
             })
             .on_drag_move(cx.listener(Self::resize_sidebar))
+            .on_drag_move(cx.listener(Self::resize_chat_details))
             .child(Self::hearing_let_go(cx))
             .child(crate::popup::listener())
             .on_action(cx.listener(|this, _: &EditTheme, window, cx| {
@@ -163,29 +163,20 @@ impl Shell {
         });
     }
 
-    /// Closes the window once the unsaved edits in it are saved or let go and the person may leave
-    /// its pages; asked already, it waits for the answers.
+    /// Closes the window once the person may leave its pages, the Editors' among them; asked
+    /// already, it waits for the answers.
     pub(super) fn ask_to_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if files::asking(cx) {
-            return;
-        }
         let closing = window.window_handle();
         let close = move |cx: &mut App| {
             (closing.update(cx, |_, window, _| window.remove_window())).ok();
         };
-        self.ask_all_then(close, window, cx);
+        self.ask_all_then(close, cx);
     }
 
-    /// Does `then` once the unsaved edits of every file are saved or let go, and the person may
-    /// leave every page.
-    pub(crate) fn ask_all_then(
-        &mut self,
-        then: impl FnOnce(&mut App) + 'static,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let (unsaved, pages) = (self.unsaved(cx), self.pages_of(|_| true));
+    /// Does `then` once the person may leave every page, the Editors' among them.
+    pub(crate) fn ask_all_then(&mut self, then: impl FnOnce(&mut App) + 'static, cx: &mut Context<Self>) {
+        let pages = self.pages_of(|_| true, cx);
         let then = move |_: &mut Self, cx: &mut Context<Self>| cx.defer(then);
-        self.ask_about_files_and_pages_then(unsaved, pages, then, window, cx);
+        self.ask_pages_then(pages, then, cx);
     }
 }

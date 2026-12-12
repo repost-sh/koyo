@@ -7,7 +7,7 @@
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
 use super::{Kind, Launcher, kind, launch, launch_floating};
-use crate::files::tests::dialog;
+use crate::test_support::dialog;
 use crate::shell::Shell;
 use crate::settings::{SetTabs, Tabs};
 use crate::test_support::{act, click, draw, drawn, loose, open_page, pin, press, shell_on_chat};
@@ -48,6 +48,7 @@ fn the_plus_after_the_unpinned_pages_opens_one_while_a_branchs_tab_shows(
     cx: &mut TestAppContext,
 ) {
     let (window, shell) = shell_on_chat("launcher-unpinned-plus", cx);
+    act(window, SetTabs(Tabs::TopRail), cx);
     the_plus_opens_one(window, &shell, "rail-new-page", cx);
 }
 
@@ -92,6 +93,7 @@ fn cmd_t_on_an_unpinned_or_pinned_page_opens_it_for_an_unpinned_page_only(
     cx: &mut TestAppContext,
 ) {
     let (window, shell) = shell_on_chat("launcher-unpinned-cmd-t", cx);
+    act(window, SetTabs(Tabs::TopRail), cx);
     let page = open_page(window, &shell, Some("https://news.example/"), cx);
     shell.update(cx, |shell, cx| shell.loosen_tab_of(page, usize::MAX, cx));
     draw(window, cx);

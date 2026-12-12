@@ -1,7 +1,7 @@
 //! Every folder listed so far, by path. It answers what the watcher asks of each write
 //! (whether it can matter) and what subscribers are told of it (whether git ignores it).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::entry::{Entry, Kind, find};
@@ -42,8 +42,6 @@ pub(crate) enum Place {
 #[derive(Debug, Default)]
 pub(crate) struct Tree {
     pub dirs: HashMap<Arc<str>, Dir>,
-    /// Ignored folders read because a consumer asked, kept listed as they change.
-    pub loaded: HashSet<Arc<str>>,
     /// Bumped whenever a listing changes, so a list made from them knows when it's out of date.
     pub generation: u64,
     /// How many files are listed that git doesn't ignore.
@@ -78,7 +76,6 @@ impl Tree {
         let mut removed = Vec::new();
         let mut under: Vec<Arc<str>> = vec![dir.into()];
         while let Some(dir) = under.pop() {
-            self.loaded.remove(&dir);
             if let Some(gone) = self.dirs.remove(&dir) {
                 self.files -= gone.files();
                 let folders = gone.entries.iter().filter(|entry| entry.kind == Kind::Dir);
@@ -90,12 +87,6 @@ impl Tree {
             self.generation += 1;
         }
         removed
-    }
-
-    /// Whether the folder `folder`, listed at `path` in its parent, is read too: git doesn't
-    /// ignore it, or a consumer asked for it.
-    pub(crate) fn reads(&self, path: &str, folder: &Entry) -> bool {
-        !folder.ignored || self.loaded.contains(path)
     }
 
     /// The folder at `path` as its parent lists it, and its parent.
@@ -112,7 +103,7 @@ impl Tree {
             return Place::Current;
         }
         match self.folder(&job.dir) {
-            Some((above, folder)) if self.reads(&job.dir, folder) => {
+            Some((above, folder)) if !folder.ignored => {
                 if Arc::ptr_eq(&job.above, &above.rules) && job.ignored == folder.ignored {
                     Place::Current
                 } else {

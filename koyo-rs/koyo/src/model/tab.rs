@@ -2,11 +2,9 @@
 //! split again. A tab dropped on a side of a pane splits it; a pane taken out leaves its
 //! split to the other side.
 
-use gpui_kit::{App, Entity};
 use serde::{Deserialize, Serialize};
 
 use super::Pane;
-use crate::files::{FileEditor, FilePane};
 
 /// How a split lays its two sides out. The window's file keeps it by these names
 /// (`shell/kept/shape.rs`).
@@ -165,21 +163,6 @@ impl Tab {
             .unwrap_or(0)
     }
 
-    /// The files its panes show, left to right and top to bottom.
-    pub fn files(&self) -> Vec<&Entity<FilePane>> {
-        self.panes()
-            .into_iter()
-            .filter_map(|pane| pane.file())
-            .collect()
-    }
-
-    /// The editors of its files with unsaved edits.
-    pub fn unsaved(&self, cx: &App) -> Vec<Entity<FileEditor>> {
-        (self.files().into_iter())
-            .filter_map(|file| file.read(cx).unsaved().cloned())
-            .collect()
-    }
-
     /// Whether a pane of it shows terminal `id`.
     pub fn shows_terminal(&self, id: u64) -> bool {
         self.any_pane(&|pane| pane.terminal() == Some(id))
@@ -247,10 +230,10 @@ impl Tab {
 #[cfg(test)]
 mod tests {
     use super::{Edge, SplitAxis, Tab};
-    use crate::model::{Pane, PaneKind};
+    use crate::model::{Pane, NewPane};
 
     fn single() -> (Tab, u64) {
-        let pane = Pane::new(PaneKind::Chat);
+        let pane = Pane::new(NewPane::Chat);
         let id = pane.id;
         (Tab::Single(pane), id)
     }

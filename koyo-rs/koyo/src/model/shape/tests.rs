@@ -1,7 +1,7 @@
 use koyo_agent::protocol::ids::ThreadId;
 
 use crate::model::tests::{chat, workspace};
-use crate::model::{ClosedFrom, ClosedTab, Content, Pane, PaneKind, SplitAxis, Tab, Workspace};
+use crate::model::{ClosedFrom, ClosedTab, Content, Pane, NewPane, SplitAxis, Tab, Workspace};
 
 fn give_the_first_pane(workspace: &mut Workspace, give: impl FnOnce(&mut Pane)) {
     let tab = workspace.tab_shown_mut().unwrap();
@@ -13,7 +13,7 @@ fn a_tab_opening_or_closing_changes_the_tabs_and_leaves_the_checkouts_alone() {
     let mut workspace = workspace(&[]);
     let (checkouts, tabs) = (workspace.checkouts_shape(), workspace.tabs_shape());
 
-    workspace.new_tab(PaneKind::Chat);
+    workspace.new_tab(NewPane::Chat);
     assert_eq!(workspace.checkouts_shape(), checkouts);
     assert_ne!(workspace.tabs_shape(), tabs);
 
@@ -42,7 +42,7 @@ fn two_tabs_merged_into_a_split_are_not_the_shape_of_the_two() {
 #[test]
 fn a_pane_given_a_terminal_or_a_chat_thread_changes_the_tabs() {
     let mut workspace = workspace(&[]);
-    workspace.new_tab(PaneKind::Chat);
+    workspace.new_tab(NewPane::Chat);
     let before = workspace.tabs_shape();
 
     give_the_first_pane(&mut workspace, |pane| {
@@ -53,7 +53,7 @@ fn a_pane_given_a_terminal_or_a_chat_thread_changes_the_tabs() {
     });
     assert_ne!(workspace.tabs_shape(), before);
 
-    workspace.new_tab(PaneKind::Terminal);
+    workspace.new_tab(NewPane::Terminal);
     let without_terminal = workspace.tabs_shape();
     give_the_first_pane(&mut workspace, |pane| pane.content = Content::Terminal(Some(7)));
     assert_ne!(workspace.tabs_shape(), without_terminal);
@@ -63,7 +63,7 @@ fn a_pane_given_a_terminal_or_a_chat_thread_changes_the_tabs() {
 fn a_closed_tab_is_still_among_the_tabs(cx: &mut gpui_kit::TestAppContext) {
     let mut workspace = workspace(&[]);
     let before = workspace.tabs_shape();
-    workspace.new_tab(PaneKind::Chat);
+    workspace.new_tab(NewPane::Chat);
     let tab = workspace.close_tab(0, 0, 0).unwrap();
     let closed = ClosedTab {
         from: ClosedFrom::Checkout("/src/app".into()),

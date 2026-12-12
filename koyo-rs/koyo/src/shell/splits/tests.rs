@@ -4,12 +4,13 @@ use gpui_kit::{
 };
 
 use crate::browser::{BrowserView, DOCK_MIN, Dock};
-use crate::files::Place;
-use crate::files::tests::{shell_showing, with_shell};
-use crate::model::{Edge, Pane, PaneKind, SplitAxis, Tab};
+use crate::editor::Place;
+use crate::model::{Edge, Pane, NewPane, PaneKind, SplitAxis, Tab};
 use crate::settings;
 use crate::shell::Shell;
-use crate::test_support::{center_of, cursor_at, drag, draw, open_page, repo, select, shell_with};
+use crate::test_support::{
+    center_of, cursor_at, drag, draw, open_page, repo, select, shell_with, with_shell,
+};
 use crate::theme;
 
 fn selector(name: String) -> &'static str {
@@ -37,8 +38,8 @@ fn a_tab_dragged_onto_a_side_of_the_shown_one_splits_with_it_and_leaves_again(
     let (window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
     shell.update(cx, |shell, cx| {
-        shell.workspace.new_tab(PaneKind::Chat);
-        shell.workspace.new_tab(PaneKind::Terminal);
+        shell.workspace.new_tab(NewPane::Chat);
+        shell.workspace.new_tab(NewPane::Terminal);
         cx.notify();
     });
     draw(window, cx);
@@ -250,8 +251,8 @@ fn the_divider_of_a_split_shares_its_room_as_dragged(cx: &mut TestAppContext) {
     let (window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
     let target = shell.update(cx, |shell, cx| {
-        shell.workspace.new_tab(PaneKind::Chat);
-        shell.workspace.new_tab(PaneKind::Terminal);
+        shell.workspace.new_tab(NewPane::Chat);
+        shell.workspace.new_tab(NewPane::Terminal);
         let unit = shell.workspace.branch_mut().unwrap();
         let target = unit.tabs()[1].panes()[0].id;
         assert!(unit.drop_tab(0, target, Edge::Bottom));
@@ -290,19 +291,25 @@ fn a_divider_beside_a_page_is_picked_up_across_the_glass_between_the_panes(
     picked_up_either_side("split-reach-page", Edge::Right, true, cx);
 }
 
-/// A file split at `edge` of another file, or of a `page`, their divider, the glass between their
-/// islands, picked up near either island: the resize cursor shows there, and a drag from there
-/// gives the first more of the room. Side by side, it's picked up by the headers and below them.
+/// A picture split at `edge` of another picture, or of a `page`, their divider, the glass
+/// between their islands, picked up near either island: the resize cursor shows there, and a
+/// drag from there gives the first more of the room. Side by side, it's picked up by the headers
+/// and below them.
 fn picked_up_either_side(name: &str, edge: Edge, page: bool, cx: &mut TestAppContext) {
-    let files = [("README.md", "hi\n"), ("src/lib.rs", "pub fn a() {}\n")];
+    let files = [("one.png", "not drawn\n"), ("two.png", "not drawn\n")];
     let root = repo(name, &files);
-    let (window, shell, _) = shell_showing(&root, cx);
+    let (window, shell) = shell_with(&[&root], cx);
+    select(&shell, &root, cx);
+    let open = |name: &str, cx: &mut TestAppContext| {
+        with_shell(window, &shell, cx, |shell, window, cx| {
+            shell.open_file(Place::file(name), true, window, cx);
+        });
+    };
+    open("one.png", cx);
     if page {
         open_page(window, &shell, Some("https://example.com/"), cx);
     } else {
-        with_shell(window, &shell, cx, |shell, window, cx| {
-            shell.view_file(Place::file("src/lib.rs"), window, cx);
-        });
+        open("two.png", cx);
     }
     shell.update(cx, |shell, cx| {
         let unit = shell.workspace.branch_mut().unwrap();
@@ -320,7 +327,7 @@ fn picked_up_either_side(name: &str, edge: Edge, page: bool, cx: &mut TestAppCon
     let ratio = |cx: &mut TestAppContext| {
         shell.read_with(cx, |shell, _| match shell.workspace.tab_shown() {
             Some(Tab::Split(split)) => split.ratio,
-            _ => panic!("the files are split"),
+            _ => panic!("the panes are split"),
         })
     };
     let near = theme::GUTTER / 2. - 1.;

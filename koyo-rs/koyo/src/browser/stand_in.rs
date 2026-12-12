@@ -46,6 +46,10 @@ use crate::theme::{card::INSIDE_RADIUS, into_focus};
 /// taken, so it shows the page settled.
 const SETTLE: Duration = Duration::from_millis(1200);
 
+/// How long an app-owned pane waits before capturing another stand-in picture, so rapid
+/// switches between Chat and Editor do not stall Chromium with repeated screenshots.
+const OWN_COOLDOWN: Duration = Duration::from_secs(30);
+
 /// How wide a kept picture is, in pixels.
 const WIDEST: u32 = 720;
 
@@ -71,6 +75,8 @@ pub struct StandIn {
     blur: Option<CFRetained<CVPixelBuffer>>,
     /// The next picture's taking, once it's due.
     taking: Option<Task<()>>,
+    /// When the last picture was captured.
+    captured_at: Option<Instant>,
     /// Whether the person sees the page, as its sight last said.
     in_sight: bool,
     /// Whether the engine has the page on screen, as its sight last said.
@@ -190,6 +196,12 @@ impl BrowserView {
         if !self.stand_in.in_sight || self.stand_in.taking.is_some() {
             return;
         }
+        if !self.browses()
+            && let Some(at) = self.stand_in.captured_at
+            && cx.background_executor().now().saturating_duration_since(at) < OWN_COOLDOWN
+        {
+            return;
+        }
         self.stand_in.taking = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SETTLE).await;
             let _ = this.update(cx, |view, cx| {
@@ -206,6 +218,7 @@ impl BrowserView {
         if self.page.loading || self.responsive.mode.is_some() || !self.is_open(cx) {
             return;
         }
+        self.stand_in.captured_at = Some(cx.background_executor().now());
         let asked = self.browsers.update(cx, |browsers, _| {
             browsers.call(self.pane, "Page.captureScreenshot", serde_json::json!({
                 "format": "jpeg",

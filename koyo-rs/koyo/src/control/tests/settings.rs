@@ -6,7 +6,7 @@ use koyo_app_control::{Command, ErrorCode};
 use serde_json::json;
 
 use super::{call, controlled, terminal};
-use crate::settings::{self, AddressBar, BranchPrefix, LoosePages, SaveScope, Tabs};
+use crate::settings::{self, AddressBar, BranchPrefix, LoosePages, Tabs};
 use crate::test_support::repo;
 use crate::theme::ThemePreference;
 
@@ -30,12 +30,9 @@ fn settings_set_changes_the_allowlisted_settings_only(cx: &mut TestAppContext) {
     assert_eq!(read["loosePages"], json!("shared"));
     let set = json!({
         "appearance": "dark",
-        "previewFiles": false,
-        "saveScope": "all",
         "loosePages": "per_space",
         "branchPrefix": { "custom": " fs " },
         "sidebarWidth": 300,
-        "mostLanguageServers": null,
         "devtools": { "dock": "right" },
     });
     let after = call(&agent, "settings_set", set, cx).unwrap();
@@ -46,8 +43,6 @@ fn settings_set_changes_the_allowlisted_settings_only(cx: &mut TestAppContext) {
     cx.read(|cx| {
         let settings = settings::get(cx);
         assert_eq!(settings.appearance, ThemePreference::Dark);
-        assert!(!settings.preview_files);
-        assert_eq!(settings.save_scope, SaveScope::All);
         assert_eq!(settings.loose_pages, LoosePages::PerSpace);
         assert_eq!(settings.branch_prefix, BranchPrefix::Custom("fs".into()));
         assert!((settings.sidebar_width - 300.).abs() < f32::EPSILON);
@@ -81,11 +76,11 @@ fn settings_set_moves_the_tabs_and_the_address_bar(cx: &mut TestAppContext) {
     let _rig = controlled("control-placement", &[&root], cx);
     let agent = terminal("term_1");
     let read = call(&agent, "settings_get", json!({}), cx).unwrap();
-    let defaults = json!({ "tabs": "top_rail", "addressBar": "sidebar" });
+    let defaults = json!({ "tabs": "sidebar", "addressBar": "sidebar" });
     for (key, value) in defaults.as_object().unwrap() {
         assert_eq!(&read[key], value, "{key}");
     }
-    let set = json!({ "tabs": "sidebar", "addressBar": "page" });
+    let set = json!({ "tabs": "top_rail", "addressBar": "page" });
     let after = call(&agent, "settings_set", set.clone(), cx).unwrap();
     for (key, value) in set.as_object().unwrap() {
         assert_eq!(&after[key], value, "{key}");
@@ -94,7 +89,7 @@ fn settings_set_moves_the_tabs_and_the_address_bar(cx: &mut TestAppContext) {
         let settings = settings::get(cx);
         (settings.tabs, settings.address_bar)
     });
-    assert_eq!(placed, (Tabs::Sidebar, AddressBar::Page));
+    assert_eq!(placed, (Tabs::TopRail, AddressBar::Page));
 }
 
 #[test]

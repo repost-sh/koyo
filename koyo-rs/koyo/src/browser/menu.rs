@@ -262,7 +262,7 @@ impl BrowserView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let page = (!self.is_inspector()).then_some(PageRows {
+        let page = self.browses().then_some(PageRows {
             responsive: self.responsive.mode.is_some(),
             inspecting: self.devtools.is_some(),
         });

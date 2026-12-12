@@ -107,7 +107,6 @@ fn a_tab_an_agent_opens_leaves_the_window_where_it_was_unless_shown(cx: &mut Tes
         json!({ "kind": "chat" }),
         json!({ "kind": "editor", "file": "README.md" }),
         json!({ "kind": "browser", "url": "https://example.com/", "viewport": { "fill": true } }),
-        json!({ "kind": "changes" }),
     ] {
         let mut input = kind.clone();
         input["worktree"] = json!(other);
@@ -168,25 +167,14 @@ fn a_settings_page_and_the_keyboard_stay_with_the_person(cx: &mut TestAppContext
     assert_eq!(
         focused(status(cx)),
         readme,
-        "shown, its editor has the keyboard"
+        "shown, its Editor has the keyboard"
     );
 
-    call(&agent, "file_open", json!({ "path": "src/lib.rs" }), cx).unwrap();
+    let lib = call(&agent, "file_open", json!({ "path": "src/lib.rs" }), cx).unwrap();
+    assert_eq!(lib["pane"], readme, "the checkout's one Editor");
     draw(rig.window, cx);
-    assert_eq!(
-        focused(status(cx)),
-        readme,
-        "out of sight, it takes no keyboard"
-    );
+    assert_eq!(focused(status(cx)), readme);
     assert_eq!(shown(&rig, cx), (root.clone(), readme.as_u64()));
-    let lib = json!({ "path": "src/lib.rs", "select": true });
-    let lib = call(&agent, "file_open", lib, cx).unwrap()["pane"].clone();
-    draw(rig.window, cx);
-    assert_eq!(
-        focused(status(cx)),
-        lib,
-        "asked to, it's shown with the keyboard"
-    );
 
     call(&agent, "settings_open", json!({ "page": "mcp" }), cx).unwrap();
     for (operation, input) in [

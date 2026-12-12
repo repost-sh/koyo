@@ -88,7 +88,7 @@ impl Element for PageSurface {
         cx: &mut App,
     ) -> Placed {
         let scale = window.scale_factor();
-        let (laid, responsive, free, placed, pane, open) = {
+        let (laid, responsive, free, placed, pane, mut open) = {
             let view = self.view.read(cx);
             let mode = view.responsive.mode.as_ref();
             let laid = view.lay_out(bounds, scale);
@@ -101,13 +101,14 @@ impl Element for PageSurface {
         if self.view.read(cx).rounded != rounded {
             self.view.update(cx, |view, _| view.rounded = rounded);
         }
+        if !self.covered {
+            self.note_shown(pane, window, cx);
+        }
         if !placed {
             self.view.update(cx, |view, cx| {
                 view.place_page(laid, bounds.size, window, cx);
             });
-        }
-        if !self.covered {
-            self.note_shown(pane, window, cx);
+            open = self.view.read(cx).is_open(cx);
         }
         let hitbox = window.insert_hitbox(shown, HitboxBehavior::Normal);
         #[cfg(debug_assertions)]
@@ -323,7 +324,7 @@ impl BrowserView {
         let marks = pointer::overlay(self, window, cx);
         let page = div()
             .id(ElementId::NamedInteger("browser-page".into(), self.pane))
-            .key_context("BrowserPage")
+            .key_context(self.key_context())
             .track_focus(&self.focus)
             .size_full()
             .relative()

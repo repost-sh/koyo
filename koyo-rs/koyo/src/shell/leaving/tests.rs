@@ -345,8 +345,8 @@ fn closing_the_window_asks_each_page_first(cx: &mut TestAppContext) {
 fn quits(shell: &Entity<Shell>, window: AnyWindowHandle, cx: &mut TestAppContext) -> Rc<Cell<bool>> {
     let quit = Rc::new(Cell::new(false));
     let done = quit.clone();
-    (cx.update_window(window, |_, window, cx| {
-        shell.update(cx, |shell, cx| shell.ask_all_then(move |_| done.set(true), window, cx));
+    (cx.update_window(window, |_, _, cx| {
+        shell.update(cx, |shell, cx| shell.ask_all_then(move |_| done.set(true), cx));
     }))
     .unwrap();
     draw(window, cx);

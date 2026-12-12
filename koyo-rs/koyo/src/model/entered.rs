@@ -26,13 +26,13 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use crate::model::tests::workspace;
-    use crate::model::{Pane, PaneKind, Tab, Workspace};
+    use crate::model::{Pane, NewPane, Tab, Workspace};
 
     /// One project with its main checkout, shown, and a tab of `count` chat panes side by side:
     /// the workspace and the panes' ids, left to right.
     fn split(count: usize) -> (Workspace, Vec<u64>) {
         let mut workspace = workspace(&[]);
-        let panes: Vec<Pane> = (0..count).map(|_| Pane::new(PaneKind::Chat)).collect();
+        let panes: Vec<Pane> = (0..count).map(|_| Pane::new(NewPane::Chat)).collect();
         let ids = panes.iter().map(|pane| pane.id).collect();
         let tab = (panes.into_iter().map(Tab::Single)).reduce(Tab::beside);
         workspace.push_tab(tab.expect("a pane"));

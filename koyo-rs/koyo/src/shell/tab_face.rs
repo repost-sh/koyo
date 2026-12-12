@@ -1,20 +1,19 @@
 //! How a tab shows in a list: its pane's icon, a page's own icon for a browser or the
-//! file's for a file, and its title, in italics for a preview. How a split's panes show is each
+//! file's for a viewer's, and its title. How a split's panes show is each
 //! list's own: chips along the top rail (`top_rail.rs`), halves down the sidebar
 //! (`sidebar/rows.rs`).
 
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Div, Image, Img, IntoElement, ParentElement as _, SharedString, Styled,
+    AnyElement, Div, Image, Img, IntoElement, ParentElement as _, SharedString, Styled,
     StyledImage as _, div, img, px,
 };
 
 use super::elements::{ellipsized, icon};
-use crate::files::{FilePane, file_icon};
-use crate::model::{Content, Editor, Pane, Tab};
+use super::file_rows::file_icon;
+use crate::model::{Content, Pane, Tab};
 
 /// How round the corners of a page's own icon are, wherever a tab shows it: a row down the
 /// sidebar, a tab along the top rail, a pinned page's tile.
@@ -34,24 +33,18 @@ pub struct Face {
     pub icon: IconName,
     pub favicon: Option<Arc<Image>>,
     pub title: SharedString,
-    /// Whether it's a file the next file previewed takes the place of.
-    pub preview: bool,
-    /// Whether it's a file with unsaved edits.
-    pub dirty: bool,
     /// Whether it's a page that isn't open: closed, or not opened since the window came back.
     /// Its icon shows in grey.
     pub asleep: bool,
 }
 
 impl Face {
-    pub fn of(pane: &Pane, cx: &App) -> Self {
-        let file = pane.file().map(|file| file.read(cx));
+    pub fn of(pane: &Pane) -> Self {
         Face {
             id: pane.id,
             icon: match &pane.content {
-                Content::Editor(Editor::File(_)) => file_icon(&pane.title),
-                Content::Editor(Editor::Changes(_)) => IconName::FileDiff,
-                Content::Editor(Editor::Untitled)
+                Content::Viewer(_) => file_icon(&pane.title),
+                Content::Editor(_)
                 | Content::Chat(_)
                 | Content::CliChat(_)
                 | Content::Terminal(_)
@@ -62,23 +55,18 @@ impl Face {
             },
             favicon: pane.favicon(),
             title: pane.title.clone(),
-            preview: file.is_some_and(FilePane::is_preview),
-            dirty: file.is_some_and(FilePane::is_dirty),
             asleep: matches!(pane.content, Content::Browser(_)) && pane.view().is_none(),
         }
     }
 
-    /// Its title, cut short to fit, in italics for a preview.
+    /// Its title, cut short to fit.
     pub fn label(&self) -> Div {
-        ellipsized(self.title.clone()).when(self.preview, Styled::italic)
+        ellipsized(self.title.clone())
     }
 
     /// Each pane of `tab`, left to right.
-    pub fn all(tab: &Tab, cx: &App) -> Vec<Self> {
-        tab.panes()
-            .into_iter()
-            .map(|pane| Face::of(pane, cx))
-            .collect()
+    pub fn all(tab: &Tab) -> Vec<Self> {
+        tab.panes().into_iter().map(Face::of).collect()
     }
 
     /// Its icon, `size` points square: the page's own when it has one, its corners a little
@@ -106,59 +94,29 @@ impl Face {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::TestAppContext;
     use gpui_kit::assets::IconName;
 
     use super::Face;
-    use crate::files::tests::support::{editing, typed, with_shell};
-    use crate::files::{At, Place};
-    use crate::model::{Pane, PaneKind};
-    use crate::test_support::{repo, select, shell_with};
+    use crate::model::{Content, NewPane, Pane};
 
-    /// A tab shows the icon of what its pane shows: a file's own, the diffs', else its kind's,
-    /// whether the file or the diffs are open yet or wait for the tab to be shown.
-    #[gpui_kit::test]
-    fn a_tab_shows_the_icon_of_what_its_pane_shows(cx: &mut TestAppContext) {
-        let icon = |pane: Pane, cx: &mut TestAppContext| cx.update(|cx| Face::of(&pane, cx).icon);
-        let file = Pane::of_path("/src/app/src/main.rs".into());
-        assert_eq!(icon(file, cx), IconName::FileCode);
-        let changes = Pane::of_changes(None);
-        assert_eq!(icon(changes, cx), IconName::FileDiff);
-        let kinds = PaneKind::ALL.map(|kind| icon(Pane::new(kind), cx));
+    /// A tab shows the icon of what its pane shows: a viewer's file's own, else its kind's,
+    /// whether the file is open yet or waits for the tab to be shown.
+    #[test]
+    fn a_tab_shows_the_icon_of_what_its_pane_shows() {
+        let icon = |pane: Pane| Face::of(&pane).icon;
+        let picture = Pane::of_unopened_viewer("/src/app/shot.png".into());
+        assert_eq!(icon(picture), IconName::FileImage);
+        let editor = Pane::of(Content::Editor(None));
+        assert_eq!(icon(editor), IconName::SquareCode);
+        let kinds = NewPane::ALL.map(|kind| icon(Pane::new(kind)));
         let icons = [
             IconName::MessageSquare,
             IconName::SquareTerminal,
             IconName::Globe,
-            IconName::FileCode,
             IconName::Bot,
             IconName::Smartphone,
             IconName::Plus,
         ];
-        assert_eq!(kinds, icons, "chat, terminal, page, editor, desktop, device, launcher");
-    }
-
-    /// An open file's tab shows its icon, and says whether it's the preview and whether it
-    /// has unsaved edits.
-    #[gpui_kit::test]
-    fn a_files_tab_says_whether_its_the_preview_and_unsaved(cx: &mut TestAppContext) {
-        let root = repo("tab-face-file", &[("README.md", "hi\n")]);
-        let (window, shell) = shell_with(&[&root], cx);
-        select(&shell, &root, cx);
-        let face = |cx: &mut TestAppContext| {
-            cx.read(|cx| {
-                let shell = shell.read(cx);
-                let pane = shell.workspace.tab_shown().expect("the file's tab").first();
-                let face = Face::of(pane, cx);
-                (face.icon, face.preview, face.dirty)
-            })
-        };
-        with_shell(window, &shell, cx, |shell, window, cx| {
-            shell.preview_file(Place::file("README.md"), window, cx);
-        });
-        cx.run_until_parked();
-        assert_eq!(face(cx), (IconName::FileText, true, false), "previewed");
-        let (_, editor, _) = editing(window, &shell, "README.md", At::Bytes(0..0), cx);
-        typed(window, &editor, "x", cx);
-        assert_eq!(face(cx), (IconName::FileText, false, true), "kept, and typed in");
+        assert_eq!(kinds, icons, "chat, terminal, page, desktop, device, launcher");
     }
 }

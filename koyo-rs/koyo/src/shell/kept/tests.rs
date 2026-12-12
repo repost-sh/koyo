@@ -8,7 +8,7 @@ use gpui_kit::{Entity, TestAppContext};
 
 use super::{Kept, KeptCheckout, KeptPane, KeptProject, KeptTree, SAVE_DELAY};
 use crate::blocking::in_test;
-use crate::model::{Edge, PaneKind, SplitAxis};
+use crate::model::{Edge, NewPane, SplitAxis};
 use crate::projects::read_worktrees;
 use crate::shell::Shell;
 use crate::test_support::{draw, iphone, open_page, repo, scratch, select, shell_with};
@@ -185,10 +185,10 @@ fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
                 0,
                 &[
                     KeptTree::Pane(KeptPane::NewChat),
-                    KeptTree::Pane(KeptPane::File {
-                        path: "/src/app-feature/README.md".into(),
+                    KeptTree::Pane(KeptPane::Viewer {
+                        path: "/src/app-feature/shot.png".into(),
                     }),
-                    KeptTree::Pane(KeptPane::Changes),
+                    KeptTree::Pane(KeptPane::Editor),
                 ],
             ),
         ],
@@ -204,13 +204,23 @@ fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
     assert_eq!(tabs[1]["axis"], "row");
     assert_eq!(tabs[1]["first"]["handle"], "term_01");
     assert_eq!(tabs[1]["second"]["thread"], "0001");
-    assert_eq!(json["checkouts"][1]["tabs"][0]["kind"], "newChat");
+    let feature_tabs = &json["checkouts"][1]["tabs"];
+    assert_eq!(feature_tabs[0]["kind"], "newChat");
+    assert_eq!(feature_tabs[1]["kind"], "viewer");
+    assert_eq!(feature_tabs[1]["path"], "/src/app-feature/shot.png");
+    assert_eq!(feature_tabs[2], serde_json::json!({ "kind": "editor" }));
 
-    let later =
-        r#"{"checkouts":[{"project":"/a","checkout":"/a","tabs":[{"kind":"canvas","board":7}]}]}"#;
-    std::fs::write(&path, later).unwrap();
+    let other = r#"{"checkouts":[{"project":"/a","checkout":"/a","tabs":[
+        {"kind":"file","path":"/a/README.md"},{"kind":"changes"},{"kind":"canvas","board":7}
+    ]}]}"#;
+    std::fs::write(&path, other).unwrap();
     let read = read_file(&path);
-    assert_eq!(read.checkouts[0].tabs, [KeptTree::Pane(KeptPane::Unknown)]);
+    let unknown = KeptTree::Pane(KeptPane::Unknown);
+    assert_eq!(
+        read.checkouts[0].tabs,
+        [unknown.clone(), unknown.clone(), unknown],
+        "a file's and the diffs' tabs of an older build, as a kind of a later one"
+    );
     assert_eq!(read.checkouts[0].shown, 0);
 
     std::fs::write(&path, "{ not json").unwrap();
@@ -230,7 +240,7 @@ fn the_file_follows_the_window_as_tabs_open_split_resize_and_close(cx: &mut Test
     select(&shell, &root, cx);
 
     let example = open_page(window, &shell, Some("https://example.com/"), cx);
-    shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));
+    shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     let docs = page("https://example.com/", "example.com");
     let new_chat = KeptTree::Pane(KeptPane::NewChat);
     assert_eq!(

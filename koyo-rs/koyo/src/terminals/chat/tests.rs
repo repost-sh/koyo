@@ -12,7 +12,7 @@ use koyo_term_control::{CliChat, Event, EventKind, Exit, Handle, Status, Termina
 use super::FirstMessage;
 use crate::chat::Attention;
 use crate::cli_chat;
-use crate::model::PaneKind;
+use crate::model::{NewPane, PaneKind};
 use crate::providers::KnownProvider;
 use crate::settings::{self, Harness};
 use crate::shell::Shell;
@@ -28,7 +28,7 @@ fn chatting(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<She
         let claude = KnownProvider::Claude;
         settings::update(cx, |settings| settings.chat_cli_mut(claude).runs_in = Harness::Cli);
     });
-    shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));
+    shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     cx.run_until_parked();
     let (chat, id) = shell.read_with(cx, |shell, _| {
         let pane = shell.workspace.tab_shown().unwrap().current();

@@ -1,10 +1,9 @@
 //! How a right-click opens a menu (`with_menu`), and the menus a right-click on the window's
 //! empty places opens (`docs/layout.md`, Right-click menus): the sidebar's, the top rail's, the
-//! tab area's, the address bar's and the Changes and Files buttons'. Each picks the layout's
-//! settings from where the person is, a choice applying at once as the Settings row does, and
-//! ends in Settings… (`with_settings`). The theme picker goes on the press that opens any of
-//! them, as every floating window does on a press in the window (`popup::listener`), so none
-//! closes it itself.
+//! tab area's and the address bar's. Each picks the layout's settings from where the person is,
+//! a choice applying at once as the Settings row does, and ends in Settings… (`with_settings`).
+//! The theme picker goes on the press that opens any of them, as every floating window does on
+//! a press in the window (`popup::listener`), so none closes it itself.
 
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{App, InteractiveElement, MouseButton, MouseDownEvent, Window};

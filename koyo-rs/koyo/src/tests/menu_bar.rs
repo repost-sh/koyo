@@ -1,6 +1,8 @@
 //! The menu bar adds no route for a key: an item shows only a key the window takes wherever the
 //! item is enabled (`crate::bar`, `docs/native-layer.md` 7). Each item's kind is read from the
-//! real keymap.
+//! real keymap. A page of the web's is offered a ⌘ or ⌃ key only after Koyo's bindings declined
+//! it; the Editor's workbench is offered every key before Koyo's bindings, which take what it
+//! hands back.
 
 use gpui_kit::{
     Action, AnyWindowHandle, App, AppContext as _, KeyBinding, KeyContext, Keystroke, MenuItem,

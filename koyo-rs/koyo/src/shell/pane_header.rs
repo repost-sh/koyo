@@ -1,9 +1,9 @@
 //! The header over each pane of a checkout's tab (`docs/layout.md`, Headers), alone in its tab or
 //! in a split: the pane's icon and title, then what its content adds (a chat's card controls, a
-//! terminal's standing, a page's toolbar, the diffs' layout, a device's buttons; a file's place
-//! in its title's stead), then its buttons: split right and split down, on a chat's or a
-//! terminal's the right panel's Changes and Files, in a split the one that takes the pane into a
-//! tab of its own, and close. A split's, dragged, moves the pane. A pinned or a loose page alone in
+//! terminal's standing, a page's toolbar, a device's buttons; a viewer's file's place in its
+//! title's stead), then its buttons: split right and split down, on a chat's or a terminal's
+//! Changes and Editor, which show the Editor beside it, on what changed or as it is, in a
+//! split the one that takes the pane into a tab of its own, and close. A split's, dragged, moves the pane. A pinned or a loose page alone in
 //! its tab has none: only its toolbar, while the address bar is in the page.
 
 use gpui_kit::assets::IconName;
@@ -14,13 +14,13 @@ use gpui_kit::{
     div, px,
 };
 
+use super::editor_tab;
 use super::elements::closes_pane;
 use super::splits::{Dragged, DraggedPane};
 use super::splitting::{SplitDown, SplitRight};
 use super::tab_face::Face;
 use super::{CloseTab, Shell};
-use crate::model::{Content, Edge, Editor, EditorFile, Pane};
-use crate::pane::unsaved_dot;
+use crate::model::{Content, Edge, Pane, ViewerFile};
 use crate::settings;
 use crate::theme::{Palette, header};
 
@@ -48,15 +48,11 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let (id, face) = (pane.id, Face::of(pane, cx));
+        let (id, face) = (pane.id, Face::of(pane));
         let moves = in_split && !self.workspace.apart_shown();
         let current = self.is_current(id);
         let title = header::title(face.icon(header::TITLE_ICON), face.label(), p);
-        let dirty = face.dirty;
-        let panels = matches!(
-            pane.content,
-            Content::Chat(_) | Content::CliChat(_) | Content::Terminal(_)
-        );
+        let editor = (editor_tab::opens_beside(pane)).then(|| self.editor_buttons(id, cx));
         let splits = self.workspace.checkout_shown().then(|| self.split_buttons(id, p, cx));
         header::bar(p)
             .id(("pane-header", id))
@@ -81,14 +77,14 @@ impl Shell {
                 None => header.child(title),
             })
             .children(splits.into_iter().flatten())
-            .when(panels, |header| header.children(self.panel_buttons(cx)))
+            .children(editor.flatten().into_iter().flatten())
             .when(moves, |header| header.child(self.own_tab_button(id, p, cx)))
-            .child(self.close_button(id, (dirty, current), p, cx))
+            .child(self.close_button(id, current, p, cx))
     }
 
     /// What `pane`'s content shows in its header: a chat's card controls, a terminal's
-    /// standing and buttons, a page's toolbar, the diffs' counts and layout, a device's
-    /// standing and buttons; or, in place of the title, where a file is.
+    /// standing and buttons, a page's toolbar, a device's standing and buttons; or, in place
+    /// of the title, where a viewer's file is.
     fn content_bar(&self, pane: &Pane, p: Palette, cx: &mut Context<Self>) -> Option<Bar> {
         let beside = |view: AnyView| Bar::Beside(view.into_any_element());
         match &pane.content {
@@ -98,12 +94,12 @@ impl Shell {
                 Some(Bar::Beside(bar.into_any_element()))
             }
             Content::Browser(browser) => browser.header().map(beside),
-            Content::Editor(Editor::Changes(Some(diffs))) => Some(beside(diffs.header())),
-            Content::Editor(Editor::File(EditorFile::Open(file))) => {
-                Some(Bar::Instead(file.read(cx).header().into_any_element()))
+            Content::Viewer(ViewerFile::Open(viewer)) => {
+                Some(Bar::Instead(viewer.read(cx).header().into_any_element()))
             }
             Content::Device(_) => pane.bar(cx).map(beside),
             Content::Editor(_)
+            | Content::Viewer(ViewerFile::Unopened(_))
             | Content::Terminal(None)
             | Content::CliChat(_)
             | Content::Desktop(_)
@@ -154,21 +150,16 @@ impl Shell {
         header::tip(button, "Open in a Tab of Its Own", None)
     }
 
-    /// The button that closes pane `id`, out of its split or with its tab, asking first about
-    /// unsaved edits; a dot in its × place while its file has them. On the pane the person is
-    /// in, it's what Close Tab does.
+    /// The button that closes pane `id`, out of its split or with its tab, asking first
+    /// whether its pages may go. On the pane the person is in, it's what Close Tab does.
     fn close_button(
         &self,
         id: u64,
-        (dirty, current): (bool, bool),
+        current: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let button = if dirty {
-            header::frame(("pane-close", id), false, p).child(unsaved_dot(p))
-        } else {
-            header::button(("pane-close", id), IconName::X, false, p)
-        };
+        let button = header::button(("pane-close", id), IconName::X, false, p);
         let button = closes_pane(button, "pane-close", id, cx);
         let key = current.then(|| -> Box<dyn Action> { Box::new(CloseTab) });
         header::tip(button, "Close", key)

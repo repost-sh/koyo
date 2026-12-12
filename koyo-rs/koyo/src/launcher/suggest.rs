@@ -1,8 +1,8 @@
 //! What the search engine suggests for what's typed in a browser launcher, as Firefox asks it
 //! (`docs/new-tab.md` 4.6): the engine the person picked, at its endpoint in Firefox's format
 //! (`browser/search.rs`), once typing pauses, given half a second, without cookies, and not for
-//! an address. Fetched with the system's `curl`, as the language servers are (koyo-lsp's
-//! `install.rs`), so the app links no TLS stack of its own for it.
+//! an address. Fetched with the system's `curl`, so the app links no TLS stack of its own for
+//! it.
 
 use std::io::Read as _;
 use std::process::{Child, Command, Stdio};

@@ -21,6 +21,7 @@ use koyo_accounts::{AccountsError, Env};
 use super::auto::Auto;
 use super::model::{Provider, Slot, View};
 use super::{Accounts, environment, reading};
+use crate::blocking;
 
 /// What the switcher is asked to do.
 pub enum Job {
@@ -220,19 +221,15 @@ impl Service {
             .or(source);
         let making = source.map(|source| {
             cx.spawn(async move |this, cx| {
-                let (env, overridden_by) = cx
-                    .background_executor()
-                    .spawn(async move {
-                        match source {
-                            #[cfg(test)]
-                            Source::Test(env) => (Ok(env), None),
-                            Source::Mac(store) => {
-                                let shell = environment::read();
-                                (Env::system(store, shell.vars), shell.overridden_by)
-                            }
-                        }
-                    })
-                    .await;
+                let reading = blocking::spawn(cx.background_executor(), move |may| match source {
+                    #[cfg(test)]
+                    Source::Test(env) => (Ok(env), None),
+                    Source::Mac(store) => {
+                        let shell = environment::read(may);
+                        (Env::system(store, shell.vars), shell.overridden_by)
+                    }
+                });
+                let (env, overridden_by) = reading.await;
                 this.update(cx, |accounts, cx| {
                     accounts.view.overridden_by = overridden_by;
                     match env {

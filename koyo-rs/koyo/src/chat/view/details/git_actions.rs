@@ -1,14 +1,14 @@
 //! The card's git: its branch's pull request, and what can be done next with what's changed. What's
 //! known of the branch is read off the main thread, as it asks the remote and GitHub, and goes old
-//! after a while. It's read as the card is drawn in a window seen, so a chat nobody's looking at
-//! asks nothing.
+//! after a while. It's read as the card is drawn, which it is in the sidebar of a window seen, so
+//! a chat nobody's looking at asks nothing.
 
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, InteractiveElement as _,
+    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
     Styled as _, Subscription, Task, Window, div, px,
 };
@@ -116,15 +116,12 @@ fn next(facts: &Facts) -> Option<Next> {
     }
 }
 
-/// Reads the branch, unless what's known of it is still good or nothing would show it: the card's
-/// down, or its window isn't seen. Each step runs on its own, so a read let go of takes none
-/// after the one it's on.
-pub(in super::super) fn keep_fresh(
-    view: &mut ChatView,
-    window: &Window,
-    cx: &mut Context<ChatView>,
-) {
-    if view.details.git.fresh.is_some() || !shown(view, cx) || !crate::sight::window_seen(window) {
+/// Reads the branch as the card is drawn, unless what's known of it is still good or nothing
+/// would show it: the card leaves its git out, or its window isn't seen. Each step runs on its
+/// own, so a read let go of takes none after the one it's on.
+pub(super) fn keep_fresh(view: &mut ChatView, window: &Window, cx: &mut Context<ChatView>) {
+    let shown = settings::get(cx).chat_details.shows(DetailsItem::Git);
+    if view.details.git.fresh.is_some() || !shown || !crate::sight::window_seen(window) {
         return;
     }
     let Some(git) = view
@@ -166,18 +163,11 @@ pub(in super::super) fn keep_fresh(
     }));
 }
 
-/// Whether the card is up and shows the branch's git.
-fn shown(view: &ChatView, cx: &App) -> bool {
-    view.details.is_up(cx) && settings::get(cx).chat_details.shows(DetailsItem::Git)
-}
-
-/// What's known of the branch is to be read again, by the next drawing: drawn now if the card
-/// shows it, and otherwise once the card's up.
+/// What's known of the branch is to be read again, the next time the card is drawn: now where a
+/// sidebar shows it, and otherwise once one does.
 pub(in crate::chat) fn went_old(view: &mut ChatView, cx: &mut Context<ChatView>) {
     view.details.git.fresh = None;
-    if shown(view, cx) {
-        cx.notify();
-    }
+    view.card.update(cx, |_, cx| cx.notify());
 }
 
 /// The window's active again: a person may have done something with the branch elsewhere.
@@ -337,7 +327,7 @@ fn pull_request_row(pull: &PullRequest, p: Palette) -> Stateful<Div> {
         .child(ellipsized(format!("#{} {}", pull.number, pull.title)).flex_1())
         .child(meta(word, color));
     clickable(line, "chat-details-pull-request", p)
-        .on_click(move |_, window, cx| crate::files::open_linked_page(&url, window, cx))
+        .on_click(move |_, window, cx| crate::chat::open_linked_page(&url, window, cx))
 }
 
 #[cfg(test)]

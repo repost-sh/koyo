@@ -13,6 +13,15 @@ fn requests_round_trip_as_frames_of_json() {
             },
             profile: "project-a".into(),
         },
+        AppRequest::Own {
+            pane: 7,
+            base: 0xFF1A_1A1A,
+            cookie: Some(OwnCookie {
+                url: "http://127.0.0.1:6274/".into(),
+                name: "code-server-session".into(),
+                value: "secret".into(),
+            }),
+        },
         AppRequest::Resize {
             pane: 7,
             viewport: Viewport {

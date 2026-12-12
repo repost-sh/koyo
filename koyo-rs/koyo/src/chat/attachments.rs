@@ -27,7 +27,7 @@ use koyo_agent::client;
 use koyo_agent::protocol::ids::MessageId;
 use koyo_agent::protocol::model::Attachment;
 
-use crate::files::{file_icon, file_name};
+use crate::shell::{file_icon, file_name};
 use crate::settings;
 use crate::shell::icon;
 use crate::theme::Palette;

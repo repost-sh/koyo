@@ -6,19 +6,21 @@
 
 use std::path::PathBuf;
 
-use super::{BranchUnit, Project, Tab, Workspace};
+use super::{BranchUnit, PaneKind, Project, Tab, Workspace};
 
 impl Workspace {
     /// Moves the tab at `from`, as `(project, branch, tab)`, to the checkout `to`, as
     /// `(project, branch)`, at `at` among its tabs, and shows it there. False when it's on that
-    /// checkout already, or either isn't there.
+    /// checkout already, either isn't there, or it holds its checkout's Editor, which shows that
+    /// checkout's folder and stays with it.
     pub fn move_tab_to_checkout(
         &mut self,
         (project, branch, tab): (usize, usize, usize),
         to: (usize, usize),
         at: usize,
     ) -> bool {
-        if (project, branch) == to {
+        let editor = |held: &Tab| held.any_pane(&|pane| pane.kind() == PaneKind::Editor);
+        if (project, branch) == to || self.tab((project, branch, tab)).is_some_and(editor) {
             return false;
         }
         self.settle(to, at, |workspace| {

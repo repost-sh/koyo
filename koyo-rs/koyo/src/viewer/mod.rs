@@ -1,5 +1,5 @@
-//! Files shown as what they are rather than as their text, in the same tab a file's text is:
-//! pictures, SVG drawings and PDF documents. Each is read and drawn on a thread of its own,
+//! Files shown as what they are rather than as their text, each in a tab of its own
+//! (`crate::files`): pictures, SVG drawings and PDF documents. Each is read and drawn on a thread of its own,
 //! at no more pixels than the screen shows: a picture decoded at the size it's shown, a
 //! drawing or a page drawn in tiles only where it's in sight, at the zoom it's shown at. A
 //! trackpad's pinch, or ⌘ and the wheel, zooms about the pointer; scrolling or dragging moves
@@ -56,8 +56,8 @@ impl Kind {
     }
 }
 
-/// What the file at `path` is shown as, by its extension: `None` for a file shown as text.
-/// SVG is text too, which its tab shows on asking.
+/// What the file at `path` is shown as, by its extension: `None` for a file the Editor shows.
+/// SVG is text too, which the Editor shows on asking.
 pub fn kind(path: &Path) -> Option<Kind> {
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
     Some(match extension.as_str() {
@@ -70,7 +70,7 @@ pub fn kind(path: &Path) -> Option<Kind> {
     })
 }
 
-/// Whether the file at `path`, shown as what it is, is text too, which its tab shows on
+/// Whether the file at `path`, shown as what it is, is text too, which the Editor shows on
 /// asking: an SVG's source, though not a gzipped one's.
 pub fn has_text(path: &Path) -> bool {
     (path.extension()).is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))

@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use super::{act, chat, drag, drag_onto, drawn, let_go_on, listed, sidebar_shell, take_up};
 use crate::shell::spaces::{NewSpace, NextSpace, PreviousSpace};
-use crate::files::tests::dialog;
+use crate::test_support::dialog;
 use crate::launcher::{Launcher, NewTab};
 use crate::settings::{self, LoosePages};
 use crate::shell::{CloseTab, CopyToWorktree, PinnedMenu, ReopenClosedTab};

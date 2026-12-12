@@ -13,10 +13,11 @@ use gpui_kit::{
 };
 
 use super::Shell;
-use super::entering::{Over, hears_the_pointer};
+use super::entering::hears_the_pointer;
 use super::reorder::TabHand;
 use super::tab_face::Face;
 use crate::model::{Edge, Pane, SPLIT_MIN, Split, SplitAxis, Tab};
+use crate::settings;
 use crate::theme::card::{away, island};
 use crate::theme::{self, Palette};
 
@@ -203,8 +204,8 @@ impl Shell {
     ) -> AnyElement {
         let id = pane.id;
         let alone_apart = self.workspace.apart_shown() && !in_split;
-        let here = !alone_apart && self.is_in(Over::Pane(id));
-        let dimmed = !alone_apart && !here;
+        let here = !alone_apart && self.is_current(id);
+        let dimmed = !alone_apart && !here && settings::get(cx).fade_inactive_tabs;
         island(p)
             .debug_selector(move || format!("pane-{id}"))
             .when(here, |island| island.border_color(p.focus_line))
@@ -212,7 +213,7 @@ impl Shell {
             .flex()
             .flex_col()
             .children(crate::chat_backdrop::behind(pane, cx))
-            .child(hears_the_pointer(Over::Pane(id), cx))
+            .child(hears_the_pointer(id, cx))
             .map(|part| {
                 if alone_apart {
                     part.children(self.page_bar(pane, p, cx))

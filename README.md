@@ -42,7 +42,7 @@ Koyo updates itself. A released Koyo looks for a newer release at launch and eve
 | Chats | Claude in a tab, working in the branch's checkout, through Anthropic's Agent SDK. A running turn outlives the window. | [Chat](docs/chat.md) |
 | Browser | Chromium pages as tabs, with profiles, extensions, DevTools, downloads, and H.264 and AAC. | [Browser](docs/browser.md) |
 | Responsive mode | A page at a phone's or a tablet's size, with touch and the device's user agent. | [Responsive](docs/responsive.md) |
-| Files and changes | An editor with language servers, a markdown preview, and the branch's diff. | [Layout](docs/layout.md) |
+| Files and changes | VS Code's workbench in a tab of each branch, where files open and the branch's changes show in its Source Control; pictures and PDFs in tabs of their own. | [Layout](docs/layout.md) |
 | Agent desktop | A macOS desktop of the agent's own, where it opens and uses apps while the person keeps working. | [Agent desktop](docs/agent-desktop.md) |
 | Devices | iPhone and iPad simulators, and devices on a cable, live in a tab. | [Devices](docs/devices.md) |
 | Claude accounts | Several Claude Code logins, with each one's usage, switched by hand or at a threshold. | [Claude accounts](docs/claude-accounts.md) |

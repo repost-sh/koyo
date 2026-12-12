@@ -1,7 +1,7 @@
 //! A page's life in the host: opened once the host runs and the pane has a size, in the
 //! profile its project is on; opened again once clearing the browsing data, or its project put
 //! on another profile, has closed it; asked to leave as the person closes it, and gone; and the
-//! requests that go to it meanwhile.
+//! requests that go to it meanwhile. The Editor's workbench opens its own way (`workbench.rs`).
 
 use futures::channel::oneshot;
 use gpui_kit::{App, Context};
@@ -113,9 +113,15 @@ impl BrowserView {
                     dock: page.devtools_side(cx),
                 }
             }
+            Kind::Editor(_) => {
+                let Some(request) = self.open_workbench(viewport, cx) else {
+                    return;
+                };
+                request
+            }
         };
         let page = matches!(request, AppRequest::Open { .. });
-        if page && !self.session.is_empty() {
+        if self.browses() && !self.session.is_empty() {
             let session = self.session.clone();
             self.send(AppRequest::BringBack { pane: self.pane, session }, cx);
         }

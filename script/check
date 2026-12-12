@@ -6,6 +6,9 @@ cd "$(dirname "$0")/.."
 script/lint
 # koyo-agent's tests run the compiled host, on its fake provider.
 script/agent-host
+# The editor's extension is bundled and its themes made from the palette, into the server
+# Koyo runs: a build that fails fails the check.
+script/editor-server
 # The browser engine's tests run the engine packaged from the host just built.
 script/browser-engine
 # Tests keep their settings in the checkout, away from the app's own.

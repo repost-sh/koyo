@@ -106,9 +106,9 @@ fn tab_row_of(
         };
         let close = ("sidebar-tab-close", branch_index * 100 + tab_index);
         let mark = says.map(|sign| at_end(sign.in_column(), "sidebar-tab"));
-        let hidden = !face.dirty && (!active || mark.is_some());
+        let hidden = !active || mark.is_some();
         let shown = !hidden || mark.is_some();
-        let close = tab_close_button(close, at, (face.dirty, ROW_GLYPH), p, cx);
+        let close = tab_close_button(close, at, ROW_GLYPH, p, cx);
         let close = row_sized(close).when(hidden, |close| shown_on_hover(close, "sidebar-tab"));
         let icon = look.badge(face.icon(TAB_ICON)).debug_selector(move || {
             format!("tab-icon-{project_index}-{branch_index}-{tab_index}")
@@ -135,8 +135,8 @@ fn split_halves(faces: &[Face], look: Look, cx: &mut Context<Shell>) -> Div {
             let hairline = div().w(px(1.)).h(px(16.)).flex_shrink_0().bg(p.text.opacity(0.2));
             parts.push(hairline.into_any_element());
         }
-        let close = pane_close_button("pane-chip-close", face.id, (face.dirty, ROW_GLYPH), p, cx);
-        let close = row_sized(close).when(!face.dirty, |close| shown_on_hover(close, "pane-half"));
+        let close = pane_close_button("pane-chip-close", face.id, ROW_GLYPH, p, cx);
+        let close = shown_on_hover(row_sized(close), "pane-half");
         let title = div()
             .id(("pane-half-title", face.id))
             .flex()
@@ -150,7 +150,7 @@ fn split_halves(faces: &[Face], look: Look, cx: &mut Context<Shell>) -> Div {
             .items_center()
             .gap(px(10.))
             .child(look.badge(face.icon(TAB_ICON)))
-            .child(title_with_end(title, close, face.dirty, "pane-half"));
+            .child(title_with_end(title, close, false, "pane-half"));
         parts.push(half.into_any_element());
     }
     div()
@@ -189,8 +189,7 @@ pub(super) fn end_place() -> Div {
 
 /// `sign` at the end of a row of `group`, in the place of what shows there under the pointer, a
 /// tab's × or a project's New worktree button, which it leaves to that while the pointer's on
-/// the row. A file's dot for unsaved edits never meets it there: only a chat or a terminal has
-/// something to say.
+/// the row. Only a chat or a terminal has something to say.
 pub(super) fn at_end(sign: Div, group: &'static str) -> Div {
     div()
         .absolute()

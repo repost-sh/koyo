@@ -9,7 +9,7 @@ use koyo_term_control::{Status, TermDir};
 use crate::budget::{Built, built_after, built_again, frame_of, ratchet, within};
 use crate::shell::Shell;
 use crate::test_support::{
-    draw, open_changes, repo, scratch, select, shell_on, shell_with, status_event, terminal_record,
+    draw, repo, scratch, select, shell_on, shell_with, status_event, terminal_record,
 };
 
 /// A terminal tab shown on the checkout at `root`, the daemon having listed its terminal: its
@@ -40,14 +40,9 @@ pub(crate) fn no_daemon(shell: &Entity<Shell>, cx: &mut TestAppContext) {
     shell.update(cx, |shell, _| shell.terminals.client = Some(client));
 }
 
-/// A frame of a terminal's output leaves the shell alone, beside the open right panel too: the
-/// panel's edge is drawn in the panel, after the terminal (`theme/card.rs`), rather than among
-/// the window's overlays, which GPUI could reach only by drawing the shell again around the
-/// terminal (gpui-fast's `splice_layout`).
+/// A frame of a terminal's output leaves the shell alone.
 #[gpui_kit::test]
-fn a_frame_of_a_terminals_output_leaves_the_shell_alone_beside_the_right_panel_too(
-    cx: &mut TestAppContext,
-) {
+fn a_frame_of_a_terminals_output_leaves_the_shell_alone(cx: &mut TestAppContext) {
     let (window, shell, root) = shell_on("budget-terminal", cx);
     let view = terminal_shown(window, &shell, &root, cx);
 
@@ -58,14 +53,6 @@ fn a_frame_of_a_terminals_output_leaves_the_shell_alone_beside_the_right_panel_t
     };
     let built = built_again(window, cx, frame_of(&view));
     within(built, budget, "a frame of a terminal's output");
-
-    open_changes(window, &shell, cx);
-    let built = built_again(window, cx, frame_of(&view));
-    within(
-        built,
-        budget,
-        "a frame of a terminal's output beside the right panel",
-    );
 }
 
 /// What the daemon says of a terminal's status renders the shell while the shell shows it: on

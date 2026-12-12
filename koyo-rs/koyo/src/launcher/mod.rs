@@ -1,8 +1,8 @@
 //! The new-tab launcher: ⌘T, or a tab strip's +, opens a New Tab pane on the branch the person
 //! is in, and a branch with no tab shows one; what's picked in it takes its place. Wherever the
 //! person is in no branch it floats over the window instead. Under its field, a tile for each
-//! kind of tab it opens, a browser tab, a chat, a terminal, the agent desktop, a device, or a new
-//! worktree, is lit for the one Enter opens; Tab and ⇧Tab go through them, and a click opens one.
+//! kind of tab it opens, a browser tab, a chat, a terminal, the worktree's Editor, the agent
+//! desktop, a device, or a new worktree, is lit for the one Enter opens; Tab and ⇧Tab go through them, and a click opens one.
 //! What's typed is an address or a search, a message for a new chat, which opens where the field
 //! says and ← and → change (`chat_in`), or a command for a new terminal; with nothing typed,
 //! Enter opens an empty tab of the kind. Under the tiles, what the history holds for it,
@@ -29,16 +29,18 @@ mod view;
 #[cfg(feature = "visual-check")]
 pub mod visual;
 
+use std::sync::Arc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    App, Context, Div, Entity, InteractiveElement as _, KeyBinding, Window, actions,
+    App, Context, Div, Entity, Image, InteractiveElement as _, KeyBinding, Window, actions,
 };
 
 pub use self::pane::Panes;
 #[cfg(test)]
 pub use self::view::Launcher;
 use crate::browser::BrowserView;
-use crate::model::{Front, PaneKind};
+use crate::model::{Front, NewPane, PaneKind};
 use crate::shell::Shell;
 
 actions!(
@@ -86,6 +88,8 @@ pub enum Kind {
     Browser,
     Chat,
     Terminal,
+    /// The worktree's Editor: its one tab, shown, or a new one.
+    Editor,
     /// The agent desktop's tab: the one there is, shown, or a new one.
     Desktop,
     /// A device's tab, opened as the picker (`docs/devices.md` 8).
@@ -96,10 +100,11 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 6] = [
+    pub const ALL: [Kind; 7] = [
         Kind::Browser,
         Kind::Chat,
         Kind::Terminal,
+        Kind::Editor,
         Kind::Desktop,
         Kind::Device,
         Kind::Worktree,
@@ -116,6 +121,7 @@ impl Kind {
             Kind::Browser => "Browser",
             Kind::Chat => "Chat",
             Kind::Terminal => "Terminal",
+            Kind::Editor => "Editor",
             Kind::Desktop => "Desktop",
             Kind::Device => "Device",
             Kind::Worktree => "Worktree",
@@ -123,7 +129,22 @@ impl Kind {
     }
 
     pub fn icon(self) -> IconName {
-        self.pane().map_or(IconName::GitBranchPlus, PaneKind::icon)
+        match (self, self.pane()) {
+            (Kind::Editor, _) => PaneKind::Editor.icon(),
+            (_, Some(pane)) => pane.kind().icon(),
+            (_, None) => IconName::GitBranchPlus,
+        }
+    }
+
+    /// What it shows in place of its icon, if anything: the Editor's mark.
+    pub fn mark(self) -> Option<Arc<Image>> {
+        (self == Kind::Editor).then(crate::browser::editor::mark)
+    }
+
+    /// Whether it opens as it is, whatever's typed: the Editor, the agent desktop, a device's
+    /// picker.
+    pub fn opens_as_it_is(self) -> bool {
+        matches!(self, Kind::Editor | Kind::Desktop | Kind::Device)
     }
 
     /// What the field says with nothing in it.
@@ -132,21 +153,23 @@ impl Kind {
             Kind::Browser => "Search or enter address",
             Kind::Chat => "Ask a new chat…",
             Kind::Terminal => "Run a command in a new terminal…",
+            Kind::Editor => "Open the worktree's Editor",
             Kind::Desktop => "Open the agent desktop",
             Kind::Device => "Open an iPhone or iPad simulator",
             Kind::Worktree => "Name a new worktree…",
         }
     }
 
-    /// The kind of pane it opens; a worktree opens none.
-    pub fn pane(self) -> Option<PaneKind> {
+    /// The kind of new pane it opens; the Editor, which a worktree has one of, and a worktree
+    /// open none.
+    pub fn pane(self) -> Option<NewPane> {
         match self {
-            Kind::Browser => Some(PaneKind::Browser),
-            Kind::Chat => Some(PaneKind::Chat),
-            Kind::Terminal => Some(PaneKind::Terminal),
-            Kind::Desktop => Some(PaneKind::Desktop),
-            Kind::Device => Some(PaneKind::Device),
-            Kind::Worktree => None,
+            Kind::Browser => Some(NewPane::Browser),
+            Kind::Chat => Some(NewPane::Chat),
+            Kind::Terminal => Some(NewPane::Terminal),
+            Kind::Desktop => Some(NewPane::Desktop),
+            Kind::Device => Some(NewPane::Device),
+            Kind::Editor | Kind::Worktree => None,
         }
     }
 }
@@ -203,7 +226,7 @@ impl Shell {
         } else if let Some(pane) = self.launcher_entered() {
             self.enter_launcher((pane, crate::keyboard::Intent::NewTab), window, cx);
         } else {
-            self.new_tab(PaneKind::Launcher, cx);
+            self.new_tab(NewPane::Launcher, cx);
         }
     }
 
@@ -211,7 +234,8 @@ impl Shell {
     /// launcher pane the person is in, whose field takes an address; the page shown, whose
     /// address it changes (`Shell::shown_page`); or, with no tab shown at all, a new page, as a
     /// browser's address bar always takes an address. With a tab shown that has no page, a
-    /// chat's, a terminal's or a file's, there's no address to change, and it acts on nothing.
+    /// chat's, a terminal's, the Editor's or a picture's, there's no address to change, and it
+    /// acts on nothing.
     pub(crate) fn address_target(&self) -> Option<AddressTarget> {
         if matches!(self.workspace.front(), Some(Front::Settings(_))) {
             return None;

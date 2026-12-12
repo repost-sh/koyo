@@ -1,5 +1,5 @@
 //! Bringing a settings file written by an older build to what the app has now: keys it no
-//! longer has are dropped, and keys it names otherwise are moved.
+//! longer has are dropped, and the values of a few are read as what they meant.
 
 use serde_json::{Map, Value};
 
@@ -12,11 +12,10 @@ const OLD_CHAT_SIZES: [f64; 7] = [13., 14., 15., 16., 18., 20., 22.];
 /// holds a look for each project.
 const EACH: &str = "*";
 
-/// Settings a file may hold that the app no longer has, each where it was and why it went:
-/// where a list is on the way, in each of its entries, and in each value of a map at [`EACH`].
-/// A key that changes what it means goes here under its old name; one that only changes its
-/// name goes in [`RENAMED`].
-const RETIRED: [(&[&str], &str); 19] = [
+/// Settings a file may hold that the app no longer has, each where it was: where a list is on
+/// the way, in each of its entries, and in each value of a map at [`EACH`]. A key that changes
+/// what it means goes here under its old name.
+const RETIRED: [(&[&str], &str); 33] = [
     (&[], "files_width"),
     (&[], "files_panel_width"),
     (&[], "changes_width"),
@@ -36,33 +35,42 @@ const RETIRED: [(&[&str], &str); 19] = [
     (&["project_looks", EACH], "name"),
     (&["project_looks", EACH], "icon"),
     (&["project_looks", EACH], "collapsed"),
-];
-
-/// Settings a file may hold under a name the app no longer uses for them, each where it is,
-/// with its old name and its new one. A key whose meaning stays goes here.
-const RENAMED: [(&[&str], &str, &str); 2] = [
-    (&["language_servers"], "vtsls", "typescript"),
-    (&["language_servers"], "basedpyright", "pyrefly"),
+    (&[], "files_tree_width"),
+    (&[], "preview_files"),
+    (&[], "save_scope"),
+    (&[], "markdown_opens_as"),
+    (&[], "inlay_hints"),
+    (&[], "semantic_colouring"),
+    (&[], "most_language_servers"),
+    (&[], "stop_idle_language_servers"),
+    (&[], "language_servers"),
+    (&["chat_backdrop", "surfaces"], "diff"),
+    (&[], "changes_files_width"),
+    (&["chat_backdrop", "surfaces"], "explorer"),
+    (&["chat_details"], "height"),
+    (&["chat_details"], "editor"),
 ];
 
 /// Brings settings read from a file to what the app has now: retired keys are dropped, so
-/// what they meant isn't taken for what a key of the same name means later, and renamed
-/// keys are moved to their new name, unless the file has that one already.
+/// what they meant isn't taken for what a key of the same name means later.
 pub(super) fn migrate(value: &mut Value) {
     for (within, key) in RETIRED {
         for object in objects_within(value, within) {
             object.remove(key);
         }
     }
-    for (within, old, new) in RENAMED {
-        for object in objects_within(value, within) {
-            if let Some(moved) = object.remove(old) {
-                object.entry(new).or_insert(moved);
-            }
-        }
-    }
     chat_work(value);
     chat_size(value);
+    chat_details(value);
+}
+
+/// A chat's details no longer open its checkout in another app's editor, Koyo having its own:
+/// where a person had turned that part off, it's no part to turn off.
+fn chat_details(value: &mut Value) {
+    let hidden = value.get_mut("chat_details").and_then(|details| details.get_mut("hidden"));
+    if let Some(hidden) = hidden.and_then(Value::as_array_mut) {
+        hidden.retain(|part| part.as_str() != Some("OpenIn"));
+    }
 }
 
 /// A chat's text sizes came down a notch: what was picked of the old ones is the size at the same

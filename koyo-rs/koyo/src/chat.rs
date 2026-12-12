@@ -12,6 +12,7 @@ mod composer;
 mod connection;
 mod drafts;
 mod host;
+pub(crate) mod links;
 mod marks;
 mod message;
 mod notify;
@@ -65,6 +66,7 @@ pub use composer::{
 };
 pub use activity::Activity;
 pub use cli::main as cli_chat_main;
+pub use links::{OpenLinkedPage, open_linked_page};
 #[cfg(test)]
 pub use activity::Attention;
 pub use sign::Sign;

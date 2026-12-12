@@ -20,10 +20,7 @@ mod worktree;
 
 use std::path::{Path, PathBuf};
 
-pub use changes::{
-    Change, ChangedWords, Checkout, Content, Discarding, FileDiff, Hunk, Lines, Status,
-    changed_words,
-};
+pub use changes::{Change, ChangedWords, Checkout, LineCounts, Status, changed_words};
 use command::Git;
 pub use command::{GitError, Result};
 pub use create::{NewWorktree, Start, slugify};

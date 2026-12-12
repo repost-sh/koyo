@@ -1,5 +1,5 @@
 //! The tab switcher in real windows (`docs/tab-switcher.md`): the real shell off screen on this
-//! repository's own checkout with a new chat's tab and three files', each drawn so its picture
+//! repository's own checkout with a new chat's tab and three new tabs', each drawn so its picture
 //! is taken, ⌃⇥ as typed, and what macOS says of the panel's window as ⌃ is held and let go:
 //! unseen until ⌃ has been held, never with the keyboard, with no edge of its own. The panel
 //! and its cards, each with its tab's picture, are saved in `.artifacts/qa/switcher/`, with the
@@ -23,20 +23,15 @@ use objc2::runtime::AnyObject;
 use objc2_app_kit::{NSWindow, NSWindowStyleMask};
 
 use super::HOLD;
-use crate::files::Place;
-use crate::model::PaneKind;
+use crate::model::NewPane;
 use crate::popup::{self, Kind};
 use crate::shell::pictures;
 use crate::visual::{self, Drawn, Result};
 
 /// Where the picture goes, relative to the checkout.
 const OUT: &str = ".artifacts/qa/switcher";
-/// The files shown in turn, each in a tab of its own: the last is the tab shown.
-const FILES: [&str; 3] = [
-    "koyo-rs/koyo/src/shell.rs",
-    "koyo-rs/koyo/src/popup.rs",
-    "koyo-rs/koyo/src/main.rs",
-];
+/// How many new tabs are opened in turn, each its launcher: the last is the tab shown.
+const NEW_TABS: usize = 3;
 /// Just short of how long ⌃ is held before the panel shows.
 const NOT_YET: Duration = Duration::from_millis(10);
 /// How many frames are timed with a picture taken, and how many without.
@@ -55,18 +50,12 @@ fn check() -> Result<Vec<String>> {
     let mut drawn = Drawn::open_on_checkout(OUT, &[])?;
     let mut lines = Vec::new();
     let shell = drawn.shell.clone();
-    (drawn.cx).update(|cx| shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx)));
+    (drawn.cx).update(|cx| shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx)));
     drawn.pause()?;
     lines.push(chat_picture(&mut drawn)?);
-    for file in FILES {
+    for _ in 0..NEW_TABS {
         let shell = drawn.shell.clone();
-        (drawn.cx)
-            .update_window(drawn.window, |_, window, cx| {
-                shell.update(cx, |shell, cx| {
-                    shell.view_file(Place::file(file), window, cx);
-                });
-            })
-            .map_err(|error| error.to_string())?;
+        (drawn.cx).update(|cx| shell.update(cx, |shell, cx| shell.new_tab(NewPane::Launcher, cx)));
         drawn.pause()?;
         taken(&mut drawn)?;
     }
@@ -206,8 +195,7 @@ fn cost(drawn: &mut Drawn) -> Result<String> {
 
 /// The tabs as the switcher lists them: the latest first.
 fn titles() -> Vec<String> {
-    (FILES.iter().rev())
-        .filter_map(|file| file.rsplit('/').next())
+    (std::iter::repeat_n("New Tab", NEW_TABS))
         .chain(["New chat"])
         .map(String::from)
         .collect()

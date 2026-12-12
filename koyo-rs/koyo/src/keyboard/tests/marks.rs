@@ -3,7 +3,7 @@
 use gpui_kit::TestAppContext;
 
 use crate::marks::find;
-use crate::model::PaneKind;
+use crate::model::NewPane;
 use crate::test_support::{draw, open_page, repo, select, shell_with};
 
 /// The harness finds a page and a chat's composer by name once they're drawn.
@@ -20,7 +20,7 @@ fn a_page_and_the_composer_are_found_where_they_were_drawn(cx: &mut TestAppConte
     let (drawn_in, bounds) = find(&format!("page-{page_id}")).unwrap();
     assert_eq!(drawn_in, window.window_id().as_u64());
     assert!(bounds.size.width.as_f32() > 0., "{bounds:?}");
-    shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));
+    shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     draw(window, cx);
     assert!(find("chat-composer").is_some());
 }

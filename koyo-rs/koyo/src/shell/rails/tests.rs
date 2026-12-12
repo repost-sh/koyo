@@ -105,35 +105,6 @@ fn the_rails_move_to_compact_mode_rather_than_jump(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
-fn the_status_bar_is_out_only_with_the_sidebar_out_and_servers_to_show(cx: &mut TestAppContext) {
-    let (window, shell) = shell_with(&[], cx);
-    cx.update(|cx| cx.set_reduce_motion(true));
-    shell.update(cx, |shell, cx| {
-        shell.rails.servers = true;
-        cx.notify();
-    });
-    draw(window, cx);
-    let status = px(WINDOW.1 - theme::STATUS_BAR_HEIGHT);
-    assert_eq!(card(window, cx).bottom(), status, "out, with servers");
-
-    press(window, "cmd-b", cx);
-    draw(window, cx);
-    assert_eq!(card(window, cx), compact(Tabs::TopRail), "compact, with servers");
-
-    press(window, "cmd-b", cx);
-    shell.update(cx, |shell, cx| {
-        shell.rails.servers = false;
-        cx.notify();
-    });
-    draw(window, cx);
-    assert_eq!(
-        card(window, cx).bottom(),
-        compact(Tabs::TopRail).bottom(),
-        "out, with none"
-    );
-}
-
 #[test]
 fn the_traffic_lights_are_gone_once_the_top_rail_is_too_thin_to_hold_them() {
     let holds = theme::TRAFFIC_LIGHTS_TOP + theme::TRAFFIC_LIGHT_SIZE;

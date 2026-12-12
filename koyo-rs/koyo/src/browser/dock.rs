@@ -376,7 +376,7 @@ impl Render for BrowserView {
         self.make_devtools(window, cx);
         let page = self.page_element(window, cx);
         let column = input::steer(div().size_full().flex().flex_col(), cx);
-        if self.fills_screen() || self.is_inspector() {
+        if self.fills_screen() || !self.browses() {
             return column.child(div().flex_1().min_h_0().w_full().child(page));
         }
         let device = super::responsive::bar::device_bar(self, window, cx);

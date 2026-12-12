@@ -1,7 +1,7 @@
-//! The backdrop behind a chat (`docs/chat-backdrop.md`), and behind files, diffs, terminals, the
-//! explorers and devices: the part of the screen's wallpaper the pane covers, dithered in its own
-//! colours, faint, and fading out towards the bottom, as Monodrive's Dither effect looks
-//! (github.com/donnes/monodrive, MIT).
+//! The backdrop behind a chat (`docs/chat-backdrop.md`), and behind files, terminals and devices:
+//! the part of the screen's wallpaper the pane covers, dithered in its own colours, faint, and
+//! fading out towards the bottom, as Monodrive's Dither effect looks (github.com/donnes/monodrive,
+//! MIT).
 
 mod astc;
 mod dynamic;
@@ -23,7 +23,7 @@ pub use astc::Blocks;
 pub use screens::{look_again, memory};
 pub use watch::init;
 
-use crate::model::{Content, Editor, Pane};
+use crate::model::{Content, Pane};
 use crate::settings::{self, Surface};
 
 /// The backdrop behind `surface`, filling its parent, which must be `relative`; none while it's
@@ -36,14 +36,14 @@ pub fn backdrop(surface: Surface, id: impl Into<ElementId>, cx: &App) -> Option<
         .then(|| element::Picture { settings, id }.into_any_element())
 }
 
-/// The backdrop behind what `pane` shows; none behind a page, whose view covers it.
+/// The backdrop behind what `pane` shows; none behind a page or the Editor, whose view covers
+/// it.
 pub fn behind(pane: &Pane, cx: &App) -> Option<AnyElement> {
     let surface = match &pane.content {
-        Content::Browser(_) | Content::Launcher => return None,
+        Content::Browser(_) | Content::Editor(_) | Content::Launcher => return None,
         Content::Chat(_) => Surface::Chat,
         Content::Terminal(_) | Content::CliChat(_) => Surface::Terminal,
-        Content::Editor(Editor::Changes(_)) => Surface::Diff,
-        Content::Editor(Editor::Untitled | Editor::File(_)) => Surface::Files,
+        Content::Viewer(_) => Surface::Files,
         Content::Desktop(_) | Content::Device(_) => Surface::Devices,
     };
     backdrop(surface, ElementId::NamedInteger("chat-backdrop".into(), pane.id), cx)

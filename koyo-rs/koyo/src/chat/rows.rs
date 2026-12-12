@@ -30,7 +30,7 @@ use super::thread::ChatThread;
 use super::timeline::{OpenPicture, Timeline};
 use super::work;
 use super::{asks, attachments, subagents};
-use crate::files::FileLinks;
+use super::links::FileLinks;
 use crate::pane::tab_button;
 use crate::settings::{ChatWidth, Shows, Verbosity};
 use crate::shell::{ellipsized, icon};
@@ -285,7 +285,7 @@ impl Drawing {
     pub(super) fn opens_links(
         &self,
     ) -> impl Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static {
-        crate::files::chat_opens_links(PathBuf::from(&*self.cwd))
+        super::links::chat_opens_links(PathBuf::from(&*self.cwd))
     }
 
     fn answer(&self, id: &ItemId, text: &Entity<TextViewState>, meta: Option<String>) -> Div {
@@ -336,11 +336,11 @@ impl Drawing {
     }
 }
 
-/// `text` drawn as what a chat says is: its links to files read as the tree names them, and open
+/// `text` drawn as what a chat says is: its links to files read as the palettes name them, and open
 /// in a tab on a click, a link to a page in a browser tab beside the chat's.
 pub(super) fn markdown(text: TextView, cwd: &Path) -> TextView {
     text.plugin(FileLinks::new(cwd.to_owned()))
-        .on_link_click(crate::files::chat_opens_links(cwd.to_owned()))
+        .on_link_click(super::links::chat_opens_links(cwd.to_owned()))
 }
 
 /// The room over the row at `index`: the first's, or a prompt's over its bubble.

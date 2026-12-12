@@ -144,7 +144,7 @@ impl Workspace {
 mod tests {
     use koyo_git::{Head, Worktree};
 
-    use crate::model::{Content, Edge, Pane, PaneKind, Tab, Workspace};
+    use crate::model::{Content, Edge, Pane, NewPane, Tab, Workspace};
 
     /// One project with its main checkout, which has one chat tab, shown.
     fn workspace() -> Workspace {
@@ -156,7 +156,7 @@ mod tests {
         };
         workspace.set_worktrees(0, vec![main], &[]);
         workspace.select_worktree(0, "/src/app".as_ref());
-        workspace.new_tab(PaneKind::Chat);
+        workspace.new_tab(NewPane::Chat);
         workspace
     }
 

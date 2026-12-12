@@ -13,11 +13,10 @@ use koyo_agent::protocol::model::{
 };
 use koyo_agent::words::{compacted, failed};
 
+use super::output::counts;
 use super::rows::Drawing;
 use super::view::ChatViewEvent;
-use crate::changes::counts;
-use crate::files::relative;
-use crate::shell::{ellipsized, icon};
+use crate::shell::{ellipsized, icon, relative};
 
 impl Drawing {
     pub(super) fn compaction(&self, item: &Item) -> AnyElement {

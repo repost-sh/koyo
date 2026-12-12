@@ -172,7 +172,7 @@ fn tile(
     let lifted = hand.holding() == Some(key);
     let held = DraggedPin {
         key,
-        face: Face::of(page, cx),
+        face: Face::of(page),
         hand: hand.clone(),
         grab: Point::default(),
     };

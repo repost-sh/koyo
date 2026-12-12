@@ -177,6 +177,8 @@ pub struct Keyboards {
     inactive: bool,
     /// The pages an agent holds, which take none of the person's keys.
     watched: HashSet<PaneId>,
+    /// The pages that are offered every key before Koyo's bindings (`keys::First::Hearing`).
+    first: HashSet<PaneId>,
 }
 
 impl Keyboards {
@@ -188,6 +190,17 @@ impl Keyboards {
     /// What the person put the keyboard in, in `window`, if it's known.
     pub fn surface(&self, window: WindowKey) -> Option<Surface> {
         Some(self.windows.get(&window)?.surface)
+    }
+
+    /// The page in `pane` is offered every key before Koyo's bindings, for as long as it's
+    /// open.
+    pub fn hears_first(&mut self, pane: PaneId) {
+        self.first.insert(pane);
+    }
+
+    /// Whether the keyboard in `window` is in a page that is offered every key first.
+    pub fn in_one_that_hears_first(&self, window: WindowKey) -> bool {
+        matches!(self.surface(window), Some(Surface::Page(pane)) if self.first.contains(&pane))
     }
 
     /// Runs `with` on `window`'s keyboard, and says how its holder changed, if it did.
@@ -263,6 +276,7 @@ impl Keyboards {
     /// kept.
     pub fn page_closed(&mut self, pane: PaneId) -> Vec<Change> {
         self.watched.remove(&pane);
+        self.first.remove(&pane);
         for held in self.windows.values_mut() {
             held.tabs.retain(|_, surface| *surface != Surface::Page(pane));
         }

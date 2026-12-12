@@ -1,9 +1,9 @@
 # Shell
 
-The shell is Koyo's one window. Across its top is the rail: the pinned and unpinned pages and
-the selected worktree's tabs. On its left is the sidebar: the address bar, the projects with
-their worktrees, and the spaces. With the tabs set to the sidebar (`tabs`), the rail is gone and
-the pinned tiles, unpinned pages and each worktree's tabs are in the sidebar. The rest of the
+The shell is Koyo's one window. On its left is the sidebar: the address bar, the pinned tiles and
+unpinned pages, the projects with their worktrees and each worktree's tabs, and the spaces. With
+the tabs set to the top rail (`tabs`), a rail across the top holds the pinned and unpinned pages
+and the selected worktree's tabs, and the sidebar keeps the rest. The rest of the
 window shows the selected tab, which may be split into panes. The person opens tabs from the
 launcher (⌘T) or the rail and sidebar, moves between them with ⌥↑/⌥↓ and the tab switcher (⌃⇥),
 and closes them with ⌘W.
@@ -13,14 +13,23 @@ and closes them with ⌘W.
 - `shell-status`: the window reports what it shows (project, worktree, tab, on screen).
 - `shell-project-add`: a folder is added as a project and listed in the sidebar.
 - `shell-tab-open`: a tab of each kind opens in a worktree (`terminal`, `browser`, `editor`,
-  `changes`, `chat`).
+  `chat`); `editor` gives the worktree's one Editor tab, and a picture opened there gets a tab of
+  its own.
 - `shell-tab-select`: a tab is selected by the sidebar, ⌥↑/⌥↓ or app control.
-- `shell-tab-close`: ⌘W closes the shown tab. ⌘⇧T reopens it.
+- `shell-tab-close`: ⌘W closes the shown tab. ⌘⇧T reopens it. In the Editor, its workbench is
+  offered ⌘W first and closes what's in front in it.
 - `shell-split`: a pane splits to an edge, and focus moves between panes.
 - `shell-layout`: tabs on the rail ⇄ the sidebar, the address bar in the sidebar ⇄ the page, the
-  sidebar toggled with ⌘B, the right panel with ⌘⌥B, the bottom panel with ⌘J.
+  sidebar toggled with ⌘B, the bottom panel with ⌘J.
 - `shell-switcher`: ⌃⇥ shows the switcher with a picture of each tab. Releasing ⌃ picks one.
-- `shell-launcher`: ⌘T opens the launcher. Tab and ⇧Tab change its kind (chat, page, file…).
+- `shell-launcher`: ⌘T opens the launcher. Tab and ⇧Tab change its kind (chat, page, terminal,
+  Editor…); its Editor shows the worktree's one Editor tab.
+- `shell-editor`: ⌘⇧E, View › Editor and the launcher's Editor show the worktree's one Editor
+  with the keyboard; a chat's or a terminal's Changes button, View › Changes and the chat
+  information's changes row show the worktree's changes in its Source Control. Asked for in a
+  chat or a terminal (its header's Editor and Changes buttons, a file link in it, ⌘⇧E), the
+  Editor is at that pane's right in its tab, brought there if it was elsewhere; asked for
+  anywhere else it's in a tab of its own.
 - `shell-kept`: tabs and panes come back after a relaunch (`window.json`).
 
 ## How to get to it (user POV)
@@ -28,11 +37,11 @@ and closes them with ⌘W.
 - The rail's and the sidebar's rows and tabs (projects, worktrees, pages), their `+` buttons
   and the new-tab button.
 - ⌘T for the launcher, ⌘W, ⌘⇧T, ⌥↑/⌥↓ between tabs, ⌥←/⌥→ between projects, ⌃⇥ / ⌃⇧⇥ for
-  the switcher, ⌘B, ⌘⌥B, ⌘J, ⌘N (new worktree).
+  the switcher, ⌘B, ⌘J, ⌘N (new worktree), ⌘⇧E (the Editor).
 - The menu bar's View and Window menus. These are native menus, and they would show on the
   owner's desktop: don't open them.
 - App control: `app_status`, `project_add`, `project_list`, `tab_open`, `tab_list`,
-  `tab_select`, `tab_close`, `pane_split`, `pane_focus`, `layout_set`.
+  `tab_select`, `tab_close`, `pane_split`, `pane_focus`, `layout_set`, `changes_open`.
 
 ## Driving it with koyo-verify
 
@@ -52,9 +61,9 @@ Preconditions: the baseline. `$B app tab_list '{}'` lists no tab yet.
   leaves `tab_list`. `$B probe 'key 17 t cmd shift' 'wait 500'` brings it back.
 - **Split.** `$B app pane_split '{"pane":<pane>,"edge":"right","kind":"terminal","command":["/bin/zsh","-f"]}'`.
   A shot shows two panes. `$B app pane_focus '{"pane":<new pane>}'` moves the focus.
-- **Layout.** Write `tabs` in the settings file with `jq` (`.tabs = "Sidebar"`, as in
-  [settings.md](./settings.md), `settings-file`): within 2 s the shot shows no rail, the pinned
-  tiles and each worktree's tabs in the sidebar. `.address_bar = "Page"` moves the address into
+- **Layout.** Write `tabs` in the settings file with `jq` (`.tabs = "TopRail"`, as in
+  [settings.md](./settings.md), `settings-file`): within 2 s the shot shows the rail, with the
+  pinned and unpinned pages and the selected worktree's tabs on it. `.address_bar = "Page"` moves the address into
   each page's toolbar. `$B app layout_set '{"sidebar":false}'` hides the sidebar, as ⌘B does
   (`$B probe 'key 11 b cmd'`). A fresh start with the choice already made is
   `$B prepare --tabs Sidebar --address-bar Page`.

@@ -1,13 +1,12 @@
 //! One checkout's files, kept in step with the disk off the main thread: each folder's
-//! listing, which entries git ignores, and what was written, for every panel that shows the
-//! checkout. The checkout is scanned once and watched once however many consumers subscribe,
-//! and nothing here knows about GPUI.
+//! listing, which entries git ignores, and what was written, for everything in the app that
+//! follows the checkout. The checkout is scanned once and watched once however many consumers
+//! subscribe, and nothing here knows about GPUI.
 //!
-//! Folders git ignores (`node_modules`, `target`) are listed as entries but not read until a
-//! consumer asks, and writes inside them are dropped where the platform reports them, so an
-//! `npm install` or a `cargo build` wakes nobody.
+//! Folders git ignores (`node_modules`, `target`) are listed as entries but never read, and
+//! writes inside them are dropped where the platform reports them, so an `npm install` or a
+//! `cargo build` wakes nobody.
 //!
-//! `Rows` turns the listings into the rows a file tree draws, through the folders it opens;
 //! `Finder` searches the files git doesn't ignore by fuzzy path, as Go to File does.
 
 mod entry;
@@ -18,7 +17,6 @@ mod ignores;
 mod paths;
 mod places;
 mod read;
-mod rows;
 mod scan;
 mod shared;
 mod tree;
@@ -34,7 +32,6 @@ pub use files::Folder;
 pub use finder::{Finder, Found, MOST_FOUND, Query, Results, matched_bytes};
 pub use ignores::Excludes;
 pub use paths::Written;
-pub use rows::{Listings, Reveal, Row, Rows};
 pub use shared::Stats;
 
 use crate::shared::Shared;
@@ -128,12 +125,6 @@ impl Project {
             inbox: self.shared.subscribe(feed),
             project: self.clone(),
         }
-    }
-
-    /// Reads the ignored folder `dir`, one level of it: its own subfolders are listed, and
-    /// read when they're asked for in turn. It's kept listed from then on.
-    pub fn load(&self, dir: &str) {
-        self.shared.load(dir.into());
     }
 
     /// The listing of `dir`, if it's been read.

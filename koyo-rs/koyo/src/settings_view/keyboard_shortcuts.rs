@@ -8,7 +8,7 @@ use crate::chat::{
     AllowRequest, AllowRequestForChat, DenyRequest, ImplementPlan, OpenModelMenu, OpenParent,
     RecallPrompt, SkipQuestion, StopTurn, ToggleDetails, TogglePlan,
 };
-use crate::files::Save;
+use crate::editor::ShowEditor;
 use crate::go_to_file::GoToFile;
 use crate::launcher::NewTab;
 use crate::navigation::{CloseSettings, GoBack, GoForward, OpenSettings};
@@ -16,9 +16,7 @@ use crate::projects::NewWorktree;
 use crate::shell::spaces::{
     NextProject, NextSpace, NextTab, PreviousProject, PreviousSpace, PreviousTab,
 };
-use crate::shell::{
-    CloseTab, ReopenClosedTab, SwitchTab, ToggleBottomPanel, ToggleRightPanel, ToggleSidebar,
-};
+use crate::shell::{CloseTab, ReopenClosedTab, SwitchTab, ToggleBottomPanel, ToggleSidebar};
 use crate::theme::{self, CycleTheme};
 
 /// A command as the page names it, and the action it runs.
@@ -39,7 +37,6 @@ const SECTIONS: &[(&str, &[Command])] = &[
         "Window",
         &[
             ("Toggle sidebar", &ToggleSidebar),
-            ("Toggle right panel", &ToggleRightPanel),
             ("Toggle bottom panel", &ToggleBottomPanel),
             ("Cycle theme", &CycleTheme),
         ],
@@ -90,7 +87,13 @@ const SECTIONS: &[(&str, &[Command])] = &[
             ),
         ],
     ),
-    ("Files", &[("Go to file", &GoToFile), ("Save", &Save)]),
+    (
+        "Files",
+        &[
+            ("Go to file", &GoToFile),
+            ("Show the Editor", &ShowEditor),
+        ],
+    ),
 ];
 
 pub fn sections(cx: &App) -> Vec<SettingsSection> {

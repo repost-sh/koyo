@@ -19,7 +19,7 @@ use koyo_agent::protocol::methods::{
 
 use super::Chats;
 use super::composer::ChatComposer;
-use crate::files::file_name;
+use crate::shell::file_name;
 use crate::modal::{self, Button, SMALL_LINE, Tone, small_line};
 use crate::theme;
 

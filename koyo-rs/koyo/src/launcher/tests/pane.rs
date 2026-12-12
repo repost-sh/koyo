@@ -5,7 +5,7 @@
 use gpui_kit::TestAppContext;
 
 use super::{Kind, kind, launch, shell};
-use crate::files::tests::tabs;
+use crate::test_support::tabs;
 use crate::test_support::{click, close_shown, launcher_in, open_page, press};
 
 #[gpui_kit::test]

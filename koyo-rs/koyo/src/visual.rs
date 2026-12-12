@@ -30,6 +30,7 @@ use crate::shell::Shell;
 use crate::theme::UseLightTheme;
 
 mod host;
+mod timer;
 
 pub use host::stop_host;
 
@@ -257,7 +258,7 @@ impl Drawn {
     ) -> Result<()> {
         self.draw()?;
         let project = self.cx.read(|cx| {
-            let checkout = self.shell.read(cx).right_panel.checkout();
+            let checkout = self.shell.read(cx).checkouts.selected();
             checkout.and_then(|checkout| checkout.read(cx).project().cloned())
         });
         let updates = project
@@ -275,8 +276,7 @@ impl Drawn {
     }
 
     /// Draws until `done`, for up to `patience`, looking again each time the scheduler has
-    /// something to run: what other threads hand it, a language server's answers say, wakes
-    /// it.
+    /// something to run: what other threads hand it, a daemon's answers say, wakes it.
     pub fn until(
         &mut self,
         patience: Duration,
@@ -381,75 +381,20 @@ impl Drawn {
             .map_err(|error| error.to_string())
     }
 
-    /// Holds `key` down for `held` at 120 frames a second, the app's repeater driving it,
-    /// then lets it up: how many steps it took, as `count` counts them, how many it took in a
-    /// frame at most, and what each frame cost, the steps it took included.
-    pub fn hold(
-        &mut self,
-        what: &str,
-        key: &'static str,
-        held: Duration,
-        mut count: impl FnMut(&mut Drawn) -> Result<usize>,
-    ) -> Result<String> {
-        let keystroke = Keystroke::parse(key).map_err(|error| error.to_string())?;
-        let window = self.window;
-        self.draw()?;
-        let first = count(self)?;
-        (self.cx)
-            .update_window(window, |_, window, cx| {
-                window.dispatch_keystroke(keystroke.clone(), cx);
-                window.draw(cx).clear(cx);
-            })
-            .map_err(|error| error.to_string())?;
-        let frame = Duration::from_secs(1) / 120;
-        let (mut took, mut fastest, mut last) = (Vec::new(), 0, count(self)?);
-        for _ in 0..held.as_millis() / frame.as_millis().max(1) {
-            self.cx.advance_clock(frame);
-            let started = Instant::now();
-            (self.cx)
-                .update_window(window, |_, window, cx| {
-                    window.simulate_next_frame(cx);
-                    window.draw(cx).clear(cx);
-                })
-                .map_err(|error| error.to_string())?;
-            took.push(started.elapsed());
-            self.cx.run_until_parked();
-            let now = count(self)?;
-            fastest = fastest.max(now.abs_diff(last));
-            last = now;
-        }
-        (self.cx)
-            .update_window(window, |_, window, cx| {
-                window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
-            })
-            .map_err(|error| error.to_string())?;
-        took.sort();
-        let at = |share: f64| took[((took.len() - 1) as f64 * share).round() as usize];
-        let ms = |duration: Duration| duration.as_secs_f64() * 1000.;
-        Ok(format!(
-            "{what}: {key} held {:.1} s moved {} steps, at most {fastest} a frame; a frame {:.2} ms p50, {:.2} p95, {:.2} max",
-            held.as_secs_f64(),
-            last.abs_diff(first),
-            ms(at(0.5)),
-            ms(at(0.95)),
-            ms(at(1.)),
-        ))
-    }
-
     /// Blocks on `future` until it's done or [`PARK`] has passed, running the background work
     /// meanwhile. The deadline is a timer thread's, not `block_with_timeout`'s: the test
     /// scheduler takes its locks for that in the opposite order to a thread handing it work,
     /// and the two deadlock.
     fn park(&self, future: impl Future<Output = ()>) {
         let _: Option<()> =
-            (self.cx.foreground_executor()).block_on(koyo_lsp::within(PARK, future));
+            (self.cx.foreground_executor()).block_on(timer::within(PARK, future));
     }
 
     /// Waits `long` by the clock, running the background work meanwhile: for what nothing
     /// wakes the scheduler about, the GPU having drawn what it was given.
     pub fn rest(&self, long: Duration) {
         let never = std::future::pending::<()>();
-        let _: Option<()> = (self.cx.foreground_executor()).block_on(koyo_lsp::within(long, never));
+        let _: Option<()> = (self.cx.foreground_executor()).block_on(timer::within(long, never));
     }
 }
 

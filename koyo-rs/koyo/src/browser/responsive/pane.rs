@@ -402,7 +402,7 @@ impl BrowserView {
         mode: Option<Responsive>,
         cx: &mut Context<Self>,
     ) {
-        if self.is_inspector() {
+        if !self.browses() {
             return;
         }
         if mode.is_none() {
@@ -425,7 +425,7 @@ impl BrowserView {
     /// Tells the page's session what the mode emulates that it doesn't yet. The app sends
     /// these itself, under no agent's lease.
     fn emulate(&mut self, cx: &mut Context<Self>) {
-        if self.is_inspector() || !self.opened_now(cx) {
+        if !self.browses() || !self.opened_now(cx) {
             return;
         }
         let major = self.browsers.read(cx).chromium_major().unwrap_or_default();

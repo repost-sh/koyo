@@ -155,6 +155,8 @@ mod tests {
     /// The island beside the sidebar is a rounded card of its own, every corner of it, the left
     /// ones where it meets the sidebar and the rail among them: nothing squares or clips one, and
     /// the hairline goes all the way round it, the brighter one as the person is in its pane.
+    /// Right of it, a gutter away, a chat's details are on a card as round, the theme's hairline
+    /// round it: the person is never in it.
     #[gpui_kit::test]
     fn the_island_beside_the_sidebar_is_rounded_at_every_corner(cx: &mut TestAppContext) {
         let (window, _) = shell_on_chat("island-beside-the-sidebar", cx);
@@ -162,10 +164,17 @@ mod tests {
             cx.update(|cx| settings::update(cx, |settings| settings.tabs = tabs));
             draw(window, cx);
             let visual = &mut VisualTestContext::from_window(window, cx);
-            let at = visual.debug_bounds("shell-card").unwrap();
-            let island = card_over(at, true, visual, &format!("{tabs:?}, the island"));
+            let beside = visual.debug_bounds("shell-card").unwrap();
+            let details = visual.debug_bounds("chat-details-sidebar").unwrap();
+            assert_eq!(details.right(), beside.right(), "{tabs:?}");
+            let pane = Bounds::from_corners(
+                beside.origin,
+                point(details.left() - px(theme::GUTTER), beside.bottom()),
+            );
+            let island = card_over(pane, true, visual, &format!("{tabs:?}, the island"));
             let shown = island.content_mask.bounds.intersect(&island.bounds);
             assert_eq!(shown, island.bounds, "{tabs:?}");
+            card_over(details, false, visual, &format!("{tabs:?}, the chat's details"));
         }
     }
 }

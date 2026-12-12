@@ -58,7 +58,7 @@ fn pinned_extensions(view: &BrowserView, p: Palette, cx: &mut Context<BrowserVie
     use gpui_kit::component::tooltip::Tooltip;
 
     use super::extensions::icon;
-    if view.is_inspector() {
+    if !view.browses() {
         return Vec::new();
     }
     let shown = view.extensions(true, cx);
@@ -119,13 +119,14 @@ impl BrowserView {
 
 /// The toolbar, in the pane's header: history, reload, the address and the inspector, lit while
 /// the shell shows the `DevTools`. None while the address bar is in the sidebar, the page fills
-/// the screen, or the pane is `DevTools` of their own.
+/// the screen, or the pane isn't a page the person browses: `DevTools` of their own, or the
+/// Editor's workbench.
 pub(super) fn toolbar(
     view: &mut BrowserView,
     window: &mut Window,
     cx: &mut Context<BrowserView>,
 ) -> AnyElement {
-    if settings::get(cx).address_in_sidebar() || view.fills_screen() || view.is_inspector() {
+    if settings::get(cx).address_in_sidebar() || view.fills_screen() || !view.browses() {
         return Empty.into_any_element();
     }
     let p = theme::palette(cx);
@@ -285,7 +286,35 @@ pub(super) fn watched(view: &BrowserView) -> Option<AnyElement> {
 }
 
 /// What a notice's button does.
-type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+pub(super) type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// A notice's button: its id, what it says, and what it does.
+pub(super) type Action = (&'static str, &'static str, OnClick);
+
+/// What's said where a page can't be shown, with a button under it when there's something to
+/// do about it.
+pub(super) fn notice(p: Palette, message: String, action: Option<Action>) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap_3()
+        .child(
+            div()
+                .max_w(px(420.))
+                .text_center()
+                .text_sm()
+                .text_color(p.muted)
+                .child(message),
+        )
+        .children(action.map(|(id, label, on_click)| {
+            held::button(id, label, (p.raised, p.hover))
+                .text_sm()
+                .text_color(p.text)
+                .on_click(on_click)
+        }))
+}
 
 /// What covers the page when it can't be shown: the engine failed or is starting, or the
 /// page stopped.
@@ -308,31 +337,13 @@ pub(super) fn overlay(
         }
         _ => return None,
     };
+    let action = action.map(|(label, on_click)| ("browser-notice-action", label, on_click));
     Some(
-        div()
+        notice(p, message, action)
             .absolute()
             .inset_0()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_3()
             .bg(p.floating())
             .occlude()
-            .child(
-                div()
-                    .max_w(px(420.))
-                    .text_center()
-                    .text_sm()
-                    .text_color(p.muted)
-                    .child(message),
-            )
-            .children(action.map(|(label, on_click)| {
-                held::button("browser-notice-action", label, (p.raised, p.hover))
-                    .text_sm()
-                    .text_color(p.text)
-                    .on_click(on_click)
-            }))
             .into_any_element(),
     )
 }

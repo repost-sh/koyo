@@ -15,7 +15,7 @@ use gpui_kit::{
 use koyo_git::{Repo, Worktree};
 
 use crate::browser::BrowserView;
-use crate::model::{PaneKind, Spot};
+use crate::model::{NewPane, Spot};
 use crate::settings;
 use crate::shell::Shell;
 use crate::{delete_worktree, modal, new_worktree};
@@ -433,13 +433,13 @@ impl Shell {
             return;
         };
         if self.workspace.select_worktree(project, path) {
-            self.new_tab(PaneKind::Chat, cx);
+            self.new_tab(NewPane::Chat, cx);
         }
     }
 
     /// Takes the project out of the sidebar, as the person asks, once they may leave its pages.
     fn ask_to_remove_project(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        let pages = self.pages_of_projects(std::slice::from_ref(&path));
+        let pages = self.pages_of_projects(std::slice::from_ref(&path), cx);
         self.ask_pages_then(pages, move |shell, cx| shell.remove_project(&path, cx), cx);
     }
 
@@ -454,7 +454,7 @@ impl Shell {
     ) {
         let unit = self.workspace.unit_at(&path);
         let here = |spot| matches!(spot, Spot::Checkout(project, branch, _) if unit == Some((project, branch)));
-        let pages = self.pages_of(here);
+        let pages = self.pages_of(here, cx);
         let over = window.window_handle();
         let ask = move |_: &mut Self, cx: &mut Context<Self>| {
             delete_worktree::open(cx.weak_entity(), project, path, over, cx);
@@ -468,15 +468,15 @@ impl Shell {
         let Some(space) = settings.space_index(space).map(|at| &settings.spaces[at]) else {
             return Vec::new();
         };
-        let mut pages = self.pages_of_projects(&space.projects);
-        pages.extend(self.pages_of(|spot| spot == Spot::Loose(space.id)));
+        let mut pages = self.pages_of_projects(&space.projects, cx);
+        pages.extend(self.pages_of(|spot| spot == Spot::Loose(space.id), cx));
         pages
     }
 
-    /// The pages of `projects`' checkouts.
-    pub(crate) fn pages_of_projects(&self, projects: &[PathBuf]) -> Vec<WeakEntity<BrowserView>> {
-        let at: Vec<usize> = projects.iter().filter_map(|path| self.workspace.project_index(path)).collect();
-        self.pages_of(|spot| matches!(spot, Spot::Checkout(project, ..) if at.contains(&project)))
+    /// The pages of the checkouts of the projects `of`.
+    pub(crate) fn pages_of_projects(&self, of: &[PathBuf], cx: &App) -> Vec<WeakEntity<BrowserView>> {
+        let at: Vec<usize> = of.iter().filter_map(|path| self.workspace.project_index(path)).collect();
+        self.pages_of(|spot| matches!(spot, Spot::Checkout(project, ..) if at.contains(&project)), cx)
     }
 
     /// Takes the project out of the sidebar. Its files and worktrees stay as they are.

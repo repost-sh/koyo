@@ -8,7 +8,7 @@ use koyo_app_control::ops::shared::{
 use koyo_git::Head;
 
 use super::select::{self, TabAt};
-use crate::model::{BranchUnit, Content, Editor, EditorFile, Pane, SplitAxis, Tab};
+use crate::model::{BranchUnit, Content, Pane, SplitAxis, Tab};
 use crate::shell::Shell;
 
 /// Project `at` as `project_list` lists it.
@@ -59,8 +59,8 @@ pub(crate) fn worktree_at(
 }
 
 /// Pane `pane`, the one with the keyboard when `focused`: what it is, and what it shows, a
-/// page's address, a file's path whether it's open or waits for its tab to be shown and
-/// whether it has unsaved edits once open, a terminal's handle.
+/// page's address, a viewer's file whether it's open or waits for its tab to be shown, a
+/// terminal's handle. What the Editor shows is the workbench's own, and isn't said.
 pub(crate) fn pane(shell: &Shell, pane: &Pane, focused: bool, cx: &App) -> PaneInfo {
     let of = |kind| PaneInfo {
         pane: pane.id,
@@ -68,7 +68,6 @@ pub(crate) fn pane(shell: &Shell, pane: &Pane, focused: bool, cx: &App) -> PaneI
         title: pane.title.to_string(),
         url: None,
         file: None,
-        unsaved: None,
         terminal: None,
         focused,
     };
@@ -86,16 +85,11 @@ pub(crate) fn pane(shell: &Shell, pane: &Pane, focused: bool, cx: &App) -> PaneI
             url: browser.address().map(str::to_owned),
             ..of(PaneKind::Browser)
         },
-        Content::Editor(Editor::Untitled) => of(PaneKind::Editor),
-        Content::Editor(Editor::File(file)) => PaneInfo {
+        Content::Editor(_) => of(PaneKind::Editor),
+        Content::Viewer(file) => PaneInfo {
             file: Some(file.path(cx).display().to_string()),
-            unsaved: match file {
-                EditorFile::Open(file) => Some(file.read(cx).is_dirty()),
-                EditorFile::Unopened(_) => None,
-            },
-            ..of(PaneKind::Editor)
+            ..of(PaneKind::Viewer)
         },
-        Content::Editor(Editor::Changes(_)) => of(PaneKind::Changes),
         Content::Desktop(_) => of(PaneKind::Desktop),
         Content::Device(_) => of(PaneKind::Device),
         Content::Launcher => of(PaneKind::Launcher),

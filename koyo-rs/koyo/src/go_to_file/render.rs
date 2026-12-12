@@ -14,10 +14,9 @@ use gpui_kit::{
 use koyo_project::Results;
 
 use super::view::GoToFile;
-use crate::files::{file_icon, file_row};
-use crate::list::{self, styled};
+use crate::list::{self, PageDown, PageUp, SelectNext, SelectPrevious, styled};
 use crate::modal;
-use crate::right_panel::{PageDown, PageUp, SelectNext, SelectPrevious, note};
+use crate::shell::{file_icon, file_row};
 use crate::theme::{self, Palette};
 
 /// A file found, as its row draws it: its icon, its name and its folder, each with the
@@ -60,6 +59,18 @@ impl Row {
         let folder = styled(&self.folder, &self.folder_matched, p.accent);
         file_row(id, selected, self.icon, name, folder, p)
     }
+}
+
+/// What the palette says in place of its rows: no file matched, or why there's none yet.
+fn note(p: Palette) -> Div {
+    div()
+        .flex_1()
+        .flex()
+        .items_center()
+        .justify_center()
+        .px_4()
+        .text_sm()
+        .text_color(p.muted)
 }
 
 impl Render for GoToFile {

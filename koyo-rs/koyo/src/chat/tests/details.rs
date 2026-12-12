@@ -1,4 +1,5 @@
-//! The details card's git, with real git against a remote of its own.
+//! The details card's git, with real git against a remote of its own, and its changes row,
+//! which shows them in the worktree's Editor.
 
 use std::path::Path;
 use std::process::Command;
@@ -6,10 +7,13 @@ use std::process::Command;
 use gpui_kit::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
 
 use super::super::view::details::{commit_files, went_old};
-use super::drawing::{card_up, shown_chat, shows};
+use super::drawing::{card_up, settled, shell_with_chat, shown_chat, shows};
+use crate::editor::Show;
 use crate::modal;
 use crate::popup::{self, Kind};
-use crate::test_support::{click, draw, git, in_front, on_screen, scratch, write};
+use crate::test_support::{
+    click, draw, editors_asked, git, in_front, on_screen, scratch, tabs, write,
+};
 
 fn subject(folder: &Path) -> String {
     let log = Command::new("git")
@@ -41,7 +45,7 @@ fn the_card_commits_what_changed_and_publishes_it(cx: &mut TestAppContext) {
     ] {
         git(&folder, &["config", setting, value]);
     }
-    card_up(window, &view, cx);
+    card_up(window, cx);
     view.update(cx, went_old);
     draw(window, cx);
     assert!(shows("publish", window, cx), "it's never been pushed");
@@ -91,7 +95,7 @@ fn the_card_reads_the_branch_while_its_window_is_seen(cx: &mut TestAppContext) {
     let (window, view, _) = shown_chat("chat-details-seen", cx);
     in_front(window, true, cx);
     let folder = view.read_with(cx, |view, _| view.details_folder()).unwrap();
-    card_up(window, &view, cx);
+    card_up(window, cx);
     view.update(cx, went_old);
     draw(window, cx);
     assert!(
@@ -131,11 +135,25 @@ fn the_card_reads_the_branch_while_its_window_is_seen(cx: &mut TestAppContext) {
 /// button keeps the press from the header's drag, not from the menu.
 #[gpui_kit::test]
 fn the_cards_ellipsis_in_the_header_opens_what_the_card_shows(cx: &mut TestAppContext) {
-    let (window, view, _) = shown_chat("chat-details-choose", cx);
-    card_up(window, &view, cx);
+    let (window, _, _) = shown_chat("chat-details-choose", cx);
+    card_up(window, cx);
     draw(window, cx);
     click(window, "chat-details-choose", cx);
     cx.run_until_parked();
     let opened = cx.read(|cx| popup::opened_from(Kind::Menu, cx));
     assert_eq!(opened, Some("chat-details-items".into()), "the menu is up");
+}
+
+/// The card's changes row asks the worktree's Editor to show what changed, in its Source
+/// Control: the Editor is beside the chat the person is in, made the first time.
+#[gpui_kit::test]
+fn the_cards_changes_row_shows_the_changes_in_the_editor(cx: &mut TestAppContext) {
+    let (window, shell, _, _) = shell_with_chat("chat-details-changes", settled("0001"), cx);
+    card_up(window, cx);
+    draw(window, cx);
+    click(window, "chat-details-changes", cx);
+    cx.run_until_parked();
+    draw(window, cx);
+    assert_eq!(tabs(&shell, cx).last().map(String::as_str), Some("[A chat|Editor]"));
+    assert_eq!(editors_asked(&shell, cx), [[Show::Changes]]);
 }

@@ -1,16 +1,14 @@
 //! Tabs as the tab operations change them: opened of each kind, listed, selected, moved,
-//! closed (not over unsaved edits unless they're discarded) and reopened; and the window's
-//! panels and settings pages.
+//! closed and reopened; and the window's panels and settings pages.
 
 use gpui_kit::TestAppContext;
-use koyo_app_control::{ErrorCode, Scope};
+use koyo_app_control::ErrorCode;
 use serde_json::{Value, json};
 
-use super::{allow, call, controlled, external, op, read_shell, send, taken, terminal};
+use super::{call, controlled, read_shell, terminal};
 use crate::browser::profiles::By;
-use crate::files::At;
-use crate::files::tests::support::{editing, typed};
-use crate::model::{Browser, Content, Pane, PaneKind};
+use crate::editor::{At, Place, Show};
+use crate::model::{Browser, Content, NewPane, Pane, PaneKind};
 use crate::providers::KnownProvider;
 use crate::settings::{self, Harness};
 use crate::test_support::{draw, repo, select, terminals_listed};
@@ -59,8 +57,22 @@ fn tabs_open_select_move_close_and_reopen(cx: &mut TestAppContext) {
         "opened unselected, it isn't shown"
     );
     let panes = &listed["worktrees"][0]["tabs"];
-    assert_eq!(panes[1]["panes"][0]["file"], json!(root.join("src/lib.rs")));
-    assert_eq!(panes[1]["panes"][0]["unsaved"], json!(false));
+    assert_eq!(panes[1]["panes"][0]["kind"], json!("editor"));
+    let asked = read_shell(&rig, cx, |shell, cx| {
+        let id = editor["pane"].as_u64()?;
+        let (found, _) = shell.workspace.find_pane(|pane| pane.id == id)?;
+        let tab = shell.workspace.tab(found)?;
+        let opened = tab.panes().into_iter().find(|pane| pane.id == id)?;
+        Some(opened.editor()?.read(cx).asked().to_vec())
+    });
+    let place = Place {
+        path: root.join("src/lib.rs"),
+        at: Some(At {
+            line: 1,
+            column: Some(5),
+        }),
+    };
+    assert_eq!(asked, Some(vec![Show::File(place)]), "the Editor shows the file");
     assert_eq!(panes[2]["panes"][0]["url"], json!("https://example.com/"));
     assert_eq!(panes[0]["layout"], json!({ "pane": chat["pane"] }));
     let shown = call(&agent, "tab_select", json!({ "index": 0 }), cx).unwrap();
@@ -76,7 +88,7 @@ fn tabs_open_select_move_close_and_reopen(cx: &mut TestAppContext) {
     let listed = call(&agent, "tab_list", json!({}), cx).unwrap();
     assert_eq!(shown_tabs(&listed), ["editor", "browser", "[chat]"]);
     let closed = call(&agent, "tab_close", json!({ "pane": chat["pane"] }), cx).unwrap();
-    assert_eq!(closed, json!({ "closed": true, "discarded": [] }));
+    assert_eq!(closed, json!({ "closed": true }));
     let reopened = call(&agent, "tab_reopen", json!({}), cx).unwrap();
     assert_eq!(
         (reopened["pane"].clone(), reopened["tab"].clone()),
@@ -89,27 +101,26 @@ fn tabs_open_select_move_close_and_reopen(cx: &mut TestAppContext) {
 }
 
 /// Each kind of pane as `tab_list` lists it: what it is, and what it shows: a page's address, a
-/// file's path whether it's open or waits for its tab to be shown, a terminal's handle, and the
-/// diffs' pane as the changes.
+/// viewer's file whether it's open or waits for its tab to be shown, a terminal's handle; of
+/// the Editor, nothing but that it's the Editor.
 #[gpui_kit::test]
 fn tab_list_says_what_each_kind_of_pane_shows(cx: &mut TestAppContext) {
     let root = repo(
         "control-tabs-kinds",
-        &[("README.md", "hi\n"), ("notes.md", "notes\n")],
+        &[("README.md", "hi\n"), ("shot.png", "not drawn\n")],
     );
     let rig = controlled("control-tabs-kinds", &[&root], cx);
     select(&rig.shell, &root, cx);
-    let waiting = Pane::of_path(root.join("notes.md"));
+    let waiting = Pane::of_unopened_viewer(root.join("shot.png"));
     rig.shell.update(cx, |shell, _| {
         shell.workspace.push_tab(crate::model::Tab::Single(waiting));
-        shell.workspace.new_tab(PaneKind::Chat);
+        shell.workspace.new_tab(NewPane::Chat);
     });
     terminals_listed(&rig.shell, &root, &[("term_kinds", "zsh")], cx);
     let agent = terminal("term_1");
     let opened = [
         json!({ "kind": "browser", "url": "https://example.com/" }),
         json!({ "kind": "editor", "file": "README.md" }),
-        json!({ "kind": "changes" }),
         json!({ "kind": "desktop" }),
         json!({ "kind": "device" }),
     ];
@@ -120,18 +131,17 @@ fn tab_list_says_what_each_kind_of_pane_shows(cx: &mut TestAppContext) {
     let mut said: Vec<Value> = (listed["worktrees"][0]["tabs"].as_array().unwrap().iter())
         .map(|tab| {
             let pane = &tab["panes"][0];
-            let shows = ["kind", "url", "file", "unsaved", "terminal"];
+            let shows = ["kind", "url", "file", "terminal"];
             Value::Object(shows.iter().map(|key| ((*key).to_owned(), pane[key].clone())).collect())
         })
         .collect();
-    let pane = |kind: &str| json!({ "kind": kind, "url": null, "file": null, "unsaved": null, "terminal": null });
+    let pane = |kind: &str| json!({ "kind": kind, "url": null, "file": null, "terminal": null });
     let mut expected = vec![
-        json!({ "kind": "editor", "url": null, "file": root.join("notes.md"), "unsaved": null, "terminal": null }),
+        json!({ "kind": "viewer", "url": null, "file": root.join("shot.png"), "terminal": null }),
         pane("chat"),
-        json!({ "kind": "terminal", "url": null, "file": null, "unsaved": null, "terminal": "term_kinds" }),
-        json!({ "kind": "browser", "url": "https://example.com/", "file": null, "unsaved": null, "terminal": null }),
-        json!({ "kind": "editor", "url": null, "file": root.join("README.md"), "unsaved": false, "terminal": null }),
-        pane("changes"),
+        json!({ "kind": "terminal", "url": null, "file": null, "terminal": "term_kinds" }),
+        json!({ "kind": "browser", "url": "https://example.com/", "file": null, "terminal": null }),
+        pane("editor"),
         pane("desktop"),
         pane("device"),
     ];
@@ -190,42 +200,22 @@ fn a_tab_is_refused_what_its_kind_doesnt_take(cx: &mut TestAppContext) {
     assert_eq!(kinds, [PaneKind::Launcher], "nothing opened but the branch's launcher pane");
 }
 
+/// The Editor's tab closes as any tab does: what the workbench holds is its own, `tab_list`
+/// says nothing of it, and nothing of it refuses the close.
 #[gpui_kit::test]
-fn a_tab_with_unsaved_edits_closes_only_discarding_them(cx: &mut TestAppContext) {
-    let root = repo("control-tabs-unsaved", &[("README.md", "hi\n")]);
-    let rig = controlled("control-tabs-unsaved", &[&root], cx);
+fn the_editors_tab_closes_as_any_tab_does(cx: &mut TestAppContext) {
+    let root = repo("control-tabs-editor", &[("README.md", "hi\n")]);
+    let rig = controlled("control-tabs-editor", &[&root], cx);
     select(&rig.shell, &root, cx);
-    let (_, editor, _) = editing(rig.window, &rig.shell, "README.md", At::Line(0), cx);
-    typed(rig.window, &editor, "more ", cx);
     let agent = terminal("term_1");
-    let pane = call(&agent, "tab_list", json!({}), cx).unwrap()["worktrees"][0]["tabs"][0]["panes"]
-        [0]["pane"]
-        .clone();
-    let refused = call(&agent, "tab_close", json!({ "pane": pane }), cx).unwrap_err();
-    assert_eq!(refused.code, ErrorCode::UnsavedChanges);
-    let readme = root.join("README.md").display().to_string();
-    assert_eq!(refused.details, Some(json!({ "files": [readme] })));
-    allow("Claude Code", &Scope::ALL, cx);
-    let closing = send(
-        &external("Claude Code"),
-        None,
-        op("tab_close", json!({ "pane": pane, "discard": true })),
-        cx,
-    );
-    cx.run_until_parked();
-    let (_, detail) = cx.pending_prompt().expect("the person is asked");
-    assert!(detail.contains(&readme), "{detail}");
-    cx.simulate_prompt_answer("Close");
-    cx.run_until_parked();
-    assert_eq!(
-        taken(&closing).unwrap().unwrap(),
-        json!({ "closed": true, "discarded": [readme] })
-    );
-    assert_eq!(
-        std::fs::read_to_string(root.join("README.md")).unwrap(),
-        "hi\n",
-        "nothing was saved"
-    );
+    let opened = json!({ "kind": "editor", "file": "README.md" });
+    let pane = call(&agent, "tab_open", opened, cx).unwrap()["pane"].clone();
+    let listed = call(&agent, "tab_list", json!({}), cx).unwrap();
+    let listed = &listed["worktrees"][0]["tabs"][0]["panes"][0];
+    assert_eq!(listed["kind"], json!("editor"));
+    assert!(listed.get("file").is_none() && listed.get("unsaved").is_none(), "{listed}");
+    let closed = call(&agent, "tab_close", json!({ "pane": pane }), cx).unwrap();
+    assert_eq!(closed, json!({ "closed": true }));
 }
 
 #[gpui_kit::test]
@@ -234,24 +224,16 @@ fn the_window_s_panels_layout_and_settings_pages_follow_the_calls(cx: &mut TestA
     let rig = controlled("control-layout", &[&root], cx);
     select(&rig.shell, &root, cx);
     let agent = terminal("term_1");
-    let set = json!({ "sidebar": false, "bottomPanel": true, "rightPanel": "files" });
+    let set = json!({ "sidebar": false, "bottomPanel": true });
     let layout = call(&agent, "layout_set", set, cx).unwrap();
-    let expected = json!({ "sidebarOpen": false, "rightPanel": "files", "bottomPanelOpen": true });
+    let expected = json!({ "sidebarOpen": false, "bottomPanelOpen": true });
     assert_eq!(layout, expected);
     let status = call(&agent, "app_status", json!({}), cx).unwrap();
     assert_eq!(status["windowOpen"], json!(true));
     assert!(status.get("layout").is_none(), "one layout, nothing to switch");
     assert_eq!(status["sidebarOpen"], json!(false));
-    assert_eq!(status["rightPanel"], json!("files"));
     assert_eq!(status["selected"]["worktree"], json!(root));
-    let layout = call(
-        &agent,
-        "layout_set",
-        json!({ "rightPanel": "none", "sidebar": true }),
-        cx,
-    )
-    .unwrap();
-    assert_eq!(layout["rightPanel"], Value::Null);
+    let layout = call(&agent, "layout_set", json!({ "sidebar": true }), cx).unwrap();
     assert_eq!(layout["sidebarOpen"], json!(true));
     let shown = call(&agent, "settings_open", json!({ "page": "keyboard" }), cx).unwrap();
     assert_eq!(shown["route"], json!("settings:keyboard"));
@@ -279,7 +261,7 @@ fn a_page_brought_back_waits_to_be_shown_for_the_browser_tools(cx: &mut TestAppC
         session: koyo_browser_ipc::Session::default(),
     };
     let pane = rig.shell.update(cx, |shell, cx| {
-        shell.workspace.new_tab(PaneKind::Editor);
+        shell.workspace.new_tab(NewPane::Chat);
         let content = Content::Browser(Browser::waiting(unloaded, By::Person));
         let pane = Pane {
             title: "Example".into(),

@@ -25,6 +25,9 @@ pub enum First {
     Gpui,
     /// Another view: a page's.
     Native,
+    /// A page that hears its keys first: they're its own before they're Koyo's, a shortcut
+    /// meaning what the page says it means.
+    Hearing,
 }
 
 /// The key, as far as its route needs it: nothing a key could be told from.
@@ -41,7 +44,8 @@ pub enum Route {
     Whole,
     /// Koyo's bindings and nothing else. Unused, the key goes on as `AppKit` would send it.
     Bindings,
-    /// Not GPUI's: `AppKit` delivers it to the view that has the keyboard.
+    /// Not GPUI's: the view that has the keyboard is offered it as `AppKit` offers a key
+    /// equivalent, before the menu bar is, and has it as a key if it's nobody's equivalent.
     Deliver,
     /// Nobody's: the keyboard has moved since the key was pressed.
     Drop,
@@ -49,18 +53,20 @@ pub enum Route {
 
 /// What GPUI's view does with `key`, offered in `pass` while `first` has the keyboard.
 ///
-/// Koyo keeps every ⌘ and ⌃ key it binds, whoever has the keyboard (the owner's choice,
+/// Koyo keeps every ⌘ and ⌃ key it binds while a page has the keyboard (the owner's choice,
 /// 2026-11-16): those are offered to its bindings first, and go on to the page when Koyo binds
 /// nothing to them. Every other key is the page's first, and Koyo's bindings' once the page
-/// hands it back.
+/// hands it back. A page that hears its keys first is the exception: every key is its first,
+/// ⌘ and ⌃ keys with the rest, the ones the menu bar has a key for too, and Koyo's bindings
+/// have only what it hands back.
 #[must_use]
 pub fn route(key: Key, pass: Pass, first: First) -> Route {
     match (first, pass) {
         (First::Gpui, Pass::Equivalent) => Route::Whole,
         (First::Gpui, Pass::HandBack) => Route::Drop,
         (First::Native, Pass::Equivalent) if key.command || key.control => Route::Bindings,
-        (First::Native, Pass::Equivalent) => Route::Deliver,
-        (First::Native, Pass::HandBack) => Route::Bindings,
+        (First::Native | First::Hearing, Pass::Equivalent) => Route::Deliver,
+        (First::Native | First::Hearing, Pass::HandBack) => Route::Bindings,
     }
 }
 
@@ -88,6 +94,14 @@ mod tests {
     fn a_command_or_control_key_while_a_page_holds_is_koyos_bindings_first() {
         assert_eq!(route(COMMAND, Pass::Equivalent, First::Native), Route::Bindings);
         assert_eq!(route(CONTROL, Pass::Equivalent, First::Native), Route::Bindings);
+    }
+
+    #[test]
+    fn every_key_is_a_first_hearing_pages_first_and_koyos_bindings_once_handed_back() {
+        for key in [PLAIN, COMMAND, CONTROL] {
+            assert_eq!(route(key, Pass::Equivalent, First::Hearing), Route::Deliver);
+            assert_eq!(route(key, Pass::HandBack, First::Hearing), Route::Bindings);
+        }
     }
 
     #[test]

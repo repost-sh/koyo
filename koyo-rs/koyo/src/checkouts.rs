@@ -1,6 +1,5 @@
-//! The checkouts open in the app, each scanned and watched once however many panels show it:
-//! the changes panel subscribes to a checkout's project, and the file tree will join it there
-//! rather than watch the disk again.
+//! The checkouts open in the app, each scanned and watched once however many windows hold it:
+//! each window's checkout subscribes to its project rather than watch the disk again.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -12,7 +11,7 @@ use koyo_project::{GitDirs, Options, Project};
 
 use crate::blocking::Blocking;
 
-/// The projects open, by checkout root. Each closes once the last panel holding it lets go.
+/// The projects open, by checkout root. Each closes once the last window holding it lets go.
 #[derive(Default)]
 struct Checkouts(HashMap<PathBuf, Weak<Project>>);
 
@@ -32,7 +31,7 @@ pub struct Opened {
     pub head: Option<HeadAt>,
 }
 
-/// The project for the checkout at `root`, opened unless a panel has it open already.
+/// The project for the checkout at `root`, opened unless a window has it open already.
 pub fn project(root: &CheckoutRoot, git: GitDirs, cx: &mut App) -> Arc<Project> {
     let open = &mut cx.default_global::<Checkouts>().0;
     open.retain(|_, project| project.strong_count() > 0);

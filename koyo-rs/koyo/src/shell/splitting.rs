@@ -7,7 +7,7 @@ use gpui_kit::{App, Context, Div, InteractiveElement as _, KeyBinding, Window, a
 
 use super::Shell;
 use crate::keyboard::Intent;
-use crate::model::{Edge, Pane, PaneKind, Tab};
+use crate::model::{Edge, NewPane, Pane, Tab};
 
 actions!(
     koyo,
@@ -54,7 +54,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let made = Pane::new(PaneKind::Launcher);
+        let made = Pane::new(NewPane::Launcher);
         let id = made.id;
         self.workspace.push_tab(Tab::Single(made));
         self.place_new(id, target, edge, window, cx);
@@ -70,15 +70,21 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(((project, branch, _), _)) = self.workspace.find_pane(|pane| pane.id == target)
-        else {
-            return;
-        };
-        let placed = (self.workspace.unit_mut(project, branch))
-            .is_some_and(|unit| unit.move_pane(made, target, edge));
-        if placed {
+        if self.move_beside(made, target, edge) {
             self.focus_pane(made, Intent::NewTab, window, cx);
         }
+    }
+
+    /// Moves pane `id` to `edge` of pane `target`, in its tab, unless it's in that tab
+    /// already. Whether it moved.
+    pub(super) fn move_beside(&mut self, id: u64, target: u64, edge: Edge) -> bool {
+        let Some(((project, branch, _), _)) = self.workspace.find_pane(|pane| pane.id == target)
+        else {
+            return false;
+        };
+        (self.workspace.unit_mut(project, branch)).is_some_and(|unit| {
+            unit.tab_with(id) != unit.tab_with(target) && unit.move_pane(id, target, edge)
+        })
     }
 }
 

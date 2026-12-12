@@ -337,7 +337,7 @@ impl BrowserView {
     /// Prints the page in Chrome's print preview, as its own `window.print()` does: the
     /// person's act on it. `DevTools` print nothing.
     pub(super) fn print(&mut self, cx: &mut Context<Self>) {
-        if self.is_inspector() || !self.is_open(cx) || !self.person_uses(cx) {
+        if !self.browses() || !self.is_open(cx) || !self.person_uses(cx) {
             return;
         }
         let pane = self.pane;
@@ -346,7 +346,7 @@ impl BrowserView {
 
     /// Saves the page as a PDF where the person picks, as it would print.
     pub(super) fn save_as_pdf(&mut self, cx: &mut Context<Self>) {
-        if self.is_inspector() || !self.is_open(cx) || !self.person_uses(cx) {
+        if !self.browses() || !self.is_open(cx) || !self.person_uses(cx) {
             return;
         }
         let (pane, title) = (self.pane, self.title());

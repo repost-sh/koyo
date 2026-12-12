@@ -252,9 +252,25 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<Entity<BrowserView>> {
         let located = self.locate_view(view)?;
-        let Place { project, .. } = self.profile_place(located)?;
         let by = view.read(cx).inspected().unwrap_or(view).read(cx).by();
         let adopted = adopted.map(|pane| (pane, view.downgrade()));
+        self.open_after(located, adopted, url, by, window, cx)
+    }
+
+    /// A page at `url` in a tab right after the one `located` finds, without leaving it, of
+    /// the profile its project's pages have when `by` opens them: on its checkout, after its
+    /// tab; from a pinned or a loose page, as a loose page of the space shown, right after a
+    /// loose opener or after them all. The page opened.
+    pub(super) fn open_after(
+        &mut self,
+        located: Located,
+        adopted: Option<(koyo_browser_ipc::PaneId, WeakEntity<BrowserView>)>,
+        url: String,
+        by: By,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<BrowserView>> {
+        let Place { project, .. } = self.profile_place(located)?;
         let opened = self.page_view(adopted, url, (&project, by), window, cx);
         let tab = Tab::Single(Pane::browser(opened.clone(), cx));
         match located.spot {
@@ -375,7 +391,7 @@ mod tests {
         let tab = |cx: &mut TestAppContext| {
             cx.read(|cx| {
                 let pane = shell.read(cx).workspace.tab_shown().expect("the page's tab").first();
-                (Face::of(pane, cx).favicon.is_some(), pane.address().map(str::to_owned))
+                (Face::of(pane).favicon.is_some(), pane.address().map(str::to_owned))
             })
         };
         assert_eq!(tab(cx), (false, Some("https://example.com/".into())));

@@ -1,6 +1,6 @@
 //! What the shell shows: the projects the user added, the checkouts git reports for each,
-//! and the tabs open on each checkout: pages, files, and placeholders for the kinds still
-//! to come.
+//! and the tabs open on each checkout: chats, terminals, pages, the checkout's Editor, files
+//! shown as what they are, the agent desktop and devices.
 
 use std::path::{Path, PathBuf};
 
@@ -29,7 +29,7 @@ mod visits;
 pub use branch::BranchUnit;
 pub(crate) use chats::{chat_title, titles_at_work};
 pub use closed::{ClosedFrom, ClosedTab};
-pub use content::{ChatPane, CliChatPane, Content, Device, Editor, EditorFile};
+pub use content::{ChatPane, CliChatPane, Content, Device, ViewerFile};
 pub use front::Front;
 pub use loose::Loose;
 pub use page::{Browser, Unloaded};
@@ -44,7 +44,11 @@ pub enum PaneKind {
     Chat,
     Terminal,
     Browser,
+    /// The checkout's Editor, VS Code's workbench (`crate::editor`): one at most on each
+    /// checkout.
     Editor,
+    /// A picture, a drawing or a PDF, shown as what it is (`crate::viewer`).
+    Viewer,
     /// The agent desktop (`docs/agent-desktop.md` 9).
     Desktop,
     /// A device, or the picker until one is chosen (`docs/devices.md`): one tab per device.
@@ -54,24 +58,14 @@ pub enum PaneKind {
 }
 
 impl PaneKind {
-    /// Every kind, as declared.
-    #[cfg(test)]
-    pub const ALL: [PaneKind; 7] = [
-        PaneKind::Chat,
-        PaneKind::Terminal,
-        PaneKind::Browser,
-        PaneKind::Editor,
-        PaneKind::Desktop,
-        PaneKind::Device,
-        PaneKind::Launcher,
-    ];
-
+    /// The title a pane of this kind has until what it shows names it.
     pub(crate) fn new_tab_title(self) -> &'static str {
         match self {
             PaneKind::Chat => "New chat",
             PaneKind::Terminal => "zsh",
             PaneKind::Browser => "New tab",
-            PaneKind::Editor => "Untitled",
+            PaneKind::Editor => "Editor",
+            PaneKind::Viewer => "File",
             PaneKind::Desktop => "Agent desktop",
             PaneKind::Device => "Devices",
             PaneKind::Launcher => "New Tab",
@@ -83,10 +77,49 @@ impl PaneKind {
             PaneKind::Chat => IconName::MessageSquare,
             PaneKind::Terminal => IconName::SquareTerminal,
             PaneKind::Browser => IconName::Globe,
-            PaneKind::Editor => IconName::FileCode,
+            PaneKind::Editor => IconName::SquareCode,
+            PaneKind::Viewer => IconName::FileImage,
             PaneKind::Desktop => IconName::Bot,
             PaneKind::Device => IconName::Smartphone,
             PaneKind::Launcher => IconName::Plus,
+        }
+    }
+}
+
+/// The kinds of pane a tab opens empty as, from a menu, a key or the launcher (`Pane::new`).
+/// The Editor isn't one: a checkout has one at most, which `Shell::edit` shows; nor is a
+/// viewer, which always shows a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewPane {
+    Chat,
+    Terminal,
+    Browser,
+    Desktop,
+    Device,
+    Launcher,
+}
+
+impl NewPane {
+    /// Every kind, as declared.
+    #[cfg(test)]
+    pub const ALL: [NewPane; 6] = [
+        NewPane::Chat,
+        NewPane::Terminal,
+        NewPane::Browser,
+        NewPane::Desktop,
+        NewPane::Device,
+        NewPane::Launcher,
+    ];
+
+    /// The kind of pane it opens.
+    pub fn kind(self) -> PaneKind {
+        match self {
+            NewPane::Chat => PaneKind::Chat,
+            NewPane::Terminal => PaneKind::Terminal,
+            NewPane::Browser => PaneKind::Browser,
+            NewPane::Desktop => PaneKind::Desktop,
+            NewPane::Device => PaneKind::Device,
+            NewPane::Launcher => PaneKind::Launcher,
         }
     }
 }
@@ -346,7 +379,7 @@ impl Workspace {
     }
 
     /// Opens a tab of `kind` on the selected checkout, if there is one.
-    pub fn new_tab(&mut self, kind: PaneKind) {
+    pub fn new_tab(&mut self, kind: NewPane) {
         self.push_tab(Tab::Single(Pane::new(kind)));
     }
 
@@ -402,6 +435,10 @@ impl Workspace {
     pub fn shown_tab(&self) -> Option<(usize, usize, usize)> {
         let (project, branch) = self.selected_checkout()?;
         Some((project, branch, self.branch()?.shown()?))
+    }
+
+    pub fn unit(&self, project: usize, branch: usize) -> Option<&BranchUnit> {
+        self.projects.get(project)?.branches.get(branch)
     }
 
     pub fn unit_mut(&mut self, project: usize, branch: usize) -> Option<&mut BranchUnit> {

@@ -3,7 +3,7 @@ use gpui_kit::{
     VisualTestContext, point, px,
 };
 
-use crate::model::{Pane, PaneKind, SplitAxis, Tab};
+use crate::model::{NewPane, Pane, SplitAxis, Tab};
 use crate::settings::{self, Tabs};
 use crate::shell::Shell;
 use crate::shell::top_rail::TAB_LEAST;
@@ -54,7 +54,7 @@ fn tabs_join_and_reorder(tabs_in: Tabs, cx: &mut TestAppContext) {
     });
     select(&shell, &root, cx);
     shell.update(cx, |shell, cx| {
-        for kind in [PaneKind::Chat, PaneKind::Terminal, PaneKind::Chat] {
+        for kind in [NewPane::Chat, NewPane::Terminal, NewPane::Chat] {
             shell.workspace.new_tab(kind);
         }
         cx.notify();
@@ -103,6 +103,7 @@ fn sidebar_tabs_join_and_reorder_by_dragging(cx: &mut TestAppContext) {
 fn the_rail_narrows_its_tabs_then_scrolls_them_along(cx: &mut TestAppContext) {
     let root = repo("tab-list-scrolling", &[("README.md", "hi\n")]);
     let (window, shell) = shell_with(&[&root], cx);
+    cx.update(|cx| settings::update(cx, |settings| settings.tabs = Tabs::TopRail));
     select(&shell, &root, cx);
     pin(window, &shell, &["https://mail.example.com/"], cx);
     let toggle = drawn(window, "toggle-sidebar", cx).expect("the sidebar's toggle");
@@ -110,7 +111,7 @@ fn the_rail_narrows_its_tabs_then_scrolls_them_along(cx: &mut TestAppContext) {
         shell.update(cx, |shell, cx| {
             let shown = |shell: &Shell| shell.workspace.branch().map_or(0, |unit| unit.tabs().len());
             while shown(shell) < count {
-                shell.workspace.new_tab(PaneKind::Chat);
+                shell.workspace.new_tab(NewPane::Chat);
             }
             cx.notify();
         });
@@ -165,7 +166,7 @@ fn the_rail_narrows_its_tabs_then_scrolls_them_along(cx: &mut TestAppContext) {
 #[test]
 fn a_chat_shows_claudes_logo_as_a_page_shows_its_own() {
     let face = |kind| Pane::new(kind).favicon().is_some();
-    let (chat, terminal) = (face(PaneKind::Chat), face(PaneKind::Terminal));
+    let (chat, terminal) = (face(NewPane::Chat), face(NewPane::Terminal));
     assert!(chat, "Claude's logo");
     assert!(!terminal, "its kind's icon");
 }

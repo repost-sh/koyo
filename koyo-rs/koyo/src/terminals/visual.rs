@@ -2,8 +2,8 @@
 //! repository, saved as PNGs in `.artifacts/qa/terminal/`: the prompt, a command and its
 //! output, history and Ctrl-C, text through the input method, the status and control bar as
 //! an agent holds the terminal and the person takes it, colours and box drawing, a
-//! selection by mouse, the history scrolled back, a full-screen program, the tab narrowed by
-//! the right panel, and the tab closed with ⌘W and opened again with ⌘⇧T, then brought back
+//! selection by mouse, the history scrolled back, a full-screen program, the tab resized as the
+//! sidebar folds away or opens beside it, and the tab closed with ⌘W and opened again with ⌘⇧T, then brought back
 //! from the daemon as the app does when it starts, after the daemon restarted, and from
 //! under a daemon of another build. It says how long the prompt and a long output took to
 //! show.
@@ -38,7 +38,7 @@ use koyo_term_control::{ClientKind, DaemonCommand, Hello, TermDir};
 
 use crate::projects::read_worktrees;
 use crate::settings;
-use crate::shell::{NewTerminal, Shell, ToggleRightPanel};
+use crate::shell::{NewTerminal, Shell, ToggleSidebar};
 use crate::test_support::try_git;
 use crate::visual::{Drawn, Result, checkout};
 use drive::{
@@ -290,16 +290,16 @@ fn full_screen(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
-/// The tab narrowed by the right panel opening beside it, as its shell reads it.
+/// The tab resized by the sidebar folding away or opening beside it, as its shell reads it.
 fn resized(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let view = terminal(drawn)?;
     let size = |drawn: &mut Drawn| drawn.cx.read(|cx| view.read(cx).grid_size());
     let Some((cols_before, _)) = size(drawn) else {
         return Err("the tab's terminal isn't laid out".into());
     };
-    act(drawn, Box::new(ToggleRightPanel))?;
-    wait_until(drawn, "the tab to narrow", |drawn| {
-        Ok(size(drawn).is_some_and(|(cols, _)| cols < cols_before))
+    act(drawn, Box::new(ToggleSidebar))?;
+    wait_until(drawn, "the tab to resize", |drawn| {
+        Ok(size(drawn).is_some_and(|(cols, _)| cols != cols_before))
     })?;
     drawn.pause()?;
     let (cols, rows) = size(drawn).ok_or("the tab's terminal isn't laid out")?;
@@ -310,9 +310,9 @@ fn resized(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
         text.lines().any(|line| line == expected)
     })?;
     said.push(format!(
-        "the right panel took the tab from {cols_before} columns to {cols}, as its shell reads"
+        "the sidebar toggled took the tab from {cols_before} columns to {cols}, as its shell reads"
     ));
-    said.push(format!("{}", drawn.save("narrowed.png")?.display()));
+    said.push(format!("{}", drawn.save("resized.png")?.display()));
     Ok(())
 }
 

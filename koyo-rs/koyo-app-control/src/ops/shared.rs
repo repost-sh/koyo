@@ -1,5 +1,5 @@
 //! Types more than one domain uses: panes and their layout, projects and worktrees, where a
-//! pane landed, and what closing discarded.
+//! pane landed, and what closing did.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -22,10 +22,12 @@ pub enum PaneKind {
     Terminal,
     /// A browser page.
     Browser,
-    /// A file in an editor.
+    /// The worktree's Editor, VS Code's workbench: one on each worktree. Opening it again
+    /// gives the pane there is.
     Editor,
-    /// The worktree's changes.
-    Changes,
+    /// A picture, a drawing or a PDF, shown as what it is: opened with kind `editor` and its
+    /// `file` (`OpenKind`).
+    Viewer,
     /// A chat.
     Chat,
     /// The agent desktop: one, shown live. Opening it again gives the pane there is.
@@ -43,11 +45,48 @@ impl PaneKind {
             PaneKind::Terminal => "terminal",
             PaneKind::Browser => "browser",
             PaneKind::Editor => "editor",
-            PaneKind::Changes => "changes",
+            PaneKind::Viewer => "viewer",
             PaneKind::Chat => "chat",
             PaneKind::Desktop => "desktop",
             PaneKind::Device => "device",
             PaneKind::Launcher => "launcher",
+        }
+    }
+}
+
+/// What a new pane shows, as `tab_open` and `pane_split` open it: a pane of any kind but a
+/// viewer's, which the Editor's kind opens for a picture, a drawing or a PDF.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OpenKind {
+    /// A terminal the daemon runs.
+    Terminal,
+    /// A browser page.
+    Browser,
+    /// The worktree's Editor, VS Code's workbench: one on each worktree. Opening it again
+    /// gives the pane there is.
+    Editor,
+    /// A chat.
+    Chat,
+    /// The agent desktop: one, shown live. Opening it again gives the pane there is.
+    Desktop,
+    /// A device: an iPhone or iPad simulator, live; opened as the picker. One tab per device.
+    Device,
+    /// A new tab not yet anything: the launcher, until what's picked in it takes its place.
+    Launcher,
+}
+
+impl OpenKind {
+    /// The wire identifier, as serialized.
+    pub fn id(self) -> &'static str {
+        match self {
+            OpenKind::Terminal => "terminal",
+            OpenKind::Browser => "browser",
+            OpenKind::Editor => "editor",
+            OpenKind::Chat => "chat",
+            OpenKind::Desktop => "desktop",
+            OpenKind::Device => "device",
+            OpenKind::Launcher => "launcher",
         }
     }
 }
@@ -85,12 +124,9 @@ pub struct PaneInfo {
     /// A browser pane's address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-    /// An editor's file.
+    /// A viewer's file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
-    /// Whether an editor holds unsaved edits.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unsaved: Option<bool>,
     /// A terminal pane's handle (`term_…`), for the `terminal_*` tools.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<String>,
@@ -187,19 +223,14 @@ impl PanePlace {
 pub struct Closed {
     /// Whether something closed; false when it was gone already.
     pub closed: bool,
-    /// The files whose unsaved edits were discarded.
-    #[serde(default)]
-    pub discarded: Vec<String>,
 }
 
 impl Closed {
     pub fn summary(&self, what: &str) -> String {
-        match (self.closed, self.discarded.len()) {
-            (false, _) => format!("No {what} to close"),
-            (true, 0) => format!("Closed the {what}"),
-            (true, files) => {
-                format!("Closed the {what}, discarding unsaved edits in {files} files")
-            }
+        if self.closed {
+            format!("Closed the {what}")
+        } else {
+            format!("No {what} to close")
         }
     }
 }
@@ -207,7 +238,7 @@ impl Closed {
 /// What a new pane shows, from `tab_open`'s or `pane_split`'s fields.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PaneSpec {
-    pub kind: PaneKind,
+    pub kind: OpenKind,
     pub url: Option<String>,
     pub file: Option<String>,
     pub line: Option<u32>,

@@ -32,6 +32,7 @@ pub(crate) fn opened(pane: PaneId) {
         screen: Screen::Shown,
         painted: false,
         size: NSSize::new(800., 600.),
+        base: super::PAGE_BASE,
     };
     PAGES.with(|pages| pages.borrow_mut().insert(pane, entry));
 }

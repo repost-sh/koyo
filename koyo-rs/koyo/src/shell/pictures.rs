@@ -217,7 +217,7 @@ mod tests {
     use gpui_kit::{Bounds, TestAppContext, point, px, size};
 
     use super::{framed, of};
-    use crate::model::PaneKind;
+    use crate::model::NewPane;
     use crate::test_support::{close_shown, draw, shell_on};
 
     #[test]
@@ -235,7 +235,7 @@ mod tests {
         let mut keys = Vec::new();
         for _ in 0..2 {
             let key = shell.update(cx, |shell, cx| {
-                shell.workspace.new_tab(PaneKind::Editor);
+                shell.workspace.new_tab(NewPane::Terminal);
                 cx.notify();
                 shell.shown_tab_key().unwrap()
             });

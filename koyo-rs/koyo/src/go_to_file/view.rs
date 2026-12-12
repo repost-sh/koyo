@@ -17,10 +17,10 @@ use koyo_project::{Feed, Finder, MOST_FOUND, Project, Results};
 
 use super::render::Row;
 use crate::checkout::Checkout;
-use crate::files::{At, Place, ROW};
+use crate::editor::{At, Place};
 use crate::list::{page, stepped};
 use crate::modal;
-use crate::shell::Shell;
+use crate::shell::{ROW, Shell};
 
 /// How often the checkout's files are taken up again while its first scan lists them, when
 /// listings come by the hundred.
@@ -208,19 +208,19 @@ impl GoToFile {
         self.step(direction * page(&self.scroll, ROW), cx);
     }
 
-    /// Opens the file at row `index` in a tab in the window behind, closing the palette; at
-    /// the line typed after a colon, if one was.
+    /// Opens the file at row `index` in the window behind (`Shell::open_file`), closing the
+    /// palette; at the line typed after a colon, if one was.
     pub(super) fn open(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(found) = self.results.found.get(index) else {
             return;
         };
-        let at = (self.results.query.line).map(|line| At::Line(line.saturating_sub(1)));
+        let at = (self.results.query.line).map(At::line);
         let place = Place {
             path: Path::new(&*found.path).to_owned(),
             at,
         };
         modal::dismiss(window, cx);
-        Shell::view_behind(&self.shell, self.behind, place, cx);
+        Shell::open_behind(&self.shell, self.behind, place, cx);
     }
 }
 

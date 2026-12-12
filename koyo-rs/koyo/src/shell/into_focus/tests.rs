@@ -4,7 +4,7 @@ use gpui_kit::TestAppContext;
 
 use super::{Focusing, Shown};
 use crate::budget::built_after;
-use crate::model::PaneKind;
+use crate::model::NewPane;
 use crate::settings;
 use crate::test_support::{draw, shell_on};
 
@@ -63,7 +63,7 @@ fn a_tab_shown_in_anothers_place_asks_for_frames_while_it_comes_into_focus(
     let mut keys = Vec::new();
     for _ in 0..2 {
         keys.push(shell.update(cx, |shell, cx| {
-            shell.workspace.new_tab(PaneKind::Editor);
+            shell.workspace.new_tab(NewPane::Terminal);
             cx.notify();
             shell.shown_tab_key().unwrap()
         }));

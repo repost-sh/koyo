@@ -42,5 +42,7 @@ pub fn release(pane: PaneId, container: &NSView) {
     });
     if left == Some(true) {
         settle(pane);
+    } else if left.is_none() {
+        super::settle::release_pending(pane, container);
     }
 }

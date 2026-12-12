@@ -30,16 +30,7 @@ The scan scenarios run `koyo-project` off the main thread, with no window, on `r
 | `burst-ignored` | 50,000 files written into `node_modules/`, then removed: the time the project spent taking them up; notes the reports, those dropped at the watcher, updates to consumers and folders read |
 | `burst-tracked` | 2,000 files written into 20 tracked folders, then removed (3 times each), until every listing shows it; notes batches and folders read |
 
-The rows scenarios time the Files panel's rows model (`koyo_project::Rows`) on `tree-500k`, a tree of 510,003 files held in memory: `big/` with 10,000 files, `deep/` 24 folders deep, and `src/` with 100 packages of 50 modules of 100 files. Every folder of `src/` is open, which shows 505,105 rows, before the samples are taken. Nothing is read from disk and no window opens.
-
-| Scenario | Each sample |
-| --- | --- |
-| `rows-expand` | `big/` opened, its 10,000 rows put in among the others (60) |
-| `rows-collapse` | `big/` closed again (60) |
-| `rows-update` | a listing of `src/pkg-000/mod-00` with a file added or taken away, applied as an update brings it, before every other open row (60) |
-| `rows-reveal` | the file at the bottom of `deep/` revealed with every folder above it closed (60) |
-
-The finder scenarios time Go to File's search (`koyo_project::Finder`) over the same tree's files, handed over by folder as `Project::files_by_folder` hands them out, on as many threads as the machine runs. Each sample ends with the 500 best matches ranked and their matched characters found, which is what the palette draws.
+The finder scenarios time Go to File's search (`koyo_project::Finder`) over `tree-500k`, a tree of 510,003 files held in memory: `big/` with 10,000 files, `deep/` 24 folders deep, and `src/` with 100 packages of 50 modules of 100 files. Its files are handed over by folder as `Project::files_by_folder` hands them out, and searched on as many threads as the machine runs. Nothing is read from disk and no window opens. Each sample ends with the 500 best matches ranked and their matched characters found, which is what the palette draws.
 
 | Scenario | Each sample |
 | --- | --- |
@@ -63,7 +54,6 @@ The terminal scenarios run the terminal daemon in `.superpowers/tb/` (the bench 
 | Open a 1 MiB file, first paint | < 50 ms | max (files over 1 MiB have no budget) |
 | First scan of `repo-300k` | < 3 s | max |
 | One file written to its listing updated | < 100 ms | p95 |
-| A folder of the file tree opened or closed, a listing applied, a path revealed | < 2 ms | max |
 | Go to File's results after a keystroke or a folder added, off the main thread | < 16 ms | p95 |
 | A key's echo in the terminal's engine | < 8.3 ms (120 Hz) | p95 |
 | 150 MiB `cat` through the terminal | within 1.3 times a bare PTY's median in the same run | p50 |

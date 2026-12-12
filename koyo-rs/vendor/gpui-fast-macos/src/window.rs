@@ -3008,9 +3008,9 @@ fn handle_key_event(
                 let window = lock.native_window;
                 drop(lock);
                 // SAFETY: the window is live while its view handles its key.
-                let first: *mut AnyObject = unsafe { msg_send![window, firstResponder] };
+                let holder: *mut AnyObject = unsafe { msg_send![window, firstResponder] };
                 let own = this as *const AnyObject as *mut AnyObject;
-                let first = if first.is_null() || first == own || first == window {
+                let first = if holder.is_null() || holder == own || holder == window {
                     KeyFirst::Gpui
                 } else {
                     KeyFirst::Native
@@ -3032,6 +3032,18 @@ fn handle_key_event(
                             }
                         }
                         return run_callback(PlatformInput::KeyDown(key_down_event));
+                    }
+                    KeyRoute::Deliver if first == KeyFirst::Native => {
+                        // Koyo: the view that has the keyboard is under this one, and `AppKit`
+                        // offers a key equivalent to a view's subviews only through it. This
+                        // view answering no for itself, the key went on to the menu bar, which
+                        // took what it has a key for before the view with the keyboard ever saw
+                        // it: ⌘P in an editor's page opened Go to File. That view is offered the
+                        // key here, as `AppKit` would offer it were this view not over it, and
+                        // its answer is this view's.
+                        // SAFETY: `holder` is the window's first responder, live while the
+                        // window handles its key, and every responder answers the selector.
+                        return unsafe { msg_send![holder, performKeyEquivalent: native_event] };
                     }
                     KeyRoute::Deliver | KeyRoute::Drop => return Bool::NO,
                 }

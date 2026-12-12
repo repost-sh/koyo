@@ -6,9 +6,8 @@
 use gpui_kit::TestAppContext;
 
 use super::{ask_for, shell, typing_in};
-use crate::files::Place;
-use crate::files::tests::with_shell;
-use crate::model::{Edge, Pane, PaneKind, Tab};
+use crate::test_support::with_shell;
+use crate::model::{Edge, Pane, NewPane, Tab};
 use crate::terminals::budget::no_daemon;
 use crate::test_support::{
     close_shown, draw, iphone, keyboard_in, open_page, shell_on, terminals_listed,
@@ -62,45 +61,23 @@ fn a_terminal_asked_for_takes_the_keyboard_into_its_view(cx: &mut TestAppContext
     assert!(keyboard_in(window, koyo_term::CONTEXT, cx), "the terminal's view");
 }
 
-/// A tab shown hands the keyboard to the pane the person was in, a file only once they've
-/// been in it: beside a file only looked at, a device takes it.
-#[gpui_kit::test]
-fn a_device_beside_a_file_only_looked_at_takes_the_keyboard(cx: &mut TestAppContext) {
-    let (window, shell) = shell("keys-file-device", cx);
-    with_shell(window, &shell, cx, |shell, window, cx| {
-        shell.open_file(Place::file("README.md"), true, false, window, cx);
-        shell.device_pane(Some(iphone("UDID-KEYS")), false, cx);
-        let unit = shell.workspace.branch_mut().expect("a checkout");
-        let file = unit.tabs()[0].first().id;
-        assert!(unit.drop_tab(1, file, Edge::Right), "the device beside the file");
-        shell.new_tab(PaneKind::Chat, cx);
-    });
-    draw(window, cx);
-    shell.update(cx, |shell, cx| shell.pick_tab(0, 0, 0, cx));
-    assert!(keyboard_in(window, "Device", cx), "the device, not the file looked at");
-}
-
-/// Of a tab's chat and page beside a file only looked at, the chat comes first, and takes the
-/// keyboard only when just opened: the page after it doesn't take it either.
+/// Of a tab's chat and page, the chat comes first, and takes the keyboard only when just
+/// opened: the page after it doesn't take it either.
 #[gpui_kit::test]
 fn a_chat_before_a_page_keeps_the_keyboard_from_it_when_its_tab_is_shown(
     cx: &mut TestAppContext,
 ) {
     let (window, shell) = shell("keys-chat-page", cx);
-    with_shell(window, &shell, cx, |shell, window, cx| {
-        shell.open_file(Place::file("README.md"), true, false, window, cx);
-        shell.new_tab(PaneKind::Chat, cx);
-    });
+    with_shell(window, &shell, cx, |shell, _, cx| shell.new_tab(NewPane::Chat, cx));
     draw(window, cx);
     let page = open_page(window, &shell, Some("https://example.com/"), cx);
     draw(window, cx);
     shell.update(cx, |shell, cx| {
         let unit = shell.workspace.branch_mut().expect("a checkout");
-        let (file, chat) = (unit.tabs()[0].first().id, unit.tabs()[1].first().id);
+        let chat = unit.tabs()[0].first().id;
         let page_at = unit.tab_with(page).expect("the page's tab");
         assert!(unit.drop_tab(page_at, chat, Edge::Right), "the page beside the chat");
-        assert!(unit.drop_tab(1, file, Edge::Right), "the two beside the file");
-        shell.new_tab(PaneKind::Chat, cx);
+        shell.new_tab(NewPane::Chat, cx);
     });
     draw(window, cx);
     shell.update(cx, |shell, cx| shell.pick_tab(0, 0, 0, cx));
@@ -108,19 +85,20 @@ fn a_chat_before_a_page_keeps_the_keyboard_from_it_when_its_tab_is_shown(
     assert!(typing != Some(page), "the page took it: {typing:?}");
 }
 
-/// A file the window brought back, asked for before its tab was shown, opens and takes the
-/// keyboard, as a file open already does.
+/// A picture the window brought back, asked for before its tab was shown, opens and takes the
+/// keyboard, as a picture open already does.
 #[gpui_kit::test]
-fn a_file_brought_back_and_asked_for_opens_with_the_keyboard(cx: &mut TestAppContext) {
+fn a_picture_brought_back_and_asked_for_opens_with_the_keyboard(cx: &mut TestAppContext) {
     let (window, shell, root) = shell_on("keys-file-back", cx);
+    std::fs::write(root.join("shot.png"), "not drawn\n").unwrap();
     let file = shell.update(cx, |shell, cx| {
-        shell.new_tab(PaneKind::Chat, cx);
-        let pane = Pane::of_path(root.join("README.md"));
+        shell.new_tab(NewPane::Chat, cx);
+        let pane = Pane::of_unopened_viewer(root.join("shot.png"));
         let id = pane.id;
         shell.workspace.branch_mut().expect("a checkout").push(Tab::Single(pane));
         id
     });
     draw(window, cx);
     ask_for(window, &shell, file, cx);
-    assert_eq!(typing_in(window, &shell, cx), Some(file), "the file, opened");
+    assert_eq!(typing_in(window, &shell, cx), Some(file), "the picture, opened");
 }

@@ -5,17 +5,14 @@ use futures::channel::oneshot;
 use gpui_kit::App;
 use koyo_app_control::ControlError;
 use koyo_app_control::ops::app::{
-    AppStatusOutput, LayoutSetInput, LayoutState, McpStatus, RightPanel, RightPanelChoice,
-    Selected, SettingsPage,
+    AppStatusOutput, LayoutSetInput, LayoutState, McpStatus, Selected, SettingsPage,
 };
 use serde_json::Value;
 
 use super::{Exec, main_shell, output, try_update_shell, update_shell};
 use crate::model::SettingsTab;
 use crate::navigation::SettingsPage as Page;
-use crate::right_panel::View;
 use crate::settings;
-use crate::shell::Shell;
 
 /// What the window shows, as `app_status` answers it.
 pub(crate) fn status(cx: &mut App) -> AppStatusOutput {
@@ -26,7 +23,6 @@ pub(crate) fn status(cx: &mut App) -> AppStatusOutput {
         on_screen: false,
         route: "workspace".to_owned(),
         sidebar_open: false,
-        right_panel: None,
         bottom_panel_open: false,
         selected: Selected::default(),
         mcp: {
@@ -52,7 +48,6 @@ pub(crate) fn status(cx: &mut App) -> AppStatusOutput {
             on_screen: window.is_visible(),
             route: route(shell.workspace.settings_shown()),
             sidebar_open: shell.sidebar_open(),
-            right_panel: right_panel(shell),
             bottom_panel_open: shell.bottom_panel_open(),
             selected: Selected {
                 project: workspace
@@ -111,15 +106,8 @@ pub(crate) fn layout_set(input: &LayoutSetInput, cx: &mut App) -> Result<Value, 
         if let Some(open) = input.bottom_panel {
             shell.set_bottom_panel_open(open, cx);
         }
-        match input.right_panel {
-            Some(RightPanelChoice::Changes) => shell.show(View::Changes, cx),
-            Some(RightPanelChoice::Files) => shell.show(View::Files, cx),
-            Some(RightPanelChoice::None) => shell.close_right_panel(cx),
-            None => {}
-        }
         LayoutState {
             sidebar_open: shell.sidebar_open(),
-            right_panel: right_panel(shell),
             bottom_panel_open: shell.bottom_panel_open(),
         }
     })?;
@@ -138,8 +126,6 @@ pub(crate) fn settings_open(
         Some(SettingsPage::Chat) => Some(Page::Chat),
         Some(SettingsPage::Accounts) => Some(Page::Accounts),
         Some(SettingsPage::Appearance) => Some(Page::Appearance),
-        Some(SettingsPage::Editor) => Some(Page::Editor),
-        Some(SettingsPage::Languages) => Some(Page::Languages),
         Some(SettingsPage::Browser) => Some(Page::Browser),
         Some(SettingsPage::Keyboard) => Some(Page::KeyboardShortcuts),
         Some(SettingsPage::About) => Some(Page::About),
@@ -160,14 +146,6 @@ pub(crate) fn settings_close(cx: &mut App) -> Result<Value, ControlError> {
     status_value(cx)
 }
 
-fn right_panel(shell: &Shell) -> Option<RightPanel> {
-    let shown = shell.right_panel.shown_view().filter(|_| shell.has_right_panel());
-    shown.map(|view| match view {
-        View::Changes => RightPanel::Changes,
-        View::Files => RightPanel::Files,
-    })
-}
-
 /// What `app_status` says the window shows: the Settings tab's page while it's shown, as
 /// `settings:<page>`, and `workspace` otherwise.
 fn route(settings: Option<&SettingsTab>) -> String {
@@ -179,8 +157,6 @@ fn route(settings: Option<&SettingsTab>) -> String {
                 Page::General => "general",
                 Page::Chat => "chat",
                 Page::Accounts => "accounts",
-                Page::Editor => "editor",
-                Page::Languages => "languages",
                 Page::Appearance => "appearance",
                 Page::Browser => "browser",
                 Page::KeyboardShortcuts => "keyboard",

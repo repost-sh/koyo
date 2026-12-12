@@ -10,9 +10,9 @@ use gpui_kit::{
 
 use crate::browser::profiles::By;
 use crate::chat::{Activity, Attention};
-use crate::files::tests::{dialog, tabs};
+use crate::test_support::{dialog, tabs};
 use crate::launcher::Launcher;
-use crate::model::{Browser, Content, Edge, Pane, PaneKind, Tab, Unloaded};
+use crate::model::{Browser, Content, Edge, NewPane, Pane, Tab, Unloaded};
 use crate::settings::{self, Tabs};
 use crate::navigation::SettingsPage;
 use crate::projects::MoveProjectToNewSpace;
@@ -206,8 +206,9 @@ fn the_address_bar_says_what_is_shown(cx: &mut TestAppContext) {
     let shown = [
         (Tab::Single(page), "example.com"),
         (chat("Plan the release"), "Plan the release"),
-        (Tab::Single(Pane::new(PaneKind::Terminal)), "zsh"),
-        (Tab::Single(Pane::new(PaneKind::Editor)), "File"),
+        (Tab::Single(Pane::new(NewPane::Terminal)), "zsh"),
+        (Tab::Single(Pane::of(Content::Editor(None))), "Editor"),
+        (Tab::Single(Pane::of_unopened_viewer("/src/app/shot.png".into())), "shot.png"),
     ];
     for (tab, expected) in shown {
         shell.update(cx, |shell, cx| {

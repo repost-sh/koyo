@@ -85,6 +85,9 @@ fn act_on(
         Act::Empty(Kind::Browser) => {
             shell.open_browser_tab(None, opening, None, window, cx);
         }
+        Act::Empty(Kind::Editor) => {
+            shell.show_editor(window, cx);
+        }
         Act::Empty(kind) => {
             if let Some(pane) = kind.pane() {
                 shell.new_tab(pane, cx);

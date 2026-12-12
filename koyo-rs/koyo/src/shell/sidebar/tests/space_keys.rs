@@ -9,21 +9,20 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Entity, FocusHandle, Focusable as _, KeyContext, Keystroke,
+    AnyWindowHandle, AppContext as _, Entity, FocusHandle, KeyContext, Keystroke,
     TestAppContext,
 };
 
 use super::{act, sidebar_shell};
 use crate::shell::spaces::SPACES;
-use crate::files::tests::{editing, listed, new_chat, typed, with_shell};
-use crate::files::{At, Place};
+use crate::editor::Place;
+use crate::test_support::{new_chat, with_shell};
 use crate::projects::MoveProjectToNewSpace;
-use crate::right_panel::ShowFiles;
 use crate::settings;
 use crate::shell::Shell;
 use crate::test_support::{
     PROMPT, click, click_pane, draw, keyboard_at_window, keyboard_in, open_page, press,
-    press_chat_background, press_prompt, pressed, select, write,
+    press_chat_background, press_prompt, pressed, select,
 };
 
 /// The shell with the tabs in the sidebar over two projects, each in a space of its own, the
@@ -97,23 +96,12 @@ fn the_keys_show_the_project_and_the_space_beside_and_stop_at_the_ends(cx: &mut 
 }
 
 #[gpui_kit::test]
-fn the_keys_show_the_space_beside_from_the_file_tree_and_a_viewer(cx: &mut TestAppContext) {
-    let (window, shell, app) = two_spaces("space-keys-tree", cx);
-    act(window, ShowFiles, cx);
-    let tree = cx
-        .read(|cx| shell.read(cx).right_panel.files().cloned())
-        .expect("the Files panel");
-    listed(&tree, cx);
-    let tree = cx.read(|cx| tree.read(cx).focus_handle().clone());
-    focus(window, &tree, cx);
-    let action = pressed_in(window, "alt-right", "FilesTree", cx);
-    assert_eq!((action, space(cx)), (PROJECTS_MOVE[1], 1));
-
-    back_to_first(window, &shell, &app, cx);
+fn the_keys_show_the_space_beside_from_a_viewer(cx: &mut TestAppContext) {
+    let (window, shell, app) = two_spaces("space-keys-viewer", cx);
     let picture = image::RgbaImage::from_pixel(8, 8, image::Rgba([128, 128, 128, 255]));
     picture.save(app.join("picture.png")).unwrap();
     with_shell(window, &shell, cx, |shell, window, cx| {
-        shell.view_file(Place::file("picture.png"), window, cx);
+        shell.open_file(Place::file("picture.png"), true, window, cx);
     });
     let pane = cx.read(|cx| {
         let unit = shell.read(cx).workspace.branch().unwrap();
@@ -124,30 +112,12 @@ fn the_keys_show_the_space_beside_from_the_file_tree_and_a_viewer(cx: &mut TestA
     assert_eq!((action, space(cx)), (SPACES_MOVE[1], 1));
 }
 
-/// In the editor and the composer ⌥← and ⌥→ jump a word and ⌥⇧← selects one, and ⌘⌥→ shows
-/// the next project, the next space's here.
+/// In the composer ⌥← and ⌥→ jump a word, and ⌘⌥⇧→ shows the next space.
 #[gpui_kit::test]
 fn the_keys_show_the_space_beside_from_text_where_option_arrows_jump_a_word(
     cx: &mut TestAppContext,
 ) {
-    let (window, shell, app) = two_spaces("space-keys-text", cx);
-    write(&app, "notes.txt", b"");
-    let (_, editor, _) = editing(window, &shell, "notes.txt", At::Bytes(0..0), cx);
-    typed(window, &editor, "hello world", cx);
-    let handle = cx.read(|cx| editor.read(cx).focus_handle(cx));
-    focus(window, &handle, cx);
-    let cursor = |cx: &TestAppContext| cx.read(|cx| editor.read(cx).selected_range());
-    assert_eq!(cursor(cx), 11..11);
-    let action = pressed_in(window, "alt-left", "Input", cx);
-    assert_eq!((action, cursor(cx), space(cx)), (WORDS[0], 6..6, 0));
-    let action = pressed_in(window, "alt-right", "Input", cx);
-    assert_eq!((action, cursor(cx), space(cx)), (WORDS[1], 11..11, 0));
-    let action = pressed_in(window, "alt-shift-left", "Input", cx);
-    assert_eq!((action, cursor(cx), space(cx)), (SELECT_WORDS[0], 6..11, 0));
-    let action = pressed_in(window, "cmd-alt-right", "Input", cx);
-    assert_eq!((action, space(cx)), (PROJECTS_MOVE[1], 1));
-
-    back_to_first(window, &shell, &app, cx);
+    let (window, _, _) = two_spaces("space-keys-text", cx);
     new_chat(window, cx);
     draw(window, cx);
     cx.simulate_input(window, "hello world");
@@ -276,10 +246,10 @@ fn another_space_shown_from_a_prompt_leaves_the_keyboard_at_the_window(cx: &mut 
     assert!(keyboard_in(window, PROMPT, cx), "pressed in its prompt");
 }
 
-/// A press in the sidebar takes the keyboard out of the prompt, and out of a file's text, where
-/// a press in the text puts it back.
+/// A press in the sidebar takes the keyboard out of the prompt, and out of a picture, where a
+/// press in the picture puts it back.
 #[gpui_kit::test]
-fn a_press_in_the_sidebar_takes_the_keyboard_out_of_a_prompt_and_a_files_text(
+fn a_press_in_the_sidebar_takes_the_keyboard_out_of_a_prompt_and_a_picture(
     cx: &mut TestAppContext,
 ) {
     let (window, shell, app) = typing_in_a_prompt("space-keys-sidebar", cx);
@@ -294,17 +264,20 @@ fn a_press_in_the_sidebar_takes_the_keyboard_out_of_a_prompt_and_a_files_text(
     );
 
     back_to_first(window, &shell, &app, cx);
-    write(&app, "notes.txt", b"hello world");
-    editing(window, &shell, "notes.txt", At::Bytes(11..11), cx);
+    let picture = image::RgbaImage::from_pixel(8, 8, image::Rgba([128, 128, 128, 255]));
+    picture.save(app.join("picture.png")).unwrap();
+    with_shell(window, &shell, cx, |shell, window, cx| {
+        shell.open_file(Place::file("picture.png"), true, window, cx);
+    });
     let pane = cx.read(|cx| shell.read(cx).shown_tab_key().unwrap());
     click_pane(window, pane, cx);
-    assert!(keyboard_in(window, "Input", cx), "pressed in the file");
+    assert!(keyboard_in(window, "Viewer", cx), "pressed in the picture");
     click_pane(window, pane, cx);
-    assert!(keyboard_in(window, "Input", cx), "pressed in it again");
+    assert!(keyboard_in(window, "Viewer", cx), "pressed in it again");
     press_sidebar(window, cx);
     assert!(
         keyboard_at_window(window, &shell, cx),
-        "pressed the sidebar from the file"
+        "pressed the sidebar from the picture"
     );
     shell.update(cx, |shell, cx| shell.show_space(1, cx));
     assert_eq!(
@@ -364,10 +337,6 @@ fn the_keymap_has_projects_spaces_and_tabs_on_the_option_arrows_outside_text(
         let terminal = [Some("terminal::SendText"); 2];
         let places: &[Keyed] = &[
             (&["Root", SPACES], [PROJECTS_MOVE, SPACES_MOVE, TABS_MOVE]),
-            (
-                &["Root", SPACES, "FilesTree"],
-                [PROJECTS_MOVE, SPACES_MOVE, TABS_MOVE],
-            ),
             (
                 &["Root", SPACES, "Viewer"],
                 [PROJECTS_MOVE, SPACES_MOVE, TABS_MOVE],

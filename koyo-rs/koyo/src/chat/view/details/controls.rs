@@ -1,54 +1,49 @@
 //! The card's controls, in the chat pane's header after its title (`docs/chat.md` 5.3): the menu
-//! of what the card shows while it's up, how far the plan has come while it's down, and the
-//! button that puts the card up or down, lit while it's up. They're a view of their own, which the
-//! chat tells what to show once it's drawn, and which is drawn again only when that changes: the
-//! chat is drawn at each blink of its caret.
+//! of what the card shows while the sidebar is open on it, how far the plan has come while it's
+//! closed, and the button that opens the sidebar or closes it, lit while it's open. They're a
+//! view of their own, which the chat tells what to show once it's drawn, and which is drawn again
+//! only when that or the settings change: the chat is drawn at each blink of its caret.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     App, ClickEvent, Context, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, px,
+    Window, div, px,
 };
 
 use super::super::ChatView;
-use super::{ToggleDetails, items, progress, toggle};
+use super::{ToggleDetails, items, open, progress, toggle};
 use crate::menu;
 use crate::settings;
 use crate::theme::{self, Palette, header};
 
 pub struct Controls {
-    view: WeakEntity<ChatView>,
     shows: Option<Shows>,
 }
 
 /// What the controls show, as the chat last said.
 #[derive(Clone, PartialEq)]
 struct Shows {
-    /// Whether the card's up.
-    up: bool,
-    /// How far the plan has come while the card's down and the plan has work open.
+    /// How far the plan has come while it has work open.
     share: Option<SharedString>,
     /// What has the keyboard in the chat, which the menu gives it back to.
     focus: FocusHandle,
 }
 
 impl Controls {
-    /// The controls of the card of `view`, which show nothing until it's drawn.
-    pub(in crate::chat) fn new(view: WeakEntity<ChatView>) -> Self {
-        Controls { view, shows: None }
+    /// The controls of a chat's card, which show nothing until the chat's drawn.
+    pub(in crate::chat) fn new() -> Self {
+        Controls { shows: None }
     }
 }
 
 /// Tells the controls of `view` what to show now, which draws them again if it's changed.
 pub(super) fn tell(view: &ChatView, cx: &mut Context<ChatView>) {
-    let up = view.details.is_up(cx);
     let replica = view
         .showing()
         .and_then(|shown| shown.thread.read(cx).replica());
     let shows = Some(Shows {
-        up,
-        share: (!up).then(|| progress::share(replica, cx)).flatten(),
+        share: progress::share(replica, cx),
         focus: view.focus_handle(cx),
     });
     view.header.update(cx, |controls, cx| {
@@ -63,20 +58,18 @@ impl Render for Controls {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
         let row = div().size_full().flex().items_center().justify_end().gap_1();
-        let Some(Shows { up, share, focus }) = self.shows.clone() else {
+        let Some(Shows { share, focus }) = self.shows.clone() else {
             return row;
         };
-        let weak = self.view.clone();
-        let toggles = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-            weak.update(cx, toggle).ok();
-        };
-        let share = share.map(|share| {
+        let up = open(cx);
+        let toggles = |_: &ClickEvent, _: &mut Window, cx: &mut App| toggle(cx);
+        let share = share.filter(|_| !up).map(|share| {
             header::frame("chat-details-share", false, p)
                 .debug_selector(|| "chat-details-share".into())
                 .w_auto()
                 .px(px(6.))
                 .child(share)
-                .on_click(toggles.clone())
+                .on_click(toggles)
         });
         let details = header::button("chat-details-toggle", IconName::Info, up, p)
             .debug_selector(|| "chat-details-toggle".into())

@@ -143,9 +143,12 @@ cmd_prepare() {
   # No TMPDIR: macOS gives a launched app the per-user temporary folder whatever the bundle
   # says, and one in the checkout would be too deep for Chromium's singleton socket (104 bytes).
   # The owner allowed the per-user folder; `stop` removes what the engine leaves there.
+  # The Editor's server on a port of the test instance's own, so it starts beside Koyo's and
+  # Koyo Dev's (koyo-rs/koyo/src/editor/server.rs).
   local kv
   for kv in "KOYO_DATA_DIR=$D" "KOYO_CONFIG_DIR=$C" "KOYO_LOG_DIR=$L" \
     "KOYO_NATIVE_PROBE=$P" "KOYO_AGENT_PROVIDER=fake" "KOYO_VERIFY=$R" \
+    "KOYO_EDITOR_PORT=6276" \
     ${level:+"KOYO_LOG=$level"} ${switches:+"KOYO_NATIVE_SWITCHES=$switches"}; do
     $pb -c "Add :LSEnvironment:${kv%%=*} string ${kv#*=}" "$plist"
   done

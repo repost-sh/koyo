@@ -10,7 +10,6 @@ mod harness;
 mod pictures;
 mod repo;
 mod report;
-mod rows;
 mod run;
 mod scan;
 mod scenarios;

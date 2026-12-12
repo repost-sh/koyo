@@ -62,7 +62,7 @@ pub fn open_palette<V: Render>(
     cx: &mut App,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
 ) {
-    let rows = PALETTE_ROWS as f32 * crate::files::ROW;
+    let rows = PALETTE_ROWS as f32 * crate::shell::ROW;
     let height = 2. * PALETTE_PADDING + FIELD + GAP + rows + GAP + SMALL_LINE;
     open_padded(PALETTE_WIDTH, height, PALETTE_PADDING, parent, cx, build);
 }
@@ -190,6 +190,7 @@ pub fn close(cx: &mut App) {
 }
 
 /// What the dialog on screen shows, if one is open and shows a `T`.
+#[cfg(any(test, feature = "visual-check"))]
 pub fn current<T: 'static>(cx: &App) -> Option<Entity<T>> {
     let surface = popup::root::<Surface>(Kind::Dialog, cx)?;
     surface.content.clone().downcast::<T>().ok()

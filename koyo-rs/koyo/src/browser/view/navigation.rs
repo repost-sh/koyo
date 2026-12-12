@@ -141,7 +141,7 @@ impl BrowserView {
     }
 
     fn load(&mut self, url: String, came: How, cx: &mut Context<Self>) {
-        if self.is_inspector() {
+        if !self.browses() {
             return;
         }
         self.came = Some(came);
@@ -191,7 +191,7 @@ impl BrowserView {
     /// The page the pane shows, loaded, and its title; `None` while it loads, or failed to.
     pub fn loaded_page(&self) -> Option<(&str, &str)> {
         let loaded = !self.page.loading && !self.page.url.is_empty() && self.notice.is_none();
-        (loaded && !self.is_inspector())
+        (loaded && self.browses())
             .then_some((self.page.url.as_str(), self.page.title.as_str()))
     }
 

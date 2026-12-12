@@ -11,7 +11,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use gix::bstr::BStr;
 use gix::diff::blob::pipeline::{Mode, WorktreeRoots};
 use gix::diff::blob::platform::prepare_diff::Operation;
-use gix::diff::blob::platform::resource::Data;
 use gix::diff::blob::sources::words;
 use gix::diff::blob::{Diff, InternedInput, ResourceKind};
 use gix::diff::index::Change as IndexChange;
@@ -20,14 +19,11 @@ use gix::status::index_worktree::Item as WorktreeItem;
 use gix::status::index_worktree::iter::Summary;
 use gix::status::{Item, Submodule, UntrackedFiles, tree_index::TrackRenames};
 
-use crate::command::{Git, GitError, Result};
+use crate::command::{GitError, Result};
 
-/// Files at least this big are summed up rather than diffed: nobody reads a diff that long, and
-/// reading one costs memory and time the rest of the files are waiting on.
+/// Files at least this big count no lines rather than being diffed: diffing one costs memory
+/// and time the rest of the files are waiting on.
 const LARGE_FILE: u64 = 8 << 20;
-
-/// How many paths go to one git command, well under the system's limit on a command's length.
-const PATHS_PER_COMMAND: usize = 500;
 
 /// A checkout, its main one or a linked worktree, opened for reading its changes.
 pub struct Checkout {
@@ -60,130 +56,13 @@ pub enum Status {
     Conflicted,
 }
 
-/// A changed file and what changed in it.
-#[derive(Clone, Debug)]
-pub struct FileDiff {
-    pub change: Change,
-    pub content: Content,
-}
-
-#[derive(Clone, Debug)]
-pub enum Content {
-    /// Both sides as text, a missing side empty, and where they differ.
-    Text {
-        old: Lines,
-        new: Lines,
-        hunks: Vec<Hunk>,
-    },
-    /// One side or both aren't text.
-    Binary,
-    /// A side is too big to diff; `bytes` is the bigger one's size.
-    TooLarge { bytes: u64 },
-    /// Reading a side failed.
-    Unreadable { reason: String },
-}
-
-/// Where a run of lines was replaced, as zero-based line ranges on either side. An empty range
-/// is an insertion before, or a deletion after, its start.
+/// A changed file and the lines its change adds and removes, as git counts them. A file that
+/// isn't text, is too big to diff, or can't be read counts none.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Hunk {
-    pub old: Range<u32>,
-    pub new: Range<u32>,
-}
-
-/// A text split into lines, without their line endings.
-#[derive(Clone, Debug, Default)]
-pub struct Lines {
-    text: String,
-    /// Where each line starts and ends in `text`.
-    spans: Vec<Range<u32>>,
-}
-
-impl Lines {
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "a file over LARGE_FILE, far under 4 GiB, isn't read as text"
-    )]
-    pub fn new(text: impl Into<String>) -> Lines {
-        let text = text.into();
-        let mut spans = Vec::new();
-        let mut start = 0;
-        for (end, _) in text.match_indices('\n') {
-            spans.push(start as u32..end as u32);
-            start = end + 1;
-        }
-        if start < text.len() {
-            spans.push(start as u32..text.len() as u32);
-        }
-        Lines { text, spans }
-    }
-
-    pub fn len(&self) -> usize {
-        self.spans.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.spans.is_empty()
-    }
-
-    /// The line at zero-based `index`, without its `\n` or `\r\n`.
-    pub fn line(&self, index: usize) -> &str {
-        let span = &self.spans[index];
-        let line = &self.text[span.start as usize..span.end as usize];
-        line.strip_suffix('\r').unwrap_or(line)
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = &str> {
-        (0..self.len()).map(|index| self.line(index))
-    }
-}
-
-/// What discarding a change does to its file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Discarding {
-    /// Goes back to what's staged, or, discarding what's staged, to the last commit.
-    Reverted,
-    /// Deleted, and comes back.
-    Restored,
-    /// New on disk or staged as new, so with nothing to go back to: goes to the trash.
-    Trashed,
-    /// Conflicted, which is resolved rather than discarded.
-    Kept,
-}
-
-impl Change {
-    /// The paths the change touches: its own, and where a rename came from.
-    pub fn paths(&self) -> impl Iterator<Item = &str> {
-        let from = match &self.status {
-            Status::Renamed { from } => Some(from.as_str()),
-            _ => None,
-        };
-        std::iter::once(self.path.as_str()).chain(from)
-    }
-
-    pub fn discarding(&self) -> Discarding {
-        match self.status {
-            Status::Conflicted => Discarding::Kept,
-            Status::Untracked | Status::Added => Discarding::Trashed,
-            Status::Deleted => Discarding::Restored,
-            Status::Modified | Status::Renamed { .. } => Discarding::Reverted,
-        }
-    }
-}
-
-impl Content {
-    /// Lines added and removed, as git counts them.
-    pub fn line_counts(&self) -> (u32, u32) {
-        match self {
-            Content::Text { hunks, .. } => hunks.iter().fold((0, 0), |(added, removed), hunk| {
-                (
-                    added + (hunk.new.end - hunk.new.start),
-                    removed + (hunk.old.end - hunk.old.start),
-                )
-            }),
-            _ => (0, 0),
-        }
-    }
+pub struct LineCounts {
+    pub change: Change,
+    pub added: u32,
+    pub removed: u32,
 }
 
 impl Checkout {
@@ -295,93 +174,18 @@ impl Checkout {
             .collect())
     }
 
-    /// Stages `changes` as their files are now: what's new or changed added, what's deleted
-    /// taken out. A rename takes its source along.
-    pub fn stage(&self, changes: &[Change]) -> Result<()> {
-        self.git(&["update-index", "--add", "--remove"], &paths(changes))
-    }
-
-    /// Takes `changes` out of the index, back to the last commit, leaving their files as they
-    /// are.
-    pub fn unstage(&self, changes: &[Change]) -> Result<()> {
-        self.git(&["reset", "--quiet"], &paths(changes))
-    }
-
-    /// Throws `changes` away. An unstaged change goes back to what's staged; a staged one takes
-    /// the file back to the last commit, dropping what's unstaged of it too. A file that would
-    /// be left with nothing to go back to goes to the trash. Conflicted files are left to
-    /// resolve.
-    pub fn discard(&self, changes: &[Change]) -> Result<()> {
-        let mut unstage = Vec::new();
-        let mut from_head = Vec::new();
-        let mut from_index = Vec::new();
-        let mut trash = Vec::new();
-        for change in changes {
-            let discarding = change.discarding();
-            if discarding == Discarding::Kept {
-                continue;
-            }
-            let restore = if change.staged {
-                unstage.extend(change.paths());
-                &mut from_head
-            } else {
-                &mut from_index
-            };
-            match &change.status {
-                Status::Renamed { from } => {
-                    trash.push(change.path.as_str());
-                    restore.push(from.as_str());
-                }
-                _ if discarding == Discarding::Trashed => trash.push(&change.path),
-                _ => restore.push(&change.path),
-            }
-        }
-        self.git(&["reset", "--quiet"], &unstage)?;
-        self.git(&["checkout", "HEAD"], &from_head)?;
-        self.git(&["checkout"], &from_index)?;
-        self.trash(&trash)
-    }
-
-    /// Moves the files at `paths` to the trash, where they can be put back from.
-    fn trash(&self, paths: &[&str]) -> Result<()> {
-        let files: Vec<PathBuf> = (paths.iter())
-            .map(|path| self.root.join(path))
-            .filter(|path| path.symlink_metadata().is_ok())
-            .collect();
-        if files.is_empty() {
-            return Ok(());
-        }
-        trash_context()
-            .delete_all(&files)
-            .map_err(|error| GitError::refused(format!("Couldn't move to the trash: {error}")))
-    }
-
-    /// Runs git's `command` on `paths`, taken as they are rather than as patterns, a batch at a
-    /// time. No paths runs nothing.
-    fn git(&self, command: &[&str], paths: &[&str]) -> Result<()> {
-        for batch in paths.chunks(PATHS_PER_COMMAND) {
-            Git::new(&self.root)
-                .arg("--literal-pathspecs")
-                .args(command)
-                .arg("--")
-                .args(batch)
-                .run()?;
-        }
-        Ok(())
-    }
-
-    /// What changed in each of `changes`, in their order, read on as many threads as there are
-    /// cores. A file that can't be read says so in its content rather than failing the rest;
-    /// one whose change undid itself, which only reading it can tell, is left out.
-    pub fn diffs(&self, changes: &[Change]) -> Vec<FileDiff> {
+    /// The lines each of `changes` adds and removes, in their order, read on as many threads as
+    /// there are cores. A file that can't be read counts none rather than failing the rest; one
+    /// whose change undid itself, which only reading it can tell, is left out.
+    pub fn line_counts(&self, changes: &[Change]) -> Vec<LineCounts> {
         let threads = std::thread::available_parallelism()
             .map_or(1, NonZeroUsize::get)
             .min(changes.len())
             .max(1);
         let next = AtomicUsize::new(0);
-        let mut diffs: Vec<(usize, FileDiff)> = std::thread::scope(|scope| {
+        let mut counted: Vec<(usize, LineCounts)> = std::thread::scope(|scope| {
             let workers: Vec<_> = (0..threads)
-                .map(|_| scope.spawn(|| self.diff_next(changes, &next)))
+                .map(|_| scope.spawn(|| self.count_next(changes, &next)))
                 .collect();
             workers
                 .into_iter()
@@ -392,38 +196,43 @@ impl Checkout {
                 })
                 .collect()
         });
-        diffs.sort_by_key(|(index, _)| *index);
-        diffs.into_iter().map(|(_, diff)| diff).collect()
+        counted.sort_by_key(|(index, _)| *index);
+        counted.into_iter().map(|(_, counts)| counts).collect()
     }
 
-    /// Diffs the `next` of `changes` until there are none left, saying where each came in them.
-    fn diff_next(&self, changes: &[Change], next: &AtomicUsize) -> Vec<(usize, FileDiff)> {
+    /// Counts the lines of the `next` of `changes` until there are none left, saying where
+    /// each came in them.
+    fn count_next(&self, changes: &[Change], next: &AtomicUsize) -> Vec<(usize, LineCounts)> {
         let repo = self.repo.to_thread_local();
         let mut prepared = Sides::new(&repo, &self.root);
-        let mut diffs = Vec::new();
+        let mut counted = Vec::new();
         loop {
             let index = next.fetch_add(1, Ordering::Relaxed);
             let Some(change) = changes.get(index) else {
-                return diffs;
+                return counted;
             };
-            let content = match &mut prepared {
+            let read = match &mut prepared {
                 Ok(sides) => {
-                    let content = diff_file(&repo, sides, &self.root, change);
+                    let read = count_file(&repo, sides, &self.root, change);
                     sides.clear();
-                    match content {
-                        Ok(content) => content,
-                        Err(error) => Some(Content::Unreadable {
-                            reason: error.message,
-                        }),
-                    }
+                    read.map_err(|error| error.message)
                 }
-                Err(error) => Some(Content::Unreadable {
-                    reason: error.message.clone(),
-                }),
+                Err(error) => Err(error.message.clone()),
             };
-            if let Some(content) = content {
+            let lines = read.unwrap_or_else(|reason| {
+                log::debug!("{} couldn't be read, so counts no lines: {reason}", change.path);
+                Some((0, 0))
+            });
+            if let Some((added, removed)) = lines {
                 let change = change.clone();
-                diffs.push((index, FileDiff { change, content }));
+                counted.push((
+                    index,
+                    LineCounts {
+                        change,
+                        added,
+                        removed,
+                    },
+                ));
             }
         }
     }
@@ -482,14 +291,15 @@ impl<'repo> Sides<'repo> {
     }
 }
 
-/// Diffs `change`: staged, from the commit to the index; unstaged, from the index to its file
-/// under `root`. `None` if, read in full, the change undid itself.
-fn diff_file(
+/// The lines `change` adds and removes: staged, from the commit to the index; unstaged, from
+/// the index to its file under `root`. None where a side isn't text or is too big to diff;
+/// `None` if, read in full, the change undid itself.
+fn count_file(
     repo: &gix::Repository,
     sides: &mut Sides<'_>,
     root: &Path,
     change: &Change,
-) -> Result<Option<Content>> {
+) -> Result<Option<(u32, u32)>> {
     let old_path = match &change.status {
         Status::Renamed { from } => from.as_str(),
         _ => change.path.as_str(),
@@ -541,40 +351,25 @@ fn diff_file(
     let algorithm = match outcome.operation {
         Operation::InternalDiff { algorithm } => algorithm,
         Operation::ExternalCommand { .. } => gix::diff::blob::Algorithm::Histogram,
-        Operation::SourceOrDestinationIsBinary => {
-            let size = |data: Data<'_>| match data {
-                Data::Binary { size } => size,
-                _ => 0,
-            };
-            let bytes = size(outcome.old.data).max(size(outcome.new.data));
-            return Ok(Some(if bytes >= LARGE_FILE {
-                Content::TooLarge { bytes }
-            } else {
-                Content::Binary
-            }));
-        }
+        Operation::SourceOrDestinationIsBinary => return Ok(Some((0, 0))),
     };
-    let text = |data: Data<'_>| {
-        Lines::new(String::from_utf8_lossy(data.as_slice().unwrap_or_default()).into_owned())
-    };
-    let (old, new) = (text(outcome.old.data), text(outcome.new.data));
-    let hunks: Vec<Hunk> = {
-        let mut input = InternedInput::default();
-        input.update_before(old.iter());
-        input.update_after(new.iter());
-        let mut diff = Diff::compute(algorithm, &input);
-        diff.postprocess_lines(&input);
-        diff.hunks()
-            .map(|hunk| Hunk {
-                old: hunk.before,
-                new: hunk.after,
-            })
-            .collect()
-    };
-    if hunks.is_empty() && change.status == Status::Modified && old_kind == new_kind {
+    let mut input = InternedInput::default();
+    input.update_before(lines(outcome.old.data.as_slice().unwrap_or_default()));
+    input.update_after(lines(outcome.new.data.as_slice().unwrap_or_default()));
+    let diff = Diff::compute(algorithm, &input);
+    let counts = (diff.count_additions(), diff.count_removals());
+    if counts == (0, 0) && change.status == Status::Modified && old_kind == new_kind {
         return Ok(None);
     }
-    Ok(Some(Content::Text { old, new, hunks }))
+    Ok(Some(counts))
+}
+
+/// The lines of `text`, without their `\n` or `\r\n`: what the counts compare.
+fn lines(text: &[u8]) -> impl Iterator<Item = &[u8]> {
+    text.split_inclusive(|byte| *byte == b'\n').map(|line| {
+        let line = line.strip_suffix(b"\n").unwrap_or(line);
+        line.strip_suffix(b"\r").unwrap_or(line)
+    })
 }
 
 #[cfg(unix)]
@@ -642,25 +437,6 @@ pub fn changed_words(old: &str, new: &str) -> Option<ChangedWords> {
     shared.then_some((old_ranges, new_ranges))
 }
 
-/// Where discarded files go.
-#[cfg(target_os = "macos")]
-fn trash_context() -> trash::TrashContext {
-    use trash::macos::{DeleteMethod, TrashContextExtMacos as _};
-    let mut trash = trash::TrashContext::default();
-    trash.set_delete_method(DeleteMethod::NsFileManager);
-    trash
-}
-
-#[cfg(not(target_os = "macos"))]
-fn trash_context() -> trash::TrashContext {
-    trash::TrashContext::default()
-}
-
-/// The paths `changes` touch.
-fn paths(changes: &[Change]) -> Vec<&str> {
-    changes.iter().flat_map(Change::paths).collect()
-}
-
 /// The tree of the checked-out commit, empty before the first commit.
 fn head_tree(repo: &gix::Repository) -> Result<gix::Tree<'_>> {
     let id = repo.head_tree_id_or_empty().map_err(failed)?;
@@ -677,10 +453,10 @@ mod tests {
 
     #[test]
     fn lines_split_on_newlines_without_their_endings() {
-        let lines = Lines::new("a\r\nb\n\nc");
-        assert_eq!(lines.iter().collect::<Vec<_>>(), ["a", "b", "", "c"]);
-        assert_eq!(Lines::new("a\n").len(), 1);
-        assert!(Lines::new(String::new()).is_empty());
+        let split: Vec<&[u8]> = lines(b"a\r\nb\n\nc").collect();
+        assert_eq!(split, [&b"a"[..], b"b", b"", b"c"]);
+        assert_eq!(lines(b"a\n").count(), 1);
+        assert_eq!(lines(b"").count(), 0);
     }
 
     #[test]

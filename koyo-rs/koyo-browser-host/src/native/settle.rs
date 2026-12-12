@@ -2,12 +2,115 @@
 //! in its holder while an agent keeps it and no pane draws it, else out of every window, which
 //! is what hides it (`docs/native-pages.md` 5).
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use koyo_browser_ipc::PaneId;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSAutoresizingMaskOptions, NSView, NSWindow};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use super::{COMPOSITOR, Screen, Views, WEB_CONTENTS, find_view, holder, page, reveal, tell_keyboard};
+
+/// A pane's placement remembered when the app places a page before the host has created it.
+struct Pending {
+    container: Retained<NSView>,
+    home: Retained<NSView>,
+    size: NSSize,
+}
+
+thread_local! {
+    /// Placements received ahead of [`super::create`], consumed as soon as the page is created.
+    static PENDING: RefCell<HashMap<PaneId, Pending>> = RefCell::new(HashMap::new());
+}
+
+/// Remembers `pane`'s placement until [`super::create`] inserts its entry.
+fn remember(pane: PaneId, container: &NSView, home: &NSView, size: NSSize) {
+    PENDING.with(|pending| {
+        pending.borrow_mut().insert(
+            pane,
+            Pending {
+                container: Retained::from(container),
+                home: Retained::from(home),
+                size,
+            },
+        );
+    });
+}
+
+/// Takes any placement remembered for `pane` before it was created.
+pub(super) fn take_pending(
+    pane: PaneId,
+) -> (Option<Retained<NSView>>, Option<Retained<NSView>>, Option<NSSize>) {
+    match PENDING.with(|pending| pending.borrow_mut().remove(&pane)) {
+        Some(pending) => (Some(pending.container), Some(pending.home), Some(pending.size)),
+        None => (None, None, None),
+    }
+}
+
+/// Drops a pending placement if `container` still owns it.
+pub(super) fn release_pending(pane: PaneId, container: &NSView) {
+    PENDING.with(|pending| {
+        let mut pending = pending.borrow_mut();
+        let owned = pending
+            .get(&pane)
+            .is_some_and(|entry| std::ptr::eq(&raw const *entry.container, container));
+        if owned {
+            pending.remove(&pane);
+        }
+    });
+}
+
+/// Drops any pending placement for `pane`.
+pub(super) fn forget_pending(pane: PaneId) {
+    PENDING.with(|pending| {
+        pending.borrow_mut().remove(&pane);
+    });
+}
+
+/// Drops all pending placements as the host stops.
+pub(super) fn clear_pending() {
+    PENDING.with(|pending| pending.borrow_mut().clear());
+}
+
+/// Shows `pane`'s page in `container`, a view of the app's, which the page's views fill, and
+/// puts its holder over `screen`, where the container is on screen (in points from the bottom
+/// left): the page is that size. Whole points, both: Chromium lays the page out by its
+/// holder's size, a window's, and the views resize with the container, so the two have to
+/// agree, and a view between points puts Chromium's picture off it (`docs/native-pages.md`
+/// 6). `home` is the app's own view in that window, which takes the keys the page leaves.
+/// The app calls this as it draws the pane, each time.
+pub fn place(pane: PaneId, container: &NSView, home: &NSView, screen: NSRect) {
+    let Some((moved, holder)) = page(pane, |entry| {
+        let same = entry.shown_by(container);
+        if !same {
+            entry.shown_in = Some(Retained::from(container));
+            entry.withdrawn = false;
+            entry.home = Some(Retained::from(home));
+        }
+        entry.size = screen.size;
+        let moved = !same || entry.views.is_none();
+        (moved, entry.holder.as_ref().map(|(_, holder)| holder.clone()))
+    }) else {
+        remember(pane, container, home, screen.size);
+        return;
+    };
+    if moved {
+        settle(pane);
+    }
+    let Some(holder) = holder else {
+        return;
+    };
+    debug_assert!(
+        screen.size.width.fract() == 0. && screen.size.height.fract() == 0.,
+        "a native page between points: {} by {}",
+        screen.size.width,
+        screen.size.height
+    );
+    if holder.frame() != screen {
+        holder.setFrame_display(screen, false);
+    }
+}
 
 /// Puts a holder of `size` where it is while no pane shows its page: all but a point of it
 /// past the screen's bottom left corner, where it still counts as on screen.

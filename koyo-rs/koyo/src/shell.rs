@@ -1,7 +1,8 @@
 //! The window (`docs/layout.md`): translucent rails around the sidebar on the glass and the
 //! islands beside it, folded away with the sidebar in compact mode (`rails`). The sidebar slot
 //! holds the sidebar, and the islands the tab shown: a checkout's, a pinned or a loose page's, or
-//! the Settings tab's pages (`settings_tab`).
+//! the Settings tab's pages (`settings_tab`); right of a checkout's tab that holds a chat, the
+//! chat's details in a sidebar of their own (`chat_details`).
 
 use std::rc::Rc;
 
@@ -13,13 +14,9 @@ use gpui_kit::{
     Styled, Subscription, Window, div, px,
 };
 
-use crate::bottom::StatusBar;
 use crate::chat::ChatTabs;
-use crate::files::Locations;
-use crate::language::ServersListed;
-use crate::model::{Front, Pane, PaneKind, SettingsTab, Tab, Workspace};
+use crate::model::{Front, NewPane, Pane, PaneKind, SettingsTab, Tab, Workspace};
 use crate::navigation::{OpenSettings, SettingsPage};
-use crate::right_panel::RightPanel;
 use crate::settings;
 use crate::settings_view::{self, PageList};
 use crate::theme::Palette;
@@ -30,12 +27,17 @@ mod actions;
 mod browser_tabs;
 #[cfg(test)]
 mod budget;
+mod chat_details;
 mod closing;
 mod device_tabs;
 mod edges;
+mod editor_buttons;
+mod editor_tab;
 mod elements;
 mod entering;
+mod file_rows;
 mod gone;
+mod held_checkouts;
 mod into_focus;
 mod kept;
 mod keys;
@@ -68,7 +70,7 @@ mod visits;
 
 pub use actions::{
     CloseTab, EditTheme, Minimize, NewChat, NewTerminal, ReopenClosedTab, SwitchTab,
-    ToggleBottomPanel, ToggleRightPanel, ToggleSidebar, Zoom, init,
+    ToggleBottomPanel, ToggleSidebar, Zoom, init,
 };
 #[cfg(feature = "visual-check")]
 pub use actions::StopTerminal;
@@ -82,6 +84,8 @@ pub use elements::{
     new_page_button, new_tab_button, project_error, resize_handle, row, row_shape,
     section_label, selectable, solid, tab_close_button,
 };
+pub use file_rows::{ROW, file_icon, file_label, file_name, file_row, relative};
+pub use held_checkouts::HeldCheckouts;
 pub use kept::{KeptWindow, reopen};
 pub(crate) use closing::{ToAsk, confirm};
 pub use layout_menus::{address_bar_menu, sidebar_menu, tab_area, with_menu};
@@ -105,11 +109,11 @@ pub struct Shell {
     sidebar_open: bool,
     /// The sidebar's width while its edge is dragged, before it's saved.
     sidebar_dragged: Option<f32>,
-    rails: rails::Rails,
-    /// The selected checkout's changes or files, beside the chat.
-    pub right_panel: RightPanel,
+    /// The right sidebar's width while its edge is dragged, before it's saved (`chat_details`).
+    chat_details_dragged: Option<f32>,
+    /// The checkouts of the worktrees in the sidebar that have been selected.
+    pub checkouts: HeldCheckouts,
     bottom_panel_open: bool,
-    pub status_bar: StatusBar,
     /// The terminals the tabs show.
     pub terminals: crate::terminals::Terminals,
     /// The chats the tabs show.
@@ -147,11 +151,9 @@ pub struct Shell {
     /// The pinned page's tile being dragged about its own grid, at the sidebar's head or on the
     /// top rail, and a page from elsewhere landing among them.
     pub pinned_hand: Rc<TileHand>,
-    /// The places a symbol led to, listed under the tabs, while they are.
-    pub locations: Option<Entity<Locations>>,
     /// What the walks that let go of what's gone went by when they last ran (`gone`).
     let_go_at: gone::Keys,
-    _subscriptions: [Subscription; 13],
+    _subscriptions: [Subscription; 12],
 }
 
 impl Shell {
@@ -161,7 +163,6 @@ impl Shell {
         let settings_pages = cx.new(|cx| PageList::new(window, cx));
         let chat_tabs = ChatTabs::new(cx);
         Self::keep_on_the_way_out(cx);
-        let status_bar = StatusBar::new(cx);
         let downloads = cx.new(crate::browser::DownloadsButton::new);
         let _subscriptions = [
             settings::observe(cx),
@@ -206,10 +207,6 @@ impl Shell {
                     cx.notify();
                 }
             }),
-            cx.subscribe(status_bar.servers(), |this, _, ServersListed(any), cx| {
-                this.rails.servers = *any;
-                cx.notify();
-            }),
             cx.subscribe(&downloads, |_, _, _: &crate::browser::CameOrWent, cx| cx.notify()),
         ];
         Self::guard_closing(window, cx);
@@ -218,10 +215,9 @@ impl Shell {
             settings_pages,
             sidebar_open: settings::get(cx).sidebar_open_on_launch,
             sidebar_dragged: None,
-            rails: rails::Rails::default(),
-            right_panel: RightPanel::default(),
+            chat_details_dragged: None,
+            checkouts: HeldCheckouts::default(),
             bottom_panel_open: false,
-            status_bar,
             terminals: crate::terminals::Terminals::default(),
             chat_tabs,
             launchers: crate::launcher::Panes::default(),
@@ -239,7 +235,6 @@ impl Shell {
             row_hand: Rc::default(),
             mark_hand: Rc::default(),
             pinned_hand: Rc::default(),
-            locations: None,
             let_go_at: gone::Keys::default(),
             _subscriptions,
         };
@@ -294,24 +289,24 @@ impl Shell {
         cx.notify();
     }
 
-    pub fn new_tab(&mut self, kind: PaneKind, cx: &mut Context<Self>) {
+    pub fn new_tab(&mut self, kind: NewPane, cx: &mut Context<Self>) {
         match kind {
-            PaneKind::Terminal => self.new_terminal(cx),
-            PaneKind::Desktop => {
+            NewPane::Terminal => self.new_terminal(cx),
+            NewPane::Desktop => {
                 self.desktop_pane(true, cx);
             }
-            PaneKind::Device => {
+            NewPane::Device => {
                 self.device_pane(None, true, cx);
             }
-            PaneKind::Chat => {
+            NewPane::Chat => {
                 let pane = self.chat_pane(cx);
                 return self.open_new_chat(pane, cx);
             }
-            PaneKind::Browser | PaneKind::Editor | PaneKind::Launcher => {
+            NewPane::Browser | NewPane::Launcher => {
                 self.workspace.new_tab(kind);
             }
         }
-        self.keys_to_new_tab(kind, cx);
+        self.keys_to_new_tab(kind.kind(), cx);
         cx.notify();
     }
 
@@ -343,10 +338,6 @@ impl Shell {
         let shown = self.shown_in_place();
         column
             .child(into_focus::over(content, shown))
-            .children(
-                (self.locations.clone())
-                    .map(|locations| island(p).flex_shrink_0().child(locations)),
-            )
             .when(self.bottom_panel_open, |main| {
                 main.child(island(p).flex_shrink_0().child(bottom::panel(p)))
             })
@@ -411,11 +402,8 @@ impl Render for Shell {
             let sidebar = self.sidebar(window, cx);
             slide_out(sidebar, width, shown.open.0).into_any_element()
         });
-        let beside = rails::left_of_chat(self.sidebar_open, width);
-        let has_panel = self.has_right_panel();
-        let hears = entering::hears_the_pointer(entering::Over::Panel, cx).into_any_element();
-        let right_panel = (self.right_panel).render(has_panel, (beside, hears), window, cx);
         let panes = self.main(window, cx);
+        let details = self.chat_details(window, cx);
         let card = div()
             .debug_selector(|| "shell-card".to_owned())
             .flex_1()
@@ -425,7 +413,7 @@ impl Render for Shell {
             .relative()
             .flex()
             .child(panes)
-            .children(right_panel)
+            .children(details)
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
 
         root.font_family(theme::fonts::interface(cx))
@@ -436,7 +424,7 @@ impl Render for Shell {
             .text_color(p.text)
             .child(backdrop::backdrop(cx))
             .child(self.frame(shown, (sidebar, card), window, cx))
-            .child(self.status_rail(shown, cx))
+            .child(div().h(px(theme::GUTTER)).flex_shrink_0())
             .child(pictures::taker())
             .into_any_element()
     }

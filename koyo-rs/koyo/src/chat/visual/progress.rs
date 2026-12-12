@@ -1,12 +1,12 @@
 //! `--visual-check-chat-progress`: the plan a chat's agent keeps, as the details card shows it
-//! (`docs/chat.md` 5.3, 5.5), saved as PNGs under `.artifacts/qa/chat-progress/`. The fake
-//! provider keeps a plan for a message that starts "Show your plan", moving it along until it's
-//! all done, and stops partway for one that starts "Show your plan, then stop". Drawn: the card
-//! down with the share beside its toggle; the card up beside the chat as the plan runs, its
-//! progress open, light and dark, and widened; the chat at full width left of the card, its
-//! progress open and closed; the plan all done; a chat whose turn ended with a step running; the
-//! card over that chat in a pane too narrow for both, split with another; and the Chat settings
-//! page with its switch.
+//! in the window's right sidebar (`docs/chat.md` 5.3, 5.5), saved as PNGs under
+//! `.artifacts/qa/chat-progress/`. The fake provider keeps a plan for a message that starts "Show
+//! your plan", moving it along until it's all done, and stops partway for one that starts "Show
+//! your plan, then stop". Drawn: the sidebar closed with the share beside the card's toggle; the
+//! sidebar open beside the chat as the plan runs, its progress open, light and dark, and
+//! widened; the chat at full width in its pane, the sidebar closed and open, its progress open
+//! and closed; the plan all done; a chat whose turn ended with a step running; the sidebar
+//! beside that chat split with another; and the Chat settings page with its switch.
 //!
 //! ```sh
 //! mkdir -p .artifacts/c/tmp &&
@@ -35,7 +35,7 @@ const OUT: &str = ".artifacts/qa/chat-progress";
 const PATIENCE: Duration = Duration::from_secs(20);
 /// What's told to the chats: the fake provider's cues to keep a plan, all the way or partway.
 const SAID: &str = "Show your plan: the ledger test fails one run in ten.";
-/// How wide the card's dragged for the picture of a wider one.
+/// How wide the sidebar's dragged for the picture of a wider one.
 const WIDENED: f32 = 420.;
 const SAID_TO_STOP: &str = "Show your plan, then stop: the ledger test fails one run in ten.";
 
@@ -92,8 +92,8 @@ fn panes(drawn: &mut Drawn, change: impl FnOnce(&mut BranchUnit)) -> Result<()> 
     drawn.draw()
 }
 
-/// Puts the first tab's pane on the right of the shown one, which halves the chat's pane: too
-/// narrow for the chat beside the card. Says the pane it moved.
+/// Puts the first tab's pane on the right of the shown one, which halves the chat's pane, the
+/// sidebar beside the two. Says the pane it moved.
 fn beside_another(drawn: &mut Drawn) -> Result<u64> {
     let mut moved = None;
     panes(drawn, |unit| {
@@ -120,7 +120,7 @@ fn alone_again(drawn: &mut Drawn, moved: u64) -> Result<()> {
     })
 }
 
-/// Presses ⌘⇧B, which brings the details card up, or takes it down.
+/// Presses ⌘⇧B, which opens the right sidebar on the details card, or closes it.
 fn toggle_card(drawn: &mut Drawn) -> Result<()> {
     let keystroke = Keystroke::parse("cmd-shift-b").map_err(|error| error.to_string())?;
     (drawn.cx)
@@ -131,8 +131,8 @@ fn toggle_card(drawn: &mut Drawn) -> Result<()> {
     drawn.draw()
 }
 
-/// Saves what shows as `name`, drawn twice first: what floats is laid out in one frame and drawn
-/// in the next.
+/// Saves what shows as `name`, drawn twice first: what floats over the chat is laid out in one
+/// frame and drawn in the next.
 fn shot(drawn: &mut Drawn, name: &str) -> Result<PathBuf> {
     drawn.draw()?;
     drawn.draw()?;
@@ -168,9 +168,9 @@ pub(super) fn draw() -> Result<Vec<String>> {
     toggle_card(&mut drawn)?;
     saved.push(shot(&mut drawn, "progress-full-card-down.png")?);
     toggle_card(&mut drawn)?;
-    saved.push(shot(&mut drawn, "progress-pushed-full.png")?);
+    saved.push(shot(&mut drawn, "progress-full.png")?);
     set(&mut drawn, |settings| settings.chat_details.progress_open = false)?;
-    saved.push(shot(&mut drawn, "progress-pushed-full-closed.png")?);
+    saved.push(shot(&mut drawn, "progress-full-closed.png")?);
     set(&mut drawn, |settings| {
         settings.chat_width = ChatWidth::Narrow;
         settings.chat_details.progress_open = true;
@@ -187,8 +187,7 @@ pub(super) fn draw() -> Result<Vec<String>> {
     })?;
     saved.push(shot(&mut drawn, "progress-paused.png")?);
     let moved = beside_another(&mut drawn)?;
-    toggle_card(&mut drawn)?;
-    saved.push(shot(&mut drawn, "progress-over-narrow.png")?);
+    saved.push(shot(&mut drawn, "progress-beside-a-split.png")?);
     alone_again(&mut drawn, moved)?;
 
     drawn.cx.update(|cx| {

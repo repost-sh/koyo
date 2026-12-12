@@ -21,7 +21,6 @@ use koyo_agent::protocol::cli::{CliStatus, Setup};
 use koyo_agent::protocol::methods::ProviderStatus;
 
 use super::SettingsPage;
-use crate::files::Place;
 use crate::key_repeat::KeyRepeat;
 use crate::providers::{self, KnownProvider};
 use crate::test_support::{self, cli_said};
@@ -99,7 +98,6 @@ fn draw() -> Result<Vec<String>> {
     });
     saved.push(drawn.save("appearance-picked.png")?);
     saved.extend(chat_in_its_sizes(&mut drawn)?);
-    saved.extend(file_in_its_fonts(&mut drawn)?);
     saved.extend(chat_page(&mut drawn)?);
     Ok((saved.iter())
         .map(|path| format!("saved {}", path.display()))
@@ -139,39 +137,6 @@ fn chat_in_its_sizes(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
         .cx
         .update(|cx| settings::update(cx, |settings| settings.fonts = fonts));
     saved.push(drawn.save("chat-picked.png")?);
-    Ok(saved)
-}
-
-/// A file in the editor in the bundled font, then another picked while it's open, which an
-/// editor that kept its font from when it opened wouldn't take in.
-fn file_in_its_fonts(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
-    let (window, shell) = (drawn.window, drawn.shell.clone());
-    drawn
-        .cx
-        .update(|cx| settings::update(cx, |settings| settings.fonts = Fonts::default()));
-    (drawn.cx)
-        .update_window(window, |_, window, cx| {
-            shell.update(cx, |shell, cx| {
-                shell.view_file(
-                    Place::file("koyo-rs/koyo/src/settings/fonts.rs"),
-                    window,
-                    cx,
-                );
-            });
-        })
-        .map_err(|error| error.to_string())?;
-    let start = Instant::now();
-    drawn.until(ANSWERED_IN + PATIENCE, |_| {
-        Ok(start.elapsed() >= ANSWERED_IN)
-    })?;
-    drawn.pause()?;
-    let mut saved = vec![drawn.save("file-bundled.png")?];
-    drawn.cx.update(|cx| {
-        settings::update(cx, |settings| {
-            settings.fonts.code = Some("Menlo".to_owned());
-        });
-    });
-    saved.push(drawn.save("file-picked.png")?);
     Ok(saved)
 }
 

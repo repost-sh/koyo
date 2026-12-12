@@ -1,7 +1,7 @@
 //! Panes from open to closed: their profiles, their browsers made and gone, and what each
 //! page reports meanwhile.
 use super::inspect::{cdp_failed, frontend_loaded, to_page};
-use super::{Leaving, Pane, Queued, browser_of, enqueue, handle, host_of, send, with, with_pane};
+use super::{Leaving, OwnPage, Pane, Queued, browser_of, enqueue, handle, host_of, send, with, with_pane};
 use cef::{
     Browser, CefString, ImplBrowser, ImplBrowserHost, ImplFrame, ImplPreferenceManager,
     ImplRequestContextHandler, ImplValue, RequestContext, RequestContextHandler,
@@ -69,25 +69,38 @@ pub(super) fn clear_data() {
     let open: Vec<PaneId> = with(|host| {
         host.generation += 1;
         host.contexts.clear();
+        host.cookies.clear();
         super::profiles::keep_generation(&host.profiles, host.generation);
         host.panes.keys().copied().collect()
     })
     .unwrap_or_default();
+    super::cookies::clear();
     crate::native::profiles_cleared();
     for pane in open {
         close(pane);
     }
 }
 
-/// Opens `pane`'s page at `url`, with `session`'s history and scroll when it's one brought
-/// back. A pane the host holds already is left as it is: the app opens each pane once in a
-/// host, again only once the host said it closed, and has a page whose renderer went away
-/// reload (`Go::Reload`), which Chromium loads in a new renderer.
-pub(super) fn open(pane: PaneId, url: &str, viewport: Viewport, profile: &str, session: Session) {
+/// Opens `pane`'s page at `url`, at `viewport`'s size and showing `base` where its document
+/// names no colour, with `session`'s history and scroll when it's one brought back. A pane
+/// the host holds already is left as it is: the app opens each pane once in a host, again
+/// only once the host said it closed, and has a page whose renderer went away reload
+/// (`Go::Reload`), which Chromium loads in a new renderer.
+pub(super) fn open(
+    pane: PaneId,
+    url: &str,
+    viewport: Viewport,
+    own: Option<OwnPage>,
+    profile: &str,
+    session: Session,
+) {
     if with(|host| host.shutting_down || host.panes.contains_key(&pane)) != Some(false) {
         return;
     }
-    with(|host| host.panes.insert(pane, Pane::new(url)));
+    let own_page = own.is_some();
+    let base = own.as_ref().map_or(koyo_browser_ipc::PAGE_BASE, |own| own.base);
+    let cookie = own.and_then(|own| own.cookie);
+    with(|host| host.panes.insert(pane, Pane::new(url, own_page)));
     let first = super::restoring::open_at(pane, url, session);
     let Some(context) = context(profile) else {
         with(|host| host.panes.remove(&pane));
@@ -97,7 +110,7 @@ pub(super) fn open(pane: PaneId, url: &str, viewport: Viewport, profile: &str, s
         });
         return;
     };
-    crate::native::create(pane, &first, viewport, Some((profile, context)));
+    crate::native::create(pane, &first, (viewport, base), Some((profile, context, cookie)));
 }
 
 /// Where the numbers of the panes the host makes itself begin: far above the app's own, which
@@ -112,7 +125,7 @@ pub(crate) fn adopt(opener: PaneId, url: &str) -> Option<PaneId> {
         return None;
     }
     let pane = ADOPTED + NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    with(|host| host.panes.insert(pane, Pane::new(url)));
+    with(|host| host.panes.insert(pane, Pane::new(url, false)));
     Some(pane)
 }
 
@@ -224,6 +237,7 @@ pub(super) fn close(pane: PaneId) {
         crate::dialogs::let_go(pane);
     } else {
         with(|host| host.panes.remove(&pane));
+        crate::native::closed(pane);
     }
 }
 

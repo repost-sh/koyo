@@ -24,9 +24,8 @@ use super::marks::marked;
 use super::output::{block, change};
 use super::rows::Drawing;
 use super::work::tool_mark;
-use crate::files::relative;
 use crate::menu::{self, MenuItem};
-use crate::shell::{ellipsized, glass, icon, icon_button, solid};
+use crate::shell::{ellipsized, glass, icon, icon_button, relative, solid};
 use crate::theme::Palette;
 
 actions!(

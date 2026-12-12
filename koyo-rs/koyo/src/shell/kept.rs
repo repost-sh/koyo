@@ -143,6 +143,22 @@ impl KeptWindow {
         addresses
     }
 
+    /// Whether any checkout tab it brings back holds an Editor pane.
+    pub fn has_editor(&self) -> bool {
+        fn in_tree(tree: &KeptTree) -> bool {
+            match tree {
+                KeptTree::Split { first, second, .. } => in_tree(first) || in_tree(second),
+                KeptTree::Pane(KeptPane::Editor) => true,
+                KeptTree::Pane(_) => false,
+            }
+        }
+        self.kept
+            .checkouts
+            .iter()
+            .flat_map(|checkout| &checkout.tabs)
+            .any(in_tree)
+    }
+
     /// Drops what waits for a checkout that won't come: its project gone, or listed without it.
     fn retain_waiting(&mut self, workspace: &Workspace) {
         let project = |path: &Path| workspace.projects.iter().find(|held| held.path == path);

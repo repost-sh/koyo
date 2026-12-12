@@ -1,6 +1,6 @@
 //! A branch's row with the tabs in the sidebar (`docs/layout.md`, Sidebar): clicked, it collapses
 //! its tabs and opens them again, or, with none, selects its branch; dragged, it takes the branch
-//! to another place among the project's, kept for the next launch. Its Changes and Files show its
+//! to another place among the project's, kept for the next launch. Its Changes shows its
 //! panel. A branch is called by its branch in words. Its tabs coming back collapsed with the
 //! window are in `shell/kept/tests/collapsed.rs`.
 
@@ -10,10 +10,10 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use koyo_git::{Head, Worktree};
 
 use super::{chat, drag, drawn, sidebar_shell};
-use crate::files::tests::tabs;
-use crate::model::{BranchUnit, PaneKind};
+use crate::editor::Show;
+use crate::test_support::{editors_asked, tabs};
+use crate::model::{BranchUnit, NewPane};
 use crate::projects::read_worktrees;
-use crate::right_panel::View;
 use crate::settings::{self, BranchPrefix, Tabs};
 use crate::shell::Shell;
 use crate::test_support::{center_of, click, close_shown, draw, git, hover, press, shell_window};
@@ -192,54 +192,34 @@ fn with_the_tabs_in_the_sidebar_a_tabless_branchs_row_selects_it_for_cmd_t(
     a_click_on_a_tabless_branchs_row_selects_it_for_cmd_t("sidebar-tabless-side", Tabs::Sidebar, cx);
 }
 
-/// The Changes and Files buttons in a pane's header are the selected branch's: they show its panel
-/// on their view and close it pressed again, and once another branch is selected, they're that
-/// one's. A branch's row has none.
+/// The Changes button in a pane's header is the selected branch's: it shows that branch's
+/// changes in its Editor, and once another branch is selected, it's that one's. A branch's row
+/// has none.
 #[gpui_kit::test]
-fn the_panel_buttons_show_the_selected_branchs_panel_and_close_it(cx: &mut TestAppContext) {
-    let (window, shell, root) = with_worktrees("sidebar-panel-buttons", cx);
+fn the_changes_button_is_the_selected_branchs(cx: &mut TestAppContext) {
+    let (window, shell, _) = with_worktrees("sidebar-panel-buttons", cx);
     let with_a_tab = |cx: &mut TestAppContext| {
         shell.update(cx, |shell, cx| {
-            shell.workspace.new_tab(PaneKind::Chat);
+            shell.workspace.new_tab(NewPane::Chat);
             cx.notify();
         });
     };
     with_a_tab(cx);
     let feat = cx.read(|cx| folder_of(shell.read(cx), "feat"));
-    let shown = |cx: &TestAppContext| {
-        cx.read(|cx| {
-            let shell = shell.read(cx);
-            let selected = shell
-                .workspace
-                .branch()
-                .map(|unit| unit.worktree.path.clone());
-            (selected, shell.right_panel.shown_view())
-        })
-    };
-    let main = Some(root);
-    assert_eq!(shown(cx), (main.clone(), None));
     hover(window, center_of(window, "sidebar-branch-0-1", cx), cx);
     draw(window, cx);
     let row = drawn(window, "sidebar-branch-0-1", cx).expect("feat's row");
-    let files = drawn(window, "toggle-files-0-0", cx).expect("main's Files");
-    assert!(!row.contains(&files.center()), "none on a branch's row");
-
-    click(window, "toggle-files-0-0", cx);
-    assert_eq!(shown(cx), (main.clone(), Some(View::Files)), "main's files");
-    click(window, "toggle-changes-0-0", cx);
-    assert_eq!(shown(cx), (main.clone(), Some(View::Changes)));
-    click(window, "toggle-changes-0-0", cx);
-    assert_eq!(shown(cx), (main, None), "pressed again, closed");
+    let changes = drawn(window, "show-changes-0-0", cx).expect("main's Changes");
+    assert!(!row.contains(&changes.center()), "none on a branch's row");
 
     click(window, "sidebar-branch-0-1", cx);
     with_a_tab(cx);
     draw(window, cx);
-    assert!(
-        drawn(window, "toggle-files-0-0", cx).is_none(),
-        "main's are gone"
-    );
-    click(window, "toggle-files-0-1", cx);
-    assert_eq!(shown(cx), (Some(feat), Some(View::Files)), "feat's files");
+    assert!(drawn(window, "show-changes-0-0", cx).is_none(), "main's is gone");
+    click(window, "show-changes-0-1", cx);
+    let selected = cx.read(|cx| shell.read(cx).workspace.branch().unwrap().worktree.path.clone());
+    assert_eq!(selected, feat, "feat stays selected");
+    assert_eq!(editors_asked(&shell, cx), [[Show::Changes]], "feat's Editor shows its changes");
 }
 
 #[gpui_kit::test]

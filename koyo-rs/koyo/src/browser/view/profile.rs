@@ -12,7 +12,7 @@ impl BrowserView {
     pub fn by(&self) -> By {
         match self.kind {
             Kind::Page { by, .. } => by,
-            Kind::DevTools { .. } => By::Person,
+            Kind::DevTools { .. } | Kind::Editor { .. } => By::Person,
         }
     }
 

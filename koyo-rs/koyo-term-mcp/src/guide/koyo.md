@@ -2,7 +2,8 @@
 
 Koyo is the app the person works in: projects in a sidebar, each with its git worktrees,
 each worktree with its tabs, each tab split into panes that show a terminal, a browser
-page, an editor, the changes, a chat, the agent desktop or an iPhone or iPad. These tools see and drive the running window as
+page, the worktree's Editor (VS Code's workbench, one on each worktree), a picture or a PDF,
+a chat, the agent desktop or an iPhone or iPad. These tools see and drive the running window as
 the person would, and what you change appears there as if the person had done it. Drive
 Koyo only through them: never edit its settings, data or other files.
 
@@ -15,8 +16,8 @@ Koyo only through them: never edit its settings, data or other files.
   branch, whether it's the main checkout or selected, and how many tabs and terminals it
   has.
 - `tab_list` lists a worktree's tabs (every worktree's with `all: true`), each with its
-  split layout and its panes: the pane id, kind, title, address, file, unsaved edits,
-  terminal handle and focus.
+  split layout and its panes: the pane id, kind, title, address, a viewer's file, terminal
+  handle and focus. What the Editor shows is the workbench's own, and isn't listed.
 - `browser_list` lists the browser panes, with who controls each page.
 - `activity_list` lists what clients did lately, newest first: every changing call with
   its summary or error, and the person's answers to approvals and confirmations. An agent
@@ -80,12 +81,13 @@ always do, as does `tab_reopen`, which puts back the tab closed last as ⇧⌘T 
 
 ## Tabs and panes
 
-- `tab_open` opens a tab as the menu would. `kind` is `terminal`, `browser`, `editor`,
-  `changes`, `chat`, `desktop` (the agent desktop's one tab) or `device` (a device tab on its
-  picker: `device_open` opens one on a device); a terminal takes a `name` and a `command`, or reveals an existing
+- `tab_open` opens a tab as the menu would. `kind` is `terminal`, `browser`, `editor` (the
+  worktree's one Editor), `chat`, `desktop` (the agent desktop's one tab) or `device` (a device
+  tab on its picker: `device_open` opens one on a device); a terminal takes a `name` and a `command`, or reveals an existing
   daemon terminal by its `terminal` handle; a browser page takes a `url` and a
-  `viewport`; an editor a `file`, `line` and `column`. `place: "beside"` opens it next to the current tab. It
-  answers the new pane's id, its tab and its worktree.
+  `viewport`; the Editor a `file`, `line` and `column`, a picture, a drawing or a PDF opening
+  in a tab of its own instead. `place: "beside"` opens it next to the current tab. It
+  answers the pane's id, its tab and its worktree.
 - `tab_select` (by `pane`, or by `index` in a worktree), `tab_move` (`to`, an index),
   `tab_close` and `tab_reopen` (the tab closed last).
 - `pane_split` splits `pane` on an `edge` (`left`, `right`, `top`, `bottom`) and puts there
@@ -95,12 +97,10 @@ always do, as does `tab_reopen`, which puts back the tab closed last as ⇧⌘T 
   `ratio` of its split; `pane_detach` moves it into a tab of its own; `pane_close` closes
   it.
 
-`tab_close` and `pane_close` refuse with `unsaved_changes` when an editor there has unsaved
-edits, listing the files in `details.files`. Save them with `file_save`, or pass
-`discard: true`, which needs the destructive scope and the person's confirmation. Closing a
-terminal's tab leaves the terminal running in the daemon. Closing a chat's tab stops the chat,
-unless another tab shows it, so they refuse with `chat_at_work` while one there is working,
-listing it in `details.chats`, unless `discard: true`.
+Closing a terminal's tab with `tab_close` or `pane_close` leaves the terminal running in the
+daemon. Closing a chat's tab stops the chat, unless another tab shows it, so they refuse with
+`chat_at_work` while one there is working, listing it in `details.chats`, unless
+`discard: true`, which needs the destructive scope and the person's confirmation.
 
 The terminal tools (`terminal_*`) drive terminals whatever tab shows them; the
 `terminal_guide` prompt covers them.
@@ -135,10 +135,13 @@ chat stays `working` until they do. Tell them rather than wait on it.
 
 ## Files
 
-- `file_open` opens a `path` in an editor at a `line` and `column`, in a split with
-  `split`, or as a preview tab with `preview: true`.
-- `file_save` writes one editor's edits (`pane`) or every editor's (`all: true`).
-- `changes_open` opens a worktree's Changes tab, its diff.
+Each worktree has one Editor, VS Code's workbench in a tab of its own, where its files and
+its changes open. What it does with them, saving included, is the workbench's own.
+
+- `file_open` opens a `path` in the worktree's Editor at a `line` and `column`; a picture, a
+  drawing or a PDF opens in a tab of its own instead, or the one it has. It answers the pane.
+- `changes_open` shows a worktree's changes in its Editor's Source Control, and answers the
+  Editor's pane.
 
 ## Browser pages
 
@@ -375,13 +378,12 @@ tell them what the message says.
 ## The window and settings
 
 - `app_focus` brings the window forward, opening it when it's closed.
-- `layout_set` opens or closes the sidebar, the right panel (`changes`, `files` or
-  `none`) and the bottom panel.
+- `layout_set` opens or closes the sidebar and the bottom panel.
 - `settings_open` shows a settings page and `settings_close` leaves it; neither changes a
   setting.
 - `settings_get` reads the settings agents may see, and `settings_set` changes them:
-  fields left out stay as they are, and `null` resets `worktreesDir` and
-  `mostLanguageServers`. It needs the settings scope. Projects and the MCP server's own
+  fields left out stay as they are, and `null` resets `worktreesDir`. It needs the settings
+  scope. Projects and the MCP server's own
   policy can't be changed this way.
 
 ## Repeats, scopes and confirmations
@@ -398,8 +400,8 @@ What a client may do comes in scopes: `read`, `navigate`, `manage`, `browser`, `
 and `destructive` in Settings → MCP server.
 `scope_denied` names the missing scope in `details.scope`.
 
-Deleting a worktree, or discarding unsaved edits, asks the person in the window, whoever
-calls. While one confirmation of yours waits, another fails `request_conflict` (retryable).
+Deleting a worktree, or closing a tab that stops a chat at work, asks the person in the
+window, whoever calls. While one confirmation of yours waits, another fails `request_conflict` (retryable).
 A refusal, or no answer within two minutes, fails `user_declined`, and nothing changed.
 
 ## Errors
@@ -416,7 +418,6 @@ A failure has a `code`, a `message` and `retryable`; retry only what is retryabl
 | `request_conflict` | The `requestId` was used with other input, or a confirmation of yours is waiting. |
 | `control_disabled` | The person has to turn on Settings → MCP server; for a chat, Settings → Chat → Koyo tools. |
 | `app_not_running` | Koyo isn't running: call `app_launch`, then try again. When a connection was lost mid-call, the call may have acted: check, or repeat it with the same `requestId`. |
-| `unsaved_changes` | Save `details.files` first, or discard them with the person's confirmation. |
 | `chat_at_work` | Leave `details.chats` open, or stop them with `discard: true` and the person's confirmation. |
 | `person_has_control` | The person holds the page, terminal, agent desktop or device. A page, the desktop or a device they're only using comes back 5 s after they stop (`retryable`): wait, then retry. Otherwise use another. |
 | `control_required` | Claim the page first. |

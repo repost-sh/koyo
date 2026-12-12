@@ -15,25 +15,6 @@ pub const APP_LAUNCH_TITLE: &str = "Launch Koyo";
 /// [`APP_LAUNCH`]'s description.
 pub const APP_LAUNCH_DESCRIPTION: &str = "Starts Koyo when it isn't running and waits up to 30 seconds for it to answer. Call it when another tool fails app_not_running.";
 
-/// The panel on the right of the content.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum RightPanel {
-    /// The worktree's changes.
-    Changes,
-    /// The worktree's files.
-    Files,
-}
-
-/// The right panel to show, or none.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum RightPanelChoice {
-    Changes,
-    Files,
-    None,
-}
-
 /// A page of Settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -42,8 +23,6 @@ pub enum SettingsPage {
     Chat,
     Accounts,
     Appearance,
-    Editor,
-    Languages,
     Browser,
     Keyboard,
     Mcp,
@@ -84,8 +63,6 @@ pub struct McpStatus {
 pub struct LayoutState {
     /// Whether the sidebar is open.
     pub sidebar_open: bool,
-    /// The panel open on the right, or null.
-    pub right_panel: Option<RightPanel>,
     /// Whether the bottom panel is open.
     pub bottom_panel_open: bool,
 }
@@ -112,8 +89,6 @@ pub struct AppStatusOutput {
     pub route: String,
     /// Whether the sidebar is open.
     pub sidebar_open: bool,
-    /// The panel open on the right, or null.
-    pub right_panel: Option<RightPanel>,
     /// Whether the bottom panel is open.
     pub bottom_panel_open: bool,
     /// What is selected.
@@ -185,9 +160,6 @@ pub struct LayoutSetInput {
     /// Open (true) or close (false) the sidebar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidebar: Option<bool>,
-    /// The panel on the right: `changes`, `files`, or `none` to close it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub right_panel: Option<RightPanelChoice>,
     /// Open (true) or close (false) the bottom panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bottom_panel: Option<bool>,
@@ -200,21 +172,15 @@ pub struct LayoutSet;
 impl Operation for LayoutSet {
     const NAME: &'static str = "layout_set";
     const TITLE: &'static str = "Set the layout";
-    const SUBJECT: &'static [&'static str] = &["rightPanel"];
     const SCOPE: Scope = Scope::Navigate;
-    const DESCRIPTION: &'static str = "Opens or closes the sidebar, the selected worktree's right panel (changes or files; each worktree keeps its own, and with no worktree selected there is none) and the bottom panel. Fields left out stay as they are.";
+    const DESCRIPTION: &'static str = "Opens or closes the sidebar and the bottom panel. Fields left out stay as they are.";
     const HINTS: Hints = Hints::IDEMPOTENT;
     type Input = LayoutSetInput;
     type Output = LayoutState;
 
     fn summary(output: &LayoutState) -> String {
-        let right = match output.right_panel {
-            Some(RightPanel::Changes) => "changes",
-            Some(RightPanel::Files) => "files",
-            None => "no",
-        };
         format!(
-            "Sidebar {}, {right} right panel, bottom panel {}",
+            "Sidebar {}, bottom panel {}",
             if output.sidebar_open {
                 "open"
             } else {
@@ -247,7 +213,7 @@ impl Operation for SettingsOpen {
     const TITLE: &'static str = "Open settings";
     const SUBJECT: &'static [&'static str] = &["page"];
     const SCOPE: Scope = Scope::Navigate;
-    const DESCRIPTION: &'static str = "Shows Settings in the window, on a page: general, chat, accounts, appearance, editor, languages, browser, keyboard, mcp, agent_desktop or about. Only shows them; settings_set changes them.";
+    const DESCRIPTION: &'static str = "Shows Settings in the window, on a page: general, chat, accounts, appearance, browser, keyboard, mcp, agent_desktop, devices or about. Only shows them; settings_set changes them.";
     const HINTS: Hints = Hints::IDEMPOTENT;
     type Input = SettingsOpenInput;
     type Output = AppStatusOutput;

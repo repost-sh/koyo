@@ -111,7 +111,7 @@ impl BrowserView {
     /// Whether the page has a site to control: a page of the web's, not its own tools.
     fn has_site(&self) -> bool {
         let url = &self.page.url;
-        !self.is_inspector() && (url.starts_with("https://") || url.starts_with("http://"))
+        self.browses() && (url.starts_with("https://") || url.starts_with("http://"))
     }
 }
 

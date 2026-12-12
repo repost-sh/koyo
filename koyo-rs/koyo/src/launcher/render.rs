@@ -117,7 +117,7 @@ impl Launcher {
             .flex()
             .items_center()
             .gap(px(10.))
-            .child(icon(self.kind.icon(), GLYPH).text_color(p.muted).flex_shrink_0())
+            .child(div().flex_shrink_0().text_color(p.muted).child(kind_icon(self.kind, GLYPH)))
             .children(self.chat_in(cx).map(|place| chat_place(place, p, cx)))
             .child(input);
         match self.seat {
@@ -212,6 +212,14 @@ fn chat_place(place: ChatIn, p: Palette, cx: &mut Context<Launcher>) -> impl Int
         .child(arrow("launcher-chat-in-next", IconName::ChevronRight, 1, cx))
 }
 
+/// The icon of `kind`, `size` points square: the Editor's mark, or the kind's icon.
+fn kind_icon(kind: Kind, size: f32) -> AnyElement {
+    match kind.mark() {
+        Some(mark) => img(mark).size(px(size)).flex_shrink_0().into_any_element(),
+        None => icon(kind.icon(), size).into_any_element(),
+    }
+}
+
 /// The tile of `kind`: its icon over its name, a step lighter while it's the kind Enter opens
 /// (`chosen`). Clicked, it opens.
 fn tile(kind: Kind, chosen: bool, p: Palette, cx: &mut Context<Launcher>) -> impl IntoElement + use<> {
@@ -237,7 +245,7 @@ fn tile(kind: Kind, chosen: bool, p: Palette, cx: &mut Context<Launcher>) -> imp
                     .hover(|tile| tile.bg(p.selected).text_color(p.text))
             }
         })
-        .child(icon(kind.icon(), 14.))
+        .child(kind_icon(kind, 14.))
         .child(div().truncate().child(name))
         .on_click(cx.listener(move |this, _, window, cx| this.open_kind(kind, window, cx)))
 }

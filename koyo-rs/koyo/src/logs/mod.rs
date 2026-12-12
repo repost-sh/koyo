@@ -77,13 +77,6 @@ pub fn file() -> Option<&'static Path> {
     FILE.get().map(PathBuf::as_path)
 }
 
-/// The folder each language server's own log goes in: beside the app's log, wherever
-/// `KOYO_LOG_DIR` puts it; none in tests that don't say where.
-pub fn servers_dir() -> Option<PathBuf> {
-    let dir = asked_dir().or_else(|| (!cfg!(test)).then(logs_dir).flatten())?;
-    Some(dir.join("language-servers"))
-}
-
 /// The folder `KOYO_LOG_DIR` asks the logs into.
 fn asked_dir() -> Option<PathBuf> {
     std::env::var_os("KOYO_LOG_DIR").map(PathBuf::from)

@@ -147,7 +147,7 @@ mod tests {
     use koyo_agent::protocol::ids::ThreadId;
     use koyo_git::{Head, Worktree};
 
-    use crate::model::{Pane, PaneKind, Tab, Workspace};
+    use crate::model::{NewPane, Pane, Tab, Workspace};
 
     /// One project with its main checkout, shown, with no tabs.
     fn workspace() -> Workspace {
@@ -173,7 +173,7 @@ mod tests {
     #[test]
     fn a_chat_tab_goes_on_its_checkout_unshown_and_only_on_one_that_is_listed() {
         let mut workspace = workspace();
-        workspace.new_tab(PaneKind::Chat);
+        workspace.new_tab(NewPane::Chat);
         assert!(
             workspace
                 .add_chat_tab("/src/app".as_ref(), thread("t"), "claude", false)
@@ -193,7 +193,7 @@ mod tests {
     #[test]
     fn a_new_chat_has_no_thread_until_it_is_given_one() {
         let mut workspace = workspace();
-        workspace.new_tab(PaneKind::Chat);
+        workspace.new_tab(NewPane::Chat);
         let (pane, _) = workspace.chat_panes().next().unwrap();
         assert_eq!(shown(&workspace), [None]);
         workspace.set_chat(pane, thread("t"));
@@ -204,7 +204,7 @@ mod tests {
     fn a_chat_is_found_in_a_split_and_its_panes_go_with_it() {
         let mut workspace = workspace();
         workspace.add_chat_tab("/src/app".as_ref(), thread("t"), "claude", false);
-        let terminal = Pane::new(PaneKind::Terminal);
+        let terminal = Pane::new(NewPane::Terminal);
         let unit = workspace.branch_mut().unwrap();
         let Some(Tab::Single(chat)) = unit.close(0) else {
             panic!("the chat's tab is one pane");

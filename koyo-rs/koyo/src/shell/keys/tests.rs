@@ -3,9 +3,9 @@
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, Focusable as _, TestAppContext};
 
-use crate::files::tests::with_shell;
+use crate::test_support::with_shell;
 use crate::keyboard::{self, Holder, Part};
-use crate::model::PaneKind;
+use crate::model::NewPane;
 use crate::settings::AddressBar;
 use crate::shell::{CloseTab, Shell};
 use crate::test_support::{
@@ -24,7 +24,7 @@ fn shell(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>
 
 /// A new chat's tab, as the launcher opens one (`Shell::new_tab`): its pane.
 fn new_chat(window: AnyWindowHandle, shell: &Entity<Shell>, cx: &mut TestAppContext) -> u64 {
-    shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));
+    shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     draw(window, cx);
     shell.read_with(cx, |shell, _| shell.shown_tab_key().unwrap())
 }
@@ -101,7 +101,7 @@ fn moving_to_a_chat_never_puts_the_keyboard_in_its_prompt(cx: &mut TestAppContex
         "pressed in its prompt"
     );
     cx.simulate_keystrokes(window, "ctrl-tab");
-    crate::files::tests::let_go(window, cx);
+    crate::test_support::let_go_of_modifiers(window, cx);
     assert_eq!(
         shell.read_with(cx, |shell, _| shell.shown_tab_key()),
         Some(second),
@@ -227,7 +227,7 @@ fn a_page_takes_the_keyboard_when_its_tab_is_picked_in_the_sidebar(cx: &mut Test
     };
     assert_eq!(page_has_keyboard(cx), Some(true), "a new tab at an address");
 
-    shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));
+    shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     assert_eq!(page_has_keyboard(cx), Some(false));
     shell.update(cx, |shell, cx| shell.pick_tab(0, 0, 0, cx));
     assert_eq!(page_has_keyboard(cx), Some(true));
@@ -238,22 +238,19 @@ fn a_page_takes_the_keyboard_when_its_tab_is_picked_in_the_sidebar(cx: &mut Test
 }
 
 #[gpui_kit::test]
-fn the_keyboard_comes_back_to_the_file_the_person_was_in_not_to_the_chat_beside_it(
+fn the_keyboard_comes_back_to_the_picture_the_person_was_in_not_to_the_chat_beside_it(
     cx: &mut TestAppContext,
 ) {
-    let root = repo("shell-file-keyboard", &[("README.md", "hi\n")]);
+    let root = repo(
+        "shell-file-keyboard",
+        &[("README.md", "hi\n"), ("shot.png", "not drawn\n")],
+    );
     let (window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
     cx.update_window(window, |_, window, cx| {
         shell.update(cx, |shell, cx| {
-            shell.new_tab(PaneKind::Chat, cx);
-            shell.open_file(
-                crate::files::Place::file("README.md"),
-                true,
-                false,
-                window,
-                cx,
-            );
+            shell.new_tab(NewPane::Chat, cx);
+            shell.open_file(crate::editor::Place::file("shot.png"), false, window, cx);
             let unit = shell.workspace.branch_mut().expect("a checkout");
             let chat = unit.tabs()[0].first().id;
             assert!(unit.drop_tab(1, chat, crate::model::Edge::Right));
@@ -275,7 +272,7 @@ fn the_keyboard_comes_back_to_the_file_the_person_was_in_not_to_the_chat_beside_
         focused.unwrap()
     };
     let away_and_back = |cx: &mut TestAppContext| {
-        shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));
+        shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
         draw(window, cx);
         shell.update(cx, |shell, cx| shell.pick_tab(0, 0, 0, cx));
     };
@@ -284,14 +281,16 @@ fn the_keyboard_comes_back_to_the_file_the_person_was_in_not_to_the_chat_beside_
 
     shell.update(cx, |shell, cx| shell.enter_pane(file, cx));
     away_and_back(cx);
-    assert_eq!(settled(cx), Some(file), "the file they were in");
+    assert_eq!(settled(cx), Some(file), "the picture they were in");
     let typing = cx.update_window(window, |_, window, cx| {
         let shell = shell.read(cx);
         let pane = shell.workspace.branch().and_then(|unit| unit.pane(file));
-        pane.and_then(|pane| pane.file().cloned())
-            .is_some_and(|file| file.read(cx).has_focus(window, cx))
+        pane.and_then(|pane| pane.viewer().cloned()).is_some_and(|viewer| {
+            let viewer = viewer.read(cx).viewer().read(cx);
+            gpui_kit::Focusable::focus_handle(viewer, cx).contains_focused(window, cx)
+        })
     });
-    assert!(typing.unwrap(), "its editor has the keyboard");
+    assert!(typing.unwrap(), "its viewer has the keyboard");
 }
 
 /// Two pages side by side in one tab: their panes, left then right.

@@ -7,7 +7,6 @@
 # doesn't allow, and on a line the last commit's list lacks or allows less; a file git finds
 # renamed keeps its line by its new path. When a file makes fewer,
 # `script/cargo run -q -p koyo-hygiene -- --prune` lowers its line, or takes it off at none.
-koyo/src/accounts/environment.rs 2
 koyo/src/agent_desktop/host.rs 1
 koyo/src/browser/dialog.rs 1
 koyo/src/browser/engine.rs 1
@@ -18,23 +17,15 @@ koyo/src/chat/attachments.rs 9
 koyo/src/chat/composer/asked.rs 1
 koyo/src/chat/composer/draft.rs 1
 koyo/src/chat/host.rs 2
-koyo/src/chat/view/details/open_in.rs 2
-koyo/src/checkout/documents.rs 3
 koyo/src/control/exec/device/apps.rs 1
-koyo/src/control/exec/open.rs 2
+koyo/src/control/exec/open.rs 1
 koyo/src/control/exec/project.rs 1
 koyo/src/control/exec/select.rs 1
 koyo/src/delete_worktree/removal.rs 1
 koyo/src/devices/connected.rs 3
 koyo/src/devices/host.rs 4
 koyo/src/devices/simulators.rs 7
-koyo/src/files/markdown/diagram.rs 1
-koyo/src/files/open.rs 1
 koyo/src/hosted/link.rs 2
-koyo/src/language/edits.rs 2
-koyo/src/language/server_log.rs 3
-koyo/src/language/status.rs 1
-koyo/src/language/watch.rs 1
 koyo/src/launcher/suggest.rs 3
 koyo/src/shell/kept/shape.rs 1
 koyo/src/shell/switcher/avatar.rs 1

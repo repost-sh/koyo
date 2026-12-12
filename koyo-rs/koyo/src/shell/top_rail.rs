@@ -138,7 +138,7 @@ fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement 
             tab_row(row, (at, tab), list, p, cx, |row, faces, cx| match (tab, faces.first()) {
                 (Tab::Single(_), Some(face)) => {
                     let close = ("rail-tab-close", tab_index);
-                    let close = tab_close_button(close, at, (face.dirty, CLOSE), p, cx);
+                    let close = tab_close_button(close, at, CLOSE, p, cx);
                     single_page(row, (face.icon(13.), face.label()), sign, close)
                 }
                 _ => row.px(px(3.)).child(split_chips(faces, p, cx)).children(sign),
@@ -192,7 +192,7 @@ const CHIP_MAX: f32 = 180.;
 /// its close button.
 fn split_chips(faces: &[Face], p: Palette, cx: &mut Context<Shell>) -> Div {
     let chips = faces.iter().map(|face| {
-        let close = pane_close_button("pane-chip-close", face.id, (face.dirty, CLOSE), p, cx);
+        let close = pane_close_button("pane-chip-close", face.id, CLOSE, p, cx);
         face.chip()
             .max_w(px(CHIP_MAX))
             .pl_1p5()

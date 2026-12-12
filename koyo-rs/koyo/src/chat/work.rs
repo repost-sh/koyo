@@ -17,9 +17,8 @@ use koyo_agent::replica::Replica;
 use koyo_agent::timeline::RowId;
 use koyo_agent::words::{THOUGHT, work_line, work_summary};
 
-use super::output::{block, diff, patch_counts};
+use super::output::{block, counts, diff, patch_counts};
 use super::rows::{Drawing, chevron, disclosure, word_button};
-use crate::changes::counts;
 use crate::settings::{Shows, Step, Verbosity};
 use crate::shell::{ellipsized, icon};
 use crate::theme::Palette;

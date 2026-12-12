@@ -77,10 +77,8 @@ impl ChatBackdrop {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Surface {
     Chat,
-    /// The right panel's file tree and its list of changed files.
-    Explorer,
+    /// A picture, a drawing or a PDF in a tab.
     Files,
-    Diff,
     Terminal,
     /// Round a simulator's screen and the agent desktop.
     Devices,
@@ -95,9 +93,7 @@ pub enum Surface {
 #[serde(default)]
 pub struct Surfaces {
     pub chat: bool,
-    pub explorer: bool,
     pub files: bool,
-    pub diff: bool,
     pub terminal: bool,
     pub devices: bool,
 }
@@ -106,9 +102,7 @@ impl Default for Surfaces {
     fn default() -> Self {
         Surfaces {
             chat: true,
-            explorer: true,
             files: true,
-            diff: true,
             terminal: true,
             devices: true,
         }
@@ -117,11 +111,9 @@ impl Default for Surfaces {
 
 impl Surface {
     /// In the order Settings shows their switches.
-    pub const ALL: [Surface; 6] = [
+    pub const ALL: [Surface; 4] = [
         Surface::Chat,
-        Surface::Explorer,
         Surface::Files,
-        Surface::Diff,
         Surface::Terminal,
         Surface::Devices,
     ];
@@ -134,13 +126,11 @@ impl Surface {
                 "Chats",
                 "Behind a chat's conversation.",
             ),
-            Surface::Explorer => (
-                "chat-backdrop-explorer",
-                "Explorers",
-                "Behind the file tree and the list of changed files.",
+            Surface::Files => (
+                "chat-backdrop-files",
+                "Files",
+                "Behind a picture, a drawing or a PDF.",
             ),
-            Surface::Files => ("chat-backdrop-files", "Files", "Behind an open file."),
-            Surface::Diff => ("chat-backdrop-diff", "Diffs", "Behind a checkout's diffs."),
             Surface::Terminal => (
                 "chat-backdrop-terminal",
                 "Terminals",
@@ -160,9 +150,7 @@ impl Surfaces {
     pub fn switch(&mut self, surface: Surface) -> &mut bool {
         match surface {
             Surface::Chat => &mut self.chat,
-            Surface::Explorer => &mut self.explorer,
             Surface::Files => &mut self.files,
-            Surface::Diff => &mut self.diff,
             Surface::Terminal => &mut self.terminal,
             Surface::Devices => &mut self.devices,
         }
@@ -237,7 +225,6 @@ mod tests {
                 "chat": true,
                 "explorer": true,
                 "files": true,
-                "diff": true,
                 "terminal": true,
                 "devices": true,
             },

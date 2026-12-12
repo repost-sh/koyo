@@ -8,16 +8,16 @@ use std::path::{Path, PathBuf};
 
 use futures::StreamExt as _;
 use gpui_kit::{
-    Action, AnyView, App, AppContext as _, Context, Div, Entity, Focusable as _, InteractiveElement as _,
+    AnyView, App, AppContext as _, Context, Div, Entity, InteractiveElement as _,
     SharedString, Subscription, Task, Window,
 };
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::model::ThreadSummary;
 
-use super::view::details::{OpenIn, ToggleDetails, Workplace};
+use super::view::details::{self, ToggleDetails, Workplace};
 use super::view::{ChatView, ChatViewEvent};
 use super::{Chats, ChatsEvent};
-use crate::files::Place;
+use crate::editor::Place;
 use crate::model::{ChatPane, Pane, Workspace, chat_title, titles_at_work};
 use crate::native::notifications;
 use crate::settings::SetUpCli;
@@ -65,9 +65,10 @@ pub struct ChatTabs {
 
 struct Made {
     view: Entity<ChatView>,
-    /// The card's controls the view puts in its pane's header, kept here so the shell draws them
-    /// without reaching into the view.
+    /// The card's controls the view puts in its pane's header, and its card, which the window's
+    /// right sidebar shows: kept here so the shell draws them without reaching into the view.
     header: AnyView,
+    card: AnyView,
     /// Where the view was last told it works, compared here and not in the view: the shell is
     /// drawn again whenever a view it reached into while rendering changes, which a chat's
     /// does as its answer arrives (`budget.rs`).
@@ -109,6 +110,11 @@ impl ChatTabs {
     /// What chat pane `pane` adds to its header, once its view is made: the card's controls.
     pub fn header(&self, pane: u64) -> Option<AnyView> {
         self.views.get(&pane).map(|made| made.header.clone())
+    }
+
+    /// The card of chat pane `pane`, once its view is made, for the window's right sidebar.
+    pub fn card(&self, pane: u64) -> Option<AnyView> {
+        self.views.get(&pane).map(|made| made.card.clone())
     }
 
     /// Tells each chat pane's view whether it's in sight now, as `seen` says of its pane, when
@@ -197,17 +203,11 @@ impl ChatTabs {
     }
 }
 
-/// Has the window's root hear what a chat hears on its own root, its card's key and its
-/// menu, while the keyboard isn't in the chat: at the window, as after a press on what was
-/// said or another space shown. They go on to the chat the person is in. And what the Chat
-/// settings ask of the agent host, which the window's chats reach.
+/// Has the window's root hear the key that opens and closes the chats' details, wherever the
+/// keyboard is: the sidebar is every chat's. And what the Chat settings ask of the agent
+/// host, which the window's chats reach.
 pub fn heard_at_window(root: Div, cx: &mut Context<Shell>) -> Div {
-    root.on_action(cx.listener(|shell, action: &ToggleDetails, window, cx| {
-        shell.tell_chat(action, window, cx);
-    }))
-    .on_action(cx.listener(|shell, action: &OpenIn, window, cx| {
-        shell.tell_chat(action, window, cx);
-    }))
+    root.on_action(|_: &ToggleDetails, _, cx| details::toggle(cx))
     .on_action(cx.listener(|shell, SetUpCli(provider, on): &SetUpCli, _, cx| {
         (shell.chats()).update(cx, |chats, cx| chats.set_up_cli(provider.id(), *on, cx));
     }))
@@ -240,13 +240,13 @@ impl Shell {
         self.tell_chats_where_they_work(cx);
     }
 
-    /// Tells the shown tab's chats where they work, once the right panel holds its checkout.
+    /// Tells the shown tab's chats where they work, once the window holds its checkout.
     fn tell_chats_where_they_work(&mut self, cx: &mut Context<Self>) {
         let (Some(project), Some(unit)) = (self.workspace.project(), self.workspace.branch())
         else {
             return;
         };
-        let held = self.right_panel.checkout_at(&unit.worktree.path);
+        let held = self.checkouts.selected_at(&unit.worktree.path);
         let (Some(checkout), Some(tab)) = (held, unit.shown_tab()) else {
             return;
         };
@@ -291,7 +291,7 @@ impl Shell {
                     }
                 }
                 ChatViewEvent::OpenFile(path) => {
-                    this.open_file(Place::file(path.clone()), true, true, window, cx);
+                    this.open_file(Place::file(path.clone()), true, window, cx);
                 }
                 ChatViewEvent::RunScript { script, folder } => {
                     this.run_script(folder.clone(), script, cx);
@@ -304,31 +304,18 @@ impl Shell {
                 composer.update(cx, |composer, cx| composer.say(&text, window, cx));
             });
         }
-        let header = view.read(cx).header();
+        let (header, card) = (view.read(cx).header(), view.read(cx).card());
         self.chat_tabs.views.insert(
             pane,
             Made {
                 view,
                 header,
+                card,
                 place: None,
                 seen: Cell::new(true),
                 _events: events,
             },
         );
-    }
-
-    /// Hands `action`, heard at the window, on to the chat the person is in, where the
-    /// workspace shows it.
-    fn tell_chat(&mut self, action: &dyn Action, window: &mut Window, cx: &mut Context<Self>) {
-        let chat = (self.focused_pane(window, cx))
-            .and_then(|pane| self.chat_tabs.view(pane))
-            .map(|chat| chat.focus_handle(cx));
-        match chat {
-            Some(chat) if !chat.contains_focused(window, cx) => {
-                chat.dispatch_action(action, window, cx);
-            }
-            _ => cx.propagate(),
-        }
     }
 
     /// Opens a new chat on the selected checkout, on the person's provider and where they have

@@ -2,8 +2,7 @@
 //! kept in the checkout, not the person's, drawn by the real shell in a real window off screen and
 //! saved as PNGs under `.artifacts/qa/chat-backdrop/`: the backdrop on and off, in the light
 //! appearance and the dark, at each Quality stop (with a crop of each at a pixel a pixel, where the
-//! picture is sharp), the Files panel over it, the sidebar and the top rail round it on the glass,
-//! compact mode, the tabs still on the top rail, and Appearance › Chat background. A window off
+//! picture is sharp), the sidebar and the top rail round it on the glass, compact mode, the tabs still on the top rail, and Appearance › Chat background. A window off
 //! screen lies on no screen, so the check's window stands on one of its own, 2560 × 1440 points, at
 //! (480, 220).
 //!
@@ -25,8 +24,7 @@ use image::{Rgb, RgbImage};
 use super::layout::Scaling;
 use super::screens;
 use super::wallpaper::Named;
-use crate::right_panel::View;
-use crate::settings::{self, Quality};
+use crate::settings::{self, Quality, Tabs};
 use crate::navigation::SettingsPage;
 use crate::theme::{UseDarkTheme, UseLightTheme};
 use crate::visual::{Drawn, Result, checkout, out_dir};
@@ -85,6 +83,7 @@ fn draw() -> Result<Vec<String>> {
         fill: [0., 0., 0.],
     });
     let mut drawn = Drawn::open_on_checkout(OUT, &[])?;
+    drawn.cx.update(|cx| settings::update(cx, |settings| settings.tabs = Tabs::TopRail));
     drawn.chat_saying(&checkout()?, SAID)?;
     let start = Instant::now();
     drawn.until(ANSWERED_IN + PATIENCE, |_| {
@@ -112,12 +111,7 @@ fn draw() -> Result<Vec<String>> {
         });
         saved.push(drawn.save(name)?);
     }
-    drawn.cx.update(|cx| {
-        settings::update(cx, |settings| settings.chat_backdrop.on = true);
-        let shell = drawn.shell.clone();
-        shell.update(cx, |shell, cx| shell.show(View::Files, cx));
-    });
-    saved.push(settled(&mut drawn, "files-dark.png")?);
+    drawn.cx.update(|cx| settings::update(cx, |settings| settings.chat_backdrop.on = true));
     let shell = drawn.shell.clone();
     for open in [false, true] {
         drawn.cx.update(|cx| {

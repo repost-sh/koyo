@@ -28,7 +28,7 @@ fn agents_read_what_every_client_did_and_a_client_what_it_did(cx: &mut TestAppCo
     call(
         &cursor,
         "settings_set",
-        json!({ "previewFiles": false }),
+        json!({ "sidebarOpenOnLaunch": false }),
         cx,
     )
     .unwrap_err();

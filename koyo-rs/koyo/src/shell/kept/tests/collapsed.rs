@@ -5,7 +5,7 @@
 use gpui_kit::{AppContext as _, TestAppContext};
 
 use super::{file, launch, main_with, written};
-use crate::model::PaneKind;
+use crate::model::NewPane;
 use crate::settings::{self, Tabs};
 use crate::shell::kept::{Kept, KeptPane, KeptTree};
 use crate::test_support::{click, draw, drawn, repo, select, shell_window, shell_with};
@@ -21,7 +21,7 @@ fn tabs_collapsed_in_the_sidebar_come_back_collapsed_at_the_next_launch(cx: &mut
     });
     launch(&shell, &path, &[&root], cx);
     select(&shell, &root, cx);
-    shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));
+    shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     draw(window, cx);
     let listed = |window, cx: &mut TestAppContext| {
         draw(window, cx);

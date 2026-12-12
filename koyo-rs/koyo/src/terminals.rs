@@ -431,13 +431,16 @@ impl Shell {
         }
     }
 
-    /// Opens what a link ⌘-clicked in a terminal names: a file in a tab, at its line when
-    /// the link gives one, or a page in the browser.
+    /// Opens what a link ⌘-clicked in a terminal names: a file, at its line and column when
+    /// the link gives them (`Shell::open_file`), or a page in the browser.
     fn open_link(&mut self, target: &LinkTarget, window: &mut Window, cx: &mut Context<Self>) {
         match target {
-            LinkTarget::File { path, line, .. } => {
-                let at = line.map(crate::files::At::printed_line);
-                self.open_path(path, at, window, cx);
+            LinkTarget::File { path, line, column } => {
+                let place = crate::editor::Place {
+                    path: path.clone(),
+                    at: line.map(|line| crate::editor::At { line, column: *column }),
+                };
+                self.open_file(place, true, window, cx);
             }
             LinkTarget::Url(url) => cx.open_url(url),
         }

@@ -1,6 +1,6 @@
-//! The edges a person drags to resize the sidebar and the right panel. What's beside an edge
-//! follows the pointer as the shell draws it anew, and the width it was dragged to is saved
-//! once, as it's let go.
+//! The edges a person drags to resize the sidebar, and the right sidebar of a chat's details
+//! (`chat_details`). What's beside an edge follows the pointer as the shell draws it anew, and
+//! the width it was dragged to is saved once, as it's let go.
 
 use gpui_kit::{
     App, Context, DispatchPhase, DragMoveEvent, IntoElement, MouseUpEvent, Styled as _, Window,
@@ -32,7 +32,7 @@ impl Shell {
         }
     }
 
-    /// Hears an edge let go wherever the pointer is. The root's own listeners hear only what's
+    /// Hears the edge let go wherever the pointer is. The root's own listeners hear only what's
     /// over the root, and the pointer is over the edge's handle then, which takes the mouse for
     /// itself; the window hears everything.
     pub(super) fn hearing_let_go(cx: &Context<Self>) -> impl IntoElement {
@@ -54,16 +54,16 @@ impl Shell {
     }
 
     fn holds_an_edge(&self) -> bool {
-        self.sidebar_dragged.is_some() || self.right_panel.is_dragged()
+        self.sidebar_dragged.is_some() || self.holds_chat_details()
     }
 
-    /// Saves the width an edge was dragged to, once it's let go. What's beside the edge is drawn
+    /// Saves the width the edge was dragged to, once it's let go. What's beside the edge is drawn
     /// at that width already, so only a change to the settings draws it again.
     fn let_go(&mut self, cx: &mut Context<Self>) {
-        self.right_panel.let_go(cx);
         if let Some(width) = self.sidebar_dragged.take() {
             settings::update(cx, |settings| settings.sidebar_width = width);
         }
+        self.let_go_of_chat_details(cx);
     }
 }
 

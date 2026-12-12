@@ -13,7 +13,7 @@ use super::here::Here;
 use super::view::{self, Launcher, WIDTH};
 use super::Opens;
 use crate::keyboard::Intent;
-use crate::model::{Content, Pane, PaneKind, Tab, Workspace};
+use crate::model::{Content, NewPane, Pane, Tab, Workspace};
 use crate::shell::Shell;
 
 /// How far down its pane the launcher sits.
@@ -126,7 +126,7 @@ impl Shell {
     pub(crate) fn launcher_on_empty_branch(&mut self) {
         let empty = (self.workspace.branch()).is_some_and(|unit| unit.tabs().is_empty());
         if empty && self.workspace.checkout_shown() {
-            self.workspace.push_tab(Tab::Single(Pane::new(PaneKind::Launcher)));
+            self.workspace.push_tab(Tab::Single(Pane::new(NewPane::Launcher)));
         }
     }
 

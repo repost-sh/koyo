@@ -1,13 +1,13 @@
 # Settings
 
-Settings open in the window as pages: General, Chat, Accounts, Appearance, Editor, Languages,
-Browser, Keyboard, MCP server, Agent desktop, Devices and About. A change made on a page applies
+Settings open in the window as pages: General, Chat, Accounts, Appearance, Browser, Keyboard,
+MCP server, Agent desktop, Devices and About. A change made on a page applies
 at once and is saved to `settings.json`, and an edit of that file applies within 2 s while Koyo is in front, or as it comes back in front.
 
 ## Sub-features
 
 - `settings-open`: each page opens, and the Settings tab shows it.
-- `settings-change`: a change on a page (appearance, Tabs and Address bar, preview files…)
+- `settings-change`: a change on a page (appearance, Tabs and Address bar, loose pages…)
   applies to the window and lands in `settings.json`.
 - `settings-agent`: `settings_get` / `settings_set` read and change the settings agents may
   change.
@@ -43,7 +43,7 @@ Preconditions: the baseline. The test settings are `.superpowers/v/c/settings.js
 - On disk the keys are Rust's snake_case names (`agent_desktop`, `on_quit`, `worktrees_dir`,
   `address_bar`), with camelCase inside `externalControl` and `accounts`. The layout's values are
   `"TopRail"` / `"Sidebar"` for `tabs`, `"Sidebar"` / `"Page"` for `address_bar`. `settings_set`
-  takes camelCase (`sidebarWidth`, `previewFiles`).
+  takes camelCase (`sidebarWidth`, `loosePages`).
 - A file that doesn't parse is dropped whole, and the app runs on defaults (external control
   off, accounts managed, the agent desktop's switch at its default). Never break the test
   file by hand: check every edit with `jq . file` before you save it.

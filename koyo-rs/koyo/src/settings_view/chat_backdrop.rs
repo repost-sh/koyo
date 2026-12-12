@@ -13,8 +13,8 @@ use crate::settings::{self, ChatBackdrop, Quality, Surface};
 use crate::toggle::Toggle;
 
 /// What the section's switch says first, on or off.
-const WHAT: &str = "Your wallpaper behind chats, files, diffs, terminals and devices, dithered \
-                    in its own colours.";
+const WHAT: &str = "Your wallpaper behind chats, files, terminals and devices, dithered in its \
+                    own colours.";
 
 pub fn section(cx: &App) -> SettingsSection {
     let backdrop = settings::get(cx).chat_backdrop;
@@ -23,9 +23,9 @@ pub fn section(cx: &App) -> SettingsSection {
             WHAT.to_owned()
         } else {
             format!(
-                "{WHAT} Turn it on to choose what it shows behind (chats, explorers, files, \
-                 diffs, terminals, simulators and agent desktop), and set its opacity, the \
-                 cell size and density, the fade, where it starts and ends, and the quality."
+                "{WHAT} Turn it on to choose what it shows behind (chats, changes, files, \
+                 terminals, simulators and agent desktop), and set its opacity, the cell size \
+                 and density, the fade, where it starts and ends, and the quality."
             )
         })
         .control(NativeSwitch::new(
@@ -161,9 +161,7 @@ mod tests {
         let shows = |cx: &mut TestAppContext| cx.read(|cx| section(cx).matches("how strongly"));
         let all = [
             "chats",
-            "explorers",
             "files",
-            "diffs",
             "terminals",
             "agent desktop",
             "opacity",

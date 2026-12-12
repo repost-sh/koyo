@@ -226,7 +226,7 @@ impl Responders for Told {
 
     fn key_route(
         &self,
-        _window: &AnyObject,
+        window: &AnyObject,
         key: responders::KeyOffered,
         pass: responders::KeyPass,
         first: responders::KeyFirst,
@@ -240,8 +240,10 @@ impl Responders for Told {
             responders::KeyPass::Equivalent => Pass::Equivalent,
             responders::KeyPass::HandBack => Pass::HandBack,
         };
+        let hears_first = || key_of(window).is_some_and(koyo_seam::keyboard::in_page_that_hears_first);
         let first = match first {
             responders::KeyFirst::Gpui => First::Gpui,
+            responders::KeyFirst::Native if hears_first() => First::Hearing,
             responders::KeyFirst::Native => First::Native,
         };
         match koyo_seam::keys::route(key, pass, first) {

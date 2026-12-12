@@ -9,7 +9,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 
 use super::{act, shown};
 use crate::shell::spaces::{DeleteSpace, RenameSpace, delete};
-use crate::files::tests::dialog;
+use crate::test_support::dialog;
 use crate::modal;
 use crate::projects::{MoveProject, MoveProjectToNewSpace};
 use crate::settings;

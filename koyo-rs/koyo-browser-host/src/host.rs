@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+mod cookies;
 mod inspect;
 mod outgoing;
 mod panes;
@@ -22,6 +23,7 @@ mod site;
 mod start;
 
 use inspect::{cdp, open_dev_tools};
+pub(crate) use cookies::{clear as clear_cookies, has as has_cookie, set_and_open as set_cookie_and_open};
 pub(crate) use inspect::{from_frontend, from_page};
 pub(crate) use panes::{
     browser_closed, browser_created, cursor_changed, found, fullscreen_changed, loading_changed,
@@ -60,6 +62,15 @@ struct Host {
     panes: HashMap<PaneId, Pane>,
     /// The history and scroll each pane about to open brings back ([`AppRequest::BringBack`]).
     bringing: HashMap<PaneId, Session>,
+    /// The colour and optional cookie of each app-owned pane about to open ([`AppRequest::Own`]).
+    owned: HashMap<PaneId, OwnPage>,
+    /// Cookies already written to each profile's cookie store in this generation.
+    cookies: HashMap<String, Vec<koyo_browser_ipc::OwnCookie>>,
+}
+
+pub(super) struct OwnPage {
+    pub(super) base: u32,
+    pub(super) cookie: Option<koyo_browser_ipc::OwnCookie>,
 }
 
 struct Pane {
@@ -101,6 +112,9 @@ struct Pane {
     early: Vec<AppRequest>,
     /// How much of the loading page has loaded, as the app was last told.
     progress: Option<u8>,
+    /// Whether the page is one of the app's own (`AppRequest::Own`), which needs no history,
+    /// favicon fetch or loading progress bar.
+    own_page: bool,
 }
 
 /// What the app wants of a page's going.
@@ -115,7 +129,7 @@ enum Leaving {
 }
 
 impl Pane {
-    fn new(url: &str) -> Self {
+    fn new(url: &str, own_page: bool) -> Self {
         let page = PageState {
             url: url.into(),
             ..PageState::default()
@@ -139,6 +153,7 @@ impl Pane {
             loaded: false,
             early: Vec::new(),
             progress: None,
+            own_page,
         }
     }
 }
@@ -150,6 +165,11 @@ fn with<R>(f: impl FnOnce(&mut Host) -> R) -> Option<R> {
 /// Runs `f` on an open pane's state.
 fn with_pane<R>(pane: PaneId, f: impl FnOnce(&mut Pane) -> R) -> Option<R> {
     with(|host| host.panes.get_mut(&pane).map(f)).flatten()
+}
+
+/// Whether `pane` is an app-owned page ([`AppRequest::Own`]).
+pub(crate) fn is_own(pane: PaneId) -> bool {
+    with_pane(pane, |p| p.own_page) == Some(true)
 }
 
 /// Tells the app `event`, from any thread: it's written on a thread of its own (`outgoing`).
@@ -312,8 +332,19 @@ fn go(pane: PaneId, to: Go) {
     }
 }
 
+/// Opens `pane` as the app asks ([`AppRequest::Open`]), with what it said of the pane just
+/// before: the history and scroll it brings back, and the colour a page of the app's own shows.
+fn open_asked(pane: PaneId, url: &str, viewport: koyo_browser_ipc::Viewport, profile: &str) {
+    let session = with(|host| host.bringing.remove(&pane)).flatten();
+    let own = with(|host| host.owned.remove(&pane)).flatten();
+    open(pane, url, viewport, own, profile, session.unwrap_or_default());
+}
+
 fn handle(request: AppRequest) {
     match request {
+        AppRequest::Own { pane, base, cookie } => {
+            with(|host| host.owned.insert(pane, OwnPage { base, cookie }));
+        }
         AppRequest::BringBack { pane, session } => {
             with(|host| host.bringing.insert(pane, session));
         }
@@ -322,10 +353,7 @@ fn handle(request: AppRequest) {
             url,
             viewport,
             profile,
-        } => {
-            let session = with(|host| host.bringing.remove(&pane)).flatten();
-            open(pane, &url, viewport, &profile, session.unwrap_or_default());
-        }
+        } => open_asked(pane, &url, viewport, &profile),
         AppRequest::Resize { pane, viewport } => resize(pane, viewport),
         AppRequest::Navigate { pane, url } => {
             restoring::abandon(pane);

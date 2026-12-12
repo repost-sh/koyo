@@ -19,7 +19,7 @@ use self::matching::{CommandRow, Own, Token, TokenKind, commands_matching, namin
 use super::ChatComposer;
 use crate::blocking;
 use crate::checkouts;
-use crate::files::ROW;
+use crate::shell::ROW;
 use crate::go_to_file::{self, Row, follow_files};
 use crate::list::{self, Activate, PageDown, PageUp, SelectNext, SelectPrevious};
 use crate::shell::{self, NewChat};

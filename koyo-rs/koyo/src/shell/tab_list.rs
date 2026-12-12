@@ -52,7 +52,7 @@ pub fn tab_row(
     cx: &mut Context<Shell>,
     shown: impl FnOnce(Stateful<Div>, &[Face], &mut Context<Shell>) -> Stateful<Div>,
 ) -> (u64, AnyElement) {
-    let faces = Face::all(tab, cx);
+    let faces = Face::all(tab);
     let row = shown(row, &faces, cx);
     let key = tab.first().id;
     let row = tab_drag(row, (at, key), (axis, hand), faces, p, cx);
@@ -128,19 +128,15 @@ fn tab_drag(
 
 impl Shell {
     /// `row`, the row of the tab at `at`, as `(project, branch, tab)`, on the rail or in the
-    /// sidebar: picked, its tab shows, and double-clicked, the files it previews stay open
-    /// (`keep_tab`); a middle click closes it.
+    /// sidebar: picked, its tab shows; a middle click closes it.
     pub(super) fn tab_press(
         row: Stateful<Div>,
         at: (usize, usize, usize),
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let (project, branch, tab) = at;
-        row.on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+        row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             this.pick_tab(project, branch, tab, cx);
-            if event.click_count() > 1 {
-                this.keep_tab(at, cx);
-            }
         }))
         .on_mouse_down(
             MouseButton::Middle,

@@ -41,6 +41,10 @@ pub const DEFAULT_NAME: &str = "Default";
 /// renamed or deleted, and no project's to be put on.
 pub const AGENTS: &str = "koyo-agents";
 
+/// The profile the Editor's workbench is in (`crate::editor`): built in, no project's and no
+/// page's of the person's or an agent's, and in no list of the profiles.
+pub const EDITOR: &str = "koyo-editor";
+
 /// What the Agents profile is called.
 pub const AGENTS_NAME: &str = "Agents";
 

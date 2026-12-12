@@ -33,24 +33,10 @@ pub const TRAFFIC_LIGHTS_LEFT: f32 = 12.;
 /// Room left of the top-rail buttons for the traffic lights.
 pub const TRAFFIC_LIGHTS_WIDTH: f32 = 78.;
 pub const GUTTER: f32 = 8.;
-/// How tall the status bar is with servers to show, the card's gap above it included.
-pub const STATUS_BAR_HEIGHT: f32 = 28.;
 pub const CARD_RADIUS: f32 = 10.;
 pub const SIDEBAR_WIDTH: f32 = 260.;
 pub const SIDEBAR_MIN_WIDTH: f32 = 200.;
 pub const SIDEBAR_MAX_WIDTH: f32 = 480.;
-/// The changes panel's width beside the chat: its file list's.
-pub const CHANGES_FILES_WIDTH: f32 = 320.;
-pub const CHANGES_FILES_MIN_WIDTH: f32 = 180.;
-pub const CHANGES_FILES_MAX_WIDTH: f32 = 640.;
-/// The Files panel's width beside the chat: its tree's.
-pub const FILES_TREE_WIDTH: f32 = 300.;
-pub const FILES_TREE_MIN_WIDTH: f32 = 180.;
-pub const FILES_TREE_MAX_WIDTH: f32 = 640.;
-/// What the right panel leaves of the card for the chat beside it, at its widest.
-pub const CHAT_MIN_WIDTH: f32 = 320.;
-/// How tall the Changes and Files panels' header is.
-pub const PANEL_HEADER_HEIGHT: f32 = 38.;
 pub const ROW_HEIGHT: f32 = 30.;
 /// How wide a settings page's column grows before it centers in the card.
 pub const SETTINGS_PAGE_WIDTH: f32 = 680.;
@@ -369,3 +355,6 @@ fn set_preference(preference: ThemePreference, cx: &mut App) {
     cx.set_window_appearance(forced);
     Theme::change(forced.unwrap_or_else(|| cx.window_appearance()), None, cx);
 }
+
+#[cfg(test)]
+mod workbench;

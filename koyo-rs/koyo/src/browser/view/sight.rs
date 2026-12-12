@@ -80,6 +80,13 @@ impl BrowserView {
         self.wake_until(now + AWAKE_AFTER, cx);
     }
 
+    /// The app itself asks something of the page, as it tells the Editor's workbench what to
+    /// show: it's on screen for the engine, drawn or not, for `long` at least.
+    pub(crate) fn app_uses(&mut self, long: Duration, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        self.wake_until(now + long, cx);
+    }
+
     /// An agent's command on the page starts, which waits `limit` at most: the page is on
     /// screen for the engine until [`AWAKE_AFTER`] after the last command under way ends
     /// ([`Self::agent_command_ends`]), or after it could have, if it's never heard to.

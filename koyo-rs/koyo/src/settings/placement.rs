@@ -1,8 +1,5 @@
-//! Where the tabs, the address bar and the selected branch's Changes and Files buttons go
-//! (`docs/layout.md`, Settings), the menus that pick each, and the actions they pick by. The
-//! buttons go on the top rail only while the tabs are on it: with the tabs in the sidebar there
-//! is no top rail, so they sit on the branch's row, and where the person put them is kept for
-//! the tabs' return.
+//! Where the tabs and the address bar go (`docs/layout.md`, Settings), the menus that pick
+//! each, and the actions they pick by.
 
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{Action, App};
@@ -14,8 +11,8 @@ use super::{LoosePages, Settings, checked_menu, update};
 /// branch's tabs together: across the top rail, or down the sidebar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Tabs {
-    #[default]
     TopRail,
+    #[default]
     Sidebar,
 }
 
@@ -116,7 +113,7 @@ mod tests {
     fn a_new_file_has_the_layouts_defaults_and_a_stored_choice_is_kept() {
         let written = serde_json::to_value(Settings::default()).unwrap();
         let spec = json!({
-            "tabs": "TopRail",
+            "tabs": "Sidebar",
             "address_bar": "Sidebar",
             "loose_pages": "Shared",
             "pinned_zone_dismissed": false,
@@ -127,16 +124,16 @@ mod tests {
         let before: Settings = serde_json::from_str("{}").unwrap();
         assert_eq!(
             (before.tabs, before.address_bar),
-            (Tabs::TopRail, AddressBar::Sidebar),
+            (Tabs::Sidebar, AddressBar::Sidebar),
         );
         let stored = json!({
-            "tabs": "Sidebar",
+            "tabs": "TopRail",
             "address_bar": "Page",
         });
         let stored: Settings = serde_json::from_value(stored).unwrap();
         assert_eq!(
             (stored.tabs, stored.address_bar),
-            (Tabs::Sidebar, AddressBar::Page),
+            (Tabs::TopRail, AddressBar::Page),
         );
     }
 
@@ -151,14 +148,14 @@ mod tests {
         };
         cx.update(|cx| {
             init_settings(cx);
-            cx.dispatch_action(&SetTabs(Tabs::Sidebar));
+            cx.dispatch_action(&SetTabs(Tabs::TopRail));
             cx.dispatch_action(&SetAddressBar(AddressBar::Page));
         });
-        assert_eq!(picked(cx), (Tabs::Sidebar, AddressBar::Page));
+        assert_eq!(picked(cx), (Tabs::TopRail, AddressBar::Page));
         cx.update(|cx| {
-            cx.dispatch_action(&SetTabs(Tabs::TopRail));
+            cx.dispatch_action(&SetTabs(Tabs::Sidebar));
             cx.dispatch_action(&SetAddressBar(AddressBar::Sidebar));
         });
-        assert_eq!(picked(cx), (Tabs::TopRail, AddressBar::Sidebar));
+        assert_eq!(picked(cx), (Tabs::Sidebar, AddressBar::Sidebar));
     }
 }
