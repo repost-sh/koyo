@@ -7,7 +7,7 @@ use koyo_app_control::ops::shared::{
 };
 use koyo_git::Head;
 
-use crate::control::seen::resolve::{self, TabAt};
+use super::resolve::{self, TabAt};
 use crate::model::{BranchUnit, Content, Editor, EditorFile, Pane, Project, SplitAxis, Tab};
 use crate::shell::Shell;
 

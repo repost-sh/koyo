@@ -23,7 +23,8 @@ use serde_json::Value;
 
 use self::choices::Asked;
 use super::super::{Caller, policy};
-use super::{Exec, info, output};
+use super::{Exec, output};
+use crate::control::seen::info;
 use crate::control::seen::resolve;
 use crate::chat::Chats;
 use crate::chat::chosen::Settings;

@@ -15,7 +15,8 @@ use koyo_app_control::ops::settings::{
 use koyo_workspace_control::{ClientError, Facts};
 use serde_json::Value;
 
-use super::{Exec, info, output};
+use super::{Exec, output};
+use crate::control::seen::info;
 use crate::control::seen::{Blocks, Mac};
 use crate::hosts::{Host, Hosts};
 use crate::browser::{DOCK_MIN, Dock};

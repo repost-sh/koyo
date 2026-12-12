@@ -1,19 +1,27 @@
 //! The window as one caller sees it: what the pipeline and the topics hand the executors in
-//! place of the app. Every caller sees the whole window, so a `Seen` lends its [`Mac`], the app
-//! and the right to block, to every executor; nothing under `exec/` has either otherwise. The
-//! shell's helpers live here, beside what hands them their app, and `control::main_shell`
-//! serves the rest of Koyo.
+//! place of the app. An executor reaches the window through its resolvers, which give targets
+//! (`targets`), its lists and reads (`lists`), and its acts on those targets (`acts`); work
+//! that waits does so through `later`, which hands its task a [`Later`] that gives the `Seen`
+//! again. Every caller sees the whole window, so a `Seen` also lends its [`Mac`], the app and
+//! the right to block, to the executors the window alone doesn't serve; nothing under `exec/`
+//! has either otherwise. The shell's helpers live here, beside what hands them their app, and
+//! `control::main_shell` serves the rest of Koyo.
 
+mod acts;
+pub(super) mod info;
+mod lists;
 mod mac;
 pub(super) mod resolve;
+mod targets;
 
 use gpui_kit::base::Root;
-use gpui_kit::{AnyWindowHandle, App, Context, Entity, Window};
+use gpui_kit::{AnyWindowHandle, App, AsyncApp, Context, Entity, Task, Window};
 use koyo_app_control::ControlError;
 
 use super::Caller;
 use crate::shell::Shell;
 
+pub(crate) use acts::{Branching, Inspecting};
 pub(crate) use mac::{Blocks, Mac};
 
 /// The window as `caller` sees it, over the app.
@@ -36,6 +44,51 @@ impl<'a> Seen<'a> {
     /// This Mac, lent to a caller that sees the whole window.
     pub fn mac(&mut self) -> Mac<'_> {
         Mac::lent(self.cx)
+    }
+
+    /// Runs `work`, which waits, in a task of its own, handed a [`Later`] that gives this
+    /// caller's `Seen` again whenever it acts on the window.
+    pub fn later<R: 'static>(&mut self, work: impl AsyncFnOnce(&mut Later) -> R + 'static) -> Task<R> {
+        let caller = self.caller.clone();
+        self.cx.spawn(async move |cx: &mut AsyncApp| {
+            let mut later = Later {
+                caller,
+                cx: cx.clone(),
+            };
+            work(&mut later).await
+        })
+    }
+
+    /// Reads the shell, while the window is open.
+    fn read<R>(
+        &self,
+        read: impl FnOnce(&Shell, &App) -> Result<R, ControlError>,
+    ) -> Result<R, ControlError> {
+        let (_, shell) = main_shell(self.cx).ok_or_else(window_closed)?;
+        read(shell.read(self.cx), self.cx)
+    }
+
+    /// Changes the shell in its window, which answers what it made or why it couldn't.
+    fn change<R>(
+        &mut self,
+        change: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) -> Result<R, ControlError>,
+    ) -> Result<R, ControlError> {
+        try_update_shell(self.cx, change)
+    }
+}
+
+/// A call's work once it waited: its caller, and the app, which it lends only as a `Seen` of
+/// that caller's.
+pub(crate) struct Later {
+    caller: Caller,
+    cx: AsyncApp,
+}
+
+impl Later {
+    /// Runs `work` on the window as the call's caller sees it now.
+    pub fn update<R>(&mut self, work: impl FnOnce(&mut Seen) -> R) -> R {
+        let caller = &self.caller;
+        self.cx.update(|cx| work(&mut Seen::new(caller, cx)))
     }
 }
 

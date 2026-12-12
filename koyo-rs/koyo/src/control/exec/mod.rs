@@ -12,7 +12,6 @@ mod chat;
 mod desktop;
 mod device;
 mod file;
-pub(super) mod info;
 mod kept;
 mod open;
 mod pane;
@@ -64,17 +63,15 @@ pub(crate) fn run(seen: &mut Seen, command: Command) -> Exec {
         C::LayoutSet(input) => Exec::Ready(app::layout_set(&input, seen.mac().app())),
         C::SettingsOpen(input) => Exec::Ready(app::settings_open(input.page, seen.mac().app())),
         C::SettingsClose(_) => Exec::Ready(app::settings_close(seen.mac().app())),
-        C::ProjectList(_) => Exec::Ready(project::list(seen.mac().app())),
+        C::ProjectList(_) => Exec::Ready(project::list(seen)),
         C::ProjectAdd(input) => project::add(seen.caller(), &input, seen.mac().app()).into(),
-        C::ProjectSelect(input) => Exec::Ready(project::select(&input.project, seen.mac().app())),
+        C::ProjectSelect(input) => Exec::Ready(project::select(seen, &input.project)),
         C::ProjectRemove(input) => project::remove(&input.project, seen.mac().app()).into(),
-        C::ProjectMove(input) => Exec::Ready(project::move_to(&input, seen.mac().app())),
-        C::WorktreeBranches(input) => {
-            worktree::branches(seen.caller(), input.project.as_deref(), seen.mac().app()).into()
-        }
-        C::WorktreeCreate(input) => worktree::create(seen.caller(), input, seen.mac().app()).into(),
-        C::WorktreeSelect(input) => Exec::Ready(worktree::select(seen.caller(), &input, seen.mac().app())),
-        C::WorktreeDelete(input) => worktree::delete(seen.caller(), &input, seen.mac().app()).into(),
+        C::ProjectMove(input) => Exec::Ready(project::move_to(seen, &input)),
+        C::WorktreeBranches(input) => worktree::branches(seen, input.project.as_deref()).into(),
+        C::WorktreeCreate(input) => worktree::create(seen, input).into(),
+        C::WorktreeSelect(input) => Exec::Ready(worktree::select(seen, &input)),
+        C::WorktreeDelete(input) => worktree::delete(seen, &input).into(),
         C::TabList(input) => Exec::Ready(tab::list(seen.caller(), &input, seen.mac().app())),
         C::TabOpen(input) => tab::open(seen.caller(), &input, seen.mac().app()).into(),
         C::TabSelect(input) => Exec::Ready(tab::select(seen.caller(), &input, seen.mac().app())),
@@ -165,13 +162,15 @@ pub(crate) fn question(
     seen: &mut Seen,
     command: &Command,
 ) -> Task<Result<Question, ControlError>> {
-    let caller = seen.caller();
-    let who = caller.label();
-    let cx = seen.mac().app();
+    let who = seen.caller().label();
     match command {
-        Command::WorktreeDelete(input) => worktree::question(&who, caller, input, cx),
-        Command::TabClose(input) => Task::ready(tab::close_question(&who, input, true, cx)),
-        Command::PaneClose(input) => Task::ready(tab::close_question(&who, input, false, cx)),
+        Command::WorktreeDelete(input) => worktree::question(seen, &who, input),
+        Command::TabClose(input) => {
+            Task::ready(tab::close_question(&who, input, true, seen.mac().app()))
+        }
+        Command::PaneClose(input) => {
+            Task::ready(tab::close_question(&who, input, false, seen.mac().app()))
+        }
         other => Task::ready(Err(ControlError::internal(format!(
             "{} has no question to confirm it with.",
             other.name()

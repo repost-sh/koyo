@@ -164,11 +164,10 @@ fn flush(cx: &mut App) {
 /// What `topic`'s reads answer now, as `seen` sees them, hashed. Every follower sees the whole
 /// window, so one follower's read is every follower's.
 fn fingerprint(topic: Topic, seen: &mut Seen) -> u64 {
-    let cx = seen.mac().app();
     let read = match topic {
-        Topic::App => vec![exec::status_value(cx)],
-        Topic::Workspace => vec![exec::projects_value(cx), exec::tabs_value(cx)],
-        Topic::Settings => vec![exec::settings_value(cx)],
+        Topic::App => vec![exec::status_value(seen.mac().app())],
+        Topic::Workspace => vec![exec::projects_value(seen), exec::tabs_value(seen.mac().app())],
+        Topic::Settings => vec![exec::settings_value(seen.mac().app())],
     };
     let mut hasher = DefaultHasher::new();
     for answer in read {

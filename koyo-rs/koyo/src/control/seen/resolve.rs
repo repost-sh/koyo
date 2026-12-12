@@ -13,7 +13,9 @@ use crate::blocking::Blocking;
 use koyo_git::Head;
 
 use super::super::Caller;
-use crate::control::exec::info;
+use super::info;
+use super::targets::{ProjectAt, WorktreeAt};
+use super::Seen;
 use crate::model::{BranchUnit, Spot, Workspace};
 
 /// Where a tab is, as `(project, branch, tab)`.
@@ -226,4 +228,36 @@ pub(crate) fn pane(workspace: &Workspace, id: u64) -> Result<TabAt, ControlError
             ControlError::not_found(format!("No pane {id} is open; tab_list lists the panes."))
         }
     })
+}
+
+impl Seen<'_> {
+    /// The project `selector` names; left out, the one the caller's worktree is of, else the
+    /// selected one. Acted on through its part on the host that acts for it.
+    pub fn project(&self, selector: Option<&str>) -> Result<ProjectAt, ControlError> {
+        let caller = self.caller;
+        self.read(|shell, _| {
+            let workspace = &shell.workspace;
+            let at = match selector {
+                Some(selector) => project(workspace, selector)?,
+                None => worktree(caller, workspace, None, None)?.0,
+            };
+            let project = &workspace.projects[at];
+            Ok(ProjectAt::of(project, project.first_part().seat.host))
+        })
+    }
+
+    /// The worktree `selector` names, among `project`'s when that's given; left out, the
+    /// caller's, else the selected one.
+    pub fn worktree(
+        &self,
+        selector: Option<&str>,
+        project: Option<&str>,
+    ) -> Result<WorktreeAt, ControlError> {
+        let caller = self.caller;
+        self.read(|shell, _| {
+            let workspace = &shell.workspace;
+            let (project, branch) = worktree(caller, workspace, selector, project)?;
+            Ok(WorktreeAt::at(workspace.projects[project].branches[branch].seat()))
+        })
+    }
 }
