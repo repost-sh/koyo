@@ -41,7 +41,7 @@ pub use viewport::{
 };
 
 use super::shared::{PaneId, count};
-use crate::{Hints, Operation, Scope};
+use crate::{Hints, Operation, Reach, Scope};
 
 /// How long a navigation or a wait waits when `timeoutMs` is left out, in milliseconds.
 pub const DEFAULT_TIMEOUT_MS: u64 = 30_000;
@@ -218,6 +218,7 @@ impl Operation for BrowserList {
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "Every browser pane in the window: pane id, address, title, whether it's loading, whether the engine has it open (the tools reach only an open page) and on screen, its worktree, who controls it, its viewport, and the dialog it waits on, if any. A page the person controls isn't yours to drive. The person's own pages, pinned or loose (`persons`), are listed too: using one needs their consent, which browser_claim with its pane asks for; browser_duplicate asks for a copy in your worktree instead.";
     const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Browser;
     type Input = super::shared::NoInput;
     type Output = BrowserListOutput;
 
@@ -283,6 +284,7 @@ impl Operation for BrowserRead {
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "A browser page's content as text, Markdown or HTML, whole or one element's (`selector`). Reading needs no lease.";
     const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Browser;
     type Input = BrowserReadInput;
     type Output = BrowserReadOutput;
 
@@ -333,6 +335,7 @@ impl Operation for BrowserSnapshot {
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "A browser page's accessibility tree as text, elements marked `[ref=eN]` for browser_click, browser_type and browser_scroll. Refs stay valid until the next snapshot or navigation.";
     const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Browser;
     type Input = BrowserSnapshotInput;
     type Output = BrowserSnapshotOutput;
 
@@ -403,6 +406,7 @@ impl Operation for BrowserScreenshot {
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "An image of a browser page as the pane shows it, or the whole page with `fullPage`, as PNG or JPEG. Prefer browser_snapshot or browser_read to find things on the page.";
     const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Browser;
     type Input = BrowserScreenshotInput;
     type Output = BrowserScreenshotOutput;
 
@@ -469,6 +473,7 @@ impl Operation for BrowserWait {
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "Waits until a browser page loads, or has an element (`selector`), text or address part matching `value`. Running out of time answers `met: false`; a page that can't open, or a selector the page can't read, fails at once. Prefer this to fixed sleeps.";
     const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Browser;
     type Input = BrowserWaitInput;
     type Output = BrowserWaitOutput;
 

@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::shared::NoInput;
-use crate::{Hints, Operation, Scope};
+use crate::{Hints, Operation, Reach, Scope};
 
 /// Light or dark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -161,6 +161,7 @@ impl Operation for SettingsGet {
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "The settings an agent may read and change: appearance, where the tabs, the address bar and the Changes and Files buttons go, whether the unpinned pages are each space's or shared, editor behaviour, worktree naming and folder, language server limits, sidebar width, DevTools placement.";
     const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Window;
     type Input = NoInput;
     type Output = SettingsValues;
 
@@ -256,6 +257,7 @@ impl Operation for SettingsSet {
     const SCOPE: Scope = Scope::Settings;
     const DESCRIPTION: &'static str = "Changes the settings settings_get reads; fields left out stay as they are, and null resets `worktreesDir` and `mostLanguageServers`. Projects and the MCP server's own policy can't be changed here. Answers the settings after.";
     const HINTS: Hints = Hints::IDEMPOTENT;
+    const REACH: Reach = Reach::Window;
     type Input = SettingsSetInput;
     type Output = SettingsValues;
 

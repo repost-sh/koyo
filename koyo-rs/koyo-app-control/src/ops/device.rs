@@ -34,7 +34,7 @@ pub use apps::{
 };
 
 use super::shared::{PaneId, count};
-use crate::{ControlError, Hints, Operation, Scope};
+use crate::{ControlError, Hints, Operation, Reach, Scope};
 
 /// How long `device_wait` waits when `timeoutMs` is left out, and at most, in milliseconds.
 pub const DEFAULT_TIMEOUT_MS: u64 = 10_000;
@@ -107,7 +107,8 @@ impl Operation for DeviceList {
     const TITLE: &'static str = "List devices";
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "Koyo's own iPhone and iPad simulators, each with its id, name, system, state and, while it runs, the picture's size in points. A simulator's `set` is its device set: your own `xcrun simctl --set <set>` reaches it by its id (`xcodebuild` may not; build for a generic simulator and install with device_install). The person's own Xcode simulators aren't Koyo's and aren't listed. The person's own iPhones and iPads plugged in are listed as `kind: device`, with the step one misses: before you use one, tell them what for; your first call on it asks them in Koyo's window.";
-    const HINTS: Hints = Hints::READ.beyond_koyo();
+    const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Mac;
     type Input = super::shared::NoInput;
     type Output = DeviceListOutput;
 
@@ -160,7 +161,8 @@ impl Operation for DeviceOpen {
     const SUBJECT: &'static [&'static str] = &["device", "model"];
     const SCOPE: Scope = Scope::Devices;
     const DESCRIPTION: &'static str = "Starts one of Koyo's simulators (or makes a new one from `model` on the newest system installed) and opens its tab, out of the person's sight unless their setting shows what agents open. Answers within a minute: `ready: true` with the picture's size, or `ready: false` with the `step` it is at (a first boot takes about a minute): call again until it's ready. Refused when the person's limit of simulators running at once is reached, naming what runs: ask the person, or close one with device_close. With `device` naming the person's own iPhone or iPad plugged in, opens that once they've lent it to you: the first call asks them in Koyo's window and returns device_needs_person at once.";
-    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
+    const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Mac;
     type Input = DeviceOpenInput;
     type Output = DeviceOpenOutput;
 
@@ -187,7 +189,8 @@ impl Operation for DeviceClose {
     const SUBJECT: &'static [&'static str] = &["device"];
     const SCOPE: Scope = Scope::Devices;
     const DESCRIPTION: &'static str = "Shuts the simulator down and closes its tab. What was installed on it stays for its next start.";
-    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
+    const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Mac;
     type Input = Which;
     type Output = DeviceDone;
 
@@ -254,7 +257,8 @@ impl Operation for DeviceScreenshot {
     const SUBJECT: &'static [&'static str] = &["device"];
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "The device's picture as PNG, upright as it shows. At scale 1 a pixel is a point, the unit every place is given in; 2 or 3 for detail. Prefer device_snapshot to find what to act on.";
-    const HINTS: Hints = Hints::READ.beyond_koyo();
+    const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Mac;
     type Input = DeviceScreenshotInput;
     type Output = DeviceScreenshotOutput;
 
@@ -322,7 +326,8 @@ impl Operation for DeviceSnapshot {
     const SUBJECT: &'static [&'static str] = &["device"];
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "What is on the device's screen as lines, each with a ref to act on (device_tap with `ref`) and its place. On a simulator it is the app's own elements (`source: accessibility`), indented as they nest, with their roles, labels and values, its first line naming the app in front; a system alert is an app of its own. After launching or switching apps, device_wait first: an app that hasn't drawn yet isn't in it. An element marked `remote` holds what another process draws, which the elements don't reach: ask with `source: text` for the words read off the picture (icons and images without words aren't in that: take a screenshot). Refs hold until the next snapshot. device_unavailable while macOS prepares its text recognition the first time: ask again shortly.";
-    const HINTS: Hints = Hints::READ.beyond_koyo();
+    const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Mac;
     type Input = DeviceSnapshotInput;
     type Output = DeviceSnapshotOutput;
 
@@ -386,7 +391,8 @@ impl Operation for DeviceWait {
     const SUBJECT: &'static [&'static str] = &["device"];
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "Waits until nothing on the device's screen has changed for `quietMs`. Running out of time answers `still: false`, not an error. Prefer this to fixed sleeps; every act already waits until the screen settles.";
-    const HINTS: Hints = Hints::READ.beyond_koyo();
+    const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Mac;
     type Input = DeviceWaitInput;
     type Output = DeviceWaitOutput;
 

@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::PageOutput;
 use crate::ops::shared::PaneId;
-use crate::{Hints, Operation, Scope};
+use crate::{Hints, Operation, Reach, Scope};
 
 /// A page to act on.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -58,6 +58,7 @@ impl Operation for BrowserNavigate {
     const DESCRIPTION: &'static str =
         leased!("Loads an address in a browser page and, unless `wait` is `none`, waits for it.");
     const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Browser;
     type Input = BrowserNavigateInput;
     type Output = PageOutput;
 
@@ -98,6 +99,7 @@ impl Operation for BrowserGo {
     const DESCRIPTION: &'static str =
         leased!("Goes back or forward in a browser page's history, or reloads it.");
     const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Browser;
     type Input = BrowserGoInput;
     type Output = PageOutput;
 
@@ -141,6 +143,7 @@ impl Operation for BrowserEval {
         "Evaluates a JavaScript expression in a browser page and answers its value as JSON. The cheapest way to read a few values off a page."
     );
     const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Browser;
     type Input = BrowserEvalInput;
     type Output = BrowserEvalOutput;
 
@@ -193,6 +196,7 @@ impl Operation for BrowserDialog {
         "Answers the alert, confirm, prompt or leave-page question a browser page waits on (browser_list shows it), which holds up every other command on the page: `accept` (OK, Leave; `text` answers a prompt) or `dismiss` (Cancel, Stay). A sign-in, permission or certificate question is the person's to answer."
     );
     const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Browser;
     type Input = BrowserDialogInput;
     type Output = PageOutput;
 
@@ -250,6 +254,7 @@ impl Operation for BrowserClick {
         "Clicks an element of a browser page, by `ref` from browser_snapshot or by `selector`, or a point (`x`, `y`)."
     );
     const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Browser;
     type Input = BrowserClickInput;
     type Output = PageOutput;
 
@@ -295,6 +300,7 @@ impl Operation for BrowserType {
         "Types text into a field of a browser page (by `ref` or `selector`, else the focused one), optionally clearing it first and pressing Enter after."
     );
     const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Browser;
     type Input = BrowserTypeInput;
     type Output = PageOutput;
 
@@ -326,6 +332,7 @@ impl Operation for BrowserPressKey {
     const DESCRIPTION: &'static str =
         leased!("Presses a key, with modifiers, in a browser page's focused element.");
     const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Browser;
     type Input = BrowserPressKeyInput;
     type Output = PageOutput;
 
@@ -368,6 +375,7 @@ impl Operation for BrowserScroll {
         "Scrolls a browser page by `dx`/`dy` pixels, or brings an element (`ref` or `selector`) into view."
     );
     const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Browser;
     type Input = BrowserScrollInput;
     type Output = PageOutput;
 
@@ -413,6 +421,7 @@ impl Operation for BrowserClaim {
     const SCOPE: Scope = Scope::Browser;
     const DESCRIPTION: &'static str = "Takes a browser page's lease so only you act on it. `takeover` displaces another agent, never the person: person_has_control means leave the page alone, and its message says whether it comes back on its own or to open another. On the person's own page (pinned or loose: `persons` in browser_list), named by `pane`, it asks them in Koyo's window; allowed, you may read and act on that page, on this connection, until you release it, they take it back, or 10 minutes pass without you using it. Cancel, or two minutes without an answer, fails user_declined: you can't ask about that page again for 10 minutes, and others wait a minute. The person is asked about a page by one client at a time (request_conflict meanwhile).";
     const HINTS: Hints = Hints::IDEMPOTENT;
+    const REACH: Reach = Reach::Browser;
     const ASKS: bool = true;
     type Input = BrowserClaimInput;
     type Output = Lease;
@@ -432,6 +441,7 @@ impl Operation for BrowserRelease {
     const SCOPE: Scope = Scope::Browser;
     const DESCRIPTION: &'static str = "Gives a browser page's lease up, so the page is free for others. On the person's own page it ends their consent too.";
     const HINTS: Hints = Hints::IDEMPOTENT;
+    const REACH: Reach = Reach::Browser;
     type Input = PageInput;
     type Output = Lease;
 

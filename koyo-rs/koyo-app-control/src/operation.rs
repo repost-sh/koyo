@@ -25,10 +25,6 @@ pub const REQUEST_ID_PATTERN: &str = "^[A-Za-z0-9_-]{1,128}$";
 /// What an operation does to the world, published as the MCP tool's annotations. Clients
 /// decide what to approve on their own by them, so they are honest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "MCP's four tool annotations, each a flag of its own"
-)]
 pub struct Hints {
     /// The operation changes nothing.
     pub read_only: bool,
@@ -36,9 +32,6 @@ pub struct Hints {
     pub destructive: bool,
     /// Repeating the call with the same input has no further effect.
     pub idempotent: bool,
-    /// The operation reaches beyond this app (`openWorld`): the agent desktop's do, which see
-    /// and drive other apps of the person's Mac. Every other acts on Koyo only.
-    pub open_world: bool,
 }
 
 impl Hints {
@@ -47,14 +40,12 @@ impl Hints {
         read_only: true,
         destructive: false,
         idempotent: true,
-        open_world: false,
     };
     /// A change that repeating has no further effect on (I).
     pub const IDEMPOTENT: Hints = Hints {
         read_only: false,
         destructive: false,
         idempotent: true,
-        open_world: false,
     };
     /// A change that does more each time, such as opening a tab (C). A `requestId` makes a
     /// retry safe.
@@ -62,22 +53,52 @@ impl Hints {
         read_only: false,
         destructive: false,
         idempotent: false,
-        open_world: false,
     };
     /// A change that deletes or discards something; doing it again has no further effect (D).
     pub const DESTRUCTIVE: Hints = Hints {
         read_only: false,
         destructive: true,
         idempotent: true,
-        open_world: false,
     };
+}
 
-    /// The same, of an operation that reaches beyond this app.
+/// What an operation, or one call of it, reaches beyond Koyo's window. Ordered from the window
+/// outward: a call that names more than one reaches the last of them ([`Reach::join`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Reach {
+    /// Koyo's window alone.
+    Window,
+    /// This Mac's browser engine: its pages load from this Mac's network.
+    Browser,
+    /// What is the person's own: their accounts, their pages, a project as a whole across
+    /// their machines.
+    Person,
+    /// This Mac's files and folders: a checkout's, a project's folder, a file given to a page.
+    Disk,
+    /// This Mac's own apps and simulators, and which app is in front.
+    Mac,
+}
+
+impl Reach {
+    /// What a call reaches that names both.
     #[must_use]
-    pub const fn beyond_koyo(self) -> Hints {
-        Hints {
-            open_world: true,
-            ..self
+    pub fn join(self, other: Reach) -> Reach {
+        self.max(other)
+    }
+
+    /// Whether it reaches past Koyo into other apps of the person's Mac: MCP's `openWorld`.
+    pub fn open_world(self) -> bool {
+        self == Reach::Mac
+    }
+
+    /// Its name, as the catalog's digest says it.
+    pub fn id(self) -> &'static str {
+        match self {
+            Reach::Window => "window",
+            Reach::Browser => "browser",
+            Reach::Person => "person",
+            Reach::Disk => "disk",
+            Reach::Mac => "mac",
         }
     }
 }
@@ -103,6 +124,9 @@ pub trait Operation {
     const DESCRIPTION: &'static str;
     /// How it behaves.
     const HINTS: Hints;
+    /// What it reaches beyond Koyo's window, whatever its input; what a call's input names
+    /// joins it ([`Command::reach`](crate::Command::reach)).
+    const REACH: Reach;
     /// Whether the person confirms every call in the window before it runs. Calls that need
     /// `destructive` through [`Operation::ALSO`] are confirmed as well.
     const CONFIRM: bool = false;
@@ -143,6 +167,8 @@ pub struct Info {
     pub description: &'static str,
     /// How it behaves.
     pub hints: Hints,
+    /// What it reaches beyond Koyo's window ([`Operation::REACH`]).
+    pub reach: Reach,
     /// Whether the person confirms every call ([`Operation::CONFIRM`]).
     pub confirm: bool,
     /// Whether some call asks the person a question of its own ([`Operation::ASKS`]).
@@ -160,6 +186,7 @@ impl Info {
             also: Op::ALSO,
             description: Op::DESCRIPTION,
             hints: Op::HINTS,
+            reach: Op::REACH,
             confirm: Op::CONFIRM,
             asks: Op::ASKS,
         }

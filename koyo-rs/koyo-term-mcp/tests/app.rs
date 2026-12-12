@@ -15,7 +15,10 @@ use common::{
 use koyo_app_control::{APP_LAUNCH, APP_LAUNCH_TITLE, ControlError, catalog, summarize};
 use koyo_term_control::catalog::{CATALOG, Scope};
 use koyo_term_mcp::{Config, Launcher, Reach, Server};
-use rmcp::model::{ProtocolVersion, ReadResourceRequestParams, ResourceContents};
+use rmcp::ServiceError;
+use rmcp::model::{
+    CallToolRequestParams, ErrorCode, ProtocolVersion, ReadResourceRequestParams, ResourceContents,
+};
 use serde_json::{Value, json};
 
 fn tab_opened() -> Value {
@@ -65,7 +68,7 @@ async fn tools_list_both_catalogs_with_their_annotations() {
             Some(descriptor.hints.read_only),
             Some(descriptor.hints.destructive),
             Some(descriptor.hints.idempotent),
-            Some(descriptor.hints.open_world),
+            Some(descriptor.info.reach.open_world()),
         );
         assert_eq!(said, honest, "{}", descriptor.name);
     }
@@ -262,6 +265,37 @@ async fn without_the_app_calls_fail_app_not_running_and_app_launch_is_listed() {
     let result = call(&session, "settings_close", json!({})).await;
     assert_eq!(result.is_error, Some(false), "{result:?}");
     assert_eq!(app.next_call().operation, "settings_close");
+}
+
+/// A name the server doesn't list is no tool of its own, whoever else might carry it out: the
+/// app's `app_launch` with no launcher, the app's tools on a host with no app, a terminal tool
+/// the client wasn't granted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_the_server_does_not_list_is_an_unknown_tool() {
+    let dir = scratch("unlisted");
+    let endpoint = endpoint(&dir);
+    let _app = FakeApp::start(&endpoint, Arc::new(|_| Ok(json!({}))));
+    let (with_app, _) = connect(relay(&dir, &endpoint, None), ProtocolVersion::V_2025_11_25).await;
+    let reads = Config {
+        grants: vec![Scope::Read],
+        ..config(&dir)
+    };
+    let (no_app, _) = connect(Server::new(reads, None), ProtocolVersion::V_2025_11_25).await;
+
+    for (session, name) in [
+        (&with_app, APP_LAUNCH),
+        (&with_app, "tool_nobody_has"),
+        (&no_app, "tab_list"),
+        (&no_app, "terminal_open"),
+    ] {
+        let request = CallToolRequestParams::new(name).with_arguments(serde_json::Map::new());
+        let refused = session.peer().call_tool(request).await.unwrap_err();
+        let ServiceError::McpError(error) = refused else {
+            panic!("{name}: {refused}");
+        };
+        assert_eq!(error.code, ErrorCode::INVALID_PARAMS, "{name}");
+        assert_eq!(error.message, format!("Unknown tool: {name}"));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

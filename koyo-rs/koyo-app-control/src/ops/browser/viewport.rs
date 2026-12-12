@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::ops::shared::PaneId;
-use crate::{Hints, Operation, Scope};
+use crate::{Hints, Operation, Reach, Scope};
 
 /// A device preset, or `responsive` for a free size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -249,6 +249,7 @@ impl Operation for BrowserViewport {
         "To check a layout: set the size, look, then `fill: true`. The person sees what you do, and their own change wins."
     );
     const HINTS: Hints = Hints::IDEMPOTENT;
+    const REACH: Reach = Reach::Browser;
     type Input = BrowserViewportInput;
     type Output = BrowserViewportOutput;
 

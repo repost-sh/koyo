@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::sync::Arc;
 
-use koyo_app_control::{APP_LAUNCH, ClientInfo, info};
+use koyo_app_control::{APP_LAUNCH, ClientInfo};
 use koyo_term_control::exec::{Done, Executor};
 use koyo_term_control::{ClientKind, Connection, Hello, ProtocolError};
 use parking_lot::Mutex;
@@ -162,11 +162,10 @@ impl Inner {
         Ok(executor)
     }
 
-    /// Carries out tool `name`: an app operation through the app, anything else through the
-    /// terminals' executor, which refuses what it doesn't know.
+    /// Carries out the listed tool `name`: a terminal tool through the terminals' executor,
+    /// any other through the app.
     fn call(&self, client: &ClientInfo, name: &str, args: Value) -> CallToolResult {
         if let Some(app) = &self.app
-            && info(name).is_some()
             && !tools::is_terminal(name)
         {
             return app.call(client, name, args);
@@ -245,6 +244,10 @@ impl ServerHandler for Server {
     ) -> Result<CallToolResponse, ErrorData> {
         let client = self.identity(&context);
         let name = request.name.into_owned();
+        if self.get_tool(&name).is_none() {
+            let message = format!("Unknown tool: {name}");
+            return Err(ErrorData::invalid_params(message, None));
+        }
         if name == APP_LAUNCH
             && let Some(app) = &self.inner.app
             && let Some(launched) = app.launch().await

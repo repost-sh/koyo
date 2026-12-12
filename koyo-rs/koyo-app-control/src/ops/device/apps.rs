@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::super::shared::{PaneId, count};
-use crate::{Hints, Operation, Scope};
+use crate::{Hints, Operation, Reach, Scope};
 
 /// Which device: by its id or its tab's pane; with neither, the one you acted on last, else the
 /// shown tab's, else the only one open.
@@ -61,7 +61,8 @@ impl Operation for DeviceApps {
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str =
         "The apps installed on the device, each with its name and bundle id.";
-    const HINTS: Hints = Hints::READ.beyond_koyo();
+    const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Mac;
     type Input = Which;
     type Output = DeviceAppsOutput;
 
@@ -99,7 +100,8 @@ impl Operation for DeviceInstall {
     const SUBJECT: &'static [&'static str] = &["path"];
     const SCOPE: Scope = Scope::Devices;
     const DESCRIPTION: &'static str = "Installs an `.app` built for the simulator (`xcodebuild -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'`) on it, by its path. Then device_launch it by its bundle id.";
-    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
+    const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Mac;
     type Input = DeviceInstallInput;
     type Output = DeviceDone;
 
@@ -135,7 +137,8 @@ impl Operation for DeviceLaunch {
     const SUBJECT: &'static [&'static str] = &["bundle"];
     const SCOPE: Scope = Scope::Devices;
     const DESCRIPTION: &'static str = "Launches an app by its bundle id, ending the one that runs first so it starts afresh. It answers once the app has drawn (10 s at most); then look.";
-    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
+    const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Mac;
     type Input = DeviceLaunchInput;
     type Output = DeviceDone;
 
@@ -168,7 +171,8 @@ impl Operation for DeviceTerminate {
     const SUBJECT: &'static [&'static str] = &["bundle"];
     const SCOPE: Scope = Scope::Devices;
     const DESCRIPTION: &'static str = "Ends an app that runs on the device, by its bundle id.";
-    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
+    const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Mac;
     type Input = DeviceTerminateInput;
     type Output = DeviceDone;
 
@@ -201,7 +205,8 @@ impl Operation for DeviceOpenUrl {
     const SUBJECT: &'static [&'static str] = &["url"];
     const SCOPE: Scope = Scope::Devices;
     const DESCRIPTION: &'static str = "Opens a link on the device in whatever opens it: Safari for a web address, an app for its own scheme. A link to an app's own scheme asks the person first (\"Open in “App”?\"), a system alert in device_snapshot: tap its Open by ref. A new simulator's Safari may show its Start Page the first time: open the link once more.";
-    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
+    const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Mac;
     type Input = DeviceOpenUrlInput;
     type Output = DeviceDone;
 

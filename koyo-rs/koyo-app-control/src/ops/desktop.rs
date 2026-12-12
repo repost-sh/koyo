@@ -28,7 +28,7 @@ pub use act::{
 };
 
 use super::shared::{NoInput, count, is_false};
-use crate::{ControlError, Hints, Operation, Scope};
+use crate::{ControlError, Hints, Operation, Reach, Scope};
 
 /// How long `desktop_wait` waits when `timeoutMs` is left out, in milliseconds.
 pub const DEFAULT_TIMEOUT_MS: u64 = 10_000;
@@ -114,7 +114,8 @@ impl Operation for DesktopOpen {
     const SUBJECT: &'static [&'static str] = &["app", "file"];
     const SCOPE: Scope = Scope::Desktop;
     const DESCRIPTION: &'static str = "Starts an instance of an app of your own on the agent desktop, by name, bundle id or path, optionally with a file or URL to open, and answers its process and windows. The person's own windows stay as they are. person_has_control means the app is the person's own running one (it takes no second instance, or you asked for theirs with `personsOwn`): bringing it to the agent desktop needs their explicit consent, and the message says what to tell them and ask. Once they agree, call again with `consent` set to their exact words.";
-    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
+    const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Mac;
     type Input = DesktopOpenInput;
     type Output = DesktopOpenOutput;
 
@@ -146,7 +147,8 @@ impl Operation for DesktopWindows {
     const TITLE: &'static str = "List agent desktop windows";
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "The windows on the agent desktop, front to back: id, process, app, title and frame in desktop points.";
-    const HINTS: Hints = Hints::READ.beyond_koyo();
+    const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Mac;
     type Input = NoInput;
     type Output = DesktopWindowsOutput;
 
@@ -217,7 +219,8 @@ impl Operation for DesktopScreenshot {
     const SUBJECT: &'static [&'static str] = &["window"];
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "An image of the agent desktop, or of one window (`window`), as PNG, with its place on the desktop (`x`, `y`). At scale 1 a pixel is a desktop point. Prefer desktop_snapshot to find what to act on.";
-    const HINTS: Hints = Hints::READ.beyond_koyo();
+    const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Mac;
     type Input = DesktopScreenshotInput;
     type Output = DesktopScreenshotOutput;
 
@@ -271,7 +274,8 @@ impl Operation for DesktopSnapshot {
     const SUBJECT: &'static [&'static str] = &["window"];
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "The accessibility tree of the agent desktop's windows, or of one (`window`), as text, elements marked `[ref=eN]` and `@x,y` for desktop_click, desktop_type and the other acts. Refs stay valid until the next snapshot.";
-    const HINTS: Hints = Hints::READ.beyond_koyo();
+    const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Mac;
     type Input = DesktopSnapshotInput;
     type Output = DesktopSnapshotOutput;
 
@@ -329,7 +333,8 @@ impl Operation for DesktopWait {
     const TITLE: &'static str = "Wait for the agent desktop";
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "Waits until nothing on the agent desktop has changed for `quietMs`. Running out of time answers `still: false`. Prefer this to fixed sleeps after an act.";
-    const HINTS: Hints = Hints::READ.beyond_koyo();
+    const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Mac;
     type Input = DesktopWaitInput;
     type Output = DesktopWaitOutput;
 
@@ -362,7 +367,8 @@ impl Operation for DesktopFocus {
     const DESCRIPTION: &'static str = held!(
         "Brings a window in front of the others on the agent desktop and sends keys to it from now on. The person's own front app and focus stay theirs."
     );
-    const HINTS: Hints = Hints::IDEMPOTENT.beyond_koyo();
+    const HINTS: Hints = Hints::IDEMPOTENT;
+    const REACH: Reach = Reach::Mac;
     type Input = DesktopFocusInput;
     type Output = DesktopDone;
 
@@ -395,7 +401,8 @@ impl Operation for DesktopTakeFocus {
     const SUBJECT: &'static [&'static str] = &["window"];
     const SCOPE: Scope = Scope::Desktop;
     const DESCRIPTION: &'static str = "Puts the agent desktop on the person's screen, with a window of it in front, in place of what they are doing. Only when nothing less will do: when an app can't do unseen what you need of it (the person's own browser, lent, draws no page and gives none to read on a desktop that isn't showing; a browser you opened there yourself does both). It needs the person's explicit consent each time: the first call is refused with person_has_control and says what to tell them and ask; once they agree, call again with `consent` set to their exact words. Give the focus back with desktop_return_focus as soon as you're done; it's theirs again the moment they go to a desktop of their own.";
-    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
+    const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Mac;
     type Input = DesktopTakeFocusInput;
     type Output = DesktopDone;
 
@@ -414,7 +421,8 @@ impl Operation for DesktopReturnFocus {
     const SUBJECT: &'static [&'static str] = &[];
     const SCOPE: Scope = Scope::Desktop;
     const DESCRIPTION: &'static str = "Gives back the focus taken with desktop_take_focus: the person's screen shows the desktop they were on again. Does nothing when the focus isn't held, or they already left.";
-    const HINTS: Hints = Hints::IDEMPOTENT.beyond_koyo();
+    const HINTS: Hints = Hints::IDEMPOTENT;
+    const REACH: Reach = Reach::Mac;
     type Input = NoInput;
     type Output = DesktopDone;
 
@@ -470,7 +478,8 @@ impl Operation for DesktopClose {
     const DESCRIPTION: &'static str = held!(
         "Closes a window on the agent desktop (`window`), or quits an app you opened there (`pid`), which is stopped if it won't quit. An app of the person's own that was lent to you isn't quit: it's given back to them as it is."
     );
-    const HINTS: Hints = Hints::DESTRUCTIVE.beyond_koyo();
+    const HINTS: Hints = Hints::DESTRUCTIVE;
+    const REACH: Reach = Reach::Mac;
     type Input = DesktopCloseInput;
     type Output = DesktopDone;
 

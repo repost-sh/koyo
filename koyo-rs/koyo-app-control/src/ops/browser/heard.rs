@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::ops::shared::{PaneId, count};
-use crate::{Hints, Operation, Scope};
+use crate::{Hints, Operation, Reach, Scope};
 
 /// How many of a page's console messages, and of its requests, are kept: past it, the oldest
 /// go, and `dropped` counts them.
@@ -77,6 +77,7 @@ impl Operation for BrowserConsole {
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "A browser page's console messages, oldest first: its `console.log` and the rest, errors nothing caught, and what the engine says of it (a blocked request, a security warning). The first call on a page starts keeping them, with those the page logged before it; then they're kept until the page closes, the last 500. `clear` lets go of what the call answers, so the next says only what's new. The page's frames of another site, which run apart, keep theirs. Reading needs no lease.";
     const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Browser;
     type Input = BrowserHeardInput;
     type Output = BrowserConsoleOutput;
 
@@ -135,6 +136,7 @@ impl Operation for BrowserNetwork {
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "The requests a browser page made, oldest first: method, address, what it loads, status, type, and why one failed. The first call on a page starts recording, and answers none: what the page requests after it, browser_go reload for its own load, until the page closes, the last 500. `clear` lets go of what the call answers, so the next says only what's new. The page's frames of another site, which run apart, keep theirs. Reading needs no lease.";
     const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Browser;
     type Input = BrowserHeardInput;
     type Output = BrowserNetworkOutput;
 

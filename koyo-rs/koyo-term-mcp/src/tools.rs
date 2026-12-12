@@ -70,7 +70,7 @@ fn app(descriptor: Descriptor) -> Tool {
         .read_only(info.hints.read_only)
         .destructive(info.hints.destructive)
         .idempotent(info.hints.idempotent)
-        .open_world(info.hints.open_world);
+        .open_world(info.reach.open_world());
     Tool::new(info.name, info.description, Arc::new(input_schema))
         .with_title(info.title)
         .with_raw_output_schema(Arc::new(output_schema))

@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::shared::{NoInput, ProjectInfo, count};
-use crate::{Hints, Operation, Scope};
+use crate::{Hints, Operation, Reach, Scope};
 
 /// The projects, in sidebar order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -40,6 +40,7 @@ impl Operation for ProjectList {
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "The projects in the sidebar, in order, each with its worktrees: path, branch, whether it's the main checkout or selected, and how many tabs and terminals it has.";
     const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Window;
     type Input = NoInput;
     type Output = ProjectListOutput;
 
@@ -85,6 +86,7 @@ impl Operation for ProjectAdd {
     const SCOPE: Scope = Scope::Manage;
     const DESCRIPTION: &'static str = "Adds a git repository to the sidebar, unless it's there already. The folder must be a repository or inside one, whose main checkout is added. The window switches to it only with `select: true`, or with `select` left out when the person chose in Settings to see what agents open.";
     const HINTS: Hints = Hints::IDEMPOTENT;
+    const REACH: Reach = Reach::Disk;
     type Input = ProjectAddInput;
     type Output = ProjectOutput;
 
@@ -110,6 +112,7 @@ impl Operation for ProjectSelect {
     const DESCRIPTION: &'static str =
         "Shows a project in the window, on the worktree it showed last.";
     const HINTS: Hints = Hints::IDEMPOTENT;
+    const REACH: Reach = Reach::Window;
     type Input = ProjectInput;
     type Output = ProjectOutput;
 
@@ -137,6 +140,7 @@ impl Operation for ProjectRemove {
     const SCOPE: Scope = Scope::Manage;
     const DESCRIPTION: &'static str = "Takes a project out of the sidebar, closing its tabs. Its files and worktrees stay on disk, and project_add brings it back.";
     const HINTS: Hints = Hints::DESTRUCTIVE;
+    const REACH: Reach = Reach::Person;
     type Input = ProjectInput;
     type Output = ProjectRemoveOutput;
 
@@ -178,6 +182,7 @@ impl Operation for ProjectMove {
     const DESCRIPTION: &'static str =
         "Moves a project to another place in the sidebar. Answers the new order.";
     const HINTS: Hints = Hints::IDEMPOTENT;
+    const REACH: Reach = Reach::Window;
     type Input = ProjectMoveInput;
     type Output = ProjectOrder;
 

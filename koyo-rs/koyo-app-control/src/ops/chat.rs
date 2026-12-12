@@ -12,7 +12,7 @@ pub use self::choices::{
     ChatModelChoice, ChatRunsWith, ChatSet, ChatSetInput,
 };
 use super::shared::{PanePlace, count};
-use crate::{Hints, Operation, Scope};
+use crate::{Hints, Operation, Reach, Scope};
 
 /// Whose chats to list.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -102,6 +102,7 @@ impl Operation for ChatList {
         `all`), latest first: each one's id, title, how it's doing and what it waits on a person \
         for, whether a tab shows it or not, and the model, effort and mode it runs with.";
     const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Window;
     type Input = ChatListInput;
     type Output = ChatListOutput;
 
@@ -164,6 +165,7 @@ impl Operation for ChatRead {
         oldest first, without the agent's work between its words; whether a tab shows the chat or \
         not.";
     const HINTS: Hints = Hints::READ;
+    const REACH: Reach = Reach::Window;
     type Input = ChatReadInput;
     type Output = ChatReadOutput;
 
@@ -192,6 +194,7 @@ impl Operation for ChatOpen {
     const DESCRIPTION: &'static str = "Shows a chat: the tab showing it already, or a new tab on \
         its worktree, as Recent chats in the new-tab menu does.";
     const HINTS: Hints = Hints::IDEMPOTENT;
+    const REACH: Reach = Reach::Window;
     type Input = ChatInput;
     type Output = PanePlace;
 
@@ -270,6 +273,7 @@ impl Operation for ChatCreate {
         lets it. The window shows the tab only with `select: true`, or with `select` left out \
         when the person chose in Settings to see what agents open.";
     const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Window;
     type Input = ChatCreateInput;
     type Output = ChatCreated;
 
@@ -317,6 +321,7 @@ impl Operation for ChatSend {
         composer: it starts a turn, or joins the one running unless `queue` has it wait. The \
         agent then works in that checkout, as far as its permissions let it.";
     const HINTS: Hints = Hints::CHANGE;
+    const REACH: Reach = Reach::Window;
     type Input = ChatSendInput;
     type Output = ChatSent;
 
@@ -337,6 +342,7 @@ impl Operation for ChatStop {
     const DESCRIPTION: &'static str = "Asks what a chat's running to stop, as its stop button does. \
         Messages waiting their turn stay, held for a person.";
     const HINTS: Hints = Hints::IDEMPOTENT;
+    const REACH: Reach = Reach::Window;
     type Input = ChatInput;
     type Output = ChatInput;
 
