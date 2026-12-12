@@ -74,9 +74,10 @@ impl Marks {
         Marks { ran }
     }
 
-    /// Checks that a ref updated in `repo` as the person would update it runs both kinds of
-    /// hook, and their `git status` their file system monitor, so that none running in a move
-    /// says something.
+    /// Checks that a ref updated in `repo` as the person would update it runs the hook in its
+    /// hooks folder and the one its config defines, where their git runs hooks defined in config,
+    /// and their `git status` their file system monitor, so that none running in a move says
+    /// something.
     fn run_for_the_person(&self, repo: &Repo) {
         std::fs::remove_file(&self.ran).ok();
         assert!(git_as_the_person(
@@ -85,8 +86,9 @@ impl Marks {
         ));
         assert!(git_as_the_person(repo.path(), &["status"]));
         let ran = std::fs::read_to_string(&self.ran).unwrap_or_default();
-        let each = ["reference-transaction\n", "mark\n", "fsmonitor\n"];
-        assert!(each.iter().all(|program| ran.contains(program)), "{ran}");
+        let defined = defined_in_config(repo).then_some("mark\n");
+        let mut each = ["reference-transaction\n", "fsmonitor\n"].into_iter().chain(defined);
+        assert!(each.all(|program| ran.contains(program)), "{ran}");
         git(repo.path(), &["update-ref", "-d", "refs/koyo/control"]);
     }
 
@@ -98,6 +100,20 @@ impl Marks {
         assert!(ran.is_empty(), "hooks ran: {ran}");
         done
     }
+}
+
+/// Whether the person's git in `repo` runs the hook their config defines for a ref's update,
+/// as git itself lists the hooks it runs for one: git 2.54 brought hooks defined in config, and
+/// the list, which an older git doesn't have and so names none.
+fn defined_in_config(repo: &Repo) -> bool {
+    let listed = Command::new("git")
+        .args(["hook", "list", "reference-transaction"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .any(|hook| hook == "mark")
 }
 
 #[test]
