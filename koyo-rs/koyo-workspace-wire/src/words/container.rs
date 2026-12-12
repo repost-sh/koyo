@@ -1,9 +1,9 @@
 //! How a worktree's container stands, in the words of its row (`docs/cloud.md` 6.1): the step of
 //! its making under way, which the row says beside a spinner, with no "…", as what it does; or
-//! the one that failed. A save's steps that a making takes too are said in these words
-//! (`words::environment`).
+//! the one that failed, the project's `install` said as that whichever step ran it. A save's
+//! steps that a making takes too are said in these words (`words::environment`).
 
-use crate::container::{ContainerState, ContainerStep};
+use crate::container::{ContainerFailure, ContainerState, ContainerStep, ProjectPart};
 
 impl ContainerState {
     /// What the row of a worktree says of it: "Building the environment", "Installing",
@@ -12,7 +12,7 @@ impl ContainerState {
         match self {
             ContainerState::Working { step, .. } => Some(step.working()),
             ContainerState::Running => None,
-            ContainerState::Failed { step, detail } => Some(step.failed(detail)),
+            ContainerState::Failed { step, failure } => Some(step.failed(failure)),
         }
     }
 }
@@ -30,13 +30,22 @@ impl ContainerStep {
         .to_owned()
     }
 
-    fn failed(self, detail: &str) -> String {
-        match self {
-            ContainerStep::Environment => "Couldn't build the environment".to_owned(),
-            ContainerStep::Container => "Couldn't make the container".to_owned(),
-            ContainerStep::Install => "Couldn't install dependencies".to_owned(),
-            ContainerStep::Services => format!("Couldn't start services: {detail}."),
-            ContainerStep::Start => format!("Couldn't start: {detail}."),
+    /// The step that failed, as `failure` says, as the row says it beside its X: the project's
+    /// `install` as that, in the environment's making as in the container's own; any other
+    /// failure as its step's, a later step's with why.
+    fn failed(self, failure: &ContainerFailure) -> String {
+        let (part, why) = match failure {
+            ContainerFailure::Koyo { why } => (None, why),
+            ContainerFailure::Project { part, detail } => (Some(*part), detail),
+        };
+        match (self, part) {
+            (ContainerStep::Install, _) | (_, Some(ProjectPart::Install)) => {
+                "Couldn't install dependencies".to_owned()
+            }
+            (ContainerStep::Environment, _) => "Couldn't build the environment".to_owned(),
+            (ContainerStep::Container, _) => "Couldn't make the container".to_owned(),
+            (ContainerStep::Services, _) => format!("Couldn't start services: {why}."),
+            (ContainerStep::Start, _) => format!("Couldn't start: {why}."),
         }
     }
 }
@@ -69,21 +78,42 @@ mod tests {
         );
         assert_eq!(working(ContainerStep::Start).as_deref(), Some("Starting"));
         assert_eq!(ContainerState::Running.sentence(), None);
-        let failed = |step, detail: &str| {
+        let failed = |step, part, detail: &str| {
             let detail = detail.to_owned();
-            ContainerState::Failed { step, detail }.sentence()
+            let failure = ContainerFailure::Project { part, detail };
+            ContainerState::Failed { step, failure }.sentence()
         };
+        let install = |step| failed(step, ProjectPart::Install, "install exited with 1");
         assert_eq!(
-            failed(ContainerStep::Install, "install exited with 1").as_deref(),
+            install(ContainerStep::Install).as_deref(),
             Some("Couldn't install dependencies")
         );
         assert_eq!(
-            failed(ContainerStep::Services, "docker compose up exited with 1").as_deref(),
+            install(ContainerStep::Environment).as_deref(),
+            Some("Couldn't install dependencies"),
+            "install failed as the environment was built"
+        );
+        let nix = "nix print-dev-env exited with 1";
+        assert_eq!(
+            failed(ContainerStep::Environment, ProjectPart::Nix, nix).as_deref(),
+            Some("Couldn't build the environment")
+        );
+        let up = "docker compose up exited with 1";
+        assert_eq!(
+            failed(ContainerStep::Services, ProjectPart::Services, up).as_deref(),
             Some("Couldn't start services: docker compose up exited with 1.")
         );
         assert_eq!(
-            failed(ContainerStep::Start, "start exited with 1").as_deref(),
+            failed(ContainerStep::Start, ProjectPart::Start, "start exited with 1").as_deref(),
             Some("Couldn't start: start exited with 1.")
         );
+        let koyo = ContainerFailure::Koyo {
+            why: "No such instance".to_owned(),
+        };
+        let gone = ContainerState::Failed {
+            step: ContainerStep::Start,
+            failure: koyo,
+        };
+        assert_eq!(gone.sentence().as_deref(), Some("Couldn't start: No such instance."));
     }
 }

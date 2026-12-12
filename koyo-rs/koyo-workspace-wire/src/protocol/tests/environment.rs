@@ -8,6 +8,7 @@ use koyo_gateway_wire::DeviceId;
 use serde_json::json;
 
 use super::{DEVICE, call, round_trip};
+use crate::container::ProjectPart;
 use crate::environment::{
     ComposeService, Dependency, Environment, FollowedEnvironment, KoyoYml, Nix, Package, Part,
     Save, SaveFailure, SaveStep, Written,
@@ -182,12 +183,13 @@ fn a_save_is_saved_or_failed_in_the_project_s_work_or_koyo_s_in_these_frames() {
             done: vec![SaveStep::Container, SaveStep::Install],
             step: SaveStep::Start,
             failure: SaveFailure::Project {
+                part: ProjectPart::Start,
                 detail: "start exited with 1".into(),
                 output: "pg_ctl: could not start server\n".into(),
             },
         },
         &json!({"kind": "failed", "done": ["container", "install"], "step": "start",
-            "failure": {"by": "project", "detail": "start exited with 1",
+            "failure": {"by": "project", "part": "start", "detail": "start exited with 1",
                 "output": "pg_ctl: could not start server\n"}}),
     );
     round_trip(

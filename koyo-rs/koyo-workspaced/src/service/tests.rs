@@ -11,7 +11,9 @@ use koyo_gateway_control::GatewayDir;
 use koyo_incus::testing::Standin;
 use koyo_place::{Layout, Place, Places};
 use koyo_place::testing::ran;
-use koyo_workspace_control::{FetchId, Head, Key, Ref, Start, WorkspaceDir, WorktreeId};
+use koyo_workspace_control::{
+    ContainerFailure, FetchId, Head, Key, ProjectPart, Ref, Start, WorkspaceDir, WorktreeId,
+};
 
 use super::{Reach, Service};
 use crate::agents::Agents;
@@ -163,7 +165,10 @@ fn a_making_the_service_s_restart_cut_short_is_said_to_have_failed_at_its_step()
     };
     let failed = Making {
         worktree: WorktreeId("w2".into()),
-        failed: Some("install exited with 1".into()),
+        failed: Some(ContainerFailure::Project {
+            part: ProjectPart::Install,
+            detail: "install exited with 1".into(),
+        }),
         ..making.clone()
     };
     let mut store = Store::load(&dir).unwrap();
@@ -192,7 +197,9 @@ fn a_making_the_service_s_restart_cut_short_is_said_to_have_failed_at_its_step()
     let kept = service.store.lock().makings().to_vec();
     let _ = std::fs::remove_dir_all(&root);
     let cut = Making {
-        failed: Some("Koyo on vmi3823688 restarted while making it.".into()),
+        failed: Some(ContainerFailure::Koyo {
+            why: "Koyo on vmi3823688 restarted while making it.".into(),
+        }),
         ..making
     };
     assert_eq!(kept, [failed, cut]);

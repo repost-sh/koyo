@@ -20,7 +20,7 @@
 
 use koyo_incus::{Client, Config};
 use koyo_place::Container;
-use koyo_workspace_control::{ContainerStep, Count};
+use koyo_workspace_control::{ContainerFailure, ContainerStep, Count, ProjectPart};
 
 use super::setup::{self, environment_file};
 use super::{DUE, INSTALL};
@@ -37,12 +37,16 @@ use crate::service::Service;
 pub const STARTED: &str = "user.koyo.started";
 
 /// A step that failed: in Koyo's own work, why; or in what the checkout's `.koyo/` says to run,
-/// its Nix, `install`, its services or `start`, which part, as `detail` says, and the last of what
-/// it printed, then said, which may be nothing.
+/// its Nix, `install`, its services or `start`, which part, `part`, whichever step ran it, how it
+/// ended, as `detail` says, and the last of what it printed, then said, which may be nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ScriptFailed {
     Koyo(String),
-    Project { detail: String, output: String },
+    Project {
+        part: ProjectPart,
+        detail: String,
+        output: String,
+    },
 }
 
 impl From<String> for ScriptFailed {
@@ -52,13 +56,34 @@ impl From<String> for ScriptFailed {
 }
 
 impl ScriptFailed {
-    /// Why, as a worktree's row says it: why Koyo's own work failed, or which part of the
-    /// project's did.
+    /// Why, in a line: why Koyo's own work failed, or how a part of the project's ended.
     pub fn detail(self) -> String {
         match self {
             ScriptFailed::Koyo(why) => why,
             ScriptFailed::Project { detail, .. } => detail,
         }
+    }
+}
+
+impl From<ScriptFailed> for ContainerFailure {
+    /// What failed, as a worktree's row says it, which shows nothing of what it printed.
+    fn from(failed: ScriptFailed) -> Self {
+        match failed {
+            ScriptFailed::Koyo(why) => ContainerFailure::Koyo { why },
+            ScriptFailed::Project { part, detail, .. } => {
+                ContainerFailure::Project { part, detail }
+            }
+        }
+    }
+}
+
+/// What the project's part `part` runs, as what failed names it: "install exited with 1".
+fn program(part: ProjectPart) -> &'static str {
+    match part {
+        ProjectPart::Nix => "nix print-dev-env",
+        ProjectPart::Install => "install",
+        ProjectPart::Services => "docker compose up",
+        ProjectPart::Start => "start",
     }
 }
 
@@ -128,7 +153,8 @@ fn print_dev_env(container: &Container, checkout: &str) -> Result<Vec<u8>, Scrip
     match ran.map_err(ScriptFailed::Koyo)? {
         (0, printed) => Ok(printed),
         (status, _) => Err(ScriptFailed::Project {
-            detail: format!("nix print-dev-env exited with {status}"),
+            part: ProjectPart::Nix,
+            detail: format!("{} exited with {status}", program(ProjectPart::Nix)),
             output: log.said().to_owned(),
         }),
     }
@@ -159,14 +185,14 @@ pub fn take(
     yml: &yml::KoyoYml,
     heard: &dyn Fn(Option<Count>),
 ) -> Result<(), ScriptFailed> {
-    let (name, source) = match script {
-        Script::Install => ("install", yml.install.as_deref()),
-        Script::Start => ("start", yml.start.as_deref()),
+    let (part, source) = match script {
+        Script::Install => (ProjectPart::Install, yml.install.as_deref()),
+        Script::Start => (ProjectPart::Start, yml.start.as_deref()),
         Script::Services if yml.services.is_empty() => return Ok(()),
         Script::Services => return services(container, checkout, &yml.services, heard),
     };
     match source {
-        Some(source) => part(container, checkout, name, &["bash", "-c", source]),
+        Some(source) => run_part(container, checkout, part, &["bash", "-c", source]),
         None => Ok(()),
     }
 }
@@ -195,31 +221,38 @@ fn services(
         0 => Ok(()),
         status => {
             let said = tail(log.said().as_bytes(), OUTPUT);
-            Err(failed_part(container, "docker compose up", status, said))
+            Err(failed_part(container, ProjectPart::Services, status, said))
         }
     }
 }
 
-/// Runs `argv`, the part of a step called `name`, in `container`, in the checkout at `checkout`,
-/// in a login shell: what failed, by that name, and the last of what it printed.
-fn part(
+/// Runs `argv`, the project's part `part`, in `container`, in the checkout at `checkout`, in a
+/// login shell: what failed, as that part, and the last of what it printed.
+fn run_part(
     container: &Container,
     checkout: &str,
-    name: &str,
+    part: ProjectPart,
     argv: &[&str],
 ) -> Result<(), ScriptFailed> {
     let ran = login(container, argv, checkout)?;
     if ran.status == 0 {
         return Ok(());
     }
-    Err(failed_part(container, name, ran.status, ran.output))
+    Err(failed_part(container, part, ran.status, ran.output))
 }
 
-/// The part of a step called `name`, which ended in `container` as `status` says after it printed
-/// and said `output`, failed: as the log notes it, and as the project's.
-fn failed_part(container: &Container, name: &str, status: i32, output: String) -> ScriptFailed {
+/// The project's part `part`, which ended in `container` as `status` says after it printed and
+/// said `output`, failed: as the log notes it, and as the project's.
+fn failed_part(
+    container: &Container,
+    part: ProjectPart,
+    status: i32,
+    output: String,
+) -> ScriptFailed {
+    let name = program(part);
     log::warn!("{name} in {} exited with {status}: {output}", container.name());
     ScriptFailed::Project {
+        part,
         detail: format!("{name} exited with {status}"),
         output,
     }
@@ -263,15 +296,15 @@ impl Service {
     /// then due no more, its services and `start`, and its processes, noted as run for this
     /// start. `working` hears the step the row says as each begins: installing while `install`
     /// is due, then starting, its services as they're brought up when it has any. What failed:
-    /// that step, and why.
+    /// that step, and how.
     pub(crate) fn start_sequence(
         &self,
         name: &str,
         working: &dyn Fn(ContainerStep),
-    ) -> Result<(), (ContainerStep, String)> {
+    ) -> Result<(), (ContainerStep, ScriptFailed)> {
         let client = self.cloud.client(WORKTREES);
-        let (instance, _) =
-            (client.instance(name)).map_err(|error| (ContainerStep::Start, error.to_string()))?;
+        let (instance, _) = (client.instance(name))
+            .map_err(|error| (ContainerStep::Start, error.to_string().into()))?;
         let due = instance.config.get(INSTALL).is_some_and(|install| install == DUE);
         let mut step = if due {
             ContainerStep::Install
@@ -279,17 +312,17 @@ impl Service {
             ContainerStep::Start
         };
         working(step);
-        let at = |step| move |detail: String| (step, detail);
-        let container = container(&client, &self.cloud.layout, name).map_err(at(step))?;
+        let at = |step| move |failed: ScriptFailed| (step, failed);
+        let koyo = |step| move |why: String| (step, ScriptFailed::Koyo(why));
+        let container = container(&client, &self.cloud.layout, name).map_err(koyo(step))?;
         let checkout = self.checkout_of(name);
-        self.home_files(&container).map_err(at(step))?;
+        self.home_files(&container).map_err(koyo(step))?;
         let heard = |_| {};
-        develop(&container, &checkout).map_err(|failed| at(step)(failed.detail()))?;
-        let yml = written(&container, &checkout).map_err(at(step))?;
+        develop(&container, &checkout).map_err(at(step))?;
+        let yml = written(&container, &checkout).map_err(koyo(step))?;
         if due {
-            (take(&container, &checkout, Script::Install, &yml, &heard))
-                .map_err(|failed| at(step)(failed.detail()))?;
-            installed(&client, name).map_err(at(step))?;
+            take(&container, &checkout, Script::Install, &yml, &heard).map_err(at(step))?;
+            installed(&client, name).map_err(koyo(step))?;
         }
         for (script, said) in [
             (Script::Services, ContainerStep::Services),
@@ -299,11 +332,10 @@ impl Service {
                 step = said;
                 working(step);
             }
-            (take(&container, &checkout, script, &yml, &heard))
-                .map_err(|failed| at(step)(failed.detail()))?;
+            take(&container, &checkout, script, &yml, &heard).map_err(at(step))?;
         }
-        self.run_processes(name, &yml).map_err(at(step))?;
-        started(&client, name).map_err(at(step))
+        self.run_processes(name, &yml).map_err(koyo(step))?;
+        started(&client, name).map_err(koyo(step))
     }
 
     /// Runs the processes `yml` names in the worktree whose container is `name`, each in a

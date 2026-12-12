@@ -10,8 +10,9 @@
 //! 2. that commit fetched into the server's repository, under the same ref, from the container's
 //!    own, which `koyo container exec` serves (`worktrees::branches`);
 //! 3. the project's environment for it, made from scratch when it's new, its `install` run once
-//!    (`environment::ensure`), said as the step under way only from the moment it's found
-//!    missing: until then, the container is, which is done only once it's copied and started;
+//!    (`environment::ensure`), said as the step under way from the save's first moment when the
+//!    server has none, steps 1 and 2 its too, or from the moment it's found gone: otherwise the
+//!    container is, from the first, which is done only once it's copied and started;
 //! 4. a container copied from it, where `install`, the services and `start` run, each that
 //!    `.koyo/koyo.yml` names (`trial`);
 //! 5. the branch brought to the commit, as long as it's still where the commit was made on, and
@@ -21,11 +22,13 @@
 //!    (`branches.take`).
 //!
 //! Each step is said as it's taken, after the steps the save took, so what's said lists those, a
-//! step it needn't take never among them. Nothing is committed on a branch before step 5. The
-//! fetch's refs go however it went. A step that fails says which, after the steps taken, why, and
-//! the last of what its script printed; that's kept, in memory alone, for as long as `.koyo/` is
-//! what it failed for. One save of a worktree runs at a time, and none while its container is
-//! made.
+//! step it needn't take never among them, and the first said is the first taken: the service
+//! looks the environment up before it holds the save. Nothing is committed on a branch before
+//! step 5. The fetch's refs go however it went. What fails fails the step under way, said after
+//! the steps taken, with why, or which part of the project's it was, the project's `install` in
+//! the environment's making as in the container's, and the last of what it printed; that's
+//! kept, in memory alone, for as long as `.koyo/` is what it failed for. One save of a worktree
+//! runs at a time, and none while its container is made.
 
 mod steps;
 
@@ -132,9 +135,10 @@ struct Saving {
 
 impl Service {
     /// **Save** of the environment the worktree `worktree` of `project` has written in `.koyo/`,
-    /// its commit by `by`, begun on a thread of its own, `taker` having the host it's for take
-    /// its branch at the end. Refused while its container is made or a save of it runs, and while
-    /// nothing is written.
+    /// its commit by `by`, begun on a thread of its own, at the environment's making when the
+    /// server has none for that `.koyo/` yet, `taker` having the host it's for take its branch
+    /// at the end. Refused while its container is made or a save of it runs, and while nothing
+    /// is written.
     pub(crate) fn save(
         self: &Arc<Self>,
         project: &Path,
@@ -160,7 +164,7 @@ impl Service {
         drop(reading);
         let yml = (self.yml_of(&name)).map_err(|error| Failure::new(Code::Internal, error))?;
         let plan = plan(&yml);
-        let step = SaveStep::Container;
+        let step = self.first_step((project, &key), &tree)?;
         let pace = pace_of(&self.store.lock(), (project, &plan), step, Pace::now());
         let progress = Progress {
             done: Vec::new(),
@@ -268,10 +272,10 @@ impl Service {
                 self.timed(saving, SaveStep::Branch, since);
                 held.remove(&saving.worktree);
             }
-            Err((step, failed)) => {
+            Err(failed) => {
+                let Progress { done, step, .. } = saving.progress.borrow().clone();
                 log::warn!("saving {} failed at {step:?}: {failed:?}", saving.name);
                 let tree = saving.tree.clone();
-                let done = saving.progress.borrow().done.clone();
                 let failed = Held::Failed {
                     tree,
                     done,
@@ -309,9 +313,12 @@ impl Service {
         }
     }
 
-    /// Says `saving` is at the project's environment, found missing, in place of the container:
-    /// the container's made only once the environment is.
+    /// Says `saving` is at the project's environment, found missing, in place of the container,
+    /// unless it began there: the container's made only once the environment is.
     fn making_environment(&self, saving: &Saving) {
+        if saving.progress.borrow().step == SaveStep::Environment {
+            return;
+        }
         let pace = saving.pace(&self.store.lock(), SaveStep::Environment, Pace::now());
         let mut progress = saving.progress.borrow_mut();
         progress.step = SaveStep::Environment;
@@ -335,21 +342,18 @@ impl Service {
         self.environment_changed(&saving.worktree);
     }
 
-    /// The steps of `saving`, the fetch's refs let go of after them: the step that failed, and
-    /// how.
-    fn save_steps(&self, saving: &Saving, taker: Taker) -> Result<(), (SaveStep, ScriptFailed)> {
-        let at = |step| move |failed: String| (step, ScriptFailed::from(failed));
+    /// The steps of `saving`, the fetch's refs let go of after them: how the step under way
+    /// failed, which is the one that did.
+    fn save_steps(&self, saving: &Saving, taker: Taker) -> Result<(), ScriptFailed> {
         let layout = &self.cloud.layout;
-        let container = container(&self.cloud.client(WORKTREES), layout, &saving.name)
-            .map_err(at(SaveStep::Container))?;
+        let container = container(&self.cloud.client(WORKTREES), layout, &saving.name)?;
         let own = Repo::open(&Place::Container(container), Path::new(&layout.repository()))
-            .map_err(|error| at(SaveStep::Container)(error.message))?;
-        let server = self.open(&saving.project).map_err(|failure| failure.message);
-        let server = server.map_err(at(SaveStep::Container))?;
+            .map_err(|error| error.message)?;
+        let server = self.open(&saving.project).map_err(|failure| failure.message)?;
         let fetch = FetchId(minted());
         let checkout = self.checkout_of(&saving.name);
         let committed = own.commit_environment(Path::new(&checkout), MESSAGE, &fetch.0, &saving.by);
-        let committed = committed.map_err(|error| at(SaveStep::Container)(error.message))?;
+        let committed = committed.map_err(|error| error.message)?;
         let saved = (self.try_environment(saving, &server, &fetch, &committed))
             .and_then(|tree| self.save_branch(saving, &own, &committed, &tree, taker));
         for repository in [&own, &server] {
@@ -369,15 +373,14 @@ impl Service {
         server: &Repo,
         fetch: &FetchId,
         committed: &EnvironmentCommit,
-    ) -> Result<String, (SaveStep, ScriptFailed)> {
-        let at = |failed: String| (SaveStep::Container, ScriptFailed::from(failed));
+    ) -> Result<String, ScriptFailed> {
         let words = self.served_from(&saving.name);
         let words: Vec<&OsStr> = words.iter().map(OsStr::new).collect();
         (server.take_base_through((&self.own.program, &words), &fetch.0))
-            .map_err(|error| at(error.message))?;
+            .map_err(|error| error.message)?;
         let tree = (server.environment_at(&committed.commit))
-            .map_err(|error| at(error.message))?
-            .ok_or_else(|| at(format!("{} has no .koyo/koyo.yml.", committed.commit)))?
+            .map_err(|error| error.message)?
+            .ok_or_else(|| format!("{} has no .koyo/koyo.yml.", committed.commit))?
             .tree;
         let environments = Server {
             client: self.cloud.client(ENVIRONMENTS),
@@ -390,15 +393,11 @@ impl Service {
             tip: &committed.commit,
         };
         let project = wire::name(&saving.project, &saving.key);
-        let mut step = SaveStep::Container;
         let heard = |count| self.saving_counted(saving, count);
-        let mut missing = || {
-            step = SaveStep::Environment;
-            self.making_environment(saving);
-        };
-        let found = ensure(&self.cloud.environments, &environments, &base, &project, &mut missing);
-        let environment = found.map_err(|failed| (step, failed))?;
-        if step == SaveStep::Environment {
+        let mut missing = || self.making_environment(saving);
+        let environment =
+            ensure(&self.cloud.environments, &environments, &base, &project, &mut missing)?;
+        if saving.progress.borrow().step == SaveStep::Environment {
             self.took(saving, SaveStep::Container);
         }
         let step = |step| self.took(saving, step);
@@ -416,15 +415,14 @@ impl Service {
         committed: &EnvironmentCommit,
         tree: &str,
         taker: Taker,
-    ) -> Result<(), (SaveStep, ScriptFailed)> {
-        let at = |failed: String| (SaveStep::Branch, ScriptFailed::from(failed));
+    ) -> Result<(), ScriptFailed> {
         self.took(saving, SaveStep::Branch);
         let checkout = self.checkout_of(&saving.name);
         (own.save_environment(Path::new(&checkout), ENVIRONMENT_BRANCH, committed))
-            .map_err(|error| at(error.message))?;
-        note_saved(&self.cloud.client(WORKTREES), &saving.name, tree).map_err(at)?;
-        (self.keep_branches(&saving.project, &saving.worktree, &saving.name, false)).map_err(at)?;
-        taker(&saving.key, ENVIRONMENT_BRANCH).map_err(at)
+            .map_err(|error| error.message)?;
+        note_saved(&self.cloud.client(WORKTREES), &saving.name, tree)?;
+        self.keep_branches(&saving.project, &saving.worktree, &saving.name, false)?;
+        Ok(taker(&saving.key, ENVIRONMENT_BRANCH)?)
     }
 }
 
@@ -439,7 +437,15 @@ fn failure(failed: ScriptFailed) -> SaveFailure {
                 why: ended.unwrap_or_default().to_owned(),
             }
         }
-        ScriptFailed::Project { detail, output } => SaveFailure::Project { detail, output },
+        ScriptFailed::Project {
+            part,
+            detail,
+            output,
+        } => SaveFailure::Project {
+            part,
+            detail,
+            output,
+        },
     }
 }
 

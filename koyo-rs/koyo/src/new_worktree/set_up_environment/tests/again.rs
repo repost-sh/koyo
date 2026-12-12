@@ -8,8 +8,8 @@ use gpui_kit::TestAppContext;
 use koyo_agent::protocol::methods::CreateParams;
 use koyo_agent::protocol::model::{Brief, Mode, Thread};
 use koyo_workspace_control::{
-    ContainerState, Environment, Listing, Project, Projects, Readiness, Request, Save, SaveFailure,
-    SaveStep, WorktreeId,
+    ContainerState, Environment, Listing, Project, ProjectPart, Projects, Readiness, Request, Save,
+    SaveFailure, SaveStep, WorktreeId,
 };
 
 use super::{
@@ -102,6 +102,7 @@ fn a_window_opened_again_finds_the_setup_chat_by_its_brief(cx: &mut TestAppConte
             done: vec![SaveStep::Container, SaveStep::Install],
             step: SaveStep::Start,
             failure: SaveFailure::Project {
+                part: ProjectPart::Start,
                 detail: "start exited with 1".into(),
                 output: output.into(),
             },

@@ -233,7 +233,7 @@ impl EnvironmentPanel {
     pub(crate) fn send_to_agent(&mut self, cx: &mut Context<Self>) {
         let failed = self.environment.as_ref().map(|environment| &environment.save);
         let Some(Save::Failed {
-            failure: SaveFailure::Project { detail, output },
+            failure: SaveFailure::Project { detail, output, .. },
             ..
         }) = failed
         else {

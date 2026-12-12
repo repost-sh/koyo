@@ -1,13 +1,16 @@
 //! The worktrees in containers being made on the host (`makings.json`, `docs/cloud.md` 3.5), each
 //! from the moment it's asked for until its container runs: what it was asked to be, the step it
-//! is at, and, once one failed, why. Each is written before its step is taken, so a making cut
-//! short says how far it got, and **Try Again** takes it from there.
+//! is at, and, once one failed, what failed: Koyo's own work, or a part of the project's. Each is
+//! written before its step is taken, so a making cut short says how far it got, and **Try Again**
+//! takes it from there.
 
 use std::io;
 use std::path::PathBuf;
 
 use koyo_gateway_control::kept;
-use koyo_workspace_control::{ContainerStep, FetchId, Identity, Key, Start, WorktreeId};
+use koyo_workspace_control::{
+    ContainerFailure, ContainerStep, FetchId, Identity, Key, Start, WorktreeId,
+};
 use serde::{Deserialize, Serialize};
 
 use super::Store;
@@ -47,8 +50,8 @@ pub struct Making {
     pub environment: Option<String>,
     /// The step under way, or the one that failed.
     pub stage: Stage,
-    /// Why that step failed; none while it's under way.
-    pub failed: Option<String>,
+    /// What failed in that step; none while it's under way.
+    pub failed: Option<ContainerFailure>,
 }
 
 /// A step of a making, in order (`docs/cloud.md` 3.5).

@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use super::{call, round_trip};
-use crate::container::{ContainerState, ContainerStep};
+use crate::container::{ContainerFailure, ContainerState, ContainerStep, ProjectPart};
 use crate::model::{Bases, Head, Offered, Ref, Worktree, WorktreeId};
 use crate::moves::OfferedFile;
 use crate::pace::{Count, Pace};
@@ -104,11 +104,34 @@ fn a_worktree_s_container_is_listed_as_it_stands() {
     );
     round_trip(
         &worktree(ContainerState::Failed {
-            step: ContainerStep::Install,
-            detail: "install exited with 1".into(),
+            step: ContainerStep::Environment,
+            failure: ContainerFailure::Project {
+                part: ProjectPart::Install,
+                detail: "install exited with 1".into(),
+            },
         }),
-        &wire(json!({"kind": "failed", "step": "install", "detail": "install exited with 1"})),
+        &wire(json!({"kind": "failed", "step": "environment", "failure": {"by": "project",
+            "part": "install", "detail": "install exited with 1"}})),
     );
+    round_trip(
+        &worktree(ContainerState::Failed {
+            step: ContainerStep::Container,
+            failure: ContainerFailure::Koyo {
+                why: "The container stopped before its system said it was up.".into(),
+            },
+        }),
+        &wire(json!({"kind": "failed", "step": "container", "failure": {"by": "koyo",
+            "why": "The container stopped before its system said it was up."}})),
+    );
+    let parts = [
+        (ProjectPart::Nix, "nix"),
+        (ProjectPart::Install, "install"),
+        (ProjectPart::Services, "services"),
+        (ProjectPart::Start, "start"),
+    ];
+    for (part, said) in parts {
+        round_trip(&part, &json!(said));
+    }
     round_trip(&ContainerStep::Services, &json!("services"));
     round_trip(&ContainerStep::Start, &json!("start"));
 }

@@ -9,7 +9,7 @@ use koyo_agent::protocol::ids::ThreadId;
 use koyo_git::Head;
 use koyo_workspace_control::{
     ComposeService, ContainerState, Count, Dependency, Environment, KoyoYml, Nix, Package, Pace,
-    Part, Save, SaveFailure, SaveStep, Written,
+    Part, ProjectPart, Save, SaveFailure, SaveStep, Written,
 };
 
 use super::shown::{Row, Section, Shown};
@@ -261,47 +261,67 @@ fn a_project_that_needs_nothing_says_so_in_one_line_and_offers_save() {
     assert_eq!(said_of.written, only_processes, "a process is something to run");
 }
 
-#[test]
-fn a_save_says_each_step_it_took_and_the_one_it_s_at_or_failed_at_one_line_each() {
-    let environment = |save| Environment {
+/// What the panel says of `save`, of what's written, its agent done: its lines, what's said
+/// under them, the output it shows and what it offers.
+fn says(save: Save) -> (Vec<Line>, Option<String>, Option<String>, Option<Offer>) {
+    let environment = Environment {
         written: written(),
         save,
     };
-    let says = |save| {
-        let environment = environment(save);
-        let Said {
-            checklist,
-            sentence,
-            output,
-            offer,
-            ..
-        } = said(&environment, (&setup(false), &Merge::default()), "monorepo", NOW);
-        (checklist, sentence, output.map(str::to_owned), offer)
-    };
-    let made = [SaveStep::Environment, SaveStep::Container];
-    let saving = Save::Saving {
-        done: made.to_vec(),
-        step: SaveStep::Install,
+    let Said {
+        checklist,
+        sentence,
+        output,
+        offer,
+        ..
+    } = said(&environment, (&setup(false), &Merge::default()), "monorepo", NOW);
+    (checklist, sentence, output.map(str::to_owned), offer)
+}
+
+/// A save under way at `step`, after the steps `done`.
+fn under_way(done: &[SaveStep], step: SaveStep) -> Save {
+    Save::Saving {
+        done: done.to_vec(),
+        step,
         pace: pace(NOW),
-    };
+    }
+}
+
+/// A save that failed at `step`, after the steps `done`, by the project's part `part`, which
+/// ended as `detail` says after printing `output`.
+fn failed_by(
+    done: &[SaveStep],
+    step: SaveStep,
+    (part, detail, output): (ProjectPart, &str, &str),
+) -> Save {
+    Save::Failed {
+        done: done.to_vec(),
+        step,
+        failure: SaveFailure::Project {
+            part,
+            detail: detail.to_owned(),
+            output: output.to_owned(),
+        },
+    }
+}
+
+#[test]
+fn a_save_says_each_step_it_took_and_the_one_it_s_at_or_failed_at_one_line_each() {
+    let made = [SaveStep::Environment, SaveStep::Container];
     let lines = vec![
         Line::marked(Mark::Done, "Building the environment"),
         Line::marked(Mark::Done, "Trying it in a fresh container"),
         Line::marked(Mark::Working, "Installing"),
     ];
+    let saving = under_way(&made, SaveStep::Install);
     assert_eq!(says(saving), (lines, None, None, None), "being saved, at install");
-    let found = Save::Saving {
-        done: Vec::new(),
-        step: SaveStep::Container,
-        pace: pace(NOW),
-    };
     let container = vec![Line::marked(Mark::Working, "Trying it in a fresh container")];
+    let found = under_way(&[], SaveStep::Container);
     assert_eq!(says(found).0, container, "an environment the server has isn't said");
-    let saving_on = Save::Saving {
-        done: vec![SaveStep::Container, SaveStep::Start],
-        step: SaveStep::Branch,
-        pace: pace(NOW),
-    };
+    let environment = vec![Line::marked(Mark::Working, "Building the environment")];
+    let building = under_way(&[], SaveStep::Environment);
+    assert_eq!(says(building).0, environment, "one the server hasn't is said first");
+    let saving_on = under_way(&[SaveStep::Container, SaveStep::Start], SaveStep::Branch);
     let branch = vec![
         Line::marked(Mark::Done, "Trying it in a fresh container"),
         Line::marked(Mark::Done, "Starting"),
@@ -309,15 +329,9 @@ fn a_save_says_each_step_it_took_and_the_one_it_s_at_or_failed_at_one_line_each(
     ];
     assert_eq!(says(saving_on).0, branch, "a step it needn't take isn't said");
 
-    let output = "ERR_PNPM_NO_LOCKFILE".to_owned();
-    let failed = Save::Failed {
-        done: made.to_vec(),
-        step: SaveStep::Install,
-        failure: SaveFailure::Project {
-            detail: "install exited with 1".to_owned(),
-            output: output.clone(),
-        },
-    };
+    let output = "ERR_PNPM_NO_LOCKFILE";
+    let install = (ProjectPart::Install, "install exited with 1", output);
+    let failed = failed_by(&made, SaveStep::Install, install);
     let lines = vec![
         Line::marked(Mark::Done, "Building the environment"),
         Line::marked(Mark::Done, "Trying it in a fresh container"),
@@ -325,7 +339,18 @@ fn a_save_says_each_step_it_took_and_the_one_it_s_at_or_failed_at_one_line_each(
         Line::said("Couldn't make the environment: install failed."),
     ];
     let send = Some(Offer::SendToAgent);
-    assert_eq!(says(failed), (lines, None, Some(output), send.clone()), "the save failed at install");
+    let said_of = (lines, None, Some(output.to_owned()), send.clone());
+    assert_eq!(says(failed), said_of, "the save failed at install");
+
+    let output = "cl-11d-04 install broken";
+    let install = (ProjectPart::Install, "install exited with 3", output);
+    let broken = failed_by(&[], SaveStep::Environment, install);
+    let lines = vec![
+        Line::marked(Mark::Failed, "Building the environment"),
+        Line::said("Couldn't make the environment: install failed."),
+    ];
+    let said_of = (lines, None, Some(output.to_owned()), send.clone());
+    assert_eq!(says(broken), said_of, "install failed as the environment was built");
 
     let koyo = Save::Failed {
         done: Vec::new(),
@@ -344,14 +369,8 @@ fn a_save_says_each_step_it_took_and_the_one_it_s_at_or_failed_at_one_line_each(
     ];
     assert_eq!(says(koyo), (lines, None, None, None), "Koyo's own work failed");
 
-    let silent = Save::Failed {
-        done: made.to_vec(),
-        step: SaveStep::Start,
-        failure: SaveFailure::Project {
-            detail: "start exited with 1".to_owned(),
-            output: String::new(),
-        },
-    };
+    let start = (ProjectPart::Start, "start exited with 1", "");
+    let silent = failed_by(&made, SaveStep::Start, start);
     let (_, _, output, offer) = says(silent);
     assert_eq!((output, offer), (None, send), "the project's start failed saying nothing");
 }

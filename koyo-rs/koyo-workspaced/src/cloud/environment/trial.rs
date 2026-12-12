@@ -27,15 +27,15 @@ const TRIAL: &str = "-trial";
 
 /// Tries the environment `environment` of the project whose repository on the server is
 /// `repository`, saying each step after the container's with `step` as it's taken, the one before
-/// it done, and with `heard` what Compose counts as it pulls the services' images: the step that
-/// failed, and how.
+/// it done, and with `heard` what Compose counts as it pulls the services' images: how the step
+/// under way failed.
 pub fn trial(
     server: &Server<'_>,
     repository: &Path,
     environment: &str,
     step: &dyn Fn(SaveStep),
     heard: &dyn Fn(Option<Count>),
-) -> Result<(), (SaveStep, ScriptFailed)> {
+) -> Result<(), ScriptFailed> {
     let name = format!("{environment}{TRIAL}");
     let tried = steps(server, repository, environment, &name, step, heard);
     if let Err(error) = run::remove(&server.client, &name) {
@@ -51,9 +51,8 @@ fn steps(
     name: &str,
     step: &dyn Fn(SaveStep),
     heard: &dyn Fn(Option<Count>),
-) -> Result<(), (SaveStep, ScriptFailed)> {
-    let at = |failed: String| (SaveStep::Container, ScriptFailed::from(failed));
-    let incus = |error: IncusError| at(error.to_string());
+) -> Result<(), ScriptFailed> {
+    let incus = |error: IncusError| error.to_string();
     let client = &server.client;
     run::remove(client, name).map_err(incus)?;
     let new = NewInstance {
@@ -68,14 +67,14 @@ fn steps(
         devices: &devices::environment(repository),
     };
     client.create_instance(&new).map_err(incus)?;
-    let container = boot(client, server.layout, name).map_err(at)?;
+    let container = boot(client, server.layout, name)?;
     let place = Place::Container(container.clone());
     let own = Repo::open(&place, Path::new(&server.layout.repository()))
-        .map_err(|error| at(error.message))?;
+        .map_err(|error| error.message)?;
     let checkout = format!("{}/{name}", server.layout.work);
-    (own.check_out_environment(Path::new(&checkout))).map_err(|error| at(error.message))?;
-    start::develop(&container, &checkout).map_err(|failed| (SaveStep::Container, failed))?;
-    let yml = start::written(&container, &checkout).map_err(at)?;
+    (own.check_out_environment(Path::new(&checkout))).map_err(|error| error.message)?;
+    start::develop(&container, &checkout)?;
+    let yml = start::written(&container, &checkout)?;
     let scripts = [
         (Script::Install, SaveStep::Install),
         (Script::Services, SaveStep::Services),
@@ -83,8 +82,7 @@ fn steps(
     ];
     for (script, said) in scripts.into_iter().filter(|(script, _)| script.named(&yml)) {
         step(said);
-        (start::take(&container, &checkout, script, &yml, heard))
-            .map_err(|failed| (said, failed))?;
+        start::take(&container, &checkout, script, &yml, heard)?;
     }
     Ok(())
 }

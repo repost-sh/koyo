@@ -1,16 +1,36 @@
-//! A save's steps as it plans and times them (`docs/cloud.md` 6.3): those it takes after its
+//! A save's steps as it plans and times them (`docs/cloud.md` 6.3): the one it begins at, the
+//! environment's making when the server has none for its `.koyo/`; those it takes after its
 //! container's, as its `.koyo/koyo.yml` names them; each step as the project's last times say it
 //! takes, and the steps after it (`store::timings`), from which what's left of a save is reckoned.
 
 use std::path::Path;
 
-use koyo_workspace_control::{Pace, SaveStep};
+use koyo_workspace_control::{Failure, Key, Pace, SaveStep};
 
 use super::Saving;
+use crate::cloud::environment::snapshot;
 use crate::cloud::environment::yml::KoyoYml;
 use crate::cloud::pace;
 use crate::cloud::worktrees::start::Script;
+use crate::service::Service;
 use crate::store::{Store, Timed};
+use crate::wire;
+
+impl Service {
+    /// The step a save of the `.koyo/` whose tree is `tree`, of the project at `project` known
+    /// by `key`, begins at: the environment's making when the server has none for it, so the
+    /// panel says that from the first, as a making's row does (`worktrees::make`), or its
+    /// container's, which finding the environment is said as.
+    pub(super) fn first_step(
+        &self,
+        (project, key): (&Path, &Key),
+        tree: &str,
+    ) -> Result<SaveStep, Failure> {
+        let name = snapshot::name(&wire::name(project, key), tree);
+        let made = self.has_environment(&name)?;
+        Ok(if made { SaveStep::Container } else { SaveStep::Environment })
+    }
+}
 
 impl Saving {
     /// How `step` goes from `since`, as the times `store` keeps say it and the steps after it

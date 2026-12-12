@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
 use koyo_gateway_control::{DeviceId, System};
 use koyo_workspace_control::{
-    ContainerState, ContainerStep, Environment, Head, Listing, Pace, Request, Save, WorktreeId,
-    Written,
+    ContainerFailure, ContainerState, ContainerStep, Environment, Head, Listing, Pace, ProjectPart,
+    Request, Save, WorktreeId, Written,
 };
 use serde_json::Value;
 
@@ -48,11 +48,10 @@ fn the_row_marks_the_step_under_way_with_a_spinner_and_the_step_that_failed_with
         let pace = under_way(NOW);
         Some(ContainerState::Working { step, pace })
     };
-    let failed = |step, detail: &str| {
-        Some(ContainerState::Failed {
-            step,
-            detail: detail.to_owned(),
-        })
+    let failed = |step, part, detail: &str| {
+        let detail = detail.to_owned();
+        let failure = ContainerFailure::Project { part, detail };
+        Some(ContainerState::Failed { step, failure })
     };
     assert_eq!(row(None), None, "a folder, in no container");
     assert_eq!(
@@ -68,11 +67,16 @@ fn the_row_marks_the_step_under_way_with_a_spinner_and_the_step_that_failed_with
     assert_eq!(row(working(ContainerStep::Start)), said(Mark::Working, "Starting"));
     assert_eq!(row(Some(ContainerState::Running)), None, "nothing once it runs");
     assert_eq!(
-        row(failed(ContainerStep::Install, "npm ci exited with 1")),
+        row(failed(ContainerStep::Install, ProjectPart::Install, "install exited with 1")),
         said(Mark::Failed, "Couldn't install dependencies")
     );
     assert_eq!(
-        row(failed(ContainerStep::Start, "start exited with 1")),
+        row(failed(ContainerStep::Environment, ProjectPart::Install, "install exited with 1")),
+        said(Mark::Failed, "Couldn't install dependencies"),
+        "install failed as the environment was built"
+    );
+    assert_eq!(
+        row(failed(ContainerStep::Start, ProjectPart::Start, "start exited with 1")),
         said(Mark::Failed, "Couldn't start: start exited with 1."),
         "a later start that failed"
     );
@@ -184,7 +188,10 @@ fn failed_on_buildbox(
     let fix = koyo_workspace_control::Worktree {
         container: Some(ContainerState::Failed {
             step: ContainerStep::Install,
-            detail: "npm ci exited with 1".into(),
+            failure: ContainerFailure::Project {
+                part: ProjectPart::Install,
+                detail: "install exited with 1".into(),
+            },
         }),
         ..checkout(&made, Head::Branch("fix-login".into()), false)
     };

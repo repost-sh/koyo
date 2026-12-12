@@ -28,7 +28,7 @@ pub mod words;
 
 pub use client::{Client, ClientError, Connector, Notice, greet};
 pub use cloud::{Check, Cloud, Pool, Readiness, Step, Unready};
-pub use container::{ContainerState, ContainerStep};
+pub use container::{ContainerFailure, ContainerState, ContainerStep, ProjectPart};
 pub use environment::{
     ComposeService, Dependency, ENVIRONMENT_BRANCH, Environment, FollowedEnvironment, KoyoYml, Nix,
     Package, Part, Save, SaveFailure, SaveStep, Setting, Written,

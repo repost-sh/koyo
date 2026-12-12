@@ -4,7 +4,7 @@
 //! worktree's making takes too in the words its row says it in (6.1); that it's saved; or what
 //! failed.
 
-use crate::container::ContainerStep;
+use crate::container::{ContainerStep, ProjectPart};
 use crate::environment::{ENVIRONMENT_BRANCH, Save, SaveFailure, SaveStep, Setting};
 
 impl Setting {
@@ -50,20 +50,22 @@ impl SaveStep {
         }
     }
 
-    /// What failed, as `failure` says, as it says it: the project's `install` by its name; any
-    /// other part of the project's that failed, its Nix, its services or `start`, as its detail
-    /// says; and why Koyo's own work failed.
+    /// What failed, as `failure` says, as it says it: the project's `install` by its name,
+    /// whichever step ran it, the environment's making or the container's own; any other part
+    /// of the project's that failed, its Nix, its services or `start`, as its detail says; and
+    /// why Koyo's own work failed.
     fn failed(self, failure: &SaveFailure) -> String {
         let why = match failure {
             SaveFailure::Koyo { why } => why,
+            SaveFailure::Project {
+                part: ProjectPart::Install,
+                ..
+            } => "install failed",
             SaveFailure::Project { detail, .. } => detail,
         };
-        match (self, failure) {
-            (SaveStep::Install, SaveFailure::Project { .. }) => {
-                "Couldn't make the environment: install failed.".to_owned()
-            }
-            (SaveStep::Branch, _) => format!("Couldn't save on {ENVIRONMENT_BRANCH}: {why}."),
-            (_, _) => format!("Couldn't make the environment: {why}."),
+        match self {
+            SaveStep::Branch => format!("Couldn't save on {ENVIRONMENT_BRANCH}: {why}."),
+            _ => format!("Couldn't make the environment: {why}."),
         }
     }
 }
@@ -116,25 +118,33 @@ mod tests {
             })
             .sentence()
         };
-        let project = |detail: &str| SaveFailure::Project {
+        let project = |part, detail: &str| SaveFailure::Project {
+            part,
             detail: detail.to_owned(),
             output: String::new(),
         };
+        let install = || project(ProjectPart::Install, "install exited with 1");
+        let (up, nix) = ("docker compose up exited with 1", "nix print-dev-env exited with 1");
         let koyo = |why: &str| SaveFailure::Koyo { why: why.to_owned() };
         assert_eq!(
-            failed(SaveStep::Install, project("install exited with 1")).as_deref(),
+            failed(SaveStep::Install, install()).as_deref(),
             Some("Couldn't make the environment: install failed.")
         );
         assert_eq!(
-            failed(SaveStep::Services, project("docker compose up exited with 1")).as_deref(),
+            failed(SaveStep::Environment, install()).as_deref(),
+            Some("Couldn't make the environment: install failed."),
+            "install failed as the environment was built"
+        );
+        assert_eq!(
+            failed(SaveStep::Services, project(ProjectPart::Services, up)).as_deref(),
             Some("Couldn't make the environment: docker compose up exited with 1.")
         );
         assert_eq!(
-            failed(SaveStep::Start, project("start exited with 1")).as_deref(),
+            failed(SaveStep::Start, project(ProjectPart::Start, "start exited with 1")).as_deref(),
             Some("Couldn't make the environment: start exited with 1.")
         );
         assert_eq!(
-            failed(SaveStep::Environment, project("nix print-dev-env exited with 1")).as_deref(),
+            failed(SaveStep::Environment, project(ProjectPart::Nix, nix)).as_deref(),
             Some("Couldn't make the environment: nix print-dev-env exited with 1.")
         );
         assert_eq!(

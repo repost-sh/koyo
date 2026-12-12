@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::container::ProjectPart;
 use crate::model::WorktreeId;
 use crate::pace::Pace;
 
@@ -132,9 +133,13 @@ pub enum SaveFailure {
     /// branch saved. Why, in a line.
     Koyo { why: String },
     /// What the checkout's `.koyo/` says to run: its Nix, `install`, its services or `start`.
-    /// Which part, as `detail` says, after printing `output`, its last part, which may be
-    /// nothing.
-    Project { detail: String, output: String },
+    /// Which part, `part`, whichever step ran it, and how it ended, as `detail` says, after
+    /// printing `output`, its last part, which may be nothing.
+    Project {
+        part: ProjectPart,
+        detail: String,
+        output: String,
+    },
 }
 
 /// A step of a save, each said in the panel on a line of its own (6.3), and only when the save
@@ -142,11 +147,13 @@ pub enum SaveFailure {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SaveStep {
-    /// The project's environment built from the checkout's `.koyo/`, its Nix fetched and its
-    /// `install` run once, when the server has none for it.
+    /// When the server has no environment for the checkout's `.koyo/`, the save's first step:
+    /// `.koyo/` committed, and the project's environment built from it, its Nix fetched and its
+    /// `install` run once.
     Environment,
-    /// `.koyo/` committed and the project's environment for it found; then a container copied
-    /// from it and started, the checkout made in it, and the project's environment made there.
+    /// When the server has that environment, the save's first step, `.koyo/` committed and the
+    /// environment found; either way a container copied from the environment and started, the
+    /// checkout made in it, and the project's environment made there.
     Container,
     /// `install` running there, when `.koyo/koyo.yml` has one.
     Install,

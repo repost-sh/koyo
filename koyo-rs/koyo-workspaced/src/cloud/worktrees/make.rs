@@ -23,9 +23,10 @@
 //! container.
 //!
 //! Each step that's done when it's taken again, after **Try Again**, is found done or done again
-//! harmlessly. A step that fails is kept with why, and the thread ends. Once the container runs,
-//! the making goes from the store, a keeper keeps the container running (`keeper`), and the
-//! environments no worktree was made from in 30 days are pruned.
+//! harmlessly. A step that fails is kept with what failed, Koyo's own work or a part of the
+//! project's, as the environment's making fails by the project's `install`, and the thread ends.
+//! Once the container runs, the making goes from the store, a keeper keeps the container running
+//! (`keeper`), and the environments no worktree was made from in 30 days are pruned.
 //!
 //! A move into Cloud (`docs/cloud.md` 3.6) finds or makes its environment, copies its container
 //! and starts it the same way, the container kept from the server's boot until the move turns
@@ -38,7 +39,7 @@ use std::time::SystemTime;
 use koyo_git::{Environment, Kept, Repo};
 use koyo_incus::{Config, NewInstance, Source};
 use koyo_place::Container;
-use koyo_workspace_control::{Code, Failure, Key, WorktreeId};
+use koyo_workspace_control::{Code, ContainerFailure, Failure, Key, WorktreeId};
 
 use super::checkout::{own_repository, remove_own};
 use crate::cloud::exec;
@@ -125,11 +126,12 @@ pub fn run(service: &Arc<Service>, worktree: &WorktreeId, plan: &[Stage]) {
                 service.finish(&making);
                 Ok(false)
             }
-            (Err(detail), _) => {
-                log::warn!("making {} failed at {:?}: {detail}", making.name, making.stage);
+            (Err(failed), _) => {
+                let failure = ContainerFailure::from(failed);
+                log::warn!("making {} failed at {:?}: {failure:?}", making.name, making.stage);
                 service.cloud.makings.paces.forget(worktree);
                 let failed = Making {
-                    failed: Some(detail),
+                    failed: Some(failure),
                     ..making
                 };
                 service.store.lock().keep_making(failed).map(|()| false)
@@ -178,44 +180,41 @@ impl Service {
 
     /// Takes `making`'s step, its steps after its container's `plan`, and ends it when that step
     /// is its last ([`Service::made_ready`]).
-    fn take(&self, making: &mut Making, plan: &[Stage]) -> Result<(), String> {
+    fn take(&self, making: &mut Making, plan: &[Stage]) -> Result<(), ScriptFailed> {
         let checkout = self.checkout_of(&making.name);
         self.take_step(making, &checkout)?;
-        match making.stage.next(plan) {
-            Some(_) => Ok(()),
-            None => self.made_ready(making, &checkout),
+        if making.stage.next(plan).is_none() {
+            self.made_ready(making, &checkout)?;
         }
+        Ok(())
     }
 
-    /// Takes `making`'s step alone, in its checkout at `checkout`.
-    fn take_step(&self, making: &mut Making, checkout: &str) -> Result<(), String> {
+    /// Takes `making`'s step alone, in its checkout at `checkout`: what failed, Koyo's own work
+    /// or the part of the project's the step ran.
+    fn take_step(&self, making: &mut Making, checkout: &str) -> Result<(), ScriptFailed> {
         match making.stage {
             Stage::Environment | Stage::Snapshot => {
                 making.environment = Some(self.environment(making)?);
-                Ok(())
             }
-            Stage::Copy => self.copy(making),
-            Stage::Boot => self.boot(&making.name),
-            Stage::Checkout => self.check_out(making, &self.container(making)?, checkout),
-            Stage::Carried => self.write_carried(making, &self.container(making)?, checkout),
-            Stage::Files => self.koyo_files(making, &self.container(making)?),
-            Stage::Develop => {
-                (start::develop(&self.container(making)?, checkout)).map_err(ScriptFailed::detail)
-            }
-            Stage::Install => self.script(making, checkout, Script::Install),
-            Stage::Services => self.script(making, checkout, Script::Services),
-            Stage::Start => self.script(making, checkout, Script::Start),
+            Stage::Copy => self.copy(making)?,
+            Stage::Boot => self.boot(&making.name)?,
+            Stage::Checkout => self.check_out(making, &self.container(making)?, checkout)?,
+            Stage::Carried => self.write_carried(making, &self.container(making)?, checkout)?,
+            Stage::Files => self.koyo_files(making, &self.container(making)?)?,
+            Stage::Develop => start::develop(&self.container(making)?, checkout)?,
+            Stage::Install => self.script(making, checkout, Script::Install)?,
+            Stage::Services => self.script(making, checkout, Script::Services)?,
+            Stage::Start => self.script(making, checkout, Script::Start)?,
         }
+        Ok(())
     }
 
     /// Takes `script` in `making`'s container, in its checkout at `checkout`, what the tool at
     /// work counts of it said as its step's: which part failed.
-    fn script(&self, making: &Making, checkout: &str, script: Script) -> Result<(), String> {
+    fn script(&self, making: &Making, checkout: &str, script: Script) -> Result<(), ScriptFailed> {
         let step = making.stage.said();
         let heard = |count| self.making_counted(making, step, count);
-        (start::run(&self.container(making)?, checkout, script, &heard))
-            .map(drop)
-            .map_err(ScriptFailed::detail)
+        start::run(&self.container(making)?, checkout, script, &heard).map(drop)
     }
 
     /// Ends `making`, its last step taken, in its checkout at `checkout`: the processes its
@@ -237,16 +236,22 @@ impl Service {
         tip: &str,
     ) -> Result<Stage, Failure> {
         let name = environment::of(repo, tip, &wire::name(project, key)).map_err(wire::git)?;
-        let made = snapshot::exists(&self.cloud.client(ENVIRONMENTS), &name).map_err(|error| {
-            Failure::new(Code::Internal, format!("Couldn't look for the environment {name}: {error}"))
-        })?;
+        let made = self.has_environment(&name)?;
         Ok(if made { Stage::Environment } else { Stage::Snapshot })
+    }
+
+    /// Whether the server has the environment `name` now, which a making and a save each look
+    /// up before their first step is said, so that's the one they take.
+    pub(crate) fn has_environment(&self, name: &str) -> Result<bool, Failure> {
+        snapshot::exists(&self.cloud.client(ENVIRONMENTS), name).map_err(|error| {
+            Failure::new(Code::Internal, format!("Couldn't look for the environment {name}: {error}"))
+        })
     }
 
     /// The environment `making`'s container is copied from, found or made: kept at the
     /// snapshot's step once it's found missing, so the row says the environment's making only
     /// then, unless it began there.
-    fn environment(&self, making: &mut Making) -> Result<String, String> {
+    fn environment(&self, making: &mut Making) -> Result<String, ScriptFailed> {
         let asked = making.clone();
         let repository = self.open(&asked.project).map_err(|failure| failure.message)?;
         let kept = Kept::Base(&asked.fetch.0);
@@ -261,8 +266,7 @@ impl Service {
                 log::error!("couldn't keep the making of {}: {error}", making.worktree);
             }
         };
-        (self.ensure_environment(&repository, project, kept, &asked.tip, &mut missing))
-            .map_err(ScriptFailed::detail)
+        self.ensure_environment(&repository, project, kept, &asked.tip, &mut missing)
     }
 
     /// The environment of the commit `tip`, kept as `kept` says in `repository`, the server's

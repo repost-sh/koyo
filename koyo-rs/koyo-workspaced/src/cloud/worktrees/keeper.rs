@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, after, never, select};
 use koyo_gateway::copy::CopyWatch;
 use koyo_place::{Config, Exec, Run};
-use koyo_workspace_control::{ContainerStep, WorktreeId};
+use koyo_workspace_control::{ContainerFailure, ContainerStep, WorktreeId};
 use parking_lot::Mutex;
 
 use self::now::Now;
@@ -238,8 +238,8 @@ impl Service {
                         Now::Running | Now::Failed { .. } => None,
                     };
                     if let Some(step) = working {
-                        let detail = error;
-                        self.say(kept, Now::Failed { step, detail });
+                        let failure = ContainerFailure::Koyo { why: error };
+                        self.say(kept, Now::Failed { step, failure });
                     }
                 }
             }
@@ -269,8 +269,8 @@ impl Service {
         let client = self.cloud.client(WORKTREES);
         if restart && let Err(error) = self.restart(&kept.name) {
             let step = ContainerStep::Start;
-            let detail = error.clone();
-            self.say(kept, Now::Failed { step, detail });
+            let failure = ContainerFailure::Koyo { why: error.clone() };
+            self.say(kept, Now::Failed { step, failure });
             return Err(error);
         }
         let mut instance = match client.instance(&kept.name) {

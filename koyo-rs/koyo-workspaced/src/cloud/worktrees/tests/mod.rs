@@ -54,8 +54,9 @@ use koyo_incus::testing::{Container, Model, Standin};
 use koyo_incus::{Client, Config, Devices, Resources};
 use koyo_place::Layout;
 use koyo_workspace_control::{
-    Client as Workspace, Cloud, Code, ContainerState, ContainerStep, Count, Failure, FetchId, Head,
-    Identity, Key, Notice, Readiness, Ref, Sending, Start, WorkspaceDir, Worktree,
+    Client as Workspace, Cloud, Code, ContainerFailure, ContainerState, ContainerStep, Count,
+    Failure, FetchId, Head, Identity, Key, Notice, ProjectPart, Readiness, Ref, Sending, Start,
+    WorkspaceDir, Worktree,
 };
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -468,6 +469,20 @@ fn counted(step: ContainerStep, count: Count) -> impl Fn(&Worktree) -> bool {
         }
         _ => false,
     }
+}
+
+/// A container whose `step` failed by the project's part `part`, which ended as `detail` says.
+fn failed_by(step: ContainerStep, part: ProjectPart, detail: &str) -> Option<ContainerState> {
+    let detail = detail.to_owned();
+    let failure = ContainerFailure::Project { part, detail };
+    Some(ContainerState::Failed { step, failure })
+}
+
+/// A container whose `step` failed in Koyo's own work, as `why` says.
+fn failed_in_koyo(step: ContainerStep, why: &str) -> Option<ContainerState> {
+    let why = why.to_owned();
+    let failure = ContainerFailure::Koyo { why };
+    Some(ContainerState::Failed { step, failure })
 }
 
 fn running(worktree: &Worktree) -> bool {

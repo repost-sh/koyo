@@ -4,7 +4,8 @@
 //! there and what Compose counts as it pulls the services' images, and
 //! for a second making how long its steps take as the first's took, its commits as git commits on the Mac it's made from, a second of the same
 //! `.koyo/` from the same environment, the steps its `.koyo/koyo.yml` names alone taken, timed and
-//! reckoned in what's left, and **Try Again** after a step failed.
+//! reckoned in what's left, and **Try Again** after a step failed, the project's `install` said
+//! as what failed in the environment's making as in the container's own.
 
 use koyo_incus::StateChange;
 use koyo_incus::testing::Exec;
@@ -172,9 +173,8 @@ fn nothing_runs_in_a_worktree_s_container_until_its_system_says_it_runs() {
     let failed = server.until(&project, &made, |worktree| {
         matches!(worktree.container, Some(ContainerState::Failed { .. }))
     });
-    let detail = "The container stopped before its system said it was up.".to_owned();
-    let step = ContainerStep::Container;
-    assert_eq!(failed.container, Some(ContainerState::Failed { step, detail }));
+    let why = "The container stopped before its system said it was up.";
+    assert_eq!(failed.container, failed_in_koyo(ContainerStep::Container, why));
     let ran: Vec<Exec> = (server.standin.execs().into_iter())
         .filter(|exec| exec.instance == name)
         .collect();
@@ -289,9 +289,8 @@ fn try_again_after_install_failed_takes_the_making_from_install_without_a_second
     let failed = server.until(&project, &made, |worktree| {
         matches!(worktree.container, Some(ContainerState::Failed { .. }))
     });
-    let detail = "install exited with 1".to_owned();
-    let step = ContainerStep::Install;
-    assert_eq!(failed.container, Some(ContainerState::Failed { step, detail }));
+    let install = failed_by(ContainerStep::Install, ProjectPart::Install, "install exited with 1");
+    assert_eq!(failed.container, install);
     fs::remove_file(&fail).unwrap();
     server.client.try_container_again(&project, &made.id).unwrap();
     server.until(&project, &made, running);
@@ -305,4 +304,22 @@ fn try_again_after_install_failed_takes_the_making_from_install_without_a_second
     assert_eq!(fs::read_to_string(checkout.join("installed")).unwrap(), "1\n");
     let again = server.client.try_container_again(&project, &made.id).unwrap_err();
     assert_eq!(again.to_string(), format!("No container of {} is being made.", made.id));
+}
+
+#[test]
+fn an_install_that_fails_as_the_environment_is_made_fails_the_making_as_install_s() {
+    let server = Server::new("cloud-making-environment-install");
+    let tree = git(&server.mac, &["rev-parse", "HEAD:.koyo"]);
+    let environment = snapshot::name("monorepo", tree.trim());
+    fs::write(server.root.join(format!("fail-install-{environment}")), "").unwrap();
+    let (project, made) = server.create_from_mac("fix-login", from_main(), &[]).unwrap();
+    let failed = server.until(&project, &made, |worktree| {
+        matches!(worktree.container, Some(ContainerState::Failed { .. }))
+    });
+    let install = "install exited with 1";
+    let at_environment = failed_by(ContainerStep::Environment, ProjectPart::Install, install);
+    assert_eq!(failed.container, at_environment);
+    let sentence = failed.container.unwrap().sentence();
+    assert_eq!(sentence.as_deref(), Some("Couldn't install dependencies"));
+    assert!(!server.model.instances(ENVIRONMENTS).contains_key(&environment));
 }

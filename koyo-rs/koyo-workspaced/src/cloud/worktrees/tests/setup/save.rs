@@ -2,11 +2,13 @@
 //! container of its own and saves it on `koyo/environment` in the container's repository and the
 //! server's, its commit by whom the save says, which a second service, as this Mac's, takes,
 //! saying the steps it took as it goes, since when the one under way began, nothing counted of
-//! what Nix fetches, and noting how long each took; or says which step failed, after which steps: the
-//! project's, Nix, `install`, its services or `start`, with its output, committing nothing, or
+//! what Nix fetches, and noting how long each took, its first step the environment's making when
+//! the server has none; or says which step failed, after which steps: the
+//! project's, Nix, `install`, its services or `start`, with its output, committing nothing, the
+//! project's `install` said as that in the environment's making as in the trial, or
 //! Koyo's own work, why, in a line; and a save of an environment the server has says only its
-//! trial; services that don't come up in the trial fail their own step, saying so, before
-//! `start` runs.
+//! trial, from the first; services that don't come up in the trial fail their own step, saying
+//! so, before `start` runs.
 
 use koyo_workspace_control::{Identity, Pace, SaveFailure, Signature};
 
@@ -53,10 +55,11 @@ fn save_commits_koyo_alone_keeps_its_branch_on_the_server_and_this_mac_takes_it(
     let asked = Arc::new(Mutex::new(Vec::new()));
     let before = Pace::now();
     server.service.save(&project, &made.id, by(), taken_by(&mac, &project, &asked)).unwrap();
+    let first = server.service.saving_now(&made.id).unwrap();
+    assert!(at(&first, &[], SaveStep::Environment), "its first step: {first:?}");
     let at_work = server.hold(&format!("{environment}-develop"));
-    let building = environment_until(&server, |environment| {
-        matches!(environment.save, Save::Saving { step: SaveStep::Environment, .. })
-    });
+    let building = environment_until(&server, |now| matches!(now.save, Save::Saving { .. }));
+    assert!(at(&building.save, &[], SaveStep::Environment), "said first: {:?}", building.save);
     let Save::Saving { done, pace, .. } = building.save else {
         panic!("{:?}", building.save);
     };
@@ -152,6 +155,7 @@ fn an_install_that_fails_in_the_trial_says_so_with_its_output_and_commits_nothin
         done: vec![SaveStep::Environment, SaveStep::Container],
         step: SaveStep::Install,
         failure: SaveFailure::Project {
+            part: ProjectPart::Install,
             detail: "install exited with 1".to_owned(),
             output: format!("installing {trial}"),
         },
@@ -181,6 +185,35 @@ fn an_install_that_fails_in_the_trial_says_so_with_its_output_and_commits_nothin
 }
 
 #[test]
+fn an_install_that_fails_as_the_environment_is_made_is_install_s_failure_at_that_step() {
+    let server = Server::new("cloud-save-environment-install");
+    let (project, made) = set_up(&server);
+    write_koyo(&server, &server.checkout(NAME));
+    server.client.follow_environment(&project, &made.id).unwrap();
+    let environment = snapshot::name("monorepo", &written_tree(&server));
+    fs::write(server.root.join(format!("fail-install-{environment}")), "").unwrap();
+
+    let taker: Taker = Box::new(|_, _| Ok(()));
+    server.service.save(&project, &made.id, by(), taker).unwrap();
+    let failed = environment_until(&server, |environment| {
+        matches!(environment.save, Save::Failed { .. })
+    });
+    let said = Save::Failed {
+        done: Vec::new(),
+        step: SaveStep::Environment,
+        failure: SaveFailure::Project {
+            part: ProjectPart::Install,
+            detail: "install exited with 1".to_owned(),
+            output: format!("installing {environment}"),
+        },
+    };
+    assert_eq!(failed.save, said);
+    let sentence = failed.save.sentence();
+    assert_eq!(sentence.as_deref(), Some("Couldn't make the environment: install failed."));
+    assert!(!server.model.instances(ENVIRONMENTS).contains_key(&environment));
+}
+
+#[test]
 fn nix_failing_on_the_written_koyo_says_what_it_said_as_the_project_s_failure() {
     let server = Server::new("cloud-save-nix");
     let (project, made) = set_up(&server);
@@ -199,6 +232,7 @@ fn nix_failing_on_the_written_koyo_says_what_it_said_as_the_project_s_failure() 
         done: Vec::new(),
         step: SaveStep::Environment,
         failure: SaveFailure::Project {
+            part: ProjectPart::Nix,
             detail: "nix print-dev-env exited with 1".to_owned(),
             output: said.to_owned(),
         },
@@ -254,6 +288,7 @@ fn services_that_don_t_come_up_in_the_trial_fail_their_step_before_start_runs() 
         done: vec![SaveStep::Environment, SaveStep::Container, SaveStep::Install],
         step: SaveStep::Services,
         failure: SaveFailure::Project {
+            part: ProjectPart::Services,
             detail: "docker compose up exited with 1".to_owned(),
             output: "Error response from daemon: pull access denied for koyo-fixture/absent, repository does not exist or may require 'docker login'".to_owned(),
         },
@@ -276,6 +311,8 @@ fn a_save_of_an_environment_the_server_has_never_says_it_s_made() {
 
     let taker: Taker = Box::new(|_, _| Ok(()));
     server.service.save(&project, &made.id, by(), taker).unwrap();
+    let first = server.service.saving_now(&made.id).unwrap();
+    assert!(at(&first, &[], SaveStep::Container), "its first step: {first:?}");
     let saving = environment_until(&server, |now| matches!(now.save, Save::Saving { .. }));
     assert!(at(&saving.save, &[], SaveStep::Container), "{:?}", saving.save);
     drop(looking);

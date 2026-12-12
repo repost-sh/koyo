@@ -4,7 +4,9 @@
 //! why. Asked to restart
 //! or to run its start sequence again, a keeper says it's working from the moment it's asked.
 
-use koyo_workspace_control::{Code, ContainerState, ContainerStep, Failure, Pace};
+use koyo_workspace_control::{
+    Code, ContainerFailure, ContainerState, ContainerStep, Failure, Pace,
+};
 
 use super::{Ask, Keepers, Kept};
 use crate::service::Service;
@@ -16,8 +18,11 @@ pub(super) enum Now {
     /// Its start sequence runs at `step`, begun at `since`, in seconds since 1970, or it
     /// restarts.
     Working { step: ContainerStep, since: u64 },
-    /// Its start sequence failed at `step`, saying `detail`.
-    Failed { step: ContainerStep, detail: String },
+    /// Its start sequence failed at `step`, as `failure` says.
+    Failed {
+        step: ContainerStep,
+        failure: ContainerFailure,
+    },
 }
 
 impl Now {
@@ -45,7 +50,7 @@ impl Keepers {
                 };
                 ContainerState::Working { step, pace }
             }
-            Some(Now::Failed { step, detail }) => ContainerState::Failed { step, detail },
+            Some(Now::Failed { step, failure }) => ContainerState::Failed { step, failure },
             Some(Now::Running) | None => ContainerState::Running,
         }
     }
@@ -83,9 +88,10 @@ impl Service {
         let working = |step| self.say(kept, Now::working(step));
         let now = match self.start_sequence(&kept.name, &working) {
             Ok(()) => Now::Running,
-            Err((step, detail)) => {
-                log::warn!("{} didn't start: {detail}", kept.name);
-                Now::Failed { step, detail }
+            Err((step, failed)) => {
+                let failure = ContainerFailure::from(failed);
+                log::warn!("{} didn't start: {failure:?}", kept.name);
+                Now::Failed { step, failure }
             }
         };
         self.say(kept, now);

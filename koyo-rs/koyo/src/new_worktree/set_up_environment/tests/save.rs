@@ -4,7 +4,8 @@
 
 use gpui_kit::{Entity, TestAppContext};
 use koyo_workspace_control::{
-    ContainerState, Environment, Identity, Pace, Request, Save, SaveFailure, SaveStep, Signature,
+    ContainerState, Environment, Identity, Pace, ProjectPart, Request, Save, SaveFailure, SaveStep,
+    Signature,
 };
 use serde_json::Value;
 
@@ -78,6 +79,7 @@ fn save_saves_to_this_mac_by_whom_git_says_and_send_to_agent_says_what_failed(cx
             done: vec![SaveStep::Container],
             step: SaveStep::Install,
             failure: SaveFailure::Project {
+                part: ProjectPart::Install,
                 detail: "install exited with 1".into(),
                 output: output.into(),
             },
@@ -133,6 +135,7 @@ fn save_and_send_to_agent_pressed_leave_the_keyboard_in_the_terminal(cx: &mut Te
             done: vec![SaveStep::Container],
             step: SaveStep::Install,
             failure: SaveFailure::Project {
+                part: ProjectPart::Install,
                 detail: "install exited with 1".into(),
                 output: "ERR_PNPM_NO_LOCKFILE".into(),
             },

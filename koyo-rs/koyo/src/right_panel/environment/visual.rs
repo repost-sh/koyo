@@ -29,7 +29,7 @@ use gpui_kit::{
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_workspace_control::{
     ComposeService, ContainerState, ContainerStep, Count, Dependency, Environment, KoyoYml, Nix,
-    Package, Pace, Part, Save, SaveFailure, SaveStep, WorktreeId, Written,
+    Package, Pace, Part, ProjectPart, Save, SaveFailure, SaveStep, WorktreeId, Written,
 };
 
 use super::{Agent, EnvironmentPanel, Merge, Place, Setup};
@@ -100,6 +100,7 @@ fn panel() -> Result<Vec<PathBuf>> {
         done: made,
         step: SaveStep::Install,
         failure: SaveFailure::Project {
+            part: ProjectPart::Install,
             detail: "install exited with 1".to_owned(),
             output: "ERR_PNPM_NO_LOCKFILE  Cannot install with \"frozen-lockfile\" because \
                      pnpm-lock.yaml is absent"

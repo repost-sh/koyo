@@ -46,8 +46,8 @@ use std::sync::Arc;
 
 use koyo_git::{NewWorktree, Ref};
 use koyo_workspace_control::{
-    Code, ContainerState, Created, Failure, FetchId, Head, Identity, Key, Readiness, Start,
-    Worktree, WorktreeId,
+    Code, ContainerFailure, ContainerState, Created, Failure, FetchId, Head, Identity, Key,
+    Readiness, Start, Worktree, WorktreeId,
 };
 use parking_lot::Mutex;
 
@@ -364,9 +364,9 @@ impl Service {
             .cloned()
             .collect();
         for making in cut {
-            let detail = format!("Koyo on {} restarted while making it.", self.host.name);
+            let why = format!("Koyo on {} restarted while making it.", self.host.name);
             store.keep_making(Making {
-                failed: Some(detail),
+                failed: Some(ContainerFailure::Koyo { why }),
                 ..making
             })?;
         }
@@ -394,9 +394,9 @@ impl Service {
     pub(crate) fn making_listed(&self, making: &Making) -> Worktree {
         let step = making.stage.said();
         let container = match &making.failed {
-            Some(detail) => ContainerState::Failed {
+            Some(failure) => ContainerState::Failed {
                 step,
-                detail: detail.clone(),
+                failure: failure.clone(),
             },
             None => ContainerState::Working {
                 step,
