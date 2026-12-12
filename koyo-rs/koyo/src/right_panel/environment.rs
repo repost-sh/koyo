@@ -27,8 +27,8 @@ pub(crate) mod visual;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Context, Entity, EventEmitter, FocusHandle, SharedString,
-    Subscription, Task,
+    AnyWindowHandle, AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription,
+    Task,
 };
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_git::Head;
@@ -37,7 +37,6 @@ use koyo_workspace_control::{
     Setting, Signature,
 };
 
-use super::follow::focus_once;
 use super::side::Side;
 use super::{RightPanel, View};
 use crate::blocking::{self, Blocking};
@@ -129,7 +128,6 @@ pub(crate) struct EnvironmentPanel {
     error: Option<SharedString>,
     /// The next tick of the time the step of a save under way has taken.
     ticking: Option<Task<()>>,
-    focus: FocusHandle,
 }
 
 impl EventEmitter<EnvironmentEvent> for EnvironmentPanel {}
@@ -146,7 +144,6 @@ impl EnvironmentPanel {
             merge: Merge::default(),
             error: None,
             ticking: None,
-            focus: cx.focus_handle(),
         };
         panel.follow(cx);
         panel
@@ -311,15 +308,9 @@ impl RightPanel {
 
 impl Shell {
     /// Points the Environment panel of the worktree at `seat`, selected, as `side` says: made
-    /// now if it's open and isn't, told how its setup stands, and given the keyboard if `focus`.
-    pub(super) fn follow_environment(
-        &mut self,
-        seat: &Seat,
-        side: Side,
-        mut focus: bool,
-        window: &mut gpui_kit::Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// now if it's open and isn't, and told how its setup stands. It takes no key, and so no
+    /// keyboard (`RightPanel::keys`).
+    pub(super) fn follow_environment(&mut self, seat: &Seat, side: Side, cx: &mut Context<Self>) {
         let open = side.open && side.view == View::Environment;
         let panel = if open {
             self.environment_panel(seat, cx)
@@ -331,10 +322,6 @@ impl Shell {
         };
         let setup = self.setup(seat, cx);
         panel.update(cx, |panel, cx| panel.set_setup(setup, cx));
-        if open {
-            let handle = panel.read(cx).focus.clone();
-            focus_once(&mut focus, &handle, window, cx);
-        }
     }
 
     /// The Environment panel of the worktree at `seat`, made now if it isn't, which follows its

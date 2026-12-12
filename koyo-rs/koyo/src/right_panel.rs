@@ -17,7 +17,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Div, DragMoveEvent, Empty, Entity,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Stateful,
+    FocusHandle, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Stateful,
     StatefulInteractiveElement as _, Styled, Subscription, WeakEntity, Window, actions, div, px,
 };
 
@@ -123,7 +123,8 @@ impl Panels {
 pub struct RightPanel {
     /// What each worktree's panel shows, by where it is.
     sides: HashMap<Seat, side::Side>,
-    /// Whether the panel takes the keyboard once it's next shown, as it does when opened.
+    /// Whether the panel is owed the keyboard once it's next shown, as it is when opened: what
+    /// takes keys in what it shows then has it (`keys`).
     focus: bool,
     /// The panels of each checkout on this machine in the sidebar, by its path.
     checkouts: HashMap<PathBuf, Panels>,
@@ -136,8 +137,8 @@ pub struct RightPanel {
     widest: f32,
     /// The panel's width while its edge is dragged, before it's saved.
     dragged: Option<f32>,
-    /// Whether the person is in the panel: since it took the keyboard as it opened, a press in it
-    /// or the pointer over it, until they're in a pane again (`shell/entering.rs`).
+    /// Whether the person is in the panel: since it opened, a press in it or the pointer over
+    /// it, until they're in a pane again (`shell/entering.rs`).
     entered: bool,
 }
 
@@ -147,10 +148,27 @@ impl RightPanel {
         self.entered && self.selected_side().open
     }
 
-    /// The person is in the panel, with the keyboard if `keys`; whether they weren't.
+    /// The person is in the panel, which is owed the keyboard if `keys`; whether they weren't.
     pub fn enter(&mut self, keys: bool) -> bool {
         self.focus |= keys;
         !mem::replace(&mut self.entered, true)
+    }
+
+    /// What takes keys in what the selected worktree's panel shows, while it's open and that's
+    /// made: the list of its changes, or its file tree. The Environment panel takes no key, so
+    /// nothing in it does, and the keyboard stays where it was while the person is in it.
+    fn keys(&self, cx: &App) -> Option<FocusHandle> {
+        let side = self.selected_side();
+        if !side.open {
+            return None;
+        }
+        match side.view {
+            View::Changes => {
+                Some(self.shown()?.changes.as_ref()?.read(cx).focus_handle().clone())
+            }
+            View::Files => Some(self.shown()?.files.as_ref()?.read(cx).focus_handle().clone()),
+            View::Environment => None,
+        }
     }
 
     /// The person is in a pane; whether they were in the panel.

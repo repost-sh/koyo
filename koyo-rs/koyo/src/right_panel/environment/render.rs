@@ -7,7 +7,10 @@
 //! it, counted a second at a time while the window's seen, and how much of it is done as a bar
 //! under it where that's counted; what failed and the output of the step that did; and **Save**,
 //! **Send to Agent** or **Merge into main**, the merge said beside a spinner in its place while
-//! git merges; what went wrong last under all of it.
+//! git merges; what went wrong last under all of it. Nothing in it takes a key, so it has no
+//! focus of its own: a press on a button of its leaves the keyboard where it was, as on any
+//! button, and one on the rest of it takes it to the window, as on anything that takes none
+//! (`shell/keys.rs`).
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
@@ -45,7 +48,6 @@ impl Render for EnvironmentPanel {
         let error = (self.error.clone())
             .map(|error| div().px_3().pb_3().text_xs().text_color(p.danger).child(error));
         div()
-            .track_focus(&self.focus)
             .size_full()
             .flex()
             .flex_col()
@@ -80,6 +82,7 @@ impl EnvironmentPanel {
         let offer = said.offer.map(|offer| {
             let enabled = offer != Offer::Save || !self.saving;
             solid("environment-offer", enabled, cx)
+                .debug_selector(|| "environment-offer".to_owned())
                 .small()
                 .label(offer.label())
                 .on_click(cx.listener(move |this, _, window, cx| match offer {

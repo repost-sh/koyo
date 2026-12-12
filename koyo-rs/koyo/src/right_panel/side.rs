@@ -68,7 +68,8 @@ impl Shell {
     }
 
     /// Opens or closes the panel of the worktree at `seat`, on `view` or on what it was last
-    /// on. Opened, the panel takes the keyboard.
+    /// on. Opened, the person is in it, and what takes keys in what it shows has the keyboard
+    /// (`RightPanel::keys`).
     pub(super) fn set_side(
         &mut self,
         seat: Seat,
@@ -92,9 +93,9 @@ impl Shell {
         }
     }
 
-    /// Shows `view` in the selected worktree's panel, opening it if it's closed, and gives it
-    /// the keyboard, if its panel has that view; the Settings tab and a pinned or a loose page,
-    /// which the panel isn't drawn beside, are left for the worktree's tab.
+    /// Shows `view` in the selected worktree's panel, opening it if it's closed, as `set_side`
+    /// does, if its panel has that view; the Settings tab and a pinned or a loose page, which
+    /// the panel isn't drawn beside, are left for the worktree's tab.
     pub(crate) fn show(&mut self, view: View, cx: &mut Context<Self>) {
         let at = self.workspace.selected_checkout();
         if at.is_some_and(|at| self.views_at(at).contains(&view)) {

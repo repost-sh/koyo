@@ -254,7 +254,7 @@ impl Stage {
         (working, merge): (bool, Merge),
         cx: &mut Context<Self>,
     ) -> Stage {
-        let panel = cx.new(|cx| EnvironmentPanel {
+        let panel = cx.new(|_| EnvironmentPanel {
             place: Place {
                 seat: Seat::here("/var/lib/koyo/work/monorepo-environment"),
                 project: "/var/lib/koyo/projects/monorepo".into(),
@@ -275,7 +275,6 @@ impl Stage {
             merge,
             error: None,
             ticking: None,
-            focus: cx.focus_handle(),
         });
         Stage { panel }
     }

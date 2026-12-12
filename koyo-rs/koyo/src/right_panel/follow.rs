@@ -4,7 +4,7 @@
 use std::mem;
 use std::path::Path;
 
-use gpui_kit::{App, AppContext as _, Context, FocusHandle, Window};
+use gpui_kit::{AppContext as _, Context, Window};
 
 use super::{View, side};
 use crate::checkout::Checkout;
@@ -15,7 +15,8 @@ impl Shell {
     /// Points the right panel at the selected worktree, when its panel has a view, as it was
     /// left, closed on its first view until it's opened: a checkout here at its panels
     /// (`follow_checkout`), a worktree in Cloud setting its environment up at its Environment
-    /// panel (`follow_environment`). Runs after each change to the shell.
+    /// panel (`follow_environment`). The keyboard, if the panel's owed it, goes to what takes keys
+    /// in what it shows then (`RightPanel::keys`). Runs after each change to the shell.
     pub fn follow_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let views = (self.workspace.selected_checkout()).map_or(&[][..], |at| self.views_at(at));
         let (panel, workspace) = (&mut self.right_panel, &self.workspace);
@@ -41,22 +42,24 @@ impl Shell {
             view: *first,
         };
         let side = *panel.sides.entry(seat.clone()).or_insert(closed);
-        let focus = mem::take(&mut panel.focus);
+        let owed = mem::take(&mut panel.focus);
         match seat.local() {
-            Some(root) => self.follow_checkout(root, side, focus, window, cx),
-            None => self.follow_environment(&seat, side, focus, window, cx),
+            Some(root) => self.follow_checkout(root, side, window, cx),
+            None => self.follow_environment(&seat, side, cx),
+        }
+        if owed && let Some(keys) = self.right_panel.keys(cx) {
+            window.focus(&keys, cx);
         }
     }
 
-    /// Points the panels of the checkout at `root`, selected, at what's shown, as `side` says,
-    /// the one shown taking the keyboard if `focus`: its file tree at the file the shown tab
-    /// shows; makes what it shows now if it isn't made; colours the checkout's diffs while its
-    /// Changes tab is shown. Its panels read the checkout's files and git, here.
+    /// Points the panels of the checkout at `root`, selected, at what's shown, as `side` says:
+    /// its file tree at the file the shown tab shows; makes what it shows now if it isn't made;
+    /// colours the checkout's diffs while its Changes tab is shown. Its panels read the
+    /// checkout's files and git, here.
     fn follow_checkout(
         &mut self,
         root: &Path,
         side::Side { open, view }: side::Side,
-        mut focus: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -70,9 +73,7 @@ impl Shell {
         let checkout = panels.checkout.clone();
         Checkout::show(&checkout, true, diffs_shown, cx);
         if open && view == View::Changes {
-            let changes = panels.changes(window, cx);
-            let handle = changes.read(cx).focus_handle().clone();
-            focus_once(&mut focus, &handle, window, cx);
+            panels.changes(window, cx);
         }
         if open && view == View::Files && panels.files.is_none() {
             let files = cx.new(|cx| FilesPanel::new(checkout.clone(), cx));
@@ -83,22 +84,6 @@ impl Shell {
             let shown = self.shown_file(window, cx);
             let active = shown.and_then(|file| file.read(cx).relative.clone());
             FilesPanel::set_active(&files, active, cx);
-            if open && view == View::Files {
-                let handle = files.read(cx).focus_handle().clone();
-                focus_once(&mut focus, &handle, window, cx);
-            }
         }
-    }
-}
-
-/// Gives `handle` the keyboard if it's `pending`, and then not again.
-pub(super) fn focus_once(
-    pending: &mut bool,
-    handle: &FocusHandle,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    if mem::take(pending) {
-        window.focus(handle, cx);
     }
 }

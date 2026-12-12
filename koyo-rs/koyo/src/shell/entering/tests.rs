@@ -11,11 +11,13 @@ use gpui_kit::{
 };
 
 use super::Over;
-use crate::right_panel::{ShowFiles, View};
+use crate::files::tests::{checkout, shell_showing};
+use crate::right_panel::{ShowFiles, ToggleChanges, View};
 use crate::shell::CloseTab;
 use crate::settings;
 use crate::shell::Shell;
-use crate::test_support::{act, center_of, click, draw, drawn, hover, shell_on_chat};
+use crate::test_support::{act, center_of, click, draw, drawn, hover, keyboard_in, shell_on_chat};
+use crate::workspace_service::stand_in::until;
 
 /// The pane the person is in, of the tab shown.
 fn current(shell: &Entity<Shell>, cx: &TestAppContext) -> u64 {
@@ -126,6 +128,36 @@ fn the_pointer_over_the_files_panel_puts_the_person_in_it_and_back_over_the_pane
     hover(window, center_of(window, "right-panel-island", cx), cx);
     draw(window, cx);
     assert!(is_in(Over::Panel, cx), "over the panel, the person is in it again");
+}
+
+/// While focus follows the mouse, the pointer coming over the Files panel, and over the Changes
+/// panel, gives its list the keyboard, each taking keys of its own; back over the pane, the list
+/// has it no more.
+#[gpui_kit::test]
+fn with_focus_following_the_mouse_the_pointer_over_the_files_or_changes_panel_gives_it_the_keyboard(
+    cx: &mut TestAppContext,
+) {
+    let root = checkout("entering-panel-keys");
+    let (window, shell, _) = shell_showing(&root, cx);
+    let pane = current(&shell, cx);
+    let over_the_pane_then_the_panel = |keys: &str, cx: &mut TestAppContext| {
+        draw(window, cx);
+        hover(window, center_of(window, format!("pane-{pane}"), cx), cx);
+        assert!(!keyboard_in(window, keys, cx), "{keys}: over the pane, the panel has no keyboard");
+        hover(window, center_of(window, "right-panel-island", cx), cx);
+        assert!(keyboard_in(window, keys, cx), "{keys}: over the panel, it has the keyboard");
+    };
+    over_the_pane_then_the_panel("FilesTree", cx);
+
+    act(window, ToggleChanges, cx);
+    until(cx, "the changes read", |cx| {
+        shell.read_with(cx, |shell, cx| {
+            let checkout = shell.right_panel.checkout().map(|checkout| checkout.read(cx));
+            checkout.is_some_and(|checkout| !checkout.is_loading() && !checkout.files().is_empty())
+        })
+    });
+    over_the_pane_then_the_panel("ChangesFiles", cx);
+    let _ = std::fs::remove_dir_all(root);
 }
 
 /// ⌘W in the Files panel closes the panel, not the tab, and the person is in the pane again.
