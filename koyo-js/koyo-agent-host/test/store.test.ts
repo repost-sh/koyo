@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { Database } from "bun:sqlite";
+import { constants, Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { MIGRATIONS } from "../src/store/migrations";
@@ -294,12 +294,11 @@ function foreign(path: string, table: string, rows: readonly (readonly string[])
   mkdirSync(dirname(path), { recursive: true });
   const db = new Database(path, { create: true, strict: true });
   db.run("PRAGMA journal_mode = WAL");
+  db.fileControl(constants.SQLITE_FCNTL_PERSIST_WAL, 0);
   db.run(`CREATE TABLE ${table}`);
   const name = table.slice(0, table.indexOf(" "));
   for (const row of rows) {
     db.query(`INSERT INTO ${name} VALUES (?, ?)`).run(...row);
   }
   db.close();
-  rmSync(`${path}-wal`);
-  rmSync(`${path}-shm`);
 }
