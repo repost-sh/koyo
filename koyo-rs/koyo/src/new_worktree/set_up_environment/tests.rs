@@ -41,6 +41,7 @@ use crate::workspace_service::stand_in::{
 mod again;
 mod catalog;
 mod merge;
+mod refused;
 mod save;
 
 /// The id the agent host's stand-in gives the chat it makes.

@@ -7,9 +7,11 @@
 //! it, counted a second at a time while the window's seen, and how much of it is done as a bar
 //! under it where that's counted; what failed and the output of the step that did; and **Save**,
 //! **Send to Agent** or **Merge into main**, the merge said beside a spinner in its place while
-//! git merges; what went wrong last under all of it. Nothing in it takes a key, so it has no
-//! focus of its own: a press on a button of its leaves the keyboard where it was, as on any
-//! button, and one on the rest of it takes it to the window, as on anything that takes none
+//! git merges; then what went wrong last, the last line of how it stands: directly under the
+//! button pressed when that's refused, where the person looks, scrolling with it, and alone in
+//! the reading's place when `.koyo/` couldn't be read at all. Nothing in it takes a key, so it
+//! has no focus of its own: a press on a button of its leaves the keyboard where it was, as on
+//! any button, and one on the rest of it takes it to the window, as on anything that takes none
 //! (`shell/keys.rs`).
 
 use gpui_kit::assets::IconName;
@@ -37,29 +39,40 @@ impl Render for EnvironmentPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
         self.ticking = tick_later(self.saving_now(), window, cx);
-        let body = match self.said() {
-            Some(said) => self.stands(said, p, cx).into_any_element(),
-            None if self.error.is_none() => {
+        let body = match (self.said(), self.wrong(p)) {
+            (Some(said), wrong) => self.stands(said, wrong, p, cx).into_any_element(),
+            (None, Some(wrong)) => body().child(wrong).into_any_element(),
+            (None, None) => {
                 let reading = Line::marked(Mark::Working, READING);
                 note(p).child(checklist::line(&reading, Scale::Text, p)).into_any_element()
             }
-            None => div().into_any_element(),
         };
-        let error = (self.error.clone())
-            .map(|error| div().px_3().pb_3().text_xs().text_color(p.danger).child(error));
         div()
             .size_full()
             .flex()
             .flex_col()
             .child(panel_bar(IconName::Container, "Environment", p).child(close_button(p)))
             .child(body)
-            .children(error)
     }
 }
 
 impl EnvironmentPanel {
-    /// The setup under way, what's written, then how it stands, as `said` says it.
-    fn stands(&self, said: Said<'_>, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// What went wrong last, as its line.
+    fn wrong(&self, p: Palette) -> Option<Div> {
+        let error = self.error.clone()?;
+        let line = div().debug_selector(|| "environment-error".to_owned());
+        Some(line.text_xs().text_color(p.danger).child(error))
+    }
+
+    /// The setup under way, what's written, then how it stands, as `said` says it, and `wrong`,
+    /// what went wrong last, under what it offers.
+    fn stands(
+        &self,
+        said: Said<'_>,
+        wrong: Option<Div>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let working = (said.working.as_deref())
             .map(|working| checklist::line(&Line::marked(Mark::Working, working), Scale::Text, p));
         let steps = (!said.checklist.is_empty()).then(|| checklist(&said.checklist, p));
@@ -91,15 +104,7 @@ impl EnvironmentPanel {
                     Offer::Merge { .. } => this.merge(cx),
                 }))
         });
-        div()
-            .id("environment-body")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .p_3()
-            .flex()
-            .flex_col()
-            .gap_3()
+        body()
             .children(working)
             .children(written(said.written, p))
             .child(
@@ -112,9 +117,23 @@ impl EnvironmentPanel {
                     .children(sentence)
                     .children(doing)
                     .children(output)
-                    .children(offer.map(|offer| div().flex().child(offer))),
+                    .children(offer.map(|offer| div().flex().child(offer)))
+                    .children(wrong),
             )
     }
+}
+
+/// What the panel says under its header, a column that fills it and scrolls.
+fn body() -> Stateful<Div> {
+    div()
+        .id("environment-body")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .p_3()
+        .flex()
+        .flex_col()
+        .gap_3()
 }
 
 /// What's written, as `shown` shows it: each section, or the one line of a project that needs

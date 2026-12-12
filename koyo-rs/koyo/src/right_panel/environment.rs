@@ -124,7 +124,8 @@ pub(crate) struct EnvironmentPanel {
     ask_over: Option<AnyWindowHandle>,
     /// How merging what's saved into the project's default branch on this Mac stands.
     merge: Merge,
-    /// What went wrong last: following it, saving it, or telling the agent.
+    /// What went wrong last: following it, saving it, merging it, or telling the agent. Said as
+    /// the last line of how it stands (`render`), until one of those is tried again.
     error: Option<SharedString>,
     /// The next tick of the time the step of a save under way has taken.
     ticking: Option<Task<()>>,

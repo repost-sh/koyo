@@ -74,7 +74,7 @@ fn once_saved_koyo_asks_once_to_merge_into_main_and_merges_it_as_the_person_says
 }
 
 /// Clicks the question's button `button`, which closes it.
-fn answer(button: &str, cx: &mut TestAppContext) {
+pub(super) fn answer(button: &str, cx: &mut TestAppContext) {
     let over = cx.read(modal::window).unwrap();
     draw(over, cx);
     let at = center_of(over, button, cx);
@@ -83,7 +83,7 @@ fn answer(button: &str, cx: &mut TestAppContext) {
 
 /// **Save** pressed in `rig`'s window, the server asked, its branch taken by this Mac with
 /// `.koyo/koyo.yml` saying `yml`, then the save under way and saved, as the server tells.
-fn saved(rig: &Rig, yml: &str, cx: &mut TestAppContext) {
+pub(super) fn saved(rig: &Rig, yml: &str, cx: &mut TestAppContext) {
     let panel = rig.panel(cx).unwrap();
     let asked_before = rig.there.asked().len();
     panel.update(cx, |panel, cx| panel.save(rig.window, cx));
