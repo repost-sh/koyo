@@ -33,8 +33,7 @@ fn a_refused_save_and_a_refused_merge_each_say_why_directly_under_the_button_pre
 
     git(&rig.here, &["config", "user.name", ""]);
     click(rig.window, "environment-offer", cx);
-    let unknown = "Couldn't save the environment: Author identity unknown\n";
-    until(cx, "Save refused", |cx| error(cx).is_some_and(|said| said.starts_with(unknown)));
+    until(cx, "Save refused", |cx| error(cx).is_some());
     let save = from_the_offer(&rig, cx);
 
     git(&rig.here, &["config", "user.name", "Ana Lima"]);

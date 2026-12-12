@@ -17,8 +17,8 @@ pub struct Signature {
 impl Signature {
     /// Who git would write on a commit made in the checkout `dir`, in `place`, now, as `git var`
     /// says it: the repository's config, the person's own and what either includes, git's
-    /// environment and its own guesses count as they do for a commit. Refused in git's words
-    /// when it can't say who, as a commit there would be.
+    /// environment and its own guesses count as they do for a commit. Refused in the line git
+    /// ends on when it can't say who, as a commit there would be, none of its advice before it.
     pub fn of(place: &Place, dir: &Path) -> Result<Signature> {
         Ok(Signature {
             author: author(place, dir)?,
@@ -36,14 +36,25 @@ impl Signature {
 }
 
 /// Who git would write as the author of a commit made in the checkout `dir`, in `place`, now, as
-/// [`Signature::of`] says it: refused in git's words when git can't say who.
+/// [`Signature::of`] says it: refused in the line git ends on when git can't say who.
 pub(crate) fn author(place: &Place, dir: &Path) -> Result<(String, String)> {
     said(place, dir, "GIT_AUTHOR_IDENT")
 }
 
-/// Who `git var` says `var`, an ident, is in the checkout `dir`, in `place`.
+/// Who `git var` says `var`, an ident, is in the checkout `dir`, in `place`: refused in the line
+/// git ends on, where it says what stopped it after its advice on telling it who commits.
 fn said(place: &Place, dir: &Path, var: &str) -> Result<(String, String)> {
-    ident(&Git::at(place, dir).args(["var", var]).read()?)
+    let said = Git::at(place, dir).args(["var", var]).read().map_err(|refused| ended(&refused))?;
+    ident(&said)
+}
+
+/// `refused`, git's refusal to say who commits, as the line it ends on.
+fn ended(refused: &GitError) -> GitError {
+    let words = &refused.message;
+    let line = words.rsplit_once('\n').map_or(words.as_str(), |(_, line)| line);
+    GitError {
+        message: line.trim().to_owned(),
+    }
 }
 
 /// The name and address of `line`, who commits as git writes it, `Ana Lima <ana@example.com>

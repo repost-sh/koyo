@@ -104,8 +104,8 @@ pub(crate) enum EnvironmentEvent {
     AskToMerge { into: String, over: AnyWindowHandle },
 }
 
-/// Whom git commits as in the checkout `here` on this Mac, as the server takes it: refused in
-/// git's words when git can't say who.
+/// Whom git commits as in the checkout `here` on this Mac, as the server takes it: refused in the
+/// line git ends on when git can't say who.
 fn signature(here: &Path, _: Blocking<'_>) -> Result<Signature, String> {
     let by = koyo_git::Signature::of(&koyo_git::Place::Here, here);
     by.map(wire::signature).map_err(|error| error.message)
@@ -187,9 +187,9 @@ impl EnvironmentPanel {
 
     /// **Save**, pressed in the window `over`: has the server save the environment as it's
     /// written, from scratch, its commit by whom git commits as in the project's checkout on this
-    /// Mac, its branch taken by this Mac. Refused before the server's asked, in git's words, when
-    /// git can't say who that is. How it goes, the server tells as it follows it; once it's
-    /// saved, Koyo asks over `over` whether to merge it.
+    /// Mac, its branch taken by this Mac. Refused before the server's asked, in the line git ends
+    /// on, when git can't say who that is. How it goes, the server tells as it follows it; once
+    /// it's saved, Koyo asks over `over` whether to merge it.
     pub(crate) fn save(&mut self, over: AnyWindowHandle, cx: &mut Context<Self>) {
         let hosts = Hosts::global(cx);
         let to = hosts.key_of(&HostId::This);
@@ -207,8 +207,10 @@ impl EnvironmentPanel {
         };
         let (project, worktree) = (self.place.project.clone(), self.place.worktree.clone());
         let saving = blocking::spawn(cx.background_executor(), move |may| {
-            let by = signature(&here, may)?;
-            (client.save_environment(&project, &worktree, to, by)).map_err(|error| error.to_string())
+            let by = signature(&here, may)
+                .map_err(|why| format!("Couldn't save the environment: {why}."))?;
+            (client.save_environment(&project, &worktree, to, by))
+                .map_err(|error| format!("Couldn't save the environment: {error}"))
         });
         self.saving = true;
         self.ask_over = Some(over);
@@ -218,9 +220,9 @@ impl EnvironmentPanel {
             let saved = saving.await;
             this.update(cx, |this, cx| {
                 this.saving = false;
-                if let Err(error) = saved {
+                if let Err(line) = saved {
                     this.ask_over = None;
-                    this.failed(format!("Couldn't save the environment: {error}"));
+                    this.failed(line);
                 }
                 cx.notify();
             })

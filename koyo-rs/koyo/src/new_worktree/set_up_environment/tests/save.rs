@@ -203,15 +203,19 @@ fn over_the_offer_and_pressed(
     over.into_iter().chain(away(rig, pressed, cx)).collect()
 }
 
-/// **Save** on `panel`, of `rig`'s worktree: refused in git's words while git can't say who
-/// commits in the project's checkout here, the server not asked; then saved to this Mac by whom
-/// git says commits there, its author and committer each as git has them.
+/// **Save** on `panel`, of `rig`'s worktree: refused in a line of Koyo's, with the line git ended
+/// on and none of its advice, while git can't say who commits in the project's checkout here,
+/// the server not asked; then saved to this Mac by whom git says commits there, its author and
+/// committer each as git has them.
 fn saved_by_whom_git_says(rig: &Rig, panel: &Entity<EnvironmentPanel>, cx: &mut TestAppContext) {
+    git(&rig.here, &["config", "user.email", "ana@example.com"]);
     git(&rig.here, &["config", "user.name", ""]);
     panel.update(cx, |panel, cx| panel.save(rig.window, cx));
     let error = |cx: &TestAppContext| panel.read_with(cx, |panel, _| panel.error().map(str::to_owned));
-    let unknown = "Couldn't save the environment: Author identity unknown\n";
-    until(cx, "refused in git's words", |cx| error(cx).is_some_and(|said| said.starts_with(unknown)));
+    let unknown =
+        "Couldn't save the environment: empty ident name (for <ana@example.com>) not allowed.";
+    until(cx, "refused in a line", |cx| error(cx).is_some());
+    assert_eq!(error(cx).as_deref(), Some(unknown));
     let asked_to_save = |request: &Request| matches!(request, Request::SaveEnvironment { .. });
     assert!(!rig.there.asked().iter().any(asked_to_save), "the server isn't asked");
     git(&rig.here, &["config", "user.name", "Ana Lima"]);
