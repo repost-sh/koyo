@@ -30,7 +30,9 @@ export interface Folder {
   /**
    * What every process started now is given of the pool's account in use, which the gateway's
    * process keeps in Koyo's data folder across its stops and starts (docs/hosts.md 5.2;
-   * `readGiven`); no file on a device that left the pool, or where none ever ran.
+   * `readGiven`); no file on a device that left the pool, or where none ever ran. The host
+   * follows it (`followFile`), and tells its clients each time it becomes another
+   * (`providers.changed`).
    */
   readonly given: string;
   /**

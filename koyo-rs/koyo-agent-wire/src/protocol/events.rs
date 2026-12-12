@@ -8,6 +8,7 @@ use serde_json::value::RawValue;
 use super::cli::CliChatSummary;
 use super::ids::{ItemId, ThreadId};
 use super::limits::AccountLimits;
+use super::methods::Empty;
 use super::model::{Beside, Item, NoticeLevel, Run, Thread, ThreadSummary};
 use super::moves::{FolderHeld, Waiting};
 use super::requests::Request;
@@ -57,6 +58,10 @@ events! {
     /// Text a streaming item grew by, in order after the change that made the item.
     "item.appended" => ItemAppended(Appended);
     "host.notice" => HostNotice(HostNotice);
+    /// How the providers stand may be other than the host last said (`providers.status`), to a
+    /// client that watches threads: what its processes are given of the pool's account in use
+    /// became another, so Claude Code runs as another account from now on, or as none.
+    "providers.changed" => ProvidersChanged(Empty);
     /// What a chat's response said of the account's limits, to a client that watches threads.
     "account.limits" => AccountLimits(AccountLimits);
     /// A chat that runs in a provider's own CLI as lists show it, to a client that watches

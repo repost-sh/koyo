@@ -43,7 +43,7 @@ import {
 import { claudeConversations } from "./conversations";
 import { once } from "./once";
 import { filesOptions, modeOf, sessionInstructions, titleOptions } from "./options";
-import { ClaudeProbes, type Found } from "./probes";
+import { ClaudeProbes } from "./probes";
 import { ClaudeSession, type Launch, type Start } from "./session";
 
 /** What Claude's own settings choose for a folder, of what a chat may leave to them. */
@@ -62,9 +62,9 @@ export interface ClaudeDeps {
   readonly environment: () => Promise<Env>;
   /**
    * What a process started now is given, as the gateway decides it (`readGiven`, docs/hosts.md
-   * 5.2), of which Claude reads the account it then runs as, which its answers about its account
-   * follow, and tells a switch by the variables. Read at every start, so a switch reaches the
-   * next process.
+   * 5.2), by whose variables a session tells a switch before each turn. What a process of
+   * Claude's is started with, and the account it then runs as, which its answers about its
+   * account follow, is the harness's to say (`Harness.given`), read once for both.
    */
   readonly given: () => Given;
   /**
@@ -74,8 +74,8 @@ export interface ClaudeDeps {
   readonly onHost: boolean;
   readonly start: Start;
   /**
-   * Where `claude` is, its version and the environment it runs in now, under the login
-   * environment `env` (`Harnesses`).
+   * Where `claude` is, its version, what it's given now and the environment it runs in so,
+   * under the login environment `env` (`Harnesses`).
    */
   readonly harness: (env: Env) => Promise<Harness | undefined>;
   /** What Claude's own settings choose for `cwd`. */
@@ -306,12 +306,9 @@ export class ClaudeProvider implements Provider, ChatView {
     });
   }
 
-  /** Where `claude` is and what it's started with now, what the gateway gives read. */
-  async #found(): Promise<Found | undefined> {
-    const login = await this.#env;
-    const given = this.#deps.given();
-    const harness = await this.#deps.harness(login);
-    return harness === undefined ? undefined : { ...harness, given };
+  /** Where `claude` is and what it's started with now, of what the gateway gives then. */
+  async #found(): Promise<Harness | undefined> {
+    return await this.#deps.harness(await this.#env);
   }
 
   /** How a session of `spec`'s, in `place`, starts its CLI now. */

@@ -65,6 +65,59 @@ describe("Claude's status", () => {
       .toEqual([undefined, POOL_TOKEN, undefined]);
   });
 
+  test("asked while a probe as the account before still runs, is probed as the account given "
+    + "now", async () => {
+    let given = NOTHING;
+    const answered = Promise.withResolvers<undefined>();
+    const { claude } = provider({
+      given: () => given,
+      start: (params) => {
+        if (params.options.env?.["CLAUDE_CODE_OAUTH_TOKEN"] !== undefined) {
+          return onToken(params);
+        }
+        const query = new FakeQuery(params);
+        query.initializationResult = async () => {
+          await answered.promise;
+          return { ...INITIALIZED, account: { tokenSource: "none", apiKeySource: "none" } };
+        };
+        return query;
+      },
+    });
+    const before = claude.status(false);
+    await settle();
+    given = ANA;
+    expect(await claude.status(false))
+      .toMatchObject({ state: "ready", account: { email: "ana@example.com" } });
+    answered.resolve(undefined);
+    expect(await before).toMatchObject({ state: "signed_out", account: null });
+  });
+
+  test("is kept by the account its probe ran as, one given while Claude was looked for",
+    async () => {
+      let given = NOTHING;
+      let looked = false;
+      const lookup = harnessGiven("/opt/homebrew/bin/claude", "2.1.317", () => given);
+      const { claude } = provider({
+        given: () => given,
+        harness: async (env) => {
+          if (!looked) {
+            looked = true;
+            await settle();
+            given = ANA;
+          }
+          return await lookup(env);
+        },
+        start: (params) =>
+          params.options.env?.["CLAUDE_CODE_OAUTH_TOKEN"] === undefined
+            ? signedOut(params)
+            : onToken(params),
+      });
+      expect(await claude.status(false))
+        .toMatchObject({ state: "ready", account: { email: "ana@example.com" } });
+      given = NOTHING;
+      expect(await claude.status(false)).toMatchObject({ state: "signed_out", account: null });
+    });
+
   test("is missing when no claude is found", async () => {
     const { claude } = provider({ harness: nowhere });
     expect(await claude.status(false)).toMatchObject({

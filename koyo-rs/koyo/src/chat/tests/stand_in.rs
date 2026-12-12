@@ -1,6 +1,7 @@
 //! A stand-in agent host for the chats' tests: it answers each request as the test says, after
-//! the events the test has it send first, and remembers what it was asked, in order. It runs no
-//! agent, and lists no chat unless the test says.
+//! the events the test has it send first, tells its clients what the test has it tell them
+//! unasked, and remembers what it was asked, in order. It runs no agent, and lists no chat unless
+//! the test says.
 
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::net::UnixStream;
@@ -58,7 +59,12 @@ type Answer = dyn Fn(&Value) -> Reply + Send + Sync;
 pub(crate) struct StandIn {
     pub dir: DaemonDir,
     asked: Arc<Mutex<Vec<Value>>>,
+    /// Where it writes to each client that connected, a line at a time.
+    clients: Clients,
 }
+
+/// The stand-in's side of each connection, which its answers and what it tells unasked share.
+type Clients = Arc<Mutex<Vec<Arc<Mutex<UnixStream>>>>>;
 
 impl StandIn {
     /// A stand-in named for `name` that answers as `answer` says.
@@ -69,15 +75,30 @@ impl StandIn {
         let dir = DaemonDir::new(scratch(name), "host");
         let listener = koyo_daemon::bind(&dir.socket()).unwrap();
         let asked = Arc::new(Mutex::new(Vec::new()));
+        let clients = Clients::default();
         let (hearing, answer): (_, Arc<Answer>) = (Arc::clone(&asked), Arc::new(answer));
+        let connected = Arc::clone(&clients);
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { return };
+                let writer = Arc::new(Mutex::new(stream.try_clone().unwrap()));
+                connected.lock().unwrap().push(Arc::clone(&writer));
                 let (hearing, answer) = (Arc::clone(&hearing), Arc::clone(&answer));
-                std::thread::spawn(move || serve(stream, &hearing, &*answer));
+                std::thread::spawn(move || serve(stream, &writer, &hearing, &*answer));
             }
         });
-        StandIn { dir, asked }
+        StandIn {
+            dir,
+            asked,
+            clients,
+        }
+    }
+
+    /// Tells every client connected now `event`, unasked, as a host tells what changed on it.
+    pub(crate) fn tell(&self, event: &Value) {
+        for client in self.clients.lock().unwrap().iter() {
+            let _ = writeln!(client.lock().unwrap(), "{event}");
+        }
     }
 
     /// This machine's host as the stand-in plays it, which is never started.
@@ -125,8 +146,12 @@ impl StandIn {
 }
 
 /// Answers one connection's requests until it ends.
-fn serve(stream: UnixStream, asked: &Mutex<Vec<Value>>, answer: &Answer) {
-    let mut writer = stream.try_clone().unwrap();
+fn serve(
+    stream: UnixStream,
+    writer: &Mutex<UnixStream>,
+    asked: &Mutex<Vec<Value>>,
+    answer: &Answer,
+) {
     for line in BufReader::new(stream).lines() {
         let Ok(line) = line else { return };
         let request: Value = serde_json::from_str(&line).unwrap();
@@ -146,6 +171,7 @@ fn serve(stream: UnixStream, asked: &Mutex<Vec<Value>>, answer: &Answer) {
             }
             _ => answer(&request),
         };
+        let mut writer = writer.lock().unwrap();
         for event in reply.events {
             if writeln!(writer, "{event}").is_err() {
                 return;

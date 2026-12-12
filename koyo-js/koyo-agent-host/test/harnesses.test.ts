@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { type AsHost, readGiven } from "../src/providers/shared/given";
+import { type AsHost, NOTHING, readGiven } from "../src/providers/shared/given";
 import { type Harness, type HarnessFiles, koyoHarnesses } from "../src/providers/shared/harnesses";
 import { removeScratch, scratch } from "./support/scratch";
 
@@ -56,7 +56,8 @@ describe("a harness's lookup", () => {
       const claude = program(join(dir, "claude"), "echo 2.1.0");
       const harnesses = koyoHarnesses(stand.program, join(dir, "data"), rule(dir));
       writeFileSync(stand.answer, found(claude, "2.1.0"));
-      const at = (version: string): Harness => ({ executable: claude, version, env: ENV });
+      const at = (version: string): Harness =>
+        ({ executable: claude, version, given: NOTHING, env: ENV });
 
       expect(await harnesses.find("claude", ENV)).toEqual(at("2.1.0"));
       expect(await harnesses.find("claude", ENV)).toEqual(at("2.1.0"));
@@ -81,12 +82,15 @@ describe("a harness's lookup", () => {
       const harnesses = koyoHarnesses(stand.program, join(dir, "data"), rule(dir));
       writeFileSync(stand.answer, found(claude, "2.1.0"));
       const given = join(dir, "start-environment.json");
-      writeFileSync(given, JSON.stringify({ vars: { TOKEN: "a" }, account: "a@x/o" }));
-      const runs = { executable: claude, version: "2.1.0", env: { ...ENV, TOKEN: "a" } };
+      const a = { vars: { TOKEN: "a" }, account: "a@x/o" };
+      writeFileSync(given, JSON.stringify(a));
+      const where = { executable: claude, version: "2.1.0" };
+      const runs = { ...where, given: a, env: { ...ENV, TOKEN: "a" } };
       expect(await harnesses.find("claude", ENV)).toEqual(runs);
 
-      writeFileSync(given, JSON.stringify({ vars: { TOKEN: "b" }, account: "b@x/o" }));
-      const switched = { ...runs, env: { ...ENV, TOKEN: "b" } };
+      const b = { vars: { TOKEN: "b" }, account: "b@x/o" };
+      writeFileSync(given, JSON.stringify(b));
+      const switched = { ...where, given: b, env: { ...ENV, TOKEN: "b" } };
       expect(await harnesses.find("claude", ENV)).toEqual(switched);
       expect(stand.asked()).toHaveLength(1);
     });
@@ -100,13 +104,15 @@ describe("a harness's lookup", () => {
     const harnesses = koyoHarnesses(stand.program, join(dir, "data"), rule(dir, host));
     writeFileSync(stand.answer, found(copy, "2.1.0"));
     const given = join(dir, "start-environment.json");
-    writeFileSync(given, JSON.stringify({ vars: { TOKEN: "a" }, account: "a@x/o" }));
+    const a = { vars: { TOKEN: "a" }, account: "a@x/o" };
+    writeFileSync(given, JSON.stringify(a));
     const copies = { PATH: "/copies/bin:/usr/bin:/bin", ...vars };
-    const runs = { executable: copy, version: "2.1.0", env: { ...copies, TOKEN: "a" } };
+    const at = { executable: copy, version: "2.1.0" };
+    const runs = { ...at, given: a, env: { ...copies, TOKEN: "a" } };
     expect(await harnesses.find("claude", ENV)).toEqual(runs);
 
     rmSync(given);
-    const down = { executable: copy, version: "2.1.0", env: copies };
+    const down = { ...at, given: NOTHING, env: copies };
     expect(await harnesses.find("claude", ENV)).toEqual(down);
   });
 
@@ -117,7 +123,7 @@ describe("a harness's lookup", () => {
       const persons = program(join(dir, "claude"), "echo 2.1.0");
       const harnesses = koyoHarnesses(stand.program, join(dir, "data"), rule(dir));
       writeFileSync(stand.answer, found(persons, "2.1.0"));
-      const theirs = { executable: persons, version: "2.1.0", env: ENV };
+      const theirs = { executable: persons, version: "2.1.0", given: NOTHING, env: ENV };
       expect(await harnesses.find("claude", ENV)).toEqual(theirs);
 
       const copy = join(dir, "data", "harnesses", ".local", "bin", "claude");
@@ -141,7 +147,7 @@ describe("a harness's lookup", () => {
 
       program(sought, "echo 0.9.0");
       writeFileSync(stand.answer, found(sought, "0.9.0"));
-      const gemini = { executable: sought, version: "0.9.0", env: ENV };
+      const gemini = { executable: sought, version: "0.9.0", given: NOTHING, env: ENV };
       expect(await harnesses.find("gemini", ENV)).toEqual(gemini);
       expect(stand.asked()).toHaveLength(2);
     });
@@ -157,10 +163,8 @@ describe("a harness's lookup", () => {
         harnesses.find("claude", ENV),
         harnesses.find("claude", ENV),
       ]);
-      expect(both).toEqual([
-        { executable: claude, version: "2.1.0", env: ENV },
-        { executable: claude, version: "2.1.0", env: ENV },
-      ]);
+      const one = { executable: claude, version: "2.1.0", given: NOTHING, env: ENV };
+      expect(both).toEqual([one, one]);
       expect(stand.asked()).toHaveLength(1);
     });
 

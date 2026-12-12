@@ -3,13 +3,16 @@
 //! answers from what it keeps. A checkout in a container that doesn't run yet has it asked for
 //! once the container runs, as its chat is told what to do then (`docs/cloud.md` 4.2): the host
 //! runs the provider there to answer. Held for as long as a tab shows it, and read as it's drawn,
-//! as it seldom changes.
+//! as it seldom changes. How the host's providers stand is asked with it, and again each time
+//! the host says it changed (`providers.changed`), as it does once the pool's account in use
+//! reaches it, so a chat that asks to sign in stops by itself; Check again asks for what a host
+//! can't tell of.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui_kit::{App, AppContext as _, Context, Entity, Task, WeakEntity};
+use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, Task, WeakEntity};
 use koyo_agent::agent_client::AgentClient;
 use koyo_agent::client::ClientError;
 use koyo_agent::protocol::methods::{
@@ -30,6 +33,47 @@ pub(super) fn status_of<'a>(statuses: &'a [ProviderStatus], provider: &str) -> O
 pub(super) fn capabilities_in(statuses: &[ProviderStatus], provider: &str) -> ProviderCapabilities {
     (status_of(statuses, provider).and_then(|status| status.chat_view.as_ref()))
         .map_or_else(ProviderCapabilities::all, |chat_view| chat_view.capabilities)
+}
+
+/// How asking the host how its providers stand goes (`providers.status`). One ask is out at a
+/// time, as an answer may take the host a probe of a provider's CLI and answers come as they're
+/// ready: so what's held is always the answer to the ask made last, never an earlier one that
+/// came later. An ask made meanwhile is owed, and made once the one out is answered.
+#[derive(Default)]
+pub(super) enum ProvidersAsk {
+    #[default]
+    Idle,
+    /// One is out.
+    Out,
+    /// One is out and another is owed, which has the host look again if any ask meant it to.
+    Owed { refresh: bool },
+}
+
+impl ProvidersAsk {
+    /// An ask is wanted, which has the host look again if `refresh`: whether it's made now, and
+    /// not owed behind the one out.
+    fn wanted(&mut self, refresh: bool) -> bool {
+        let (next, now) = match *self {
+            ProvidersAsk::Idle => (ProvidersAsk::Out, true),
+            ProvidersAsk::Out => (ProvidersAsk::Owed { refresh }, false),
+            ProvidersAsk::Owed { refresh: owed } => (
+                ProvidersAsk::Owed {
+                    refresh: owed || refresh,
+                },
+                false,
+            ),
+        };
+        *self = next;
+        now
+    }
+
+    /// The ask out was answered: whether the one owed has the host look again, if one is owed.
+    fn answered(&mut self) -> Option<bool> {
+        match std::mem::take(self) {
+            ProvidersAsk::Owed { refresh } => Some(refresh),
+            ProvidersAsk::Idle | ProvidersAsk::Out => None,
+        }
+    }
 }
 
 impl Chats {
@@ -182,16 +226,39 @@ impl Chats {
         cx.background_spawn(async move { client.request::<GetCatalog>(&params) })
     }
 
-    /// Asks the host for every provider's status (`providers.status`). Refreshes open catalogs
-    /// when a previously non-ready provider becomes ready, without re-entering `providers.status`.
-    pub(super) fn ask_for_provider(&self, refresh: bool, cx: &mut Context<Self>) {
+    /// Asks the host for every provider's status (`providers.status`), once the ask out is
+    /// answered if one is ([`ProvidersAsk`]). Refreshes open catalogs when a previously non-ready
+    /// provider becomes ready, without re-entering `providers.status`.
+    pub(super) fn ask_for_provider(&mut self, refresh: bool, cx: &mut Context<Self>) {
         let Some(client) = self.client() else {
             return;
         };
+        if !self.asking_providers.wanted(refresh) {
+            return;
+        }
         let held = self.providers.clone();
         let params = StatusParams { refresh };
         let asked = cx.background_spawn(async move { client.request::<ProvidersStatus>(&params) });
-        cx.spawn(async move |chats, cx| match asked.await {
+        cx.spawn(async move |chats, cx| {
+            Self::providers_said(asked.await, &held, &chats, cx);
+            let owed = |chats: &mut Self, cx: &mut Context<Self>| {
+                if let Some(refresh) = chats.asking_providers.answered() {
+                    chats.ask_for_provider(refresh, cx);
+                }
+            };
+            chats.update(cx, owed).ok();
+        })
+        .detach();
+    }
+
+    /// Takes in the host's answer to how its providers stand, `said`, into `held`.
+    fn providers_said(
+        said: Result<Vec<ProviderStatus>, ClientError>,
+        held: &Entity<Vec<ProviderStatus>>,
+        chats: &WeakEntity<Self>,
+        cx: &mut AsyncApp,
+    ) {
+        match said {
             Ok(statuses) => {
                 let (changed, turned_up) = held.update(cx, |held, cx| {
                     if *held == statuses {
@@ -221,8 +288,7 @@ impl Chats {
                 }
             }
             Err(error) => log::warn!("checking chat providers: {error}"),
-        })
-        .detach();
+        }
     }
 }
 

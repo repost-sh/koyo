@@ -1,5 +1,5 @@
 import type { Env } from "../../src/providers/shared/environment";
-import { type AsHost, type Given, givenOver } from "../../src/providers/shared/given";
+import { type AsHost, type Given, givenOver, NOTHING } from "../../src/providers/shared/given";
 import type { Harness } from "../../src/providers/shared/harnesses";
 
 /**
@@ -10,7 +10,7 @@ export function harnessAt(
   executable: string,
   version: string | null = null,
 ): (env: Env) => Promise<Harness> {
-  return async (env) => await Promise.resolve({ executable, version, env });
+  return async (env) => await Promise.resolve({ executable, version, given: NOTHING, env });
 }
 
 /**
@@ -25,7 +25,8 @@ export function harnessGiven(
   host?: AsHost,
 ): (env: Env) => Promise<Harness> {
   return async (env) => {
-    const runs = { executable, version, env: givenOver(env, host, given()) };
+    const now = given();
+    const runs = { executable, version, given: now, env: givenOver(env, host, now) };
     return await Promise.resolve(runs);
   };
 }

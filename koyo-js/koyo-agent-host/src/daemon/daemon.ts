@@ -6,7 +6,7 @@ import { handlers } from "../host";
 import { log, logTo } from "../log";
 import { Moves } from "../move/moves";
 import type { Places } from "../place/place";
-import { HOST_VERSION } from "../protocol/wire";
+import { eventLine, HOST_VERSION } from "../protocol/wire";
 import type { Provider } from "../providers/provider";
 import { stampOf } from "../providers/shared/files";
 import { serve } from "../server/server";
@@ -14,6 +14,7 @@ import { Store } from "../store/store";
 import { Uploads } from "../threads/attachments";
 import { Threads } from "../threads/threads";
 import { claim, folder } from "./folder";
+import { followFile } from "./followed";
 
 /** How long the host waits with nothing to do before it exits. */
 const IDLE_MS = 10 * 60_000;
@@ -120,6 +121,9 @@ export async function run(options: Options): Promise<Served> {
     },
     onHost: options.onHost,
   });
+  const unfollowGiven = followFile(dir.given, () => {
+    threads.tell(eventLine("providers.changed", {}));
+  });
   const server = serve(dir.socket, answers);
   reports.recover(answers);
   const onSignal = (signal: NodeJS.Signals): void => {
@@ -143,6 +147,7 @@ export async function run(options: Options): Promise<Served> {
   await stopped.promise;
   clearInterval(idle);
   clearInterval(following);
+  unfollowGiven();
   process.off("SIGTERM", onSignal);
   process.off("SIGINT", onSignal);
   server.stop();

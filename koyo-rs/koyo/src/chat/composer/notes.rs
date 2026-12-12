@@ -129,6 +129,7 @@ impl ChatComposer {
         let again = glass("chat-provider-check-again", p.text, cx)
             .small()
             .label("Check again")
+            .debug_selector(|| "chat-provider-check-again".to_owned())
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.chats
                     .update(cx, |chats, cx| chats.ask_for_provider(true, cx));

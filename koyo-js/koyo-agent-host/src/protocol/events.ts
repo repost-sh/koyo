@@ -28,6 +28,13 @@ export const events = {
   /** Text a streaming item grew by, in order after the step that made the item. */
   "item.appended": z.object({ threadId: ThreadId, itemId: ItemId, text: z.string() }),
   "host.notice": z.object({ level: NoticeLevel, message: z.string() }),
+  /**
+   * How the providers stand may be other than the host last said (`providers.status`), to clients
+   * that watch threads: what its processes are given of the pool's account in use became another,
+   * as the gateway's process keeps it on this device (`Folder.given`), so Claude Code runs as
+   * another account from now on, or as none. A client that shows how they stand asks again.
+   */
+  "providers.changed": z.object({}),
   /** What a chat's response said of the account's limits, to clients that watch threads. */
   "account.limits": AccountLimits,
   /**

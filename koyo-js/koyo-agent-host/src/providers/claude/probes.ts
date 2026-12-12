@@ -2,19 +2,9 @@ import type { SDKControlInitializeResponse, SlashCommand } from "@anthropic-ai/c
 
 import type { Places } from "../../place/place";
 import type { Command } from "../../protocol/methods";
-import type { Given } from "../shared/given";
 import type { Harness } from "../shared/harnesses";
 import { commands, probe } from "./catalog";
 import type { Start } from "./session";
-
-/** Where `claude` is and what it's started with now. */
-export interface Found extends Harness {
-  /**
-   * What the gateway gives, which the CLI's answers about its account follow, read before the
-   * environment: a switch between the two reads is told at the next turn, never missed.
-   */
-  readonly given: Given;
-}
 
 /**
  * What Claude Code said of itself: its initialize answer, the last it gave wherever it ran, and
@@ -27,7 +17,11 @@ export class ClaudeProbes {
   readonly #places: Places;
   /** The CLI's initialize answers, by executable, version and what it signs in with. */
   readonly #inits = new Map<string, Promise<SDKControlInitializeResponse>>();
-  /** The probes running, by the folder each runs in, which another probe there shares. */
+  /**
+   * The probes running, by the folder each runs in and all that decides its answer (`key`),
+   * which another probe of the same there shares: one of a CLI given another account runs
+   * beside it, and never takes its answer.
+   */
   readonly #running = new Map<string, Promise<SDKControlInitializeResponse>>();
   /** The slash commands of each folder Claude ran in. */
   readonly #commands = new Map<string, Command[]>();
@@ -52,7 +46,7 @@ export class ClaudeProbes {
    * probe's in the host's own folder, never a chat's. A probe that fails there, where it always
    * can, says the CLI doesn't answer now, and what it last gave goes.
    */
-  async init(found: Found, refresh: boolean): Promise<SDKControlInitializeResponse> {
+  async init(found: Harness, refresh: boolean): Promise<SDKControlInitializeResponse> {
     const known = refresh ? undefined : this.#inits.get(key(found));
     if (known !== undefined) {
       return await known;
@@ -66,8 +60,9 @@ export class ClaudeProbes {
   }
 
   /** Probes the CLI in `cwd`, which tells that folder's slash commands, and the CLI's answer. */
-  async probe(found: Found, cwd: string): Promise<SDKControlInitializeResponse> {
-    const running = this.#running.get(cwd);
+  async probe(found: Harness, cwd: string): Promise<SDKControlInitializeResponse> {
+    const of = JSON.stringify([cwd, key(found)]);
+    const running = this.#running.get(of);
     if (running !== undefined) {
       return await running;
     }
@@ -77,14 +72,14 @@ export class ClaudeProbes {
       env: place.environment(found.env),
       cwd,
     });
-    this.#running.set(cwd, probing);
+    this.#running.set(of, probing);
     try {
       const init = await probing;
       this.#inits.set(key(found), probing);
       this.#commands.set(cwd, commands(init.commands));
       return init;
     } finally {
-      this.#running.delete(cwd);
+      this.#running.delete(of);
     }
   }
 }
@@ -93,7 +88,7 @@ export class ClaudeProbes {
  * What a CLI's initialize answer is kept by: all that decides it, the account it tells included,
  * which the gateway says.
  */
-function key(found: Found): string {
+function key(found: Harness): string {
   const { vars, account } = found.given;
   return JSON.stringify([found.executable, found.version, vars, account]);
 }

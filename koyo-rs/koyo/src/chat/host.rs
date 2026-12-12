@@ -17,7 +17,7 @@ use koyo_agent::protocol::cli::SetupParams;
 use koyo_agent::protocol::methods::{ClientKind, CliSetup, HelloParams, Preferences};
 use koyo_host::daemons::{AgentHost, Daemon};
 
-use super::{Chats, Connection};
+use super::{Chats, Connection, catalog};
 use crate::blocking::Blocking;
 use crate::hosts::{Host, Hosts};
 use crate::place::HostId;
@@ -79,6 +79,7 @@ impl Chats {
             catalogs: HashMap::new(),
             waiting: HashSet::new(),
             providers: cx.new(|_| Vec::new()),
+            asking_providers: catalog::ProvidersAsk::default(),
             connection,
             settling: HashMap::new(),
             connecting: None,

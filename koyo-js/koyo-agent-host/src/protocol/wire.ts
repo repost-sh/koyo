@@ -19,7 +19,7 @@ export const HOST_VERSION: number = hostVersion;
  * client and a host work together when theirs match. A client of another number may only shut
  * the host down. `koyo-rs/koyo-agent/src/protocol/wire.rs` has the same number.
  */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 
 /** What the host reads of the Rust workspace's manifest. */
 const Manifest = z.object({

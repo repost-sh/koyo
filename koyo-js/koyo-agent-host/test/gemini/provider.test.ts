@@ -153,7 +153,7 @@ describe("GeminiCliProvider", () => {
           packets.push(packet);
         },
       });
-    }, { harness: async (env) => await Promise.resolve({ executable, version: "0.9.1", env }) });
+    }, { harness: async (env) => await harnessAt(executable, "0.9.1")(env) });
 
     await provider.status(false);
     await provider.status(false);

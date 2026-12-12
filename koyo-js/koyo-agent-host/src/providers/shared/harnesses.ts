@@ -17,8 +17,13 @@ interface Found {
 /** A harness found, and the environment a process of it started now runs in. */
 export interface Harness extends Found {
   /**
+   * What a process started now is given of the account in use, read once: `env` is made of it,
+   * so what a harness says of its account is kept and told by the account it ran as.
+   */
+  readonly given: Given;
+  /**
    * The login environment, with what a process started now is given over it: of Koyo's copies on
-   * a host, and of the account in use.
+   * a host, and of the account in use, `given`.
    */
   readonly env: Env;
 }
@@ -95,9 +100,11 @@ export class Harnesses {
    */
   async find(id: HarnessId, login: Env): Promise<Harness | undefined> {
     const found = await this.#found(id, login);
-    return found === undefined
-      ? undefined
-      : { ...found, env: givenOver(login, this.#host, this.#given()) };
+    if (found === undefined) {
+      return undefined;
+    }
+    const given = this.#given();
+    return { ...found, given, env: givenOver(login, this.#host, given) };
   }
 
   async #found(id: HarnessId, login: Env): Promise<Found | undefined> {

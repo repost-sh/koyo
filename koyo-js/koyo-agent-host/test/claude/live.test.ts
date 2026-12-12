@@ -23,7 +23,7 @@ const LOGIN = {
   harness: async (env: Env) => {
     const executable = Bun.which("claude");
     return await Promise.resolve(
-      executable === null ? undefined : { executable, version: null, env },
+      executable === null ? undefined : { executable, version: null, given: NOTHING, env },
     );
   },
 };

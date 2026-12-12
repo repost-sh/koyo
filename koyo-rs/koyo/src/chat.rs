@@ -141,6 +141,8 @@ pub struct Chats {
     waiting: HashSet<PathBuf>,
     /// The latest status reported by the host for every registered provider.
     providers: Entity<Vec<ProviderStatus>>,
+    /// How asking the host for it goes.
+    asking_providers: catalog::ProvidersAsk,
     connection: Connection,
     /// The requests of this client that change which chats have tabs, by their marks, until
     /// each settles (`settle.rs`).
@@ -429,6 +431,7 @@ impl Chats {
                     cx.emit(ChatsEvent::Removed(removed.thread_id));
                 }
                 Event::HostNotice(notice) => log::info!("the agent host: {}", notice.message),
+                Event::ProvidersChanged(_) => self.ask_for_provider(false, cx),
                 Event::AccountLimits(limits) => {
                     crate::accounts::limits_heard(&limits, self.on == HostId::This, cx);
                 }

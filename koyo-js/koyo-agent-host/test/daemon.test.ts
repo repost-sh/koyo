@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, jest, test } from "bun:test";
@@ -9,7 +9,7 @@ import { FakeProvider } from "../src/providers/fake";
 import { Store } from "../src/store/store";
 import { prompt } from "./support/actor";
 import { ignore } from "./support/handlers";
-import { createdThread, LineClient } from "./support/line-client";
+import { createdThread, LineClient, type Received } from "./support/line-client";
 import { PLACES } from "./support/places";
 import { CREATE } from "./support/records";
 import { removeScratch, scratch } from "./support/scratch";
@@ -34,13 +34,12 @@ async function bare(root: string, service: boolean): ReturnType<typeof run> {
   });
 }
 
-/** A host serving a scratch folder, once it said it's ready. */
-async function started(provider = new FakeProvider()): Promise<{
+/** A host serving `root`, a scratch folder unless given, once it said it's ready. */
+async function started(provider = new FakeProvider(), root = scratch()): Promise<{
   root: string;
   outcome: Promise<unknown>;
   client: LineClient;
 }> {
-  const root = scratch();
   const ready = Promise.withResolvers<undefined>();
   const outcome = run({
     root,
@@ -133,6 +132,54 @@ test("sweeps what no message names before it serves, and nothing a client sends 
     expect(sent).toMatchObject({ line: { id: 1, result: { attachment: end } } });
     expect(readdirSync(attachments)).toHaveLength(1);
   });
+
+/**
+ * How long after a host starts its gateway first keeps a file there, at the least: on macOS
+ * Bun's watch tells nothing of a folder's first moments (`followFile`), in which no client has
+ * asked the host anything.
+ */
+const FIRST_KEPT_MS = 250;
+
+/**
+ * How long after the gateway last kept a file a device leaves the pool, at the least: Bun's watch
+ * on Linux leaves out word of a file like the word before it in the same millisecond
+ * (`followFile`), and the gateway never removes a file as it keeps it.
+ */
+const LEAVING_MS = 20;
+
+test("tells the clients that watch threads each time what its processes are given of the "
+  + "account in use becomes another, in the gateway's folder, there or not as it starts",
+async () => {
+  const root = join(scratch(), "agents");
+  const { outcome, client } = await started(new FakeProvider(), root);
+  client.request(1, "threads.watch", {});
+  expect(await client.next()).toMatchObject({ line: { id: 1, result: [] } });
+  const { given } = folder(root);
+  /** The gateway keeps `account` as the one in use, or none, through a new file and a rename. */
+  const give = (account: string | null): void => {
+    const vars = account === null ? {} : { CLAUDE_CODE_OAUTH_TOKEN: `token of ${account}` };
+    writeFileSync(`${given}.new`, JSON.stringify({ vars, account }));
+    renameSync(`${given}.new`, given);
+  };
+  const changed: Received = {
+    kind: "line",
+    line: { event: "providers.changed", params: {} },
+  };
+
+  await Bun.sleep(FIRST_KEPT_MS);
+  give("ana@example.com");
+  expect(await client.next()).toStrictEqual(changed);
+  give("bo@example.com");
+  expect(await client.next()).toStrictEqual(changed);
+  give(null);
+  expect(await client.next()).toStrictEqual(changed);
+  await Bun.sleep(LEAVING_MS);
+  rmSync(given);
+  expect(await client.next()).toStrictEqual(changed);
+  client.request(2, "shutdown", {});
+  expect(await client.next()).toMatchObject({ line: { id: 2, result: {} } });
+  await outcome;
+});
 
 /** Eleven minutes, a minute past the time a host with nothing to do gives itself. */
 const ELEVEN_MINUTES_MS = 11 * 60_000;
