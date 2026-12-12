@@ -10,7 +10,7 @@ use koyo_app_control::ControlError;
 
 use crate::browser::control::Actor;
 use crate::control::activity::ActivityKind;
-use crate::control::exec::{main_shell, window_closed};
+use crate::control::seen::{main_shell, window_closed};
 use crate::control::{Caller, CallerKey, Control, confirm};
 use crate::devices::{self, Chosen};
 

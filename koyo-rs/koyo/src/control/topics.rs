@@ -11,6 +11,7 @@ use std::time::Duration;
 use gpui_kit::{App, AsyncApp, Subscription};
 use koyo_app_control::{ControlError, Scope, Topic};
 
+use super::seen::Seen;
 use super::{Answer, Caller, Control, exec, gate};
 use crate::settings;
 
@@ -66,7 +67,7 @@ pub(crate) fn subscribe(
     }
     for &topic in topics {
         if !Control::get(cx).hub.seen.contains_key(&topic) {
-            let read = fingerprint(topic, cx);
+            let read = fingerprint(topic, &mut Seen::new(caller, cx));
             Control::get_mut(cx).hub.seen.insert(topic, read);
         }
     }
@@ -142,7 +143,13 @@ fn flush(cx: &mut App) {
     hub.flushing = false;
     let dirty = std::mem::take(&mut hub.dirty);
     for topic in dirty {
-        let read = fingerprint(topic, cx);
+        let follower = (Control::get(cx).hub.followers.iter())
+            .find(|follower| follower.topics.contains(&topic))
+            .map(|follower| follower.caller.clone());
+        let Some(follower) = follower else {
+            continue;
+        };
+        let read = fingerprint(topic, &mut Seen::new(&follower, cx));
         let hub = &mut Control::get_mut(cx).hub;
         if hub.seen.get(&topic) == Some(&read) {
             continue;
@@ -154,8 +161,10 @@ fn flush(cx: &mut App) {
     forget_unfollowed(&mut Control::get_mut(cx).hub);
 }
 
-/// What `topic`'s reads answer now, hashed.
-fn fingerprint(topic: Topic, cx: &mut App) -> u64 {
+/// What `topic`'s reads answer now, as `seen` sees them, hashed. Every follower sees the whole
+/// window, so one follower's read is every follower's.
+fn fingerprint(topic: Topic, seen: &mut Seen) -> u64 {
+    let cx = seen.mac().app();
     let read = match topic {
         Topic::App => vec![exec::status_value(cx)],
         Topic::Workspace => vec![exec::projects_value(cx), exec::tabs_value(cx)],

@@ -9,6 +9,7 @@ use serde_json::Value;
 use super::activity::{ActivityKind, Decision};
 use super::exec::{self, Exec};
 use super::receipts::Lookup;
+use super::seen::Seen;
 use super::{Answer, Caller, Control, confirm, gate};
 
 /// A call on its way through.
@@ -51,7 +52,7 @@ pub(crate) fn call(pending: Pending, cx: &mut App) {
 /// Asks the person to confirm the call, then runs it if they do and the caller may still
 /// make it.
 fn confirm_then_run(pending: Pending, receipt: Option<String>, cx: &mut App) {
-    let questioning = exec::question(&pending.caller, &pending.command, cx);
+    let questioning = exec::question(&mut Seen::new(&pending.caller, cx), &pending.command);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let question = match questioning.await {
             Ok(question) => question,
@@ -94,7 +95,7 @@ fn confirm_then_run(pending: Pending, receipt: Option<String>, cx: &mut App) {
 
 /// Runs the call's executor.
 fn run(pending: Pending, receipt: Option<String>, cx: &mut App) {
-    match exec::run(&pending.caller, pending.command.clone(), cx) {
+    match exec::run(&mut Seen::new(&pending.caller, cx), pending.command.clone()) {
         Exec::Ready(result) => finish(pending, receipt, result, cx),
         Exec::Later(running) => cx
             .spawn(async move |cx: &mut AsyncApp| {

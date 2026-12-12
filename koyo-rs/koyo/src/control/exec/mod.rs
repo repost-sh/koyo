@@ -22,15 +22,14 @@ mod settings;
 mod tab;
 mod worktree;
 
-use gpui_kit::base::Root;
-use gpui_kit::{AnyWindowHandle, App, Context, Entity, Task, Window};
+use gpui_kit::Task;
 use koyo_app_control::{Command, ControlError};
 use serde::Serialize;
 use serde_json::Value;
 
 use super::Caller;
 use super::confirm::Question;
-use crate::shell::Shell;
+use super::seen::Seen;
 
 pub(crate) use app::status_value;
 #[cfg(test)]
@@ -56,118 +55,120 @@ impl From<Result<Exec, ControlError>> for Exec {
     }
 }
 
-/// Carries out `command` for `caller`.
-pub(crate) fn run(caller: &Caller, command: Command, cx: &mut App) -> Exec {
+/// Carries out `command` for the caller `seen` sees for, each executor lent the app by its
+/// `Mac`.
+pub(crate) fn run(seen: &mut Seen, command: Command) -> Exec {
     use Command as C;
     match command {
-        C::AppStatus(_) => Exec::Ready(status_value(cx)),
-        C::AppFocus(_) => app::focus(cx),
-        C::LayoutSet(input) => Exec::Ready(app::layout_set(&input, cx)),
-        C::SettingsOpen(input) => Exec::Ready(app::settings_open(input.page, cx)),
-        C::SettingsClose(_) => Exec::Ready(app::settings_close(cx)),
-        C::ProjectList(_) => Exec::Ready(project::list(cx)),
-        C::ProjectAdd(input) => project::add(caller, &input, cx).into(),
-        C::ProjectSelect(input) => Exec::Ready(project::select(&input.project, cx)),
-        C::ProjectRemove(input) => project::remove(&input.project, cx).into(),
-        C::ProjectMove(input) => Exec::Ready(project::move_to(&input, cx)),
+        C::AppStatus(_) => Exec::Ready(status_value(seen.mac().app())),
+        C::AppFocus(_) => app::focus(seen.mac().app()),
+        C::LayoutSet(input) => Exec::Ready(app::layout_set(&input, seen.mac().app())),
+        C::SettingsOpen(input) => Exec::Ready(app::settings_open(input.page, seen.mac().app())),
+        C::SettingsClose(_) => Exec::Ready(app::settings_close(seen.mac().app())),
+        C::ProjectList(_) => Exec::Ready(project::list(seen.mac().app())),
+        C::ProjectAdd(input) => project::add(seen.caller(), &input, seen.mac().app()).into(),
+        C::ProjectSelect(input) => Exec::Ready(project::select(&input.project, seen.mac().app())),
+        C::ProjectRemove(input) => project::remove(&input.project, seen.mac().app()).into(),
+        C::ProjectMove(input) => Exec::Ready(project::move_to(&input, seen.mac().app())),
         C::WorktreeBranches(input) => {
-            worktree::branches(caller, input.project.as_deref(), cx).into()
+            worktree::branches(seen.caller(), input.project.as_deref(), seen.mac().app()).into()
         }
-        C::WorktreeCreate(input) => worktree::create(caller, input, cx).into(),
-        C::WorktreeSelect(input) => Exec::Ready(worktree::select(caller, &input, cx)),
-        C::WorktreeDelete(input) => worktree::delete(caller, &input, cx).into(),
-        C::TabList(input) => Exec::Ready(tab::list(caller, &input, cx)),
-        C::TabOpen(input) => tab::open(caller, &input, cx).into(),
-        C::TabSelect(input) => Exec::Ready(tab::select(caller, &input, cx)),
-        C::TabMove(input) => Exec::Ready(tab::move_to(&input, cx)),
-        C::TabClose(input) => Exec::Ready(tab::close(&input, true, cx)),
-        C::TabReopen(_) => Exec::Ready(tab::reopen(cx)),
-        C::PaneSplit(input) => pane::split(caller, &input, cx).into(),
-        C::PaneFocus(input) => Exec::Ready(pane::focus(input.pane, cx)),
-        C::PaneResize(input) => Exec::Ready(pane::resize(&input, cx)),
-        C::PaneDetach(input) => Exec::Ready(pane::detach(input.pane, cx)),
-        C::PaneClose(input) => Exec::Ready(tab::close(&input, false, cx)),
-        C::FileOpen(input) => file::open(caller, &input, cx),
-        C::FileSave(input) => file::save(&input, cx).into(),
-        C::ChangesOpen(input) => Exec::Ready(file::changes_open(caller, &input, cx)),
-        C::ChatList(input) => chat::list(caller, &input, cx).into(),
-        C::ChatChoices(input) => chat::choices(caller, &input, cx).into(),
-        C::ChatRead(input) => chat::read(&input, cx).into(),
-        C::ChatOpen(input) => Exec::Ready(chat::open(&input, cx)),
-        C::ChatCreate(input) => chat::create(caller, input, cx).into(),
-        C::ChatSend(input) => chat::send(input, cx).into(),
-        C::ChatSet(input) => chat::set(caller, input, cx).into(),
-        C::ChatStop(input) => Exec::Ready(chat::stop(&input, cx)),
-        C::SettingsGet(_) => Exec::Ready(settings::get(cx)),
-        C::SettingsSet(input) => settings::set(input, cx).into(),
-        C::ActivityList(input) => Exec::Ready(activity::list(caller, &input, cx)),
-        C::ClaudeAccountsList(_) => Exec::Ready(accounts::list(cx)),
-        C::GoogleAccountsList(_) => Exec::Ready(accounts::list_google(cx)),
-        C::BrowserList(_) => Exec::Ready(browser::list(caller, cx)),
-        C::BrowserClaim(input) => browser::claim(caller, &input, cx).into(),
-        C::BrowserRelease(input) => Exec::Ready(browser::release(caller, input.pane, cx)),
-        C::BrowserDuplicate(input) => browser::duplicate(caller, &input, cx).into(),
-        C::BrowserNavigate(input) => browser::navigate(caller, &input, cx).into(),
-        C::BrowserGo(input) => browser::go(caller, &input, cx).into(),
-        C::BrowserWait(input) => browser::wait(caller, &input, cx).into(),
-        C::BrowserRead(input) => browser::read(caller, &input, cx).into(),
-        C::BrowserSnapshot(input) => browser::snapshot(caller, &input, cx).into(),
-        C::BrowserScreenshot(input) => browser::screenshot(caller, &input, cx).into(),
-        C::BrowserEval(input) => browser::eval(caller, input, cx).into(),
-        C::BrowserClick(input) => browser::click(caller, input, cx).into(),
-        C::BrowserType(input) => browser::type_text(caller, input, cx).into(),
-        C::BrowserPressKey(input) => browser::press_key(caller, &input, cx).into(),
-        C::BrowserScroll(input) => browser::scroll(caller, input, cx).into(),
-        C::BrowserViewport(input) => browser::viewport(caller, &input, cx).into(),
-        C::BrowserDialog(input) => browser::dialog(caller, &input, cx).into(),
-        C::BrowserConsole(input) => browser::console(caller, &input, cx).into(),
-        C::BrowserNetwork(input) => browser::network(caller, &input, cx).into(),
-        C::BrowserUpload(input) => browser::upload(caller, input, cx).into(),
-        C::DesktopOpen(input) => desktop::open(caller, input, cx),
-        C::DesktopWindows(_) => desktop::windows(cx),
-        C::DesktopScreenshot(input) => desktop::screenshot(&input, cx).into(),
-        C::DesktopSnapshot(input) => desktop::snapshot(&input, cx),
-        C::DesktopClick(input) => desktop::click(caller, &input, cx).into(),
-        C::DesktopMove(input) => desktop::move_to(caller, &input, cx).into(),
-        C::DesktopDrag(input) => desktop::drag(caller, &input, cx).into(),
-        C::DesktopScroll(input) => desktop::scroll(caller, &input, cx).into(),
-        C::DesktopType(input) => desktop::type_text(caller, &input, cx).into(),
-        C::DesktopKey(input) => desktop::key(caller, input, cx),
-        C::DesktopFocus(input) => desktop::focus(caller, &input, cx),
-        C::DesktopTakeFocus(input) => desktop::take_focus(caller, input, cx),
-        C::DesktopReturnFocus(_) => desktop::return_focus(cx),
-        C::DesktopWait(input) => desktop::wait(&input, cx),
-        C::DesktopClose(input) => desktop::close(caller, &input, cx).into(),
-        C::DeviceList(_) => device::list(cx).into(),
-        C::DeviceOpen(input) => device::open(caller, input, cx).into(),
-        C::DeviceClose(input) => device::close(caller, &input, cx).into(),
-        C::DeviceScreenshot(input) => device::screenshot(caller, &input, cx).into(),
-        C::DeviceSnapshot(input) => device::snapshot(caller, &input, cx).into(),
-        C::DeviceWait(input) => device::wait(caller, &input, cx).into(),
-        C::DeviceTap(input) => device::tap(caller, &input, cx).into(),
-        C::DeviceSwipe(input) => device::swipe(caller, &input, cx).into(),
-        C::DeviceScroll(input) => device::scroll(caller, &input, cx).into(),
-        C::DevicePinch(input) => device::pinch(caller, &input, cx).into(),
-        C::DeviceType(input) => device::type_text(caller, &input, cx).into(),
-        C::DeviceKey(input) => device::key(caller, &input, cx).into(),
-        C::DeviceButton(input) => device::button(caller, &input, cx).into(),
-        C::DeviceRotate(input) => device::rotate(caller, &input, cx).into(),
-        C::DeviceApps(input) => device::apps(caller, &input, cx).into(),
-        C::DeviceInstall(input) => device::install(caller, &input, cx).into(),
-        C::DeviceLaunch(input) => device::launch(caller, &input, cx).into(),
-        C::DeviceTerminate(input) => device::terminate(caller, &input, cx).into(),
-        C::DeviceOpenUrl(input) => device::open_url(caller, &input, cx).into(),
+        C::WorktreeCreate(input) => worktree::create(seen.caller(), input, seen.mac().app()).into(),
+        C::WorktreeSelect(input) => Exec::Ready(worktree::select(seen.caller(), &input, seen.mac().app())),
+        C::WorktreeDelete(input) => worktree::delete(seen.caller(), &input, seen.mac().app()).into(),
+        C::TabList(input) => Exec::Ready(tab::list(seen.caller(), &input, seen.mac().app())),
+        C::TabOpen(input) => tab::open(seen.caller(), &input, seen.mac().app()).into(),
+        C::TabSelect(input) => Exec::Ready(tab::select(seen.caller(), &input, seen.mac().app())),
+        C::TabMove(input) => Exec::Ready(tab::move_to(&input, seen.mac().app())),
+        C::TabClose(input) => Exec::Ready(tab::close(&input, true, seen.mac().app())),
+        C::TabReopen(_) => Exec::Ready(tab::reopen(seen.mac().app())),
+        C::PaneSplit(input) => pane::split(seen.caller(), &input, seen.mac().app()).into(),
+        C::PaneFocus(input) => Exec::Ready(pane::focus(input.pane, seen.mac().app())),
+        C::PaneResize(input) => Exec::Ready(pane::resize(&input, seen.mac().app())),
+        C::PaneDetach(input) => Exec::Ready(pane::detach(input.pane, seen.mac().app())),
+        C::PaneClose(input) => Exec::Ready(tab::close(&input, false, seen.mac().app())),
+        C::FileOpen(input) => file::open(seen.caller(), &input, seen.mac().app()),
+        C::FileSave(input) => file::save(&input, seen.mac().app()).into(),
+        C::ChangesOpen(input) => Exec::Ready(file::changes_open(seen.caller(), &input, seen.mac().app())),
+        C::ChatList(input) => chat::list(seen.caller(), &input, seen.mac().app()).into(),
+        C::ChatChoices(input) => chat::choices(seen.caller(), &input, seen.mac().app()).into(),
+        C::ChatRead(input) => chat::read(&input, seen.mac().app()).into(),
+        C::ChatOpen(input) => Exec::Ready(chat::open(&input, seen.mac().app())),
+        C::ChatCreate(input) => chat::create(seen.caller(), input, seen.mac().app()).into(),
+        C::ChatSend(input) => chat::send(input, seen.mac().app()).into(),
+        C::ChatSet(input) => chat::set(seen.caller(), input, seen.mac().app()).into(),
+        C::ChatStop(input) => Exec::Ready(chat::stop(&input, seen.mac().app())),
+        C::SettingsGet(_) => Exec::Ready(settings::get(seen.mac().app())),
+        C::SettingsSet(input) => settings::set(input, seen.mac()).into(),
+        C::ActivityList(input) => Exec::Ready(activity::list(seen.caller(), &input, seen.mac().app())),
+        C::ClaudeAccountsList(_) => Exec::Ready(accounts::list(seen.mac().app())),
+        C::GoogleAccountsList(_) => Exec::Ready(accounts::list_google(seen.mac().app())),
+        C::BrowserList(_) => Exec::Ready(browser::list(seen.caller(), seen.mac().app())),
+        C::BrowserClaim(input) => browser::claim(seen.caller(), &input, seen.mac().app()).into(),
+        C::BrowserRelease(input) => Exec::Ready(browser::release(seen.caller(), input.pane, seen.mac().app())),
+        C::BrowserDuplicate(input) => browser::duplicate(seen.caller(), &input, seen.mac().app()).into(),
+        C::BrowserNavigate(input) => browser::navigate(seen.caller(), &input, seen.mac().app()).into(),
+        C::BrowserGo(input) => browser::go(seen.caller(), &input, seen.mac().app()).into(),
+        C::BrowserWait(input) => browser::wait(seen.caller(), &input, seen.mac().app()).into(),
+        C::BrowserRead(input) => browser::read(seen.caller(), &input, seen.mac().app()).into(),
+        C::BrowserSnapshot(input) => browser::snapshot(seen.caller(), &input, seen.mac().app()).into(),
+        C::BrowserScreenshot(input) => browser::screenshot(seen.caller(), &input, seen.mac().app()).into(),
+        C::BrowserEval(input) => browser::eval(seen.caller(), input, seen.mac().app()).into(),
+        C::BrowserClick(input) => browser::click(seen.caller(), input, seen.mac().app()).into(),
+        C::BrowserType(input) => browser::type_text(seen.caller(), input, seen.mac().app()).into(),
+        C::BrowserPressKey(input) => browser::press_key(seen.caller(), &input, seen.mac().app()).into(),
+        C::BrowserScroll(input) => browser::scroll(seen.caller(), input, seen.mac().app()).into(),
+        C::BrowserViewport(input) => browser::viewport(seen.caller(), &input, seen.mac().app()).into(),
+        C::BrowserDialog(input) => browser::dialog(seen.caller(), &input, seen.mac().app()).into(),
+        C::BrowserConsole(input) => browser::console(seen.caller(), &input, seen.mac().app()).into(),
+        C::BrowserNetwork(input) => browser::network(seen.caller(), &input, seen.mac().app()).into(),
+        C::BrowserUpload(input) => browser::upload(seen.caller(), input, seen.mac()).into(),
+        C::DesktopOpen(input) => desktop::open(seen.caller(), input, seen.mac().app()),
+        C::DesktopWindows(_) => desktop::windows(seen.mac().app()),
+        C::DesktopScreenshot(input) => desktop::screenshot(&input, seen.mac().app()).into(),
+        C::DesktopSnapshot(input) => desktop::snapshot(&input, seen.mac().app()),
+        C::DesktopClick(input) => desktop::click(seen.caller(), &input, seen.mac().app()).into(),
+        C::DesktopMove(input) => desktop::move_to(seen.caller(), &input, seen.mac().app()).into(),
+        C::DesktopDrag(input) => desktop::drag(seen.caller(), &input, seen.mac().app()).into(),
+        C::DesktopScroll(input) => desktop::scroll(seen.caller(), &input, seen.mac().app()).into(),
+        C::DesktopType(input) => desktop::type_text(seen.caller(), &input, seen.mac().app()).into(),
+        C::DesktopKey(input) => desktop::key(seen.caller(), input, seen.mac().app()),
+        C::DesktopFocus(input) => desktop::focus(seen.caller(), &input, seen.mac().app()),
+        C::DesktopTakeFocus(input) => desktop::take_focus(seen.caller(), input, seen.mac().app()),
+        C::DesktopReturnFocus(_) => desktop::return_focus(seen.mac().app()),
+        C::DesktopWait(input) => desktop::wait(&input, seen.mac().app()),
+        C::DesktopClose(input) => desktop::close(seen.caller(), &input, seen.mac().app()).into(),
+        C::DeviceList(_) => device::list(seen.mac()).into(),
+        C::DeviceOpen(input) => device::open(seen.caller(), input, seen.mac()).into(),
+        C::DeviceClose(input) => device::close(seen.caller(), &input, seen.mac().app()).into(),
+        C::DeviceScreenshot(input) => device::screenshot(seen.caller(), &input, seen.mac().app()).into(),
+        C::DeviceSnapshot(input) => device::snapshot(seen.caller(), &input, seen.mac().app()).into(),
+        C::DeviceWait(input) => device::wait(seen.caller(), &input, seen.mac().app()).into(),
+        C::DeviceTap(input) => device::tap(seen.caller(), &input, seen.mac().app()).into(),
+        C::DeviceSwipe(input) => device::swipe(seen.caller(), &input, seen.mac().app()).into(),
+        C::DeviceScroll(input) => device::scroll(seen.caller(), &input, seen.mac().app()).into(),
+        C::DevicePinch(input) => device::pinch(seen.caller(), &input, seen.mac().app()).into(),
+        C::DeviceType(input) => device::type_text(seen.caller(), &input, seen.mac().app()).into(),
+        C::DeviceKey(input) => device::key(seen.caller(), &input, seen.mac().app()).into(),
+        C::DeviceButton(input) => device::button(seen.caller(), &input, seen.mac().app()).into(),
+        C::DeviceRotate(input) => device::rotate(seen.caller(), &input, seen.mac().app()).into(),
+        C::DeviceApps(input) => device::apps(seen.caller(), &input, seen.mac().app()).into(),
+        C::DeviceInstall(input) => device::install(seen.caller(), &input, seen.mac().app()).into(),
+        C::DeviceLaunch(input) => device::launch(seen.caller(), &input, seen.mac().app()).into(),
+        C::DeviceTerminate(input) => device::terminate(seen.caller(), &input, seen.mac().app()).into(),
+        C::DeviceOpenUrl(input) => device::open_url(seen.caller(), &input, seen.mac().app()).into(),
     }
 }
 
 /// The question the person is asked before `command` is carried out, naming exactly what it
 /// would do; or why it can't be.
 pub(crate) fn question(
-    caller: &Caller,
+    seen: &mut Seen,
     command: &Command,
-    cx: &mut App,
 ) -> Task<Result<Question, ControlError>> {
+    let caller = seen.caller();
     let who = caller.label();
+    let cx = seen.mac().app();
     match command {
         Command::WorktreeDelete(input) => worktree::question(&who, caller, input, cx),
         Command::TabClose(input) => Task::ready(tab::close_question(&who, input, true, cx)),
@@ -177,47 +178,6 @@ pub(crate) fn question(
             other.name()
         )))),
     }
-}
-
-/// The window showing the shell, and the shell, while the window is open.
-pub(crate) fn main_shell(cx: &App) -> Option<(AnyWindowHandle, Entity<Shell>)> {
-    cx.windows().into_iter().find_map(|window| {
-        let shell = window
-            .read::<Root, _, _>(cx, |root, cx| root.read(cx).view().clone())
-            .ok()
-            .and_then(|view| view.downcast::<Shell>().ok())
-            .or_else(|| window.read::<Shell, _, _>(cx, |shell, _| shell).ok())?;
-        Some((window, shell))
-    })
-}
-
-/// Why an operation on the window can't be carried out while it's closed.
-pub(crate) fn window_closed() -> ControlError {
-    ControlError::not_found("Koyo's window is closed. Call app_focus to open it, then try again.")
-}
-
-/// Runs `change` on the shell in its window.
-pub(crate) fn update_shell<R>(
-    cx: &mut App,
-    change: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) -> R,
-) -> Result<R, ControlError> {
-    let (window, shell) = main_shell(cx).ok_or_else(window_closed)?;
-    window
-        .update(cx, |_, window, cx| {
-            shell.update(cx, |shell, cx| change(shell, window, cx))
-        })
-        .map_err(|error| {
-            ControlError::internal(format!("Koyo's window couldn't be reached: {error}"))
-        })
-}
-
-/// Runs `change` on the shell in its window, which answers the operation's output or why it
-/// failed.
-pub(crate) fn try_update_shell<R>(
-    cx: &mut App,
-    change: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) -> Result<R, ControlError>,
-) -> Result<R, ControlError> {
-    update_shell(cx, change)?
 }
 
 /// `value` as JSON.

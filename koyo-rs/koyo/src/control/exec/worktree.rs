@@ -18,9 +18,8 @@ use serde_json::Value;
 
 use super::super::confirm::Question;
 use super::super::{Caller, policy};
-use super::{
-    Exec, info, main_shell, output, select, try_update_shell, update_shell, window_closed,
-};
+use super::{Exec, info, output, select};
+use crate::control::seen::{main_shell, try_update_shell, update_shell, window_closed};
 use crate::place::{Seat, WorktreeId};
 use crate::shell::Shell;
 use crate::{delete_worktree, new_worktree};

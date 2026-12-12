@@ -26,9 +26,10 @@ pub(crate) use self::grants::{joined, left, prune, rescope};
 pub(super) use self::grants::still_open;
 pub(crate) use self::listing::list;
 pub(super) use self::listing::{Found, find};
-use super::super::{Caller, main_shell};
+use super::super::Caller;
 use crate::browser::BrowserView;
 use crate::browser::profiles::{self, By};
+use crate::control::seen::main_shell;
 use crate::model::Spot;
 
 /// What a call was let use a page on.

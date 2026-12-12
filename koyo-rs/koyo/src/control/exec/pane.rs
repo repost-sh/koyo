@@ -8,7 +8,8 @@ use koyo_app_control::ops::shared::Edge;
 use serde_json::Value;
 
 use super::super::{Caller, policy};
-use super::{Exec, info, open, output, select, try_update_shell};
+use super::{Exec, info, open, output, select};
+use crate::control::seen::try_update_shell;
 use crate::model::{self, SPLIT_MIN, Tab};
 
 impl From<Edge> for model::Edge {

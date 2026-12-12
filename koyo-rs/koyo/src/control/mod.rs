@@ -19,6 +19,7 @@ mod listener;
 mod pipeline;
 mod policy;
 mod receipts;
+mod seen;
 mod topics;
 
 #[cfg(test)]
@@ -37,7 +38,7 @@ use koyo_app_control::{CONFIRM_TIMEOUT, ControlError, Endpoint, Hello, Scope, To
 #[cfg(test)]
 pub(crate) use activity::{ActivityEntry, ActivityKind, Decision};
 pub(crate) use caller::{Caller, CallerKey};
-pub(crate) use exec::main_shell;
+pub(crate) use seen::main_shell;
 pub use http::state as http_state;
 #[cfg(test)]
 pub(crate) use in_process::InProcess;

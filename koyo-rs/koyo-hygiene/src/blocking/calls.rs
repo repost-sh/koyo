@@ -5,6 +5,13 @@ use super::names::Names;
 /// The functions of a crate's `blocking.rs` that lend a `Blocking` to the closure handed them.
 const MAKERS: [&str; 5] = ["spawn", "thread", "on_quit", "at_launch", "in_test"];
 
+/// The makers that lend one to work the app runs, which an executor takes from the `Mac` its
+/// caller's `Seen` lends it, and never calls itself.
+const MACS: [&str; 3] = ["spawn", "thread", "on_quit"];
+
+/// The app control's executors, which block only through the `Mac` they're lent.
+const EXECUTORS: &str = "koyo-rs/koyo/src/control/exec/";
+
 /// The types a probe's receiver may be when it asks the file system: a path, what holds one,
 /// and the file system's own entries.
 const PATH_LIKE: [&str; 8] = [
@@ -31,6 +38,8 @@ pub enum Standing {
     Launch,
     /// `Blocking::lent` outside the crate's `blocking.rs`, which no debt allows.
     Forged,
+    /// `blocking::spawn`, `thread` or `on_quit` in an executor, which no debt allows.
+    Executor,
 }
 
 /// Where a file sits in its crate, for the two calls only one file of a crate may make.
@@ -40,15 +49,20 @@ pub enum Place {
     Root,
     /// The crate's `blocking.rs`, which builds its makers on `Blocking::lent`.
     Lender,
+    /// An app control executor's file, under `koyo/src/control/exec/`, which blocks through its
+    /// `Mac` alone.
+    Executor,
     Other,
 }
 
 impl Place {
-    /// The place of the file that is the module `module`, `[]` for the crate root.
-    pub fn of(module: &[String]) -> Self {
+    /// The place of the file at `path` in the checkout that is the module `module`, `[]` for
+    /// the crate root.
+    pub fn of(path: &str, module: &[String]) -> Self {
         match module {
             [] => Self::Root,
             [only] if only == "blocking" => Self::Lender,
+            _ if path.starts_with(EXECUTORS) => Self::Executor,
             _ => Self::Other,
         }
     }
@@ -89,9 +103,9 @@ const METHODS: [(&str, Receiver, bool); 14] = [
 /// `std::os::unix::fs` or `std::os::unix::net`, or to `std::process::Command`, however the
 /// file's `use` items name it, and a `pub use` of one; a `Path` probe, a child's wait, or an
 /// executor's sync wait, called as a method or named by its path; `std::thread::park` and
-/// `park_timeout`; `blocking::at_launch` outside the crate root; and `Blocking::lent` outside
-/// the crate's `blocking.rs`. Each with whether the code around it may block, the file at
-/// `place` in its crate.
+/// `park_timeout`; `blocking::at_launch` outside the crate root; `Blocking::lent` outside the
+/// crate's `blocking.rs`; and `blocking::spawn`, `thread` or `on_quit` in an executor. Each
+/// with whether the code around it may block, the file at `place` in its crate.
 pub fn of(code: &Code<'_>, place: Place) -> Vec<Call> {
     let names = Names::of(&code.tokens);
     let lent = lent(code, &names);
@@ -135,6 +149,8 @@ pub fn of(code: &Code<'_>, place: Place) -> Vec<Call> {
             if place != Place::Lender {
                 found.push(call(token, path.join("::"), Standing::Forged));
             }
+        } else if place == Place::Executor && is_mac(&path) {
+            found.push(call(token, path.join("::"), Standing::Executor));
         } else if blocks(&path) {
             found.push(call(token, path.join("::"), standing(token)));
         }
@@ -195,6 +211,11 @@ fn is_launch(path: &[String]) -> bool {
             .as_slice(),
         [.., "blocking", "at_launch"]
     )
+}
+
+fn is_mac(path: &[String]) -> bool {
+    let words: Vec<&str> = path.iter().map(String::as_str).collect();
+    matches!(words.as_slice(), [.., "blocking", maker] if MACS.contains(maker))
 }
 
 fn is_lent(path: &[String]) -> bool {

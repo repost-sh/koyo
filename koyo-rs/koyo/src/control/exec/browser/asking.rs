@@ -14,14 +14,13 @@ use serde_json::Value;
 use super::super::super::activity::{ActivityKind, Decision};
 use super::super::super::confirm::{self, Question};
 use super::super::super::{Control, gate, policy};
-use super::super::{
-    Caller, Exec, beside, info, main_shell, open, output, try_update_shell, window_closed,
-};
+use super::super::{Caller, Exec, beside, info, open, output};
 use super::asker::{self, REASON, TITLE, clean};
 use super::page::{acted, refused};
 use super::pages::{self, Found, Persons};
 use crate::browser;
 use crate::browser::profiles::{self, By};
+use crate::control::seen::{main_shell, try_update_shell, window_closed};
 use crate::history;
 use crate::model::Spot;
 use crate::shell::Shell;

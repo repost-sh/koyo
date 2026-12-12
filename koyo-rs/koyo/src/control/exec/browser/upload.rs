@@ -19,20 +19,23 @@ use koyo_browser_ipc::FileMode;
 use koyo_term_control::Handle;
 
 use super::super::select::holding;
-use super::super::{Caller, Exec, main_shell, output, window_closed};
+use super::super::{Caller, Exec, output};
 use super::acts::on_page;
 use super::frames::{Named, set_files};
 use super::page::now;
 use super::refusals;
-use crate::blocking::{self, Blocking};
+use crate::blocking::Blocking;
+use crate::control::seen::{Blocks, Mac, main_shell, window_closed};
 
 mod given;
 
 pub(crate) fn upload(
     caller: &Caller,
     input: BrowserUploadInput,
-    cx: &mut App,
+    mac: Mac<'_>,
 ) -> Result<Exec, ControlError> {
+    let blocks = mac.blocks();
+    let cx = mac.app();
     if input.paths.is_empty() {
         return Err(ControlError::invalid_input("Give the files in `paths`."));
     }
@@ -57,7 +60,7 @@ pub(crate) fn upload(
             fits(mode, input.paths.len())?;
             let folder = mode == Some(FileMode::Folder);
             let paths = input.paths;
-            let copied = blocking::spawn(cx.background_executor(), move |may| {
+            let copied = blocks.spawn(cx.background_executor(), move |may| {
                 let root = claimed.root(may)?;
                 let data = data_folder(may).ok_or_else(|| {
                     ControlError::internal("Koyo has no data folder to copy the files to.")
@@ -67,7 +70,7 @@ pub(crate) fn upload(
                 Ok::<_, ControlError>((files, data))
             });
             let (files, data) = copied.await?;
-            cx.update(|cx| forget_on_quit(data, cx));
+            cx.update(|cx| forget_on_quit(data, blocks, cx));
             if to_input {
                 let named = Named::new(input.element.as_deref(), input.selector.as_deref())?;
                 set_files(&page, actor, &named, files, cx).await?;
@@ -161,12 +164,12 @@ fn fits(asked: Option<FileMode>, count: usize) -> Result<(), ControlError> {
 
 /// Has this run's copies of what agents gave pages, in Koyo's data folder `data`, go as Koyo
 /// quits, once.
-fn forget_on_quit(data: PathBuf, cx: &mut App) {
+fn forget_on_quit(data: PathBuf, blocks: Blocks, cx: &mut App) {
     static ASKED: AtomicBool = AtomicBool::new(false);
     if ASKED.swap(true, Ordering::Relaxed) {
         return;
     }
-    blocking::on_quit(cx, move |may, _| given::forget(&data, may));
+    blocks.on_quit(cx, move |may, _| given::forget(&data, may));
 }
 
 /// Koyo's data folder, where the copies go, as it's found on disk.

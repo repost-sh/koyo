@@ -1,4 +1,4 @@
-use super::support::{CallCase, assert_call_cases, forged, launches, with_debt};
+use super::support::{CallCase, assert_call_cases, executors, forged, launches, with_debt};
 
 const ROOT: &str = "mod a;\n";
 
@@ -244,6 +244,38 @@ fn a_blocking_is_made_in_the_crates_blocking_rs_alone_whatever_the_list_allows()
         ]
     );
     assert!(run.stdout.contains("no debt allows it"), "{}", run.stdout);
+}
+
+#[test]
+fn an_executor_blocks_only_through_its_mac_whatever_the_list_allows() {
+    let scratch = with_debt(
+        "executor",
+        &[
+            ("main.rs", "mod blocking;\nmod control;\nmod seen;\n"),
+            ("blocking.rs", ""),
+            ("control.rs", "mod exec;\n"),
+            ("control/exec.rs", "mod device;\n"),
+            (
+                "control/exec/device.rs",
+                "use crate::blocking;\nfn f(cx: &App) {\n    blocking::spawn(cx.background_executor(), |_| ());\n    koyo_host::blocking::thread(|_| ());\n    crate::blocking::on_quit(cx, |_, _| ());\n}\n",
+            ),
+            (
+                "seen.rs",
+                "fn f(cx: &App) {\n    crate::blocking::spawn(cx.background_executor(), |_| ());\n}\n",
+            ),
+        ],
+        "koyo/src/control/exec/device.rs 3\n",
+    );
+    let run = scratch.run(&[]);
+    assert_eq!(
+        executors(&run),
+        [
+            "control/exec/device.rs:3:5: crate::blocking::spawn",
+            "control/exec/device.rs:4:5: koyo_host::blocking::thread",
+            "control/exec/device.rs:5:5: crate::blocking::on_quit",
+        ]
+    );
+    assert!(run.stdout.contains("no debt allows one"), "{}", run.stdout);
 }
 
 #[test]

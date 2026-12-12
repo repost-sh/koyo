@@ -11,10 +11,10 @@ use koyo_app_control::ops::device::{DeviceDone, DeviceOpenInput, DeviceOpenOutpu
 
 use super::looks::{screen, step};
 use super::{claim, last_device, panes_of, remember, which};
-use crate::blocking;
 use crate::browser::control::Leased as _;
 use crate::control::Caller;
-use crate::control::exec::{Exec, beside, output, update_shell};
+use crate::control::exec::{Exec, beside, output};
+use crate::control::seen::{Mac, update_shell};
 use crate::devices::{self, Chosen, Simulator, Standing};
 
 /// How long `device_open` waits for the device to stand ready before it answers that it is
@@ -142,7 +142,9 @@ fn standing(udid: &str, name: &str, pane: u64, cx: &App) -> Result<DeviceOpenOut
     }
 }
 
-pub(crate) fn open(caller: &Caller, input: DeviceOpenInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn open(caller: &Caller, input: DeviceOpenInput, mac: Mac<'_>) -> Result<Exec, ControlError> {
+    let blocks = mac.blocks();
+    let cx = mac.app();
     let started = Instant::now();
     if let Some(udid) = input.device.as_deref() {
         let unplugged = devices::devices(cx).read(cx).plugged_device(udid).is_none();
@@ -162,7 +164,7 @@ pub(crate) fn open(caller: &Caller, input: DeviceOpenInput, cx: &mut App) -> Res
         at_once: devices::at_once(cx),
     };
     let (last, asked) = (last_device(caller, cx), super::simctl_asked(cx));
-    let chosen = blocking::spawn(cx.background_executor(), move |may| {
+    let chosen = blocks.spawn(cx.background_executor(), move |may| {
         asked(may)?;
         choose(&set, &input, last.as_deref(), &room)
     });

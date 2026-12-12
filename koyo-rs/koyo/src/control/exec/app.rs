@@ -10,7 +10,8 @@ use koyo_app_control::ops::app::{
 };
 use serde_json::Value;
 
-use super::{Exec, info, main_shell, output, try_update_shell, update_shell};
+use super::{Exec, info, output};
+use crate::control::seen::{main_shell, try_update_shell, update_shell};
 use crate::model::SettingsTab;
 use crate::navigation::SettingsPage as Page;
 use crate::right_panel::View;

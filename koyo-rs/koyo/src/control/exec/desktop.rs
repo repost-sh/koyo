@@ -22,10 +22,11 @@ use koyo_desk_wire::keys::flags;
 use koyo_desk_wire::link::{Act, Answer, Ask, Button, Close, Refusal, RefusalCode, Spot, Window};
 use serde_json::Value;
 
-use super::{Exec, beside, output, update_shell};
+use super::{Exec, beside, output};
 use crate::agent_desktop;
 use crate::browser::control::{Mode, Refused};
 use crate::control::Caller;
+use crate::control::seen::update_shell;
 use crate::shell::Shell;
 
 /// How long each ask may take before the call fails `timeout`; each well inside the client's

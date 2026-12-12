@@ -13,12 +13,13 @@ use koyo_app_control::ops::browser::{
 };
 use serde_json::Value;
 
-use super::super::super::{Caller, main_shell, output, window_closed};
+use super::super::super::{Caller, output};
 use super::super::page;
 use super::super::refusals;
 use super::{Admission, Page, Persons, grants};
 use crate::browser::profiles::{self, By};
 use crate::browser::{BrowserView, agent};
+use crate::control::seen::{main_shell, window_closed};
 use crate::model::{Spot, Tab};
 
 /// Whose a browser pane is.

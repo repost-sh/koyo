@@ -22,9 +22,10 @@ pub(crate) use apps::{apps, install, launch, open_url, terminate};
 pub(crate) use looks::{list, screenshot, snapshot, wait};
 pub(crate) use opening::{close, open};
 
-use super::{Exec, main_shell};
+use super::Exec;
 use crate::blocking::Blocking;
 use crate::browser::control::{Leased as _, Mode, Refused};
+use crate::control::seen::main_shell;
 use crate::control::{Caller, CallerKey};
 use crate::devices::{self, Link};
 

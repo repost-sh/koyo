@@ -16,7 +16,7 @@ use koyo_workspace_control::{ClientError, Facts};
 use serde_json::Value;
 
 use super::{Exec, info, output};
-use crate::blocking;
+use crate::control::seen::{Blocks, Mac};
 use crate::hosts::{Host, Hosts};
 use crate::browser::{DOCK_MIN, Dock};
 use crate::place::HostId;
@@ -143,7 +143,9 @@ fn arrange(
 
 /// Changes the settings `input` names, all or none, and answers the settings after: the folder new
 /// worktrees go in once this machine's host has it.
-pub(crate) fn set(input: SettingsSetInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn set(input: SettingsSetInput, mac: Mac<'_>) -> Result<Exec, ControlError> {
+    let blocks = mac.blocks();
+    let cx = mac.app();
     check(&input)?;
     let worktrees_dir = input.worktrees_dir.clone();
     let sidebar_width = (input.sidebar_width)
@@ -228,7 +230,7 @@ pub(crate) fn set(input: SettingsSetInput, cx: &mut App) -> Result<Exec, Control
         }
     });
     match worktrees_dir {
-        Some(dir) => Ok(Exec::Later(set_worktrees_dir(dir.map(PathBuf::from), cx))),
+        Some(dir) => Ok(Exec::Later(set_worktrees_dir(dir.map(PathBuf::from), blocks, cx))),
         None => Ok(Exec::Ready(get(cx))),
     }
 }
@@ -237,6 +239,7 @@ pub(crate) fn set(input: SettingsSetInput, cx: &mut App) -> Result<Exec, Control
 /// the settings once it said where they go now.
 fn set_worktrees_dir(
     dir: Option<PathBuf>,
+    blocks: Blocks,
     cx: &mut App,
 ) -> gpui_kit::Task<Result<Value, ControlError>> {
     let host = HostId::This;
@@ -244,7 +247,7 @@ fn set_worktrees_dir(
         let unreached = ControlError::internal(workspace_service::unreached());
         return gpui_kit::Task::ready(Err(unreached));
     };
-    let setting = blocking::spawn(cx.background_executor(), move |_| {
+    let setting = blocks.spawn(cx.background_executor(), move |_| {
         client.set_worktrees_dir(dir.as_deref())?;
         client.facts()
     });

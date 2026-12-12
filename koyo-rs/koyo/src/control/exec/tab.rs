@@ -14,7 +14,8 @@ use serde_json::Value;
 use super::super::confirm::Question;
 use super::super::{Caller, policy};
 use super::select::{self, TabAt};
-use super::{Exec, info, open, output, try_update_shell};
+use super::{Exec, info, open, output};
+use crate::control::seen::try_update_shell;
 use crate::model::{Pane, Tab};
 use crate::shell::{Shell, ToAsk};
 

@@ -23,10 +23,11 @@ use serde_json::Value;
 
 use self::choices::Asked;
 use super::super::{Caller, policy};
-use super::{Exec, info, main_shell, output, select, try_update_shell, window_closed};
+use super::{Exec, info, output, select};
 use crate::chat::Chats;
 use crate::chat::chosen::Settings;
 use crate::chat::start::{Unstarted, start};
+use crate::control::seen::{main_shell, try_update_shell, window_closed};
 use crate::settings;
 use crate::place::{HostId, Seat};
 use crate::shell::Shell;

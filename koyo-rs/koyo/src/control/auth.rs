@@ -14,7 +14,7 @@ use koyo_term_control::{ClientError, Handle, RequestBody, ResponseBody, Terminal
 
 use super::activity::{ActivityKind, Decision};
 use super::confirm::answered;
-use super::exec::main_shell;
+use super::seen::main_shell;
 use super::{Answer, Caller, CallerKey, Control, Welcome, gate, policy};
 use crate::settings;
 
