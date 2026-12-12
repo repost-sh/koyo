@@ -19,6 +19,7 @@ use crate::checklist::{Line, Mark};
 use crate::model::BranchUnit;
 use crate::place::WorktreeId;
 use crate::shell::checklist::{self, Scale};
+use crate::shell::text_button;
 use crate::theme::Palette;
 
 /// What the row of a worktree that moves says, and what it offers.
@@ -115,13 +116,8 @@ pub(crate) fn lines(
             "sidebar-move-{project}-{branch}-{label}"
         )));
         let worktree = unit.id.clone();
-        div()
-            .id(id)
+        text_button(id, label, p)
             .debug_selector(move || format!("sidebar-move-{label}-{project}-{branch}"))
-            .text_color(p.accent)
-            .cursor_pointer()
-            .hover(gpui_kit::Styled::underline)
-            .child(label)
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 window.dispatch_action(offer.action(worktree.clone()), cx);

@@ -1,10 +1,11 @@
 //! A worktree in a container on a server as the window offers it (`docs/cloud.md` 6.1): what its
-//! row says as its container is made, runs or failed, and what **Try Again** and **Restart
-//! Container** ask of the server.
+//! row says as its container is made, runs or failed, what **Try Again** and **Restart
+//! Container** ask of the server, and that a press on **Try Again** leaves the keyboard where it
+//! was.
 
 use std::path::PathBuf;
 
-use gpui_kit::{AppContext as _, TestAppContext};
+use gpui_kit::{AppContext as _, Entity, TestAppContext};
 use koyo_gateway_control::{DeviceId, System};
 use koyo_workspace_control::{
     ContainerState, ContainerStep, Environment, Head, Listing, Pace, Request, Save, WorktreeId,
@@ -19,7 +20,10 @@ use crate::hosts::{self, Member, Pool};
 use crate::model::{BranchUnit, Pane, PaneKind, Tab};
 use crate::place::HostId;
 use crate::right_panel::environment::{self, Setup};
-use crate::test_support::{draw, shell_on, under_way};
+use crate::shell::Shell;
+use crate::test_support::{
+    PROMPT, click, draw, keyboard_in, press_prompt, shell_on, shell_on_chat, under_way,
+};
 use crate::workspace_service::stand_in::{StandIn, checkout, keeping, main_checkout, until};
 
 const THIS: DeviceId = DeviceId::from_bytes([1; 32]);
@@ -128,9 +132,13 @@ fn the_setups_row_says_its_container_being_made_as_its_panel_does() {
     }
 }
 
-#[gpui_kit::test]
-fn try_again_and_restart_container_ask_the_server_the_worktree_is_on(cx: &mut TestAppContext) {
-    let (window, shell, _) = shell_on("containers-asked", cx);
+/// fix-login, a worktree on buildbox whose container couldn't install its dependencies, listed
+/// in `shell`'s window, and the stand-in for buildbox's service, which takes **Try Again** and
+/// **Restart Container**: the stand-in, the worktree, and its project's folder there.
+fn failed_on_buildbox(
+    shell: &Entity<Shell>,
+    cx: &mut TestAppContext,
+) -> (StandIn, WorktreeId, PathBuf) {
     let project = PathBuf::from("/var/lib/koyo/projects/monorepo");
     let made = PathBuf::from("/var/lib/koyo/work/monorepo-fix-login");
     let fix = koyo_workspace_control::Worktree {
@@ -165,6 +173,13 @@ fn try_again_and_restart_container_ask_the_server_the_worktree_is_on(cx: &mut Te
         shell.read_with(cx, |shell, _| shell.workspace.unit_of(&worktree).is_some())
     };
     until(cx, "fix-login listed on buildbox", listed);
+    (there, worktree, project)
+}
+
+#[gpui_kit::test]
+fn try_again_and_restart_container_ask_the_server_the_worktree_is_on(cx: &mut TestAppContext) {
+    let (window, shell, _) = shell_on("containers-asked", cx);
+    let (there, worktree, project) = failed_on_buildbox(&shell, cx);
     let dispatch = |action: Box<dyn gpui_kit::Action>, cx: &mut TestAppContext| {
         cx.update_window(window, |_, window, cx| window.dispatch_action(action, cx)).unwrap();
         cx.run_until_parked();
@@ -180,6 +195,24 @@ fn try_again_and_restart_container_ask_the_server_the_worktree_is_on(cx: &mut Te
     dispatch(Box::new(RestartContainer(worktree.clone())), cx);
     let restarted = Request::RestartContainer { project, worktree };
     until(cx, "worktrees.restart asked of buildbox", |_| there.asked().contains(&restarted));
+}
+
+/// A press on **Try Again** asks the server and leaves the keyboard where it was, as a button on
+/// the glass does: what the person types next goes on into what they were typing in, in CL-B-08
+/// a terminal, here a chat's prompt.
+#[gpui_kit::test]
+fn a_press_on_try_again_leaves_the_keyboard_where_it_was(cx: &mut TestAppContext) {
+    let (window, shell) = shell_on_chat("containers-try-again-keys", cx);
+    let (there, worktree, project) = failed_on_buildbox(&shell, cx);
+    press_prompt(window, cx);
+    assert!(keyboard_in(window, PROMPT, cx), "typing in the chat's prompt");
+
+    let at = shell.read_with(cx, |shell, _| shell.workspace.unit_of(&worktree));
+    let (project_index, branch_index) = at.expect("fix-login's row");
+    click(window, format!("sidebar-container-try-again-{project_index}-{branch_index}"), cx);
+    let tried = Request::TryContainerAgain { project, worktree };
+    until(cx, "worktrees.tryAgain asked of buildbox", |_| there.asked().contains(&tried));
+    assert!(keyboard_in(window, PROMPT, cx), "still typing in the chat's prompt");
 }
 
 /// New Worktree's chat on a worktree in Cloud waits for its container, which may run minutes

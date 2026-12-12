@@ -20,6 +20,7 @@ use crate::checklist::{Line, Mark};
 use crate::model::BranchUnit;
 use crate::right_panel::environment::sets_up;
 use crate::shell::checklist::{self, Scale};
+use crate::shell::text_button;
 use crate::theme::Palette;
 
 /// What the row of `unit`, a worktree of the project called `project`, says of its container at
@@ -60,13 +61,8 @@ pub(crate) fn lines(unit: &BranchUnit, project: &str, at: (usize, usize), p: Pal
             "sidebar-container-{project}-{branch}-try-again"
         )));
         let worktree = unit.id.clone();
-        div()
-            .id(id)
+        text_button(id, "Try Again", p)
             .debug_selector(move || format!("sidebar-container-try-again-{project}-{branch}"))
-            .text_color(p.accent)
-            .cursor_pointer()
-            .hover(gpui_kit::Styled::underline)
-            .child("Try Again")
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 window.dispatch_action(Box::new(TryContainerAgain(worktree.clone())), cx);
