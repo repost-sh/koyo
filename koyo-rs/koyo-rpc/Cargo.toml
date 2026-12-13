@@ -1,0 +1,22 @@
+[package]
+name = "koyo-rpc"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "How Koyo's processes serve and call the services of proto/: the runtime gRPC runs on beside their threads, sockets served with who they're from, the caller each call is made by, a channel to a service over one pipe, and a refusal's detail."
+
+[dependencies]
+futures = "0.3"
+hyper-util = { version = "0.1", features = ["tokio"] }
+prost = "0.14"
+prost-types = "0.14"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
+tokio-stream = "0.1"
+tonic = { version = "0.14", default-features = false, features = ["codegen", "transport", "router", "server", "channel"] }
+tonic-health = "0.14"
+tonic-types = "0.14"
+tower = "0.5"
+
+[lints]
+workspace = true
