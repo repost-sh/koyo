@@ -126,3 +126,26 @@ fn a_window_torn_off_with_a_worktree_opens_again_holding_it(cx: &mut TestAppCont
         "kept as it is"
     );
 }
+
+#[gpui_kit::test]
+fn a_window_kept_on_a_screen_gone_opens_inside_the_main_one(cx: &mut TestAppContext) {
+    let frame = KeptFrame {
+        fills: Fills::Windowed,
+        x: 4000.,
+        y: 3000.,
+        width: 900.,
+        height: 600.,
+        screen: Some("a screen unplugged".into()),
+    };
+    let (placed, display) = cx.update(|cx| frame.placed(cx));
+    let fills = cx.update(|cx| {
+        let main = cx.primary_display().expect("a screen");
+        let (whole, fills) = (main.bounds(), main.visible_bounds());
+        gpui_kit::Bounds::new(fills.origin - whole.origin, fills.size)
+    });
+    let gpui_kit::WindowBounds::Windowed(at) = placed else {
+        panic!("windowed as it was");
+    };
+    assert_eq!(display, None, "on the main screen");
+    assert!(fills.intersect(&at) == at, "{at:?} inside {fills:?}");
+}

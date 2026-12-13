@@ -6,7 +6,7 @@
 use gpui_kit::Context;
 
 use super::Shared;
-use crate::model::{Edge, Pane, Tab, Win};
+use crate::model::{Edge, Pane, Spot, Tab, Win};
 
 /// Where such a pane opens, and whether one that's open already is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,7 +66,7 @@ impl Shared {
         cx: &mut Context<Self>,
     ) -> u64 {
         match place {
-            Place::Shown => self.workspace.select_tab(by, project, branch, tab),
+            Place::Shown => self.show_where_held(by, (project, branch, tab), cx),
             Place::Beside(beside) => {
                 self.move_beside(by, pane, beside, Edge::Right);
             }
@@ -74,6 +74,31 @@ impl Shared {
         }
         cx.notify();
         pane
+    }
+
+    /// Shows the tab at `(project, branch, tab)` as window `by` asks: in the window holding it,
+    /// brought in front when that's another, and in `by` too if it lists it, as the main window
+    /// lists every tab.
+    pub(crate) fn show_where_held(
+        &mut self,
+        by: Win,
+        (project, branch, tab): (usize, usize, usize),
+        cx: &mut Context<Self>,
+    ) {
+        let spot = Spot::Checkout(project, branch, tab);
+        let holder = self.workspace.holder_of(spot);
+        if self.workspace.lists(by, spot) {
+            self.workspace.select_tab(by, project, branch, tab);
+        }
+        if holder == by {
+            return;
+        }
+        self.workspace.select_tab(holder, project, branch, tab);
+        if let Some((handle, _)) = self.window(holder) {
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, _| window.activate_window());
+            });
+        }
     }
 
     /// The pane `make` makes, new, at `place`, as window `by` asks. `None`, and nothing made,

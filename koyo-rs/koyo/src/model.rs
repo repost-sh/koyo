@@ -160,6 +160,8 @@ pub struct Workspace {
     apart: loose::Apart,
     /// The windows torn off the main window, in the order they were.
     torn: Vec<Torn>,
+    /// How many windows were torn off since the app started: the number the last went by.
+    torn_count: u64,
 }
 
 impl Workspace {
@@ -173,6 +175,7 @@ impl Workspace {
             entered: 0,
             apart: loose::Apart::default(),
             torn: Vec::new(),
+            torn_count: 0,
         }
     }
 

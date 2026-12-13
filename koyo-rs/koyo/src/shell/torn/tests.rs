@@ -196,6 +196,24 @@ fn a_tab_dragged_out_of_the_sidebar_opens_in_a_window_and_comes_back(cx: &mut Te
 }
 
 #[gpui_kit::test]
+fn a_tab_brought_back_before_its_window_opened_opens_none(cx: &mut TestAppContext) {
+    let (window, shell) = two_tabs("torn-before-open", cx);
+    let out = pane_middle(window, &shell, cx);
+    let _ = cx.update_window(window, |_, window, cx| {
+        shell.update(cx, |shell, cx| {
+            shell.tear_off_tab((0, 0, 0), out, window, cx);
+            shell.shared.update(cx, |shared, cx| {
+                shared.workspace.restore_to_main((0, 0, 0));
+                cx.notify();
+            });
+        });
+    });
+    cx.run_until_parked();
+    assert!(torn(&shell, 1, cx).is_none());
+    assert_eq!(cx.update(|cx| cx.windows().len()), 1, "no window opened");
+}
+
+#[gpui_kit::test]
 fn a_tab_let_go_in_the_sidebar_stays_in_the_window(cx: &mut TestAppContext) {
     let (window, shell) = two_tabs("torn-kept", cx);
     let below = drawn(window, "tab-0-0-1", cx)
@@ -450,4 +468,6 @@ fn a_worktree_dragged_out_of_the_sidebar_opens_in_a_window_and_comes_back(cx: &m
     );
 }
 
+mod leaving;
 mod notified;
+mod shown;

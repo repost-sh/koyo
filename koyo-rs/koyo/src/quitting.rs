@@ -107,8 +107,26 @@ fn next(choice: OnQuit, running: usize) -> Next {
 }
 
 /// Asks the pages whether the person may leave them, then goes on to `then`: what runs, for a
-/// quit; handing the staged release over, for a restart into it.
+/// quit; handing the staged release over, for a restart into it. The main window is opened again
+/// first if it was closed while it holds pages, as a page asks only in a window that's open.
 fn ask_all_then(then: fn(&mut App), cx: &mut App) {
+    let main_away = crate::control::front_shell(cx)
+        .is_some_and(|(_, shell)| shell.read(cx).main_closed_holding_pages(cx));
+    if !main_away {
+        return ask_in_front(then, cx);
+    }
+    crate::reopen_main_window(cx, move |opened, cx| match opened {
+        Ok(()) => ask_all_then(then, cx),
+        Err(error) => {
+            log::warn!("couldn't open the window to ask in: {error:#}");
+            ask_in_front(then, cx);
+        }
+    });
+}
+
+/// Asks the pages over the window in front whether the person may leave them, then goes on to
+/// `then`.
+fn ask_in_front(then: fn(&mut App), cx: &mut App) {
     let Some((window, shell)) = crate::control::front_shell(cx) else {
         return then(cx);
     };

@@ -257,7 +257,12 @@ impl Shell {
         crate::popup::showing(window.window_handle(), &showing, cx);
     }
 
+    /// Shows the Settings tab, the main window's alone: asked for in a window torn off, it goes
+    /// on to the app, which shows it in the main window (`main.rs`).
     fn open_settings(&mut self, _: &OpenSettings, _: &mut Window, cx: &mut Context<Self>) {
+        if self.win != Win::Main {
+            return cx.propagate();
+        }
         let by = self.win;
         (self.shared).update(cx, |shared, cx| shared.open_settings_page(by, None, cx));
     }

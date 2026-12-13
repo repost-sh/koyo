@@ -6,7 +6,7 @@
 //! holds, as the pinned and the loose pages are the main window's.
 
 use gpui_kit::{
-    AnyWindowHandle, App, Context, Entity, EntityId, EventEmitter, Subscription, WeakEntity, Window,
+    AnyWindowHandle, App, Context, Entity, EventEmitter, Subscription, WeakEntity, Window, WindowId,
 };
 
 use super::{Shared, Shell};
@@ -18,6 +18,14 @@ use koyo_agent::protocol::ids::ThreadId;
 pub(crate) struct Windows(Vec<(Win, AnyWindowHandle, WeakEntity<Shell>)>);
 
 impl Shared {
+    /// Hears the app's windows close, for [`Shared::window_closed`].
+    pub(super) fn hear_windows_close(cx: &mut Context<Self>) -> Subscription {
+        let me = cx.weak_entity();
+        cx.on_window_closed(move |cx, id| {
+            let _ = me.update(cx, |shared, cx| shared.window_closed(id, cx));
+        })
+    }
+
     /// Window `win` opened in `handle`, `shell` drawing it.
     pub(crate) fn window_opened(
         &mut self,
@@ -29,16 +37,14 @@ impl Shared {
         self.windows.0.push((win, handle, shell));
     }
 
-    /// The window `shell` drew closed: the checkout it selected no longer reads its changes for
-    /// it (`held_checkouts.rs`).
-    pub(crate) fn window_closed(&mut self, shell: EntityId, cx: &mut Context<Self>) {
-        let closed = (self.windows.0.iter()).find(|(_, _, open)| open.entity_id() == shell);
-        if let Some(&(win, ..)) = closed {
-            self.forget_selection(win, shell, cx);
+    /// The window with `id` closed: if it's one of the app's, the checkout it selected no longer
+    /// reads its changes for it (`held_checkouts.rs`), and what its tabs' views say goes elsewhere.
+    pub(crate) fn window_closed(&mut self, id: WindowId, cx: &mut Context<Self>) {
+        let closed = (self.windows.0.iter()).position(|(_, handle, _)| handle.window_id() == id);
+        if let Some(at) = closed {
+            let (win, _, shell) = self.windows.0.remove(at);
+            self.forget_selection(win, shell.entity_id(), cx);
         }
-        self.windows
-            .0
-            .retain(|(_, _, open)| open.entity_id() != shell);
     }
 
     /// The window torn off with `number` closes: what its tabs' views say goes elsewhere from now
@@ -86,19 +92,14 @@ impl Shared {
 }
 
 impl Shell {
-    /// Has the shared state know the window is open, drawn by this shell, until the shell goes
-    /// with it: what the views of the tabs it holds say is heard here (`routed.rs`). And has the
-    /// shell follow the shared state as it is now, which changed before the shell was there to
-    /// hear it, as the hooks it set up hear only what comes after.
+    /// Has the shared state know the window is open, drawn by this shell, until it closes
+    /// (`Shared::window_closed`): what the views of the tabs it holds say is heard here. And has
+    /// the shell follow the shared state as it is now, which changed before the shell was there
+    /// to hear it, as the hooks it set up hear only what comes after.
     pub(super) fn held_open(&self, window: &Window, cx: &mut Context<Self>) {
         let (win, handle, shell) = (self.win, window.window_handle(), cx.weak_entity());
         self.shared
             .update(cx, |shared, _| shared.window_opened(win, handle, shell));
-        let (shared, me) = (self.shared.downgrade(), cx.entity_id());
-        cx.on_release(move |_, cx| {
-            let _ = shared.update(cx, |shared, cx| shared.window_closed(me, cx));
-        })
-        .detach();
         cx.notify();
     }
 }

@@ -138,15 +138,25 @@ impl Shell {
     }
 
     /// Brings the worktree at `(project, branch)`, and every tab on it, back to the main window,
-    /// which selects it; the window it was in shrinks into its row as it closes (`arrive.rs`).
+    /// which selects it; the window it was in shrinks into its row as it closes (`arrive.rs`). It's
+    /// found by its folder once that's done, wherever it is by then.
     pub(crate) fn restore_worktree(
         &mut self,
         at: (usize, usize),
         window: &Window,
         cx: &mut Context<Self>,
     ) {
+        let Some((held, path)) = (self.shared.read(cx).workspace.unit(at.0, at.1))
+            .map(|unit| (unit.holder(), unit.worktree.path.clone()))
+        else {
+            return;
+        };
+        let key = key_of(&path);
         let back = move |shell: &mut Shell, cx: &mut Context<Shell>| {
             shell.shared.update(cx, |shared, cx| {
+                let Some(at) = shared.workspace.unit_at(&path) else {
+                    return;
+                };
                 let unit = shared.workspace.unit(at.0, at.1);
                 let held = unit.map(crate::model::BranchUnit::holder);
                 if let Some(number) = held.and_then(Win::torn)
@@ -158,31 +168,38 @@ impl Shell {
             });
             cx.notify();
         };
-        let held = (self.shared.read(cx).workspace.unit(at.0, at.1))
-            .map(|unit| (unit.holder(), key_of(&unit.worktree.path)));
         match held {
-            Some((Win::Torn(number), key)) => {
+            Win::Torn(number) => {
                 let hand = self.row_hand.clone();
                 let back = Box::new(back);
                 self.come_back(number, ComingBack { hand, key, back }, window, cx);
             }
-            _ => back(self, cx),
+            Win::Main => back(self, cx),
         }
     }
 
     /// Brings the project at `project`, and every tab on it, back to the main window, which
-    /// selects it; the window it was in shrinks into its row as it closes (`arrive.rs`).
+    /// selects it; the window it was in shrinks into its row as it closes (`arrive.rs`). It's
+    /// found by its folder once that's done, wherever it is by then.
     pub(crate) fn restore_project(
         &mut self,
         project: usize,
         window: &Window,
         cx: &mut Context<Self>,
     ) {
+        let Some((held, path)) = (self.shared.read(cx).workspace.projects.get(project))
+            .map(|held| (held.held(), held.path.clone()))
+        else {
+            return;
+        };
+        let key = key_of(&path);
         let back = move |shell: &mut Shell, cx: &mut Context<Shell>| {
             shell.shared.update(cx, |shared, cx| {
-                let held =
-                    (shared.workspace.projects.get(project)).map(crate::model::Project::held);
-                if let Some(number) = held.and_then(Win::torn)
+                let Some(project) = shared.workspace.project_index(&path) else {
+                    return;
+                };
+                let held = shared.workspace.projects[project].held();
+                if let Some(number) = held.torn()
                     && shared.workspace.restore_project_to_main(project)
                 {
                     shared.shut(number, cx);
@@ -191,48 +208,46 @@ impl Shell {
             });
             cx.notify();
         };
-        let held = (self.shared.read(cx).workspace.projects.get(project))
-            .map(|held| (held.held(), key_of(&held.path)));
         match held {
-            Some((Win::Torn(number), key)) => {
+            Win::Torn(number) => {
                 let hand = self.row_hand.clone();
                 let back = Box::new(back);
                 self.come_back(number, ComingBack { hand, key, back }, window, cx);
             }
-            _ => back(self, cx),
+            Win::Main => back(self, cx),
         }
     }
 
     /// Brings the tab at `at` back to the main window, which shows it; the window it was in
-    /// shrinks into its row as it closes, if it held nothing else (`arrive.rs`).
+    /// shrinks into its row as it closes, if it held nothing else (`arrive.rs`). It's found by its
+    /// first pane once that's done, wherever it is by then.
     pub(crate) fn restore_tab(
         &mut self,
         at: (usize, usize, usize),
         window: &Window,
         cx: &mut Context<Self>,
     ) {
+        let workspace = &self.shared.read(cx).workspace;
+        let Some(key) = (workspace.unit(at.0, at.1))
+            .and_then(|unit| unit.tabs().get(at.2))
+            .map(|tab| tab.first().id)
+        else {
+            return;
+        };
+        let spot = Spot::Checkout(at.0, at.1, at.2);
+        let closes = (workspace.holder_of(spot).torn()).filter(|_| workspace.holds_alone(spot));
         let back = move |shell: &mut Shell, cx: &mut Context<Shell>| {
             shell.shared.update(cx, |shared, cx| {
-                if shared.workspace.restore_to_main(at) {
+                let found = shared.workspace.find_pane(|pane| pane.id == key);
+                if let Some((at, _)) = found
+                    && shared.workspace.restore_to_main(at)
+                {
                     cx.notify();
                 }
             });
             cx.notify();
         };
-        let closes = {
-            let workspace = &self.shared.read(cx).workspace;
-            let spot = Spot::Checkout(at.0, at.1, at.2);
-            let unit = workspace
-                .projects
-                .get(at.0)
-                .and_then(|held| held.branches.get(at.1));
-            let key = unit
-                .and_then(|unit| unit.tabs().get(at.2))
-                .map(|tab| tab.first().id);
-            let number = workspace.holder_of(spot).torn();
-            key.zip(number).filter(|_| workspace.holds_alone(spot))
-        };
-        match closes {
+        match closes.map(|number| (key, number)) {
             Some((key, number)) => {
                 let hand = self.tab_hand.clone();
                 let back = Box::new(back);
@@ -360,7 +375,7 @@ fn torn_bounds(
 }
 
 /// `frame` moved, and made smaller where it must be, to be inside `fills`.
-fn inside(frame: Bounds<Pixels>, fills: Bounds<Pixels>) -> Bounds<Pixels> {
+pub(in crate::shell) fn inside(frame: Bounds<Pixels>, fills: Bounds<Pixels>) -> Bounds<Pixels> {
     let extent = size(
         frame.size.width.min(fills.size.width),
         frame.size.height.min(fills.size.height),

@@ -10,10 +10,10 @@ use std::path::PathBuf;
 use gpui_kit::{App, Bounds, Context, DisplayId, Window, WindowBounds, point, px, size};
 use serde::{Deserialize, Serialize};
 
-use super::{KeptCheckout, Shared, place_of};
+use super::{KeptCheckout, Shared};
 use crate::model::{BranchUnit, Holds, Win};
 use crate::shell::Shell;
-use crate::shell::torn::open_torn;
+use crate::shell::torn::{inside, open_torn};
 
 /// A window torn off the main window, as it's kept.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -107,24 +107,26 @@ impl KeptFrame {
     }
 
     /// Where a window opens to be where it was: on its screen while that's connected, or else
-    /// on the main one.
-    fn placed(&self, cx: &App) -> (WindowBounds, Option<DisplayId>) {
-        let at = Bounds::new(
+    /// on the main one, inside the part of it windows fill, the menu bar and the Dock left out.
+    pub(super) fn placed(&self, cx: &App) -> (WindowBounds, Option<DisplayId>) {
+        let screen = self.screen.as_deref();
+        let display = (cx.displays().into_iter()).find(|display| {
+            (display.uuid()).is_ok_and(|uuid| screen == Some(uuid.to_string().as_str()))
+        });
+        let was = Bounds::new(
             point(px(self.x), px(self.y)),
             size(px(self.width), px(self.height)),
         );
+        let at = (display.clone().or_else(|| cx.primary_display())).map_or(was, |on| {
+            let (whole, fills) = (on.bounds(), on.visible_bounds());
+            inside(was, Bounds::new(fills.origin - whole.origin, fills.size))
+        });
         let bounds = match self.fills {
             Fills::Windowed => WindowBounds::Windowed(at),
             Fills::Maximized => WindowBounds::Maximized(at),
             Fills::FullScreen => WindowBounds::Fullscreen(at),
         };
-        let screen = self.screen.as_deref();
-        let display = (cx.displays().into_iter())
-            .find(|display| {
-                (display.uuid()).is_ok_and(|uuid| screen == Some(uuid.to_string().as_str()))
-            })
-            .map(|display| display.id());
-        (bounds, display)
+        (bounds, display.map(|display| display.id()))
     }
 }
 
@@ -160,7 +162,7 @@ impl Shared {
 
     /// What's kept of the tabs on `unit` each window torn off holds, `kept` being the tabs kept
     /// with their places on it: for each window holding any, their places among those kept and
-    /// the one it shows.
+    /// the one it shows, or, that one not kept, the one of its own before it, or its first.
     pub(super) fn kept_held<T>(&self, unit: &BranchUnit, kept: &[(usize, T)]) -> Vec<KeptHeld> {
         let torn = self.workspace.torn_windows().iter();
         torn.filter_map(|torn| {
@@ -169,8 +171,10 @@ impl Shared {
                 .filter(|(_, (at, _))| unit.held(*at) == Some(by))
                 .map(|(place, _)| place)
                 .collect();
-            let shown = place_of(kept, unit.shown(by)?);
-            (!tabs.is_empty()).then_some(KeptHeld {
+            let shown_at = unit.shown(by)?;
+            let before = tabs.iter().rev().find(|place| kept[**place].0 <= shown_at);
+            let shown = *before.or(tabs.first())?;
+            Some(KeptHeld {
                 window: torn.number,
                 tabs,
                 shown,

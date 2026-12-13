@@ -97,7 +97,7 @@ impl Shell {
                 let pane = tab.panes().into_iter().find(waits)?;
                 Some((at, pane.id))
             })?;
-            shared.workspace.select_tab(by, project, branch, at);
+            shared.show_where_held(by, (project, branch, at), cx);
             cx.notify();
             Some(id)
         })?;

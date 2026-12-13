@@ -100,6 +100,7 @@ fn init(cx: &mut App, may: Blocking<'_>) {
     editor::init(cx);
     viewer::init(cx);
     navigation::bind_keys(cx);
+    cx.on_action(|_: &navigation::OpenSettings, cx| cx.defer(open_settings));
     shell::spaces::bind_keys(cx);
     go_to_file::init(cx);
     chat::init(cx, may);
@@ -177,6 +178,18 @@ fn notification_clicked(name: &str, cx: &mut App) {
     if let Err(error) = shown {
         log::error!("couldn't reach the window: {error:#}");
     }
+}
+
+/// Settings, asked for where the main window isn't, in a window torn off or with no window open:
+/// shown in the main window, brought in front, and opened again first if it was closed.
+fn open_settings(cx: &mut App) {
+    in_main_window(cx, |shell, window, cx| {
+        window.activate_window();
+        let by = shell.win;
+        shell
+            .shared
+            .update(cx, |shared, cx| shared.open_settings_page(by, None, cx));
+    });
 }
 
 /// Check for Updates…, from the app's menu: the feed is read now, and Settings → About is

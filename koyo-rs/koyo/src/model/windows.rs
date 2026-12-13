@@ -176,9 +176,11 @@ impl Workspace {
         })
     }
 
-    /// The number the next window torn off goes by: one no window open has.
-    fn next_torn(&self) -> u64 {
-        self.torn.iter().map(|torn| torn.number).max().unwrap_or(0) + 1
+    /// The number the next window torn off goes by: one no window torn off before had, so what
+    /// was meant for one that closed never reaches another.
+    fn next_torn(&mut self) -> u64 {
+        self.torn_count += 1;
+        self.torn_count
     }
 
     /// Tears the tab at `(project, branch, tab)` off into a window of its own, which shows it:

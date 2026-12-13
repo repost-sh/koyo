@@ -195,6 +195,16 @@ fn a_project_torn_off_takes_its_worktree_torn_off_before() {
 }
 
 #[test]
+fn a_window_torn_off_never_goes_by_the_number_of_one_that_closed() {
+    let mut workspace = workspace(&[]);
+    workspace.push_tab(Win::Main, chat("a"));
+    let first = workspace.tear_tab((0, 0, 0)).expect("a window of its own");
+    workspace.forget_window(first);
+    let next = workspace.tear_tab((0, 0, 0)).expect("a window of its own");
+    assert!(next > first, "{next} after {first}");
+}
+
+#[test]
 fn a_torn_window_sees_the_main_windows_choice_until_it_makes_its_own() {
     let mut chosen = PerWindow::new(1);
     assert_eq!(chosen.get(Win::Torn(4)), 1);

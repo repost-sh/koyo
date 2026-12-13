@@ -30,7 +30,7 @@ pub struct Shared {
     /// What the walks that let go of the checkouts, tabs and panes gone went by when they last
     /// ran (`gone`).
     pub(super) let_go_at: gone::Keys,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 impl Shared {
@@ -47,6 +47,7 @@ impl Shared {
             }),
             settings::on_change(cx, Self::settings_changed),
             cx.observe_global::<Theme>(|this, cx| this.terminals.tell_theme(cx)),
+            Self::hear_windows_close(cx),
         ];
         let mut shared = Shared {
             workspace: Workspace::new(&settings::get(cx).projects),

@@ -38,7 +38,9 @@ const GROWS_FROM: f32 = 1.22;
 
 /// Opens window `number`, torn off, at `placed` on its screen, drawing what it holds of `shared`:
 /// grown out of `landing`, the card it was let go as, if there's one ([`grows_from`]); else at
-/// once. If it can't open, what it held goes back to the main window.
+/// once. If it can't open, what it held goes back to the main window. One that was given back
+/// before it opened, what it held closed or brought back meanwhile, doesn't open, and its card
+/// goes.
 pub(in crate::shell) fn open_torn(
     shared: &Entity<Shared>,
     number: u64,
@@ -46,6 +48,12 @@ pub(in crate::shell) fn open_torn(
     landing: Option<Landing>,
     cx: &mut App,
 ) {
+    if shared.read(cx).workspace.torn_window(number).is_none() {
+        if let Some(landing) = landing {
+            landing.flight.close(cx);
+        }
+        return;
+    }
     let unseen = landing.is_some();
     match open_window(shared.clone(), Win::Torn(number), placed, unseen, cx) {
         Ok(opened) => {
@@ -182,8 +190,9 @@ pub(in crate::shell) type Back = Box<dyn FnOnce(&mut Shell, &mut Context<Shell>)
 impl Shell {
     /// Brings back `coming` from the window torn off with `number`, which holds nothing else and
     /// closes with it, to this window, `window`, the main one: the window shrinks into its row
-    /// here as it does, if motion isn't reduced and both windows are seen, as only a window
-    /// that's seen draws, which its picture needs; else it comes back at once.
+    /// here as it does, if motion isn't reduced and both windows are seen, neither full screen,
+    /// on the same screen, as only a window that's seen draws, which its picture needs, and what
+    /// flies between them is in one Space; else it comes back at once.
     pub(in crate::shell) fn come_back(
         &mut self,
         number: u64,
@@ -193,11 +202,18 @@ impl Shell {
     ) {
         let torn = self.shared.read(cx).window(Win::Torn(number));
         let main = window.window_handle();
+        let screen = window.display(cx).map(|display| display.id());
+        let flies = |torn: &Window, cx: &App| {
+            torn.is_visible()
+                && !torn.is_fullscreen()
+                && torn.display(cx).map(|display| display.id()) == screen
+        };
         let torn_seen = torn.and_then(|(torn, _)| {
-            let seen = torn.update(cx, |_, torn, _| torn.is_visible()).ok()?;
+            let seen = torn.update(cx, |_, torn, cx| flies(torn, cx)).ok()?;
             seen.then_some(torn)
         });
-        let seen = torn_seen.filter(|_| window.is_visible() && !cx.reduce_motion());
+        let here = window.is_visible() && !window.is_fullscreen();
+        let seen = torn_seen.filter(|_| here && !cx.reduce_motion());
         let (Win::Main, Some(torn)) = (self.win, seen) else {
             return (coming.back)(self, cx);
         };

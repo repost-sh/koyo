@@ -8,7 +8,7 @@ use gpui_kit::{App, AsyncApp, Context, Entity, WeakEntity, Window};
 
 use super::{Shared, Shell};
 use crate::browser::{BrowserView, Leave};
-use crate::model::{Pane, Spot, Tab};
+use crate::model::{Pane, Spot, Tab, Win};
 
 /// The pages `panes` show, but `DevTools`, the pages their Editors' workbenches are in among
 /// them.
@@ -65,6 +65,16 @@ impl Shell {
     ) {
         window.activate_window();
         self.tab_asked_for(page, cx);
+    }
+}
+
+impl Shell {
+    /// Whether the main window is closed while it holds pages: they can ask the person whether
+    /// they may leave them only once it's open again.
+    pub(crate) fn main_closed_holding_pages(&self, cx: &App) -> bool {
+        let shared = self.shared.read(cx);
+        let mains = |spot: Spot| shared.workspace.holder_of(spot) == Win::Main;
+        shared.window(Win::Main).is_none() && !shared.pages_of(mains, cx).is_empty()
     }
 }
 
