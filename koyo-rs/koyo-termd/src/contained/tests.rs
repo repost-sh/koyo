@@ -17,15 +17,17 @@ use crate::host::tests::stub_shell;
 use crate::registry::Registry;
 
 mod environment;
-mod named;
 mod moved;
+mod named;
+mod planted;
 
 const WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// A server for a test: a stand-in Incus whose containers `web` and `api` are folders of a
-/// layout in the test's scratch, `web`'s checkout a worktree of `api`'s repository, so `api` is
-/// its main; a checkout of the server's own, outside every container; and a daemon of it in this
-/// process, whose `koyo` notes in `ran` how it was started each time, in `seen` the environment
+/// layout in the test's scratch, `web`'s checkout a worktree of its container's repository, as a
+/// server's are (`docs/cloud.md` 3.2), `api`'s a repository's own; a checkout of the server's
+/// own, outside every container; and a daemon of it in this process, whose shell runs a line
+/// here as a login shell would, whose `koyo` notes in `ran` how it was started each time, in `seen` the environment
 /// it started with and the file of its program's it took, runs here what `koyo container exec` is
 /// asked to run, and runs a chat's CLI as a program that waits.
 struct Server {
@@ -64,11 +66,12 @@ fn server(name: &str) -> Server {
     let (api, plain, web) = (folder("work/api"), folder("plain"), folder("work/web/src"));
     let web = web.parent().unwrap().to_path_buf();
     for checkout in [&api, &plain] {
-        fs::create_dir_all(checkout.join(".git/worktrees/web")).unwrap();
+        fs::create_dir_all(checkout.join(".git")).unwrap();
         fs::write(checkout.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
     }
-    fs::write(api.join(".git/worktrees/web/HEAD"), "ref: refs/heads/fix-login\n").unwrap();
-    let linked = format!("gitdir: {}/.git/worktrees/web\n", api.display());
+    let repository = folder("repository.git/worktrees/web");
+    fs::write(repository.join("HEAD"), "ref: refs/heads/fix-login\n").unwrap();
+    let linked = format!("gitdir: {}\n", repository.display());
     fs::write(web.join(".git"), linked).unwrap();
     let (ran, seen) = (root.join("ran"), folder("seen"));
     let notes = format!(
@@ -80,7 +83,7 @@ fn server(name: &str) -> Server {
     let takes = format!(r#"[ "$1" != --environment ] || {{ cp "$2" '{seen}/.given' && mv '{seen}/.given' '{seen}/given' && rm -f "$2"; }}"#, seen = seen.display());
     let runs = format!(r#"while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do {takes}; shift; done; [ "$#" -gt 0 ] || exit 3; shift; exec "$@""#);
     let koyo = stub_shell(&format!("koyo-{name}"), &format!("{notes}\n{chats}\n{runs}"));
-    let shell = stub_shell("held-login", "printf 'PATH=/usr/bin:/bin\\0'");
+    let shell = stub_shell("held-login", "[ \"$1\" != -lc ] || exec /bin/sh -c \"$2\"\nprintf 'PATH=/usr/bin:/bin\\0'");
     let places = Places::new(standin.client(), layout);
     let host = Host::new("0", koyo, (folder("data"), folder("term")), shell, places);
     let dir = TermDir::at(root.join("term"));
@@ -266,8 +269,10 @@ fn a_held_client_opens_its_worktrees_terminals_as_an_agent_whatever_it_says() {
     assert_eq!(held.ask(typed), Err(ErrorCode::PersonHasControl));
 }
 
-/// Every other place a held client names is refused: another worktree by path, branch, name
-/// and `main`, a checkout outside every container, no worktree, and a folder outside its own.
+/// Every other place a held client names is refused: another worktree by path, branch and
+/// name, a checkout outside every container, no worktree, and a folder outside its own. Its own
+/// it opens by a path in it, its branch, its name and `main`, as a container's checkout is its
+/// repository's one.
 #[test]
 fn a_held_client_opens_nothing_outside_its_worktree() {
     let server = server("termd-held-places");
@@ -280,7 +285,6 @@ fn a_held_client_opens_nothing_outside_its_worktree() {
         of(Selector::Path(server.api.clone())),
         of(Selector::Branch("main".into())),
         of(Selector::Name("api".into())),
-        of(Selector::Main),
         of(Selector::Path(server.plain.clone())),
         Place::NoWorktree { cwd: server.web.clone() },
         outside(server.api.clone()),
@@ -296,7 +300,7 @@ fn a_held_client_opens_nothing_outside_its_worktree() {
         status: None,
     };
     assert_eq!(held.ask(listed).map(|_| ()), Err(ErrorCode::ScopeDenied));
-    for selector in [Selector::Path(server.web.join("src")), Selector::Branch("fix-login".into()), Selector::Name("web".into())] {
+    for selector in [Selector::Path(server.web.join("src")), Selector::Branch("fix-login".into()), Selector::Name("web".into()), Selector::Main] {
         let opened = held.open(waiting("here", of(selector.clone())));
         assert_eq!(opened.map(|terminal| terminal.worktree.map(|worktree| worktree.path)), Ok(Some(server.web.clone())), "{selector:?}");
     }

@@ -181,6 +181,23 @@ fn nothing_runs_in_a_worktree_s_container_until_its_system_says_it_runs() {
     assert!(ran.is_empty(), "{name} ran {ran:?} before its system said it runs");
 }
 
+/// Which worktree a container holds is what the server keeps of it, never what the container's
+/// own code writes: a record in it that names another worktree's id lists it as its own still.
+#[test]
+fn a_container_s_record_says_nothing_of_which_worktree_it_holds() {
+    let server = Server::new("cloud-record-id");
+    let (project, made) = server.create_from_mac("fix-login", from_main(), &[]).unwrap();
+    server.until(&project, &made, running);
+    let repository = server.layout.repository();
+    let record = Path::new(&repository).join("worktrees/monorepo-fix-login/koyo-worktree.json");
+    let kept = fs::read_to_string(&record).unwrap();
+    assert!(kept.contains(&made.id.0), "{kept}");
+    fs::write(&record, kept.replace(&made.id.0, "w-another")).unwrap();
+    let listed = server.client.worktrees(&project).unwrap().worktrees;
+    let ids: Vec<&str> = listed.iter().map(|worktree| worktree.id.0.as_str()).collect();
+    assert_eq!(ids, [made.id.0.as_str()]);
+}
+
 #[test]
 fn a_second_worktree_of_the_same_koyo_reuses_its_environment_and_not_its_branch() {
     let server = Server::new("cloud-again");

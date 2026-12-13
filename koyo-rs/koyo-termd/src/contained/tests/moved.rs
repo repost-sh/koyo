@@ -82,7 +82,7 @@ fn a_terminal_of_no_worktree_runs_where_it_was_opened_wherever_its_folder_moved(
 }
 
 /// How the server's `koyo` was started, each time.
-fn ran(server: &Server) -> Vec<String> {
+pub(super) fn ran(server: &Server) -> Vec<String> {
     let ran = fs::read_to_string(&server.ran).unwrap_or_default();
     ran.lines().map(str::to_owned).collect()
 }

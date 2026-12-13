@@ -1,7 +1,8 @@
 //! Which checkout a path is in, read from `.git` without running git: the root, the
 //! repository's main checkout and the branch; and the worktrees a selector names.
-//! `docs/terminals.md` 5.2 and 5.5. A folder in a worktree's container is read there, through
-//! Incus, never from the server's disk (`docs/cloud.md` C8).
+//! `docs/terminals.md` 5.2 and 5.5. A folder in a worktree's container is of that container's
+//! worktree, where its layout puts it; its branch is read there, through Incus, never from the
+//! server's disk (`docs/cloud.md` C8).
 
 use std::path::{Path, PathBuf};
 
@@ -9,11 +10,11 @@ use koyo_place::{Container, Place, Places};
 use koyo_term_control::{ErrorCode, ErrorDetails, ProtocolError, Selector, WorktreeRef};
 
 /// The worktree `path` is in, here or in a worktree's container, or `None` outside any
-/// checkout.
+/// checkout here. In a container, always its worktree ([`discover_in`]).
 pub fn discover(places: &Places, path: &Path) -> Option<WorktreeRef> {
     match places.of(path) {
         Place::Here => discover_here(path),
-        Place::Container(container) => discover_in(&container, path),
+        Place::Container(container) => Some(discover_in(&container)),
     }
 }
 
@@ -33,42 +34,27 @@ fn discover_here(path: &Path) -> Option<WorktreeRef> {
     })
 }
 
-/// [`discover`] in `container`, whose paths are taken as they're given: the first folder up
-/// from `path` with a `.git`, a file naming the checkout's folder in the container's repository
-/// (`docs/cloud.md` 3.2), or a folder of its own with a `HEAD`.
-fn discover_in(container: &Container, path: &Path) -> Option<WorktreeRef> {
+/// The worktree of every folder in `container`: its own, where its layout puts it,
+/// `<work>/<name>` (`docs/cloud.md` C11), its repository's one checkout and so its own main
+/// (3.2). Its disk, which the container's own code writes as root, says nothing of where it is:
+/// its branch alone is read there, through Incus, from its `.git`, a file naming the checkout's
+/// folder in the container's repository, or a folder of its own with a `HEAD`.
+fn discover_in(container: &Container) -> WorktreeRef {
     let read = |path: &Path| {
         let bytes = container.read(path.to_str()?).ok()??;
         String::from_utf8(bytes).ok()
     };
-    let (root, dot_git) = path.ancestors().find_map(|dir| {
-        let dot_git = dir.join(".git");
-        let found = match read(&dot_git) {
-            Some(file) => Some(DotGit::File(file)),
-            None => read(&dot_git.join("HEAD")).map(DotGit::Folder),
-        };
-        found.map(|found| (dir.to_path_buf(), found))
-    })?;
-    let (git_dir, head) = match dot_git {
-        DotGit::File(file) => {
-            let git_dir = linked(&root, &file)?;
-            let head = read(&git_dir.join("HEAD"));
-            (git_dir, head)
-        }
-        DotGit::Folder(head) => (root.join(".git"), Some(head)),
+    let root = container.worktree();
+    let dot_git = root.join(".git");
+    let head = match read(&dot_git) {
+        Some(file) => linked(&root, &file).and_then(|git_dir| read(&git_dir.join("HEAD"))),
+        None => read(&dot_git.join("HEAD")),
     };
-    Some(WorktreeRef {
-        repo_main: main_checkout(&root, &git_dir),
-        path: root,
+    WorktreeRef {
+        repo_main: root.clone(),
         branch: head.as_deref().and_then(branch),
-    })
-}
-
-/// A checkout's `.git` in a container: the file a linked worktree has, or the `HEAD` of the
-/// folder a repository's own checkout has.
-enum DotGit {
-    File(String),
-    Folder(String),
+        path: root,
+    }
 }
 
 /// The folder a linked worktree's `.git` file, `file`, names, from its checkout `root`.

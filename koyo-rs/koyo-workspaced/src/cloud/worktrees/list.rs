@@ -1,7 +1,8 @@
 //! A project's worktrees in containers, as `worktrees.list` says them (`docs/cloud.md` 3.2): those
 //! being made, as their making stands, with the branch each is to check out; then each container
-//! in Incus's project `koyo` its project's key names, made, with its record's id and moves, and its
-//! head, both read in the container through Incus, its path its checkout's in the work folder,
+//! in Incus's project `koyo` its project's key names, made, with the worktree's id the server
+//! keeps of it in Incus, its record's moves and its head, both read in the container through
+//! Incus, its path its checkout's in the work folder,
 //! and how its keeper finds it (`keeper`): running, starting, or failed to start. A container
 //! whose record says its worktree is parked is listed by no client (`docs/hosts.md` 3.2), nor one
 //! a move is bringing here, whose record says so until the move turns over.
@@ -11,9 +12,9 @@ use std::path::Path;
 
 use koyo_incus::{Cause, IncusError, Instance};
 use koyo_place::{Container, Layout};
-use koyo_workspace_control::{Head, Key, Worktree};
+use koyo_workspace_control::{Head, Key, Worktree, WorktreeId};
 
-use super::{PROJECT_KEY, key_value};
+use super::{PROJECT_KEY, WORKTREE_ID, key_value};
 use crate::cloud::exec::container;
 use crate::cloud::prepare::WORKTREES;
 use crate::record::State;
@@ -51,8 +52,13 @@ impl Service {
     }
 
     /// The worktree the container `instance` holds, made and current, as its record and its head
-    /// say; none when it has no record, or one that says it's parked.
+    /// say; none when it has no record, or one that says it's parked. Which worktree it is, its
+    /// id, is what the server keeps of it in Incus ([`WORKTREE_ID`]), never what its record in
+    /// the container says, which the container's own code may write.
     pub(super) fn made_listed(&self, instance: &Instance) -> io::Result<Option<Worktree>> {
+        let id = (instance.config.get(WORKTREE_ID)).ok_or_else(|| {
+            io::Error::other(format!("the container {} keeps no worktree", instance.name))
+        })?;
         let layout = &self.cloud.layout;
         let container = container(&self.cloud.client(WORKTREES), layout, &instance.name)
             .map_err(io::Error::other)?;
@@ -62,9 +68,10 @@ impl Service {
         let Some(record) = record.filter(|record| record.state == State::Current) else {
             return Ok(None);
         };
+        let id = WorktreeId(id.clone());
         Ok(Some(Worktree {
-            moving: self.moves.moving(&record.id),
-            id: record.id,
+            moving: self.moves.moving(&id),
+            id,
             path: Path::new(&layout.work).join(&instance.name),
             head: head_in(&container, layout)?,
             main: false,

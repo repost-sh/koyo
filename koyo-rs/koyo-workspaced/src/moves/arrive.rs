@@ -246,8 +246,8 @@ impl Service {
                 return Err(error.into());
             }
         } else {
-            let arrival = repo.arrive(&snapshot, &coming.branch, &arriving.folder)?;
-            self.record_arrived(coming, &arrival.path)?;
+            repo.arrive(&snapshot, &coming.branch, &arriving.folder)?;
+            self.record_arrived(coming, &arriving.folder)?;
             if coming.carried {
                 arriving.step = Arrive::Files;
                 self.keep(arriving)?;

@@ -133,8 +133,8 @@ impl Service {
         let place = koyo_git::Place::Container(container.clone());
         let repo = Repo::open(&place, Path::new(&repository))?;
         repo.take_move(&arriving.project, id)?;
-        let arrival = repo.arrive(&wire::snapshot(&coming.sent), &coming.branch, &arriving.folder)?;
-        self.record_arrived(&coming, &arrival.path)?;
+        repo.arrive(&wire::snapshot(&coming.sent), &coming.branch, &arriving.folder)?;
+        self.record_arrived(&coming, &arriving.folder)?;
         arriving.step = Arrive::Files;
         self.keep(arriving)?;
         self.write_arrived(&container, &own, &coming, &arriving.folder)?;
@@ -143,7 +143,9 @@ impl Service {
     }
 
     /// Records the copy at `folder` the move `coming` made here, parked on its branch until the
-    /// move turns over, so no client lists it meanwhile.
+    /// move turns over, so no client lists it meanwhile: `folder` the one this host chose for
+    /// it, whose place is where the record is kept, never a path read back from where the copy
+    /// is, which in a container its own code may say.
     pub(super) fn record_arrived(&self, coming: &Coming, folder: &Path) -> Result<(), Halt> {
         let record = Record {
             id: coming.worktree.clone(),
