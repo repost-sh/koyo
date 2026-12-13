@@ -303,7 +303,9 @@ pub(crate) fn set(
         ));
     }
     let asking = catalog_of(&chats, &summary, cx);
-    let own = OptionFuture::from(caller_mode(caller, &chats, cx));
+    let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
+    let callers = chats_on(shell.read(cx), &caller.host)?;
+    let own = OptionFuture::from(caller_mode(caller, &callers, cx));
     let chat_effort = settings::get(cx).chat_effort;
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
         let catalog = asking.await.map_err(|error| refused(ASK_CHOICES, &error))?;

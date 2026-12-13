@@ -16,6 +16,7 @@ use koyo_app_control::frame::MAX_CLIENT_FRAME;
 use koyo_app_control::transport::Connection;
 use koyo_app_control::{ClientFrame, ClientInfo, ControlError, ErrorCode, Hello};
 use koyo_gateway_control::DeviceId;
+use koyo_term_control::Status;
 use koyo_workspace_control::{ContainerState, Head, Listing, Worktree};
 use serde_json::{Value, json};
 
@@ -28,7 +29,7 @@ use crate::control::caller::Piped;
 use crate::hosts;
 use crate::place::{HostId, Seat};
 use crate::projects::WorktreeRead;
-use crate::test_support::{repo, scratch, select};
+use crate::test_support::{repo, scratch, select, terminal_record};
 use crate::workspace_service::stand_in::{checkout, main_checkout, until};
 
 /// The server's project, and the worktree of its container the chat runs in.
@@ -164,6 +165,24 @@ fn a_chat_on_a_server_opens_in_its_worktree_there_and_sees_the_window_as_a_chat_
     assert_eq!(chats["chats"][0]["id"], json!(OWN), "its worktree's chats, on its host");
     let shown = call(&caller, "chat_open", json!({ "chat": OWN }), cx).unwrap();
     assert_eq!(shown["worktree"], json!(WEB));
+}
+
+/// A terminal named by its handle is one of the caller's host's, wherever the tab opens: an agent
+/// of this Mac's reveals this Mac's terminal though the window shows the server's worktree.
+#[gpui_kit::test]
+fn a_terminal_named_by_its_handle_is_the_callers_hosts(cx: &mut TestAppContext) {
+    let server = on_a_server("piped-reveal", cx);
+    let mac = server.mac.display().to_string();
+    let record = terminal_record("term_mac", &mac, Status::Idle, "");
+    server.rig.shell.update(cx, |shell, cx| {
+        shell.terminal_heard(&record, cx);
+        let (project, branch) = shell.workspace.unit_at(&server.seat).unwrap();
+        shell.workspace.select_branch(project, branch);
+    });
+    let asked = json!({ "kind": "terminal", "terminal": "term_mac" });
+    let opened = call(&terminal("term_1"), "tab_open", asked, cx).unwrap();
+    let here = Seat::here(&server.mac);
+    assert_eq!(where_is(&server.rig, &opened["pane"], cx), Some(here));
 }
 
 #[gpui_kit::test]

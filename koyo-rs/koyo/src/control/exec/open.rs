@@ -22,7 +22,7 @@ use crate::browser::agent::{self, SetBy};
 use crate::browser::profiles::By;
 use crate::files::{At, Place};
 use crate::model::{self, Content, Pane, Tab};
-use crate::place::Seat;
+use crate::place::{HostId, Seat};
 use crate::shell::Shell;
 
 /// Selects the checkout at `(project, branch)` in the window and shows it: where it is.
@@ -86,7 +86,9 @@ pub(crate) fn open_on(
         (shown, panel),
         window,
         cx,
-        |shell, seat, window, cx| open(shell, seat, spec, mode, (beside, shown), window, cx),
+        |shell, seat, window, cx| {
+            open(shell, (seat, caller.host), spec, mode, (beside, shown), window, cx)
+        },
     )
 }
 
@@ -195,14 +197,15 @@ fn check(spec: &PaneSpec) -> Result<(), ControlError> {
     }
 }
 
-/// Opens the pane `spec` describes on the selected checkout, at `seat`, in a tab of its own:
-/// after the shown tab when `beside`, else after the last; a page starting in `mode`. Unless
+/// Opens the pane `spec` describes on the selected checkout, at `seat`, in a tab of its own, a
+/// terminal it names by its handle being one of `host`'s, the caller's: after the shown tab when
+/// `beside`, else after the last; a page starting in `mode`. Unless
 /// `shown`, a terminal's tab
 /// comes without being shown and a file's editor without the keyboard, the window being
 /// put back by whoever opens it out of sight.
 fn open(
     shell: &mut Shell,
-    seat: &Seat,
+    (seat, host): (&Seat, HostId),
     spec: &PaneSpec,
     mode: Option<Responsive>,
     (beside, shown): (bool, bool),
@@ -213,7 +216,7 @@ fn open(
         PaneKind::Terminal => {
             if let Some(handle) = &spec.terminal {
                 return shell
-                    .reveal_terminal(seat.host, &Handle(handle.clone()), cx)
+                    .reveal_terminal(host, &Handle(handle.clone()), cx)
                     .ok_or_else(|| {
                         ControlError::new(
                             ErrorCode::TerminalNotFound,
