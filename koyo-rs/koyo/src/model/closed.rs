@@ -44,13 +44,18 @@ impl Workspace {
         }
     }
 
+    /// The tabs closed lately, the oldest first.
+    pub fn closed_tabs(&self) -> &[ClosedTab] {
+        &self.closed
+    }
+
     /// Takes the tab closed last of those `which` takes, with where it goes back: a checkout's
     /// tab to its checkout, as `Spot::Checkout` at its place among the tabs there now, a
     /// loose page to its space's, and a pinned page's to its tile. Tabs of checkouts gone since are
     /// let go, and pinned pages' unpinned or opened again since; those `which` leaves
     /// stay, to come back later.
-    pub fn take_closed(&mut self, which: impl Fn(&ClosedFrom) -> bool) -> Option<(ClosedTab, Spot)> {
-        while let Some(newest) = self.closed.iter().rposition(|closed| which(&closed.from)) {
+    pub fn take_closed(&mut self, which: impl Fn(&ClosedTab) -> bool) -> Option<(ClosedTab, Spot)> {
+        while let Some(newest) = self.closed.iter().rposition(&which) {
             let closed = self.closed.remove(newest);
             let back = match &closed.from {
                 ClosedFrom::Checkout(checkout) => self.unit_of(checkout).map(|(project, branch)| {

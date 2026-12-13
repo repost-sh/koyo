@@ -14,9 +14,10 @@ use koyo_git::Head;
 
 use super::super::Caller;
 use super::info;
-use super::targets::{ProjectAt, WorktreeAt};
+use super::targets::{ClosedAt, PaneAt, ProjectAt, TerminalAt, WorktreeAt};
 use super::Seen;
-use crate::model::{BranchUnit, Spot, Workspace};
+use crate::model::{BranchUnit, ClosedFrom, Spot, Workspace};
+use koyo_term_control::Handle;
 
 /// Where a tab is, as `(project, branch, tab)`.
 pub(crate) type TabAt = (usize, usize, usize);
@@ -260,4 +261,68 @@ impl Seen<'_> {
             Ok(WorktreeAt::at(workspace.projects[project].branches[branch].seat()))
         })
     }
+}
+
+impl Seen<'_> {
+    /// Pane `id`, of a worktree's tab: a pinned or a loose page is the person's, and refused so.
+    pub fn pane(&self, id: u64) -> Result<PaneAt, ControlError> {
+        self.read(|shell, _| pane(&shell.workspace, id).map(|_| PaneAt::of(id)))
+    }
+
+    /// The worktree whose tab holds `pane`.
+    pub fn pane_worktree(&self, pane: PaneAt) -> Result<WorktreeAt, ControlError> {
+        self.read(|shell, _| {
+            let (project, branch, _) = pane.find(&shell.workspace)?;
+            Ok(WorktreeAt::at(shell.workspace.projects[project].branches[branch].seat()))
+        })
+    }
+
+    /// The first pane of `worktree`'s tab at `index`.
+    pub fn tab_at(&self, worktree: &WorktreeAt, index: u32) -> Result<PaneAt, ControlError> {
+        self.read(|shell, _| {
+            let (project, branch) = worktree.find(&shell.workspace)?;
+            let unit = &shell.workspace.projects[project].branches[branch];
+            let tab = usize::try_from(index).unwrap_or(usize::MAX);
+            (unit.tabs().get(tab))
+                .map(|tab| PaneAt::of(tab.first().id))
+                .ok_or_else(|| {
+                    ControlError::not_found(format!(
+                        "That worktree has {} tabs, so none at index {index}.",
+                        unit.tabs().len()
+                    ))
+                })
+        })
+    }
+
+    /// The terminal Koyo runs on this machine as `handle`, shown in a tab or not.
+    pub fn terminal(&self, handle: &str) -> Result<TerminalAt, ControlError> {
+        let handle = Handle(handle.to_owned());
+        self.read(|shell, _| {
+            let known = shell.terminal_tab(&handle).is_some() || shell.terminal_named(&handle).is_some();
+            known.then(|| TerminalAt::of(handle.clone())).ok_or_else(|| no_terminal(&handle))
+        })
+    }
+
+    /// The worktree's tab closed last, of a worktree still listed.
+    pub fn closed(&self) -> Result<ClosedAt, ControlError> {
+        self.read(|shell, _| {
+            let workspace = &shell.workspace;
+            (workspace.closed_tabs().iter().rev())
+                .find_map(|closed| match &closed.from {
+                    ClosedFrom::Checkout(worktree) if workspace.unit_of(worktree).is_some() => {
+                        Some(ClosedAt::of(worktree.clone(), closed.tab.first().id))
+                    }
+                    _ => None,
+                })
+                .ok_or_else(|| ControlError::not_found("No closed tab is left to reopen."))
+        })
+    }
+}
+
+/// No terminal Koyo runs is `handle`.
+pub(super) fn no_terminal(handle: &Handle) -> ControlError {
+    ControlError::new(
+        ErrorCode::TerminalNotFound,
+        format!("Koyo runs no terminal {handle}; terminal_list lists them.", handle = handle.0),
+    )
 }

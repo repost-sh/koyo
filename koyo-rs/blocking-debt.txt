@@ -19,8 +19,8 @@ koyo/src/chat/composer/draft.rs 1
 koyo/src/chat/view/details/open_in.rs 2
 koyo/src/checkout/documents.rs 3
 koyo/src/control/exec/device/apps.rs 1
-koyo/src/control/exec/open.rs 2
 koyo/src/control/exec/project.rs 1
+koyo/src/control/seen/open.rs 2
 koyo/src/control/seen/resolve.rs 1
 koyo/src/devices/connected.rs 3
 koyo/src/devices/host.rs 4

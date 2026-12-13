@@ -2,11 +2,12 @@
 //! caller sees.
 
 use koyo_app_control::ControlError;
-use koyo_app_control::ops::shared::{ProjectInfo, WorktreeInfo};
+use koyo_app_control::ops::shared::{PanePlace, ProjectInfo, WorktreeInfo};
+use koyo_app_control::ops::tab::TabListOutput;
 
 use super::Seen;
 use super::info;
-use super::targets::{ProjectAt, WorktreeAt};
+use super::targets::{PaneAt, ProjectAt, WorktreeAt};
 use crate::control::policy;
 
 impl Seen<'_> {
@@ -34,6 +35,28 @@ impl Seen<'_> {
                 .ok_or_else(|| ControlError::not_found("The worktree went away."))?;
             Ok((info::project_path(&shell.workspace.projects[project]), listed))
         })
+    }
+
+    /// The tabs of `worktree`, or of every worktree, the person's own pages listed apart, as
+    /// `tab_list` lists them.
+    pub fn tabs(&mut self, worktree: Option<&WorktreeAt>) -> Result<TabListOutput, ControlError> {
+        self.change(|shell, window, cx| {
+            let workspace = &shell.workspace;
+            let units = match worktree {
+                Some(worktree) => vec![worktree.find(workspace)?],
+                None => (workspace.projects.iter().enumerate())
+                    .flat_map(|(at, project)| {
+                        (0..project.branches.len()).map(move |branch| (at, branch))
+                    })
+                    .collect(),
+            };
+            Ok(info::tabs(shell, &units, window, cx))
+        })
+    }
+
+    /// Where `pane` is: its tab's index and its worktree.
+    pub fn place(&self, pane: PaneAt) -> Result<PanePlace, ControlError> {
+        self.read(|shell, _| info::place(shell, pane.id()))
     }
 
     /// Whether what a call opens is shown: as it asks, else as the person set what agents open

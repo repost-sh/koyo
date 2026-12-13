@@ -2,5 +2,7 @@
 //! found again before it changes anything.
 
 mod projects;
+mod tabs;
 
 pub(crate) use projects::{Branching, Inspecting};
+pub(crate) use tabs::Closing;

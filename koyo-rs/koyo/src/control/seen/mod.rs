@@ -9,8 +9,10 @@
 
 mod acts;
 pub(super) mod info;
+mod kept;
 mod lists;
 mod mac;
+pub(super) mod open;
 pub(super) mod resolve;
 mod targets;
 
@@ -21,7 +23,7 @@ use koyo_app_control::ControlError;
 use super::Caller;
 use crate::shell::Shell;
 
-pub(crate) use acts::{Branching, Inspecting};
+pub(crate) use acts::{Branching, Closing, Inspecting};
 pub(crate) use mac::{Blocks, Mac};
 
 /// The window as `caller` sees it, over the app.

@@ -1,6 +1,7 @@
 //! The window's projects, worktrees, tabs and panes as the operations' outputs describe them.
 
-use gpui_kit::App;
+use gpui_kit::{App, Window};
+use koyo_app_control::ops::tab::{PersonsTabs, TabInfo, TabListOutput, WorktreeTabs};
 use koyo_app_control::ControlError;
 use koyo_app_control::ops::shared::{
     Axis, PaneInfo, PaneKind, PanePlace, PaneTree, ProjectInfo, WorktreeInfo,
@@ -157,4 +158,79 @@ pub(crate) fn place_at(shell: &Shell, id: u64, (project, branch, tab): TabAt) ->
 /// A count as the outputs carry it.
 pub(crate) fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// The tabs of the worktrees at `units`, the person's own pages listed apart, as `tab_list`
+/// lists them.
+pub(crate) fn tabs(
+    shell: &Shell,
+    units: &[(usize, usize)],
+    window: &Window,
+    cx: &App,
+) -> TabListOutput {
+    let workspace = &shell.workspace;
+    let focused = shell.focused_pane(window, cx);
+    let selected =
+        (workspace.active_project()).zip(workspace.project().map(|project| project.active_branch));
+    let worktrees = (units.iter())
+        .map(|&(project, branch)| {
+            let unit = &workspace.projects[project].branches[branch];
+            let shown = selected == Some((project, branch));
+            let tabs = (unit.tabs().iter().enumerate())
+                .map(|(index, tab)| {
+                    let focused = focused.filter(|_| shown);
+                    tab_info(shell, (index, tab), Some(index) == unit.shown(), focused, cx)
+                })
+                .collect();
+            WorktreeTabs {
+                path: unit.worktree.path.display().to_string(),
+                tabs,
+            }
+        })
+        .collect();
+    let persons = persons(shell, focused, cx);
+    TabListOutput { worktrees, persons }
+}
+
+/// The tab `tab` at `index` where it is, the one shown there when `selected`, its pane
+/// `focused` having the keyboard.
+fn tab_info(
+    shell: &Shell,
+    (index, tab): (usize, &Tab),
+    selected: bool,
+    focused: Option<u64>,
+    cx: &App,
+) -> TabInfo {
+    TabInfo {
+        index: count(index),
+        selected,
+        layout: tree(tab),
+        panes: (tab.panes().into_iter())
+            .map(|pane| self::pane(shell, pane, focused == Some(pane.id), cx))
+            .collect(),
+    }
+}
+
+/// The person's own pages: the pinned, and every space's loose ones, the one shown in place of
+/// the worktree's tab selected, its pane `focused` having the keyboard.
+fn persons(shell: &Shell, focused: Option<u64>, cx: &App) -> PersonsTabs {
+    let workspace = &shell.workspace;
+    let shown = workspace.apart_shown_key();
+    let listed = |(index, tab): (usize, &Tab)| {
+        let selected = shown == Some(tab.first().id);
+        tab_info(shell, (index, tab), selected, focused.filter(|_| selected), cx)
+    };
+    let mut places = std::collections::BTreeMap::<u64, usize>::new();
+    PersonsTabs {
+        pinned: (workspace.pinned().iter().enumerate())
+            .map(|(index, pinned)| listed((index, &pinned.tab)))
+            .collect(),
+        loose: (workspace.loose_filed())
+            .map(|(space, page)| {
+                let place = places.entry(space).or_default();
+                *place += 1;
+                listed((*place - 1, &page.tab))
+            })
+            .collect(),
+    }
 }

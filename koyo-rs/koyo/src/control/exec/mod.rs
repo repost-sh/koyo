@@ -7,13 +7,11 @@ mod accounts;
 mod activity;
 mod app;
 mod beside;
-mod browser;
+pub(super) mod browser;
 mod chat;
 mod desktop;
 mod device;
 mod file;
-mod kept;
-mod open;
 mod pane;
 mod project;
 mod settings;
@@ -72,17 +70,17 @@ pub(crate) fn run(seen: &mut Seen, command: Command) -> Exec {
         C::WorktreeCreate(input) => worktree::create(seen, input).into(),
         C::WorktreeSelect(input) => Exec::Ready(worktree::select(seen, &input)),
         C::WorktreeDelete(input) => worktree::delete(seen, &input).into(),
-        C::TabList(input) => Exec::Ready(tab::list(seen.caller(), &input, seen.mac().app())),
-        C::TabOpen(input) => tab::open(seen.caller(), &input, seen.mac().app()).into(),
-        C::TabSelect(input) => Exec::Ready(tab::select(seen.caller(), &input, seen.mac().app())),
-        C::TabMove(input) => Exec::Ready(tab::move_to(&input, seen.mac().app())),
-        C::TabClose(input) => Exec::Ready(tab::close(&input, true, seen.mac().app())),
-        C::TabReopen(_) => Exec::Ready(tab::reopen(seen.mac().app())),
-        C::PaneSplit(input) => pane::split(seen.caller(), &input, seen.mac().app()).into(),
-        C::PaneFocus(input) => Exec::Ready(pane::focus(input.pane, seen.mac().app())),
-        C::PaneResize(input) => Exec::Ready(pane::resize(&input, seen.mac().app())),
-        C::PaneDetach(input) => Exec::Ready(pane::detach(input.pane, seen.mac().app())),
-        C::PaneClose(input) => Exec::Ready(tab::close(&input, false, seen.mac().app())),
+        C::TabList(input) => Exec::Ready(tab::list(seen, &input)),
+        C::TabOpen(input) => Exec::Ready(tab::open(seen, &input)),
+        C::TabSelect(input) => Exec::Ready(tab::select(seen, &input)),
+        C::TabMove(input) => Exec::Ready(tab::move_to(seen, &input)),
+        C::TabClose(input) => Exec::Ready(tab::close(seen, &input, true)),
+        C::TabReopen(_) => Exec::Ready(tab::reopen(seen)),
+        C::PaneSplit(input) => Exec::Ready(pane::split(seen, &input)),
+        C::PaneFocus(input) => Exec::Ready(pane::focus(seen, input.pane)),
+        C::PaneResize(input) => Exec::Ready(pane::resize(seen, &input)),
+        C::PaneDetach(input) => Exec::Ready(pane::detach(seen, input.pane)),
+        C::PaneClose(input) => Exec::Ready(tab::close(seen, &input, false)),
         C::FileOpen(input) => file::open(seen.caller(), &input, seen.mac().app()),
         C::FileSave(input) => file::save(&input, seen.mac().app()).into(),
         C::ChangesOpen(input) => Exec::Ready(file::changes_open(seen.caller(), &input, seen.mac().app())),
@@ -165,12 +163,8 @@ pub(crate) fn question(
     let who = seen.caller().label();
     match command {
         Command::WorktreeDelete(input) => worktree::question(seen, &who, input),
-        Command::TabClose(input) => {
-            Task::ready(tab::close_question(&who, input, true, seen.mac().app()))
-        }
-        Command::PaneClose(input) => {
-            Task::ready(tab::close_question(&who, input, false, seen.mac().app()))
-        }
+        Command::TabClose(input) => Task::ready(tab::close_question(seen, &who, input, true)),
+        Command::PaneClose(input) => Task::ready(tab::close_question(seen, &who, input, false)),
         other => Task::ready(Err(ControlError::internal(format!(
             "{} has no question to confirm it with.",
             other.name()

@@ -11,6 +11,7 @@ use gpui_kit::{Context, Entity, Window};
 use super::Shell;
 use crate::files::FilePane;
 use crate::model::{ClosedFrom, ClosedTab, Content, Editor, EditorFile, Loose, Pane, Spot};
+use crate::place::WorktreeId;
 
 impl Shell {
     /// Opens the tab closed last again where it was, and shows it: a worktree's tab on its
@@ -24,15 +25,20 @@ impl Shell {
         self.reopen_closed(|_| true, window, cx)
     }
 
-    /// Opens the worktree's tab closed last again, as `reopen_closed_tab` does, as `(project,
-    /// branch, tab)`: what app control's `tab_reopen` brings back. A loose or a pinned page closed
-    /// since is the person's, and stays closed for them to bring back.
+    /// Opens the tab closed from worktree `worktree` that showed pane `pane` first again, as
+    /// `reopen_closed_tab` does, as `(project, branch, tab)`: what app control's `tab_reopen`
+    /// brings back. A loose or a pinned page is the person's, and stays closed for them to bring
+    /// back.
     pub(crate) fn reopen_closed_checkout_tab(
         &mut self,
+        (worktree, pane): (&WorktreeId, u64),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<(usize, usize, usize)> {
-        let checkout = |from: &ClosedFrom| matches!(from, ClosedFrom::Checkout(_));
+        let checkout = |closed: &ClosedTab| {
+            matches!(&closed.from, ClosedFrom::Checkout(from) if from == worktree)
+                && closed.tab.first().id == pane
+        };
         match self.reopen_closed(checkout, window, cx)? {
             Spot::Checkout(project, branch, at) => Some((project, branch, at)),
             Spot::Pinned | Spot::Loose(_) => None,
@@ -41,7 +47,7 @@ impl Shell {
 
     fn reopen_closed(
         &mut self,
-        which: impl Fn(&ClosedFrom) -> bool,
+        which: impl Fn(&ClosedTab) -> bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Spot> {

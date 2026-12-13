@@ -166,7 +166,7 @@ fn flush(cx: &mut App) {
 fn fingerprint(topic: Topic, seen: &mut Seen) -> u64 {
     let read = match topic {
         Topic::App => vec![exec::status_value(seen.mac().app())],
-        Topic::Workspace => vec![exec::projects_value(seen), exec::tabs_value(seen.mac().app())],
+        Topic::Workspace => vec![exec::projects_value(seen), exec::tabs_value(seen)],
         Topic::Settings => vec![exec::settings_value(seen.mac().app())],
     };
     let mut hasher = DefaultHasher::new();

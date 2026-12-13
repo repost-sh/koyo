@@ -11,7 +11,8 @@ use koyo_app_control::ops::file::{
 use serde_json::Value;
 
 use super::super::{Caller, policy};
-use super::{Exec, open, output};
+use super::{Exec, output};
+use crate::control::seen::open;
 use crate::control::seen::info;
 use crate::control::seen::resolve;
 use crate::control::seen::try_update_shell;
