@@ -249,6 +249,14 @@ impl TabHand {
         }
     }
 
+    /// Lets go of the tab in hand where it was taken up, as Escape does: it goes nowhere, and its
+    /// list settles.
+    pub fn let_go(&self) {
+        if let Some(drag) = self.drag.borrow_mut().take() {
+            self.settling.set(Some(drag.list));
+        }
+    }
+
     /// Lets go of the tab in hand: what it does, when it's `list`'s and on it.
     pub(super) fn release(&self, list: List) -> Option<Drop> {
         let drag = self.drag.borrow_mut().take()?;

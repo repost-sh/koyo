@@ -14,6 +14,9 @@ pub struct BranchUnit {
     pub worktree: Worktree,
     /// Its tabs, while it has any.
     group: Option<TabGroup>,
+    /// The window holding it whole, with every tab on it: the main window, unless the person
+    /// tore it off, or the project it's in.
+    holder: Win,
 }
 
 impl BranchUnit {
@@ -22,6 +25,7 @@ impl BranchUnit {
         BranchUnit {
             worktree,
             group: None,
+            holder: Win::Main,
         }
     }
 
@@ -81,8 +85,31 @@ impl BranchUnit {
         self.group.as_mut().is_some_and(|group| group.hold(at, by))
     }
 
-    /// The window torn off with `number` closed: the tab it showed here goes with it.
+    /// The window holding it whole, with every tab on it.
+    pub fn holder(&self) -> Win {
+        self.holder
+    }
+
+    /// Whether a window other than `by` holds it whole: one it, or its project, was torn off
+    /// into.
+    pub fn held_elsewhere(&self, by: Win) -> bool {
+        self.holder != Win::Main && self.holder != by
+    }
+
+    /// `by` holds it whole from now on, and every tab on it.
+    pub(super) fn hold_whole(&mut self, by: Win) {
+        self.holder = by;
+        for at in 0..self.tabs().len() {
+            self.hold(at, by);
+        }
+    }
+
+    /// The window torn off with `number` closed: the tab it showed here goes with it, and if it
+    /// held it whole, the main window does now.
     pub(super) fn forget(&mut self, number: u64) {
+        if self.holder == Win::Torn(number) {
+            self.holder = Win::Main;
+        }
         if let Some(group) = &mut self.group {
             group.forget(number);
         }

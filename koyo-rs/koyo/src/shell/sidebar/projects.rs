@@ -31,7 +31,7 @@ use crate::projects::{NewWorktreeIn, project_menu, worktree_menu};
 use crate::settings;
 use crate::shell::update_prompt;
 use crate::shell::{
-    List, Reorder, Shell, add_project_row, ellipsized, icon, icon_button, key_of,
+    List, Reorder, Row, RowInHand, Shell, add_project_row, ellipsized, icon, icon_button, key_of,
     on_move, project_error, row_shape, sidebar_menu, with_menu,
 };
 
@@ -163,8 +163,11 @@ fn project_group(
         .then_some(project.active_branch(shell.win));
     let prefix = model.own_prefix(project_index, cx).map(str::to_owned);
     let branches = if folded { 0 } else { project.branches.len() };
+    let listed: Vec<usize> = (0..branches)
+        .filter(|branch| project.lists_branch(shell.win, *branch))
+        .collect();
     let error = project.error.clone();
-    let rows: Vec<(u64, AnyElement)> = (0..branches)
+    let rows: Vec<(u64, AnyElement)> = (listed.into_iter())
         .map(|branch_index| {
             let unit = &shell.shared.read(cx).workspace.projects[project_index].branches;
             let key = key_of(&unit[branch_index].worktree.path);
@@ -253,17 +256,20 @@ fn project_row(
                 .child(shown_on_hover(div(), "sidebar-project").child(new_worktree))
                 .children(mark),
         );
-    let project = (path.to_path_buf(), name_of(shell, project_index, cx));
+    let held = RowInHand {
+        row: Row::Project(path.to_path_buf()),
+        name: name_of(shell, project_index, cx),
+    };
     let at = (List::Projects, key, place);
-    let row = shell
-        .row_hand
-        .lift_project(row, at, project, Axis::Vertical);
+    let row = shell.row_hand.lift_as(row, at, held, Axis::Vertical);
     let row = with_menu(row, move |_, cx| project_menu(&menu, cx));
     noted(row, move || format!("sidebar-project-{project_index}"))
 }
 
 /// A branch's row and, while the tabs are in the sidebar, its tabs' rows under it
-/// (`rows::branch_tabs`), which go with it as it's dragged.
+/// (`rows::branch_tabs`), which go with it as it's dragged, dimmed where letting go of it would
+/// tear it off into a window of its own (`shell/torn.rs`). Held by another window, it's a dimmed
+/// row alone.
 fn branch_rows(
     shell: &Shell,
     at: (usize, usize, u64),
@@ -273,16 +279,21 @@ fn branch_rows(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
+    let unit = &shell.shared.read(cx).workspace.projects[at.0].branches[at.1];
+    if unit.held_elsewhere(shell.win) {
+        let title = unit.title(prefix);
+        return away_branch((at.0, at.1), title, selected, shared.look, cx).into_any_element();
+    }
     let tabs = (shared.tabs).then(|| {
         let drawn = (shared.shown, shared.look);
         branch_tabs(shell, at, drawn, window, cx)
     });
     let tabs = tabs.flatten();
     let row = branch_row(shell, at, (selected, tabs.is_some()), prefix, shared, cx);
-    match tabs {
-        Some(tabs) => (div().flex().flex_col().child(row).child(tabs)).into_any_element(),
-        None => row.into_any_element(),
-    }
+    let torn = shell.row_hand.tearing() == Some(at.2);
+    (div().flex().flex_col().child(row).children(tabs))
+        .when(torn, |rows| rows.opacity(AWAY))
+        .into_any_element()
 }
 
 /// A branch's row, one step in from its project's, the `branch_index`th of its project's and known
@@ -308,6 +319,10 @@ fn branch_row(
     let branch = &model.workspace.projects[project_index].branches[branch_index];
     let (title, is_main) = (branch.title(prefix), branch.is_main());
     let root = branch.worktree.path.clone();
+    let held = RowInHand {
+        row: Row::Worktree(root.clone()),
+        name: title.clone(),
+    };
     let (activity, waiting) = model.checkout_status(&root, listed, cx);
     let place = || format!("sidebar-branch-{}", root.display());
     let mark = sign(activity, place, look, cx).map(|mark| {
@@ -337,7 +352,7 @@ fn branch_row(
         cx.notify();
     }));
     let list = (List::Worktrees(project_index), key, branch_index);
-    let row = shell.row_hand.lift(row, list, Axis::Vertical);
+    let row = shell.row_hand.lift_as(row, list, held, Axis::Vertical);
     row.child(
         div()
             .debug_selector(move || format!("sidebar-branch-icon-{project_index}-{branch_index}"))
@@ -398,5 +413,53 @@ fn away_project(
     pill(div(), look).flex().flex_col().child(row)
 }
 
-/// How much a row shows of a project another window holds.
+/// The worktree at `(project_index, branch_index)`, titled `title`, that another window holds
+/// whole, as its row in the main window's sidebar (`shell/torn.rs`): dimmed, its tabs not listed,
+/// and at its end the button that brings it back here. Picked, the window shows that it's open in
+/// another window in its place; it isn't dragged.
+fn away_branch(
+    (project_index, branch_index): (usize, usize),
+    title: gpui_kit::SharedString,
+    selected: bool,
+    look: Look,
+    cx: &Context<Shell>,
+) -> impl IntoElement + use<> {
+    let id = project_index * 100 + branch_index;
+    let restore = icon_button(
+        ("sidebar-branch-restore", id),
+        IconName::Undo2,
+        "Restore to This Window",
+        cx,
+    )
+    .small()
+    .on_click(cx.listener(move |this, _, window, cx| {
+        cx.stop_propagation();
+        this.restore_worktree((project_index, branch_index), window, cx);
+    }));
+    let shape = row_shape(("sidebar-branch", id))
+        .rounded(px(ROUNDED))
+        .pr(px(ROW_END));
+    (look.lit(shape, selected))
+        .debug_selector(move || format!("sidebar-branch-away-{project_index}-{branch_index}"))
+        .text_color(look.p.muted)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            let by = this.win;
+            this.shared.update(cx, |shared, cx| {
+                shared
+                    .workspace
+                    .select_branch(by, project_index, branch_index);
+                cx.notify();
+            });
+        }))
+        .child(
+            div()
+                .flex_shrink_0()
+                .opacity(AWAY)
+                .child(icon(IconName::GitBranch, 13.)),
+        )
+        .child(ellipsized(title).flex_1().opacity(AWAY))
+        .child(end_place().child(restore))
+}
+
+/// How much a row shows of a project or a worktree another window holds.
 const AWAY: f32 = 0.45;

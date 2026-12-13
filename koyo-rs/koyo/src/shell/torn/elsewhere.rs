@@ -1,4 +1,4 @@
-//! What the main window shows in place of a tab, or of a project, another window holds: what it
+//! What the main window shows in place of a tab, a worktree or a project another window holds: what it
 //! is, that it's open in another window, the button that brings that window in front and the
 //! link that brings what it holds back here, both in the accent while the window is in front and
 //! in grey while it isn't, as the recording has them.
@@ -57,6 +57,30 @@ pub(in crate::shell) fn project_elsewhere(
     };
     let back = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
         this.restore_project(project, window, cx);
+    };
+    card.drawn((go, back), (p, front), cx)
+}
+
+/// What the main window shows in place of the worktree at `at`, as `(project, branch)`, named
+/// `name`, another window holding it, the window in front as `front` says.
+pub(in crate::shell) fn worktree_elsewhere(
+    at: (usize, usize),
+    name: SharedString,
+    (p, front): (Palette, bool),
+    cx: &Context<Shell>,
+) -> AnyElement {
+    let card = Card {
+        icon: Some(icon(IconName::GitBranch, 22.).into_any_element()),
+        title: name,
+        says: "This worktree is open in another window.",
+    };
+    let go = move |this: &mut Shell, _: &mut Window, cx: &mut Context<Shell>| {
+        let shared = this.shared.read(cx);
+        let held = (shared.workspace.unit(at.0, at.1)).map(crate::model::BranchUnit::holder);
+        this.bring_in_front(held, cx);
+    };
+    let back = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
+        this.restore_worktree(at, window, cx);
     };
     card.drawn((go, back), (p, front), cx)
 }
@@ -147,7 +171,13 @@ impl Shell {
     pub(crate) fn go_to_project_window(&self, project: usize, cx: &mut App) {
         let shared = self.shared.read(cx);
         let held = (shared.workspace.projects.get(project)).map(crate::model::Project::held);
-        let Some((handle, _)) = held.and_then(|held| shared.window(held)) else {
+        self.bring_in_front(held, cx);
+    }
+
+    /// Brings the window `holder` in front, while it's open.
+    pub(super) fn bring_in_front(&self, holder: Option<Win>, cx: &mut App) {
+        let shared = self.shared.read(cx);
+        let Some((handle, _)) = holder.and_then(|held| shared.window(held)) else {
             return;
         };
         let _ = handle.update(cx, |_, window, _| window.activate_window());
@@ -160,6 +190,13 @@ impl Shared {
     pub(in crate::shell) fn project_elsewhere(&self, by: Win) -> Option<usize> {
         let at = self.workspace.active_project(by)?;
         (self.workspace.projects[at].held_elsewhere(by)).then_some(at)
+    }
+
+    /// The worktree window `by` selected, as `(project, branch)`, while another window holds it
+    /// whole: what the main window shows in its place is that it's open there.
+    pub(in crate::shell) fn checkout_elsewhere(&self, by: Win) -> Option<(usize, usize)> {
+        let (project, branch) = self.workspace.selected_checkout(by)?;
+        (self.workspace.unit(project, branch)?.held_elsewhere(by)).then_some((project, branch))
     }
 
     /// Where the checkout's tab window `by` shows is, as `(project, branch, tab)`, while another

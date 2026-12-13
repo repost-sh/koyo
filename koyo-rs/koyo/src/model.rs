@@ -41,7 +41,7 @@ pub use settings_tab::SettingsTab;
 pub use tab::{Edge, SPLIT_MIN, Split, SplitAxis, Tab};
 pub use visits::{Located, Spot, Visited};
 use windows::PerWindow;
-pub use windows::{Torn, Win};
+pub use windows::{Holds, Torn, Win};
 
 fn short(commit: &str) -> &str {
     commit.get(..7).unwrap_or(commit)
@@ -128,6 +128,16 @@ impl Project {
     /// tab of it was torn off into lists it as its own, held as it is by the main window.
     pub fn held_elsewhere(&self, by: Win) -> bool {
         self.held != Win::Main && self.held != by
+    }
+
+    /// Whether window `by` lists the worktree at `branch`: a window torn off with a worktree
+    /// lists that one alone, and every other window each of them.
+    pub fn lists_branch(&self, by: Win, branch: usize) -> bool {
+        let Win::Torn(_) = by else {
+            return true;
+        };
+        let whole = |unit: &BranchUnit| unit.holder() == by;
+        self.branches.get(branch).is_some_and(whole) || !self.branches.iter().any(whole)
     }
 }
 

@@ -5,7 +5,8 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Context, Div, InteractiveElement as _, KeyBinding, KeyContext, ModifiersChangedEvent,
-    MouseButton, MouseDownEvent, NavigationDirection, ParentElement as _, Window, actions,
+    MouseButton, MouseDownEvent, NavigationDirection, ParentElement as _, Subscription, Window,
+    actions,
 };
 
 use super::layout_menus::layout_items;
@@ -52,6 +53,41 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-shift-tab", SwitchTabBack, None),
     ]);
     splitting::bind_keys(cx);
+}
+
+impl Shell {
+    /// Escape in `window`, this shell's, while something's in hand, lets go of it as though it
+    /// was never taken up ([`Shell::put_back`]), before anything else hears the key.
+    pub(super) fn hear_escape(window: &Window, cx: &mut Context<Self>) -> Subscription {
+        let (me, mine) = (cx.weak_entity(), window.window_handle());
+        cx.intercept_keystrokes(move |event, window, cx| {
+            if event.keystroke.key != "escape" || window.window_handle() != mine {
+                return;
+            }
+            if me
+                .update(cx, |shell, cx| shell.put_back(window, cx))
+                .unwrap_or(false)
+            {
+                cx.stop_propagation();
+            }
+        })
+    }
+
+    /// Lets go of what's in hand in `window` as though it was never taken up: nothing moves,
+    /// splits or is torn off, its row slides back into its place, and its card goes. Whether
+    /// anything was in hand.
+    fn put_back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !cx.stop_active_drag(window) {
+            return false;
+        }
+        for hand in [&self.tab_hand, &self.row_hand, &self.mark_hand] {
+            hand.let_go();
+        }
+        self.pinned_hand.let_go();
+        super::flight::card::put_down(cx);
+        cx.notify();
+        true
+    }
 }
 
 impl Shell {

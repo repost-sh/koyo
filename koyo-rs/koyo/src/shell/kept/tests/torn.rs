@@ -6,7 +6,7 @@ use gpui_kit::TestAppContext;
 
 use super::{file, launch, main_with, page, written};
 use crate::model::Win;
-use crate::shell::kept::torn::Fills;
+use crate::shell::kept::torn::{Fills, KeptHolds};
 use crate::shell::kept::{KeptFrame, KeptHeld, KeptTorn};
 use crate::test_support::{repo, shell_with};
 
@@ -34,7 +34,7 @@ fn a_window_torn_off_opens_again_where_it_was_holding_what_it_held(cx: &mut Test
     kept.torn = vec![KeptTorn {
         number: 7,
         project: root.clone(),
-        whole: false,
+        holds: KeptHolds::Tabs,
         checkout: Some(root.clone()),
         frame,
     }];
@@ -82,5 +82,47 @@ fn a_window_torn_off_opens_again_where_it_was_holding_what_it_held(cx: &mut Test
         torn,
         [was],
         "kept as it is, where it is, on the screen it's on"
+    );
+}
+
+#[gpui_kit::test]
+fn a_window_torn_off_with_a_worktree_opens_again_holding_it(cx: &mut TestAppContext) {
+    let root = repo("kept-torn-worktree", &[("README.md", "hi\n")]);
+    let frame = KeptFrame {
+        fills: Fills::Windowed,
+        x: 120.,
+        y: 80.,
+        width: 900.,
+        height: 600.,
+        screen: None,
+    };
+    let mut kept = main_with(&root, 0, &[page("https://example.com/", "Example")]);
+    kept.checkouts[0].held = vec![KeptHeld {
+        window: 3,
+        tabs: vec![0],
+        shown: 0,
+    }];
+    kept.torn = vec![KeptTorn {
+        number: 3,
+        project: root.clone(),
+        holds: KeptHolds::Checkout,
+        checkout: Some(root.clone()),
+        frame,
+    }];
+    let path = file("kept-torn-worktree-file", &kept);
+    let (_, shell) = shell_with(&[&root], cx);
+    launch(&shell, &path, &[&root], cx);
+
+    let (holder, tabs) = cx.read(|cx| {
+        let unit = &shell.read(cx).shared.read(cx).workspace.projects[0].branches[0];
+        (unit.holder(), unit.holders().to_vec())
+    });
+    assert_eq!(holder, Win::Torn(1), "it holds the worktree whole");
+    assert_eq!(tabs, [Win::Torn(1)], "and the tab on it");
+    let now = written(&path, cx);
+    assert_eq!(
+        now.torn.iter().map(|torn| torn.holds).collect::<Vec<_>>(),
+        [KeptHolds::Checkout],
+        "kept as it is"
     );
 }

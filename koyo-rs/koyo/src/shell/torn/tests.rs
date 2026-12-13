@@ -4,8 +4,9 @@ use gpui_kit::{
 };
 
 use crate::model::{NewPane, Win};
+use crate::projects::read_worktrees;
 use crate::shell::Shell;
-use crate::test_support::{draw, drawn, repo, select, shell_with};
+use crate::test_support::{draw, drawn, git, press, repo, select, shell_with};
 
 /// The shell over a checkout of its own with two chat tabs, the second shown, motion reduced:
 /// the window and the shell.
@@ -205,6 +206,31 @@ fn a_tab_let_go_in_the_sidebar_stays_in_the_window(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn escape_while_a_tab_is_held_out_puts_it_back(cx: &mut TestAppContext) {
+    let (window, shell) = two_tabs("torn-escape", cx);
+    let out = pane_middle(window, &shell, cx);
+    hold_tab(window, 0, out, cx);
+    assert!(drawn(window, "tab-0-0-0", cx).is_none(), "held out");
+    press(window, "escape", cx);
+    draw(window, cx);
+    assert!(
+        !cx.update(|cx| cx.has_active_drag()),
+        "nothing's in hand any more"
+    );
+    assert!(drawn(window, "tab-0-0-0", cx).is_some(), "its row is back");
+    let_go(window, out, cx);
+    assert!(
+        torn(&shell, 1, cx).is_none(),
+        "let go after, no window opened"
+    );
+    assert_eq!(
+        shown(&shell, Win::Main, cx),
+        (Some((0, 0, 1)), None),
+        "the window shows what it did"
+    );
+}
+
+#[gpui_kit::test]
 fn closing_a_torn_window_gives_its_tabs_back_where_they_were(cx: &mut TestAppContext) {
     let (window, shell) = two_tabs("torn-closed", cx);
     let out = pane_middle(window, &shell, cx);
@@ -245,10 +271,13 @@ fn closing_a_torn_window_gives_its_tabs_back_where_they_were(cx: &mut TestAppCon
 
 /// Takes the row of the project listed first up by its middle, and lets it go at `to`.
 fn drag_project(window: AnyWindowHandle, to: Point<Pixels>, cx: &mut TestAppContext) {
+    drag_row(window, "sidebar-project-0", to, cx);
+}
+
+/// Takes the sidebar's row `row` up by its middle, and lets it go at `to`.
+fn drag_row(window: AnyWindowHandle, row: &str, to: Point<Pixels>, cx: &mut TestAppContext) {
     let none = Modifiers::default();
-    let held = drawn(window, "sidebar-project-0", cx)
-        .expect("the project is listed")
-        .center();
+    let held = drawn(window, row, cx).expect("the row is listed").center();
     let mut vcx = VisualTestContext::from_window(window, cx);
     vcx.simulate_mouse_down(held, MouseButton::Left, none);
     vcx.simulate_mouse_move(held + point(px(3.), px(3.)), Some(MouseButton::Left), none);
@@ -338,4 +367,85 @@ fn the_main_window_closed_while_a_torn_one_is_open_opens_again_onto_the_same_tab
         .expect("open again");
     let again = main.read_with(cx, |shell, _| shell.shared.entity_id());
     assert_eq!(again, shared, "onto what was open, not the window's file");
+}
+
+/// The shell of [`two_tabs`], a worktree `feat` listed after the main checkout.
+fn with_worktree(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>) {
+    let (window, shell) = two_tabs(name, cx);
+    let root = cx.read(|cx| {
+        shell.read(cx).shared.read(cx).workspace.projects[0]
+            .path
+            .clone()
+    });
+    let folder = root.with_file_name(format!("{name}-feat"));
+    let _ = std::fs::remove_dir_all(&folder);
+    let added = folder.to_str().expect("a folder in words");
+    git(&root, &["worktree", "add", "-q", "-b", "feat", added]);
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, cx| {
+            shared.show_worktrees(&root, read_worktrees(&root), cx);
+        });
+    });
+    draw(window, cx);
+    (window, shell)
+}
+
+#[gpui_kit::test]
+fn a_worktree_dragged_out_of_the_sidebar_opens_in_a_window_and_comes_back(cx: &mut TestAppContext) {
+    let (window, shell) = with_worktree("torn-worktree", cx);
+    let out = pane_middle(window, &shell, cx);
+    drag_row(window, "sidebar-branch-0-1", out, cx);
+    let (torn_window, _) = torn(&shell, 1, cx).expect("the worktree's window opened");
+    draw(torn_window, cx);
+    let held = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let shared = shell.read(cx).shared.read(cx);
+            let unit = &shared.workspace.projects[0].branches[1];
+            (
+                unit.holder(),
+                shared.workspace.selected_checkout(Win::Torn(1)),
+            )
+        })
+    };
+    assert_eq!(
+        held(cx),
+        (Win::Torn(1), Some((0, 1))),
+        "the window holds it"
+    );
+    assert!(
+        drawn(torn_window, "sidebar-branch-0-1", cx).is_some()
+            && drawn(torn_window, "sidebar-branch-0-0", cx).is_none(),
+        "and lists it alone"
+    );
+    assert!(
+        drawn(window, "sidebar-branch-away-0-1", cx).is_some(),
+        "dimmed in the main window's sidebar"
+    );
+
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.select_branch(Win::Main, 0, 1);
+            cx.notify();
+        });
+    });
+    draw(window, cx);
+    assert!(
+        drawn(window, "open-elsewhere-go", cx).is_some(),
+        "picked, it's open elsewhere"
+    );
+
+    restore(
+        window,
+        &shell,
+        |shell, window, cx| shell.restore_worktree((0, 1), window, cx),
+        cx,
+    );
+    draw(window, cx);
+    assert!(torn(&shell, 1, cx).is_none(), "its window closed");
+    assert_eq!(held(cx).0, Win::Main, "back here");
+    assert!(
+        drawn(window, "sidebar-branch-away-0-1", cx).is_none()
+            && drawn(window, "sidebar-branch-0-1", cx).is_some(),
+        "its row a worktree's again"
+    );
 }

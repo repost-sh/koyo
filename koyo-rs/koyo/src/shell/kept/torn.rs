@@ -1,5 +1,6 @@
 //! The windows torn off the main window, kept with it: each with the project it lists, whether it
-//! holds that project whole, the checkout it has selected and where it is on screen; and on each
+//! holds that project or a worktree of it whole ([`KeptHolds`]), the checkout it has selected and
+//! where it is on screen; and on each
 //! checkout, the tabs each holds and the one it shows ([`KeptHeld`]). Each opens again as the app
 //! comes back, once git lists its project, where it was, with a number of its own then; one whose
 //! tabs are all gone doesn't, and what's left of it is the main window's.
@@ -10,7 +11,7 @@ use gpui_kit::{App, Bounds, Context, DisplayId, Window, WindowBounds, point, px,
 use serde::{Deserialize, Serialize};
 
 use super::{KeptCheckout, Shared, place_of};
-use crate::model::{BranchUnit, Win};
+use crate::model::{BranchUnit, Holds, Win};
 use crate::shell::Shell;
 use crate::shell::torn::open_torn;
 
@@ -21,14 +22,34 @@ pub struct KeptTorn {
     pub number: u64,
     /// The main checkout of the project it lists.
     pub project: PathBuf,
-    /// Whether it holds the project whole, with every tab on it; left out when it holds tabs
-    /// alone.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub whole: bool,
+    /// What it holds whole besides the tabs it holds; left out when it holds tabs alone.
+    #[serde(default, skip_serializing_if = "tabs_alone")]
+    pub holds: KeptHolds,
     /// The checkout it has selected; left out when it has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkout: Option<PathBuf>,
     pub frame: KeptFrame,
+}
+
+/// What a window torn off holds whole besides the tabs it holds, as it's kept.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeptHolds {
+    /// Nothing: tabs alone.
+    #[default]
+    Tabs,
+    /// Its project, with every worktree and tab on it.
+    Project,
+    /// The checkout it has selected, with every tab on it.
+    Checkout,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
+fn tabs_alone(holds: &KeptHolds) -> bool {
+    *holds == KeptHolds::Tabs
 }
 
 /// The tabs on a checkout a window torn off holds.
@@ -169,10 +190,17 @@ impl Shared {
                 let (_, frame) = (self.kept.frames.iter()).find(|(at, _)| *at == torn.number)?;
                 let by = Win::Torn(torn.number);
                 let project = &workspace.projects[workspace.project_index(&torn.project)?];
+                let holds = if project.held() == by {
+                    KeptHolds::Project
+                } else if project.branch(by).is_some_and(|unit| unit.holder() == by) {
+                    KeptHolds::Checkout
+                } else {
+                    KeptHolds::Tabs
+                };
                 Some(KeptTorn {
                     number: torn.number,
                     project: torn.project.clone(),
-                    whole: project.held() == by,
+                    holds,
                     checkout: project.branch(by).map(|unit| unit.worktree.path.clone()),
                     frame: frame.clone(),
                 })
@@ -207,7 +235,8 @@ impl Shared {
     }
 
     /// Opens again each window torn off kept for a project git lists now that still holds
-    /// something: the project whole, or a tab of `back`, the checkouts coming back now each with
+    /// something: the project or a checkout git lists whole, or a tab of `back`, the checkouts
+    /// coming back now each with
     /// the places of its tabs that do. The rest kept for a project listed now won't come back;
     /// the others wait for their project. What each is now, by its number in the file.
     pub(super) fn torn_back(
@@ -215,7 +244,7 @@ impl Shared {
         back: &[(&KeptCheckout, Vec<usize>)],
         cx: &mut Context<Self>,
     ) -> Vec<(u64, Win)> {
-        let holds = |number: u64| {
+        let holds_a_tab = |number: u64| {
             back.iter().any(|(checkout, places)| {
                 (checkout.held.iter()).any(|held| {
                     held.window == number && held.tabs.iter().any(|tab| places.contains(tab))
@@ -231,15 +260,22 @@ impl Shared {
                 self.kept.torn.push(kept);
                 continue;
             }
-            if !kept.whole && !holds(kept.number) {
-                continue;
-            }
-            let Some(number) = self.workspace.reopen_torn(project, kept.whole) else {
+            let selected = (kept.checkout.as_deref())
+                .and_then(|at| self.workspace.unit_at(at))
+                .filter(|(at, _)| *at == project)
+                .map(|(_, branch)| branch);
+            let holds = match (kept.holds, selected) {
+                (KeptHolds::Tabs, _) if !holds_a_tab(kept.number) => continue,
+                (KeptHolds::Tabs, _) => Holds::Tabs,
+                (KeptHolds::Project, _) => Holds::Project,
+                (KeptHolds::Checkout, Some(branch)) => Holds::Checkout(branch),
+                (KeptHolds::Checkout, None) => continue,
+            };
+            let Some(number) = self.workspace.reopen_torn(project, holds) else {
                 continue;
             };
             let by = Win::Torn(number);
-            let selected = (kept.checkout.as_deref()).and_then(|at| self.workspace.unit_at(at));
-            if let Some((_, branch)) = selected.filter(|(at, _)| *at == project) {
+            if let Some(branch) = selected {
                 self.workspace.select_branch(by, project, branch);
             }
             self.kept.frames.push((number, kept.frame.clone()));

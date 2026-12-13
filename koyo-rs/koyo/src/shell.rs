@@ -79,7 +79,7 @@ pub use actions::{
 };
 pub(crate) use closing::{ToAsk, confirm};
 use elements::drag_area;
-use torn::{open_elsewhere, project_elsewhere};
+use torn::{open_elsewhere, project_elsewhere, worktree_elsewhere};
 pub use elements::{
     NEW_PAGE, action_button, add_project_row, ellipsized, glass, icon, icon_button,
     new_page_button, new_tab_button, project_error, resize_handle, row, row_shape, section_label,
@@ -94,7 +94,7 @@ pub(crate) use one_tab::Place;
 #[cfg(test)]
 pub use pinned::{ClosePinned, PinnedMenu, RemovePinned, RepinAtCurrent, Unpin};
 pub use pinned::{CopyToWorktree, hides_pinned_zone, pinned_picture, pinned_zone_says};
-pub use reorder::{InHand, List, MOTION, ProjectInHand, Reorder, TabHand, key_of, on_move};
+pub use reorder::{InHand, List, MOTION, Reorder, Row, RowInHand, TabHand, key_of, on_move};
 pub use opening::{open_main_window, open_window};
 pub(crate) use routed::heard_where_held;
 pub use settings_tab::{settings_close, settings_row};
@@ -153,7 +153,7 @@ pub struct Shell {
     /// The pinned page's tile being dragged about its own grid, at the sidebar's head or on the
     /// top rail, and a page from elsewhere landing among them.
     pub pinned_hand: Rc<TileHand>,
-    _subscriptions: [Subscription; 11],
+    _subscriptions: [Subscription; 12],
 }
 
 impl Shell {
@@ -206,6 +206,7 @@ impl Shell {
                 }
             }),
             cx.subscribe(&downloads, |_, _, _: &crate::browser::CameOrWent, cx| cx.notify()),
+            Self::hear_escape(window, cx),
         ];
         Self::guard_closing(window, cx);
         let shell = Shell {
@@ -376,17 +377,23 @@ impl Shell {
                 .child(text)
                 .into_any_element()
         };
-        let elsewhere = shared.project_elsewhere(self.win);
+        let (elsewhere, front) = (
+            shared.project_elsewhere(self.win),
+            window.is_window_active(),
+        );
         let content = match (
             workspace.tab_shown(self.win),
             workspace.project(self.win),
             workspace.branch(self.win),
         ) {
             (_, Some(project), _) if let Some(at) = elsewhere => {
-                project_elsewhere(at, project.name.clone(), (p, window.is_window_active()), cx)
+                project_elsewhere(at, project.name.clone(), (p, front), cx)
+            }
+            (_, _, Some(unit)) if let Some(at) = shared.checkout_elsewhere(self.win) => {
+                worktree_elsewhere(at, unit.name(), (p, front), cx)
             }
             (Some(tab), ..) => match shared.shown_elsewhere(self.win) {
-                Some(at) => open_elsewhere(at, tab, (p, window.is_window_active()), cx),
+                Some(at) => open_elsewhere(at, tab, (p, front), cx),
                 None => self.tab_content(tab, cx),
             },
             (None, None, _) if workspace.projects.is_empty() => {

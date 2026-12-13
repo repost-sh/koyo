@@ -1,7 +1,8 @@
-//! Tabs torn off the main window into windows of their own, and back. Dragged out of the sidebar
-//! or the top rail, a tab of the main window opens in a whole window, its sidebar listing the tab's
-//! project; the main window goes on listing it, dimmed, and shows in its place that it's open in
-//! another window, which brings that window in front or the tab back. A window torn off that holds
+//! Tabs, worktrees and projects torn off the main window into windows of their own, and back.
+//! Dragged out of the sidebar or the top rail, a tab of the main window opens in a whole window,
+//! its sidebar listing the tab's project, and a worktree or a project with every tab on it; the
+//! main window goes on listing it, dimmed, and shows in its place that it's open in another
+//! window, which brings that window in front or it back. A window torn off that holds
 //! nothing any more closes, and closing one gives the main window back what it held, where it
 //! was: nothing in it stops.
 
@@ -18,14 +19,14 @@ use super::flight::look::{CARD, CARD_CORNERS};
 use super::reorder::{TabHand, key_of};
 use super::sidebar::ROUNDED;
 use super::splits::{Dragged, DraggedPane};
-use super::{ProjectInHand, Shared, Shell, pictures};
+use super::{Row, RowInHand, Shared, Shell, pictures};
 use crate::model::{Spot, Win};
 use crate::native::screen;
 use crate::theme::Palette;
 use arrive::ComingBack;
 
 pub(in crate::shell) use arrive::open_torn;
-pub(super) use elsewhere::{open_elsewhere, project_elsewhere};
+pub(super) use elsewhere::{open_elsewhere, project_elsewhere, worktree_elsewhere};
 
 /// How far up and left of where it's let go a tab torn off opens its window, so the pointer
 /// lands on the window's title bar, beside its traffic lights.
@@ -62,6 +63,18 @@ impl Shell {
         let Some(number) = torn else {
             return;
         };
+        self.open_where_dropped(number, dropped, window, cx);
+    }
+
+    /// Opens the window torn off with `number` where what it holds was let go, `dropped` in this
+    /// window, on the same screen, growing out of its card.
+    fn open_where_dropped(
+        &self,
+        number: u64,
+        dropped: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let (bounds, display) = torn_bounds(window, dropped, cx);
         let shared = self.shared.clone();
         let placed = (WindowBounds::Windowed(bounds), display);
@@ -73,12 +86,8 @@ impl Shell {
     /// Brings the window holding the tab at `at` in front: what the main window's place of a tab
     /// open in another window offers.
     pub(crate) fn go_to_window(&self, at: (usize, usize, usize), cx: &mut App) {
-        let shared = self.shared.read(cx);
-        let holder = shared.workspace.holder_of(Spot::Checkout(at.0, at.1, at.2));
-        let Some((handle, _)) = shared.window(holder) else {
-            return;
-        };
-        let _ = handle.update(cx, |_, window, _| window.activate_window());
+        let holder = (self.shared.read(cx).workspace).holder_of(Spot::Checkout(at.0, at.1, at.2));
+        self.bring_in_front(Some(holder), cx);
     }
 
     /// Tears the project with its main checkout at `project` off into a window of its own, with
@@ -103,12 +112,65 @@ impl Shell {
         let Some(number) = torn else {
             return;
         };
-        let (bounds, display) = torn_bounds(window, dropped, cx);
-        let shared = self.shared.clone();
-        let placed = (WindowBounds::Windowed(bounds), display);
-        let landing = card::land(cx);
-        let landing = arrive::grows_from(window, landing, cx);
-        cx.defer(move |cx| open_torn(&shared, number, placed, landing, cx));
+        self.open_where_dropped(number, dropped, window, cx);
+    }
+
+    /// Tears the worktree at `worktree` off into a window of its own, with every tab on it, opened
+    /// where it was let go, `dropped` in this window. Only the main window's worktrees are torn
+    /// off.
+    pub(crate) fn tear_off_worktree(
+        &mut self,
+        worktree: &std::path::Path,
+        dropped: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.win != Win::Main {
+            return;
+        }
+        let torn = self.shared.update(cx, |shared, cx| {
+            let at = shared.workspace.unit_at(worktree)?;
+            let torn = shared.workspace.tear_worktree(at);
+            cx.notify();
+            torn
+        });
+        let Some(number) = torn else {
+            return;
+        };
+        self.open_where_dropped(number, dropped, window, cx);
+    }
+
+    /// Brings the worktree at `(project, branch)`, and every tab on it, back to the main window,
+    /// which selects it; the window it was in shrinks into its row as it closes (`arrive.rs`).
+    pub(crate) fn restore_worktree(
+        &mut self,
+        at: (usize, usize),
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let back = move |shell: &mut Shell, cx: &mut Context<Shell>| {
+            shell.shared.update(cx, |shared, cx| {
+                let unit = shared.workspace.unit(at.0, at.1);
+                let held = unit.map(crate::model::BranchUnit::holder);
+                if let Some(number) = held.and_then(Win::torn)
+                    && shared.workspace.restore_worktree_to_main(at)
+                {
+                    shared.shut(number, cx);
+                    cx.notify();
+                }
+            });
+            cx.notify();
+        };
+        let held = (self.shared.read(cx).workspace.unit(at.0, at.1))
+            .map(|unit| (unit.holder(), key_of(&unit.worktree.path)));
+        match held {
+            Some((Win::Torn(number), key)) => {
+                let hand = self.row_hand.clone();
+                let back = Box::new(back);
+                self.come_back(number, ComingBack { hand, key, back }, window, cx);
+            }
+            _ => back(self, cx),
+        }
     }
 
     /// Brings the project at `project`, and every tab on it, back to the main window, which
@@ -242,8 +304,9 @@ impl Shell {
     }
 }
 
-/// What follows a tab or a project in hand, and hears it let go where nothing in the window
-/// takes it. Off its list, its card follows the pointer over every window (`flight/card.rs`).
+/// What follows a tab, a worktree or a project in hand, and hears it let go where nothing in the
+/// window takes it. Off its list, its card follows the pointer over every window
+/// (`flight/card.rs`).
 /// Let go outside the sidebar and the top rail, inside the window or outside it, and not on a
 /// side of a pane, which splits it, it's torn off into a window of its own
 /// (`TabHand::leaves_at`), which grows out of its card; let go anywhere else, its card goes.
@@ -270,10 +333,10 @@ pub(super) fn heard_let_go(shell: &Shell, cx: &Context<Shell>) -> impl IntoEleme
             let main = |shell: &Shell| shell.win == Win::Main;
             let tab = cx.active_drag_value::<DraggedPane>();
             let tab = tab.is_some_and(|held| matches!(held.what, Dragged::Tab(..)));
-            let project = cx.active_drag_value::<ProjectInHand>().is_some();
+            let row = cx.active_drag_value::<RowInHand>().is_some();
             let _ = noting.update(cx, |shell, cx| {
                 let tabs = shell.tab_hand.note_pointer(at, tab && main(shell));
-                let rows = shell.row_hand.note_pointer(at, project && main(shell));
+                let rows = shell.row_hand.note_pointer(at, row && main(shell));
                 if tabs | rows {
                     cx.notify();
                 }
@@ -286,14 +349,18 @@ pub(super) fn heard_let_go(shell: &Shell, cx: &Context<Shell>) -> impl IntoEleme
             }
             let at = event.position;
             let tab = cx.active_drag_value::<DraggedPane>().map(|held| held.what);
-            let project = cx.active_drag_value::<ProjectInHand>();
-            let project = project.map(|held| held.project.clone());
-            let _ = me.update(cx, |shell, cx| match (tab, project) {
+            let row = cx
+                .active_drag_value::<RowInHand>()
+                .map(|held| held.row.clone());
+            let _ = me.update(cx, |shell, cx| match (tab, row) {
                 (Some(Dragged::Tab(p, b, t)), _) if tabs.leaves_at(at) => {
                     shell.tear_off_tab((p, b, t), at, window, cx);
                 }
-                (_, Some(project)) if rows.leaves_at(at) => {
+                (_, Some(Row::Project(project))) if rows.leaves_at(at) => {
                     shell.tear_off_project(&project, at, window, cx);
+                }
+                (_, Some(Row::Worktree(worktree))) if rows.leaves_at(at) => {
+                    shell.tear_off_worktree(&worktree, at, window, cx);
                 }
                 _ => card::put_down(cx),
             });
@@ -303,8 +370,8 @@ pub(super) fn heard_let_go(shell: &Shell, cx: &Context<Shell>) -> impl IntoEleme
 }
 
 /// What's in hand, for its card, while letting go of it would tear it off: a tab of a
-/// checkout's, or a project, held outside where the window keeps it (`TabHand::tearing`); none
-/// for anything else, or anywhere else.
+/// checkout's, a project or a worktree, held outside where the window keeps it
+/// (`TabHand::tearing`); none for anything else, or anywhere else.
 fn in_hand((tabs, rows): &(Rc<TabHand>, Rc<TabHand>), cx: &App) -> Option<InHand> {
     if let Some(held) = cx.active_drag_value::<DraggedPane>() {
         if !matches!(held.what, Dragged::Tab(..)) || tabs.tearing().is_none() {
@@ -322,7 +389,7 @@ fn in_hand((tabs, rows): &(Rc<TabHand>, Rc<TabHand>), cx: &App) -> Option<InHand
             corners: (ROUNDED, CARD_CORNERS),
         });
     }
-    let held = cx.active_drag_value::<ProjectInHand>()?;
+    let held = cx.active_drag_value::<RowInHand>()?;
     rows.tearing()?;
     let (grab, row) = rows.row_in_hand()?;
     let card = size(row.width.min(px(220.)), px(super::flight::look::HEAD));
