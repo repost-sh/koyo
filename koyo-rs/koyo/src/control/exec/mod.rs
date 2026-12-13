@@ -51,16 +51,16 @@ impl From<Result<Exec, ControlError>> for Exec {
     }
 }
 
-/// Carries out `command` for the caller `seen` sees for, each executor lent the app by its
-/// `Mac`.
+/// Carries out `command` for the caller `seen` sees for: an operation of the window through
+/// `seen`'s resolvers, lists and acts, any other lent the app by its `Mac`.
 pub(crate) fn run(seen: &mut Seen, command: Command) -> Exec {
     use Command as C;
     match command {
-        C::AppStatus(_) => Exec::Ready(status_value(seen.mac().app())),
-        C::AppFocus(_) => app::focus(seen.mac().app()),
-        C::LayoutSet(input) => Exec::Ready(app::layout_set(&input, seen.mac().app())),
-        C::SettingsOpen(input) => Exec::Ready(app::settings_open(input.page, seen.mac().app())),
-        C::SettingsClose(_) => Exec::Ready(app::settings_close(seen.mac().app())),
+        C::AppStatus(_) => Exec::Ready(status_value(seen)),
+        C::AppFocus(_) => app::focus(seen),
+        C::LayoutSet(input) => Exec::Ready(app::layout_set(seen, &input)),
+        C::SettingsOpen(input) => Exec::Ready(app::settings_open(seen, input.page)),
+        C::SettingsClose(_) => Exec::Ready(app::settings_close(seen)),
         C::ProjectList(_) => Exec::Ready(project::list(seen)),
         C::ProjectAdd(input) => project::add(seen.caller(), &input, seen.mac().app()).into(),
         C::ProjectSelect(input) => Exec::Ready(project::select(seen, &input.project)),
@@ -92,9 +92,9 @@ pub(crate) fn run(seen: &mut Seen, command: Command) -> Exec {
         C::ChatSend(input) => chat::send(seen, input).into(),
         C::ChatSet(input) => chat::set(seen, input).into(),
         C::ChatStop(input) => Exec::Ready(chat::stop(seen, &input)),
-        C::SettingsGet(_) => Exec::Ready(settings::get(seen.mac().app())),
-        C::SettingsSet(input) => settings::set(input, seen.mac()).into(),
-        C::ActivityList(input) => Exec::Ready(activity::list(seen.caller(), &input, seen.mac().app())),
+        C::SettingsGet(_) => Exec::Ready(settings::get(seen)),
+        C::SettingsSet(input) => settings::set(seen, input).into(),
+        C::ActivityList(input) => Exec::Ready(activity::list(seen, &input)),
         C::ClaudeAccountsList(_) => Exec::Ready(accounts::list(seen.mac().app())),
         C::GoogleAccountsList(_) => Exec::Ready(accounts::list_google(seen.mac().app())),
         C::BrowserList(_) => Exec::Ready(browser::list(seen.caller(), seen.mac().app())),

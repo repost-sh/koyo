@@ -15,6 +15,7 @@ mod mac;
 pub(super) mod open;
 pub(super) mod resolve;
 mod targets;
+mod window;
 
 use gpui_kit::base::Root;
 use gpui_kit::{AnyWindowHandle, App, AsyncApp, Context, Entity, Task, Window};

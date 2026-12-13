@@ -2,12 +2,14 @@
 //! caller sees.
 
 use koyo_app_control::ControlError;
+use koyo_app_control::ops::app::Selected;
 use koyo_app_control::ops::shared::{PanePlace, ProjectInfo, WorktreeInfo};
 use koyo_app_control::ops::tab::TabListOutput;
 
 use super::Seen;
 use super::info;
 use super::targets::{PaneAt, ProjectAt, WorktreeAt};
+use crate::control::activity::ActivityEntry;
 use crate::control::policy;
 
 impl Seen<'_> {
@@ -57,6 +59,34 @@ impl Seen<'_> {
     /// Where `pane` is: its tab's index and its worktree.
     pub fn place(&self, pane: PaneAt) -> Result<PanePlace, ControlError> {
         self.read(|shell, _| info::place(shell, pane.id()))
+    }
+
+    /// What's selected in the window, as `app_status` says it: the project, the worktree and the
+    /// pane with the keyboard; nothing while the window is closed.
+    pub fn selected(&mut self) -> Selected {
+        let selected = self.change(|shell, window, cx| {
+            let workspace = &shell.workspace;
+            Ok(Selected {
+                project: workspace.project().map(info::project_path),
+                worktree: (workspace.branch()).map(|unit| unit.worktree.path.display().to_string()),
+                pane: shell.focused_pane(window, cx),
+            })
+        });
+        selected.unwrap_or_default()
+    }
+
+    /// The activity log, newest first, `limit` entries at most: every client's for an agent
+    /// Koyo runs, in a terminal or a chat, and a client's own for any other; and whether it's
+    /// the caller's own alone.
+    pub fn activity(&self, limit: usize) -> (Vec<ActivityEntry>, bool) {
+        let only_yours = self.caller.external();
+        let key = self.caller.key();
+        let entries = policy::activity(self.cx)
+            .filter(|entry| !only_yours || entry.client == key)
+            .take(limit)
+            .cloned()
+            .collect();
+        (entries, only_yours)
     }
 
     /// Whether what a call opens is shown: as it asks, else as the person set what agents open
