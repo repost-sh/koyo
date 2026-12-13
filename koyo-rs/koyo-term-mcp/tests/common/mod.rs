@@ -1,10 +1,13 @@
 //! What the end-to-end tests share: a real `rmcp` client over an in-memory duplex to the
 //! server, and a fake Koyo on a real control socket in the workspace's `target/tmp`. The
 //! fake app welcomes every client, answers calls as the test says, reports what it was sent,
-//! and pushes topic events to the connections following them. Nothing here starts the real
-//! app or the terminal daemon. Each test file declares it as `#[cfg(test)] pub mod common;`,
+//! and pushes topic events to the connections following them; `door` stands in for a
+//! container's door and a terminal daemon behind it. Nothing here starts the real app or the
+//! terminal daemon. Each test file declares it as `#[cfg(test)] pub mod common;`,
 //! so the lints' leave for tests reaches it and the helpers a file leaves unused aren't dead
 //! code.
+
+pub mod door;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -19,7 +22,7 @@ use koyo_app_control::transport::{Connection, FrameWriter, Listener};
 use koyo_app_control::{ControlError, Endpoint, Hello, Scope as AppScope, Topic};
 use koyo_term_control::catalog::Scope;
 use koyo_term_control::{DaemonCommand, OwnDaemon, TermDir};
-use koyo_term_mcp::{AppSide, Config, Launcher, Reach, Server, serve, socket_backend};
+use koyo_term_mcp::{AppSide, Config, Launcher, Lists, Reach, Server, serve, socket_backend};
 use parking_lot::Mutex;
 use rmcp::model::{
     CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, ClientRequest,
@@ -76,6 +79,7 @@ pub fn app(endpoint: &Endpoint, launcher: Option<Launcher>) -> AppSide {
     AppSide {
         connect: socket_backend(Ok(endpoint.clone())),
         launcher,
+        lists: Lists::Every,
     }
 }
 

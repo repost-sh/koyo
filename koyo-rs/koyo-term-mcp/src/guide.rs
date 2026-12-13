@@ -1,10 +1,12 @@
 //! What the server tells agents about using it (`docs/app-control.md` 8, `docs/terminals.md`
 //! 8.7), shipped in the binary so it always matches the app and daemon it runs with: the
 //! MCP `instructions`, and the `koyo_guide` and `terminal_guide` prompts; on a host with no
-//! app, the terminals' alone.
+//! app, the terminals' alone; in a Cloud worktree's container, what a chat on a server reaches.
 
 use rmcp::ErrorData;
 use rmcp::model::{GetPromptResult, Prompt, PromptMessage, Role};
+
+use crate::server::Lists;
 
 /// The MCP `instructions`.
 pub const INSTRUCTIONS: &str = "\
@@ -68,12 +70,53 @@ tells you to.
 Failures are results with `{ code, message, retryable }`. `scope_denied` means this client \
 wasn't granted that kind of change. The terminal_guide prompt says more.";
 
-/// The instructions for a server with the app, or without it.
-pub fn instructions(app: bool) -> &'static str {
-    if app {
-        INSTRUCTIONS
-    } else {
-        TERMINAL_INSTRUCTIONS
+/// The MCP `instructions` in a Cloud worktree's container, where the window tools act in the
+/// window of the person's Mac that shows the chat, held to its worktree, and the terminals are
+/// the container's.
+pub const CONTAINER_INSTRUCTIONS: &str = "\
+You are connected to Koyo from a chat that runs in a Cloud worktree's container on a server. \
+The window tools see and drive the Koyo window that shows this chat, on the person's Mac, \
+within this worktree alone: its tabs and split panes of terminals, chats and the launcher, \
+its chats, its project's branches and worktrees on this server, the window's layout and \
+Koyo's settings. Changes appear in that window as if the person made them. The terminal \
+tools see and drive this worktree's terminals, which run in this container and show as tabs \
+in every Koyo window following the server. Nothing of the person's Mac is reached from here: \
+no files, editors, changes, web pages, agent desktop or simulators, and Koyo isn't brought \
+in front of what the person is doing. Drive Koyo only through these tools.
+
+Start with app_status (what the window shows of this worktree) or tab_list. Pane ids come \
+from tab_list; the pane and tab tools take them. Changing tools accept a `requestId`: a \
+repeat with the same id returns the first result instead of acting again.
+
+The window tools act in the window this chat was last worked from. When no Mac with this \
+chat open is connected to the server, they answer `app_not_running` and say so; the \
+terminal tools work regardless, and the window tools work again once the person has the \
+chat open.
+
+The terminal loop: terminal_open (or terminal_list to find one), then terminal_send with \
+`then: { wait: { for: \"prompt\" }, read: {} }` to act, wait and read in one call. \
+Prefer waiting for text, the prompt or quiet over fixed sleeps, and never poll faster \
+than once a second. A call that names no terminal means the one you last acted on. Read \
+`mode: \"screen\"` for what a full-screen program shows, `mode: \"stream\"` for a \
+command's output from a cursor on; terminal_log reads what happened.
+
+The person comes first. `person_has_control` means the person took that terminal: do not \
+take it over, and do not retry at once. Read it if you need its content, and open or pick \
+another terminal for your own work; return to it only when the person gives it back or \
+tells you to. Pass `select: true` only when the person asked to see what you make or open.
+
+Failures are results with `{ code, message, retryable }`. `unsupported` means that needs \
+the person's Mac, which a chat on a server can't reach; `scope_denied` that it's outside \
+this worktree, or past what a chat on a server keeps open; `control_disabled` that the \
+person turned off Settings → Chat → Koyo tools. The koyo_guide and terminal_guide prompts \
+say more.";
+
+/// The instructions for a server that reaches the app as `app` lists it, or with none.
+pub fn instructions(app: Option<Lists>) -> &'static str {
+    match app {
+        Some(Lists::Every) => INSTRUCTIONS,
+        Some(Lists::OnAServer) => CONTAINER_INSTRUCTIONS,
+        None => TERMINAL_INSTRUCTIONS,
     }
 }
 

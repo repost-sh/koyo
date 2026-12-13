@@ -12,18 +12,22 @@ use rmcp::model::{CallToolResult, ContentBlock, Tool, ToolAnnotations};
 use serde_json::Value;
 
 use crate::launch;
+use crate::server::Lists;
 
-/// The terminal tools `grants` allow, then, when the install has the app, every app tool, and
-/// `app_launch` when `with_app` says the server can start the app.
-pub fn list(grants: &[Scope], with_app: Option<bool>) -> Vec<Tool> {
+/// The terminal tools `grants` allow, then, when the server reaches the app, the app tools
+/// `with_app` lists, and `app_launch` when it says the server can start the app.
+pub fn list(grants: &[Scope], with_app: Option<(Lists, bool)>) -> Vec<Tool> {
     let mut tools: Vec<Tool> = (CATALOG.iter())
         .filter(|operation| grants.contains(&operation.scope))
         .map(terminal)
         .collect();
-    let Some(launches) = with_app else {
+    let Some((lists, launches)) = with_app else {
         return tools;
     };
     for descriptor in catalog() {
+        if !lists.lists(descriptor.reach) {
+            continue;
+        }
         if is_terminal(descriptor.name) || descriptor.name == APP_LAUNCH {
             log::warn!(
                 "the app's {} has the name of another tool, so it isn't listed",
@@ -141,7 +145,7 @@ mod tests {
 
     #[test]
     fn no_app_tool_is_lost_to_a_terminal_name() {
-        let listed = list(&ALL, Some(true));
+        let listed = list(&ALL, Some((Lists::Every, true)));
         assert_eq!(listed.len(), CATALOG.len() + catalog().len() + 1);
         let mut names: Vec<_> = listed.iter().map(|tool| tool.name.clone()).collect();
         names.sort();
@@ -165,7 +169,7 @@ mod tests {
             .filter(|name| !name.is_empty())
             .collect();
         allowed.sort_unstable();
-        let mut reads: Vec<String> = (list(&ALL, Some(true)).into_iter())
+        let mut reads: Vec<String> = (list(&ALL, Some((Lists::Every, true))).into_iter())
             .filter(|tool| tool.annotations.as_ref().and_then(|a| a.read_only_hint) == Some(true))
             .map(|tool| tool.name.to_string())
             .collect();

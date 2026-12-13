@@ -106,6 +106,18 @@ impl Connection {
         hello: &Hello,
         inbox: Sender<Message>,
     ) -> Result<(Arc<Connection>, Welcome), ClientError> {
+        Connection::over_read(stream, &[], hello, inbox)
+    }
+
+    /// As [`Connection::over`], over a stream of which `read` was read already and comes
+    /// first: a pipe to the daemon through a container's door, whose first bytes may have come
+    /// with the answer that made it one.
+    pub fn over_read(
+        stream: impl Stream,
+        read: &[u8],
+        hello: &Hello,
+        inbox: Sender<Message>,
+    ) -> Result<(Arc<Connection>, Welcome), ClientError> {
         let mut stream: Box<dyn Stream> = Box::new(stream);
         let mut out = Vec::new();
         Message::Hello(hello.clone()).encode(&mut out)?;
@@ -113,31 +125,33 @@ impl Connection {
         stream.write_all(&out)?;
         stream.set_read_timeout(Some(HANDSHAKE_LIMIT))?;
         let mut decoder = Decoder::new();
+        decoder.feed(read);
         let mut buf = vec![0u8; 64 * 1024];
         let welcome = loop {
-            let n = stream.read(&mut buf)?;
-            if n == 0 {
-                return Err(ClientError::Closed);
-            }
-            decoder.feed(&buf[..n]);
-            if let Some(frame) = decoder.next_frame()? {
-                match Message::decode(frame)? {
-                    Message::Welcome(welcome) => break welcome,
-                    Message::Response(Response {
-                        outcome: Outcome::Err(error),
-                        ..
-                    }) => {
-                        return Err(match error.behind(&hello.speaks()) {
-                            Some(behind) => ClientError::Behind(behind),
-                            None => error.into(),
-                        });
-                    }
-                    other => {
-                        return Err(ClientError::Frame(FrameError::Codec {
-                            kind: other.kind(),
-                            detail: "expected a welcome".into(),
-                        }));
-                    }
+            let Some(frame) = decoder.next_frame()? else {
+                let n = stream.read(&mut buf)?;
+                if n == 0 {
+                    return Err(ClientError::Closed);
+                }
+                decoder.feed(&buf[..n]);
+                continue;
+            };
+            match Message::decode(frame)? {
+                Message::Welcome(welcome) => break welcome,
+                Message::Response(Response {
+                    outcome: Outcome::Err(error),
+                    ..
+                }) => {
+                    return Err(match error.behind(&hello.speaks()) {
+                        Some(behind) => ClientError::Behind(behind),
+                        None => error.into(),
+                    });
+                }
+                other => {
+                    return Err(ClientError::Frame(FrameError::Codec {
+                        kind: other.kind(),
+                        detail: "expected a welcome".into(),
+                    }));
                 }
             }
         };

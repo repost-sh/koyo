@@ -3,7 +3,8 @@
 //! or, on a host with no app (`docs/remote.md` 7.3), the terminals' alone. App calls go to
 //! the running app over its control socket, through the session's [`Backend`]; terminal calls
 //! go to the daemon as a relay client, running where the agent runs so `current` means the
-//! agent's worktree.
+//! agent's worktree. In a Cloud worktree's container (`--in-container`) both go through the
+//! container's door ([`Door`]), and it lists the app's tools a chat on a server is served.
 //!
 //! The handler, [`Server`], is the same whatever carries it: [`main`] serves it on stdin and
 //! stdout with [`socket_backend`] and a [`Launcher`] for `app_launch`; the app can serve it
@@ -11,6 +12,7 @@
 
 mod app;
 mod backend;
+mod contained;
 mod guide;
 pub mod http;
 mod launch;
@@ -31,10 +33,11 @@ use koyo_term_control::catalog::Scope;
 use koyo_term_control::{CliChat, DaemonCommand, ErrorCode, OwnDaemon, ProtocolError, TermDir};
 
 pub use backend::{Backend, Connect, NoticeSink};
+pub use contained::{CHAT_ENV, Door};
 pub use launch::{LAUNCH_WAIT, Launcher, Spawner};
 use server::NoTools;
-pub use server::{AppSide, Server, serve};
-pub use socket::socket_backend;
+pub use server::{AppSide, Lists, Server, serve};
+pub use socket::{door_backend, socket_backend};
 
 /// How the server reaches the terminal daemon.
 #[derive(Clone, Debug)]
@@ -43,20 +46,29 @@ pub enum Reach {
     Own(OwnDaemon),
     /// One a service manager keeps running, at this socket: connected to, never started.
     Kept(PathBuf),
+    /// The server's, through a container's door, held to the container's worktree.
+    Door(Door),
 }
 
 impl Reach {
-    /// A connection to the daemon, or why there's none, as the server says it to its client.
-    fn connect(&self) -> Result<UnixStream, ProtocolError> {
+    /// A connection to the daemon and the bytes of it read already, or why there's none, as the
+    /// server says it to its client.
+    fn connect(&self) -> Result<(UnixStream, Vec<u8>), ProtocolError> {
         match self {
-            Reach::Own(daemon) => daemon.connect().map_err(|error| unreachable(&error)),
-            Reach::Kept(socket) => koyo_daemon::connect(socket).map_err(|error| {
-                if koyo_daemon::not_running(&error) {
-                    not_running()
-                } else {
-                    unreachable(&error)
-                }
-            }),
+            Reach::Own(daemon) => daemon
+                .connect()
+                .map(|stream| (stream, Vec::new()))
+                .map_err(|error| unreachable(&error)),
+            Reach::Kept(socket) => koyo_daemon::connect(socket)
+                .map(|stream| (stream, Vec::new()))
+                .map_err(|error| {
+                    if koyo_daemon::not_running(&error) {
+                        not_running()
+                    } else {
+                        unreachable(&error)
+                    }
+                }),
+            Reach::Door(door) => door.terminals().map(|pipe| (pipe.stream, pipe.read)),
         }
     }
 }
@@ -111,6 +123,7 @@ pub struct Config {
 }
 
 const USAGE: &str = "usage: koyo mcp [--scopes SCOPES] [--client NAME] [--chat]
+                [--in-container --door PATH]
 
 Serves Koyo as an MCP server over stdio: the running app's projects, worktrees, tabs,
 panes, files, browser pages and settings, through its control socket, and the terminals of
@@ -122,7 +135,10 @@ the worktree it runs in. app_launch starts the app when it isn't running.
           gives in initialize
 --chat    serve only the CLI of a chat Koyo runs in a terminal (KOYO_CLI_CHAT is set), and
           any other client a server with no tools: for a CLI that Koyo is installed in for
-          all its sessions, as its chats' alone";
+          all its sessions, as its chats' alone
+--in-container  serve a chat in a Cloud worktree's container (KOYO_CHAT or KOYO_CLI_CHAT
+          names it): its terminals and the window that acts for it, through the container's
+          door at --door, and only what a chat on a server is served";
 
 /// What the command line asks for.
 #[derive(Debug, PartialEq)]
@@ -131,6 +147,8 @@ struct Options {
     client: Option<String>,
     /// Whether only a chat's CLI is served Koyo.
     chat: bool,
+    /// The container's door, for a chat in a container.
+    door: Option<PathBuf>,
 }
 
 /// Reads the arguments after `mcp`; `None` when they ask for the usage.
@@ -139,7 +157,9 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, St
         grants: Scope::AGENT.to_vec(),
         client: None,
         chat: false,
+        door: None,
     };
+    let mut contained = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--scopes" => match args.next().as_deref().map(scopes) {
@@ -151,19 +171,30 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, St
                 None => return Err("--client needs a name".to_owned()),
             },
             "--chat" => options.chat = true,
+            "--in-container" => contained = true,
+            "--door" => match args.next().filter(|path| !path.trim().is_empty()) {
+                Some(path) => options.door = Some(PathBuf::from(path)),
+                None => return Err("--door needs a path".to_owned()),
+            },
             "-h" | "--help" => return Ok(None),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
     }
-    Ok(Some(options))
+    match (contained, &options.door) {
+        (true, None) => Err("--in-container needs the door's --door".to_owned()),
+        (false, Some(_)) => Err("--door is the door of --in-container".to_owned()),
+        _ => Ok(Some(options)),
+    }
 }
 
 /// Runs the server of Koyo's `release` on stdin and stdout until the client goes, in an install
-/// whose daemons run as `daemons` say and that has the app when `app`: then the app's tools are
-/// served beside the terminals', and `app_launch` starts this executable as the app.
+/// that has the app when `app`: then the app's tools are served beside the terminals', and
+/// `app_launch` starts this executable as the app. The terminals are reached as `daemons` says
+/// the install runs them, asked only when they're reached from here: in a container
+/// (`--in-container`) both go through its door, whatever the install.
 pub fn main(
     args: impl Iterator<Item = String>,
-    daemons: Daemons,
+    daemons: impl FnOnce() -> io::Result<Daemons>,
     app: bool,
     release: &'static str,
 ) -> ExitCode {
@@ -175,12 +206,20 @@ pub fn main(
         }
         Err(error) => return fail(&error),
     };
-    let Some(dir) = TermDir::from_env() else {
-        return fail("there's no data folder to find the terminal daemon in");
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => return fail(&format!("couldn't start: {error}")),
     };
-    let daemon = match daemons {
-        Daemons::Started(command) => Reach::Own(OwnDaemon::new(dir, command)),
-        Daemons::Kept => Reach::Kept(dir.socket()),
+    let of_a_chat = std::env::var_os(CliChat::ENV).is_some();
+    if options.chat && !of_a_chat {
+        return ended(runtime.block_on(serve(NoTools { release }, rmcp::transport::stdio())));
+    }
+    let (daemon, app) = match reaches(options.door.clone(), daemons, app, release) {
+        Ok(reaches) => reaches,
+        Err(error) => return fail(&error),
     };
     let config = Config {
         daemon,
@@ -190,27 +229,45 @@ pub fn main(
         client: options.client,
         release,
     };
+    let server = Server::new(config, app);
+    ended(runtime.block_on(serve(server, rmcp::transport::stdio())))
+}
+
+/// Where the terminals and the app are: through the container's `door`, for a chat in one;
+/// else the terminal daemon of this machine's data folder, as `daemons` runs it, and the app
+/// on its control socket when the install has it.
+fn reaches(
+    door: Option<PathBuf>,
+    daemons: impl FnOnce() -> io::Result<Daemons>,
+    app: bool,
+    release: &'static str,
+) -> Result<(Reach, Option<AppSide>), String> {
+    if let Some(path) = door {
+        let chat = Door::chat_from_env().ok_or_else(|| {
+            format!("--in-container serves a chat, and neither {CHAT_ENV} nor {} names one", CliChat::ENV)
+        })?;
+        let (daemon, app) = Door::new(path, chat, release).reaches();
+        return Ok((daemon, Some(app)));
+    }
+    let dir = TermDir::from_env()
+        .ok_or_else(|| "there's no data folder to find the terminal daemon in".to_owned())?;
+    let daemon = match daemons().map_err(|error| error.to_string())? {
+        Daemons::Started(command) => Reach::Own(OwnDaemon::new(dir, command)),
+        Daemons::Kept => Reach::Kept(dir.socket()),
+    };
     let app = app.then(|| {
         let endpoint = Endpoint::from_env();
         AppSide {
             launcher: Some(Launcher::this_app(endpoint.clone())),
             connect: socket_backend(endpoint),
+            lists: Lists::Every,
         }
     });
-    let runtime = match tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(runtime) => runtime,
-        Err(error) => return fail(&format!("couldn't start: {error}")),
-    };
-    let of_a_chat = std::env::var_os(CliChat::ENV).is_some();
-    let served = if options.chat && !of_a_chat {
-        runtime.block_on(serve(NoTools { release }, rmcp::transport::stdio()))
-    } else {
-        let server = Server::new(config, app);
-        runtime.block_on(serve(server, rmcp::transport::stdio()))
-    };
+    Ok((daemon, app))
+}
+
+/// How the process ends once the server has.
+fn ended(served: Result<(), String>) -> ExitCode {
     match served {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(&error),
@@ -253,8 +310,16 @@ mod tests {
                 grants: vec![Scope::Read],
                 client: Some("night-shift".to_owned()),
                 chat: false,
+                door: None,
             })
         );
+        let door = read(&["--in-container", "--door", "/var/lib/koyo/agents/host.sock"]);
+        assert_eq!(
+            door.unwrap().unwrap().door.as_deref(),
+            Some(std::path::Path::new("/var/lib/koyo/agents/host.sock"))
+        );
+        assert!(read(&["--in-container"]).is_err());
+        assert!(read(&["--door", "/var/lib/koyo/agents/host.sock"]).is_err());
         assert!(read(&["--chat"]).unwrap().unwrap().chat);
         assert_eq!(read(&[]).unwrap().unwrap().client, None);
         assert!(read(&["--client"]).is_err());

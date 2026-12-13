@@ -86,6 +86,16 @@ impl Client {
                 .retryable(true)
             }
         })?;
+        Client::over(connection, hello)
+    }
+
+    /// Says `hello` over `connection`, to the app at its other end however it was reached: a
+    /// window pipe through a container's door, as `koyo mcp --in-container` reaches the app.
+    ///
+    /// # Errors
+    /// The app's refusal of the hello; `timeout` when it doesn't answer within
+    /// [`HELLO_TIMEOUT`]; the connection's end.
+    pub fn over(connection: Connection, hello: &Hello) -> Result<Client, ControlError> {
         let (reader, writer) = connection.split().map_err(hung_up)?;
         writer.set_timeout(Some(WRITE_TIMEOUT)).map_err(hung_up)?;
         let (notify, notices) = crossbeam_channel::unbounded();

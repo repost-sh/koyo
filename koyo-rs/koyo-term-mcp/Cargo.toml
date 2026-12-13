@@ -13,6 +13,8 @@ path = "src/lib.rs"
 # The app's operations, its control socket and the client the relay forwards app calls with.
 koyo-app-control = { path = "../koyo-app-control" }
 koyo-term-control = { path = "../koyo-term-control" }
+# A container's door: the agent host's lines that open its pipes.
+koyo-agent-wire = { path = "../koyo-agent-wire" }
 # Reaching a terminal daemon a service manager keeps, by its socket.
 koyo-daemon = { path = "../koyo-daemon" }
 # The daemon connection's inbox, which the watcher reads.
@@ -22,6 +24,7 @@ parking_lot = "0.12"
 # The MCP server, as monocode serves its own; stdio here, the handler generic over its
 # transport so the app can serve it over Streamable HTTP too.
 rmcp = { version = "3.8", default-features = false, features = ["server", "transport-io", "transport-streamable-http-server"] }
+serde = "1"
 serde_json = "1"
 # The HTTP server under rmcp's Streamable HTTP service, which the app runs; all already in
 # the lockfile through rmcp and GPUI.

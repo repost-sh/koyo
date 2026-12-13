@@ -35,21 +35,12 @@ pub(crate) struct Held {
 
 impl Sight {
     /// Why a call that reaches `reach` isn't served to a caller of this sight, in that reach's
-    /// words: every reach is served to a caller of this Mac; the window's alone to a seat, as a
-    /// server has none of this Mac's browser, files, person's own or apps.
+    /// words: every reach is served to a caller of this Mac; to a seat, what is served to a chat
+    /// on a server ([`Reach::refused_on_a_server`]).
     pub fn refuses(&self, reach: Reach) -> Option<&'static str> {
-        match (self, reach) {
-            (Sight::Whole, _) | (Sight::Seat(_), Reach::Window) => None,
-            (Sight::Seat(_), Reach::Browser) => Some("A chat on a server opens no web pages yet."),
-            (Sight::Seat(_), Reach::Person) => {
-                Some("That's the person's own, which a chat on a server can't reach.")
-            }
-            (Sight::Seat(_), Reach::Disk) => {
-                Some("That needs this Mac's files, which a chat on a server can't reach.")
-            }
-            (Sight::Seat(_), Reach::Mac) => Some(
-                "That needs this Mac: a chat on a server can't use its simulators or agent desktop, or bring Koyo forward.",
-            ),
+        match self {
+            Sight::Whole => None,
+            Sight::Seat(_) => reach.refused_on_a_server(),
         }
     }
 

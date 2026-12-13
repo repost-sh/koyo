@@ -112,6 +112,7 @@ fn an_agent_drives_a_shell_over_mcp() {
         let app = AppSide {
             connect,
             launcher: None,
+            lists: koyo_term_mcp::Lists::Every,
         };
         let server = koyo_term_mcp::Server::new(config, Some(app));
         let server = tokio::spawn(koyo_term_mcp::serve(server, tokio::io::split(theirs)));

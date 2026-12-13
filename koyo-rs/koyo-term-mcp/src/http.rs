@@ -24,7 +24,7 @@ use rmcp::transport::streamable_http_server::session::local::LocalSessionManager
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use tokio_util::sync::CancellationToken;
 
-use crate::{AppSide, Config, Connect, Server};
+use crate::{AppSide, Config, Connect, Lists, Server};
 
 /// Where the server answers MCP.
 pub const PATH: &str = "/mcp";
@@ -129,6 +129,7 @@ async fn serve(
             let app = AppSide {
                 connect: Arc::clone(&connect),
                 launcher: None,
+                lists: Lists::Every,
             };
             Ok(Server::new(config.clone(), Some(app)))
         },

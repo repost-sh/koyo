@@ -123,10 +123,12 @@ impl Command {
                 Ok(koyo) => koyo_termd::main(args, release, koyo),
                 Err(error) => fail(self, &format!("can't find its own program: {error}")),
             },
-            Command::Mcp => match at_launch("the terminal daemon's service", mcp_daemons) {
-                Ok(daemons) => koyo_term_mcp::main(args, daemons, app, release),
-                Err(error) => fail(self, &error.to_string()),
-            },
+            Command::Mcp => koyo_term_mcp::main(
+                args,
+                || at_launch("the terminal daemon's service", mcp_daemons),
+                app,
+                release,
+            ),
             Command::CliChat => {
                 at_launch("a CLI chat", |may| cli_chat::run::main(args, release, may))
             }

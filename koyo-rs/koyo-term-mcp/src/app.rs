@@ -20,6 +20,7 @@ use tokio::sync::Notify;
 use crate::backend::{Backend, Connect, NoticeSink};
 use crate::launch::{self, Launcher};
 use crate::resources::AppResource;
+use crate::server::Lists;
 use crate::tools;
 use crate::watch::Watch;
 
@@ -31,6 +32,7 @@ pub struct App {
     backend: Arc<dyn Backend>,
     inbox: Arc<Inbox>,
     launcher: Option<Launcher>,
+    lists: Lists,
     /// Whether the app's notices are forwarded to the watch yet.
     forwarding: AtomicBool,
 }
@@ -51,8 +53,9 @@ struct Pending {
 }
 
 impl App {
-    /// The app through the backend `connect` makes, and `launcher` for `app_launch`.
-    pub fn new(connect: &Connect, launcher: Option<Launcher>) -> App {
+    /// The app through the backend `connect` makes, and `launcher` for `app_launch`, of which
+    /// the operations `lists` says are served.
+    pub fn new(connect: &Connect, launcher: Option<Launcher>, lists: Lists) -> App {
         let inbox = Arc::new(Inbox::default());
         let notices = Arc::clone(&inbox);
         let sink: NoticeSink = Arc::new(move |notice| {
@@ -71,6 +74,7 @@ impl App {
             backend: Arc::from(connect(sink)),
             inbox,
             launcher,
+            lists,
             forwarding: AtomicBool::new(false),
         }
     }
@@ -78,6 +82,11 @@ impl App {
     /// Whether `app_launch` is this server's to answer.
     pub fn launches(&self) -> bool {
         self.launcher.is_some()
+    }
+
+    /// Which of the app's operations are served.
+    pub fn lists(&self) -> Lists {
+        self.lists
     }
 
     /// Answers `app_launch`, or `None` when the server has no launcher.

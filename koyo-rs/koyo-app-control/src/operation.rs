@@ -91,6 +91,22 @@ impl Reach {
         self == Reach::Mac
     }
 
+    /// Why a call of this reach from a chat on a server isn't served to it, in the words it is
+    /// told; `None` for the window's, the one reach a server is served. A server has none of
+    /// this Mac's browser, files, person's own or apps. The app's gate refuses by it, and
+    /// `koyo mcp` in a container lists by it.
+    pub fn refused_on_a_server(self) -> Option<&'static str> {
+        match self {
+            Reach::Window => None,
+            Reach::Browser => Some("A chat on a server opens no web pages yet."),
+            Reach::Person => Some("That's the person's own, which a chat on a server can't reach."),
+            Reach::Disk => Some("That needs this Mac's files, which a chat on a server can't reach."),
+            Reach::Mac => Some(
+                "That needs this Mac: a chat on a server can't use its simulators or agent desktop, or bring Koyo forward.",
+            ),
+        }
+    }
+
     /// Its name, as the catalog's digest says it.
     pub fn id(self) -> &'static str {
         match self {

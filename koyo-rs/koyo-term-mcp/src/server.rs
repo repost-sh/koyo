@@ -69,20 +69,42 @@ pub(crate) struct Inner {
 
 /// How a server reaches the app: the backend `connect` makes for each session, and with a
 /// `launcher` (the stdio relay) `app_launch` is listed and starts the app; without one (the
-/// app's own HTTP server) it isn't.
+/// app's own HTTP server, or in a container) it isn't. `lists` says which of its operations.
 pub struct AppSide {
     pub connect: Connect,
     pub launcher: Option<Launcher>,
+    pub lists: Lists,
+}
+
+/// Which of the app's operations a server lists, and so carries out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lists {
+    /// Every one, as the app serves a caller of this Mac.
+    Every,
+    /// Those the app serves a chat on a server: what reaches only Koyo's window
+    /// ([`koyo_app_control::Reach::refused_on_a_server`]).
+    OnAServer,
+}
+
+impl Lists {
+    /// Whether an operation of `reach` is listed.
+    pub fn lists(self, reach: koyo_app_control::Reach) -> bool {
+        match self {
+            Lists::Every => true,
+            Lists::OnAServer => reach.refused_on_a_server().is_none(),
+        }
+    }
 }
 
 impl Server {
     /// A session's server: the terminals `config` reaches, with its grants, and the app as
     /// `app` reaches it; with none, as on a host with no app, the terminals alone.
     pub fn new(config: Config, app: Option<AppSide>) -> Server {
-        let app = app.map(|side| Arc::new(App::new(&side.connect, side.launcher)));
+        let app = app.map(|side| Arc::new(App::new(&side.connect, side.launcher, side.lists)));
+        let listed = app.as_deref().map(|app| (app.lists(), app.launches()));
         Server {
             inner: Arc::new(Inner {
-                tools: tools::list(&config.grants, app.as_deref().map(App::launches)),
+                tools: tools::list(&config.grants, listed),
                 config,
                 executor: Mutex::new(None),
                 app,
@@ -142,9 +164,9 @@ impl Inner {
         };
         hello.client.session.clone_from(&self.config.session);
         let (inbox, events) = koyo_term_control::client::inbox();
-        let stream = self.config.daemon.connect()?;
-        let (connection, welcome) =
-            Connection::over(stream, &hello, inbox).map_err(|error| crate::unreachable(&error))?;
+        let (stream, read) = self.config.daemon.connect()?;
+        let (connection, welcome) = Connection::over_read(stream, &read, &hello, inbox)
+            .map_err(|error| crate::unreachable(&error))?;
         let executor = Arc::new(Executor::new(
             connection,
             welcome.actor,
@@ -217,7 +239,7 @@ impl ServerHandler for Server {
             .build();
         ServerConfig::new(capabilities)
             .with_server_info(implementation(self.inner.config.release))
-            .with_instructions(guide::instructions(self.inner.app.is_some()))
+            .with_instructions(guide::instructions(self.inner.app.as_deref().map(App::lists)))
     }
 
     fn list_tools(
