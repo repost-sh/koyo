@@ -2374,6 +2374,10 @@ impl PlatformWindow for MacWindow {
         None
     }
 
+    fn read_frames(&self) {
+        self.0.lock().renderer.read_frames();
+    }
+
     fn debug_state(&self) -> serde_json::Value {
         let state = self.0.lock();
         let window = state.native_window();

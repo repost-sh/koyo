@@ -1030,7 +1030,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             // Observe the blink cursor to repaint the view when it changes.
             cx.observe(&blink_cursor, |_, _, cx| cx.notify()),
             // Blink the cursor when the window is active, pause when it's not.
-            cx.observe_window_activation(window, |input, window, cx| {
+            cx.observe_drawing_window_activation(|input, window, cx| {
                 if !window.is_window_active() {
                     input.cancel_mouse_gesture(cx);
                 }
@@ -1043,9 +1043,9 @@ impl<M: InputModeKind> InputBaseState<M> {
                     }
                 }
             }),
-            cx.observe_window_bounds(window, |input, _, cx| input.cancel_mouse_gesture(cx)),
-            cx.on_focus(&focus_handle, window, Self::on_focus),
-            cx.on_blur(&focus_handle, window, Self::on_blur),
+            cx.observe_drawing_window_bounds(|input, _, cx| input.cancel_mouse_gesture(cx)),
+            cx.on_focus(&focus_handle, Self::on_focus),
+            cx.on_blur(&focus_handle, Self::on_blur),
         ];
 
         let text_style = window.text_style();

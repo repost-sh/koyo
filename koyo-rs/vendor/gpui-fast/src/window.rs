@@ -301,7 +301,7 @@ impl WindowInvalidator {
     }
 }
 
-type AnyObserver = Box<dyn FnMut(&mut Window, &mut App) -> bool + 'static>;
+pub(crate) type AnyObserver = Box<dyn FnMut(&mut Window, &mut App) -> bool + 'static>;
 
 pub(crate) type AnyWindowFocusListener =
     Box<dyn FnMut(&WindowFocusEvent, &mut Window, &mut App) -> bool + 'static>;
@@ -1299,7 +1299,6 @@ pub struct Window {
     pub(crate) tooltip_bounds: Option<TooltipBounds>,
     pub(crate) next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>>,
     pub(crate) dirty_views: FxHashSet<EntityId>,
-    focus_listeners: SingleSubscriberSet<AnyWindowFocusListener>,
     pub(crate) focus_lost_listeners: SingleSubscriberSet<AnyObserver>,
     focus_lost_path: SmallVec<[FocusId; 8]>,
     pub(crate) default_prevented: bool,
@@ -2239,6 +2238,9 @@ impl Window {
                             .activation_observers
                             .clone()
                             .retain(|callback| callback(window, cx));
+                        cx.drawing_window_activation_observers
+                            .clone()
+                            .retain(|callback| callback(window, cx));
 
                         window.bounds_changed(cx);
                         window.refresh();
@@ -2438,7 +2440,6 @@ impl Window {
             next_tooltip_id: TooltipId::default(),
             tooltip_bounds: None,
             dirty_views: FxHashSet::default(),
-            focus_listeners: SingleSubscriberSet::new(),
             focus_lost_listeners: SingleSubscriberSet::new(),
             focus_lost_path: SmallVec::new(),
             default_prevented: true,
@@ -2493,11 +2494,17 @@ impl Window {
         })
     }
 
+    /// Koyo: a focus listener heard only for focus changes in this window, though every window's
+    /// listeners are the app's ([`App::new_focus_listener`]).
     pub(crate) fn new_focus_listener(
         &self,
-        value: AnyWindowFocusListener,
+        mut value: AnyWindowFocusListener,
+        cx: &App,
     ) -> (Subscription, impl FnOnce() + use<>) {
-        self.focus_listeners.insert_pending(value)
+        let window_id = self.handle.id;
+        cx.new_focus_listener(Box::new(move |event, window, cx| {
+            window.handle.id != window_id || value(event, window, cx)
+        }))
     }
 }
 
@@ -3132,6 +3139,9 @@ impl Window {
         self.refresh();
 
         self.bounds_observers
+            .clone()
+            .retain(|callback| callback(self, cx));
+        cx.drawing_window_bounds_observers
             .clone()
             .retain(|callback| callback(self, cx));
     }
@@ -3930,7 +3940,7 @@ impl Window {
                     Default::default()
                 },
             };
-            self.focus_listeners
+            cx.focus_listeners
                 .clone()
                 .retain(|listener| listener(&event, self, cx));
         }
@@ -5970,13 +5980,15 @@ impl Window {
         mut listener: impl FnMut(&mut Window, &mut App) + 'static,
     ) -> Subscription {
         let focus_id = handle.id;
-        let (subscription, activate) =
-            self.new_focus_listener(Box::new(move |event, window, cx| {
+        let (subscription, activate) = self.new_focus_listener(
+            Box::new(move |event, window, cx| {
                 if event.is_focus_in(focus_id) {
                     listener(window, cx);
                 }
                 true
-            }));
+            }),
+            cx,
+        );
         cx.defer(move |_| activate());
         subscription
     }
@@ -5990,8 +6002,8 @@ impl Window {
         mut listener: impl FnMut(FocusOutEvent, &mut Window, &mut App) + 'static,
     ) -> Subscription {
         let focus_id = handle.id;
-        let (subscription, activate) =
-            self.new_focus_listener(Box::new(move |event, window, cx| {
+        let (subscription, activate) = self.new_focus_listener(
+            Box::new(move |event, window, cx| {
                 if let Some(blurred_id) = event.previous_focus_path.last().copied()
                     && event.is_focus_out(focus_id)
                 {
@@ -6004,7 +6016,9 @@ impl Window {
                     listener(event, window, cx)
                 }
                 true
-            }));
+            }),
+            cx,
+        );
         cx.defer(move |_| activate());
         subscription
     }
@@ -7432,6 +7446,12 @@ impl Window {
     /// Currently returns None on Mac and Windows.
     pub fn gpu_specs(&self) -> Option<GpuSpecs> {
         self.platform_window.gpu_specs()
+    }
+
+    /// Koyo: has the window's frames readable from those it fetches next, so a picture of the
+    /// window is taken with the first frame that asks for one (`PlatformWindow::read_frames`).
+    pub fn read_frames(&self) {
+        self.platform_window.read_frames();
     }
 
     /// Perform titlebar double-click action.
@@ -9919,15 +9939,15 @@ mod tests {
         let b_focus_count = Rc::new(Cell::new(0));
         let window = cx.add_window({
             let b_focus_count = b_focus_count.clone();
-            move |window, cx| {
+            move |_, cx| {
                 let a = cx.focus_handle();
                 let b = cx.focus_handle();
-                cx.on_focus(&a, window, |this: &mut FocusForwarder, window, cx| {
+                cx.on_focus(&a, |this: &mut FocusForwarder, window, cx| {
                     let b = this.b.clone();
                     window.focus(&b, cx);
                 })
                 .detach();
-                cx.on_focus(&b, window, move |_, _, _| {
+                cx.on_focus(&b, move |_, _, _| {
                     b_focus_count.set(b_focus_count.get() + 1);
                 })
                 .detach();

@@ -12,7 +12,7 @@ use gpui_kit::{App, Bounds, Context, Pixels, Task, Window};
 
 use super::card::{self, Card, PageCard};
 use crate::settings;
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 
 /// How long the pointer rests on a tile before its card shows, and on a space's dot before its
 /// name does.
@@ -118,7 +118,7 @@ impl Shell {
                 Card::Space(space.name.clone().into())
             }
             Hovered::Pin(key) => {
-                let Some(card) = self.page_card(key) else {
+                let Some(card) = self.shared.read(cx).page_card(key) else {
                     return;
                 };
                 Card::Page(card)
@@ -126,7 +126,9 @@ impl Shell {
         };
         card::show(card, anchor, window, cx);
     }
+}
 
+impl Shared {
     /// What the card of the pinned page known by `key` says of it: its title and its host.
     fn page_card(&self, key: u64) -> Option<PageCard> {
         let page = self.workspace.pinned_of(key)?.tab.first();

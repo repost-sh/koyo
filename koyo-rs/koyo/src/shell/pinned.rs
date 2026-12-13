@@ -16,11 +16,11 @@ use gpui_kit::{
 
 use super::splits::{Dragged, DraggedPane};
 use super::tab_face::favicon;
-use super::{Shell, icon};
+use super::{Shared, Shell, icon};
 use crate::browser;
 use crate::browser::profiles::By;
 use crate::history;
-use crate::model::{ClosedFrom, ClosedTab, Pane, Pinned, Unloaded};
+use crate::model::{ClosedFrom, ClosedTab, Pane, Pinned, Unloaded, Win};
 use crate::settings;
 use crate::theme::Palette;
 
@@ -60,22 +60,14 @@ pub fn pinned_picture(page: &Pane, size: f32, p: Palette) -> AnyElement {
 }
 
 impl Shell {
-    /// Where the checkout's tab holding pane `pane` is, as `(project, branch, tab)`, when that's
-    /// its single pane and a page, not a page's `DevTools` in a tab of their own: what the
-    /// pinned and the loose pages take from a checkout's list.
-    pub(crate) fn page_tab_of(&self, pane: u64) -> Option<(usize, usize, usize)> {
-        let (at, _) = self.workspace.find_pane(|found| found.id == pane)?;
-        let tools = (self.workspace.tab(at)).is_some_and(|tab| tab.first().is_inspector());
-        (self.workspace.is_page_tab(at) && !tools).then_some(at)
-    }
-
     /// Whether what's in hand is something the pinned pages take, once it has left where it was
     /// taken from: what their region lights up for, and what a zone put away shows for. They
     /// take a page's tab off a checkout's list and a loose page's row off theirs; not while it's
     /// still on its list.
-    pub(crate) fn pinned_taking(&self) -> bool {
+    pub(crate) fn pinned_taking(&self, cx: &App) -> bool {
+        let shared = self.shared.read(cx);
         (self.tab_hand.left_list()).is_some_and(|pane| {
-            self.workspace.loose_at(pane).is_some() || self.page_tab_of(pane).is_some()
+            shared.workspace.loose_at(pane).is_some() || shared.page_tab_of(pane).is_some()
         })
     }
 
@@ -83,17 +75,46 @@ impl Shell {
     /// where it was taken from: what their rows light up for, and what their strip shows for.
     /// They take a page's tab off a checkout's list (`loose_taking_tab`), and a pinned page's
     /// tile well away from the others; not while it's still on the grid it was taken from.
-    pub(crate) fn loose_taking(&self) -> bool {
-        self.loose_taking_tab() || self.pinned_hand.left_grid()
+    pub(crate) fn loose_taking(&self, cx: &App) -> bool {
+        self.loose_taking_tab(cx) || self.pinned_hand.left_grid()
     }
 
     /// Whether a page's tab is in hand that has left the checkout's list it was taken from: what
     /// the loose pages take, along the top rail or down the sidebar, and what the spot that
     /// takes the first of them shows for. Not while it's still on its list.
-    pub(crate) fn loose_taking_tab(&self) -> bool {
+    pub(crate) fn loose_taking_tab(&self, cx: &App) -> bool {
+        let shared = self.shared.read(cx);
         (self.tab_hand.left_list()).is_some_and(|pane| {
-            self.workspace.loose_at(pane).is_none() && self.page_tab_of(pane).is_some()
+            shared.workspace.loose_at(pane).is_none() && shared.page_tab_of(pane).is_some()
         })
+    }
+
+    /// What's in `held` let go on the pinned pages' region, tiles or pill: a page's tab or a
+    /// loose page is pinned where the tiles made room for it, or after them, as on the zone
+    /// that's there while none is pinned.
+    fn pin_dropped(&mut self, held: &DraggedPane, cx: &mut Context<Self>) {
+        if let (Dragged::Tab(..) | Dragged::Loose, [face]) = (held.what, held.faces.as_slice()) {
+            let place = self.pinned_hand.lands().unwrap_or(usize::MAX);
+            self.shared
+                .update(cx, |shared, cx| shared.pin_tab_of(face.id, place, cx));
+        }
+    }
+
+    /// Puts away the zone that says where a pinned page goes, as its × does: it's back only
+    /// while a page's tab is in hand, until one is pinned.
+    fn dismiss_pinned_zone(cx: &mut App) {
+        settings::update(cx, |settings| settings.pinned_zone_dismissed = true);
+    }
+}
+
+impl Shared {
+    /// Where the checkout's tab holding pane `pane` is, as `(project, branch, tab)`, when that's
+    /// its single pane and a page, not a page's `DevTools` in a tab of their own: what the
+    /// pinned and the loose pages take from a checkout's list.
+    pub(crate) fn page_tab_of(&self, pane: u64) -> Option<(usize, usize, usize)> {
+        let (at, _) = self.workspace.find_pane(|found| found.id == pane)?;
+        let tools = (self.workspace.tab(at)).is_some_and(|tab| tab.first().is_inspector());
+        (self.workspace.is_page_tab(at) && !tools).then_some(at)
     }
 
     /// Pins the tab holding pane `pane`, a checkout's or a loose page's, at the address its page
@@ -114,28 +135,12 @@ impl Shell {
         pinned.is_some()
     }
 
-    /// What's in `held` let go on the pinned pages' region, tiles or pill: a page's tab or a
-    /// loose page is pinned where the tiles made room for it, or after them, as on the zone
-    /// that's there while none is pinned.
-    fn pin_dropped(&mut self, held: &DraggedPane, cx: &mut Context<Self>) {
-        if let (Dragged::Tab(..) | Dragged::Loose, [face]) = (held.what, held.faces.as_slice()) {
-            let place = self.pinned_hand.lands().unwrap_or(usize::MAX);
-            self.pin_tab_of(face.id, place, cx);
-        }
-    }
-
     /// Whether the pinned pages' region shows, tiles or pill: their slots while any is
     /// pinned, else the zone that says where one goes, unless the person put it away
     /// (`settings.json` `pinned_zone_dismissed`) and nothing it takes is in hand, as `taking`
     /// says.
     fn lists_pinned(&self, taking: bool, cx: &App) -> bool {
         !self.workspace.pinned().is_empty() || taking || !settings::get(cx).pinned_zone_dismissed
-    }
-
-    /// Puts away the zone that says where a pinned page goes, as its × does: it's back only
-    /// while a page's tab is in hand, until one is pinned.
-    fn dismiss_pinned_zone(cx: &mut App) {
-        settings::update(cx, |settings| settings.pinned_zone_dismissed = true);
     }
 
     /// A pinned page's tile let go over another slot: it moves there among them.
@@ -148,8 +153,8 @@ impl Shell {
     /// Unpins the page known by `key`, as its menu does: onto the selected checkout, after its
     /// tabs, shown there; with no checkout selected, as in a space with no project, among the
     /// space's loose pages.
-    pub(crate) fn unpin(&mut self, key: u64, cx: &mut Context<Self>) {
-        match self.workspace.selected_checkout() {
+    pub(crate) fn unpin(&mut self, by: Win, key: u64, cx: &mut Context<Self>) {
+        match self.workspace.selected_checkout(by) {
             Some(to) => self.unpin_onto(key, to, usize::MAX, cx),
             None => self.loosen_pinned(key, usize::MAX, cx),
         }

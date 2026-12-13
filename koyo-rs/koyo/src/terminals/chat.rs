@@ -14,7 +14,7 @@ use koyo_term_control::Handle;
 
 use super::Terminals;
 use crate::model::Pane;
-use crate::shell::Shell;
+use crate::shell::Shared;
 use crate::{cli_chat, settings};
 
 /// What a chat was asked as it was opened, on its way to the host that starts its CLI.
@@ -27,7 +27,7 @@ pub(super) enum FirstMessage {
 
 impl Terminals {
     /// A number for the terminal of a chat about to get its pane. What opens it is worked out
-    /// from the pane as its view is made (`Shell::chat_source`).
+    /// from the pane as its view is made (`Shared::chat_source`).
     pub(crate) fn add_chat(&mut self) -> u64 {
         self.next += 1;
         self.next
@@ -95,7 +95,7 @@ impl Terminals {
     }
 }
 
-impl Shell {
+impl Shared {
     /// A pane for a new chat in `provider`'s own CLI, which starts in the checkout the pane
     /// is put on once it's shown.
     pub(crate) fn cli_chat_pane(&mut self, provider: &str, cx: &mut Context<Self>) -> Pane {

@@ -36,7 +36,11 @@ fn check_for_updates_shows_about_where_the_answer_is_said(cx: &mut TestAppContex
     cx.update(crate::test_support::init);
     let (_window, shell) = shell_window(cx);
     let page = |cx: &mut TestAppContext| {
-        shell.read_with(cx, |shell, _| shell.workspace.settings_shown().map(SettingsTab::page))
+        shell.read_with(cx, |shell, cx| {
+            (shell.shared.read(cx).workspace)
+                .settings_shown(shell.win)
+                .map(SettingsTab::page)
+        })
     };
     assert_eq!(page(cx), None);
 

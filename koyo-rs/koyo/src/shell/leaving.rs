@@ -6,7 +6,7 @@
 
 use gpui_kit::{App, AsyncApp, Context, Entity, WeakEntity, Window};
 
-use super::Shell;
+use super::{Shared, Shell};
 use crate::browser::{BrowserView, Leave};
 use crate::model::{Pane, Spot, Tab};
 
@@ -24,16 +24,6 @@ pub(super) fn pages<'a>(
 }
 
 impl Shell {
-    /// The pages of the tabs where `held` is true.
-    pub(crate) fn pages_of(
-        &self,
-        held: impl Fn(Spot) -> bool,
-        cx: &App,
-    ) -> Vec<WeakEntity<BrowserView>> {
-        let tabs = (self.workspace.everywhere()).filter(|visited| held(visited.spot));
-        pages(tabs.map(|visited| visited.tab).flat_map(Tab::panes), cx)
-    }
-
     /// Does `then` once the person may leave each of `pages`, asked one after the other
     /// (`BrowserView::leave`), at once when none is open: never when they stay on one, nor when
     /// one asks them already, which is shown, nor when one is asked for a later close instead.
@@ -55,7 +45,10 @@ impl Shell {
             };
             let ask_the_rest = async move |shell: WeakEntity<Self>, cx: &mut AsyncApp| {
                 if answer.await != Ok(false) {
-                    (shell.update(cx, |shell, cx| shell.ask_pages_then(pages.collect(), then, cx))).ok();
+                    (shell.update(cx, |shell, cx| {
+                        shell.ask_pages_then(pages.collect(), then, cx);
+                    }))
+                    .ok();
                 }
             };
             return cx.spawn(ask_the_rest).detach();
@@ -72,6 +65,18 @@ impl Shell {
     ) {
         window.activate_window();
         self.tab_asked_for(page, cx);
+    }
+}
+
+impl Shared {
+    /// The pages of the tabs where `held` is true.
+    pub(crate) fn pages_of(
+        &self,
+        held: impl Fn(Spot) -> bool,
+        cx: &App,
+    ) -> Vec<WeakEntity<BrowserView>> {
+        let tabs = (self.workspace.everywhere()).filter(|visited| held(visited.spot));
+        pages(tabs.map(|visited| visited.tab).flat_map(Tab::panes), cx)
     }
 }
 

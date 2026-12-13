@@ -21,10 +21,70 @@ use crate::theme::held::{self, Held, OnClick, Said};
 use crate::model::{Pane, Tab};
 use crate::pane;
 use crate::responsive::bar::toggle_button;
-use crate::shell::{Shell, ellipsized};
+use crate::shell::{Shared, Shell, ellipsized};
 use crate::theme::Palette;
 
 impl Shell {
+    /// What terminal pane `id`'s header shows of its terminal, once it's known.
+    pub(crate) fn terminal_bar(
+        &self,
+        id: u64,
+        p: Palette,
+        cx: &Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let state = self.shared.read(cx).terminal_state(id)?;
+        let key = usize::try_from(id).unwrap_or(usize::MAX);
+        let observers = state.control.observers.len();
+        Some(
+            div()
+                .id(("terminal-bar", key))
+                .size_full()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap_2()
+                .overflow_hidden()
+                .child(dot(state.status, p))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_color(p.text)
+                        .child(words(state.status)),
+                )
+                .when(!state.reason.is_empty(), |bar| {
+                    bar.child(ellipsized(state.reason.clone()))
+                })
+                .child(div().flex_1())
+                .when(observers > 0, |bar| {
+                    bar.child(ellipsized(format!("watching: {observers}")))
+                })
+                .children(self.shared.read(cx).responsive_toggle(id, key, cx))
+                .child(
+                    div()
+                        .id(("terminal-activity", key))
+                        .flex_shrink_0()
+                        .px_1p5()
+                        .rounded(px(4.))
+                        .text_color(p.text)
+                        .cursor_pointer()
+                        .when(
+                            self.shared.read(cx).terminals.panels.contains_key(&id),
+                            |toggle| toggle.bg(p.selected),
+                        )
+                        .hover(|style| style.bg(p.hover))
+                        .tooltip(|window, cx| Tooltip::new("Activity  ⌘⇧L").build(window, cx))
+                        .child("Activity")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.shared
+                                .update(cx, |shared, cx| shared.toggle_activity(id, cx));
+                        })),
+                )
+                .child(stop_button(id, key, state.status == Status::Exited, p, cx)),
+        )
+    }
+}
+
+impl Shared {
     /// The colour `tab`'s terminals are shown in, the most urgent of them, and whether it waits for
     /// the person; none while it has no terminal.
     pub fn tab_terminal_colour(&self, tab: &Tab, p: Palette) -> Option<(Hsla, bool)> {
@@ -32,14 +92,16 @@ impl Shell {
         Some((color(status, p), waits(status)))
     }
 
-    /// Whether the shell draws terminal `handle`, in a tab of the selected checkout: the tab shown
-    /// is one of those, or a pinned or a loose page's, which holds only pages.
+    /// Whether a window open draws terminal `handle`, in a tab of the checkout it selected: the
+    /// tab it shows is one of those, or a pinned or a loose page's, which holds only pages.
     pub(super) fn terminal_drawn(&self, handle: &Handle) -> bool {
         let Some(id) = self.terminals.tab_of(handle) else {
             return false;
         };
-        (self.workspace.branch())
-            .is_some_and(|unit| unit.tabs().iter().any(|tab| tab.shows_terminal(id)))
+        (self.open_windows()).any(|by| {
+            (self.workspace.branch(by))
+                .is_some_and(|unit| unit.tabs().iter().any(|tab| tab.shows_terminal(id)))
+        })
     }
 
     /// Whether a terminal of `tab` waits for the person.
@@ -53,7 +115,7 @@ impl Shell {
     }
 
     /// What the terminal `pane` shows is doing, while it shows one the daemon has told of. A
-    /// chat's CLI says what it's doing itself (`Shell::cli_chat_activity`): the daemon can only
+    /// chat's CLI says what it's doing itself (`Shared::cli_chat_activity`): the daemon can only
     /// guess at a full-screen program's.
     fn pane_terminal_status(&self, pane: &Pane) -> Option<Status> {
         Some(self.terminal_state(pane.shell()?)?.status)
@@ -82,63 +144,9 @@ impl Shell {
     fn terminal_state(&self, id: u64) -> Option<&State> {
         self.terminals.states.get(self.terminals.handle_of(id)?)
     }
-
-    /// What terminal pane `id`'s header shows of its terminal, once it's known.
-    pub(crate) fn terminal_bar(
-        &self,
-        id: u64,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> Option<Stateful<Div>> {
-        let state = self.terminal_state(id)?;
-        let key = usize::try_from(id).unwrap_or(usize::MAX);
-        let observers = state.control.observers.len();
-        Some(
-            div()
-                .id(("terminal-bar", key))
-                .size_full()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap_2()
-                .overflow_hidden()
-                .child(dot(state.status, p))
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_color(p.text)
-                        .child(words(state.status)),
-                )
-                .when(!state.reason.is_empty(), |bar| {
-                    bar.child(ellipsized(state.reason.clone()))
-                })
-                .child(div().flex_1())
-                .when(observers > 0, |bar| {
-                    bar.child(ellipsized(format!("watching: {observers}")))
-                })
-                .children(self.responsive_toggle(id, key, cx))
-                .child(
-                    div()
-                        .id(("terminal-activity", key))
-                        .flex_shrink_0()
-                        .px_1p5()
-                        .rounded(px(4.))
-                        .text_color(p.text)
-                        .cursor_pointer()
-                        .when(self.terminals.panels.contains_key(&id), |toggle| {
-                            toggle.bg(p.selected)
-                        })
-                        .hover(|style| style.bg(p.hover))
-                        .tooltip(|window, cx| Tooltip::new("Activity  ⌘⇧L").build(window, cx))
-                        .child("Activity")
-                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_activity(id, cx))),
-                )
-                .child(stop_button(id, key, state.status == Status::Exited, p, cx)),
-        )
-    }
 }
 
-impl Shell {
+impl Shared {
     /// The pill at the foot of terminal pane `id`: Watching, with Take control, while an agent
     /// holds its terminal; You're in control, with Stop, which opens it to agents again, once
     /// the person took it.
@@ -190,7 +198,7 @@ fn stop_button(
     key: usize,
     exited: bool,
     p: Palette,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Stateful<Div> {
     div()
         .flex_shrink_0()

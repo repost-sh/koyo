@@ -146,7 +146,7 @@ pub fn tab_close_button(
     (project, branch, tab): (usize, usize, usize),
     glyph: f32,
     p: Palette,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Stateful<Div> {
     let at = (project, branch, tab);
     sized_close_button(id, glyph, p).on_click(cx.listener(move |this, _, window, cx| {
@@ -162,7 +162,7 @@ pub fn pane_close_button(
     id: u64,
     glyph: f32,
     p: Palette,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Stateful<Div> {
     let button = sized_close_button((name, id), glyph, p)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
@@ -175,7 +175,7 @@ pub fn closes_pane(
     button: Stateful<Div>,
     name: &'static str,
     id: u64,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Stateful<Div> {
     button.debug_selector(move || format!("{name}-{id}")).on_click(cx.listener(
         move |this, _, window, cx| {

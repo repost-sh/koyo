@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyWindowHandle, App, Context, Div, Global, InteractiveElement as _, KeyBinding, WeakEntity,
-    Window, actions,
+    AnyWindowHandle, App, BorrowAppContext as _, Context, Div, Global, InteractiveElement as _,
+    KeyBinding, WeakEntity, Window, actions,
 };
 use koyo_project::Finder;
 
@@ -99,16 +99,17 @@ impl Shell {
     /// Opens the palette on the selected checkout, letting go of what's kept for checkouts
     /// gone from the sidebar.
     fn go_to_file(&mut self, _: &GoToFile, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(checkout) = self.checkouts.selected().cloned() else {
+        let Some(checkout) = self.shared.read(cx).checkouts.selected(self.win).cloned() else {
             return;
         };
         let root = checkout.read(cx).root().clone();
-        let workspace = &self.workspace;
-        let checkouts = &mut cx.default_global::<Checkouts>().0;
-        checkouts.retain(|path, _| workspace.project_of(path).is_some());
-        let kept = checkouts.entry(root).or_default();
-        let finder = kept.finder.clone();
-        let recent: Vec<Arc<str>> = kept.recent.iter().cloned().collect();
+        let (finder, recent) = cx.update_default_global(|Checkouts(checkouts), cx| {
+            let workspace = &self.shared.read(cx).workspace;
+            checkouts.retain(|path, _| workspace.project_of(path).is_some());
+            let kept = checkouts.entry(root).or_default();
+            let recent: Vec<Arc<str>> = kept.recent.iter().cloned().collect();
+            (kept.finder.clone(), recent)
+        });
         let shell = cx.entity().downgrade();
         view::open(shell, checkout, finder, &recent, window, cx);
     }

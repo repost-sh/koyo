@@ -17,11 +17,12 @@ use image::{ImageBuffer, Rgba};
 
 use super::acts::{Part, away, drag, save_with, settle};
 use super::web_page;
-use crate::shell::sidebar::hover::Hovered;
 use crate::browser::profiles::By;
+use crate::model::Win;
 use crate::model::{Browser, Content, Pane, Pinned, Tab, Unloaded};
 use crate::settings;
-use crate::shell::Shell;
+use crate::shell::Shared;
+use crate::shell::sidebar::hover::Hovered;
 use crate::visual::{Drawn, Result, checkout, noted};
 
 /// The pages pinned after the first: their addresses and titles.
@@ -59,9 +60,11 @@ fn region() -> Result<Bounds<Pixels>> {
 /// Where the row of the tab at `tab` of the selected worktree was drawn.
 fn row(drawn: &Drawn, tab: usize) -> Result<Point<Pixels>> {
     let shown = drawn.cx.read(|cx| {
-        let workspace = &drawn.shell.read(cx).workspace;
-        let branch = workspace.project().map(|project| project.active_branch);
-        workspace.active_project().zip(branch)
+        let workspace = &drawn.shell.read(cx).shared.read(cx).workspace;
+        let branch = workspace
+            .project(Win::Main)
+            .map(|project| project.active_branch(Win::Main));
+        workspace.active_project(Win::Main).zip(branch)
     });
     let (project, branch) = shown.ok_or("no project is shown")?;
     let row = noted(&format!("sidebar-tab-{project}-{branch}-{tab}"))
@@ -73,7 +76,7 @@ fn row(drawn: &Drawn, tab: usize) -> Result<Point<Pixels>> {
 fn tile(drawn: &Drawn, slot: usize) -> Result<Point<Pixels>> {
     let drawn_at = drawn.cx.read(|cx| {
         let shell = drawn.shell.read(cx);
-        let key = shell.workspace.pinned().get(slot)?.key();
+        let key = shell.shared.read(cx).workspace.pinned().get(slot)?.key();
         shell.sidebar_hover.drawn_at(Hovered::Pin(key))
     });
     Ok(drawn_at
@@ -84,11 +87,11 @@ fn tile(drawn: &Drawn, slot: usize) -> Result<Point<Pixels>> {
 /// The pinned pages by their titles, in the order of their tiles, and the place of the one shown.
 fn pinned(drawn: &Drawn) -> (Vec<String>, Option<usize>) {
     drawn.cx.read(|cx| {
-        let workspace = &drawn.shell.read(cx).workspace;
+        let workspace = &drawn.shell.read(cx).shared.read(cx).workspace;
         let titles = (workspace.pinned().iter())
             .map(|pinned| pinned.tab.first().title.to_string())
             .collect();
-        (titles, workspace.pinned_shown())
+        (titles, workspace.pinned_shown(Win::Main))
     })
 }
 
@@ -97,9 +100,12 @@ fn pinned(drawn: &Drawn) -> (Vec<String>, Option<usize>) {
 fn showing(drawn: &Drawn) -> String {
     drawn.cx.read(|cx| {
         let shell = drawn.shell.read(cx);
-        let said = crate::shell::sidebar::address::said(shell, shell.shown_page().as_ref()).0;
-        let page = (shell.workspace.tab_shown()).map(|tab| tab.first().title.to_string());
-        let project = (shell.workspace.project()).map(|project| project.name.to_string());
+        let shown = shell.shared.read(cx).shown_page(shell.win);
+        let said = crate::shell::sidebar::address::said(shell, shown.as_ref(), cx).0;
+        let page = (shell.shared.read(cx).workspace.tab_shown(shell.win))
+            .map(|tab| tab.first().title.to_string());
+        let project = (shell.shared.read(cx).workspace.project(shell.win))
+            .map(|project| project.name.to_string());
         let space = settings::get(cx).space;
         format!("space {space} lists {project:?}; the panes show {page:?}, the bar says {said:?}")
     })
@@ -140,21 +146,21 @@ pub(super) fn middle(name: &str) -> Result<Point<Pixels>> {
 }
 
 /// Removes every pinned page.
-pub(super) fn remove_pins(shell: &mut Shell, cx: &mut Context<Shell>) {
-    let keys: Vec<u64> = shell.workspace.pinned().iter().map(Pinned::key).collect();
+pub(super) fn remove_pins(shared: &mut Shared, cx: &mut Context<Shared>) {
+    let keys: Vec<u64> = shared.workspace.pinned().iter().map(Pinned::key).collect();
     for key in keys {
-        shell.remove_pinned(key, cx);
+        shared.remove_pinned(key, cx);
     }
 }
 
 /// The loose pages of the space shown, by their titles, and the place of the one shown.
 fn loose(drawn: &Drawn) -> (Vec<String>, Option<usize>) {
     drawn.cx.read(|cx| {
-        let workspace = &drawn.shell.read(cx).workspace;
+        let workspace = &drawn.shell.read(cx).shared.read(cx).workspace;
         let titles = (workspace.loose().into_iter())
             .map(|page| page.tab.first().title.to_string())
             .collect();
-        (titles, workspace.loose_shown())
+        (titles, workspace.loose_shown(Win::Main))
     })
 }
 
@@ -165,16 +171,27 @@ fn start(drawn: &mut Drawn) -> Result<()> {
     drawn.cx.update(|cx| {
         settings::update(cx, |settings| settings.pinned_zone_dismissed = false);
         shell.update(cx, |shell, cx| {
-            shell.show_space(0, cx);
-            if let Some(project) = shell.workspace.project_index(&root) {
-                shell.select_project(project, cx);
-                shell.workspace.select_worktree(project, &root);
-            }
-            if let Some(unit) = shell.workspace.branch_mut() {
-                unit.insert(0, web_page("https://docs.example.com/guide", "Guide"));
-                unit.insert(0, web_page("https://mail.example.com/inbox", "Inbox (3)"));
-            }
-            cx.notify();
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                shared.show_space(0, cx);
+                if let Some(project) = shared.workspace.project_index(&root) {
+                    shared.select_project(project, cx);
+                    shared.workspace.select_worktree(by, project, &root);
+                }
+                if let Some(unit) = shared.workspace.branch_mut(by) {
+                    unit.insert(
+                        0,
+                        web_page("https://docs.example.com/guide", "Guide"),
+                        Win::Main,
+                    );
+                    unit.insert(
+                        0,
+                        web_page("https://mail.example.com/inbox", "Inbox (3)"),
+                        Win::Main,
+                    );
+                }
+                cx.notify();
+            });
         });
     });
     settle(drawn)
@@ -205,7 +222,9 @@ fn pin_by_drop(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let icon = site_icon()?;
     drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            if let Some((project, branch, tab)) = shell.workspace.shown_tab() {
+            if let Some((project, branch, tab)) =
+                shell.shared.read(cx).workspace.shown_tab(shell.win)
+            {
                 shell.pick_tab(project, branch, tab, cx);
             }
             for (at, (address, title)) in MORE.into_iter().enumerate() {
@@ -220,8 +239,12 @@ fn pin_by_drop(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
                     ..Pane::of(Content::Browser(Browser::waiting(unloaded, By::Person)))
                 };
                 let key = pane.id;
-                shell.workspace.push_tab(Tab::Single(pane));
-                shell.pin_tab_of(key, usize::MAX, cx);
+                let by = shell.win;
+                shell.shared.update(cx, |shared, cx| {
+                    shared.workspace.push_tab(by, Tab::Single(pane));
+                    shared.pin_tab_of(key, usize::MAX, cx);
+                    cx.notify();
+                });
             }
         });
     });
@@ -251,7 +274,10 @@ fn landing(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     ));
     carry(drawn, from)?;
     let_go(drawn, from)?;
-    said.push(format!("taken back to its row, still pinned {:?}", pinned(drawn).0));
+    said.push(format!(
+        "taken back to its row, still pinned {:?}",
+        pinned(drawn).0
+    ));
     Ok(())
 }
 
@@ -305,7 +331,10 @@ fn loose_pages(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 fn drag_tiles(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let before = pinned(drawn).0;
     let (first, last) = (tile(drawn, 0)?, tile(drawn, before.len() - 1)?);
-    let pictures = ["sidebar-pinned-tile-in-hand", "sidebar-pinned-tile-over-its-slot"];
+    let pictures = [
+        "sidebar-pinned-tile-in-hand",
+        "sidebar-pinned-tile-over-its-slot",
+    ];
     drag(drawn, (first, last), Some((pictures, Part::Rows)), said)?;
     said.push(format!(
         "tiles {before:?} dragged first onto last: {:?}",
@@ -407,7 +436,9 @@ fn across_spaces(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 /// once a page's tab is taken off its list.
 fn put_away(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let (shell, window) = (drawn.shell.clone(), drawn.window);
-    drawn.cx.update(|cx| shell.update(cx, remove_pins));
+    drawn
+        .cx
+        .update(|cx| shell.update(cx, |shell, cx| shell.shared.update(cx, remove_pins)));
     settle(drawn)?;
     let zone = region()?;
     let end = point(zone.right() - px(18.), zone.center().y);

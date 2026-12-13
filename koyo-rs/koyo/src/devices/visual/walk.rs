@@ -99,9 +99,20 @@ fn settings(drawn: &mut Drawn, link: &gpui_kit::Entity<Link>, lines: &mut Vec<St
     let listed = |drawn: &mut Drawn| drawn.cx.read(|cx| registry.read(cx).simulator(&udid).map(|simulator| simulator.booted));
     let shell = drawn.shell.clone();
     let page = crate::navigation::SettingsPage::Devices;
-    drawn.cx.update(|cx| shell.update(cx, |shell, cx| shell.open_settings_page(Some(page), cx)));
-    drawn.until(Duration::from_secs(20), |drawn| Ok(listed(drawn) == Some(true)))?;
-    lines.push(format!("{}", drawn.save("walk-settings-running.png")?.display()));
+    drawn.cx.update(|cx| {
+        shell.update(cx, |shell, cx| {
+            shell.shared.update(cx, |shared, cx| {
+                shared.open_settings_page(shell.win, Some(page), cx);
+            });
+        });
+    });
+    drawn.until(Duration::from_secs(20), |drawn| {
+        Ok(listed(drawn) == Some(true))
+    })?;
+    lines.push(format!(
+        "{}",
+        drawn.save("walk-settings-running.png")?.display()
+    ));
     let stopped = Instant::now();
     drawn.cx.update(|cx| registry.update(cx, |registry, cx| registry.stop(&udid, cx)));
     drawn.until(Duration::from_secs(60), |drawn| Ok(listed(drawn) == Some(false)))?;
@@ -117,8 +128,22 @@ fn settings(drawn: &mut Drawn, link: &gpui_kit::Entity<Link>, lines: &mut Vec<St
 
 /// The person's first tap, on Settings on the home screen, by the tab's hand.
 #[expect(clippy::cast_possible_truncation, reason = "a share of the screen")]
-fn first_tap(drawn: &mut Drawn, link: &gpui_kit::Entity<Link>, lines: &mut Vec<String>) -> Result<()> {
-    let view = drawn.cx.read(|cx| drawn.shell.read(cx).shown_device_view(cx)).ok_or("the device's tab isn't shown")?;
+fn first_tap(
+    drawn: &mut Drawn,
+    link: &gpui_kit::Entity<Link>,
+    lines: &mut Vec<String>,
+) -> Result<()> {
+    let view = drawn
+        .cx
+        .read(|cx| {
+            drawn
+                .shell
+                .read(cx)
+                .shared
+                .read(cx)
+                .shown_device_view(drawn.shell.read(cx).win, cx)
+        })
+        .ok_or("the device's tab isn't shown")?;
     lines.push(format!("{}", drawn.save("walk-tab.png")?.display()));
     let mut found = None;
     let looking = Instant::now();

@@ -2,23 +2,25 @@
 //! adds and removes projects, and saves the list. Git is asked again on launch, whenever the
 //! window comes back to the front, and after the app changes a project's worktrees itself.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex};
 
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
     Action, App, AppContext as _, ClipboardItem, Context, Div, InteractiveElement as _,
-    PathPromptOptions, SharedString, Task, WeakEntity, Window, actions,
+    PathPromptOptions, Task, WeakEntity, Window, actions,
 };
-use koyo_git::{Repo, Worktree};
+use koyo_git::Repo;
 
 use crate::browser::BrowserView;
-use crate::model::{NewPane, Spot};
+use crate::model::{NewPane, Spot, Win};
 use crate::settings;
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 use crate::{delete_worktree, modal, new_worktree};
+
+mod listing;
+
+pub(crate) use listing::user_prefix;
+pub use listing::{WorktreeRead, read_worktrees};
 
 actions!(projects, [AddProject, NewWorktree]);
 
@@ -141,7 +143,7 @@ pub fn pick_folder(
 pub fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
     root.on_action(cx.listener(|this, _: &AddProject, window, cx| this.add_project(window, cx)))
         .on_action(cx.listener(|this, _: &NewWorktree, window, cx| {
-            if let Some(project) = this.workspace.project() {
+            if let Some(project) = this.shared.read(cx).workspace.project(this.win) {
                 new_worktree::open(cx.weak_entity(), project.path.clone(), window, cx);
             }
         }))
@@ -152,7 +154,7 @@ pub fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
         )
         .on_action(
             cx.listener(|this, DeleteWorktree(path): &DeleteWorktree, window, cx| {
-                if let Some(project) = this.workspace.project_of(path) {
+                if let Some(project) = this.shared.read(cx).workspace.project_of(path) {
                     let project = project.path.clone();
                     this.ask_to_delete_worktree(project, path.clone(), window, cx);
                 }
@@ -184,44 +186,6 @@ pub fn display_path(path: &Path) -> String {
     }
 }
 
-/// What git listed as a project's worktrees, numbered in the order the listings started.
-pub struct WorktreeRead {
-    number: u64,
-    worktrees: koyo_git::Result<Vec<Worktree>>,
-    /// The GitHub user the person's own branches are prefixed with there, if one's known.
-    user: Option<String>,
-}
-
-/// Lists the worktrees of the project whose main checkout is at `path`. Call it off the main
-/// thread.
-pub fn read_worktrees(path: &Path) -> WorktreeRead {
-    static STARTED: AtomicU64 = AtomicU64::new(0);
-    let number = STARTED.fetch_add(1, Ordering::Relaxed) + 1;
-    let repo = Repo::open(path);
-    WorktreeRead {
-        number,
-        user: repo.as_ref().ok().and_then(user_prefix),
-        worktrees: repo.and_then(|repo| repo.worktrees()),
-    }
-}
-
-/// The GitHub user the person's own branches are prefixed with in `repo`, as a new worktree's
-/// are (`BranchPrefix::GitHubUser`): looked up once a run, as git's config and the GitHub CLI's
-/// it comes from hardly change, and asking them takes a few programs each time. Repositories
-/// looked up at once don't wait on each other.
-pub(crate) fn user_prefix(repo: &Repo) -> Option<String> {
-    static KNOWN: LazyLock<Mutex<HashMap<PathBuf, Option<String>>>> = LazyLock::new(Mutex::default);
-    if let Some(user) = KNOWN.lock().ok()?.get(repo.path()) {
-        return user.clone();
-    }
-    let user = repo.user_branch_prefix();
-    KNOWN
-        .lock()
-        .ok()?
-        .insert(repo.path().to_owned(), user.clone());
-    user
-}
-
 impl settings::BranchPrefix {
     /// The prefix the person's own branches get, `github_user` answering for their GitHub user;
     /// none when it's empty.
@@ -236,95 +200,89 @@ impl settings::BranchPrefix {
 }
 
 impl Shell {
-    /// Asks git for every project's worktrees again.
-    pub fn reload_projects(&mut self, cx: &mut Context<Self>) {
-        for path in self.workspace.paths() {
-            self.reload_project(path, cx);
-        }
-    }
-
-    /// Asks git for the worktrees of the project at `path` again.
-    pub fn reload_project(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            let read = cx
-                .background_spawn({
-                    let path = path.clone();
-                    async move { read_worktrees(&path) }
+    /// Asks for a folder and adds the repository it is in, by its main checkout.
+    pub fn add_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let picked = pick_folder("Add Project", cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(folder) = picked.await else {
+                return;
+            };
+            let Ok(adding) = this.update(cx, |this, cx| {
+                this.shared.update(cx, |shared, cx| {
+                    shared.add_project_at(this.win, folder, true, cx)
                 })
-                .await;
-            this.update(cx, |this, cx| this.show_worktrees(&path, read, cx))
+            }) else {
+                return;
+            };
+            if let Err(error) = adding.await {
+                this.update_in(cx, |_, window, cx| {
+                    modal::alert("Couldn't add the project", error, window, cx);
+                })
                 .ok();
+            }
         })
         .detach();
     }
 
-    /// Puts what git reported for the project at `path` in the sidebar, unless the project
-    /// was removed while git was busy or a listing that started later is already shown; one
-    /// of what the sidebar shows already changes nothing, and the window builds nothing.
-    pub fn show_worktrees(&mut self, path: &Path, read: WorktreeRead, cx: &mut Context<Self>) {
-        let Some(project) = self.workspace.project_index(path) else {
-            return;
-        };
-        let shown = &mut self.workspace.projects[project].read;
-        if read.number <= *shown {
-            return;
-        }
-        *shown = read.number;
-        match read.worktrees {
-            Ok(worktrees) => {
-                let user = read.user.map(SharedString::from);
-                let known = &mut self.workspace.projects[project].user;
-                let user_changed = std::mem::replace(known, user) != *known;
-                if !self.set_worktrees(project, worktrees, cx) && !user_changed {
-                    return;
-                }
-                self.worktrees_listed(cx);
-            }
-            Err(error) => self.workspace.set_error(project, error.message),
-        }
-        cx.notify();
-    }
-
-    /// Follows the worktrees git lists now: the history learns which project each checkout is
-    /// of, and the window, its terminals and its chats come back where their checkouts are
-    /// listed.
-    pub(crate) fn worktrees_listed(&mut self, cx: &mut Context<Self>) {
-        let checkouts: Vec<(PathBuf, PathBuf)> = (self.workspace.projects.iter())
-            .flat_map(|project| {
-                let main = &project.path;
-                project
-                    .branches
-                    .iter()
-                    .map(|unit| (unit.worktree.path.clone(), main.clone()))
-            })
-            .collect();
-        crate::history::know_checkouts(checkouts, cx);
-        self.restore_window(cx);
-        self.restore_terminals(cx);
-        self.follow_chats(cx);
-    }
-
-    /// Takes what git now reports as the worktrees of the project at `project`, in the order
-    /// the person put them in, and forgets the order and folding of those it no longer lists.
-    /// Returns whether the project shows anything new.
-    fn set_worktrees(
+    /// Shows the worktree just created at `path` in the project at `project`, with a chat open
+    /// on it.
+    pub fn show_new_worktree(
         &mut self,
-        project: usize,
-        worktrees: Vec<Worktree>,
+        project: &Path,
+        path: &Path,
+        read: WorktreeRead,
         cx: &mut Context<Self>,
-    ) -> bool {
-        let path = &self.workspace.projects[project].path;
-        let order = settings::get(cx).worktree_order(path);
-        let changed = self.workspace.set_worktrees(project, worktrees, order);
-        let project = &self.workspace.projects[project];
-        let listed = project.worktree_paths();
-        if settings::get(cx).keeps_gone_worktrees(&project.path, &listed) {
-            let path = project.path.clone();
-            settings::update(cx, |settings| settings.keep_worktrees(&path, &listed));
+    ) {
+        let by = self.win;
+        let selected = self.shared.update(cx, |shared, cx| {
+            shared.show_worktrees(project, read, cx);
+            let Some(project) = shared.workspace.project_index(project) else {
+                return false;
+            };
+            let selected = shared.workspace.select_worktree(by, project, path);
+            if selected {
+                cx.notify();
+            }
+            selected
+        });
+        if selected {
+            self.new_tab(NewPane::Chat, cx);
         }
-        changed
     }
 
+    /// Takes the project out of the sidebar, as the person asks, once they may leave its pages.
+    fn ask_to_remove_project(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let pages = (self.shared.read(cx)).pages_of_projects(std::slice::from_ref(&path), cx);
+        self.ask_pages_then(
+            pages,
+            move |shell, cx| {
+                (shell.shared).update(cx, |shared, cx| shared.remove_project(&path, cx));
+            },
+            cx,
+        );
+    }
+
+    /// Asks the person about deleting the worktree at `path` of `project`, once they may leave its
+    /// pages, which go with it.
+    fn ask_to_delete_worktree(
+        &mut self,
+        project: PathBuf,
+        path: PathBuf,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let unit = self.shared.read(cx).workspace.unit_at(&path);
+        let here = |spot| matches!(spot, Spot::Checkout(project, branch, _) if unit == Some((project, branch)));
+        let pages = self.shared.read(cx).pages_of(here, cx);
+        let over = window.window_handle();
+        let ask = move |_: &mut Self, cx: &mut Context<Self>| {
+            delete_worktree::open(cx.weak_entity(), project, path, over, cx);
+        };
+        self.ask_pages_then(pages, ask, cx);
+    }
+}
+
+impl Shared {
     /// The prefix the person's own branches carry in the project at `project`, which
     /// `BranchUnit::title` leaves off: the one new worktrees' branches get (Settings → General).
     pub(crate) fn own_prefix<'a>(&'a self, project: usize, cx: &'a App) -> Option<&'a str> {
@@ -365,32 +323,12 @@ impl Shell {
         cx.notify();
     }
 
-    /// Asks for a folder and adds the repository it is in, by its main checkout.
-    pub fn add_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let picked = pick_folder("Add Project", cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let Some(folder) = picked.await else {
-                return;
-            };
-            let Ok(adding) = this.update(cx, |this, cx| this.add_project_at(folder, true, cx))
-            else {
-                return;
-            };
-            if let Err(error) = adding.await {
-                this.update_in(cx, |_, window, cx| {
-                    modal::alert("Couldn't add the project", error, window, cx);
-                })
-                .ok();
-            }
-        })
-        .detach();
-    }
-
     /// Adds the repository `folder` is in, by its main checkout, once git has listed its
     /// worktrees off the main thread, and selects it when `select`. Done with the main
     /// checkout's path, or with why it couldn't be added.
     pub fn add_project_at(
         &mut self,
+        by: Win,
         folder: PathBuf,
         select: bool,
         cx: &mut Context<Self>,
@@ -405,7 +343,7 @@ impl Shell {
                 .await
                 .map_err(|error| error.message)?;
             this.update(cx, |this, cx| {
-                let selected = this.workspace.active_project();
+                let selected = this.workspace.active_project(by);
                 let project = this.workspace.add_project(path.clone());
                 if !select {
                     this.workspace.select_project(selected);
@@ -417,49 +355,6 @@ impl Shell {
             .map_err(|error| format!("The window closed: {error}"))?;
             Ok(path)
         })
-    }
-
-    /// Shows the worktree just created at `path` in the project at `project`, with a chat open
-    /// on it.
-    pub fn show_new_worktree(
-        &mut self,
-        project: &Path,
-        path: &Path,
-        read: WorktreeRead,
-        cx: &mut Context<Self>,
-    ) {
-        self.show_worktrees(project, read, cx);
-        let Some(project) = self.workspace.project_index(project) else {
-            return;
-        };
-        if self.workspace.select_worktree(project, path) {
-            self.new_tab(NewPane::Chat, cx);
-        }
-    }
-
-    /// Takes the project out of the sidebar, as the person asks, once they may leave its pages.
-    fn ask_to_remove_project(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        let pages = self.pages_of_projects(std::slice::from_ref(&path), cx);
-        self.ask_pages_then(pages, move |shell, cx| shell.remove_project(&path, cx), cx);
-    }
-
-    /// Asks the person about deleting the worktree at `path` of `project`, once they may leave its
-    /// pages, which go with it.
-    fn ask_to_delete_worktree(
-        &mut self,
-        project: PathBuf,
-        path: PathBuf,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
-        let unit = self.workspace.unit_at(&path);
-        let here = |spot| matches!(spot, Spot::Checkout(project, branch, _) if unit == Some((project, branch)));
-        let pages = self.pages_of(here, cx);
-        let over = window.window_handle();
-        let ask = move |_: &mut Self, cx: &mut Context<Self>| {
-            delete_worktree::open(cx.weak_entity(), project, path, over, cx);
-        };
-        self.ask_pages_then(pages, ask, cx);
     }
 
     /// The pages of the space with id `space`: its projects', and its loose ones.

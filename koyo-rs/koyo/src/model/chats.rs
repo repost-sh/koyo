@@ -144,6 +144,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
+    use crate::model::Win;
     use koyo_agent::protocol::ids::ThreadId;
     use koyo_git::{Head, Worktree};
 
@@ -158,7 +159,7 @@ mod tests {
             is_main: true,
         };
         workspace.set_worktrees(0, vec![main], &[]);
-        workspace.select_worktree(0, "/src/app".as_ref());
+        workspace.select_worktree(Win::Main, 0, "/src/app".as_ref());
         workspace
     }
 
@@ -173,15 +174,15 @@ mod tests {
     #[test]
     fn a_chat_tab_goes_on_its_checkout_unshown_and_only_on_one_that_is_listed() {
         let mut workspace = workspace();
-        workspace.new_tab(NewPane::Chat);
+        workspace.new_tab(Win::Main, NewPane::Chat);
         assert!(
             workspace
                 .add_chat_tab("/src/app".as_ref(), thread("t"), "claude", false)
                 .is_some()
         );
-        let unit = workspace.branch().unwrap();
+        let unit = workspace.branch(Win::Main).unwrap();
         assert_eq!(unit.tabs().len(), 2);
-        assert_eq!(unit.shown(), Some(0));
+        assert_eq!(unit.shown(Win::Main), Some(0));
         assert_eq!(unit.tabs()[1].first().chat(), Some(&thread("t")));
         assert!(
             workspace
@@ -193,7 +194,7 @@ mod tests {
     #[test]
     fn a_new_chat_has_no_thread_until_it_is_given_one() {
         let mut workspace = workspace();
-        workspace.new_tab(NewPane::Chat);
+        workspace.new_tab(Win::Main, NewPane::Chat);
         let (pane, _) = workspace.chat_panes().next().unwrap();
         assert_eq!(shown(&workspace), [None]);
         workspace.set_chat(pane, thread("t"));
@@ -205,17 +206,17 @@ mod tests {
         let mut workspace = workspace();
         workspace.add_chat_tab("/src/app".as_ref(), thread("t"), "claude", false);
         let terminal = Pane::new(NewPane::Terminal);
-        let unit = workspace.branch_mut().unwrap();
+        let unit = workspace.branch_mut(Win::Main).unwrap();
         let Some(Tab::Single(chat)) = unit.close(0) else {
             panic!("the chat's tab is one pane");
         };
-        unit.push(Tab::beside(
-            Tab::Single(terminal.clone()),
-            Tab::Single(chat),
-        ));
+        unit.push(
+            Tab::beside(Tab::Single(terminal.clone()), Tab::Single(chat)),
+            Win::Main,
+        );
         assert_eq!(shown(&workspace), [Some(&thread("t"))]);
         let title = |workspace: &Workspace| {
-            let panes = workspace.branch().unwrap().tabs()[0].panes();
+            let panes = workspace.branch(Win::Main).unwrap().tabs()[0].panes();
             panes
                 .iter()
                 .find(|pane| pane.chat().is_some())
@@ -229,7 +230,7 @@ mod tests {
         assert_eq!(title(&workspace), "How");
         workspace.close_chat_panes(&thread("t"));
         assert!(shown(&workspace).is_empty());
-        let unit = workspace.branch().unwrap();
+        let unit = workspace.branch(Win::Main).unwrap();
         assert_eq!(unit.tabs()[0].first().id, terminal.id);
     }
 }

@@ -50,9 +50,9 @@ impl Shell {
         if missing.is_empty() {
             return;
         }
-        let workspace = &self.workspace;
-        let apart = workspace.shown_apart_project().map(Path::to_owned);
-        let selected = || Some(workspace.project()?.path.clone());
+        let workspace = &self.shared.read(cx).workspace;
+        let apart = workspace.shown_apart_project(self.win).map(Path::to_owned);
+        let selected = || Some(workspace.project(self.win)?.path.clone());
         let Some(project) = apart.or_else(selected) else {
             return;
         };
@@ -65,10 +65,12 @@ impl Shell {
                 view.bring_back(page.session);
                 view.made_by(by);
             });
-            let pane = self.workspace.pane_mut(id);
-            if let Some(Content::Browser(browser)) = pane.map(|pane| &mut pane.content) {
-                browser.show(view, cx);
-            }
+            self.shared.update(cx, |shared, cx| {
+                let pane = shared.workspace.pane_mut(id);
+                if let Some(Content::Browser(browser)) = pane.map(|pane| &mut pane.content) {
+                    browser.show(view, cx);
+                }
+            });
         }
     }
 }

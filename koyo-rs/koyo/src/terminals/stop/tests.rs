@@ -13,23 +13,27 @@ use crate::test_support::{
 /// A terminal tab showing `record`, the daemon having said so; its id.
 pub(in crate::terminals) fn tab(shell: &Entity<Shell>, record: &TerminalRecord, cx: &mut TestAppContext) -> u64 {
     shell.update(cx, |shell, cx| {
-        shell.terminals.states.upsert(record);
-        let id = shell.terminals.add(Source::Existing {
-            handle: record.handle.clone(),
-            name: record.name.clone(),
-        });
-        let worktree = record.worktree.as_ref().unwrap().path.clone();
-        shell
-            .workspace
-            .add_terminal_tab(&worktree, id, record.name.clone().into(), true);
-        cx.notify();
-        id
+        shell.shared.update(cx, |shared, cx| {
+            shared.terminals.states.upsert(record);
+            let id = shared.terminals.add(Source::Existing {
+                handle: record.handle.clone(),
+                name: record.name.clone(),
+            });
+            let worktree = record.worktree.as_ref().unwrap().path.clone();
+            shared
+                .workspace
+                .add_terminal_tab(&worktree, id, record.name.clone().into(), true);
+            cx.notify();
+            id
+        })
     })
 }
 
 fn open(shell: &Entity<Shell>, id: u64, cx: &mut TestAppContext) -> bool {
-    shell.read_with(cx, |shell, _| {
-        shell.workspace.terminal_tabs().any(|(_, tab)| tab == id)
+    shell.read_with(cx, |shell, cx| {
+        (shell.shared.read(cx).workspace)
+            .terminal_tabs()
+            .any(|(_, tab)| tab == id)
     })
 }
 
@@ -65,12 +69,20 @@ fn closing_an_idle_terminal_asks_nothing_and_it_opens_again_as_a_new_shell(
     close_shown(window, &shell, cx);
     assert!(!cx.has_pending_prompt());
     assert!(!open(&shell, id, cx));
-    shell.read_with(cx, |shell, _| {
+    shell.read_with(cx, |shell, cx| {
         assert!(
-            matches!(shell.terminals.sources.get(&id), Some(Source::Open(_))),
+            matches!(
+                shell.shared.read(cx).terminals.sources.get(&id),
+                Some(Source::Open(_))
+            ),
             "⌘⇧T has no terminal to attach to, so it starts a shell"
         );
-        assert_eq!(shell.terminals.tab_of(&Handle("zsh".into())), None);
+        assert_eq!(
+            (shell.shared.read(cx))
+                .terminals
+                .tab_of(&Handle("zsh".into())),
+            None
+        );
     });
 }
 
@@ -90,8 +102,11 @@ fn closing_a_busy_terminal_asks_and_cancelling_keeps_it(cx: &mut TestAppContext)
     cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
     assert!(open(&shell, id, cx), "cancelling keeps the tab");
-    shell.read_with(cx, |shell, _| {
-        assert_eq!(shell.terminals.tab_of(&record.handle), Some(id));
+    shell.read_with(cx, |shell, cx| {
+        assert_eq!(
+            shell.shared.read(cx).terminals.tab_of(&record.handle),
+            Some(id)
+        );
     });
 
     close_shown(window, &shell, cx);
@@ -99,8 +114,8 @@ fn closing_a_busy_terminal_asks_and_cancelling_keeps_it(cx: &mut TestAppContext)
     cx.simulate_prompt_answer("Close");
     cx.run_until_parked();
     assert!(!open(&shell, id, cx), "agreeing closes it");
-    shell.read_with(cx, |shell, _| {
-        assert_eq!(shell.terminals.tab_of(&record.handle), None);
+    shell.read_with(cx, |shell, cx| {
+        assert_eq!(shell.shared.read(cx).terminals.tab_of(&record.handle), None);
     });
 }
 
@@ -108,17 +123,24 @@ fn closing_a_busy_terminal_asks_and_cancelling_keeps_it(cx: &mut TestAppContext)
 fn closing_a_terminals_tab_lets_go_of_its_view_at_once(cx: &mut TestAppContext) {
     let (window, shell, root) = shell_on("close-terminal-view", cx);
     terminal_shown(window, &shell, &root, cx);
-    let id = shell.read_with(cx, |shell, _| {
-        shell.workspace.terminal_tabs().next().unwrap().1
+    let id = shell.read_with(cx, |shell, cx| {
+        (shell.shared.read(cx).workspace)
+            .terminal_tabs()
+            .next()
+            .unwrap()
+            .1
     });
 
     close_shown(window, &shell, cx);
     assert!(!cx.has_pending_prompt());
     draw(window, cx);
-    shell.read_with(cx, |shell, _| {
-        assert!(shell.terminals.view(id).is_none(), "its view is let go");
+    shell.read_with(cx, |shell, cx| {
         assert!(
-            shell.terminals.sources.contains_key(&id),
+            shell.shared.read(cx).terminals.view(id).is_none(),
+            "its view is let go"
+        );
+        assert!(
+            shell.shared.read(cx).terminals.sources.contains_key(&id),
             "its terminal stays known, for ⌘⇧T"
         );
     });

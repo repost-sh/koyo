@@ -18,10 +18,15 @@ const OPENED: PaneId = 1 << 40;
 
 /// The addresses of the selected checkout's tabs, in order, and the one shown.
 fn tabs(shell: &Entity<Shell>, cx: &mut TestAppContext) -> (Vec<String>, Option<String>) {
-    shell.read_with(cx, |shell, _| {
-        let unit = shell.workspace.branch().expect("a checkout is selected");
-        let address = |tab: &crate::model::Tab| tab.first().address().unwrap_or_default().to_owned();
-        let shown = shell.workspace.tab_shown().map(address);
+    shell.read_with(cx, |shell, cx| {
+        let unit = (shell.shared.read(cx).workspace)
+            .branch(shell.win)
+            .expect("a checkout is selected");
+        let address =
+            |tab: &crate::model::Tab| tab.first().address().unwrap_or_default().to_owned();
+        let shown = (shell.shared.read(cx).workspace)
+            .tab_shown(shell.win)
+            .map(address);
         (unit.tabs().iter().map(address).collect(), shown)
     })
 }
@@ -29,15 +34,24 @@ fn tabs(shell: &Entity<Shell>, cx: &mut TestAppContext) -> (Vec<String>, Option<
 /// The page the tab showing host pane `pane` shows.
 fn page_of(shell: &Entity<Shell>, pane: PaneId, cx: &mut TestAppContext) -> Option<Entity<BrowserView>> {
     shell.read_with(cx, |shell, cx| {
-        let located = shell.workspace.locate(|shown| shown.view().is_some_and(|page| page.read(cx).host_pane() == pane))?;
-        shell.workspace.pane(located.pane)?.view().cloned()
+        let located = shell.shared.read(cx).workspace.locate(|shown| {
+            shown
+                .view()
+                .is_some_and(|page| page.read(cx).host_pane() == pane)
+        })?;
+        (shell.shared.read(cx).workspace)
+            .pane(located.pane)?
+            .view()
+            .cloned()
     })
 }
 
 /// Shows the tab `view`'s page is in and draws the window.
 fn show(window: AnyWindowHandle, shell: &Entity<Shell>, view: &Entity<BrowserView>, cx: &mut TestAppContext) {
     shell.update(cx, |shell, cx| {
-        let pane = shell.pane_showing(view).expect("the page's pane");
+        let pane = (shell.shared.read(cx))
+            .pane_showing(view)
+            .expect("the page's pane");
         assert!(shell.show_tab_holding(pane, cx));
     });
     draw(window, cx);
@@ -102,8 +116,18 @@ fn a_popup_an_agents_page_opens_out_of_sight_is_the_agents_and_stays_behind(cx: 
     let popup = page_of(&shell, OPENED + 1, cx).expect("the popup's page");
     assert_eq!(popup.read_with(cx, |view, _| view.by()), By::Agent, "the agent's page's popup is the agent's");
 
-    cx.update(|cx| crate::settings::update(cx, |settings| settings.external_control.show_what_agents_open = true));
-    opens(&host, &opener, (OPENED + 2, "https://a.example/again"), true, cx);
+    cx.update(|cx| {
+        crate::settings::update(cx, |settings| {
+            settings.external_control.show_what_agents_open = true;
+        });
+    });
+    opens(
+        &host,
+        &opener,
+        (OPENED + 2, "https://a.example/again"),
+        true,
+        cx,
+    );
     draw(window, cx);
     let (_, shown) = tabs(&shell, cx);
     assert_eq!(shown.as_deref(), Some("https://a.example/again"), "shown, as the person set what agents open");

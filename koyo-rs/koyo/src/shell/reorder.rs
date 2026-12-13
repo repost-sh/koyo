@@ -34,7 +34,42 @@ impl Render for InHand {
     }
 }
 
+/// A project's row in hand, by its main checkout's folder, named `name`: its list draws it while
+/// it's over the sidebar; out of it, a chip of its name follows the pointer over the app's
+/// windows (`flight/card.rs`), and let go there the project is torn off into a window of its own
+/// (`shell/torn.rs`). Nothing's drawn for it under the pointer in the window.
+#[derive(Clone)]
+pub struct ProjectInHand {
+    pub project: std::path::PathBuf,
+    pub name: gpui_kit::SharedString,
+}
+
+impl Render for ProjectInHand {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Empty
+    }
+}
+
 impl TabHand {
+    /// Has the row of the project at `project`, named `name`, known by `key` in slot `at` of
+    /// `list`, taken up by the list as it's dragged along `axis`, as [`TabHand::lift`] has a row,
+    /// what's in hand saying which project it is ([`ProjectInHand`]).
+    pub fn lift_project(
+        self: &Rc<Self>,
+        row: Stateful<Div>,
+        (list, key, at): (List, u64, usize),
+        (project, name): (std::path::PathBuf, gpui_kit::SharedString),
+        axis: Axis,
+    ) -> Stateful<Div> {
+        let hand = Rc::clone(self);
+        let held = ProjectInHand { project, name };
+        row.on_drag(held, move |held, grab, _, cx| {
+            hand.take(list, key, at, (grab, axis));
+            let held = held.clone();
+            cx.new(|_| held)
+        })
+    }
+
     /// Has `row`, known by `key` in slot `at` of `list`, taken up by the list as it's dragged
     /// along `axis`, held where the pointer took hold of it: nothing's drawn for it under the
     /// pointer, as the list draws it there (`InHand`).
@@ -46,7 +81,7 @@ impl TabHand {
     ) -> Stateful<Div> {
         let hand = Rc::clone(self);
         row.on_drag(InHand, move |_, grab, _, cx| {
-            hand.take(list, key, at, grab.along(axis));
+            hand.take(list, key, at, (grab, axis));
             cx.new(|_| InHand)
         })
     }
@@ -297,6 +332,7 @@ impl Element for Reorder {
         if self.holds == Holds::Pages {
             self.hand.takes_for(self.list, bounds);
         }
+        self.hand.note_rows(&list.keys, &slots);
         let pointer = window.mouse_position();
         let held = (self.hand).place(&list, &slots, pointer, cx.has_active_drag());
         let moving = held.is_some() || self.hand.settling(self.list);

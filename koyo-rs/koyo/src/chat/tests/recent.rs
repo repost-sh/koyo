@@ -37,7 +37,7 @@ fn the_chats_of_a_checkout_with_no_tab_are_recent_latest_first(cx: &mut TestAppC
     draw(window, cx);
 
     let titles: Vec<SharedString> = shell.read_with(cx, |shell, cx| {
-        shell
+        (shell.shared.read(cx))
             .chats_without_tabs(&root, cx)
             .into_iter()
             .map(|(_, title)| title)

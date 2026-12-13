@@ -61,7 +61,7 @@ fn ask(
             .update(cx, |_, window, cx| match inspected {
                 Ok(loss) => {
                     let terminals = (shell.upgrade())
-                        .map(|shell| shell.read(cx).terminals_listed(&path))
+                        .map(|shell| shell.read(cx).shared.read(cx).terminals_listed(&path))
                         .unwrap_or_default();
                     let dialog = DeleteWorktreeDialog {
                         delete_branch: loss.made_here && loss.unmerged == 0,

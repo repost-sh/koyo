@@ -15,20 +15,27 @@ use koyo_term_control::{
 };
 
 use super::{control, stop_daemon, terminal, wait_until};
-use crate::shell::Shell;
+use crate::shell::Shared;
 use crate::visual::{Drawn, Result};
 
 pub(super) fn other_build(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let shell = drawn.shell.clone();
     let closed = terminal(drawn)?.downgrade();
-    (drawn.cx).update(|cx| shell.update(cx, Shell::let_go_of_shown_terminal));
+    (drawn.cx).update(|cx| {
+        shell.update(cx, |shell, cx| {
+            let by = shell.win;
+            (shell.shared).update(cx, |shared, cx| shared.let_go_of_shown_terminal(by, cx));
+        });
+    });
     wait_until(drawn, "the tab to close", |drawn| {
         Ok(terminal(drawn).is_err())
     })?;
     wait_until(drawn, "its view to go", |_| Ok(closed.upgrade().is_none()))?;
-    let client = drawn
-        .cx
-        .update(|cx| shell.update(cx, |shell, _| shell.terminal_client()));
+    let client = drawn.cx.update(|cx| {
+        shell.update(cx, |shell, cx| {
+            (shell.shared).update(cx, |shared, _| shared.terminal_client())
+        })
+    });
     let dir = client
         .ok_or("the app has no terminal client")?
         .dir()
@@ -40,7 +47,11 @@ pub(super) fn other_build(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<(
     let older = Older::start(&dir)?;
     drop(lock);
 
-    (drawn.cx).update(|cx| shell.update(cx, Shell::restore_terminals_again));
+    (drawn.cx).update(|cx| {
+        shell.update(cx, |shell, cx| {
+            shell.shared.update(cx, Shared::restore_terminals_again);
+        });
+    });
     wait_until(
         drawn,
         "a tab saying the terminals are another build's",

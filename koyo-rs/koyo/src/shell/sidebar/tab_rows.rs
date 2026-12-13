@@ -22,8 +22,8 @@ pub(super) const GAP: f32 = 10.;
 
 /// The pinned pages' tiles over the rows that scroll: they stay put as the rows scroll and as the
 /// space changes (`pinned::region`).
-pub(super) fn pinned(shell: &Shell, look: Look, cx: &mut Context<Shell>) -> Option<Stateful<Div>> {
-    let tiles = super::pinned::region(shell, shell.pinned_taking(), look, cx)?;
+pub(super) fn pinned(shell: &Shell, look: Look, cx: &Context<Shell>) -> Option<Stateful<Div>> {
+    let tiles = super::pinned::region(shell, shell.pinned_taking(cx), look, cx)?;
     Some(tab_area(tiles.mb(px(GAP))))
 }
 
@@ -35,9 +35,9 @@ pub(super) fn unpinned(
     shell: &Shell,
     shown: Option<usize>,
     look: Look,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Div {
-    let pages = super::unpinned::list(shell, (shown, shell.loose_taking()), look, cx);
+    let pages = super::unpinned::list(shell, (shown, shell.loose_taking(cx)), look, cx);
     let unpinned = div()
         .debug_selector(|| "sidebar-unpinned".to_owned())
         .flex_shrink_0()

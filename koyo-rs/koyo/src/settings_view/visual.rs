@@ -63,7 +63,9 @@ fn draw() -> Result<Vec<String>> {
             settings.fonts = Fonts::default();
         });
         shell.update(cx, |shell, cx| {
-            shell.open_settings_page(Some(SettingsPage::General), cx);
+            shell.shared.update(cx, |shared, cx| {
+                shared.open_settings_page(shell.win, Some(SettingsPage::General), cx);
+            });
         });
     });
     let mut saved = Vec::new();
@@ -82,7 +84,9 @@ fn draw() -> Result<Vec<String>> {
     drawn.cx.update(|cx| {
         cx.dispatch_action(&UseLightTheme);
         shell.update(cx, |shell, cx| {
-            shell.open_settings_page(Some(SettingsPage::Appearance), cx);
+            shell.shared.update(cx, |shared, cx| {
+                shared.open_settings_page(shell.win, Some(SettingsPage::Appearance), cx);
+            });
         });
     });
     saved.push(drawn.save("appearance.png")?);
@@ -210,7 +214,11 @@ fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
     drawn.cx.update(|cx| {
         settings::update(cx, |settings| settings.fonts = Fonts::default());
         providers::statuses_heard(statuses, cx);
-        shell.update(cx, |shell, cx| shell.open_settings_page(Some(SettingsPage::Chat), cx));
+        shell.update(cx, |shell, cx| {
+            shell.shared.update(cx, |shared, cx| {
+                shared.open_settings_page(shell.win, Some(SettingsPage::Chat), cx);
+            });
+        });
     });
     let mut saved = vec![drawn.save("chat-page-closed.png")?];
     let window = drawn.window;
@@ -250,9 +258,21 @@ fn agent_desktop(drawn: &mut Drawn) -> Result<PathBuf> {
         screen_recording: false,
     };
     stands(drawn, crate::agent_desktop::State::Running, Some(grants));
-    drawn.cx.update(|cx| shell.update(cx, |shell, cx| shell.open_settings_page(Some(SettingsPage::AgentDesktop), cx)));
+    drawn.cx.update(|cx| {
+        shell.update(cx, |shell, cx| {
+            shell.shared.update(cx, |shared, cx| {
+                shared.open_settings_page(shell.win, Some(SettingsPage::AgentDesktop), cx);
+            });
+        });
+    });
     let saved = drawn.save("agent-desktop.png");
     stands(drawn, crate::agent_desktop::State::Off, None);
-    drawn.cx.update(|cx| shell.update(cx, |shell, cx| shell.open_settings_page(Some(SettingsPage::Appearance), cx)));
+    drawn.cx.update(|cx| {
+        shell.update(cx, |shell, cx| {
+            shell.shared.update(cx, |shared, cx| {
+                shared.open_settings_page(shell.win, Some(SettingsPage::Appearance), cx);
+            });
+        });
+    });
     saved
 }

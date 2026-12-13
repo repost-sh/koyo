@@ -60,6 +60,7 @@ use crate::{
     WindowId, WindowInvalidator, WindowingRequest,
     colors::{Colors, GlobalColors},
     hash, init_app_menus,
+    window::{AnyObserver, AnyWindowFocusListener},
 };
 
 mod async_context;
@@ -928,6 +929,15 @@ pub struct App {
     pub(crate) quit_observers: SingleSubscriberSet<QuitHandler>,
     pub(crate) restart_observers: SingleSubscriberSet<Handler>,
     pub(crate) window_closed_observers: SingleSubscriberSet<WindowClosedHandler>,
+    /// Koyo: the focus listeners of every window, each told of every focus change in any window,
+    /// so an entity's listener hears its handle wherever the entity is drawn
+    /// ([`Context::on_focus`]), and a window's own listener only what happens in that window
+    /// ([`Window::on_focus_in`]).
+    pub(crate) focus_listeners: SingleSubscriberSet<AnyWindowFocusListener>,
+    /// Koyo: what entities watch of the window drawing them, its activation and its bounds,
+    /// whichever window that is ([`Context::observe_drawing_window_activation`]).
+    pub(crate) drawing_window_activation_observers: SingleSubscriberSet<AnyObserver>,
+    pub(crate) drawing_window_bounds_observers: SingleSubscriberSet<AnyObserver>,
 
     /// Per-App element arena. This isolates element allocations between different
     /// App instances (important for tests where multiple Apps run concurrently).
@@ -1086,6 +1096,9 @@ impl App {
                 restart_path: None,
                 restart_arguments: Vec::new(),
                 window_closed_observers: SingleSubscriberSet::new(),
+                focus_listeners: SingleSubscriberSet::new(),
+                drawing_window_activation_observers: SingleSubscriberSet::new(),
+                drawing_window_bounds_observers: SingleSubscriberSet::new(),
                 layout_id_buffer: Default::default(),
                 propagate_event: true,
                 prompt_builder: Some(PromptBuilder::Default),
@@ -2989,6 +3002,15 @@ impl App {
         self.window_closed_observers.insert(Box::new(on_closed))
     }
 
+    /// Koyo: adds a focus listener, told of every focus change in every window: what it's for
+    /// says which it hears. Pending until the returned activation runs, as a window's were.
+    pub(crate) fn new_focus_listener(
+        &self,
+        value: AnyWindowFocusListener,
+    ) -> (Subscription, impl FnOnce() + use<>) {
+        self.focus_listeners.insert_pending(value)
+    }
+
     pub(crate) fn clear_pending_keystrokes(&mut self) {
         for window in self.windows() {
             window
@@ -3119,6 +3141,12 @@ impl App {
     /// Is there currently something being dragged?
     pub fn has_active_drag(&self) -> bool {
         self.active_drag.is_some()
+    }
+
+    /// Koyo: what's being dragged, while it's a `T` no drop target has taken: what a listener the
+    /// drag ends in, after every drop target had its turn, reads of it.
+    pub fn active_drag_value<T: 'static>(&self) -> Option<&T> {
+        self.active_drag.as_ref()?.value.downcast_ref()
     }
 
     /// Gets the cursor style of the currently active drag operation.

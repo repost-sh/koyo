@@ -18,6 +18,7 @@ use gpui_kit::base::ElementExt as _;
 use gpui_kit::base::motion::{Spring, Transition, spring, transition};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::native_menu::NativeMenu;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, AnyElement, App, Axis, Bounds, Context, Div, ElementId, InteractiveElement as _, IntoElement,
     MouseButton, MouseDownEvent, ParentElement as _, Pixels, Stateful,
@@ -26,6 +27,7 @@ use gpui_kit::{
 
 use super::hover::Hovered;
 use crate::chat::{Activity, spinner};
+use crate::model::Win;
 use crate::pane::dot;
 use crate::projects::{AddProject, NewWorktree};
 use crate::settings;
@@ -71,6 +73,7 @@ const PILL_AT: (f32, f32) = (2.5, 3.5);
 const RING: f32 = PILL * 1.5;
 
 pub fn bar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> impl IntoElement {
+    let main = shell.win == Win::Main;
     let settings = settings::get(cx);
     let shown = settings.space;
     let no_project = settings
@@ -83,7 +86,7 @@ pub fn bar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> impl 
             let activity = if index == shown {
                 Activity::default()
             } else {
-                shell.space_activity(index, cx)
+                shell.shared.read(cx).space_activity(index, cx)
             };
             let note = shell.sidebar_hover.noting(Hovered::Space(id));
             let mark = mark(shell, (index, id), state, activity, note, window, cx);
@@ -128,7 +131,9 @@ pub fn bar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> impl 
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(super::mark_drag::row(shell, marks, cx)),
+                .when(main, |marks_row| {
+                    marks_row.child(super::mark_drag::row(shell, marks, cx))
+                }),
         )
         .child(
             div()
@@ -136,7 +141,7 @@ pub fn bar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> impl 
                 .min_w(px(PLUS))
                 .flex()
                 .justify_end()
-                .child(plus),
+                .when(main, |end| end.child(plus)),
         )
 }
 
@@ -245,7 +250,7 @@ fn mark<F: FnOnce(Bounds<Pixels>, &mut Window, &mut App) + 'static>(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| {
                 this.press_hovered(cx);
-                if this.workspace.shown_in_every_space() {
+                if this.shared.read(cx).workspace.shown_in_every_space() {
                     cx.stop_propagation();
                 }
             }),

@@ -11,7 +11,7 @@ use crate::devices::needs::{Found, Xcode};
 use crate::devices::setup::{self, Setup};
 use crate::devices::{Devices, Simulator};
 use crate::modal;
-use crate::shell::Shell;
+use crate::shell::Shared;
 use crate::visual::{Drawn, Result};
 
 /// An Xcode too old: what a tab that can't start says, with the setup.
@@ -21,7 +21,11 @@ pub(super) fn older() -> Found {
 
 fn shows(drawn: &mut Drawn, found: Found, simulators: Vec<Simulator>) {
     let devices = drawn.cx.update(|cx| crate::devices::devices(cx));
-    drawn.cx.update(|cx| devices.update(cx, |devices, cx| devices.listed(Ok(simulators), Some(found), cx)));
+    drawn.cx.update(|cx| {
+        devices.update(cx, |devices, cx| {
+            devices.listed(Ok(simulators), Some(found), cx);
+        });
+    });
 }
 
 pub(super) fn run(drawn: &mut Drawn, lines: &mut Vec<String>) -> Result<()> {
@@ -83,14 +87,28 @@ fn settings_page(drawn: &mut Drawn, lines: &mut Vec<String>) -> Result<()> {
     let listed = || vec![booted("V-ONE", "iPhone 18 Pro"), booted("V-TWO", "iPad Pro 13-inch (M5)"), simulator("V-THREE")];
     shows(drawn, found(ready(), true, true), listed());
     let shell = drawn.shell.clone();
-    drawn.cx.update(|cx| shell.update(cx, |shell, cx| shell.open_settings_page(Some(crate::navigation::SettingsPage::Devices), cx)));
+    drawn.cx.update(|cx| {
+        shell.update(cx, |shell, cx| {
+            shell.shared.update(cx, |shared, cx| {
+                shared.open_settings_page(
+                    shell.win,
+                    Some(crate::navigation::SettingsPage::Devices),
+                    cx,
+                );
+            });
+        });
+    });
     lines.push(format!("{}", drawn.save("settings-devices.png")?.display()));
     for (picture, missing) in [("settings-devices-xcode.png", older()), ("settings-devices-system.png", found(ready(), true, false))] {
         shows(drawn, missing, Vec::new());
         lines.push(format!("{}", drawn.save(picture)?.display()));
     }
     shows(drawn, found(ready(), true, true), listed());
-    drawn.cx.update(|cx| shell.update(cx, Shell::close_settings));
+    drawn.cx.update(|cx| {
+        shell.update(cx, |shell, cx| {
+            shell.shared.update(cx, Shared::close_settings);
+        });
+    });
     let chosen = crate::devices::Chosen {
         udid: "V-THREE".into(),
         name: "iPhone 18 Pro".into(),
@@ -100,7 +118,9 @@ fn settings_page(drawn: &mut Drawn, lines: &mut Vec<String>) -> Result<()> {
     let view = open(drawn, Some(chosen), false)?;
     let window = drawn.window;
     (drawn.cx)
-        .update_window(window, |_, window, cx| view.update(cx, |view, cx| view.start_asking(window, cx)))
+        .update_window(window, |_, window, cx| {
+            view.update(cx, |view, cx| view.start_asking(window, cx));
+        })
         .map_err(|error| error.to_string())?;
     lines.push(format!("{}", drawn.save_dialog("limit-question.png")?.display()));
     super::dismiss(drawn);

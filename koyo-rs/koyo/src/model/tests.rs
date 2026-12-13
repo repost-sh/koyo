@@ -58,29 +58,32 @@ pub(crate) fn page(address: &str) -> Tab {
 /// at `addresses`, the last shown.
 pub(super) fn with_pages(addresses: &[&str]) -> Workspace {
     let mut workspace = workspace(&["feature"]);
-    workspace.new_tab(NewPane::Chat);
+    workspace.new_tab(Win::Main, NewPane::Chat);
     for address in addresses {
-        workspace.push_tab(page(address));
+        workspace.push_tab(Win::Main, page(address));
     }
     workspace
 }
 
 /// The title of the tab shown.
 pub(super) fn shown(workspace: &Workspace) -> String {
-    let tab = workspace.tab_shown().expect("a tab");
+    let tab = workspace.tab_shown(Win::Main).expect("a tab");
     tab.first().title.to_string()
 }
 
 fn unit_with_tabs(count: usize, active: usize) -> Workspace {
     let mut workspace = workspace(&[]);
-    let unit = workspace.branch_mut().unwrap();
+    let unit = workspace.branch_mut(Win::Main).unwrap();
     for _ in 0..count {
-        unit.push(Tab::Single(Pane {
-            title: "chat".into(),
-            ..Pane::new(NewPane::Chat)
-        }));
+        unit.push(
+            Tab::Single(Pane {
+                title: "chat".into(),
+                ..Pane::new(NewPane::Chat)
+            }),
+            Win::Main,
+        );
     }
-    unit.show(active);
+    unit.show(Win::Main, active);
     workspace
 }
 
@@ -88,21 +91,27 @@ fn unit_with_tabs(count: usize, active: usize) -> Workspace {
 fn closing_a_tab_before_the_active_one_keeps_the_same_tab_active() {
     let mut workspace = unit_with_tabs(3, 2);
     workspace.close_tab(0, 0, 0);
-    assert_eq!(workspace.branch().unwrap().shown(), Some(1));
+    assert_eq!(
+        workspace.branch(Win::Main).unwrap().shown(Win::Main),
+        Some(1)
+    );
 }
 
 #[test]
 fn closing_the_last_active_tab_activates_its_left_neighbour() {
     let mut workspace = unit_with_tabs(3, 2);
     workspace.close_tab(0, 0, 2);
-    assert_eq!(workspace.branch().unwrap().shown(), Some(1));
+    assert_eq!(
+        workspace.branch(Win::Main).unwrap().shown(Win::Main),
+        Some(1)
+    );
 }
 
 #[gpui_kit::test]
 fn a_closed_tab_comes_back_where_it_was_and_shows(cx: &mut gpui_kit::TestAppContext) {
     let mut workspace = unit_with_tabs(3, 0);
     let ids = |workspace: &Workspace| {
-        let tabs = workspace.branch().unwrap().tabs();
+        let tabs = workspace.branch(Win::Main).unwrap().tabs();
         tabs.iter().map(|tab| tab.panes()[0].id).collect::<Vec<_>>()
     };
     let before = ids(&workspace);
@@ -117,7 +126,10 @@ fn a_closed_tab_comes_back_where_it_was_and_shows(cx: &mut gpui_kit::TestAppCont
     assert_eq!(at, Spot::Checkout(0, 0, 1));
     workspace.restore_tab((0, 0, 1), closed.tab);
     assert_eq!(ids(&workspace), before);
-    assert_eq!(workspace.branch().unwrap().shown(), Some(1));
+    assert_eq!(
+        workspace.branch(Win::Main).unwrap().shown(Win::Main),
+        Some(1)
+    );
     assert!(
         workspace.take_closed(|_| true).is_none(),
         "each closed tab comes back once"
@@ -135,22 +147,26 @@ fn a_tab_brought_back_leaves_its_editor_to_the_one_the_checkout_has() {
     let chat_id = chat.id;
     let split = Tab::beside(Tab::Single(chat), Tab::Single(editor()));
     let alone = Tab::Single(editor());
-    let unit = workspace.branch_mut().unwrap();
-    unit.push(Tab::Single(editor()));
+    let unit = workspace.branch_mut(Win::Main).unwrap();
+    unit.push(Tab::Single(editor()), Win::Main);
     let editors = |workspace: &Workspace| {
-        let tabs = workspace.branch().unwrap().tabs();
+        let tabs = workspace.branch(Win::Main).unwrap().tabs();
         (tabs.iter().flat_map(Tab::panes))
             .filter(|pane| pane.kind() == PaneKind::Editor)
             .count()
     };
     let back = workspace.restore_tab((0, 0, 0), split);
     assert_eq!(editors(&workspace), 1);
-    let tab = &workspace.branch().unwrap().tabs()[back];
-    assert_eq!(tab.panes().iter().map(|pane| pane.id).collect::<Vec<_>>(), [chat_id]);
+    let tab = &workspace.branch(Win::Main).unwrap().tabs()[back];
+    assert_eq!(
+        tab.panes().iter().map(|pane| pane.id).collect::<Vec<_>>(),
+        [chat_id]
+    );
     let back = workspace.restore_tab((0, 0, 0), alone);
     assert_eq!(editors(&workspace), 1);
-    assert_eq!(workspace.branch().unwrap().tabs()[back].first().kind(), PaneKind::Editor);
-    assert_eq!(workspace.branch().unwrap().shown(), Some(back));
+    let unit = workspace.branch(Win::Main).unwrap();
+    assert_eq!(unit.tabs()[back].first().kind(), PaneKind::Editor);
+    assert_eq!(unit.shown(Win::Main), Some(back));
 }
 
 #[gpui_kit::test]
@@ -175,7 +191,7 @@ fn a_closed_loose_page_goes_back_to_its_space_and_a_take_of_worktree_tabs_leaves
     cx: &mut gpui_kit::TestAppContext,
 ) {
     let mut workspace = unit_with_tabs(1, 0);
-    let tab = workspace.branch().unwrap().tabs()[0].clone();
+    let tab = workspace.branch(Win::Main).unwrap().tabs()[0].clone();
     let loose = ClosedFrom::Loose {
         space: 7,
         project: "/src/app".into(),
@@ -199,7 +215,7 @@ fn a_closed_loose_page_goes_back_to_its_space_and_a_take_of_worktree_tabs_leaves
 #[gpui_kit::test]
 fn only_the_newest_closed_tabs_are_kept(cx: &mut gpui_kit::TestAppContext) {
     let mut workspace = unit_with_tabs(1, 0);
-    let tab = workspace.branch().unwrap().tabs()[0].clone();
+    let tab = workspace.branch(Win::Main).unwrap().tabs()[0].clone();
     for at in 0..closed::KEPT + 5 {
         let closed = ClosedTab {
             from: ClosedFrom::Checkout("/src/app".into()),
@@ -219,42 +235,42 @@ fn only_the_newest_closed_tabs_are_kept(cx: &mut gpui_kit::TestAppContext) {
 fn a_tab_moves_to_another_checkout_and_shows_there() {
     let mut workspace = workspace(&["feat"]);
     for title in ["one", "two"] {
-        workspace
-            .unit_mut(0, 0)
-            .unwrap()
-            .push(Tab::Single(Pane {
+        workspace.unit_mut(0, 0).unwrap().push(
+            Tab::Single(Pane {
                 title: title.into(),
                 ..Pane::new(NewPane::Chat)
-            }));
+            }),
+            Win::Main,
+        );
     }
-    workspace
-        .unit_mut(0, 1)
-        .unwrap()
-        .push(Tab::Single(Pane {
+    workspace.unit_mut(0, 1).unwrap().push(
+        Tab::Single(Pane {
             title: "three".into(),
             ..Pane::new(NewPane::Chat)
-        }));
+        }),
+        Win::Main,
+    );
     let titles = |workspace: &Workspace, branch: usize| -> Vec<String> {
         (workspace.projects[0].branches[branch].tabs().iter())
             .map(|tab| tab.first().title.to_string())
             .collect()
     };
-    assert!(workspace.move_tab_to_checkout((0, 0, 1), (0, 1), 0));
+    assert!(workspace.move_tab_to_checkout(Win::Main, (0, 0, 1), (0, 1), 0));
     assert_eq!(titles(&workspace, 0), ["one"]);
     assert_eq!(titles(&workspace, 1), ["two", "three"]);
     assert_eq!(
-        workspace.shown_tab(),
+        workspace.shown_tab(Win::Main),
         Some((0, 1, 0)),
         "it shows where it went"
     );
-    assert!(workspace.move_tab_to_checkout((0, 0, 0), (0, 1), 9));
+    assert!(workspace.move_tab_to_checkout(Win::Main, (0, 0, 0), (0, 1), 9));
     assert_eq!(titles(&workspace, 1), ["two", "three", "one"]);
-    assert!(!workspace.move_tab_to_checkout((0, 1, 0), (0, 1), 2));
-    assert!(!workspace.move_tab_to_checkout((0, 1, 0), (0, 5), 0));
+    assert!(!workspace.move_tab_to_checkout(Win::Main, (0, 1, 0), (0, 1), 2));
+    assert!(!workspace.move_tab_to_checkout(Win::Main, (0, 1, 0), (0, 5), 0));
     let unit = workspace.unit_mut(0, 1).unwrap();
-    unit.push(Tab::Single(Pane::of(Content::Editor(None))));
+    unit.push(Tab::Single(Pane::of(Content::Editor(None))), Win::Main);
     assert!(
-        !workspace.move_tab_to_checkout((0, 1, 3), (0, 0), 0),
+        !workspace.move_tab_to_checkout(Win::Main, (0, 1, 3), (0, 0), 0),
         "the Editor stays with its checkout"
     );
 }
@@ -269,8 +285,8 @@ fn projects_are_called_by_their_folder() {
 #[test]
 fn rereading_worktrees_keeps_tabs_and_selection() {
     let mut workspace = workspace(&["feat", "fix"]);
-    workspace.select_branch(0, 2);
-    workspace.new_tab(NewPane::Terminal);
+    workspace.select_branch(Win::Main, 0, 2);
+    workspace.new_tab(Win::Main, NewPane::Terminal);
     workspace.set_worktrees(
         0,
         vec![
@@ -280,23 +296,23 @@ fn rereading_worktrees_keeps_tabs_and_selection() {
         ],
         &[],
     );
-    let unit = workspace.branch().unwrap();
+    let unit = workspace.branch(Win::Main).unwrap();
     assert_eq!(unit.name(), "fix");
     assert_eq!(unit.tabs().len(), 1);
-    assert_eq!(workspace.project().unwrap().branches.len(), 3);
+    assert_eq!(workspace.project(Win::Main).unwrap().branches.len(), 3);
 }
 
 #[test]
 fn a_selected_worktree_that_went_away_falls_back_to_the_main_checkout() {
     let mut first = workspace(&["feat"]);
-    first.select_branch(0, 1);
+    first.select_branch(Win::Main, 0, 1);
     first.set_worktrees(0, vec![worktree("/src/app", "main")], &[]);
-    assert!(first.branch().unwrap().is_main());
+    assert!(first.branch(Win::Main).unwrap().is_main());
     let mut moved = workspace(&["feat", "fix"]);
-    moved.select_branch(0, 2);
+    moved.select_branch(Win::Main, 0, 2);
     let listed = vec![worktree("/work/feat", "feat"), worktree("/src/app", "main")];
     moved.set_worktrees(0, listed, &[]);
-    assert!(moved.branch().unwrap().is_main());
+    assert!(moved.branch(Win::Main).unwrap().is_main());
 }
 
 /// The names of the project's worktrees, in the order they're listed.
@@ -308,13 +324,13 @@ fn listed(workspace: &Workspace) -> Vec<String> {
 #[test]
 fn a_worktree_moves_among_its_projects_and_the_selected_one_stays_selected() {
     let mut workspace = workspace(&["feat", "fix"]);
-    workspace.select_branch(0, 1);
+    workspace.select_branch(Win::Main, 0, 1);
     assert!(workspace.move_worktree(0, 0, 2), "main after the others");
     assert_eq!(listed(&workspace), ["feat", "fix", "main"]);
-    assert_eq!(workspace.branch().unwrap().name(), "feat");
+    assert_eq!(workspace.branch(Win::Main).unwrap().name(), "feat");
     assert!(workspace.move_worktree(0, 1, 0));
     assert_eq!(listed(&workspace), ["fix", "feat", "main"]);
-    assert_eq!(workspace.branch().unwrap().name(), "feat");
+    assert_eq!(workspace.branch(Win::Main).unwrap().name(), "feat");
     assert!(!workspace.move_worktree(0, 1, 1), "the same place");
     assert!(!workspace.move_worktree(0, 0, 3), "no such place");
     assert!(!workspace.move_worktree(1, 0, 1), "no such project");
@@ -324,7 +340,7 @@ fn a_worktree_moves_among_its_projects_and_the_selected_one_stays_selected() {
 #[test]
 fn worktrees_are_listed_in_the_order_kept_those_it_doesnt_name_after_it() {
     let mut workspace = workspace(&["feat", "fix", "new"]);
-    workspace.select_branch(0, 2);
+    workspace.select_branch(Win::Main, 0, 2);
     let git: Vec<Worktree> = (workspace.projects[0].branches.iter())
         .map(|unit| unit.worktree.clone())
         .collect();
@@ -334,7 +350,11 @@ fn worktrees_are_listed_in_the_order_kept_those_it_doesnt_name_after_it() {
         .collect();
     workspace.set_worktrees(0, git.clone(), &order);
     assert_eq!(listed(&workspace), ["fix", "main", "feat", "new"]);
-    assert_eq!(workspace.branch().unwrap().name(), "fix", "still selected");
+    assert_eq!(
+        workspace.branch(Win::Main).unwrap().name(),
+        "fix",
+        "still selected"
+    );
     assert_eq!(
         workspace.projects[0].worktree_paths()[..2],
         ["/work/fix".into(), PathBuf::from("/src/app")]
@@ -361,7 +381,7 @@ fn adding_a_project_twice_selects_the_first() {
     let mut workspace = Workspace::new(&["/a".into(), "/b".into()]);
     assert_eq!(workspace.add_project("/a".into()), 0);
     assert_eq!(workspace.add_project("/c".into()), 2);
-    assert_eq!(workspace.active_project(), Some(2));
+    assert_eq!(workspace.active_project(Win::Main), Some(2));
     assert_eq!(workspace.projects.len(), 3);
 }
 
@@ -369,12 +389,15 @@ fn adding_a_project_twice_selects_the_first() {
 fn showing_no_project_answers_none_everywhere_until_one_is_selected() {
     let mut workspace = Workspace::new(&["/a".into(), "/b".into()]);
     workspace.select_project(None);
-    assert!(workspace.project().is_none());
-    assert!(workspace.branch().is_none() && workspace.shown_tab().is_none());
+    assert!(workspace.project(Win::Main).is_none());
+    assert!(workspace.branch(Win::Main).is_none() && workspace.shown_tab(Win::Main).is_none());
     workspace.select_project(Some(5));
-    assert!(workspace.project().is_none(), "past the list is none too");
+    assert!(
+        workspace.project(Win::Main).is_none(),
+        "past the list is none too"
+    );
     workspace.select_project(Some(1));
-    assert_eq!(workspace.active_project(), Some(1));
+    assert_eq!(workspace.active_project(Win::Main), Some(1));
 }
 
 #[test]
@@ -382,16 +405,16 @@ fn removing_the_selected_last_project_selects_the_one_before() {
     let mut workspace = Workspace::new(&["/a".into(), "/b".into()]);
     workspace.select_project(Some(1));
     workspace.remove_project(1);
-    assert_eq!(workspace.active_project(), Some(0));
+    assert_eq!(workspace.active_project(Win::Main), Some(0));
     workspace.remove_project(0);
-    assert!(workspace.project().is_none());
+    assert!(workspace.project(Win::Main).is_none());
 }
 
 #[test]
 fn a_workspace_without_projects_has_nothing_selected() {
     let mut workspace = Workspace::default();
-    workspace.new_tab(NewPane::Chat);
-    assert!(workspace.branch().is_none());
+    workspace.new_tab(Win::Main, NewPane::Chat);
+    assert!(workspace.branch(Win::Main).is_none());
 }
 
 #[test]

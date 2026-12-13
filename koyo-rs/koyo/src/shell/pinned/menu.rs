@@ -7,7 +7,7 @@ use gpui_kit::{Action, App, Context, Div, InteractiveElement, Window};
 
 use crate::browser::{Address, read_address};
 use crate::modal::rename;
-use crate::shell::{Shell, with_menu};
+use crate::shell::{Shared, Shell, with_menu};
 
 /// Closes the pinned page known by this, its page's pane: it stays pinned.
 #[derive(Clone, Debug, PartialEq, Action)]
@@ -50,18 +50,22 @@ impl Shell {
         )
         .on_action(
             cx.listener(|this, ClosePinned(key): &ClosePinned, window, cx| {
-                this.close_apart(*key, Shell::close_pinned, window, cx);
+                this.close_apart(*key, Shared::close_pinned, window, cx);
             }),
         )
-        .on_action(cx.listener(|this, Unpin(key): &Unpin, _, cx| this.unpin(*key, cx)))
+        .on_action(cx.listener(|this, Unpin(key): &Unpin, _, cx| {
+            this.shared
+                .update(cx, |shared, cx| shared.unpin(this.win, *key, cx));
+        }))
         .on_action(
             cx.listener(|this, RemovePinned(key): &RemovePinned, window, cx| {
-                this.close_apart(*key, Shell::remove_pinned, window, cx);
+                this.close_apart(*key, Shared::remove_pinned, window, cx);
             }),
         )
         .on_action(
             cx.listener(|this, RepinAtCurrent(key): &RepinAtCurrent, _, cx| {
-                this.repin_at_current(*key, cx);
+                this.shared
+                    .update(cx, |shared, cx| shared.repin_at_current(*key, cx));
             }),
         )
         .on_action(
@@ -80,7 +84,7 @@ impl Shell {
     ) -> E {
         let shell = cx.weak_entity();
         with_menu(element, move |_, cx| {
-            let menu = shell.read_with(cx, |shell, _| PinnedMenu::of(shell, key).build());
+            let menu = shell.read_with(cx, |shell, cx| PinnedMenu::of(shell, key, cx).build());
             menu.unwrap_or_else(|_| NativeMenu::new())
         })
     }
@@ -89,16 +93,19 @@ impl Shell {
     /// field: an address typed as in the address bar, which it's then pinned at. Left empty, or
     /// words that are no address, it stays pinned where it was.
     fn ask_pinned_address(&mut self, key: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(at) = self.workspace.pinned_at(key) else {
+        let Some(at) = self.shared.read(cx).workspace.pinned_at(key) else {
             return;
         };
-        let home = self.workspace.pinned()[at].home.clone();
+        let home = self.shared.read(cx).workspace.pinned()[at].home.clone();
         let shell = cx.weak_entity();
         let done = move |typed: String, cx: &mut App| {
             let Some(Address::Page(address)) = read_address(&typed) else {
                 return;
             };
-            (shell.update(cx, |shell, cx| shell.repin_at(key, address, cx))).ok();
+            (shell.update(cx, |shell, cx| {
+                (shell.shared).update(cx, |shared, cx| shared.repin_at(key, address, cx));
+            }))
+            .ok();
         };
         let asks = ("Edit Pinned Page", "Save");
         rename::ask(asks, home, "Address", window, cx, done);
@@ -119,12 +126,13 @@ pub struct PinnedMenu {
 
 impl PinnedMenu {
     /// The menu of the pinned page known by `key`, as `shell` has it now.
-    pub fn of(shell: &Shell, key: u64) -> PinnedMenu {
+    pub fn of(shell: &Shell, key: u64, cx: &App) -> PinnedMenu {
+        let shared = shell.shared.read(cx);
         PinnedMenu {
             key,
-            strayed: shell.pinned_strayed(key).is_some(),
-            open: shell.pinned_is_open(key),
-            worktree: shell.workspace.selected_checkout().is_some(),
+            strayed: shared.pinned_strayed(key).is_some(),
+            open: shared.pinned_is_open(key),
+            worktree: shared.workspace.selected_checkout(shell.win).is_some(),
         }
     }
 

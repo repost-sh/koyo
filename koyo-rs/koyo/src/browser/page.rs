@@ -187,12 +187,15 @@ impl PageSurface {
     fn note_shown(&self, pane: koyo_browser_ipc::PaneId, window: &mut Window, cx: &mut App) {
         let key = ElementId::NamedInteger("browser-page-view".into(), pane);
         let owner = self.view.downgrade();
-        let shown = window.use_keyed_state(key, cx, |_, cx| Shown::new(owner, cx));
+        let shown = window.use_keyed_state(key, cx, |window, cx| Shown::new(owner, window, cx));
         let shown = shown.downgrade();
+        let visible = window.is_visible();
         let view = self.view.read(cx);
-        if view.shown.as_ref() != Some(&shown) || view.told != Some(view.sight()) {
+        let moved = view.shown.as_ref() != Some(&shown) || view.window_visible != visible;
+        if moved || view.told != Some(view.sight()) {
             self.view.update(cx, |view, cx| {
                 view.shown = Some(shown);
+                view.window_visible = visible;
                 view.tell_sight(cx);
             });
         }

@@ -39,7 +39,7 @@ use koyo_term::TermClient;
 #[cfg(test)]
 pub(crate) use activity::{ActivityEntry, ActivityKind, Decision};
 pub(crate) use caller::Caller;
-pub(crate) use exec::main_shell;
+pub(crate) use exec::{front_shell, main_shell};
 pub use http::state as http_state;
 #[cfg(test)]
 pub(crate) use in_process::InProcess;

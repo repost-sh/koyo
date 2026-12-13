@@ -26,7 +26,9 @@ pub(crate) fn terminal_shown(
     let record = terminal_record("zsh", root.to_str().unwrap(), Status::Idle, "prompt");
     let id = super::stop::tests::tab(shell, &record, cx);
     draw(window, cx);
-    shell.read_with(cx, |shell, _| shell.terminals.view(id).unwrap())
+    shell.read_with(cx, |shell, cx| {
+        shell.shared.read(cx).terminals.view(id).unwrap()
+    })
 }
 
 /// The shell's terminals have a client of a daemon that never starts, so their views are made
@@ -37,7 +39,9 @@ pub(crate) fn no_daemon(shell: &Entity<Shell>, cx: &mut TestAppContext) {
         super::daemon_command(),
     );
     client.shutdown().unwrap();
-    shell.update(cx, |shell, _| shell.terminals.client = Some(client));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, _| shared.terminals.client = Some(client));
+    });
 }
 
 /// A frame of a terminal's output leaves the shell alone.
@@ -73,7 +77,11 @@ fn a_terminals_status_renders_the_shell_only_while_the_shell_shows_it(cx: &mut T
         let shell = shell.clone();
         move |cx: &mut TestAppContext| {
             let event = status_event("zsh", status, &format!("{status:?}"));
-            shell.update(cx, |shell, cx| shell.terminal_notice(&event, cx));
+            shell.update(cx, |shell, cx| {
+                shell.shared.update(cx, |shared, cx| {
+                    shared.terminal_notice(&event, cx);
+                });
+            });
         }
     };
 

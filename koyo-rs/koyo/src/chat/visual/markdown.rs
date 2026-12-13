@@ -25,7 +25,7 @@ use koyo_agent::protocol::model::{Prompt, Status};
 use crate::chat::view::ChatView;
 use crate::settings::{self, Preset};
 use crate::navigation::SettingsPage;
-use crate::shell::Shell;
+use crate::shell::Shared;
 use crate::theme::{UseDarkTheme, UseLightTheme};
 use crate::visual::{Drawn, Result, checkout, prompt};
 
@@ -146,7 +146,7 @@ impl Check {
         let chats = self
             .drawn
             .cx
-            .read(|cx| self.drawn.shell.read(cx).chats().clone());
+            .read(|cx| self.drawn.shell.read(cx).shared.read(cx).chats().clone());
         let start = Instant::now();
         self.drawn.until(PATIENCE, |drawn| {
             let idle = drawn.cx.read(|cx| {
@@ -164,10 +164,9 @@ impl Check {
             .cx
             .read(|cx| {
                 let shell = self.drawn.shell.read(cx);
-                let (_, pane) = shell
-                    .workspace
-                    .find_pane(|pane| pane.chat() == Some(id))?;
-                shell.chat_tabs.view(pane).cloned()
+                let (_, pane) =
+                    (shell.shared.read(cx).workspace).find_pane(|pane| pane.chat() == Some(id))?;
+                shell.shared.read(cx).chat_tabs.view(pane).cloned()
             })
             .ok_or_else(|| "the chat has no tab".into())
     }
@@ -338,7 +337,9 @@ impl Check {
         let shell = self.drawn.shell.clone();
         self.drawn.cx.update(|cx| {
             shell.update(cx, |shell, cx| {
-                shell.open_settings_page(Some(SettingsPage::Chat), cx);
+                shell.shared.update(cx, |shared, cx| {
+                    shared.open_settings_page(shell.win, Some(SettingsPage::Chat), cx);
+                });
             });
         });
         self.both("settings-chat")?;
@@ -347,7 +348,9 @@ impl Check {
                 settings.floating_prompts = true;
                 settings.chat_verbosity = Preset::Normal.verbosity();
             });
-            shell.update(cx, Shell::close_settings);
+            shell.update(cx, |shell, cx| {
+                shell.shared.update(cx, Shared::close_settings);
+            });
         });
         self.drawn.draw()
     }

@@ -18,9 +18,9 @@ use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
-    px,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, px,
 };
 
 use super::Look;
@@ -49,7 +49,7 @@ struct Shown {
     /// The page the bar's click and buttons act on: the shell's `shown_page`.
     page: Option<Entity<BrowserView>>,
     /// Whether a click on the bar gives an address to type: it acts on something
-    /// (`Shell::address_target`).
+    /// (`Shared::address_target`).
     takes_address: bool,
     /// The pages of the tab shown, whose address field the bar is while one has the keyboard.
     pages: Vec<Entity<BrowserView>>,
@@ -88,12 +88,13 @@ impl Shell {
     /// it in the page, that nothing is, so it holds no page the page's own toolbar shows.
     pub(crate) fn tell_sidebar_top(&self, cx: &mut App) {
         let shown = if settings::get(cx).address_in_sidebar() {
-            let page = self.shown_page();
+            let shared = self.shared.read(cx);
+            let page = shared.shown_page(self.win);
             Shown {
-                said: said(self, page.as_ref()),
-                takes_address: self.address_target().is_some(),
+                said: said(self, page.as_ref(), cx),
+                takes_address: shared.address_target(self.win).is_some(),
                 page,
-                pages: self.pages_shown(),
+                pages: shared.pages_shown(self.win),
             }
         } else {
             Shown::default()
@@ -171,21 +172,30 @@ impl Render for PageControls {
     }
 }
 
-/// What the address bar says while `shown` is the page shown (`Shell::shown_page`), and
+/// What the address bar says while `shown` is the page shown (`Shared::shown_page`), and
 /// whether that's a placeholder, said dimmer. A page's address is the one kept in the pane
 /// showing it, so a page's `DevTools` say their page's.
-pub(super) fn said(shell: &Shell, shown: Option<&Entity<BrowserView>>) -> (SharedString, bool) {
-    if let Some(Front::Settings(_)) = shell.workspace.front() {
+pub(super) fn said(
+    shell: &Shell,
+    shown: Option<&Entity<BrowserView>>,
+    cx: &App,
+) -> (SharedString, bool) {
+    let shared = shell.shared.read(cx);
+    if let Some(Front::Settings(_)) = shared.workspace.front(shell.win) {
         return (SettingsTab::TITLE.into(), false);
     }
-    let Some(tab) = shell.workspace.tab_shown() else {
+    let Some(tab) = shared.workspace.tab_shown(shell.win) else {
         return (ASKS_FOR_ADDRESS.into(), true);
     };
     let pane = tab.current();
     match &pane.content {
         Content::Browser(browser) => {
-            let showing = shown.and_then(|page| shell.workspace.pane(shell.pane_showing(page)?));
-            address_said(showing.map_or(browser.address(), Pane::address).unwrap_or_default())
+            let showing = shown.and_then(|page| shared.workspace.pane(shared.pane_showing(page)?));
+            address_said(
+                showing
+                    .map_or(browser.address(), Pane::address)
+                    .unwrap_or_default(),
+            )
         }
         Content::Terminal(_)
         | Content::Chat(_)
@@ -239,6 +249,57 @@ impl AddressBar {
     }
 }
 
+impl AddressBar {
+    /// What the bar shows at its end, `shown` of the way to its page's site buttons from its keys:
+    /// the buttons while it isn't edited, over the keys that open it, while it takes an address.
+    fn end(
+        &mut self,
+        (shown, unedited, takes_address): (f32, bool, bool),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let p = Look::of(cx).p;
+        let ends = (self.shown.page.as_ref())
+            .filter(|_| unedited)
+            .and_then(|page| {
+                let pinned = crate::browser::pinned_extensions(page, cx);
+                let ink = p.text.opacity(0.7);
+                crate::browser::site_buttons(page.read(cx), page, ink, shown, pinned, cx)
+            });
+        if self.keys.is_none() {
+            self.keys = Kbd::global_binding_for_action(&OpenAddress, window);
+        }
+        let keys = (takes_address && unedited)
+            .then(|| self.keys.clone())
+            .flatten()
+            .map(|keys| {
+                div()
+                    .debug_selector(|| "sidebar-address-keys".to_owned())
+                    .flex_shrink_0()
+                    .px(px(4.))
+                    .text_xs()
+                    .text_color(p.muted)
+                    .child(keys.appearance(false))
+            });
+        match (ends, keys) {
+            (Some(ends), Some(keys)) => {
+                let keys = (div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_end())
+                .opacity(1. - shown)
+                .child(keys);
+                let both = div().relative().flex_shrink_0().child(ends).child(keys);
+                Some(both.into_any_element())
+            }
+            (Some(ends), None) => Some(ends),
+            (None, keys) => keys.map(IntoElement::into_any_element),
+        }
+    }
+}
+
 impl Render for AddressBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Shown {
@@ -259,36 +320,11 @@ impl Render for AddressBar {
             window,
             cx,
         );
-        let shown = (page.as_ref()).map_or(hovered, |page| crate::browser::site_buttons_shown(page.read(cx), hovered, cx));
-        let ends = page.as_ref().filter(|_| editing.is_none()).and_then(|page| {
-            let pinned = crate::browser::pinned_extensions(page, cx);
-            crate::browser::site_buttons(page.read(cx), page, p.text.opacity(0.7), shown, pinned, cx)
+        let shown = (page.as_ref()).map_or(hovered, |page| {
+            crate::browser::site_buttons_shown(page.read(cx), hovered, cx)
         });
-        if self.keys.is_none() {
-            self.keys = Kbd::global_binding_for_action(&OpenAddress, window);
-        }
-        let keys = (*takes_address && editing.is_none())
-            .then(|| self.keys.clone())
-            .flatten()
-            .map(|keys| {
-                div()
-                    .debug_selector(|| "sidebar-address-keys".to_owned())
-                    .flex_shrink_0()
-                    .px(px(4.))
-                    .text_xs()
-                    .text_color(p.muted)
-                    .child(keys.appearance(false))
-            });
-        let end = match (ends, keys) {
-            (Some(ends), Some(keys)) => {
-                let keys = (div().absolute().inset_0().flex().items_center().justify_end())
-                    .opacity(1. - shown)
-                    .child(keys);
-                Some(div().relative().flex_shrink_0().child(ends).child(keys).into_any_element())
-            }
-            (Some(ends), None) => Some(ends),
-            (None, keys) => keys.map(IntoElement::into_any_element),
-        };
+        let takes_address = *takes_address;
+        let end = self.end((shown, editing.is_none(), takes_address), window, cx);
         div()
             .id("sidebar-address")
             .on_hover(hover)
@@ -318,8 +354,9 @@ impl Render for AddressBar {
                             .child(Input::new(&field).appearance(false).small()),
                     )
                 } else {
-                    let bar = (bar.child(div().min_w_0().flex_1().truncate().child(text)))
-                        .when(*takes_address, |bar| {
+                    let bar = (bar.child(div().min_w_0().flex_1().truncate().child(text))).when(
+                        takes_address,
+                        |bar| {
                             bar.cursor_text().on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(OpenAddress), cx);
                             })

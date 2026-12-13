@@ -81,10 +81,16 @@ impl Workspace {
         self.show_pinned(at);
     }
 
-    /// Puts `tab` back at `at`, as `(project, branch, tab)`, and shows it; says where it went
-    /// back. A checkout has one Editor at most: one opened since stays, and the tab's goes, so
-    /// a tab that held only its Editor shows the checkout's in its place.
-    pub fn restore_tab(&mut self, (project, branch, at): (usize, usize, usize), mut tab: Tab) -> usize {
+    /// Puts `tab` back at `at`, as `(project, branch, tab)`, held by the window holding its
+    /// project, which shows it; says where it went back. A checkout has one Editor at most: one
+    /// opened since stays, and the tab's goes, so a tab that held only its Editor shows the
+    /// checkout's in its place.
+    pub fn restore_tab(
+        &mut self,
+        (project, branch, at): (usize, usize, usize),
+        mut tab: Tab,
+    ) -> usize {
+        let held = self.projects[project].held;
         let unit = &mut self.projects[project].branches[branch];
         let editor = |pane: &Pane| pane.kind() == PaneKind::Editor;
         let open = unit.tabs().iter().position(|tab| tab.any_pane(&editor));
@@ -92,11 +98,11 @@ impl Workspace {
         if let (Some(open), Some(theirs)) = (open, theirs)
             && tab.take(theirs).is_none()
         {
-            self.select_tab(project, branch, open);
+            self.select_tab(held, project, branch, open);
             return open;
         }
-        let at = unit.insert(at, tab);
-        self.select_tab(project, branch, at);
+        let at = unit.insert(at, tab, held);
+        self.select_tab(held, project, branch, at);
         at
     }
 }

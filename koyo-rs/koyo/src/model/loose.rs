@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use super::pinned::Pins;
 use super::settings_tab::Settings;
-use super::{BranchUnit, Pane, Pinned, Tab, Workspace};
+use super::{BranchUnit, Pane, Pinned, Tab, Win, Workspace};
 
 /// A loose page.
 #[derive(Clone, Debug)]
@@ -182,7 +182,8 @@ impl Workspace {
     /// Whether the page shown stays shown whichever space is: a pinned page, or a loose one
     /// while every space shares them.
     pub fn shown_in_every_space(&self) -> bool {
-        self.apart.pins.shown().is_some() || (self.apart.shared && self.loose_shown().is_some())
+        let loose = self.loose_shown(Win::Main).is_some();
+        self.apart.pins.shown().is_some() || (self.apart.shared && loose)
     }
 
     /// Whether the space shown lists the loose pages filed under the space known by `space`:
@@ -212,11 +213,12 @@ impl Workspace {
         self.apart.shown.iter().map(|(space, key)| (*space, *key))
     }
 
-    /// The loose page that's the tab shown, by its place among those listed: none while a
-    /// pinned page is shown over it. The Settings tab over it, it's still this one.
-    pub fn loose_shown(&self) -> Option<usize> {
+    /// The loose page that's the tab `by` shows, by its place among those listed: none while a
+    /// pinned page is shown over it, and none in any window but the main one. The Settings tab
+    /// over it, it's still this one.
+    pub fn loose_shown(&self, by: Win) -> Option<usize> {
         let over = self.apart.pins.shown().is_some();
-        self.apart.shown_at().filter(|_| !over)
+        self.apart.shown_at().filter(|_| !over && by == Win::Main)
     }
 
     /// Where the loose page known by `key` is among those the space shown lists.
@@ -321,7 +323,7 @@ impl Workspace {
     /// `(project, branch)`, at `place` among its tabs or after them, and shows it there. False,
     /// and nothing changes, when either isn't there.
     pub fn settle_loose(&mut self, at: usize, to: (usize, usize), place: usize) -> bool {
-        self.settle(to, place, |workspace| {
+        self.settle(Win::Main, to, place, |workspace| {
             Some(workspace.apart.take(at, false)?.tab)
         })
     }
@@ -330,7 +332,7 @@ impl Workspace {
     /// the pages pinned already or after them: it goes on showing if it was the tab shown.
     /// Where it is among the pinned.
     pub fn pin_loose(&mut self, at: usize, home: String, place: usize) -> Option<usize> {
-        let shown = self.loose_shown() == Some(at);
+        let shown = self.loose_shown(Win::Main) == Some(at);
         let page = self.apart.take(at, false)?;
         let pinned = Pinned {
             tab: page.tab,

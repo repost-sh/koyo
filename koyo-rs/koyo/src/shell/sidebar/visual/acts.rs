@@ -13,7 +13,7 @@ use koyo_agent::protocol::model::{Beside, Status, ThreadSummary};
 
 use super::{OUT, titled, web_page};
 use crate::modal;
-use crate::model::{Edge, NewPane, Pane, PaneKind, Tab};
+use crate::model::{Edge, NewPane, Pane, PaneKind, Tab, Win};
 use crate::settings;
 use crate::theme::{self, UseDarkTheme, UseLightTheme};
 use crate::visual::{Drawn, Result, checkout};
@@ -122,7 +122,9 @@ pub fn hear(
         updated_at: Time("2026-11-10T10:00:00Z".into()),
         said: None,
     };
-    let chats = drawn.cx.read(|cx| drawn.shell.read(cx).chats().clone());
+    let chats = drawn
+        .cx
+        .read(|cx| drawn.shell.read(cx).shared.read(cx).chats().clone());
     (drawn.cx).update(|cx| chats.update(cx, |chats, cx| chats.hear_summaries(vec![summary], cx)));
 }
 
@@ -130,7 +132,11 @@ pub fn hear(
 /// one: what the second space's mark says each time.
 pub fn pills(drawn: &mut Drawn, site: &Path, said: &mut Vec<String>) -> Result<()> {
     let shell = drawn.shell.clone();
-    (drawn.cx).update(|cx| shell.update(cx, |shell, cx| shell.show_space(0, cx)));
+    (drawn.cx).update(|cx| {
+        shell.update(cx, |shell, cx| {
+            (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+        });
+    });
     settle(drawn)?;
     let steps = [
         ((Status::Working, 0, 0), false, "sidebar-pill-working"),
@@ -142,7 +148,7 @@ pub fn pills(drawn: &mut Drawn, site: &Path, said: &mut Vec<String>) -> Result<(
     for (doing, unread, name) in steps {
         hear(drawn, ("0001", site), doing, unread);
         settle(drawn)?;
-        let says = (drawn.cx).read(|cx| shell.read(cx).space_activity(1, cx));
+        let says = (drawn.cx).read(|cx| shell.read(cx).shared.read(cx).space_activity(1, cx));
         said.push(format!(
             "the second space says {says:?}: {}",
             save_with(drawn, name, Part::Foot)?
@@ -158,14 +164,17 @@ pub fn tab_marks(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let root = checkout()?;
     let found = (drawn.cx).update(|cx| {
         shell.update(cx, |shell, cx| {
-            let tabs = &shell.workspace.branch()?.tabs();
-            let chat = (tabs.iter()).find(|tab| tab.first().kind() == PaneKind::Chat)?;
-            if let Tab::Single(pane) = chat {
-                let pane = pane.id;
-                shell.workspace.set_chat(pane, ThreadId("0002".into()));
-            }
-            cx.notify();
-            Some(())
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                let tabs = &shared.workspace.branch(by)?.tabs();
+                let chat = (tabs.iter()).find(|tab| tab.first().kind() == PaneKind::Chat)?;
+                if let Tab::Single(pane) = chat {
+                    let pane = pane.id;
+                    shared.workspace.set_chat(pane, ThreadId("0002".into()));
+                }
+                cx.notify();
+                Some(())
+            })
         })
     });
     found.ok_or("no chat among the tabs shown")?;
@@ -187,8 +196,12 @@ pub fn tab_marks(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
             let says = (drawn.cx).read(|cx| {
                 let shell = shell.read(cx);
                 let chat = |tab: &&Tab| tab.first().kind() == PaneKind::Chat;
-                let tab = shell.workspace.branch()?.tabs().iter().find(chat)?;
-                Some(shell.tab_activity(tab, cx))
+                let tab = (shell.shared.read(cx).workspace)
+                    .branch(shell.win)?
+                    .tabs()
+                    .iter()
+                    .find(chat)?;
+                Some(shell.shared.read(cx).tab_activity(tab, cx))
             });
             said.push(format!(
                 "the chat's tab says {says:?}: {}",
@@ -207,19 +220,22 @@ pub fn split_mark(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     drawn.cx.update(|cx| {
         settings::update(cx, |settings| settings.tabs = settings::Tabs::Sidebar);
         shell.update(cx, |shell, cx| {
-            for title in ["Guide", "Notes"] {
-                let Some(unit) = shell.workspace.branch_mut() else {
-                    return;
-                };
-                let chat = |pane: &Pane| pane.chat().is_some_and(|id| id.0 == "0002");
-                let Some(at) = unit.tabs().iter().position(|tab| tab.any_pane(&chat)) else {
-                    return;
-                };
-                let beside = unit.tabs()[at].first().id;
-                let page = unit.push(web_page("https://docs.example.com/", title));
-                unit.drop_tab(page, beside, Edge::Right);
-            }
-            cx.notify();
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                for title in ["Guide", "Notes"] {
+                    let Some(unit) = shared.workspace.branch_mut(by) else {
+                        return;
+                    };
+                    let chat = |pane: &Pane| pane.chat().is_some_and(|id| id.0 == "0002");
+                    let Some(at) = unit.tabs().iter().position(|tab| tab.any_pane(&chat)) else {
+                        return;
+                    };
+                    let beside = unit.tabs()[at].first().id;
+                    let page = unit.push(web_page("https://docs.example.com/", title), Win::Main);
+                    unit.drop_tab(Win::Main, page, beside, Edge::Right);
+                }
+                cx.notify();
+            });
         });
     });
     hear(drawn, ("0002", &root), (Status::Working, 3, 0), true);
@@ -259,8 +275,13 @@ pub fn drag(
 fn bar(drawn: &Drawn) -> (String, Option<String>) {
     drawn.cx.read(|cx| {
         let shell = drawn.shell.read(cx);
-        let said = crate::shell::sidebar::address::said(shell, shell.shown_page().as_ref()).0.to_string();
-        let page = shell.shown_page().map(|page| page.read(cx).address());
+        let shown = shell.shared.read(cx).shown_page(shell.win);
+        let said = crate::shell::sidebar::address::said(shell, shown.as_ref(), cx)
+            .0
+            .to_string();
+        let page = (shell.shared.read(cx))
+            .shown_page(shell.win)
+            .map(|page| page.read(cx).address());
         (said, page)
     })
 }
@@ -271,10 +292,13 @@ pub fn address(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let (shell, window) = (drawn.shell.clone(), drawn.window);
     drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            let chat = titled(NewPane::Chat, "Plan the release");
-            let page = web_page("https://www.example.com/docs?page=2", "Example Domain");
-            shell.workspace.push_tab(Tab::beside(chat, page));
-            cx.notify();
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                let chat = titled(NewPane::Chat, "Plan the release");
+                let page = web_page("https://www.example.com/docs?page=2", "Example Domain");
+                shared.workspace.push_tab(by, Tab::beside(chat, page));
+                cx.notify();
+            });
         });
     });
     settle(drawn)?;
@@ -309,7 +333,10 @@ pub fn address(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     picture.save(&path).map_err(|error| error.to_string())?;
     said.push(format!("⌘L opened the launcher: saved {}", path.display()));
     let tabs = |drawn: &Drawn| {
-        (drawn.cx).read(|cx| (shell.read(cx).workspace.branch()).map_or(0, |unit| unit.tabs().len()))
+        (drawn.cx).read(|cx| {
+            (shell.read(cx).shared.read(cx).workspace.branch(Win::Main))
+                .map_or(0, |unit| unit.tabs().len())
+        })
     };
     let before = tabs(drawn);
     drawn.cx.simulate_input(launcher, "example.org/next");

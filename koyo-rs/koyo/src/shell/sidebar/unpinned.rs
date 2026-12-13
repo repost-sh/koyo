@@ -35,11 +35,17 @@ pub(crate) fn list(
     shell: &Shell,
     (shown, taking): (Option<usize>, bool),
     look: Look,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Option<Div> {
     let pages = pages(shell, (shown, taking), look, cx);
-    let settings = shell.workspace.settings().map(|_| {
-        settings(shell.workspace.settings_shown().is_some(), look, cx)
+    let settings = shell.shared.read(cx).workspace.settings().map(|_| {
+        settings(
+            (shell.shared.read(cx).workspace)
+                .settings_shown(shell.win)
+                .is_some(),
+            look,
+            cx,
+        )
     });
     if pages.is_none() && settings.is_none() {
         return None;
@@ -70,9 +76,9 @@ fn pages(
     shell: &Shell,
     (shown, taking): (Option<usize>, bool),
     look: Look,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Option<AnyElement> {
-    let pages = shell.workspace.loose();
+    let pages = shell.shared.read(cx).workspace.loose();
     if pages.is_empty() {
         return taking.then(|| strip(look, cx).into_any_element());
     }
@@ -85,7 +91,7 @@ fn pages(
 
 /// The Settings tab's row: the pill when it's the tab shown (`active`), its gear where a page's
 /// icon goes, and its × at its end on hover, and always while it's shown.
-fn settings(active: bool, look: Look, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn settings(active: bool, look: Look, cx: &Context<Shell>) -> Stateful<Div> {
     let p = look.p;
     let close = row_sized(sized_close_button("sidebar-settings-tab-close", ROW_GLYPH, p));
     let close = settings_close(close, cx)
@@ -111,20 +117,26 @@ fn takes_pages(
     row: Stateful<Div>,
     (place, taking): (usize, bool),
     look: Look,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Stateful<Div> {
     let row = takes_tabs(row, (place, taking), look.row_hover, cx);
-    takes_pins(row, look, cx, move |this, key, cx| this.loosen_pinned(key, place, cx))
+    takes_pins(row, look, cx, move |this, key, cx| {
+        this.shared
+            .update(cx, |shared, cx| shared.loosen_pinned(key, place, cx));
+    })
 }
 
 /// Where a page let go is the space's first loose one, while it has none: the dashed spot that
 /// says so, a row of their list, which takes a pinned page's tile too.
-fn strip(look: Look, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn strip(look: Look, cx: &Context<Shell>) -> Stateful<Div> {
     let strip = (sidebar_row("sidebar-unpinned-strip"))
         .debug_selector(|| "sidebar-unpinned-strip".to_owned());
     let strip = loose_spot(strip, (look.label, look.row_hover), cx);
     let strip = noted(strip, || "sidebar-unpinned-strip".to_owned());
-    takes_pins(strip, look, cx, |this, key, cx| this.loosen_pinned(key, 0, cx))
+    takes_pins(strip, look, cx, |this, key, cx| {
+        this.shared
+            .update(cx, |shared, cx| shared.loosen_pinned(key, 0, cx));
+    })
 }
 
 /// The row of the loose page `page`, in place `at`: a pill when it's the tab shown (`active`),
@@ -134,7 +146,7 @@ fn row(
     (at, page): (usize, &Loose),
     (active, taking): (bool, bool),
     look: Look,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> (u64, AnyElement) {
     let p = look.p;
     let key = page.key();
@@ -158,7 +170,11 @@ fn row(
     let row = noted(row, move || format!("sidebar-unpinned-{at}"));
     let shell = cx.weak_entity();
     let row = with_menu(row, move |_, cx| {
-        let worktree = shell.read_with(cx, |shell, _| shell.workspace.selected_checkout().is_some());
+        let worktree = shell.read_with(cx, |shell, _| {
+            (shell.shared.read(cx).workspace)
+                .selected_checkout(shell.win)
+                .is_some()
+        });
         menu(key, worktree.unwrap_or(false))
     });
     (

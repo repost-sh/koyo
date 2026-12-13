@@ -118,9 +118,11 @@ fn meeting(name: &str, says: Says, cx: &mut TestAppContext) -> (Host, Koyo) {
     let root = repo(name, &[("README.md", "hi\n")]);
     let (_, shell) = shell_with(&[&root], cx);
     let host = Host::start(&format!("{name}-host"), says);
-    let client =
-        AgentClient::new(host.dir.clone(), || Command::new("/nonexistent/koyo-agent-host")).unwrap();
-    let chats = shell.read_with(cx, |shell, _| shell.chats().clone());
+    let client = AgentClient::new(host.dir.clone(), || {
+        Command::new("/nonexistent/koyo-agent-host")
+    })
+    .unwrap();
+    let chats = shell.read_with(cx, |shell, cx| shell.shared.read(cx).chats().clone());
     chats.update(cx, |chats, cx| chats.use_client(client, cx));
     let koyo = koyo(&format!("{name}-koyo"), true, cx);
     koyo.publish(cx);

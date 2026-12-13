@@ -316,7 +316,9 @@ fn agents_reach_shadow_roots_and_frames_of_every_site_and_hear_the_page(cx: &mut
     select(&rig.shell, &root, cx);
     let at = root.to_string_lossy().into_owned();
     let record = terminal_record("term_1", &at, Status::Idle, "prompt");
-    rig.shell.update(cx, |shell, _| shell.terminals.heard_of(&record));
+    rig.shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, _| shared.terminals.heard_of(&record));
+    });
     let agent = Caller {
         worktree: Some(root.clone()),
         ..terminal("term_1")

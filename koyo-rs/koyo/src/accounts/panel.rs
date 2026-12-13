@@ -298,7 +298,11 @@ fn to_settings(p: Palette) -> AnyElement {
             crate::popup::close(crate::popup::Kind::Menu, cx);
             if let Some((_, shell)) = crate::control::main_shell(cx) {
                 let page = Some(SettingsPage::Accounts);
-                shell.update(cx, |shell, cx| shell.open_settings_page(page, cx));
+                shell.update(cx, |shell, cx| {
+                    shell.shared.update(cx, |shared, cx| {
+                        shared.open_settings_page(shell.win, page, cx);
+                    });
+                });
             }
         })
         .into_any_element()

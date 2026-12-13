@@ -7,7 +7,7 @@
 
 use gpui_kit::assets::IconName;
 
-use super::Workspace;
+use super::{Win, Workspace};
 use crate::navigation::SettingsPage;
 
 /// How many pages back a Settings tab remembers.
@@ -105,17 +105,17 @@ impl Workspace {
         self.apart.settings.open.as_ref().map(|open| &open.tab)
     }
 
-    /// The Settings tab, while it's the tab shown.
-    pub fn settings_shown(&self) -> Option<&SettingsTab> {
+    /// The Settings tab, while it's the tab `by` shows: only the main window shows it.
+    pub fn settings_shown(&self, by: Win) -> Option<&SettingsTab> {
         (self.apart.settings.open.as_ref())
-            .filter(|open| open.shown)
+            .filter(|open| open.shown && by == Win::Main)
             .map(|open| &open.tab)
     }
 
-    /// The Settings tab while it's the tab shown, to show another page in it.
-    pub fn settings_shown_mut(&mut self) -> Option<&mut SettingsTab> {
+    /// The Settings tab while it's the tab `by` shows, to show another page in it.
+    pub fn settings_shown_mut(&mut self, by: Win) -> Option<&mut SettingsTab> {
         (self.apart.settings.open.as_mut())
-            .filter(|open| open.shown)
+            .filter(|open| open.shown && by == Win::Main)
             .map(|open| &mut open.tab)
     }
 

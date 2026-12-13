@@ -8,15 +8,15 @@
 use std::path::PathBuf;
 
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppContext, point, px,
+    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Pixels, TestAppContext, point, px,
 };
 
-use crate::shell::spaces::{NextTab, PreviousTab};
+use crate::model::Win;
 use crate::model::tests::chat;
 use crate::navigation::OpenSettings;
 use crate::projects::read_worktrees;
-use crate::settings::{self, LoosePages, SetLoosePages, SetTabs, Tabs};
-use crate::shell::Shell;
+use crate::settings::{self, SetTabs, Tabs};
+use crate::shell::{Shared, Shell};
 use crate::test_support::{
     act, click, draw, drawn, git, hover, open_page, pin, shell_on, shell_on_chat,
 };
@@ -28,12 +28,16 @@ fn in_rail(bounds: Bounds<Pixels>) -> bool {
 }
 
 /// Where `selector` names something in `window`, drawn again; it must be drawn.
-fn bounds(window: AnyWindowHandle, selector: &str, cx: &mut TestAppContext) -> Bounds<Pixels> {
+pub(super) fn bounds(
+    window: AnyWindowHandle,
+    selector: &str,
+    cx: &mut TestAppContext,
+) -> Bounds<Pixels> {
     drawn(window, selector, cx).unwrap_or_else(|| panic!("{selector} is drawn"))
 }
 
 /// Whether `inner` lies across `outer`'s width and within its height.
-fn within(inner: Bounds<Pixels>, outer: Bounds<Pixels>) -> bool {
+pub(super) fn within(inner: Bounds<Pixels>, outer: Bounds<Pixels>) -> bool {
     inner.left() >= outer.left()
         && inner.right() <= outer.right()
         && inner.top() >= outer.top()
@@ -42,17 +46,19 @@ fn within(inner: Bounds<Pixels>, outer: Bounds<Pixels>) -> bool {
 
 /// The one layout over a chat on its checkout, with an unpinned page and a pinned one: the window
 /// and the shell.
-fn with_pages(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>) {
+pub(super) fn with_pages(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>) {
     let (window, shell) = shell_on_chat(name, cx);
     let page = open_page(window, &shell, Some("https://news.example/"), cx);
-    shell.update(cx, |shell, cx| shell.loosen_tab_of(page, usize::MAX, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.loosen_tab_of(page, usize::MAX, cx));
+    });
     pin(window, &shell, &["https://maps.example/"], cx);
     (window, shell)
 }
 
 /// The folder of the first project's checkout of `branch`.
-fn checkout_of(shell: &Shell, branch: &str) -> PathBuf {
-    let units = &shell.workspace.projects[0].branches;
+fn checkout_of(shell: &Shell, branch: &str, cx: &App) -> PathBuf {
+    let units = &shell.shared.read(cx).workspace.projects[0].branches;
     let unit = units.iter().find(|unit| unit.name() == branch);
     unit.expect("the checkout").worktree.path.clone()
 }
@@ -60,7 +66,7 @@ fn checkout_of(shell: &Shell, branch: &str) -> PathBuf {
 /// The one layout over a project with a worktree `feat` beside its main checkout, listed in that
 /// order, the main checkout selected and motion reduced: the window, the shell, and the project's
 /// folder and its two checkouts' as the workspace has them.
-fn with_feat(
+pub(super) fn with_feat(
     name: &str,
     cx: &mut TestAppContext,
 ) -> (AnyWindowHandle, Entity<Shell>, [PathBuf; 3]) {
@@ -70,14 +76,25 @@ fn with_feat(
     let _ = std::fs::remove_dir_all(&folder);
     git(&root, &["worktree", "add", "-q", "-b", "feat", folder.to_str().unwrap()]);
     let paths = shell.update(cx, |shell, cx| {
-        shell.show_worktrees(&root, read_worktrees(&root), cx);
-        let order = ["main", "feat"].map(|branch| checkout_of(shell, branch));
-        settings::update(cx, |settings| settings.set_worktree_order(&root, order.to_vec()));
-        shell.show_worktrees(&root, read_worktrees(&root), cx);
-        shell.workspace.select_branch(0, 0);
-        cx.notify();
-        let [main, feat] = ["main", "feat"].map(|branch| checkout_of(shell, branch));
-        [shell.workspace.projects[0].path.clone(), main, feat]
+        shell.shared.update(cx, |shared, cx| {
+            shared.show_worktrees(&root, read_worktrees(&root), cx);
+        });
+        let order = ["main", "feat"].map(|branch| checkout_of(shell, branch, cx));
+        settings::update(cx, |settings| {
+            settings.set_worktree_order(&root, order.to_vec());
+        });
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.show_worktrees(&root, read_worktrees(&root), cx);
+            shared.workspace.select_branch(by, 0, 0);
+            cx.notify();
+        });
+        let [main, feat] = ["main", "feat"].map(|branch| checkout_of(shell, branch, cx));
+        [
+            shell.shared.read(cx).workspace.projects[0].path.clone(),
+            main,
+            feat,
+        ]
     });
     draw(window, cx);
     (window, shell, paths)
@@ -164,9 +181,11 @@ fn new_tab_is_a_row_as_the_unpinned_pages_are_lit_only_under_the_pointer(cx: &mu
     hover(window, point(px(1000.), px(500.)), cx);
     assert_ne!(fill(cx), Some(look.row_hover.into()), "nothing once the pointer is off it");
 
-    let key = cx.read(|cx| shell.read(cx).workspace.loose()[0].key());
+    let key = cx.read(|cx| shell.read(cx).shared.read(cx).workspace.loose()[0].key());
     cx.update_window(window, |_, window, cx| {
-        shell.update(cx, |shell, cx| shell.close_apart(key, Shell::close_loose, window, cx));
+        shell.update(cx, |shell, cx| {
+            shell.close_apart(key, Shared::close_loose, window, cx);
+        });
     })
     .unwrap();
     assert!(drawn(window, "sidebar-unpinned-0", cx).is_none(), "the page closed");
@@ -214,19 +233,25 @@ fn a_branchs_row_collapses_its_tabs_in_the_sidebar_and_selects_it_on_the_rail(
 ) {
     let (window, shell, [_, main, feat]) = with_feat("sidebar-branch-press", cx);
     shell.update(cx, |shell, cx| {
-        shell.workspace.select_branch(0, 1);
-        shell.workspace.push_tab(chat("f1"));
-        shell.workspace.select_branch(0, 0);
-        shell.workspace.push_tab(chat("m1"));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.select_branch(by, 0, 1);
+            shared.workspace.push_tab(by, chat("f1"));
+            shared.workspace.select_branch(by, 0, 0);
+            shared.workspace.push_tab(by, chat("m1"));
+            cx.notify();
+        });
     });
     act(window, SetTabs(Tabs::Sidebar), cx);
     let selected = |cx: &TestAppContext| {
-        cx.read(|cx| (shell.read(cx).workspace.project()).map(|project| project.active_branch))
+        cx.read(|cx| {
+            (shell.read(cx).shared.read(cx).workspace.project(Win::Main))
+                .map(|project| project.active_branch(Win::Main))
+        })
     };
     let collapsed = |checkout: &PathBuf, cx: &TestAppContext| {
         cx.read(|cx| {
-            let workspace = &shell.read(cx).workspace;
+            let workspace = &shell.read(cx).shared.read(cx).workspace;
             let (project, branch) = workspace.unit_at(checkout).expect("the checkout");
             workspace.projects[project].branches[branch].is_collapsed()
         })
@@ -256,8 +281,11 @@ fn the_selected_branchs_row_is_lit_only_while_its_tabs_arent_listed(cx: &mut Tes
     let (window, shell, _) = with_feat("sidebar-branch-lit", cx);
     cx.update(|cx| cx.set_reduce_motion(true));
     shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("m1"));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.push_tab(by, chat("m1"));
+            cx.notify();
+        });
     });
     let pill = cx.read(super::super::Look::of).pill;
     let lit = |selector: &'static str, cx: &mut TestAppContext| {
@@ -275,81 +303,6 @@ fn the_selected_branchs_row_is_lit_only_while_its_tabs_arent_listed(cx: &mut Tes
     assert!(lit("sidebar-branch-0-0", cx), "collapsed");
 }
 
-/// What the panes show: "loose" for an unpinned page, else the title of the branch's tab.
-fn shown(shell: &Entity<Shell>, cx: &TestAppContext) -> String {
-    cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
-        if workspace.loose_shown().is_some() {
-            return "loose".into();
-        }
-        let tab = (workspace.shown_checkout_tab()).and_then(|_| workspace.tab_shown());
-        tab.map_or_else(String::new, |tab| tab.first().title.to_string())
-    })
-}
-
-/// ⌥↓ if `down`, else ⌥↑: what the panes show after.
-fn step(
-    window: AnyWindowHandle,
-    shell: &Entity<Shell>,
-    down: bool,
-    cx: &mut TestAppContext,
-) -> String {
-    if down {
-        act(window, NextTab, cx);
-    } else {
-        act(window, PreviousTab, cx);
-    }
-    shown(shell, cx)
-}
-
-/// ⌥↑ and ⌥↓ follow the tabs: along the rail, the unpinned page and the selected branch's tabs;
-/// down the sidebar, the unpinned page and every branch's tabs in the order they're listed, the
-/// next branch's selected as its tab shows, a collapsed branch's and a folded project's passed
-/// over. Past either end they show nothing else.
-#[gpui_kit::test]
-fn option_up_and_down_go_along_the_tabs_where_they_are(cx: &mut TestAppContext) {
-    let (window, shell, [project, ..]) = with_feat("sidebar-tab-steps", cx);
-    act(window, SetTabs(Tabs::TopRail), cx);
-    shell.update(cx, |shell, cx| {
-        for (branch, title) in [(0, "m1"), (1, "f1")] {
-            shell.workspace.select_branch(0, branch);
-            shell.workspace.push_tab(chat(title));
-        }
-        shell.workspace.select_tab(0, 0, 0);
-        cx.notify();
-    });
-    let page = open_page(window, &shell, Some("https://example.com/loose"), cx);
-    shell.update(cx, |shell, cx| {
-        shell.loosen_tab_of(page, 0, cx);
-        shell.workspace.select_tab(0, 0, 0);
-        cx.notify();
-    });
-    draw(window, cx);
-    assert_eq!(shown(&shell, cx), "m1");
-    let go = |down, cx: &mut TestAppContext| step(window, &shell, down, cx);
-
-    let rail = [false, true, true].map(|down| go(down, cx));
-    assert_eq!(rail, ["loose", "m1", "m1"], "the rail has the selected branch's alone");
-
-    act(window, SetTabs(Tabs::Sidebar), cx);
-    assert_eq!(go(true, cx), "f1", "on to the next branch's tab");
-    let branch = cx.read(|cx| shell.read(cx).workspace.project().map(|it| it.active_branch));
-    assert_eq!(branch, Some(1), "its branch selected");
-    let sidebar = [true, false, false, false].map(|down| go(down, cx));
-    assert_eq!(sidebar, ["f1", "m1", "loose", "loose"], "down the sidebar's rows");
-
-    shell.update(cx, |shell, cx| {
-        assert!(shell.workspace.projects[0].branches[0].toggle_collapsed());
-        cx.notify();
-    });
-    draw(window, cx);
-    assert_eq!(go(true, cx), "f1", "past the collapsed branch's");
-    cx.update(|cx| settings::update(cx, |settings| settings.toggle_folded(&project)));
-    draw(window, cx);
-    let folded = [false, true].map(|down| go(down, cx));
-    assert_eq!(folded, ["loose", "loose"], "nothing of the folded project's");
-}
-
 /// The Changes button is never in the top rail, the sidebar nor on a branch's row: it's at the
 /// right of each pane's header, wherever the tabs are.
 #[gpui_kit::test]
@@ -357,7 +310,13 @@ fn changes_is_in_the_panes_header(cx: &mut TestAppContext) {
     let (window, shell) = shell_on_chat("sidebar-tabs-panel-buttons", cx);
     cx.update(|cx| cx.set_reduce_motion(true));
     draw(window, cx);
-    let pane = cx.read(|cx| shell.read(cx).workspace.tab_shown().expect("the chat's tab").first().id);
+    let pane = cx.read(|cx| {
+        (shell.read(cx).shared.read(cx).workspace)
+            .tab_shown(Win::Main)
+            .expect("the chat's tab")
+            .first()
+            .id
+    });
     let header = format!("pane-header-{pane}");
     for tabs in [Tabs::TopRail, Tabs::Sidebar] {
         act(window, SetTabs(tabs), cx);
@@ -369,75 +328,4 @@ fn changes_is_in_the_panes_header(cx: &mut TestAppContext) {
             "{tabs:?}: at its right: {changes:?}"
         );
     }
-}
-
-/// With the tabs in the sidebar the unpinned pages' rows and New Tab's are in the one scroll area
-/// with the projects, shared or each space's own, and the address bar and the pinned tiles over
-/// it, the foot under it, stay out of it.
-#[gpui_kit::test]
-fn the_unpinned_rows_scroll_with_the_projects_under_the_pinned_tiles(cx: &mut TestAppContext) {
-    let (window, _) = with_pages("sidebar-tabs-scroll", cx);
-    act(window, SetTabs(Tabs::Sidebar), cx);
-    for pages in [LoosePages::Shared, LoosePages::PerSpace] {
-        act(window, SetLoosePages(pages), cx);
-        let space = bounds(window, "sidebar-space", cx);
-        let scrolled = ["sidebar-unpinned-0", "sidebar-new-page", "sidebar-project-0", "tab-0-0-0"];
-        for selector in scrolled {
-            let row = bounds(window, selector, cx);
-            assert!(within(row, space), "{pages:?}: {selector} {row:?} in {space:?}");
-        }
-        for selector in ["sidebar-address", "sidebar-pinned"] {
-            let fixed = bounds(window, selector, cx);
-            assert!(fixed.bottom() <= space.top(), "{pages:?}: {selector} {fixed:?} over it");
-        }
-        let foot = bounds(window, "sidebar-foot", cx);
-        assert!(space.bottom() <= foot.top(), "{pages:?}: the foot {foot:?} under it");
-    }
-}
-
-/// The scrolling rows fade at an edge while there's more past it, the whole width of them and no
-/// further than the area they scroll in, and not at an end they're scrolled to; what's still over
-/// and under them isn't in it.
-#[gpui_kit::test]
-fn the_scrolling_rows_fade_at_an_edge_theres_more_past(cx: &mut TestAppContext) {
-    let (window, shell) = shell_on_chat("sidebar-edge-fade", cx);
-    act(window, SetTabs(Tabs::Sidebar), cx);
-    let fades = |cx: &mut TestAppContext| {
-        cx.update_window(window, |_, window, _| {
-            let scale = window.scale_factor();
-            let unscaled = |length: gpui_kit::ScaledPixels| px(length.0 / scale);
-            (window.painted_edge_fades().into_iter())
-                .map(|(at, top, bottom)| {
-                    let (from, to) = (unscaled(at.top()), unscaled(at.bottom()));
-                    ((from, to), unscaled(top), unscaled(bottom))
-                })
-                .collect::<Vec<_>>()
-        })
-        .unwrap()
-    };
-    assert_eq!(fades(cx), [], "they fit");
-
-    shell.update(cx, |shell, cx| {
-        for _ in 0..60 {
-            shell.workspace.push_tab(chat("a tab"));
-        }
-        cx.notify();
-    });
-    draw(window, cx);
-    let space = bounds(window, "sidebar-space", cx);
-    let whole = (space.top(), space.bottom());
-    let full = px(super::super::edge_fade::FADE);
-    let scrolled = |to: Option<f32>, cx: &mut TestAppContext| {
-        shell.update(cx, |shell, cx| {
-            let scroll = &shell.sidebar_scroll;
-            let down = to.map_or(scroll.max_offset().y, px);
-            scroll.set_offset(point(px(0.), -down));
-            cx.notify();
-        });
-        draw(window, cx);
-        fades(cx)
-    };
-    assert_eq!(scrolled(Some(0.), cx), [(whole, px(0.), full)], "at the top");
-    assert_eq!(scrolled(Some(200.), cx), [(whole, full, full)], "between");
-    assert_eq!(scrolled(None, cx), [(whole, full, px(0.))], "at the bottom");
 }

@@ -7,14 +7,23 @@
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
 use super::{Kind, Launcher, kind, launch, launch_floating};
+use crate::model::Win;
 use crate::test_support::dialog;
-use crate::shell::Shell;
 use crate::settings::{SetTabs, Tabs};
+use crate::shell::Shell;
 use crate::test_support::{act, click, draw, drawn, loose, open_page, pin, press, shell_on_chat};
 
 /// What the launcher's field says with nothing in it.
 fn placeholder(launcher: &Entity<Launcher>, cx: &TestAppContext) -> String {
-    cx.read(|cx| (launcher.read(cx).input.read(cx).presentation().placeholder()).to_string())
+    cx.read(|cx| {
+        (launcher
+            .read(cx)
+            .input
+            .read(cx)
+            .presentation()
+            .placeholder())
+        .to_string()
+    })
 }
 
 /// Whether the launcher in `window` offers kinds to pick: its tiles.
@@ -24,13 +33,16 @@ fn offers_kinds(window: AnyWindowHandle, cx: &mut TestAppContext) -> bool {
 
 /// The addresses of the unpinned pages the space shown lists, and the one shown.
 fn unpinned(shell: &Entity<Shell>, cx: &TestAppContext) -> (Vec<String>, Option<usize>) {
-    let shown = cx.read(|cx| shell.read(cx).workspace.loose_shown());
+    let shown = cx.read(|cx| (shell.read(cx).shared.read(cx).workspace).loose_shown(Win::Main));
     (loose(shell, cx), shown)
 }
 
 /// The number of tabs the selected branch has.
 fn branch_tabs(shell: &Entity<Shell>, cx: &TestAppContext) -> usize {
-    cx.read(|cx| (shell.read(cx).workspace.branch()).map_or(0, |unit| unit.tabs().len()))
+    cx.read(|cx| {
+        (shell.read(cx).shared.read(cx).workspace.branch(Win::Main))
+            .map_or(0, |unit| unit.tabs().len())
+    })
 }
 
 /// Types `address` in the launcher in `window` and presses Enter.
@@ -44,9 +56,7 @@ fn visit(window: AnyWindowHandle, address: &str, cx: &mut TestAppContext) {
 /// tiles and no other kind, "Search or enter address", Tab going nowhere; Enter opens the address
 /// typed as an unpinned page, shown, and the branch's tabs stay as they were.
 #[gpui_kit::test]
-fn the_plus_after_the_unpinned_pages_opens_one_while_a_branchs_tab_shows(
-    cx: &mut TestAppContext,
-) {
+fn the_plus_after_the_unpinned_pages_opens_one_while_a_branchs_tab_shows(cx: &mut TestAppContext) {
     let (window, shell) = shell_on_chat("launcher-unpinned-plus", cx);
     act(window, SetTabs(Tabs::TopRail), cx);
     the_plus_opens_one(window, &shell, "rail-new-page", cx);
@@ -82,20 +92,24 @@ fn the_plus_opens_one(
     visit(launcher_window, "example.org/news", cx);
     assert!(dialog::<Launcher>(cx).is_none(), "it closes once it's done");
     let news = vec!["https://example.org/news".to_owned()];
-    assert_eq!(unpinned(shell, cx), (news, Some(0)), "an unpinned page, shown");
+    assert_eq!(
+        unpinned(shell, cx),
+        (news, Some(0)),
+        "an unpinned page, shown"
+    );
     assert_eq!(branch_tabs(shell, cx), 1, "the branch's chat alone");
 }
 
 /// ⌘T on an unpinned or a pinned page opens the launcher for an unpinned page, and Enter opens
 /// one after the one shown; ⌘T on a branch's tab opens it for any kind of tab.
 #[gpui_kit::test]
-fn cmd_t_on_an_unpinned_or_pinned_page_opens_it_for_an_unpinned_page_only(
-    cx: &mut TestAppContext,
-) {
+fn cmd_t_on_an_unpinned_or_pinned_page_opens_it_for_an_unpinned_page_only(cx: &mut TestAppContext) {
     let (window, shell) = shell_on_chat("launcher-unpinned-cmd-t", cx);
     act(window, SetTabs(Tabs::TopRail), cx);
     let page = open_page(window, &shell, Some("https://news.example/"), cx);
-    shell.update(cx, |shell, cx| shell.loosen_tab_of(page, usize::MAX, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.loosen_tab_of(page, usize::MAX, cx));
+    });
     draw(window, cx);
     let (launcher_window, launcher) = launch_floating(window, "cmd-t", cx);
     assert!(!offers_kinds(launcher_window, cx), "on an unpinned page");

@@ -6,13 +6,14 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
+use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, TestAppContext};
 use koyo_git::{Head, Worktree};
 
 use super::{chat, drag, drawn, sidebar_shell};
 use crate::editor::Show;
-use crate::test_support::{editors_asked, tabs};
+use crate::model::Win;
 use crate::model::{BranchUnit, NewPane};
+use crate::test_support::{editors_asked, tabs};
 use crate::projects::read_worktrees;
 use crate::settings::{self, BranchPrefix, Tabs};
 use crate::shell::Shell;
@@ -33,12 +34,16 @@ pub(super) fn with_worktrees(
         git(&root, &["worktree", "add", "-q", "-b", branch, folder]);
     }
     shell.update(cx, |shell, cx| {
-        shell.show_worktrees(&root, read_worktrees(&root), cx);
-        let order = ["main", "feat", "fix"].map(|branch| folder_of(shell, branch));
+        shell.shared.update(cx, |shared, cx| {
+            shared.show_worktrees(&root, read_worktrees(&root), cx);
+        });
+        let order = ["main", "feat", "fix"].map(|branch| folder_of(shell, branch, cx));
         settings::update(cx, |settings| {
             settings.set_worktree_order(&root, order.to_vec());
         });
-        shell.show_worktrees(&root, read_worktrees(&root), cx);
+        shell.shared.update(cx, |shared, cx| {
+            shared.show_worktrees(&root, read_worktrees(&root), cx);
+        });
         cx.notify();
     });
     draw(window, cx);
@@ -47,8 +52,8 @@ pub(super) fn with_worktrees(
 }
 
 /// The folder of the worktree on `branch` of the first project.
-pub(super) fn folder_of(shell: &Shell, branch: &str) -> PathBuf {
-    let units = &shell.workspace.projects[0].branches;
+pub(super) fn folder_of(shell: &Shell, branch: &str, cx: &App) -> PathBuf {
+    let units = &shell.shared.read(cx).workspace.projects[0].branches;
     let unit = (units.iter()).find(|unit| unit.name() == branch);
     unit.expect("the worktree").worktree.path.clone()
 }
@@ -56,7 +61,7 @@ pub(super) fn folder_of(shell: &Shell, branch: &str) -> PathBuf {
 /// The first project's worktrees, by name, in the order they're listed.
 fn listed(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
     cx.read(|cx| {
-        let units = &shell.read(cx).workspace.projects[0].branches;
+        let units = &shell.read(cx).shared.read(cx).workspace.projects[0].branches;
         units.iter().map(|unit| unit.name().to_string()).collect()
     })
 }
@@ -78,7 +83,7 @@ fn relaunch(
 
 /// Whether the tabs of the first project's main checkout are collapsed.
 fn collapsed(shell: &Entity<Shell>, cx: &TestAppContext) -> bool {
-    cx.read(|cx| shell.read(cx).workspace.projects[0].branches[0].is_collapsed())
+    cx.read(|cx| shell.read(cx).shared.read(cx).workspace.projects[0].branches[0].is_collapsed())
 }
 
 #[gpui_kit::test]
@@ -86,8 +91,11 @@ fn a_branchs_row_collapses_its_tabs_and_opens_them_again(cx: &mut TestAppContext
     let (window, shell, roots) = sidebar_shell(&["sidebar-collapse"], cx);
     let root = roots[0].clone();
     shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("one"));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.push_tab(by, chat("one"));
+            cx.notify();
+        });
     });
     draw(window, cx);
     let shows = |window, cx: &mut TestAppContext| {
@@ -103,7 +111,7 @@ fn a_branchs_row_collapses_its_tabs_and_opens_them_again(cx: &mut TestAppContext
         !shows(window, cx),
         "collapsed: its tabs hidden, the tab shown too"
     );
-    let tab_shown = cx.read(|cx| shell.read(cx).workspace.shown_tab());
+    let tab_shown = cx.read(|cx| (shell.read(cx).shared.read(cx).workspace).shown_tab(Win::Main));
     assert_eq!(tab_shown, Some((0, 0, 0)), "still the tab shown");
 
     click(window, "sidebar-branch-0-0", cx);
@@ -125,8 +133,11 @@ fn open_new_tab(window: AnyWindowHandle, cx: &mut TestAppContext) {
 fn a_tab_opened_after_a_collapsed_branchs_last_tab_closed_is_listed(cx: &mut TestAppContext) {
     let (window, shell, _) = sidebar_shell(&["sidebar-collapse-closed"], cx);
     shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("one"));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.push_tab(by, chat("one"));
+            cx.notify();
+        });
     });
     draw(window, cx);
     click(window, "sidebar-branch-0-0", cx);
@@ -152,16 +163,26 @@ fn a_click_on_a_tabless_branchs_row_selects_it_for_cmd_t(
     let (window, shell, root) = with_worktrees(name, cx);
     cx.update(|cx| settings::update(cx, |settings| settings.tabs = placed));
     shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("on main"));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.push_tab(by, chat("on main"));
+            cx.notify();
+        });
     });
     draw(window, cx);
-    let feat = cx.read(|cx| folder_of(shell.read(cx), "feat"));
+    let feat = cx.read(|cx| folder_of(shell.read(cx), "feat", cx));
     let shown = |cx: &TestAppContext| {
         cx.read(|cx| {
-            let workspace = &shell.read(cx).workspace;
-            let selected = workspace.branch().map(|unit| unit.worktree.path.clone());
-            (selected, workspace.tab_shown().map(|tab| tab.first().title.to_string()))
+            let workspace = &shell.read(cx).shared.read(cx).workspace;
+            let selected = workspace
+                .branch(Win::Main)
+                .map(|unit| unit.worktree.path.clone());
+            (
+                selected,
+                workspace
+                    .tab_shown(Win::Main)
+                    .map(|tab| tab.first().title.to_string()),
+            )
         })
     };
     assert_eq!(shown(cx), (Some(root), Some("on main".into())));
@@ -174,7 +195,11 @@ fn a_click_on_a_tabless_branchs_row_selects_it_for_cmd_t(
     assert_eq!(tabs(&shell, cx), ["[New tab]"], "a new tab on feat, shown");
     assert_eq!(shown(cx).0, Some(feat), "feat still selected");
     assert!(drawn(window, "tab-0-1-0", cx).is_some(), "its row listed");
-    let main = cx.read(|cx| shell.read(cx).workspace.projects[0].branches[0].tabs().len());
+    let main = cx.read(|cx| {
+        shell.read(cx).shared.read(cx).workspace.projects[0].branches[0]
+            .tabs()
+            .len()
+    });
     assert_eq!(main, 1, "main keeps its one tab");
 }
 
@@ -200,12 +225,15 @@ fn the_changes_button_is_the_selected_branchs(cx: &mut TestAppContext) {
     let (window, shell, _) = with_worktrees("sidebar-panel-buttons", cx);
     let with_a_tab = |cx: &mut TestAppContext| {
         shell.update(cx, |shell, cx| {
-            shell.workspace.new_tab(NewPane::Chat);
-            cx.notify();
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                shared.workspace.new_tab(by, NewPane::Chat);
+                cx.notify();
+            });
         });
     };
     with_a_tab(cx);
-    let feat = cx.read(|cx| folder_of(shell.read(cx), "feat"));
+    let feat = cx.read(|cx| folder_of(shell.read(cx), "feat", cx));
     hover(window, center_of(window, "sidebar-branch-0-1", cx), cx);
     draw(window, cx);
     let row = drawn(window, "sidebar-branch-0-1", cx).expect("feat's row");
@@ -217,7 +245,10 @@ fn the_changes_button_is_the_selected_branchs(cx: &mut TestAppContext) {
     draw(window, cx);
     assert!(drawn(window, "show-changes-0-0", cx).is_none(), "main's is gone");
     click(window, "show-changes-0-1", cx);
-    let selected = cx.read(|cx| shell.read(cx).workspace.branch().unwrap().worktree.path.clone());
+    let selected = cx.read(|cx| {
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        workspace.branch(Win::Main).unwrap().worktree.path.clone()
+    });
     assert_eq!(selected, feat, "feat stays selected");
     assert_eq!(editors_asked(&shell, cx), [[Show::Changes]], "feat's Editor shows its changes");
 }
@@ -226,18 +257,27 @@ fn the_changes_button_is_the_selected_branchs(cx: &mut TestAppContext) {
 fn a_worktree_dragged_by_its_row_moves_and_the_next_launch_keeps_it(cx: &mut TestAppContext) {
     let (window, shell, root) = with_worktrees("sidebar-reorder", cx);
     shell.update(cx, |shell, cx| {
-        shell.workspace.select_branch(0, 2);
-        shell.workspace.push_tab(chat("one"));
-        shell.workspace.select_branch(0, 0);
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.select_branch(by, 0, 2);
+            shared.workspace.push_tab(by, chat("one"));
+            shared.workspace.select_branch(by, 0, 0);
+            cx.notify();
+        });
     });
     draw(window, cx);
     drag(window, "sidebar-branch-0-0", "tab-0-2-0", cx);
     assert_eq!(listed(&shell, cx), ["feat", "fix", "main"]);
-    let selected = cx.read(|cx| shell.read(cx).workspace.branch().map(BranchUnit::name));
+    let selected = cx.read(|cx| {
+        (shell.read(cx).shared.read(cx).workspace)
+            .branch(Win::Main)
+            .map(BranchUnit::name)
+    });
     assert_eq!(selected.as_deref(), Some("main"), "still selected");
     let kept = cx.read(|cx| settings::get(cx).worktree_order(&root).to_vec());
-    let order = shell.read_with(cx, |shell, _| shell.workspace.projects[0].worktree_paths());
+    let order = shell.read_with(cx, |shell, cx| {
+        shell.shared.read(cx).workspace.projects[0].worktree_paths()
+    });
     assert_eq!(kept, order, "kept as listed");
 
     let (window, shell) = relaunch(window, shell, cx);
@@ -258,7 +298,7 @@ fn unit(path: &str, is_main: bool, tabs: usize) -> BranchUnit {
         is_main,
     });
     for _ in 0..tabs {
-        unit.push(chat("a chat"));
+        unit.push(chat("a chat"), Win::Main);
     }
     unit
 }

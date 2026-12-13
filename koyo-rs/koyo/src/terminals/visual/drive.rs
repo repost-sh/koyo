@@ -17,8 +17,10 @@ pub const PATIENCE: Duration = Duration::from_secs(20);
 /// The terminal tab shown.
 pub fn terminal(drawn: &mut Drawn) -> Result<Entity<TerminalView>> {
     let shell = drawn.shell.clone();
-    (drawn.cx.read(|cx| shell.read(cx).shown_terminal()))
-        .ok_or_else(|| "no terminal is shown".into())
+    (drawn
+        .cx
+        .read(|cx| (shell.read(cx).shared.read(cx)).shown_terminal(shell.read(cx).win)))
+    .ok_or_else(|| "no terminal is shown".into())
 }
 
 /// The text of the terminal tab shown, a line per row from the top.

@@ -26,11 +26,11 @@ pub(crate) fn list(
 ) -> Result<Value, ControlError> {
     try_update_shell(cx, |shell, window, cx| {
         let units = if input.all == Some(true) {
-            every_unit(shell)
+            every_unit(shell, cx)
         } else {
             vec![select::worktree(
                 caller,
-                &shell.workspace,
+                &shell.shared.read(cx).workspace,
                 input.worktree.as_deref(),
                 None,
             )?]
@@ -42,13 +42,13 @@ pub(crate) fn list(
 /// The tabs of every worktree, as `tab_list` with `all` answers them.
 pub(crate) fn list_all(cx: &mut App) -> Result<Value, ControlError> {
     try_update_shell(cx, |shell, window, cx| {
-        let units = every_unit(shell);
+        let units = every_unit(shell, cx);
         tabs_output(shell, &units, window, cx)
     })
 }
 
-fn every_unit(shell: &Shell) -> Vec<(usize, usize)> {
-    (shell.workspace.projects.iter().enumerate())
+fn every_unit(shell: &Shell, cx: &App) -> Vec<(usize, usize)> {
+    (shell.shared.read(cx).workspace.projects.iter().enumerate())
         .flat_map(|(at, project)| (0..project.branches.len()).map(move |branch| (at, branch)))
         .collect()
 }
@@ -59,10 +59,13 @@ fn tabs_output(
     window: &Window,
     cx: &Context<Shell>,
 ) -> Result<Value, ControlError> {
-    let workspace = &shell.workspace;
-    let focused = shell.focused_pane(window, cx);
-    let selected =
-        (workspace.active_project()).zip(workspace.project().map(|project| project.active_branch));
+    let workspace = &shell.shared.read(cx).workspace;
+    let focused = shell.shared.read(cx).focused_pane(shell.win, window, cx);
+    let selected = (workspace.active_project(shell.win)).zip(
+        workspace
+            .project(shell.win)
+            .map(|project| project.active_branch(shell.win)),
+    );
     let worktrees = (units.iter())
         .map(|&(project, branch)| {
             let unit = &workspace.projects[project].branches[branch];
@@ -70,7 +73,13 @@ fn tabs_output(
             let tabs = (unit.tabs().iter().enumerate())
                 .map(|(index, tab)| {
                     let focused = focused.filter(|_| shown);
-                    tab_info(shell, (index, tab), Some(index) == unit.shown(), focused, cx)
+                    tab_info(
+                        shell,
+                        (index, tab),
+                        Some(index) == unit.shown(shell.win),
+                        focused,
+                        cx,
+                    )
                 })
                 .collect();
             WorktreeTabs {
@@ -105,8 +114,8 @@ fn tab_info(
 /// The person's own pages: the pinned, and every space's loose ones, the one shown in place of
 /// the worktree's tab selected, its pane `focused` having the keyboard.
 fn persons(shell: &Shell, focused: Option<u64>, cx: &App) -> PersonsTabs {
-    let workspace = &shell.workspace;
-    let shown = workspace.apart_shown_key();
+    let workspace = &shell.shared.read(cx).workspace;
+    let shown = workspace.apart_shown_key(shell.win);
     let listed = |(index, tab): (usize, &Tab)| {
         let selected = shown == Some(tab.first().id);
         tab_info(shell, (index, tab), selected, focused.filter(|_| selected), cx)
@@ -138,7 +147,12 @@ pub(crate) fn open(
     let shown = policy::shows(input.select, cx);
     let beside = input.place == Some(Place::Beside);
     let opened = try_update_shell(cx, |shell, window, cx| {
-        let at = select::worktree(caller, &shell.workspace, input.worktree.as_deref(), None)?;
+        let at = select::worktree(
+            caller,
+            &shell.shared.read(cx).workspace,
+            input.worktree.as_deref(),
+            None,
+        )?;
         open::open_on(shell, caller, at, &spec, (beside, shown), window, cx)
     })?;
     let caller = caller.clone();
@@ -146,7 +160,7 @@ pub(crate) fn open(
         try_update_shell(cx, |shell, window, cx| {
             open::agents_page_made(shell, pane, cx);
             open::open_agents_page(shell, Some(&caller), pane, window, cx);
-            output(&info::place(shell, pane)?)
+            output(&info::place(shell, pane, cx)?)
         })
     }))
 }
@@ -159,7 +173,7 @@ pub(crate) fn select(
 ) -> Result<Value, ControlError> {
     let target = input.target()?;
     try_update_shell(cx, |shell, window, cx| {
-        let workspace = &shell.workspace;
+        let workspace = &shell.shared.read(cx).workspace;
         let ((project, branch, tab), pane) = match target {
             TabTarget::Pane(pane) => (select::pane(workspace, pane)?, pane),
             TabTarget::Index { worktree, index } => {
@@ -178,26 +192,34 @@ pub(crate) fn select(
                 ((project, branch, tab), pane)
             }
         };
-        shell.workspace.select_tab(project, branch, tab);
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.select_tab(by, project, branch, tab);
+            cx.notify();
+        });
         shell.follow_selection(window, cx);
         cx.notify();
-        output(&info::place_at(shell, pane, (project, branch, tab)))
+        output(&info::place_at(shell, pane, (project, branch, tab), cx))
     })
 }
 
 /// Moves the tab holding a pane to an index of its strip, the last when past it, and shows it.
 pub(crate) fn move_to(input: &TabMoveInput, cx: &mut App) -> Result<Value, ControlError> {
     try_update_shell(cx, |shell, _, cx| {
-        let (project, branch, from) = select::pane(&shell.workspace, input.pane)?;
-        let Some(unit) = shell.workspace.unit_mut(project, branch) else {
-            return Err(ControlError::not_found("The pane's worktree went away."));
-        };
-        let to = usize::try_from(input.to)
-            .unwrap_or(usize::MAX)
-            .min(unit.tabs().len() - 1);
-        unit.move_tab(from, to);
-        cx.notify();
-        output(&info::place(shell, input.pane)?)
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let (project, branch, from) = select::pane(&shared.workspace, input.pane)?;
+            let Some(unit) = shared.workspace.unit_mut(project, branch) else {
+                return Err(ControlError::not_found("The pane's worktree went away."));
+            };
+            let to = usize::try_from(input.to)
+                .unwrap_or(usize::MAX)
+                .min(unit.tabs().len() - 1);
+            unit.move_tab(by, from, to);
+            cx.notify();
+            Ok(())
+        })?;
+        output(&info::place(shell, input.pane, cx)?)
     })
 }
 
@@ -210,15 +232,17 @@ fn to_ask(
     window: &Window,
     cx: &App,
 ) -> Result<(TabAt, ToAsk), ControlError> {
-    let at = select::pane(&shell.workspace, pane)?;
-    let tab = shell
-        .workspace
+    let at = select::pane(&shell.shared.read(cx).workspace, pane)?;
+    let tab = (shell.shared.read(cx).workspace)
         .tab(at)
         .ok_or_else(|| ControlError::not_found("The pane's tab went away."))?;
     let closing: Vec<&Pane> = (tab.panes().into_iter())
         .filter(|shown| whole_tab || shown.id == pane)
         .collect();
-    Ok((at, shell.to_ask(&closing, window, cx)))
+    Ok((
+        at,
+        (shell.shared.read(cx)).to_ask(shell.win, &closing, window, cx),
+    ))
 }
 
 /// Closes the tab holding a pane, keeping it to reopen, or with `whole_tab` false takes just
@@ -235,9 +259,9 @@ pub(crate) fn close(
             return Err(ControlError::chat_at_work(ask.chats()));
         }
         if whole_tab {
-            shell.close_tab_now(at, cx);
+            (shell.shared).update(cx, |shared, cx| shared.close_tab_now(at, cx));
         } else {
-            shell.close_pane_now(input.pane, cx);
+            (shell.shared).update(cx, |shared, cx| shared.close_pane_now(input.pane, cx));
         }
         output(&Closed { closed: true })
     })
@@ -254,7 +278,7 @@ pub(crate) fn close_question(
     try_update_shell(cx, |shell, window, cx| {
         let (at, ask) = to_ask(shell, input.pane, whole_tab, window, cx)?;
         let what = if whole_tab { "tab" } else { "pane" };
-        let title = (shell.workspace.tab(at))
+        let title = (shell.shared.read(cx).workspace.tab(at))
             .and_then(|tab| {
                 tab.panes()
                     .into_iter()
@@ -283,9 +307,9 @@ pub(crate) fn reopen(cx: &mut App) -> Result<Value, ControlError> {
         let at = shell
             .reopen_closed_checkout_tab(window, cx)
             .ok_or_else(|| ControlError::not_found("No closed tab is left to reopen."))?;
-        let pane = (shell.workspace.tab(at))
+        let pane = (shell.shared.read(cx).workspace.tab(at))
             .map(|tab| tab.first().id)
             .ok_or_else(|| ControlError::internal("The tab reopened went away."))?;
-        output(&info::place_at(shell, pane, at))
+        output(&info::place_at(shell, pane, at, cx))
     })
 }

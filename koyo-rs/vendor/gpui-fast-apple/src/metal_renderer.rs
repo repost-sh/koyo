@@ -574,6 +574,16 @@ impl MetalRenderer {
         self.layer.as_deref()
     }
 
+    /// Koyo: has every frame of the layer from its next drawable on readable, so a picture taken
+    /// of the window ([`set_surface_capture`]) is taken with the first frame that asks for one.
+    /// Otherwise a layer's frames are only told they'll be read by the first that can't be
+    /// ([`MetalRenderer::reads`]), and drawables are fetched ahead of the frames drawn into them.
+    pub fn read_frames(&self) {
+        if let Some(layer) = &self.layer {
+            layer.setFramebufferOnly(false);
+        }
+    }
+
     pub fn layer_ptr(&self) -> *mut CAMetalLayer {
         self.layer
             .as_ref()

@@ -6,15 +6,15 @@
 //! (`one_tab`).
 
 use gpui_kit::{
-    AppContext as _, Context, Div, Entity, Focusable as _, InteractiveElement as _, Window,
+    App, AppContext as _, Context, Div, Entity, Focusable as _, InteractiveElement as _, Window,
 };
 
-use super::Shell;
 use super::one_tab::Place;
+use super::{Shared, Shell, heard_where_held};
 use crate::browser::profiles::By;
 use crate::browser::{EditorEvent, EditorView};
 use crate::editor::{Show, ShowChanges, ShowEditor};
-use crate::model::{Content, Pane, PaneKind, Tab};
+use crate::model::{Content, Pane, PaneKind, Tab, Win};
 
 /// Whether the Editor the person asks for in `pane` opens beside it: a chat's or a terminal's
 /// pane, whose header has the Editor's buttons (`editor_buttons`).
@@ -41,9 +41,11 @@ impl Shell {
     /// Where the Editor the person asks for is: beside the chat or the terminal they're in,
     /// on the selected checkout's tab shown; with the person anywhere else, shown where it is,
     /// a new one in a tab of its own.
-    pub(crate) fn place_asked(&self) -> Place {
-        let workspace = &self.workspace;
-        let tab = workspace.tab_shown().filter(|_| workspace.checkout_shown());
+    pub(crate) fn place_asked(&self, cx: &App) -> Place {
+        let (workspace, by) = (&self.shared.read(cx).workspace, self.win);
+        let tab = workspace
+            .tab_shown(by)
+            .filter(|_| workspace.checkout_shown(by));
         let beside = tab.map(Tab::current).filter(|pane| opens_beside(pane));
         beside.map_or(Place::Shown, |pane| Place::Beside(pane.id))
     }
@@ -55,7 +57,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
-        self.edit_at(None, self.place_asked(), true, window, cx)
+        self.edit_at(None, self.place_asked(cx), true, window, cx)
     }
 
     /// Shows `show` in the selected checkout's Editor, where the person asks for it
@@ -68,7 +70,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
-        self.edit_at(Some(show), self.place_asked(), focus, window, cx)
+        self.edit_at(Some(show), self.place_asked(cx), focus, window, cx)
     }
 
     /// The Editor of the checkout `place` names, at `place`, with `show` shown in it if
@@ -95,42 +97,45 @@ impl Shell {
         Some(pane)
     }
 
-    /// The Editor's pane on the checkout `place` names: the one it has, shown where `place`
-    /// says; or a new one there. `None` with no checkout to open it on.
+    /// The Editor's pane on the checkout `place` names, in this window: the one it has, shown
+    /// where `place` says; or a new one there. `None` with no checkout to open it on.
     pub(crate) fn editor_pane_at(&mut self, place: Place, cx: &mut Context<Self>) -> Option<u64> {
-        let (project, branch) = match place {
-            Place::Shown | Place::Beside(_) => self.workspace.selected_checkout()?,
-            Place::After(after) => after?.0,
-        };
-        let unit = self.workspace.unit(project, branch)?;
-        let open = (unit.tabs().iter().enumerate()).find_map(|(tab, panes)| {
-            let pane = (panes.panes().into_iter()).find(|pane| pane.kind() == PaneKind::Editor)?;
-            Some(((project, branch, tab), pane.id))
-        });
-        let make = |_: &mut Self, _: &mut Context<Self>| Pane::of(Content::Editor(None));
-        self.one_pane(open, place, make, cx)
+        let by = self.win;
+        (self.shared).update(cx, |shared, cx| shared.editor_pane_at(by, place, cx))
     }
 
-    /// The view of the Editor pane `id`, made now if it has none yet: a pane out of sight has
-    /// none until something is shown in it.
+    /// The view of the Editor pane `id`, made now in this window if it has none yet: a pane out
+    /// of sight has none until something is shown in it. What it asks is heard by the window
+    /// holding its pane, wherever that goes (`routed.rs`).
     pub(crate) fn editor_view(
         &mut self,
         id: u64,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Entity<EditorView>> {
-        let ((project, branch, _), _) = self.workspace.find_pane(|pane| pane.id == id)?;
-        let folder = (self.workspace.unit(project, branch)?).worktree.path.clone();
-        let pane = self.workspace.pane_mut(id)?;
-        let Content::Editor(view) = &mut pane.content else {
-            return None;
+        let folder = {
+            let workspace = &self.shared.read(cx).workspace;
+            let ((project, branch, _), _) = workspace.find_pane(|pane| pane.id == id)?;
+            let unit = workspace.unit(project, branch)?;
+            match &unit.pane(id)?.content {
+                Content::Editor(Some(view)) => return Some(view.clone()),
+                Content::Editor(None) => unit.worktree.path.clone(),
+                _ => return None,
+            }
         };
-        if let Some(view) = view {
-            return Some(view.clone());
-        }
         let made = cx.new(|cx| EditorView::new(folder, window, cx));
-        *view = Some(made.clone());
-        cx.subscribe_in(&made, window, Self::editor_event).detach();
+        self.shared.update(cx, |shared, _| {
+            if let Some(pane) = shared.workspace.pane_mut(id)
+                && let Content::Editor(view) = &mut pane.content
+            {
+                *view = Some(made.clone());
+            }
+        });
+        let holding = |shared: &Shared, view: &Entity<EditorView>, _: &App| {
+            let located = shared.workspace.locate(|pane| pane.editor() == Some(view));
+            located.map(|located| located.spot)
+        };
+        heard_where_held(&self.shared, &made, holding, Self::editor_event, cx).detach();
         Some(made)
     }
 
@@ -146,22 +151,49 @@ impl Shell {
     ) {
         match event {
             EditorEvent::OpenPage(url) => {
-                let located = (self.workspace).locate(|pane| pane.editor() == Some(view));
+                let workspace = &self.shared.read(cx).workspace;
+                let located = workspace.locate(|pane| pane.editor() == Some(view));
                 let opened = located.and_then(|located| {
                     self.open_after(located, None, url.clone(), By::Person, window, cx)
                 });
-                if let Some(id) = opened.and_then(|opened| self.pane_showing(&opened)) {
+                if let Some(id) =
+                    opened.and_then(|opened| self.shared.read(cx).pane_showing(&opened))
+                {
                     self.show_tab_holding(id, cx);
                 }
             }
             EditorEvent::AsksToLeave => {
-                let asks = self.workspace.find_pane(|pane| pane.editor() == Some(view));
+                let workspace = &self.shared.read(cx).workspace;
+                let asks = workspace.find_pane(|pane| pane.editor() == Some(view));
                 if let Some((_, pane)) = asks {
                     window.activate_window();
                     self.show_tab_holding(pane, cx);
                 }
             }
         }
+    }
+}
+
+impl Shared {
+    /// The Editor's pane on the checkout `place` names, as window `by` asks for it: the one it
+    /// has, shown where `place` says; or a new one there. `None` with no checkout to open it on.
+    pub(crate) fn editor_pane_at(
+        &mut self,
+        by: Win,
+        place: Place,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
+        let (project, branch) = match place {
+            Place::Shown | Place::Beside(_) => self.workspace.selected_checkout(by)?,
+            Place::After(after) => after?.0,
+        };
+        let unit = self.workspace.unit(project, branch)?;
+        let open = (unit.tabs().iter().enumerate()).find_map(|(tab, panes)| {
+            let pane = (panes.panes().into_iter()).find(|pane| pane.kind() == PaneKind::Editor)?;
+            Some(((project, branch, tab), pane.id))
+        });
+        let make = |_: &mut Self, _: &mut Context<Self>| Pane::of(Content::Editor(None));
+        self.one_pane(by, open, place, make, cx)
     }
 }
 

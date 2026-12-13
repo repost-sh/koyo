@@ -5,6 +5,7 @@
 use gpui_kit::TestAppContext;
 
 use super::{act, sidebar_shell, unseen_chat};
+use crate::model::Win;
 use crate::shell::spaces::PreviousTab;
 use crate::test_support::{click, draw};
 
@@ -13,7 +14,9 @@ fn option_up_passes_over_a_folded_projects_tabs(cx: &mut TestAppContext) {
     let (window, shell, _) = sidebar_shell(&["sidebar-project-fold-keys"], cx);
     unseen_chat(&shell, cx);
     draw(window, cx);
-    let shown = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).workspace.shown_tab());
+    let shown = |cx: &TestAppContext| {
+        cx.read(|cx| (shell.read(cx).shared.read(cx).workspace).shown_tab(Win::Main))
+    };
     assert_eq!(shown(cx), Some((0, 0, 1)));
 
     click(window, "sidebar-project-0", cx);

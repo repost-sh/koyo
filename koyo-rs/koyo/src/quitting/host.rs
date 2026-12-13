@@ -24,7 +24,7 @@ impl AgentHost {
     /// whose chats have no stand-in host, as the person's chats aren't a test's.
     pub(super) fn find(cx: &App) -> Option<AgentHost> {
         let client = crate::control::main_shell(cx)
-            .and_then(|(_, shell)| shell.read(cx).chats().read(cx).client());
+            .and_then(|(_, shell)| shell.read(cx).shared.read(cx).chats().read(cx).client());
         if let Some(client) = client {
             return Some(AgentHost::Client(client));
         }

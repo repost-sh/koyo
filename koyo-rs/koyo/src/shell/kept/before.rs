@@ -54,6 +54,7 @@ pub(super) fn tabs_kept_before(window: &Path, may: Blocking<'_>) -> Vec<KeptChec
                     })
                 })
                 .collect(),
+            held: Vec::new(),
         })
         .collect()
 }

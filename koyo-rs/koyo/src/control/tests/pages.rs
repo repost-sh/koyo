@@ -64,19 +64,28 @@ fn a_tab_the_person_asked_to_go_to_is_shown_and_a_link_opened_beside_is_not(cx: 
     select(&rig.shell, &root, cx);
     let agent = terminal("term_1");
     let opening = json!({ "kind": "browser", "url": "https://example.com/", "select": true });
-    let page = call(&agent, "tab_open", opening, cx).unwrap()["pane"].as_u64().unwrap();
-    let view = read_shell(&rig, cx, |shell, _| shell.workspace.pane(page)?.view().cloned()).expect("the page");
+    let page = call(&agent, "tab_open", opening, cx).unwrap()["pane"]
+        .as_u64()
+        .unwrap();
+    let view = read_shell(&rig, cx, |shell, cx| {
+        shell.shared.read(cx).workspace.pane(page)?.view().cloned()
+    })
+    .expect("the page");
     let shown = |cx: &mut TestAppContext| {
         draw(rig.window, cx);
         call(&agent, "app_status", json!({}), cx).unwrap()["selected"]["pane"].clone()
     };
     assert_eq!(shown(cx), json!(page));
 
-    view.update(cx, |_, cx| cx.emit(BrowserEvent::OpenTab("https://b.example/".into())));
+    view.update(cx, |_, cx| {
+        cx.emit(BrowserEvent::OpenTab("https://b.example/".into()));
+    });
     cx.run_until_parked();
     assert_eq!(shown(cx), json!(page), "a link's tab opens behind");
 
-    view.update(cx, |_, cx| cx.emit(BrowserEvent::GoToTab("chrome://extensions/".into())));
+    view.update(cx, |_, cx| {
+        cx.emit(BrowserEvent::GoToTab("chrome://extensions/".into()));
+    });
     cx.run_until_parked();
     let now = shown(cx);
     assert_ne!(now, json!(page), "the tab asked for is shown");

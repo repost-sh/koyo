@@ -91,7 +91,7 @@ impl Page {
     /// Refused once the worktree's page the call began on is the person's: pinned, or among a
     /// space's loose pages, meanwhile; or, one they opened, as agents' pages were kept apart.
     fn still_a_worktrees(&self, cx: &App) -> Result<(), ControlError> {
-        let workspace = main_shell(cx).map(|(_, shell)| &shell.read(cx).workspace);
+        let workspace = main_shell(cx).map(|(_, shell)| &shell.read(cx).shared.read(cx).workspace);
         let spot = workspace.and_then(|workspace| workspace.spot_of(self.pane));
         let opened_by_person = || {
             let pane = workspace.and_then(|workspace| workspace.pane(self.pane));

@@ -8,15 +8,14 @@ use koyo_term_control::{Handle, RequestBody, SendRequest, Status, terminal};
 
 use super::open::Naming;
 use super::shell_name;
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 
 impl Shell {
     /// Opens a shell in the selected checkout, in a new tab named after `line`, and types `line`
     /// into it once it's at its prompt.
     pub(crate) fn run_in_new_terminal(&mut self, line: String, cx: &mut Context<Self>) {
-        let Some(worktree) = self
-            .workspace
-            .branch()
+        let Some(worktree) = (self.shared.read(cx).workspace)
+            .branch(self.win)
             .map(|unit| unit.worktree.path.clone())
         else {
             return;
@@ -25,7 +24,9 @@ impl Shell {
         self.open_terminal(worktree, name, Vec::new(), Some(line), true, cx)
             .detach();
     }
+}
 
+impl Shared {
     /// What waits to be typed goes into each terminal the daemon now says is idle: at its prompt,
     /// as a shell's marks tell, or quiet, the most a shell without them says. Asking for input is
     /// a bell or a notice, not a prompt. Called as a terminal opens and as its status changes.
@@ -119,34 +120,36 @@ mod tests {
         let root = repo("typing-waits", &[("README.md", "hi\n")]);
         let (_, shell) = shell_with(&[&root], cx);
         shell.update(cx, |shell, cx| {
-            let handle = Handle::generate();
-            let id = shell.terminals.add(Source::Existing {
-                handle: handle.clone(),
-                name: "zsh".into(),
+            shell.shared.update(cx, |shared, cx| {
+                let handle = Handle::generate();
+                let id = shared.terminals.add(Source::Existing {
+                    handle: handle.clone(),
+                    name: "zsh".into(),
+                });
+                shared.terminals.typing.insert(id, "echo hi".into());
+                shared
+                    .terminals
+                    .states
+                    .upsert(&record(&handle, Status::Running));
+                shared.type_waiting(cx);
+                assert!(
+                    shared.terminals.typing.contains_key(&id),
+                    "still starting up"
+                );
+                let now = |status, reason| status_event(&handle.0, status, reason);
+                shared
+                    .terminals
+                    .states
+                    .apply(&now(Status::NeedsInput, "bell"));
+                shared.type_waiting(cx);
+                assert!(
+                    shared.terminals.typing.contains_key(&id),
+                    "a bell isn't a prompt"
+                );
+                shared.terminals.states.apply(&now(Status::Idle, "prompt"));
+                shared.type_waiting(cx);
+                assert!(shared.terminals.typing.is_empty(), "typed at the prompt");
             });
-            shell.terminals.typing.insert(id, "echo hi".into());
-            shell
-                .terminals
-                .states
-                .upsert(&record(&handle, Status::Running));
-            shell.type_waiting(cx);
-            assert!(
-                shell.terminals.typing.contains_key(&id),
-                "still starting up"
-            );
-            let now = |status, reason| status_event(&handle.0, status, reason);
-            shell
-                .terminals
-                .states
-                .apply(&now(Status::NeedsInput, "bell"));
-            shell.type_waiting(cx);
-            assert!(
-                shell.terminals.typing.contains_key(&id),
-                "a bell isn't a prompt"
-            );
-            shell.terminals.states.apply(&now(Status::Idle, "prompt"));
-            shell.type_waiting(cx);
-            assert!(shell.terminals.typing.is_empty(), "typed at the prompt");
         });
     }
 }

@@ -5,7 +5,8 @@ use gpui_kit::{
 
 use crate::browser::{BrowserView, DOCK_MIN, Dock};
 use crate::editor::Place;
-use crate::model::{Edge, Pane, NewPane, PaneKind, SplitAxis, Tab};
+use crate::model::Win;
+use crate::model::{Edge, NewPane, Pane, PaneKind, SplitAxis, Tab};
 use crate::settings;
 use crate::shell::Shell;
 use crate::test_support::{
@@ -19,9 +20,11 @@ fn selector(name: String) -> &'static str {
 
 /// The shown tab's panes' ids, and whether they're split side by side.
 fn shown(shell: &Entity<Shell>, cx: &mut TestAppContext) -> (Vec<u64>, Option<SplitAxis>) {
-    shell.read_with(cx, |shell, _| {
-        let unit = shell.workspace.branch().expect("a checkout is selected");
-        let tab = unit.shown_tab().unwrap();
+    shell.read_with(cx, |shell, cx| {
+        let unit = (shell.shared.read(cx).workspace)
+            .branch(shell.win)
+            .expect("a checkout is selected");
+        let tab = unit.shown_tab(Win::Main).unwrap();
         let axis = match tab {
             Tab::Split(split) => Some(split.axis),
             Tab::Single(_) => None,
@@ -38,15 +41,23 @@ fn a_tab_dragged_onto_a_side_of_the_shown_one_splits_with_it_and_leaves_again(
     let (window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
     shell.update(cx, |shell, cx| {
-        shell.workspace.new_tab(NewPane::Chat);
-        shell.workspace.new_tab(NewPane::Terminal);
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.new_tab(by, NewPane::Chat);
+            shared.workspace.new_tab(by, NewPane::Terminal);
+            cx.notify();
+        });
     });
     draw(window, cx);
     let (panes, _) = shown(&shell, cx);
     let target = panes[0];
-    let dragged = shell.read_with(cx, |shell, _| {
-        shell.workspace.branch().unwrap().tabs()[0].panes()[0].id
+    let dragged = shell.read_with(cx, |shell, cx| {
+        (shell.shared.read(cx).workspace)
+            .branch(shell.win)
+            .unwrap()
+            .tabs()[0]
+            .panes()[0]
+            .id
     });
     let mut vcx = VisualTestContext::from_window(window, cx);
     let none = Modifiers::default();
@@ -71,9 +82,13 @@ fn a_tab_dragged_onto_a_side_of_the_shown_one_splits_with_it_and_leaves_again(
         shown(&shell, cx),
         (vec![target, dragged], Some(SplitAxis::Row))
     );
-    shell.read_with(cx, |shell, _| {
+    shell.read_with(cx, |shell, cx| {
         assert_eq!(
-            shell.workspace.branch().unwrap().tabs().len(),
+            (shell.shared.read(cx).workspace)
+                .branch(shell.win)
+                .unwrap()
+                .tabs()
+                .len(),
             1,
             "it left the strip"
         );
@@ -86,16 +101,23 @@ fn a_tab_dragged_onto_a_side_of_the_shown_one_splits_with_it_and_leaves_again(
     vcx.simulate_click(own.center(), none);
     draw(window, cx);
     assert_eq!(shown(&shell, cx), (vec![dragged], None));
-    shell.read_with(cx, |shell, _| {
-        assert_eq!(shell.workspace.branch().unwrap().tabs().len(), 2);
+    shell.read_with(cx, |shell, cx| {
+        assert_eq!(
+            (shell.shared.read(cx).workspace)
+                .branch(shell.win)
+                .unwrap()
+                .tabs()
+                .len(),
+            2
+        );
     });
 }
 
 /// The page of the shown tab, a browser one.
 fn page(shell: &Entity<Shell>, cx: &mut TestAppContext) -> Entity<BrowserView> {
-    shell.read_with(cx, |shell, _| {
-        let unit = shell.workspace.branch().unwrap();
-        let tab = unit.shown_tab().unwrap();
+    shell.read_with(cx, |shell, cx| {
+        let unit = shell.shared.read(cx).workspace.branch(shell.win).unwrap();
+        let tab = unit.shown_tab(Win::Main).unwrap();
         let pane = tab.panes()[0];
         pane.view().cloned().expect("a browser pane")
     })
@@ -142,9 +164,11 @@ fn devtools_dock_at_every_side_detach_into_a_split_and_close_with_their_page(
     let tools = page
         .read_with(cx, |page, _| page.devtools().cloned())
         .unwrap();
-    shell.read_with(cx, |shell, _| {
-        let unit = shell.workspace.branch().unwrap();
-        let second = unit.shown_tab().unwrap().panes()[1].view().cloned();
+    shell.read_with(cx, |shell, cx| {
+        let unit = shell.shared.read(cx).workspace.branch(shell.win).unwrap();
+        let second = unit.shown_tab(Win::Main).unwrap().panes()[1]
+            .view()
+            .cloned();
         assert_eq!(second.as_ref(), Some(&tools), "right of the page");
     });
 
@@ -168,14 +192,23 @@ fn devtools_dock_at_every_side_detach_into_a_split_and_close_with_their_page(
     assert_eq!(shown(&shell, cx).0.len(), 2, "they open detached");
     (cx.update_window(window, |_, window, cx| {
         shell.update(cx, |shell, cx| {
-            let at = (shell.workspace.active_project().unwrap(), 0, 0);
+            let at = (
+                (shell.shared.read(cx).workspace)
+                    .active_project(shell.win)
+                    .unwrap(),
+                0,
+                0,
+            );
             shell.close_tab_at(at, window, cx);
         });
     }))
     .unwrap();
     draw(window, cx);
-    shell.read_with(cx, |shell, _| {
-        let tabs = shell.workspace.branch().unwrap().tabs();
+    shell.read_with(cx, |shell, cx| {
+        let tabs = (shell.shared.read(cx).workspace)
+            .branch(shell.win)
+            .unwrap()
+            .tabs();
         let panes: Vec<PaneKind> = tabs.iter().flat_map(Tab::panes).map(Pane::kind).collect();
         assert_eq!(panes, [PaneKind::Launcher], "page and DevTools are gone");
     });
@@ -251,22 +284,28 @@ fn the_divider_of_a_split_shares_its_room_as_dragged(cx: &mut TestAppContext) {
     let (window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
     let target = shell.update(cx, |shell, cx| {
-        shell.workspace.new_tab(NewPane::Chat);
-        shell.workspace.new_tab(NewPane::Terminal);
-        let unit = shell.workspace.branch_mut().unwrap();
-        let target = unit.tabs()[1].panes()[0].id;
-        assert!(unit.drop_tab(0, target, Edge::Bottom));
-        cx.notify();
-        target
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.new_tab(by, NewPane::Chat);
+            shared.workspace.new_tab(by, NewPane::Terminal);
+            let unit = shared.workspace.branch_mut(by).unwrap();
+            let target = unit.tabs()[1].panes()[0].id;
+            assert!(unit.drop_tab(by, 0, target, Edge::Bottom));
+            cx.notify();
+            target
+        })
     });
     draw(window, cx);
     let from = center_of(window, "split-[]", cx);
     drag(window, from, from + point(px(0.), px(60.)), cx);
-    shell.update(cx, |shell, _| {
-        let unit = shell.workspace.branch_mut().unwrap();
-        let split = unit.tabs_mut()[0].split_at_mut(&[]).expect("still split");
-        assert!(split.ratio > 0.55, "the top grew to {}", split.ratio);
-        assert!(unit.tabs()[0].has_pane(target));
+    shell.update(cx, |shell, cx| {
+        let by = shell.win;
+        shell.shared.update(cx, |shared, _| {
+            let unit = shared.workspace.branch_mut(by).unwrap();
+            let split = unit.tabs_mut()[0].split_at_mut(&[]).expect("still split");
+            assert!(split.ratio > 0.55, "the top grew to {}", split.ratio);
+            assert!(unit.tabs()[0].has_pane(target));
+        });
     });
 }
 
@@ -312,10 +351,13 @@ fn picked_up_either_side(name: &str, edge: Edge, page: bool, cx: &mut TestAppCon
         open("two.png", cx);
     }
     shell.update(cx, |shell, cx| {
-        let unit = shell.workspace.branch_mut().unwrap();
-        let target = unit.tabs()[1].panes()[0].id;
-        assert!(unit.drop_tab(0, target, edge));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let unit = shared.workspace.branch_mut(by).unwrap();
+            let target = unit.tabs()[1].panes()[0].id;
+            assert!(unit.drop_tab(Win::Main, 0, target, edge));
+            cx.notify();
+        });
     });
     draw(window, cx);
     let row = edge == Edge::Right;
@@ -325,9 +367,11 @@ fn picked_up_either_side(name: &str, edge: Edge, page: bool, cx: &mut TestAppCon
         (CursorStyle::ResizeRow, point(px(0.), px(1.)))
     };
     let ratio = |cx: &mut TestAppContext| {
-        shell.read_with(cx, |shell, _| match shell.workspace.tab_shown() {
-            Some(Tab::Split(split)) => split.ratio,
-            _ => panic!("the panes are split"),
+        shell.read_with(cx, |shell, cx| {
+            match shell.shared.read(cx).workspace.tab_shown(shell.win) {
+                Some(Tab::Split(split)) => split.ratio,
+                _ => panic!("the panes are split"),
+            }
         })
     };
     let near = theme::GUTTER / 2. - 1.;

@@ -40,8 +40,8 @@ pub use self::pane::Panes;
 #[cfg(test)]
 pub use self::view::Launcher;
 use crate::browser::BrowserView;
-use crate::model::{Front, NewPane, PaneKind};
-use crate::shell::Shell;
+use crate::model::{Front, NewPane, PaneKind, Win};
+use crate::shell::{Shared, Shell};
 
 actions!(
     launcher,
@@ -193,7 +193,7 @@ impl Opens {
     }
 }
 
-/// What ⌘L, or a click on the sidebar's address bar, acts on (`Shell::address_target`).
+/// What ⌘L, or a click on the sidebar's address bar, acts on (`Shared::address_target`).
 pub(crate) enum AddressTarget {
     /// The launcher pane the person is in, by its id: its field, where an address is typed.
     Launcher(u64),
@@ -221,33 +221,13 @@ impl Shell {
     /// already, gives its field the keyboard; in no branch, as with a pinned or an unpinned page
     /// shown or no branch selected, the launcher over the window, for an unpinned page only.
     pub fn open_launcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.opens_loose() {
+        if self.shared.read(cx).opens_loose(self.win) {
             self.open_launcher_on((Opens::Tab, None), window, cx);
-        } else if let Some(pane) = self.launcher_entered() {
+        } else if let Some(pane) = self.shared.read(cx).launcher_entered(self.win) {
             self.enter_launcher((pane, crate::keyboard::Intent::NewTab), window, cx);
         } else {
             self.new_tab(NewPane::Launcher, cx);
         }
-    }
-
-    /// What ⌘L, or a click on the sidebar's address bar, acts on, Settings not shown: the
-    /// launcher pane the person is in, whose field takes an address; the page shown, whose
-    /// address it changes (`Shell::shown_page`); or, with no tab shown at all, a new page, as a
-    /// browser's address bar always takes an address. With a tab shown that has no page, a
-    /// chat's, a terminal's, the Editor's or a picture's, there's no address to change, and it
-    /// acts on nothing.
-    pub(crate) fn address_target(&self) -> Option<AddressTarget> {
-        if matches!(self.workspace.front(), Some(Front::Settings(_))) {
-            return None;
-        }
-        if self.workspace.tab_shown().is_none() {
-            return Some(AddressTarget::NewPage);
-        }
-        if let Some(pane) = self.launcher_entered() {
-            return Some(AddressTarget::Launcher(pane));
-        }
-        let view = self.shown_page()?;
-        Some(AddressTarget::Page { pane: self.pane_showing(&view)?, view })
     }
 
     /// ⌘L, or a click on the sidebar's address bar, on what it acts on (`address_target`). On
@@ -258,7 +238,7 @@ impl Shell {
     /// address ready to type in. On nothing, nothing opens: the key goes on to whatever has the
     /// keyboard, as one the window doesn't take.
     pub fn open_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.address_target() {
+        match self.shared.read(cx).address_target(self.win) {
             None => cx.propagate(),
             Some(AddressTarget::Launcher(pane)) => {
                 self.enter_launcher((pane, crate::keyboard::Intent::Address), window, cx);
@@ -291,7 +271,32 @@ impl Shell {
     ) {
         let here = here::Here::of(self, asked, cx);
         if view::open(cx.entity().downgrade(), here, page, window, cx) == Kind::Chat {
-            self.reach_chats(cx);
+            self.shared.update(cx, |shared, cx| shared.reach_chats(cx));
         }
+    }
+}
+
+impl Shared {
+    /// What ⌘L, or a click on the sidebar's address bar, acts on, Settings not shown: the
+    /// launcher pane the person is in, whose field takes an address; the page shown, whose
+    /// address it changes (`Shared::shown_page`); or, with no tab shown at all, a new page, as a
+    /// browser's address bar always takes an address. With a tab shown that has no page, a
+    /// chat's, a terminal's, the Editor's or a picture's, there's no address to change, and it
+    /// acts on nothing.
+    pub(crate) fn address_target(&self, by: Win) -> Option<AddressTarget> {
+        if matches!(self.workspace.front(by), Some(Front::Settings(_))) {
+            return None;
+        }
+        if self.workspace.tab_shown(by).is_none() {
+            return Some(AddressTarget::NewPage);
+        }
+        if let Some(pane) = self.launcher_entered(by) {
+            return Some(AddressTarget::Launcher(pane));
+        }
+        let view = self.shown_page(by)?;
+        Some(AddressTarget::Page {
+            pane: self.pane_showing(&view)?,
+            view,
+        })
     }
 }

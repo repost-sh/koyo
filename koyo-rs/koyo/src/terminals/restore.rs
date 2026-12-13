@@ -17,7 +17,7 @@ use koyo_term_control::{
 };
 
 use super::{Terminals, open_request};
-use crate::shell::Shell;
+use crate::shell::Shared;
 
 impl Terminals {
     /// The terminal tab `id` shows as the window keeps it for the next one: its handle and its
@@ -51,7 +51,7 @@ impl Terminals {
     }
 }
 
-impl Shell {
+impl Shared {
     /// Brings back as tabs the terminals the daemon keeps for checkouts listed for the first
     /// time, and runs again the person's shells a daemon restart ended.
     pub fn restore_terminals(&mut self, cx: &mut Context<Self>) {

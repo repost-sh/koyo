@@ -14,6 +14,7 @@ use super::{
 use crate::control::topics::BATCH;
 use crate::control::{ActivityKind, Decision, Request, handle};
 use crate::model::PaneKind;
+use crate::model::Win;
 use crate::test_support::{repo, select};
 
 #[gpui_kit::test]
@@ -99,13 +100,15 @@ fn a_destructive_call_goes_ahead_once_the_person_confirms(cx: &mut TestAppContex
     );
     cx.simulate_prompt_answer("Close");
     cx.run_until_parked();
-    assert_eq!(
-        taken(&closing).unwrap().unwrap(),
-        json!({ "closed": true })
-    );
-    let kinds = read_shell(&rig, cx, |shell, _| {
-        let tabs = shell.workspace.branch().unwrap().tabs();
-        tabs.iter().map(|tab| tab.first().kind()).collect::<Vec<_>>()
+    assert_eq!(taken(&closing).unwrap().unwrap(), json!({ "closed": true }));
+    let kinds = read_shell(&rig, cx, |shell, cx| {
+        let tabs = (shell.shared.read(cx).workspace)
+            .branch(shell.win)
+            .unwrap()
+            .tabs();
+        tabs.iter()
+            .map(|tab| tab.first().kind())
+            .collect::<Vec<_>>()
     });
     assert_eq!(kinds, [PaneKind::Launcher], "the tab closed, its launcher pane in its place");
     let confirmed = activity(cx).into_iter().any(|entry| {
@@ -138,9 +141,8 @@ fn a_destructive_call_the_person_cancels_is_declined_and_keeps_no_receipt(cx: &m
         ErrorCode::UserDeclined
     );
     assert_eq!(
-        read_shell(&rig, cx, |shell, _| shell
-            .workspace
-            .branch()
+        read_shell(&rig, cx, |shell, cx| (shell.shared.read(cx).workspace)
+            .branch(Win::Main)
             .unwrap()
             .tabs()
             .len()),
@@ -182,9 +184,8 @@ fn a_repeat_with_the_same_request_id_answers_the_first_result(cx: &mut TestAppCo
         "the repeat answers the first result"
     );
     assert_eq!(
-        read_shell(&rig, cx, |shell, _| shell
-            .workspace
-            .branch()
+        read_shell(&rig, cx, |shell, cx| (shell.shared.read(cx).workspace)
+            .branch(Win::Main)
             .unwrap()
             .tabs()
             .len()),

@@ -10,8 +10,9 @@ use koyo_term::{Source, TerminalView};
 use koyo_term_control::{Handle, OpenRequest, RequestBody, ResponseBody, Selector, terminal};
 
 use super::{Terminals, free_name, open_request, shell_name};
+use crate::model::Win;
 use crate::settings::ProjectScript;
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 
 /// What a new terminal is called.
 pub(crate) enum Naming {
@@ -50,9 +51,8 @@ impl Shell {
     /// Opens a shell in the selected checkout, in a new tab, named after the shell and the
     /// next free number.
     pub fn new_terminal(&mut self, cx: &mut Context<Self>) {
-        let Some(worktree) = self
-            .workspace
-            .branch()
+        let Some(worktree) = (self.shared.read(cx).workspace)
+            .branch(self.win)
             .map(|unit| unit.worktree.path.clone())
         else {
             return;
@@ -89,10 +89,14 @@ impl Shell {
         shown: bool,
         cx: &mut Context<Self>,
     ) -> Task<Option<u64>> {
-        let Some(client) = self.terminals.client() else {
+        let client = self.shared.update(cx, |shared, cx| {
+            let client = shared.terminals.client()?;
+            shared.watch_terminals(cx);
+            Some(client)
+        });
+        let Some(client) = client else {
             return Task::ready(None);
         };
-        self.watch_terminals(cx);
         cx.spawn(async move |this, cx| {
             let listed = match &name {
                 Naming::Exactly(_) => None,
@@ -124,30 +128,31 @@ impl Shell {
                 }
             };
             this.update(cx, |this, cx| {
-                let name = match name {
-                    Naming::Exactly(name) => name,
-                    Naming::After(base) => {
-                        let mut taken = taken;
-                        taken.extend(
-                            this.terminals
-                                .views
-                                .values()
-                                .map(|made| made.view.read(cx).name().to_owned()),
-                        );
-                        free_name(&base, &taken)
+                let pane = this.shared.update(cx, |shared, cx| {
+                    let name = match name {
+                        Naming::Exactly(name) => name,
+                        Naming::After(base) => {
+                            let mut taken = taken;
+                            taken.extend(
+                                (shared.terminals.views.values())
+                                    .map(|made| made.view.read(cx).name().to_owned()),
+                            );
+                            free_name(&base, &taken)
+                        }
+                    };
+                    let request = OpenRequest {
+                        command,
+                        ..open_request(&worktree, name.clone())
+                    };
+                    let id = shared.terminals.add(Source::Open(Box::new(request)));
+                    if let Some(typed) = typed {
+                        shared.terminals.typing.insert(id, typed);
                     }
-                };
-                let request = OpenRequest {
-                    command,
-                    ..open_request(&worktree, name.clone())
-                };
-                let id = this.terminals.add(Source::Open(Box::new(request)));
-                if let Some(typed) = typed {
-                    this.terminals.typing.insert(id, typed);
-                }
-                let pane = this
-                    .workspace
-                    .add_terminal_tab(&worktree, id, name.into(), shown);
+                    let pane =
+                        (shared.workspace).add_terminal_tab(&worktree, id, name.into(), shown);
+                    cx.notify();
+                    pane
+                });
                 if shown && pane.is_some() {
                     this.keys_to_shown_tab(cx);
                 }
@@ -158,17 +163,22 @@ impl Shell {
             .flatten()
         })
     }
+}
 
+impl Shared {
     /// Shows terminal `handle`: the tab showing it already, or a new tab on its checkout.
     /// The pane showing it; `None` when the daemon hasn't said it runs such a terminal.
     pub(crate) fn reveal_terminal(
         &mut self,
+        by: Win,
         handle: &Handle,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
         if let Some(id) = self.terminals.tab_of(handle) {
-            let (at, pane) = self.workspace.find_pane(|pane| pane.terminal() == Some(id))?;
-            self.workspace.select_tab(at.0, at.1, at.2);
+            let (at, pane) = self
+                .workspace
+                .find_pane(|pane| pane.terminal() == Some(id))?;
+            self.workspace.select_tab(by, at.0, at.1, at.2);
             cx.notify();
             return Some(pane);
         }

@@ -67,7 +67,8 @@ fn shell_window(cx: &mut VisualTestAppContext) -> Result<(AnyWindowHandle, Entit
     let window = cx
         .open_offscreen_window(size(px(1600.), px(1000.)), |window, cx| {
             let kept = crate::shell::KeptWindow::default();
-            let shell = cx.new(|cx| Shell::new(window, kept, cx));
+            let shared = cx.new(|cx| crate::shell::Shared::new(kept, cx));
+            let shell = cx.new(|cx| Shell::new(window, shared, crate::model::Win::Main, cx));
             made = Some(shell.clone());
             cx.new(|cx| Root::new(shell, window, cx))
         })
@@ -166,13 +167,16 @@ impl Drawn {
             .collect();
         let selected = drawn.cx.update(|cx| {
             shell.update(cx, |shell, cx| {
-                let project = shell.workspace.add_project(root.clone());
-                for (root, worktrees) in read {
-                    shell.workspace.add_project(root.clone());
-                    shell.show_worktrees(&root, worktrees, cx);
-                }
-                shell.save_projects(cx);
-                shell.workspace.select_worktree(project, &root)
+                let by = shell.win;
+                shell.shared.update(cx, |shared, cx| {
+                    let project = shared.workspace.add_project(root.clone());
+                    for (root, worktrees) in read {
+                        shared.workspace.add_project(root.clone());
+                        shared.show_worktrees(&root, worktrees, cx);
+                    }
+                    shared.save_projects(cx);
+                    shared.workspace.select_worktree(by, project, &root)
+                })
             })
         });
         if !selected {
@@ -258,7 +262,8 @@ impl Drawn {
     ) -> Result<()> {
         self.draw()?;
         let project = self.cx.read(|cx| {
-            let checkout = self.shell.read(cx).checkouts.selected();
+            let shell = self.shell.read(cx);
+            let checkout = shell.shared.read(cx).checkouts.selected(shell.win);
             checkout.and_then(|checkout| checkout.read(cx).project().cloned())
         });
         let updates = project
@@ -331,7 +336,9 @@ impl Drawn {
             return Err("set KOYO_AGENT_PROVIDER=fake, so the chat doesn't go to Claude".into());
         }
         let shell = self.shell.clone();
-        let chats = self.cx.read(|cx| shell.read(cx).chats().clone());
+        let chats = self
+            .cx
+            .read(|cx| shell.read(cx).shared.read(cx).chats().clone());
         let made = self.cx.update(|cx| {
             chats.update(cx, |chats, cx| {
                 let mut params = Settings::default().to_create(root);
@@ -349,7 +356,9 @@ impl Drawn {
         self.send(&id, prompt)?;
         self.cx.update(|cx| {
             shell.update(cx, |shell, cx| {
-                shell.add_chat(root, id.clone(), &provider, true, cx);
+                shell.shared.update(cx, |shared, cx| {
+                    shared.add_chat(root, id.clone(), &provider, true, cx)
+                });
             });
         });
         Ok(id)
@@ -357,7 +366,9 @@ impl Drawn {
 
     /// Says `prompt` in chat `id`, once the host took it.
     pub fn send(&mut self, id: &ThreadId, prompt: Prompt) -> Result<()> {
-        let chats = self.cx.read(|cx| self.shell.read(cx).chats().clone());
+        let chats = self
+            .cx
+            .read(|cx| self.shell.read(cx).shared.read(cx).chats().clone());
         let sent = self
             .cx
             .read(|cx| chats.read(cx).send(id, prompt, Delivery::Auto));

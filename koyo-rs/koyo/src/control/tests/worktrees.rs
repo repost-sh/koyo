@@ -40,8 +40,8 @@ fn a_worktree_is_made_listed_and_selected(cx: &mut TestAppContext) {
         rig.worktrees.join(root.file_name().unwrap()).join("feat-x")
     );
     assert!(path.join("README.md").exists());
-    read_shell(&rig, cx, |shell, _| {
-        let unit = shell.workspace.branch().unwrap();
+    read_shell(&rig, cx, |shell, cx| {
+        let unit = shell.shared.read(cx).workspace.branch(shell.win).unwrap();
         assert_eq!(unit.worktree.path, path, "the new worktree is selected");
         assert_eq!(unit.tabs().len(), 1, "with a chat open on it");
         assert_eq!(unit.tabs()[0].first().kind(), PaneKind::Chat);
@@ -76,8 +76,13 @@ fn a_worktree_is_made_listed_and_selected(cx: &mut TestAppContext) {
     )
     .unwrap();
     assert!(path_of(&quiet["worktree"]["path"]).exists());
-    let selected = read_shell(&rig, cx, |shell, _| {
-        shell.workspace.branch().unwrap().worktree.path.clone()
+    let selected = read_shell(&rig, cx, |shell, cx| {
+        (shell.shared.read(cx).workspace)
+            .branch(shell.win)
+            .unwrap()
+            .worktree
+            .path
+            .clone()
     });
     assert_eq!(selected, path);
     let refused = call(

@@ -11,6 +11,7 @@ mod host;
 mod icon;
 pub mod menus;
 pub mod notifications;
+pub mod screen;
 pub mod slider;
 pub(crate) mod surface;
 pub mod switch;

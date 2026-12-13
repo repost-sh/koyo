@@ -66,7 +66,9 @@ fn quitting_after_the_window_opened_again_waits_once_on_a_stuck_write(cx: &mut T
         .unwrap();
     cx.run_until_parked();
     let (window, shell) = shell_window(cx);
-    shell.update(cx, |shell, _| shell.workspace.add_project(root.clone()));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, _| shared.workspace.add_project(root.clone()))
+    });
     launch(&shell, &path, &[&root], cx);
     select(&shell, &root, cx);
     open_page(window, &shell, Some("https://example.com/"), cx);

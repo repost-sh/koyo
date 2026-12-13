@@ -8,7 +8,7 @@ use koyo_term_control::Handle;
 
 use super::Terminals;
 use crate::model::Workspace;
-use crate::shell::Shell;
+use crate::shell::Shared;
 
 /// What `Terminals::retain` let go of.
 pub(super) struct LetGo {
@@ -49,7 +49,7 @@ impl Terminals {
     }
 }
 
-impl Shell {
+impl Shared {
     pub(super) fn close_terminal_tab(&mut self, id: u64, cx: &mut Context<Self>) {
         self.workspace.close_terminal_pane(id);
         self.let_go_of_terminals_gone(cx);

@@ -164,7 +164,7 @@ pub(super) fn draw() -> Result<Vec<String>> {
     };
     drawn.cx.update(|cx| {
         settings::update(cx, |s| s.gemini_enabled = true);
-        let chats = shell.read(cx).chats().clone();
+        let chats = shell.read(cx).shared.read(cx).chats().clone();
         let providers = chats.read(cx).providers_entity().clone();
         providers.update(cx, |list, cx| {
             *list = vec![
@@ -175,10 +175,13 @@ pub(super) fn draw() -> Result<Vec<String>> {
             cx.notify();
         });
         shell.update(cx, |shell, cx| {
-            for provider in [CLAUDE, GEMINI, ANTIGRAVITY] {
-                shell.workspace.push_tab(Tab::Single(Pane::new_chat(provider)));
-            }
-            cx.notify();
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                for provider in [CLAUDE, GEMINI, ANTIGRAVITY] {
+                    (shared.workspace).push_tab(by, Tab::Single(Pane::new_chat(provider)));
+                }
+                cx.notify();
+            });
         });
     });
     let mut saved = Vec::new();
@@ -190,7 +193,9 @@ pub(super) fn draw() -> Result<Vec<String>> {
     drawn.cx.update(|cx| {
         cx.dispatch_action(&UseLightTheme);
         shell.update(cx, |shell, cx| {
-            shell.open_settings_page(Some(SettingsPage::Accounts), cx);
+            shell.shared.update(cx, |shared, cx| {
+                shared.open_settings_page(shell.win, Some(SettingsPage::Accounts), cx);
+            });
         });
     });
     saved.push(drawn.save("settings-accounts.png")?);

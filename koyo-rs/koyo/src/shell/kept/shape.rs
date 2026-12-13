@@ -17,7 +17,7 @@ use crate::browser::profiles::By;
 use crate::cli_chat;
 use crate::model::{ChatPane, Content, Pane, Split, SplitAxis, Tab};
 use crate::providers;
-use crate::shell::Shell;
+use crate::shell::Shared;
 
 /// What a pane showed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,7 +102,7 @@ pub enum KeptTree {
     Pane(KeptPane),
 }
 
-impl Shell {
+impl Shared {
     /// `tab` as it's kept: a split one of whose sides isn't kept is its other side.
     pub(super) fn kept_tree(&self, tab: &Tab, cx: &App) -> Option<KeptTree> {
         match tab {

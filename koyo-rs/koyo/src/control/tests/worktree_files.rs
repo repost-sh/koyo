@@ -16,7 +16,9 @@ use crate::test_support::{repo, select, terminal_record};
 /// An agent in Koyo terminal `term_1`, which runs in the checkout at `root` as the window has it.
 fn agent_in(rig: &Rig, root: &Path, cx: &mut TestAppContext) -> Caller {
     let record = terminal_record("term_1", &root.to_string_lossy(), Status::Idle, "");
-    rig.shell.update(cx, |shell, _| shell.terminals.heard_of(&record));
+    rig.shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, _| shared.terminals.heard_of(&record));
+    });
     terminal("term_1")
 }
 

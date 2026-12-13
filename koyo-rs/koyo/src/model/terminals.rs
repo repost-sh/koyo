@@ -35,13 +35,14 @@ impl Workspace {
         select: bool,
     ) -> Option<u64> {
         let (project, branch) = self.unit_at(worktree)?;
+        let held = self.projects[project].held;
         let unit = &mut self.projects[project].branches[branch];
         let pane_id = pane.id;
         if select {
-            unit.open(usize::MAX, Tab::Single(pane));
-            self.select_branch(project, branch);
+            unit.open(held, usize::MAX, Tab::Single(pane));
+            self.select_branch(held, project, branch);
         } else {
-            unit.push(Tab::Single(pane));
+            unit.push(Tab::Single(pane), held);
         }
         Some(pane_id)
     }
@@ -142,6 +143,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
+    use crate::model::Win;
     use koyo_git::{Head, Worktree};
 
     use crate::model::{Content, Edge, Pane, NewPane, Tab, Workspace};
@@ -155,8 +157,8 @@ mod tests {
             is_main: true,
         };
         workspace.set_worktrees(0, vec![main], &[]);
-        workspace.select_worktree(0, "/src/app".as_ref());
-        workspace.new_tab(NewPane::Chat);
+        workspace.select_worktree(Win::Main, 0, "/src/app".as_ref());
+        workspace.new_tab(Win::Main, NewPane::Chat);
         workspace
     }
 
@@ -164,10 +166,10 @@ mod tests {
     fn a_terminal_split_beside_a_chat_is_listed_renamed_and_closed_alone() {
         let mut workspace = workspace();
         workspace.add_terminal_tab("/src/app".as_ref(), 7, "zsh".into(), false);
-        let unit = workspace.branch_mut().unwrap();
+        let unit = workspace.branch_mut(Win::Main).unwrap();
         let chat = unit.tabs()[0].panes()[0].id;
         assert!(
-            unit.drop_tab(1, chat, Edge::Right),
+            unit.drop_tab(Win::Main, 1, chat, Edge::Right),
             "the terminal's tab splits the chat"
         );
         assert_eq!(unit.tabs().len(), 1);
@@ -181,7 +183,7 @@ mod tests {
         );
 
         workspace.close_terminal_pane(7);
-        let unit = workspace.branch().unwrap();
+        let unit = workspace.branch(Win::Main).unwrap();
         assert!(matches!(
             unit.tabs(),
             [Tab::Single(Pane {
@@ -198,8 +200,8 @@ mod tests {
         workspace.add_terminal_tab("/elsewhere".as_ref(), 1, "zsh".into(), true);
         assert_eq!(workspace.terminal_tabs().count(), 0, "no such checkout");
         workspace.add_terminal_tab("/src/app".as_ref(), 2, "zsh".into(), true);
-        let unit = workspace.branch().unwrap();
-        assert_eq!(unit.shown(), Some(1));
+        let unit = workspace.branch(Win::Main).unwrap();
+        assert_eq!(unit.shown(Win::Main), Some(1));
         assert_eq!(unit.tabs()[1].panes()[0].terminal(), Some(2));
     }
 }

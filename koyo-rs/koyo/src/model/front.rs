@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use super::{SettingsTab, Tab, Workspace};
+use super::{SettingsTab, Tab, Win, Workspace};
 
 /// What the window shows where a tab goes.
 #[derive(Clone, Copy, Debug)]
@@ -41,24 +41,25 @@ impl Front<'_> {
 }
 
 impl Workspace {
-    /// What the window shows where a tab goes: none while neither a pinned nor a loose page is
-    /// shown and the selected checkout has no tab, or no checkout is selected.
-    pub fn front(&self) -> Option<Front<'_>> {
-        if let Some(settings) = self.settings_shown() {
+    /// What window `by` shows where a tab goes: none while neither a pinned nor a loose page is
+    /// shown and the selected checkout has no tab `by` lists, or no checkout is selected. Only
+    /// the main window shows the Settings tab and the pinned and loose pages.
+    pub fn front(&self, by: Win) -> Option<Front<'_>> {
+        if let Some(settings) = self.settings_shown(by) {
             return Some(Front::Settings(settings));
         }
-        if let Some(at) = self.pinned_shown() {
+        if let Some(at) = self.pinned_shown(by) {
             return Some(Front::Pinned(at));
         }
-        if let Some(at) = self.loose_shown() {
+        if let Some(at) = self.loose_shown(by) {
             return Some(Front::Loose(at));
         }
-        self.shown_tab().map(Front::Checkout)
+        self.shown_tab(by).map(Front::Checkout)
     }
 
-    /// The tab shown: the one in front, unless that's the Settings tab.
-    pub fn tab_shown(&self) -> Option<&Tab> {
-        match self.front()? {
+    /// The tab `by` shows: the one in front, unless that's the Settings tab.
+    pub fn tab_shown(&self, by: Win) -> Option<&Tab> {
+        match self.front(by)? {
             Front::Settings(_) => None,
             Front::Pinned(at) => Some(&self.apart.pins.tabs.get(at)?.tab),
             Front::Loose(at) => Some(&self.apart.listed_page(at)?.tab),
@@ -66,9 +67,9 @@ impl Workspace {
         }
     }
 
-    /// The tab shown, to change.
-    pub fn tab_shown_mut(&mut self) -> Option<&mut Tab> {
-        match self.front()? {
+    /// The tab `by` shows, to change.
+    pub fn tab_shown_mut(&mut self, by: Win) -> Option<&mut Tab> {
+        match self.front(by)? {
             Front::Settings(_) => None,
             Front::Pinned(at) => self.pinned_tab_mut(at),
             Front::Loose(at) => self.apart.listed_tab_mut(at),
@@ -76,9 +77,9 @@ impl Workspace {
         }
     }
 
-    /// The project whose profile the pinned or the loose page shown keeps, if one is shown.
-    pub fn shown_apart_project(&self) -> Option<&Path> {
-        match self.front()? {
+    /// The project whose profile the pinned or the loose page `by` shows keeps, if it shows one.
+    pub fn shown_apart_project(&self, by: Win) -> Option<&Path> {
+        match self.front(by)? {
             Front::Pinned(at) => Some(&self.apart.pins.tabs.get(at)?.project),
             Front::Loose(at) => Some(&self.apart.listed_page(at)?.project),
             Front::Settings(_) | Front::Checkout(_) => None,

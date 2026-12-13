@@ -25,7 +25,8 @@ use gpui_kit::{
 use objc2_core_foundation::CFRetained;
 use objc2_core_video::CVPixelBuffer;
 
-use super::Shell;
+use super::Shared;
+use crate::model::Win;
 use crate::settings;
 use crate::surfaces::marker;
 use crate::theme::{self, into_focus};
@@ -50,14 +51,14 @@ impl Shown {
     }
 }
 
-impl Shell {
+impl Shared {
     /// What's shown where a tab goes: the Settings tab while it's in front, else the tab shown;
     /// none while there's no tab to show.
-    pub(super) fn shown_in_place(&self) -> Option<Shown> {
-        if self.workspace.settings_shown().is_some() {
+    pub(super) fn shown_in_place(&self, by: Win) -> Option<Shown> {
+        if self.workspace.settings_shown(by).is_some() {
             return Some(Shown::Settings);
         }
-        let tab = self.workspace.tab_shown()?;
+        let tab = self.workspace.tab_shown(by)?;
         let drawn = tab.any_pane(&|pane| pane.view().is_none());
         Some(Shown::Tab { key: tab.first().id, drawn })
     }

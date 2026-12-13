@@ -5,11 +5,11 @@
 //! Browser › "Full screen fills the screen" off, the page stays in its pane, as Chromium leaves
 //! it.
 //!
-//! The page says where its full screen is; the shell, which draws the window, keeps what the
-//! app did with the window for it ([`settle`]), so the window comes out of full screen however
-//! the page left it.
+//! The page says where its full screen is; the shell of the window drawing the page keeps what
+//! the app did with that window for it ([`settle`]), so the window comes out of full screen
+//! however the page left it. Another window, drawing other tabs, goes on as it was.
 
-use gpui_kit::{App, Context, Entity, Global, WeakEntity, Window};
+use gpui_kit::{AnyWindowHandle, App, Context, Entity, Global, WeakEntity, Window};
 use koyo_browser_ipc::AppRequest;
 
 use super::view::BrowserView;
@@ -31,11 +31,13 @@ pub(super) enum Fullscreen {
 enum OnScreen {
     #[default]
     None,
-    /// A page went full screen: the window goes full screen as the shell next draws it.
+    /// A page went full screen: the window drawing it goes full screen as its shell next draws
+    /// it.
     Asked(WeakEntity<BrowserView>),
-    /// The window shows the page alone, full screen.
+    /// `window` shows the page alone, full screen.
     Shown {
         page: WeakEntity<BrowserView>,
+        window: AnyWindowHandle,
         /// Whether the app put the window in full screen for it, so takes it out again.
         took: bool,
         /// Whether the window has been seen full screen since: from then on, the window out of
@@ -51,21 +53,52 @@ fn filling(page: &WeakEntity<BrowserView>, cx: &App) -> Option<Entity<BrowserVie
     (page.upgrade()).filter(|page| page.read(cx).fullscreen == Fullscreen::Screen)
 }
 
-/// Whether a page fills the window full screen, which then shows it alone ([`settle`]). Read as
-/// `settle` reads it, untracked, so a view that asks as it's drawn isn't drawn again for it.
-pub fn fills_window(cx: &mut App) -> bool {
-    let page = match cx.default_global::<OnScreen>() {
-        OnScreen::Asked(page) | OnScreen::Shown { page, .. } => page.clone(),
-        OnScreen::None => return false,
-    };
-    filling(&page, cx).is_some()
+/// Whether a window holds a page, its tab: the one the window it asks of shows.
+pub type Holds<'a> = &'a dyn Fn(&Entity<BrowserView>, &App) -> bool;
+
+/// The page asking for the whole screen, or filling it, of `window`, which `holds` the pages it
+/// holds: one it holds asking, or the one it showed alone. A page gone as it asked is any
+/// window's, for the first to settle.
+fn of_window(
+    on_screen: &OnScreen,
+    (window, holds): (AnyWindowHandle, Holds),
+    cx: &App,
+) -> Option<WeakEntity<BrowserView>> {
+    match on_screen {
+        OnScreen::Asked(page) => match page.upgrade() {
+            Some(asking) => holds(&asking, cx).then(|| page.clone()),
+            None => Some(page.clone()),
+        },
+        OnScreen::Shown {
+            page,
+            window: shown,
+            ..
+        } => (*shown == window).then(|| page.clone()),
+        OnScreen::None => None,
+    }
 }
 
-/// The page full screen on the whole screen, if one is, which the window then shows alone, as
-/// the shell draws it: the window goes full screen for the page as it starts, focused on it,
-/// and comes out once the page has left, closed or not, if the app put it in.
-pub fn settle(window: &mut Window, cx: &mut App) -> Option<Entity<BrowserView>> {
-    let (now, page) = match std::mem::take(cx.default_global::<OnScreen>()) {
+/// Whether a page fills `window` full screen, which then shows it alone ([`settle`]), as `holds`
+/// says which pages are the window's. Read as `settle` reads it, untracked, so a view that asks as
+/// it's drawn isn't drawn again for it.
+pub fn fills_window(window: &Window, holds: Holds, cx: &mut App) -> bool {
+    let on_screen = std::mem::take(cx.default_global::<OnScreen>());
+    let page = of_window(&on_screen, (window.window_handle(), holds), cx);
+    *cx.default_global::<OnScreen>() = on_screen;
+    page.is_some_and(|page| filling(&page, cx).is_some())
+}
+
+/// The page full screen on the whole screen in `window`, if one is, which the window then shows
+/// alone, as its shell draws it: the window goes full screen for the page as it starts, focused on
+/// it, and comes out once the page has left, closed or not, if the app put it in. What another
+/// window's page asks is that window's to settle; `holds` says which pages are this window's.
+pub fn settle(window: &mut Window, holds: Holds, cx: &mut App) -> Option<Entity<BrowserView>> {
+    let on_screen = std::mem::take(cx.default_global::<OnScreen>());
+    if of_window(&on_screen, (window.window_handle(), holds), cx).is_none() {
+        *cx.default_global::<OnScreen>() = on_screen;
+        return None;
+    }
+    let (now, page) = match on_screen {
         OnScreen::None => (OnScreen::None, None),
         OnScreen::Asked(asked) => match filling(&asked, cx) {
             Some(page) => {
@@ -79,6 +112,7 @@ pub fn settle(window: &mut Window, cx: &mut App) -> Option<Entity<BrowserView>> 
                 (
                     OnScreen::Shown {
                         page: asked,
+                        window: window.window_handle(),
                         took,
                         seen,
                     },
@@ -87,9 +121,23 @@ pub fn settle(window: &mut Window, cx: &mut App) -> Option<Entity<BrowserView>> 
             }
             None => (OnScreen::None, None),
         },
-        OnScreen::Shown { page, took, seen } => {
+        OnScreen::Shown {
+            page,
+            window: shown_in,
+            took,
+            seen,
+        } => {
             if let Some(shown) = filling(&page, cx) {
-                (OnScreen::Shown { page, took, seen }, Some(shown))
+                let window = shown_in;
+                (
+                    OnScreen::Shown {
+                        page,
+                        window,
+                        took,
+                        seen,
+                    },
+                    Some(shown),
+                )
             } else {
                 if took && window.is_fullscreen() {
                     window.toggle_fullscreen();
@@ -102,13 +150,19 @@ pub fn settle(window: &mut Window, cx: &mut App) -> Option<Entity<BrowserView>> 
     page
 }
 
-/// The window changed size: once it was full screen for the page, it out of full screen means
-/// the person took it out, and the page leaves full screen too.
+/// `window` changed size: once it was full screen for the page it shows alone, it out of full
+/// screen means the person took it out, and the page leaves full screen too.
 pub fn window_resized(window: &mut Window, cx: &mut App) {
-    let full = window.is_fullscreen();
-    let OnScreen::Shown { page, seen, .. } = cx.default_global::<OnScreen>() else {
+    let (full, resized) = (window.is_fullscreen(), window.window_handle());
+    let OnScreen::Shown {
+        page, window, seen, ..
+    } = cx.default_global::<OnScreen>()
+    else {
         return;
     };
+    if *window != resized {
+        return;
+    }
     if full {
         *seen = true;
         return;

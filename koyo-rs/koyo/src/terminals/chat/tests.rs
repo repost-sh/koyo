@@ -26,12 +26,17 @@ fn chatting(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<She
     select(&shell, &root, cx);
     cx.update(|cx| {
         let claude = KnownProvider::Claude;
-        settings::update(cx, |settings| settings.chat_cli_mut(claude).runs_in = Harness::Cli);
+        settings::update(cx, |settings| {
+            settings.chat_cli_mut(claude).runs_in = Harness::Cli;
+        });
     });
     shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     cx.run_until_parked();
-    let (chat, id) = shell.read_with(cx, |shell, _| {
-        let pane = shell.workspace.tab_shown().unwrap().current();
+    let (chat, id) = shell.read_with(cx, |shell, cx| {
+        let pane = (shell.shared.read(cx).workspace)
+            .tab_shown(shell.win)
+            .unwrap()
+            .current();
         assert_eq!(pane.kind(), PaneKind::Chat);
         assert_eq!(pane.chat(), None, "no thread of the agent host's");
         let chat = pane.cli_chat().unwrap();
@@ -47,8 +52,13 @@ fn record(
     chat: &CliChat,
     cx: &mut TestAppContext,
 ) -> TerminalRecord {
-    let worktree = shell.read_with(cx, |shell, _| {
-        shell.workspace.branch().unwrap().worktree.path.clone()
+    let worktree = shell.read_with(cx, |shell, cx| {
+        (shell.shared.read(cx).workspace)
+            .branch(shell.win)
+            .unwrap()
+            .worktree
+            .path
+            .clone()
     });
     let mut record = terminal_record(handle, worktree.to_str().unwrap(), Status::Idle, "");
     record.name = cli_chat::terminal_name(chat);
@@ -60,13 +70,15 @@ fn record(
 fn running(shell: &Entity<Shell>, id: u64, handle: &str, chat: &CliChat, cx: &mut TestAppContext) {
     let record = record(shell, handle, chat, cx);
     shell.update(cx, |shell, cx| {
-        shell.terminals.states.upsert(&record);
-        let source = Source::Existing {
-            handle: record.handle,
-            name: record.name,
-        };
-        shell.terminals.sources.insert(id, source);
-        cx.notify();
+        shell.shared.update(cx, |shared, cx| {
+            shared.terminals.states.upsert(&record);
+            let source = Source::Existing {
+                handle: record.handle,
+                name: record.name,
+            };
+            shared.terminals.sources.insert(id, source);
+            cx.notify();
+        });
     });
     cx.run_until_parked();
 }
@@ -75,7 +87,9 @@ fn running(shell: &Entity<Shell>, id: u64, handle: &str, chat: &CliChat, cx: &mu
 fn a_chat_in_a_providers_cli_opens_as_the_chats_one_command(cx: &mut TestAppContext) {
     let (_, shell, chat, id) = chatting("cli-chat-opens", cx);
     assert_eq!(chat.provider, "claude");
-    let source = shell.update(cx, |shell, cx| shell.chat_source(id, cx));
+    let source = shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.chat_source(id, cx))
+    });
     let Some(Source::Open(request)) = source else {
         panic!("a chat's terminal opens by a request");
     };
@@ -98,9 +112,13 @@ fn closing_its_tab_ends_its_terminal_without_asking_and_it_opens_again_as_the_ch
     let ended = window
         .update(cx, |_, window, cx| {
             shell.update(cx, |shell, cx| {
-                let at = shell.workspace.shown_tab().unwrap();
+                let at = (shell.shared.read(cx).workspace)
+                    .shown_tab(shell.win)
+                    .unwrap();
                 shell.close_tab_at(at, window, cx);
-                shell.terminals.retain(&shell.workspace).ended
+                (shell.shared).update(cx, |shared, _| {
+                    shared.terminals.retain(&shared.workspace).ended
+                })
             })
         })
         .unwrap();
@@ -109,9 +127,9 @@ fn closing_its_tab_ends_its_terminal_without_asking_and_it_opens_again_as_the_ch
         "a shell's question isn't a chat's"
     );
     assert_eq!(ended, [Handle("term_chat".into())]);
-    shell.read_with(cx, |shell, _| {
-        assert_eq!(shell.workspace.cli_chats().count(), 0);
-        let again = shell.terminals.sources.get(&id);
+    shell.read_with(cx, |shell, cx| {
+        assert_eq!(shell.shared.read(cx).workspace.cli_chats().count(), 0);
+        let again = shell.shared.read(cx).terminals.sources.get(&id);
         assert!(again.is_none(), "it's no shell to start again");
     });
 
@@ -120,8 +138,11 @@ fn closing_its_tab_ends_its_terminal_without_asking_and_it_opens_again_as_the_ch
             shell.update(cx, |shell, cx| shell.reopen_closed_tab(window, cx))
         })
         .unwrap();
-    let again =
-        |cx: &mut TestAppContext| shell.update(cx, |shell, cx| shell.chat_source(id, cx));
+    let again = |cx: &mut TestAppContext| {
+        shell.update(cx, |shell, cx| {
+            (shell.shared).update(cx, |shared, cx| shared.chat_source(id, cx))
+        })
+    };
     assert!(
         again(cx).is_none(),
         "the terminal that's ending isn't one to attach to"
@@ -130,7 +151,11 @@ fn closing_its_tab_ends_its_terminal_without_asking_and_it_opens_again_as_the_ch
         handle: Handle("term_chat".into()),
         kind: EventKind::Closed,
     };
-    shell.update(cx, |shell, cx| shell.terminal_notice(&closed, cx));
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, cx| {
+            shared.terminal_notice(&closed, cx);
+        });
+    });
     let Some(Source::Open(request)) = again(cx) else {
         panic!("the tab brought back opens its chat again once the old terminal is gone");
     };
@@ -143,7 +168,9 @@ fn a_chats_terminal_the_daemon_lists_stays_with_its_pane_or_is_to_close(cx: &mut
     running(&shell, id, "term_chat", &chat, cx);
     let shown = record(&shell, "term_chat", &chat, cx);
     let listed = |record: &TerminalRecord, cx: &mut TestAppContext| {
-        shell.update(cx, |shell, _| shell.chat_listed(record))
+        shell.update(cx, |shell, cx| {
+            (shell.shared).update(cx, |shared, _| shared.chat_listed(record))
+        })
     };
     assert_eq!(listed(&shown, cx), None, "its pane shows it");
 
@@ -171,8 +198,10 @@ fn a_terminal_tab_closed_the_same_way_ends_nothing_of_a_chats(cx: &mut TestAppCo
     let record = terminal_record("zsh", root.to_str().unwrap(), Status::Idle, "prompt");
     crate::terminals::stop::tests::tab(&shell, &record, cx);
     close_shown(window, &shell, cx);
-    shell.update(cx, |shell, _| {
-        assert_eq!(shell.terminals.retain(&shell.workspace).ended, []);
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, _| {
+            assert_eq!(shared.terminals.retain(&shared.workspace).ended, []);
+        });
     });
 }
 
@@ -186,7 +215,7 @@ fn reports(shell: &Entity<Shell>, chat: &CliChat, state: CliChatState, said: &st
         said: Some(said.to_owned()),
         beside: Beside::default(),
     };
-    let chats = shell.read_with(cx, |shell, _| shell.chats().clone());
+    let chats = shell.read_with(cx, |shell, cx| shell.shared.read(cx).chats().clone());
     chats.update(cx, |chats, cx| chats.heard_cli(summary, cx));
     cx.run_until_parked();
 }
@@ -197,7 +226,12 @@ fn its_row_says_how_its_cli_is_doing_while_its_terminal_runs(cx: &mut TestAppCon
     running(&shell, id, "term_chat", &chat, cx);
     let row = |cx: &mut TestAppContext| {
         shell.read_with(cx, |shell, cx| {
-            shell.tab_activity(shell.workspace.tab_shown().unwrap(), cx)
+            shell.shared.read(cx).tab_activity(
+                (shell.shared.read(cx).workspace)
+                    .tab_shown(shell.win)
+                    .unwrap(),
+                cx,
+            )
         })
     };
     assert!(!row(cx).work.any(), "nothing's known until its CLI says");
@@ -210,15 +244,31 @@ fn its_row_says_how_its_cli_is_doing_while_its_terminal_runs(cx: &mut TestAppCon
     reports(&shell, &chat, CliChatState::NeedsYou, "May I?", cx);
     assert_eq!(row(cx).attention, Some(Attention::NeedsYou));
 
-    let worktree = shell.read_with(cx, |shell, _| {
-        assert_eq!(shell.terminal_count(&shell.workspace.branch().unwrap().worktree.path), 0);
-        shell.workspace.branch().unwrap().worktree.path.clone()
+    let worktree = shell.read_with(cx, |shell, cx| {
+        assert_eq!(
+            shell.shared.read(cx).terminal_count(
+                &(shell.shared.read(cx).workspace)
+                    .branch(shell.win)
+                    .unwrap()
+                    .worktree
+                    .path
+            ),
+            0
+        );
+        (shell.shared.read(cx).workspace)
+            .branch(shell.win)
+            .unwrap()
+            .worktree
+            .path
+            .clone()
     });
     let mut ended = record(&shell, "term_chat", &chat, cx);
     ended.status = Status::Exited;
     shell.update(cx, |shell, cx| {
-        shell.terminals.states.upsert(&ended);
-        cx.notify();
+        shell.shared.update(cx, |shared, cx| {
+            shared.terminals.states.upsert(&ended);
+            cx.notify();
+        });
     });
     assert_eq!(row(cx).attention, None, "a CLI that ended waits for nobody");
     assert!(worktree.is_dir());
@@ -231,7 +281,12 @@ fn closing_a_chat_whose_cli_is_at_work_asks_first(cx: &mut TestAppContext) {
     reports(&shell, &chat, CliChatState::Working, "On it.", cx);
     close_shown(window, &shell, cx);
     assert!(cx.has_pending_prompt(), "closing stops what it's at");
-    assert_eq!(shell.read_with(cx, |shell, _| shell.workspace.cli_chats().count()), 1);
+    assert_eq!(
+        shell.read_with(cx, |shell, cx| (shell.shared.read(cx).workspace)
+            .cli_chats()
+            .count()),
+        1
+    );
 }
 
 #[gpui_kit::test]
@@ -241,11 +296,17 @@ fn a_chats_cli_waits_for_the_host_to_be_reached_and_no_longer_than_that(cx: &mut
     let dir = DaemonDir::new(root, "host");
     let client = AgentClient::new(dir, || Command::new("/nonexistent/koyo-agent-host")).unwrap();
     let source = |cx: &mut TestAppContext| {
-        shell.update(cx, |shell, cx| shell.chat_source(id, cx).is_some())
+        shell.update(cx, |shell, cx| {
+            (shell.shared)
+                .update(cx, |shared, cx| shared.chat_source(id, cx))
+                .is_some()
+        })
     };
     shell.update(cx, |shell, cx| {
-        shell.terminals.forget_source(id);
-        (shell.chats().clone()).update(cx, |chats, cx| chats.use_client(client, cx));
+        shell.shared.update(cx, |shared, cx| {
+            shared.terminals.forget_source(id);
+            (shared.chats().clone()).update(cx, |chats, cx| chats.use_client(client, cx));
+        });
     });
     assert!(!source(cx), "the host hasn't the app's settings before the app reached it");
     cx.run_until_parked();
@@ -259,14 +320,24 @@ fn a_message_asked_of_a_new_chat_in_a_cli_is_kept_for_the_host_until_its_termina
     let (_, shell, _, _) = chatting("cli-chat-asked", cx);
     let id = shell.update(cx, |shell, cx| {
         shell.ask_new_chat("fix the build".to_owned(), cx);
-        let pane = shell.workspace.tab_shown().unwrap().current();
+        let pane = (shell.shared.read(cx).workspace)
+            .tab_shown(shell.win)
+            .unwrap()
+            .current();
         assert_eq!(pane.chat(), None, "no thread of the agent host's");
         let id = pane.cli_chat().unwrap().terminal;
-        let asked = shell.terminals.asked.get(&id);
+        let asked = shell.shared.read(cx).terminals.asked.get(&id);
         assert!(matches!(asked, Some(FirstMessage::Waiting(text)) if text == "fix the build"));
         id
     });
-    let source = shell.update(cx, |shell, cx| shell.chat_source(id, cx));
-    assert!(source.is_some(), "with no host to tell, the chat opens without it");
-    shell.read_with(cx, |shell, _| assert!(shell.terminals.asked.is_empty()));
+    let source = shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.chat_source(id, cx))
+    });
+    assert!(
+        source.is_some(),
+        "with no host to tell, the chat opens without it"
+    );
+    shell.read_with(cx, |shell, cx| {
+        assert!(shell.shared.read(cx).terminals.asked.is_empty());
+    });
 }

@@ -20,8 +20,8 @@ use super::{
 pub(crate) fn list(cx: &mut App) -> Result<Value, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
-    let projects = (0..shell.workspace.projects.len())
-        .filter_map(|at| info::project(shell, at))
+    let projects = (0..shell.shared.read(cx).workspace.projects.len())
+        .filter_map(|at| info::project(shell, at, cx))
         .collect();
     output(&ProjectListOutput { projects })
 }
@@ -45,7 +45,11 @@ pub(crate) fn add(
             folder.display()
         )));
     }
-    let adding = update_shell(cx, |shell, _, cx| shell.add_project_at(folder, shown, cx))?;
+    let adding = update_shell(cx, |shell, _, cx| {
+        shell.shared.update(cx, |shared, cx| {
+            shared.add_project_at(shell.win, folder, shown, cx)
+        })
+    })?;
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
         let path = adding.await.map_err(|message| {
             ControlError::invalid_input(format!("That folder isn't in a git repository: {message}"))
@@ -57,11 +61,15 @@ pub(crate) fn add(
 /// Selects the project `selector` names.
 pub(crate) fn select(selector: &str, cx: &mut App) -> Result<Value, ControlError> {
     let path = try_update_shell(cx, |shell, window, cx| {
-        let at = select::project(&shell.workspace, selector)?;
-        shell.workspace.show_project(at);
+        let path = shell.shared.update(cx, |shared, cx| {
+            let at = select::project(&shared.workspace, selector)?;
+            shared.workspace.show_project(at);
+            cx.notify();
+            Ok::<_, ControlError>(shared.workspace.projects[at].path.clone())
+        })?;
         shell.follow_selection(window, cx);
         cx.notify();
-        Ok(shell.workspace.projects[at].path.clone())
+        Ok(path)
     })?;
     project_output(&path, cx)
 }
@@ -69,9 +77,9 @@ pub(crate) fn select(selector: &str, cx: &mut App) -> Result<Value, ControlError
 /// Takes the project `selector` names out of the sidebar; its files stay.
 pub(crate) fn remove(selector: &str, cx: &mut App) -> Result<Value, ControlError> {
     let removed = try_update_shell(cx, |shell, window, cx| {
-        let at = select::project(&shell.workspace, selector)?;
-        let path = shell.workspace.projects[at].path.clone();
-        shell.remove_project(&path, cx);
+        let at = select::project(&shell.shared.read(cx).workspace, selector)?;
+        let path = shell.shared.read(cx).workspace.projects[at].path.clone();
+        (shell.shared).update(cx, |shared, cx| shared.remove_project(&path, cx));
         shell.follow_selection(window, cx);
         Ok(path)
     })?;
@@ -83,19 +91,22 @@ pub(crate) fn remove(selector: &str, cx: &mut App) -> Result<Value, ControlError
 /// Moves the project `input` names to its place `to` in the sidebar, the last when past it.
 pub(crate) fn move_to(input: &ProjectMoveInput, cx: &mut App) -> Result<Value, ControlError> {
     let paths = try_update_shell(cx, |shell, _, cx| {
-        let from = select::project(&shell.workspace, &input.project)?;
-        let workspace = &mut shell.workspace;
-        let selected = workspace.project().map(|project| project.path.clone());
-        let to = usize::try_from(input.to)
-            .unwrap_or(usize::MAX)
-            .min(workspace.projects.len() - 1);
-        let project = workspace.projects.remove(from);
-        workspace.projects.insert(to, project);
-        let reselected = (selected.as_deref()).and_then(|path| workspace.project_index(path));
-        workspace.select_project(reselected);
-        shell.save_projects(cx);
-        cx.notify();
-        Ok(shell.workspace.paths())
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let from = select::project(&shared.workspace, &input.project)?;
+            let workspace = &mut shared.workspace;
+            let selected = workspace.project(by).map(|project| project.path.clone());
+            let to = usize::try_from(input.to)
+                .unwrap_or(usize::MAX)
+                .min(workspace.projects.len() - 1);
+            let project = workspace.projects.remove(from);
+            workspace.projects.insert(to, project);
+            let reselected = (selected.as_deref()).and_then(|path| workspace.project_index(path));
+            workspace.select_project(reselected);
+            shared.save_projects(cx);
+            cx.notify();
+            Ok(shared.workspace.paths())
+        })
     })?;
     output(&ProjectOrder {
         projects: paths
@@ -109,8 +120,8 @@ pub(crate) fn move_to(input: &ProjectMoveInput, cx: &mut App) -> Result<Value, C
 fn project_output(path: &Path, cx: &mut App) -> Result<Value, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
-    let project = (shell.workspace.project_index(path))
-        .and_then(|at| info::project(shell, at))
+    let project = (shell.shared.read(cx).workspace.project_index(path))
+        .and_then(|at| info::project(shell, at, cx))
         .ok_or_else(|| {
             ControlError::not_found(format!("{} isn't in the sidebar.", path.display()))
         })?;

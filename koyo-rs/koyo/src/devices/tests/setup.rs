@@ -16,7 +16,9 @@ use crate::test_support::{draw, repo, select, shell_with};
 
 fn shows(found: Found, simulators: Vec<Simulator>, cx: &mut TestAppContext) {
     let registry: Entity<Devices> = cx.update(|cx| devices(cx));
-    registry.update(cx, |registry, cx| registry.listed(Ok(simulators), Some(found), cx));
+    registry.update(cx, |registry, cx| {
+        registry.listed(Ok(simulators), Some(found), cx);
+    });
     cx.run_until_parked();
 }
 
@@ -41,8 +43,14 @@ fn the_picker_and_the_persons_own_tab_offer_the_setup_and_an_agents_doesnt(cx: &
     let root = repo("device-setup-offer", &[("README.md", "hi\n")]);
     let (window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
-    shell.update(cx, |shell, cx| shell.device_pane(None, true, cx));
-    let picker: Entity<DeviceView> = cx.read(|cx| shell.read(cx).shown_device_view(cx)).expect("the picker");
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, cx| {
+            shared.device_pane(shell.win, None, true, cx)
+        })
+    });
+    let picker: Entity<DeviceView> = cx
+        .read(|cx| (shell.read(cx).shared.read(cx)).shown_device_view(shell.read(cx).win, cx))
+        .expect("the picker");
     assert!(picker.update(cx, |view, cx| view.may_offer_setup(cx)));
     let chosen = Chosen {
         udid: "U-OFFER".into(),
@@ -57,8 +65,13 @@ fn the_picker_and_the_persons_own_tab_offer_the_setup_and_an_agents_doesnt(cx: &
         code: Missing::Xcode,
         why: "Koyo's devices need Xcode 27 or later.".into(),
     };
-    link.update(cx, |link, cx| link.hear(FromHost::State { state: xcode }, cx));
-    assert!(picker.update(cx, |view, cx| view.may_offer_setup(cx)), "the person's tab");
+    link.update(cx, |link, cx| {
+        link.hear(FromHost::State { state: xcode }, cx);
+    });
+    assert!(
+        picker.update(cx, |view, cx| view.may_offer_setup(cx)),
+        "the person's tab"
+    );
     let agent = Actor {
         id: "chat:1".into(),
         label: "Claude".into(),
@@ -89,10 +102,19 @@ fn the_setups_steps_follow_what_the_mac_has_and_the_device_it_made(cx: &mut Test
     let starting = Said::Starting {
         step: Starting::Booting { first: true },
     };
-    link.update(cx, |link, cx| link.hear(FromHost::State { state: starting }, cx));
+    link.update(cx, |link, cx| {
+        link.hear(FromHost::State { state: starting }, cx);
+    });
     dialog.update(cx, |dialog, cx| dialog.starts(link.clone(), cx));
     assert_eq!(step(cx), Step::Starting);
-    link.update(cx, |link, cx| link.hear(FromHost::State { state: Said::Ready { screen: screen() } }, cx));
+    link.update(cx, |link, cx| {
+        link.hear(
+            FromHost::State {
+                state: Said::Ready { screen: screen() },
+            },
+            cx,
+        );
+    });
     assert_eq!(step(cx), Step::Ready);
 }
 
@@ -108,8 +130,14 @@ fn third(cx: &mut TestAppContext) -> (gpui_kit::AnyWindowHandle, Entity<DeviceVi
         ipad: true,
         phone: false,
     };
-    shell.update(cx, |shell, cx| shell.device_pane(Some(chosen), true, cx));
-    let view = cx.read(|cx| shell.read(cx).shown_device_view(cx)).expect("its tab");
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, cx| {
+            shared.device_pane(shell.win, Some(chosen), true, cx)
+        })
+    });
+    let view = cx
+        .read(|cx| (shell.read(cx).shared.read(cx)).shown_device_view(shell.read(cx).win, cx))
+        .expect("its tab");
     (window, view)
 }
 
@@ -118,7 +146,10 @@ fn the_persons_start_past_the_limit_asks_first_and_under_it_doesnt(cx: &mut Test
     let (window, view) = third(cx);
     let link = cx.read(|cx| view.read(cx).link().cloned()).expect("its link");
     let starts = |cx: &mut TestAppContext| {
-        cx.update_window(window, |_, window, cx| view.update(cx, |view, cx| view.start_asking(window, cx))).expect("the window");
+        cx.update_window(window, |_, window, cx| {
+            view.update(cx, |view, cx| view.start_asking(window, cx));
+        })
+        .expect("the window");
         cx.run_until_parked();
     };
     starts(cx);

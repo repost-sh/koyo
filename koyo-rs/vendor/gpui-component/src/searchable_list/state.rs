@@ -139,9 +139,9 @@ where
         });
 
         let _subscriptions = vec![
-            cx.on_blur(&list_focus_handle, window, on_blur),
-            cx.on_blur(&list_search_focus_handle, window, on_blur),
-            cx.on_blur(&focus_handle, window, on_blur),
+            cx.on_blur(&list_focus_handle, on_blur),
+            cx.on_blur(&list_search_focus_handle, on_blur),
+            cx.on_blur(&focus_handle, on_blur),
         ];
 
         Self {

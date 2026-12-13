@@ -33,6 +33,7 @@ use koyo_term::TerminalView;
 use super::drive::type_line;
 use super::{own_daemon, scratch_repository, select_repository, stop_own_daemon};
 use crate::model::CliChatPane;
+use crate::model::Win;
 use crate::providers::{self, KnownProvider};
 use crate::settings::{self, Harness, Settings};
 use crate::visual::{Drawn, Result, checkout, stop_host};
@@ -170,7 +171,9 @@ fn launcher_on_opencode(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<Any
 fn cli_chat(drawn: &mut Drawn) -> Result<CliChatPane> {
     let shell = drawn.shell.clone();
     let chat = drawn.cx.read(|cx| {
-        let pane = shell.read(cx).workspace.tab_shown()?.current();
+        let pane = (shell.read(cx).shared.read(cx).workspace)
+            .tab_shown(Win::Main)?
+            .current();
         pane.cli_chat().cloned()
     });
     chat.ok_or_else(|| "the new chat's tab isn't a chat in its CLI".into())
@@ -179,8 +182,10 @@ fn cli_chat(drawn: &mut Drawn) -> Result<CliChatPane> {
 /// The view of the terminal that draws `chat`, once it's made.
 fn view(drawn: &mut Drawn, chat: &CliChatPane) -> Result<Entity<TerminalView>> {
     let shell = drawn.shell.clone();
-    (drawn.cx.read(|cx| shell.read(cx).terminals.view(chat.terminal)))
-        .ok_or_else(|| "the chat's terminal isn't drawn".into())
+    (drawn
+        .cx
+        .read(|cx| shell.read(cx).shared.read(cx).terminals.view(chat.terminal)))
+    .ok_or_else(|| "the chat's terminal isn't drawn".into())
 }
 
 /// What the terminal that draws `chat` shows, a line per row from the top.
@@ -199,7 +204,7 @@ fn reported(
     let shell = drawn.shell.clone();
     let summary = |drawn: &mut Drawn| {
         drawn.cx.read(|cx| {
-            let chats = shell.read(cx).chats().read(cx);
+            let chats = shell.read(cx).shared.read(cx).chats().read(cx);
             chats.cli_summary(&chat.chat.id).cloned()
         })
     };
@@ -217,7 +222,9 @@ fn say(drawn: &mut Drawn, chat: &CliChatPane, words: &str) -> Result<()> {
     let view = view(drawn, chat)?;
     let window = drawn.window;
     (drawn.cx)
-        .update_window(window, |_, window, cx| window.focus(&view.focus_handle(cx), cx))
+        .update_window(window, |_, window, cx| {
+            window.focus(&view.focus_handle(cx), cx);
+        })
         .map_err(|error| error.to_string())?;
     drawn.draw()?;
     type_line(drawn, words)

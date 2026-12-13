@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use gpui_kit::SharedString;
 
-use super::{Content, Pane, Tab, Unloaded, Workspace};
+use super::{Content, Pane, Tab, Unloaded, Win, Workspace};
 
 /// A pinned page.
 #[derive(Clone, Debug)]
@@ -63,10 +63,10 @@ impl Workspace {
         &self.apart.pins.tabs
     }
 
-    /// The pinned page shown, by its place among them, if one is: the Settings tab over it or
-    /// not.
-    pub fn pinned_shown(&self) -> Option<usize> {
-        self.apart.pins.shown()
+    /// The pinned page `by` shows, by its place among them, if it shows one: the Settings tab
+    /// over it or not. Only the main window shows them.
+    pub fn pinned_shown(&self, by: Win) -> Option<usize> {
+        self.apart.pins.shown().filter(|_| by == Win::Main)
     }
 
     /// Where the pinned page known by `key` is among them.
@@ -104,7 +104,7 @@ impl Workspace {
         home: String,
         place: usize,
     ) -> Option<usize> {
-        let shown = self.shown_checkout_tab() == Some(at);
+        let shown = self.shown_checkout_tab(Win::Main) == Some(at);
         let (tab, project) = self.take_page_tab(at)?;
         let more = serde_json::Map::new();
         let pinned = Pinned {
@@ -146,31 +146,33 @@ impl Workspace {
         self.apart.leave();
     }
 
-    /// Whether a pinned or a loose page is the tab shown, in place of the selected checkout's.
-    pub fn apart_shown(&self) -> bool {
-        self.apart.shown_tab().is_some()
+    /// Whether a pinned or a loose page is the tab `by` shows, in place of the selected
+    /// checkout's: only the main window shows them.
+    pub fn apart_shown(&self, by: Win) -> bool {
+        by == Win::Main && self.apart.shown_tab().is_some()
     }
 
-    /// Whether the tab shown is the selected checkout's own: not the Settings tab, a pinned or a
-    /// loose page, which are no checkout's.
-    pub fn checkout_shown(&self) -> bool {
-        self.settings_shown().is_none() && !self.apart_shown()
+    /// Whether the tab `by` shows is the selected checkout's own: not the Settings tab, a pinned
+    /// or a loose page, which are no checkout's.
+    pub fn checkout_shown(&self, by: Win) -> bool {
+        self.settings_shown(by).is_none() && !self.apart_shown(by)
     }
 
-    /// The pinned or the loose page that's the tab shown, by its page's pane.
-    pub fn apart_shown_key(&self) -> Option<u64> {
-        Some(self.apart.shown_tab()?.first().id)
+    /// The pinned or the loose page that's the tab `by` shows, by its page's pane.
+    pub fn apart_shown_key(&self, by: Win) -> Option<u64> {
+        let shown = self.apart.shown_tab().filter(|_| by == Win::Main);
+        Some(shown?.first().id)
     }
 
-    /// Where the tab shown is, as `(project, branch, tab)`, when it's a checkout's: none while
-    /// a pinned or a loose page is shown in its place. The Settings tab over it, it's still this
-    /// one.
-    pub fn shown_checkout_tab(&self) -> Option<(usize, usize, usize)> {
-        self.shown_tab().filter(|_| !self.apart_shown())
+    /// Where the tab `by` shows is, as `(project, branch, tab)`, when it's a checkout's: none
+    /// while a pinned or a loose page is shown in its place. The Settings tab over it, it's still
+    /// this one.
+    pub fn shown_checkout_tab(&self, by: Win) -> Option<(usize, usize, usize)> {
+        self.shown_tab(by).filter(|_| !self.apart_shown(by))
     }
 
-    /// Selects the project at `index` and shows its tab, in place of the Settings tab, a pinned or
-    /// a loose page.
+    /// The main window selects the project at `index` and shows its tab, in place of the Settings
+    /// tab, a pinned or a loose page.
     /// A space shown again selects its project without this, so what it showed stays shown.
     pub fn show_project(&mut self, index: usize) {
         self.apart.leave();
@@ -251,7 +253,7 @@ impl Workspace {
     /// `place` among its tabs or after them, and shows there. False, and nothing changes, when
     /// either isn't there.
     pub fn unpin(&mut self, at: usize, to: (usize, usize), place: usize) -> bool {
-        self.settle(to, place, |workspace| {
+        self.settle(Win::Main, to, place, |workspace| {
             Some(workspace.remove_pinned(at)?.tab)
         })
     }

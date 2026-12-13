@@ -5,6 +5,7 @@
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
 use super::{draw, open_page};
+use crate::model::Win;
 use crate::shell::Shell;
 
 /// Opens a page at each of `addresses` on the selected checkout and pins them, in that order:
@@ -20,7 +21,10 @@ pub fn pin(
         .collect();
     shell.update(cx, |shell, cx| {
         for key in &keys {
-            assert!(shell.pin_tab_of(*key, usize::MAX, cx), "a page's tab is pinned");
+            assert!(
+                (shell.shared).update(cx, |shared, cx| shared.pin_tab_of(*key, usize::MAX, cx)),
+                "a page's tab is pinned"
+            );
         }
     });
     draw(window, cx);
@@ -30,7 +34,7 @@ pub fn pin(
 /// The pinned pages, by the addresses they show, in order.
 pub fn pinned(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
     cx.read(|cx| {
-        (shell.read(cx).workspace.pinned().iter())
+        (shell.read(cx).shared.read(cx).workspace.pinned().iter())
             .map(|pinned| pinned.tab.first().address().unwrap_or_default().to_owned())
             .collect()
     })
@@ -39,7 +43,7 @@ pub fn pinned(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
 /// The loose pages of the space shown, by the addresses they show, in order.
 pub fn loose(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
     cx.read(|cx| {
-        (shell.read(cx).workspace.loose().iter())
+        (shell.read(cx).shared.read(cx).workspace.loose().iter())
             .map(|page| page.tab.first().address().unwrap_or_default().to_owned())
             .collect()
     })
@@ -48,8 +52,11 @@ pub fn loose(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
 /// The address of the page the panes show, and whether it's a loose one.
 pub fn shown(shell: &Entity<Shell>, cx: &TestAppContext) -> (Option<String>, bool) {
     cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
-        let address = (workspace.tab_shown()).and_then(|tab| tab.first().address());
-        (address.map(str::to_owned), workspace.loose_shown().is_some())
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        let address = (workspace.tab_shown(Win::Main)).and_then(|tab| tab.first().address());
+        (
+            address.map(str::to_owned),
+            workspace.loose_shown(Win::Main).is_some(),
+        )
     })
 }

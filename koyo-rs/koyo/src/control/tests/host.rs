@@ -123,7 +123,7 @@ pub(super) fn stand_in(rig: &Rig, cx: &mut TestAppContext) -> Heard {
         }
     });
     let client = AgentClient::new(dir, || Command::new("/nonexistent/koyo-agent-host")).unwrap();
-    let chats = read_shell(rig, cx, |shell, _| shell.chats().clone());
+    let chats = read_shell(rig, cx, |shell, cx| shell.shared.read(cx).chats().clone());
     chats.update(cx, |chats, cx| {
         chats.use_client(client, cx);
         chats.connect(cx);

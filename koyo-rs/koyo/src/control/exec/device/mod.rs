@@ -27,6 +27,7 @@ use crate::blocking::Blocking;
 use crate::browser::control::{Leased as _, Mode, Refused};
 use crate::control::Caller;
 use crate::devices::{self, Link};
+use crate::model::Win;
 
 /// How long each ask may take before the call fails `timeout`, each inside the client's 100 s.
 const SCREENSHOT: Duration = Duration::from_secs(15);
@@ -59,8 +60,9 @@ fn device_tabs(cx: &App) -> (Vec<(u64, String)>, Option<String>) {
     let Some((_, shell)) = main_shell(cx) else {
         return (Vec::new(), None);
     };
-    let workspace = &shell.read(cx).workspace;
-    let udid = |pane: &crate::model::Pane| Some(pane.device_view()?.read(cx).chosen()?.udid.clone());
+    let workspace = &shell.read(cx).shared.read(cx).workspace;
+    let udid =
+        |pane: &crate::model::Pane| Some(pane.device_view()?.read(cx).chosen()?.udid.clone());
     let mut tabs = Vec::new();
     for project in &workspace.projects {
         for unit in &project.branches {
@@ -69,7 +71,9 @@ fn device_tabs(cx: &App) -> (Vec<(u64, String)>, Option<String>) {
             }
         }
     }
-    let shown = workspace.tab_shown().and_then(|tab| tab.panes().into_iter().find_map(udid));
+    let shown = workspace
+        .tab_shown(Win::Main)
+        .and_then(|tab| tab.panes().into_iter().find_map(udid));
     (tabs, shown)
 }
 

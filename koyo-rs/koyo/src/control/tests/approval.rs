@@ -59,7 +59,7 @@ fn a_chats_agent_is_welcomed_without_asking_once_the_window_knows_the_chat(
     assert_eq!(early.code, ErrorCode::NotFound);
     assert!(early.retryable);
 
-    let chats = read_shell(&rig, cx, |shell, _| shell.chats().clone());
+    let chats = read_shell(&rig, cx, |shell, cx| shell.shared.read(cx).chats().clone());
     let listed = vec![summary("019a", &root, "2026-11-06T10:00:00Z")];
     chats.update(cx, |chats, cx| chats.hear_list(listed, cx));
     let welcome = hello(&chat("019a"), cx).unwrap();

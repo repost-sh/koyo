@@ -53,7 +53,11 @@ fn a_space_switch_leaves_the_colours(cx: &mut TestAppContext) {
 fn an_appearance_edit_goes_to_the_one_theme(cx: &mut TestAppContext) {
     let (window, shell) = coloured_shell("one-theme-glass", cx);
     act(window, NewSpace, cx);
-    shell.update(cx, |shell, cx| shell.open_settings_page(Some(SettingsPage::Appearance), cx));
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, cx| {
+            shared.open_settings_page(shell.win, Some(SettingsPage::Appearance), cx);
+        });
+    });
     draw(window, cx);
     click(window, "reset-glass", cx);
     let reset = GradientTheme::default();

@@ -71,10 +71,8 @@ mod wrapped;
 
 use std::process::ExitCode;
 
-use gpui_kit::base::Root;
 use gpui_kit::{
-    Action, App, AppContext as _, Context, Menu, MenuItem, Styled as _, TitlebarOptions, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowOptions, point, px, size, transparent_black,
+    Action, App, AppContext as _, Context, Menu, MenuItem, Window, WindowBounds, px, size,
 };
 
 use blocking::Blocking;
@@ -119,6 +117,11 @@ pub fn reopen_main_window(
     cx: &mut App,
     opened: impl FnOnce(&gpui_kit::Result<()>, &mut App) + 'static,
 ) {
+    if let Some(shared) = shell::live_shared(cx) {
+        let bounds = main_bounds(cx);
+        let result = shell::open_main_window(shared, bounds, cx).map(drop);
+        return opened(&result, cx);
+    }
     let open = |kept, cx: &mut App| open_main_window(cx, kept);
     shell::reopen(shell::KeptWindow::path(), open, opened, cx);
 }
@@ -140,7 +143,9 @@ fn open_handed_pages(pages: Vec<String>, cx: &mut App) {
 fn check_for_updates(cx: &mut App) {
     updates::check(cx);
     in_main_window(cx, |shell, _, cx| {
-        shell.open_settings_page(Some(navigation::SettingsPage::About), cx);
+        shell.shared.update(cx, |shared, cx| {
+            shared.open_settings_page(shell.win, Some(navigation::SettingsPage::About), cx);
+        });
     });
 }
 
@@ -265,6 +270,14 @@ fn in_open_window(
 /// The app's window, bringing back what `kept` holds: most of the screen, so the sidebar and the
 /// tab beside it have room.
 fn open_main_window(cx: &mut App, kept: shell::KeptWindow) -> gpui_kit::Result<()> {
+    let bounds = main_bounds(cx);
+    let shared = cx.new(|cx| shell::Shared::new(kept, cx));
+    shell::open_main_window(shared, bounds, cx)?;
+    Ok(())
+}
+
+/// Where the main window opens: most of the main screen, centred.
+fn main_bounds(cx: &App) -> WindowBounds {
     let screen = cx
         .primary_display()
         .map_or(size(px(1440.), px(900.)), |display| {
@@ -274,28 +287,7 @@ fn open_main_window(cx: &mut App, kept: shell::KeptWindow) -> gpui_kit::Result<(
         (screen.width * 0.9).min(px(1920.)),
         (screen.height * 0.9).min(px(1200.)),
     );
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::centered(None, window, cx)),
-        window_min_size: Some(size(px(820.), px(520.))),
-        window_background: WindowBackgroundAppearance::Blurred,
-        app_owns_titlebar_drag: true,
-        titlebar: Some(TitlebarOptions {
-            title: Some("Koyo".into()),
-            appears_transparent: true,
-            traffic_light_position: Some(point(
-                px(theme::TRAFFIC_LIGHTS_LEFT),
-                px(theme::TRAFFIC_LIGHTS_TOP),
-            )),
-        }),
-        ..window_options::base()
-    };
-    let opened = cx.open_window(options, |window, cx| {
-        theme::follow_window_appearance(window);
-        let shell = cx.new(|cx| shell::Shell::new(window, kept, cx));
-        cx.new(|cx| Root::new(shell, window, cx).bg(transparent_black()))
-    })?;
-    popup::refresh_edge(opened.into(), cx);
-    Ok(())
+    WindowBounds::centered(None, window, cx)
 }
 
 fn run_subcommand() -> Option<ExitCode> {
@@ -398,7 +390,7 @@ fn main() -> ExitCode {
     let app = gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets);
     app.on_reopen(|cx| {
-        if cx.windows().is_empty() {
+        if control::main_shell(cx).is_none() {
             reopen_main_window(cx, |opened, _| {
                 if let Err(error) = opened {
                     log::error!("couldn't open the window again: {error:#}");

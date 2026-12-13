@@ -44,28 +44,32 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Spot> {
-        let (ClosedTab { from, at, tab }, back) = self.workspace.take_closed(which)?;
-        let back = match (from, back) {
-            (_, Spot::Checkout(project, branch, place)) => {
-                let place = self.workspace.restore_tab((project, branch, place), tab);
-                Spot::Checkout(project, branch, place)
-            }
-            (ClosedFrom::Checkout(_), Spot::Pinned | Spot::Loose(_))
-            | (ClosedFrom::Pinned, Spot::Loose(_)) => return None,
-            (ClosedFrom::Pinned, Spot::Pinned) => {
-                self.workspace.restore_pinned(tab);
-                Spot::Pinned
-            }
-            (ClosedFrom::Loose { project, .. }, back @ (Spot::Pinned | Spot::Loose(_))) => {
-                if let Spot::Loose(space) = back
-                    && !self.workspace.lists_loose_of(space)
-                {
-                    self.show_space_known_by(space, cx);
+        let back = self.shared.update(cx, |shared, cx| {
+            let (ClosedTab { from, at, tab }, back) = shared.workspace.take_closed(which)?;
+            let back = match (from, back) {
+                (_, Spot::Checkout(project, branch, place)) => {
+                    let place = shared.workspace.restore_tab((project, branch, place), tab);
+                    Spot::Checkout(project, branch, place)
                 }
-                self.workspace.add_loose(Loose { tab, project }, at, true);
-                Spot::Loose(self.workspace.space_shown())
-            }
-        };
+                (ClosedFrom::Checkout(_), Spot::Pinned | Spot::Loose(_))
+                | (ClosedFrom::Pinned, Spot::Loose(_)) => return None,
+                (ClosedFrom::Pinned, Spot::Pinned) => {
+                    shared.workspace.restore_pinned(tab);
+                    Spot::Pinned
+                }
+                (ClosedFrom::Loose { project, .. }, back @ (Spot::Pinned | Spot::Loose(_))) => {
+                    if let Spot::Loose(space) = back
+                        && !shared.workspace.lists_loose_of(space)
+                    {
+                        shared.show_space_known_by(space, cx);
+                    }
+                    shared.workspace.add_loose(Loose { tab, project }, at, true);
+                    Spot::Loose(shared.workspace.space_shown())
+                }
+            };
+            cx.notify();
+            Some(back)
+        })?;
         self.make_shown(window, cx);
         self.intend(crate::keyboard::Intent::Reopen);
         self.keys_to_shown_tab(cx);
@@ -81,17 +85,22 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
-        let (project, branch) = self.workspace.selected_checkout()?;
-        let waits = |pane: &&Pane| match &pane.content {
-            Content::Viewer(ViewerFile::Unopened(waits)) => waits == path,
-            _ => false,
-        };
-        let unit = self.workspace.branch()?;
-        let (at, id) = (unit.tabs().iter().enumerate()).find_map(|(at, tab)| {
-            let pane = tab.panes().into_iter().find(waits)?;
-            Some((at, pane.id))
+        let by = self.win;
+        let id = self.shared.update(cx, |shared, cx| {
+            let (project, branch) = shared.workspace.selected_checkout(by)?;
+            let waits = |pane: &&Pane| match &pane.content {
+                Content::Viewer(ViewerFile::Unopened(waits)) => waits == path,
+                _ => false,
+            };
+            let unit = shared.workspace.branch(by)?;
+            let (at, id) = (unit.tabs().iter().enumerate()).find_map(|(at, tab)| {
+                let pane = tab.panes().into_iter().find(waits)?;
+                Some((at, pane.id))
+            })?;
+            shared.workspace.select_tab(by, project, branch, at);
+            cx.notify();
+            Some(id)
         })?;
-        self.workspace.select_tab(project, branch, at);
         self.make_shown(window, cx);
         Some(id)
     }
@@ -111,14 +120,16 @@ impl Shell {
         let opened: Vec<_> = (files.iter())
             .filter_map(|(id, path)| Some((*id, self.viewer_pane(path.clone(), window, cx)?)))
             .collect();
-        let Some(tab) = self.workspace.tab_mut(at) else {
-            return;
-        };
-        for pane in tab.panes_mut() {
-            let opened = opened.iter().find(|(id, _)| *id == pane.id);
-            if let (Some((_, viewer)), Content::Viewer(file)) = (opened, &mut pane.content) {
-                *file = ViewerFile::Open(viewer.clone());
+        self.shared.update(cx, |shared, _| {
+            let Some(tab) = shared.workspace.tab_mut(at) else {
+                return;
+            };
+            for pane in tab.panes_mut() {
+                let opened = opened.iter().find(|(id, _)| *id == pane.id);
+                if let (Some((_, viewer)), Content::Viewer(file)) = (opened, &mut pane.content) {
+                    *file = ViewerFile::Open(viewer.clone());
+                }
             }
-        }
+        });
     }
 }

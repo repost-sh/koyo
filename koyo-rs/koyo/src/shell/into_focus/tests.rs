@@ -63,9 +63,12 @@ fn a_tab_shown_in_anothers_place_asks_for_frames_while_it_comes_into_focus(
     let mut keys = Vec::new();
     for _ in 0..2 {
         keys.push(shell.update(cx, |shell, cx| {
-            shell.workspace.new_tab(NewPane::Terminal);
-            cx.notify();
-            shell.shown_tab_key().unwrap()
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                shared.workspace.new_tab(by, NewPane::Terminal);
+                cx.notify();
+                shared.shown_tab_key(by).unwrap()
+            })
         }));
         draw(window, cx);
     }

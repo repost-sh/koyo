@@ -15,19 +15,19 @@ use koyo_term_control::{Handle, RequestBody, Status};
 
 use super::open_request;
 use super::states::State;
-use crate::shell::{Shell, confirm};
+use crate::shell::{Shared, Shell, confirm};
 
 impl Shell {
     /// Stops the terminal of pane `id`, asking first when its program is busy.
     pub fn stop_terminal(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(handle) = self.terminals.handle_of(id).cloned() else {
+        let Some(handle) = self.shared.read(cx).terminals.handle_of(id).cloned() else {
             return;
         };
-        let Some(state) = self.terminals.states.get(&handle) else {
+        let Some(state) = self.shared.read(cx).terminals.states.get(&handle) else {
             return;
         };
         if !busy(state) {
-            return self.close_terminals(vec![handle], cx);
+            return (self.shared).update(cx, |shared, cx| shared.close_terminals(vec![handle], cx));
         }
         let question = format!("Stop {}?", state.name);
         let detail = format!("Its program is {}; it ends.", doing(state));
@@ -37,10 +37,10 @@ impl Shell {
     /// Stops the terminal that has the keyboard, else the shown tab's first, as the Stop
     /// Terminal action does.
     pub fn stop_shown_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let focused = (self.terminals.views.iter())
+        let focused = (self.shared.read(cx).terminals.views.iter())
             .find(|(_, made)| made.view.focus_handle(cx).contains_focused(window, cx))
             .map(|(id, _)| *id);
-        if let Some(id) = focused.or_else(|| Some(self.shown()?.0)) {
+        if let Some(id) = focused.or_else(|| Some(self.shared.read(cx).shown(self.win)?.0)) {
             self.stop_terminal(id, window, cx);
         }
     }
@@ -55,11 +55,13 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let busy: Vec<(&str, String)> = (ids.iter())
-            .filter_map(|id| match self.terminals.sources.get(id)? {
-                Source::Existing { handle, name } => match self.terminals.states.get(handle) {
-                    Some(state) => busy(state).then(|| (state.name.as_str(), doing(state))),
-                    None => Some((name.as_str(), "not known yet".to_owned())),
-                },
+            .filter_map(|id| match self.shared.read(cx).terminals.sources.get(id)? {
+                Source::Existing { handle, name } => {
+                    match self.shared.read(cx).terminals.states.get(handle) {
+                        Some(state) => busy(state).then(|| (state.name.as_str(), doing(state))),
+                        None => Some((name.as_str(), "not known yet".to_owned())),
+                    }
+                }
                 Source::Open(_) => None,
             })
             .collect();
@@ -75,6 +77,46 @@ impl Shell {
         confirm(&question, &detail, "Close", then, window, cx);
     }
 
+    /// Stops every terminal of the checkout at `worktree`, once the person says so.
+    pub fn stop_terminals_of(
+        &mut self,
+        worktree: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let terminals = self.shared.read(cx).terminals.states.shells_of(worktree);
+        if terminals.is_empty() {
+            return;
+        }
+        let listed: Vec<String> = (terminals.iter())
+            .map(|(_, state)| format!("{}: {}", state.name, doing(state)))
+            .collect();
+        let question = match terminals.len() {
+            1 => "Stop the checkout's terminal?".to_owned(),
+            count => format!("Stop the checkout's {count} terminals?"),
+        };
+        let detail = format!("{}. Their programs end.", listed.join(" · "));
+        let handles = terminals.into_iter().map(|(handle, _)| handle).collect();
+        self.ask_to_stop(&question, &detail, handles, window, cx);
+    }
+
+    fn ask_to_stop(
+        &mut self,
+        question: &str,
+        detail: &str,
+        handles: Vec<Handle>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let stop = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+            this.shared
+                .update(cx, |shared, cx| shared.close_terminals(handles, cx));
+        };
+        confirm(question, detail, "Stop", stop, window, cx);
+    }
+}
+
+impl Shared {
     /// Closes the terminals of panes `ids` in the daemon as their tab or pane closes, so they
     /// don't come back. The tab, should ⌘⇧T open it again, starts a new shell of the name.
     pub(crate) fn end_terminals(&mut self, ids: &[u64], cx: &mut Context<Self>) {
@@ -99,29 +141,6 @@ impl Shell {
             }
         }
         self.close_terminals(handles, cx);
-    }
-
-    /// Stops every terminal of the checkout at `worktree`, once the person says so.
-    pub fn stop_terminals_of(
-        &mut self,
-        worktree: &Path,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let terminals = self.terminals.states.shells_of(worktree);
-        if terminals.is_empty() {
-            return;
-        }
-        let listed: Vec<String> = (terminals.iter())
-            .map(|(_, state)| format!("{}: {}", state.name, doing(state)))
-            .collect();
-        let question = match terminals.len() {
-            1 => "Stop the checkout's terminal?".to_owned(),
-            count => format!("Stop the checkout's {count} terminals?"),
-        };
-        let detail = format!("{}. Their programs end.", listed.join(" · "));
-        let handles = terminals.into_iter().map(|(handle, _)| handle).collect();
-        self.ask_to_stop(&question, &detail, handles, window, cx);
     }
 
     /// The terminals deleting the checkout at `worktree` stops, as its dialog names them.
@@ -151,20 +170,6 @@ impl Shell {
                 close_all(&client, handles);
             }
         }
-    }
-
-    fn ask_to_stop(
-        &mut self,
-        question: &str,
-        detail: &str,
-        handles: Vec<Handle>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let stop = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
-            this.close_terminals(handles, cx);
-        };
-        confirm(question, detail, "Stop", stop, window, cx);
     }
 
     /// Closes `handles` in the daemon; their tabs go when it says they closed.

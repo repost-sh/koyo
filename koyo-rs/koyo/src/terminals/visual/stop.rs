@@ -11,7 +11,7 @@ use super::control;
 use super::drive::{act, press, text, type_line, wait, wait_until};
 use crate::modal;
 use crate::quitting::QuitDialog;
-use crate::shell::{CloseTab, NewTerminal, ReopenClosedTab, Shell, StopTerminal};
+use crate::shell::{CloseTab, NewTerminal, ReopenClosedTab, Shared, StopTerminal};
 use crate::visual::{Drawn, Result, checkout};
 
 pub(super) fn stop(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
@@ -29,8 +29,12 @@ pub(super) fn stop(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     wait_until(drawn, "the stopped terminal's tab to go", |drawn| {
         Ok(drawn.cx.read(|cx| {
             let shell = shell.read(cx);
-            let id = shell.terminals.tab_of(&second);
-            !id.is_some_and(|id| shell.workspace.terminal_tabs().any(|(_, tab)| tab == id))
+            let id = shell.shared.read(cx).terminals.tab_of(&second);
+            !id.is_some_and(|id| {
+                (shell.shared.read(cx).workspace)
+                    .terminal_tabs()
+                    .any(|(_, tab)| tab == id)
+            })
         }))
     })?;
     wait_until(drawn, "the first shell shown again", |drawn| {
@@ -73,12 +77,18 @@ fn closed(drawn: &mut Drawn, first: &Handle, said: &mut Vec<String>) -> Result<(
 
     let shell = drawn.shell.clone();
     let tabs = |drawn: &mut Drawn| {
-        drawn
-            .cx
-            .read(|cx| shell.read(cx).workspace.terminal_tabs().count())
+        drawn.cx.read(|cx| {
+            (shell.read(cx).shared.read(cx).workspace)
+                .terminal_tabs()
+                .count()
+        })
     };
     let before = tabs(drawn);
-    (drawn.cx).update(|cx| shell.update(cx, Shell::restore_terminals_again));
+    (drawn.cx).update(|cx| {
+        shell.update(cx, |shell, cx| {
+            shell.shared.update(cx, Shared::restore_terminals_again);
+        });
+    });
     let _ = drawn.until(Duration::from_secs(2), |drawn| Ok(tabs(drawn) != before));
     if tabs(drawn) != before {
         return Err("the closed terminal's tab came back".into());
@@ -112,7 +122,11 @@ pub(super) fn end_everything(drawn: &mut Drawn, said: &mut Vec<String>) -> Resul
     asked_on_quitting(drawn, said)?;
     let shell = drawn.shell.clone();
     let client = (drawn.cx)
-        .update(|cx| shell.update(cx, |shell, _| shell.terminal_client()))
+        .update(|cx| {
+            shell.update(cx, |shell, cx| {
+                (shell.shared).update(cx, |shared, _| shared.terminal_client())
+            })
+        })
         .ok_or("the app has no terminal client")?;
     let list = RequestBody::ListTerminals {
         worktree: None,
@@ -171,9 +185,11 @@ fn asked_on_quitting(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 /// Whether the daemon lists terminal `handle`.
 fn in_the_daemon(drawn: &mut Drawn, handle: &Handle) -> Result<bool> {
     let shell = drawn.shell.clone();
-    let client = drawn
-        .cx
-        .update(|cx| shell.update(cx, |shell, _| shell.terminal_client()));
+    let client = drawn.cx.update(|cx| {
+        shell.update(cx, |shell, cx| {
+            (shell.shared).update(cx, |shared, _| shared.terminal_client())
+        })
+    });
     let list = RequestBody::ListTerminals {
         worktree: None,
         status: None,
@@ -193,7 +209,7 @@ fn shown(drawn: &mut Drawn) -> Option<Handle> {
     let shell = drawn.shell.clone();
     drawn.cx.read(|cx| {
         let shell = shell.read(cx);
-        let id = shell.shown()?.0;
-        shell.terminals.handle_of(id).cloned()
+        let id = shell.shared.read(cx).shown(shell.win)?.0;
+        shell.shared.read(cx).terminals.handle_of(id).cloned()
     })
 }

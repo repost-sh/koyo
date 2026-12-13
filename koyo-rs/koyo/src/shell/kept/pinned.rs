@@ -18,8 +18,8 @@ use crate::blocking::Blocking;
 use crate::browser;
 use crate::browser::profiles::By;
 use crate::kept_file::{self, KeptFile};
-use crate::model::{Pinned, Tab};
-use crate::shell::Shell;
+use crate::model::{Pinned, Tab, Win};
+use crate::shell::Shared;
 
 /// What the file is called, in the app's data folder.
 pub(super) const FILE: &str = "pinned-tabs.json";
@@ -194,7 +194,7 @@ impl PinsFile {
     }
 }
 
-impl Shell {
+impl Shared {
     /// Brings the pinned pages back as the file has them, once, as the window opens
     /// (`restore_pages`): in the order of their tiles, each titled as it was, with its site's
     /// icon when one is kept, the one shown shown. No page is made until its tile is picked, or
@@ -214,13 +214,13 @@ impl Shell {
         }
     }
 
-    /// Has the pinned pages written a moment from now, after any change to the shell, as the
+    /// Has the pinned pages written a moment from now, after any change to the shared state, as the
     /// window is (`keep_window`).
     pub(super) fn keep_pinned(&mut self, cx: &mut Context<Self>) {
         if self.kept.pins.file.changed() {
-            let shell = cx.weak_entity();
+            let shared = cx.weak_entity();
             kept_file::write_later(cx, SAVE_DELAY, move |cx| {
-                shell.update(cx, |shell, _| shell.pinned_due()).ok()?
+                shared.update(cx, |shared, _| shared.pinned_due()).ok()?
             });
         }
     }
@@ -229,7 +229,7 @@ impl Shell {
     /// then no longer is, and they aren't what the file holds already.
     pub(super) fn pinned_due(&mut self) -> Option<(PathBuf, Vec<u8>)> {
         let path = self.kept.pins.file.take_due()?;
-        let now = self.pinned_now();
+        let now = self.pinned_now(Win::Main);
         if now == self.kept.pins.kept {
             return None;
         }
@@ -239,7 +239,7 @@ impl Shell {
 
     /// What's kept: each pinned page as its pane shows it, with what its entry held that this
     /// build doesn't read, and the entries it couldn't read at all, as they were.
-    fn pinned_now(&self) -> KeptPins {
+    fn pinned_now(&self, by: Win) -> KeptPins {
         let before = &self.kept.pins.kept;
         let tabs = (self.workspace.pinned().iter())
             .map(|pinned| {
@@ -255,7 +255,7 @@ impl Shell {
             .collect();
         KeptPins {
             tabs,
-            shown: self.workspace.pinned_shown(),
+            shown: self.workspace.pinned_shown(by),
             unread: before.unread.clone(),
             more: before.more.clone(),
             version: before.version,

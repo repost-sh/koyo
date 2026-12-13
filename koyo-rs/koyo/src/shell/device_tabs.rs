@@ -4,11 +4,11 @@
 
 use gpui_kit::{AppContext as _, Context, Entity};
 
-use super::{Place, Shell};
+use super::{Place, Shared};
 use crate::devices::{Chosen, DeviceEvent, DeviceView};
-use crate::model::Pane;
+use crate::model::{Pane, Win};
 
-impl Shell {
+impl Shared {
     /// A device's view (the picker with none), the shell hearing it. Opening a tab starts
     /// nothing: whoever opens it starts the device, the person through their limit's question.
     pub(crate) fn device_view(&mut self, chosen: Option<Chosen>, cx: &mut Context<Self>) -> Entity<DeviceView> {
@@ -16,8 +16,10 @@ impl Shell {
             Some(chosen) => DeviceView::of(chosen, cx),
             None => DeviceView::picker(cx),
         });
-        cx.subscribe(&view, |this, view, event, cx| this.device_event(&view, event, cx))
-            .detach();
+        cx.subscribe(&view, |this, view, event, cx| {
+            this.device_event(&view, event, cx);
+        })
+        .detach();
         view
     }
 
@@ -37,12 +39,24 @@ impl Shell {
     /// A device's pane: the one open for `chosen`, wherever it is, or a new one, the picker
     /// when `chosen` is `None`. Its tab is shown when `shown`; else a new
     /// one comes after the tab that is, out of sight, as a tab an agent opens does.
-    pub fn device_pane(&mut self, chosen: Option<Chosen>, shown: bool, cx: &mut Context<Self>) -> Option<u64> {
-        self.device_pane_at(chosen, self.place(shown), cx)
+    pub fn device_pane(
+        &mut self,
+        by: Win,
+        chosen: Option<Chosen>,
+        shown: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
+        self.device_pane_at(by, chosen, self.place(by, shown), cx)
     }
 
     /// [`Self::device_pane`], a new one's tab at `place`.
-    pub(crate) fn device_pane_at(&mut self, chosen: Option<Chosen>, place: Place, cx: &mut Context<Self>) -> Option<u64> {
+    pub(crate) fn device_pane_at(
+        &mut self,
+        by: Win,
+        chosen: Option<Chosen>,
+        place: Place,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
         let open = chosen.as_ref().and_then(|chosen| {
             self.workspace.find_pane(|pane| {
                 (pane.device_view())
@@ -54,7 +68,7 @@ impl Shell {
             let view = shell.device_view(chosen, cx);
             Pane::device(view, cx)
         };
-        self.one_pane(open, place, make, cx)
+        self.one_pane(by, open, place, make, cx)
     }
 
     /// The device view of pane `id`, wherever it is.
@@ -66,7 +80,11 @@ impl Shell {
 
     /// The device view of the pane the shown tab shows, when it's a device's.
     #[cfg(any(test, feature = "visual-check"))]
-    pub fn shown_device_view(&self, _: &gpui_kit::App) -> Option<Entity<DeviceView>> {
-        self.workspace.tab_shown()?.current().device_view().cloned()
+    pub fn shown_device_view(&self, by: Win, _: &gpui_kit::App) -> Option<Entity<DeviceView>> {
+        self.workspace
+            .tab_shown(by)?
+            .current()
+            .device_view()
+            .cloned()
     }
 }

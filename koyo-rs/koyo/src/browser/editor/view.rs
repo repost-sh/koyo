@@ -64,8 +64,10 @@ impl EditorView {
         })
         .detach();
         let subscriptions = vec![
-            cx.observe_in(&editors, window, |this, _, window, cx| this.follow_server(window, cx)),
-            cx.on_focus(&focus, window, Self::focus_page),
+            cx.observe_in(&editors, window, |this, _, window, cx| {
+                this.follow_server(window, cx);
+            }),
+            cx.on_focus(&focus, Self::focus_page),
         ];
         let mut view = EditorView {
             folder,

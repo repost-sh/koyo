@@ -5,9 +5,9 @@
 
 use gpui_kit::{App, Context, Entity, PromptLevel, WeakEntity, Window};
 
-use super::{Shell, leaving};
+use super::{Shared, Shell, leaving};
 use crate::browser::{BrowserView, Dock};
-use crate::model::{ClosedFrom, ClosedTab, Pane, Spot, Tab};
+use crate::model::{ClosedFrom, ClosedTab, Pane, Spot, Tab, Win};
 
 /// What closing panes needs agreed first, and what it loses.
 pub(crate) struct ToAsk {
@@ -53,64 +53,35 @@ pub(crate) fn confirm(
 }
 
 impl Shell {
-    /// What closing `panes` needs agreed first, with the keyboard in one of them or not.
-    pub(crate) fn to_ask(&self, panes: &[&Pane], window: &Window, cx: &App) -> ToAsk {
-        let typing = self.pane_with_keyboard(window, cx);
-        ToAsk {
-            terminals: panes.iter().filter_map(|pane| pane.shell()).collect(),
-            chats: self.chats_closing_stops(panes, cx),
-            pages: leaving::pages(panes.iter().copied(), cx),
-            typing: typing.is_some_and(|typing| panes.iter().any(|pane| pane.id == typing)),
-        }
-    }
-
     /// Closes pane `id`, and its tab when it's the tab's only pane, asking first when its
     /// terminal runs something, its chat is at work or its page asks to confirm leaving. Its terminal ends, and its chat stops.
     pub fn close_pane(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let ask = self.to_ask(self.workspace.pane(id).as_slice(), window, cx);
-        let close = move |shell: &mut Self, cx: &mut Context<Self>| shell.close_pane_now(id, cx);
-        self.ask_then(ask, close, window, cx);
-    }
-
-    /// Closes pane `id`, wherever it is, without asking: out of its split, or with its
-    /// tab when it's a checkout tab's only pane. Detached `DevTools` close for their page, and
-    /// a page's `DevTools` close with it. A pinned page's page closes and stays pinned, to open
-    /// again from its tile; a loose page's is gone with its tab.
-    pub(crate) fn close_pane_now(&mut self, id: u64, cx: &mut Context<Self>) {
-        let Some(located) = self.workspace.locate(|pane| pane.id == id) else {
-            return;
+        let ask = self.shared.read(cx).to_ask(
+            self.win,
+            self.shared.read(cx).workspace.pane(id).as_slice(),
+            window,
+            cx,
+        );
+        let close = move |shell: &mut Self, cx: &mut Context<Self>| {
+            (shell.shared).update(cx, |shared, cx| shared.close_pane_now(id, cx));
         };
-        let a_page = located.tab == id;
-        match located.spot {
-            Spot::Pinned if a_page => self.close_pinned(id, cx),
-            Spot::Loose(_) if a_page => self.close_loose(id, cx),
-            _ => {
-                let view = self.workspace.pane(id).and_then(|pane| pane.view().cloned());
-                if let Some(view) = view {
-                    self.let_devtools_go(view, cx);
-                }
-                self.workspace.remove_pane(id);
-            }
-        }
-        cx.notify();
+        self.ask_then(ask, close, window, cx);
     }
 
     /// What Close Tab (⌘W) closes in a checkout's tab: in a split, the pane the person is in,
     /// the others staying; alone, the tab. While the Editor has the keyboard its workbench is
     /// offered ⌘W first, and closes what's in front in it.
     pub(super) fn close_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(at) = self.workspace.shown_tab() else {
+        let Some(at) = self.shared.read(cx).workspace.shown_tab(self.win) else {
             return;
         };
-        let Some(tab) = self.workspace.tab(at) else {
-            return;
-        };
-        match tab {
-            Tab::Split(_) => {
+        match self.shared.read(cx).workspace.tab(at) {
+            Some(tab @ Tab::Split(_)) => {
                 let id = tab.current().id;
                 self.close_pane(id, window, cx);
             }
-            Tab::Single(_) => self.close_tab_at(at, window, cx),
+            Some(Tab::Single(_)) => self.close_tab_at(at, window, cx),
+            None => {}
         }
     }
 
@@ -122,14 +93,15 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(tab) = self.workspace.tab(at) else {
+        let Some(tab) = self.shared.read(cx).workspace.tab(at) else {
             return;
         };
-        let ask = self.to_ask(&tab.panes(), window, cx);
+        let ask = (self.shared.read(cx)).to_ask(self.win, &tab.panes(), window, cx);
         let id = tab.first().id;
         let close = move |shell: &mut Self, cx: &mut Context<Self>| {
-            if let Some((at, _)) = shell.workspace.find_pane(|pane| pane.id == id) {
-                shell.close_tab_now(at, cx);
+            if let Some((at, _)) = (shell.shared.read(cx).workspace).find_pane(|pane| pane.id == id)
+            {
+                (shell.shared).update(cx, |shared, cx| shared.close_tab_now(at, cx));
             }
         };
         self.ask_then(ask, close, window, cx);
@@ -149,7 +121,7 @@ impl Shell {
         let asked = terminals.clone();
         let then = move |shell: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             let close = move |shell: &mut Self, cx: &mut Context<Self>| {
-                shell.end_terminals(&terminals, cx);
+                (shell.shared).update(cx, |shared, cx| shared.end_terminals(&terminals, cx));
                 close(shell, cx);
                 if typing {
                     shell.keys_to_shown_tab(cx);
@@ -184,6 +156,45 @@ impl Shell {
             ),
         };
         confirm(&question, &detail, "Close", then, window, cx);
+    }
+}
+
+impl Shared {
+    /// What closing `panes` needs agreed first, with the keyboard in one of them or not.
+    pub(crate) fn to_ask(&self, by: Win, panes: &[&Pane], window: &Window, cx: &App) -> ToAsk {
+        let typing = self.pane_with_keyboard(by, window, cx);
+        ToAsk {
+            terminals: panes.iter().filter_map(|pane| pane.shell()).collect(),
+            chats: self.chats_closing_stops(panes, cx),
+            pages: leaving::pages(panes.iter().copied(), cx),
+            typing: typing.is_some_and(|typing| panes.iter().any(|pane| pane.id == typing)),
+        }
+    }
+
+    /// Closes pane `id`, wherever it is, without asking: out of its split, or with its tab when
+    /// it's a checkout tab's only pane. Detached `DevTools` close for their page, and a page's
+    /// `DevTools` close with it. A pinned page's page closes and stays pinned, to open again from
+    /// its tile; a loose page's is gone with its tab.
+    pub(crate) fn close_pane_now(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(located) = self.workspace.locate(|pane| pane.id == id) else {
+            return;
+        };
+        let a_page = located.tab == id;
+        match located.spot {
+            Spot::Pinned if a_page => self.close_pinned(id, cx),
+            Spot::Loose(_) if a_page => self.close_loose(id, cx),
+            _ => {
+                let view = self
+                    .workspace
+                    .pane(id)
+                    .and_then(|pane| pane.view().cloned());
+                if let Some(view) = view {
+                    self.let_devtools_go(view, cx);
+                }
+                self.workspace.remove_pane(id);
+            }
+        }
+        cx.notify();
     }
 
     /// Closes the tab at `at`, as `(project, branch, tab)`, without asking, and

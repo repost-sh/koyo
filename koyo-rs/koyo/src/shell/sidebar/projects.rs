@@ -15,17 +15,18 @@ use std::path::Path;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Axis, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, Axis, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use super::edge_fade::edge_fade;
 use super::rows::{ROW_END, at_end, branch_tabs, end_place, sidebar_row, sign};
 use super::{Look, ROUNDED, noted, pill, shown_on_hover, tab_rows};
-use crate::model::{BranchUnit, Front, Project};
+use crate::model::{BranchUnit, Front, Win};
 use crate::projects::{NewWorktreeIn, project_menu, worktree_menu};
 use crate::settings;
 use crate::shell::update_prompt;
@@ -47,14 +48,14 @@ struct Shared {
 pub fn sidebar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> impl IntoElement {
     let settings = settings::get(cx);
     let (tabs, address) = (settings.tabs_in_sidebar(), settings.address_in_sidebar());
-    let front = shell.workspace.front();
+    let front = shell.shared.read(cx).workspace.front(shell.win);
+    let (shown, loose) = (
+        front.and_then(Front::checkout),
+        front.and_then(Front::loose),
+    );
     let look = Look::of(cx);
-    let shared = Shared {
-        look,
-        tabs,
-        shown: front.and_then(Front::checkout),
-    };
-    let projects = shell.space_projects(cx);
+    let shared = Shared { look, tabs, shown };
+    let projects = shell.shared.read(cx).space_projects(shell.win, cx);
     let rows = if projects.is_empty() {
         add_project_row("sidebar-add-project", look.p).into_any_element()
     } else {
@@ -65,7 +66,8 @@ pub fn sidebar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> i
         .flex()
         .flex_col()
         .child(rows);
-    let unpinned = tabs.then(|| tab_rows::unpinned(shell, front.and_then(Front::loose), look, cx));
+    let main = shell.win == Win::Main;
+    let unpinned = (tabs && main).then(|| tab_rows::unpinned(shell, loose, look, cx));
     let space = div()
         .id("sidebar-space")
         .debug_selector(|| "sidebar-space".to_owned())
@@ -82,6 +84,7 @@ pub fn sidebar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> i
         let bar = div().flex_shrink_0().mb(px(tab_rows::GAP));
         bar.child(shell.sidebar_top.bar())
     });
+    let (keeps, rows_keep) = (shell.tab_hand.clone(), shell.row_hand.clone());
     let area = div()
         .id("sidebar")
         .debug_selector(|| "sidebar".to_owned())
@@ -89,10 +92,18 @@ pub fn sidebar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> i
         .min_h_0()
         .flex()
         .flex_col()
-        .on_scroll(cx.listener(Shell::swipe));
+        .on_scroll(cx.listener(Shell::swipe))
+        .on_prepaint(move |bounds, _, _| {
+            keeps.keeps_at(bounds);
+            rows_keep.keeps_at(bounds);
+        });
     with_menu(area, |_, cx| sidebar_menu(cx))
         .children(address)
-        .children(tabs.then(|| tab_rows::pinned(shell, look, cx)).flatten())
+        .children(
+            (tabs && main)
+                .then(|| tab_rows::pinned(shell, look, cx))
+                .flatten(),
+        )
         .child(space)
         .children(update_prompt::card(cx))
         .child(super::foot::bar(shell, window, cx))
@@ -109,14 +120,18 @@ fn project_list(
 ) -> Reorder {
     let groups = (projects.iter().enumerate())
         .map(|(place, &project_index)| {
-            let project = &shell.workspace.projects[project_index];
-            let key = key_of(&project.path);
+            let key = key_of(&shell.shared.read(cx).workspace.projects[project_index].path);
             let at = (place, key, project_index);
-            (key, project_group(shell, at, project, shared, window, cx).into_any_element())
+            (
+                key,
+                project_group(shell, at, shared, window, cx).into_any_element(),
+            )
         })
         .collect();
     let on_drop = on_move(cx, move |this, from, to, cx| {
-        this.move_project_among(&projects, from, to, cx);
+        this.shared.update(cx, |shared, cx| {
+            shared.move_project_among(&projects, from, to, cx);
+        });
     });
     let list = (List::Projects, Axis::Vertical, false);
     Reorder::rows(list, groups, shell.row_hand.clone(), px(tab_rows::GAP), on_drop)
@@ -125,39 +140,56 @@ fn project_list(
 /// A project's row, the `place`th listed and known by `key` as it moves, and, unless they're
 /// folded away, its branches' rows, each dragged by its row to another place among them, the
 /// order kept for the next launch: all of it on a pill of its own, as the pinned pages' tiles
-/// are (`docs/sidebar.md` 10), which goes with it as it's dragged.
+/// are (`docs/sidebar.md` 10), which goes with it as it's dragged, dimmed where letting go of it
+/// would tear it off into a window of its own (`shell/torn.rs`). Held by another window, it's a
+/// dimmed row alone.
 fn project_group(
     shell: &Shell,
     (place, key, project_index): (usize, u64, usize),
-    project: &Project,
     shared: Shared,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Div {
+    let model = shell.shared.read(cx);
+    let project = &model.workspace.projects[project_index];
+    if project.held_elsewhere(shell.win) {
+        let selected = model.workspace.active_project(shell.win) == Some(project_index);
+        let name = project.name.clone();
+        return away_project((project_index, name), selected, shared.look, cx);
+    }
     let folded = settings::get(cx).is_folded(&project.path);
     let path = Rc::<Path>::from(project.path.as_path());
-    let selected = (shell.workspace.active_project() == Some(project_index))
-        .then_some(project.active_branch);
-    let prefix = shell.own_prefix(project_index, cx).map(str::to_owned);
-    let branches = if folded { &[][..] } else { &project.branches[..] };
-    let rows: Vec<(u64, AnyElement)> = (branches.iter().enumerate())
-        .map(|(branch_index, branch)| {
-            let key = key_of(&branch.worktree.path);
+    let selected = (model.workspace.active_project(shell.win) == Some(project_index))
+        .then_some(project.active_branch(shell.win));
+    let prefix = model.own_prefix(project_index, cx).map(str::to_owned);
+    let branches = if folded { 0 } else { project.branches.len() };
+    let error = project.error.clone();
+    let rows: Vec<(u64, AnyElement)> = (0..branches)
+        .map(|branch_index| {
+            let unit = &shell.shared.read(cx).workspace.projects[project_index].branches;
+            let key = key_of(&unit[branch_index].worktree.path);
             let at = (project_index, branch_index, key);
-            let unit = (branch, selected == Some(branch_index));
-            (key, branch_rows(shell, at, unit, prefix.as_deref(), shared, window, cx))
+            let selected = selected == Some(branch_index);
+            (
+                key,
+                branch_rows(shell, at, selected, prefix.as_deref(), shared, window, cx),
+            )
         })
         .collect();
     let on_drop = on_move(cx, move |this, from, to, cx| {
-        this.move_worktree(project_index, from, to, cx);
+        this.shared.update(cx, |shared, cx| {
+            shared.move_worktree(project_index, from, to, cx);
+        });
     });
     let at = (place, key, project_index);
+    let torn = shell.row_hand.tearing() == Some(key);
     pill(div(), shared.look)
+        .when(torn, |group| group.opacity(AWAY))
         .flex()
         .flex_col()
         .gap_px()
-        .child(project_row(shell, at, (project, &path, folded), shared.look, cx))
-        .when_some(project.error.clone(), |group, error| {
+        .child(project_row(shell, at, (&path, folded), shared.look, cx))
+        .when_some(error, |group, error| {
             group.child(project_error(error, shared.look.p))
         })
         .when(!rows.is_empty(), |group| {
@@ -174,14 +206,17 @@ fn project_group(
 fn project_row(
     shell: &Shell,
     (place, key, project_index): (usize, u64, usize),
-    (project, path, folded): (&Project, &Rc<Path>, bool),
+    (path, folded): (&Rc<Path>, bool),
     look: Look,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement + use<> {
     let mark = folded.then(|| {
-        let place = || format!("sidebar-project-{}", project.path.display());
-        sign(shell.project_activity(project, cx), place, look, cx)
+        let place = || format!("sidebar-project-{}", path.display());
+        let model = shell.shared.read(cx);
+        let activity = model.project_activity(&model.workspace.projects[project_index], cx);
+        sign(activity, place, look, cx)
     });
+    let name = (shell.shared.read(cx).workspace.projects[project_index].name).clone();
     let mark = (mark.flatten()).map(|mark| {
         let name = move || format!("sidebar-project-mark-{project_index}");
         at_end(mark.in_column().debug_selector(name), "sidebar-project")
@@ -208,7 +243,7 @@ fn project_row(
         })
         .text_color(look.p.muted)
         .child(
-            ellipsized(project.name.clone())
+            ellipsized(name)
                 .debug_selector(move || format!("sidebar-project-name-{project_index}"))
                 .flex_1(),
         )
@@ -218,7 +253,11 @@ fn project_row(
                 .child(shown_on_hover(div(), "sidebar-project").child(new_worktree))
                 .children(mark),
         );
-    let row = shell.row_hand.lift(row, (List::Projects, key, place), Axis::Vertical);
+    let project = (path.to_path_buf(), name_of(shell, project_index, cx));
+    let at = (List::Projects, key, place);
+    let row = shell
+        .row_hand
+        .lift_project(row, at, project, Axis::Vertical);
     let row = with_menu(row, move |_, cx| project_menu(&menu, cx));
     noted(row, move || format!("sidebar-project-{project_index}"))
 }
@@ -228,7 +267,7 @@ fn project_row(
 fn branch_rows(
     shell: &Shell,
     at: (usize, usize, u64),
-    branch: (&BranchUnit, bool),
+    selected: bool,
     prefix: Option<&str>,
     shared: Shared,
     window: &mut Window,
@@ -236,10 +275,10 @@ fn branch_rows(
 ) -> AnyElement {
     let tabs = (shared.tabs).then(|| {
         let drawn = (shared.shown, shared.look);
-        branch_tabs(shell, at, branch.0, drawn, window, cx)
+        branch_tabs(shell, at, drawn, window, cx)
     });
     let tabs = tabs.flatten();
-    let row = branch_row(shell, at, (branch, tabs.is_some()), prefix, shared, cx);
+    let row = branch_row(shell, at, (selected, tabs.is_some()), prefix, shared, cx);
     match tabs {
         Some(tabs) => (div().flex().flex_col().child(row).child(tabs)).into_any_element(),
         None => row.into_any_element(),
@@ -258,36 +297,43 @@ fn branch_rows(
 fn branch_row(
     shell: &Shell,
     (project_index, branch_index, key): (usize, usize, u64),
-    ((branch, selected), listed): ((&BranchUnit, bool), bool),
+    (selected, listed): (bool, bool),
     prefix: Option<&str>,
     shared: Shared,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement + use<> {
     let (look, tabs) = (shared.look, shared.tabs);
     let p = look.p;
-    let root = branch.worktree.path.as_path();
-    let (activity, waiting) = shell.checkout_status(root, listed, cx);
+    let model = shell.shared.read(cx);
+    let branch = &model.workspace.projects[project_index].branches[branch_index];
+    let (title, is_main) = (branch.title(prefix), branch.is_main());
+    let root = branch.worktree.path.clone();
+    let (activity, waiting) = model.checkout_status(&root, listed, cx);
     let place = || format!("sidebar-branch-{}", root.display());
     let mark = sign(activity, place, look, cx).map(|mark| {
         let name = move || format!("sidebar-branch-mark-{project_index}-{branch_index}");
         mark.in_column().debug_selector(name)
     });
-    let (menu, is_main) = (Rc::<Path>::from(root), branch.is_main());
+    let menu = Rc::<Path>::from(root.as_path());
     let weak = cx.weak_entity();
     let id = ("sidebar-branch", project_index * 100 + branch_index);
     let shape = row_shape(id).rounded(px(ROUNDED)).pr(px(ROW_END));
     let row = with_menu(look.lit(shape, selected && !listed), move |_, cx| {
-        let terminals = weak.read_with(cx, |shell, _| shell.has_terminals(&menu));
+        let terminals = weak.read_with(cx, |shell, cx| shell.shared.read(cx).has_terminals(&menu));
         worktree_menu(&menu, is_main, terminals.unwrap_or(false))
     })
     .debug_selector(move || format!("sidebar-branch-{project_index}-{branch_index}"))
     .when(!selected, |row| row.text_color(p.muted))
     .on_click(cx.listener(move |this, _, _, cx| {
-        let unit = this.workspace.unit_mut(project_index, branch_index);
-        let folded = tabs && unit.is_some_and(BranchUnit::toggle_collapsed);
-        if !folded {
-            this.workspace.select_branch(project_index, branch_index);
-        }
+        let by = this.win;
+        this.shared.update(cx, |shared, cx| {
+            let unit = shared.workspace.unit_mut(project_index, branch_index);
+            let folded = tabs && unit.is_some_and(BranchUnit::toggle_collapsed);
+            if !folded {
+                (shared.workspace).select_branch(by, project_index, branch_index);
+            }
+            cx.notify();
+        });
         cx.notify();
     }));
     let list = (List::Worktrees(project_index), key, branch_index);
@@ -298,7 +344,7 @@ fn branch_row(
             .flex_shrink_0()
             .child(icon(IconName::GitBranch, 13.)),
     )
-    .child(ellipsized(branch.title(prefix)))
+    .child(ellipsized(title))
     .when(is_main, |row| {
         row.child(div().text_xs().text_color(p.muted).child("checkout"))
     })
@@ -308,3 +354,49 @@ fn branch_row(
     .child(div().flex_1())
     .children(mark.map(|mark| end_place().child(mark)))
 }
+
+/// What the project at `project_index` is called in the sidebar.
+fn name_of(shell: &Shell, project_index: usize, cx: &App) -> gpui_kit::SharedString {
+    shell.shared.read(cx).workspace.projects[project_index]
+        .name
+        .clone()
+}
+
+/// The project at `project_index`, named `name`, that another window holds, as its row in the
+/// main window's sidebar (`shell/torn.rs`): dimmed, its worktrees not listed, and at its end the
+/// button that brings it back here. Picked, the window shows that it's open in another window in
+/// its place; it isn't dragged.
+fn away_project(
+    (project_index, name): (usize, gpui_kit::SharedString),
+    selected: bool,
+    look: Look,
+    cx: &Context<Shell>,
+) -> Div {
+    let restore = icon_button(
+        ("sidebar-project-restore", project_index),
+        IconName::Undo2,
+        "Restore to This Window",
+        cx,
+    )
+    .small()
+    .on_click(cx.listener(move |this, _, window, cx| {
+        cx.stop_propagation();
+        this.restore_project(project_index, window, cx);
+    }));
+    let row = (look.lit(sidebar_row(("sidebar-project", project_index)), selected))
+        .debug_selector(move || format!("sidebar-project-away-{project_index}"))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.shared.update(cx, |shared, cx| {
+                shared.workspace.show_project(project_index);
+                cx.notify();
+            });
+        }))
+        .text_color(look.p.muted)
+        .child(ellipsized(name).flex_1().opacity(AWAY))
+        .pr(px(ROW_END))
+        .child(end_place().child(restore));
+    pill(div(), look).flex().flex_col().child(row)
+}
+
+/// How much a row shows of a project another window holds.
+const AWAY: f32 = 0.45;

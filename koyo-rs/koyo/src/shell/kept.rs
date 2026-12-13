@@ -1,9 +1,9 @@
 //! The window as it was, kept for the next one (`docs/browser.md`): each checkout's tabs in
 //! their order, split as they were, with the tab shown and whether they're collapsed in the
 //! sidebar, and the checkout selected in each project, in a file in the app's data folder.
-//! What's kept follows from what the panes show: any change to the shell, whichever way a tab
-//! came, moved or went, has it written a moment later, and on the way out, as the panes show it
-//! then. A window closed and opened again from the Dock reads it as a launch does. Each space's
+//! What's kept follows from what the panes show: any change to the shared state (`Shared`),
+//! whichever way a tab came, moved or went, has it written a moment later, and on the way out,
+//! as the panes show it then. A window closed and opened again from the Dock reads it as a launch does. Each space's
 //! loose pages, which are no checkout's, are in it too (`loose.rs`); the pinned pages are kept
 //! beside it in a file of their own (`pinned.rs`).
 //!
@@ -15,13 +15,13 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui_kit::{App, Context, Global, WeakEntity};
+use gpui_kit::{App, Context, Entity, Global, WeakEntity};
 use serde::{Deserialize, Serialize};
 
-use super::Shell;
+use super::Shared;
 use crate::blocking::{self, Blocking};
 use crate::kept_file::{self, KeptFile};
-use crate::model::{Tab, Workspace};
+use crate::model::{Tab, Win, Workspace};
 use crate::settings;
 
 mod before;
@@ -30,9 +30,11 @@ mod pinned;
 mod shape;
 #[cfg(test)]
 mod tests;
+pub(super) mod torn;
 
 pub use loose::KeptSpace;
 pub use shape::{KeptPane, KeptTree};
+pub use torn::{KeptFrame, KeptHeld, KeptTorn};
 
 /// What the file is called, in the app's data folder.
 const FILE: &str = "window.json";
@@ -53,6 +55,10 @@ pub struct KeptCheckout {
     pub collapsed: bool,
     /// In the order the tabs had, each a pane or a split of them.
     pub tabs: Vec<KeptTree>,
+    /// The tabs each window torn off holds, and the one it shows (`torn.rs`); left out while
+    /// the main window holds them all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held: Vec<KeptHeld>,
 }
 
 /// The checkout selected in a project, by its main checkout.
@@ -72,6 +78,9 @@ pub struct Kept {
     /// Each space's loose pages, which are no checkout's (`loose.rs`); left out with none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spaces: Vec<KeptSpace>,
+    /// The windows torn off the main window (`torn.rs`); left out with none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub torn: Vec<KeptTorn>,
 }
 
 #[derive(Default)]
@@ -84,6 +93,11 @@ pub struct KeptWindow {
     /// The projects read from the file whose checkout isn't selected again yet: until git
     /// lists their worktrees.
     selecting: Vec<KeptProject>,
+    /// The windows torn off read from the file that aren't open again yet: until git lists
+    /// their project.
+    torn: Vec<KeptTorn>,
+    /// Where each window torn off is, by its number, as it last moved.
+    frames: Vec<(u64, KeptFrame)>,
     /// What the file holds, or will once the write due is done.
     kept: Kept,
     /// The pinned pages' file, beside the window's (`pinned.rs`).
@@ -115,6 +129,8 @@ impl KeptWindow {
             file: KeptFile::new(path),
             waiting: kept.checkouts.clone(),
             selecting: kept.projects.clone(),
+            torn: kept.torn.clone(),
+            frames: Vec::new(),
             kept,
             pins: pinned::PinsFile::at(pins, may),
         }
@@ -169,18 +185,25 @@ impl KeptWindow {
             })
         });
         (self.selecting).retain(|selecting| project(&selecting.project).is_some());
+        (self.torn).retain(|torn| project(&torn.project).is_some());
     }
 }
 
-/// The shell made last, whose window and pinned pages are written as the app quits.
-struct Quitting(WeakEntity<Shell>);
+/// The shared state made last, whose window and pinned pages are written as the app quits.
+struct Quitting(WeakEntity<Shared>);
 
 impl Global for Quitting {}
 
 impl Quitting {
-    fn shell(cx: &App) -> Option<WeakEntity<Shell>> {
+    fn shared(cx: &App) -> Option<WeakEntity<Shared>> {
         Some(cx.try_global::<Self>()?.0.clone())
     }
+}
+
+/// The app's shared state, while a window drawing it is open: the main window, or one torn off
+/// it while the main window's closed, which the main window opens again onto.
+pub fn live_shared(cx: &App) -> Option<Entity<Shared>> {
+    Quitting::shared(cx)?.upgrade()
 }
 
 /// Told how opening the window again went.
@@ -236,71 +259,71 @@ fn read_file(path: &Path, may: Blocking<'_>) -> Kept {
     kept_file::read(path, may).unwrap_or_default()
 }
 
-/// Of `items`, what `keep` keeps of each, in order; and among those the place of the one at
-/// `shown`, or of the last kept before it: the tab shown, or the one before it when it isn't
-/// kept.
-fn kept_and_shown<T, U>(
-    items: &[T],
-    shown: usize,
-    mut keep: impl FnMut(&T) -> Option<U>,
-) -> (Vec<U>, usize) {
-    let (mut kept, mut at) = (Vec::new(), 0);
-    for (place, item) in items.iter().enumerate() {
-        if let Some(item) = keep(item) {
-            if place <= shown {
-                at = kept.len();
-            }
-            kept.push(item);
-        }
-    }
-    (kept, at)
+/// Of `items`, what `keep` keeps of each, in order, each with the place its item had.
+fn kept_with_places<T, U>(items: &[T], keep: impl FnMut(&T) -> Option<U>) -> Vec<(usize, U)> {
+    let mut keep = keep;
+    (items.iter().enumerate())
+        .filter_map(|(place, item)| Some((place, keep(item)?)))
+        .collect()
 }
 
-impl Shell {
-    /// Has the window written a moment from now, after any change to the shell: as it is
-    /// then, so a run of changes, a divider dragged or a row fading, is looked at once.
+/// Among `kept`, each with the place its item had, the place of the one whose item was at `at`,
+/// or of the last kept before it: the tab shown, or the one before it when it isn't kept.
+fn place_of<U>(kept: &[(usize, U)], at: usize) -> usize {
+    (kept.iter()).rposition(|(was, _)| *was <= at).unwrap_or(0)
+}
+
+impl Shared {
+    /// Has the window written a moment from now, after any change to the shared state: as it
+    /// is then, so a run of changes, a divider dragged or a row fading, is looked at once.
     pub(crate) fn keep_window(&mut self, cx: &mut Context<Self>) {
         self.keep_pinned(cx);
         if self.kept.file.changed() {
-            let shell = cx.weak_entity();
+            let shared = cx.weak_entity();
             kept_file::write_later(cx, SAVE_DELAY, move |cx| {
-                shell.update(cx, |shell, cx| shell.window_due(cx)).ok()?
+                shared.update(cx, |shared, cx| shared.window_due(cx)).ok()?
             });
         }
     }
 
-    /// Has the window and the pinned pages written as the app quits, and as the window
-    /// closes, if a write of either is due then: handed to their files' writers as it closes,
-    /// written with everything else waiting as the app quits. Asked once for the app, as the
-    /// first shell is made, of the shell made last, the window's: a shell gone has handed
-    /// what was due as it closed.
+    /// Has the window and the pinned pages written as the app quits, and as the shared state
+    /// goes with the main window closing, if a write of either is due then: handed to their
+    /// files' writers as it goes, written with everything else waiting as the app quits. Asked
+    /// once for the app, as the first shared state is made, of the one made last, the
+    /// window's: one gone has handed what was due as it went.
     pub(super) fn keep_on_the_way_out(cx: &mut Context<Self>) {
         if !cx.has_global::<Quitting>() {
             kept_file::write_on_quit(cx, |cx| {
-                Quitting::shell(cx)?.update(cx, |shell, cx| shell.window_due(cx)).ok().flatten()
+                Quitting::shared(cx)?
+                    .update(cx, |shared, cx| shared.window_due(cx))
+                    .ok()
+                    .flatten()
             });
             kept_file::write_on_quit(cx, |cx| {
-                Quitting::shell(cx)?.update(cx, |shell, _| shell.pinned_due()).ok().flatten()
+                Quitting::shared(cx)?
+                    .update(cx, |shared, _| shared.pinned_due())
+                    .ok()
+                    .flatten()
             });
         }
-        let shell = cx.weak_entity();
-        cx.set_global(Quitting(shell));
-        cx.on_release(|shell, cx| {
-            for due in shell.what_is_due(cx) {
+        let shared = cx.weak_entity();
+        cx.set_global(Quitting(shared));
+        cx.on_release(|shared, cx| {
+            for due in shared.what_is_due(cx) {
                 kept_file::write_due(due, cx);
             }
         })
         .detach();
     }
 
-    /// What's due to be written of the window and the pinned pages, taken now, as the window
-    /// closes.
+    /// What's due to be written of the window and the pinned pages, taken now, as the shared
+    /// state goes with the main window.
     fn what_is_due(&mut self, cx: &App) -> [Option<(PathBuf, Vec<u8>)>; 2] {
         [self.window_due(cx), self.pinned_due()]
     }
 
-    /// Where to write the window as it is now, and its JSON, if a write is due, which then no
-    /// longer is, and the window isn't what the file holds already.
+    /// Where to write the main window as it is now, and its JSON, if a write is due, which then
+    /// no longer is, and the window isn't what the file holds already.
     fn window_due(&mut self, cx: &App) -> Option<(PathBuf, Vec<u8>)> {
         let path = self.kept.file.take_due()?;
         self.kept.retain_waiting(&self.workspace);
@@ -312,12 +335,14 @@ impl Shell {
         Some((path, kept_file::encode(&self.kept.kept)?))
     }
 
-    /// What's kept: each listed project's selected checkout and each listed checkout's tabs,
-    /// as the panes show them, then what still waits for its checkout or its project's list.
+    /// What's kept of the windows: each listed project's checkout selected in the main window,
+    /// and each listed checkout's tabs, as the panes show them, with the windows torn off holding
+    /// any; then what still waits for its checkout or its project's list.
     fn window_now(&self, cx: &App) -> Kept {
+        let by = Win::Main;
         let mut now = Kept::default();
         for project in &self.workspace.projects {
-            if let Some(unit) = project.branch() {
+            if let Some(unit) = project.branch(by) {
                 now.projects.push(KeptProject {
                     project: project.path.clone(),
                     checkout: unit.worktree.path.clone(),
@@ -328,23 +353,25 @@ impl Shell {
                     .extend(waiting.filter(|kept| kept.project == project.path).cloned());
             }
             for unit in &project.branches {
-                let Some(shown) = unit.shown() else {
+                let Some(shown) = unit.shown(by) else {
                     continue;
                 };
-                let kept = |tab: &Tab| self.kept_tree(tab, cx);
-                let (tabs, shown) = kept_and_shown(unit.tabs(), shown, kept);
-                if !tabs.is_empty() {
+                let kept = kept_with_places(unit.tabs(), |tab: &Tab| self.kept_tree(tab, cx));
+                if !kept.is_empty() {
                     now.checkouts.push(KeptCheckout {
                         project: project.path.clone(),
                         checkout: unit.worktree.path.clone(),
-                        shown,
+                        shown: place_of(&kept, shown),
                         collapsed: unit.is_collapsed(),
-                        tabs,
+                        held: self.kept_held(unit, &kept),
+                        tabs: kept.into_iter().map(|(_, tab)| tab).collect(),
                     });
                 }
             }
         }
-        now.checkouts.extend(self.kept.waiting.iter().cloned());
+        let (torn, waiting) = self.kept_torn();
+        now.checkouts.extend(waiting);
+        now.torn = torn;
         now.spaces = self.kept_spaces(cx);
         now
     }
@@ -370,21 +397,53 @@ impl Shell {
             let selected =
                 (project.branches.iter()).position(|unit| unit.worktree.path == kept.checkout);
             if let Some(branch) = selected {
-                project.active_branch = branch;
+                project.select_branch(Win::Main, branch);
             }
         }
         let waiting = std::mem::take(&mut self.kept.waiting);
         let (listed, waiting): (Vec<_>, Vec<_>) = (waiting.into_iter())
             .partition(|kept| self.workspace.unit_at(&kept.checkout).is_some());
         self.kept.waiting = waiting;
-        for kept in listed {
-            let back = |tree: &KeptTree| self.tab_of_kept(tree, cx);
-            let (tabs, shown) = kept_and_shown(&kept.tabs, kept.shown, back);
-            let Some((project, branch)) = self.workspace.unit_at(&kept.checkout) else {
-                continue;
-            };
-            let unit = &mut self.workspace.projects[project].branches[branch];
-            unit.restore(tabs, shown, kept.collapsed);
+        let back: Vec<_> = (listed.iter())
+            .map(|kept| kept_with_places(&kept.tabs, |tree| self.tab_of_kept(tree, cx)))
+            .collect();
+        let places = (listed.iter().zip(&back))
+            .map(|(kept, back)| (kept, back.iter().map(|(place, _)| *place).collect()))
+            .collect::<Vec<_>>();
+        let torn = self.torn_back(&places, cx);
+        for (kept, back) in listed.iter().zip(back) {
+            self.checkout_back(kept, back, &torn);
+        }
+    }
+
+    /// Brings back the tabs of checkout `kept` that do, `back`, each with its place among those
+    /// kept: each held by the window that held it, as the windows torn off opening again are
+    /// now, `torn`, by their numbers in the file, and the main window's when its window isn't.
+    fn checkout_back(&mut self, kept: &KeptCheckout, back: Vec<(usize, Tab)>, torn: &[(u64, Win)]) {
+        let Some((project, branch)) = self.workspace.unit_at(&kept.checkout) else {
+            return;
+        };
+        let now = |window: u64| {
+            torn.iter()
+                .find(|(was, _)| *was == window)
+                .map(|(_, by)| *by)
+        };
+        let holder = |place: usize| {
+            let held = kept.held.iter().find(|held| held.tabs.contains(&place));
+            held.and_then(|held| now(held.window)).unwrap_or(Win::Main)
+        };
+        let shown = place_of(&back, kept.shown);
+        let unit = &mut self.workspace.projects[project].branches[branch];
+        let shown_by: Vec<(Win, usize)> = (kept.held.iter())
+            .filter_map(|held| Some((now(held.window)?, place_of(&back, held.shown))))
+            .collect();
+        let tabs = back
+            .into_iter()
+            .map(|(place, tab)| (tab, holder(place)))
+            .collect();
+        unit.restore(tabs, shown, kept.collapsed);
+        for (by, at) in shown_by {
+            unit.show(by, at);
         }
     }
 

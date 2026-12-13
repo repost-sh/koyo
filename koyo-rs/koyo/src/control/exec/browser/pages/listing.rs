@@ -19,6 +19,7 @@ use super::super::refusals;
 use super::{Admission, Page, Persons, grants};
 use crate::browser::profiles::{self, By};
 use crate::browser::{BrowserView, agent};
+use crate::model::Win;
 use crate::model::{Spot, Tab};
 
 /// Whose a browser pane is.
@@ -155,7 +156,7 @@ fn holder(pane: u64, view: &Entity<BrowserView>, caller: &Caller, cx: &App) -> O
 /// then each space's loose pages; and which is in the worktree's tab shown.
 fn pages(cx: &App) -> Result<(Vec<Listed>, Option<u64>), ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
-    let workspace = &shell.read(cx).workspace;
+    let workspace = &shell.read(cx).shared.read(cx).workspace;
     let separate = profiles::get(cx).separate();
     let mut pages = Vec::new();
     for (project_at, project) in workspace.projects.iter().enumerate() {
@@ -177,7 +178,7 @@ fn pages(cx: &App) -> Result<(Vec<Listed>, Option<u64>), ControlError> {
         let owner = Owner::Persons(Spot::Loose(space));
         add(&mut pages, &page.tab, (&owner, None), cx);
     }
-    let shown = (workspace.shown_tab())
+    let shown = (workspace.shown_tab(Win::Main))
         .and_then(|at| workspace.tab(at))
         .and_then(|tab| {
             (tab.panes().into_iter())

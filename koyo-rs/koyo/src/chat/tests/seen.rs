@@ -87,11 +87,14 @@ fn what_a_chat_has_new_is_seen_at_once_with_its_tab_on_show_in_front(cx: &mut Te
 fn what_a_chat_has_new_waits_for_its_tab(cx: &mut TestAppContext) {
     let chat = shown("chat-seen-tab", true, cx);
     chat.shell.update(cx, |shell, cx| {
-        shell
-            .workspace
-            .add_chat_tab(&chat.root, ThreadId("0002".into()), "claude", false);
-        shell.workspace.select_tab(0, 0, 1);
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared
+                .workspace
+                .add_chat_tab(&chat.root, ThreadId("0002".into()), "claude", false);
+            shared.workspace.select_tab(by, 0, 0, 1);
+            cx.notify();
+        });
     });
     draw(chat.window, cx);
 
@@ -99,8 +102,11 @@ fn what_a_chat_has_new_waits_for_its_tab(cx: &mut TestAppContext) {
     assert!(chat.is_unread(cx), "its tab isn't on show");
 
     chat.shell.update(cx, |shell, cx| {
-        shell.workspace.select_tab(0, 0, 0);
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.select_tab(by, 0, 0, 0);
+            cx.notify();
+        });
     });
     draw(chat.window, cx);
     assert!(!chat.is_unread(cx));

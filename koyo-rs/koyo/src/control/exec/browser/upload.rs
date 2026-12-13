@@ -101,15 +101,15 @@ impl Claimed {
         let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
         let shell = shell.read(cx);
         let at = if let Some(id) = &caller.chat {
-            let chats = shell.chats().read(cx);
+            let chats = shell.shared.read(cx).chats().read(cx);
             (chats.summary(&ThreadId(id.clone()))).map(|chat| PathBuf::from(&chat.cwd))
         } else if let Some(handle) = &caller.terminal {
-            let named = shell.terminal_named(&Handle(handle.clone()));
+            let named = (shell.shared.read(cx)).terminal_named(&Handle(handle.clone()));
             named.and_then(|(_, worktree)| worktree.map(Path::to_path_buf))
         } else {
             return Err(unnamed());
         };
-        let checkouts = (shell.workspace.projects.iter())
+        let checkouts = (shell.shared.read(cx).workspace.projects.iter())
             .flat_map(|project| project.branches.iter())
             .map(|unit| unit.worktree.path.clone())
             .collect();

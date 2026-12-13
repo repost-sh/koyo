@@ -49,9 +49,10 @@ pub(crate) fn list(
             caller,
             shell.read(cx),
             input.worktree.as_deref(),
+            cx,
         )?),
     };
-    let chats = shell.read(cx).chats().clone();
+    let chats = shell.read(cx).shared.read(cx).chats().clone();
     let summaries: Vec<ThreadSummary> = (chats.read(cx).latest_first(within.as_deref()))
         .into_iter()
         .cloned()
@@ -89,9 +90,9 @@ pub(crate) fn choices(
     cx: &mut App,
 ) -> Result<Exec, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
-    let cwd = worktree_path(caller, shell.read(cx), input.worktree.as_deref())?;
+    let cwd = worktree_path(caller, shell.read(cx), input.worktree.as_deref(), cx)?;
     let provider = resolve_provider(input.provider.as_deref(), cx);
-    let chats = shell.read(cx).chats().clone();
+    let chats = shell.read(cx).shared.read(cx).chats().clone();
     let asking = chats.update(cx, |chats, cx| chats.ask_catalog(&provider, &cwd, cx));
     let chat_effort = settings::get(cx).chat_effort;
     Ok(Exec::Later(cx.background_spawn(async move {
@@ -108,12 +109,16 @@ fn worktree_path(
     caller: &Caller,
     shell: &Shell,
     selector: Option<&str>,
+    cx: &App,
 ) -> Result<PathBuf, ControlError> {
-    let (project, branch) = select::worktree(caller, &shell.workspace, selector, None)?;
-    Ok(shell.workspace.projects[project].branches[branch]
-        .worktree
-        .path
-        .clone())
+    let (project, branch) =
+        select::worktree(caller, &shell.shared.read(cx).workspace, selector, None)?;
+    Ok(
+        shell.shared.read(cx).workspace.projects[project].branches[branch]
+            .worktree
+            .path
+            .clone(),
+    )
 }
 
 fn chat_info(summary: &ThreadSummary, catalog: &Catalog, chat_effort: Effort) -> ChatInfo {
@@ -187,7 +192,7 @@ pub(crate) fn open(input: &ChatInput, cx: &mut App) -> Result<Value, ControlErro
                 "No chat in a checkout Koyo lists has the id `{id}`. `chat_list` lists them."
             ))
         })?;
-        output(&info::place(shell, pane)?)
+        output(&info::place(shell, pane, cx)?)
     })
 }
 
@@ -202,9 +207,9 @@ pub(crate) fn create(
     let prompt = prompt(input.text.clone())?;
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
-    let cwd = worktree_path(caller, shell, input.worktree.as_deref())?;
+    let cwd = worktree_path(caller, shell, input.worktree.as_deref(), cx)?;
     let provider = resolve_provider(input.provider.as_deref(), cx);
-    let chats = shell.chats().clone();
+    let chats = shell.shared.read(cx).chats().clone();
     let asking = chats.update(cx, |chats, cx| chats.ask_catalog(&provider, &cwd, cx));
     let own = OptionFuture::from(caller_mode(caller, &chats, cx));
     let chat_effort = settings::get(cx).chat_effort;
@@ -226,8 +231,10 @@ pub(crate) fn create(
             .map_err(|error| refused("say that to the new chat", &error))?;
         cx.update(|cx| {
             try_update_shell(cx, |shell, window, cx| {
-                let pane = shell
-                    .add_chat(&cwd, id.clone(), &thread_provider, select, cx)
+                let pane = (shell.shared)
+                    .update(cx, |shared, cx| {
+                        shared.add_chat(&cwd, id.clone(), &thread_provider, select, cx)
+                    })
                     .ok_or_else(|| {
                         ControlError::not_found("The worktree went before its chat could show.")
                     })?;
@@ -236,7 +243,7 @@ pub(crate) fn create(
                 }
                 output(&ChatCreated {
                     chat: id.0.clone(),
-                    place: info::place(shell, pane)?,
+                    place: info::place(shell, pane, cx)?,
                     runs_with,
                 })
             })
@@ -357,7 +364,7 @@ pub(crate) fn stop(input: &ChatInput, cx: &mut App) -> Result<Value, ControlErro
 /// parent's to run.
 fn known(id: &ThreadId, cx: &App) -> Result<(Entity<Chats>, ThreadSummary), ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
-    let chats = shell.read(cx).chats().clone();
+    let chats = shell.read(cx).shared.read(cx).chats().clone();
     let summary = chats.read(cx).summary(id).cloned().ok_or_else(|| {
         ControlError::not_found(format!(
             "No chat has the id `{id}`. `chat_list` lists them."

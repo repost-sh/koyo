@@ -37,7 +37,7 @@ pub use hover::Hover;
 pub use projects::sidebar;
 
 /// The corners of a tile and a row alike.
-const ROUNDED: f32 = 10.;
+pub(in crate::shell) const ROUNDED: f32 = 10.;
 /// A pill's room round what it holds, and its corners: a row's, and that room.
 const PILL_PADDING: f32 = 4.;
 const PILL_ROUNDED: f32 = ROUNDED + PILL_PADDING;

@@ -9,15 +9,18 @@ use koyo_term_control::{IfExists, OpenRequest, RequestBody, ResponseBody, Select
 use super::drive::{act, wait_until};
 use crate::delete_worktree::DeleteWorktreeDialog;
 use crate::modal;
+use crate::model::Win;
 use crate::projects::{DeleteWorktree, read_worktrees};
 use crate::test_support::try_git;
 use crate::visual::{Drawn, Result, checkout};
 
 pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let shell = drawn.shell.clone();
-    let repo = (drawn
-        .cx
-        .read(|cx| shell.read(cx).workspace.project().map(|p| p.path.clone())))
+    let repo = (drawn.cx.read(|cx| {
+        (shell.read(cx).shared.read(cx).workspace)
+            .project(Win::Main)
+            .map(|p| p.path.clone())
+    }))
     .ok_or("no project is selected")?;
     let made = repo.with_file_name("feat-gone");
     let _ = std::fs::remove_dir_all(&made);
@@ -28,8 +31,10 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let gone = made.canonicalize().map_err(|error| error.to_string())?;
     let client = drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            shell.show_worktrees(&repo, read_worktrees(&repo), cx);
-            shell.terminal_client()
+            shell.shared.update(cx, |shared, cx| {
+                shared.show_worktrees(&repo, read_worktrees(&repo), cx);
+            });
+            (shell.shared).update(cx, |shared, _| shared.terminal_client())
         })
     });
     let open = OpenRequest {
@@ -108,5 +113,7 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 
 fn has_terminals(drawn: &mut Drawn, worktree: &Path) -> bool {
     let shell = drawn.shell.clone();
-    drawn.cx.read(|cx| shell.read(cx).has_terminals(worktree))
+    drawn
+        .cx
+        .read(|cx| shell.read(cx).shared.read(cx).has_terminals(worktree))
 }

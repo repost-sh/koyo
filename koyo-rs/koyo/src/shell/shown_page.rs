@@ -6,27 +6,34 @@
 use gpui_kit::{Context, Div, Entity, InteractiveElement as _, actions};
 use koyo_browser_ipc::Go;
 
-use super::Shell;
+use super::{Shared, Shell};
 use crate::browser::BrowserView;
-use crate::model::Pane;
+use crate::model::{Pane, Win};
 
 actions!(page, [PageBack, PageForward, PageReload]);
 
 /// Has the window's root handle back, forward and reload for the page shown.
 pub(super) fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
-    root.on_action(cx.listener(|this, _: &PageBack, _, cx| this.steer_page(Go::Back, cx)))
-        .on_action(cx.listener(|this, _: &PageForward, _, cx| this.steer_page(Go::Forward, cx)))
-        .on_action(cx.listener(|this, _: &PageReload, _, cx| {
-            if let Some(page) = this.shown_page() {
-                page.update(cx, BrowserView::reload_or_stop);
-            }
-        }))
+    root.on_action(cx.listener(|this, _: &PageBack, _, cx| {
+        this.shared
+            .update(cx, |shared, cx| shared.steer_page(this.win, Go::Back, cx));
+    }))
+    .on_action(cx.listener(|this, _: &PageForward, _, cx| {
+        this.shared.update(cx, |shared, cx| {
+            shared.steer_page(this.win, Go::Forward, cx);
+        });
+    }))
+    .on_action(cx.listener(|this, _: &PageReload, _, cx| {
+        if let Some(page) = this.shared.read(cx).shown_page(this.win) {
+            page.update(cx, BrowserView::reload_or_stop);
+        }
+    }))
 }
 
-impl Shell {
+impl Shared {
     /// Every page in the tab shown, each pane's own, `DevTools` too.
-    pub fn pages_shown(&self) -> Vec<Entity<BrowserView>> {
-        let Some(tab) = self.workspace.tab_shown() else {
+    pub fn pages_shown(&self, by: Win) -> Vec<Entity<BrowserView>> {
+        let Some(tab) = self.workspace.tab_shown(by) else {
             return Vec::new();
         };
         let panes = tab.panes().into_iter();
@@ -35,15 +42,15 @@ impl Shell {
 
     /// The page the sidebar's address, back, forward and reload, and ⌘L act on: none while the
     /// Settings tab is shown, or with no page in the tab shown.
-    pub fn shown_page(&self) -> Option<Entity<BrowserView>> {
-        let tab = self.workspace.tab_shown()?;
+    pub fn shown_page(&self, by: Win) -> Option<Entity<BrowserView>> {
+        let tab = self.workspace.tab_shown(by)?;
         let page = (tab.current().steered_page())
             .or_else(|| tab.panes().into_iter().find_map(Pane::steered_page));
         page.cloned()
     }
 
-    fn steer_page(&mut self, to: Go, cx: &mut Context<Self>) {
-        if let Some(page) = self.shown_page() {
+    fn steer_page(&mut self, by: Win, to: Go, cx: &mut Context<Self>) {
+        if let Some(page) = self.shown_page(by) {
             page.update(cx, |page, cx| page.go(to, cx));
         }
     }

@@ -82,7 +82,7 @@ pub fn region(
     shell: &Shell,
     taking: bool,
     look: Look,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Option<Stateful<Div>> {
     let region = shell.pinned_region("sidebar-pinned", (taking, look.tile_hover), cx)?;
     let region = region.relative();
@@ -91,7 +91,7 @@ pub fn region(
         accent: look.p.accent,
         corners: px(ROUNDED),
     };
-    let tile = |at: (usize, &Pinned), shown, cx: &mut Context<Shell>| {
+    let tile = |at: (usize, &Pinned), shown, cx: &Context<Shell>| {
         tile(shell, at, shown, look, cx).into_any_element()
     };
     let Some(grid) = shell.pinned_grid(grid, (taking, landing), tile, cx) else {
@@ -149,7 +149,7 @@ fn zone(taking: bool, look: Look) -> Div {
 pub(super) fn takes_pins(
     row: Stateful<Div>,
     look: Look,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
     unpinned: impl Fn(&mut Shell, u64, &mut Context<Shell>) + 'static,
 ) -> Stateful<Div> {
     row.drag_over::<DraggedPin>(move |style, _, _, _| style.bg(look.row_hover))
@@ -164,7 +164,7 @@ fn tile(
     (at, pinned): (usize, &Pinned),
     shown: bool,
     look: Look,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Stateful<Div> {
     let key = pinned.key();
     let page = pinned.tab.first();

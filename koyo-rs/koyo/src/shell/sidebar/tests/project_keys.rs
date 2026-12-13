@@ -10,15 +10,18 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 
 use super::space_keys::{PROJECTS_MOVE, SPACES_MOVE, space};
 use super::{act, sidebar_shell};
-use crate::shell::spaces::NewSpace;
+use crate::model::Win;
 use crate::projects::{MoveProject, MoveProjectToNewSpace};
 use crate::settings;
 use crate::shell::Shell;
+use crate::shell::spaces::NewSpace;
 use crate::test_support::{draw, frames, open_page, pressed};
 
 /// The project shown, none in a space with no project, and the space shown.
 fn at(shell: &Entity<Shell>, cx: &TestAppContext) -> (Option<PathBuf>, usize) {
-    let project = cx.read(|cx| (shell.read(cx).workspace.project()).map(|it| it.path.clone()));
+    let project = cx.read(|cx| {
+        (shell.read(cx).shared.read(cx).workspace.project(Win::Main)).map(|it| it.path.clone())
+    });
     (project, space(cx))
 }
 
@@ -54,9 +57,11 @@ fn four_spaces(
     act(window, NewSpace, cx);
     act(window, MoveProjectToNewSpace(roots[3].clone()), cx);
     shell.update(cx, |shell, cx| {
-        shell.show_space(0, cx);
-        let app = shell.workspace.project_index(&roots[0]).unwrap();
-        shell.select_project(app, cx);
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+        let app = (shell.shared.read(cx).workspace)
+            .project_index(&roots[0])
+            .unwrap();
+        (shell.shared).update(cx, |shared, cx| shared.select_project(app, cx));
     });
     draw(window, cx);
     let roots: [PathBuf; 4] = roots.try_into().unwrap();
@@ -123,9 +128,13 @@ fn shift_option_arrows_show_the_space_beside_at_the_project_it_showed_last(
 #[gpui_kit::test]
 fn option_arrows_leave_a_pinned_page_for_the_project(cx: &mut TestAppContext) {
     let (window, shell, [_, site, docs, _]) = four_spaces("project-keys-pinned", cx);
-    let pinned = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).workspace.pinned_shown());
+    let pinned = |cx: &TestAppContext| {
+        cx.read(|cx| (shell.read(cx).shared.read(cx).workspace).pinned_shown(Win::Main))
+    };
     let key = open_page(window, &shell, Some("https://example.com/inbox"), cx);
-    shell.update(cx, |shell, cx| assert!(shell.pin_tab_of(key, usize::MAX, cx)));
+    shell.update(cx, |shell, cx| {
+        assert!((shell.shared).update(cx, |shared, cx| shared.pin_tab_of(key, usize::MAX, cx)));
+    });
     draw(window, cx);
     assert!(pinned(cx).is_some(), "the pinned page shows");
     assert_eq!(press(window, &shell, "alt-right", cx), (Some(site), 0));
@@ -155,7 +164,9 @@ fn pressed_again_while_the_space_slides_they_go_on_from_the_project_coming_in(
     act(window, MoveProjectToNewSpace(docs.clone()), cx);
     let made = cx.read(|cx| settings::get(cx).shown_space_id());
     act(window, MoveProject(blog.clone(), made), cx);
-    shell.update(cx, |shell, cx| shell.show_space(0, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+    });
     draw(window, cx);
     assert_eq!(at(&shell, cx), (Some(app.clone()), 0));
     cx.update(|cx| cx.set_reduce_motion(false));

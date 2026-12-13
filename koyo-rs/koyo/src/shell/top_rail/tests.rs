@@ -14,10 +14,11 @@ use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::model::{Beside, Status, ThreadSummary};
 
 use crate::model::Edge;
+use crate::model::Win;
 use crate::model::tests::chat;
 use crate::projects::MoveProjectToNewSpace;
 use crate::settings::{self, Tabs};
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 use crate::test_support::{
     act, carry, click, cursor_at, draw, drawn, fingers, hold, let_go, let_go_on, loose, open_page,
     pin, pinned, repo, select, shell_on_chat, shell_with, take_up,
@@ -42,9 +43,12 @@ fn shown(
     cx: &TestAppContext,
 ) -> (Option<String>, Option<usize>, Option<usize>) {
     cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
-        let address = (workspace.tab_shown()).and_then(|tab| tab.first().address());
-        let (pinned, loose) = (workspace.pinned_shown(), workspace.loose_shown());
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        let address = (workspace.tab_shown(Win::Main)).and_then(|tab| tab.first().address());
+        let (pinned, loose) = (
+            workspace.pinned_shown(Win::Main),
+            workspace.loose_shown(Win::Main),
+        );
         (address.map(str::to_owned), pinned, loose)
     })
 }
@@ -82,7 +86,8 @@ fn the_pinned_pages_sit_in_a_pill_in_the_rail_and_one_picked_shows(cx: &mut Test
     assert_eq!(shown(&shell, cx), (None, None, None), "the chat shows");
     click(window, "rail-pinned-0", cx);
     assert_eq!(shown(&shell, cx), (Some(pages[0].into()), Some(0), None));
-    let checkout = cx.read(|cx| shell.read(cx).workspace.shown_checkout_tab());
+    let checkout =
+        cx.read(|cx| (shell.read(cx).shared.read(cx).workspace).shown_checkout_tab(Win::Main));
     assert_eq!(checkout, None, "no checkout's tab is the one shown");
 
     let from = drawn(window, "rail-pinned-0", cx).expect("the first").center();
@@ -182,8 +187,8 @@ fn the_spaces_loose_pages_come_before_the_checkouts_tabs_a_hairline_between(
     let news = open_page(window, &shell, Some("https://news.example/"), cx);
     let maps = open_page(window, &shell, Some("https://maps.example/"), cx);
     shell.update(cx, |shell, cx| {
-        shell.loosen_tab_of(news, usize::MAX, cx);
-        shell.loosen_tab_of(maps, usize::MAX, cx);
+        (shell.shared).update(cx, |shared, cx| shared.loosen_tab_of(news, usize::MAX, cx));
+        (shell.shared).update(cx, |shared, cx| shared.loosen_tab_of(maps, usize::MAX, cx));
     });
     let first = drawn(window, "rail-unpinned-0", cx).expect("the first loose page's tab");
     let second = drawn(window, "rail-unpinned-1", cx).expect("the second's");
@@ -209,9 +214,15 @@ fn the_spaces_loose_pages_come_before_the_checkouts_tabs_a_hairline_between(
     click(window, "rail-unpinned-close-0", cx);
     assert!(drawn(window, "rail-separator", cx).is_some(), "one left");
     click(window, "rail-unpinned-close-0", cx);
-    assert!(cx.read(|cx| shell.read(cx).workspace.loose().is_empty()));
-    assert!(drawn(window, "rail-new-page", cx).is_some(), "none left, the + stays");
-    assert!(drawn(window, "rail-separator", cx).is_some(), "and the hairline before the chat");
+    assert!(cx.read(|cx| shell.read(cx).shared.read(cx).workspace.loose().is_empty()));
+    assert!(
+        drawn(window, "rail-new-page", cx).is_some(),
+        "none left, the + stays"
+    );
+    assert!(
+        drawn(window, "rail-separator", cx).is_some(),
+        "and the hairline before the chat"
+    );
 }
 
 /// With no loose pages, a dashed spot shows where they'd be, before their +, only while a page's
@@ -237,9 +248,20 @@ fn a_pages_tab_let_go_on_the_spot_is_the_last_loose_page_and_shows(cx: &mut Test
     assert!(in_rail(spot) && spot.right() <= plus.left(), "{spot:?} before {plus:?}");
     let_go_on(window, "rail-unpinned-spot", cx);
     assert_eq!(loose(&shell, cx), [news]);
-    assert_eq!(shown(&shell, cx), (Some(news.into()), None, Some(0)), "shown");
-    assert!(drawn(window, "rail-unpinned-spot", cx).is_none(), "gone with a loose page");
-    let tabs = cx.read(|cx| shell.read(cx).workspace.branch().map(|unit| unit.tabs().len()));
+    assert_eq!(
+        shown(&shell, cx),
+        (Some(news.into()), None, Some(0)),
+        "shown"
+    );
+    assert!(
+        drawn(window, "rail-unpinned-spot", cx).is_none(),
+        "gone with a loose page"
+    );
+    let tabs = cx.read(|cx| {
+        (shell.read(cx).shared.read(cx).workspace)
+            .branch(Win::Main)
+            .map(|unit| unit.tabs().len())
+    });
     assert_eq!(tabs, Some(2), "off the checkout's tabs");
 
     take_up(window, "tab-0-0-1", cx);
@@ -258,14 +280,21 @@ fn the_checkouts_tabs_slide_within_their_own_place_never_over_the_pinned_zone(
     let roots = ["rail-slide-here", "rail-slide-next"].map(|name| repo(name, &[("a", "a\n")]));
     let (window, shell) = shell_with(&[&roots[0], &roots[1]], cx);
     tabs_on_the_rail(window, cx);
-    shell.update(cx, Shell::save_projects);
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, Shared::save_projects);
+    });
     select(&shell, &roots[0], cx);
     shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("A chat"));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.push_tab(by, chat("A chat"));
+            cx.notify();
+        });
     });
     act(window, MoveProjectToNewSpace(roots[1].clone()), cx);
-    shell.update(cx, |shell, cx| shell.show_space(0, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+    });
     draw(window, cx);
     let zone = drawn(window, "rail-pinned-zone", cx).expect("the zone where a pinned page goes");
     let at = point(zone.left() + px(30.), zone.center().y);
@@ -293,7 +322,9 @@ fn a_chats_tab_says_its_work_and_what_waits_side_by_side(cx: &mut TestAppContext
     let (window, shell) = shell_on_chat("rail-sign", cx);
     tabs_on_the_rail(window, cx);
     let (root, pane) = cx.read(|cx| {
-        let unit = shell.read(cx).workspace.branch().expect("a checkout");
+        let unit = (shell.read(cx).shared.read(cx).workspace)
+            .branch(Win::Main)
+            .expect("a checkout");
         (unit.worktree.path.clone(), unit.tabs()[0].first().id)
     });
     let summary = ThreadSummary {
@@ -306,9 +337,12 @@ fn a_chats_tab_says_its_work_and_what_waits_side_by_side(cx: &mut TestAppContext
         ..crate::chat::tests::summary("0001", &root, "A chat", true)
     };
     shell.update(cx, |shell, cx| {
-        shell.workspace.set_chat(pane, summary.id.clone());
-        shell.workspace.push_tab(chat("another"));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.set_chat(pane, summary.id.clone());
+            shared.workspace.push_tab(by, chat("another"));
+            cx.notify();
+        });
     });
     crate::chat::tests::tell(&shell, summary, cx);
     let [dot, spinner, count] = ["dot", "spinner", "subagents"].map(|part| {
@@ -327,13 +361,19 @@ fn a_splits_tab_says_one_sign_after_its_panes(cx: &mut TestAppContext) {
     let (window, shell) = shell_on_chat("rail-split-sign", cx);
     tabs_on_the_rail(window, cx);
     let (root, pane) = shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("beside"));
-        let unit = shell.workspace.branch_mut().expect("a checkout");
-        let (root, pane) = (unit.worktree.path.clone(), unit.tabs()[0].first().id);
-        assert!(unit.drop_tab(1, pane, Edge::Right), "the two side by side");
-        shell.workspace.set_chat(pane, ThreadId("0001".into()));
-        cx.notify();
-        (root, pane)
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.push_tab(by, chat("beside"));
+            let unit = shared.workspace.branch_mut(by).expect("a checkout");
+            let (root, pane) = (unit.worktree.path.clone(), unit.tabs()[0].first().id);
+            assert!(
+                unit.drop_tab(Win::Main, 1, pane, Edge::Right),
+                "the two side by side"
+            );
+            shared.workspace.set_chat(pane, ThreadId("0001".into()));
+            cx.notify();
+            (root, pane)
+        })
     });
     let summary = ThreadSummary {
         status: Status::Working,
@@ -343,8 +383,14 @@ fn a_splits_tab_says_one_sign_after_its_panes(cx: &mut TestAppContext) {
     let spinner = drawn(window, format!("tab-{pane}-spinner"), cx).expect("its spinner");
     let tab = drawn(window, "tab-0-0-0", cx).expect("the split's tab");
     for at in cx.read(|cx| {
-        let unit = shell.read(cx).workspace.branch().expect("a checkout");
-        unit.tabs()[0].panes().iter().map(|pane| pane.id).collect::<Vec<_>>()
+        let unit = (shell.read(cx).shared.read(cx).workspace)
+            .branch(Win::Main)
+            .expect("a checkout");
+        unit.tabs()[0]
+            .panes()
+            .iter()
+            .map(|pane| pane.id)
+            .collect::<Vec<_>>()
     }) {
         let close = drawn(window, format!("pane-chip-close-{at}"), cx).expect("a pane's ×");
         assert!(close.right() <= spinner.left(), "{close:?} before {spinner:?}");

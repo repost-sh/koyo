@@ -6,6 +6,7 @@ use koyo_app_control::ErrorCode;
 use serde_json::json;
 
 use super::{call, controlled, read_shell, terminal};
+use crate::model::Win;
 use crate::test_support::repo;
 
 #[gpui_kit::test]
@@ -37,9 +38,8 @@ fn projects_are_added_selected_moved_and_removed(cx: &mut TestAppContext) {
     .unwrap();
     assert_eq!(order, json!({ "projects": [second, first] }));
     assert_eq!(
-        read_shell(&rig, cx, |shell, _| shell
-            .workspace
-            .project()
+        read_shell(&rig, cx, |shell, cx| (shell.shared.read(cx).workspace)
+            .project(Win::Main)
             .map(|project| project.path.clone())),
         Some(first.clone()),
         "the selected project stays selected"

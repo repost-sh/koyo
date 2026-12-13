@@ -46,9 +46,9 @@ impl Shell {
         &self,
         name: &'static str,
         (taking, lit): (bool, Hsla),
-        cx: &mut Context<Self>,
+        cx: &Context<Self>,
     ) -> Option<Stateful<Div>> {
-        if !self.lists_pinned(taking, cx) {
+        if !self.shared.read(cx).lists_pinned(taking, cx) {
             return None;
         }
         let (tabs, pins) = (self.tab_hand.clone(), self.pinned_hand.clone());
@@ -79,14 +79,14 @@ impl Shell {
         &self,
         (name, arrange): (&'static str, (Arrange, Pixels)),
         (taking, landing): (bool, Landing),
-        slot: impl Fn((usize, &Pinned), bool, &mut Context<Self>) -> AnyElement,
-        cx: &mut Context<Self>,
+        slot: impl Fn((usize, &Pinned), bool, &Context<Self>) -> AnyElement,
+        cx: &Context<Self>,
     ) -> Option<TileGrid> {
-        let pinned = self.workspace.pinned();
+        let pinned = self.shared.read(cx).workspace.pinned();
         if pinned.is_empty() {
             return None;
         }
-        let front = self.workspace.front();
+        let front = self.shared.read(cx).workspace.front(self.win);
         let slots = (pinned.iter().enumerate())
             .map(|(at, pinned)| {
                 let shown = matches!(front, Some(Front::Pinned(shown)) if shown == at);
@@ -94,7 +94,8 @@ impl Shell {
             })
             .collect();
         let on_drop = cx.listener(|this, &(from, to): &(usize, usize), _, cx| {
-            this.move_pinned(from, to, cx);
+            this.shared
+                .update(cx, |shared, cx| shared.move_pinned(from, to, cx));
         });
         let hand = self.pinned_hand.clone();
         let grid = TileGrid::new(name, slots, arrange, hand, Rc::new(on_drop));

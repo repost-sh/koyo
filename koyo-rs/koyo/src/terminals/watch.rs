@@ -16,9 +16,9 @@ use koyo_term::{Notice, Source, TermClient};
 use koyo_term_control::{ActorKind, Event, EventKind, RequestBody, ResponseBody, TerminalRecord};
 
 use super::states::Change;
-use crate::shell::Shell;
+use crate::shell::Shared;
 
-impl Shell {
+impl Shared {
     /// Starts following the daemon's terminals, once.
     pub(super) fn watch_terminals(&mut self, cx: &mut Context<Self>) {
         if self.terminals.watching.is_some() {
@@ -89,7 +89,7 @@ impl Shell {
     }
 }
 
-impl Shell {
+impl Shared {
     /// Adds a tab for `record` on its checkout, unless one shows it already.
     fn reveal(&mut self, record: &TerminalRecord, cx: &mut Context<Self>) {
         let Some(worktree) = record
@@ -113,7 +113,7 @@ impl Shell {
 }
 
 /// Starts the states over from the daemon's list, when a daemon runs.
-async fn relist(this: &WeakEntity<Shell>, client: &Arc<TermClient>, cx: &mut AsyncApp) {
+async fn relist(this: &WeakEntity<Shared>, client: &Arc<TermClient>, cx: &mut AsyncApp) {
     let client = Arc::clone(client);
     let listed = cx
         .background_spawn(async move {

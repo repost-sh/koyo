@@ -31,7 +31,7 @@ pub fn with_shell(
 pub fn tabs(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
     cx.read(|cx| {
         let shell = shell.read(cx);
-        let Some(unit) = shell.workspace.branch() else {
+        let Some(unit) = shell.shared.read(cx).workspace.branch(shell.win) else {
             return Vec::new();
         };
         (unit.tabs().iter().enumerate())
@@ -40,7 +40,7 @@ pub fn tabs(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
                     .map(|pane| pane.title.to_string())
                     .collect();
                 let name = panes.join("|");
-                if Some(at) == unit.shown() {
+                if Some(at) == unit.shown(shell.win) {
                     format!("[{name}]")
                 } else {
                     name
@@ -73,7 +73,8 @@ pub fn dialog<T: 'static>(cx: &mut TestAppContext) -> Option<(AnyWindowHandle, E
 /// view yet was asked nothing.
 pub fn editors_asked(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<Vec<Show>> {
     cx.read(|cx| {
-        let Some(unit) = shell.read(cx).workspace.branch() else {
+        let shell = shell.read(cx);
+        let Some(unit) = shell.shared.read(cx).workspace.branch(shell.win) else {
             return Vec::new();
         };
         (unit.tabs().iter().flat_map(|tab| tab.panes()))

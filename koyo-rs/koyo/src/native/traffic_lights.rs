@@ -52,3 +52,11 @@ pub fn fade(window: &Window, alpha: f32) {
         ));
     }
 }
+
+/// Whether `window` shows its traffic lights in its corner: not faded away, and not in the bar
+/// `AppKit` drops from the top of the screen in full screen.
+pub fn shown(window: &objc2_app_kit::NSWindow) -> bool {
+    let full_screen = window.styleMask().contains(NSWindowStyleMask::FullScreen);
+    let close = window.standardWindowButton(NSWindowButton::CloseButton);
+    !full_screen && close.is_some_and(|close| !close.isHidden() && close.alphaValue() > 0.)
+}

@@ -72,7 +72,7 @@ pub use activity::Attention;
 pub use sign::Sign;
 pub use spinner::spinner;
 pub use subagent_bar::OpenParent;
-pub use tabs::{ChatTabs, heard_at_window};
+pub use tabs::{ChatTabs, heard_at_window, notifications_clicked};
 pub use view::details::ToggleDetails;
 
 /// How long after a connection ends it's made again, and the first wait after that fails.

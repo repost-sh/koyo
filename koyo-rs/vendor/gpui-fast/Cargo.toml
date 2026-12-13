@@ -101,6 +101,11 @@ name = "native_surfaces"
 path = "tests/native_surfaces.rs"
 required-features = ["test-support"]
 
+[[test]]
+name = "drawing_window"
+path = "tests/drawing_window.rs"
+required-features = ["test-support"]
+
 [dependencies.accesskit]
 version = "0.24.0"
 features = ["enumn"]

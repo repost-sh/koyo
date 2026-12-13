@@ -56,25 +56,24 @@ impl Shell {
     /// What `pane` shows: its chat's, its terminal's, its page's, the Editor's, a viewer's, the
     /// agent desktop's or a device's view, once made (`Shell::make_shown`); until then, what
     /// stands in for it.
-    pub fn pane_content(&self, pane: &Pane, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub fn pane_content(&self, pane: &Pane, p: Palette, cx: &Context<Self>) -> AnyElement {
         match &pane.content {
-            Content::Chat(_) => (self.chat_tabs.view(pane.id)).map_or_else(
+            Content::Chat(_) => (self.shared.read(cx).chat_tabs.view(pane.id)).map_or_else(
                 || div().size_full().into_any_element(),
                 |chat| chat.clone().into_any_element(),
             ),
             Content::Terminal(id) => {
                 (id.and_then(|id| self.terminal_pane(id, p, cx))).unwrap_or_else(|| terminal(p))
             }
-            Content::CliChat(chat) => {
-                (self.cli_chat_content(chat.terminal)).unwrap_or_else(|| terminal(p))
-            }
+            Content::CliChat(chat) => (self.shared.read(cx).cli_chat_content(chat.terminal))
+                .unwrap_or_else(|| terminal(p)),
             Content::Browser(browser) => view_or_empty(browser.view()),
             Content::Editor(view) => view_or_empty(view.as_ref()),
             Content::Viewer(ViewerFile::Open(viewer)) => viewer.clone().into_any_element(),
             Content::Viewer(ViewerFile::Unopened(_)) => gpui_kit::Empty.into_any_element(),
             Content::Desktop(view) => view_or_empty(view.as_ref()),
             Content::Device(device) => view_or_empty(device.view()),
-            Content::Launcher => self.launcher_content(pane.id),
+            Content::Launcher => self.shared.read(cx).launcher_content(pane.id),
         }
     }
 }

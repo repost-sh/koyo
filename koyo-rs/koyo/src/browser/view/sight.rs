@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use gpui_kit::{App, Context, Task, WeakEntity};
+use gpui_kit::{App, Context, Subscription, Task, WeakEntity, Window};
 use koyo_browser_ipc::AppRequest;
 
 use super::BrowserView;
@@ -15,12 +15,29 @@ use crate::browser::control::sleep_until;
 
 /// A page drawn in a window, kept by the page element for as long as it's drawn: once it
 /// isn't, the page is out of sight, and the engine stops painting it, unless it's drawn
-/// elsewhere since or an agent is using it.
-pub struct Shown;
+/// elsewhere since or an agent is using it. While it's the page's, the page's window is the one
+/// it's drawn in, whichever window the page was opened in, and whether that window is seen is
+/// told to the page as it changes.
+pub struct Shown {
+    _seen: Subscription,
+}
 
 impl Shown {
-    pub fn new(page: WeakEntity<BrowserView>, cx: &mut Context<Self>) -> Self {
+    pub fn new(page: WeakEntity<BrowserView>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let me = cx.entity_id();
+        let seen = page.clone();
+        let _seen = cx.observe_window_visibility(window, move |_, visibility, _, cx| {
+            let _ = seen.update(cx, |page, cx| {
+                if page
+                    .shown
+                    .as_ref()
+                    .is_some_and(|shown| shown.entity_id() == me)
+                {
+                    page.window_visible = visibility.is_visible();
+                    page.tell_sight(cx);
+                }
+            });
+        });
         cx.on_release(move |_: &mut Self, cx| {
             let _ = page.update(cx, |page, cx| {
                 if page
@@ -34,7 +51,7 @@ impl Shown {
             });
         })
         .detach();
-        Shown
+        Shown { _seen }
     }
 }
 

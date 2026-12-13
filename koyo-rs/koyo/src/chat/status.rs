@@ -14,7 +14,7 @@ use super::activity::Activity;
 use super::spinner;
 use super::{Chats, ChatsEvent, logged};
 use crate::model::{CliChatPane, Pane, Project, Tab};
-use crate::shell::Shell;
+use crate::shell::Shared;
 
 impl Chats {
     /// A person's chats, a subagent's not among them, in the checkout at `worktree` if it's given,
@@ -109,7 +109,7 @@ fn checkouts<'a>(
     checkouts
 }
 
-impl Shell {
+impl Shared {
     /// What goes on in `tab`, its chats and whether a terminal of its waits for the person.
     pub fn tab_activity(&self, tab: &Tab, cx: &App) -> Activity {
         self.tab_chats_activity(tab, cx).with_waiting(self.tab_terminal_waits(tab))

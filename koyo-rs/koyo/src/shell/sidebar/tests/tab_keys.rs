@@ -5,22 +5,23 @@
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 
+use super::branches::{folder_of, with_worktrees};
 use super::chat;
 use super::space_keys::TABS_MOVE;
-use super::branches::{folder_of, with_worktrees};
+use crate::model::Win;
 use crate::shell::Shell;
 use crate::test_support::{draw, keyboard_at_window, open_page, pressed};
 
 /// The row shown: "loose" for a loose page, else the title of the worktree's tab.
 fn row(shell: &Entity<Shell>, cx: &TestAppContext) -> String {
     cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
-        if workspace.loose_shown().is_some() {
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        if workspace.loose_shown(Win::Main).is_some() {
             return "loose".into();
         }
         let tab = workspace
-            .shown_checkout_tab()
-            .and_then(|_| workspace.tab_shown());
+            .shown_checkout_tab(Win::Main)
+            .and_then(|_| workspace.tab_shown(Win::Main));
         tab.map_or_else(String::new, |tab| tab.first().title.to_string())
     })
 }
@@ -42,21 +43,27 @@ fn press(
 fn option_up_and_down_go_down_the_sidebars_rows_and_leave_the_keyboard_be(cx: &mut TestAppContext) {
     let (window, shell, _) = with_worktrees("tab-keys", cx);
     shell.update(cx, |shell, cx| {
-        for (branch, titles) in [(0, &["m1", "m2"][..]), (1, &["f1"]), (2, &["x1"])] {
-            shell.workspace.select_branch(0, branch);
-            for title in titles {
-                shell.workspace.push_tab(chat(title));
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            for (branch, titles) in [(0, &["m1", "m2"][..]), (1, &["f1"]), (2, &["x1"])] {
+                shared.workspace.select_branch(by, 0, branch);
+                for title in titles {
+                    shared.workspace.push_tab(by, chat(title));
+                }
             }
-        }
-        shell.workspace.select_tab(0, 0, 0);
-        cx.notify();
+            shared.workspace.select_tab(by, 0, 0, 0);
+            cx.notify();
+        });
     });
     let page = open_page(window, &shell, Some("https://example.com/loose"), cx);
     shell.update(cx, |shell, cx| {
-        assert!(shell.pin_tab_of(page, usize::MAX, cx));
-        shell.loosen_pinned(page, 0, cx);
-        shell.workspace.select_tab(0, 0, 0);
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            assert!(shared.pin_tab_of(page, usize::MAX, cx));
+            shared.loosen_pinned(page, 0, cx);
+            shared.workspace.select_tab(by, 0, 0, 0);
+            cx.notify();
+        });
     });
     draw(window, cx);
     (cx.update_window(window, |_, window, cx| window.blur(cx))).unwrap();
@@ -78,10 +85,12 @@ fn option_up_and_down_go_down_the_sidebars_rows_and_leave_the_keyboard_be(cx: &m
     assert!(keyboard_at_window(window, &shell, cx));
 
     shell.update(cx, |shell, cx| {
-        let feat = folder_of(shell, "feat");
-        let (project, branch) = shell.workspace.unit_at(&feat).expect("the worktree");
-        assert!(shell.workspace.projects[project].branches[branch].toggle_collapsed());
-        cx.notify();
+        let feat = folder_of(shell, "feat", cx);
+        shell.shared.update(cx, |shared, cx| {
+            let (project, branch) = shared.workspace.unit_at(&feat).expect("the worktree");
+            assert!(shared.workspace.projects[project].branches[branch].toggle_collapsed());
+            cx.notify();
+        });
     });
     draw(window, cx);
     assert_eq!(go("alt-up", cx), "m2", "past the collapsed worktree");
@@ -94,11 +103,14 @@ fn option_up_and_down_go_down_the_sidebars_rows_and_leave_the_keyboard_be(cx: &m
 fn with_motion_the_row_below_and_above_are_shown_at_once(cx: &mut TestAppContext) {
     let (window, shell, _) = with_worktrees("tab-keys-motion", cx);
     shell.update(cx, |shell, cx| {
-        shell.workspace.select_branch(0, 0);
-        shell.workspace.push_tab(chat("a"));
-        shell.workspace.push_tab(chat("b"));
-        shell.workspace.select_tab(0, 0, 0);
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.select_branch(by, 0, 0);
+            shared.workspace.push_tab(by, chat("a"));
+            shared.workspace.push_tab(by, chat("b"));
+            shared.workspace.select_tab(by, 0, 0, 0);
+            cx.notify();
+        });
     });
     draw(window, cx);
     (cx.update_window(window, |_, window, cx| window.blur(cx))).unwrap();

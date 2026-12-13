@@ -11,7 +11,7 @@ use super::{ViewerPane, WantsText};
 use crate::editor::{self, Show};
 use crate::go_to_file;
 use crate::model::Pane;
-use crate::shell::{Place, Shell};
+use crate::shell::{Place, Shared, Shell, heard_where_held};
 use crate::viewer::{self, Viewer};
 
 impl Shell {
@@ -25,7 +25,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
-        self.open_file_at(place, self.place_asked(), focus, window, cx)
+        self.open_file_at(place, self.place_asked(cx), focus, window, cx)
     }
 
     /// Opens the file `place` names at `at` on the selected checkout, which notes it for Go
@@ -40,7 +40,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
-        let root = self.workspace.branch()?.worktree.path.clone();
+        let root = (self.shared.read(cx).workspace.branch(self.win))?
+            .worktree
+            .path
+            .clone();
         go_to_file::opened(&root, &place.path, cx);
         let path = root.join(&place.path);
         if viewer::kind(&path).is_none() {
@@ -52,7 +55,7 @@ impl Shell {
         };
         let pane = self.viewer_pane_at(path, at, window, cx)?;
         if focus {
-            let viewer = (self.workspace.branch())
+            let viewer = (self.shared.read(cx).workspace.branch(self.win))
                 .and_then(|unit| unit.pane(pane))
                 .and_then(Pane::viewer)
                 .cloned();
@@ -75,26 +78,30 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
-        let (project, branch) = self.workspace.selected_checkout()?;
+        let by = self.win;
+        let (project, branch) = self.shared.read(cx).workspace.selected_checkout(by)?;
         if at == Place::Shown
             && let Some(brought_back) = self.open_brought_back(&path, window, cx)
         {
             return Some(brought_back);
         }
-        let unit = self.workspace.branch()?;
+        let unit = self.shared.read(cx).workspace.branch(by)?;
         let open = (unit.tabs().iter().enumerate()).find_map(|(tab, panes)| {
             let pane = (panes.panes().into_iter())
                 .find(|pane| pane.viewed(cx).as_deref() == Some(path.as_path()))?;
             Some(((project, branch, tab), pane.id))
         });
-        let make = |shell: &mut Self, cx: &mut Context<Self>| {
-            let made = shell.viewer_pane(path.clone(), window, cx);
-            match made {
-                Some(made) => Pane::of_viewer(made, cx),
-                None => Pane::of_unopened_viewer(path),
-            }
+        if let Some(open) = open {
+            return Some(
+                self.shared
+                    .update(cx, |shared, cx| shared.show_one(by, open, at, cx)),
+            );
+        }
+        let pane = match self.viewer_pane(path.clone(), window, cx) {
+            Some(made) => Pane::of_viewer(made, cx),
+            None => Pane::of_unopened_viewer(path),
         };
-        self.one_pane(open, at, make, cx)
+        (self.shared).update(cx, |shared, cx| shared.place_one(by, at, |_, _| pane, cx))
     }
 
     /// The pane showing the file at `path`, on the selected checkout, as what it is, its
@@ -108,15 +115,20 @@ impl Shell {
     ) -> Option<Entity<ViewerPane>> {
         let kind = viewer::kind(&path)?;
         self.follow_selection(window, cx);
-        let checkout = self.checkouts.selected().cloned();
+        let checkout = self.shared.read(cx).checkouts.selected(self.win).cloned();
         let viewer = cx.new(|cx| Viewer::new(path.clone(), kind, cx));
         let pane = cx.new(|cx| ViewerPane::new(path, viewer, checkout.as_ref(), cx));
-        cx.subscribe_in(&pane, window, Self::wants_text).detach();
+        let held = |shared: &Shared, pane: &Entity<ViewerPane>, _: &gpui_kit::App| {
+            (shared.workspace)
+                .locate(|found| found.viewer() == Some(pane))
+                .map(|located| located.spot)
+        };
+        heard_where_held(&self.shared, &pane, held, Self::wants_text, cx).detach();
         Some(pane)
     }
 
-    /// A drawing's text asked for over its viewer: the Editor opens the file, and takes the
-    /// keyboard.
+    /// A drawing's text asked for over its viewer, heard by the window holding its pane: the
+    /// Editor opens the file there, and takes the keyboard.
     fn wants_text(
         &mut self,
         pane: &Entity<ViewerPane>,

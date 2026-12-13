@@ -356,9 +356,7 @@ mod tests {
                         .iter()
                         .map(|handle| {
                             let focuses = background_focuses.clone();
-                            cx.on_focus(handle, window, move |_, _, _| {
-                                focuses.set(focuses.get() + 1)
-                            })
+                            cx.on_focus(handle, move |_, _, _| focuses.set(focuses.get() + 1))
                         })
                         .collect();
                     TrapContent {

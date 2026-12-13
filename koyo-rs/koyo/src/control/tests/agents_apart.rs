@@ -35,8 +35,9 @@ fn kept_apart_a_page_the_person_opened_in_a_worktree_is_theirs_to_let_an_agent_u
     let persons = open_page(rig.window, &rig.shell, Some("https://mail.example/"), cx);
     cx.run_until_parked();
     let by_agent = |pane: u64, cx: &mut TestAppContext| {
-        rig.shell
-            .read_with(cx, |shell, _| shell.workspace.pane(pane).unwrap().by() == By::Agent)
+        rig.shell.read_with(cx, |shell, cx| {
+            shell.shared.read(cx).workspace.pane(pane).unwrap().by() == By::Agent
+        })
     };
     assert!(by_agent(own, cx) && !by_agent(persons, cx));
 
@@ -97,8 +98,11 @@ fn an_agents_page_is_an_agents_from_its_making_and_once_reopened(cx: &mut TestAp
         .unwrap();
     let made = |pane: u64, cx: &mut TestAppContext| {
         rig.shell.read_with(cx, |shell, cx| {
-            let pane = shell.workspace.pane(pane).unwrap();
-            (pane.by() == By::Agent, pane.view().map(|view| view.read(cx).by()))
+            let pane = shell.shared.read(cx).workspace.pane(pane).unwrap();
+            (
+                pane.by() == By::Agent,
+                pane.view().map(|view| view.read(cx).by()),
+            )
         })
     };
     assert_eq!(made(own, cx), (true, Some(By::Agent)));

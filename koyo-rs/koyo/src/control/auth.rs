@@ -53,8 +53,9 @@ fn chat_hello(caller: Caller, id: &str, reply: Answer<Welcome>, cx: &mut App) {
         Ok(welcome) => welcome,
         Err(refused) => return reply(Err(refused)),
     };
-    let known = main_shell(cx)
-        .and_then(|(_, shell)| (shell.read(cx).chats().read(cx)).knows(&ThreadId(id.to_owned())));
+    let known = main_shell(cx).and_then(|(_, shell)| {
+        (shell.read(cx).shared.read(cx).chats().read(cx)).knows(&ThreadId(id.to_owned()))
+    });
     reply(match known {
         Some(true) => Ok(welcome),
         Some(false) => Err(ControlError::not_found(format!("Koyo has no chat {id}."))),
@@ -112,7 +113,9 @@ fn terminal_hello(caller: Caller, handle: String, reply: Answer<Welcome>, cx: &m
         };
         reply(cx.update(|cx| {
             if let Some((_, shell)) = main_shell(cx) {
-                shell.update(cx, |shell, cx| shell.terminal_heard(&record, cx));
+                shell.update(cx, |shell, cx| {
+                    (shell.shared).update(cx, |shared, cx| shared.terminal_heard(&record, cx));
+                });
             }
             welcomed(record.chat.is_some(), caller, cx)
         }));
@@ -122,7 +125,7 @@ fn terminal_hello(caller: Caller, handle: String, reply: Answer<Welcome>, cx: &m
 
 /// Whether terminal `handle` draws a chat's CLI, if the window knows the terminal already.
 fn draws_chat_here(handle: &Handle, cx: &App) -> Option<bool> {
-    main_shell(cx).and_then(|(_, shell)| shell.read(cx).terminal_draws_chat(handle))
+    main_shell(cx).and_then(|(_, shell)| shell.read(cx).shared.read(cx).terminal_draws_chat(handle))
 }
 
 /// The terminals the daemon runs, asked off the main thread: none when no daemon runs.

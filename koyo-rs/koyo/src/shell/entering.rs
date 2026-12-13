@@ -17,7 +17,7 @@ impl Shell {
     /// The pointer came over pane `id` with focus following the mouse: the person is in it from
     /// now on, with the keyboard, unless they already were.
     fn pointer_over(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.is_current(id) {
+        if !self.shared.read(cx).is_current(self.win, id) {
             self.focus_pane(id, Intent::PaneFocus, window, cx);
         }
     }
@@ -29,7 +29,7 @@ impl Shell {
 /// the pointer moving over it with no button down puts the person in it too, heard the same
 /// way: a native view, as a page is, keeps the moves over it from GPUI's own content on their
 /// way up.
-pub(super) fn hears_the_pointer(id: u64, cx: &mut Context<Shell>) -> impl IntoElement + use<> {
+pub(super) fn hears_the_pointer(id: u64, cx: &Context<Shell>) -> impl IntoElement + use<> {
     let shell = cx.weak_entity();
     let follows = settings::get(cx).focus_follows_mouse;
     let hear = move |bounds: Bounds<Pixels>, (): (), window: &mut Window, _: &mut App| {

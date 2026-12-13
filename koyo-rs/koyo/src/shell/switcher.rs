@@ -59,7 +59,7 @@ pub(super) fn switch(
     if cards.len() < 2 {
         return;
     }
-    if let Some(shown) = shell.shown_tab_key() {
+    if let Some(shown) = shell.shared.read(cx).shown_tab_key(shell.win) {
         super::pictures::retake(shown, cx);
         window.refresh();
     }
@@ -149,9 +149,17 @@ fn open(shell: Entity<Shell>, cards: Vec<Card>, picked: usize, window: &mut Wind
 /// The tabs to switch among as cards (`Workspace::latest`): those looked at, the latest first,
 /// then the open ones not looked at yet, pinned and loose pages among them.
 fn cards(shell: &Shell, cx: &mut App) -> Vec<Card> {
-    (shell.workspace.latest(MOST).iter())
-        .filter_map(|visited| Card::of(visited, &shell.workspace, cx))
-        .collect()
+    let by = shell.win;
+    let mut cards: Vec<Card> = {
+        let workspace = &shell.shared.read(cx).workspace;
+        (workspace.latest(by, MOST).iter())
+            .filter_map(|visited| Card::of(visited, (workspace, by), cx))
+            .collect()
+    };
+    for card in &mut cards {
+        card.find_avatar(cx);
+    }
+    cards
 }
 
 /// The switcher while ⌃ holds it up: what its panel's window shows.

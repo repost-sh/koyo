@@ -6,15 +6,16 @@
 
 use std::path::PathBuf;
 
-use super::{BranchUnit, PaneKind, Project, Tab, Workspace};
+use super::{BranchUnit, PaneKind, Project, Tab, Win, Workspace};
 
 impl Workspace {
     /// Moves the tab at `from`, as `(project, branch, tab)`, to the checkout `to`, as
-    /// `(project, branch)`, at `at` among its tabs, and shows it there. False when it's on that
-    /// checkout already, either isn't there, or it holds its checkout's Editor, which shows that
-    /// checkout's folder and stays with it.
+    /// `(project, branch)`, at `at` among its tabs, held by `by`, which shows it there. False
+    /// when it's on that checkout already, either isn't there, or it holds its checkout's Editor,
+    /// which shows that checkout's folder and stays with it.
     pub fn move_tab_to_checkout(
         &mut self,
+        by: Win,
         (project, branch, tab): (usize, usize, usize),
         to: (usize, usize),
         at: usize,
@@ -23,17 +24,18 @@ impl Workspace {
         if (project, branch) == to || self.tab((project, branch, tab)).is_some_and(editor) {
             return false;
         }
-        self.settle(to, at, |workspace| {
+        self.settle(by, to, at, |workspace| {
             workspace.unit_mut(project, branch)?.close(tab)
         })
     }
 
     /// Puts the tab `take` hands over among the tabs of the checkout `to`, as
-    /// `(project, branch)`, at `place` or after them, and shows it there: a tab from another
-    /// checkout, a page unpinned, a loose page. False when the checkout isn't there, when
-    /// nothing's taken, or when there was nothing to take.
+    /// `(project, branch)`, at `place` or after them, held by `by`, which shows it there: a tab
+    /// from another checkout, a page unpinned, a loose page. False when the checkout isn't there,
+    /// when nothing's taken, or when there was nothing to take.
     pub(super) fn settle(
         &mut self,
+        by: Win,
         to: (usize, usize),
         place: usize,
         take: impl FnOnce(&mut Self) -> Option<Tab>,
@@ -47,8 +49,8 @@ impl Workspace {
         let Some(unit) = self.unit_mut(to.0, to.1) else {
             return false;
         };
-        let place = unit.insert(place, tab);
-        self.select_tab(to.0, to.1, place);
+        let place = unit.insert(place, tab, by);
+        self.select_tab(by, to.0, to.1, place);
         true
     }
 
@@ -74,7 +76,7 @@ impl Workspace {
         if from == to || from >= group.len() || to >= group.len() || !known {
             return false;
         }
-        let selected = self.project().map(|project| project.path.clone());
+        let selected = self.project(Win::Main).map(|project| project.path.clone());
         let mut order = group.to_vec();
         let moved = order.remove(from);
         order.insert(to, moved);
@@ -109,7 +111,7 @@ impl Workspace {
         if from == to || from >= count || to >= count {
             return false;
         }
-        let selected = project.branch().map(|unit| unit.worktree.path.clone());
+        let selected = project.selected_paths();
         let moved = project.branches.remove(from);
         project.branches.insert(to, moved);
         project.reselect(selected);
@@ -118,14 +120,24 @@ impl Workspace {
 }
 
 impl Project {
-    /// Selects the worktree at `selected` again, wherever it's listed now; the main checkout
-    /// once it's gone.
-    pub(super) fn reselect(&mut self, selected: Option<PathBuf>) {
+    /// The folder of the worktree each window selected, as [`Project::reselect`] takes them.
+    pub(super) fn selected_paths(&mut self) -> Vec<Option<PathBuf>> {
         let units = &self.branches;
-        let found =
-            selected.and_then(|path| units.iter().position(|unit| unit.worktree.path == path));
-        self.active_branch =
-            (found.or_else(|| units.iter().position(BranchUnit::is_main))).unwrap_or(0);
+        (self.active_branch.each_mut())
+            .map(|at| units.get(*at).map(|unit| unit.worktree.path.clone()))
+            .collect()
+    }
+
+    /// Each window selects the worktree it had selected again, wherever it's listed now; the
+    /// main checkout once it's gone.
+    pub(super) fn reselect(&mut self, selected: Vec<Option<PathBuf>>) {
+        let units = &self.branches;
+        let main = units.iter().position(BranchUnit::is_main).unwrap_or(0);
+        for (at, path) in self.active_branch.each_mut().zip(selected) {
+            let found =
+                path.and_then(|path| units.iter().position(|unit| unit.worktree.path == path));
+            *at = found.unwrap_or(main);
+        }
     }
 
     /// Its worktrees' folders, in the order they're listed.
@@ -138,6 +150,7 @@ impl Project {
 
 #[cfg(test)]
 mod tests {
+    use crate::model::Win;
     use crate::model::Workspace;
 
     #[test]
@@ -155,7 +168,9 @@ mod tests {
         let space = [0, 2, 3];
         assert!(workspace.move_project_among(&space, 0, 2));
         assert_eq!(names(&workspace), ["b", "x", "c", "a", "y"]);
-        let selected = workspace.project().map(|project| project.name.to_string());
+        let selected = workspace
+            .project(Win::Main)
+            .map(|project| project.name.to_string());
         assert_eq!(selected.as_deref(), Some("b"), "the same project, moved");
         assert!(workspace.move_project_among(&space, 2, 0));
         assert_eq!(names(&workspace), ["a", "x", "b", "c", "y"]);

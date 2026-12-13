@@ -80,7 +80,7 @@ pub(super) fn region(
     shell: &Shell,
     taking: bool,
     p: Palette,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Option<Stateful<Div>> {
     let shades = Shades::of(p, cx);
     let region = (shell.pinned_region("rail-pinned", (taking, shades.taking), cx)?)
@@ -93,7 +93,7 @@ pub(super) fn region(
         accent: p.accent,
         corners: px(CORNERS),
     };
-    let button = |at: (usize, &Pinned), shown, cx: &mut Context<Shell>| {
+    let button = |at: (usize, &Pinned), shown, cx: &Context<Shell>| {
         button(shell, at, shown, shades, cx).into_any_element()
     };
     let Some(grid) = shell.pinned_grid(row, (taking, landing), button, cx) else {
@@ -142,7 +142,7 @@ fn button(
     (at, pinned): (usize, &Pinned),
     shown: bool,
     shades: Shades,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Stateful<Div> {
     let key = pinned.key();
     let page = pinned.tab.first();

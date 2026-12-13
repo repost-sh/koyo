@@ -73,7 +73,7 @@ fn view_with_the_keyboard(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<T
         handle: Handle::generate(),
         name: "zsh".into(),
     };
-    let shown = cx.add_window(|window, cx| TerminalView::new(client, source, look(), window, cx));
+    let shown = cx.add_window(|_, cx| TerminalView::new(client, source, look(), cx));
     let view = shown.root(cx).unwrap();
     let window = shown.into();
     view.update(cx, |view, cx| {

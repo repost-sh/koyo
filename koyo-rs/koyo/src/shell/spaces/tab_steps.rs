@@ -9,8 +9,9 @@
 
 use gpui_kit::{App, Context};
 
+use crate::model::{Spot, Win};
 use crate::settings;
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 
 /// A tab, in the order they're listed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,33 +25,86 @@ enum Row {
 }
 
 impl Shell {
-    /// The tabs, first to last.
-    fn tab_rows(&self, cx: &App) -> Vec<Row> {
-        let workspace = &self.workspace;
-        let mut rows: Vec<Row> = (0..workspace.pinned().len()).map(Row::Pinned).collect();
-        rows.extend((0..workspace.loose().len()).map(Row::Loose));
-        if settings::get(cx).tabs_in_sidebar() {
-            rows.extend(self.space_tabs(cx));
-        } else {
-            rows.extend(self.rail_tabs());
+    /// Shows the tab a `step` before (-1) or after (1) the one shown, as ⌥↑ and ⌥↓ do, leaving
+    /// the keyboard where it was. With none of them shown, ⌥↓ shows the first and ⌥↑ the last.
+    /// Past the first or last, the space gives a little and settles back.
+    pub(super) fn step_tab(&mut self, step: isize, cx: &mut Context<Self>) {
+        let rows = self.shared.read(cx).tab_rows(self.win, cx);
+        let shown = self.shared.read(cx).row_shown(self.win);
+        let here = shown.and_then(|shown| rows.iter().position(|row| *row == shown));
+        let to = match here {
+            Some(here) => here.checked_add_signed(step).and_then(|to| rows.get(to)),
+            None if step > 0 => rows.first(),
+            None => rows.last(),
+        };
+        let Some(&to) = to else {
+            self.nudge(step, cx);
+            return;
+        };
+        let by = self.win;
+        let moved = self.shared.update(cx, |shared, cx| {
+            let workspace = &mut shared.workspace;
+            let moved = match to {
+                Row::Pinned(at) => workspace.show_pinned(at),
+                Row::Loose(at) => workspace.show_loose(at),
+                Row::Tab(project, branch, tab) => {
+                    workspace.select_tab(by, project, branch, tab);
+                    true
+                }
+            };
+            if moved {
+                cx.notify();
+            }
+            moved
+        });
+        if !moved {
+            return;
         }
+        cx.notify();
+    }
+}
+
+impl Shared {
+    /// The tabs window `by` lists, first to last: the pinned and the loose pages, which only the
+    /// main window lists, then the checkouts' tabs it lists.
+    fn tab_rows(&self, by: Win, cx: &App) -> Vec<Row> {
+        let workspace = &self.workspace;
+        let mut rows: Vec<Row> = Vec::new();
+        if by == Win::Main {
+            rows.extend((0..workspace.pinned().len()).map(Row::Pinned));
+            rows.extend((0..workspace.loose().len()).map(Row::Loose));
+        }
+        let tabs = if settings::get(cx).tabs_in_sidebar() {
+            self.space_tabs(by, cx)
+        } else {
+            self.rail_tabs(by)
+        };
+        rows.extend(tabs.into_iter().filter(|row| match *row {
+            Row::Tab(project, branch, tab) => {
+                workspace.lists(by, Spot::Checkout(project, branch, tab))
+            }
+            Row::Pinned(_) | Row::Loose(_) => true,
+        }));
         rows
     }
 
     /// The selected branch's tabs, left to right along the top rail.
-    fn rail_tabs(&self) -> Vec<Row> {
+    fn rail_tabs(&self, by: Win) -> Vec<Row> {
         let workspace = &self.workspace;
-        let (Some(project), Some(unit)) = (workspace.active_project(), workspace.branch()) else {
+        let (Some(project), Some(unit)) = (workspace.active_project(by), workspace.branch(by))
+        else {
             return Vec::new();
         };
-        let branch = workspace.projects[project].active_branch;
-        (0..unit.tabs().len()).map(|tab| Row::Tab(project, branch, tab)).collect()
+        let branch = workspace.projects[project].active_branch(by);
+        (0..unit.tabs().len())
+            .map(|tab| Row::Tab(project, branch, tab))
+            .collect()
     }
 
     /// The tabs of the space shown down the sidebar's rows, its projects' in the order they're
     /// listed (`project_tabs`).
-    fn space_tabs(&self, cx: &App) -> Vec<Row> {
-        (self.space_projects(cx).into_iter())
+    fn space_tabs(&self, by: Win, cx: &App) -> Vec<Row> {
+        (self.space_projects(by, cx).into_iter())
             .flat_map(|project| self.project_tabs(project, cx))
             .collect()
     }
@@ -70,44 +124,14 @@ impl Shell {
     }
 
     /// The tab shown: none while no project's tab is, nor a pinned or a loose page.
-    fn row_shown(&self) -> Option<Row> {
+    fn row_shown(&self, by: Win) -> Option<Row> {
         let workspace = &self.workspace;
-        if let Some(at) = workspace.pinned_shown() {
+        if let Some(at) = workspace.pinned_shown(by) {
             return Some(Row::Pinned(at));
         }
-        match workspace.loose_shown() {
+        match workspace.loose_shown(by) {
             Some(at) => Some(Row::Loose(at)),
-            None => (workspace.shown_checkout_tab()).map(|(p, b, t)| Row::Tab(p, b, t)),
+            None => (workspace.shown_checkout_tab(by)).map(|(p, b, t)| Row::Tab(p, b, t)),
         }
-    }
-
-    /// Shows the tab a `step` before (-1) or after (1) the one shown, as ⌥↑ and ⌥↓ do, leaving
-    /// the keyboard where it was. With none of them shown, ⌥↓ shows the first and ⌥↑ the last.
-    /// Past the first or last, the space gives a little and settles back.
-    pub(super) fn step_tab(&mut self, step: isize, cx: &mut Context<Self>) {
-        let rows = self.tab_rows(cx);
-        let shown = self.row_shown();
-        let here = shown.and_then(|shown| rows.iter().position(|row| *row == shown));
-        let to = match here {
-            Some(here) => here.checked_add_signed(step).and_then(|to| rows.get(to)),
-            None if step > 0 => rows.first(),
-            None => rows.last(),
-        };
-        let Some(&to) = to else {
-            self.nudge(step, cx);
-            return;
-        };
-        let moved = match to {
-            Row::Pinned(at) => self.workspace.show_pinned(at),
-            Row::Loose(at) => self.workspace.show_loose(at),
-            Row::Tab(project, branch, tab) => {
-                self.workspace.select_tab(project, branch, tab);
-                true
-            }
-        };
-        if !moved {
-            return;
-        }
-        cx.notify();
     }
 }

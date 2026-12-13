@@ -13,6 +13,7 @@ use super::{Exec, main_shell, output, try_update_shell, update_shell};
 use crate::model::SettingsTab;
 use crate::navigation::SettingsPage as Page;
 use crate::settings;
+use crate::shell::Shared;
 
 /// What the window shows, as `app_status` answers it.
 pub(crate) fn status(cx: &mut App) -> AppStatusOutput {
@@ -41,20 +42,21 @@ pub(crate) fn status(cx: &mut App) -> AppStatusOutput {
     };
     let open = window.update(cx, |_, window, cx| {
         let shell = shell.read(cx);
-        let workspace = &shell.workspace;
+        let workspace = &shell.shared.read(cx).workspace;
         AppStatusOutput {
             window_open: true,
             focused: window.is_window_active(),
             on_screen: window.is_visible(),
-            route: route(shell.workspace.settings_shown()),
+            route: route(shell.shared.read(cx).workspace.settings_shown(shell.win)),
             sidebar_open: shell.sidebar_open(),
             bottom_panel_open: shell.bottom_panel_open(),
             selected: Selected {
                 project: workspace
-                    .project()
+                    .project(shell.win)
                     .map(|project| project.path.display().to_string()),
-                worktree: (workspace.branch()).map(|unit| unit.worktree.path.display().to_string()),
-                pane: shell.focused_pane(window, cx),
+                worktree: (workspace.branch(shell.win))
+                    .map(|unit| unit.worktree.path.display().to_string()),
+                pane: shell.shared.read(cx).focused_pane(shell.win, window, cx),
             },
             ..closed.clone()
         }
@@ -134,7 +136,9 @@ pub(crate) fn settings_open(
         Some(SettingsPage::Devices) => Some(Page::Devices),
     };
     try_update_shell(cx, |shell, _, cx| {
-        shell.open_settings_page(page, cx);
+        shell.shared.update(cx, |shared, cx| {
+            shared.open_settings_page(shell.win, page, cx);
+        });
         Ok(())
     })?;
     status_value(cx)
@@ -142,7 +146,9 @@ pub(crate) fn settings_open(
 
 /// Closes the Settings tab: the tab it was shown over, if it was, shows again.
 pub(crate) fn settings_close(cx: &mut App) -> Result<Value, ControlError> {
-    update_shell(cx, |shell, _, cx| shell.close_settings(cx))?;
+    update_shell(cx, |shell, _, cx| {
+        shell.shared.update(cx, Shared::close_settings);
+    })?;
     status_value(cx)
 }
 

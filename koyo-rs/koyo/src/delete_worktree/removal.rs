@@ -29,7 +29,10 @@ pub(crate) fn delete(
     delete_branch: bool,
     cx: &mut App,
 ) -> Task<(koyo_git::Result<()>, bool)> {
-    let stop_terminals = (shell.update(cx, |shell, _| shell.closing_terminals_of(&path))).ok();
+    let stop_terminals = shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, _| shared.closing_terminals_of(&path))
+    });
+    let stop_terminals = stop_terminals.ok();
     cx.spawn(async move |cx| {
         let (deleted, read, still_there) = cx
             .background_spawn({
@@ -45,7 +48,9 @@ pub(crate) fn delete(
             })
             .await;
         shell
-            .update(cx, |shell, cx| shell.show_worktrees(&project, read, cx))
+            .update(cx, |shell, cx| {
+                (shell.shared).update(cx, |shared, cx| shared.show_worktrees(&project, read, cx));
+            })
             .ok();
         (deleted, still_there)
     })

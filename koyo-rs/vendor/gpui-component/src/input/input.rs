@@ -1277,7 +1277,7 @@ mod tests {
                 let textarea_state = cx.new(|cx| crate::input::TextareaState::new(window, cx));
                 let editor_state =
                     cx.new(|cx| crate::input::EditorState::new(window, cx).language("rust"));
-                let otp_state = cx.new(|cx| gpui_base::OtpState::new(6, window, cx));
+                let otp_state = cx.new(|cx| gpui_base::OtpState::new(6, cx));
                 input = Some(state.clone());
                 textarea = Some(textarea_state.clone());
                 editor = Some(editor_state.clone());

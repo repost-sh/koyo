@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use crate::model::Win;
 use crate::model::Workspace;
 use crate::model::tests::{loose, shown};
 
@@ -28,7 +29,7 @@ fn each_space_has_its_own_loose_pages_and_shows_the_one_it_showed_last() {
     assert_eq!(workspace.add_loose(loose("a"), usize::MAX, true), 0);
     assert_eq!(workspace.add_loose(loose("b"), usize::MAX, false), 1);
     assert_eq!(
-        (listed(&workspace), workspace.loose_shown()),
+        (listed(&workspace), workspace.loose_shown(Win::Main)),
         (vec!["a".into(), "b".into()], Some(0))
     );
     assert_eq!(shown(&workspace), "a", "in place of the checkout's tab");
@@ -37,7 +38,7 @@ fn each_space_has_its_own_loose_pages_and_shows_the_one_it_showed_last() {
     assert!(!workspace.show_pages_of(2), "shown already");
     assert!(listed(&workspace).is_empty());
     assert_eq!(
-        (workspace.loose_shown(), shown(&workspace).as_str()),
+        (workspace.loose_shown(Win::Main), shown(&workspace).as_str()),
         (None, "New chat")
     );
     workspace.add_loose(loose("c"), 0, true);
@@ -54,9 +55,9 @@ fn each_space_has_its_own_loose_pages_and_shows_the_one_it_showed_last() {
     let shown_by: Vec<_> = workspace.loose_shown_by().collect();
     assert_eq!(shown_by, [(1, a), (2, c.expect("c"))]);
 
-    workspace.select_tab(0, 0, 0);
+    workspace.select_tab(Win::Main, 0, 0, 0);
     assert_eq!(
-        (workspace.loose_shown(), shown(&workspace).as_str()),
+        (workspace.loose_shown(Win::Main), shown(&workspace).as_str()),
         (None, "New chat")
     );
     workspace.show_pages_of(2);
@@ -89,7 +90,7 @@ fn a_loose_page_moves_among_them_and_closed_leaves_its_neighbour_shown() {
     assert!(workspace.close_loose(0).is_some());
     assert!(workspace.close_loose(0).is_none());
     assert_eq!(
-        (workspace.loose_shown(), shown(&workspace).as_str()),
+        (workspace.loose_shown(Win::Main), shown(&workspace).as_str()),
         (None, "New chat")
     );
     workspace.add_loose(loose("d"), usize::MAX, false);
@@ -108,25 +109,38 @@ fn a_pages_tab_moves_between_a_checkout_the_loose_pages_and_the_pinned() {
         (vec!["a".to_owned()], "a".to_owned())
     );
     assert_eq!(workspace.loose()[0].project, Path::new("/src/app"));
-    assert_eq!(workspace.branch().expect("a checkout").tabs().len(), 2);
+    assert_eq!(
+        workspace
+            .branch(Win::Main)
+            .expect("a checkout")
+            .tabs()
+            .len(),
+        2
+    );
     assert!(workspace.loosen_tab((0, 0, 1), 0), "before the first");
     assert_eq!(listed(&workspace), ["b", "a"]);
-    assert_eq!(workspace.shown_apart_project(), Some(Path::new("/src/app")));
+    assert_eq!(
+        workspace.shown_apart_project(Win::Main),
+        Some(Path::new("/src/app"))
+    );
 
     assert_eq!(workspace.pin_loose(0, "b".into(), usize::MAX), Some(0));
     assert_eq!(
-        (listed(&workspace), workspace.loose_shown()),
+        (listed(&workspace), workspace.loose_shown(Win::Main)),
         (vec!["a".to_owned()], None)
     );
     assert_eq!(
-        (workspace.pinned_shown(), shown(&workspace).as_str()),
+        (
+            workspace.pinned_shown(Win::Main),
+            shown(&workspace).as_str()
+        ),
         (Some(0), "b")
     );
-    assert!(workspace.apart_shown());
+    assert!(workspace.apart_shown(Win::Main));
     assert!(workspace.loosen_pinned(0, 0));
     assert!(!workspace.loosen_pinned(0, 0), "none pinned now");
     assert_eq!(
-        (listed(&workspace), workspace.loose_shown()),
+        (listed(&workspace), workspace.loose_shown(Win::Main)),
         (vec!["b".into(), "a".into()], Some(0))
     );
 
@@ -134,8 +148,14 @@ fn a_pages_tab_moves_between_a_checkout_the_loose_pages_and_the_pinned() {
     assert!(!workspace.settle_loose(9, (0, 1), 0), "no such page");
     assert!(workspace.settle_loose(1, (0, 1), usize::MAX));
     assert_eq!(listed(&workspace), ["b"]);
-    assert!(!workspace.apart_shown());
-    assert_eq!(workspace.project().expect("a project").active_branch, 1);
+    assert!(!workspace.apart_shown(Win::Main));
+    assert_eq!(
+        workspace
+            .project(Win::Main)
+            .expect("a project")
+            .active_branch(Win::Main),
+        1
+    );
     assert_eq!(shown(&workspace), "a");
     let key = workspace.loose()[0].key();
     assert_eq!(
@@ -202,7 +222,7 @@ fn shared_every_space_lists_every_loose_page_and_each_goes_back_to_its_own_space
     workspace.leave_apart();
     workspace.show_pages_of(2);
     assert_eq!(
-        (workspace.loose_shown(), shown(&workspace).as_str()),
+        (workspace.loose_shown(Win::Main), shown(&workspace).as_str()),
         (None, "New chat"),
         "none shown here, none there, rather than what that space showed last"
     );
@@ -226,7 +246,7 @@ fn shared_every_space_lists_every_loose_page_and_each_goes_back_to_its_own_space
         "d was opened while the space known by 1 was shown"
     );
     assert_eq!(
-        (workspace.loose_shown(), shown(&workspace).as_str()),
+        (workspace.loose_shown(Win::Main), shown(&workspace).as_str()),
         (None, "New chat"),
         "it showed c, which is the other space's"
     );

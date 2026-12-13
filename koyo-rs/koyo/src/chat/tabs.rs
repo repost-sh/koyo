@@ -8,24 +8,25 @@ use std::path::{Path, PathBuf};
 
 use futures::StreamExt as _;
 use gpui_kit::{
-    AnyView, App, AppContext as _, Context, Div, Entity, InteractiveElement as _,
-    SharedString, Subscription, Task, Window,
+    AnyView, App, AppContext as _, Context, Div, Entity, InteractiveElement as _, SharedString,
+    Subscription, Task,
 };
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::model::ThreadSummary;
 
+use super::view::ChatView;
 use super::view::details::{self, ToggleDetails, Workplace};
-use super::view::{ChatView, ChatViewEvent};
 use super::{Chats, ChatsEvent};
-use crate::editor::Place;
-use crate::model::{ChatPane, Pane, Workspace, chat_title, titles_at_work};
+use crate::model::{Pane, Workspace, chat_title, titles_at_work};
 use crate::native::notifications;
 use crate::settings::SetUpCli;
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
+
+mod views;
 
 /// Shows the chat a person clicked a notification of, or only brings Koyo to the front for a
 /// notice about anything else, for as long as the shell's there.
-fn notifications_clicked(cx: &mut Context<Shell>) -> Option<Task<()>> {
+pub fn notifications_clicked(cx: &mut Context<Shell>) -> Option<Task<()>> {
     let mut clicks = notifications::clicks()?;
     Some(cx.spawn(async move |shell, cx| {
         while let Some(name) = clicks.next().await {
@@ -60,7 +61,20 @@ pub struct ChatTabs {
     /// What a pane's chat is told as soon as its view is made: the launcher's message.
     say_next: Option<(u64, String)>,
     _followed: Subscription,
-    _clicked: Option<Task<()>>,
+}
+
+/// A chat pane's view whose sight changed, and whether it's in sight now.
+pub(crate) struct ChatSighted {
+    view: Entity<ChatView>,
+    now: bool,
+}
+
+impl ChatSighted {
+    /// Tells the view whether it's in sight now.
+    pub(crate) fn tell(self, cx: &mut App) {
+        let now = self.now;
+        self.view.update(cx, |view, cx| view.set_in_sight(now, cx));
+    }
 }
 
 struct Made {
@@ -75,11 +89,13 @@ struct Made {
     place: Option<Workplace>,
     /// Whether the view was last told it's in sight, compared here for the same reason.
     seen: Cell<bool>,
-    _events: Subscription,
+    /// What the app hears of the view, and what the window holding its tab does
+    /// (`views.rs`).
+    _hearing: [Subscription; 2],
 }
 
 impl ChatTabs {
-    pub fn new(cx: &mut Context<Shell>) -> Self {
+    pub fn new(cx: &mut Context<Shared>) -> Self {
         let chats = cx.new(Chats::new);
         let _followed = cx.subscribe(&chats, |this, _, event, cx| match event {
             ChatsEvent::Summaries => this.follow_chats(cx),
@@ -89,7 +105,6 @@ impl ChatTabs {
                 notifications::post(&notifications::chat(&id.0), title, said);
             }
         });
-        let _clicked = notifications_clicked(cx);
         ChatTabs {
             chats,
             views: HashMap::new(),
@@ -98,7 +113,6 @@ impl ChatTabs {
             unconfirmed: HashSet::new(),
             say_next: None,
             _followed,
-            _clicked,
         }
     }
 
@@ -117,15 +131,17 @@ impl ChatTabs {
         self.views.get(&pane).map(|made| made.card.clone())
     }
 
-    /// Tells each chat pane's view whether it's in sight now, as `seen` says of its pane, when
-    /// that changed.
-    pub(crate) fn tell_sight(&self, seen: impl Fn(u64) -> bool, cx: &mut App) {
-        for (pane, made) in &self.views {
-            let now = seen(*pane);
-            if made.seen.replace(now) != now {
-                made.view.update(cx, |view, cx| view.set_in_sight(now, cx));
-            }
-        }
+    /// The chat panes' views whose sight changed, as `seen` says of each pane it decides on,
+    /// noted as told: a window decides on the panes of the tabs it holds alone, `seen` saying
+    /// nothing of the others.
+    pub(crate) fn sight_changed(&self, seen: impl Fn(u64) -> Option<bool>) -> Vec<ChatSighted> {
+        (self.views.iter())
+            .filter_map(|(pane, made)| {
+                let now = seen(*pane)?;
+                let view = made.view.clone();
+                (made.seen.replace(now) != now).then_some(ChatSighted { view, now })
+            })
+            .collect()
     }
 
     /// A pane the window brought back shows thread `id` (`shell/kept.rs`): it keeps it if the
@@ -138,7 +154,7 @@ impl ChatTabs {
     /// go, and the host hears of a thread no pane shows now or one shown again. It's told even
     /// if its last word says so already, as that word may be about to change. Says how many
     /// views it let go of and threads it told of.
-    pub fn retain(&mut self, workspace: &Workspace, cx: &mut Context<Shell>) -> usize {
+    pub fn retain(&mut self, workspace: &Workspace, cx: &mut Context<Shared>) -> usize {
         let panes: HashSet<u64> = workspace.chat_panes().map(|(pane, _)| pane).collect();
         let held = self.views.len();
         self.views.retain(|pane, _| panes.contains(pane));
@@ -163,7 +179,7 @@ impl ChatTabs {
 
     /// Has the host forget the chats in their provider's own CLI that no pane of `workspace`
     /// shows and no closed tab holds any more.
-    fn forget_chats_gone(&mut self, workspace: &Workspace, cx: &mut Context<Shell>) {
+    fn forget_chats_gone(&mut self, workspace: &Workspace, cx: &mut Context<Shared>) {
         let held: HashSet<String> = workspace.cli_chat_ids().map(str::to_owned).collect();
         if held == self.in_clis {
             return;
@@ -208,147 +224,50 @@ impl ChatTabs {
 /// host, which the window's chats reach.
 pub fn heard_at_window(root: Div, cx: &mut Context<Shell>) -> Div {
     root.on_action(|_: &ToggleDetails, _, cx| details::toggle(cx))
-    .on_action(cx.listener(|shell, SetUpCli(provider, on): &SetUpCli, _, cx| {
-        (shell.chats()).update(cx, |chats, cx| chats.set_up_cli(provider.id(), *on, cx));
-    }))
+        .on_action(
+            cx.listener(|shell, SetUpCli(provider, on): &SetUpCli, _, cx| {
+                let chats = shell.shared.read(cx).chats().clone();
+                chats.update(cx, |chats, cx| chats.set_up_cli(provider.id(), *on, cx));
+            }),
+        )
 }
 
 impl Shell {
-    /// Makes the views the shown tab's chat panes in `missing` lack, each of the thread its pane
-    /// shows, so the panes draw them (`Shell::make_shown`), and tells the tab's chats where they
-    /// work.
-    pub(crate) fn make_chats(
-        &mut self,
-        missing: Vec<(u64, ChatPane)>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(unit) = self.workspace.branch() else {
-            return;
-        };
-        if !missing.is_empty() {
-            let cwd = unit.worktree.path.clone();
-            let project = self.workspace.project().map(|project| project.name.clone());
-            let place: SharedString = match project {
-                Some(project) => format!("{project} / {}", unit.name()).into(),
-                None => unit.name(),
-            };
-            for (pane, chat) in missing {
-                self.make_chat_view(pane, chat, cwd.clone(), place.clone(), window, cx);
-            }
-        }
-        self.tell_chats_where_they_work(cx);
-    }
-
-    /// Tells the shown tab's chats where they work, once the window holds its checkout.
-    fn tell_chats_where_they_work(&mut self, cx: &mut Context<Self>) {
-        let (Some(project), Some(unit)) = (self.workspace.project(), self.workspace.branch())
-        else {
-            return;
-        };
-        let held = self.checkouts.selected_at(&unit.worktree.path);
-        let (Some(checkout), Some(tab)) = (held, unit.shown_tab()) else {
-            return;
-        };
-        let place = Workplace {
-            branch: unit.name(),
-            folder: unit.worktree.path.clone(),
-            project: project.path.clone(),
-            is_main: unit.is_main(),
-            checkout: checkout.clone(),
-        };
-        for (pane, _) in tab.chat_panes() {
-            let Some(made) = self.chat_tabs.views.get_mut(&pane) else {
-                continue;
-            };
-            if made.place.as_ref() != Some(&place) {
-                made.place = Some(place.clone());
-                let place = place.clone();
-                made.view.update(cx, |view, cx| view.set_place(place, cx));
-            }
-        }
-    }
-
-    fn make_chat_view(
-        &mut self,
-        pane: u64,
-        chat: ChatPane,
-        cwd: PathBuf,
-        place: SharedString,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let chats = self.chat_tabs.chats.clone();
-        let view = cx.new(|cx| ChatView::new(chats, cwd, place, chat.thread, chat.provider, window, cx));
-        let events = cx.subscribe_in(
-            &view,
-            window,
-            move |this, _, event, window, cx| match event {
-                ChatViewEvent::Created(id) => this.chat_created(pane, id.clone(), cx),
-                ChatViewEvent::ProviderChanged(provider) => {
-                    if this.workspace.set_chat_provider(pane, provider) {
-                        cx.notify();
-                    }
-                }
-                ChatViewEvent::OpenFile(path) => {
-                    this.open_file(Place::file(path.clone()), true, window, cx);
-                }
-                ChatViewEvent::RunScript { script, folder } => {
-                    this.run_script(folder.clone(), script, cx);
-                }
-            },
-        );
-        if let Some((_, text)) = self.chat_tabs.say_next.take_if(|(next, _)| *next == pane) {
-            let composer = view.read(cx).composer.clone();
-            cx.defer_in(window, move |_, window, cx| {
-                composer.update(cx, |composer, cx| composer.say(&text, window, cx));
-            });
-        }
-        let (header, card) = (view.read(cx).header(), view.read(cx).card());
-        self.chat_tabs.views.insert(
-            pane,
-            Made {
-                view,
-                header,
-                card,
-                place: None,
-                seen: Cell::new(true),
-                _events: events,
-            },
-        );
-    }
-
     /// Opens a new chat on the selected checkout, on the person's provider and where they have
     /// its chats run, and says `text` to it: as its composer would in Koyo's chat view, and as
     /// its first message in the provider's own CLI.
     pub(crate) fn ask_new_chat(&mut self, text: String, cx: &mut Context<Self>) {
-        let pane = self.chat_pane(cx);
+        let pane = self.shared.update(cx, Shared::chat_pane);
         let cli = pane.cli_chat().map(|chat| chat.terminal);
         self.open_new_chat(pane, cx);
-        match cli {
-            Some(terminal) => self.terminals.ask(terminal, text),
-            None => self.chat_tabs.say_next = self.shown_tab_key().map(|pane| (pane, text)),
-        }
+        let by = self.win;
+        self.shared.update(cx, |shared, _| match cli {
+            Some(terminal) => shared.terminals.ask(terminal, text),
+            None => shared.chat_tabs.say_next = shared.shown_tab_key(by).map(|pane| (pane, text)),
+        });
     }
 
     /// Shows thread `id`: the tab showing it already, or a new one on its checkout. The pane that
     /// shows it; `None` if there's no such chat, or its checkout isn't listed.
     pub(crate) fn open_chat(&mut self, id: &ThreadId, cx: &mut Context<Self>) -> Option<u64> {
-        if let Some((at, pane)) = self
-            .workspace
-            .find_pane(|pane| pane.chat() == Some(id))
+        if let Some((at, pane)) =
+            (self.shared.read(cx).workspace).find_pane(|pane| pane.chat() == Some(id))
         {
             self.pick_tab(at.0, at.1, at.2, cx);
             return Some(pane);
         }
         let (cwd, provider) = {
-            let chats = self.chat_tabs.chats.read(cx);
+            let chats = self.shared.read(cx).chat_tabs.chats.read(cx);
             let summary = chats.summary(id)?;
             (PathBuf::from(&summary.cwd), summary.provider.clone())
         };
-        self.add_chat(&cwd, id.clone(), &provider, true, cx)
+        self.shared.update(cx, |shared, cx| {
+            shared.add_chat(&cwd, id.clone(), &provider, true, cx)
+        })
     }
+}
 
+impl Shared {
     /// Thread `id` on `provider` in a new tab on the checkout at `cwd`, shown with the keyboard if
     /// `select`. The pane that shows it; `None` if its checkout isn't listed.
     pub(crate) fn add_chat(

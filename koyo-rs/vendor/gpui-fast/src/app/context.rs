@@ -2,6 +2,7 @@ use crate::{
     AnyView, AnyWindowHandle, AppContext, AsyncApp, DispatchPhase, Effect, EntityId, EventEmitter,
     FocusHandle, FocusOutEvent, Focusable, Global, Priority, Reservation, Subscription, Task,
     WeakEntity, WeakFocusHandle, Window, WindowHandle, WindowVisibility,
+    window::{AnyObserver, WindowFocusEvent},
 };
 use anyhow::Result;
 use futures::FutureExt;
@@ -514,78 +515,117 @@ impl<'a, T: 'static> Context<'a, T> {
             }))
     }
 
-    /// Register a listener to be called when the given focus handle receives focus.
-    /// Returns a subscription and persists until the subscription is dropped.
+    /// Koyo: registers a listener to be called when the given focus handle receives focus, in
+    /// whichever window draws it then: the entity may be drawn in another window than the one it
+    /// was made in. Returns a subscription and persists until the subscription is dropped.
     pub fn on_focus(
         &mut self,
         handle: &FocusHandle,
-        window: &mut Window,
         mut listener: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
     ) -> Subscription {
-        let view = self.weak_entity();
         let focus_id = handle.id;
-        let (subscription, activate) =
-            window.new_focus_listener(Box::new(move |event, window, cx| {
-                view.update(cx, |view, cx| {
-                    if event.previous_focus_path.last() != Some(&focus_id)
-                        && event.current_focus_path.last() == Some(&focus_id)
-                    {
-                        listener(view, window, cx)
-                    }
-                })
-                .is_ok()
-            }));
-        self.defer(|_| activate());
-        subscription
+        self.focus_listener(
+            move |event| {
+                event.previous_focus_path.last() != Some(&focus_id)
+                    && event.current_focus_path.last() == Some(&focus_id)
+            },
+            move |view, _, window, cx| listener(view, window, cx),
+        )
     }
 
-    /// Register a listener to be called when the given focus handle or one of its descendants receives focus.
-    /// This does not fire if the given focus handle - or one of its descendants - was previously focused.
-    /// Returns a subscription and persists until the subscription is dropped.
+    /// Koyo: registers a listener to be called when the given focus handle or one of its
+    /// descendants receives focus, in whichever window draws it then. This does not fire if the
+    /// given focus handle - or one of its descendants - was previously focused. Returns a
+    /// subscription and persists until the subscription is dropped.
     pub fn on_focus_in(
         &mut self,
         handle: &FocusHandle,
-        window: &mut Window,
         mut listener: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
     ) -> Subscription {
-        let view = self.weak_entity();
         let focus_id = handle.id;
+        self.focus_listener(
+            move |event| event.is_focus_in(focus_id),
+            move |view, _, window, cx| listener(view, window, cx),
+        )
+    }
+
+    /// Koyo: registers a listener to be called when the given focus handle loses focus, in
+    /// whichever window draws it then. Returns a subscription and persists until the
+    /// subscription is dropped.
+    pub fn on_blur(
+        &mut self,
+        handle: &FocusHandle,
+        mut listener: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
+    ) -> Subscription {
+        let focus_id = handle.id;
+        self.focus_listener(
+            move |event| {
+                event.previous_focus_path.last() == Some(&focus_id)
+                    && event.current_focus_path.last() != Some(&focus_id)
+            },
+            move |view, _, window, cx| listener(view, window, cx),
+        )
+    }
+
+    /// Koyo: a listener told of the focus changes in any window that `heard` picks, the entity
+    /// updated only for those; it goes once the entity's gone.
+    fn focus_listener(
+        &mut self,
+        heard: impl Fn(&WindowFocusEvent) -> bool + 'static,
+        mut listener: impl FnMut(&mut T, &WindowFocusEvent, &mut Window, &mut Context<T>) + 'static,
+    ) -> Subscription {
+        let view = self.weak_entity();
         let (subscription, activate) =
-            window.new_focus_listener(Box::new(move |event, window, cx| {
-                view.update(cx, |view, cx| {
-                    if event.is_focus_in(focus_id) {
-                        listener(view, window, cx)
+            self.app
+                .new_focus_listener(Box::new(move |event, window, cx| {
+                    if !heard(event) {
+                        return view.upgrade().is_some();
                     }
-                })
-                .is_ok()
-            }));
+                    view.update(cx, |view, cx| listener(view, event, window, cx))
+                        .is_ok()
+                }));
         self.defer(|_| activate());
         subscription
     }
 
-    /// Register a listener to be called when the given focus handle loses focus.
-    /// Returns a subscription and persists until the subscription is dropped.
-    pub fn on_blur(
-        &mut self,
-        handle: &FocusHandle,
-        window: &mut Window,
-        mut listener: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
+    /// Koyo: registers a callback to be invoked when the window drawing this entity is activated
+    /// or deactivated, whichever window that is as it's drawn: unlike
+    /// [`Context::observe_window_activation`], which watches the one window it's given.
+    pub fn observe_drawing_window_activation(
+        &self,
+        callback: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
     ) -> Subscription {
+        let observer = self.drawing_window_observer(callback);
+        self.app
+            .drawing_window_activation_observers
+            .insert(observer)
+    }
+
+    /// Koyo: registers a callback to be invoked when the window drawing this entity is moved or
+    /// resized, whichever window that is as it's drawn.
+    pub fn observe_drawing_window_bounds(
+        &self,
+        callback: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
+    ) -> Subscription {
+        let observer = self.drawing_window_observer(callback);
+        self.app.drawing_window_bounds_observers.insert(observer)
+    }
+
+    /// Koyo: `callback` for a change to a window, called when that window is the one that last
+    /// drew this entity; it goes once the entity's gone.
+    fn drawing_window_observer(
+        &self,
+        mut callback: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
+    ) -> AnyObserver {
         let view = self.weak_entity();
-        let focus_id = handle.id;
-        let (subscription, activate) =
-            window.new_focus_listener(Box::new(move |event, window, cx| {
-                view.update(cx, |view, cx| {
-                    if event.previous_focus_path.last() == Some(&focus_id)
-                        && event.current_focus_path.last() != Some(&focus_id)
-                    {
-                        listener(view, window, cx)
-                    }
-                })
+        let entity_id = self.entity_id();
+        Box::new(move |window, cx| {
+            if cx.current_window_by_entity.get(&entity_id) != Some(&window.handle.id) {
+                return view.upgrade().is_some();
+            }
+            view.update(cx, |view, cx| callback(view, window, cx))
                 .is_ok()
-            }));
-        self.defer(|_| activate());
-        subscription
+        })
     }
 
     /// Register a listener to be called when nothing in the window has focus.
@@ -609,35 +649,30 @@ impl<'a, T: 'static> Context<'a, T> {
         subscription
     }
 
-    /// Register a listener to be called when the given focus handle or one of its descendants loses focus.
-    /// Returns a subscription and persists until the subscription is dropped.
+    /// Koyo: registers a listener to be called when the given focus handle or one of its
+    /// descendants loses focus, in whichever window draws it then. Returns a subscription and
+    /// persists until the subscription is dropped.
     pub fn on_focus_out(
         &mut self,
         handle: &FocusHandle,
-        window: &mut Window,
         mut listener: impl FnMut(&mut T, FocusOutEvent, &mut Window, &mut Context<T>) + 'static,
     ) -> Subscription {
-        let view = self.weak_entity();
         let focus_id = handle.id;
-        let (subscription, activate) =
-            window.new_focus_listener(Box::new(move |event, window, cx| {
-                view.update(cx, |view, cx| {
-                    if let Some(blurred_id) = event.previous_focus_path.last().copied()
-                        && event.is_focus_out(focus_id)
-                    {
-                        let event = FocusOutEvent {
-                            blurred: WeakFocusHandle {
-                                id: blurred_id,
-                                handles: Arc::downgrade(&cx.focus_handles),
-                            },
-                        };
-                        listener(view, event, window, cx)
-                    }
-                })
-                .is_ok()
-            }));
-        self.defer(|_| activate());
-        subscription
+        self.focus_listener(
+            move |event| event.previous_focus_path.last().is_some() && event.is_focus_out(focus_id),
+            move |view, event, window, cx| {
+                let Some(blurred_id) = event.previous_focus_path.last().copied() else {
+                    return;
+                };
+                let event = FocusOutEvent {
+                    blurred: WeakFocusHandle {
+                        id: blurred_id,
+                        handles: Arc::downgrade(&cx.focus_handles),
+                    },
+                };
+                listener(view, event, window, cx)
+            },
+        )
     }
 
     /// Schedule a future to be run asynchronously.

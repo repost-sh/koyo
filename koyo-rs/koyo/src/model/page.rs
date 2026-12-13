@@ -61,7 +61,7 @@ impl Browser {
     }
 
     /// The page the window's own controls act on: its own, or the one its `DevTools` inspect
-    /// (`Shell::shown_page`).
+    /// (`Shared::shown_page`).
     pub fn steered_page(&self) -> Option<&Entity<BrowserView>> {
         match &self.page {
             Page::Made(made) => Some(made.inspected.as_ref().unwrap_or(&made.view)),

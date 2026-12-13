@@ -10,6 +10,7 @@ use gpui_kit::{
 use super::acts::{Part, save_with, settle};
 use super::web_page;
 use crate::model::Loose;
+use crate::model::Win;
 use crate::settings::{self, LoosePages};
 use crate::visual::{Drawn, Result, checkout, noted};
 
@@ -35,9 +36,12 @@ fn fingers(drawn: &mut Drawn, phase: TouchPhase, dx: f32) -> Result<()> {
 /// What the panes show, by its title, and whether it's a loose page.
 fn showing(drawn: &Drawn) -> (String, bool) {
     drawn.cx.read(|cx| {
-        let workspace = &drawn.shell.read(cx).workspace;
-        let title = (workspace.tab_shown()).map(|tab| tab.first().title.to_string());
-        (title.unwrap_or_default(), workspace.loose_shown().is_some())
+        let workspace = &drawn.shell.read(cx).shared.read(cx).workspace;
+        let title = (workspace.tab_shown(Win::Main)).map(|tab| tab.first().title.to_string());
+        (
+            title.unwrap_or_default(),
+            workspace.loose_shown(Win::Main).is_some(),
+        )
     })
 }
 
@@ -46,19 +50,21 @@ fn start(drawn: &mut Drawn) -> Result<()> {
     let (shell, root) = (drawn.shell.clone(), checkout()?);
     drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            shell.show_space(0, cx);
-            for (address, title) in [
-                ("https://radio.example.com/", "Radio"),
-                ("https://notes.example.com/", "Notes"),
-            ] {
-                let page = Loose {
-                    tab: web_page(address, title),
-                    project: root.clone(),
-                };
-                shell.workspace.add_loose(page, usize::MAX, false);
-            }
-            shell.workspace.show_loose(0);
-            cx.notify();
+            shell.shared.update(cx, |shared, cx| {
+                shared.show_space(0, cx);
+                for (address, title) in [
+                    ("https://radio.example.com/", "Radio"),
+                    ("https://notes.example.com/", "Notes"),
+                ] {
+                    let page = Loose {
+                        tab: web_page(address, title),
+                        project: root.clone(),
+                    };
+                    shared.workspace.add_loose(page, usize::MAX, false);
+                }
+                shared.workspace.show_loose(0);
+                cx.notify();
+            });
         });
     });
     settle(drawn)

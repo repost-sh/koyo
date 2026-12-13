@@ -11,6 +11,7 @@ use koyo_agent::protocol::model::Status;
 use super::acts::{Part, hear, save_with, settle};
 use super::pins::{carry, let_go, middle, remove_pins, take_up};
 use super::web_page;
+use crate::model::Win;
 use crate::settings::{self, Tabs};
 use crate::theme::UseDarkTheme;
 use crate::visual::{Drawn, Result, checkout, noted};
@@ -34,7 +35,13 @@ const TABS: [(&str, &str); 2] = [
 /// Where the checkout's tab titled `title` was drawn in the rail, by its middle.
 fn tab_titled(drawn: &Drawn, title: &str) -> Result<Point<Pixels>> {
     let at = drawn.cx.read(|cx| {
-        let unit = drawn.shell.read(cx).workspace.branch()?;
+        let unit = drawn
+            .shell
+            .read(cx)
+            .shared
+            .read(cx)
+            .workspace
+            .branch(Win::Main)?;
         (unit.tabs().iter()).position(|tab| tab.first().title.as_ref() == title)
     });
     middle(&format!("rail-tab-{}", at.ok_or_else(|| format!("no tab is titled {title}"))?))
@@ -43,7 +50,7 @@ fn tab_titled(drawn: &Drawn, title: &str) -> Result<Point<Pixels>> {
 /// The pinned pages and the space's loose pages, by their titles, in order.
 fn listed(drawn: &Drawn) -> (Vec<String>, Vec<String>) {
     drawn.cx.read(|cx| {
-        let workspace = &drawn.shell.read(cx).workspace;
+        let workspace = &drawn.shell.read(cx).shared.read(cx).workspace;
         let title = |tab: &crate::model::Tab| tab.first().title.to_string();
         let pinned = workspace.pinned().iter().map(|pinned| title(&pinned.tab));
         let loose = workspace.loose().into_iter().map(|page| title(&page.tab));
@@ -67,35 +74,43 @@ pub(super) fn start(drawn: &mut Drawn, opened: Opened) -> Result<()> {
             settings.pinned_zone_dismissed = false;
         });
         shell.update(cx, |shell, cx| {
-            shell.show_space(0, cx);
-            if let Some(project) = shell.workspace.project_index(&root) {
-                shell.select_project(project, cx);
-                shell.workspace.select_worktree(project, &root);
-            }
-            remove_pins(shell, cx);
-            let loose: Vec<u64> = shell.workspace.loose().iter().map(|page| page.key()).collect();
-            for key in loose {
-                shell.close_loose(key, cx);
-            }
-            let mut opened = |(address, title): (String, String)| {
-                let tab = web_page(&address, &title);
-                let key = tab.first().id;
-                shell.workspace.push_tab(tab);
-                key
-            };
-            let pinned: Vec<u64> = to_pin.into_iter().map(&mut opened).collect();
-            let loose: Vec<u64> = to_loosen.into_iter().map(&mut opened).collect();
-            for tab in to_keep {
-                opened(tab);
-            }
-            for key in pinned {
-                shell.pin_tab_of(key, usize::MAX, cx);
-            }
-            for key in loose {
-                shell.loosen_tab_of(key, usize::MAX, cx);
-            }
-            if let Some((project, branch, _)) = shell.workspace.shown_tab() {
-                let last = (shell.workspace.branch()).map_or(0, |unit| unit.tabs().len() - 1);
+            let by = shell.win;
+            let shown = shell.shared.update(cx, |shared, cx| {
+                shared.show_space(0, cx);
+                if let Some(project) = shared.workspace.project_index(&root) {
+                    shared.select_project(project, cx);
+                    shared.workspace.select_worktree(by, project, &root);
+                }
+                remove_pins(shared, cx);
+                let loose: Vec<u64> = (shared.workspace.loose().iter())
+                    .map(|page| page.key())
+                    .collect();
+                for key in loose {
+                    shared.close_loose(key, cx);
+                }
+                let mut opened = |(address, title): (String, String)| {
+                    let tab = web_page(&address, &title);
+                    let key = tab.first().id;
+                    shared.workspace.push_tab(by, tab);
+                    key
+                };
+                let pinned: Vec<u64> = to_pin.into_iter().map(&mut opened).collect();
+                let loose: Vec<u64> = to_loosen.into_iter().map(&mut opened).collect();
+                for tab in to_keep {
+                    opened(tab);
+                }
+                for key in pinned {
+                    shared.pin_tab_of(key, usize::MAX, cx);
+                }
+                for key in loose {
+                    shared.loosen_tab_of(key, usize::MAX, cx);
+                }
+                cx.notify();
+                let (project, branch, _) = shared.workspace.shown_tab(by)?;
+                let last = (shared.workspace.branch(by)).map_or(0, |unit| unit.tabs().len() - 1);
+                Some((project, branch, last))
+            });
+            if let Some((project, branch, last)) = shown {
                 shell.pick_tab(project, branch, last, cx);
             }
         });
@@ -161,7 +176,9 @@ fn chat_tab(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 /// back while a page's tab is in hand, saying to let it go there.
 fn zone(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let (shell, window) = (drawn.shell.clone(), drawn.window);
-    drawn.cx.update(|cx| shell.update(cx, remove_pins));
+    drawn
+        .cx
+        .update(|cx| shell.update(cx, |shell, cx| shell.shared.update(cx, remove_pins)));
     settle(drawn)?;
     said.push(format!(
         "none pinned, the zone in the pill's place: {}",

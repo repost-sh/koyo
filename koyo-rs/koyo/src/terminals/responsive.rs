@@ -18,7 +18,7 @@ use koyo_term_control::{ActorKind, PIN_CELLS};
 
 use crate::responsive::bar::{self, Bar, Fields};
 use crate::responsive::{Drag, GUTTER, Resizable, Zoom, grips};
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 use crate::theme;
 
 mod frame;
@@ -340,7 +340,7 @@ impl Render for ResponsiveTerminal {
     }
 }
 
-impl Shell {
+impl Shared {
     /// Terminal tab `id`'s responsive mode, once its view is made.
     fn responsive_terminal(&self, id: u64) -> Option<Entity<ResponsiveTerminal>> {
         Some(self.terminals.views.get(&id)?.responsive.clone())
@@ -350,12 +350,12 @@ impl Shell {
 /// What the window does with the bar's menus' picks: routes them to the terminal they name.
 pub fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
     root.on_action(cx.listener(|this, pick: &PickSize, _, cx| {
-        if let Some(terminal) = this.responsive_terminal(pick.terminal) {
+        if let Some(terminal) = this.shared.read(cx).responsive_terminal(pick.terminal) {
             terminal.update(cx, |terminal, cx| terminal.pick_preset(pick.preset, cx));
         }
     }))
     .on_action(cx.listener(|this, pick: &PickZoom, _, cx| {
-        if let Some(terminal) = this.responsive_terminal(pick.terminal) {
+        if let Some(terminal) = this.shared.read(cx).responsive_terminal(pick.terminal) {
             terminal.update(cx, |terminal, cx| terminal.pick_zoom(pick.zoom, cx));
         }
     }))

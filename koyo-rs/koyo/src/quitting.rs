@@ -109,7 +109,7 @@ fn next(choice: OnQuit, running: usize) -> Next {
 /// Asks the pages whether the person may leave them, then goes on to `then`: what runs, for a
 /// quit; handing the staged release over, for a restart into it.
 fn ask_all_then(then: fn(&mut App), cx: &mut App) {
-    let Some((window, shell)) = crate::control::main_shell(cx) else {
+    let Some((window, shell)) = crate::control::front_shell(cx) else {
         return then(cx);
     };
     (window.update(cx, |_, _, cx| {
@@ -130,8 +130,11 @@ fn deal_with_what_runs(cx: &mut App) {
     if settings::get(cx).on_quit == OnQuit::Keep {
         return cx.quit();
     }
-    let terminals = crate::control::main_shell(cx)
-        .and_then(|(_, shell)| shell.update(cx, |shell, _| shell.terminals.client()))
+    let terminals = crate::control::front_shell(cx)
+        .and_then(|(_, shell)| {
+            let shared = shell.read(cx).shared.clone();
+            shared.update(cx, |shared, _| shared.terminals.client())
+        })
         .or_else(daemon_client);
     let host = AgentHost::find(cx);
     let asking = host.as_ref().map(|host| host.dir().clone());
@@ -246,7 +249,7 @@ fn ask(running: Running, listed: Listed, cx: &mut App) {
 /// Runs `asking` with the main window, opening it again first if it was closed: with none, if
 /// it can't be opened.
 fn over_window(cx: &mut App, asking: impl FnOnce(Option<AnyWindowHandle>, &mut App) + 'static) {
-    if let Some((window, _)) = crate::control::main_shell(cx) {
+    if let Some((window, _)) = crate::control::front_shell(cx) {
         return asking(Some(window), cx);
     }
     crate::reopen_main_window(cx, move |opened, cx| {

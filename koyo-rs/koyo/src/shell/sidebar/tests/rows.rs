@@ -59,7 +59,9 @@ fn two_projects(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>, [Pa
     }
     let (window, shell) = shell_with(&[&roots[0], &roots[1]], cx);
     shell.update(cx, |shell, cx| {
-        shell.show_worktrees(&roots[0], read_worktrees(&roots[0]), cx);
+        shell.shared.update(cx, |shared, cx| {
+            shared.show_worktrees(&roots[0], read_worktrees(&roots[0]), cx);
+        });
         cx.notify();
     });
     draw(window, cx);
@@ -94,13 +96,17 @@ fn projects_and_their_branches_are_dragged_into_the_order_the_person_likes(
 
     drag_past(window, "sidebar-project-0", "sidebar-branch-1-0", cx);
     assert_eq!(projects(cx), [roots[1].clone(), roots[0].clone()], "saved");
-    let listed = cx.read(|cx| shell.read(cx).workspace.paths());
+    let listed = cx.read(|cx| shell.read(cx).shared.read(cx).workspace.paths());
     assert_eq!(listed, [roots[1].clone(), roots[0].clone()], "listed");
 
     let names = |cx: &TestAppContext| {
         cx.read(|cx| {
-            let project = &shell.read(cx).workspace.projects[1];
-            project.branches.iter().map(|unit| unit.name().to_string()).collect::<Vec<_>>()
+            let project = &shell.read(cx).shared.read(cx).workspace.projects[1];
+            project
+                .branches
+                .iter()
+                .map(|unit| unit.name().to_string())
+                .collect::<Vec<_>>()
         })
     };
     let before = names(cx);
@@ -123,8 +129,11 @@ fn compact_mode_keeps_the_tabs_in_the_top_rail(cx: &mut TestAppContext) {
         cx.set_reduce_motion(true);
     });
     shell.update(cx, |shell, cx| {
-        shell.workspace.new_tab(NewPane::Chat);
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.new_tab(by, NewPane::Chat);
+            cx.notify();
+        });
     });
     draw(window, cx);
     crate::test_support::press(window, "cmd-b", cx);

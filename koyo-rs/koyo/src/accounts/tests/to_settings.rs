@@ -24,7 +24,11 @@ fn the_button_beside_the_macs_login_opens_settings_on_accounts(cx: &mut TestAppC
     let to_settings = (up.debug_bounds("accounts-to-settings")).expect("the button is drawn");
     up.simulate_click(to_settings.center(), Modifiers::none());
     up.run_until_parked();
-    let page = shell.read_with(cx, |shell, _| shell.workspace.settings().map(SettingsTab::page));
+    let page = shell.read_with(cx, |shell, cx| {
+        (shell.shared.read(cx).workspace)
+            .settings()
+            .map(SettingsTab::page)
+    });
     assert_eq!(page, Some(SettingsPage::Accounts));
     assert!(!cx.windows().contains(&panel), "the panel went");
     let unmanaged = cx.read(|cx| accounts(cx).read(cx).view.unmanaged.clone());

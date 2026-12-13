@@ -11,7 +11,8 @@ use super::{Kind, Launcher, kind, launch, launch_floating, shell};
 use crate::browser::BrowserView;
 use crate::test_support::{dialog, tabs};
 use crate::history;
-use crate::model::{Edge, Pane, NewPane};
+use crate::model::Win;
+use crate::model::{Edge, NewPane, Pane};
 use crate::settings::{self, AddressBar};
 use crate::shell::Shell;
 use crate::test_support::{click_pane, draw, open_page, press};
@@ -28,7 +29,7 @@ fn open(
     let pane = open_page(window, shell, Some(url), cx);
     draw(window, cx);
     let view = cx.read(|cx| {
-        let unit = shell.read(cx).workspace.branch()?;
+        let unit = shell.read(cx).shared.read(cx).workspace.branch(Win::Main)?;
         unit.pane(pane)?.view().cloned()
     });
     (pane, view.expect("its page"))
@@ -114,7 +115,7 @@ fn cmd_l_opens_the_launcher_on_the_page_and_what_is_typed_loads_in_it(cx: &mut T
     });
     assert!(keyboard, "the page takes the keyboard after");
     let focused = in_window(window, cx, |window, cx| {
-        shell.read(cx).focused_pane(window, cx)
+        (shell.read(cx).shared.read(cx)).focused_pane(shell.read(cx).win, window, cx)
     });
     assert_eq!(focused, Some(pane));
 
@@ -218,12 +219,15 @@ fn in_a_split_cmd_l_opens_on_the_page_the_person_is_in(cx: &mut TestAppContext) 
     let (window, shell, first, _) = on_page("launcher-address-split", AddressBar::Sidebar, cx);
     let (second, _) = open(window, &shell, "https://second.example/", cx);
     shell.update(cx, |shell, cx| {
-        let unit = shell.workspace.branch_mut().expect("a checkout");
-        assert!(
-            unit.drop_tab(1, first, Edge::Right),
-            "two pages side by side"
-        );
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let unit = shared.workspace.branch_mut(by).expect("a checkout");
+            assert!(
+                unit.drop_tab(Win::Main, 1, first, Edge::Right),
+                "two pages side by side"
+            );
+            cx.notify();
+        });
     });
     let opens_on = |cx: &mut TestAppContext| {
         let (launcher_window, launcher) = open_address(window, cx);
@@ -242,7 +246,9 @@ fn in_a_split_cmd_l_opens_on_the_page_the_person_is_in(cx: &mut TestAppContext) 
     press(launcher_window, "enter", cx);
     cx.run_until_parked();
     let addresses: Vec<String> = cx.read(|cx| {
-        let tab = shell.read(cx).workspace.tab_shown().expect("the split");
+        let tab = (shell.read(cx).shared.read(cx).workspace)
+            .tab_shown(Win::Main)
+            .expect("the split");
         (tab.panes().into_iter())
             .filter_map(Pane::address)
             .map(str::to_owned)
@@ -264,17 +270,18 @@ fn with_the_address_bar_in_the_page_cmd_l_puts_the_keyboard_in_the_pages_own_fie
     shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     draw(window, cx);
     let chat = cx.read(|cx| {
-        shell
-            .read(cx)
-            .workspace
-            .tab_shown()
+        (shell.read(cx).shared.read(cx).workspace)
+            .tab_shown(Win::Main)
             .map(|tab| tab.first().id)
     });
     shell.update(cx, |shell, cx| {
-        let unit = shell.workspace.branch_mut().expect("a checkout");
-        let beside = unit.tabs()[0].first().id;
-        assert!(unit.drop_tab(1, beside, Edge::Left));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let unit = shared.workspace.branch_mut(by).expect("a checkout");
+            let beside = unit.tabs()[0].first().id;
+            assert!(unit.drop_tab(Win::Main, 1, beside, Edge::Left));
+            cx.notify();
+        });
     });
     draw(window, cx);
     click_pane(window, chat.expect("the chat's pane"), cx);

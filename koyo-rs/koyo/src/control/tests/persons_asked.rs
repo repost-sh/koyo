@@ -54,16 +54,19 @@ fn two_projects(name: &str, cx: &mut TestAppContext) -> (Rig, [PathBuf; 2], u64)
 
 /// What prompts call the checkout at `root`: `project/branch`.
 fn label(rig: &Rig, root: &Path, branch: &str, cx: &TestAppContext) -> String {
-    read_shell(rig, cx, |shell, _| {
-        let at = shell.workspace.project_index(root).unwrap();
-        format!("{}/{branch}", shell.workspace.projects[at].name)
+    read_shell(rig, cx, |shell, cx| {
+        let at = shell.shared.read(cx).workspace.project_index(root).unwrap();
+        format!(
+            "{}/{branch}",
+            shell.shared.read(cx).workspace.projects[at].name
+        )
     })
 }
 
 /// The project whose checkout pane `pane` is in, by its folder, and the address it shows.
 fn where_it_is(rig: &Rig, pane: u64, cx: &TestAppContext) -> (PathBuf, String) {
-    read_shell(rig, cx, |shell, _| {
-        let workspace = &shell.workspace;
+    read_shell(rig, cx, |shell, cx| {
+        let workspace = &shell.shared.read(cx).workspace;
         let ((project, _, _), _) = workspace.find_pane(|found| found.id == pane).unwrap();
         let address = workspace.pane(pane).and_then(Pane::address);
         (workspace.projects[project].path.clone(), address.unwrap().to_owned())
@@ -71,9 +74,9 @@ fn where_it_is(rig: &Rig, pane: u64, cx: &TestAppContext) -> (PathBuf, String) {
 }
 
 fn project_of(rig: &Rig, root: &Path, cx: &TestAppContext) -> PathBuf {
-    read_shell(rig, cx, |shell, _| {
-        let at = shell.workspace.project_index(root).unwrap();
-        shell.workspace.projects[at].path.clone()
+    read_shell(rig, cx, |shell, cx| {
+        let at = shell.shared.read(cx).workspace.project_index(root).unwrap();
+        shell.shared.read(cx).workspace.projects[at].path.clone()
     })
 }
 
@@ -198,7 +201,9 @@ fn a_client_turned_down_waits_ten_minutes_and_anyone_else_a_minute(cx: &mut Test
 #[gpui_kit::test]
 fn a_copy_of_the_persons_page_opens_in_the_callers_worktree(cx: &mut TestAppContext) {
     let (rig, [here, there], page) = two_projects("control-persons-copy", cx);
-    let selected = read_shell(&rig, cx, |shell, _| shell.workspace.active_project());
+    let selected = read_shell(&rig, cx, |shell, cx| {
+        (shell.shared.read(cx).workspace).active_project(shell.win)
+    });
     let there_project = project_of(&rig, &there, cx);
     cx.update(|cx| {
         crate::browser::profiles::update(cx, |profiles| {
@@ -228,8 +233,12 @@ fn a_copy_of_the_persons_page_opens_in_the_callers_worktree(cx: &mut TestAppCont
             "https://mail.example/inbox".to_owned()
         )
     );
-    let now = read_shell(&rig, cx, |shell, _| {
-        (shell.workspace.active_project(), shell.workspace.pinned().len())
+    let now = read_shell(&rig, cx, |shell, cx| {
+        let workspace = &shell.shared.read(cx).workspace;
+        (
+            workspace.active_project(shell.win),
+            workspace.pinned().len(),
+        )
     });
     assert_eq!(now, (selected, 1));
     let info = listed(&chat, copy, cx);
@@ -240,6 +249,32 @@ fn a_copy_of_the_persons_page_opens_in_the_callers_worktree(cx: &mut TestAppCont
     let claimed = call(&chat, "browser_claim", json!({ "pane": copy }), cx).unwrap();
     assert_eq!(claimed, json!({ "pane": copy, "held": true }));
 
+    others_are_refused(&here, page, cx);
+    let inside = Caller {
+        cwd: Some(here.clone()),
+        ..external("Claude Code")
+    };
+    let duplicate = ("browser_duplicate", json!({ "pane": page }));
+    let ((question, detail), copied) = asked(&inside, duplicate, "Allow", cx);
+    let at = label(&rig, &here, "feat-here", cx);
+    assert!(
+        question.ends_with(&format!("in its worktree {at}")),
+        "{question}"
+    );
+    assert!(
+        detail.contains("signed in as you, as this page is"),
+        "{detail}"
+    );
+    let copy = copied.unwrap()["pane"].as_u64().unwrap();
+    assert_eq!(where_it_is(&rig, copy, cx).0, project_of(&rig, &here, cx));
+    let refused = call(&inside, "browser_duplicate", json!({ "pane": copy }), cx).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::InvalidInput);
+    moved_on_while_asked(&rig, &inside, page, cx);
+}
+
+/// A copy of the person's page `page` is refused to a client outside every worktree, and to one
+/// in the worktree at `here` its grant doesn't let open pages, before anyone's asked.
+fn others_are_refused(here: &Path, page: u64, cx: &mut TestAppContext) {
     allow("Claude Code", &Scope::DEFAULT_GRANT, cx);
     let refused = call(&external("Claude Code"), "browser_duplicate", json!({ "pane": page }), cx);
     let refused = refused.unwrap_err();
@@ -247,36 +282,42 @@ fn a_copy_of_the_persons_page_opens_in_the_callers_worktree(cx: &mut TestAppCont
     assert!(refused.message.contains("your own worktree"), "{}", refused.message);
     allow("Pages only", &[Scope::Read, Scope::Browser], cx);
     let bare = Caller {
-        cwd: Some(here.clone()),
+        cwd: Some(here.to_owned()),
         ..external("Pages only")
     };
     let refused = call(&bare, "browser_duplicate", json!({ "pane": page }), cx).unwrap_err();
     assert_eq!(refused.details, Some(json!({ "scope": "navigate" })));
     assert!(!cx.has_pending_prompt());
-    let inside = Caller {
-        cwd: Some(here.clone()),
-        ..external("Claude Code")
-    };
-    let duplicate = ("browser_duplicate", json!({ "pane": page }));
-    let ((question, detail), copied) = asked(&inside, duplicate.clone(), "Allow", cx);
-    let at = label(&rig, &here, "feat-here", cx);
-    assert!(question.ends_with(&format!("in its worktree {at}")), "{question}");
-    assert!(detail.contains("signed in as you, as this page is"), "{detail}");
-    let copy = copied.unwrap()["pane"].as_u64().unwrap();
-    assert_eq!(where_it_is(&rig, copy, cx).0, project_of(&rig, &here, cx));
-    let refused = call(&inside, "browser_duplicate", json!({ "pane": copy }), cx).unwrap_err();
-    assert_eq!(refused.code, ErrorCode::InvalidInput);
+}
 
-    let asking = send(&inside, None, op(duplicate.0, duplicate.1), cx);
+/// `inside` asks again for a copy of the person's page `page`, which moves on before they answer:
+/// the copy is refused, and only the first is open.
+fn moved_on_while_asked(rig: &Rig, inside: &Caller, page: u64, cx: &mut TestAppContext) {
+    let asking = send(
+        inside,
+        None,
+        op("browser_duplicate", json!({ "pane": page })),
+        cx,
+    );
     cx.run_until_parked();
-    let view = read_shell(&rig, cx, |shell, _| shell.workspace.pane(page)?.view().cloned());
+    let view = read_shell(rig, cx, |shell, cx| {
+        shell.shared.read(cx).workspace.pane(page)?.view().cloned()
+    });
     view.expect("the pinned page").update(cx, |view, cx| {
         view.navigate("https://mail.example/elsewhere".into(), cx);
     });
     cx.simulate_prompt_answer("Allow");
     cx.run_until_parked();
     let refused = taken(&asking).expect("answered").unwrap_err();
-    assert_eq!(refused.code, ErrorCode::BrowserUnavailable, "{}", refused.message);
-    let tabs = read_shell(&rig, cx, |shell, _| shell.workspace.branch().unwrap().tabs().len());
+    assert_eq!(
+        refused.code,
+        ErrorCode::BrowserUnavailable,
+        "{}",
+        refused.message
+    );
+    let tabs = read_shell(rig, cx, |shell, cx| {
+        let workspace = &shell.shared.read(cx).workspace;
+        workspace.branch(shell.win).unwrap().tabs().len()
+    });
     assert_eq!(tabs, 1, "only the first copy");
 }

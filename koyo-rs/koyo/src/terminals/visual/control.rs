@@ -23,9 +23,9 @@ fn state(drawn: &mut Drawn) -> Option<State> {
     let shell = drawn.shell.clone();
     drawn.cx.read(|cx| {
         let shell = shell.read(cx);
-        let id = shell.shown()?.0;
-        let handle = shell.terminals.handle_of(id)?;
-        shell.terminals.states.get(handle).cloned()
+        let id = shell.shared.read(cx).shown(shell.win)?.0;
+        let handle = shell.shared.read(cx).terminals.handle_of(id)?;
+        shell.shared.read(cx).terminals.states.get(handle).cloned()
     })
 }
 
@@ -48,10 +48,10 @@ pub fn control(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let shell = drawn.shell.clone();
     let found = drawn.cx.read(|cx| {
         let shell = shell.read(cx);
-        let id = shell.shown()?.0;
+        let id = shell.shared.read(cx).shown(shell.win)?.0;
         Some((
-            shell.terminals.client.clone()?,
-            shell.terminals.handle_of(id)?.clone(),
+            shell.shared.read(cx).terminals.client.clone()?,
+            shell.shared.read(cx).terminals.handle_of(id)?.clone(),
         ))
     });
     let (client, handle) = found.ok_or("the shown terminal isn't known yet")?;
@@ -101,11 +101,12 @@ pub fn control(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     })?;
     let counted = drawn.cx.read(|cx| {
         let shell = shell.read(cx);
-        let branch = shell
-            .workspace
-            .branch()
+        let branch = (shell.shared.read(cx).workspace)
+            .branch(shell.win)
             .map(|unit| unit.worktree.path.clone());
-        branch.map_or(0, |path| shell.terminals_needing_input(&path))
+        branch.map_or(0, |path| {
+            shell.shared.read(cx).terminals_needing_input(&path)
+        })
     });
     if counted != 1 {
         return Err(format!(
@@ -175,9 +176,8 @@ fn agent_opens(
     let shell = drawn.shell.clone();
     let branch: Option<PathBuf> = drawn.cx.read(|cx| {
         let shell = shell.read(cx);
-        shell
-            .workspace
-            .branch()
+        (shell.shared.read(cx).workspace)
+            .branch(shell.win)
             .map(|unit| unit.worktree.path.clone())
     });
     let open = OpenRequest {
@@ -199,8 +199,12 @@ fn agent_opens(
     let tabbed = |drawn: &mut Drawn, handle: &Handle| {
         drawn.cx.read(|cx| {
             let shell = shell.read(cx);
-            let id = shell.terminals.tab_of(handle);
-            id.is_some_and(|id| shell.workspace.terminal_tabs().any(|(_, tab)| tab == id))
+            let id = shell.shared.read(cx).terminals.tab_of(handle);
+            id.is_some_and(|id| {
+                (shell.shared.read(cx).workspace)
+                    .terminal_tabs()
+                    .any(|(_, tab)| tab == id)
+            })
         })
     };
     wait_until(drawn, "the agent's terminal to get a tab", |drawn| {
@@ -208,8 +212,8 @@ fn agent_opens(
     })?;
     let shown = drawn.cx.read(|cx| {
         let shell = shell.read(cx);
-        let id = shell.shown()?.0;
-        shell.terminals.handle_of(id).cloned()
+        let id = shell.shared.read(cx).shown(shell.win)?.0;
+        shell.shared.read(cx).terminals.handle_of(id).cloned()
     });
     if shown.as_ref() != Some(persons) {
         return Err("the agent's terminal took the focus from the person's".into());

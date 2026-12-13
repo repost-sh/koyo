@@ -10,6 +10,7 @@ use super::components::{MenuButton, PillButton, SettingRow, SettingsSection};
 use super::native_switch::NativeSwitch;
 use crate::accounts::{self, Accounts, GoogleAccount, Job, Provider, Row, words};
 use crate::settings::{self, ProjectScript, SetAccountsThreshold, checked_menu};
+use crate::shell::Shared;
 
 /// The thresholds the menu offers, the range's ends among them.
 const THRESHOLDS: [f64; 11] = [
@@ -224,16 +225,15 @@ fn add_google_account(cx: &mut App) {
     let mut launched = false;
     if let Some((_, shell)) = crate::control::main_shell(cx) {
         shell.update(cx, |shell, cx| {
-            let worktree = shell
-                .workspace
-                .branch()
+            let worktree = (shell.shared.read(cx).workspace)
+                .branch(shell.win)
                 .map(|unit| unit.worktree.path.clone());
             if let Some(worktree) = worktree {
                 let script = ProjectScript {
                     name: "Antigravity Sign In".to_owned(),
                     command: command.clone(),
                 };
-                shell.close_settings(cx);
+                shell.shared.update(cx, Shared::close_settings);
                 shell.run_script(worktree, &script, cx);
                 launched = true;
             }

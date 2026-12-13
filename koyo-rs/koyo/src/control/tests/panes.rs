@@ -120,10 +120,14 @@ fn panes_split_resize_detach_and_close(cx: &mut TestAppContext) {
 fn editor_of(shell: &Entity<Shell>, pane: &Value, cx: &TestAppContext) -> Entity<EditorView> {
     let id = pane["pane"].as_u64().expect("a pane");
     cx.read(|cx| {
-        let shell = shell.read(cx);
-        let (at, _) = shell.workspace.find_pane(|pane| pane.id == id)?;
-        let tab = shell.workspace.tab(at)?;
-        tab.panes().into_iter().find(|pane| pane.id == id)?.editor().cloned()
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        let (at, _) = workspace.find_pane(|pane| pane.id == id)?;
+        let tab = workspace.tab(at)?;
+        tab.panes()
+            .into_iter()
+            .find(|pane| pane.id == id)?
+            .editor()
+            .cloned()
     })
     .expect("the Editor's view")
 }

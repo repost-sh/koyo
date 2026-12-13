@@ -114,7 +114,7 @@ impl InputBaseState<EditorMode> {
         };
         let text = self.text.clone();
         let response = provider.definitions(&text, offset, window, cx);
-        let blur_subscription = cx.on_blur(&self.focus_handle, window, |editor, _, _| {
+        let blur_subscription = cx.on_blur(&self.focus_handle, |editor, _, _| {
             editor.extras.lsp._definition_task = Task::ready(Ok(()));
         });
         self.extras.lsp._definition_task = cx.spawn_in(window, async move |editor, cx| {

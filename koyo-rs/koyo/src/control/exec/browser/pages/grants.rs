@@ -294,7 +294,7 @@ pub(crate) fn rescope(cx: &mut App) {
 /// forgotten.
 pub(crate) fn prune(shell: &Shell, cx: &mut App) {
     asks::forget_over(cx.background_executor().now(), cx);
-    let workspace = &shell.workspace;
+    let workspace = &shell.shared.read(cx).workspace;
     let loose = workspace.loose_filed().map(|(_, page)| &page.tab);
     let separate = profiles::get(cx).separate();
     let worktrees = (workspace.projects.iter())
@@ -328,14 +328,14 @@ pub(crate) fn prune(shell: &Shell, cx: &mut App) {
 
 /// Whether `grant` still has its page, in pane `pane` as it was, and its chat.
 fn still(shell: &Shell, pane: u64, grant: &Grant, cx: &App) -> bool {
-    let workspace = &shell.workspace;
+    let workspace = &shell.shared.read(cx).workspace;
     let view = (workspace.pane(pane))
         .and_then(|pane| pane.view())
         .map(Entity::entity_id);
     let home = (workspace.pinned_of(pane)).map(|pinned| pinned.home.clone());
     let there = workspace.spot_of(pane).map(|spot| Which { view, spot, home });
     let chat = (grant.caller.chat.as_ref()).is_none_or(|id| {
-        let chats = shell.chats().read(cx);
+        let chats = shell.shared.read(cx).chats().read(cx);
         chats.knows(&ThreadId(id.clone())) != Some(false)
     });
     let theirs = !matches!(grant.which.spot, Spot::Checkout(..)) || profiles::get(cx).separate();

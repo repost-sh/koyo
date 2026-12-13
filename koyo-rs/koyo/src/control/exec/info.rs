@@ -12,10 +12,10 @@ use crate::model::{BranchUnit, Content, Pane, SplitAxis, Tab};
 use crate::shell::Shell;
 
 /// Project `at` as `project_list` lists it.
-pub(crate) fn project(shell: &Shell, at: usize) -> Option<ProjectInfo> {
-    let workspace = &shell.workspace;
+pub(crate) fn project(shell: &Shell, at: usize, cx: &App) -> Option<ProjectInfo> {
+    let workspace = &shell.shared.read(cx).workspace;
     let project = workspace.projects.get(at)?;
-    let selected = Some(at) == workspace.active_project();
+    let selected = Some(at) == workspace.active_project(shell.win);
     Some(ProjectInfo {
         path: project.path.display().to_string(),
         name: project.name.to_string(),
@@ -23,14 +23,19 @@ pub(crate) fn project(shell: &Shell, at: usize) -> Option<ProjectInfo> {
         error: project.error.as_ref().map(ToString::to_string),
         worktrees: (project.branches.iter().enumerate())
             .map(|(branch, unit)| {
-                worktree(shell, unit, selected && branch == project.active_branch)
+                worktree(
+                    shell,
+                    unit,
+                    selected && branch == project.active_branch(shell.win),
+                    cx,
+                )
             })
             .collect(),
     })
 }
 
 /// The checkout of `unit`, selected when `selected`.
-pub(crate) fn worktree(shell: &Shell, unit: &BranchUnit, selected: bool) -> WorktreeInfo {
+pub(crate) fn worktree(shell: &Shell, unit: &BranchUnit, selected: bool, cx: &App) -> WorktreeInfo {
     let (branch, detached) = match &unit.worktree.head {
         Head::Branch(branch) => (Some(branch.clone()), false),
         Head::Detached(_) => (None, true),
@@ -42,7 +47,11 @@ pub(crate) fn worktree(shell: &Shell, unit: &BranchUnit, selected: bool) -> Work
         main: unit.is_main(),
         selected,
         tabs: count(unit.tabs().len()),
-        terminals: count(shell.terminals.running_in(&unit.worktree.path)),
+        terminals: count(
+            (shell.shared.read(cx))
+                .terminals
+                .running_in(&unit.worktree.path),
+        ),
     }
 }
 
@@ -50,12 +59,13 @@ pub(crate) fn worktree(shell: &Shell, unit: &BranchUnit, selected: bool) -> Work
 pub(crate) fn worktree_at(
     shell: &Shell,
     (project, branch): (usize, usize),
+    cx: &App,
 ) -> Option<WorktreeInfo> {
-    let workspace = &shell.workspace;
+    let workspace = &shell.shared.read(cx).workspace;
     let unit = workspace.projects.get(project)?.branches.get(branch)?;
-    let selected = workspace.active_project() == Some(project)
-        && workspace.projects[project].active_branch == branch;
-    Some(worktree(shell, unit, selected))
+    let selected = workspace.active_project(shell.win) == Some(project)
+        && workspace.projects[project].active_branch(shell.win) == branch;
+    Some(worktree(shell, unit, selected, cx))
 }
 
 /// Pane `pane`, the one with the keyboard when `focused`: what it is, and what it shows, a
@@ -99,9 +109,13 @@ pub(crate) fn pane(shell: &Shell, pane: &Pane, focused: bool, cx: &App) -> PaneI
 /// Terminal `id`'s handle in the daemon: its view's, once it's made, else the one it was
 /// brought back or opened with.
 fn terminal_handle(shell: &Shell, id: u64, cx: &App) -> Option<String> {
-    let shown = shell.terminals.view(id);
-    let handle = shown.as_ref().and_then(|view| view.read(cx).handle().cloned());
-    handle.or_else(|| shell.terminals.handle(id).cloned()).map(|handle| handle.to_string())
+    let shown = shell.shared.read(cx).terminals.view(id);
+    let handle = shown
+        .as_ref()
+        .and_then(|view| view.read(cx).handle().cloned());
+    handle
+        .or_else(|| shell.shared.read(cx).terminals.handle(id).cloned())
+        .map(|handle| handle.to_string())
 }
 
 /// `value` as its shortest decimal, as a person would write it: 0.3, not the
@@ -127,14 +141,19 @@ pub(crate) fn tree(tab: &Tab) -> PaneTree {
 }
 
 /// Where pane `id` is: its tab's index and its checkout.
-pub(crate) fn place(shell: &Shell, id: u64) -> Result<PanePlace, ControlError> {
-    let (project, branch, tab) = select::pane(&shell.workspace, id)?;
-    Ok(place_at(shell, id, (project, branch, tab)))
+pub(crate) fn place(shell: &Shell, id: u64, cx: &App) -> Result<PanePlace, ControlError> {
+    let (project, branch, tab) = select::pane(&shell.shared.read(cx).workspace, id)?;
+    Ok(place_at(shell, id, (project, branch, tab), cx))
 }
 
 /// Pane `id` in the tab at `at`.
-pub(crate) fn place_at(shell: &Shell, id: u64, (project, branch, tab): TabAt) -> PanePlace {
-    let unit = &shell.workspace.projects[project].branches[branch];
+pub(crate) fn place_at(
+    shell: &Shell,
+    id: u64,
+    (project, branch, tab): TabAt,
+    cx: &App,
+) -> PanePlace {
+    let unit = &shell.shared.read(cx).workspace.projects[project].branches[branch];
     PanePlace {
         pane: id,
         tab: count(tab),

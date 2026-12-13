@@ -85,7 +85,8 @@ pub(crate) fn create(
                 if select {
                     shell.show_new_worktree(&project, &worktree.path, read, cx);
                 } else {
-                    shell.show_worktrees(&project, read, cx);
+                    (shell.shared)
+                        .update(cx, |shared, cx| shared.show_worktrees(&project, read, cx));
                 }
             })
             .ok();

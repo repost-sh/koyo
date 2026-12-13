@@ -15,7 +15,9 @@ fn a_space_not_shown_says_what_its_projects_would(cx: &mut TestAppContext) {
     let (window, shell, roots) = sidebar_shell(&["sidebar-pill-app", "sidebar-pill-site"], cx);
     let site = roots[1].clone();
     act(window, MoveProjectToNewSpace(site.clone()), cx);
-    shell.update(cx, |shell, cx| shell.show_space(0, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+    });
     draw(window, cx);
 
     let hear = |status, needs, unread, cx: &mut TestAppContext| {
@@ -24,14 +26,14 @@ fn a_space_not_shown_says_what_its_projects_would(cx: &mut TestAppContext) {
     };
     let told = |cx: &mut TestAppContext| {
         let says = cx.read(|cx| {
-            let shell = shell.read(cx);
-            let project = shell.workspace.project_of(&site).expect("the project");
+            let shared = shell.read(cx).shared.read(cx);
+            let project = shared.workspace.project_of(&site).expect("the project");
             assert_eq!(
-                shell.space_activity(1, cx),
-                shell.project_activity(project, cx),
+                shared.space_activity(1, cx),
+                shared.project_activity(project, cx),
                 "what the project would say"
             );
-            (shell.space_activity(0, cx), shell.space_activity(1, cx))
+            (shared.space_activity(0, cx), shared.space_activity(1, cx))
         });
         let mut vcx = VisualTestContext::from_window(window, cx);
         let pills = (
@@ -88,7 +90,9 @@ fn a_space_not_shown_says_what_its_projects_would(cx: &mut TestAppContext) {
     assert_eq!(marks(cx), with_pill);
 
     hear(Status::Idle, None, true, cx);
-    shell.update(cx, |shell, cx| shell.show_space(1, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(1, cx));
+    });
     draw(window, cx);
     let mut vcx = VisualTestContext::from_window(window, cx);
     assert!(vcx.debug_bounds("space-mark-dot-1").is_none());

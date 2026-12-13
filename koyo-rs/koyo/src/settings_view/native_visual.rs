@@ -32,7 +32,7 @@ use objc2_app_kit::{
 use crate::key_repeat::KeyRepeat;
 use crate::settings::{self, Fonts, LARGEST_CHAT_SIZE};
 use crate::navigation::SettingsPage;
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 use crate::theme::{self, UseDarkTheme, UseLightTheme};
 use crate::visual::Result;
 
@@ -69,7 +69,8 @@ pub fn run() -> ExitCode {
             let opened = cx.open_window(options, |window, cx| {
                 theme::follow_window_appearance(window);
                 let kept = crate::shell::KeptWindow::default();
-                let shell = cx.new(|cx| Shell::new(window, kept, cx));
+                let shared = cx.new(|cx| Shared::new(kept, cx));
+                let shell = cx.new(|cx| Shell::new(window, shared, crate::model::Win::Main, cx));
                 made = Some(shell.clone());
                 cx.new(|cx| Root::new(shell, window, cx).bg(transparent_black()))
             });
@@ -233,8 +234,10 @@ async fn settle(cx: &mut AsyncApp) {
 fn go(shell: &Entity<Shell>, page: Option<SettingsPage>, cx: &mut AsyncApp) {
     cx.update(|cx| {
         shell.update(cx, |shell, cx| match page {
-            Some(page) => shell.open_settings_page(Some(page), cx),
-            None => shell.close_settings(cx),
+            Some(page) => shell.shared.update(cx, |shared, cx| {
+                shared.open_settings_page(shell.win, Some(page), cx);
+            }),
+            None => (shell.shared).update(cx, Shared::close_settings),
         });
     });
 }

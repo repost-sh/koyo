@@ -7,7 +7,7 @@
 
 use std::cmp::Reverse;
 
-use super::{Pane, Tab, Workspace};
+use super::{Pane, Tab, Win, Workspace};
 
 /// Where a tab is, to show it from there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,12 +39,12 @@ pub struct Visited<'a> {
 }
 
 impl Workspace {
-    /// Stamps the tab shown with the next turn, unless it was the last one stamped: so the tabs
-    /// order by when they were last looked at. A pinned page left showing as another space
-    /// comes in was never left, and keeps its turn.
-    pub fn stamp_shown(&mut self) {
+    /// Stamps the tab `by` shows with the next turn, unless it was the last one stamped: so the
+    /// tabs order by when they were last looked at, in whichever window. A pinned page left
+    /// showing as another space comes in was never left, and keeps its turn.
+    pub fn stamp_shown(&mut self, by: Win) {
         let turn = self.turn;
-        let Some(tab) = self.tab_shown_mut() else {
+        let Some(tab) = self.tab_shown_mut(by) else {
             return;
         };
         if turn > 0 && tab.shown_at() == turn {
@@ -56,37 +56,43 @@ impl Workspace {
         self.turn = turn + 1;
     }
 
-    /// The `most` tabs to switch among, wherever they are: those looked at, the latest first,
-    /// the one shown at their head; then, while there's room, the open tabs not looked at yet,
-    /// the nearest first (`distance`), as they're listed. A pinned page is among them only once
-    /// it's been looked at: until then it's a tile, or a button, with no page open.
-    pub fn latest(&self, most: usize) -> Vec<Visited<'_>> {
+    /// The `most` tabs window `by` switches among, wherever it lists them: those looked at, the
+    /// latest first, the one shown at their head; then, while there's room, the open tabs not
+    /// looked at yet, the nearest first (`distance`), as they're listed. A pinned page is among
+    /// them only once it's been looked at: until then it's a tile, or a button, with no page
+    /// open.
+    pub fn latest(&self, by: Win, most: usize) -> Vec<Visited<'_>> {
         let mut listed: Vec<Visited<'_>> = (self.everywhere())
+            .filter(|visited| self.lists(by, visited.spot))
             .filter(|visited| match visited.spot {
                 Spot::Checkout(..) | Spot::Loose(_) => true,
                 Spot::Pinned => visited.tab.shown_at() > 0,
             })
             .collect();
         listed.sort_by_cached_key(|visited| {
-            (Reverse(visited.tab.shown_at()), self.distance(visited.spot))
+            (
+                Reverse(visited.tab.shown_at()),
+                self.distance(by, visited.spot),
+            )
         });
         listed.truncate(most);
         listed
     }
 
-    /// How far a tab at `spot` is from the tab shown, which orders the tabs not looked at yet:
-    /// 0 beside it, among its checkout's tabs or its space's loose pages; 1 in the rest of what
-    /// the sidebar lists, the space's loose pages and the selected project's worktrees; 2
+    /// How far a tab at `spot` is from the tab `by` shows, which orders the tabs not looked at
+    /// yet: 0 beside it, among its checkout's tabs or its space's loose pages; 1 in the rest of
+    /// what the sidebar lists, the space's loose pages and the selected project's worktrees; 2
     /// elsewhere, in another project or another space.
-    fn distance(&self, spot: Spot) -> u8 {
+    fn distance(&self, by: Win, spot: Spot) -> u8 {
         let beside = |project, branch| {
-            let shown = self.shown_checkout_tab();
+            let shown = self.shown_checkout_tab(by);
             shown.is_some_and(|(p, b, _)| (p, b) == (project, branch))
         };
+        let loose_shown = self.loose_shown(by).is_some();
         match spot {
             Spot::Checkout(project, branch, _) if beside(project, branch) => 0,
-            Spot::Loose(space) if self.lists_loose_of(space) && self.loose_shown().is_some() => 0,
-            Spot::Checkout(project, ..) if self.active_project() == Some(project) => 1,
+            Spot::Loose(space) if self.lists_loose_of(space) && loose_shown => 0,
+            Spot::Checkout(project, ..) if self.active_project(by) == Some(project) => 1,
             Spot::Loose(space) if self.lists_loose_of(space) => 1,
             Spot::Checkout(..) | Spot::Loose(_) | Spot::Pinned => 2,
         }
@@ -126,15 +132,15 @@ impl Workspace {
         }
     }
 
-    /// Shows the tab known by `key`, its first pane's, where `spot` says it is: a checkout's
-    /// tab in its checkout, a pinned page over whatever the space shows, a loose page among
-    /// those of the space shown. Whether there was such a tab to show.
-    pub fn show_tab(&mut self, spot: Spot, key: u64) -> bool {
+    /// Window `by` shows the tab known by `key`, its first pane's, where `spot` says it is: a
+    /// checkout's tab in its checkout, a pinned page over whatever the space shows, a loose page
+    /// among those of the space shown. Whether there was such a tab to show.
+    pub fn show_tab(&mut self, by: Win, spot: Spot, key: u64) -> bool {
         match spot {
             Spot::Checkout(project, branch, at) => {
                 let there = self.tab((project, branch, at)).is_some();
                 if there {
-                    self.select_tab(project, branch, at);
+                    self.select_tab(by, project, branch, at);
                 }
                 there
             }

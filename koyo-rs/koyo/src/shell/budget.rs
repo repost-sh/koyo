@@ -14,7 +14,7 @@ use crate::browser::profiles::{self, AgentPages};
 use crate::checkout::Touched;
 use crate::keyboard::{self, Holder};
 use crate::popup::{self, Kind};
-use super::Shell;
+use super::Shared;
 use crate::navigation::SettingsPage;
 use crate::settings::{self, Tabs};
 use crate::test_support::{
@@ -75,7 +75,9 @@ fn a_frame_of_a_hidden_pages_view_draws_nothing(cx: &mut TestAppContext) {
     let hidden = open_page_view(window, &shell, "https://example.com/", cx);
     let shown = open_page(window, &shell, Some("https://example.org/"), cx);
     draw(window, cx);
-    let tab = shell.read_with(cx, |shell, _| shell.shown_tab_key());
+    let tab = shell.read_with(cx, |shell, cx| {
+        shell.shared.read(cx).shown_tab_key(shell.win)
+    });
     assert_eq!(tab, Some(shown), "the second page's tab is shown");
 
     let held = Built::default();
@@ -94,7 +96,7 @@ fn a_tab_switch_in_the_sidebar_renders_the_shell_twice(cx: &mut TestAppContext) 
     draw(window, cx);
     let switch = |cx: &mut TestAppContext| {
         shell.update(cx, |shell, cx| {
-            let to = if shell.shown_tab_key() == Some(first) {
+            let to = if shell.shared.read(cx).shown_tab_key(shell.win) == Some(first) {
                 second
             } else {
                 first
@@ -145,7 +147,9 @@ fn the_sidebars_address_bars_hover_fade_leaves_the_page_alone(cx: &mut TestAppCo
 fn a_notify_of_the_selected_checkout_leaves_the_shell_alone(cx: &mut TestAppContext) {
     let (window, shell, _) = shell_on("budget-checkout", cx);
     settle(cx);
-    let checkout = shell.read_with(cx, |shell, _| shell.checkouts.selected().unwrap().clone());
+    let checkout = shell.read_with(cx, |shell, cx| {
+        (shell.shared.read(cx).checkouts.selected(shell.win).unwrap()).clone()
+    });
 
     let built = built_again(window, cx, frame_of(&checkout));
     ratchet(built, Built::default(), "a notify of the checkout");
@@ -157,7 +161,9 @@ fn a_notify_of_the_selected_checkout_leaves_the_shell_alone(cx: &mut TestAppCont
 fn the_selected_checkouts_totals_changed_render_the_shell(cx: &mut TestAppContext) {
     let (window, shell, root) = shell_on("budget-totals", cx);
     settle(cx);
-    let checkout = shell.read_with(cx, |shell, _| shell.checkouts.selected().unwrap().clone());
+    let checkout = shell.read_with(cx, |shell, cx| {
+        (shell.shared.read(cx).checkouts.selected(shell.win).unwrap()).clone()
+    });
     let edited = |cx: &mut TestAppContext| {
         write(&root, "README.md", b"hi\nthere\n");
         checkout.update(cx, |checkout, cx| {
@@ -171,7 +177,9 @@ fn the_selected_checkouts_totals_changed_render_the_shell(cx: &mut TestAppContex
         frames: 1,
     };
     ratchet(built_after(window, cx, edited), held, "the checkout's totals changed");
-    let totals = shell.read_with(cx, |shell, _| shell.checkouts.totals_in(&root));
+    let totals = shell.read_with(cx, |shell, cx| {
+        shell.shared.read(cx).checkouts.totals_in(shell.win, &root)
+    });
     assert_eq!(totals, (1, 0), "the button says a line was added");
 }
 
@@ -274,9 +282,11 @@ fn the_chat_backdrop_turned_off_builds_what_draws_it(cx: &mut TestAppContext) {
     let (window, _, _) = shell_on("budget-backdrop", cx);
     settle(cx);
     let turned = |cx: &mut TestAppContext| {
-        cx.update(|cx| settings::update(cx, |settings| {
-            settings.chat_backdrop.on = !settings.chat_backdrop.on;
-        }));
+        cx.update(|cx| {
+            settings::update(cx, |settings| {
+                settings.chat_backdrop.on = !settings.chat_backdrop.on;
+            });
+        });
     };
 
     let held = Built {
@@ -297,9 +307,11 @@ fn a_setting_nothing_draws_from_builds_what_draws_in_the_themes_colours(cx: &mut
     let (window, _, _) = shell_on("budget-setting", cx);
     settle(cx);
     let turned = |cx: &mut TestAppContext| {
-        cx.update(|cx| settings::update(cx, |settings| {
-            settings.sidebar_open_on_launch = !settings.sidebar_open_on_launch;
-        }));
+        cx.update(|cx| {
+            settings::update(cx, |settings| {
+                settings.sidebar_open_on_launch = !settings.sidebar_open_on_launch;
+            });
+        });
     };
 
     let held = Built {
@@ -317,16 +329,26 @@ fn a_change_of_the_profiles_builds_the_shell_while_settings_lists_them(cx: &mut 
     let (window, shell, _) = shell_on("budget-profiles", cx);
     settle(cx);
     let changed = |cx: &mut TestAppContext| {
-        cx.update(|cx| profiles::update(cx, |profiles| {
-            profiles.agents = match profiles.agents {
-                AgentPages::Shared => AgentPages::Separate,
-                AgentPages::Separate => AgentPages::Shared,
-            };
-        }));
+        cx.update(|cx| {
+            profiles::update(cx, |profiles| {
+                profiles.agents = match profiles.agents {
+                    AgentPages::Shared => AgentPages::Separate,
+                    AgentPages::Separate => AgentPages::Shared,
+                };
+            });
+        });
     };
 
-    ratchet(built_again(window, cx, changed), Built::default(), "the profiles changed, unlisted");
-    shell.update(cx, |shell, cx| shell.open_settings_page(Some(SettingsPage::Browser), cx));
+    ratchet(
+        built_again(window, cx, changed),
+        Built::default(),
+        "the profiles changed, unlisted",
+    );
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, cx| {
+            shared.open_settings_page(shell.win, Some(SettingsPage::Browser), cx);
+        });
+    });
     settle(cx);
     let listed = Built {
         shell: 1,
@@ -367,10 +389,16 @@ fn a_change_of_what_a_settings_page_draws_from_builds_the_shell_while_it_is_show
     for (page, changed, hidden, shown) in pages {
         let what = |when: &str| format!("{page:?} changed, {when}");
         ratchet(built_again(window, cx, changed), hidden, &what("not shown"));
-        shell.update(cx, |shell, cx| shell.open_settings_page(Some(page), cx));
+        shell.update(cx, |shell, cx| {
+            shell.shared.update(cx, |shared, cx| {
+                shared.open_settings_page(shell.win, Some(page), cx);
+            });
+        });
         settle(cx);
         ratchet(built_again(window, cx, changed), shown, &what("shown"));
-        shell.update(cx, Shell::close_settings);
+        shell.update(cx, |shell, cx| {
+            shell.shared.update(cx, Shared::close_settings);
+        });
         settle(cx);
     }
 }

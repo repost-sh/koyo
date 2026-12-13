@@ -10,16 +10,16 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Along as _, AnyElement, AppContext as _, Axis, Context, Div, Hsla, InteractiveElement as _,
-    MouseButton, ParentElement as _, Pixels, Point, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Window,
+    AnyElement, AppContext as _, Axis, Context, Div, Hsla, InteractiveElement as _, MouseButton,
+    ParentElement as _, Pixels, Point, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Window,
 };
 
-use super::Shell;
 use super::reorder::{Drop, List, Reorder, TabHand};
 use super::splits::{Dragged, DraggedPane};
 use super::tab_face::Face;
-use crate::model::{ClosedFrom, ClosedTab, Loose, Tab};
+use super::{Shared, Shell};
+use crate::model::{ClosedFrom, ClosedTab, Loose, Tab, Win};
 use crate::settings;
 use crate::theme::Palette;
 
@@ -29,11 +29,12 @@ pub fn loose_list(
     hand: &Rc<TabHand>,
     (axis, gap): (Axis, Pixels),
     rows: Vec<(u64, AnyElement)>,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Reorder {
     let on_drop = cx.listener(|this, drop: &Drop, _, cx| {
         if let Drop::Move { from, to } = *drop {
-            this.move_loose(from, to, cx);
+            this.shared
+                .update(cx, |shared, cx| shared.move_loose(from, to, cx));
         }
     });
     Reorder::pages(axis, rows, hand.clone(), gap, Rc::new(on_drop))
@@ -47,7 +48,7 @@ pub fn loose_row(
     (at, page): (usize, &Loose),
     (axis, hand): (Axis, &Rc<TabHand>),
     p: Palette,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
     single: impl FnOnce(Stateful<Div>, &Face) -> Stateful<Div>,
 ) -> Stateful<Div> {
     let key = page.key();
@@ -68,11 +69,11 @@ pub fn loose_row(
         .on_mouse_down(
             MouseButton::Middle,
             cx.listener(move |this, _, window, cx| {
-                this.close_apart(key, Shell::close_loose, window, cx);
+                this.close_apart(key, Shared::close_loose, window, cx);
             }),
         )
         .on_drag(held, move |held, grab, _, cx| {
-            hand.take(List::Loose, key, at, grab.along(axis));
+            hand.take(List::Loose, key, at, (grab, axis));
             let chip = held.chip(grab);
             cx.new(|_| chip)
         });
@@ -85,7 +86,7 @@ pub fn takes_tabs(
     row: Stateful<Div>,
     (place, taking): (usize, bool),
     lit: Hsla,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Stateful<Div> {
     row.drag_over::<DraggedPane>(move |style, held, _, _| match held.what {
         Dragged::Tab(..) if taking => style.bg(lit),
@@ -93,7 +94,8 @@ pub fn takes_tabs(
     })
     .on_drop(cx.listener(move |this, held: &DraggedPane, _, cx| {
         if let (Dragged::Tab(..), [face]) = (held.what, held.faces.as_slice()) {
-            this.loosen_tab_of(face.id, place, cx);
+            this.shared
+                .update(cx, |shared, cx| shared.loosen_tab_of(face.id, place, cx));
         }
     }))
 }
@@ -104,7 +106,7 @@ pub fn takes_tabs(
 pub fn loose_spot(
     spot: Stateful<Div>,
     (ink, lit): (Hsla, Hsla),
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Stateful<Div> {
     let spot = spot
         .justify_center()
@@ -119,20 +121,58 @@ pub fn loose_spot(
 
 /// `button`, the × of the loose page known by `key`: pressed, the page closes, and its row isn't
 /// picked.
-pub fn loose_close(button: Stateful<Div>, key: u64, cx: &mut Context<Shell>) -> Stateful<Div> {
+pub fn loose_close(button: Stateful<Div>, key: u64, cx: &Context<Shell>) -> Stateful<Div> {
     button
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
-            this.close_apart(key, Shell::close_loose, window, cx);
+            this.close_apart(key, Shared::close_loose, window, cx);
         }))
 }
 
 impl Shell {
+    /// Closes the pinned or the loose page known by `key` with `close`, as the person asks by
+    /// its ×, its menu or ⌘W, once the person may leave it
+    /// (`leaving.rs`): closed with the keyboard in it,
+    /// what shows in its place has the keyboard, as a closed tab's does (`close_tab_at`).
+    pub(crate) fn close_apart(
+        &mut self,
+        key: u64,
+        close: fn(&mut Shared, u64, &mut Context<Shared>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let shared = self.shared.read(cx);
+        let panes = (shared.workspace.tab_holding(key))
+            .map(Tab::panes)
+            .unwrap_or_default();
+        let ask = shared.to_ask(self.win, &panes, window, cx);
+        let close = move |shell: &mut Self, cx: &mut Context<Self>| {
+            shell.shared.update(cx, |shared, cx| close(shared, key, cx));
+        };
+        self.ask_then(ask, close, window, cx);
+    }
+
+    /// Closes the pinned or the loose page shown, as ⌘W does: a pinned one stays pinned, a loose
+    /// one is gone. Whether one was shown.
+    pub(crate) fn close_apart_shown(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let shown = self.shared.read(cx).workspace.apart_shown_key(self.win);
+        if let Some(key) = shown {
+            self.close_apart(key, Shared::close_pane_now, window, cx);
+        }
+        shown.is_some()
+    }
+}
+
+impl Shared {
     /// Whether a browser tab opened now is a loose page: the person is in no worktree, as a
     /// pinned or a loose page is the tab shown, or no checkout is selected.
-    pub(crate) fn opens_loose(&self) -> bool {
-        self.workspace.apart_shown() || self.workspace.branch().is_none()
+    pub(crate) fn opens_loose(&self, by: Win) -> bool {
+        self.workspace.apart_shown(by) || self.workspace.branch(by).is_none()
     }
 
     /// A loose page's row let go at another place of their list: it moves there.
@@ -158,23 +198,6 @@ impl Shell {
         cx.notify();
     }
 
-    /// Closes the pinned or the loose page known by `key` with `close`, as the person asks by
-    /// its ×, its menu or ⌘W, once the person may leave it
-    /// (`leaving.rs`): closed with the keyboard in it,
-    /// what shows in its place has the keyboard, as a closed tab's does (`close_tab_at`).
-    pub(crate) fn close_apart(
-        &mut self,
-        key: u64,
-        close: fn(&mut Self, u64, &mut Context<Self>),
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let panes = self.workspace.tab_holding(key).map(Tab::panes).unwrap_or_default();
-        let ask = self.to_ask(&panes, window, cx);
-        let close = move |shell: &mut Self, cx: &mut Context<Self>| close(shell, key, cx);
-        self.ask_then(ask, close, window, cx);
-    }
-
     /// The `DevTools` of the pinned or the loose page known by `key` close, their pane with
     /// them if they were detached beside it.
     pub(super) fn let_apart_devtools_go(&mut self, key: u64, cx: &mut Context<Self>) {
@@ -182,16 +205,6 @@ impl Shell {
         if let Some(view) = page.and_then(|page| page.view().cloned()) {
             self.let_devtools_go(view, cx);
         }
-    }
-
-    /// Closes the pinned or the loose page shown, as ⌘W does: a pinned one stays pinned, a loose
-    /// one is gone. Whether one was shown.
-    pub(crate) fn close_apart_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let shown = self.workspace.apart_shown_key();
-        if let Some(key) = shown {
-            self.close_apart(key, Self::close_pane_now, window, cx);
-        }
-        shown.is_some()
     }
 
     /// Moves the checkout's tab holding pane `pane` among the space's loose pages, at `place`,

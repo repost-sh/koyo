@@ -1,23 +1,49 @@
 //! A terminal out of sight: its view makes no frames of the output it takes in, and its activity
 //! panel reads none, until it's back in sight.
 
-use gpui_kit::App;
+use gpui_kit::{App, Entity};
+use koyo_term::TerminalView;
 
-use super::Terminals;
+use super::{Terminals, panel::ActivityPanel};
+
+/// A terminal tab whose sight changed: its view, its activity panel if it has one, and whether
+/// it's in sight now.
+pub(crate) struct Sighted {
+    view: Entity<TerminalView>,
+    panel: Option<Entity<ActivityPanel>>,
+    now: bool,
+}
 
 impl Terminals {
-    /// Tells each terminal tab's view, and its activity panel, whether it's in sight now, as
-    /// `seen` says of its terminal, when that changed.
-    pub(crate) fn tell_sight(&self, seen: impl Fn(u64) -> bool, cx: &mut App) {
+    /// The terminal tabs whose sight changed, as `seen` says of each terminal it decides on,
+    /// noted as told: a window decides on the terminals of the tabs it holds alone, `seen`
+    /// saying nothing of the others.
+    pub(crate) fn sight_changed(&self, seen: impl Fn(u64) -> Option<bool>) -> Vec<Sighted> {
+        let mut changed = Vec::new();
         for (id, made) in &self.views {
-            let now = seen(*id);
-            if made.seen.replace(now) == now {
+            let Some(now) = seen(*id) else {
                 continue;
+            };
+            if made.seen.replace(now) != now {
+                let panel = self.panels.get(id).cloned();
+                changed.push(Sighted {
+                    view: made.view.clone(),
+                    panel,
+                    now,
+                });
             }
-            made.view.update(cx, |view, _| view.set_seen(now));
-            if let Some(panel) = self.panels.get(id) {
-                panel.update(cx, |panel, cx| panel.set_seen(now, cx));
-            }
+        }
+        changed
+    }
+}
+
+impl Sighted {
+    /// Tells the view, and its activity panel, whether it's in sight now.
+    pub(crate) fn tell(self, cx: &mut App) {
+        let now = self.now;
+        self.view.update(cx, |view, _| view.set_seen(now));
+        if let Some(panel) = self.panel {
+            panel.update(cx, |panel, cx| panel.set_seen(now, cx));
         }
     }
 }

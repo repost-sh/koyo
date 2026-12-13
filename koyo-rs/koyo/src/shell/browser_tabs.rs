@@ -9,12 +9,14 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::{AppContext as _, Context, Entity, WeakEntity, Window};
 
-use super::Shell;
+use super::{Shared, Shell};
 use crate::browser::profiles::By;
-use crate::browser::{self, BrowserEvent, BrowserView, Responsive};
+use crate::browser::{self, BrowserView, Responsive};
 use crate::history::Place;
 use crate::keyboard::Intent;
-use crate::model::{Edge, Located, Loose, Pane, Spot, Tab};
+use crate::model::{Edge, Located, Loose, Pane, Spot, Tab, Win};
+
+mod heard;
 
 impl Shell {
     /// Opens a browser tab at `url` or on the start page with the address ready to type in,
@@ -31,7 +33,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
-        let loose = unpinned || self.opens_loose();
+        let loose = unpinned || self.shared.read(cx).opens_loose(self.win);
         self.open_page(url, (loose, beside), mode.filter(|_| !loose), window, cx)
     }
 
@@ -47,9 +49,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
+        let by = self.win;
         let project = if loose {
             PathBuf::from(browser::NO_PROJECT)
-        } else if let Some(project) = self.workspace.project() {
+        } else if let Some(project) = self.shared.read(cx).workspace.project(by) {
             project.path.clone()
         } else {
             log::warn!("no checkout is selected to open a browser tab on");
@@ -63,15 +66,23 @@ impl Shell {
         }
         let pane = Pane::browser(view.clone(), cx);
         let (id, tab) = (pane.id, Tab::Single(pane));
-        if loose {
-            let place = (self.workspace.loose_shown()).map_or(usize::MAX, |shown| shown + 1);
-            (self.workspace).add_loose(Loose { tab, project }, place, true);
-        } else if beside {
-            self.workspace.open_beside_shown(tab);
+        self.shared.update(cx, |shared, cx| {
+            let workspace = &mut shared.workspace;
+            if loose {
+                let place = (workspace.loose_shown(by)).map_or(usize::MAX, |shown| shown + 1);
+                workspace.add_loose(Loose { tab, project }, place, true);
+            } else if beside {
+                workspace.open_beside_shown(by, tab);
+            } else {
+                workspace.push_tab(by, tab);
+            }
+            cx.notify();
+        });
+        let intent = if beside {
+            Intent::LinkBeside
         } else {
-            self.workspace.push_tab(tab);
-        }
-        let intent = if beside { Intent::LinkBeside } else { Intent::NewTab };
+            Intent::NewTab
+        };
         if start {
             view.update(cx, |view, cx| view.focus_address(intent, window, cx));
         } else {
@@ -92,13 +103,15 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.workspace.selected_checkout().is_none() {
+        let workspace = &self.shared.read(cx).workspace;
+        if workspace.selected_checkout(self.win).is_none() {
             return;
         }
-        let Some(address) = self.workspace.pane(key).and_then(Pane::address) else {
+        let Some(address) = workspace.pane(key).and_then(Pane::address) else {
             return;
         };
-        self.open_page(Some(address.to_owned()), (false, false), None, window, cx);
+        let address = address.to_owned();
+        self.open_page(Some(address), (false, false), None, window, cx);
     }
 
     /// A page of `project`'s profile at `url`, the shell hearing what it says.
@@ -110,65 +123,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Entity<BrowserView> {
         let view = cx.new(|cx| BrowserView::new(url, project, window, cx));
-        cx.subscribe_in(&view, window, Self::browser_event).detach();
+        self.hear_page(&view, cx);
         view
-    }
-
-    pub(super) fn browser_event(
-        &mut self,
-        view: &Entity<BrowserView>,
-        event: &BrowserEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match event {
-            BrowserEvent::Changed => {
-                self.follow_page(view, cx);
-                self.note_page(view, cx);
-            }
-            BrowserEvent::Visited(visit) => self.note_visit(view, visit, cx),
-            BrowserEvent::Searched(words) => self.note_search(view, words, cx),
-            BrowserEvent::SessionChanged => self.keep_window(cx),
-            BrowserEvent::OpenTab(url) => drop(self.open_beside(view, None, url.clone(), window, cx)),
-            BrowserEvent::GoToTab(url) => {
-                let opened = self.open_beside(view, None, url.clone(), window, cx);
-                if let Some(pane) = opened.and_then(|opened| self.pane_showing(&opened)) {
-                    self.show_tab_holding(pane, cx);
-                }
-            }
-            BrowserEvent::Adopted { pane, url, active } => {
-                self.tab_adopted(view, *pane, url.clone(), *active, window, cx);
-            }
-            BrowserEvent::Activate => self.tab_asked_for(view, cx),
-            BrowserEvent::AsksToLeave => self.page_asks_to_leave(view, window, cx),
-            BrowserEvent::ClosedItself => self.page_closed_itself(view, cx),
-            BrowserEvent::Detach(tools) => self.detach_devtools(view, tools, window, cx),
-            BrowserEvent::Undock(tools) => self.remove_browser_pane(tools, cx),
-            BrowserEvent::Closed if view.read(cx).is_inspector() => {
-                self.remove_browser_pane(view, cx);
-            }
-            BrowserEvent::Closed => {}
-        }
-    }
-
-    /// The pane showing `view`, wherever its tab is, a checkout's, a pinned page's or a loose
-    /// one's: where that tab is, and the pane's id.
-    pub(crate) fn locate_view(&self, view: &Entity<BrowserView>) -> Option<Located> {
-        self.workspace.locate(|pane| pane.view() == Some(view))
-    }
-
-    /// The pane showing `view`, wherever it is: its id.
-    pub(crate) fn pane_showing(&self, view: &Entity<BrowserView>) -> Option<u64> {
-        self.locate_view(view).map(|located| located.pane)
-    }
-
-    /// The tab's title, address and icon follow its page's, a pinned or a loose page's too: the
-    /// window draws again only when one of them changed.
-    fn follow_page(&mut self, view: &Entity<BrowserView>, cx: &mut Context<Self>) {
-        let showing = self.workspace.pane_mut_where(|pane| pane.view() == Some(view));
-        if showing.is_some_and(|pane| pane.follow_page(cx)) {
-            cx.notify();
-        }
     }
 
     /// A page at `url` of the profile `project`'s pages have when `by` opens them, the shell
@@ -188,7 +144,7 @@ impl Shell {
             return view;
         };
         let view = cx.new(|cx| BrowserView::adopted(adopted, url, (project, by), window, cx));
-        cx.subscribe_in(&view, window, Self::browser_event).detach();
+        self.hear_page(&view, cx);
         view
     }
 
@@ -205,8 +161,11 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         drop(self.open_beside(view, Some(pane), url, window, cx));
-        let opened = (self.workspace)
-            .locate(|shown| shown.view().is_some_and(|page| page.read(cx).host_pane() == pane));
+        let opened = (self.shared.read(cx).workspace).locate(|shown| {
+            shown
+                .view()
+                .is_some_and(|page| page.read(cx).host_pane() == pane)
+        });
         match opened {
             Some(opened) if active => drop(self.show_tab_holding(opened.pane, cx)),
             Some(_) => {}
@@ -218,12 +177,13 @@ impl Shell {
     /// looking at it, they're back on the page that opened it, if it did and is still open, as
     /// a sign-in's popup closing itself leaves them on the page they signed in to.
     fn page_closed_itself(&mut self, view: &Entity<BrowserView>, cx: &mut Context<Self>) {
-        let Some(pane) = self.pane_showing(view) else {
+        let shared = self.shared.read(cx);
+        let Some(pane) = shared.pane_showing(view) else {
             return;
         };
-        let shown = self.workspace.tab_shown().is_some_and(|tab| tab.has_pane(pane));
-        let opener = (view.read(cx).opener()).and_then(|opener| self.pane_showing(&opener));
-        self.close_pane_now(pane, cx);
+        let shown = (shared.workspace.tab_shown(self.win)).is_some_and(|tab| tab.has_pane(pane));
+        let opener = (view.read(cx).opener()).and_then(|opener| shared.pane_showing(&opener));
+        (self.shared).update(cx, |shared, cx| shared.close_pane_now(pane, cx));
         if let (true, Some(opener)) = (shown, opener) {
             self.show_tab_holding(opener, cx);
         }
@@ -231,7 +191,7 @@ impl Shell {
 
     /// `view`'s tab is wanted in front.
     pub(super) fn tab_asked_for(&mut self, view: &Entity<BrowserView>, cx: &mut Context<Self>) {
-        if let Some(pane) = self.pane_showing(view) {
+        if let Some(pane) = self.shared.read(cx).pane_showing(view) {
             self.show_tab_holding(pane, cx);
         }
     }
@@ -251,7 +211,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Entity<BrowserView>> {
-        let located = self.locate_view(view)?;
+        let located = self.shared.read(cx).locate_view(view)?;
         let by = view.read(cx).inspected().unwrap_or(view).read(cx).by();
         let adopted = adopted.map(|pane| (pane, view.downgrade()));
         self.open_after(located, adopted, url, by, window, cx)
@@ -270,21 +230,80 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Entity<BrowserView>> {
-        let Place { project, .. } = self.profile_place(located)?;
+        let Place { project, .. } = self.shared.read(cx).profile_place(located)?;
         let opened = self.page_view(adopted, url, (&project, by), window, cx);
         let tab = Tab::Single(Pane::browser(opened.clone(), cx));
-        match located.spot {
-            Spot::Checkout(project_at, branch, at) => {
-                self.workspace.insert_tab_after((project_at, branch, at), tab);
+        self.shared.update(cx, |shared, cx| {
+            let workspace = &mut shared.workspace;
+            match located.spot {
+                Spot::Checkout(project_at, branch, at) => {
+                    workspace.insert_tab_after((project_at, branch, at), tab);
+                }
+                Spot::Pinned | Spot::Loose(_) => {
+                    let loose = workspace.loose_at(located.tab);
+                    let place = loose.map_or(usize::MAX, |beside| beside + 1);
+                    workspace.add_loose(Loose { tab, project }, place, false);
+                }
             }
-            Spot::Pinned | Spot::Loose(_) => {
-                let loose = self.workspace.loose_at(located.tab);
-                let place = loose.map_or(usize::MAX, |beside| beside + 1);
-                (self.workspace).add_loose(Loose { tab, project }, place, false);
-            }
-        }
-        cx.notify();
+            cx.notify();
+        });
         Some(opened)
+    }
+
+    /// `page`'s `DevTools` take a pane right of the page's, the shell hearing what they say.
+    fn detach_devtools(
+        &mut self,
+        page: &Entity<BrowserView>,
+        tools: &Entity<BrowserView>,
+        cx: &mut Context<Self>,
+    ) {
+        let shared = self.shared.read(cx);
+        let Some(target) = shared.pane_showing(page) else {
+            return;
+        };
+        if shared.pane_showing(tools).is_some() {
+            return;
+        }
+        self.hear_page(tools, cx);
+        let beside = Tab::Single(Pane::browser(tools.clone(), cx));
+        self.shared.update(cx, |shared, cx| {
+            if let Some(tab) = shared.workspace.tab_holding_mut(target) {
+                tab.place(target, Edge::Right, beside);
+                cx.notify();
+            }
+        });
+    }
+}
+
+impl Shared {
+    /// The pane showing `view`, wherever its tab is, a checkout's, a pinned page's or a loose
+    /// one's: where that tab is, and the pane's id.
+    pub(crate) fn locate_view(&self, view: &Entity<BrowserView>) -> Option<Located> {
+        self.workspace.locate(|pane| pane.view() == Some(view))
+    }
+
+    /// Whether window `by` holds the tab of the page `view`: the main window holds a page no
+    /// tab has.
+    pub(crate) fn holds_page(&self, by: Win, view: &Entity<BrowserView>) -> bool {
+        (self.locate_view(view)).map_or(by == Win::Main, |located| {
+            self.workspace.holder_of(located.spot) == by
+        })
+    }
+
+    /// The pane showing `view`, wherever it is: its id.
+    pub(crate) fn pane_showing(&self, view: &Entity<BrowserView>) -> Option<u64> {
+        self.locate_view(view).map(|located| located.pane)
+    }
+
+    /// The tab's title, address and icon follow its page's, a pinned or a loose page's too: the
+    /// window draws again only when one of them changed.
+    fn follow_page(&mut self, view: &Entity<BrowserView>, cx: &mut Context<Self>) {
+        let showing = self
+            .workspace
+            .pane_mut_where(|pane| pane.view() == Some(view));
+        if showing.is_some_and(|pane| pane.follow_page(cx)) {
+            cx.notify();
+        }
     }
 
     /// Where the history keeps the visits of the page `located` finds, and the project whose
@@ -309,28 +328,6 @@ impl Shell {
         }
     }
 
-    /// `page`'s `DevTools` take a pane right of the page's, the shell hearing what they say.
-    fn detach_devtools(
-        &mut self,
-        page: &Entity<BrowserView>,
-        tools: &Entity<BrowserView>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(target) = self.pane_showing(page) else {
-            return;
-        };
-        if self.pane_showing(tools).is_some() {
-            return;
-        }
-        cx.subscribe_in(tools, window, Self::browser_event).detach();
-        let beside = Tab::Single(Pane::browser(tools.clone(), cx));
-        if let Some(tab) = self.workspace.tab_holding_mut(target) {
-            tab.place(target, Edge::Right, beside);
-            cx.notify();
-        }
-    }
-
     /// Takes the pane showing `view` out of its tab, wherever it is: a checkout's tab it was
     /// alone in closes, a pinned or a loose page's keeps its page (`Workspace::remove_pane`).
     pub(super) fn remove_browser_pane(
@@ -350,6 +347,7 @@ mod opened;
 
 #[cfg(test)]
 mod tests {
+    use crate::model::Win;
     use gpui_kit::{AppContext as _, TestAppContext};
 
     use gpui_kit::{Modifiers, VisualTestContext};
@@ -372,7 +370,9 @@ mod tests {
         .unwrap();
         cx.run_until_parked();
         shell.read_with(cx, |shell, cx| {
-            let unit = shell.workspace.branch().expect("a checkout is selected");
+            let unit = (shell.shared.read(cx).workspace)
+                .branch(shell.win)
+                .expect("a checkout is selected");
             assert_eq!(unit.tabs().len(), 1, "one tab was opened");
             let Tab::Single(pane) = &unit.tabs()[0] else {
                 panic!("a single pane");
@@ -390,22 +390,34 @@ mod tests {
         let view = open_page_view(window, &shell, "https://example.com/", cx);
         let tab = |cx: &mut TestAppContext| {
             cx.read(|cx| {
-                let pane = shell.read(cx).workspace.tab_shown().expect("the page's tab").first();
-                (Face::of(pane).favicon.is_some(), pane.address().map(str::to_owned))
+                let pane = (shell.read(cx).shared.read(cx).workspace)
+                    .tab_shown(Win::Main)
+                    .expect("the page's tab")
+                    .first();
+                (
+                    Face::of(pane).favicon.is_some(),
+                    pane.address().map(str::to_owned),
+                )
             })
         };
         assert_eq!(tab(cx), (false, Some("https://example.com/".into())));
 
         let icon = "https://example.com/a.ico";
-        view.update(cx, |view, cx| view.pretend_page("https://example.com/", Some(icon), cx));
+        view.update(cx, |view, cx| {
+            view.pretend_page("https://example.com/", Some(icon), cx);
+        });
         cx.run_until_parked();
         assert_eq!(tab(cx), (true, Some("https://example.com/".into())));
 
-        view.update(cx, |view, cx| view.navigate("https://example.org/".into(), cx));
+        view.update(cx, |view, cx| {
+            view.navigate("https://example.org/".into(), cx);
+        });
         cx.run_until_parked();
         assert_eq!(tab(cx), (true, Some("https://example.org/".into())));
 
-        view.update(cx, |view, cx| view.pretend_page("https://example.org/", None, cx));
+        view.update(cx, |view, cx| {
+            view.pretend_page("https://example.org/", None, cx);
+        });
         cx.run_until_parked();
         assert_eq!(tab(cx), (false, Some("https://example.org/".into())));
     }
@@ -443,8 +455,10 @@ mod tests {
         let mut menu_cx = VisualTestContext::from_window(popup, cx);
         menu_cx.simulate_click(menu::row_center(0), Modifiers::default());
         cx.run_until_parked();
-        shell.read_with(cx, |shell, _| {
-            let unit = shell.workspace.branch().expect("a checkout is selected");
+        shell.read_with(cx, |shell, cx| {
+            let unit = (shell.shared.read(cx).workspace)
+                .branch(shell.win)
+                .expect("a checkout is selected");
             assert_eq!(unit.tabs().len(), 1, "the row picked opened a tab");
             assert!(matches!(&unit.tabs()[0], Tab::Single(pane) if pane.kind() == PaneKind::Chat));
         });

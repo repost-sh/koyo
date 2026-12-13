@@ -6,16 +6,16 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Along as _, AnyElement, AppContext as _, Axis, ClickEvent, Context, Div,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point,
-    Stateful, StatefulInteractiveElement as _, Styled as _, div, px,
+    AnyElement, AppContext as _, Axis, ClickEvent, Context, Div, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, Pixels, Point, Stateful,
+    StatefulInteractiveElement as _, Styled as _, div, px,
 };
 
-use super::Shell;
 use super::reorder::{Drop, List, Reorder, TabHand};
 use super::splits::{Dragged, DraggedPane};
 use super::tab_face::Face;
-use crate::model::Tab;
+use super::{Shared, Shell};
+use crate::model::{Tab, Win};
 use crate::pane::ROW_BUTTON;
 use crate::theme::Palette;
 
@@ -26,18 +26,43 @@ const JOINING_OPACITY: f32 = 0.35;
 const END: f32 = ROW_BUTTON + 6.;
 
 /// The tabs of the checkout `at`, as `(project, branch)`, as `tab_row` makes them, in a
-/// list along `axis`.
+/// list along `axis`: those the window lists, `listed` saying the place of each among the
+/// checkout's tabs, which a tab dropped among them goes by.
 pub fn tab_list(
     hand: &Rc<TabHand>,
     (at, axis): ((usize, usize), Axis),
-    tabs: Vec<(u64, AnyElement)>,
+    (tabs, listed): (Vec<(u64, AnyElement)>, Rc<[usize]>),
     gap: Pixels,
     p: Palette,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Reorder {
-    let on_drop = cx.listener(move |this, drop: &Drop, _, cx| this.drop_in_list(at, *drop, cx));
+    let on_drop = cx.listener(move |this, drop: &Drop, _, cx| {
+        let Some(drop) = among(*drop, &listed) else {
+            return;
+        };
+        this.shared.update(cx, |shared, cx| {
+            shared.drop_in_list(this.win, at, drop, cx);
+        });
+    });
     let list = (List::Checkout(at.0, at.1), axis);
     Reorder::new(list, tabs, hand.clone(), gap, p.accent, Rc::new(on_drop))
+}
+
+/// `drop`, made by its places in a list showing the checkout's tabs at `listed`, made by their
+/// places among all the checkout's tabs; none for a place the list hasn't.
+fn among(drop: Drop, listed: &[usize]) -> Option<Drop> {
+    let at = |place: usize| listed.get(place).copied();
+    Some(match drop {
+        Drop::Move { from, to } => Drop::Move {
+            from: at(from)?,
+            to: at(to)?,
+        },
+        Drop::Join { from, onto, after } => Drop::Join {
+            from: at(from)?,
+            onto: at(onto)?,
+            after,
+        },
+    })
 }
 
 /// The tab `tab` at `at`, as `(project, branch, tab)`, in its list along `axis`, keyed by
@@ -49,8 +74,8 @@ pub fn tab_row(
     (at, tab): ((usize, usize, usize), &Tab),
     (axis, hand): (Axis, &Rc<TabHand>),
     p: Palette,
-    cx: &mut Context<Shell>,
-    shown: impl FnOnce(Stateful<Div>, &[Face], &mut Context<Shell>) -> Stateful<Div>,
+    cx: &Context<Shell>,
+    shown: impl FnOnce(Stateful<Div>, &[Face], &Context<Shell>) -> Stateful<Div>,
 ) -> (u64, AnyElement) {
     let faces = Face::all(tab);
     let row = shown(row, &faces, cx);
@@ -94,7 +119,7 @@ fn tab_drag(
     (axis, hand): (Axis, &Rc<TabHand>),
     faces: Vec<Face>,
     p: Palette,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Stateful<Div> {
     let list = List::Checkout(at.0, at.1);
     let held = DraggedPane {
@@ -110,7 +135,7 @@ fn tab_drag(
         .when(lifted, |row| row.bg(p.hover).shadow_sm())
         .when(joining, |row| row.opacity(JOINING_OPACITY))
         .on_drag(held, move |held, grab, _, cx| {
-            hand.take(list, key, at.2, grab.along(axis));
+            hand.take(list, key, at.2, (grab, axis));
             let chip = held.chip(grab);
             cx.new(|_| chip)
         })
@@ -122,7 +147,9 @@ fn tab_drag(
             Dragged::Tab(..) => style,
         })
         .on_drop(cx.listener(move |this, held: &DraggedPane, _, cx| {
-            this.drop_on_strip(held, at, cx);
+            this.shared.update(cx, |shared, cx| {
+                shared.drop_on_strip(this.win, held, at, cx);
+            });
         }))
 }
 
@@ -132,7 +159,7 @@ impl Shell {
     pub(super) fn tab_press(
         row: Stateful<Div>,
         at: (usize, usize, usize),
-        cx: &mut Context<Self>,
+        cx: &Context<Self>,
     ) -> Stateful<Div> {
         let (project, branch, tab) = at;
         row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -143,10 +170,13 @@ impl Shell {
             cx.listener(move |this, _, window, cx| this.close_tab_at(at, window, cx)),
         )
     }
+}
 
+impl Shared {
     /// A tab of the checkout `(project, branch)` let go over its list, which then shows.
     fn drop_in_list(
         &mut self,
+        by: Win,
         (project, branch): (usize, usize),
         drop: Drop,
         cx: &mut Context<Self>,
@@ -156,13 +186,13 @@ impl Shell {
         };
         let moved = match drop {
             Drop::Move { from, to } => {
-                unit.move_tab(from, to);
+                unit.move_tab(by, from, to);
                 true
             }
-            Drop::Join { from, onto, after } => unit.join_tabs(from, onto, after),
+            Drop::Join { from, onto, after } => unit.join_tabs(by, from, onto, after),
         };
         if moved {
-            self.workspace.select_branch(project, branch);
+            self.workspace.select_branch(by, project, branch);
             cx.notify();
         }
     }
