@@ -84,6 +84,9 @@ pub(super) enum Notice {
     Gone(String),
     /// The page could not be opened.
     Failed(String),
+    /// The page's renderer stopped answering, for the person to wait for or stop: `stopping`
+    /// once they stopped it, until it goes.
+    Unresponsive { stopping: bool },
 }
 
 /// Host ids for views, never reused while the app runs.

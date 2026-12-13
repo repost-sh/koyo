@@ -8,15 +8,15 @@ use cef::{
     FileDialogCallback, FileDialogMode, Frame, ImplDialogHandler, ImplJsdialogHandler,
     ImplMediaAccessCallback, ImplPermissionHandler, ImplRequestHandler, JsdialogCallback, JsdialogHandler, JsdialogType,
     MediaAccessCallback, PermissionHandler, PermissionPromptCallback, PermissionRequestResult,
-    RequestHandler, Sslinfo, TerminationStatus, WindowOpenDisposition, WrapDialogHandler, WrapJsdialogHandler,
+    RequestHandler, Sslinfo, TerminationStatus, UnresponsiveProcessCallback, WindowOpenDisposition, WrapDialogHandler, WrapJsdialogHandler,
     WrapPermissionHandler, WrapRequestHandler, rc::Rc, wrap_dialog_handler, wrap_jsdialog_handler,
     wrap_permission_handler, wrap_request_handler,
 };
 use koyo_browser_ipc::{Dialog, PaneId, Permission};
 use std::os::raw::c_int;
 
-/// The handler for `pane`'s network requests: sign-ins, certificate errors, a renderer gone,
-/// and a link opened a way of the person's own (`popups.rs`).
+/// The handler for `pane`'s network requests: sign-ins, certificate errors, a renderer gone or
+/// not answering, and a link opened a way of the person's own (`popups.rs`).
 pub(super) fn requests(pane: PaneId) -> RequestHandler {
     PaneRequests::new(pane)
 }
@@ -81,6 +81,21 @@ wrap_request_handler! {
                 text(error_string)
             );
             host::renderer_gone(self.pane, why_gone(status).to_owned());
+        }
+
+        fn on_render_process_unresponsive(
+            &self,
+            _browser: Option<&mut Browser>,
+            callback: Option<&mut UnresponsiveProcessCallback>,
+        ) -> c_int {
+            let Some(callback) = callback else {
+                return 0;
+            };
+            c_int::from(host::unresponsive(self.pane, callback.clone()))
+        }
+
+        fn on_render_process_responsive(&self, _browser: Option<&mut Browser>) {
+            host::responsive(self.pane);
         }
 
         fn auth_credentials(

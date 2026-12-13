@@ -45,7 +45,7 @@ pub use passkeys::{
     CredentialParameters, Extensions, Got, PasskeyAnswer, PasskeyAsk, PasskeyError, Refusal,
     RelyingParty, User,
 };
-pub use requests::{AppRequest, CdpCaller, Edit, Go, OwnCookie, ViewAction};
+pub use requests::{AppRequest, CdpCaller, Edit, Go, Hung, OwnCookie, ViewAction};
 pub use session::{Scroll, Session, SessionEntry};
 
 /// The protocol version. The app only starts engines whose `engine.json`
@@ -111,9 +111,10 @@ pub use session::{Scroll, Session, SessionEntry};
 /// 26: a page shown says once a frame of it is on screen ([`HostEvent::Presented`], where
 /// `Drawn` said its renderer made one), and its view fades in over the length the app gives
 /// ([`AppRequest::FadeIn`]).
-/// 27: a page of the app's own shows the app's colour where its document names none
-/// ([`AppRequest::Own`]).
-pub const PROTOCOL: u32 = 27;
+/// 28: a page whose renderer stops answering says so, and again once it answers
+/// ([`HostEvent::Unresponsive`], [`HostEvent::Responsive`]), and the app has it waited for or
+/// stopped ([`AppRequest::Hung`]).
+pub const PROTOCOL: u32 = 28;
 
 /// What a page of the web's shows where its document names no colour, as a browser does:
 /// opaque white, as `0xAARRGGBB`.

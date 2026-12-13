@@ -205,7 +205,9 @@ impl EditorView {
         }));
         let says = failed.clone().unwrap_or_else(|| "Starting the Editor…".to_owned());
         let action = failed.is_some().then_some(("editor-try-again", "Try Again", again));
-        toolbar::notice(p, says, action).size_full().into_any_element()
+        toolbar::notice(p, says, Vec::from_iter(action))
+            .size_full()
+            .into_any_element()
     }
 }
 

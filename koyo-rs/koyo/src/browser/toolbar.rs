@@ -17,7 +17,7 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, deferred, div, px, relative,
 };
-use koyo_browser_ipc::Go;
+use koyo_browser_ipc::{AppRequest, Go, Hung};
 
 use super::control::Leased as _;
 use super::host::HostStatus;
@@ -113,6 +113,34 @@ impl BrowserView {
 
     pub(super) fn failed(&mut self, message: String, cx: &mut Context<Self>) {
         self.notice = Some(Notice::Failed(message));
+        cx.notify();
+    }
+
+    pub(super) fn unresponsive(&mut self, cx: &mut Context<Self>) {
+        self.notice = Some(Notice::Unresponsive { stopping: false });
+        cx.notify();
+    }
+
+    pub(super) fn responsive(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.notice, Some(Notice::Unresponsive { .. })) {
+            self.notice = None;
+            cx.notify();
+        }
+    }
+
+    /// The person waits for the page that stopped answering, whose notice goes, or stops it,
+    /// whose notice says so until the page says its renderer went.
+    pub(super) fn hung(&mut self, choice: Hung, cx: &mut Context<Self>) {
+        let asking = matches!(self.notice, Some(Notice::Unresponsive { stopping: false }));
+        if !asking || !self.person_uses(cx) {
+            return;
+        }
+        let pane = self.pane;
+        self.send_to_page(AppRequest::Hung { pane, choice }, cx);
+        self.notice = match choice {
+            Hung::Wait => None,
+            Hung::Stop => Some(Notice::Unresponsive { stopping: true }),
+        };
         cx.notify();
     }
 }
@@ -291,9 +319,9 @@ pub(super) type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 /// A notice's button: its id, what it says, and what it does.
 pub(super) type Action = (&'static str, &'static str, OnClick);
 
-/// What's said where a page can't be shown, with a button under it when there's something to
-/// do about it.
-pub(super) fn notice(p: Palette, message: String, action: Option<Action>) -> Div {
+/// What's said where a page can't be shown, with a row of buttons under it when there's
+/// something to do about it.
+pub(super) fn notice(p: Palette, message: String, actions: Vec<Action>) -> Div {
     div()
         .flex()
         .flex_col()
@@ -308,12 +336,16 @@ pub(super) fn notice(p: Palette, message: String, action: Option<Action>) -> Div
                 .text_color(p.muted)
                 .child(message),
         )
-        .children(action.map(|(id, label, on_click)| {
-            held::button(id, label, (p.raised, p.hover))
-                .text_sm()
-                .text_color(p.text)
-                .on_click(on_click)
-        }))
+        .when(!actions.is_empty(), |notice| {
+            notice.child(div().flex().gap_2().children(actions.into_iter().map(
+                |(id, label, on_click)| {
+                    held::button(id, label, (p.raised, p.hover))
+                        .text_sm()
+                        .text_color(p.text)
+                        .on_click(on_click)
+                },
+            )))
+        })
 }
 
 /// What covers the page when it can't be shown: the engine failed or is starting, or the
@@ -325,21 +357,34 @@ pub(super) fn overlay(
 ) -> Option<AnyElement> {
     let start = view.is_start_page();
     let p = theme::palette(cx);
-    let (message, action): (String, Option<(&str, OnClick)>) = match (&view.notice, status) {
-        (_, HostStatus::Failed(message)) if !start => (message.clone(), None),
+    let (message, actions): (String, Vec<Action>) = match (&view.notice, status) {
+        (_, HostStatus::Failed(message)) if !start => (message.clone(), Vec::new()),
         (Some(Notice::Gone(reason)), _) => {
             let reload = cx.listener(|this, _: &ClickEvent, _, cx| this.go(Go::Reload, cx));
-            (reason.clone(), Some(("Reload", Box::new(reload))))
+            (reason.clone(), vec![("browser-notice-reload", "Reload", Box::new(reload))])
         }
-        (Some(Notice::Failed(message)), _) => (message.clone(), None),
+        (Some(Notice::Unresponsive { stopping: true }), _) => {
+            ("Stopping this page…".to_owned(), Vec::new())
+        }
+        (Some(Notice::Unresponsive { stopping: false }), _) => {
+            let wait = cx.listener(|this, _: &ClickEvent, _, cx| this.hung(Hung::Wait, cx));
+            let stop = cx.listener(|this, _: &ClickEvent, _, cx| this.hung(Hung::Stop, cx));
+            (
+                "This page isn't responding. You can wait for it, or stop it.".to_owned(),
+                vec![
+                    ("browser-notice-wait", "Wait", Box::new(wait)),
+                    ("browser-notice-stop", "Stop page", Box::new(stop)),
+                ],
+            )
+        }
+        (Some(Notice::Failed(message)), _) => (message.clone(), Vec::new()),
         (None, HostStatus::Starting) if !start && view.starting_long(cx) => {
-            ("Starting the browser…".to_owned(), None)
+            ("Starting the browser…".to_owned(), Vec::new())
         }
         _ => return None,
     };
-    let action = action.map(|(label, on_click)| ("browser-notice-action", label, on_click));
     Some(
-        notice(p, message, action)
+        notice(p, message, actions)
             .absolute()
             .inset_0()
             .bg(p.floating())

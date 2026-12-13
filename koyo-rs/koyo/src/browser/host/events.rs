@@ -156,6 +156,8 @@ impl Browsers {
             | HostEvent::Cursor { .. }
             | HostEvent::Found { .. }
             | HostEvent::Gone { .. }
+            | HostEvent::Unresponsive { .. }
+            | HostEvent::Responsive { .. }
             | HostEvent::Typed { .. }) => self.page_event(event, cx),
             event @ (HostEvent::Closed { .. } | HostEvent::LeaveAnswered { .. }) => {
                 self.leaving_event(&event, cx);
@@ -182,6 +184,17 @@ impl Browsers {
                     log::warn!("browser engine: {message}");
                 }
             }
+            event @ (HostEvent::Dialog { .. }
+            | HostEvent::Passkey { .. }
+            | HostEvent::PasskeyWithdrawn { .. }
+            | HostEvent::DialogClosed { .. }
+            | HostEvent::ContextMenu { .. }) => self.question_event(event, cx),
+        }
+    }
+
+    /// What a page asks the person, and takes back: its dialogs, passkeys and context menus.
+    fn question_event(&mut self, event: HostEvent, cx: &mut Context<Self>) {
+        match event {
             HostEvent::Dialog {
                 pane,
                 dialog,
@@ -219,11 +232,13 @@ impl Browsers {
                     });
                 }
             }
+            _ => {}
         }
     }
 
     /// What a page says of itself: its state, how much has loaded, its tone, history, icon,
-    /// full screen, permissions, pointer, matches found, its renderer gone, a key pressed in it.
+    /// full screen, permissions, pointer, matches found, its renderer gone or not answering, a key
+    /// pressed in it.
     fn page_event(&mut self, event: HostEvent, cx: &mut Context<Self>) {
         match event {
             HostEvent::Page { pane, state } => {
@@ -263,6 +278,12 @@ impl Browsers {
             }
             HostEvent::Gone { pane, reason } => {
                 self.update_view(pane, cx, |view, cx| view.gone(reason, cx));
+            }
+            HostEvent::Unresponsive { pane } => {
+                self.update_view(pane, cx, BrowserView::unresponsive);
+            }
+            HostEvent::Responsive { pane } => {
+                self.update_view(pane, cx, BrowserView::responsive);
             }
             HostEvent::Typed { pane } => {
                 self.update_view(pane, cx, BrowserView::typed);

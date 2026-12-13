@@ -446,6 +446,11 @@ pub(crate) fn leave_fullscreen(pane: PaneId) -> bool {
 }
 
 pub(crate) fn renderer_gone(pane: PaneId, reason: String) {
+    let reason = if super::hung::gone(pane) {
+        "You stopped this page, which wasn't responding.".to_owned()
+    } else {
+        reason
+    };
     crate::passkeys::pane_gone(pane);
     super::restoring::abandon(pane);
     send(&HostEvent::Gone { pane, reason });

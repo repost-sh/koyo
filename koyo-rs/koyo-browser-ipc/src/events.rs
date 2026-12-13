@@ -238,6 +238,18 @@ pub enum HostEvent {
         /// Why, for the person.
         reason: String,
     },
+    /// A pane's renderer stopped answering what it was given, as Chrome would ask the person
+    /// whether to wait for the page or exit it ([`crate::AppRequest::Hung`]). Chromium tells
+    /// only of a page that's in sight.
+    Unresponsive {
+        /// The pane.
+        pane: PaneId,
+    },
+    /// A pane's renderer that stopped answering ([`Self::Unresponsive`]) answers again.
+    Responsive {
+        /// The pane.
+        pane: PaneId,
+    },
     /// The person pressed a key in the page, which `AppKit` hands the page without the app
     /// hearing of it: said at most twice a second for a pane, and never for keys an agent sends.
     Typed {
