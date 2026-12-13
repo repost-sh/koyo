@@ -1,9 +1,10 @@
 import type { Socket } from "bun";
 
 import { log } from "../log";
+import type { End, Heard } from "../pipes/pipe";
 import type { Method } from "../protocol/methods";
 import { MAX_LINE_BYTES, PROTOCOL, RELEASE } from "../protocol/wire";
-import { LineReader, type Lines } from "./lines";
+import { LineReader } from "./lines";
 import { Outbox } from "./outbox";
 
 const encoder = new TextEncoder();
@@ -11,9 +12,13 @@ const encoder = new TextEncoder();
 /** How much may wait for a client before it's cut off: a few of the largest lines. */
 const MAX_WAITING = 4 * MAX_LINE_BYTES;
 
-/** What a client on a container's socket may ask: a hello, then its CLI chats' reports. */
-const REPORTING: ReadonlySet<Method> = new Set(["hello", "cli.report"]);
-const ONLY_REPORTS = "A container's socket takes its CLI chats' reports alone.";
+/**
+ * What a client on a container's socket may ask: a hello, then its CLI chats' reports and pipes
+ * for its chats.
+ */
+const CONTAINERS: ReadonlySet<Method> = new Set(["hello", "cli.report", "pipe.terminals"]);
+const CONTAINERS_ONLY = "A container's socket takes its CLI chats' reports and its chats' pipes "
+  + "alone.";
 
 /**
  * Where the client's hello left it: not said yet, of this protocol, or of another, with what each
@@ -22,6 +27,14 @@ const ONLY_REPORTS = "A container's socket takes its CLI chats' reports alone.";
 type Greeting = { readonly kind: "none" }
   | { readonly kind: "agreed" }
   | { readonly kind: "mismatch"; readonly refusal: string };
+
+/**
+ * What the client's bytes are read as: lines, each a request; held, unread, while a pipe it asked
+ * for is made; or a pipe's, told to the pipe.
+ */
+type Reading = { readonly kind: "lines" }
+  | { readonly kind: "held"; readonly held: Uint8Array[] }
+  | { readonly kind: "piped"; readonly pipe: Heard };
 
 /**
  * What a client of `protocol`, from release `release`, is told by a host of another protocol: the
@@ -44,6 +57,7 @@ export class Client {
   readonly #reader = new LineReader(MAX_LINE_BYTES);
   readonly #outbox = new Outbox();
   #greeting: Greeting = { kind: "none" };
+  #reading: Reading = { kind: "lines" };
   /** Ends the connection once what waits has gone. */
   #ending = false;
   #closed = false;
@@ -54,8 +68,77 @@ export class Client {
     this.container = container;
   }
 
-  receive(chunk: Uint8Array): Lines {
-    return this.#reader.push(chunk);
+  /**
+   * Reads `chunk`: each line it ends is a request, which `answer` answers, until one makes the
+   * client a pipe's, which its bytes are from then on. `false` when a line grew past the bound.
+   */
+  receive(chunk: Uint8Array, answer: (line: string) => void): boolean {
+    const reading = this.#reading;
+    switch (reading.kind) {
+      case "held": {
+        if (chunk.length > 0) {
+          reading.held.push(chunk.slice());
+        }
+        return true;
+      }
+      case "piped": {
+        reading.pipe.sent(chunk);
+        return true;
+      }
+      case "lines": {
+        const read = this.#reader.read(chunk, (line) => {
+          answer(line);
+          return this.#reading.kind === "lines";
+        });
+        return read === "stopped" ? this.receive(this.#reader.rest(), answer) : read === "read";
+      }
+    }
+  }
+
+  /**
+   * Reads no more requests of the client, for a pipe it asked for: what it sends from now on
+   * waits, unread, for the pipe to be made (`join`).
+   */
+  hold(): void {
+    this.#reading = { kind: "held", held: [] };
+    this.#socket.pause();
+  }
+
+  /** The client as an end of a pipe: what's written to it waits for it with no bound of its own. */
+  asEnd(): End {
+    return {
+      write: (bytes) => {
+        if (!this.#closed) {
+          this.#outbox.push(bytes, this.#socket);
+        }
+      },
+      waiting: () => this.#outbox.waiting,
+      pause: () => {
+        this.#socket.pause();
+      },
+      resume: () => {
+        this.#socket.resume();
+      },
+      end: () => {
+        this.end();
+      },
+    };
+  }
+
+  /**
+   * Tells the held client's bytes to the pipe that hears it as `pipe`, what it sent meanwhile
+   * first; a client that went ends the pipe at once.
+   */
+  join(pipe: Heard): void {
+    const held = this.#reading.kind === "held" ? this.#reading.held : [];
+    this.#reading = { kind: "piped", pipe };
+    this.#socket.resume();
+    for (const bytes of held) {
+      pipe.sent(bytes);
+    }
+    if (this.#closed) {
+      pipe.closed();
+    }
   }
 
   /** The client said hello, speaking `protocol`, from release `release`. */
@@ -67,8 +150,8 @@ export class Client {
 
   /** Why `method` isn't answered for this client now, if it isn't. */
   refusal(method: Method): string | undefined {
-    if (this.container !== null && !REPORTING.has(method)) {
-      return ONLY_REPORTS;
+    if (this.container !== null && !CONTAINERS.has(method)) {
+      return CONTAINERS_ONLY;
     }
     if (method === "hello") {
       return undefined;
@@ -102,6 +185,9 @@ export class Client {
   /** Writes what waits, as much as the socket takes; it calls again when it takes more. */
   drain(): void {
     this.#outbox.drain(this.#socket);
+    if (this.#reading.kind === "piped") {
+      this.#reading.pipe.drained();
+    }
     if (this.#ending && this.#outbox.waiting === 0) {
       this.#socket.end();
     }
@@ -124,6 +210,9 @@ export class Client {
     }
     this.#closed = true;
     this.#outbox.clear();
+    if (this.#reading.kind === "piped") {
+      this.#reading.pipe.closed();
+    }
     for (const action of this.#onClose.splice(0)) {
       action();
     }

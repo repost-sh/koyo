@@ -27,9 +27,10 @@ export function serve(path: string, handlers: Handlers<Client>): Server {
 }
 
 /**
- * Listens at `path`, for this user only, for the CLI chats of container `container`, which the
+ * Listens at `path`, for this user only, for the processes of container `container`, which the
  * container's proxy device of Incus's reaches (docs/cloud.md 5): `handlers` answer its clients'
- * hellos and the reports of its chats alone (`Client.refusal`, `Reports.check`).
+ * hellos, the reports of its CLI chats and the pipes of its chats alone (`Client.refusal`,
+ * `Containers`).
  */
 export function serveContainer(
   path: string,
@@ -54,15 +55,13 @@ function listen(path: string, handlers: Handlers<Client>, container: string | nu
       },
       data(socket, chunk) {
         const client = socket.data;
-        const read = client.receive(chunk);
-        if (read.kind === "too_long") {
+        const whole = client.receive(chunk, (line) => {
+          answer(handlers, client, line);
+        });
+        if (!whole) {
           const message = `A line is over ${String(MAX_LINE_BYTES)} bytes.`;
           client.send(errorLine(null, { code: "bad_request", message }));
           client.end();
-          return;
-        }
-        for (const line of read.lines) {
-          answer(handlers, client, line);
         }
       },
       drain(socket) {
@@ -105,6 +104,9 @@ function answer(handlers: Handlers<Client>, client: Client, line: string): void 
   }
   const refuse = (error: unknown): void => {
     client.send(errorLine(id, failure(method, error)));
+    if (error instanceof HostError && error.last) {
+      client.end();
+    }
   };
   const reply = (result: unknown): void => {
     client.send(resultLine(id, result));

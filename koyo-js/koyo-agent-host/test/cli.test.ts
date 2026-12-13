@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { CliChats } from "../src/cli/chats";
-import { Reports } from "../src/cli/reports";
+import { Containers } from "../src/containers";
 import { folder } from "../src/daemon/folder";
 import { handlers } from "../src/host";
 import { Moves } from "../src/move/moves";
@@ -64,6 +64,13 @@ async function started(root: string): Promise<Started> {
   mkdirSync(dir.attachments, { recursive: true });
   const store = Store.open(dir.database);
   const provider = new FakeProvider();
+  const containers = new Containers({
+    folder: dir.containers,
+    terminals: dir.terminals,
+    places: PLACES,
+    store,
+    answers: () => answers,
+  });
   const threads = new Threads({
     store,
     providers: [provider],
@@ -72,15 +79,18 @@ async function started(root: string): Promise<Started> {
     machine: dir.machine,
     readings: dir.readings,
     places: PLACES,
+    door: (cwd) => {
+      containers.open(cwd);
+    },
     now: () => new Date().toISOString(),
   });
   const koyo = { program: KOYO, dataDir: dir.data };
   const cli = new CliChats({ store, threads, files: dir.cli, koyo });
   const providers = [provider];
-  const server = serve(dir.socket, handlers({
+  const answers = handlers({
     threads,
     cli,
-    reports: new Reports({ folder: dir.containers, places: PLACES, store }),
+    containers,
     providers,
     attachments: dir.attachments,
     uploads: Uploads.open(dir.uploads, dir.attachments),
@@ -89,7 +99,8 @@ async function started(root: string): Promise<Started> {
     }),
     shutdown: ignore,
     onHost: false,
-  }));
+  });
+  const server = serve(dir.socket, answers);
   let running = true;
   const host: Started = {
     provider,

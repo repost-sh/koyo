@@ -6,6 +6,7 @@ import type { Capabilities } from "../../src/providers/provider";
 import { Store } from "../../src/store/store";
 import { Threads } from "../../src/threads/threads";
 import { prompt } from "./actor";
+import { ignore } from "./handlers";
 import { PLACES } from "./places";
 import { CREATE } from "./records";
 import { scratch } from "./scratch";
@@ -40,6 +41,7 @@ export function chat(
     machine: "/not/here/machine.json",
     readings: "/not/here/readings.json",
     places,
+    door: ignore,
     now: () => new Date().toISOString(),
   });
   return { store, provider, threads, thread: threads.create({ ...CREATE, cwd }) };

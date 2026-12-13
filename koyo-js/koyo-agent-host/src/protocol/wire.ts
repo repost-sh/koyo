@@ -19,7 +19,7 @@ export const HOST_VERSION: number = hostVersion;
  * client and a host work together when theirs match. A client of another number may only shut
  * the host down. `koyo-rs/koyo-agent/src/protocol/wire.rs` has the same number.
  */
-export const PROTOCOL = 4;
+export const PROTOCOL = 5;
 
 /** What the host reads of the Rust workspace's manifest. */
 const Manifest = z.object({
@@ -52,14 +52,19 @@ export type ErrorCode = z.infer<typeof ErrorCode>;
 export const WireError = z.object({ code: ErrorCode, message: z.string() });
 export type WireError = z.infer<typeof WireError>;
 
-/** A request the host refuses, with the code its client is told. */
+/**
+ * A request the host refuses, with the code its client is told; `last` when the connection ends
+ * once it's told, as one that asked for a pipe whose bytes past the request were the pipe's.
+ */
 export class HostError extends Error {
   override readonly name = "HostError";
   readonly code: ErrorCode;
+  readonly last: boolean;
 
-  constructor(code: ErrorCode, message: string) {
+  constructor(code: ErrorCode, message: string, last = false) {
     super(message);
     this.code = code;
+    this.last = last;
   }
 }
 

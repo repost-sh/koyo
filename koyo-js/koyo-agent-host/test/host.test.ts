@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { CliChats } from "../src/cli/chats";
-import { Reports } from "../src/cli/reports";
+import { Containers } from "../src/containers";
 import { folder } from "../src/daemon/folder";
 import { handlers } from "../src/host";
 import { Moves } from "../src/move/moves";
@@ -62,6 +62,10 @@ function host(extraProviders: readonly Provider[] = [], onHost = false): Running
   const store = Store.open(database);
   const provider = new FakeProvider();
   const providers = [provider, ...extraProviders];
+  const { containers: sockets, terminals } = folder(dir);
+  const containers = new Containers({
+    folder: sockets, terminals, places: PLACES, store, answers: () => answers,
+  });
   const threads = new Threads({
     store,
     providers,
@@ -70,21 +74,25 @@ function host(extraProviders: readonly Provider[] = [], onHost = false): Running
     machine: folder(dir).machine,
     readings: folder(dir).readings,
     places: PLACES,
+    door: (cwd) => {
+      containers.open(cwd);
+    },
     now: () => new Date().toISOString(),
   });
   const koyo = { program: KOYO, dataDir: folder(dir).data };
   const cli = new CliChats({ store, threads, files: folder(dir).cli, koyo });
-  const server = serve(socket, handlers({
+  const answers = handlers({
     threads,
     cli,
-    reports: new Reports({ folder: folder(dir).containers, places: PLACES, store }),
+    containers,
     providers,
     attachments,
     uploads: Uploads.open(folder(dir).uploads, attachments),
     moves: new Moves({ store, threads, cli, providers, attachments, places: PLACES }),
     shutdown: ignore,
     onHost,
-  }));
+  });
+  const server = serve(socket, answers);
   const started = { server, store, threads, provider, dir, socket, attachments, clients: [] };
   hosts.push(started);
   return started;

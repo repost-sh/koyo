@@ -19,6 +19,7 @@ import {
   ThreadSummary,
 } from "./model";
 import { moveMethods } from "./moves";
+import { pipeMethods } from "./pipes";
 
 const Empty = z.object({});
 /** The host's version (C9), its build's: an app meeting another restarts it, or asks to. */
@@ -28,6 +29,14 @@ const Protocol = z.int().nonnegative();
 /** A release of Koyo, as `0.2.0`. */
 const Release = z.string().min(1);
 const ThreadParams = z.object({ threadId: ThreadId });
+
+/**
+ * What a client of the host is, in the words the terminal daemon's clients say theirs: Koyo's app
+ * on a Mac, Koyo on a phone, a service of Koyo's own (the workspace service), Koyo's command line,
+ * or a test.
+ */
+export const ClientKind = z.enum(["app", "mobile", "koyo", "cli", "test"]);
+export type ClientKind = z.infer<typeof ClientKind>;
 const RunParams = z.object({ threadId: ThreadId, runId: RunId });
 /**
  * What going back to a message would do to the files the chat changed since (C11): the files,
@@ -178,7 +187,7 @@ export const methods = {
    */
   "hello": {
     params: z.object({
-      client: z.object({ kind: z.enum(["app", "cli", "test"]) }),
+      client: z.object({ kind: ClientKind }),
       protocol: Protocol,
       /** The release the client came with. */
       release: Release,
@@ -325,6 +334,7 @@ export const methods = {
   },
   ...cliMethods,
   ...moveMethods,
+  ...pipeMethods,
 } satisfies Record<string, { params: z.ZodType; result: z.ZodType }>;
 
 export type Method = keyof typeof methods;

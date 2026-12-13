@@ -49,6 +49,7 @@ export function handlers(given: Partial<Handlers<Client>>): Handlers<Client> {
     "move.handOver": notHere,
     "move.takeIn": notHere,
     "move.forget": notHere,
+    "pipe.terminals": notHere,
     ...given,
   };
 }

@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync } from "node:fs";
 
 import { CliChats } from "../cli/chats";
-import { Reports } from "../cli/reports";
+import { Containers } from "../containers";
 import { handlers } from "../host";
 import { log, logTo } from "../log";
 import { Moves } from "../move/moves";
@@ -75,6 +75,13 @@ export async function run(options: Options): Promise<Served> {
   mkdirSync(dir.attachments, { recursive: true, mode: 0o700 });
   const uploads = Uploads.open(dir.uploads, dir.attachments);
   const store = Store.open(dir.database);
+  const containers = new Containers({
+    folder: dir.containers,
+    terminals: dir.terminals,
+    places: options.places,
+    store,
+    answers: () => answers,
+  });
   const threads = new Threads({
     store,
     providers: options.providers,
@@ -83,9 +90,11 @@ export async function run(options: Options): Promise<Served> {
     machine: dir.machine,
     readings: dir.readings,
     places: options.places,
+    door: (cwd) => {
+      containers.open(cwd);
+    },
     now: () => new Date().toISOString(),
   });
-  threads.recover();
   const koyo = { program: options.koyo, dataDir: dir.data };
   const cli = new CliChats({ store, threads, files: dir.cli, koyo });
   const moves = new Moves({
@@ -107,11 +116,10 @@ export async function run(options: Options): Promise<Served> {
     log.info(`Stopping: ${why}.`);
     stopped.resolve(undefined);
   };
-  const reports = new Reports({ folder: dir.containers, places: options.places, store });
   const answers = handlers({
     threads,
     cli,
-    reports,
+    containers,
     providers: options.providers,
     attachments: dir.attachments,
     uploads,
@@ -121,11 +129,12 @@ export async function run(options: Options): Promise<Served> {
     },
     onHost: options.onHost,
   });
+  threads.recover();
   const unfollowGiven = followFile(dir.given, () => {
     threads.tell(eventLine("providers.changed", {}));
   });
   const server = serve(dir.socket, answers);
-  reports.recover(answers);
+  containers.recover();
   const onSignal = (signal: NodeJS.Signals): void => {
     stop(signal);
   };
@@ -151,7 +160,7 @@ export async function run(options: Options): Promise<Served> {
   process.off("SIGTERM", onSignal);
   process.off("SIGINT", onSignal);
   server.stop();
-  reports.stop();
+  containers.stop();
   await threads.shutdown();
   store.close();
   rmSync(dir.socket, { force: true });

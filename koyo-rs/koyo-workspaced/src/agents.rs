@@ -186,7 +186,7 @@ impl Taker {
 
 /// A connection to an agent host over `stream`, welcomed in this build's protocol.
 fn over(stream: impl Stream, release: &str) -> Result<Connected, ClientError> {
-    let hello = HelloParams::new(ClientKind::App, release);
+    let hello = HelloParams::new(ClientKind::Koyo, release);
     Client::over(stream, &hello)?.agreed()
 }
 

@@ -6,6 +6,7 @@ import type { ItemBody, ItemEvent, SubagentEvent } from "../src/providers/provid
 import { Store } from "../src/store/store";
 import { Threads } from "../src/threads/threads";
 import { closeHarnesses, type Harness, harness, prompt } from "./support/actor";
+import { ignore } from "./support/handlers";
 import { PLACES } from "./support/places";
 import { removeScratch, scratch } from "./support/scratch";
 import { CALL, ended, started } from "./support/subagents";
@@ -381,6 +382,7 @@ describe("the host's threads", () => {
       machine: "/not/here/machine.json",
       readings: "/not/here/readings.json",
       places: PLACES,
+      door: ignore,
       now: NOW,
     });
   }

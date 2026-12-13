@@ -5,11 +5,13 @@
 pub mod attachments;
 pub mod cli;
 pub mod events;
+mod hello;
 pub mod ids;
 pub mod limits;
 pub mod methods;
 pub mod model;
 pub mod moves;
+pub mod pipes;
 pub mod progress;
 mod providers;
 pub mod requests;

@@ -1,5 +1,5 @@
 import type { CliChats } from "./cli/chats";
-import type { Reports } from "./cli/reports";
+import type { Containers } from "./containers";
 import type { Moves } from "./move/moves";
 import type { ChatViewStatus } from "./protocol/methods";
 import { eventLine, type Handlers, HOST_VERSION, PROTOCOL, RELEASE } from "./protocol/wire";
@@ -12,8 +12,8 @@ export interface Host {
   readonly threads: Threads;
   /** The chats that run in a provider's own CLI. */
   readonly cli: CliChats;
-  /** The sockets the CLI chats of each container report on. */
-  readonly reports: Reports;
+  /** The socket of each container, its processes' door to the host. */
+  readonly containers: Containers;
   readonly providers: readonly Provider[];
   /** The folder the messages' attachments are in. */
   readonly attachments: string;
@@ -47,7 +47,7 @@ export function reportHere(report: ProviderReport, onHost: boolean): ProviderRep
 }
 
 export function handlers(host: Host): Handlers<Client> {
-  const { threads, cli, reports, uploads, moves } = host;
+  const { threads, cli, containers, uploads, moves } = host;
   const greeted = new Set<Client>();
   const answers: Handlers<Client> = {
     "hello": ({ protocol, release }, client) => {
@@ -162,12 +162,12 @@ export function handlers(host: Host): Handlers<Client> {
     "cli.launch": async (params) => {
       const launch = await cli.launch(params);
       if (launch.state === "ready") {
-        reports.open(params.cwd, answers);
+        containers.open(params.cwd);
       }
       return launch;
     },
     "cli.report": (params, client) => {
-      reports.check(params.chat, client.container);
+      containers.check(params.chat, client.container);
       return cli.report(params);
     },
     "cli.ask": (params) => {
@@ -201,6 +201,7 @@ export function handlers(host: Host): Handlers<Client> {
       await moves.forget(cwd);
       return {};
     },
+    "pipe.terminals": async (chat, client) => await containers.terminals(chat, client),
   };
   return answers;
 }

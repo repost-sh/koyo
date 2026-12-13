@@ -146,7 +146,7 @@ impl Shared {
             release.clone(),
         );
         let reaching = weak.clone();
-        let hello = HelloParams::new(ClientKind::App, release);
+        let hello = HelloParams::new(ClientKind::Mobile, release);
         let chats = AgentClient::over(move || {
             let stream =
                 connect(&reaching, host, Service::Chats).map_err(agent::ClientError::Io)?;

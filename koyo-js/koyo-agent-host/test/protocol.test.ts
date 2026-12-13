@@ -84,3 +84,16 @@ test("an error", async () => {
   const line = z.object({ id: z.int(), error: z.json() }).parse(await fixture("error.json"));
   expect(reencoded(WireError, line.error)).toStrictEqual(line.error);
 });
+
+test("a hello says what its client is, a phone's never an app's, and one that says nothing is "
+  + "refused", () => {
+  const said = (kind: unknown): unknown => {
+    const hello = methods.hello.params.safeParse({ client: { kind }, protocol: 5, release: "1" });
+    return hello.success ? hello.data.client.kind : "refused";
+  };
+  expect(said("mobile")).toBe("mobile");
+  expect(said("koyo")).toBe("koyo");
+  expect(said("app")).toBe("app");
+  expect(said(undefined)).toBe("refused");
+  expect(said("window")).toBe("refused");
+});

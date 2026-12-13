@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 
@@ -123,6 +123,11 @@ export class Places {
   /** Where `cwd` is. */
   of(cwd: string): Place {
     return this.containerOf(cwd) === null ? here(cwd) : container(this.#options, cwd);
+  }
+
+  /** The worktree of container `name`: its folder under the work folder, `<work>/<name>`. */
+  worktree(name: string): string {
+    return join(this.#options.work, name);
   }
 
   /** The name of the container `cwd` is in; `null` for a folder of this machine's. */

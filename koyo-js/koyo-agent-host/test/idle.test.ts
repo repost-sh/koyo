@@ -6,6 +6,7 @@ import type { ItemBody } from "../src/providers/provider";
 import { Store } from "../src/store/store";
 import { Threads } from "../src/threads/threads";
 import { closeHarnesses, type Harness, harness, prompt } from "./support/actor";
+import { ignore } from "./support/handlers";
 import { PLACES } from "./support/places";
 import { removeScratch, scratch } from "./support/scratch";
 
@@ -155,6 +156,7 @@ describe("the host's sessions", () => {
       machine: "/not/here/machine.json",
       readings: "/not/here/readings.json",
       places: PLACES,
+      door: ignore,
       now: () => new Date().toISOString(),
     });
   }

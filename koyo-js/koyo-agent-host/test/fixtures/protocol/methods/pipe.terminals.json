@@ -1,0 +1,13 @@
+{
+  "request": {
+    "id": 9,
+    "method": "pipe.terminals",
+    "params": {
+      "cliChat": "0193a7c4-5b1e-7d2a-9f3c-6e8d1a2b4c5d"
+    }
+  },
+  "response": {
+    "id": 9,
+    "result": {}
+  }
+}

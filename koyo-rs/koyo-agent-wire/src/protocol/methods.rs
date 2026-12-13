@@ -8,17 +8,18 @@ use super::attachments::{Piece, ReadParams, WriteParams, Written};
 use super::cli::{
     AskParams, ForgetParams, Launch, LaunchParams, ReportParams, Reported, SetupParams,
 };
+pub use super::hello::{ClientInfo, ClientKind, HelloParams, HelloResult};
 use super::ids::{RequestId, RunId, ThreadId};
 use super::model::{
     Attachment, Beside, Brief, Effort, Item, Mode, Prompt, Run, Thread, ThreadSummary,
 };
 use super::moves::{Chats, Folder, HandedOver, Held, Holding, OfMove, TakeInParams};
+use super::pipes::PipeParams;
 pub use super::providers::{
     Account, AntigravityAuthMethod, AntigravityProfileConfig, ChatViewStatus, Machine,
     Preferences, ProviderCapabilities, ProviderState, ProviderStatus,
 };
 use super::requests::{Request, Response};
-use super::wire::PROTOCOL;
 
 /// A method of the host's: its name, and the shapes of its params and its result.
 pub trait Method {
@@ -117,58 +118,15 @@ methods! {
     /// any move's hold of them: the source's after a move, or the destination's, undoing a
     /// take-in.
     "move.forget" => MoveForget(Folder) -> Empty;
+    /// Makes the connection, on a container's socket, a pipe to the terminal daemon for one of
+    /// that container's chats: after the answer, the bytes either way are the daemon's own
+    /// protocol, held by the daemon to the container's worktree. A new one for the chat ends the
+    /// one before. Refused on the host's own socket.
+    "pipe.terminals" => PipeTerminals(PipeParams) -> Empty;
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Empty {}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ClientKind {
-    App,
-    Cli,
-    Test,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClientInfo {
-    pub kind: ClientKind,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HelloParams {
-    pub client: ClientInfo,
-    /// The protocol the client speaks.
-    pub protocol: u32,
-    /// The release of Koyo the client came with, as `0.2.0`.
-    pub release: String,
-}
-
-impl HelloParams {
-    /// The hello of a client of `kind` from release `release`, in this build's protocol. The
-    /// release is the program's own, which it hands over: the crate doesn't know it.
-    pub fn new(kind: ClientKind, release: impl Into<String>) -> HelloParams {
-        HelloParams {
-            client: ClientInfo { kind },
-            protocol: PROTOCOL,
-            release: release.into(),
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HelloResult {
-    /// The protocol the host speaks.
-    pub protocol: u32,
-    /// The release of Koyo the host came with.
-    pub release: String,
-    /// The host's build (`HOST_VERSION`).
-    pub version: u32,
-    pub pid: u32,
-    /// A run is live, a request waits or another client is here, so another build waits to
-    /// replace it.
-    pub busy: bool,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StatusParams {
