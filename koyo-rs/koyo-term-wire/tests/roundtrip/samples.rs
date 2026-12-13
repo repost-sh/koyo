@@ -43,6 +43,7 @@ fn record() -> TerminalRecord {
         name: "tests".into(),
         title: Some("zsh".into()),
         cwd: "/w/feat-x/crates".into(),
+        runs_in: "/w/feat-x".into(),
         command: vec![],
         env: BTreeMap::from([("FOO".to_owned(), "bar".to_owned())]),
         account: Account::InUse,

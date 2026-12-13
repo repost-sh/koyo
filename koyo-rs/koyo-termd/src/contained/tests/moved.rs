@@ -1,4 +1,5 @@
-//! Where a held worktree's terminals run, wherever their programs say their folders moved.
+//! Where terminals run, a held worktree's and those of no worktree, wherever their programs say
+//! their folders moved.
 
 use super::*;
 
@@ -23,7 +24,7 @@ fn a_containers_terminal_runs_in_its_container_wherever_its_folder_moved() {
         let request = OpenRequest::new(of(Selector::Current), Naming::Exactly(name.into()), Program::Line(says));
         let terminal = held.open(request).unwrap();
         held.heard_until(&terminal.handle, |kind| matches!(kind, EventKind::Exited { .. }));
-        assert_eq!(server.daemon.record(&terminal.handle).unwrap().cwd, moved);
+        wait_for(|| server.daemon.record(&terminal.handle).unwrap().cwd == moved);
         let before = ran(&server).len();
         let again = OpenRequest {
             program: None,
@@ -34,6 +35,49 @@ fn a_containers_terminal_runs_in_its_container_wherever_its_folder_moved() {
         wait_for(|| ran(&server).len() > before);
         let started = ran(&server).pop().unwrap();
         assert!(started.contains(&web), "{name} started as {started}");
+    }
+}
+
+/// A terminal of no worktree runs in the place of the folder it was opened in, wherever its
+/// program said its folder moved: one opened in a container's folder runs again in that
+/// container, at that folder, never on the server; one opened in a folder of the server's runs
+/// again here, never in a container.
+#[test]
+fn a_terminal_of_no_worktree_runs_where_it_was_opened_wherever_its_folder_moved() {
+    let server = server("termd-none-moved");
+    let person = person(&server);
+    let cases = [
+        ("in-web", server.web.join("src"), PathBuf::from("/"), true),
+        ("in-plain", server.plain.clone(), server.web.clone(), false),
+    ];
+    for (name, opened, moved, contained) in cases {
+        let says = format!("printf '\\033]7;file://h{}\\007'", moved.display());
+        let place = Place::NoWorktree { cwd: opened.clone() };
+        let says = Program::argv(vec!["/bin/sh".into(), "-c".into(), says]);
+        let request = OpenRequest::new(place.clone(), Naming::Exactly(name.into()), says);
+        let terminal = person.open(request).unwrap();
+        let ended = |incarnation: u32| {
+            let record = server.daemon.record(&terminal.handle).unwrap();
+            record.incarnation == incarnation && record.exit.is_some()
+        };
+        wait_for(|| ended(1) && server.daemon.record(&terminal.handle).unwrap().cwd == moved);
+        let before = ran(&server).len();
+        let again = OpenRequest {
+            program: None,
+            respawn: true,
+            ..OpenRequest::new(place, Naming::Exactly(name.into()), Program::Shell)
+        };
+        person.open(again).unwrap();
+        wait_for(|| ended(2));
+        let started = ran(&server);
+        if contained {
+            assert_eq!(started.len(), before + 1, "{name} ran again outside its container");
+            let at = format!("--cwd {} --", opened.display());
+            assert!(started[before].contains(&at), "{name} started as {}", started[before]);
+        } else {
+            let contained = &started[before..];
+            assert_eq!(contained.len(), 0, "{name} ran again in a container: {contained:?}");
+        }
     }
 }
 

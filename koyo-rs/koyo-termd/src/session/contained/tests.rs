@@ -130,6 +130,7 @@ fn start<'a>(server: &'a Server, handle: &'a Handle, command: &'a [String]) -> S
         command,
         chat: None,
         cwd: Path::new(&server.checkout),
+        runs_in: Path::new(&server.checkout),
         env: &EMPTY,
         account: Account::InUse,
         dark: None,

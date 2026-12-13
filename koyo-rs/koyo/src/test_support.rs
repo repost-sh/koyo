@@ -432,6 +432,7 @@ pub fn terminal_record(
         name: handle.into(),
         title: None,
         cwd: worktree.into(),
+        runs_in: worktree.into(),
         command: vec![],
         env: std::collections::BTreeMap::new(),
         account: Account::InUse,

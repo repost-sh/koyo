@@ -117,6 +117,8 @@ pub struct Start<'a> {
     /// CLI where `cwd` is itself.
     pub chat: Option<&'a CliChat>,
     pub cwd: &'a Path,
+    /// The folder whose place it runs in (`host::runs_in`).
+    pub runs_in: &'a Path,
     /// What the terminal was opened with, over the rest of its environment.
     pub env: &'a BTreeMap<String, String>,
     /// Whether the program runs as the pool's account in use.
@@ -137,7 +139,7 @@ pub struct Command {
 /// It may wait a while: on the login shell, whose environment the first program here starts
 /// from, or on Incus, asked what the container's shell takes.
 pub fn command(start: &Start<'_>, host: &Host) -> io::Result<Command> {
-    let (place, cwd) = host.place(start.worktree, start.cwd);
+    let (place, cwd) = host.place(start.runs_in, start.cwd);
     let start = Start { cwd: &cwd, ..*start };
     match place {
         Place::Here => Ok(Command {
@@ -319,6 +321,7 @@ pub(crate) mod tests {
             command,
             chat: None,
             cwd,
+            runs_in: cwd,
             env,
             account: Account::InUse,
             dark: None,

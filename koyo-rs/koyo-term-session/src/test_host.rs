@@ -347,6 +347,7 @@ fn record(handle: Handle) -> TerminalRecord {
         name: "zsh".into(),
         title: None,
         cwd: "/".into(),
+        runs_in: "/".into(),
         command: Vec::new(),
         env: std::collections::BTreeMap::new(),
         account: Account::InUse,

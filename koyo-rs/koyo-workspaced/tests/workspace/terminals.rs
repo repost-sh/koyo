@@ -209,6 +209,7 @@ fn record(name: &str, worktree: &Path, main: &Path) -> TerminalRecord {
         name: name.to_owned(),
         title: None,
         cwd: PathBuf::from(worktree),
+        runs_in: PathBuf::from(worktree),
         command: Vec::new(),
         env: BTreeMap::default(),
         account: Account::InUse,

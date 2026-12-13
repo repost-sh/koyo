@@ -159,6 +159,7 @@ fn record(open: &OpenRequest) -> TerminalRecord {
         name: name.clone(),
         title: None,
         cwd: cwd.clone(),
+        runs_in: cwd.clone(),
         command: Vec::new(),
         env: BTreeMap::new(),
         account: Account::InUse,

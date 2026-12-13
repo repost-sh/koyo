@@ -58,6 +58,13 @@ pub struct Host {
     bash: Mutex<HashMap<PathBuf, Option<BashVersion>>>,
 }
 
+/// The folder whose place a terminal of `worktree` opened in `cwd` runs in, at every launch:
+/// its worktree's, or for one of no worktree `cwd`, as it's opened, before its program says
+/// anything of its folder.
+pub fn runs_in(worktree: Option<&WorktreeRef>, cwd: &Path) -> PathBuf {
+    worktree.map_or_else(|| cwd.to_path_buf(), |worktree| worktree.path.clone())
+}
+
 impl Host {
     pub fn new(
         release: &'static str,
@@ -78,21 +85,19 @@ impl Host {
         }
     }
 
-    /// Where a terminal of `worktree` whose folder is `cwd` runs, and the folder it starts in.
-    /// A terminal of a worktree runs in its worktree's place, wherever its program said its
-    /// folder moved to; in a container, in a folder of its worktree's, by which `koyo container
-    /// exec` names the container, else at the worktree's root. A terminal of no worktree runs
-    /// where its folder is.
-    pub fn place(&self, worktree: Option<&WorktreeRef>, cwd: &Path) -> (Place, PathBuf) {
-        let Some(worktree) = worktree else {
-            return (self.places.of(cwd), cwd.to_path_buf());
+    /// Where a terminal that runs in the place of `runs_in` ([`runs_in`]) and whose folder is
+    /// `cwd` runs, and the folder it starts in: in that place at every launch, wherever its
+    /// program said its folder moved to. It starts in its folder where that is in its place, in a
+    /// container plainly in the container's worktree, by which `koyo container exec` names the
+    /// container; else in `runs_in`.
+    pub fn place(&self, runs_in: &Path, cwd: &Path) -> (Place, PathBuf) {
+        let place = self.places.of(runs_in);
+        let stays = match &place {
+            Place::Here => matches!(self.places.of(cwd), Place::Here),
+            Place::Container(container) => worktree::inside(cwd, &container.worktree()),
         };
-        let place = self.places.of(&worktree.path);
-        let start = match place {
-            Place::Container(_) if !worktree::inside(cwd, &worktree.path) => worktree.path.clone(),
-            Place::Container(_) | Place::Here => cwd.to_path_buf(),
-        };
-        (place, start)
+        let start = if stays { cwd } else { runs_in };
+        (place, start.to_path_buf())
     }
 
     /// The shell a terminal at `place` runs when it's asked for no program: the user's here, as

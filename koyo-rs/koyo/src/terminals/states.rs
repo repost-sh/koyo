@@ -316,6 +316,7 @@ mod tests {
             name: name.into(),
             title: None,
             cwd: worktree.into(),
+            runs_in: worktree.into(),
             command: vec![],
             env: BTreeMap::new(),
             account: Account::InUse,

@@ -16,7 +16,7 @@ use koyo_term_control::{
 };
 
 use crate::connection::Client;
-use crate::resolve;
+use crate::{host, resolve};
 use crate::server::Daemon;
 use crate::session::{self, Cmd, Reply};
 
@@ -61,7 +61,10 @@ pub fn open(
             return reopen(daemon, client, req, existing, (open.respawn, open.program));
         }
         Naming::After(base) => base.clone(),
-        Naming::Shell => (daemon.host).shell_name(&daemon.host.place(worktree.as_ref(), &cwd).0),
+        Naming::Shell => {
+            let runs_in = host::runs_in(worktree.as_ref(), &cwd);
+            (daemon.host).shell_name(&daemon.host.place(&runs_in, &cwd).0)
+        }
     };
     let held = Held::free(daemon, worktree_path, &base);
     valid_name(&held.name)?;
@@ -107,7 +110,8 @@ fn start(
 ) -> Result<ResponseBody, ProtocolError> {
     let program = open.program.unwrap_or(Program::Shell);
     resolve::program(client, &program)?;
-    let (at, cwd) = daemon.host.place(worktree.as_ref(), &cwd);
+    let runs_in = host::runs_in(worktree.as_ref(), &cwd);
+    let (at, cwd) = daemon.host.place(&runs_in, &cwd);
     let (command, chat) = daemon.host.command(program, &at, &cwd);
     let name_from = open.name.name_from();
     let record = TerminalRecord {
@@ -116,6 +120,7 @@ fn start(
         name,
         title: None,
         cwd,
+        runs_in,
         command,
         env: open.env,
         account: open.account,
@@ -218,7 +223,7 @@ fn asked(daemon: &Daemon, record: TerminalRecord, program: Option<Program>) -> T
     let Some(program) = program else {
         return record;
     };
-    let (at, cwd) = daemon.host.place(record.worktree.as_ref(), &record.cwd);
+    let (at, cwd) = daemon.host.place(&record.runs_in, &record.cwd);
     let (command, chat) = daemon.host.command(program, &at, &cwd);
     TerminalRecord {
         command,

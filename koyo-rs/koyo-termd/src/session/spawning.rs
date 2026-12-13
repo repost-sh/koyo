@@ -112,6 +112,7 @@ fn program(record: &TerminalRecord, dark: Option<bool>) -> pty::Start<'_> {
         command: &record.command,
         chat: record.chat.as_ref(),
         cwd: &record.cwd,
+        runs_in: &record.runs_in,
         env: &record.env,
         account: record.account,
         dark,

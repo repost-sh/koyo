@@ -87,6 +87,7 @@ mod tests {
             name: "zsh".into(),
             title: None,
             cwd: "/w".into(),
+            runs_in: "/w".into(),
             command: vec![],
             env: BTreeMap::new(),
             account: Account::InUse,

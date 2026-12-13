@@ -10,6 +10,8 @@ use koyo_term_control::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::host::runs_in;
+
 const FORMAT: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -30,8 +32,9 @@ pub struct Registry {
 impl Registry {
     /// Reads the file, marking every terminal in it as ended by the restart: one whose program
     /// the daemon's stop ended says so already, and one with no end recorded ran when its
-    /// daemon died, so the daemon restarted under it. A missing file is an empty registry, an
-    /// unreadable one is set aside and logged.
+    /// daemon died, so the daemon restarted under it. A record older than the folder it runs in
+    /// is given its worktree's, or the folder it was last in. A missing file is an empty
+    /// registry, an unreadable one is set aside and logged.
     pub fn load(path: PathBuf) -> Registry {
         let mut registry = Registry {
             path,
@@ -55,6 +58,9 @@ impl Registry {
                     record.attached_clients = 0;
                     record.control = Control::default();
                     record.pinned = None;
+                    if record.runs_in.as_os_str().is_empty() {
+                        record.runs_in = runs_in(record.worktree.as_ref(), &record.cwd);
+                    }
                     if record.exit.is_none() {
                         record.exit = Some(Exit {
                             code: None,
@@ -237,6 +243,7 @@ mod tests {
             name: name.into(),
             title: None,
             cwd: worktree.into(),
+            runs_in: worktree.into(),
             command: vec![],
             env: BTreeMap::new(),
             account: Account::InUse,
@@ -308,13 +315,36 @@ mod tests {
         assert_eq!(reloaded.get(&b.handle).unwrap().chat, Some(chat));
     }
 
+    /// A record kept before pins, chats and the folder a terminal runs in existed reads, and is
+    /// given the folder of its worktree, or of no worktree the folder it was last in.
     #[test]
-    fn a_record_kept_before_pins_and_chats_existed_still_reads() {
-        let mut kept = serde_json::to_value(record("old", "/w/feat-a")).unwrap();
-        kept.as_object_mut().unwrap().remove("pinned");
-        kept.as_object_mut().unwrap().remove("chat");
-        let read: TerminalRecord = serde_json::from_value(kept).unwrap();
-        assert_eq!(read.pinned, None);
-        assert_eq!(read.chat, None);
+    fn a_record_kept_before_pins_chats_and_its_place_existed_still_reads() {
+        let dir = Path::new(env!("KOYO_TARGET_DIR")).join("test-termd/older");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let of_worktree = TerminalRecord {
+            cwd: "/elsewhere".into(),
+            ..record("old", "/w/feat-a")
+        };
+        let of_none = TerminalRecord {
+            worktree: None,
+            cwd: "/home/me".into(),
+            ..record("none", "/w/feat-a")
+        };
+        let older = [&of_worktree, &of_none].map(|record| {
+            let mut kept = serde_json::to_value(record).unwrap();
+            for field in ["pinned", "chat", "runs_in"] {
+                kept.as_object_mut().unwrap().remove(field);
+            }
+            kept
+        });
+        let stored = serde_json::json!({ "format": FORMAT, "terminals": older });
+        std::fs::write(dir.join("registry.json"), stored.to_string()).unwrap();
+        let registry = Registry::load(dir.join("registry.json"));
+        let read = |record: &TerminalRecord| registry.get(&record.handle).unwrap().clone();
+        let (of_worktree, of_none) = (read(&of_worktree), read(&of_none));
+        assert_eq!((of_worktree.pinned, of_worktree.chat), (None, None));
+        assert_eq!(of_worktree.runs_in, PathBuf::from("/w/feat-a"));
+        assert_eq!(of_none.runs_in, PathBuf::from("/home/me"));
     }
 }
