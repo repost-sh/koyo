@@ -86,8 +86,8 @@ test("an error", async () => {
   expect(reencoded(WireError, line.error)).toStrictEqual(line.error);
 });
 
-test("a hello says what its client is, a phone's never an app's, and one that says nothing is "
-  + "refused", () => {
+test("a hello says what its client is, a phone's never an app's, a kind the host doesn't know "
+  + "is read as it's said, and one that says nothing is refused", () => {
   const said = (kind: unknown): unknown => {
     const hello = methods.hello.params.safeParse({ client: { kind }, protocol: 5, release: "1" });
     return hello.success ? hello.data.client.kind : "refused";
@@ -96,5 +96,5 @@ test("a hello says what its client is, a phone's never an app's, and one that sa
   expect(said("koyo")).toBe("koyo");
   expect(said("app")).toBe("app");
   expect(said(undefined)).toBe("refused");
-  expect(said("window")).toBe("refused");
+  expect(said("window")).toBe("window");
 });

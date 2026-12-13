@@ -7,7 +7,7 @@ use std::io::{self, BufRead as _, BufReader, Read as _};
 
 use koyo_frame::{Behind, Stream};
 
-use super::{ClientError, REQUEST_TIMEOUT};
+use super::{ClientError, REQUEST_TIMEOUT, met};
 use crate::protocol::methods::{Empty, Hello, HelloParams, Method};
 use crate::protocol::wire::{self, Inbound, MAX_LINE_BYTES};
 
@@ -19,8 +19,9 @@ pub struct Piped<S> {
 }
 
 /// Says `hello` over `stream`, connected to the host, then asks for `M` with `params`, which
-/// makes the connection a pipe: answered, the stream as a pipe. A host of another protocol is a
-/// `Mismatch`, and a refusal the host's. Each line waits as long as a request does.
+/// makes the connection a pipe: answered, the stream as a pipe. A host of another protocol, or
+/// one that can't read the hello, is a `Mismatch`, and a refusal the host's. Each line waits as
+/// long as a request does.
 pub fn piped<M, S>(stream: S, hello: &HelloParams, params: &M::Params) -> Result<Piped<S>, ClientError>
 where
     M: Method<Result = Empty>,
@@ -28,7 +29,7 @@ where
 {
     stream.set_read_timeout(Some(REQUEST_TIMEOUT))?;
     let mut reader = BufReader::new(stream);
-    let met = ask::<Hello, S>(&mut reader, 1, hello)?;
+    let met = met(hello, ask::<Hello, S>(&mut reader, 1, hello))?;
     let behind = Behind::between((hello.protocol, &hello.release), (met.protocol, &met.release));
     if let Some(behind) = behind {
         return Err(ClientError::Mismatch(behind));

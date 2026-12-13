@@ -398,9 +398,11 @@ test("a CLI chat's window: cli.open acts unless it resumes, cli.close takes the 
     ["pipe.refuse", theirs],
   ];
   const phone = await connected(on, "mobile");
+  const newer = await connected(on, "a-kind-of-a-newer-koyo");
   const door = await inside(on);
   for (const [at, [method, asking]] of appsOnly.entries()) {
     expect(await ask(phone, at, method, asking)).toStrictEqual(refused(at, APPS_ONLY));
+    expect(await ask(newer, at, method, asking)).toStrictEqual(refused(at, APPS_ONLY));
     expect(await ask(door, at, method, asking)).toStrictEqual(refused(at, CONTAINERS_ONLY));
   }
 

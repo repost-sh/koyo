@@ -31,11 +31,13 @@ const Release = z.string().min(1);
 const ThreadParams = z.object({ threadId: ThreadId });
 
 /**
- * What a client of the host is, in the words the terminal daemon's clients say theirs: Koyo's app
- * on a Mac, Koyo on a phone, a service of Koyo's own (the workspace service), Koyo's command line,
- * or a test.
+ * What a client of the host says it is, in the words the terminal daemon's clients say theirs:
+ * `app` for Koyo's app on a Mac, the one kind whose windows show chats and call `APPS`' methods;
+ * else Koyo on a phone (`mobile`), a service of Koyo's own (`koyo`), Koyo's command line (`cli`)
+ * or a test. Any other is read as a client that is no app, so a newer client's hello is read and
+ * told which side is behind.
  */
-export const ClientKind = z.enum(["app", "mobile", "koyo", "cli", "test"]);
+export const ClientKind = z.string().min(1);
 export type ClientKind = z.infer<typeof ClientKind>;
 const RunParams = z.object({ threadId: ThreadId, runId: RunId });
 /**

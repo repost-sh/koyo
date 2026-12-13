@@ -22,7 +22,7 @@ pub use piped::{Piped, piped};
 
 use crate::protocol::events::Event;
 use crate::protocol::methods::{Hello, HelloParams, HelloResult, Method};
-use crate::protocol::wire::{self, Inbound, MAX_LINE_BYTES, WireError};
+use crate::protocol::wire::{self, ErrorCode, Inbound, MAX_LINE_BYTES, WireError};
 
 /// Reaches a host's agent host, however it's reached: a connection nothing has been said on yet,
 /// which a client says its hello on, or a pipe is asked on (`piped`).
@@ -87,6 +87,24 @@ impl From<io::Error> for ClientError {
 impl From<serde_json::Error> for ClientError {
     fn from(error: serde_json::Error) -> Self {
         ClientError::Json(error)
+    }
+}
+
+/// What the host answered `hello`: one that can't read it answers `bad_request`, as a host before
+/// the client's protocol does a kind of client it doesn't know, and is the side behind.
+fn met(
+    hello: &HelloParams,
+    answered: Result<HelloResult, ClientError>,
+) -> Result<HelloResult, ClientError> {
+    match answered {
+        Err(ClientError::Host(WireError {
+            code: ErrorCode::BadRequest,
+            ..
+        })) => Err(ClientError::Mismatch(Behind {
+            side: Side::Host,
+            needs: hello.release.clone(),
+        })),
+        answered => answered,
     }
 }
 
@@ -162,7 +180,7 @@ impl Client {
             next_id: AtomicU64::new(1),
             waiting,
         };
-        let answered = client.request::<Hello>(hello)?;
+        let answered = met(hello, client.request::<Hello>(hello))?;
         Ok(Connected {
             mismatch: Behind::between(
                 (hello.protocol, &hello.release),

@@ -330,3 +330,35 @@ fn a_pipe_refused_or_of_another_protocol_is_no_pipe() {
     );
     host.join().unwrap();
 }
+
+/// A host of the protocol before kinds were open, `main`'s, reads a hello's kind from those it
+/// knows, and answers one it doesn't `bad_request`, as it does the phone's `mobile`: the client,
+/// on a connection or a pipe, is told the host is behind, and the release it needs.
+#[test]
+fn a_host_that_cant_read_the_hello_is_the_side_behind() {
+    let dir = scratch();
+    let unread = || -> Box<dyn FnOnce(support::Host) + Send> {
+        Box::new(|mut host| {
+            let hello = host.request();
+            let message = "Bad params for `hello`: Invalid option: expected one of \"app\"|\"cli\"|\"test\"";
+            let error = json!({ "code": "bad_request", "message": message });
+            host.send(&json!({ "id": hello["id"], "error": error }));
+        })
+    };
+    let host = stand_in_for(&dir, vec![unread(), unread()]);
+    let behind = |error: Option<ClientError>| {
+        matches!(error, Some(ClientError::Mismatch(Behind { side: Side::Host, needs })) if needs == RELEASE)
+    };
+    let met = Client::over(koyo_daemon::connect(&dir.socket()).unwrap(), &hello(ClientKind::Mobile));
+    assert!(behind(met.err()));
+    let wanted = PipeId {
+        pipe: "p-3".to_owned(),
+    };
+    let piped = client::piped::<PipeServe, _>(
+        koyo_daemon::connect(&dir.socket()).unwrap(),
+        &hello(ClientKind::Mobile),
+        &wanted,
+    );
+    assert!(behind(piped.err()));
+    host.join().unwrap();
+}
