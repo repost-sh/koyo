@@ -1,0 +1,58 @@
+#!/bin/sh
+# Runs the Buf that lints Koyo's wire schema, proto/, and checks it against the last commit,
+# pinned into .tools so a check never depends on whatever Buf the machine has:
+#
+#   script/buf lint
+#   script/buf breaking
+#
+# `breaking` compares the schema in the working tree with the one HEAD has, under the rules
+# proto/buf.yaml names: a field, a method or a message once released is never taken away,
+# renumbered or retyped, and a field number is never reused. A HEAD without the schema has
+# nothing to compare with. Anything else is handed to Buf as it is, run in proto/.
+set -eu
+cd "$(dirname "$0")/.."
+
+# One build of the pinned version for each system and processor Koyo builds on, named as Buf's
+# release names it, with the hash Buf publishes for it (sha256.txt of the release).
+BUF_VERSION=1.76.0
+buf_sha256() {
+  case $1 in
+    Darwin-arm64) echo e911a56bc976944429e4435e754a7bcd2431354e797be622eeed891611f2664c ;;
+    Darwin-x86_64) echo 53ebb24b13a1d9073c1b0880d4becf506409188d5a7292c1b093c5fc51e2c4a6 ;;
+    Linux-aarch64) echo fdb1d5ab6aedbc5b87974e6266ac45c34335fc68675682809871185d0df8ed49 ;;
+    Linux-x86_64) echo a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8 ;;
+    *) return 1 ;;
+  esac
+}
+BUF_TARGET="$(uname -s)-$(uname -m)"
+if ! buf_sha256 "$BUF_TARGET" >/dev/null; then
+  echo "script/buf: no Buf is pinned for $(uname -s) on $(uname -m)" >&2
+  exit 1
+fi
+BUF_DIR=".tools/buf-$BUF_VERSION"
+BUF="$PWD/$BUF_DIR/buf"
+
+if [ ! -x "$BUF" ]; then
+  echo "Installing buf $BUF_VERSION for $BUF_TARGET into $BUF_DIR" >&2
+  mkdir -p "$BUF_DIR"
+  curl -fsSL -o "$BUF_DIR/buf.download" \
+    "https://github.com/bufbuild/buf/releases/download/v$BUF_VERSION/buf-$BUF_TARGET"
+  echo "$(buf_sha256 "$BUF_TARGET")  $BUF_DIR/buf.download" | shasum -a 256 -c - >&2
+  chmod +x "$BUF_DIR/buf.download"
+  mv "$BUF_DIR/buf.download" "$BUF"
+fi
+
+# Buf's cache stays in the checkout, as Bun's does.
+export BUF_CACHE_DIR="${BUF_CACHE_DIR:-$PWD/.tools/buf-cache}"
+
+if [ "${1:-}" = breaking ]; then
+  shift
+  if ! git cat-file -e HEAD:proto/buf.yaml 2>/dev/null; then
+    echo "script/buf: HEAD has no schema to compare with" >&2
+    exit 0
+  fi
+  cd proto
+  exec "$BUF" breaking --against "$(git rev-parse --show-toplevel)/.git#ref=HEAD,subdir=proto" "$@"
+fi
+cd proto
+exec "$BUF" "$@"

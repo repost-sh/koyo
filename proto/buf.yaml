@@ -1,0 +1,11 @@
+# Koyo's wire: one schema for everything Koyo's machines and daemons say to each other, each
+# service a package versioned as koyo.<service>.v1. script/buf lints it and checks it against
+# the last commit; script/lint runs both.
+version: v2
+lint:
+  use:
+    - STANDARD
+    - COMMENTS
+breaking:
+  use:
+    - FILE

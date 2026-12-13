@@ -1,0 +1,320 @@
+syntax = "proto3";
+
+package koyo.term.v1;
+
+// Everything the daemon keeps about a terminal.
+message Terminal {
+  // Its identity, `term_` and a ULID, issued by the daemon and never reused.
+  string handle = 1;
+  // The checkout it belongs to, when it belongs to one.
+  WorktreeRef worktree = 2;
+  // Its name, unique within its worktree.
+  string name = 3;
+  // Its title, when its program set one.
+  optional string title = 4;
+  // Where its shell is, as it last reported, else where it started.
+  string cwd = 5;
+  // The folder whose place it runs in at every start: this machine, or a worktree's container.
+  string runs_in = 6;
+  // Its program and arguments; none means the login shell.
+  repeated string command = 7;
+  // Its program's environment, besides the host's.
+  map<string, string> env = 8;
+  // Whether its program runs as the pool's account in use.
+  Account account = 9;
+  // Its size.
+  Size size = 10;
+  // Its labels.
+  repeated string labels = 11;
+  // When it was made, in milliseconds since the epoch.
+  uint64 created_ms = 12;
+  // Who made it.
+  Actor created_by = 13;
+  // How many times its process has started.
+  uint32 incarnation = 14;
+  // Its process, while it runs.
+  optional uint32 pid = 15;
+  // How its process ended, once it did.
+  Exit exit = 16;
+  // What its program is up to.
+  Status status = 17;
+  // What the status came from.
+  string status_reason = 18;
+  // The last command's exit code, as its shell reported it.
+  optional int32 last_exit = 19;
+  // The progress its program reports, when it does.
+  Progress progress = 20;
+  // Who may write to it.
+  Control control = 21;
+  // How many clients show it.
+  uint32 attached_clients = 22;
+  // When its program last wrote, in milliseconds since the epoch.
+  uint64 last_output_ms = 23;
+  // The size pinned on it, while the session that pinned it lasts.
+  Pinned pinned = 24;
+  // The chat it runs, when it runs a provider's CLI as one.
+  CliChat chat = 25;
+  // Where its name came from.
+  NameFrom name_from = 26;
+}
+
+// A checkout.
+message WorktreeRef {
+  // Its folder, canonical.
+  string path = 1;
+  // Its repository's main checkout, canonical; equals `path` for the main one.
+  string repo_main = 2;
+  // Its branch, without `refs/heads/`, or none when detached.
+  optional string branch = 3;
+}
+
+// How a caller names a worktree.
+message Selector {
+  // How.
+  oneof kind {
+    // The caller's own checkout.
+    Current current = 1;
+    // The main checkout of the caller's project.
+    Main main = 2;
+    // The checkout at this folder.
+    string path = 3;
+    // The checkout of this branch.
+    string branch = 4;
+    // The checkout whose folder has this name.
+    string name = 5;
+  }
+}
+
+// The caller's own checkout.
+message Current {}
+
+// The main checkout of the caller's project.
+message Main {}
+
+// A grid's size in cells, and a cell's in pixels.
+message Size {
+  // Columns.
+  uint32 cols = 1;
+  // Rows.
+  uint32 rows = 2;
+  // A cell's width in pixels, 0 when not known.
+  uint32 cell_width_px = 3;
+  // A cell's height in pixels, 0 when not known.
+  uint32 cell_height_px = 4;
+}
+
+// A size pinned for every viewer, and who pinned it.
+message Pinned {
+  // Columns.
+  uint32 cols = 1;
+  // Rows.
+  uint32 rows = 2;
+  // Who pinned it.
+  Actor by = 3;
+}
+
+// Who did something.
+message Actor {
+  // A person, an agent or Koyo.
+  ActorKind kind = 1;
+  // `human`, `daemon`, or an agent's name and session.
+  string id = 2;
+  // What a person reads: "you", "Claude Code".
+  string label = 3;
+}
+
+// The kinds of actor.
+enum ActorKind {
+  // Not said.
+  ACTOR_KIND_UNSPECIFIED = 0;
+  // A person.
+  ACTOR_KIND_HUMAN = 1;
+  // An agent.
+  ACTOR_KIND_AGENT = 2;
+  // Koyo itself.
+  ACTOR_KIND_SYSTEM = 3;
+}
+
+// What a terminal's program is up to.
+enum Status {
+  // Starting: nothing is known yet.
+  STATUS_UNSPECIFIED = 0;
+  // Running a command.
+  STATUS_RUNNING = 1;
+  // At its prompt.
+  STATUS_IDLE = 2;
+  // Waiting for the person.
+  STATUS_NEEDS_INPUT = 3;
+  // Its process ended.
+  STATUS_EXITED = 4;
+}
+
+// A progress bar a program reports.
+message Progress {
+  // Which kind of bar.
+  ProgressState state = 1;
+  // How far, in percent, when the bar says.
+  optional uint32 percent = 2;
+}
+
+// The kinds of progress bar.
+enum ProgressState {
+  // Not said.
+  PROGRESS_STATE_UNSPECIFIED = 0;
+  // A share done.
+  PROGRESS_STATE_PERCENT = 1;
+  // Under way, how far not known.
+  PROGRESS_STATE_INDETERMINATE = 2;
+  // Failed.
+  PROGRESS_STATE_ERROR = 3;
+  // Paused.
+  PROGRESS_STATE_PAUSED = 4;
+}
+
+// Who may write to a terminal.
+message Control {
+  // Who holds it, when anyone does.
+  Controller holder = 1;
+  // Who watches.
+  repeated Actor observers = 2;
+}
+
+// Who holds control.
+message Controller {
+  // Who.
+  oneof kind {
+    // A person, until they give it back.
+    HumanControl human = 1;
+    // An agent, for as long as its lease.
+    AgentControl agent = 2;
+  }
+}
+
+// A person holding control.
+message HumanControl {
+  // The person.
+  Actor actor = 1;
+  // Since when, in milliseconds since the epoch.
+  uint64 since_ms = 2;
+}
+
+// An agent holding control.
+message AgentControl {
+  // The agent.
+  Actor actor = 1;
+  // Since when, in milliseconds since the epoch.
+  uint64 since_ms = 2;
+  // When its lease lapses, in milliseconds since the epoch.
+  uint64 lease_until_ms = 3;
+  // Why, as it said.
+  optional string reason = 4;
+}
+
+// How a process ended.
+message Exit {
+  // Its exit code, when it exited.
+  optional int32 code = 1;
+  // The signal that ended it, when one did.
+  optional int32 signal = 2;
+  // Whether the daemon restarted under it, so nothing is known of how it ended.
+  bool daemon_restart = 3;
+}
+
+// A chat in a provider's own CLI.
+message CliChat {
+  // The provider.
+  string provider = 1;
+  // The chat's id, as the app made it.
+  string id = 2;
+}
+
+// Whether a program runs as the pool's account in use.
+enum Account {
+  // Not said: in use.
+  ACCOUNT_UNSPECIFIED = 0;
+  // It does.
+  ACCOUNT_IN_USE = 1;
+  // It is given none of it.
+  ACCOUNT_WITHHELD = 2;
+}
+
+// Where a terminal's name came from.
+enum NameFrom {
+  // Not said: given.
+  NAME_FROM_UNSPECIFIED = 0;
+  // Given it.
+  NAME_FROM_GIVEN = 1;
+  // Made from what it runs.
+  NAME_FROM_MADE = 2;
+}
+
+// Why a call was refused: the detail its status carries.
+message Failure {
+  // The reason, as the terminal tools say it.
+  ErrorCode code = 1;
+  // Whether the same call may succeed later without a change by the caller.
+  bool retryable = 2;
+  // What the reason names, when a code alone doesn't tell the caller what to do.
+  oneof details {
+    // Who holds control.
+    Controller holder = 3;
+    // The terminal that has the name already.
+    string existing = 4;
+    // The terminals a default could have meant.
+    Handles terminals = 5;
+    // The worktrees a selector matched.
+    Paths worktrees = 6;
+  }
+}
+
+// Terminals by handle.
+message Handles {
+  // The handles.
+  repeated string handles = 1;
+}
+
+// Folders.
+message Paths {
+  // The folders.
+  repeated string paths = 1;
+}
+
+// The reasons a call is refused.
+enum ErrorCode {
+  // Not said.
+  ERROR_CODE_UNSPECIFIED = 0;
+  // The call needs a worktree and named none.
+  ERROR_CODE_WORKTREE_REQUIRED = 1;
+  // No worktree matches.
+  ERROR_CODE_WORKTREE_NOT_FOUND = 2;
+  // More than one worktree matches.
+  ERROR_CODE_AMBIGUOUS_WORKTREE = 3;
+  // No such terminal.
+  ERROR_CODE_TERMINAL_NOT_FOUND = 4;
+  // More than one terminal could be meant.
+  ERROR_CODE_AMBIGUOUS_TERMINAL = 5;
+  // Another terminal has the name.
+  ERROR_CODE_NAME_TAKEN = 6;
+  // A person holds control.
+  ERROR_CODE_PERSON_HAS_CONTROL = 7;
+  // Another agent holds control.
+  ERROR_CODE_CONTROL_TAKEN_BY = 8;
+  // The call needs control.
+  ERROR_CODE_CONTROL_REQUIRED = 9;
+  // The terminal's program ended.
+  ERROR_CODE_EXITED = 10;
+  // It took too long.
+  ERROR_CODE_TIMEOUT = 11;
+  // An argument is wrong.
+  ERROR_CODE_INVALID_ARGUMENT = 12;
+  // The caller may not.
+  ERROR_CODE_SCOPE_DENIED = 13;
+  // The call needs the person's confirmation.
+  ERROR_CODE_CONFIRMATION_REQUIRED = 14;
+  // The app isn't running.
+  ERROR_CODE_APP_NOT_RUNNING = 15;
+  // The daemon doesn't do this.
+  ERROR_CODE_UNSUPPORTED = 16;
+  // Something broke in the daemon.
+  ERROR_CODE_INTERNAL = 17;
+}
