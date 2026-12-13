@@ -33,6 +33,19 @@ pub struct KeptTorn {
     pub frame: KeptFrame,
 }
 
+/// A window torn off another that lists no project, holding loose pages alone, as it's kept: the
+/// pages it holds say so by its number (`KeptLoose::window`). It opens again as the app comes back,
+/// where it was, with a number of its own then, while it holds a page that does.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KeptPages {
+    /// What the loose pages it holds know it by in the file.
+    pub number: u64,
+    /// The window it was torn off, by its number in the file; left out for the main window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<u64>,
+    pub frame: KeptFrame,
+}
+
 /// What a window torn off holds whole besides the tabs it holds, as it's kept.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -193,7 +206,8 @@ impl Shared {
             .filter_map(|torn| {
                 let (_, frame) = (self.kept.frames.iter()).find(|(at, _)| *at == torn.number)?;
                 let by = Win::Torn(torn.number);
-                let project = &workspace.projects[workspace.project_index(&torn.project)?];
+                let key = torn.project.as_ref()?;
+                let project = &workspace.projects[workspace.project_index(key)?];
                 let holds = match torn.whole {
                     Whole::Tabs => KeptHolds::Tabs,
                     Whole::Project => KeptHolds::Project,
@@ -202,7 +216,7 @@ impl Shared {
                 Some(KeptTorn {
                     number: torn.number,
                     from: torn.from.torn(),
-                    project: torn.project.clone(),
+                    project: key.clone(),
                     holds,
                     checkout: project.branch(by).map(|unit| unit.id.clone()),
                     frame: frame.clone(),
@@ -257,6 +271,52 @@ impl Shared {
             }
             self.kept.frames.push((number, kept.frame.clone()));
             now.push((kept.number, by));
+            let shared = cx.entity();
+            cx.defer(move |cx| {
+                let placed = kept.frame.placed(cx);
+                open_torn(&shared, number, placed, None, cx);
+            });
+        }
+        now
+    }
+
+    /// The windows torn off that hold loose pages alone, as they're kept: each where it last was,
+    /// by its number, which the loose pages it holds know it by.
+    pub(super) fn kept_page_windows(&self) -> Vec<KeptPages> {
+        let pages = self
+            .workspace
+            .torn_windows()
+            .iter()
+            .filter(|torn| torn.project.is_none());
+        pages
+            .filter_map(|torn| {
+                let (_, frame) = (self.kept.frames.iter()).find(|(at, _)| *at == torn.number)?;
+                Some(KeptPages {
+                    number: torn.number,
+                    from: torn.from.torn(),
+                    frame: frame.clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// Opens again each window kept that held loose pages alone, `kept`, that holds a page coming
+    /// back as `holds` says: where it was, torn off the window it was, as that's open again before
+    /// it, or else off the main window. What each is now, by its number in the file.
+    pub(super) fn page_windows_back(
+        &mut self,
+        kept: Vec<KeptPages>,
+        holds: impl Fn(u64) -> bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<(u64, Win)> {
+        let mut now: Vec<(u64, Win)> = Vec::new();
+        for kept in kept.into_iter().filter(|kept| holds(kept.number)) {
+            let from = (kept.from)
+                .and_then(|was| now.iter().find(|(kept, _)| *kept == was))
+                .map_or(Win::Main, |(_, by)| *by);
+            let number = self.workspace.reopen_pages_window(from);
+            self.kept.frames.push((number, kept.frame.clone()));
+            now.push((kept.number, Win::Torn(number)));
             let shared = cx.entity();
             cx.defer(move |cx| {
                 let placed = kept.frame.placed(cx);

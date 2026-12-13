@@ -73,11 +73,16 @@ impl Shell {
             shared.project_elsewhere(self.win),
             window.is_window_active(),
         );
+        let apart = workspace.apart_shown(self.win);
         let content = match (
             workspace.tab_shown(self.win),
             workspace.project(self.win),
             workspace.branch(self.win),
         ) {
+            (Some(tab), ..) if apart => match shared.loose_elsewhere(self.win) {
+                Some(at) => open_elsewhere(at, (tab, Shell::restore_loose), (p, front), cx),
+                None => self.tab_content(tab, cx),
+            },
             (_, Some(project), _) if let Some(at) = elsewhere => {
                 project_elsewhere(at, project.name.clone(), (p, front), cx)
             }
@@ -85,7 +90,7 @@ impl Shell {
                 worktree_elsewhere(at, unit.name(), (p, front), cx)
             }
             (Some(tab), ..) => match shared.shown_elsewhere(self.win) {
-                Some(at) => open_elsewhere(at, tab, (p, front), cx),
+                Some(at) => open_elsewhere(at, (tab, Shell::restore_tab), (p, front), cx),
                 None => self.tab_content(tab, cx),
             },
             (None, None, _) if workspace.projects.is_empty() => {

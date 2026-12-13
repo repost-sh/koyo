@@ -1,5 +1,5 @@
-//! What's in hand in a window while it's dragged: a tab, a worktree or a project, its card
-//! following the pointer over every window (`shell/flight/card.rs`), and where it's let go.
+//! What's in hand in a window while it's dragged: a tab, a loose page, a worktree or a project, its
+//! card following the pointer over every window (`shell/flight/card.rs`), and where it's let go.
 
 use std::rc::Rc;
 
@@ -8,7 +8,7 @@ use gpui_kit::{
     Styled as _, Window, canvas, px, size,
 };
 
-use crate::model::Workspace;
+use crate::model::{Win, Workspace};
 use crate::shell::flight::Look;
 use crate::shell::flight::card::{self, CardOf, InHand, Turn};
 use crate::shell::flight::look::{CARD, CARD_CORNERS, HEAD};
@@ -17,7 +17,8 @@ use crate::shell::sidebar::ROUNDED;
 use crate::shell::splits::{Dragged, DraggedPane};
 use crate::shell::{RowInHand, Shell, pictures};
 
-/// What follows a tab, a worktree or a project in hand in a window, and hears it let go where
+/// What follows a tab, a loose page, a worktree or a project in hand in a window, and hears it let
+/// go where
 /// nothing in the window takes it, which tears off what the window holds. Off its list, its card
 /// follows the pointer over every window (`flight/card.rs`). Let go outside the sidebar and the
 /// top rail, inside the window or outside it, and not on a side of a pane, which splits it, it's
@@ -63,14 +64,15 @@ pub(in crate::shell) fn heard_let_go(shell: &Shell, cx: &Context<Shell>) -> impl
                 return;
             }
             let at = event.position;
-            let tab = cx.active_drag_value::<DraggedPane>().map(|held| held.what);
+            let tab = cx
+                .active_drag_value::<DraggedPane>()
+                .and_then(DraggedPane::torn_off);
             let row = cx
                 .active_drag_value::<RowInHand>()
                 .map(|held| held.row.clone());
             let _ = me.update(cx, |shell, cx| match (tab, row) {
-                (Some(Dragged::Tab(p, b, t)), _) if tabs.leaves_at(at) => {
-                    let tear = |workspace: &mut Workspace, by| workspace.tear_tab(by, (p, b, t));
-                    shell.tear_off(tear, at, window, cx);
+                (Some(tear), _) if tabs.leaves_at(at) => {
+                    shell.tear_off(|workspace, by| tear.tear_off(workspace, by), at, window, cx);
                 }
                 (_, Some(row)) if rows.leaves_at(at) => {
                     shell.tear_off(|workspace, by| row.tear_off(workspace, by), at, window, cx);
@@ -82,18 +84,51 @@ pub(in crate::shell) fn heard_let_go(shell: &Shell, cx: &Context<Shell>) -> impl
     canvas(|_, _, _| (), listen).absolute().size_0()
 }
 
+/// A tab in hand that letting go of where nothing in the window takes it tears off: a checkout's
+/// tab, as `(project, branch, tab)`, or a loose page, by its page's pane.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::shell) enum TabTear {
+    Tab((usize, usize, usize)),
+    Loose(u64),
+}
+
+impl TabTear {
+    /// Whether window `by` holds it, to tear it off.
+    fn may_tear(self, workspace: &Workspace, by: Win) -> bool {
+        match self {
+            TabTear::Tab(at) => workspace.may_tear_tab(by, at),
+            TabTear::Loose(key) => workspace.may_tear_loose(by, key),
+        }
+    }
+
+    /// Tears it off window `by` into a window of its own: the window's number.
+    pub(in crate::shell) fn tear_off(self, workspace: &mut Workspace, by: Win) -> Option<u64> {
+        match self {
+            TabTear::Tab(at) => workspace.tear_tab(by, at),
+            TabTear::Loose(key) => workspace.tear_loose(by, key),
+        }
+    }
+}
+
+impl DraggedPane {
+    /// What letting go of this where nothing in the window takes it tears off: a checkout's tab
+    /// or a loose page; none for a pane of a split.
+    pub(in crate::shell) fn torn_off(&self) -> Option<TabTear> {
+        match self.what {
+            Dragged::Tab(project, branch, tab) => Some(TabTear::Tab((project, branch, tab))),
+            Dragged::Loose => Some(TabTear::Loose(self.faces.first()?.id)),
+            Dragged::Pane(_) => None,
+        }
+    }
+}
+
 /// Whether this window, `shell`'s, holds what's in hand, a tab or a row, to tear it off: a tab of a
-/// checkout's or a project or a worktree it holds ([`Workspace::may_tear`]).
+/// checkout's, a loose page, or a project or a worktree it holds ([`Workspace::may_tear`]).
 fn tears_off(shell: &Shell, cx: &App) -> (bool, bool) {
     let (workspace, by) = (&shell.shared.read(cx).workspace, shell.win);
-    let tab = cx
-        .active_drag_value::<DraggedPane>()
-        .is_some_and(|held| match held.what {
-            Dragged::Tab(project, branch, tab) => {
-                workspace.may_tear_tab(by, (project, branch, tab))
-            }
-            Dragged::Pane(_) | Dragged::Loose => false,
-        });
+    let tab = (cx.active_drag_value::<DraggedPane>())
+        .and_then(DraggedPane::torn_off)
+        .is_some_and(|tear| tear.may_tear(workspace, by));
     let row = cx.active_drag_value::<RowInHand>();
     (
         tab,
@@ -101,9 +136,9 @@ fn tears_off(shell: &Shell, cx: &App) -> (bool, bool) {
     )
 }
 
-/// What's in hand with the pointer at `at`, for its card: a tab of a checkout's, a project or a
-/// worktree, where it shows from the pointer and what its card is to do; none for anything
-/// else, or while no card is up nor would come up (`TabHand::tearing`).
+/// What's in hand with the pointer at `at`, for its card: a tab of a checkout's, a loose page, a
+/// project or a worktree, where it shows from the pointer and what its card is to do; none for
+/// anything else, or while no card is up nor would come up (`TabHand::tearing`).
 fn in_hand(
     (tabs, rows): &(Rc<TabHand>, Rc<TabHand>),
     at: Point<Pixels>,
@@ -111,9 +146,7 @@ fn in_hand(
 ) -> Option<InHand> {
     let up = card::is_up(cx);
     if let Some(held) = cx.active_drag_value::<DraggedPane>() {
-        if !matches!(held.what, Dragged::Tab(..)) {
-            return None;
-        }
+        held.torn_off()?;
         let card = || {
             let picture = (held.faces.first()).and_then(|face| pictures::of(face.id, cx));
             CardOf {

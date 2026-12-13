@@ -188,8 +188,12 @@ fn the_spaces_loose_pages_come_before_the_checkouts_tabs_a_hairline_between(
     let news = open_page(window, &shell, Some("https://news.example/"), cx);
     let maps = open_page(window, &shell, Some("https://maps.example/"), cx);
     shell.update(cx, |shell, cx| {
-        (shell.shared).update(cx, |shared, cx| shared.loosen_tab_of(news, usize::MAX, cx));
-        (shell.shared).update(cx, |shared, cx| shared.loosen_tab_of(maps, usize::MAX, cx));
+        (shell.shared).update(cx, |shared, cx| {
+            shared.loosen_tab_of(Win::Main, news, usize::MAX, cx);
+        });
+        (shell.shared).update(cx, |shared, cx| {
+            shared.loosen_tab_of(Win::Main, maps, usize::MAX, cx);
+        });
     });
     let first = drawn(window, "rail-unpinned-0", cx).expect("the first loose page's tab");
     let second = drawn(window, "rail-unpinned-1", cx).expect("the second's");
@@ -215,7 +219,15 @@ fn the_spaces_loose_pages_come_before_the_checkouts_tabs_a_hairline_between(
     click(window, "rail-unpinned-close-0", cx);
     assert!(drawn(window, "rail-separator", cx).is_some(), "one left");
     click(window, "rail-unpinned-close-0", cx);
-    assert!(cx.read(|cx| shell.read(cx).shared.read(cx).workspace.loose().is_empty()));
+    assert!(cx.read(|cx| {
+        shell
+            .read(cx)
+            .shared
+            .read(cx)
+            .workspace
+            .loose(Win::Main)
+            .is_empty()
+    }));
     assert!(
         drawn(window, "rail-new-page", cx).is_some(),
         "none left, the + stays"

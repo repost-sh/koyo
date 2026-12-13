@@ -51,7 +51,9 @@ pub(super) fn with_pages(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandl
     let (window, shell) = shell_on_chat(name, cx);
     let page = open_page(window, &shell, Some("https://news.example/"), cx);
     shell.update(cx, |shell, cx| {
-        (shell.shared).update(cx, |shared, cx| shared.loosen_tab_of(page, usize::MAX, cx));
+        (shell.shared).update(cx, |shared, cx| {
+            shared.loosen_tab_of(Win::Main, page, usize::MAX, cx);
+        });
     });
     pin(window, &shell, &["https://maps.example/"], cx);
     (window, shell)
@@ -184,7 +186,7 @@ fn new_tab_is_a_row_as_the_unpinned_pages_are_lit_only_under_the_pointer(cx: &mu
     hover(window, point(px(1000.), px(500.)), cx);
     assert_ne!(fill(cx), Some(look.row_hover.into()), "nothing once the pointer is off it");
 
-    let key = cx.read(|cx| shell.read(cx).shared.read(cx).workspace.loose()[0].key());
+    let key = cx.read(|cx| shell.read(cx).shared.read(cx).workspace.loose(Win::Main)[0].key());
     cx.update_window(window, |_, window, cx| {
         shell.update(cx, |shell, cx| {
             shell.close_apart(key, Shared::close_loose, window, cx);

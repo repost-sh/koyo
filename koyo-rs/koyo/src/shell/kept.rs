@@ -47,7 +47,7 @@ pub(super) mod torn;
 
 pub use loose::KeptSpace;
 pub use shape::{KeptPane, KeptTree};
-pub use torn::{KeptFrame, KeptHeld, KeptTorn};
+pub use torn::{KeptFrame, KeptHeld, KeptPages, KeptTorn};
 
 /// What the file is called, in the app's data folder.
 const FILE: &str = "window.json";
@@ -107,6 +107,10 @@ pub struct Kept {
     /// The windows torn off the main window (`torn.rs`); left out with none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub torn: Vec<KeptTorn>,
+    /// The windows torn off that list no project, holding loose pages alone (`torn.rs`); left out
+    /// with none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub page_windows: Vec<KeptPages>,
 }
 
 #[derive(Default)]
@@ -372,6 +376,7 @@ impl Shared {
             projects,
             spaces: self.kept_spaces(cx),
             torn: self.kept_torn(),
+            page_windows: self.kept_page_windows(),
         }
     }
 

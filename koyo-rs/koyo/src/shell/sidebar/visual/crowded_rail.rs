@@ -54,7 +54,7 @@ fn drawn_tabs(drawn: &Drawn) -> Result<Vec<Bounds<Pixels>>> {
         let tabs = workspace
             .branch(Win::Main)
             .map_or(0, |unit| unit.tabs().len());
-        (workspace.loose().len(), tabs)
+        (workspace.loose(Win::Main).len(), tabs)
     });
     let loose = (0..loose).map(|at| format!("rail-unpinned-{at}"));
     let tabs = (0..tabs).map(|at| format!("rail-tab-{at}"));

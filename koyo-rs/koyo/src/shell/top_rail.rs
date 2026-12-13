@@ -17,8 +17,8 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Axis, Context, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, div,
-    px,
+    MouseButton, ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
 use koyo_agent::activity::Attention;
 
@@ -86,7 +86,8 @@ fn strip(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Stateful<Div> {
         .gap_1()
         .overflow_x_scroll();
     let tabs = tabs(shell, p, cx);
-    let strip = if shell.win == Win::Main {
+    let pages_listed = !shell.shared.read(cx).workspace.loose(shell.win).is_empty();
+    let strip = if shell.win == Win::Main || pages_listed {
         pages(strip, shell, p, cx)
     } else {
         strip
@@ -101,14 +102,17 @@ fn strip(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Stateful<Div> {
 }
 
 /// What the top rail shows after the pinned pages and before the selected checkout's tabs: the
-/// space's loose pages, or the spot that takes the first while a page's tab is in hand, and the
-/// Settings tab, while it's open, as tabs; their +, always there, which opens the launcher for a
-/// loose page only (`docs/layout.md`); and, while a checkout is selected, a hairline between them
-/// and its tabs, each put in `strip`. The loose pages move with the sidebar's space on a switch
-/// while each space lists its own; shared by every space, they stay put, as the pinned pages do.
+/// loose pages the window lists, or the spot that takes the first while a page's tab is in hand,
+/// and, in the main window, the Settings tab, while it's open, as tabs; their +, always there,
+/// which opens the launcher for a loose page only (`docs/layout.md`); and, while a checkout is
+/// selected, a hairline between them and its tabs, each put in `strip`. The loose pages move with
+/// the sidebar's space on a switch while each space lists its own; shared by every space, they stay
+/// put, as the pinned pages do.
 fn pages(strip: Stateful<Div>, shell: &Shell, p: Palette, cx: &Context<Shell>) -> Stateful<Div> {
     let loose = unpinned::tabs(shell, p, cx);
-    let settings = unpinned::settings_tab(shell, p, cx);
+    let settings = (shell.win == Win::Main)
+        .then(|| unpinned::settings_tab(shell, p, cx))
+        .flatten();
     let new_page = (new_page_button("rail-new-page", cx).small())
         .debug_selector(|| "rail-new-page".to_owned());
     let hairline = shell.shared.read(cx).workspace.branch(shell.win).map(|_| {
@@ -312,21 +316,37 @@ fn away(
     cx: &Context<Shell>,
 ) -> (u64, AnyElement) {
     let first = tab.first().id;
-    let faces = Face::all(tab, None);
+    let back = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
+        this.restore_tab(at, window, cx);
+    };
+    let restore = restores.then_some((("rail-tab-restore", first), back));
+    let row = Shell::tab_press(rail_tab(("rail-tab", at.2), active, p), at, cx);
+    (
+        first,
+        away_tab(row, &Face::all(tab, None), restore, cx).into_any_element(),
+    )
+}
+
+/// `tab`, on the top rail, of what another window holds: its `faces` dimmed and, with `restore`,
+/// the button known by its id at its end that brings it back as it says.
+pub(super) fn away_tab(
+    tab: Stateful<Div>,
+    faces: &[Face],
+    restore: Option<(
+        impl Into<ElementId>,
+        impl Fn(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+    )>,
+    cx: &Context<Shell>,
+) -> Stateful<Div> {
     let titles: Vec<&str> = faces.iter().map(|face| face.title.as_ref()).collect();
     let icon = faces.first().map(|face| face.icon(13.));
-    let restore = restores.then(|| {
-        icon_button(
-            ("rail-tab-restore", first),
-            IconName::Undo2,
-            "Restore to This Window",
-            cx,
-        )
-        .xsmall()
-        .on_click(cx.listener(move |this, _, window, cx| {
-            cx.stop_propagation();
-            this.restore_tab(at, window, cx);
-        }))
+    let restore = restore.map(|(id, back)| {
+        icon_button(id, IconName::Undo2, "Restore to This Window", cx)
+            .xsmall()
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                back(this, window, cx);
+            }))
     });
     let dimmed = div()
         .min_w_0()
@@ -336,14 +356,11 @@ fn away(
         .opacity(AWAY)
         .children(icon)
         .child(cut_to_fit(titles.join("  ·  ")));
-    let tab = Shell::tab_press(rail_tab(("rail-tab", at.2), active, p), at, cx);
-    let tab = tab
-        .max_w(px(TAB_MOST))
+    tab.max_w(px(TAB_MOST))
         .pl_2()
         .pr_1()
         .child(dimmed)
-        .children(restore);
-    (first, tab.into_any_element())
+        .children(restore)
 }
 
 /// How much a tab another window holds shows of itself.

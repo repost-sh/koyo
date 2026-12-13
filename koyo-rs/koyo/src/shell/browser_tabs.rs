@@ -69,7 +69,7 @@ impl Shell {
             let workspace = &mut shared.workspace;
             if loose {
                 let place = (workspace.loose_shown(by)).map_or(usize::MAX, |shown| shown + 1);
-                workspace.add_loose(Loose { tab, project }, place, true);
+                workspace.add_loose(by, Loose { tab, project }, place, true);
             } else if beside {
                 workspace.open_beside_shown(by, tab);
             } else {
@@ -195,13 +195,12 @@ impl Shell {
         }
     }
 
-    /// A link from `view`'s page, or from its `DevTools`, opens in a tab right after the tab
-    /// it's in, without leaving it, of its opener's profile, so it's signed in as its opener
-    /// is, and an agent's if its opener is: on its checkout, after its tab; from a pinned or a
-    /// loose page, as a loose page of the space shown, right after a loose opener or after them
-    /// all. With `adopted`, the page is one the host made already under that number, one a page
-    /// or an extension opened (`BrowserView::adopted`). The page opened, when its opener's tab was
-    /// found.
+    /// A link from `view`'s page, or from its `DevTools`, opens in a tab right after the tab it's
+    /// in, without leaving it, of its opener's profile, so it's signed in as its opener is, and an
+    /// agent's if its opener is: on its checkout, after its tab; from a pinned or a loose page, as
+    /// a loose page of the window holding its opener, right after a loose opener or after them all.
+    /// With `adopted`, the page is one the host made already under that number, one a page or an
+    /// extension opened (`BrowserView::adopted`). The page opened, when its opener's tab was found.
     pub(super) fn open_beside(
         &mut self,
         view: &Entity<BrowserView>,
@@ -218,8 +217,8 @@ impl Shell {
 
     /// A page at `url` in a tab right after the one `located` finds, without leaving it, of
     /// the profile its project's pages have when `by` opens them: on its checkout, after its
-    /// tab; from a pinned or a loose page, as a loose page of the space shown, right after a
-    /// loose opener or after them all. The page opened.
+    /// tab; from a pinned or a loose page, as a loose page of the window holding its opener,
+    /// right after a loose opener or after them all. The page opened.
     pub(super) fn open_after(
         &mut self,
         located: Located,
@@ -238,10 +237,11 @@ impl Shell {
                 Spot::Checkout(project_at, branch, at) => {
                     workspace.insert_tab_after((project_at, branch, at), tab);
                 }
-                Spot::Pinned | Spot::Loose(_) => {
-                    let loose = workspace.loose_at(located.tab);
+                Spot::Pinned | Spot::Loose(..) => {
+                    let held = workspace.holder_of(located.spot);
+                    let loose = workspace.loose_at(held, located.tab);
                     let place = loose.map_or(usize::MAX, |beside| beside + 1);
-                    workspace.add_loose(Loose { tab, project }, place, false);
+                    workspace.add_loose(held, Loose { tab, project }, place, false);
                 }
             }
             cx.notify();
@@ -317,7 +317,7 @@ impl Shared {
                     project: Some(project.key.clone()),
                 })
             }
-            Spot::Pinned | Spot::Loose(_) => {
+            Spot::Pinned | Spot::Loose(..) => {
                 let (_, project) = self.workspace.find_apart(|pane| pane.id == located.pane)?;
                 Some(Place {
                     worktree: None,

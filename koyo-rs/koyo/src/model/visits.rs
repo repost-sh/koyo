@@ -16,8 +16,9 @@ pub enum Spot {
     Checkout(usize, usize, usize),
     /// Among the pinned pages.
     Pinned,
-    /// Among the loose pages of the space known by this id.
-    Loose(u64),
+    /// Among the loose pages of the space known by the first id, as the page known by the second,
+    /// its page's pane.
+    Loose(u64, u64),
 }
 
 /// A pane found wherever its tab is (`Workspace::locate`).
@@ -65,7 +66,7 @@ impl Workspace {
         let mut listed: Vec<Visited<'_>> = (self.everywhere())
             .filter(|visited| self.lists(by, visited.spot))
             .filter(|visited| match visited.spot {
-                Spot::Checkout(..) | Spot::Loose(_) => true,
+                Spot::Checkout(..) | Spot::Loose(..) => true,
                 Spot::Pinned => visited.tab.shown_at() > 0,
             })
             .collect();
@@ -91,10 +92,10 @@ impl Workspace {
         let loose_shown = self.loose_shown(by).is_some();
         match spot {
             Spot::Checkout(project, branch, _) if beside(project, branch) => 0,
-            Spot::Loose(space) if self.lists_loose_of(space) && loose_shown => 0,
+            Spot::Loose(space, _) if self.lists_loose_of(space) && loose_shown => 0,
             Spot::Checkout(project, ..) if self.active_project(by) == Some(project) => 1,
-            Spot::Loose(space) if self.lists_loose_of(space) => 1,
-            Spot::Checkout(..) | Spot::Loose(_) | Spot::Pinned => 2,
+            Spot::Loose(space, _) if self.lists_loose_of(space) => 1,
+            Spot::Checkout(..) | Spot::Loose(..) | Spot::Pinned => 2,
         }
     }
 
@@ -125,7 +126,7 @@ impl Workspace {
             Some(Spot::Checkout(project, branch, _)) => {
                 (self.unit_mut(project, branch)).is_some_and(|unit| unit.close_pane(id))
             }
-            Some(Spot::Pinned | Spot::Loose(_)) => {
+            Some(Spot::Pinned | Spot::Loose(..)) => {
                 (self.tab_holding_mut(id)).is_some_and(|tab| tab.take(id).is_some())
             }
             None => false,
@@ -134,7 +135,7 @@ impl Workspace {
 
     /// Window `by` shows the tab known by `key`, its first pane's, where `spot` says it is: a
     /// checkout's tab in its checkout, a pinned page over whatever the space shows, a loose page
-    /// among those of the space shown. Whether there was such a tab to show.
+    /// among those `by` lists. Whether there was such a tab to show.
     pub fn show_tab(&mut self, by: Win, spot: Spot, key: u64) -> bool {
         match spot {
             Spot::Checkout(project, branch, at) => {
@@ -145,7 +146,7 @@ impl Workspace {
                 there
             }
             Spot::Pinned => (self.pinned_at(key)).is_some_and(|at| self.show_pinned(at)),
-            Spot::Loose(_) => (self.loose_at(key)).is_some_and(|at| self.show_loose(at)),
+            Spot::Loose(..) => (self.loose_at(by, key)).is_some_and(|at| self.show_loose(by, at)),
         }
     }
 
@@ -163,7 +164,7 @@ impl Workspace {
         });
         let loose = self.loose_filed().map(|(space, page)| Visited {
             tab: &page.tab,
-            spot: Spot::Loose(space),
+            spot: Spot::Loose(space, page.key()),
         });
         let open = (self.projects.iter().enumerate()).flat_map(|(project, held)| {
             (held.branches.iter().enumerate()).flat_map(move |(branch, unit)| {

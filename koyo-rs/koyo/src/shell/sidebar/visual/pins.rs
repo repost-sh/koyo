@@ -158,7 +158,7 @@ pub(super) fn remove_pins(shared: &mut Shared, cx: &mut Context<Shared>) {
 fn loose(drawn: &Drawn) -> (Vec<String>, Option<usize>) {
     drawn.cx.read(|cx| {
         let workspace = &drawn.shell.read(cx).shared.read(cx).workspace;
-        let titles = (workspace.loose().into_iter())
+        let titles = (workspace.loose(Win::Main).into_iter())
             .map(|page| page.tab.first().title.to_string())
             .collect();
         (titles, workspace.loose_shown(Win::Main))

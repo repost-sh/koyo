@@ -257,7 +257,7 @@ pub(crate) fn pane(workspace: &Workspace, id: u64) -> Result<TabAt, ControlError
     };
     Err(match workspace.spot_of(id) {
         Some(Spot::Pinned) => persons("pinned"),
-        Some(Spot::Loose(_)) => persons("loose"),
+        Some(Spot::Loose(..)) => persons("loose"),
         Some(Spot::Checkout(..)) | None => {
             ControlError::not_found(format!("No pane {id} is open; tab_list lists the panes."))
         }

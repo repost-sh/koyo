@@ -148,7 +148,8 @@ fn a_closed_loose_page_goes_back_to_its_space_and_a_take_of_worktree_tabs_leaves
     assert_eq!(back, Spot::Checkout(0, 0, 0));
     assert!(workspace.take_closed(checkout).is_none());
     let (closed, back) = tab_back(workspace.take_closed(|_| true));
-    assert_eq!((closed.from, back), (loose, Spot::Loose(7)));
+    let key = tab.first().id;
+    assert_eq!((closed.from, back), (loose, Spot::Loose(7, key)));
 }
 
 #[gpui_kit::test]

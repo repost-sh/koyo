@@ -9,7 +9,7 @@
 
 use gpui_kit::{App, Context};
 
-use crate::model::{Spot, Win};
+use crate::model::{Loose, Spot, Win};
 use crate::settings;
 use crate::shell::{Shared, Shell};
 
@@ -46,7 +46,7 @@ impl Shell {
             let workspace = &mut shared.workspace;
             let moved = match to {
                 Row::Pinned(at) => workspace.show_pinned(at),
-                Row::Loose(at) => workspace.show_loose(at),
+                Row::Loose(at) => workspace.show_loose(by, at),
                 Row::Tab(project, branch, tab) => {
                     workspace.select_tab(by, project, branch, tab);
                     true
@@ -65,15 +65,23 @@ impl Shell {
 }
 
 impl Shared {
-    /// The tabs window `by` lists, first to last: the pinned and the loose pages, which only the
-    /// main window lists, then the checkouts' tabs it lists.
+    /// The tabs window `by` lists, first to last: the pinned pages, which only the main window
+    /// lists, the loose pages it lists, then the checkouts' tabs it lists.
     fn tab_rows(&self, by: Win, cx: &App) -> Vec<Row> {
         let workspace = &self.workspace;
         let mut rows: Vec<Row> = Vec::new();
         if by == Win::Main {
             rows.extend((0..workspace.pinned().len()).map(Row::Pinned));
-            rows.extend((0..workspace.loose().len()).map(Row::Loose));
         }
+        let lists = |page: &Loose| {
+            (workspace.spot_of(page.key())).is_some_and(|spot| workspace.lists(by, spot))
+        };
+        let loose = workspace.loose(by).into_iter().enumerate();
+        rows.extend(
+            loose
+                .filter(|(_, page)| lists(page))
+                .map(|(at, _)| Row::Loose(at)),
+        );
         let tabs = if settings::get(cx).tabs_in_sidebar() {
             self.space_tabs(by, cx)
         } else {

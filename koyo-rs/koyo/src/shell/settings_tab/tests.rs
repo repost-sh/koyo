@@ -248,7 +248,7 @@ fn a_page_opened_while_settings_covers_a_loose_page_opens_as_a_loose_page(cx: &m
         let by = shell.win;
         shell.shared.update(cx, |shared, cx| {
             let at = shared.workspace.shown_tab(by).expect("the page's tab");
-            assert!(shared.workspace.loosen_tab(at, usize::MAX));
+            assert!(shared.workspace.loosen_tab(Win::Main, at, usize::MAX));
             cx.notify();
         });
     });
@@ -260,7 +260,7 @@ fn a_page_opened_while_settings_covers_a_loose_page_opens_as_a_loose_page(cx: &m
         let workspace = &shell.read(cx).shared.read(cx).workspace;
         let tabs = workspace.branch(Win::Main).map(|unit| unit.tabs().len());
         (
-            workspace.loose().len(),
+            workspace.loose(Win::Main).len(),
             workspace.loose_shown(Win::Main),
             tabs,
         )

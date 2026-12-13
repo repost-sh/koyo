@@ -1,9 +1,10 @@
 //! Which window holds what. The main window lists everything; a tab, a whole worktree or a whole
 //! project the person tore off a window is held by a window of its own, which lists only that
-//! project, or that worktree of it, and the window it came from goes on listing what it holds,
-//! dimmed, as every window it came from in turn does: the main window, every one
-//! (`windows/tearing.rs`). Each window chooses for itself what it shows: the worktree selected in
-//! each project, and the tab shown on each worktree ([`PerWindow`]).
+//! project, or that worktree of it, and a loose page by one that lists no project, only the loose
+//! pages it holds; the window it came from goes on listing what it holds, dimmed, as every window
+//! it came from in turn does: the main window, every one (`windows/tearing.rs`). Each window
+//! chooses for itself what it shows: the worktree selected in each project, and the tab shown on
+//! each worktree ([`PerWindow`]).
 
 use super::{BranchUnit, Spot, Workspace};
 use crate::place::{Key, WorktreeId};
@@ -35,12 +36,13 @@ impl Win {
     }
 }
 
-/// A window torn off another: its number, the project it lists, by its key, what of it it holds
-/// whole, and the window it was torn off, which what it holds goes back to.
+/// A window torn off another: its number, the project it lists, by its key, none for a window a
+/// loose page was torn off into, what of it it holds whole, and the window it was torn off, which
+/// what it holds goes back to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Torn {
     pub number: u64,
-    pub project: Key,
+    pub project: Option<Key>,
     pub whole: Whole,
     pub from: Win,
 }
@@ -119,13 +121,14 @@ impl Workspace {
         self.torn.iter().find(|torn| torn.number == number)
     }
 
-    /// The window holding the tab at `spot`: a pinned or a loose page is the main window's.
+    /// The window holding the tab at `spot`: a pinned page is the main window's.
     pub fn holder_of(&self, spot: Spot) -> Win {
         match spot {
             Spot::Checkout(project, branch, at) => (self.projects.get(project))
                 .and_then(|project| project.branches.get(branch)?.held(at))
                 .unwrap_or_default(),
-            Spot::Pinned | Spot::Loose(_) => Win::Main,
+            Spot::Loose(_, key) => self.loose_holder(key).unwrap_or_default(),
+            Spot::Pinned => Win::Main,
         }
     }
 
@@ -156,8 +159,8 @@ impl Workspace {
         }
     }
 
-    /// Whether window `by` holds the tab pane `pane` is in: the main window holds a pinned or a
-    /// loose page's, and a pane no tab has, and every pane while no window is torn off.
+    /// Whether window `by` holds the tab pane `pane` is in: the main window holds a pinned page's,
+    /// and a pane no tab has, and every pane while no window is torn off.
     pub fn holds_pane(&self, by: Win, pane: u64) -> bool {
         if self.torn.is_empty() {
             return by == Win::Main;
@@ -184,7 +187,7 @@ impl Workspace {
         let Some(key) = self.projects.get(project).map(|held| &held.key) else {
             return Win::Main;
         };
-        self.holding(|torn| torn.whole == Whole::Project && torn.project == *key)
+        self.holding(|torn| torn.whole == Whole::Project && torn.project.as_ref() == Some(key))
     }
 
     /// The window holding the worktree at `(project, branch)` whole: one it was torn off into, or
@@ -232,25 +235,28 @@ impl Workspace {
     }
 
     /// Whether the window torn off with `number` holds anything: its project or a worktree that's
-    /// still there, or a tab.
+    /// still there, a tab, or a loose page.
     pub fn holds_any(&self, number: u64) -> bool {
         let Some(torn) = self.torn_window(number) else {
             return false;
         };
         let whole = match &torn.whole {
             Whole::Tabs => false,
-            Whole::Project => self.project_index(&torn.project).is_some(),
+            Whole::Project => {
+                (torn.project.as_ref()).is_some_and(|key| self.project_index(key).is_some())
+            }
             Whole::Checkout(id) => self.unit_of(id).is_some(),
         };
         whole || self.tabs_held(Win::Torn(number)) > 0
     }
 
-    /// How many tabs window `by` holds.
+    /// How many tabs window `by` holds: checkouts' tabs and loose pages.
     fn tabs_held(&self, by: Win) -> usize {
         let units = self.projects.iter().flat_map(|project| &project.branches);
-        units
+        let tabs: usize = units
             .map(|unit| unit.holders().iter().filter(|held| **held == by).count())
-            .sum()
+            .sum();
+        tabs + self.loose_held(by)
     }
 }
 

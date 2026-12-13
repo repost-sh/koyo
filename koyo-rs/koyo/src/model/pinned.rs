@@ -143,13 +143,13 @@ impl Workspace {
     /// Leaves the Settings tab, or the pinned or the loose page shown, for the selected
     /// checkout's tab.
     pub fn leave_apart(&mut self) {
-        self.apart.leave();
+        self.apart.leave(Win::Main);
     }
 
     /// Whether a pinned or a loose page is the tab `by` shows, in place of the selected
-    /// checkout's: only the main window shows them.
+    /// checkout's: only the main window shows the pinned pages.
     pub fn apart_shown(&self, by: Win) -> bool {
-        by == Win::Main && self.apart.shown_tab().is_some()
+        self.apart_tab(by).is_some()
     }
 
     /// Whether the tab `by` shows is the selected checkout's own: not the Settings tab, a pinned
@@ -160,8 +160,7 @@ impl Workspace {
 
     /// The pinned or the loose page that's the tab `by` shows, by its page's pane.
     pub fn apart_shown_key(&self, by: Win) -> Option<u64> {
-        let shown = self.apart.shown_tab().filter(|_| by == Win::Main);
-        Some(shown?.first().id)
+        Some(self.apart_tab(by)?.first().id)
     }
 
     /// Where the tab `by` shows is, as `(project, branch, tab)`, when it's a checkout's: none
@@ -175,7 +174,7 @@ impl Workspace {
     /// tab, a pinned or a loose page.
     /// A space shown again selects its project without this, so what it showed stays shown.
     pub fn show_project(&mut self, index: usize) {
-        self.apart.leave();
+        self.apart.leave(Win::Main);
         self.select_project(Some(index));
     }
 

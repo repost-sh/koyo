@@ -139,7 +139,7 @@ impl Workspace {
                 let tabs = self.projects[project].branches[branch].tabs().len();
                 Spot::Checkout(project, branch, closed.at.min(tabs))
             }),
-            ClosedFrom::Loose { space, .. } => Some(Spot::Loose(*space)),
+            ClosedFrom::Loose { space, .. } => Some(Spot::Loose(*space, closed.tab.first().id)),
             ClosedFrom::Pinned => (self.pinned_of(closed.tab.first().id))
                 .filter(|pinned| pinned.tab.first().view().is_none())
                 .map(|_| Spot::Pinned),

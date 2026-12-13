@@ -212,7 +212,7 @@ fn option_up_and_down_step_the_tabs_in_the_order_the_rail_lists_them(cx: &mut Te
     shell.update(cx, |shell, cx| {
         let by = shell.win;
         shell.shared.update(cx, |shared, cx| {
-            shared.loosen_tab_of(page, usize::MAX, cx);
+            shared.loosen_tab_of(Win::Main, page, usize::MAX, cx);
             shared.workspace.push_tab(by, chat("one"));
             shared.workspace.push_tab(by, chat("two"));
             shared.workspace.select_tab(by, 0, 0, 0);
@@ -280,7 +280,7 @@ fn the_rails_pieces_of_the_space_move_with_it(cx: &mut TestAppContext) {
     shell.update(cx, |shell, cx| {
         let by = shell.win;
         shell.shared.update(cx, |shared, cx| {
-            shared.loosen_tab_of(page, usize::MAX, cx);
+            shared.loosen_tab_of(Win::Main, page, usize::MAX, cx);
             shared.workspace.select_tab(by, 0, 0, 0);
             cx.notify();
         });

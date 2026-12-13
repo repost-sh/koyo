@@ -181,7 +181,8 @@ impl PagesBefore {
 
 /// The window `before` kept, as it's kept now: each project of this machine's it named, in the
 /// order it named them, with every worktree `naming` lists of it, the tabs on those it kept and
-/// the windows torn off holding any; and the windows torn off of this machine's projects.
+/// the windows torn off holding any; and the windows torn off of this machine's projects. The
+/// builds before tore no loose page off, so no window holds loose pages alone.
 fn kept_of(mut before: WindowBefore, naming: &Naming<'_>) -> Kept {
     before.projects.retain(|kept| kept.host.is_none());
     before.checkouts.retain(|kept| kept.host.is_none());
@@ -222,6 +223,7 @@ fn kept_of(mut before: WindowBefore, naming: &Naming<'_>) -> Kept {
         projects,
         spaces: spaces.filter_map(|space| KeptSpace::deserialize(&space).ok()).collect(),
         torn: torn.collect(),
+        page_windows: Vec::new(),
     }
 }
 

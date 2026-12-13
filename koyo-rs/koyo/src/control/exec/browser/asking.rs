@@ -198,7 +198,7 @@ fn page_profile<'a>(shell: &Shell, pane: u64, cx: &'a App) -> Option<&'a str> {
     let by = workspace.pane(pane)?.by();
     let project = match workspace.spot_of(pane)? {
         Spot::Checkout(project, ..) => Some(&workspace.projects.get(project)?.key),
-        Spot::Pinned | Spot::Loose(_) => workspace.find_apart(|found| found.id == pane)?.1,
+        Spot::Pinned | Spot::Loose(..) => workspace.find_apart(|found| found.id == pane)?.1,
     };
     Some(browser::profile(project, by, cx))
 }

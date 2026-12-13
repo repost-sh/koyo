@@ -92,7 +92,7 @@ impl Workspace {
     pub fn active_project(&self, by: Win) -> Option<usize> {
         match by {
             Win::Main => self.active_project,
-            Win::Torn(number) => self.project_index(&self.torn_window(number)?.project),
+            Win::Torn(number) => self.project_index(self.torn_window(number)?.project.as_ref()?),
         }
     }
 
@@ -213,7 +213,13 @@ impl Workspace {
             return;
         }
         let removed = self.projects.remove(index);
-        self.torn.retain(|torn| torn.project != removed.key);
+        let listing: Vec<u64> = (self.torn.iter())
+            .filter(|torn| torn.project.as_ref() == Some(&removed.key))
+            .map(|torn| torn.number)
+            .collect();
+        for number in listing {
+            self.forget_window(number);
+        }
         self.active_project = self.active_project.and_then(|active| {
             if self.projects.is_empty() {
                 None
@@ -294,11 +300,11 @@ impl Workspace {
         true
     }
 
-    /// `by` selects the checkout at `branch` of `project`, whose tab shows in place of a pinned
-    /// or a loose page in the main window.
+    /// `by` selects the checkout at `branch` of `project`, whose tab shows in place of a loose
+    /// page, and in the main window of a pinned page or the Settings tab.
     pub fn select_branch(&mut self, by: Win, project: usize, branch: usize) {
+        self.leave_apart_for(by);
         if by == Win::Main {
-            self.apart.leave();
             self.active_project = Some(project);
         }
         if let Some(project) = self.projects.get_mut(project) {
@@ -344,12 +350,10 @@ impl Workspace {
         self.leave_apart_for(by);
     }
 
-    /// The main window leaves the Settings tab or the pinned or loose page it showed for the
-    /// checkout's tab, when it's `by`: no other window lists them.
+    /// Window `by` leaves the loose page it showed for the checkout's tab, and the main window the
+    /// Settings tab or the pinned page too: no other window lists them.
     pub(crate) fn leave_apart_for(&mut self, by: Win) {
-        if by == Win::Main {
-            self.apart.leave();
-        }
+        self.apart.leave(by);
     }
 
     /// Opens `tab` right after the tab at `(project, branch, at)`, held by the window holding

@@ -15,15 +15,15 @@ use crate::shell::{Shared, Shell, icon};
 use crate::theme::Palette;
 use crate::theme::card::island;
 
-/// What the main window shows in place of the tab `tab` at `at` that window `holder` holds, the
-/// window in front as `front` says.
-pub(in crate::shell) fn open_elsewhere(
+/// What the main window shows in place of the tab `tab` at `at`, a checkout's tab or a loose page,
+/// that window `holder` holds, the window in front as `front` says: `back` brings it here.
+pub(in crate::shell) fn open_elsewhere<A: Copy + 'static>(
     Elsewhere {
         at,
         holder,
         restores,
-    }: Elsewhere<(usize, usize, usize)>,
-    tab: &Tab,
+    }: Elsewhere<A>,
+    (tab, back): (&Tab, Back<A>),
     (p, front): (Palette, bool),
     cx: &Context<Shell>,
 ) -> AnyElement {
@@ -37,10 +37,13 @@ pub(in crate::shell) fn open_elsewhere(
         restores,
     };
     let back = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
-        this.restore_tab(at, window, cx);
+        back(this, at, window, cx);
     };
     card.drawn(back, (p, front), cx)
 }
+
+/// What brings what's at `A` back into a window: [`Shell::restore_tab`] or [`Shell::restore_loose`].
+type Back<A> = fn(&mut Shell, A, &Window, &mut Context<Shell>);
 
 /// What the main window shows in place of the project at `project`, named `name`, that window
 /// `holder` holds, the window in front as `front` says.
@@ -215,6 +218,13 @@ impl Shared {
         let at = self.workspace.shown_checkout_tab(by)?;
         let holder = self.workspace.holder_of(Spot::Checkout(at.0, at.1, at.2));
         self.elsewhere(by, at, holder)
+    }
+
+    /// The loose page window `by` shows, by its key, while another window holds it: what the
+    /// window shows in its place is that it's open there.
+    pub(in crate::shell) fn loose_elsewhere(&self, by: Win) -> Option<Elsewhere<u64>> {
+        let key = self.workspace.apart_shown_key(by)?;
+        self.elsewhere(by, key, self.workspace.loose_holder(key)?)
     }
 
     /// What's at `at`, held by `holder`, as window `by` shows it in its place: none unless a

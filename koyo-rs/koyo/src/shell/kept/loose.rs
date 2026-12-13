@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::browser;
 use crate::browser::profiles::By;
-use crate::model::{Loose, Tab};
+use crate::model::{Loose, Tab, Win};
 use crate::place::Key;
 use crate::settings;
 use crate::shell::Shared;
@@ -35,6 +35,10 @@ pub struct KeptLoose {
     /// its own says so in `shown`, which a build before this one reads.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shown_in: Vec<u64>,
+    /// The window torn off holding it, by its number in the file (`KeptPages`); left out for the
+    /// main window, which a build before this one brings it back to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<u64>,
 }
 
 /// A space's loose pages.
@@ -62,12 +66,14 @@ impl Shared {
             let shown_in = (shown_by.iter())
                 .filter(|(by, key)| **key == page.key() && **by != space)
                 .map(|(by, _)| *by);
+            let held = self.workspace.loose_holder(page.key());
             let tab = KeptLoose {
                 url: pane.address().unwrap_or_default().to_owned(),
                 title: pane.title.to_string(),
                 project: page.project.clone(),
                 session: pane.session(cx),
                 shown_in: shown_in.collect(),
+                window: held.and_then(Win::torn),
             };
             if spaces.last().is_none_or(|run| run.space != space) {
                 spaces.push(KeptSpace {
@@ -90,25 +96,40 @@ impl Shared {
     /// Brings the pages that are no checkout's back as the files have them, once, as the window
     /// opens: the pinned ones (`pinned.rs`), and each space's loose ones, in the order of their
     /// rows, titled as they were, the one each space showed shown, filed under its own space or
-    /// shown by another. Those of a space that's gone since are the space shown's, rather than
-    /// lost. No page is made until it's shown.
+    /// shown by another, each held by the window torn off that held it, opening again with them,
+    /// or else by the main window. Those of a space that's gone since are the space shown's,
+    /// rather than lost. No page is made until it's shown.
     pub(crate) fn restore_pages(&mut self, cx: &mut Context<Self>) {
         self.restore_pinned(cx);
         let settings = settings::get(cx);
         let known: Vec<u64> = settings.spaces.iter().map(|space| space.id).collect();
         let here = settings.shown_space_id();
-        let (spaces, workspace) = (&self.kept.kept.spaces, &mut self.workspace);
-        for kept in spaces {
-            let pages: Vec<Loose> = (kept.tabs.iter())
-                .map(|tab| Loose {
-                    tab: Tab::Single(browser::page_brought_back(
-                        &tab.url,
-                        &tab.title,
-                        By::Person,
-                        tab.session.clone(),
-                        cx,
-                    )),
-                    project: tab.project.clone(),
+        let windows = self.kept.kept.page_windows.clone();
+        let spaces = self.kept.kept.spaces.clone();
+        let holds = |number: u64| {
+            let mut tabs = spaces.iter().flat_map(|space| &space.tabs);
+            tabs.any(|tab| tab.window == Some(number))
+        };
+        let torn = self.page_windows_back(windows, holds, cx);
+        let held_by = |window: Option<u64>| {
+            let now = torn.iter().find(|(was, _)| Some(*was) == window);
+            now.map_or(Win::Main, |(_, by)| *by)
+        };
+        let workspace = &mut self.workspace;
+        for kept in &spaces {
+            let pages: Vec<(Loose, Win)> = (kept.tabs.iter())
+                .map(|tab| {
+                    let page = Loose {
+                        tab: Tab::Single(browser::page_brought_back(
+                            &tab.url,
+                            &tab.title,
+                            By::Person,
+                            tab.session.clone(),
+                            cx,
+                        )),
+                        project: tab.project.clone(),
+                    };
+                    (page, held_by(tab.window))
                 })
                 .collect();
             let (space, shown) = if known.contains(&kept.space) {
@@ -117,7 +138,7 @@ impl Shared {
                 (here, None)
             };
             let shown_in: Vec<(u64, u64)> = (kept.tabs.iter().zip(&pages))
-                .flat_map(|(tab, page)| tab.shown_in.iter().map(move |by| (*by, page.key())))
+                .flat_map(|(tab, (page, _))| tab.shown_in.iter().map(move |by| (*by, page.key())))
                 .filter(|(by, _)| known.contains(by))
                 .collect();
             workspace.bring_back_loose(space, pages, shown);

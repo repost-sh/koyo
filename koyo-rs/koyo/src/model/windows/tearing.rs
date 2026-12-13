@@ -1,6 +1,6 @@
-//! Tearing a tab, a worktree or a project off the window holding it into a window of its own,
-//! and bringing it back. Any window tears off what it holds; what's torn off goes back to the
-//! window it came from as its window closes, and "Restore to This Window" brings it back to any
+//! Tearing a tab, a loose page, a worktree or a project off the window holding it into a window of
+//! its own, and bringing it back. Any window tears off what it holds; what's torn off goes back to
+//! the window it came from as its window closes, and "Restore to This Window" brings it back to any
 //! window it came from, directly or through windows torn off in between.
 
 use super::{BranchUnit, Torn, Whole, Win, Workspace};
@@ -58,6 +58,41 @@ impl Workspace {
         Some(number)
     }
 
+    /// Whether window `by` holds the loose page known by `key`, to tear it off.
+    pub fn may_tear_loose(&self, by: Win, key: u64) -> bool {
+        self.loose_holder(key) == Some(by)
+    }
+
+    /// Tears the loose page known by `key`, which window `by` holds, off into a window of its own
+    /// that lists no project, which shows it: the window's number, unless there's no such page or
+    /// `by` doesn't hold it.
+    pub fn tear_loose(&mut self, by: Win, key: u64) -> Option<u64> {
+        if !self.may_tear_loose(by, key) {
+            return None;
+        }
+        let number = self.torn_for_pages(by);
+        self.hold_loose(key, Win::Torn(number), true);
+        Some(number)
+    }
+
+    /// Opens again, as the app comes back, a window torn off `from` that lists no project, to hold
+    /// loose pages: the number it goes by now.
+    pub fn reopen_pages_window(&mut self, from: Win) -> u64 {
+        self.torn_for_pages(from)
+    }
+
+    /// A window torn off `by` from now on that lists no project, to hold loose pages: its number.
+    fn torn_for_pages(&mut self, by: Win) -> u64 {
+        let number = self.next_torn();
+        self.torn.push(Torn {
+            number,
+            project: None,
+            whole: Whole::Tabs,
+            from: by,
+        });
+        number
+    }
+
     /// Tears the project at `project`, which window `by` holds, off into a window of its own, with
     /// every tab on it, those other windows held among them: the window's number, unless there's
     /// no such project or `by` doesn't hold it. The window selects the worktree and shows the tabs
@@ -106,7 +141,8 @@ impl Workspace {
         let number = self.next_torn();
         let torn = Win::Torn(number);
         if whole == Whole::Project {
-            for held in self.torn.iter_mut().filter(|held| held.project == key) {
+            let lists = |held: &Torn| held.project.as_ref() == Some(&key);
+            for held in self.torn.iter_mut().filter(|held| lists(held)) {
                 held.whole = Whole::Tabs;
             }
         }
@@ -120,7 +156,7 @@ impl Workspace {
         }
         self.torn.push(Torn {
             number,
-            project: key,
+            project: Some(key),
             whole,
             from: by,
         });
@@ -147,6 +183,23 @@ impl Workspace {
         };
         unit.hold(at, by);
         self.select_tab(by, project, branch, at);
+        true
+    }
+
+    /// Brings the loose page known by `key` back into window `by`, which shows it where it lists
+    /// it: false when there's no such page, `by` holds it already, or it wasn't torn off `by` nor
+    /// off a window torn off `by`.
+    pub fn restore_loose_to(&mut self, by: Win, key: u64) -> bool {
+        let Some(held) = self.loose_holder(key) else {
+            return false;
+        };
+        if held == by || !self.within(held, by) {
+            return false;
+        }
+        self.hold_loose(key, by, false);
+        if let Some(at) = self.loose_at(by, key) {
+            self.show_loose(by, at);
+        }
         true
     }
 
@@ -211,6 +264,7 @@ impl Workspace {
                 unit.hold(at, to);
             }
         }
+        self.give_back_loose(by, to);
     }
 
     /// The window torn off with `number` closed: everything it held is the window's it came from
@@ -224,6 +278,7 @@ impl Workspace {
         for torn in self.torn.iter_mut().filter(|torn| torn.from == gone) {
             torn.from = to;
         }
+        self.forget_loose_window(number);
         for project in &mut self.projects {
             project.active_branch.forget(number);
             for unit in &mut project.branches {

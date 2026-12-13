@@ -52,7 +52,7 @@ impl Kept {
             focused: window.focused(cx),
             apart: (
                 (workspace.pinned_shown(shell.win)).map(|at| workspace.pinned()[at].key()),
-                (workspace.loose_shown(shell.win)).map(|at| workspace.loose()[at].key()),
+                (workspace.loose_shown(shell.win)).map(|at| workspace.loose(shell.win)[at].key()),
             ),
         }
     }
@@ -75,8 +75,8 @@ impl Kept {
                 }
                 selected => workspace.select_project(selected.map(|(project, _)| project)),
             }
-            if let Some(at) = loose.and_then(|key| workspace.loose_at(key)) {
-                workspace.show_loose(at);
+            if let Some(at) = loose.and_then(|key| workspace.loose_at(by, key)) {
+                workspace.show_loose(by, at);
             }
             if let Some(at) = pinned.and_then(|key| workspace.pinned_at(key)) {
                 workspace.show_pinned(at);

@@ -1,6 +1,6 @@
 use super::{PerWindow, Win};
 use crate::model::Spot;
-use crate::model::tests::{chat, named, workspace};
+use crate::model::tests::{chat, loose, named, workspace};
 use crate::place::HostId;
 
 /// The titles of the tabs `by` lists on the main checkout, and of the one it shows.
@@ -326,4 +326,90 @@ fn a_torn_window_sees_the_main_windows_choice_until_it_makes_its_own() {
     assert_eq!((chosen.get(Win::Main), chosen.get(Win::Torn(4))), (2, 4));
     chosen.forget(4);
     assert_eq!(chosen.chosen(Win::Torn(4)), None);
+}
+
+/// The keys of the loose pages `by` lists, and the place of the one it shows.
+fn pages(workspace: &crate::model::Workspace, by: Win) -> (Vec<u64>, Option<usize>) {
+    let keys = workspace.loose(by).iter().map(|page| page.key()).collect();
+    (keys, workspace.loose_shown(by))
+}
+
+#[test]
+fn a_loose_page_torn_off_is_held_by_a_window_listing_no_project_and_comes_back() {
+    let mut workspace = workspace(&[]);
+    let (a, b) = (loose("a"), loose("b"));
+    let (a_key, b_key) = (a.key(), b.key());
+    workspace.add_loose(Win::Main, a, usize::MAX, true);
+    workspace.add_loose(Win::Main, b, usize::MAX, false);
+    assert!(
+        !workspace.may_tear_loose(Win::Torn(9), a_key),
+        "no window holds it but the main one"
+    );
+
+    let first = Win::Torn(
+        workspace
+            .tear_loose(Win::Main, a_key)
+            .expect("a window of its own"),
+    );
+    let torn = workspace.torn_window(1).expect("open");
+    assert_eq!(
+        (&torn.project, torn.from),
+        (&None, Win::Main),
+        "it lists no project"
+    );
+    assert_eq!(
+        pages(&workspace, first),
+        (vec![a_key], Some(0)),
+        "it lists the page and shows it"
+    );
+    assert_eq!(
+        pages(&workspace, Win::Main),
+        (vec![a_key, b_key], Some(0)),
+        "the main window lists it still and shows it, open elsewhere"
+    );
+    let spot = workspace.spot_of(a_key).expect("open");
+    assert!(workspace.holds_alone(spot) && !workspace.lists(first, Spot::Pinned));
+    assert!(
+        !workspace.may_tear_loose(Win::Main, a_key),
+        "the main window holds it no more"
+    );
+
+    let c = loose("c");
+    let c_key = c.key();
+    workspace.add_loose(first, c, usize::MAX, true);
+    assert_eq!(
+        pages(&workspace, first),
+        (vec![a_key, c_key], Some(1)),
+        "opened there, held there"
+    );
+    let second = Win::Torn(
+        workspace
+            .tear_loose(first, c_key)
+            .expect("torn off the first"),
+    );
+    assert_eq!(pages(&workspace, second), (vec![c_key], Some(0)));
+    assert_eq!(
+        pages(&workspace, first),
+        (vec![a_key, c_key], Some(0)),
+        "the first lists it dimmed, and shows the one it holds"
+    );
+    assert!(workspace.comes_back_to(first, second) && workspace.comes_back_to(Win::Main, second));
+
+    assert!(workspace.restore_loose_to(Win::Main, c_key));
+    assert!(!workspace.holds_any(2), "its window holds nothing");
+    assert_eq!(
+        pages(&workspace, Win::Main),
+        (vec![a_key, c_key, b_key], Some(1)),
+        "back where it was opened, after the first's, and shown"
+    );
+    workspace.forget_window(1);
+    assert_eq!(
+        workspace.loose_holder(a_key),
+        Some(Win::Main),
+        "given back as its window closed"
+    );
+    assert!(
+        !workspace.restore_loose_to(Win::Main, a_key),
+        "it's the main window's already"
+    );
 }

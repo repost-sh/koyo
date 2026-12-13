@@ -56,12 +56,13 @@ fn open_tabs_not_looked_at_fill_the_list_the_nearest_first() {
     let feature = workspace.unit_mut(0, 1).expect("the other worktree");
     feature.push(page("feature"), Win::Main);
     workspace.show_pages_of(7);
-    workspace.bring_back_loose(7, vec![loose("here"), loose("beside")], None);
-    workspace.bring_back_loose(9, vec![loose("there")], None);
+    let main = |title| (loose(title), Win::Main);
+    workspace.bring_back_loose(7, vec![main("here"), main("beside")], None);
+    workspace.bring_back_loose(9, vec![main("there")], None);
     workspace.add_pinned(pinned("tile"), usize::MAX, false);
     let nearest = ["b", "New chat", "a", "here", "beside", "feature", "there"];
     assert_eq!(latest(&workspace, 10), nearest);
-    assert!(workspace.show_loose(0));
+    assert!(workspace.show_loose(Win::Main, 0));
     workspace.stamp_shown(Win::Main);
     let from_loose = ["here", "b", "beside", "New chat", "a", "feature", "there"];
     assert_eq!(latest(&workspace, 10), from_loose);
@@ -85,14 +86,15 @@ fn pinned_and_loose_pages_and_other_checkouts_are_looked_at_as_any_tab() {
     workspace.add_pinned(pinned("pinned"), usize::MAX, true);
     workspace.stamp_shown(Win::Main);
     workspace.show_pages_of(7);
-    workspace.add_loose(loose("loose"), 0, true);
+    workspace.add_loose(Win::Main, loose("loose"), 0, true);
     workspace.stamp_shown(Win::Main);
     workspace.select_branch(Win::Main, 0, 1);
     workspace.push_tab(Win::Main, page("feature"));
     workspace.stamp_shown(Win::Main);
+    let loose = workspace.loose(Win::Main)[0].key();
     let everywhere = [
         Spot::Checkout(0, 1, 0),
-        Spot::Loose(7),
+        Spot::Loose(7, loose),
         Spot::Pinned,
         Spot::Checkout(0, 0, 2),
         Spot::Checkout(0, 0, 0),
@@ -130,7 +132,7 @@ fn a_tab_keeps_its_place_as_it_moves_and_leaves_once_closed() {
 fn a_pane_is_found_shown_and_taken_out_the_same_way_wherever_its_tab_is() {
     let mut workspace = with_pages(&["a", "b"]);
     workspace.show_pages_of(7);
-    workspace.bring_back_loose(7, vec![loose("here")], None);
+    workspace.bring_back_loose(7, vec![(loose("here"), Win::Main)], None);
     workspace.add_pinned(pinned("tile"), usize::MAX, false);
     let key = |workspace: &Workspace, title: &str| {
         (workspace.everywhere())
@@ -150,9 +152,12 @@ fn a_pane_is_found_shown_and_taken_out_the_same_way_wherever_its_tab_is() {
     let (here, tile) = (key(&workspace, "here"), key(&workspace, "tile"));
     let located = workspace.locate(|pane| pane.id == beside[0]).expect("beside a");
     assert_eq!((located.spot, located.tab), (Spot::Checkout(0, 0, 1), a));
-    assert_eq!(workspace.spot_of(beside[1]), Some(Spot::Loose(7)));
+    assert_eq!(workspace.spot_of(beside[1]), Some(Spot::Loose(7, here)));
     assert_eq!(workspace.spot_of(beside[2]), Some(Spot::Pinned));
-    for (spot, key, title) in [(Spot::Pinned, tile, "tile"), (Spot::Loose(7), here, "here")] {
+    for (spot, key, title) in [
+        (Spot::Pinned, tile, "tile"),
+        (Spot::Loose(7, here), here, "here"),
+    ] {
         assert!(workspace.show_tab(Win::Main, spot, key));
         let shown = workspace.tab_shown(Win::Main).expect("a tab shown");
         assert_eq!(shown.first().title.as_ref(), title);

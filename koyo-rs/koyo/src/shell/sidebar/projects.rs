@@ -64,23 +64,26 @@ pub fn sidebar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> i
         shown,
         checkout: Checkout::measured(window, cx),
     };
+    let main = shell.win == Win::Main;
     let projects = shell.shared.read(cx).space_projects(shell.win, cx);
     let rows = if projects.is_empty() {
-        let row = add_project_row("sidebar-add-project", look.p);
-        noted(row.debug_selector(|| "sidebar-add-project".to_owned()), || {
-            "sidebar-add-project".to_owned()
+        main.then(|| {
+            let row = add_project_row("sidebar-add-project", look.p);
+            noted(row.debug_selector(|| "sidebar-add-project".to_owned()), || {
+                "sidebar-add-project".to_owned()
+            })
+            .into_any_element()
         })
-        .into_any_element()
     } else {
-        project_list(shell, projects, shared, window, cx).into_any_element()
+        Some(project_list(shell, projects, shared, window, cx).into_any_element())
     };
     let rows = (shell.carry(div(), cx))
         .flex_shrink_0()
         .flex()
         .flex_col()
-        .child(rows);
-    let main = shell.win == Win::Main;
-    let unpinned = (tabs && main).then(|| tab_rows::unpinned(shell, loose, look, cx));
+        .children(rows);
+    let pages = main || !shell.shared.read(cx).workspace.loose(shell.win).is_empty();
+    let unpinned = (tabs && pages).then(|| tab_rows::unpinned(shell, loose, look, cx));
     let space = div()
         .id("sidebar-space")
         .debug_selector(|| "sidebar-space".to_owned())

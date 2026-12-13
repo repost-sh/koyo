@@ -61,10 +61,13 @@ fn drag_tab(window: AnyWindowHandle, tab: usize, to: Point<Pixels>, cx: &mut Tes
 
 /// Takes the tab at `tab` of the checkout listed first up by its middle, and holds it at `to`.
 fn hold_tab(window: AnyWindowHandle, tab: usize, to: Point<Pixels>, cx: &mut TestAppContext) {
+    hold(window, &format!("tab-0-0-{tab}"), to, cx);
+}
+
+/// Takes what's drawn as `row` up by its middle, and holds it at `to`.
+fn hold(window: AnyWindowHandle, row: &str, to: Point<Pixels>, cx: &mut TestAppContext) {
     let none = Modifiers::default();
-    let held = drawn(window, format!("tab-0-0-{tab}"), cx)
-        .expect("the tab is listed")
-        .center();
+    let held = drawn(window, row, cx).expect("it's listed").center();
     let mut vcx = VisualTestContext::from_window(window, cx);
     vcx.simulate_mouse_down(held, MouseButton::Left, none);
     vcx.simulate_mouse_move(held + point(px(3.), px(3.)), Some(MouseButton::Left), none);
@@ -488,6 +491,7 @@ fn a_worktree_dragged_out_of_the_sidebar_opens_in_a_window_and_comes_back(cx: &m
 
 mod budget;
 mod leaving;
+mod loose;
 mod nested;
 mod notified;
 mod shown;

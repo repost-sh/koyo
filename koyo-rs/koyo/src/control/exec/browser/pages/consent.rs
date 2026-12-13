@@ -91,7 +91,7 @@ impl Persons {
     pub(in super::super) fn kind(&self) -> &'static str {
         match self.spot {
             Spot::Pinned => "pinned",
-            Spot::Loose(_) => "loose",
+            Spot::Loose(..) => "loose",
             Spot::Checkout(..) => "worktree",
         }
     }

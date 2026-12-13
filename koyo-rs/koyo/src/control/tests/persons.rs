@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use super::{Rig, allow, call, controlled, external, op, read_shell, send, taken, terminal};
 use crate::control::Caller;
 use crate::control::exec::DECLINED_FOR;
+use crate::model::Win;
 use crate::test_support::{repo, select};
 
 /// Opens a page at `url` in the selected worktree as `agent` does, then makes it the person's,
@@ -33,7 +34,9 @@ pub(super) fn persons_page(
                 cx
             )));
         } else {
-            (shell.shared).update(cx, |shared, cx| shared.loosen_tab_of(pane, usize::MAX, cx));
+            (shell.shared).update(cx, |shared, cx| {
+                shared.loosen_tab_of(Win::Main, pane, usize::MAX, cx);
+            });
         }
     });
     cx.run_until_parked();

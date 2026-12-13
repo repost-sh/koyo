@@ -60,7 +60,7 @@ fn a_page_opened_where_no_project_is_shown_is_a_loose_page_of_that_space(cx: &mu
     assert!(drawn(window, "sidebar-unpinned-0", cx).is_some(), "its row");
     assert_eq!(super::said(&shell, cx), "example.org");
     let profile = cx.read(|cx| {
-        shell.read(cx).shared.read(cx).workspace.loose()[0]
+        shell.read(cx).shared.read(cx).workspace.loose(Win::Main)[0]
             .project
             .clone()
     });
@@ -223,7 +223,9 @@ fn a_pinned_or_a_loose_page_is_copied_into_the_selected_worktree_from_its_menu(
     let page = open_page(window, &shell, Some("https://bank.example/"), cx);
     shell.update(cx, |shell, cx| {
         assert!((shell.shared).update(cx, |shared, cx| shared.pin_tab_of(pinned, usize::MAX, cx)));
-        (shell.shared).update(cx, |shared, cx| shared.loosen_tab_of(page, usize::MAX, cx));
+        (shell.shared).update(cx, |shared, cx| {
+            shared.loosen_tab_of(Win::Main, page, usize::MAX, cx);
+        });
     });
     draw(window, cx);
     let tabs = |cx: &TestAppContext| {

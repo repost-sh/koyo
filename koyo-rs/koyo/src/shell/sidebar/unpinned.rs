@@ -15,23 +15,24 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Axis, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    Stateful, StatefulInteractiveElement as _, Styled as _, div, px,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use super::pinned::takes_pins;
-use super::rows::{GAP, ROW_END, TAB_ICON, sidebar_row};
+use super::rows::{GAP, ROW_END, TAB_ICON, dimmed, end_place, restore_button, sidebar_row};
 use super::{Look, shown_on_hover};
 use crate::shell::noted;
 use crate::launcher::NewUnpinnedPage;
-use crate::model::{Loose, SettingsTab};
+use crate::model::{Loose, SettingsTab, Win};
 use crate::pane::{ROW_GLYPH, row_sized, sized_close_button};
+use crate::shell::tab_face::Face;
 use crate::shell::{
     CopyToWorktree, NEW_PAGE, Shell, cut_to_fit, icon, loose_close, loose_list, loose_row, loose_spot,
     settings_close, settings_row, takes_tabs, title_with_end, with_menu,
 };
 
-/// The loose pages the space shown lists, the one at `shown` a pill, then the Settings tab's row
-/// while it's open.
+/// The loose pages the window lists, the one at `shown` a pill, then, in the main window, the
+/// Settings tab's row while it's open.
 pub(crate) fn list(
     shell: &Shell,
     (shown, taking): (Option<usize>, bool),
@@ -39,7 +40,8 @@ pub(crate) fn list(
     cx: &Context<Shell>,
 ) -> Option<Div> {
     let pages = pages(shell, (shown, taking), look, cx);
-    let settings = shell.shared.read(cx).workspace.settings().map(|_| {
+    let open = (shell.shared.read(cx).workspace.settings()).filter(|_| shell.win == Win::Main);
+    let settings = open.map(|_| {
         settings(
             (shell.shared.read(cx).workspace)
                 .settings_shown(shell.win)
@@ -69,22 +71,33 @@ pub(super) fn new_tab(look: Look) -> Stateful<Div> {
         .on_click(|_, window, cx| window.dispatch_action(Box::new(NewUnpinnedPage), cx))
 }
 
-/// The loose pages the space shown lists, the one at `shown` a pill, in a list they're dragged
-/// along; with none, the strip that takes one while something they'd take is in hand, and nothing
-/// otherwise. `taking` says something is: a page's tab off a worktree's list, or a pinned page's
-/// tile away from the others.
+/// The loose pages the window lists, the one at `shown` a pill, in a list they're dragged along,
+/// those another window holds dimmed; with none, the strip that takes one while something they'd
+/// take is in hand, and nothing otherwise. `taking` says something is: a page's tab off a
+/// worktree's list, or a pinned page's tile away from the others.
 fn pages(
     shell: &Shell,
     (shown, taking): (Option<usize>, bool),
     look: Look,
     cx: &Context<Shell>,
 ) -> Option<AnyElement> {
-    let pages = shell.shared.read(cx).workspace.loose();
+    let (workspace, by) = (&shell.shared.read(cx).workspace, shell.win);
+    let pages = workspace.loose(by);
     if pages.is_empty() {
         return taking.then(|| strip(look, cx).into_any_element());
     }
     let rows = (pages.iter().enumerate())
-        .map(|(at, page)| row(shell, (at, page), (shown == Some(at), taking), look, cx))
+        .map(|(at, page)| {
+            let active = shown == Some(at);
+            let holder = workspace.loose_holder(page.key()).unwrap_or_default();
+            let torn = shell.tab_hand.torn() == Some(page.key());
+            if holder == by && !torn {
+                row(shell, (at, page), (active, taking), look, cx)
+            } else {
+                let restores = workspace.comes_back_to(by, holder);
+                away((at, page), (active, restores), look, cx)
+            }
+        })
         .collect();
     let list = loose_list(&shell.tab_hand, (Axis::Vertical, px(GAP)), rows, cx);
     Some(list.into_any_element())
@@ -182,6 +195,42 @@ fn row(
         key,
         takes_pages(row, (at, taking), look, cx).into_any_element(),
     )
+}
+
+/// The row of the loose page `page`, in place `at`, that another window holds, as a tab's is
+/// (`rows.rs`): dimmed, a pill while it's the tab shown (`active`), and, where it `restores` here,
+/// the button at its end that brings it back. Picked, the window shows in its place that it's open
+/// in another window, or, a window torn off, brings that one in front; it isn't dragged.
+fn away(
+    (at, page): (usize, &Loose),
+    (active, restores): (bool, bool),
+    look: Look,
+    cx: &Context<Shell>,
+) -> (u64, AnyElement) {
+    let key = page.key();
+    let face = Face::of(page.tab.first(), None);
+    let row = sidebar_row(("sidebar-unpinned-row", key))
+        .debug_selector(move || format!("sidebar-unpinned-away-{at}"));
+    let row = noted(look.lit(row, active), move || {
+        format!("sidebar-unpinned-away-{at}")
+    })
+    .pr(px(ROW_END))
+    .on_click(cx.listener(move |this, _, _, cx| {
+        this.show_tab_holding(key, cx);
+    }));
+    let restore = restores.then(|| {
+        let back = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
+            this.restore_loose(key, window, cx);
+        };
+        end_place().child(restore_button(("sidebar-unpinned-restore", key), cx, back))
+    });
+    let title = div()
+        .id(("sidebar-unpinned-title", key))
+        .flex()
+        .child(cut_to_fit(face.title.clone()));
+    let icon = Some(look.badge(face.icon(TAB_ICON)));
+    let row = row.child(dimmed(icon, title)).children(restore);
+    (key, row.into_any_element())
 }
 
 /// What a loose page's menu offers: a copy of it in the selected worktree, while one is.

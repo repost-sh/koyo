@@ -261,7 +261,7 @@ fn a_worktrees_panel_hides_while_a_page_of_no_worktree_shows(cx: &mut TestAppCon
     open_page(window, &shell, Some("https://b.example/"), cx);
     workspace(cx, &|by, workspace| {
         let at = workspace.shown_tab(by).expect("the page's tab");
-        assert!(workspace.loosen_tab(at, usize::MAX));
+        assert!(workspace.loosen_tab(by, at, usize::MAX));
     });
     draw(window, cx);
     assert!(on_page(cx) && !panel(cx), "an unpinned page shows");

@@ -196,7 +196,16 @@ fn away_row(
         };
         end_place().child(restore_button(("sidebar-tab-restore", first), cx, back))
     });
-    let dimmed = div()
+    let row = row.child(dimmed(icon, title)).children(restore);
+    (first, row.into_any_element())
+}
+
+/// How much a row shows of a tab, a worktree or a project another window holds.
+pub(super) const AWAY: f32 = 0.45;
+
+/// What a row shows of a tab another window holds, its `icon` and its `title`, dimmed.
+pub(super) fn dimmed(icon: Option<impl IntoElement>, title: impl IntoElement) -> Div {
+    div()
         .flex_1()
         .min_w_0()
         .flex()
@@ -204,13 +213,8 @@ fn away_row(
         .gap(px(10.))
         .opacity(AWAY)
         .children(icon)
-        .child(title);
-    let row = row.child(dimmed).children(restore);
-    (first, row.into_any_element())
+        .child(title)
 }
-
-/// How much a row shows of a tab, a worktree or a project another window holds.
-pub(super) const AWAY: f32 = 0.45;
 
 /// The button at the end of the row of what another window holds that brings it back here,
 /// `back`, known by `id`.

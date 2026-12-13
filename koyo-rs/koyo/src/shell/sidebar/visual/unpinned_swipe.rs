@@ -61,9 +61,11 @@ fn start(drawn: &mut Drawn) -> Result<()> {
                         tab: web_page(address, title),
                         project: Some(Seat::here(&root).stand_in_key()),
                     };
-                    shared.workspace.add_loose(page, usize::MAX, false);
+                    shared
+                        .workspace
+                        .add_loose(Win::Main, page, usize::MAX, false);
                 }
-                shared.workspace.show_loose(0);
+                shared.workspace.show_loose(Win::Main, 0);
                 cx.notify();
             });
         });

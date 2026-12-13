@@ -10,12 +10,13 @@
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::{
     AnyElement, Axis, Context, Div, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    Stateful, Styled as _, div, px,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
-use super::{GAP, least, rail_shape, rail_tab, single_page, sliding};
+use super::{GAP, away_tab, least, rail_shape, rail_tab, single_page, sliding};
 use crate::model::{Front, Loose, SettingsTab};
 use crate::pane::close_button;
+use crate::shell::tab_face::Face;
 use crate::shell::{
     List, Shell, cut_to_fit, icon, loose_close, loose_list, loose_row, loose_spot,
     settings_close, settings_row, takes_tabs,
@@ -29,16 +30,25 @@ use crate::theme::Palette;
 /// a switch while each space has its own (`sliding`): the tabs' narrows as they do.
 pub(super) fn tabs(shell: &Shell, p: Palette, cx: &Context<Shell>) -> Option<Div> {
     let taking = shell.loose_taking_tab(cx);
-    let pages = shell.shared.read(cx).workspace.loose();
+    let (workspace, by) = (&shell.shared.read(cx).workspace, shell.win);
+    let pages = workspace.loose(by);
     if pages.is_empty() {
         let spot = taking.then(|| spot(shell, p, cx))?;
         return Some(sliding(shell.carry_loose(spot, cx), None));
     }
-    let front = (shell.shared.read(cx).workspace)
-        .front(shell.win)
-        .and_then(Front::loose);
+    let front = workspace.front(by).and_then(Front::loose);
     let tabs: Vec<_> = (pages.into_iter().enumerate())
-        .map(|(at, page)| tab(shell, (at, page), (front == Some(at), taking), p, cx))
+        .map(|(at, page)| {
+            let active = front == Some(at);
+            let holder = workspace.loose_holder(page.key()).unwrap_or_default();
+            let torn = shell.tab_hand.torn() == Some(page.key());
+            if holder == by && !torn {
+                tab(shell, (at, page), (active, taking), p, cx)
+            } else {
+                let restores = workspace.comes_back_to(by, holder);
+                away((at, page), (active, restores), p, cx)
+            }
+        })
         .collect();
     let narrowest = least(tabs.len());
     let list = loose_list(&shell.tab_hand, (Axis::Horizontal, px(GAP)), tabs, cx);
@@ -67,6 +77,30 @@ fn tab(
     #[cfg(feature = "visual-check")]
     let tab = tab.on_prepaint(crate::visual::noting(format!("rail-unpinned-{at}")));
     (key, takes_tabs(tab, (at, taking), p.hover, cx).into_any_element())
+}
+
+/// The tab of the loose page `page`, in place `at`, that another window holds: dimmed, lit while
+/// it's the tab shown (`active`), and, where it `restores` here, with the button that brings it
+/// back. Picked, the window shows in its place that it's open in another window, or, a window torn
+/// off, brings that one in front; it isn't dragged.
+fn away(
+    (at, page): (usize, &Loose),
+    (active, restores): (bool, bool),
+    p: Palette,
+    cx: &Context<Shell>,
+) -> (u64, AnyElement) {
+    let key = page.key();
+    let tab = rail_tab(("rail-unpinned", key), active, p)
+        .debug_selector(move || format!("rail-unpinned-away-{at}"))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.show_tab_holding(key, cx);
+        }));
+    let back = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
+        this.restore_loose(key, window, cx);
+    };
+    let restore = restores.then_some((("rail-unpinned-restore", key), back));
+    let faces = [Face::of(page.tab.first(), None)];
+    (key, away_tab(tab, &faces, restore, cx).into_any_element())
 }
 
 /// Where the space's first loose page goes while it has none and a page's tab is in hand: a

@@ -43,9 +43,15 @@ pub fn pinned(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
 /// The loose pages of the space shown, by the addresses they show, in order.
 pub fn loose(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
     cx.read(|cx| {
-        (shell.read(cx).shared.read(cx).workspace.loose().iter())
-            .map(|page| page.tab.first().address().unwrap_or_default().to_owned())
-            .collect()
+        (shell
+            .read(cx)
+            .shared
+            .read(cx)
+            .workspace
+            .loose(Win::Main)
+            .iter())
+        .map(|page| page.tab.first().address().unwrap_or_default().to_owned())
+        .collect()
     })
 }
 

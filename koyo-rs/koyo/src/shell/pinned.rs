@@ -67,7 +67,7 @@ impl Shell {
     pub(crate) fn pinned_taking(&self, cx: &App) -> bool {
         let shared = self.shared.read(cx);
         (self.tab_hand.left_list()).is_some_and(|pane| {
-            shared.workspace.loose_at(pane).is_some() || shared.page_tab_of(pane).is_some()
+            shared.workspace.loose_holder(pane).is_some() || shared.page_tab_of(pane).is_some()
         })
     }
 
@@ -85,7 +85,7 @@ impl Shell {
     pub(crate) fn loose_taking_tab(&self, cx: &App) -> bool {
         let shared = self.shared.read(cx);
         (self.tab_hand.left_list()).is_some_and(|pane| {
-            shared.workspace.loose_at(pane).is_none() && shared.page_tab_of(pane).is_some()
+            shared.workspace.loose_holder(pane).is_none() && shared.page_tab_of(pane).is_some()
         })
     }
 
@@ -117,13 +117,13 @@ impl Shared {
         (self.workspace.is_page_tab(at) && !tools).then_some(at)
     }
 
-    /// Pins the tab holding pane `pane`, a checkout's or a loose page's, at the address its page
-    /// shows, in slot `place` among those pinned already or after them: it goes on showing if it
-    /// was the tab shown. Whether it was one a pin takes.
+    /// Pins the tab holding pane `pane`, a checkout's or a loose page the main window lists, at
+    /// the address its page shows, in slot `place` among those pinned already or after them: it
+    /// goes on showing if it was the tab shown. Whether it was one a pin takes.
     pub(crate) fn pin_tab_of(&mut self, pane: u64, place: usize, cx: &mut Context<Self>) -> bool {
         let home = (self.workspace.pane(pane)).and_then(Pane::address);
         let home = home.unwrap_or_default().to_owned();
-        let pinned = if let Some(at) = self.workspace.loose_at(pane) {
+        let pinned = if let Some(at) = self.workspace.loose_at(Win::Main, pane) {
             self.workspace.pin_loose(at, home, place)
         } else {
             let tab = self.page_tab_of(pane);

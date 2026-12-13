@@ -29,8 +29,8 @@ pub enum Dragged {
     Tab(usize, usize, usize),
     /// A pane of a split.
     Pane(u64),
-    /// A loose page of the space shown (`docs/sidebar.md` 11), known by its pane, which is
-    /// its only face.
+    /// A loose page the window lists (`docs/sidebar.md` 11), known by its pane, which is its
+    /// only face.
     Loose,
 }
 
@@ -327,7 +327,7 @@ impl Shared {
         };
         match held.what {
             Dragged::Tab(..) => {}
-            Dragged::Loose => return self.settle_loose(face.id, to, at, cx),
+            Dragged::Loose => return self.settle_loose((by, face.id), to, at, cx),
             Dragged::Pane(_) => return,
         }
         let Some((from, _)) = self.workspace.find_pane(|pane| pane.id == face.id) else {

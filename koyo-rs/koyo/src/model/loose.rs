@@ -7,7 +7,9 @@
 //! is; a pinned page shown is shown over both, and the Settings tab, listed after the loose
 //! pages, over all of them (`settings_tab.rs`). Only pages are loose; one's `DevTools`, detached,
 //! split its tab as they split any page's. A page's tab moves between a checkout's tabs, the
-//! loose pages and the pinned ones.
+//! loose pages and the pinned ones. A loose page torn off into a window of its own is held by it
+//! (`windows/tearing.rs`): that window lists it, and shows it, and the main window goes on listing
+//! it, dimmed, as every window it came from in turn does.
 
 use std::collections::BTreeMap;
 
@@ -33,12 +35,14 @@ impl Loose {
     }
 }
 
-/// A loose page with the space it's filed under: the one it was opened in or brought to, or
-/// that took it from a space deleted.
+/// A loose page with the space it's filed under, the one it was opened in or brought to, or that
+/// took it from a space deleted, and the window holding it: the main window, or one it was torn
+/// off into (`windows/tearing.rs`).
 #[derive(Clone, Debug)]
 struct Filed {
     space: u64,
     page: Loose,
+    held: Win,
 }
 
 /// The tabs that are no checkout's: the pinned pages, common to every space, the loose ones,
@@ -49,11 +53,14 @@ struct Filed {
 pub(super) struct Apart {
     pub(super) pins: Pins,
     pub(super) settings: Settings,
-    /// Every loose page, in the order of their rows in any space that lists them.
+    /// Every loose page, in the order of their rows in any window that lists them.
     loose: Vec<Filed>,
-    /// The loose page each space shows in place of the selected checkout's tab, by the space's
-    /// id: its page's key. Shared, a space may show one filed under another.
+    /// The loose page each space shows in the main window in place of the selected checkout's
+    /// tab, by the space's id: its page's key. Shared, a space may show one filed under another.
     shown: BTreeMap<u64, u64>,
+    /// The loose page each window torn off chose to show in place of its checkout's tab, by the
+    /// window's number: its page's key.
+    torn_shown: BTreeMap<u64, u64>,
     /// The space shown, by its id.
     space: u64,
     /// Whether every space lists every loose page.
@@ -61,80 +68,44 @@ pub(super) struct Apart {
 }
 
 impl Apart {
-    /// The loose pages the space shown lists, in order, with their places among them all.
-    fn listed(&self) -> impl Iterator<Item = (usize, &Filed)> {
-        let lists = move |filed: &Filed| self.shared || filed.space == self.space;
-        (self.loose.iter().enumerate()).filter(move |(_, filed)| lists(filed))
+    /// Window `by` chooses to show the loose page known by `key`: the main window in the space
+    /// shown.
+    fn choose(&mut self, by: Win, key: u64) {
+        match by {
+            Win::Main => self.shown.insert(self.space, key),
+            Win::Torn(number) => self.torn_shown.insert(number, key),
+        };
     }
 
-    /// The place among them all of the listed page at `at`, or the one after the last listed
-    /// when there's none there: where a page put at `at` goes.
-    fn place(&self, at: usize) -> usize {
-        let mut listed = self.listed().map(|(place, _)| place);
-        let last = listed.by_ref().take(at).last();
-        listed
-            .next()
-            .unwrap_or_else(|| last.map_or(self.loose.len(), |last| last + 1))
-    }
-
-    /// The place among those listed of the one the space shown shows.
-    fn shown_at(&self) -> Option<usize> {
-        let key = *self.shown.get(&self.space)?;
-        self.listed().position(|(_, filed)| filed.page.key() == key)
-    }
-
-    /// The space shown shows the listed page at `at`. False when there's none there.
-    fn show(&mut self, at: usize) -> bool {
-        let key = self.listed().nth(at).map(|(_, filed)| filed.page.key());
-        if let Some(key) = key {
-            self.shown.insert(self.space, key);
-            self.pins.leave();
-            self.settings.leave();
+    /// The loose page window `by` chose to show, by its key: the main window the one the space
+    /// shown shows.
+    fn chosen(&self, by: Win) -> Option<u64> {
+        match by {
+            Win::Main => self.shown.get(&self.space).copied(),
+            Win::Torn(number) => self.torn_shown.get(&number).copied(),
         }
-        key.is_some()
     }
 
-    /// Takes the listed page at `at` out, and no space shows it. Shown by the space shown, the
-    /// one before it shows in its place when `closed`, or the one after when it was the first;
-    /// taken elsewhere, none does.
-    fn take(&mut self, at: usize, closed: bool) -> Option<Loose> {
-        let (place, _) = self.listed().nth(at)?;
-        let shown = self.shown_at() == Some(at);
-        let taken = self.loose.remove(place).page;
-        self.shown.retain(|_, key| *key != taken.key());
-        let next = self.listed().nth(at.saturating_sub(1));
-        if let Some((_, next)) = next.filter(|_| shown && closed) {
-            self.shown.insert(self.space, next.page.key());
+    /// Neither the Settings tab, a pinned page nor a loose one is what window `by` shows from now
+    /// on: the selected checkout's tab is. Only the main window shows the Settings tab and the
+    /// pinned pages.
+    pub(super) fn leave(&mut self, by: Win) {
+        match by {
+            Win::Main => {
+                self.pins.leave();
+                self.settings.leave();
+                self.shown.remove(&self.space);
+            }
+            Win::Torn(number) => {
+                self.torn_shown.remove(&number);
+            }
         }
-        Some(taken)
     }
 
-    /// The listed page at `at`.
-    pub(super) fn listed_page(&self, at: usize) -> Option<&Loose> {
-        self.listed().nth(at).map(|(_, filed)| &filed.page)
-    }
-
-    /// The tab of the listed page at `at`, to change.
-    pub(super) fn listed_tab_mut(&mut self, at: usize) -> Option<&mut Tab> {
-        let (place, _) = self.listed().nth(at)?;
-        Some(&mut self.loose.get_mut(place)?.page.tab)
-    }
-
-    /// The tab shown in place of the selected checkout's, if a pinned or a loose page is, the
-    /// Settings tab over it or not: the pinned page shown, else the loose page the space shown
-    /// shows.
-    pub(super) fn shown_tab(&self) -> Option<&Tab> {
-        let pinned = || Some(&self.pins.tabs.get(self.pins.shown()?)?.tab);
-        let loose = || Some(&self.listed_page(self.shown_at()?)?.tab);
-        pinned().or_else(loose)
-    }
-
-    /// Neither the Settings tab, a pinned page nor a loose one is shown from now on: the
-    /// selected checkout's tab is.
-    pub(super) fn leave(&mut self) {
-        self.pins.leave();
-        self.settings.leave();
-        self.shown.remove(&self.space);
+    /// No window shows the loose page known by `key` any more: it's gone.
+    fn forget_shown(&mut self, key: u64) {
+        self.shown.retain(|_, shown| *shown != key);
+        self.torn_shown.retain(|_, shown| *shown != key);
     }
 
     /// Every page that's no checkout's, with the project whose profile it keeps: the pinned,
@@ -196,57 +167,45 @@ impl Workspace {
         self.apart.space
     }
 
-    /// The loose pages the space shown lists, in the order of their rows.
-    pub fn loose(&self) -> Vec<&Loose> {
-        self.apart.listed().map(|(_, filed)| &filed.page).collect()
-    }
-
     /// Every loose page, with the space it's filed under, in the order of their rows: what the
     /// window keeps.
     pub fn loose_filed(&self) -> impl Iterator<Item = (u64, &Loose)> {
         (self.apart.loose.iter()).map(|filed| (filed.space, &filed.page))
     }
 
-    /// The loose page each space shows, as the space's id and the page's key.
+    /// The loose page each space shows in the main window, as the space's id and the page's key.
     pub fn loose_shown_by(&self) -> impl Iterator<Item = (u64, u64)> + '_ {
         self.apart.shown.iter().map(|(space, key)| (*space, *key))
     }
 
-    /// The loose page that's the tab `by` shows, by its place among those listed: none while a
-    /// pinned page is shown over it, and none in any window but the main one. The Settings tab
-    /// over it, it's still this one.
-    pub fn loose_shown(&self, by: Win) -> Option<usize> {
-        let over = self.apart.pins.shown().is_some();
-        self.apart.shown_at().filter(|_| !over && by == Win::Main)
-    }
-
-    /// Where the loose page known by `key` is among those the space shown lists.
-    pub fn loose_at(&self, key: u64) -> Option<usize> {
-        (self.apart.listed()).position(|(_, filed)| filed.page.key() == key)
-    }
-
-    /// Adds `page` to the loose pages, filed under the space shown, at `place` among those it
-    /// lists or after them, shown when `shown`, in place of whatever was: where it is among
-    /// them.
-    pub fn add_loose(&mut self, page: Loose, place: usize, shown: bool) -> usize {
+    /// Adds `page` to the loose pages, held by window `by` and filed under the space shown, at
+    /// `place` among those `by` lists or after them, shown there when `shown`, in place of
+    /// whatever was: where it is among them.
+    pub fn add_loose(&mut self, by: Win, page: Loose, place: usize, shown: bool) -> usize {
         let key = page.key();
         let space = self.apart.space;
-        let at = self.apart.place(place);
-        self.apart.loose.insert(at, Filed { space, page });
-        let listed = self.loose_at(key).unwrap_or_default();
+        let at = self.loose_place(by, place);
+        let filed = Filed {
+            space,
+            page,
+            held: by,
+        };
+        self.apart.loose.insert(at, filed);
+        let listed = self.loose_at(by, key).unwrap_or_default();
         if shown {
-            self.apart.show(listed);
+            self.show_loose(by, listed);
         }
         listed
     }
 
     /// Adds `pages` after every loose page, filed under the space known by `space`, which shows
-    /// the one at `shown`: as the window brings them back.
-    pub fn bring_back_loose(&mut self, space: u64, pages: Vec<Loose>, shown: Option<usize>) {
-        if let Some(page) = shown.and_then(|at| pages.get(at)) {
+    /// the one at `shown` in the main window, each held by the window it's paired with: as the
+    /// window brings them back.
+    pub fn bring_back_loose(&mut self, space: u64, pages: Vec<(Loose, Win)>, shown: Option<usize>) {
+        if let Some((page, _)) = shown.and_then(|at| pages.get(at)) {
             self.apart.shown.insert(space, page.key());
         }
-        let filed = pages.into_iter().map(|page| Filed { space, page });
+        let filed = (pages.into_iter()).map(|(page, held)| Filed { space, page, held });
         self.apart.loose.extend(filed);
     }
 
@@ -258,30 +217,24 @@ impl Workspace {
         }
     }
 
-    /// Shows the loose page at `at` of those listed, in place of the selected checkout's tab
-    /// or a pinned page. False when there's none there.
-    pub fn show_loose(&mut self, at: usize) -> bool {
-        self.apart.show(at)
-    }
-
-    /// Moves the loose page in place `from` to place `to` among those listed, the others
-    /// closing up; the one shown stays shown, and it stays filed where it was. False when
+    /// Moves the loose page in place `from` to place `to` among those window `by` lists, the
+    /// others closing up; the one shown stays shown, and it stays filed where it was. False when
     /// there's no such place.
-    pub fn move_loose(&mut self, from: usize, to: usize) -> bool {
-        let Some((place, _)) = self.apart.listed().nth(from) else {
+    pub fn move_loose(&mut self, by: Win, from: usize, to: usize) -> bool {
+        let Some(place) = self.loose_listed(by).get(from).copied() else {
             return false;
         };
         let moved = self.apart.loose.remove(place);
-        let to = self.apart.place(to);
+        let to = self.loose_place(by, to);
         self.apart.loose.insert(to, moved);
         true
     }
 
-    /// Closes the loose page at `at` of those listed, handing it back: shown, the one before
-    /// it shows in its place, the one after when it was first, and the selected checkout's tab
-    /// when it was the only one.
-    pub fn close_loose(&mut self, at: usize) -> Option<Loose> {
-        self.apart.take(at, true)
+    /// Closes the loose page at `at` of those window `by` lists, handing it back: shown there,
+    /// the one before it shows in its place, the one after when it was first, and the selected
+    /// checkout's tab when it was the only one.
+    pub fn close_loose(&mut self, by: Win, at: usize) -> Option<Loose> {
+        self.take_loose(by, at, true)
     }
 
     /// Takes every loose page filed under the space known by `from`, which is gone: they're
@@ -301,38 +254,40 @@ impl Workspace {
             }
             _ => {
                 let pages: Vec<Loose> = gone.into_iter().map(|filed| filed.page).collect();
-                (apart.shown).retain(|_, key| pages.iter().all(|page| page.key() != *key));
+                for page in &pages {
+                    apart.forget_shown(page.key());
+                }
                 pages
             }
         }
     }
 
-    /// Moves the tab at `at`, as `(project, branch, tab)`, among the loose pages the space shown
-    /// lists, at `place` or after them, filed under that space, and shows it there. False, and
-    /// nothing changes, unless its single pane is a page.
-    pub fn loosen_tab(&mut self, at: (usize, usize, usize), place: usize) -> bool {
+    /// Moves the tab at `at`, as `(project, branch, tab)`, among the loose pages window `by`
+    /// lists, at `place` or after them, held by `by` and filed under the space shown, and shows
+    /// it there. False, and nothing changes, unless its single pane is a page.
+    pub fn loosen_tab(&mut self, by: Win, at: (usize, usize, usize), place: usize) -> bool {
         let Some((tab, project)) = self.take_page_tab(at) else {
             return false;
         };
-        self.add_loose(Loose { tab, project }, place, true);
+        self.add_loose(by, Loose { tab, project }, place, true);
         true
     }
 
-    /// Moves the loose page at `at` of those listed to the checkout `to`, as
-    /// `(project, branch)`, at `place` among its tabs or after them, and shows it there. False,
-    /// and nothing changes, when either isn't there.
-    pub fn settle_loose(&mut self, at: usize, to: (usize, usize), place: usize) -> bool {
-        self.settle(Win::Main, to, place, |workspace| {
-            Some(workspace.apart.take(at, false)?.tab)
+    /// Moves the loose page at `at` of those window `by` lists to the checkout `to`, as
+    /// `(project, branch)`, at `place` among its tabs or after them, held by `by`, and shows it
+    /// there. False, and nothing changes, when either isn't there.
+    pub fn settle_loose(&mut self, by: Win, at: usize, to: (usize, usize), place: usize) -> bool {
+        self.settle(by, to, place, |workspace| {
+            Some(workspace.take_loose(by, at, false)?.tab)
         })
     }
 
-    /// Pins the loose page at `at` of those listed at the address `home`, in slot `place` among
-    /// the pages pinned already or after them: it goes on showing if it was the tab shown.
-    /// Where it is among the pinned.
+    /// Pins the loose page at `at` of those the main window lists at the address `home`, in slot
+    /// `place` among the pages pinned already or after them: it goes on showing if it was the tab
+    /// shown. Where it is among the pinned.
     pub fn pin_loose(&mut self, at: usize, home: String, place: usize) -> Option<usize> {
         let shown = self.loose_shown(Win::Main) == Some(at);
-        let page = self.apart.take(at, false)?;
+        let page = self.take_loose(Win::Main, at, false)?;
         let pinned = Pinned {
             tab: page.tab,
             home,
@@ -342,9 +297,9 @@ impl Workspace {
         Some(self.add_pinned(pinned, place, shown))
     }
 
-    /// Unpins the page at `at` among the pinned: it's a loose page of the space shown, at
-    /// `place` among those listed or after them, and shows there. False when there's none
-    /// there.
+    /// Unpins the page at `at` among the pinned: it's a loose page of the space shown, the main
+    /// window's, at `place` among those listed or after them, and shows there. False when there's
+    /// none there.
     pub fn loosen_pinned(&mut self, at: usize, place: usize) -> bool {
         let Some(unpinned) = self.remove_pinned(at) else {
             return false;
@@ -353,7 +308,7 @@ impl Workspace {
             tab: unpinned.tab,
             project: unpinned.project,
         };
-        self.add_loose(page, place, true);
+        self.add_loose(Win::Main, page, place, true);
         true
     }
 
@@ -416,3 +371,4 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests;
+mod windows;

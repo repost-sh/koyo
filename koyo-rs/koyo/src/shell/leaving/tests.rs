@@ -219,8 +219,17 @@ fn a_loose_page_the_person_closes_is_kept_to_open_again_once_it_went(cx: &mut Te
     let view = page_in(&shell, key, cx).expect("the loose page, open");
     let pane = host_pane(&view, cx);
     host.asked(cx);
-    let loose =
-        |cx: &TestAppContext| cx.read(|cx| shell.read(cx).shared.read(cx).workspace.loose().len());
+    let loose = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            shell
+                .read(cx)
+                .shared
+                .read(cx)
+                .workspace
+                .loose(Win::Main)
+                .len()
+        })
+    };
     let reopened = |cx: &mut TestAppContext| {
         (cx.update_window(window, |_, window, cx| {
             shell.update(cx, |shell, cx| shell.reopen_closed_tab(window, cx))
@@ -243,7 +252,10 @@ fn a_loose_page_the_person_closes_is_kept_to_open_again_once_it_went(cx: &mut Te
     assert_eq!(loose(cx), 1);
     may_leave(&host, pane, window, cx);
     assert_eq!(loose(cx), 0, "it went, its tab with it");
-    assert!(matches!(reopened(cx), Some(Spot::Loose(_))), "kept for ⌘⇧T");
+    assert!(
+        matches!(reopened(cx), Some(Spot::Loose(..))),
+        "kept for ⌘⇧T"
+    );
 }
 
 #[gpui_kit::test]

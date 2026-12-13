@@ -13,6 +13,7 @@ use super::{act, chat, drawn, sidebar_shell};
 use crate::shell::spaces::NextSpace;
 use crate::place::Seat;
 use crate::projects::MoveProjectToNewSpace;
+use crate::model::Win;
 use crate::settings::{self, LoosePages};
 use crate::shell::Shell;
 use crate::test_support::{click, draw, frames, open_page, shown};
@@ -43,12 +44,14 @@ fn two_spaces(
     for page in PAGES {
         let key = open_page(window, &shell, Some(page), cx);
         shell.update(cx, |shell, cx| {
-            (shell.shared).update(cx, |shared, cx| shared.loosen_tab_of(key, usize::MAX, cx));
+            (shell.shared).update(cx, |shared, cx| {
+                shared.loosen_tab_of(Win::Main, key, usize::MAX, cx);
+            });
         });
     }
     draw(window, cx);
     click(window, "sidebar-unpinned-0", cx);
-    let key = cx.read(|cx| shell.read(cx).shared.read(cx).workspace.loose()[0].key());
+    let key = cx.read(|cx| shell.read(cx).shared.read(cx).workspace.loose(Win::Main)[0].key());
     cx.update(|cx| cx.set_reduce_motion(false));
     (window, shell, key)
 }

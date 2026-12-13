@@ -33,8 +33,9 @@ pub fn loose_list(
 ) -> Reorder {
     let on_drop = cx.listener(|this, drop: &Drop, _, cx| {
         if let Drop::Move { from, to } = *drop {
+            let by = this.win;
             this.shared
-                .update(cx, |shared, cx| shared.move_loose(from, to, cx));
+                .update(cx, |shared, cx| shared.move_loose(by, from, to, cx));
         }
     });
     Reorder::pages(axis, rows, hand.clone(), gap, Rc::new(on_drop))
@@ -94,8 +95,10 @@ pub fn takes_tabs(
     })
     .on_drop(cx.listener(move |this, held: &DraggedPane, _, cx| {
         if let (Dragged::Tab(..), [face]) = (held.what, held.faces.as_slice()) {
-            this.shared
-                .update(cx, |shared, cx| shared.loosen_tab_of(face.id, place, cx));
+            let by = this.win;
+            this.shared.update(cx, |shared, cx| {
+                shared.loosen_tab_of(by, face.id, place, cx);
+            });
         }
     }))
 }
@@ -169,29 +172,33 @@ impl Shell {
 }
 
 impl Shared {
-    /// Whether a browser tab opened now is a loose page: the person is in no worktree, as a
-    /// pinned or a loose page is the tab shown, or no checkout is selected.
+    /// Whether a browser tab window `by` opens now is a loose page, one `by` holds: the person
+    /// is in no worktree, as a pinned or a loose page is the tab shown, or no checkout is
+    /// selected, as in a window holding loose pages alone.
     pub(crate) fn opens_loose(&self, by: Win) -> bool {
         self.workspace.apart_shown(by) || self.workspace.branch(by).is_none()
     }
 
-    /// A loose page's row let go at another place of their list: it moves there.
-    pub(crate) fn move_loose(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
-        if self.workspace.move_loose(from, to) {
+    /// A loose page's row let go at another place of their list in window `by`: it moves there.
+    pub(crate) fn move_loose(&mut self, by: Win, from: usize, to: usize, cx: &mut Context<Self>) {
+        if self.workspace.move_loose(by, from, to) {
             cx.notify();
         }
     }
 
-    /// Closes the loose page known by `key`, as its ×, a middle click and ⌘W do: it's gone, its
-    /// page and its `DevTools` with it, kept to open again where it was with ⌘⇧T, at the
-    /// address it showed, as a worktree's tab closed is.
+    /// Closes the loose page known by `key` in the window holding it, as its ×, a middle click
+    /// and ⌘W do: it's gone, its page and its `DevTools` with it, kept to open again with ⌘⇧T,
+    /// at the address it showed, as a worktree's tab closed is.
     pub(crate) fn close_loose(&mut self, key: u64, cx: &mut Context<Self>) {
         self.let_apart_devtools_go(key, cx);
-        let Some(at) = self.workspace.loose_at(key) else {
+        let Some(by) = self.workspace.loose_holder(key) else {
+            return;
+        };
+        let Some(at) = self.workspace.loose_at(by, key) else {
             return;
         };
         let space = self.workspace.space_shown();
-        if let Some(Loose { tab, project }) = self.workspace.close_loose(at) {
+        if let Some(Loose { tab, project }) = self.workspace.close_loose(by, at) {
             let from = ClosedFrom::Loose { space, project };
             self.workspace.remember_closed(ClosedTab { from, at, tab }, cx);
         }
@@ -207,27 +214,34 @@ impl Shared {
         }
     }
 
-    /// Moves the checkout's tab holding pane `pane` among the space's loose pages, at `place`,
-    /// as it's let go on their list, and shows it there. Only a tab whose single pane is a page
-    /// goes.
-    pub(crate) fn loosen_tab_of(&mut self, pane: u64, place: usize, cx: &mut Context<Self>) {
+    /// Moves the checkout's tab holding pane `pane` among the loose pages window `by` lists, at
+    /// `place`, as it's let go on their list, and shows it there. Only a tab whose single pane is
+    /// a page goes.
+    pub(crate) fn loosen_tab_of(
+        &mut self,
+        by: Win,
+        pane: u64,
+        place: usize,
+        cx: &mut Context<Self>,
+    ) {
         let tab = self.page_tab_of(pane);
-        if tab.is_some_and(|at| self.workspace.loosen_tab(at, place)) {
+        if tab.is_some_and(|at| self.workspace.loosen_tab(by, at, place)) {
             cx.notify();
         }
     }
 
-    /// Moves the loose page known by `key` to the checkout `to`, as `(project, branch)`, at
-    /// `place` among its tabs, as its row's let go there: a tab of that checkout, shown.
+    /// Moves the loose page known by `key`, among those window `by` lists, to the checkout `to`,
+    /// as `(project, branch)`, at `place` among its tabs, as its row's let go there: a tab of
+    /// that checkout, held by `by` and shown there.
     pub(crate) fn settle_loose(
         &mut self,
-        key: u64,
+        (by, key): (Win, u64),
         to: (usize, usize),
         place: usize,
         cx: &mut Context<Self>,
     ) {
-        let at = self.workspace.loose_at(key);
-        if at.is_some_and(|at| self.workspace.settle_loose(at, to, place)) {
+        let at = self.workspace.loose_at(by, key);
+        if at.is_some_and(|at| self.workspace.settle_loose(by, at, to, place)) {
             cx.notify();
         }
     }

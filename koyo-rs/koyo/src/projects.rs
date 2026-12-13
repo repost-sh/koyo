@@ -440,7 +440,7 @@ impl Shared {
             return Vec::new();
         };
         let mut pages = self.pages_of_projects(&space.projects, cx);
-        pages.extend(self.pages_of(|spot| spot == Spot::Loose(space.id), cx));
+        pages.extend(self.pages_of(|spot| matches!(spot, Spot::Loose(of, _) if of == space.id), cx));
         pages
     }
 

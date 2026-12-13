@@ -1,9 +1,9 @@
-//! What the window shows where a tab goes, from the top down (`docs/sidebar.md` 11, 11.9):
-//! the Settings tab while it's shown; else the pinned page shown, whichever project is; else the
-//! loose page the space shows; else the selected checkout's tab. What's under the one in front
-//! stays where it is, and shows once what's over it goes: `pinned_shown`, `loose_shown` and
-//! `shown_checkout_tab` say where the person is under the Settings tab as over it, and what's
-//! drawn and lit asks [`Workspace::front`].
+//! What the window shows where a tab goes, from the top down (`docs/sidebar.md` 11, 11.9): the
+//! Settings tab while it's shown; else the pinned page shown, whichever project is; else the loose
+//! page the window shows, in the main window the space's; else the selected checkout's tab. What's
+//! under the one in front stays where it is, and shows once what's over it goes: `pinned_shown`,
+//! `loose_shown` and `shown_checkout_tab` say where the person is under the Settings tab as over
+//! it, and what's drawn and lit asks [`Workspace::front`].
 
 use super::{SettingsTab, Tab, Win, Workspace};
 use crate::place::Key;
@@ -15,7 +15,7 @@ pub enum Front<'a> {
     Settings(&'a SettingsTab),
     /// The pinned page at this place among them.
     Pinned(usize),
-    /// The loose page at this place among those the space shown lists.
+    /// The loose page at this place among those the window lists.
     Loose(usize),
     /// The selected checkout's tab, as `(project, branch, tab)`: there is one there.
     Checkout((usize, usize, usize)),
@@ -30,7 +30,7 @@ impl Front<'_> {
         }
     }
 
-    /// The place of the loose page in front among those the space shown lists, while one is.
+    /// The place of the loose page in front among those the window lists, while one is.
     pub fn loose(self) -> Option<usize> {
         match self {
             Front::Loose(at) => Some(at),
@@ -42,7 +42,7 @@ impl Front<'_> {
 impl Workspace {
     /// What window `by` shows where a tab goes: none while neither a pinned nor a loose page is
     /// shown and the selected checkout has no tab `by` lists, or no checkout is selected. Only
-    /// the main window shows the Settings tab and the pinned and loose pages.
+    /// the main window shows the Settings tab and the pinned pages.
     pub fn front(&self, by: Win) -> Option<Front<'_>> {
         if let Some(settings) = self.settings_shown(by) {
             return Some(Front::Settings(settings));
@@ -61,7 +61,7 @@ impl Workspace {
         match self.front(by)? {
             Front::Settings(_) => None,
             Front::Pinned(at) => Some(&self.apart.pins.tabs.get(at)?.tab),
-            Front::Loose(at) => Some(&self.apart.listed_page(at)?.tab),
+            Front::Loose(at) => Some(&self.loose_page(by, at)?.tab),
             Front::Checkout(at) => self.tab(at),
         }
     }
@@ -71,7 +71,7 @@ impl Workspace {
         match self.front(by)? {
             Front::Settings(_) => None,
             Front::Pinned(at) => self.pinned_tab_mut(at),
-            Front::Loose(at) => self.apart.listed_tab_mut(at),
+            Front::Loose(at) => self.loose_tab_mut(by, at),
             Front::Checkout(at) => self.tab_mut(at),
         }
     }
@@ -81,7 +81,7 @@ impl Workspace {
     pub fn shown_pages_project(&self, by: Win) -> Option<&Key> {
         match self.front(by) {
             Some(Front::Pinned(at)) => self.apart.pins.tabs.get(at)?.project.as_ref(),
-            Some(Front::Loose(at)) => self.apart.listed_page(at)?.project.as_ref(),
+            Some(Front::Loose(at)) => self.loose_page(by, at)?.project.as_ref(),
             Some(Front::Settings(_) | Front::Checkout(_)) | None => Some(&self.project(by)?.key),
         }
     }

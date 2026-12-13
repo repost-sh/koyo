@@ -174,7 +174,7 @@ fn pages(cx: &App) -> Result<(Vec<Listed>, Option<u64>), ControlError> {
         add(&mut pages, &pinned.tab, (&owner, Some(&pinned.home)), cx);
     }
     for (space, page) in workspace.loose_filed() {
-        let owner = Owner::Persons(Spot::Loose(space));
+        let owner = Owner::Persons(Spot::Loose(space, page.key()));
         add(&mut pages, &page.tab, (&owner, None), cx);
     }
     let shown = (workspace.shown_tab(Win::Main))

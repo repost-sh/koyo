@@ -11,7 +11,7 @@ use gpui_kit::{Context, Window};
 
 use super::{Shared, Shell};
 use crate::model::{
-    Back, ClosedFrom, ClosedPane, ClosedTab, Content, Loose, Pane, Spot, ViewerFile,
+    Back, ClosedFrom, ClosedPane, ClosedTab, Content, Loose, Pane, Spot, ViewerFile, Win,
 };
 
 impl Shell {
@@ -47,7 +47,7 @@ impl Shell {
         };
         match self.put_closed_back(taken, window, cx)? {
             Spot::Checkout(..) => Some(pane),
-            Spot::Pinned | Spot::Loose(_) => None,
+            Spot::Pinned | Spot::Loose(..) => None,
         }
     }
 
@@ -63,16 +63,18 @@ impl Shell {
         self.put_closed_back(taken, window, cx)
     }
 
-    /// Puts what a close took back where it goes, and shows it: where it went.
+    /// Puts what a close took back where it goes, a loose page into this window, and shows it:
+    /// where it went.
     fn put_closed_back(
         &mut self,
         back: Back,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Spot> {
+        let by = self.win;
         let back = self
             .shared
-            .update(cx, |shared, cx| shared.put_closed_back(back, cx))?;
+            .update(cx, |shared, cx| shared.put_closed_back(by, back, cx))?;
         Some(self.shown_back(back, window, cx))
     }
 
@@ -143,8 +145,9 @@ impl Shell {
 }
 
 impl Shared {
-    /// Puts what a close took back where it goes: where it went.
-    fn put_closed_back(&mut self, back: Back, cx: &mut Context<Self>) -> Option<Spot> {
+    /// Puts what a close took back where it goes, a loose page among those window `by` lists,
+    /// held by it: where it went.
+    fn put_closed_back(&mut self, by: Win, back: Back, cx: &mut Context<Self>) -> Option<Spot> {
         let (ClosedTab { from, at, tab }, back) = match back {
             Back::Tab(closed, spot) => (closed, spot),
             Back::Pane(
@@ -165,20 +168,22 @@ impl Shared {
                 let place = self.workspace.restore_tab((project, branch, place), tab);
                 Spot::Checkout(project, branch, place)
             }
-            (ClosedFrom::Checkout(_), Spot::Pinned | Spot::Loose(_))
-            | (ClosedFrom::Pinned, Spot::Loose(_)) => return None,
+            (ClosedFrom::Checkout(_), Spot::Pinned | Spot::Loose(..))
+            | (ClosedFrom::Pinned, Spot::Loose(..)) => return None,
             (ClosedFrom::Pinned, Spot::Pinned) => {
                 self.workspace.restore_pinned(tab);
                 Spot::Pinned
             }
-            (ClosedFrom::Loose { project, .. }, back @ (Spot::Pinned | Spot::Loose(_))) => {
-                if let Spot::Loose(space) = back
+            (ClosedFrom::Loose { project, .. }, back @ (Spot::Pinned | Spot::Loose(..))) => {
+                if let Spot::Loose(space, _) = back
+                    && by == Win::Main
                     && !self.workspace.lists_loose_of(space)
                 {
                     self.show_space_known_by(space, cx);
                 }
-                self.workspace.add_loose(Loose { tab, project }, at, true);
-                Spot::Loose(self.workspace.space_shown())
+                let key = tab.first().id;
+                self.workspace.add_loose(by, Loose { tab, project }, at, true);
+                Spot::Loose(self.workspace.space_shown(), key)
             }
         };
         cx.notify();

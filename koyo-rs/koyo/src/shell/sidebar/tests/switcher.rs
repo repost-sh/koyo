@@ -61,7 +61,9 @@ fn ctrl_tab_goes_back_across_projects_spaces_and_loose_pages(cx: &mut TestAppCon
         shared.workspace.push_tab(by, chat("Site chat"));
     });
     change(cx, &|shared, _, _| {
-        shared.workspace.add_loose(loose("Notes"), 0, true);
+        shared
+            .workspace
+            .add_loose(Win::Main, loose("Notes"), 0, true);
     });
     change(cx, &|shared, _, cx| shared.show_space(0, cx));
     assert_eq!(showing(&shell, cx), ("App chat".into(), false, 0));

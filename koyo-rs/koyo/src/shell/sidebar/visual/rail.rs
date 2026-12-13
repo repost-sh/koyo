@@ -54,7 +54,10 @@ fn listed(drawn: &Drawn) -> (Vec<String>, Vec<String>) {
         let workspace = &drawn.shell.read(cx).shared.read(cx).workspace;
         let title = |tab: &crate::model::Tab| tab.first().title.to_string();
         let pinned = workspace.pinned().iter().map(|pinned| title(&pinned.tab));
-        let loose = workspace.loose().into_iter().map(|page| title(&page.tab));
+        let loose = workspace
+            .loose(Win::Main)
+            .into_iter()
+            .map(|page| title(&page.tab));
         (pinned.collect(), loose.collect())
     })
 }
@@ -84,7 +87,7 @@ pub(super) fn start(drawn: &mut Drawn, opened: Opened) -> Result<()> {
                     shared.workspace.select_at(by, &seat);
                 }
                 remove_pins(shared, cx);
-                let loose: Vec<u64> = (shared.workspace.loose().iter())
+                let loose: Vec<u64> = (shared.workspace.loose(Win::Main).iter())
                     .map(|page| page.key())
                     .collect();
                 for key in loose {
@@ -105,7 +108,7 @@ pub(super) fn start(drawn: &mut Drawn, opened: Opened) -> Result<()> {
                     shared.pin_tab_of(key, usize::MAX, cx);
                 }
                 for key in loose {
-                    shared.loosen_tab_of(key, usize::MAX, cx);
+                    shared.loosen_tab_of(by, key, usize::MAX, cx);
                 }
                 cx.notify();
                 let (project, branch, _) = shared.workspace.shown_tab(by)?;

@@ -19,6 +19,7 @@ fn kept(url: &str, title: &str, project: Option<Key>) -> KeptLoose {
         project,
         session: koyo_browser_ipc::Session::default(),
         shown_in: Vec::new(),
+        window: None,
     }
 }
 
@@ -126,7 +127,7 @@ fn loose_pages_come_back_in_their_spaces_with_the_one_each_showed(cx: &mut TestA
     let loose = |cx: &TestAppContext| {
         cx.read(|cx| {
             let workspace = &back.read(cx).shared.read(cx).workspace;
-            let pages = (workspace.loose().into_iter())
+            let pages = (workspace.loose(Win::Main).into_iter())
                 .map(|page| page.tab.first().address().unwrap_or_default().to_owned());
             (pages.collect::<Vec<_>>(), workspace.loose_shown(Win::Main))
         })
@@ -141,7 +142,7 @@ fn loose_pages_come_back_in_their_spaces_with_the_one_each_showed(cx: &mut TestA
     ];
     assert_eq!(loose(cx), (both, Some(0)));
     let profile = cx.read(|cx| {
-        back.read(cx).shared.read(cx).workspace.loose()[0]
+        back.read(cx).shared.read(cx).workspace.loose(Win::Main)[0]
             .project
             .clone()
     });
@@ -151,7 +152,15 @@ fn loose_pages_come_back_in_their_spaces_with_the_one_each_showed(cx: &mut TestA
     orphaned.spaces[1].space = 99;
     std::fs::write(&window_file, crate::kept_file::encode(&orphaned).unwrap()).unwrap();
     let again = relaunched(&window_file, &[&root], cx);
-    let count = cx.read(|cx| again.read(cx).shared.read(cx).workspace.loose().len());
+    let count = cx.read(|cx| {
+        again
+            .read(cx)
+            .shared
+            .read(cx)
+            .workspace
+            .loose(Win::Main)
+            .len()
+    });
     assert_eq!(
         count, 3,
         "the first space's two, and the one from the space that's gone"
@@ -214,7 +223,7 @@ fn shared_loose_pages_come_back_shared_in_their_order_and_each_in_its_space_per_
     let addresses = |shell: &gpui_kit::Entity<crate::shell::Shell>, cx: &TestAppContext| {
         cx.read(|cx| {
             let workspace = &shell.read(cx).shared.read(cx).workspace;
-            let pages = (workspace.loose().into_iter())
+            let pages = (workspace.loose(Win::Main).into_iter())
                 .map(|page| page.tab.first().address().unwrap_or_default().to_owned());
             (pages.collect::<Vec<_>>(), workspace.loose_shown(Win::Main))
         })
@@ -259,4 +268,79 @@ fn shared_loose_pages_come_back_shared_in_their_order_and_each_in_its_space_per_
         "https://c.example/".to_owned(),
     ];
     assert_eq!(addresses(&apart, cx), (first, Some(1)));
+}
+
+#[gpui_kit::test]
+fn a_loose_page_torn_off_comes_back_in_a_window_of_its_own(cx: &mut TestAppContext) {
+    let root = repo("kept-loose-torn", &[("README.md", "hi\n")]);
+    let window_file = scratch("kept-loose-torn-file").join("window.json");
+    let (window, shell) = launched(&window_file, &[&root], cx);
+    select(&shell, &root, cx);
+    let torn = cx
+        .update_window(window, |_, window, cx| {
+            shell.update(cx, |shell, cx| {
+                let mut open = |url: &str| {
+                    let opened = shell.open_page(Some(url.into()), (true, false), None, window, cx);
+                    opened.expect("a loose page")
+                };
+                let torn = open("https://a.example/");
+                open("https://b.example/");
+                let tear =
+                    |workspace: &mut crate::model::Workspace, by| workspace.tear_loose(by, torn);
+                shell.tear_off(
+                    tear,
+                    gpui_kit::point(gpui_kit::px(300.), gpui_kit::px(200.)),
+                    window,
+                    cx,
+                );
+                torn
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let held = cx.read(|cx| shell.read(cx).shared.read(cx).workspace.loose_holder(torn));
+    assert_eq!(held, Some(Win::Torn(1)));
+
+    let file = written(&window_file, cx);
+    let windows: Vec<(u64, Option<u64>)> = (file.page_windows.iter())
+        .map(|kept| (kept.number, kept.from))
+        .collect();
+    assert_eq!(windows, [(1, None)], "kept, torn off the main window");
+    let held: Vec<Option<u64>> = (file.spaces.iter())
+        .flat_map(|space| &space.tabs)
+        .map(|tab| tab.window)
+        .collect();
+    assert_eq!(held, [Some(1), None], "each page by the window holding it");
+    assert!(file.torn.is_empty(), "no window listing a project");
+
+    let back = relaunched(&window_file, &[&root], cx);
+    let (addresses, open) = cx.read(|cx| {
+        let shared = back.read(cx).shared.read(cx);
+        let workspace = &shared.workspace;
+        let windows: Vec<(u64, bool)> = (workspace.torn_windows().iter())
+            .map(|torn| (torn.number, torn.project.is_none()))
+            .collect();
+        let held = |by| {
+            (workspace.loose(by).into_iter())
+                .map(|page| page.tab.first().address().unwrap_or_default().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let open = windows
+            .first()
+            .is_some_and(|(number, _)| shared.window(Win::Torn(*number)).is_some());
+        ((windows, held(Win::Torn(1)), held(Win::Main)), open)
+    });
+    assert_eq!(
+        addresses,
+        (
+            vec![(1, true)],
+            vec!["https://a.example/".to_owned()],
+            vec![
+                "https://a.example/".to_owned(),
+                "https://b.example/".to_owned()
+            ],
+        ),
+        "the window holding it comes back holding it, and the main window lists both"
+    );
+    assert!(open, "its window is open");
 }

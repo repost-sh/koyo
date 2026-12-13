@@ -62,7 +62,7 @@ fn option_up_and_down_go_along_the_tabs_where_they_are(cx: &mut TestAppContext) 
     shell.update(cx, |shell, cx| {
         let by = shell.win;
         shell.shared.update(cx, |shared, cx| {
-            shared.loosen_tab_of(page, 0, cx);
+            shared.loosen_tab_of(Win::Main, page, 0, cx);
             shared.workspace.select_tab(by, 0, 0, 0);
             cx.notify();
         });

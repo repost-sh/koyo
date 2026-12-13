@@ -108,7 +108,9 @@ fn cmd_t_on_an_unpinned_or_pinned_page_opens_it_for_an_unpinned_page_only(cx: &m
     act(window, SetTabs(Tabs::TopRail), cx);
     let page = open_page(window, &shell, Some("https://news.example/"), cx);
     shell.update(cx, |shell, cx| {
-        (shell.shared).update(cx, |shared, cx| shared.loosen_tab_of(page, usize::MAX, cx));
+        (shell.shared).update(cx, |shared, cx| {
+            shared.loosen_tab_of(Win::Main, page, usize::MAX, cx);
+        });
     });
     draw(window, cx);
     let (launcher_window, launcher) = launch_floating(window, "cmd-t", cx);

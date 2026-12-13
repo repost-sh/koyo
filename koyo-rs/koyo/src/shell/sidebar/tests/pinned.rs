@@ -384,7 +384,9 @@ fn a_page_closed_with_the_keyboard_in_it_hands_it_to_what_shows_in_its_place(
     assert!(has_keys(under, cx), "which has the keyboard");
 
     shell.update(cx, |shell, cx| {
-        (shell.shared).update(cx, |shared, cx| shared.loosen_tab_of(under, usize::MAX, cx));
+        (shell.shared).update(cx, |shared, cx| {
+            shared.loosen_tab_of(Win::Main, under, usize::MAX, cx);
+        });
     });
     assert_eq!(tab_shown(cx), under, "loose, it shows");
     assert!(has_keys(under, cx), "moved, the keyboard is where it was");

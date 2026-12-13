@@ -98,7 +98,7 @@ impl Page {
         };
         let kind = match spot {
             Some(Spot::Pinned) => "pinned",
-            Some(Spot::Loose(_)) => "loose",
+            Some(Spot::Loose(..)) => "loose",
             Some(Spot::Checkout(..)) if profiles::get(cx).separate() && opened_by_person() => {
                 "worktree"
             }

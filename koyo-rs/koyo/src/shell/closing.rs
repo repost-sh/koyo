@@ -188,7 +188,7 @@ impl Shared {
         let a_page = located.tab == id;
         match located.spot {
             Spot::Pinned if a_page => self.close_pinned(id, cx),
-            Spot::Loose(_) if a_page => self.close_loose(id, cx),
+            Spot::Loose(..) if a_page => self.close_loose(id, cx),
             _ => {
                 self.let_pane_go(id, cx);
                 self.workspace.remove_pane(id);

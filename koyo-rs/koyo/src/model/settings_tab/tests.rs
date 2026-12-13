@@ -45,9 +45,9 @@ fn any_other_tab_shown_leaves_settings_open_behind() {
     workspace.select_tab(Win::Main, 0, 0, 1);
     assert_eq!((page(&workspace), shown(&workspace).as_str()), (None, "a"));
 
-    workspace.add_loose(loose("c"), usize::MAX, false);
+    workspace.add_loose(Win::Main, loose("c"), usize::MAX, false);
     workspace.open_settings(None);
-    assert!(workspace.show_loose(0));
+    assert!(workspace.show_loose(Win::Main, 0));
     assert_eq!((page(&workspace), shown(&workspace).as_str()), (None, "c"));
 
     workspace.open_settings(None);
@@ -98,7 +98,7 @@ fn a_pinned_page_shown_leaves_settings_open_behind_and_one_under_it_is_still_kep
 #[test]
 fn the_loose_page_pinned_under_settings_is_pinned_shown_and_shows_once_settings_closes() {
     let mut workspace = with_pages(&["a"]);
-    workspace.add_loose(loose("c"), usize::MAX, true);
+    workspace.add_loose(Win::Main, loose("c"), usize::MAX, true);
     workspace.open_settings(None);
     let pinned = workspace.pin_loose(0, "c".to_owned(), usize::MAX).expect("pinned");
     assert!(workspace.settings().is_some(), "Settings stays over it");

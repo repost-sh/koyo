@@ -405,6 +405,7 @@ fn the_pages_a_window_brings_back_are_each_checkouts_each_spaces_and_the_pinned_
             project: Some(Seat::here(root).stand_in_key()),
             session: koyo_browser_ipc::Session::default(),
             shown_in: Vec::new(),
+            window: None,
         }],
     }];
     let path = file("kept-addresses", &kept);

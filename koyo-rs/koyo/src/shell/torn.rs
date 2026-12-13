@@ -1,6 +1,7 @@
-//! Tabs, worktrees and projects torn off a window into windows of their own, and back. Dragged out
-//! of the sidebar or the top rail of any window holding it, a tab opens in a whole window, its
-//! sidebar listing the tab's project, and a worktree or a project with every tab on it; the
+//! Tabs, loose pages, worktrees and projects torn off a window into windows of their own, and back.
+//! Dragged out of the sidebar or the top rail of any window holding it, a tab opens in a whole
+//! window, its sidebar listing the tab's project, a loose page in one listing it alone, and a
+//! worktree or a project with every tab on it; the
 //! window it came from goes on listing it, dimmed, as every window it came from in turn does, and
 //! shows in its place that it's open in another window, which brings that window in front or it
 //! back. A window torn off that holds nothing any more closes, and closing one gives the window it
@@ -16,7 +17,7 @@ use gpui_kit::{
 
 use super::flight::card;
 use super::reorder::{TabHand, key_of};
-use super::splits::{Dragged, DraggedPane};
+use super::splits::DraggedPane;
 use super::{Shared, Shell};
 use crate::model::{Spot, Win, Workspace};
 use crate::native::screen;
@@ -126,13 +127,38 @@ impl Shell {
             return;
         };
         let spot = Spot::Checkout(at.0, at.1, at.2);
-        let closes = (workspace.holder_of(spot).torn())
-            .filter(|_| workspace.holds_alone(spot))
-            .map(|number| (number, self.tab_hand.clone(), key));
         let back = move |workspace: &mut Workspace, by: Win| {
             let found = workspace.find_pane(|pane| pane.id == key);
             found.is_some_and(|(at, _)| workspace.restore_tab_to(by, at))
         };
+        self.bring_back_tab((spot, key), back, window, cx);
+    }
+
+    /// Brings the loose page known by `key` back into this window, which shows it, found by its
+    /// page once its window, if it held nothing else, has shrunk into its row
+    /// ([`Shell::bring_back`]).
+    pub(crate) fn restore_loose(&mut self, key: u64, window: &Window, cx: &mut Context<Self>) {
+        let Some(spot) = self.shared.read(cx).workspace.spot_of(key) else {
+            return;
+        };
+        let back = move |workspace: &mut Workspace, by: Win| workspace.restore_loose_to(by, key);
+        self.bring_back_tab((spot, key), back, window, cx);
+    }
+
+    /// Brings the tab at `spot`, known by `key`, back into this window as `back` does to the
+    /// workspace ([`Shell::bring_back`]): once its window has shrunk into its row, when it held
+    /// nothing else.
+    fn bring_back_tab(
+        &mut self,
+        (spot, key): (Spot, u64),
+        back: impl FnOnce(&mut Workspace, Win) -> bool + 'static,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let workspace = &self.shared.read(cx).workspace;
+        let closes = (workspace.holder_of(spot).torn())
+            .filter(|_| workspace.holds_alone(spot))
+            .map(|number| (number, self.tab_hand.clone(), key));
         self.bring_back(closes, back, window, cx);
     }
 
@@ -178,13 +204,13 @@ impl Shell {
 }
 
 impl Shell {
-    /// The middle of a pane while something's in hand: a tab of the window let go there opens in
-    /// a window of its own, which it says while one's over it. A side of the pane splits it
-    /// (`splits.rs`).
+    /// The middle of a pane while something's in hand: a tab or a loose page of the window let go
+    /// there opens in a window of its own, which it says while one's over it. A side of the pane
+    /// splits it (`splits.rs`).
     pub(super) fn tear_zone(&self, p: Palette, cx: &Context<Self>) -> AnyElement {
         let tab = |held: &dyn std::any::Any, _: &mut Window, _: &mut App| {
             let held = held.downcast_ref::<DraggedPane>();
-            matches!(held.map(|held| held.what), Some(Dragged::Tab(..)))
+            held.and_then(DraggedPane::torn_off).is_some()
         };
         let zone = div()
             .id("tear-zone")
@@ -201,22 +227,19 @@ impl Shell {
             .text_sm()
             .text_color(transparent_black())
             .can_drop(tab)
-            .drag_over::<DraggedPane>(move |style, held, _, _| match held.what {
-                Dragged::Tab(..) => style
+            .drag_over::<DraggedPane>(move |style, held, _, _| match held.torn_off() {
+                Some(_) => style
                     .bg(p.accent.opacity(0.12))
                     .border_2()
                     .border_color(p.accent.opacity(0.6))
                     .text_color(p.accent),
-                Dragged::Pane(_) | Dragged::Loose => style,
+                None => style,
             })
             .child("Open in New Window")
             .on_drop(cx.listener(|this, held: &DraggedPane, window, cx| {
-                if let Dragged::Tab(project, branch, tab) = held.what {
+                if let Some(tear) = held.torn_off() {
                     let at = window.mouse_position();
-                    let tear = |workspace: &mut Workspace, by: Win| {
-                        workspace.tear_tab(by, (project, branch, tab))
-                    };
-                    this.tear_off(tear, at, window, cx);
+                    this.tear_off(|workspace, by| tear.tear_off(workspace, by), at, window, cx);
                 }
             }));
         zone.into_any_element()

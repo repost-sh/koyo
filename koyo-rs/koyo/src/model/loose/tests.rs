@@ -17,7 +17,7 @@ fn with_pages(addresses: &[&str]) -> Workspace {
 /// The loose pages of the space shown, by their titles.
 fn listed(workspace: &Workspace) -> Vec<String> {
     let titles = workspace
-        .loose()
+        .loose(Win::Main)
         .into_iter()
         .map(|page| page.tab.first().title.to_string());
     titles.collect()
@@ -26,8 +26,14 @@ fn listed(workspace: &Workspace) -> Vec<String> {
 #[test]
 fn each_space_has_its_own_loose_pages_and_shows_the_one_it_showed_last() {
     let mut workspace = with_pages(&[]);
-    assert_eq!(workspace.add_loose(loose("a"), usize::MAX, true), 0);
-    assert_eq!(workspace.add_loose(loose("b"), usize::MAX, false), 1);
+    assert_eq!(
+        workspace.add_loose(Win::Main, loose("a"), usize::MAX, true),
+        0
+    );
+    assert_eq!(
+        workspace.add_loose(Win::Main, loose("b"), usize::MAX, false),
+        1
+    );
     assert_eq!(
         (listed(&workspace), workspace.loose_shown(Win::Main)),
         (vec!["a".into(), "b".into()], Some(0))
@@ -41,7 +47,7 @@ fn each_space_has_its_own_loose_pages_and_shows_the_one_it_showed_last() {
         (workspace.loose_shown(Win::Main), shown(&workspace).as_str()),
         (None, "New chat")
     );
-    workspace.add_loose(loose("c"), 0, true);
+    workspace.add_loose(Win::Main, loose("c"), 0, true);
     assert_eq!(shown(&workspace), "c");
     workspace.show_pages_of(1);
     assert_eq!(
@@ -50,7 +56,7 @@ fn each_space_has_its_own_loose_pages_and_shows_the_one_it_showed_last() {
     );
     let by_space: Vec<_> = workspace.loose_filed().map(|(space, _)| space).collect();
     assert_eq!(by_space, [1, 1, 2]);
-    let a = workspace.loose()[0].key();
+    let a = workspace.loose(Win::Main)[0].key();
     let c = workspace.loose_filed().last().map(|(_, page)| page.key());
     let shown_by: Vec<_> = workspace.loose_shown_by().collect();
     assert_eq!(shown_by, [(1, a), (2, c.expect("c"))]);
@@ -68,48 +74,51 @@ fn each_space_has_its_own_loose_pages_and_shows_the_one_it_showed_last() {
 fn a_loose_page_moves_among_them_and_closed_leaves_its_neighbour_shown() {
     let mut workspace = with_pages(&[]);
     for address in ["a", "b", "c"] {
-        workspace.add_loose(loose(address), usize::MAX, false);
+        workspace.add_loose(Win::Main, loose(address), usize::MAX, false);
     }
-    assert!(workspace.show_loose(1));
-    assert!(!workspace.show_loose(7), "no such page");
-    assert!(workspace.move_loose(0, 2));
+    assert!(workspace.show_loose(Win::Main, 1));
+    assert!(!workspace.show_loose(Win::Main, 7), "no such page");
+    assert!(workspace.move_loose(Win::Main, 0, 2));
     assert_eq!(listed(&workspace), ["b", "c", "a"]);
     assert_eq!(shown(&workspace), "b", "the same page, moved");
-    assert!(!workspace.move_loose(5, 0), "no such place");
-    let key = workspace.loose()[2].key();
-    assert_eq!(workspace.loose_at(key), Some(2));
+    assert!(!workspace.move_loose(Win::Main, 5, 0), "no such place");
+    let key = workspace.loose(Win::Main)[2].key();
+    assert_eq!(workspace.loose_at(Win::Main, key), Some(2));
 
-    let closed = workspace.close_loose(2).expect("a page");
+    let closed = workspace.close_loose(Win::Main, 2).expect("a page");
     assert_eq!(closed.tab.first().title.as_ref(), "a");
     assert_eq!(shown(&workspace), "b");
-    assert!(workspace.close_loose(0).is_some());
+    assert!(workspace.close_loose(Win::Main, 0).is_some());
     assert_eq!(
         (listed(&workspace), shown(&workspace)),
         (vec!["c".to_owned()], "c".to_owned())
     );
-    assert!(workspace.close_loose(0).is_some());
-    assert!(workspace.close_loose(0).is_none());
+    assert!(workspace.close_loose(Win::Main, 0).is_some());
+    assert!(workspace.close_loose(Win::Main, 0).is_none());
     assert_eq!(
         (workspace.loose_shown(Win::Main), shown(&workspace).as_str()),
         (None, "New chat")
     );
-    workspace.add_loose(loose("d"), usize::MAX, false);
-    workspace.add_loose(loose("e"), usize::MAX, true);
-    workspace.close_loose(1);
+    workspace.add_loose(Win::Main, loose("d"), usize::MAX, false);
+    workspace.add_loose(Win::Main, loose("e"), usize::MAX, true);
+    workspace.close_loose(Win::Main, 1);
     assert_eq!(shown(&workspace), "d");
 }
 
 #[test]
 fn a_pages_tab_moves_between_a_checkout_the_loose_pages_and_the_pinned() {
     let mut workspace = with_pages(&["a", "b"]);
-    assert!(!workspace.loosen_tab((0, 0, 0), 0), "a chat stays a tab");
-    assert!(workspace.loosen_tab((0, 0, 1), 0));
+    assert!(
+        !workspace.loosen_tab(Win::Main, (0, 0, 0), 0),
+        "a chat stays a tab"
+    );
+    assert!(workspace.loosen_tab(Win::Main, (0, 0, 1), 0));
     assert_eq!(
         (listed(&workspace), shown(&workspace)),
         (vec!["a".to_owned()], "a".to_owned())
     );
     let app = Seat::here("/src/app").stand_in_key();
-    assert_eq!(workspace.loose()[0].project, Some(app.clone()));
+    assert_eq!(workspace.loose(Win::Main)[0].project, Some(app.clone()));
     assert_eq!(
         workspace
             .branch(Win::Main)
@@ -118,7 +127,10 @@ fn a_pages_tab_moves_between_a_checkout_the_loose_pages_and_the_pinned() {
             .len(),
         2
     );
-    assert!(workspace.loosen_tab((0, 0, 1), 0), "before the first");
+    assert!(
+        workspace.loosen_tab(Win::Main, (0, 0, 1), 0),
+        "before the first"
+    );
     assert_eq!(listed(&workspace), ["b", "a"]);
     assert_eq!(workspace.shown_pages_project(Win::Main), Some(&app));
 
@@ -142,9 +154,15 @@ fn a_pages_tab_moves_between_a_checkout_the_loose_pages_and_the_pinned() {
         (vec!["b".into(), "a".into()], Some(0))
     );
 
-    assert!(!workspace.settle_loose(0, (0, 9), 0), "no such checkout");
-    assert!(!workspace.settle_loose(9, (0, 1), 0), "no such page");
-    assert!(workspace.settle_loose(1, (0, 1), usize::MAX));
+    assert!(
+        !workspace.settle_loose(Win::Main, 0, (0, 9), 0),
+        "no such checkout"
+    );
+    assert!(
+        !workspace.settle_loose(Win::Main, 9, (0, 1), 0),
+        "no such page"
+    );
+    assert!(workspace.settle_loose(Win::Main, 1, (0, 1), usize::MAX));
     assert_eq!(listed(&workspace), ["b"]);
     assert!(!workspace.apart_shown(Win::Main));
     assert_eq!(
@@ -155,7 +173,7 @@ fn a_pages_tab_moves_between_a_checkout_the_loose_pages_and_the_pinned() {
         1
     );
     assert_eq!(shown(&workspace), "a");
-    let key = workspace.loose()[0].key();
+    let key = workspace.loose(Win::Main)[0].key();
     assert_eq!(
         workspace
             .pane(key)
@@ -171,9 +189,9 @@ fn a_pages_tab_moves_between_a_checkout_the_loose_pages_and_the_pinned() {
 #[test]
 fn a_deleted_spaces_loose_pages_go_where_its_projects_do() {
     let mut workspace = with_pages(&[]);
-    workspace.add_loose(loose("a"), usize::MAX, true);
+    workspace.add_loose(Win::Main, loose("a"), usize::MAX, true);
     workspace.show_pages_of(2);
-    workspace.add_loose(loose("b"), usize::MAX, true);
+    workspace.add_loose(Win::Main, loose("b"), usize::MAX, true);
     assert!(workspace.hand_on_loose(2, Some(1)).is_empty());
     workspace.show_pages_of(1);
     assert_eq!(
@@ -188,8 +206,9 @@ fn a_deleted_spaces_loose_pages_go_where_its_projects_do() {
         "a space with none"
     );
 
-    workspace.add_loose(loose("c"), usize::MAX, false);
-    workspace.bring_back_loose(1, vec![loose("d"), loose("e")], Some(1));
+    workspace.add_loose(Win::Main, loose("c"), usize::MAX, false);
+    let pages = vec![(loose("d"), Win::Main), (loose("e"), Win::Main)];
+    workspace.bring_back_loose(1, pages, Some(1));
     assert_eq!(
         (listed(&workspace), shown(&workspace)),
         (vec!["c".into(), "d".into(), "e".into()], "e".into())
@@ -199,10 +218,10 @@ fn a_deleted_spaces_loose_pages_go_where_its_projects_do() {
 #[test]
 fn shared_every_space_lists_every_loose_page_and_each_goes_back_to_its_own_space() {
     let mut workspace = with_pages(&[]);
-    workspace.add_loose(loose("a"), usize::MAX, true);
-    workspace.add_loose(loose("b"), usize::MAX, false);
+    workspace.add_loose(Win::Main, loose("a"), usize::MAX, true);
+    workspace.add_loose(Win::Main, loose("b"), usize::MAX, false);
     workspace.show_pages_of(2);
-    workspace.add_loose(loose("c"), usize::MAX, true);
+    workspace.add_loose(Win::Main, loose("c"), usize::MAX, true);
 
     assert!(workspace.share_loose(true));
     assert!(!workspace.share_loose(true), "shared already");
@@ -225,9 +244,9 @@ fn shared_every_space_lists_every_loose_page_and_each_goes_back_to_its_own_space
         "none shown here, none there, rather than what that space showed last"
     );
     workspace.show_pages_of(1);
-    workspace.add_loose(loose("d"), usize::MAX, false);
-    assert!(workspace.move_loose(2, 0));
-    assert!(workspace.show_loose(0));
+    workspace.add_loose(Win::Main, loose("d"), usize::MAX, false);
+    assert!(workspace.move_loose(Win::Main, 2, 0));
+    assert!(workspace.show_loose(Win::Main, 0));
     assert_eq!(listed(&workspace), ["c", "a", "b", "d"]);
     workspace.show_pages_of(2);
     assert_eq!(listed(&workspace), ["c", "a", "b", "d"]);
