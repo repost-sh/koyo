@@ -374,7 +374,10 @@ fn client_engine<E: std::fmt::Debug>(engine: std::result::Result<Engine, E>) -> 
 }
 
 fn hello() -> Hello {
-    Hello::new(ClientKind::App, "koyo-bench", env!("CARGO_PKG_VERSION"))
+    Hello {
+        snapshot_format: Some(koyo_term_engine::snapshot_format()),
+        ..Hello::new(ClientKind::App, "koyo-bench", env!("CARGO_PKG_VERSION"))
+    }
 }
 
 /// Shuts down the daemon in `dir`, if one listens there, and waits for it to go.
