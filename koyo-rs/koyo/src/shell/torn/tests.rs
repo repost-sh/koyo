@@ -116,7 +116,7 @@ fn shown(shell: &Entity<Shell>, by: Win, cx: &mut TestAppContext) -> (Option<At>
         let shared = shell.read(cx).shared.read(cx);
         (
             shared.workspace.shown_checkout_tab(by),
-            shared.shown_elsewhere(Win::Main),
+            shared.shown_elsewhere(Win::Main).map(|(at, _)| at),
         )
     })
 }
@@ -201,7 +201,8 @@ fn a_tab_brought_back_before_its_window_opened_opens_none(cx: &mut TestAppContex
     let out = pane_middle(window, &shell, cx);
     let _ = cx.update_window(window, |_, window, cx| {
         shell.update(cx, |shell, cx| {
-            shell.tear_off_tab((0, 0, 0), out, window, cx);
+            let tear = |workspace: &mut crate::model::Workspace| workspace.tear_tab((0, 0, 0));
+            shell.tear_off(tear, out, window, cx);
             shell.shared.update(cx, |shared, cx| {
                 shared.workspace.restore_to_main((0, 0, 0));
                 cx.notify();
@@ -317,9 +318,9 @@ fn a_project_dragged_out_of_the_sidebar_opens_in_a_window_and_comes_back(cx: &mu
     let held = |cx: &mut TestAppContext| {
         cx.update(|cx| {
             let shared = shell.read(cx).shared.read(cx);
-            let project = &shared.workspace.projects[0];
-            let tabs = project.branches[0].holders().to_vec();
-            (project.held(), tabs, shared.project_elsewhere(Win::Main))
+            let tabs = shared.workspace.projects[0].branches[0].holders().to_vec();
+            let elsewhere = shared.project_elsewhere(Win::Main).map(|(at, _)| at);
+            (shared.workspace.project_holder(0), tabs, elsewhere)
         })
     };
     let (project, tabs, elsewhere) = held(cx);
@@ -418,9 +419,8 @@ fn a_worktree_dragged_out_of_the_sidebar_opens_in_a_window_and_comes_back(cx: &m
     let held = |cx: &mut TestAppContext| {
         cx.update(|cx| {
             let shared = shell.read(cx).shared.read(cx);
-            let unit = &shared.workspace.projects[0].branches[1];
             (
-                unit.holder(),
+                shared.workspace.unit_holder(0, 1),
                 shared.workspace.selected_checkout(Win::Torn(1)),
             )
         })

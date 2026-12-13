@@ -6,6 +6,8 @@
 //! nothing any more closes, and closing one gives the main window back what it held, where it
 //! was: nothing in it stops.
 
+use std::rc::Rc;
+
 use gpui_kit::{
     AnyElement, App, Bounds, Context, InteractiveElement as _, IntoElement as _,
     ParentElement as _, Pixels, Point, Size, Styled as _, Window, WindowBounds, div, point, px,
@@ -13,10 +15,10 @@ use gpui_kit::{
 };
 
 use super::flight::card;
-use super::reorder::key_of;
+use super::reorder::{TabHand, key_of};
 use super::splits::{Dragged, DraggedPane};
 use super::{Shared, Shell};
-use crate::model::{Spot, Win};
+use crate::model::{Spot, Win, Workspace};
 use crate::native::screen;
 use crate::theme::Palette;
 use arrive::ComingBack;
@@ -39,39 +41,24 @@ const LEAST: Size<Pixels> = Size {
 };
 
 impl Shell {
-    /// Tears the tab at `at`, as `(project, branch, tab)`, off into a window of its own, opened
-    /// where it was let go, `dropped` in this window, on the same screen. Only the main window's
-    /// tabs are torn off; a window torn off keeps its own.
-    pub(crate) fn tear_off_tab(
+    /// Tears off what `tear` tears off the workspace into a window of its own, opened where it
+    /// was let go, `dropped` in this window, on the same screen, growing out of its card. Only the
+    /// main window hears what's let go to tear off (`held.rs`).
+    pub(crate) fn tear_off(
         &mut self,
-        at: (usize, usize, usize),
+        tear: impl FnOnce(&mut Workspace) -> Option<u64>,
         dropped: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.win != Win::Main {
-            return;
-        }
         let torn = self.shared.update(cx, |shared, cx| {
-            let torn = shared.workspace.tear_tab(at);
+            let torn = tear(&mut shared.workspace);
             cx.notify();
             torn
         });
         let Some(number) = torn else {
             return;
         };
-        self.open_where_dropped(number, dropped, window, cx);
-    }
-
-    /// Opens the window torn off with `number` where what it holds was let go, `dropped` in this
-    /// window, on the same screen, growing out of its card.
-    fn open_where_dropped(
-        &self,
-        number: u64,
-        dropped: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
         let (bounds, display) = torn_bounds(window, dropped, cx);
         let shared = self.shared.clone();
         let placed = (WindowBounds::Windowed(bounds), display);
@@ -80,147 +67,52 @@ impl Shell {
         cx.defer(move |cx| open_torn(&shared, number, placed, landing, cx));
     }
 
-    /// Brings the window holding the tab at `at` in front: what the main window's place of a tab
-    /// open in another window offers.
-    pub(crate) fn go_to_window(&self, at: (usize, usize, usize), cx: &mut App) {
-        let holder = (self.shared.read(cx).workspace).holder_of(Spot::Checkout(at.0, at.1, at.2));
-        self.bring_in_front(Some(holder), cx);
-    }
-
-    /// Tears the project with its main checkout at `project` off into a window of its own, with
-    /// every tab on it, opened where it was let go, `dropped` in this window. Only the main
-    /// window's projects are torn off.
-    pub(crate) fn tear_off_project(
-        &mut self,
-        project: &std::path::Path,
-        dropped: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.win != Win::Main {
-            return;
-        }
-        let torn = self.shared.update(cx, |shared, cx| {
-            let index = shared.workspace.project_index(project)?;
-            let torn = shared.workspace.tear_project(index);
-            cx.notify();
-            torn
-        });
-        let Some(number) = torn else {
-            return;
-        };
-        self.open_where_dropped(number, dropped, window, cx);
-    }
-
-    /// Tears the worktree at `worktree` off into a window of its own, with every tab on it, opened
-    /// where it was let go, `dropped` in this window. Only the main window's worktrees are torn
-    /// off.
-    pub(crate) fn tear_off_worktree(
-        &mut self,
-        worktree: &std::path::Path,
-        dropped: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.win != Win::Main {
-            return;
-        }
-        let torn = self.shared.update(cx, |shared, cx| {
-            let at = shared.workspace.unit_at(worktree)?;
-            let torn = shared.workspace.tear_worktree(at);
-            cx.notify();
-            torn
-        });
-        let Some(number) = torn else {
-            return;
-        };
-        self.open_where_dropped(number, dropped, window, cx);
-    }
-
     /// Brings the worktree at `(project, branch)`, and every tab on it, back to the main window,
-    /// which selects it; the window it was in shrinks into its row as it closes (`arrive.rs`). It's
-    /// found by its folder once that's done, wherever it is by then.
+    /// which selects it, found by its folder once its window has shrunk into its row
+    /// ([`Shell::bring_back`]).
     pub(crate) fn restore_worktree(
         &mut self,
-        at: (usize, usize),
+        (project, branch): (usize, usize),
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((held, path)) = (self.shared.read(cx).workspace.unit(at.0, at.1))
-            .map(|unit| (unit.holder(), unit.worktree.path.clone()))
+        let workspace = &self.shared.read(cx).workspace;
+        let Some(path) = (workspace.unit(project, branch)).map(|unit| unit.worktree.path.clone())
         else {
             return;
         };
-        let key = key_of(&path);
-        let back = move |shell: &mut Shell, cx: &mut Context<Shell>| {
-            shell.shared.update(cx, |shared, cx| {
-                let Some(at) = shared.workspace.unit_at(&path) else {
-                    return;
-                };
-                let unit = shared.workspace.unit(at.0, at.1);
-                let held = unit.map(crate::model::BranchUnit::holder);
-                if let Some(number) = held.and_then(Win::torn)
-                    && shared.workspace.restore_worktree_to_main(at)
-                {
-                    shared.shut(number, cx);
-                    cx.notify();
-                }
-            });
-            cx.notify();
+        let closes = (workspace.unit_holder(project, branch).torn())
+            .map(|number| (number, self.row_hand.clone(), key_of(&path)));
+        let back = move |workspace: &mut Workspace| {
+            (workspace.unit_at(&path)).is_some_and(|at| workspace.restore_worktree_to_main(at))
         };
-        match held {
-            Win::Torn(number) => {
-                let hand = self.row_hand.clone();
-                let back = Box::new(back);
-                self.come_back(number, ComingBack { hand, key, back }, window, cx);
-            }
-            Win::Main => back(self, cx),
-        }
+        self.bring_back(closes, back, window, cx);
     }
 
     /// Brings the project at `project`, and every tab on it, back to the main window, which
-    /// selects it; the window it was in shrinks into its row as it closes (`arrive.rs`). It's
-    /// found by its folder once that's done, wherever it is by then.
+    /// selects it, found by its folder once its window has shrunk into its row
+    /// ([`Shell::bring_back`]).
     pub(crate) fn restore_project(
         &mut self,
         project: usize,
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((held, path)) = (self.shared.read(cx).workspace.projects.get(project))
-            .map(|held| (held.held(), held.path.clone()))
-        else {
+        let workspace = &self.shared.read(cx).workspace;
+        let Some(path) = (workspace.projects.get(project)).map(|held| held.path.clone()) else {
             return;
         };
-        let key = key_of(&path);
-        let back = move |shell: &mut Shell, cx: &mut Context<Shell>| {
-            shell.shared.update(cx, |shared, cx| {
-                let Some(project) = shared.workspace.project_index(&path) else {
-                    return;
-                };
-                let held = shared.workspace.projects[project].held();
-                if let Some(number) = held.torn()
-                    && shared.workspace.restore_project_to_main(project)
-                {
-                    shared.shut(number, cx);
-                    cx.notify();
-                }
-            });
-            cx.notify();
+        let closes = (workspace.project_holder(project).torn())
+            .map(|number| (number, self.row_hand.clone(), key_of(&path)));
+        let back = move |workspace: &mut Workspace| {
+            (workspace.project_index(&path))
+                .is_some_and(|project| workspace.restore_project_to_main(project))
         };
-        match held {
-            Win::Torn(number) => {
-                let hand = self.row_hand.clone();
-                let back = Box::new(back);
-                self.come_back(number, ComingBack { hand, key, back }, window, cx);
-            }
-            Win::Main => back(self, cx),
-        }
+        self.bring_back(closes, back, window, cx);
     }
 
-    /// Brings the tab at `at` back to the main window, which shows it; the window it was in
-    /// shrinks into its row as it closes, if it held nothing else (`arrive.rs`). It's found by its
-    /// first pane once that's done, wherever it is by then.
+    /// Brings the tab at `at` back to the main window, which shows it, found by its first pane
+    /// once its window, if it held nothing else, has shrunk into its row ([`Shell::bring_back`]).
     pub(crate) fn restore_tab(
         &mut self,
         at: (usize, usize, usize),
@@ -235,21 +127,36 @@ impl Shell {
             return;
         };
         let spot = Spot::Checkout(at.0, at.1, at.2);
-        let closes = (workspace.holder_of(spot).torn()).filter(|_| workspace.holds_alone(spot));
+        let closes = (workspace.holder_of(spot).torn())
+            .filter(|_| workspace.holds_alone(spot))
+            .map(|number| (number, self.tab_hand.clone(), key));
+        let back = move |workspace: &mut Workspace| {
+            let found = workspace.find_pane(|pane| pane.id == key);
+            found.is_some_and(|(at, _)| workspace.restore_to_main(at))
+        };
+        self.bring_back(closes, back, window, cx);
+    }
+
+    /// Brings something back to the main window as `back` does to the workspace: once the window
+    /// torn off with the number `closes` gives, which holds nothing else and closes with it, has
+    /// shrunk into the row known by its key in its hand's lists (`arrive.rs`); else at once. The
+    /// window then holding nothing closes (`Shared::close_windows_holding_nothing`).
+    fn bring_back(
+        &mut self,
+        closes: Option<(u64, Rc<TabHand>, u64)>,
+        back: impl FnOnce(&mut Workspace) -> bool + 'static,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         let back = move |shell: &mut Shell, cx: &mut Context<Shell>| {
             shell.shared.update(cx, |shared, cx| {
-                let found = shared.workspace.find_pane(|pane| pane.id == key);
-                if let Some((at, _)) = found
-                    && shared.workspace.restore_to_main(at)
-                {
+                if back(&mut shared.workspace) {
                     cx.notify();
                 }
             });
-            cx.notify();
         };
-        match closes.map(|number| (key, number)) {
-            Some((key, number)) => {
-                let hand = self.tab_hand.clone();
+        match closes {
+            Some((number, hand, key)) => {
                 let back = Box::new(back);
                 self.come_back(number, ComingBack { hand, key, back }, window, cx);
             }
@@ -264,7 +171,7 @@ impl Shell {
         };
         self.shared.update(cx, |shared, cx| {
             shared.workspace.forget_window(number);
-            shared.window_closing(number);
+            shared.forget_frame(number);
             cx.notify();
         });
     }
@@ -309,7 +216,9 @@ impl Shell {
             .on_drop(cx.listener(|this, held: &DraggedPane, window, cx| {
                 if let Dragged::Tab(project, branch, tab) = held.what {
                     let at = window.mouse_position();
-                    this.tear_off_tab((project, branch, tab), at, window, cx);
+                    let tear =
+                        |workspace: &mut Workspace| workspace.tear_tab((project, branch, tab));
+                    this.tear_off(tear, at, window, cx);
                 }
             }));
         Some(zone.into_any_element())
@@ -333,14 +242,8 @@ impl Shared {
     /// window's again.
     fn close_torn(&mut self, number: u64, cx: &mut Context<Self>) {
         self.workspace.forget_window(number);
-        self.shut(number, cx);
-    }
-
-    /// Closes the window torn off with `number`, which holds nothing any more, a moment from now.
-    fn shut(&mut self, number: u64, cx: &mut Context<Self>) {
-        let open = self.window(Win::Torn(number));
-        self.window_closing(number);
-        if let Some((handle, _)) = open {
+        self.forget_frame(number);
+        if let Some((handle, _)) = self.window(Win::Torn(number)) {
             cx.defer(move |cx| {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
             });

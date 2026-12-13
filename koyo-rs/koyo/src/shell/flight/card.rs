@@ -16,10 +16,21 @@ use super::{Ease, Flight, Look, MORPH, Shape, Sprite, stage_round};
 use crate::native::screen;
 
 /// What's in hand, as its card follows it: where it shows now, its row or its chip, from the
-/// pointer; and, while letting go of it would tear it off, its card.
+/// pointer, and what its card is to do.
 pub(in crate::shell) struct InHand {
     pub shows: Bounds<Pixels>,
-    pub card: Option<CardOf>,
+    pub turn: Turn,
+}
+
+/// What the card of what's in hand is to do with the pointer where it is.
+pub(in crate::shell) enum Turn {
+    /// Come up as this card, none being up: letting go would tear it off.
+    Up(CardOf),
+    /// Stay up, turning back into the card from its row if it was going back: letting go would
+    /// tear it off.
+    Stay,
+    /// Go back into where what's in hand shows: letting go wouldn't tear it off.
+    Back,
 }
 
 /// The card of what's in hand: how it looks and how large it is, a tab's about a window's shape
@@ -32,22 +43,18 @@ pub(in crate::shell) struct CardOf {
     pub corners: (f32, f32),
 }
 
-/// What's done once the card is seen over what's in hand.
-pub(in crate::shell) type Seen = Box<dyn FnOnce(&mut App)>;
-
 /// The card up.
 struct Up {
     flight: Flight,
     /// Where the stage's top left is, from the pointer.
     from_pointer: Point<Pixels>,
-    /// The card, and the row or the chip it goes back into, from the pointer.
+    /// The card, from the pointer.
     card: Bounds<Pixels>,
-    back_to: Bounds<Pixels>,
+    /// The row or the chip it's going back into, from the pointer, while it is.
+    back_to: Option<Bounds<Pixels>>,
     /// How round the row's corners are, and the card's.
     corners: (f32, f32),
     look: Look,
-    /// Whether it's shrinking back into its row, to go once it's there.
-    back: bool,
     /// How many times it has gone back into its row: the turn that has it go once it's there,
     /// unless it came off its list again meanwhile.
     backs: u64,
@@ -71,64 +78,59 @@ pub(in crate::shell) struct Landing {
     pub pointer: Point<Pixels>,
 }
 
-/// Follows the pointer at `at` in `window`, which a drag started in, with `held` in hand: with
-/// its card, the card there, grown out of where it shows as it comes, `seen` once it's seen over
-/// it, or at once where none can be; without, the card shrinks into where it shows and goes.
+/// Follows the pointer at `at` in `window`, which a drag started in, with `held` in hand: its
+/// card comes up grown out of where it shows, `seen` once it's seen over it, or at once where no
+/// overlay can show it; stays up under the pointer; or shrinks into where it shows and goes.
 pub(in crate::shell) fn follow(
     window: &Window,
     at: Point<Pixels>,
-    held: Option<InHand>,
-    seen: Seen,
+    held: InHand,
+    seen: impl FnOnce(&mut App) + 'static,
     cx: &mut App,
 ) {
-    let Some(held) = held else {
-        return;
-    };
     match screen::point_of(window, at) {
         Some(pointer) => step(pointer, held, seen, cx),
-        None if held.card.is_some() => seen(cx),
+        None if matches!(held.turn, Turn::Up(_)) => seen(cx),
         None => {}
     }
 }
 
 /// The card of `held` with the pointer at `pointer` on the screen, as [`follow`] has it.
-fn step(pointer: Point<Pixels>, held: InHand, seen: Seen, cx: &mut App) {
+fn step(pointer: Point<Pixels>, held: InHand, seen: impl FnOnce(&mut App) + 'static, cx: &mut App) {
     let morph = if cx.reduce_motion() {
         Duration::ZERO
     } else {
         MORPH
     };
     cx.default_global::<Card>();
-    let seen = cx.update_global::<Card, _>(|card, cx| match (held.card, card.up.as_mut()) {
-        (Some(of), None) => {
+    let seen = cx.update_global::<Card, _>(|card, cx| match (held.turn, card.up.as_mut()) {
+        (Turn::Up(of), None) => {
             card.up = lift(pointer, held.shows, of, morph, cx);
-            match &card.up {
-                Some(up) => {
-                    up.flight.once_seen(seen, cx);
-                    None
-                }
-                None => Some(seen),
-            }
+            let Some(up) = &card.up else {
+                return Some(seen);
+            };
+            up.flight.once_seen(seen, cx);
+            None
         }
-        (Some(_), Some(up)) => {
-            if up.back {
-                up.back = false;
+        (Turn::Stay, Some(up)) => {
+            let turned = up.back_to.take().is_some();
+            if turned {
                 fly_to(up, pointer, (up.card, up.corners.1, 1.), morph, cx);
             }
             up.flight.move_to(pointer + up.from_pointer, cx);
-            Some(seen)
+            turned.then_some(seen)
         }
-        (None, Some(up)) => {
+        (Turn::Back, Some(up)) => {
             let to = held.shows;
-            if !up.back || moved_by(up.back_to, to) > 0.5 {
-                up.backs += u64::from(!up.back);
-                (up.back, up.back_to) = (true, to);
+            if up.back_to.is_none_or(|was| moved_by(was, to) > 0.5) {
+                up.backs += u64::from(up.back_to.is_none());
+                up.back_to = Some(to);
                 fly_to(up, pointer, (to, up.corners.0, 0.), morph, cx);
             }
             up.flight.move_to(pointer + up.from_pointer, cx);
             None
         }
-        (None, None) => None,
+        (Turn::Up(_) | Turn::Stay | Turn::Back, _) => None,
     });
     if let Some(seen) = seen {
         seen(cx);
@@ -156,23 +158,26 @@ fn fly_to(
                 picture: 1.,
             },
         ),
-        |(at, shape)| (moved(at, up.from_pointer), shape),
+        |(at, shape)| (at + up.from_pointer, shape),
     );
     let sprite = |stage: Point<Pixels>| {
-        let way = (moved(from, -stage), moved(to, -stage));
-        Sprite::new(up.look.clone(), way, (shape.corners, corners), morph)
-            .picture((shape.picture, picture))
-            .eased(Ease::Out)
+        Sprite::new(
+            up.look.clone(),
+            (from - stage, to - stage),
+            (shape.corners, corners),
+            morph,
+        )
+        .picture((shape.picture, picture))
+        .eased(Ease::Out)
     };
-    let (back, turn) = (up.back, up.backs);
-    let then = move |cx: &mut App| gone_back(back.then_some(turn), cx);
+    let back = (up.back_to.is_some()).then_some(up.backs);
+    let then = move |cx: &mut App| gone_back(back, cx);
     let stage = Bounds::new(up.from_pointer, up.flight.stage().size);
-    if within(to, stage) {
+    if to.is_contained_within(&stage) {
         return up.flight.fly(sprite(stage.origin), then, cx);
     }
     let staged = stage_round(&[from, to, up.card]);
-    let on_screen = Bounds::new(pointer + staged.origin, staged.size);
-    let Some(flight) = Flight::open(on_screen, sprite(staged.origin), cx) else {
+    let Some(flight) = Flight::open(staged + pointer, sprite(staged.origin), cx) else {
         return;
     };
     flight.then(then, cx);
@@ -188,9 +193,9 @@ fn gone_back(back: Option<u64>, cx: &mut App) {
         return;
     };
     let card = cx.default_global::<Card>();
-    let gone = (card.up.as_ref()).is_some_and(|up| up.back && up.backs == turn);
-    if gone && let Some(up) = card.up.take() {
-        up.flight.close(cx);
+    let there = (card.up.as_ref()).is_some_and(|up| up.back_to.is_some() && up.backs == turn);
+    if there {
+        put_down(cx);
     }
 }
 
@@ -205,19 +210,17 @@ fn lift(
 ) -> Option<Up> {
     let card = card_at(&of);
     let stage = stage_round(&[shows, card]);
-    let way = (moved(shows, -stage.origin), moved(card, -stage.origin));
+    let way = (shows - stage.origin, card - stage.origin);
     let sprite = Sprite::new(of.look.clone(), way, of.corners, morph)
         .picture((0., 1.))
         .eased(Ease::Out);
-    let on_screen = Bounds::new(pointer + stage.origin, stage.size);
     Some(Up {
-        flight: Flight::open(on_screen, sprite, cx)?,
+        flight: Flight::open(stage + pointer, sprite, cx)?,
         from_pointer: stage.origin,
         card,
-        back_to: shows,
+        back_to: None,
         corners: of.corners,
         look: of.look,
-        back: false,
         backs: 0,
     })
 }
@@ -228,11 +231,6 @@ fn card_at(of: &CardOf) -> Bounds<Pixels> {
     let across = of.grab.x.min(of.size.width - px(24.)).max(px(12.));
     let down = of.grab.y.min(px(super::look::HEAD) / 2.);
     Bounds::new(-point(across, down), of.size)
-}
-
-/// `rect` moved by `by`.
-fn moved(rect: Bounds<Pixels>, by: Point<Pixels>) -> Bounds<Pixels> {
-    Bounds::new(rect.origin + by, rect.size)
 }
 
 /// How far `rect` is from `was`, at the furthest of its corners.
@@ -247,20 +245,20 @@ fn moved_by(was: Bounds<Pixels>, rect: Bounds<Pixels>) -> f32 {
         .fold(0., f32::max)
 }
 
-/// Whether `rect` is inside `stage`.
-fn within(rect: Bounds<Pixels>, stage: Bounds<Pixels>) -> bool {
-    stage.contains(&rect.origin) && stage.contains(&rect.bottom_right())
-}
-
 /// Lets go of the card in hand, if one's up: let go anywhere but where its window opens, or the
-/// drag over.
+/// drag over, or back in its row.
 pub(in crate::shell) fn put_down(cx: &mut App) {
-    let up = cx
-        .try_global::<Card>()
-        .is_some_and(|card| card.up.is_some());
-    if up && let Some(up) = cx.global_mut::<Card>().up.take() {
+    if let Some(up) = take_up(cx) {
         up.flight.close(cx);
     }
+}
+
+/// The card up, taken down; none if none is.
+fn take_up(cx: &mut App) -> Option<Up> {
+    if !is_up(cx) {
+        return None;
+    }
+    cx.global_mut::<Card>().up.take()
 }
 
 /// Whether a card is up.
@@ -272,17 +270,14 @@ pub(in crate::shell) fn is_up(cx: &App) -> bool {
 /// The card in hand let go where its window opens, for that to grow out of; none if none is up,
 /// or it was going back into its row.
 pub(in crate::shell) fn land(cx: &mut App) -> Option<Landing> {
-    if !is_up(cx) {
-        return None;
-    }
-    let up = cx.global_mut::<Card>().up.take()?;
-    if up.back {
+    let up = take_up(cx)?;
+    if up.back_to.is_some() {
         up.flight.close(cx);
         return None;
     }
     let pointer = up.flight.stage().origin - up.from_pointer;
     Some(Landing {
-        at: moved(up.card, pointer),
+        at: up.card + pointer,
         pointer,
         flight: up.flight,
         look: up.look,
@@ -296,7 +291,7 @@ mod tests {
 
     use gpui_kit::{Bounds, TestAppContext, point, px, size};
 
-    use super::{CardOf, InHand, card_at, is_up, step};
+    use super::{CardOf, InHand, Turn, card_at, is_up, step};
     use crate::shell::flight::Look;
 
     fn chip(grab: gpui_kit::Point<gpui_kit::Pixels>) -> CardOf {
@@ -312,12 +307,12 @@ mod tests {
     fn a_card_none_can_show_is_seen_at_once(cx: &mut TestAppContext) {
         let held = InHand {
             shows: Bounds::new(point(px(-50.), px(-17.)), size(px(240.), px(30.))),
-            card: Some(chip(point(px(50.), px(17.)))),
+            turn: Turn::Up(chip(point(px(50.), px(17.)))),
         };
         let _app = crate::test_support::shell_on("flight-card-first", cx);
         let seen = Rc::new(Cell::new(false));
         let told = seen.clone();
-        let seen_now = Box::new(move |_: &mut gpui_kit::App| told.set(true));
+        let seen_now = move |_: &mut gpui_kit::App| told.set(true);
         cx.update(|cx| step(point(px(400.), px(300.)), held, seen_now, cx));
         cx.run_until_parked();
         assert!(

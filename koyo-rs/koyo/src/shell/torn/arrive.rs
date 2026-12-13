@@ -84,11 +84,17 @@ pub(in crate::shell) fn grows_from(
     cx: &mut App,
 ) -> Option<Landing> {
     let landing = landing?;
-    if window.is_visible() && !window.is_fullscreen() && !cx.reduce_motion() {
+    if flies_over(window, cx) {
         return Some(landing);
     }
     landing.flight.close(cx);
     None
+}
+
+/// Whether a window's picture can fly over `window`: it's seen, so it draws, which its picture
+/// needs; not full screen, in a Space of its own; and motion isn't reduced.
+fn flies_over(window: &Window, cx: &App) -> bool {
+    window.is_visible() && !window.is_fullscreen() && !cx.reduce_motion()
 }
 
 /// Has `opened`, open unseen, grow out of `landing` once its picture's taken, and show; at once
@@ -204,16 +210,13 @@ impl Shell {
         let main = window.window_handle();
         let screen = window.display(cx).map(|display| display.id());
         let flies = |torn: &Window, cx: &App| {
-            torn.is_visible()
-                && !torn.is_fullscreen()
-                && torn.display(cx).map(|display| display.id()) == screen
+            flies_over(torn, cx) && torn.display(cx).map(|display| display.id()) == screen
         };
         let torn_seen = torn.and_then(|(torn, _)| {
             let seen = torn.update(cx, |_, torn, cx| flies(torn, cx)).ok()?;
             seen.then_some(torn)
         });
-        let here = window.is_visible() && !window.is_fullscreen();
-        let seen = torn_seen.filter(|_| here && !cx.reduce_motion());
+        let seen = torn_seen.filter(|_| flies_over(window, cx));
         let (Win::Main, Some(torn)) = (self.win, seen) else {
             return (coming.back)(self, cx);
         };

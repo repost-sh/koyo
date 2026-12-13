@@ -47,13 +47,13 @@ impl Shared {
         }
     }
 
-    /// The window torn off with `number` closes: what its tabs' views say goes elsewhere from now
-    /// on, and where it was isn't kept.
-    pub(crate) fn window_closing(&mut self, number: u64) {
-        self.windows
-            .0
-            .retain(|(open, ..)| *open != Win::Torn(number));
-        self.forget_frame(number);
+    /// Brings window `win` in front, while it's open, a moment from now.
+    pub(crate) fn bring_in_front(&self, win: Win, cx: &mut Context<Self>) {
+        if let Some((handle, _)) = self.window(win) {
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, _| window.activate_window());
+            });
+        }
     }
 
     /// Whether a window but `win` is open: closing `win` leaves the app's tabs drawn somewhere,

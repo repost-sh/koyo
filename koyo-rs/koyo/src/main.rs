@@ -164,19 +164,13 @@ fn notification_clicked(name: &str, cx: &mut App) {
     let thread = koyo_agent::protocol::ids::ThreadId(thread.to_owned());
     let holding =
         shell::live_shared(cx).and_then(|shared| shared.read(cx).window_holding_chat(&thread));
-    let Some((window, shell)) =
-        holding.and_then(|(window, shell)| Some((window, shell.upgrade()?)))
-    else {
-        return in_main_window(cx, move |shell, _, cx| {
-            shell.open_chat(&thread, cx);
-        });
-    };
-    let shown = window.update(cx, |_, window, cx| {
+    let show = move |shell: &mut shell::Shell, window: &mut Window, cx: &mut Context<_>| {
         window.activate_window();
-        shell.update(cx, |shell, cx| shell.open_chat(&thread, cx));
-    });
-    if let Err(error) = shown {
-        log::error!("couldn't reach the window: {error:#}");
+        shell.open_chat(&thread, cx);
+    };
+    match holding.and_then(|(window, shell)| Some((window, shell.upgrade()?))) {
+        Some(held) => in_window(held, show, cx),
+        None => in_main_window(cx, show),
     }
 }
 
@@ -311,9 +305,17 @@ fn in_open_window(
     act: impl FnOnce(&mut shell::Shell, &mut Window, &mut Context<shell::Shell>),
     cx: &mut App,
 ) {
-    let Some((window, shell)) = control::main_shell(cx) else {
-        return;
-    };
+    if let Some(main) = control::main_shell(cx) {
+        in_window(main, act, cx);
+    }
+}
+
+/// Has `act` act on `shell`, the shell of `window`.
+fn in_window(
+    (window, shell): (gpui_kit::AnyWindowHandle, gpui_kit::Entity<shell::Shell>),
+    act: impl FnOnce(&mut shell::Shell, &mut Window, &mut Context<shell::Shell>),
+    cx: &mut App,
+) {
     let acted = window.update(cx, |_, window, cx| {
         shell.update(cx, |shell, cx| act(shell, window, cx));
     });

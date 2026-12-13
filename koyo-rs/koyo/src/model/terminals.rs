@@ -35,7 +35,7 @@ impl Workspace {
         select: bool,
     ) -> Option<u64> {
         let (project, branch) = self.unit_at(worktree)?;
-        let held = self.projects[project].held;
+        let held = self.unit_holder(project, branch);
         let unit = &mut self.projects[project].branches[branch];
         let pane_id = pane.id;
         if select {

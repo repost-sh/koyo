@@ -11,7 +11,7 @@ use gpui_kit::{App, Bounds, Context, DisplayId, Window, WindowBounds, point, px,
 use serde::{Deserialize, Serialize};
 
 use super::{KeptCheckout, Shared};
-use crate::model::{BranchUnit, Holds, Win};
+use crate::model::{BranchUnit, Whole, Win};
 use crate::shell::Shell;
 use crate::shell::torn::{inside, open_torn};
 
@@ -194,12 +194,10 @@ impl Shared {
                 let (_, frame) = (self.kept.frames.iter()).find(|(at, _)| *at == torn.number)?;
                 let by = Win::Torn(torn.number);
                 let project = &workspace.projects[workspace.project_index(&torn.project)?];
-                let holds = if project.held() == by {
-                    KeptHolds::Project
-                } else if project.branch(by).is_some_and(|unit| unit.holder() == by) {
-                    KeptHolds::Checkout
-                } else {
-                    KeptHolds::Tabs
+                let holds = match torn.whole {
+                    Whole::Tabs => KeptHolds::Tabs,
+                    Whole::Project => KeptHolds::Project,
+                    Whole::Checkout(_) => KeptHolds::Checkout,
                 };
                 Some(KeptTorn {
                     number: torn.number,
@@ -268,14 +266,14 @@ impl Shared {
                 .and_then(|at| self.workspace.unit_at(at))
                 .filter(|(at, _)| *at == project)
                 .map(|(_, branch)| branch);
-            let holds = match (kept.holds, selected) {
+            let whole = match (kept.holds, &kept.checkout) {
                 (KeptHolds::Tabs, _) if !holds_a_tab(kept.number) => continue,
-                (KeptHolds::Tabs, _) => Holds::Tabs,
-                (KeptHolds::Project, _) => Holds::Project,
-                (KeptHolds::Checkout, Some(branch)) => Holds::Checkout(branch),
+                (KeptHolds::Tabs, _) => Whole::Tabs,
+                (KeptHolds::Project, _) => Whole::Project,
+                (KeptHolds::Checkout, Some(checkout)) => Whole::Checkout(checkout.clone()),
                 (KeptHolds::Checkout, None) => continue,
             };
-            let Some(number) = self.workspace.reopen_torn(project, holds) else {
+            let Some(number) = self.workspace.reopen_torn(project, whole) else {
                 continue;
             };
             let by = Win::Torn(number);

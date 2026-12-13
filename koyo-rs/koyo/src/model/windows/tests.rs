@@ -90,7 +90,7 @@ fn a_project_torn_off_takes_every_tab_on_it_and_a_window_holding_one_holds_nothi
     }
     let tab = workspace.tear_tab((0, 0, 1)).expect("a window of its own");
     let project = workspace.tear_project(0).expect("a window of its own");
-    assert_eq!(workspace.projects[0].held(), Win::Torn(project));
+    assert_eq!(workspace.project_holder(0), Win::Torn(project));
     assert!(
         !workspace.holds_any(tab),
         "its only tab went with the project"
@@ -102,17 +102,26 @@ fn a_project_torn_off_takes_every_tab_on_it_and_a_window_holding_one_holds_nothi
         "its tabs go with it"
     );
     assert!(workspace.restore_project_to_main(0));
-    assert_eq!(workspace.projects[0].held(), Win::Main);
-    let left: Vec<u64> = workspace
-        .torn_windows()
-        .iter()
-        .map(|torn| torn.number)
-        .collect();
-    assert_eq!(
-        left,
-        [tab],
-        "the window that held nothing, for the app to close"
+    assert_eq!(workspace.project_holder(0), Win::Main);
+    assert!(
+        !workspace.holds_any(tab) && !workspace.holds_any(project),
+        "the windows hold nothing, for the app to close"
     );
+}
+
+#[test]
+fn a_worktree_git_lists_later_in_a_project_torn_off_is_listed_there() {
+    let mut workspace = workspace(&["feature"]);
+    let by = Win::Torn(workspace.tear_project(0).expect("a window of its own"));
+    let mut listed: Vec<_> = (workspace.projects[0].branches.iter())
+        .map(|unit| unit.worktree.clone())
+        .collect();
+    let mut later = listed[1].clone();
+    later.path = "/work/later".into();
+    listed.push(later);
+    workspace.set_worktrees(0, listed, &[]);
+    assert_eq!(workspace.branches_listed(by, 0), [0, 1, 2]);
+    assert_eq!(workspace.unit_holder(0, 2), by, "held with its project");
 }
 
 #[test]
@@ -128,18 +137,19 @@ fn a_worktree_torn_off_takes_every_tab_on_it_and_is_listed_alone_there() {
         .expect("a window of its own");
     let by = Win::Torn(number);
     let project = &workspace.projects[0];
-    assert_eq!(project.branches[1].holder(), by);
+    assert_eq!(workspace.unit_holder(0, 1), by);
     assert_eq!(project.branches[1].holders(), [by, by], "every tab on it");
     assert!(
         !workspace.holds_any(tab),
         "its only tab went with the worktree"
     );
-    assert!(
-        project.lists_branch(by, 1) && !project.lists_branch(by, 0),
+    assert_eq!(
+        workspace.branches_listed(by, 0),
+        [1],
         "it lists the worktree alone"
     );
-    assert!(project.lists_branch(Win::Main, 0) && project.lists_branch(Win::Main, 1));
-    assert!(project.branches[1].held_elsewhere(Win::Main));
+    assert_eq!(workspace.branches_listed(Win::Main, 0), [0, 1]);
+    assert!(workspace.unit_holder(0, 1).elsewhere_from(Win::Main));
     assert_eq!(workspace.selected_checkout(by), Some((0, 1)));
     assert_eq!(
         workspace
@@ -160,12 +170,10 @@ fn a_worktree_torn_off_takes_every_tab_on_it_and_is_listed_alone_there() {
     assert!(workspace.restore_worktree_to_main((0, 1)));
     assert!(!workspace.restore_worktree_to_main((0, 1)), "back already");
     assert!(
-        workspace
-            .torn_windows()
-            .iter()
-            .all(|torn| torn.number != number)
+        !workspace.holds_any(number),
+        "its window holds nothing, for the app to close"
     );
-    assert_eq!(workspace.projects[0].branches[1].holder(), Win::Main);
+    assert_eq!(workspace.unit_holder(0, 1), Win::Main);
     assert_eq!(
         workspace.selected_checkout(Win::Main),
         Some((0, 1)),
@@ -185,11 +193,10 @@ fn a_project_torn_off_takes_its_worktree_torn_off_before() {
     );
     let project = workspace.tear_project(0).expect("a window of its own");
     assert!(!workspace.holds_any(worktree), "it went with the project");
-    let by = Win::Torn(project);
-    assert!((0..2).all(|branch| workspace.projects[0].lists_branch(by, branch)));
+    assert_eq!(workspace.branches_listed(Win::Torn(project), 0), [0, 1]);
     workspace.forget_window(project);
     assert!(
-        (workspace.projects[0].branches.iter()).all(|unit| unit.holder() == Win::Main),
+        (0..2).all(|branch| workspace.unit_holder(0, branch) == Win::Main),
         "the main window's again"
     );
 }

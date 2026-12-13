@@ -41,7 +41,7 @@ pub use settings_tab::SettingsTab;
 pub use tab::{Edge, SPLIT_MIN, Split, SplitAxis, Tab};
 pub use visits::{Located, Spot, Visited};
 use windows::PerWindow;
-pub use windows::{Holds, Torn, Win};
+pub use windows::{Torn, Whole, Win};
 
 fn short(commit: &str) -> &str {
     commit.get(..7).unwrap_or(commit)
@@ -56,8 +56,6 @@ pub struct Project {
     pub branches: Vec<BranchUnit>,
     /// The worktree each window selected, by its place.
     active_branch: PerWindow<usize>,
-    /// The window holding it and its tabs: the main window, unless the person tore it off.
-    held: Win,
     /// Why its worktrees could not be read the last time they were asked for.
     pub error: Option<SharedString>,
     /// The number of the worktree listing shown, so an older one arriving late is ignored.
@@ -84,7 +82,6 @@ impl Project {
             path,
             branches: Vec::new(),
             active_branch: PerWindow::new(0),
-            held: Win::Main,
             error: None,
             read: 0,
             user: None,
@@ -117,27 +114,6 @@ impl Project {
         if branch < self.branches.len() {
             self.active_branch.set(by, branch);
         }
-    }
-
-    /// The window holding it and its tabs.
-    pub fn held(&self) -> Win {
-        self.held
-    }
-
-    /// Whether a window other than `by` holds it whole: one it was torn off into. A window that a
-    /// tab of it was torn off into lists it as its own, held as it is by the main window.
-    pub fn held_elsewhere(&self, by: Win) -> bool {
-        self.held != Win::Main && self.held != by
-    }
-
-    /// Whether window `by` lists the worktree at `branch`: a window torn off with a worktree
-    /// lists that one alone, and every other window each of them.
-    pub fn lists_branch(&self, by: Win, branch: usize) -> bool {
-        let Win::Torn(_) = by else {
-            return true;
-        };
-        let whole = |unit: &BranchUnit| unit.holder() == by;
-        self.branches.get(branch).is_some_and(whole) || !self.branches.iter().any(whole)
     }
 }
 

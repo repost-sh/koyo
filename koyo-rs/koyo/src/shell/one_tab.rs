@@ -94,11 +94,7 @@ impl Shared {
             return;
         }
         self.workspace.select_tab(holder, project, branch, tab);
-        if let Some((handle, _)) = self.window(holder) {
-            cx.defer(move |cx| {
-                let _ = handle.update(cx, |_, window, _| window.activate_window());
-            });
-        }
+        self.bring_in_front(holder, cx);
     }
 
     /// The pane `make` makes, new, at `place`, as window `by` asks. `None`, and nothing made,

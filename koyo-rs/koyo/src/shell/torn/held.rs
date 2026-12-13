@@ -8,23 +8,23 @@ use gpui_kit::{
     Styled as _, Window, canvas, px, size,
 };
 
-use crate::model::Win;
+use crate::model::Workspace;
 use crate::shell::flight::Look;
-use crate::shell::flight::card::{self, CardOf, InHand};
+use crate::shell::flight::card::{self, CardOf, InHand, Turn};
 use crate::shell::flight::look::{CARD, CARD_CORNERS, HEAD};
 use crate::shell::reorder::TabHand;
 use crate::shell::sidebar::ROUNDED;
 use crate::shell::splits::{Dragged, DraggedPane};
-use crate::shell::{Row, RowInHand, Shell, pictures};
+use crate::shell::{RowInHand, Shell, pictures};
 
-/// What follows a tab, a worktree or a project in hand, and hears it let go where nothing in the
-/// window takes it. Off its list, its card follows the pointer over every window
-/// (`flight/card.rs`).
-/// Let go outside the sidebar and the top rail, inside the window or outside it, and not on a
-/// side of a pane, which splits it, it's torn off into a window of its own
-/// (`TabHand::leaves_at`), which grows out of its card; let go anywhere else, its card goes.
-/// Painted first, at the window's root, it hears the pointer last, after every drop target had
-/// its turn; only while something's dragged. Once nothing is, a card left up goes.
+/// What follows a tab, a worktree or a project in hand in the main window, the only one that
+/// tears off, and hears it let go where nothing in the window takes it. Off its list, its card
+/// follows the pointer over every window (`flight/card.rs`). Let go outside the sidebar and the
+/// top rail, inside the window or outside it, and not on a side of a pane, which splits it, it's
+/// torn off into a window of its own (`TabHand::leaves_at`), which grows out of its card; let go
+/// anywhere else, its card goes. Painted first, at the window's root, it hears the pointer last,
+/// after every drop target had its turn; only while something's dragged. Once nothing is, a card
+/// left up goes.
 pub(in crate::shell) fn heard_let_go(shell: &Shell, cx: &Context<Shell>) -> impl IntoElement {
     let hands = (shell.tab_hand.clone(), shell.row_hand.clone());
     let me = cx.weak_entity();
@@ -41,19 +41,22 @@ pub(in crate::shell) fn heard_let_go(shell: &Shell, cx: &Context<Shell>) -> impl
                 return;
             }
             let at = event.position;
-            let main = |shell: &Shell| shell.win == Win::Main;
+            let (tabs, rows) = &following;
             let tab = cx.active_drag_value::<DraggedPane>();
             let tab = tab.is_some_and(|held| matches!(held.what, Dragged::Tab(..)));
             let row = cx.active_drag_value::<RowInHand>().is_some();
-            let _ = noting.update(cx, |shell, cx| {
-                let tabs = shell.tab_hand.note_pointer(at, tab && main(shell));
-                let rows = shell.row_hand.note_pointer(at, row && main(shell));
-                if tabs | rows {
-                    cx.notify();
+            if tabs.note_pointer(at, tab) | rows.note_pointer(at, row) {
+                let _ = noting.update(cx, |_, cx| cx.notify());
+            }
+            let Some(held) = in_hand(&following, at, cx) else {
+                return;
+            };
+            let (tabs, rows, shell) = (tabs.clone(), rows.clone(), noting.clone());
+            let seen = move |cx: &mut App| {
+                if tabs.card_seen() | rows.card_seen() {
+                    let _ = shell.update(cx, |_, cx| cx.notify());
                 }
-            });
-            let held = in_hand(&following, at, cx);
-            let seen = seen_over(&following, &noting);
+            };
             card::follow(window, at, held, seen, cx);
         });
         let ((tabs, rows), me) = (hands.clone(), me.clone());
@@ -68,13 +71,11 @@ pub(in crate::shell) fn heard_let_go(shell: &Shell, cx: &Context<Shell>) -> impl
                 .map(|held| held.row.clone());
             let _ = me.update(cx, |shell, cx| match (tab, row) {
                 (Some(Dragged::Tab(p, b, t)), _) if tabs.leaves_at(at) => {
-                    shell.tear_off_tab((p, b, t), at, window, cx);
+                    let tear = |workspace: &mut Workspace| workspace.tear_tab((p, b, t));
+                    shell.tear_off(tear, at, window, cx);
                 }
-                (_, Some(Row::Project(project))) if rows.leaves_at(at) => {
-                    shell.tear_off_project(&project, at, window, cx);
-                }
-                (_, Some(Row::Worktree(worktree))) if rows.leaves_at(at) => {
-                    shell.tear_off_worktree(&worktree, at, window, cx);
+                (_, Some(row)) if rows.leaves_at(at) => {
+                    shell.tear_off(|workspace| row.tear_off(workspace), at, window, cx);
                 }
                 _ => card::put_down(cx),
             });
@@ -83,56 +84,57 @@ pub(in crate::shell) fn heard_let_go(shell: &Shell, cx: &Context<Shell>) -> impl
     canvas(|_, _, _| (), listen).absolute().size_0()
 }
 
-/// What's done once the card of what's in hand is seen over it: its row shows it torn off from
-/// then, its chip gone (`TabHand::torn`).
-fn seen_over(
-    (tabs, rows): &(Rc<TabHand>, Rc<TabHand>),
-    shell: &gpui_kit::WeakEntity<Shell>,
-) -> card::Seen {
-    let (tabs, rows, shell) = (tabs.clone(), rows.clone(), shell.clone());
-    Box::new(move |cx| {
-        if tabs.card_seen() | rows.card_seen() {
-            let _ = shell.update(cx, |_, cx| cx.notify());
-        }
-    })
-}
-
 /// What's in hand with the pointer at `at`, for its card: a tab of a checkout's, a project or a
-/// worktree, where it shows from the pointer, and its card while letting go of it would tear it
-/// off (`TabHand::tearing`); none for anything else.
+/// worktree, where it shows from the pointer and what its card is to do; none for anything
+/// else, or while no card is up nor would come up (`TabHand::tearing`).
 fn in_hand(
     (tabs, rows): &(Rc<TabHand>, Rc<TabHand>),
     at: Point<Pixels>,
     cx: &App,
 ) -> Option<InHand> {
-    let from_pointer = |shows: Bounds<Pixels>| Bounds::new(shows.origin - at, shows.size);
+    let up = card::is_up(cx);
     if let Some(held) = cx.active_drag_value::<DraggedPane>() {
         if !matches!(held.what, Dragged::Tab(..)) {
             return None;
         }
-        let shows = from_pointer(tabs.shows_at(at)?);
-        let card = tabs.tearing().map(|_| {
+        let card = || {
             let picture = (held.faces.first()).and_then(|face| pictures::of(face.id, cx));
-            let faces = held.faces.clone().into();
             CardOf {
-                look: Look::Card { faces, picture },
+                look: Look::Card {
+                    faces: held.faces.clone().into(),
+                    picture,
+                },
                 size: CARD,
                 grab: tabs.grabbed(),
                 corners: (ROUNDED, CARD_CORNERS),
             }
-        });
-        return Some(InHand { shows, card });
+        };
+        let turn = turn(tabs.tearing().is_some(), up, card)?;
+        let shows = tabs.shows_at(at)? - at;
+        return Some(InHand { shows, turn });
     }
     let held = cx.active_drag_value::<RowInHand>()?;
     let row = rows.shows_at(at)?;
-    let card = rows.tearing().map(|_| CardOf {
+    let card = || CardOf {
         look: Look::Chip(held.name.clone()),
         size: size(row.size.width.min(px(220.)), px(HEAD)),
         grab: rows.grabbed(),
         corners: (ROUNDED, ROUNDED),
-    });
+    };
+    let turn = turn(rows.tearing().is_some(), up, card)?;
     Some(InHand {
-        shows: from_pointer(row),
-        card,
+        shows: row - at,
+        turn,
     })
+}
+
+/// What the card of what's in hand is to do, letting go of it tearing it off as `tearing` says
+/// and a card being up as `up` says: none while neither, as nothing's to be done.
+fn turn(tearing: bool, up: bool, card: impl FnOnce() -> CardOf) -> Option<Turn> {
+    match (tearing, up) {
+        (true, false) => Some(Turn::Up(card())),
+        (true, true) => Some(Turn::Stay),
+        (false, true) => Some(Turn::Back),
+        (false, false) => None,
+    }
 }

@@ -90,7 +90,7 @@ impl Workspace {
         (project, branch, at): (usize, usize, usize),
         mut tab: Tab,
     ) -> usize {
-        let held = self.projects[project].held;
+        let held = self.unit_holder(project, branch);
         let unit = &mut self.projects[project].branches[branch];
         let editor = |pane: &Pane| pane.kind() == PaneKind::Editor;
         let open = unit.tabs().iter().position(|tab| tab.any_pane(&editor));

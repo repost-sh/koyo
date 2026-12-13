@@ -8,7 +8,7 @@ use std::rc::Rc;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Bounds, Context, Div, DragMoveEvent, InteractiveElement as _, IntoElement,
+    AnyElement, Context, Div, DragMoveEvent, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, Point, Render, SharedString, Styled, Window, deferred, div, point,
     px, relative,
 };
@@ -64,46 +64,53 @@ impl DraggedPane {
 
 impl Render for DraggedPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let chip = drag_chip(&self.faces, self.grab, theme::palette(cx));
-        let Some(hand) = self.hand.clone() else {
-            return chip;
-        };
-        if !hand.chip_shows() || hand.torn().is_some() {
+        let elsewhere = |hand: &Rc<TabHand>| !hand.chip_shows() || hand.torn().is_some();
+        if self.hand.as_ref().is_some_and(elsewhere) {
             return div();
         }
-        let by = (self.grab - CHIP_AT).max(&Point::default());
-        chip.on_prepaint(move |drawn, window, _| {
-            let pointer = window.mouse_position();
-            let size = gpui_kit::size(drawn.size.width - by.x, drawn.size.height - by.y);
-            hand.chip_drawn(Bounds::new(drawn.origin + by - pointer, size));
-        })
+        let pill = chip_pill(&self.faces, theme::palette(cx));
+        let pill = match self.hand.clone() {
+            Some(hand) => pill.on_prepaint(move |drawn, window, _| {
+                hand.chip_drawn(drawn - window.mouse_position());
+            }),
+            None => pill,
+        };
+        under_pointer(pill, self.grab)
     }
 }
 
 /// The chip under the pointer for what's in hand, by its panes' `faces`, taken up `grab` in
 /// from its corner: a tab off its list, a pane of a split, or a pinned page off its grid.
 pub fn drag_chip(faces: &[Face], grab: Point<Pixels>, p: Palette) -> Div {
+    under_pointer(chip_pill(faces, p), grab)
+}
+
+/// `chip` placed under the pointer for what was taken up `grab` in from its corner.
+fn under_pointer(chip: Div, grab: Point<Pixels>) -> Div {
     let by = (grab - CHIP_AT).max(&Point::default());
+    div().pl(by.x).pt(by.y).child(chip)
+}
+
+/// The chip itself for what's in hand, by its panes' `faces`.
+fn chip_pill(faces: &[Face], p: Palette) -> Div {
     let split = faces.len() > 1;
     let faces = faces
         .iter()
         .map(|face| (face.chip().max_w(px(200.)).px_1p5()).when(split, |chip| chip.bg(p.hover)));
-    div().pl(by.x).pt(by.y).child(
-        div()
-            .h(px(28.))
-            .px_1()
-            .flex()
-            .items_center()
-            .gap_1()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(p.hairline)
-            .bg(p.raised)
-            .shadow_md()
-            .text_sm()
-            .text_color(p.text)
-            .children(faces),
-    )
+    div()
+        .h(px(28.))
+        .px_1()
+        .flex()
+        .items_center()
+        .gap_1()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(p.hairline)
+        .bg(p.raised)
+        .shadow_md()
+        .text_sm()
+        .text_color(p.text)
+        .children(faces)
 }
 
 /// A split's divider in hand, by the split's path in its tab.

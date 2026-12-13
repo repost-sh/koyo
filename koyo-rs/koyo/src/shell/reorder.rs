@@ -48,9 +48,23 @@ pub struct RowInHand {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
     /// A project, by its main checkout's.
-    Project(std::path::PathBuf),
+    Project(Rc<Path>),
     /// A worktree.
-    Worktree(std::path::PathBuf),
+    Worktree(Rc<Path>),
+}
+
+impl Row {
+    /// Tears what the row is off `workspace` into a window of its own: the window's number, as
+    /// `Workspace::tear_project` and `tear_worktree` give it.
+    pub fn tear_off(&self, workspace: &mut crate::model::Workspace) -> Option<u64> {
+        match self {
+            Row::Project(path) => {
+                let project = workspace.project_index(path)?;
+                workspace.tear_project(project)
+            }
+            Row::Worktree(path) => workspace.tear_worktree(workspace.unit_at(path)?),
+        }
+    }
 }
 
 impl Render for RowInHand {

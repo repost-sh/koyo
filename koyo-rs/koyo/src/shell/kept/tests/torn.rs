@@ -114,8 +114,9 @@ fn a_window_torn_off_with_a_worktree_opens_again_holding_it(cx: &mut TestAppCont
     launch(&shell, &path, &[&root], cx);
 
     let (holder, tabs) = cx.read(|cx| {
-        let unit = &shell.read(cx).shared.read(cx).workspace.projects[0].branches[0];
-        (unit.holder(), unit.holders().to_vec())
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        let unit = &workspace.projects[0].branches[0];
+        (workspace.unit_holder(0, 0), unit.holders().to_vec())
     });
     assert_eq!(holder, Win::Torn(1), "it holds the worktree whole");
     assert_eq!(tabs, [Win::Torn(1)], "and the tab on it");

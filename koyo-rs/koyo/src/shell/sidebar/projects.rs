@@ -20,11 +20,13 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Axis, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use super::edge_fade::edge_fade;
-use super::rows::{ROW_END, at_end, branch_tabs, end_place, sidebar_row, sign};
+use super::rows::{
+    AWAY, ROW_END, at_end, branch_tabs, end_place, restore_button, sidebar_row, sign,
+};
 use super::{Look, ROUNDED, noted, pill, shown_on_hover, tab_rows};
 use crate::model::{BranchUnit, Front, Win};
 use crate::projects::{NewWorktreeIn, project_menu, worktree_menu};
@@ -152,7 +154,7 @@ fn project_group(
 ) -> Div {
     let model = shell.shared.read(cx);
     let project = &model.workspace.projects[project_index];
-    if project.held_elsewhere(shell.win) {
+    if (model.workspace.project_holder(project_index)).elsewhere_from(shell.win) {
         let selected = model.workspace.active_project(shell.win) == Some(project_index);
         let name = project.name.clone();
         return away_project((project_index, name), selected, shared.look, cx);
@@ -162,10 +164,11 @@ fn project_group(
     let selected = (model.workspace.active_project(shell.win) == Some(project_index))
         .then_some(project.active_branch(shell.win));
     let prefix = model.own_prefix(project_index, cx).map(str::to_owned);
-    let branches = if folded { 0 } else { project.branches.len() };
-    let listed: Vec<usize> = (0..branches)
-        .filter(|branch| project.lists_branch(shell.win, *branch))
-        .collect();
+    let listed = if folded {
+        Vec::new()
+    } else {
+        model.workspace.branches_listed(shell.win, project_index)
+    };
     let error = project.error.clone();
     let rows: Vec<(u64, AnyElement)> = (listed.into_iter())
         .map(|branch_index| {
@@ -257,7 +260,7 @@ fn project_row(
                 .children(mark),
         );
     let held = RowInHand {
-        row: Row::Project(path.to_path_buf()),
+        row: Row::Project(Rc::clone(path)),
         name: name_of(shell, project_index, cx),
     };
     let at = (List::Projects, key, place);
@@ -279,9 +282,9 @@ fn branch_rows(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
-    let unit = &shell.shared.read(cx).workspace.projects[at.0].branches[at.1];
-    if unit.held_elsewhere(shell.win) {
-        let title = unit.title(prefix);
+    let workspace = &shell.shared.read(cx).workspace;
+    if (workspace.unit_holder(at.0, at.1)).elsewhere_from(shell.win) {
+        let title = workspace.projects[at.0].branches[at.1].title(prefix);
         return away_branch((at.0, at.1), title, selected, shared.look, cx).into_any_element();
     }
     let tabs = (shared.tabs).then(|| {
@@ -318,9 +321,9 @@ fn branch_row(
     let model = shell.shared.read(cx);
     let branch = &model.workspace.projects[project_index].branches[branch_index];
     let (title, is_main) = (branch.title(prefix), branch.is_main());
-    let root = branch.worktree.path.clone();
+    let root = Rc::<Path>::from(branch.worktree.path.as_path());
     let held = RowInHand {
-        row: Row::Worktree(root.clone()),
+        row: Row::Worktree(Rc::clone(&root)),
         name: title.clone(),
     };
     let (activity, waiting) = model.checkout_status(&root, listed, cx);
@@ -329,7 +332,7 @@ fn branch_row(
         let name = move || format!("sidebar-branch-mark-{project_index}-{branch_index}");
         mark.in_column().debug_selector(name)
     });
-    let menu = Rc::<Path>::from(root.as_path());
+    let menu = root;
     let weak = cx.weak_entity();
     let id = ("sidebar-branch", project_index * 100 + branch_index);
     let shape = row_shape(id).rounded(px(ROUNDED)).pr(px(ROW_END));
@@ -378,88 +381,90 @@ fn name_of(shell: &Shell, project_index: usize, cx: &App) -> gpui_kit::SharedStr
 }
 
 /// The project at `project_index`, named `name`, that another window holds, as its row in the
-/// main window's sidebar (`shell/torn.rs`): dimmed, its worktrees not listed, and at its end the
-/// button that brings it back here. Picked, the window shows that it's open in another window in
-/// its place; it isn't dragged.
+/// main window's sidebar ([`away_row`]), its worktrees not listed.
 fn away_project(
     (project_index, name): (usize, gpui_kit::SharedString),
     selected: bool,
     look: Look,
     cx: &Context<Shell>,
 ) -> Div {
-    let restore = icon_button(
-        ("sidebar-project-restore", project_index),
-        IconName::Undo2,
-        "Restore to This Window",
-        cx,
-    )
-    .small()
-    .on_click(cx.listener(move |this, _, window, cx| {
-        cx.stop_propagation();
+    let shape = sidebar_row(("sidebar-project", project_index))
+        .debug_selector(move || format!("sidebar-project-away-{project_index}"));
+    let pick = move |this: &mut Shell, cx: &mut Context<Shell>| {
+        this.shared.update(cx, |shared, cx| {
+            shared.workspace.show_project(project_index);
+            cx.notify();
+        });
+    };
+    let back = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
         this.restore_project(project_index, window, cx);
-    }));
-    let row = (look.lit(sidebar_row(("sidebar-project", project_index)), selected))
-        .debug_selector(move || format!("sidebar-project-away-{project_index}"))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.shared.update(cx, |shared, cx| {
-                shared.workspace.show_project(project_index);
-                cx.notify();
-            });
-        }))
-        .text_color(look.p.muted)
-        .child(ellipsized(name).flex_1().opacity(AWAY))
-        .pr(px(ROW_END))
-        .child(end_place().child(restore));
+    };
+    let restore = ("sidebar-project-restore", project_index);
+    let row = away_row(
+        shape,
+        (None, name),
+        (pick, (restore, back)),
+        (selected, look),
+        cx,
+    );
     pill(div(), look).flex().flex_col().child(row)
 }
 
 /// The worktree at `(project_index, branch_index)`, titled `title`, that another window holds
-/// whole, as its row in the main window's sidebar (`shell/torn.rs`): dimmed, its tabs not listed,
-/// and at its end the button that brings it back here. Picked, the window shows that it's open in
-/// another window in its place; it isn't dragged.
+/// whole, as its row in the main window's sidebar ([`away_row`]), its tabs not listed.
 fn away_branch(
     (project_index, branch_index): (usize, usize),
     title: gpui_kit::SharedString,
     selected: bool,
     look: Look,
     cx: &Context<Shell>,
-) -> impl IntoElement + use<> {
+) -> Stateful<Div> {
     let id = project_index * 100 + branch_index;
-    let restore = icon_button(
-        ("sidebar-branch-restore", id),
-        IconName::Undo2,
-        "Restore to This Window",
+    let shape = (row_shape(("sidebar-branch", id)).rounded(px(ROUNDED)))
+        .debug_selector(move || format!("sidebar-branch-away-{project_index}-{branch_index}"));
+    let pick = move |this: &mut Shell, cx: &mut Context<Shell>| {
+        let by = this.win;
+        this.shared.update(cx, |shared, cx| {
+            (shared.workspace).select_branch(by, project_index, branch_index);
+            cx.notify();
+        });
+    };
+    let back = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
+        this.restore_worktree((project_index, branch_index), window, cx);
+    };
+    let restore = ("sidebar-branch-restore", id);
+    let icon = Some(icon(IconName::GitBranch, 13.).into_any_element());
+    away_row(
+        shape,
+        (icon, title),
+        (pick, (restore, back)),
+        (selected, look),
         cx,
     )
-    .small()
-    .on_click(cx.listener(move |this, _, window, cx| {
-        cx.stop_propagation();
-        this.restore_worktree((project_index, branch_index), window, cx);
-    }));
-    let shape = row_shape(("sidebar-branch", id))
-        .rounded(px(ROUNDED))
-        .pr(px(ROW_END));
-    (look.lit(shape, selected))
-        .debug_selector(move || format!("sidebar-branch-away-{project_index}-{branch_index}"))
-        .text_color(look.p.muted)
-        .on_click(cx.listener(move |this, _, _, cx| {
-            let by = this.win;
-            this.shared.update(cx, |shared, cx| {
-                shared
-                    .workspace
-                    .select_branch(by, project_index, branch_index);
-                cx.notify();
-            });
-        }))
-        .child(
-            div()
-                .flex_shrink_0()
-                .opacity(AWAY)
-                .child(icon(IconName::GitBranch, 13.)),
-        )
-        .child(ellipsized(title).flex_1().opacity(AWAY))
-        .child(end_place().child(restore))
 }
 
-/// How much a row shows of a project or a worktree another window holds.
-const AWAY: f32 = 0.45;
+/// What another window holds whole, a project or a worktree, as its row in the main window's
+/// sidebar (`shell/torn.rs`): `shape`, lit while `selected`, dimmed, `icon` before its title, and
+/// at its end the button that brings it back here (`back`). Picked, `pick` selects it, and the
+/// window shows in its place that it's open in another window; it isn't dragged.
+fn away_row(
+    shape: Stateful<Div>,
+    (icon, title): (Option<AnyElement>, gpui_kit::SharedString),
+    (pick, (restore, back)): (
+        impl Fn(&mut Shell, &mut Context<Shell>) + 'static,
+        (
+            (&'static str, usize),
+            impl Fn(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+        ),
+    ),
+    (selected, look): (bool, Look),
+    cx: &Context<Shell>,
+) -> Stateful<Div> {
+    (look.lit(shape, selected))
+        .text_color(look.p.muted)
+        .pr(px(ROW_END))
+        .on_click(cx.listener(move |this, _, _, cx| pick(this, cx)))
+        .children(icon.map(|icon| div().flex_shrink_0().opacity(AWAY).child(icon)))
+        .child(ellipsized(title).flex_1().opacity(AWAY))
+        .child(end_place().child(restore_button(restore, cx, back)))
+}

@@ -16,6 +16,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use gpui_kit::base::motion::Interpolate as _;
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Bounds, Context, IntoElement, ParentElement as _, Pixels,
     Point, Render, Styled as _, Task, Window, WindowBackgroundAppearance, WindowBounds,
@@ -74,7 +75,7 @@ impl Ease {
     fn along(self, share: f32) -> f32 {
         match self {
             Ease::Glide => spring(share),
-            Ease::Out => 1. - (1. - share.clamp(0., 1.)).powi(3),
+            Ease::Out => gpui_kit::base::animation::ease_out_cubic(share),
         }
     }
 }
@@ -173,11 +174,8 @@ impl Sprite {
             let gone = (share / PICTURE_GOES).clamp(0., 1.);
             from.picture + (to.picture - from.picture) * gone
         };
-        let rect = lerp(
-            Bounds::new(self.origins.0, from.size),
-            Bounds::new(self.origins.1, to.size),
-            eased,
-        );
+        let rect = Bounds::new(self.origins.0, from.size)
+            .interpolate(&Bounds::new(self.origins.1, to.size), eased);
         let drawn = Shape {
             size: rect.size,
             corners: mix(from.corners, to.corners),
@@ -211,21 +209,6 @@ fn share(since: Duration, length: Duration) -> f32 {
         return 1.;
     }
     (since.as_secs_f32() / length.as_secs_f32()).min(1.)
-}
-
-/// The rectangle `share` of the way from `from` to `to`.
-fn lerp(from: Bounds<Pixels>, to: Bounds<Pixels>, share: f32) -> Bounds<Pixels> {
-    let mix = |a: Pixels, b: Pixels| a + (b - a) * share;
-    Bounds::new(
-        point(
-            mix(from.origin.x, to.origin.x),
-            mix(from.origin.y, to.origin.y),
-        ),
-        gpui_kit::size(
-            mix(from.size.width, to.size.width),
-            mix(from.size.height, to.size.height),
-        ),
-    )
 }
 
 /// What's done once a sprite has landed.

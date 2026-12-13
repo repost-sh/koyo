@@ -9,7 +9,7 @@ use gpui_kit::base::motion::{Transition, transition};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Axis, Context, Div, ElementId, InteractiveElement as _, IntoElement as _,
+    AnyElement, App, Axis, Context, Div, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, Stateful, Styled as _, Window, div, px,
 };
 
@@ -180,17 +180,13 @@ fn away_row(
         .flex()
         .child(ellipsized(titles.join("  ·  ")));
     let icon = faces.first().map(|face| look.badge(face.icon(TAB_ICON)));
-    let restore = icon_button(
+    let restore = restore_button(
         ("sidebar-tab-restore", first),
-        IconName::Undo2,
-        "Restore to This Window",
         cx,
-    )
-    .small()
-    .on_click(cx.listener(move |this, _, window, cx| {
-        cx.stop_propagation();
-        this.restore_tab(at, window, cx);
-    }));
+        move |this, window, cx| {
+            this.restore_tab(at, window, cx);
+        },
+    );
     let dimmed = div()
         .flex_1()
         .min_w_0()
@@ -204,8 +200,27 @@ fn away_row(
     (first, row.into_any_element())
 }
 
-/// How much a row shows of a tab another window holds.
-const AWAY: f32 = 0.45;
+/// How much a row shows of a tab, a worktree or a project another window holds.
+pub(super) const AWAY: f32 = 0.45;
+
+/// The button at the end of the row of what another window holds that brings it back here,
+/// `back`, known by `id`.
+pub(super) fn restore_button<I, F>(
+    id: I,
+    cx: &Context<Shell>,
+    back: F,
+) -> impl IntoElement + use<I, F>
+where
+    I: Into<ElementId>,
+    F: Fn(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+{
+    icon_button(id, IconName::Undo2, "Restore to This Window", cx)
+        .small()
+        .on_click(cx.listener(move |this, _, window, cx| {
+            cx.stop_propagation();
+            back(this, window, cx);
+        }))
+}
 
 /// A split tab's panes, by their `faces`, side by side in its row, as Arc has them
 /// (`docs/sidebar.md` 5): each pane's icon on its badge, as a single tab's row has it, then its
