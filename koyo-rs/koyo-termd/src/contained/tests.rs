@@ -21,6 +21,7 @@ mod environment;
 mod moved;
 mod named;
 mod planted;
+mod typed;
 
 const WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
