@@ -1,20 +1,38 @@
 //! A page whose renderer stops answering, which Chrome asks the person to wait for or exit:
 //! CEF's callback is kept with the pane until the app answers for the person
-//! ([`koyo_browser_ipc::AppRequest::Hung`]), the page answers again, or its renderer goes.
+//! ([`koyo_browser_ipc::AppRequest::Hung`]), the page answers again, or its renderer goes. A page
+//! the app closes has nobody left to ask: its renderer is stopped, as Chrome stops a closing
+//! tab's that doesn't answer, so the page goes and the engine can stop.
 
 use cef::{ImplUnresponsiveProcessCallback, UnresponsiveProcessCallback};
 use koyo_browser_ipc::{HostEvent, Hung, PaneId};
 
-use super::{send, with_pane};
+use super::{Leaving, send, with_pane};
 
-/// `pane`'s renderer stopped answering: the app is told, and `callback` kept for its answer.
-/// Whether the pane is open, as only an open one's is kept and told.
+/// `pane`'s renderer stopped answering: the app is told, and `callback` kept for its answer; or,
+/// the app closing the pane, the renderer is stopped. Whether the pane is open, as only an open
+/// one's is answered for.
 pub(crate) fn unresponsive(pane: PaneId, callback: UnresponsiveProcessCallback) -> bool {
-    let kept = with_pane(pane, |p| p.hung = Some(callback)).is_some();
-    if kept {
-        send(&HostEvent::Unresponsive { pane });
+    match with_pane(pane, |p| p.leaving == Leaving::Closed) {
+        None => false,
+        Some(true) => {
+            callback.terminate();
+            true
+        }
+        Some(false) => {
+            with_pane(pane, |p| p.hung = Some(callback));
+            send(&HostEvent::Unresponsive { pane });
+            true
+        }
     }
-    kept
+}
+
+/// The app closes `pane` unasked: a renderer it was waiting on to answer is stopped, nobody being
+/// left to ask whether to wait for it.
+pub(super) fn let_go(pane: PaneId) {
+    if let Some(callback) = with_pane(pane, |p| p.hung.take()).flatten() {
+        callback.terminate();
+    }
 }
 
 /// `pane`'s renderer answers again: the app is told, if it was told it had stopped and hasn't

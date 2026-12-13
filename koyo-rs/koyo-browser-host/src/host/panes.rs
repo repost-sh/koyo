@@ -233,6 +233,7 @@ pub(super) fn close(pane: PaneId) {
     }
     if let Some(host) = host_of(pane) {
         with_pane(pane, |p| p.leaving = Leaving::Closed);
+        super::hung::let_go(pane);
         host.close_browser(1);
         crate::dialogs::let_go(pane);
     } else {
