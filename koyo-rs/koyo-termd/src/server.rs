@@ -179,7 +179,7 @@ impl Daemon {
     ) {
         let handle = terminal.handle();
         if let Some(name) = &name
-            && let Err(error) = self.check_name(handle, name)
+            && let Err(error) = self.check_name(client, handle, name)
         {
             return client.respond(req, Err(error));
         }
@@ -286,8 +286,10 @@ impl Daemon {
         Ok(ResponseBody::Terminals { terminals })
     }
 
-    /// Whether `name` is free in the terminal's worktree, or already this terminal's.
-    fn check_name(&self, handle: &Handle, name: &str) -> Result<(), ProtocolError> {
+    /// Whether `name` is free in the terminal's worktree, or already this terminal's: one that
+    /// another terminal has is refused as an open by that name is, `client` told of that
+    /// terminal only where it sees it (`resolve::named`).
+    fn check_name(&self, client: &Client, handle: &Handle, name: &str) -> Result<(), ProtocolError> {
         crate::open::valid_name(name)?;
         let record = self.record(handle).ok_or_else(|| {
             ProtocolError::new(ErrorCode::TerminalNotFound, format!("no terminal {handle}"))
@@ -298,13 +300,16 @@ impl Daemon {
             .as_ref()
             .map(|worktree| worktree.path.as_path());
         match registry.by_name(worktree, name) {
-            Some(other) if other.handle != *handle => Err(ProtocolError::new(
-                ErrorCode::NameTaken,
-                format!("{name} is {}", other.handle),
-            )
-            .with_details(koyo_term_control::ErrorDetails::Existing {
-                handle: other.handle.clone(),
-            })),
+            Some(other) if other.handle != *handle => {
+                resolve::named(client, other)?;
+                Err(ProtocolError::new(
+                    ErrorCode::NameTaken,
+                    format!("{name} is {}", other.handle),
+                )
+                .with_details(koyo_term_control::ErrorDetails::Existing {
+                    handle: other.handle.clone(),
+                }))
+            }
             _ => Ok(()),
         }
     }

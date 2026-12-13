@@ -53,3 +53,28 @@ fn a_terminal_a_held_client_names_after_a_chat_is_never_that_chats() {
     let asks = OpenRequest::new(of(Selector::Current), Naming::Exactly(name), Program::Chat(another));
     assert_eq!(held.open(asks).unwrap_err(), ErrorCode::ScopeDenied, "the chat's terminal is named");
 }
+
+/// A held client that renames its terminal to the name a chat's terminal of its worktree has is
+/// refused as an open by that name is, with nothing of the chat's terminal: not its handle.
+#[test]
+fn a_held_clients_rename_to_a_chats_terminals_name_learns_nothing_of_it() {
+    let server = server("termd-held-rename");
+    let chat = CliChat {
+        provider: "claude".into(),
+        id: "2d7a8b2c-8c5e-4e7a-9f20-2f5c5b2b9c33".into(),
+    };
+    let name: String = chat.id.chars().filter(|c| *c != '-').collect();
+    let person = person(&server);
+    let request = OpenRequest::new(of(Selector::Path(server.web.clone())), Naming::Exactly(name.clone()), Program::Chat(chat));
+    let chats = person.open(request).unwrap();
+    let held = held(&server, ClientKind::Relay);
+    let mine = held.open(waiting("mine", of(Selector::Current))).unwrap();
+    let rename = RequestBody::Rename { handle: mine.handle, name: Some(name), title: None, labels: None };
+    let refused = match held.connection.request(rename) {
+        Err(ClientError::Protocol(error)) => error,
+        other => panic!("{other:?}"),
+    };
+    let told = format!("{refused:?}");
+    assert!(!told.contains(&chats.handle.0), "the chat's terminal's handle given: {told}");
+    assert_eq!((refused.code, refused.details), (ErrorCode::ScopeDenied, None), "{told}");
+}
