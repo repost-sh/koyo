@@ -50,39 +50,3 @@ pub(super) fn wait_for(mut condition: impl FnMut() -> bool) {
         std::thread::park_timeout(std::time::Duration::from_millis(20));
     }
 }
-
-/// A held client attached to a terminal of its worktree that is run again as a chat's, as the
-/// app runs a chat's terminal again by its name, is detached from it first, and sees no more of
-/// it.
-#[test]
-fn a_terminal_run_again_as_a_chats_is_no_more_a_held_clients() {
-    let server = server("termd-held-squat");
-    let held = held(&server, ClientKind::Relay);
-    let terminal = held.open(waiting("squat", of(Selector::Current))).unwrap();
-    let attach = RequestBody::Attach {
-        handle: terminal.handle.clone(),
-        size: Some(Size::cells(60, 12)),
-        mode: AttachMode::Observe,
-        since_offset: None,
-    };
-    held.ask(attach).unwrap();
-    assert_eq!(server.daemon.record(&terminal.handle).unwrap().attached_clients, 1);
-    let person = person(&server);
-    let kill = RequestBody::Signal {
-        handle: terminal.handle.clone(),
-        signal: Signal::Kill,
-    };
-    person.ask(kill).unwrap();
-    person.heard_until(&terminal.handle, |kind| matches!(kind, EventKind::Exited { .. }));
-    let chat = Program::Chat(koyo_term_control::CliChat {
-        provider: "claude".into(),
-        id: "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11".into(),
-    });
-    let again = OpenRequest {
-        respawn: true,
-        ..OpenRequest::new(of(Selector::Path(server.web.clone())), Naming::Exactly("squat".into()), chat)
-    };
-    let chats = person.open(again).unwrap();
-    assert_eq!((chats.handle, chats.attached_clients), (terminal.handle, 0));
-    assert!(held.list().is_empty());
-}

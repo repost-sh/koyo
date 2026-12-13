@@ -17,6 +17,7 @@ use crate::host::tests::stub_shell;
 use crate::registry::Registry;
 
 mod environment;
+mod named;
 mod moved;
 
 const WAIT: std::time::Duration = std::time::Duration::from_secs(20);

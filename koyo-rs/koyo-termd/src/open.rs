@@ -1,6 +1,8 @@
 //! `Open`: find the terminal called by a name in a worktree, or make it, or run it again; or
 //! make one named after something, the next free name, which the daemon picks under the
-//! registry's lock so two opens at once get two names. What it runs the daemon builds from
+//! registry's lock so two opens at once get two names. An open of a chat's program finds the
+//! terminal of that name that runs that chat, so one another client named as the chat's is never
+//! taken for it: it holds the name, which the chat's then can't take. What it runs the daemon builds from
 //! what is the host's own (`host.rs`). Its place, what it runs and what runs again are each
 //! resolved against the client's reach (`resolve`), and a terminal a held client starts counts
 //! against its worktree's bound (`contained`). `docs/terminals.md` 5.2, `docs/remote.md` 6.5.
@@ -35,21 +37,26 @@ pub fn open(
     let worktree_path = worktree.as_ref().map(|worktree| worktree.path.clone());
     let base = match &open.name {
         Naming::Exactly(name) => {
-            let existing = (daemon.registry.lock())
-                .by_name(worktree_path.as_deref(), name)
-                .cloned();
-            let Some(existing) = existing else {
+            let (found, holder) = {
+                let registry = daemon.registry.lock();
+                let at = worktree_path.as_deref();
+                let found = match &open.program {
+                    Some(Program::Chat(chat)) => registry.of_chat(at, name, chat),
+                    _ => registry.by_name(at, name),
+                };
+                (found.cloned(), registry.by_name(at, name).cloned())
+            };
+            if let Some(holder) = &holder {
+                resolve::named(client, holder)?;
+            }
+            let Some(existing) = found else {
+                if let Some(holder) = holder {
+                    return Err(taken(holder));
+                }
                 return start(daemon, client, (worktree, cwd), name.clone(), open).map(Some);
             };
-            resolve::named(client, &existing)?;
             if open.if_exists == IfExists::Error {
-                return Err(ProtocolError::new(
-                    ErrorCode::NameTaken,
-                    format!("{} already has a terminal called {name}", place(&existing)),
-                )
-                .with_details(ErrorDetails::Existing {
-                    handle: existing.handle,
-                }));
+                return Err(taken(existing));
             }
             return reopen(daemon, client, req, existing, (open.respawn, open.program));
         }
@@ -236,6 +243,17 @@ fn run(
     leave.started(&record.handle);
     daemon.persist();
     Ok(record)
+}
+
+/// That `existing`'s worktree has a terminal called its name already: it.
+fn taken(existing: TerminalRecord) -> ProtocolError {
+    ProtocolError::new(
+        ErrorCode::NameTaken,
+        format!("{} already has a terminal called {}", place(&existing), existing.name),
+    )
+    .with_details(ErrorDetails::Existing {
+        handle: existing.handle,
+    })
 }
 
 /// `[a-z0-9][a-z0-9-]{0,31}`.

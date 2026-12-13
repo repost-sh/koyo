@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use koyo_term_control::{
-    Control, Exit, Handle, Status, TerminalRecord, WorktreeRef, WorktreeSummary,
+    CliChat, Control, Exit, Handle, Status, TerminalRecord, WorktreeRef, WorktreeSummary,
 };
 use serde::{Deserialize, Serialize};
 
@@ -102,6 +102,17 @@ impl Registry {
                     .map(|worktree| worktree.path.as_path())
                     == worktree
         })
+    }
+
+    /// `chat`'s terminal in `worktree`: the one called `name` that runs `chat`. One called so
+    /// that runs anything else, as another client may have named one, is never the chat's.
+    pub fn of_chat(
+        &self,
+        worktree: Option<&Path>,
+        name: &str,
+        chat: &CliChat,
+    ) -> Option<&TerminalRecord> {
+        (self.by_name(worktree, name)).filter(|record| record.chat.as_ref() == Some(chat))
     }
 
     /// The first of `base`, `base-2`, `base-3` and on that no terminal of `worktree` has or
@@ -263,7 +274,7 @@ mod tests {
             }),
             ..record("a", "/w/feat-a")
         };
-        let chat = koyo_term_control::CliChat {
+        let chat = CliChat {
             provider: "claude".into(),
             id: "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11".into(),
         };

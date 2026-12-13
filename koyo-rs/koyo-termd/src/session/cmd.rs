@@ -355,9 +355,7 @@ impl Session {
 
     /// Starts the program again as `launch` starts it, unless it runs already, as when two
     /// clients asked for it again at once, the terminal running `command`, and `chat` where it
-    /// runs one, from then on: either way the terminal is answered as it is then. A client
-    /// attached that doesn't see what it runs now, a held client of a terminal run again as a
-    /// chat's, is detached first.
+    /// runs one, from then on: either way the terminal is answered as it is then.
     fn respawn(
         &mut self,
         launch: Launch,
@@ -368,13 +366,6 @@ impl Session {
             self.record.incarnation += 1;
             self.record.command = command;
             self.record.chat = chat;
-            let unseen: Vec<u32> = (self.clients.iter())
-                .filter(|(_, attached)| !crate::resolve::sees(&attached.client, &self.record))
-                .map(|(id, _)| *id)
-                .collect();
-            for id in unseen {
-                self.detach(id);
-            }
             if let Err(error) = self.spawn_with(launch) {
                 return reply.err(error);
             }
