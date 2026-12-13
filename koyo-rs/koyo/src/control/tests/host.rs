@@ -23,7 +23,7 @@ use koyo_app_control::ControlError;
 use koyo_daemon::DaemonDir;
 use serde_json::{Value, json};
 
-use super::{Caller, Rig, op, read_shell, send, taken};
+use super::{Caller, Rig, Slot, op, read_shell, send, taken};
 use crate::chat::Connection;
 use crate::chat::chosen::Settings;
 
@@ -285,13 +285,18 @@ pub(super) fn call_through_host(
     cx: &mut TestAppContext,
 ) -> Result<Value, ControlError> {
     let answered = send(caller, None, op(operation, input), cx);
+    until_answered(&answered, cx)
+}
+
+/// The answer that lands in `answered`, once the stand-in host has done its part.
+pub(super) fn until_answered(answered: &Slot<Value>, cx: &mut TestAppContext) -> Result<Value, ControlError> {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         cx.run_until_parked();
-        if let Some(answer) = taken(&answered) {
+        if let Some(answer) = taken(answered) {
             return answer;
         }
-        assert!(Instant::now() < deadline, "{operation} wasn't answered");
+        assert!(Instant::now() < deadline, "the call wasn't answered");
         std::thread::park_timeout(Duration::from_millis(5));
     }
 }

@@ -2,6 +2,7 @@
 //! where it stands in a list, and every act finds it again by that, so a call that waits acts
 //! on what it found or on nothing, never on what took its place. Only `seen/` makes one.
 
+use koyo_agent::protocol::ids::ThreadId;
 use koyo_app_control::ControlError;
 use koyo_term_control::Handle;
 
@@ -32,6 +33,13 @@ pub(crate) struct PaneAt {
 #[derive(Clone, Debug)]
 pub(crate) struct TerminalAt {
     handle: Handle,
+}
+
+/// A chat, by its host and its id there.
+#[derive(Clone, Debug)]
+pub(crate) struct ChatAt {
+    host: HostId,
+    id: ThreadId,
 }
 
 /// A worktree's tab closed lately, by the worktree it was closed from and the pane it showed
@@ -69,6 +77,28 @@ impl WorktreeAt {
     /// Where it is in `workspace` now, as `(project, branch)`.
     pub(super) fn find(&self, workspace: &Workspace) -> Result<(usize, usize), ControlError> {
         workspace.unit_at(&self.seat).ok_or_else(|| went("The worktree"))
+    }
+
+    /// Its seat, while `workspace` lists it.
+    pub(super) fn found(&self, workspace: &Workspace) -> Result<Seat, ControlError> {
+        self.find(workspace).map(|_| self.seat.clone())
+    }
+}
+
+impl ChatAt {
+    /// `host`'s chat `id`.
+    pub(super) fn of(host: HostId, id: ThreadId) -> ChatAt {
+        ChatAt { host, id }
+    }
+
+    /// The host it's on.
+    pub(super) fn host(&self) -> &HostId {
+        &self.host
+    }
+
+    /// Its id there.
+    pub(super) fn id(&self) -> &ThreadId {
+        &self.id
     }
 }
 
