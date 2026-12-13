@@ -108,7 +108,7 @@ fn the_address_copied_builds_the_page_again_as_it_lights_and_goes_out(cx: &mut T
 
     let pressed = Built {
         shell: 2,
-        views: 24,
+        views: 26,
         frames: 2,
     };
     let press = |cx: &mut TestAppContext| {

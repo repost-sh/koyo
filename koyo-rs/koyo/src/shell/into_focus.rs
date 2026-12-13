@@ -12,22 +12,23 @@
 //! drawing, where the blur can't reach, and brings its own picture: a tab of pages alone has
 //! nothing of the window's to bring into focus, and asks for no frames.
 //!
-//! What's shown is noted as the tab's place is prepainted, which it is whenever the shell is
-//! drawn anew, as it is for any change of what it shows, in state kept with the window's
-//! drawing: the window's first frame notes it without a fade, and so does the first frame that
-//! shows a tab after frames that showed none, as the window opens and its projects load.
+//! The fade is a view of its own over the tab's place ([`IntoFocus`]), so each of its frames
+//! builds it alone and not the shell around it. The shell tells it what's shown as it follows the
+//! shared state, and it's drawn anew only when that changed: the window's first frame notes what
+//! it shows without a fade, and so does the first frame that shows a tab after frames that showed
+//! none, as the window opens and its projects load.
 
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    App, Bounds, Div, ElementId, ParentElement as _, Pixels, Styled as _, Window, canvas,
+    App, Bounds, Context, Div, Entity, IntoElement, ParentElement as _, Pixels, Render,
+    StyleRefinement, Styled as _, Window, canvas,
 };
 use objc2_core_foundation::CFRetained;
 use objc2_core_video::CVPixelBuffer;
 
 use super::Shared;
 use crate::model::Win;
-use crate::settings;
 use crate::surfaces::marker;
 use crate::theme::{self, into_focus};
 
@@ -120,36 +121,62 @@ impl Focusing {
 /// The buffer that stands for the blur, and how much of the blur is left this frame.
 type Blurring = (CFRetained<CVPixelBuffer>, f32);
 
-/// `area`, all that's drawn where a tab goes, `shown` there, with what's shown coming into focus
-/// over it as it takes the place of something else: noted as it's prepainted, and blurred over
-/// all of it right after it's painted, under what floats over it.
-pub(super) fn over(area: Div, shown: Option<Shown>) -> Div {
-    let note = move |_: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
-        noted(shown, window, cx)
-    };
-    area.relative()
-        .child(canvas(note, blur).absolute().top_0().left_0().size_full())
+/// What's drawn where a tab goes coming into focus as it takes the place of something else: a
+/// view of its own, laid over all that's drawn there, so each frame of the fade builds it alone.
+#[derive(Default)]
+pub(super) struct IntoFocus {
+    /// What the window shows there, and how long what's shown takes to come into focus, as the
+    /// shell last said.
+    shown: Option<Shown>,
+    length: Duration,
+    /// What it showed and how far it's come into focus, from the first time it's built.
+    focusing: Option<Focusing>,
 }
 
-/// Notes that the window draws `shown` where a tab goes this frame: what's to blur over it, while
-/// it comes into focus, for which another frame is asked for.
-fn noted(shown: Option<Shown>, window: &mut Window, cx: &mut App) -> Option<Blurring> {
-    let now = cx.background_executor().now();
-    let length = settings::get(cx).focus_fade();
-    let key = ElementId::Name("tab-into-focus".into());
-    let focusing = window.use_keyed_state(key, cx, |_, _| Focusing::new(shown));
-    let blurring = focusing.update(cx, |focusing, _| {
+impl IntoFocus {
+    /// The window shows `shown` where a tab goes from now on, which takes `length` to come into
+    /// focus: drawn anew, to note it, if that's news.
+    pub(super) fn show(
+        &mut self,
+        (shown, length): (Option<Shown>, Duration),
+        cx: &mut Context<Self>,
+    ) {
+        if (self.shown, self.length) != (shown, length) {
+            (self.shown, self.length) = (shown, length);
+            cx.notify();
+        }
+    }
+}
+
+impl Render for IntoFocus {
+    /// Notes what the window shows where a tab goes, and blurs over it as far as is left of its
+    /// coming into focus, asking for another frame while there is.
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (shown, length) = (self.shown, self.length);
+        let now = cx.background_executor().now();
+        let focusing = self.focusing.get_or_insert_with(|| Focusing::new(shown));
         focusing.note(shown, now);
         let left = focusing.left(now, length);
-        if left <= 0. {
-            return None;
+        let blurring = (left > 0.)
+            .then(|| focusing.buffer().map(|buffer| (buffer, left)))
+            .flatten();
+        if blurring.is_some() {
+            window.request_animation_frame();
         }
-        focusing.buffer().map(|buffer| (buffer, left))
-    });
-    if blurring.is_some() {
-        window.request_animation_frame();
+        canvas(move |_, _, _| blurring, blur).size_full()
     }
-    blurring
+}
+
+/// `area`, all that's drawn where a tab goes, with what's shown there coming into focus over it,
+/// `focusing`: blurred over all of it right after it's painted, under what floats over it, and
+/// drawn anew only when it's told to be, not with the shell around it.
+pub(super) fn over(area: Div, focusing: Entity<IntoFocus>) -> Div {
+    let laid = StyleRefinement::default()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
+    area.relative().child(focusing.cached(laid))
 }
 
 /// What's drawn under `bounds` drawn again blurred as far as `blurring` says, rounded as an

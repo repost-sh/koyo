@@ -107,7 +107,7 @@ fn a_tab_switch_in_the_sidebar_renders_the_shell_twice(cx: &mut TestAppContext) 
 
     let held = Built {
         shell: 2,
-        views: 17,
+        views: 19,
         frames: 2,
     };
     let built = built_again(window, cx, switch);
@@ -187,8 +187,9 @@ fn the_selected_checkouts_totals_changed_render_the_shell(cx: &mut TestAppContex
 /// away, as the shell runs the spring as it renders. With the rails in a view of their own, the
 /// shell would render once and the rails at each frame. The sidebar's search field, a view of
 /// its own, is built again in the frames that move it, and so are the launcher and its field in
-/// the launcher pane of the branch with no tab, views of their own the shell's frame draws. The
-/// top rail stays, its tabs with it, so only the sidebar moves.
+/// the launcher pane of the branch with no tab, views of their own the shell's frame draws, and
+/// the tab coming into focus over the tab's place, sized anew. The top rail stays, its tabs with
+/// it, so only the sidebar moves.
 #[gpui_kit::test]
 fn closing_the_sidebar_renders_the_shell_at_each_frame_of_the_rails(cx: &mut TestAppContext) {
     let (window, shell, _) = shell_on("budget-sidebar-close", cx);
@@ -197,7 +198,7 @@ fn closing_the_sidebar_renders_the_shell_at_each_frame_of_the_rails(cx: &mut Tes
 
     let held = Built {
         shell: 12,
-        views: 54,
+        views: 65,
         frames: 12,
     };
     let close = |cx: &mut TestAppContext| {
@@ -223,7 +224,7 @@ fn the_sidebar_resized_renders_the_shell_once_and_its_save_not_at_all(cx: &mut T
 
     let once = Built {
         shell: 1,
-        views: 6,
+        views: 7,
         frames: 1,
     };
     ratchet(

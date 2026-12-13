@@ -139,6 +139,8 @@ pub struct Shell {
     pub(crate) sidebar_top: sidebar::Top,
     /// The top bar's downloads button, beside the sidebar's toggle.
     downloads: Entity<crate::browser::DownloadsButton>,
+    /// What's shown where a tab goes, coming into focus as it takes another's place.
+    into_focus: Entity<into_focus::IntoFocus>,
     /// Draws the shell again as the update moves (`update_prompt`).
     _updates: Option<Subscription>,
     /// The tab being dragged along its list, shared by every list of tabs.
@@ -166,6 +168,7 @@ impl Shell {
         window.focus(&focus, cx);
         let settings_pages = cx.new(|cx| PageList::new(window, cx));
         let downloads = cx.new(crate::browser::DownloadsButton::new);
+        let into_focus = cx.new(|_| into_focus::IntoFocus::default());
         let _subscriptions = [
             settings::observe(cx),
             cx.observe_window_bounds(window, |this, window, cx| {
@@ -223,6 +226,7 @@ impl Shell {
             sidebar_hover: sidebar::Hover::default(),
             sidebar_top: sidebar::Top::new(cx),
             downloads,
+            into_focus,
             _updates: update_prompt::observe(cx),
             tab_hand: Rc::default(),
             row_hand: Rc::default(),
@@ -250,6 +254,9 @@ impl Shell {
         self.follow_selection(window, cx);
         self.make_shown(window, cx);
         self.tell_sidebar_top(cx);
+        let shown = self.shared.read(cx).shown_in_place(by);
+        let length = settings::get(cx).focus_fade();
+        (self.into_focus).update(cx, |focusing, cx| focusing.show((shown, length), cx));
         let workspace = &self.shared.read(cx).workspace;
         let pane = (workspace.tab_shown(by)).map(|tab| tab.first().id);
         let settings = workspace.settings_shown(by).map(SettingsTab::page);
@@ -337,7 +344,6 @@ impl Shell {
             .flex_col()
             .gap(px(theme::GUTTER));
         let shared = self.shared.read(cx);
-        let shown = shared.shown_in_place(self.win);
         if let Some(Front::Settings(tab)) = shared.workspace.front(self.win) {
             let settings = settings_view::tab(&self.settings_pages, tab.page(), cx);
             let area = div()
@@ -345,13 +351,12 @@ impl Shell {
                 .min_h_0()
                 .child(island(p).size_full().child(settings));
             return column
-                .child(into_focus::over(area, shown))
+                .child(into_focus::over(area, self.into_focus.clone()))
                 .into_any_element();
         }
         let content = self.workspace_content(p, window, cx);
-        let shown = self.shared.read(cx).shown_in_place(self.win);
         column
-            .child(into_focus::over(content, shown))
+            .child(into_focus::over(content, self.into_focus.clone()))
             .when(self.bottom_panel_open, |main| {
                 main.child(island(p).flex_shrink_0().child(bottom::panel(p)))
             })

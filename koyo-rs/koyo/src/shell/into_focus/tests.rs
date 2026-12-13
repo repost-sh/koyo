@@ -53,8 +53,8 @@ fn what_the_window_draws_comes_into_focus_only_in_the_place_of_something_else() 
 
 /// A tab shown in another's place asks for a frame at each display frame until the length the
 /// settings say has gone, and none after: 180 ms of frames 60 a second is 11 frames more than
-/// the same switch with no length. Its blur is painted as the shell draws, which builds the
-/// shell at each of them.
+/// the same switch with no length. Its blur is a view of its own, so none of them builds the
+/// shell.
 #[gpui_kit::test]
 fn a_tab_shown_in_anothers_place_asks_for_frames_while_it_comes_into_focus(
     cx: &mut TestAppContext,
@@ -88,7 +88,7 @@ fn a_tab_shown_in_anothers_place_asks_for_frames_while_it_comes_into_focus(
     let easing = built_after(window, cx, switch(keys[1]));
     assert_eq!(
         (easing.frames - at_once.frames, easing.shell - at_once.shell),
-        (11, 11),
+        (11, 0),
         "{easing:?} where {at_once:?}"
     );
 }
