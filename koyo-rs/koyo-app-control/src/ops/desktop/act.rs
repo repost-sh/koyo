@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::MAX_TYPED;
 use crate::ops::browser::MouseButton;
-use crate::{ControlError, Hints, Operation, Reach, Scope};
+use crate::{ControlError, Hints, Operation, Scope};
 
 /// What an act answers: it was done. What wasn't is an error.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -122,8 +122,7 @@ impl Operation for DesktopClick {
     const DESCRIPTION: &'static str = held!(
         "Clicks an element of the agent desktop by `ref` from desktop_snapshot, or a point (`x`, `y`). A plain click on a ref presses it through accessibility, with no event at all."
     );
-    const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Mac;
+    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
     type Input = DesktopClickInput;
     type Output = DesktopDone;
 
@@ -172,8 +171,7 @@ impl Operation for DesktopMove {
     const DESCRIPTION: &'static str = held!(
         "Moves the pointer over an element of the agent desktop (`ref`) or a point (`x`, `y`), as a hover."
     );
-    const HINTS: Hints = Hints::IDEMPOTENT;
-    const REACH: Reach = Reach::Mac;
+    const HINTS: Hints = Hints::IDEMPOTENT.beyond_koyo();
     type Input = DesktopMoveInput;
     type Output = DesktopDone;
 
@@ -231,8 +229,7 @@ impl Operation for DesktopDrag {
     const DESCRIPTION: &'static str = held!(
         "Drags with the left button from one element or point (`from`) to another (`to`), each a `ref` or `x` and `y`."
     );
-    const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Mac;
+    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
     type Input = DesktopDragInput;
     type Output = DesktopDone;
 
@@ -301,8 +298,7 @@ impl Operation for DesktopScroll {
     const DESCRIPTION: &'static str = held!(
         "Scrolls by about `dx`/`dy` points (up to a quarter further) at an element (`ref`) or a point (`x`, `y`) of the agent desktop; a positive `dy` brings what is further down into view. Look again after it."
     );
-    const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Mac;
+    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
     type Input = DesktopScrollInput;
     type Output = DesktopDone;
 
@@ -378,8 +374,7 @@ impl Operation for DesktopType {
     const DESCRIPTION: &'static str = held!(
         "Types text as keys into the window that has the keys (the one last clicked or focused, or the document, panel or sheet its app opened since), or into a field (`ref`), focused first; with `ref` and `replace: true`, sets the field's whole value instead. At most 4000 characters as keys."
     );
-    const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Mac;
+    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
     type Input = DesktopTypeInput;
     type Output = DesktopDone;
 
@@ -424,8 +419,7 @@ impl Operation for DesktopKey {
     const DESCRIPTION: &'static str = held!(
         "Presses a key or a shortcut, such as `cmd+s`, in the window that has the keys (the one last clicked or focused, or the document, panel or sheet its app opened since), or in `window`, which has them from then on. A copy or a cut answers what it copied as `copied`, and leaves the person's clipboard theirs."
     );
-    const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Mac;
+    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
     type Input = DesktopKeyInput;
     type Output = DesktopKeyOutput;
 

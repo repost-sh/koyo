@@ -18,25 +18,21 @@ use koyo_app_control::ops::browser::BrowserUploadInput;
 use koyo_browser_ipc::FileMode;
 use koyo_term_control::Handle;
 
-use crate::control::seen::resolve::holding;
-use super::super::{Caller, Exec, output};
+use super::super::select::holding;
+use super::super::{Caller, Exec, main_shell, output, window_closed};
 use super::acts::on_page;
 use super::frames::{Named, set_files};
 use super::page::now;
 use super::refusals;
-use crate::blocking::Blocking;
-use crate::control::seen::{Blocks, Mac, main_shell, window_closed};
-use crate::place::HostId;
+use crate::blocking::{self, Blocking};
 
 mod given;
 
 pub(crate) fn upload(
     caller: &Caller,
     input: BrowserUploadInput,
-    mac: Mac<'_>,
+    cx: &mut App,
 ) -> Result<Exec, ControlError> {
-    let blocks = mac.blocks();
-    let cx = mac.app();
     if input.paths.is_empty() {
         return Err(ControlError::invalid_input("Give the files in `paths`."));
     }
@@ -61,7 +57,7 @@ pub(crate) fn upload(
             fits(mode, input.paths.len())?;
             let folder = mode == Some(FileMode::Folder);
             let paths = input.paths;
-            let copied = blocks.spawn(cx.background_executor(), move |may| {
+            let copied = blocking::spawn(cx.background_executor(), move |may| {
                 let root = claimed.root(may)?;
                 let data = data_folder(may).ok_or_else(|| {
                     ControlError::internal("Koyo has no data folder to copy the files to.")
@@ -71,7 +67,7 @@ pub(crate) fn upload(
                 Ok::<_, ControlError>((files, data))
             });
             let (files, data) = copied.await?;
-            cx.update(|cx| forget_on_quit(data, blocks, cx));
+            cx.update(|cx| forget_on_quit(data, cx));
             if to_input {
                 let named = Named::new(input.element.as_deref(), input.selector.as_deref())?;
                 set_files(&page, actor, &named, files, cx).await?;
@@ -105,10 +101,11 @@ impl Claimed {
         let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
         let shell = shell.read(cx);
         let at = if let Some(id) = &caller.chat {
-            let chats = shell.chats().read(cx);
-            (chats.summary(&ThreadId(id.clone()))).map(|chat| PathBuf::from(&chat.cwd))
+            let chats = shell.chats_on(&caller.host).map(|chats| chats.read(cx));
+            let chat = chats.and_then(|chats| chats.summary(&ThreadId(id.clone())));
+            chat.map(|chat| PathBuf::from(&chat.cwd))
         } else if let Some(handle) = &caller.terminal {
-            let named = shell.terminal_named(HostId::This, &Handle(handle.clone()));
+            let named = shell.terminal_named(caller.host, &Handle(handle.clone()));
             named.and_then(|(_, worktree)| worktree.map(Path::to_path_buf))
         } else {
             return Err(unnamed());
@@ -165,12 +162,12 @@ fn fits(asked: Option<FileMode>, count: usize) -> Result<(), ControlError> {
 
 /// Has this run's copies of what agents gave pages, in Koyo's data folder `data`, go as Koyo
 /// quits, once.
-fn forget_on_quit(data: PathBuf, blocks: Blocks, cx: &mut App) {
+fn forget_on_quit(data: PathBuf, cx: &mut App) {
     static ASKED: AtomicBool = AtomicBool::new(false);
     if ASKED.swap(true, Ordering::Relaxed) {
         return;
     }
-    blocks.on_quit(cx, move |may, _| given::forget(&data, may));
+    blocking::on_quit(cx, move |may, _| given::forget(&data, may));
 }
 
 /// Koyo's data folder, where the copies go, as it's found on disk.

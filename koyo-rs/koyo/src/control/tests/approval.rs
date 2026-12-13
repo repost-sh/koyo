@@ -13,7 +13,6 @@ use super::{
     send_hello, taken, terminal,
 };
 use crate::control::{
-    CallerKey,
     ActivityKind, Control, DEFAULT_PORT, Decision, allow_denied, denied, policy, revoke,
     set_client_scopes, set_enabled, set_port,
 };
@@ -67,11 +66,11 @@ fn a_chats_agent_is_welcomed_without_asking_once_the_window_knows_the_chat(
     assert_eq!(welcome.grant, Scope::AGENT.to_vec());
     assert!(!cx.has_pending_prompt(), "nobody was asked");
     let agent = welcome.caller;
-    assert_eq!(agent.key(), CallerKey::Chat("019a".into()));
+    assert_eq!(agent.key(), "chat:019a");
     assert_eq!(agent.label(), "claude-code (in chat 019a)");
     call(&agent, "layout_set", json!({ "sidebar": false }), cx).unwrap();
     assert_eq!(
-        activity(cx)[0].client.to_string(),
+        activity(cx)[0].client,
         "chat:019a",
         "the log names the chat"
     );
@@ -148,7 +147,7 @@ fn the_person_allows_a_client_once_for_every_hello_waiting(cx: &mut TestAppConte
     assert!(!cx.has_pending_prompt());
     let decisions: Vec<_> = activity(cx)
         .into_iter()
-        .map(|entry| (entry.client.to_string(), entry.kind))
+        .map(|entry| (entry.client, entry.kind))
         .collect();
     assert_eq!(
         decisions,

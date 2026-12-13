@@ -14,7 +14,6 @@ use koyo_app_control::ops::browser::{
 use serde_json::Value;
 
 use super::super::{Caller, Exec, output};
-use crate::control::CallerKey;
 use super::pages::{self, Found, Page};
 use super::{refusals, script};
 use crate::browser::agent::{self, Actor, AgentError, Answer, Go, Mode, NotOpen, Refused};
@@ -25,7 +24,7 @@ const POLL: Duration = Duration::from_millis(150);
 
 /// The page each caller acted on last, which an operation naming no pane means.
 #[derive(Default)]
-struct LastPages(HashMap<CallerKey, u64>);
+struct LastPages(HashMap<String, u64>);
 
 impl Global for LastPages {}
 

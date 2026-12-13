@@ -6,7 +6,6 @@
 
 pub mod catalog;
 pub mod client;
-pub mod contained;
 pub mod event;
 pub mod exec;
 pub mod framing;
@@ -19,7 +18,6 @@ pub mod theme;
 pub mod ulid;
 
 pub use client::{ClientError, Connection};
-pub use contained::{HELD_TERMINALS, held_terminals_full};
 pub use event::{ControlChange, Event, EventKind};
 pub use framing::{
     Decoder, Frame, FrameError, FrameKind, HEADER_LEN, Input, Lagging, MAX_PAYLOAD, Output, Paste,

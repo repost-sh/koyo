@@ -12,9 +12,8 @@ use koyo_agent::protocol::ids::ThreadId;
 use koyo_term_control::Handle;
 
 use super::super::Caller;
-use crate::control::seen::resolve::{self, containing};
+use super::super::select::{self, containing};
 use crate::shell::Shell;
-use crate::place::HostId;
 
 /// The most characters of a name a prompt shows.
 pub(super) const NAME: usize = 60;
@@ -78,12 +77,12 @@ pub(super) fn label(shell: &Shell, (project, branch): (usize, usize)) -> String 
 /// said to be its word, in Koyo's words for it.
 pub(super) fn named(caller: &Caller, shell: &Shell, cx: &App) -> String {
     let at = |path: Option<&Path>| {
-        let checkout = containing(&shell.workspace, path?)?;
+        let checkout = containing(&shell.workspace, caller.host, path?)?;
         Some(format!(" ({})", label(shell, checkout)))
     };
     if let Some(id) = &caller.chat {
-        let chats = shell.chats().read(cx);
-        let Some(chat) = chats.summary(&ThreadId(id.clone())) else {
+        let chat = shell.chats_on(&caller.host).and_then(|chats| chats.read(cx).summary(&ThreadId(id.clone())));
+        let Some(chat) = chat else {
             return "An agent saying it's from a Koyo chat".to_owned();
         };
         let (title, at) = (clean(&chat.title, TITLE), at(Some(Path::new(&chat.cwd))));
@@ -95,7 +94,7 @@ pub(super) fn named(caller: &Caller, shell: &Shell, cx: &App) -> String {
         };
     }
     if let Some(handle) = &caller.terminal {
-        let Some((name, worktree)) = shell.terminal_named(HostId::This, &Handle(handle.clone())) else {
+        let Some((name, worktree)) = shell.terminal_named(caller.host, &Handle(handle.clone())) else {
             return "An agent saying it runs in a Koyo terminal".to_owned();
         };
         let at = at(worktree).unwrap_or_default();
@@ -112,17 +111,18 @@ pub(super) fn named(caller: &Caller, shell: &Shell, cx: &App) -> String {
 /// working folder. `None` for a caller in no checkout Koyo has.
 pub(super) fn worktree(caller: &Caller, shell: &Shell, cx: &App) -> Option<(usize, usize)> {
     let workspace = &shell.workspace;
+    let host = caller.host;
     let known = if let Some(id) = &caller.chat {
-        let chats = shell.chats().read(cx);
-        let chat = chats.summary(&ThreadId(id.clone()));
-        chat.and_then(|chat| containing(workspace, Path::new(&chat.cwd)))
+        let chats = shell.chats_on(&host).map(|chats| chats.read(cx));
+        let chat = chats.and_then(|chats| chats.summary(&ThreadId(id.clone())));
+        chat.and_then(|chat| containing(workspace, host, Path::new(&chat.cwd)))
     } else if let Some(handle) = &caller.terminal {
-        let named = shell.terminal_named(HostId::This, &Handle(handle.clone()));
-        named.and_then(|(_, worktree)| containing(workspace, worktree?))
+        let named = shell.terminal_named(host, &Handle(handle.clone()));
+        named.and_then(|(_, worktree)| containing(workspace, host, worktree?))
     } else {
         None
     };
-    known.or_else(|| resolve::worktree(caller, workspace, Some("current"), None).ok())
+    known.or_else(|| select::worktree(caller, workspace, Some("current"), None).ok())
 }
 
 #[cfg(test)]

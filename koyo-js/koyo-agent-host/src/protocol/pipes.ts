@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import { CatalogDigest, Release } from "./build";
 import { WireError } from "./errors";
 import { CliChatId, ThreadId } from "./ids";
 
@@ -16,16 +15,6 @@ export function pipeKey(chat: PipeChat): string {
   return "chat" in chat ? `chat:${chat.chat}` : `cli:${chat.cliChat}`;
 }
 
-/** What a container's process serves of app control: its build's catalog digest and release. */
-const Build = { catalog: CatalogDigest, release: Release };
-
-/** A window pipe's chat, and what the build of the process that asks for it serves. */
-export const WindowParams = z.union([
-  z.strictObject({ chat: ThreadId, ...Build }),
-  z.strictObject({ cliChat: CliChatId, ...Build }),
-]);
-export type WindowParams = z.infer<typeof WindowParams>;
-
 /** A window pipe, by the id the host gave it as it asked the window's app for it. */
 const PipeId = z.string().min(1);
 
@@ -34,12 +23,11 @@ const Worktree = z.string().min(1);
 
 /**
  * What the host asks of the window that acts for a chat: to dial back and serve the window pipe
- * `pipe`, which a process of the container whose worktree is `worktree` asked for, its build
- * serving the catalog `catalog` of release `release`.
+ * `pipe`, which a process of the container whose worktree is `worktree` asked for.
  */
 export const Wanted = z.union([
-  z.strictObject({ pipe: PipeId, chat: ThreadId, worktree: Worktree, ...Build }),
-  z.strictObject({ pipe: PipeId, cliChat: CliChatId, worktree: Worktree, ...Build }),
+  z.strictObject({ pipe: PipeId, chat: ThreadId, worktree: Worktree }),
+  z.strictObject({ pipe: PipeId, cliChat: CliChatId, worktree: Worktree }),
 ]);
 
 /**
@@ -57,13 +45,12 @@ export const pipeMethods = {
   /**
    * Makes the connection a pipe to the window that acts for the chat (`Showing`), whose app is
    * asked for it (`pipe.wanted`) and dials back to serve it: after the answer, the bytes either
-   * way are app control's frames, until either end closes. Each chat's pipes are asked of their
-   * window one at a time, a new one ending the one before once it's its turn. One no app window
-   * shows the chat for, that its app refuses, or that waits past `HANDSHAKE_LIMIT` is refused,
-   * and ends the connection; so is one whose window stops acting before it's served, as is a
-   * pipe served then.
+   * way are app control's frames, until either end closes. A chat has one: a new one ends the
+   * one before. One no app window shows the chat for, that its app refuses, or that waits past
+   * `HANDSHAKE_LIMIT` is refused, and ends the connection; so is one whose window stops acting
+   * before it's served, as is a pipe served then.
    */
-  "pipe.window": { params: WindowParams, result: z.object({}) },
+  "pipe.window": { params: PipeChat, result: z.object({}) },
 } satisfies Record<string, { params: z.ZodType; result: z.ZodType }>;
 
 /**

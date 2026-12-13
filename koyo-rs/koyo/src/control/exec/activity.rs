@@ -3,6 +3,7 @@
 //! clients the person allowed are the control policy's, which no operation reads
 //! (`policy.rs`), and an external client's name is all another needs to pass for it.
 
+use gpui_kit::App;
 use koyo_app_control::ControlError;
 use koyo_app_control::ops::activity::{
     self as op, ActivityError, ActivityListInput, ActivityListOutput,
@@ -10,13 +11,23 @@ use koyo_app_control::ops::activity::{
 use serde_json::Value;
 
 use super::super::activity::{ActivityEntry, ActivityKind};
+use super::super::{Caller, policy};
 use super::output;
-use crate::control::seen::Seen;
 
-pub(crate) fn list(seen: &Seen, input: &ActivityListInput) -> Result<Value, ControlError> {
-    let (entries, only_yours) = seen.activity(input.limit());
+pub(crate) fn list(
+    caller: &Caller,
+    input: &ActivityListInput,
+    cx: &App,
+) -> Result<Value, ControlError> {
+    let only_yours = caller.external();
+    let key = caller.key();
+    let entries = policy::activity(cx)
+        .filter(|entry| !only_yours || entry.client == key)
+        .take(input.limit())
+        .map(entry)
+        .collect();
     output(&ActivityListOutput {
-        entries: entries.iter().map(entry).collect(),
+        entries,
         only_yours,
     })
 }
@@ -25,7 +36,7 @@ pub(crate) fn list(seen: &Seen, input: &ActivityListInput) -> Result<Value, Cont
 fn entry(entry: &ActivityEntry) -> op::ActivityEntry {
     let mut listed = op::ActivityEntry {
         at: entry.at,
-        client: entry.client.to_string(),
+        client: entry.client.clone(),
         kind: op::ActivityKind::Call,
         operation: None,
         summary: None,

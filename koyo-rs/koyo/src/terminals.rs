@@ -133,21 +133,6 @@ impl Terminals {
         self.of_mut(HostId::This).states.upsert(record);
     }
 
-    /// `host`'s daemon says `event`.
-    #[cfg(test)]
-    pub(crate) fn heard_on(&mut self, host: HostId, event: &koyo_term_control::Event) {
-        self.of_mut(host).states.apply(event);
-    }
-
-    /// The request terminal tab `id` opens its terminal with, until it's known what it shows.
-    #[cfg(test)]
-    pub(crate) fn asked_open(&self, id: u64) -> Option<&OpenRequest> {
-        match &self.sources.get(&id)?.source {
-            Source::Open(request) => Some(request),
-            Source::Existing { .. } => None,
-        }
-    }
-
     /// The terminal tab `id` shows, once it's known.
     fn handle_of(&self, id: u64) -> Option<&Handle> {
         self.kept(id).map(|(handle, ..)| handle)

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::browser::OpenViewport;
 use super::shared::{Closed, Edge, PaneId, PaneKind, PanePlace, PaneSpec};
 use super::tab::CloseInput;
-use crate::{ControlError, Hints, Operation, Reach, Scope};
+use crate::{ControlError, Hints, Operation, Scope};
 
 /// The split to make: beside which pane, on which edge, and what goes there.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -111,7 +111,6 @@ impl Operation for PaneSplit {
     const SCOPE: Scope = Scope::Navigate;
     const DESCRIPTION: &'static str = "Splits `pane` and puts another pane on its `edge`: an existing one taken from its tab (`move`), or a new one of a `kind` with tab_open's fields; a new browser page opens at 1440 × 900 in responsive mode unless its `viewport` says otherwise, as in tab_open. The window switches to the split's tab only with `select: true`, or with `select` left out when the person chose in Settings to see what agents open. Answers the placed pane's id and tab.";
     const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Window;
     type Input = PaneSplitInput;
     type Output = PanePlace;
 
@@ -139,7 +138,6 @@ impl Operation for PaneFocus {
     const SCOPE: Scope = Scope::Navigate;
     const DESCRIPTION: &'static str = "Selects the tab holding `pane` and gives that pane the keyboard. Koyo's window draws it only while it's on screen (app_status' `onScreen`).";
     const HINTS: Hints = Hints::IDEMPOTENT;
-    const REACH: Reach = Reach::Window;
     type Input = PaneInput;
     type Output = PanePlace;
 
@@ -180,7 +178,6 @@ impl Operation for PaneResize {
     const SCOPE: Scope = Scope::Navigate;
     const DESCRIPTION: &'static str = "Gives `pane` a share (`ratio`, 0 to 1) of the split holding it; a pane alone in its tab has no split to resize.";
     const HINTS: Hints = Hints::IDEMPOTENT;
-    const REACH: Reach = Reach::Window;
     type Input = PaneResizeInput;
     type Output = PaneResizeOutput;
 
@@ -205,7 +202,6 @@ impl Operation for PaneDetach {
     const DESCRIPTION: &'static str =
         "Moves `pane` out of its split into a tab of its own, right after its old tab.";
     const HINTS: Hints = Hints::IDEMPOTENT;
-    const REACH: Reach = Reach::Window;
     type Input = PaneInput;
     type Output = PanePlace;
 
@@ -226,7 +222,6 @@ impl Operation for PaneClose {
     const ALSO: &'static [Scope] = &[Scope::Destructive];
     const DESCRIPTION: &'static str = "Closes one pane, its split's other side taking the room; the last pane closes its tab. Closing a chat's pane stops the chat, unless another pane shows it. Refuses with unsaved_changes when it's an editor with unsaved edits, and with chat_at_work when it's a chat that's working, unless `discard: true`, which needs the destructive scope and the person's confirmation.";
     const HINTS: Hints = Hints::IDEMPOTENT;
-    const REACH: Reach = Reach::Window;
     type Input = CloseInput;
     type Output = Closed;
 

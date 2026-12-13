@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::PageOutput;
 use crate::ops::shared::PaneId;
-use crate::{Hints, Operation, Reach, Scope};
+use crate::{Hints, Operation, Scope};
 
 /// The files, and what takes them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -40,7 +40,6 @@ impl Operation for BrowserUpload {
         "Gives a browser page files from your worktree: sets them on an `<input type=file>` (`ref` or `selector`), as if chosen there, or, with neither, answers the file chooser the page waits on (`dialog` kind `fileChooser`, which an act of yours that opens one leaves instead of the system's panel). Each path must exist in your worktree's checkout: that of the Koyo chat or terminal you run in (KOYO_CHAT, KOYO_TERMINAL), not the folder you're in; a caller in neither gives no files. browser_dialog with `dismiss` cancels the chooser instead."
     );
     const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Disk;
     type Input = BrowserUploadInput;
     type Output = PageOutput;
 

@@ -19,16 +19,6 @@ pub enum PipeParams {
     CliChat(CliChatId),
 }
 
-/// What a container's process asks a window pipe with: its chat, and what its build serves of
-/// app control, its catalog's digest (`koyo_app_control::catalog_digest`) and its release.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WindowParams {
-    #[serde(flatten)]
-    pub chat: PipeParams,
-    pub catalog: String,
-    pub release: String,
-}
-
 /// A window pipe, by the id the host gave it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PipeId {
@@ -51,14 +41,11 @@ pub struct CliOpenParams {
 }
 
 /// What the host asks of the window that acts for a chat: to dial back and serve the window pipe
-/// `pipe` of the chat's container, whose worktree is `worktree`, for a process whose build serves
-/// the catalog of digest `catalog`, of release `release`.
+/// `pipe` of the chat's container, whose worktree is `worktree`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wanted {
     pub pipe: String,
     #[serde(flatten)]
     pub chat: PipeParams,
     pub worktree: String,
-    pub catalog: String,
-    pub release: String,
 }

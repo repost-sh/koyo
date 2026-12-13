@@ -19,7 +19,6 @@ use koyo_term_control::{
 use parking_lot::{Condvar, Mutex, RwLock};
 
 use crate::connection::{Client, done};
-use crate::contained::Opened;
 use crate::host::Host;
 use crate::registry::Registry;
 use crate::resolve::{self, Terminal};
@@ -37,8 +36,6 @@ pub struct Daemon {
     /// Told as a client leaves.
     left: Condvar,
     sessions: Mutex<Sessions>,
-    /// The sessions held clients started, counted against their bound.
-    pub(crate) held_opened: Opened,
     /// Told as the last session starting is added or fails.
     started: Condvar,
     next_client: AtomicU32,
@@ -65,7 +62,6 @@ impl Daemon {
             clients: Mutex::default(),
             left: Condvar::new(),
             sessions: Mutex::default(),
-            held_opened: Opened::default(),
             started: Condvar::new(),
             next_client: AtomicU32::new(1),
             stopping: AtomicBool::new(false),

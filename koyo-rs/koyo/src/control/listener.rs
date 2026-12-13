@@ -19,7 +19,7 @@ use koyo_app_control::{
     ClientFrame, Command, ControlError, Endpoint, HELLO_TIMEOUT, ServerFrame, check_request_id,
 };
 
-use super::caller::Held;
+use super::caller::Piped;
 use super::pipeline::Pending;
 use super::{Caller, Request, Welcome, ask, next_connection, topics};
 
@@ -115,11 +115,10 @@ enum Out {
     Close(ServerFrame),
 }
 
-/// Serves one connection until it closes: the control socket's, its caller the one its hello
-/// names, or a window pipe's, `held` its seat and chat, which its hello doesn't change.
+/// Serves one connection until it closes: the control socket's, or the window pipe `piped`.
 pub(crate) fn serve(
     connection: Connection,
-    held: Option<Held>,
+    piped: Option<Piped>,
     requests: &UnboundedSender<Request>,
 ) {
     let (mut reader, writer) = match connection.split() {
@@ -133,7 +132,7 @@ pub(crate) fn serve(
     if let Err(error) = writing {
         return log::error!("couldn't answer an app-control connection: {error}");
     }
-    let Some(welcome) = welcome(&mut reader, &out, held, requests) else {
+    let Some(welcome) = welcome(&mut reader, &out, piped, requests) else {
         return;
     };
     let connection = next_connection();
@@ -170,12 +169,12 @@ fn refuse(out: &Sender<Out>, error: ControlError) {
     out.send(Out::Close(ServerFrame::refusal(error))).ok();
 }
 
-/// Reads the connection's hello and has the UI thread answer it, for the window pipe of `held`
+/// Reads the connection's hello and has the UI thread answer it, for the window pipe `piped`
 /// when it's one: the welcome, written back, or `None` once the connection is refused.
 fn welcome(
     reader: &mut FrameReader,
     out: &Sender<Out>,
-    held: Option<Held>,
+    piped: Option<Piped>,
     requests: &UnboundedSender<Request>,
 ) -> Option<Welcome> {
     reader.set_timeout(Some(HELLO_WAIT)).ok();
@@ -201,7 +200,7 @@ fn welcome(
     };
     match ask(requests, HELLO_TIMEOUT, |reply| Request::Hello {
         hello,
-        held,
+        piped,
         reply,
     }) {
         Ok(welcome) => {

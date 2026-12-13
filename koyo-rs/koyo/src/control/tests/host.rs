@@ -80,17 +80,6 @@ impl Heard {
         self.served.lock().unwrap().pop()
     }
 
-    /// Has the stand-in delete chat `id`, as the person would, telling every connection.
-    pub(super) fn remove(&self, id: &str) {
-        let id = ThreadId(id.to_owned());
-        self.chats.lock().unwrap().remove(&id);
-        self.summaries.lock().unwrap().remove(&id);
-        let event = json!({ "event": "thread.removed", "params": { "threadId": id } });
-        for writer in self.writers.lock().unwrap().iter_mut() {
-            let _ = writeln!(writer, "{event}");
-        }
-    }
-
     /// The method of every request, in order.
     pub(super) fn methods(&self) -> Vec<String> {
         let heard = self.asked.lock().unwrap();

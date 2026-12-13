@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import { Brief } from "./brief";
-import { Release } from "./build";
 import { cliMethods, CliPreferences, CliStatus } from "./cli";
 import { RequestId, RunId, ThreadId } from "./ids";
 import {
@@ -27,6 +26,8 @@ const Empty = z.object({});
 const Version = z.int().positive();
 /** The protocol's number (docs/remote.md 5.5): a client and a host work together if it's one. */
 const Protocol = z.int().nonnegative();
+/** A release of Koyo, as `0.2.0`. */
+const Release = z.string().min(1);
 const ThreadParams = z.object({ threadId: ThreadId });
 
 /**

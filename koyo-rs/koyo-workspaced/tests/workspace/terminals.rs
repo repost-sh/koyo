@@ -200,7 +200,6 @@ fn human() -> Actor {
 /// A shell called `name` at its prompt in the worktree at `worktree`.
 fn record(name: &str, worktree: &Path, main: &Path) -> TerminalRecord {
     TerminalRecord {
-        held: false,
         handle: Handle(format!("term_{name}")),
         worktree: Some(WorktreeRef {
             path: worktree.to_owned(),

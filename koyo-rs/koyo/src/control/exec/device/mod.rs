@@ -22,11 +22,10 @@ pub(crate) use apps::{apps, install, launch, open_url, terminate};
 pub(crate) use looks::{list, screenshot, snapshot, wait};
 pub(crate) use opening::{close, open};
 
-use super::Exec;
+use super::{Exec, main_shell};
 use crate::blocking::Blocking;
 use crate::browser::control::{Leased as _, Mode, Refused};
-use crate::control::seen::main_shell;
-use crate::control::{Caller, CallerKey};
+use crate::control::Caller;
 use crate::devices::{self, Link};
 
 /// How long each ask may take before the call fails `timeout`, each inside the client's 100 s.
@@ -43,7 +42,7 @@ const WAIT_SLACK: Duration = Duration::from_secs(5);
 
 /// The device each caller acted on last, by its id.
 #[derive(Default)]
-struct LastDevices(HashMap<CallerKey, String>);
+struct LastDevices(HashMap<String, String>);
 
 impl Global for LastDevices {}
 

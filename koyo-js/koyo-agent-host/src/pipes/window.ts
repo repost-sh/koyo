@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { WireError } from "../protocol/errors";
-import { pipeKey, type WindowParams } from "../protocol/pipes";
+import { type PipeChat, pipeKey } from "../protocol/pipes";
 import { eventLine, HostError } from "../protocol/wire";
 import type { Client } from "../server/client";
 import { Pipe } from "./pipe";
@@ -9,14 +9,16 @@ import { Showing } from "./showing";
 
 /**
  * How long a window pipe waits for the app it's asked of to serve it or refuse it, in
- * milliseconds: the terminal wire's `HANDSHAKE_LIMIT` (`koyo-term-wire/src/protocol/hello.rs`).
+ * milliseconds, from when it's asked: less than the 30 s its asker waits for an answer
+ * (`koyo-agent-wire`'s `REQUEST_TIMEOUT`), so the asker is told why.
  */
-export const HANDSHAKE_LIMIT = 30_000;
+export const HANDSHAKE_LIMIT = 20_000;
 
 const NO_WINDOW = "No Mac with this chat open is connected to this server: Koyo's window tools "
   + "act in a window that shows the chat. Its terminal tools work without one.";
 const LATE = "The Mac whose window shows this chat didn't answer in time; try again.";
-const CHANGED = "The window that acts for this chat changed before it answered; try again.";
+const CHANGED = "The window that acts for this chat changed, or the chat asked again, before "
+  + "it answered; try again.";
 
 /** A window pipe no app serves, saying `message`: asking again may go otherwise. */
 function noApp(message: string): HostError {
@@ -37,8 +39,6 @@ interface WindowPipeOptions {
   readonly client: Client;
   /** How long its app has to serve it or refuse it. */
   readonly limit: number;
-  /** Runs once, as the pipe is joined, or ends unjoined: the chat's next pipe may be asked. */
-  readonly settled: () => void;
   /** Runs once, as the pipe ends, or isn't made. */
   readonly ended: () => void;
 }
@@ -86,7 +86,6 @@ class WindowPipe {
   refuse(error: HostError): void {
     clearTimeout(this.#limit);
     this.#stand = { kind: "ended" };
-    this.#options.settled();
     this.#options.ended();
     this.#made.reject(error);
   }
@@ -106,7 +105,6 @@ class WindowPipe {
         this.#stand = { kind: "ended" };
         this.#options.client.end();
         stand.app.end();
-        this.#options.settled();
         this.#options.ended();
         break;
       }
@@ -127,7 +125,7 @@ class WindowPipe {
     if (this.#untold > 0 || stand.kind !== "served") {
       return;
     }
-    const { client, ended, settled } = this.#options;
+    const { client, ended } = this.#options;
     const pipe = new Pipe(client.asEnd(), stand.app.asEnd(), () => {
       this.#stand = { kind: "ended" };
       ended();
@@ -135,16 +133,14 @@ class WindowPipe {
     this.#stand = { kind: "joined", pipe };
     client.join(pipe.heard(0));
     stand.app.join(pipe.heard(1));
-    settled();
   }
 }
 
 /**
  * The window pipes of the chats: each joins a process of a chat's container to the app of the
  * window that acts for the chat (`Showing`), which the host asks for it (`pipe.wanted`) and
- * which dials back to serve it (`pipe.serve`), or refuses it (`pipe.refuse`). A chat's pipes are
- * asked one at a time: one waits for the one before to be joined, or not made, then ends it.
- * As the window that acts for a chat changes, its pipe ends.
+ * which dials back to serve it (`pipe.serve`), or refuses it (`pipe.refuse`). A chat has one
+ * pipe: a new one ends the one before. As the window that acts for a chat changes, its pipe ends.
  */
 export class Windows {
   /** Which app windows show each chat, and which acts for it. */
@@ -152,8 +148,6 @@ export class Windows {
   readonly #limit: number;
   /** Each chat's pipe asked of its window, by `pipeKey`, until it ends. */
   readonly #pipes = new Map<string, WindowPipe>();
-  /** What each chat's next pipe waits for, by `pipeKey`: the last one asked settling. */
-  readonly #turns = new Map<string, Promise<undefined>>();
   /** The pipes that wait for their app, by their id. */
   readonly #waiting = new Map<string, WindowPipe>();
 
@@ -167,34 +161,22 @@ export class Windows {
 
   /**
    * Makes `client`, of the container whose worktree is `worktree`, a window pipe of the chat
-   * `asked` names, once the chat's pipe before has settled, ending that one: the window that
-   * acts for the chat is asked for it, and it's made once its app serves it. Refused when no
-   * window acts for the chat, and as its app refuses it, or doesn't answer in time.
+   * `asked` names, ending the chat's pipe before: the window that acts for the chat is asked for
+   * it, and it's made once its app serves it. Refused when no window acts for the chat, and as
+   * its app refuses it, or doesn't answer in time.
    */
-  async ask(asked: WindowParams, worktree: string, client: Client): Promise<void> {
+  async ask(asked: PipeChat, worktree: string, client: Client): Promise<void> {
     client.hold();
     const key = pipeKey(asked);
-    const before = this.#turns.get(key);
-    const turn = Promise.withResolvers<undefined>();
-    this.#turns.set(key, turn.promise);
-    const settled = (): void => {
-      turn.resolve(undefined);
-      if (this.#turns.get(key) === turn.promise) {
-        this.#turns.delete(key);
-      }
-    };
-    await before;
     this.#pipes.get(key)?.end();
     const window = this.showing.acting(asked);
     if (window === undefined) {
-      settled();
       throw noApp(NO_WINDOW);
     }
     const id = randomUUID();
     const pipe = new WindowPipe({
       client,
       limit: this.#limit,
-      settled,
       ended: () => {
         this.#waiting.delete(id);
         if (this.#pipes.get(key) === pipe) {

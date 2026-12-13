@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::ops::shared::{PaneId, PanePlace};
-use crate::{Hints, Operation, Reach, Scope};
+use crate::{Hints, Operation, Scope};
 
 /// The page to copy.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -29,7 +29,6 @@ impl Operation for BrowserDuplicate {
     const SCOPE: Scope = Scope::Browser;
     const DESCRIPTION: &'static str = "Asks the person, in Koyo's window, for a copy of one of their own pages (pinned or loose: `persons` in browser_list) in your worktree. Allowed, a browser tab of your worktree opens at the address the page had when they were asked, beside your own tab, as a page you open does, and it's yours to drive: only the address is copied, signed in as your worktree's project. A page that changed meanwhile isn't copied. Needs the navigate scope too, as tab_open does. Refused without a worktree of your own (KOYO_WORKTREE, or a working folder in a checkout Koyo has). Cancel, or two minutes without an answer, fails user_declined: you can't ask about that page again for 10 minutes, and others wait a minute.";
     const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Person;
     const ASKS: bool = true;
     type Input = BrowserDuplicateInput;
     type Output = PanePlace;

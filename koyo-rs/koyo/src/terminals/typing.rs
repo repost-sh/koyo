@@ -19,7 +19,7 @@ impl Shell {
             return;
         };
         let name = terminal::name_after(&line).map_or(Naming::Shell, Naming::After);
-        self.open_terminal(&worktree, name, Program::Shell, Some(line), (true, false), cx);
+        self.open_terminal(&worktree, name, Program::Shell, Some(line), true, cx);
     }
 
     /// What waits to be typed goes into each terminal the daemon now says is idle: at its prompt,
@@ -82,7 +82,6 @@ mod tests {
     /// Terminal `handle`, a login shell at `status`.
     fn record(handle: &Handle, status: Status) -> TerminalRecord {
         TerminalRecord {
-            held: false,
             handle: handle.clone(),
             worktree: None,
             name: "zsh".into(),

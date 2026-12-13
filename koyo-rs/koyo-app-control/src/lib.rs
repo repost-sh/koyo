@@ -14,13 +14,11 @@ pub mod cli;
 #[cfg(unix)]
 mod client;
 mod command;
-mod digest;
 mod endpoint;
 mod error;
 pub mod frame;
 mod operation;
 pub mod ops;
-mod reach;
 mod schema;
 mod scope;
 mod topic;
@@ -31,14 +29,13 @@ pub use cli::cli_main;
 #[cfg(unix)]
 pub use client::{CALL_TIMEOUT, Client, HELLO_TIMEOUT, Notice};
 pub use command::{Command, Registered, catalog, info, infos, summarize};
-pub use digest::{catalog_digest, digest_of};
 pub use endpoint::{
     Endpoint, FALLBACK_SOCKET_FILE, MAX_SOCKET_PATH, SOCKET_DIR, SOCKET_FILE, fallback_dir,
 };
 pub use error::{ControlError, ErrorCode};
 pub use frame::{ClientFrame, ClientInfo, Hello, ServerFrame};
 pub use operation::{
-    CONFIRM_TIMEOUT, Descriptor, Hints, Info, Operation, REQUEST_ID, REQUEST_ID_PATTERN, Reach,
+    CONFIRM_TIMEOUT, Descriptor, Hints, Info, Operation, REQUEST_ID, REQUEST_ID_PATTERN,
     check_request_id, take_request_id, valid_request_id, valid_tool_name,
 };
 pub use ops::app::{APP_LAUNCH, APP_LAUNCH_DESCRIPTION, APP_LAUNCH_TITLE};

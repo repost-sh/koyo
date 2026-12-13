@@ -9,14 +9,13 @@ use std::path::Path;
 use gpui_kit::{App, Context, Window};
 use koyo_app_control::ops::shared::{PaneKind, PaneSpec};
 use koyo_app_control::{ControlError, ErrorCode};
+use koyo_term_control::Handle;
 use koyo_term_control::terminal::is_terminal_name;
 use koyo_term_control::{Naming, Program};
 
 use super::super::{Caller, policy};
 use super::kept::Kept;
-use super::resolve::no_terminal;
-use super::targets::TerminalAt;
-use crate::control::exec::browser;
+use super::browser;
 use crate::browser::BrowserView;
 use crate::browser::Responsive;
 use crate::browser::agent::{self, SetBy};
@@ -65,21 +64,21 @@ pub(crate) fn on_checkout<T>(
     opened
 }
 
-/// Opens the pane `spec` describes for `caller` on the checkout at `at`, as [`open`] does,
-/// `terminal` the one its `terminal` names: shown, the window switching to it, or out of
-/// sight, the window kept where it was; a page in the mode its `viewport` or the person's
-/// default for agents' pages says, a `viewport` no page takes refused before anything opens.
-/// Its fields were checked against its kind ([`check`]).
-pub(super) fn open_on(
+/// Opens the pane `spec` describes for `caller` on the checkout at `at`, as [`open`] does:
+/// shown, the window switching to it, or out of sight, the window kept where it was; a page
+/// in the mode its `viewport` or the person's default for agents' pages says. Fields its kind
+/// doesn't take, or a `viewport` no page takes, are refused before anything opens.
+pub(crate) fn open_on(
     shell: &mut Shell,
-    (caller, at): (&Caller, (usize, usize)),
-    (spec, terminal): (&PaneSpec, Option<&TerminalAt>),
+    caller: &Caller,
+    at: (usize, usize),
+    spec: &PaneSpec,
     (beside, shown): (bool, bool),
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Result<u64, ControlError> {
+    check(spec)?;
     let mode = page_mode(caller, spec, window, cx)?;
-    let held = caller.sight.held().is_some();
     let panel = spec.kind == PaneKind::Changes || spec.file.is_some();
     on_checkout(
         shell,
@@ -87,9 +86,7 @@ pub(super) fn open_on(
         (shown, panel),
         window,
         cx,
-        |shell, seat, window, cx| {
-            open(shell, seat, (spec, terminal, held), mode, (beside, shown), window, cx)
-        },
+        |shell, seat, window, cx| open(shell, seat, spec, mode, (beside, shown), window, cx),
     )
 }
 
@@ -160,7 +157,7 @@ pub(crate) fn open_agents_page(
 }
 
 /// Refuses fields of `spec` its kind doesn't take.
-pub(super) fn check(spec: &PaneSpec) -> Result<(), ControlError> {
+fn check(spec: &PaneSpec) -> Result<(), ControlError> {
     let terminal = spec.terminal.is_some() || spec.name.is_some() || spec.command.is_some();
     let file = spec.file.is_some() || spec.line.is_some() || spec.column.is_some();
     let page = spec.url.is_some() || spec.viewport.is_some();
@@ -202,12 +199,11 @@ pub(super) fn check(spec: &PaneSpec) -> Result<(), ControlError> {
 /// after the shown tab when `beside`, else after the last; a page starting in `mode`. Unless
 /// `shown`, a terminal's tab
 /// comes without being shown and a file's editor without the keyboard, the window being
-/// put back by whoever opens it out of sight. A new terminal opened for a `held` seat counts
-/// against its worktree's bound in its host's daemon.
+/// put back by whoever opens it out of sight.
 fn open(
     shell: &mut Shell,
     seat: &Seat,
-    (spec, terminal, held): (&PaneSpec, Option<&TerminalAt>, bool),
+    spec: &PaneSpec,
     mode: Option<Responsive>,
     (beside, shown): (bool, bool),
     window: &mut Window,
@@ -215,13 +211,19 @@ fn open(
 ) -> Result<u64, ControlError> {
     match spec.kind {
         PaneKind::Terminal => {
-            if let Some(terminal) = terminal {
-                let handle = terminal.handle();
-                return (shell.reveal_terminal(terminal.host(), handle, cx)).ok_or_else(|| no_terminal(handle));
+            if let Some(handle) = &spec.terminal {
+                return shell
+                    .reveal_terminal(seat.host, &Handle(handle.clone()), cx)
+                    .ok_or_else(|| {
+                        ControlError::new(
+                            ErrorCode::TerminalNotFound,
+                            format!("Koyo runs no terminal {handle}; terminal_list lists them."),
+                        )
+                    });
             }
             let name = (spec.name.clone()).map_or(Naming::Shell, Naming::Exactly);
             let program = (spec.command.clone()).map_or(Program::Shell, Program::Line);
-            let opened = shell.open_terminal(seat, name, program, None, (shown, held), cx);
+            let opened = shell.open_terminal(seat, name, program, None, shown, cx);
             let pane = opened.ok_or_else(|| {
                 ControlError::new(
                     ErrorCode::Unsupported,

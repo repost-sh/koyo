@@ -16,7 +16,7 @@ use common::door::{FakeTerminals, Kind, StandInDoor, Window};
 use common::{FakeApp, Heard, call, connect, failure, legacy, scratch};
 use koyo_agent_wire::protocol::ids::ThreadId;
 use koyo_agent_wire::protocol::pipes::PipeParams;
-use koyo_app_control::{ControlError, ErrorCode as AppCode, Reach as AppReach, Topic, catalog};
+use koyo_app_control::{APP_LAUNCH, ControlError, ErrorCode as AppCode, Topic, catalog};
 use koyo_term_control::catalog::{CATALOG, Scope};
 use koyo_term_mcp::{Config, Door, Server};
 use rmcp::ServiceError;
@@ -61,7 +61,7 @@ fn refusal(code: &str, message: &str, retryable: bool) -> Window {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn through_a_door_it_lists_the_terminals_and_the_window_and_nothing_of_this_mac() {
+async fn through_a_door_it_lists_what_a_chat_here_is_listed_but_the_simulators_and_agent_desktop() {
     let dir = scratch("door-list");
     let (door, _terminals) = stand_in(&dir, acting(&dir));
     let (session, _) = connect(contained(door.path()), ProtocolVersion::V_2025_11_25).await;
@@ -72,15 +72,11 @@ async fn through_a_door_it_lists_the_terminals_and_the_window_and_nothing_of_thi
         assert!(listed(operation.name), "{} listed", operation.name);
     }
     for descriptor in catalog() {
-        let window = descriptor.reach == AppReach::Window;
-        assert_eq!(listed(descriptor.name), window, "{}", descriptor.name);
+        let name = descriptor.name;
+        let here = !name.starts_with("device_") && !name.starts_with("desktop_");
+        assert_eq!(listed(name), here, "{name}");
     }
-    for tool in &tools {
-        let name = tool.name.as_ref();
-        assert!(!name.starts_with("device_") && !name.starts_with("desktop_"), "{name}");
-        assert!(!name.starts_with("browser_") && !name.starts_with("file_"), "{name}");
-        assert!(!["changes_open", "app_launch", "app_focus"].contains(&name), "{name}");
-    }
+    assert!(!listed(APP_LAUNCH));
     let instructions = (session.peer().peer_info())
         .and_then(|info| info.instructions.clone())
         .unwrap();
@@ -100,9 +96,7 @@ async fn each_leg_is_a_pipe_of_its_chat_through_the_door() {
     assert_ne!(listed.is_error, Some(true), "{listed:?}");
     let asked = door.next();
     assert_eq!(asked["method"], "pipe.window");
-    assert_eq!(asked["params"]["chat"], CHAT);
-    assert_eq!(asked["params"]["catalog"], koyo_app_control::catalog_digest());
-    assert_eq!(asked["params"]["release"], RELEASE);
+    assert_eq!(asked["params"], json!({ "chat": CHAT }));
     let Heard::Hello(hello) = app.next() else {
         panic!("the app is said hello first");
     };
@@ -122,7 +116,7 @@ async fn a_name_it_doesnt_list_is_an_unknown_tool_and_reaches_nothing() {
     let dir = scratch("door-unlisted");
     let (door, terminals) = stand_in(&dir, acting(&dir));
     let (session, _) = connect(contained(door.path()), ProtocolVersion::V_2025_11_25).await;
-    for name in ["device_list", "desktop_open", "browser_navigate", "file_open", "app_launch"] {
+    for name in ["device_list", "desktop_open", "app_launch"] {
         let request = CallToolRequestParams::new(name).with_arguments(serde_json::Map::new());
         let refused = session.peer().call_tool(request).await.unwrap_err();
         let ServiceError::McpError(error) = refused else {
@@ -139,35 +133,18 @@ async fn a_name_it_doesnt_list_is_an_unknown_tool_and_reaches_nothing() {
 async fn a_refusal_comes_back_with_its_code_its_words_and_whether_its_retryable() {
     let dir = scratch("door-refused");
     let endpoint = common::endpoint(&dir);
-    let words = "That needs this Mac: a chat on a server can't use its simulators or agent desktop, or bring Koyo forward.";
+    let words = "Koyo couldn't reach its terminal daemon to open a terminal.";
     let _app = FakeApp::start(
         &endpoint,
         Arc::new(move |_| Err(ControlError::new(AppCode::Unsupported, words))),
     );
     let (door, _terminals) = stand_in(&dir, acting(&dir));
     let (session, _) = connect(contained(door.path()), ProtocolVersion::V_2025_11_25).await;
-    let opened = call(&session, "tab_open", json!({ "kind": "desktop" })).await;
+    let opened = call(&session, "tab_open", json!({ "kind": "terminal" })).await;
     let refused = failure(&opened);
     assert_eq!(refused["code"], "unsupported");
     assert_eq!(refused["message"], words);
     assert_eq!(refused["retryable"], false);
-
-    let dir = scratch("door-behind");
-    let behind = "The server's Koyo 7.3.1 is behind this Mac's 7.4.0: update the server.";
-    let (door, _terminals) = stand_in(&dir, refusal("daemon_version_mismatch", behind, false));
-    let (session, _) = connect(contained(door.path()), ProtocolVersion::V_2025_11_25).await;
-    let refused = failure(&call(&session, "tab_list", json!({})).await);
-    assert_eq!(refused["code"], "daemon_version_mismatch");
-    assert_eq!(refused["message"], behind);
-    assert_eq!(refused["retryable"], false);
-
-    let dir = scratch("door-unknown");
-    let unknown = "Koyo doesn't know that chat in that worktree yet.";
-    let (door, _terminals) = stand_in(&dir, refusal("not_found", unknown, true));
-    let (session, _) = connect(contained(door.path()), ProtocolVersion::V_2025_11_25).await;
-    let refused = failure(&call(&session, "tab_list", json!({})).await);
-    assert_eq!(refused["code"], "not_found");
-    assert_eq!(refused["retryable"], true);
 }
 
 #[tokio::test(flavor = "multi_thread")]

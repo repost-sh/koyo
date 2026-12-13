@@ -14,7 +14,7 @@ use super::model::{
     Attachment, Beside, Brief, Effort, Item, Mode, Prompt, Run, Thread, ThreadSummary,
 };
 use super::moves::{Chats, Folder, HandedOver, Held, Holding, OfMove, TakeInParams};
-use super::pipes::{CliOpenParams, PipeId, PipeParams, RefuseParams, WindowParams};
+use super::pipes::{CliOpenParams, PipeId, PipeParams, RefuseParams};
 pub use super::providers::{
     Account, AntigravityAuthMethod, AntigravityProfileConfig, ChatViewStatus, Machine,
     Preferences, ProviderCapabilities, ProviderState, ProviderStatus,
@@ -127,7 +127,7 @@ methods! {
     /// for one of that container's chats: after the answer, the bytes either way are app
     /// control's frames. A new one for the chat ends the one before. Refused on the host's own
     /// socket, and when no window acts for the chat.
-    "pipe.window" => PipeWindow(WindowParams) -> Empty;
+    "pipe.window" => PipeWindow(PipeParams) -> Empty;
     /// Makes the connection, an app's on the host's own socket, the app's end of the window pipe
     /// it was asked for (`pipe.wanted`).
     "pipe.serve" => PipeServe(PipeId) -> Empty;

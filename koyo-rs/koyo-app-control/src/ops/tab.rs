@@ -8,7 +8,7 @@ use super::browser::OpenViewport;
 use super::shared::{
     Closed, NoInput, PaneId, PaneInfo, PaneKind, PanePlace, PaneSpec, PaneTree, count,
 };
-use crate::{ControlError, Hints, Operation, Reach, Scope};
+use crate::{ControlError, Hints, Operation, Scope};
 
 /// Whose tabs to list.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -83,7 +83,6 @@ impl Operation for TabList {
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "A worktree's tabs (or every worktree's, with `all`), each with its split layout and panes: id, kind, title, address, file, unsaved edits, terminal handle, focus. Pane ids from here address every pane and browser tool. `persons` lists the person's own pages, pinned and loose: the window tools refuse them, and the browser tools need the person's consent (browser_claim asks).";
     const HINTS: Hints = Hints::READ;
-    const REACH: Reach = Reach::Window;
     type Input = TabListInput;
     type Output = TabListOutput;
 
@@ -188,7 +187,6 @@ impl Operation for TabOpen {
     const SCOPE: Scope = Scope::Navigate;
     const DESCRIPTION: &'static str = "Opens a tab of a kind as the menu would: a terminal (new, or an existing one by `terminal` handle), a browser page at `url`, a `file` in an editor at `line`, the changes, a chat, the agent desktop (`desktop`: its one tab, the one there is or a new one), or a device tab on its picker (`device`; device_open opens one on a device). A browser page opens in responsive mode at 1440 × 900 (the person's default in Settings → MCP server), scaled down to fit its pane; `viewport` asks for another size, a `device`, or `fill: true` to fill the pane. The window shows it only with `select: true`, or with `select` left out when the person chose in Settings to see what agents open; otherwise it joins its worktree's tabs and the window stays where it was. Answers the new pane's id and tab.";
     const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Window;
     type Input = TabOpenInput;
     type Output = PanePlace;
 
@@ -255,7 +253,6 @@ impl Operation for TabSelect {
     const SCOPE: Scope = Scope::Navigate;
     const DESCRIPTION: &'static str = "Shows a tab: the one holding `pane`, or the one at `index` in a worktree. Koyo's window draws it only while it's on screen (app_status' `onScreen`).";
     const HINTS: Hints = Hints::IDEMPOTENT;
-    const REACH: Reach = Reach::Window;
     type Input = TabSelectInput;
     type Output = PanePlace;
 
@@ -286,7 +283,6 @@ impl Operation for TabMove {
     const DESCRIPTION: &'static str =
         "Moves the tab holding `pane` to another place among its worktree's tabs.";
     const HINTS: Hints = Hints::IDEMPOTENT;
-    const REACH: Reach = Reach::Window;
     type Input = TabMoveInput;
     type Output = PanePlace;
 
@@ -326,7 +322,6 @@ impl Operation for TabClose {
     const ALSO: &'static [Scope] = &[Scope::Destructive];
     const DESCRIPTION: &'static str = "Closes the tab holding `pane`, with all its panes. Terminals keep running in the daemon, but closing a chat's tab stops the chat, unless another tab shows it. Refuses with unsaved_changes, listing the files, when an editor in it has unsaved edits, and with chat_at_work, listing the chats, when a chat in it is working, unless `discard: true`, which needs the destructive scope and the person's confirmation.";
     const HINTS: Hints = Hints::IDEMPOTENT;
-    const REACH: Reach = Reach::Window;
     type Input = CloseInput;
     type Output = Closed;
 
@@ -349,7 +344,6 @@ impl Operation for TabReopen {
     const SCOPE: Scope = Scope::Navigate;
     const DESCRIPTION: &'static str = "Reopens the worktree tab closed last, as ⇧⌘T does; a loose page the person closed stays closed.";
     const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Window;
     type Input = NoInput;
     type Output = PanePlace;
 

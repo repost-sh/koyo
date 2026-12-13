@@ -142,7 +142,6 @@ fn open(
         None => (&args[1..], Vec::new()),
     };
     let request = OpenRequest {
-        held: false,
         place: Place::Worktree {
             selector: option(options, "--worktree")
                 .map_or(Selector::Current, |text| Selector::parse(text)),

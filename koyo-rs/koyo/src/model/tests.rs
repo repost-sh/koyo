@@ -180,7 +180,7 @@ fn a_closed_loose_page_goes_back_to_its_space_and_a_take_of_worktree_tabs_leaves
         };
         cx.update(|cx| workspace.remember_closed(closed, cx));
     }
-    let checkout = |closed: &ClosedTab| matches!(closed.from, ClosedFrom::Checkout(_));
+    let checkout = |from: &ClosedFrom| matches!(from, ClosedFrom::Checkout(_));
     let (_, back) = workspace.take_closed(checkout).unwrap();
     assert_eq!(back, Spot::Checkout(0, 0, 0));
     assert!(workspace.take_closed(checkout).is_none());

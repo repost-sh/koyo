@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::shared::{NoInput, PaneId};
-use crate::{Hints, Operation, Reach, Scope};
+use crate::{Hints, Operation, Scope};
 
 /// The stdio relay's own tool, answered without the app and so not in the
 /// [`catalog`](crate::catalog): it starts Koyo and waits up to 30 seconds for its socket.
@@ -121,10 +121,10 @@ pub struct AppStatusOutput {
     pub bottom_panel_open: bool,
     /// What is selected.
     pub selected: Selected,
-    /// The MCP server's HTTP endpoint; null to a chat on a server, as it's this Mac's own.
-    pub mcp: Option<McpStatus>,
-    /// The app's data folder; null to a chat on a server, as it's this Mac's own.
-    pub data_dir: Option<String>,
+    /// The MCP server's HTTP endpoint.
+    pub mcp: McpStatus,
+    /// The app's data folder.
+    pub data_dir: String,
 }
 
 fn status_summary(output: &AppStatusOutput) -> String {
@@ -155,7 +155,6 @@ impl Operation for AppStatus {
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "What Koyo's window shows: its version, whether the window is open, focused and on screen (not minimized or on another desktop), the route (workspace or a settings page), the panels, the selected project, worktree and pane, the MCP server's address and the data folder. Start here.";
     const HINTS: Hints = Hints::READ;
-    const REACH: Reach = Reach::Window;
     type Input = NoInput;
     type Output = AppStatusOutput;
 
@@ -174,7 +173,6 @@ impl Operation for AppFocus {
     const SCOPE: Scope = Scope::Navigate;
     const DESCRIPTION: &'static str = "Brings Koyo's window forward, opening it when it's closed. Answers the app's status after.";
     const HINTS: Hints = Hints::IDEMPOTENT;
-    const REACH: Reach = Reach::Mac;
     type Input = NoInput;
     type Output = AppStatusOutput;
 
@@ -209,7 +207,6 @@ impl Operation for LayoutSet {
     const SCOPE: Scope = Scope::Navigate;
     const DESCRIPTION: &'static str = "Opens or closes the sidebar, the selected worktree's right panel (changes or files, or environment on a worktree in Cloud setting its project's environment up; each worktree keeps its own, a panel it hasn't stays closed, and with no worktree selected there is none) and the bottom panel. Fields left out stay as they are.";
     const HINTS: Hints = Hints::IDEMPOTENT;
-    const REACH: Reach = Reach::Window;
     type Input = LayoutSetInput;
     type Output = LayoutState;
 
@@ -256,7 +253,6 @@ impl Operation for SettingsOpen {
     const SCOPE: Scope = Scope::Navigate;
     const DESCRIPTION: &'static str = "Shows Settings in the window, on a page: general, chat, accounts, appearance, editor, languages, browser, keyboard, mcp, agent_desktop or about. Only shows them; settings_set changes them.";
     const HINTS: Hints = Hints::IDEMPOTENT;
-    const REACH: Reach = Reach::Window;
     type Input = SettingsOpenInput;
     type Output = AppStatusOutput;
 
@@ -275,7 +271,6 @@ impl Operation for SettingsClose {
     const SCOPE: Scope = Scope::Navigate;
     const DESCRIPTION: &'static str = "Leaves Settings for the workspace.";
     const HINTS: Hints = Hints::IDEMPOTENT;
-    const REACH: Reach = Reach::Window;
     type Input = NoInput;
     type Output = AppStatusOutput;
 

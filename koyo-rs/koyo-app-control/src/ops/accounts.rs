@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::shared::{NoInput, count};
-use crate::{Hints, Operation, Reach, Scope};
+use crate::{Hints, Operation, Scope};
 
 /// One window of an account's usage.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -60,7 +60,6 @@ impl Operation for ClaudeAccountsList {
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "The Claude accounts Koyo shows in the sidebar (Settings → Accounts) — Claude accounts only; use `google_accounts_list` for Google Antigravity accounts. Each account includes its email, whether it's the account in use (`inUse`), which every device's chats and terminals run as, an estimate of when its token runs out (`tokenExpiresAt`, a year after it was added: Koyo can't read a token's real expiry), and its usage as a chat last reported it: the 7-day window, the 5-hour window when reported, and each model's own weekly window, in percent, with when each resets and when it was read. A window past its reset reads 0% with no reset time, as it starts again only at the next message. No tool changes the accounts: switching, adding and removing are the person's.";
     const HINTS: Hints = Hints::READ;
-    const REACH: Reach = Reach::Person;
     type Input = NoInput;
     type Output = ClaudeAccountsListOutput;
 
@@ -118,7 +117,6 @@ impl Operation for GoogleAccountsList {
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "The Google Antigravity accounts Koyo shows in the sidebar (Settings → Accounts): each profile's label, email, subscription tier (`plan`), whether it is active, and its quota windows (`7 days`, `5 hours`, etc.) read via `agy --print /usage`, `agy`'s `statusLine` hook, or ACP metadata. Use this tool (not `claude_accounts_list`) when asked about Google, Gemini, or Antigravity usage. Switching and adding Google accounts stays manual with the person.";
     const HINTS: Hints = Hints::READ;
-    const REACH: Reach = Reach::Person;
     type Input = NoInput;
     type Output = GoogleAccountsListOutput;
 

@@ -27,12 +27,6 @@ pub fn forged(run: &Run) -> Vec<String> {
     of_rule(run, "forged blocking")
 }
 
-/// Each `blocking::spawn`, `thread` or `on_quit` in an app control executor the run reports,
-/// as [`calls`] are.
-pub fn executors(run: &Run) -> Vec<String> {
-    of_rule(run, "executor blocking")
-}
-
 fn of_rule(run: &Run, rule: &str) -> Vec<String> {
     let rule = format!(": {rule}: ");
     run.findings()

@@ -1,23 +1,32 @@
-//! Projects: added by a folder of this Mac's disk, and taken out as a whole, every host's part
-//! with it, neither the window's alone, so each takes its app from the Mac its call was lent;
-//! listed, selected and reordered in the sidebar (`sidebar`).
-
-mod sidebar;
+//! Projects in the sidebar: listed, added by a folder in their repository, selected, taken
+//! out and reordered.
 
 use std::path::PathBuf;
 
 use gpui_kit::{App, AsyncApp};
 use koyo_app_control::ControlError;
-use koyo_app_control::ops::project::{ProjectAddInput, ProjectOutput, ProjectRemoveOutput};
+use koyo_app_control::ops::project::{
+    ProjectAddInput, ProjectListOutput, ProjectMoveInput, ProjectOrder, ProjectOutput,
+    ProjectRemoveOutput,
+};
 use serde_json::Value;
 
-use super::super::{Caller, Sight, policy};
-use super::{Exec, output};
-use crate::control::seen::{info, main_shell, resolve, try_update_shell, update_shell, window_closed};
+use super::super::{Caller, policy};
 use crate::place::Key;
 use crate::shell::Shell;
+use super::{
+    Exec, info, main_shell, output, select, try_update_shell, update_shell, window_closed,
+};
 
-pub(crate) use sidebar::{list, move_to, select};
+/// Every project, with its worktrees.
+pub(crate) fn list(cx: &mut App) -> Result<Value, ControlError> {
+    let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
+    let shell = shell.read(cx);
+    let projects = (0..shell.workspace.projects.len())
+        .filter_map(|at| info::project(shell, at))
+        .collect();
+    output(&ProjectListOutput { projects })
+}
 
 /// Adds the repository the folder at `input`'s path is in, by its main checkout; a relative
 /// path is the caller's working folder's. Selected when `select` says, or as the person set
@@ -47,11 +56,23 @@ pub(crate) fn add(
     })))
 }
 
+/// Selects the project `selector` names.
+pub(crate) fn select(selector: &str, cx: &mut App) -> Result<Value, ControlError> {
+    let key = try_update_shell(cx, |shell, window, cx| {
+        let at = select::project(&shell.workspace, selector)?;
+        shell.workspace.show_project(at);
+        shell.follow_selection(window, cx);
+        cx.notify();
+        Ok(shell.workspace.projects[at].key.clone())
+    })?;
+    project_output(&key, cx)
+}
+
 /// Takes the project `selector` names out of its host's projects, and so out of the sidebar;
 /// its files stay.
 pub(crate) fn remove(selector: &str, cx: &mut App) -> Result<Exec, ControlError> {
     let (path, removing) = try_update_shell(cx, |shell, _, cx| {
-        let at = resolve::project(&shell.workspace, selector)?;
+        let at = select::project(&shell.workspace, selector)?;
         let project = &shell.workspace.projects[at];
         let (key, path) = (project.key.clone(), info::project_path(project));
         let removing = shell.remove_project(&key, cx);
@@ -64,12 +85,37 @@ pub(crate) fn remove(selector: &str, cx: &mut App) -> Result<Exec, ControlError>
     })))
 }
 
+/// Moves the project `input` names to its place `to` in the sidebar, the last when past it.
+pub(crate) fn move_to(input: &ProjectMoveInput, cx: &mut App) -> Result<Value, ControlError> {
+    let paths = try_update_shell(cx, |shell, _, cx| {
+        let from = select::project(&shell.workspace, &input.project)?;
+        let workspace = &mut shell.workspace;
+        let selected = workspace.project().map(|project| project.key.clone());
+        let to = usize::try_from(input.to)
+            .unwrap_or(usize::MAX)
+            .min(workspace.projects.len() - 1);
+        let project = workspace.projects.remove(from);
+        workspace.projects.insert(to, project);
+        let reselected = (selected.as_ref()).and_then(|id| workspace.project_index(id));
+        workspace.select_project(reselected);
+        shell.save_projects(cx);
+        cx.notify();
+        Ok(shell.workspace.local_paths())
+    })?;
+    output(&ProjectOrder {
+        projects: paths
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect(),
+    })
+}
+
 /// The project known by `key`, as the project operations answer it.
 fn project_output(key: &Key, cx: &mut App) -> Result<Value, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
     let project = (shell.workspace.project_index(key))
-        .and_then(|at| info::project(shell, at, &Sight::Whole))
+        .and_then(|at| info::project(shell, at))
         .ok_or_else(|| ControlError::not_found("The project isn't in the sidebar."))?;
     output(&ProjectOutput { project })
 }

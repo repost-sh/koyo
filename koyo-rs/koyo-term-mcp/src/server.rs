@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::sync::Arc;
 
-use koyo_app_control::{APP_LAUNCH, ClientInfo};
+use koyo_app_control::{APP_LAUNCH, ClientInfo, Hints};
 use koyo_term_control::exec::{Done, Executor};
 use koyo_term_control::{ClientKind, Connection, Hello, ProtocolError};
 use parking_lot::Mutex;
@@ -79,19 +79,19 @@ pub struct AppSide {
 /// Which of the app's operations a server lists, and so carries out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lists {
-    /// Every one, as the app serves a caller of this Mac.
+    /// Every one, as for a chat or an agent on this Mac.
     Every,
-    /// Those the app serves a chat on a server: what reaches only Koyo's window
-    /// ([`koyo_app_control::Reach::refused_on_a_server`]).
+    /// Those of Koyo's own, for a chat on a server: none that reaches beyond Koyo into the
+    /// Mac's simulators or agent desktop ([`Hints::open_world`]), as a server has neither.
     OnAServer,
 }
 
 impl Lists {
-    /// Whether an operation of `reach` is listed.
-    pub fn lists(self, reach: koyo_app_control::Reach) -> bool {
+    /// Whether an operation that behaves as `hints` say is listed.
+    pub fn lists(self, hints: Hints) -> bool {
         match self {
             Lists::Every => true,
-            Lists::OnAServer => reach.refused_on_a_server().is_none(),
+            Lists::OnAServer => !hints.open_world,
         }
     }
 }

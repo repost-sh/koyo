@@ -5,13 +5,14 @@
 //! on the pinned pages is pinned; a space with no project shows no dot; and a loose or a pinned
 //! page's menu copies it into the selected worktree.
 
-use gpui_kit::{Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
+use gpui_kit::{
+    AppContext as _, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px,
+};
 
 use super::{act, chat, drag, drag_onto, drawn, let_go_on, listed, sidebar_shell, take_up};
 use crate::shell::spaces::{NewSpace, NextSpace, PreviousSpace};
 use crate::files::tests::dialog;
 use crate::launcher::{Launcher, NewTab};
-use crate::model::ClosedFrom;
 use crate::settings::{self, LoosePages};
 use crate::shell::{CloseTab, CopyToWorktree, PinnedMenu, ReopenClosedTab};
 use crate::test_support::{click, draw, loose, open_page, press, shown};
@@ -184,11 +185,10 @@ fn a_loose_page_closed_comes_back_where_it_was_with_cmd_shift_t(cx: &mut TestApp
     click(window, "sidebar-unpinned-1", cx);
     act(window, CloseTab, cx);
     assert_eq!(loose(&shell, cx), [page("one"), page("three")]);
-    let checkouts = shell.read_with(cx, |shell, _| {
-        let closed = shell.workspace.closed_tabs().iter();
-        closed.filter(|closed| matches!(closed.from, ClosedFrom::Checkout(_))).count()
+    let reopened = cx.update_window(window, |_, window, cx| {
+        shell.update(cx, |shell, cx| shell.reopen_closed_checkout_tab(window, cx))
     });
-    assert_eq!(checkouts, 0, "a loose page closed is no worktree's tab to reopen");
+    assert_eq!(reopened.unwrap(), None);
     act(window, PreviousSpace, cx);
     act(window, ReopenClosedTab, cx);
     draw(window, cx);

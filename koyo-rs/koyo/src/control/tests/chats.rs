@@ -11,10 +11,8 @@ use koyo_agent::protocol::requests::RequestKind;
 use koyo_app_control::{ErrorCode, Scope};
 use serde_json::{Value, json};
 
-use super::host::{MADE, call_through_host, stand_in, until_answered};
-use super::{
-    Rig, activity, allow, call, chat, controlled, external, op, read_shell, send, terminal,
-};
+use super::host::{MADE, call_through_host, stand_in};
+use super::{Rig, activity, allow, call, chat, controlled, external, read_shell, terminal};
 use crate::control::ActivityKind;
 use crate::test_support::{repo, select};
 
@@ -206,22 +204,6 @@ fn a_chat_starts_on_the_model_effort_and_mode_asked_for_and_says_so(cx: &mut Tes
         heard.of("turns.send")[0]["prompt"]["text"],
         json!("Implement it end to end.")
     );
-}
-
-/// A chat is made, and shown, in the worktree it was asked of, though the sidebar's projects
-/// moved while the host made it.
-#[gpui_kit::test]
-fn a_chat_is_made_where_it_was_asked_though_the_projects_moved_meanwhile(cx: &mut TestAppContext) {
-    let first = repo("control-chat-stays-first", &[("README.md", "hi\n")]);
-    let asked = repo("control-chat-stays-asked", &[("README.md", "hi\n")]);
-    let rig = controlled("control-chat-stays", &[&first, &asked], cx);
-    let heard = stand_in(&rig, cx);
-    let input = json!({ "worktree": asked, "text": "Go.", "select": false });
-    let creating = send(&terminal("term_1"), None, op("chat_create", input), cx);
-    rig.shell.update(cx, |shell, _| shell.workspace.projects.swap(0, 1));
-    let started = until_answered(&creating, cx).unwrap();
-    assert_eq!(heard.of("threads.create")[0]["cwd"], json!(asked));
-    assert_eq!(started["place"]["worktree"], json!(asked), "its tab is on the worktree asked of");
 }
 
 #[gpui_kit::test]

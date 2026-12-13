@@ -35,16 +35,10 @@ impl Terminals {
         self.handle_of(id)
     }
 
-    /// How many terminals of `host`'s checkout at `worktree` its daemon counts against the
-    /// worktree's `HELD_TERMINALS`, as it has said.
-    pub(crate) fn held_in(&self, host: &HostId, worktree: &Path) -> usize {
-        (self.states(host)).map_or(0, |states| states.held_in(worktree))
-    }
-
-    /// How many terminals this machine's daemon has said run in its checkout at `worktree`, its
-    /// chats' aside.
-    pub fn running_in(&self, worktree: &Path) -> usize {
-        (self.states(&HostId::This)).map_or(0, |states| states.count_in(worktree))
+    /// How many terminals `host`'s daemon has said run in its checkout at `worktree`, its chats'
+    /// aside.
+    pub fn running_in(&self, host: &HostId, worktree: &Path) -> usize {
+        (self.states(host)).map_or(0, |states| states.count_in(worktree))
     }
 }
 
@@ -55,7 +49,7 @@ impl Shell {
         let Some(worktree) = self.workspace.branch().map(BranchUnit::seat) else {
             return;
         };
-        self.open_terminal(&worktree, Naming::Shell, Program::Shell, None, (true, false), cx);
+        self.open_terminal(&worktree, Naming::Shell, Program::Shell, None, true, cx);
     }
 
     /// Runs `script` through this machine's login shell in its checkout at `worktree`, in a new
@@ -69,14 +63,13 @@ impl Shell {
         let name = terminal::name_after(&script.name).unwrap_or_else(|| "script".to_owned());
         let program = Program::Line(script.command.clone());
         let worktree = Seat::here(worktree.as_ref());
-        self.open_terminal(&worktree, Naming::After(name), program, None, (true, false), cx);
+        self.open_terminal(&worktree, Naming::After(name), program, None, true, cx);
     }
 
     /// Opens a terminal in the checkout `worktree`, by its host's daemon, in a new tab that's
     /// shown and takes the keyboard when `shown`, else only joins the checkout's tabs, called as
-    /// `name` says and running `program`, `typed` typed into it once it's at its prompt, and
-    /// counted against the worktree's `HELD_TERMINALS` when it's `held`, opened for a held seat.
-    /// The tab's pane once it's added; `None` when the host has no daemon to ask or the checkout
+    /// `name` says and running `program`, `typed` typed into it once it's at its prompt. The
+    /// tab's pane once it's added; `None` when the host has no daemon to ask or the checkout
     /// isn't listed.
     pub(crate) fn open_terminal(
         &mut self,
@@ -84,7 +77,7 @@ impl Shell {
         name: Naming,
         program: Program,
         typed: Option<String>,
-        (shown, held): (bool, bool),
+        shown: bool,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
         let host = worktree.host;
@@ -94,7 +87,6 @@ impl Shell {
         let selector = Selector::Path(worktree.path.clone());
         let request = OpenRequest {
             respawn: true,
-            held,
             ..OpenRequest::new(Place::worktree(selector), name, program)
         };
         let id = self.terminals.add(host, Source::Open(Box::new(request)));

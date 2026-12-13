@@ -6,7 +6,7 @@ use crossbeam_channel::Receiver;
 use koyo_incus::testing::Standin;
 use koyo_place::Layout;
 use koyo_term_control::{
-    AttachMode, ClientError, ClientKind, Connection, ErrorCode, EventKind, HELD_TERMINALS, Handle,
+    AttachMode, ClientError, ClientKind, Connection, ErrorCode, EventKind, Handle,
     Hello, LogFrom, LogKind, Message, Naming, OpenRequest, Place, Program, RequestBody,
     ResponseBody, Selector, SendRequest, Signal, Size, TerminalRecord, Theme, Welcome,
 };
@@ -16,7 +16,6 @@ use crate::host::Host;
 use crate::host::tests::stub_shell;
 use crate::registry::Registry;
 
-mod bound;
 mod environment;
 mod moved;
 mod named;

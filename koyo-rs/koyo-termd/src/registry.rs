@@ -234,7 +234,6 @@ mod tests {
 
     fn record(name: &str, worktree: &str) -> TerminalRecord {
         TerminalRecord {
-            held: false,
             handle: Handle::generate(),
             worktree: Some(WorktreeRef {
                 path: worktree.into(),

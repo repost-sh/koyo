@@ -20,7 +20,6 @@ mod pipe;
 mod pipeline;
 mod policy;
 mod receipts;
-mod seen;
 mod topics;
 
 #[cfg(test)]
@@ -38,8 +37,8 @@ use koyo_app_control::{CONFIRM_TIMEOUT, ControlError, Endpoint, Hello, Scope, To
 
 #[cfg(test)]
 pub(crate) use activity::{ActivityEntry, ActivityKind, Decision};
-pub(crate) use caller::{Caller, CallerKey, Sight};
-pub(crate) use seen::main_shell;
+pub(crate) use caller::Caller;
+pub(crate) use exec::main_shell;
 pub use http::state as http_state;
 #[cfg(test)]
 pub(crate) use in_process::InProcess;
@@ -82,10 +81,10 @@ pub(crate) type Answer<T> = Box<dyn FnOnce(Result<T, ControlError>) + Send>;
 /// What the UI thread is asked by a connection.
 pub(crate) enum Request {
     /// A client said hello: welcome it with its grant, ask the person, or refuse it; on a
-    /// window pipe, `held` its seat and chat.
+    /// window pipe, `piped` its chat and worktree.
     Hello {
         hello: Hello,
-        held: Option<caller::Held>,
+        piped: Option<caller::Piped>,
         reply: Answer<Welcome>,
     },
     /// A welcomed client called an operation.
@@ -126,7 +125,7 @@ pub(crate) struct Control {
     /// Clients the person denied lately, with the denial's number.
     denied: HashMap<String, u64>,
     /// Calls waiting on the person's confirmation, one per client.
-    confirmations: HashMap<CallerKey, confirm::Waiting>,
+    confirmations: HashMap<String, confirm::Waiting>,
     receipts: receipts::Receipts,
     activity: activity::Activity,
     hub: topics::Hub,
@@ -226,7 +225,6 @@ fn install(cx: &mut App) -> UnboundedReceiver<Request> {
         let observer = cx.observe_self(|shell, cx| {
             topics::mark(&[Topic::App, Topic::Workspace], cx);
             exec::consents_follow(shell, cx);
-            seen::follow_bounds(shell, cx);
         });
         if cx.has_global::<Control>() {
             Control::get_mut(cx).hub.shell_observer = Some(observer);
@@ -281,7 +279,11 @@ fn ask<T: Send + 'static>(
 /// Answers one request on the UI thread.
 pub(crate) fn handle(request: Request, cx: &mut App) {
     match request {
-        Request::Hello { hello, held, reply } => auth::hello(&hello, held, reply, cx),
+        Request::Hello {
+            hello,
+            piped,
+            reply,
+        } => auth::hello(&hello, piped.as_ref(), reply, cx),
         Request::Call(pending) => pipeline::call(pending, cx),
         Request::Subscribe {
             connection,

@@ -10,7 +10,7 @@ use crate::failure::Failure;
 use crate::list_file::Edit;
 use crate::process::{FileReport, Found};
 use crate::report::counted;
-use crate::rule::{ADDED_CALL, BLOCKING_CALL, EXECUTOR, FORGED, GONE_CALL, LAUNCH};
+use crate::rule::{ADDED_CALL, BLOCKING_CALL, FORGED, GONE_CALL, LAUNCH};
 use crate::shipped::{Code, File};
 use crate::text::character_column;
 
@@ -40,7 +40,7 @@ pub fn read(file: &File, text: &str, code: &Code<'_>) -> Option<(String, Vec<Sit
     if path == FREE {
         return None;
     }
-    let sites: Vec<Site> = calls::of(code, Place::of(&path, &file.module))
+    let sites: Vec<Site> = calls::of(code, Place::of(&file.module))
         .into_iter()
         .map(|call| Site {
             line: call.line,
@@ -149,7 +149,6 @@ fn compare(
             let rule = match site.standing {
                 Standing::Launch => &LAUNCH,
                 Standing::Forged => &FORGED,
-                Standing::Executor => &EXECUTOR,
                 Standing::Lent | Standing::Debt => continue,
             };
             found.add(path, site.line, site.column, rule, site.what.clone());

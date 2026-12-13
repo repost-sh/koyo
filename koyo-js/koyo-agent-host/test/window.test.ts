@@ -4,7 +4,6 @@ import { afterEach, expect, test } from "bun:test";
 import { z } from "zod";
 
 import type { ClientKind } from "../src/protocol/methods";
-import { RELEASE } from "../src/protocol/wire";
 import { NOTHING } from "../src/providers/shared/given";
 import { chatIn, greeted, joined } from "./support/door";
 import type { Peer } from "./support/peer";
@@ -15,7 +14,6 @@ import { checkout, type Server, server } from "./support/server";
 const encoder = new TextEncoder();
 const NAME = "ledger-fix";
 const CLI_CHAT = "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11";
-const CATALOG = "fa7e448f7f6ae9b3c60e4fbb32ac459ae67220b1be28bc05297536b9ad2fdc95";
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u;
 
 const ANOTHER_CONTAINER = "That chat isn't one of this container's.";
@@ -27,7 +25,8 @@ const APPS_ONLY = "Only Koyo's app on a Mac says which chats its windows show, a
 const NO_WINDOW = "No Mac with this chat open is connected to this server: Koyo's window tools "
   + "act in a window that shows the chat. Its terminal tools work without one.";
 const LATE = "The Mac whose window shows this chat didn't answer in time; try again.";
-const CHANGED = "The window that acts for this chat changed before it answered; try again.";
+const CHANGED = "The window that acts for this chat changed, or the chat asked again, before "
+  + "it answered; try again.";
 
 /** Bytes no line reader would keep as they are: newlines, a NUL, and no UTF-8. */
 const RAW = Uint8Array.from([0x0A, 0xFF, 0x00, 0xC3, 0x0A, 0x28, 0x0A, 0x80]);
@@ -76,11 +75,6 @@ async function inside(on: Server): Promise<Peer> {
 /** Request `id` asking `method`, as a line's bytes. */
 function line(id: number, method: string, params: unknown): Uint8Array {
   return encoder.encode(`${JSON.stringify({ id, method, params })}\n`);
-}
-
-/** What a container's process asks a window pipe of `chat` with. */
-function windowOf(chat: { chat: string } | { cliChat: string }): unknown {
-  return { ...chat, catalog: CATALOG, release: RELEASE };
 }
 
 /** The refusal of request `id`, `not_allowed`, saying `message`. */
@@ -161,11 +155,11 @@ test("a window pipe is asked for a chat of the container alone, on its own socke
   await acts(app, theirs);
   const door = await inside(on);
 
-  expect(await ask(door, 1, "pipe.window", windowOf({ chat: theirs })))
+  expect(await ask(door, 1, "pipe.window", { chat: theirs }))
     .toStrictEqual(refused(1, ANOTHER_CONTAINER));
-  expect(await ask(door, 2, "pipe.window", windowOf({ cliChat: CLI_CHAT })))
+  expect(await ask(door, 2, "pipe.window", { cliChat: CLI_CHAT }))
     .toStrictEqual(refused(2, ANOTHER_CONTAINER));
-  expect(await ask(app, 3, "pipe.window", windowOf({ chat })))
+  expect(await ask(app, 3, "pipe.window", { chat }))
     .toStrictEqual(refused(3, OWN_SOCKET));
   await noneWanted(app, 4);
   expect(door.isClosed).toBe(false);
@@ -189,14 +183,12 @@ test("pipe.wanted goes to the app window that acted on the chat last, and to it 
   await opens(back, chat, 0);
 
   const door = await inside(on);
-  door.request(1, "pipe.window", windowOf({ chat }));
+  door.request(1, "pipe.window", { chat });
   const wish = await wanted(first);
   expect(wish).toStrictEqual({
     pipe: expect.stringMatching(UUID),
     chat,
     worktree: join(on.work, NAME),
-    catalog: CATALOG,
-    release: RELEASE,
   });
   await noneWanted(phone, 10);
   await noneWanted(service, 11);
@@ -217,7 +209,7 @@ test("with no act on the chat, the window that has had it open longest is asked;
   await opens(later, chat);
 
   const door = await inside(on);
-  door.request(1, "pipe.window", windowOf({ chat }));
+  door.request(1, "pipe.window", { chat });
   await wanted(longest);
   await noneWanted(later, 10);
   expect(await ask(longest, 3, "threads.close", { threadId: chat }))
@@ -229,7 +221,7 @@ test("with no act on the chat, the window that has had it open longest is asked;
   await door.hungUp();
 
   const again = await inside(on);
-  again.request(1, "pipe.window", windowOf({ chat }));
+  again.request(1, "pipe.window", { chat });
   await refuses(later, pipeOf(await wanted(later)));
   await noneWanted(longest, 11);
   await again.hungUp();
@@ -244,7 +236,7 @@ test("with no app window showing the chat, the container is told so, app_not_run
   await acts(phone, chat);
 
   const door = await inside(on);
-  expect(await ask(door, 1, "pipe.window", windowOf({ chat }))).toStrictEqual({
+  expect(await ask(door, 1, "pipe.window", { chat })).toStrictEqual({
     id: 1,
     error: { code: "app_not_running", message: NO_WINDOW, retryable: true },
   });
@@ -261,7 +253,7 @@ test("a served window pipe joins the container's process to the app that dialed 
   await opens(window, chat);
 
   const door = await inside(on);
-  door.write(joined(line(1, "pipe.window", windowOf({ chat })), RAW));
+  door.write(joined(line(1, "pipe.window", { chat }), RAW));
   const pipe = pipeOf(await wanted(window));
   const app = await connected(on, "app");
   app.write(joined(line(1, "pipe.serve", { pipe }), BACK));
@@ -289,7 +281,7 @@ test("the app's refusal is what the container is told; a pipe left unanswered pa
   await opens(window, chat);
 
   const door = await inside(on);
-  door.request(1, "pipe.window", windowOf({ chat }));
+  door.request(1, "pipe.window", { chat });
   const first = pipeOf(await wanted(window));
   const error = {
     code: "not_found",
@@ -302,7 +294,7 @@ test("the app's refusal is what the container is told; a pipe left unanswered pa
   await door.hungUp();
 
   const late = await inside(on);
-  late.request(1, "pipe.window", windowOf({ chat }));
+  late.request(1, "pipe.window", { chat });
   const second = pipeOf(await wanted(window));
   expect(await late.line()).toStrictEqual({
     id: 1,
@@ -326,12 +318,12 @@ test("a second window pipe for a chat ends the one before at both its ends", asy
   const window = await connected(on, "app");
   await opens(window, chat);
   const door = await inside(on);
-  door.request(1, "pipe.window", windowOf({ chat }));
+  door.request(1, "pipe.window", { chat });
   const app = await serves(on, pipeOf(await wanted(window)));
   expect(await door.line()).toStrictEqual({ id: 1, result: {} });
 
   const next = await inside(on);
-  next.request(1, "pipe.window", windowOf({ chat }));
+  next.request(1, "pipe.window", { chat });
   const pipe = pipeOf(await wanted(window));
   await door.hungUp();
   await app.hungUp();
@@ -343,28 +335,27 @@ test("a second window pipe for a chat ends the one before at both its ends", asy
   await host.stop();
 });
 
-test("one dial at a time: a window pipe asked while the chat's last one waits for its app is "
-  + "asked of the window only once that one is served, which it then ends", async () => {
+test("a window pipe asked while the chat's last one waits for its app ends that one, which "
+  + "is refused, and is asked of the window at once", async () => {
   const { on, host, chat } = await serving();
   const window = await connected(on, "app");
   await opens(window, chat);
   const door = await inside(on);
-  door.request(1, "pipe.window", windowOf({ chat }));
+  door.request(1, "pipe.window", { chat });
   const first = pipeOf(await wanted(window));
   const next = await inside(on);
-  next.request(1, "pipe.window", windowOf({ chat }));
-  await noneWanted(window, 10);
-  await noneWanted(window, 11);
-
-  const app = await serves(on, first);
-  expect(await door.line()).toStrictEqual({ id: 1, result: {} });
+  next.request(1, "pipe.window", { chat });
+  expect(await door.line()).toStrictEqual({
+    id: 1,
+    error: { code: "app_not_running", message: CHANGED, retryable: true },
+  });
+  await door.hungUp();
   const pipe = pipeOf(await wanted(window));
   expect(pipe).not.toBe(first);
-  await door.hungUp();
-  await app.hungUp();
-  await refuses(window, pipe);
-  expect(await next.line()).toMatchObject({ id: 1, error: { code: "not_found" } });
-  await next.hungUp();
+  const app = await serves(on, pipe);
+  expect(await next.line()).toStrictEqual({ id: 1, result: {} });
+  next.write(RAW);
+  expect(await app.bytes(RAW.length)).toStrictEqual(RAW);
   await host.stop();
 });
 
@@ -377,7 +368,7 @@ test("another window acting on the chat ends its pipe, and the next pipe goes to
     const second = await connected(on, "app");
     await opens(second, chat);
     const door = await inside(on);
-    door.request(1, "pipe.window", windowOf({ chat }));
+    door.request(1, "pipe.window", { chat });
     const app = await serves(on, pipeOf(await wanted(first)));
     expect(await door.line()).toStrictEqual({ id: 1, result: {} });
 
@@ -387,7 +378,7 @@ test("another window acting on the chat ends its pipe, and the next pipe goes to
     await app.hungUp();
 
     const next = await inside(on);
-    next.request(1, "pipe.window", windowOf({ chat }));
+    next.request(1, "pipe.window", { chat });
     await refuses(second, pipeOf(await wanted(second)));
     await noneWanted(first, 10);
     await next.hungUp();
@@ -419,14 +410,12 @@ test("a CLI chat's window: cli.open acts unless it resumes, cli.close takes the 
   const back = await connected(on, "app");
   expect(await ask(back, 1, "cli.open", { chat: CLI_CHAT, resume: true }))
     .toStrictEqual({ id: 1, result: {} });
-  door.request(5, "pipe.window", windowOf({ cliChat: CLI_CHAT }));
+  door.request(5, "pipe.window", { cliChat: CLI_CHAT });
   const wish = await wanted(acting);
   expect(wish).toStrictEqual({
     pipe: expect.stringMatching(UUID),
     cliChat: CLI_CHAT,
     worktree: join(on.work, NAME),
-    catalog: CATALOG,
-    release: RELEASE,
   });
   await noneWanted(back, 10);
   const app = await serves(on, pipeOf(wish));
@@ -435,7 +424,7 @@ test("a CLI chat's window: cli.open acts unless it resumes, cli.close takes the 
   await app.hungUp();
 
   const next = await inside(on);
-  next.request(1, "pipe.window", windowOf({ cliChat: CLI_CHAT }));
+  next.request(1, "pipe.window", { cliChat: CLI_CHAT });
   await wanted(acting);
   expect(await ask(acting, 2, "cli.close", { chat: CLI_CHAT }))
     .toStrictEqual({ id: 2, result: {} });
@@ -444,7 +433,7 @@ test("a CLI chat's window: cli.open acts unless it resumes, cli.close takes the 
     error: { code: "app_not_running", message: CHANGED, retryable: true },
   });
   const last = await inside(on);
-  last.request(1, "pipe.window", windowOf({ cliChat: CLI_CHAT }));
+  last.request(1, "pipe.window", { cliChat: CLI_CHAT });
   await refuses(back, pipeOf(await wanted(back)));
   await last.hungUp();
   await host.stop();
@@ -456,7 +445,7 @@ test("a window pipe whose reader stops reading holds its writer back, and ends n
     const window = await connected(on, "app");
     await opens(window, chat);
     const door = await inside(on);
-    door.request(1, "pipe.window", windowOf({ chat }));
+    door.request(1, "pipe.window", { chat });
     const app = await serves(on, pipeOf(await wanted(window)));
     expect(await door.line()).toStrictEqual({ id: 1, result: {} });
 

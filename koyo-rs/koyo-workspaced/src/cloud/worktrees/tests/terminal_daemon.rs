@@ -180,6 +180,5 @@ fn record(open: &OpenRequest) -> TerminalRecord {
         pinned: None,
         chat: None,
         name_from: NameFrom::Given,
-        held: false,
     }
 }

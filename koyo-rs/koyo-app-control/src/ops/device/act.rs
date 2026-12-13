@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::super::shared::PaneId;
-use crate::{ControlError, Hints, Operation, Reach, Scope};
+use crate::{ControlError, Hints, Operation, Scope};
 
 /// What an act did to the screen.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -124,8 +124,7 @@ impl Operation for DeviceTap {
     const DESCRIPTION: &'static str = held!(
         "Taps the device at a ref from device_snapshot or a point of the picture, as a finger would: `count` 2 for a double tap, `holdMs` for a long press, `fingers` for more than one. Answers what changed on the screen once it settled: `none` means look again before assuming it worked."
     );
-    const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Mac;
+    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
     type Input = DeviceTapInput;
     type Output = DeviceActed;
 
@@ -166,8 +165,7 @@ impl Operation for DeviceSwipe {
     const DESCRIPTION: &'static str = held!(
         "Drags a finger from one place to another over `ms`, then lifts it. A swipe that begins at the very edge of the screen is that edge's gesture; for Home, the app switcher, Notification and Control Centre prefer device_button. For content, device_scroll moves it without a glide."
     );
-    const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Mac;
+    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
     type Input = DeviceSwipeInput;
     type Output = DeviceActed;
 
@@ -204,8 +202,7 @@ impl Operation for DeviceScroll {
     const DESCRIPTION: &'static str = held!(
         "Moves the content under a place by `dx`, `dy` points with one finger that rests before it lifts, so it doesn't glide on: `dy: -300` brings up what is below. A move longer than the screen goes only as far as the screen."
     );
-    const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Mac;
+    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
     type Input = DeviceScrollInput;
     type Output = DeviceActed;
 
@@ -245,8 +242,7 @@ impl Operation for DevicePinch {
     const DESCRIPTION: &'static str = held!(
         "Two fingers about a place, spreading to `scale` times their distance (2 zooms in, 0.5 out) and turning by `degrees` clockwise."
     );
-    const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Mac;
+    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
     type Input = DevicePinchInput;
     type Output = DeviceActed;
 
@@ -284,8 +280,7 @@ impl Operation for DeviceType {
     const DESCRIPTION: &'static str = held!(
         "Types text into what has the keyboard on the device, as characters on its hardware keyboard: tap the field first, or give `into` a ref. ASCII only: text with other characters is refused, naming them, and nothing is typed. The person typing in the tab stops it where it is, and the answer says how much was typed."
     );
-    const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Mac;
+    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
     type Input = DeviceTypeInput;
     type Output = DeviceActed;
 
@@ -320,8 +315,7 @@ impl Operation for DeviceKey {
     const DESCRIPTION: &'static str = held!(
         "Presses a key combination on the device's hardware keyboard: `cmd+space` opens Search, `escape` closes it, `cmd+a` selects all in a field. Modifiers are `cmd`, `shift`, `ctrl`, `option`."
     );
-    const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Mac;
+    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
     type Input = DeviceKeyInput;
     type Output = DeviceActed;
 
@@ -370,8 +364,7 @@ impl Operation for DeviceButton {
     const DESCRIPTION: &'static str = held!(
         "Presses the device's Home, lock or volume button, or makes the system's gesture by name: `app_switcher`, `control_center`, `notification_center`. Home closes those again."
     );
-    const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Mac;
+    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
     type Input = DeviceButtonInput;
     type Output = DeviceActed;
 
@@ -416,8 +409,7 @@ impl Operation for DeviceRotate {
     const DESCRIPTION: &'static str = held!(
         "Turns a simulator to face `to`. Its picture turns with what the app in front does: an app that doesn't turn that way (an iPhone's Safari upside down) stays as it was, and so do the places you give. Take a new snapshot after."
     );
-    const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Mac;
+    const HINTS: Hints = Hints::CHANGE.beyond_koyo();
     type Input = DeviceRotateInput;
     type Output = DeviceActed;
 

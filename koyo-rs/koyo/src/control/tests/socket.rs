@@ -29,7 +29,7 @@ pub(super) fn answer_next(rig: &mut Rig, done: &mut oneshot::Receiver<()>, cx: &
             Either::Left((None, _)) => panic!("app control's channel closed"),
             Either::Right(_) => panic!("the thread ended without the request awaited"),
         };
-        let presence = matches!(request, Request::Present { .. });
+        let presence = matches!(request, Request::Present { .. } | Request::Closed { .. });
         cx.update(|cx| handle(request, cx));
         cx.run_until_parked();
         if !presence {

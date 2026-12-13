@@ -73,15 +73,6 @@ at_launch, in_test; no debt allows it elsewhere. Take `may: Blocking<'_>` from t
 start the work with one of those.",
 };
 
-pub static EXECUTOR: Rule = Rule {
-    name: "executor blocking",
-    fix: "An app control executor (koyo/src/control/exec/) reaches this Mac only through the
-`Mac` its caller's `Seen` lends it, and so blocks only through it: it calls no blocking::spawn,
-thread or on_quit of its own, and no debt allows one. Take `mac: Mac<'_>` from its arm in
-`exec::run` (seen.mac()), and start the work with mac.blocks().spawn(cx.background_executor(),
-|may| work(may)) or mac.blocks().on_quit.",
-};
-
 pub static GONE_CALL: Rule = Rule {
     name: "gone call",
     fix: "The file holds fewer blocking calls than its crate's list allows it, so its line comes
@@ -112,7 +103,7 @@ Text cut to fit its room is cut with no mark: Clippy's disallowed-methods names 
 in place of gpui's truncate and text_ellipsis.",
 };
 
-pub static RULES: [&Rule; 12] = [
+pub static RULES: [&Rule; 11] = [
     &COMMENT,
     &SAFETY,
     &NEW_EDGE,
@@ -121,7 +112,6 @@ pub static RULES: [&Rule; 12] = [
     &BLOCKING_CALL,
     &LAUNCH,
     &FORGED,
-    &EXECUTOR,
     &GONE_CALL,
     &ADDED_CALL,
     &ELLIPSIS,

@@ -7,7 +7,7 @@ import type { Windows } from "./pipes/window";
 import type { Places } from "./place/place";
 import type { CliChatId } from "./protocol/ids";
 import type { Result } from "./protocol/methods";
-import { type PipeChat, pipeKey, type WindowParams } from "./protocol/pipes";
+import { type PipeChat, pipeKey } from "./protocol/pipes";
 import { type Handlers, HostError } from "./protocol/wire";
 import type { Client } from "./server/client";
 import { serveContainer, type Server } from "./server/server";
@@ -120,7 +120,7 @@ export class Containers {
    * whose socket it came on: the window that acts for the chat is asked for it, and told the
    * container's worktree (`Windows`).
    */
-  async window(asked: WindowParams, client: Client): Promise<Result<"pipe.window">> {
+  async window(asked: PipeChat, client: Client): Promise<Result<"pipe.window">> {
     const from = this.#asker(asked, client);
     await this.#options.windows.ask(asked, this.#options.places.worktree(from), client);
     return {};

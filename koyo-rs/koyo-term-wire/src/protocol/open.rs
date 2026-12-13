@@ -131,12 +131,6 @@ pub struct OpenRequest {
     /// Start the process again when the terminal named exactly exists but its process has
     /// exited: the program asked, or what it ran when none is.
     pub respawn: bool,
-    /// Opened for a held seat of its worktree, a chat on a server acting in the person's window:
-    /// a new terminal counts against the worktree's `HELD_TERMINALS` with what its held clients
-    /// open. A client of `contained.sock` is held whatever it asks; one of the daemon's own
-    /// socket, the app, says so for a seat. Left out, it isn't.
-    #[serde(default)]
-    pub held: bool,
 }
 
 impl OpenRequest {
@@ -154,7 +148,6 @@ impl OpenRequest {
             labels: BTreeSet::new(),
             if_exists: IfExists::Attach,
             respawn: false,
-            held: false,
         }
     }
 }

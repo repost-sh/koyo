@@ -95,29 +95,6 @@ fn a_worktree_is_made_listed_and_selected(cx: &mut TestAppContext) {
     assert_eq!(refused.code, ErrorCode::NotFound);
 }
 
-/// A worktree is made in the project it was asked of, though the sidebar's projects moved while
-/// its branches were read.
-#[gpui_kit::test]
-fn a_worktree_is_made_where_it_was_asked_though_the_projects_moved_meanwhile(
-    cx: &mut TestAppContext,
-) {
-    let first = repo("control-worktree-stays-first", &[("README.md", "hi\n")]);
-    let asked = repo("control-worktree-stays-asked", &[("README.md", "hi\n")]);
-    let rig = controlled("control-worktree-stays", &[&first, &asked], cx);
-    let made = json!({ "project": asked, "name": "kept", "select": false });
-    let creating = send(&terminal("term_1"), None, op("worktree_create", made), cx);
-    rig.shell.update(cx, |shell, _| shell.workspace.projects.swap(0, 1));
-    cx.run_until_parked();
-    let created = taken(&creating).unwrap().unwrap();
-    let path = path_of(&created["worktree"]["path"]);
-    assert_eq!(path, rig.worktrees.join(asked.file_name().unwrap()).join("kept"));
-    let listed = read_shell(&rig, cx, |shell, _| {
-        let units = shell.workspace.projects.iter().find(|project| project.here().is_some_and(|seat| seat.path == asked));
-        units.unwrap().branches.iter().any(|unit| unit.worktree.path == path)
-    });
-    assert!(listed, "the new worktree is listed under the project it was asked of");
-}
-
 #[gpui_kit::test]
 fn a_worktree_is_deleted_once_the_person_confirms(cx: &mut TestAppContext) {
     let root = repo("control-worktree-delete", &[("README.md", "hi\n")]);

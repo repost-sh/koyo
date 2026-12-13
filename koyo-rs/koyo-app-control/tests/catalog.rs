@@ -97,6 +97,20 @@ fn every_input_field_is_described() {
     }
 }
 
+/// The agent desktop's tools see and drive other apps of the person's Mac, and the device tools
+/// simulators and devices outside Koyo, and say so; every other tool acts on Koyo alone.
+#[test]
+fn only_the_agent_desktops_and_the_devices_tools_reach_beyond_koyo() {
+    for descriptor in catalog() {
+        assert_eq!(
+            descriptor.hints.open_world,
+            descriptor.name.starts_with("desktop_") || descriptor.name.starts_with("device_"),
+            "{}",
+            descriptor.name
+        );
+    }
+}
+
 #[test]
 fn changes_take_a_request_id_and_reads_dont() {
     for descriptor in catalog() {

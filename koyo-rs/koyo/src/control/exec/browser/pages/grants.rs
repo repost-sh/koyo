@@ -15,7 +15,6 @@ use koyo_app_control::Scope;
 
 use super::super::super::super::gate;
 use super::super::super::Caller;
-use crate::control::CallerKey;
 use super::asks;
 use crate::browser::agent::Actor;
 use crate::browser::BrowserView;
@@ -27,7 +26,7 @@ use crate::shell::Shell;
 pub(crate) const IDLE: Duration = Duration::from_mins(10);
 
 /// A client's consent for one page, by the client's key and the page's pane.
-pub(super) type Key = (CallerKey, u64);
+pub(super) type Key = (String, u64);
 
 /// Which page a consent is for: the page itself, so a pane that shows another later has none;
 /// where it is, so a page moved or pinned again has none; and a pinned page's address.
@@ -117,10 +116,9 @@ pub(super) fn current(
 
 /// The grant covering the lease an agent holds of `view` in pane `pane` now, if one does.
 fn covering<'a>(pane: u64, view: &Entity<BrowserView>, cx: &'a App) -> Option<&'a Grant> {
+    let (actor, _) = view.read(cx).agent_lease()?;
     let grants = &cx.try_global::<Consents>()?.grants;
-    (grants.iter())
-        .find(|((_, at), grant)| *at == pane && on_lease(grant, view, cx))
-        .map(|(_, grant)| grant)
+    (grants.get(&(actor.id.clone(), pane))).filter(|grant| on_lease(grant, view, cx))
 }
 
 /// Whether a grant covers the lease an agent holds of `view` in pane `pane` now.
@@ -337,8 +335,8 @@ fn still(shell: &Shell, pane: u64, grant: &Grant, cx: &App) -> bool {
     let home = (workspace.pinned_of(pane)).map(|pinned| pinned.home.clone());
     let there = workspace.spot_of(pane).map(|spot| Which { view, spot, home });
     let chat = (grant.caller.chat.as_ref()).is_none_or(|id| {
-        let chats = shell.chats().read(cx);
-        chats.knows(&ThreadId(id.clone())) != Some(false)
+        let chats = shell.chats_on(&grant.caller.host);
+        chats.is_none_or(|chats| chats.read(cx).knows(&ThreadId(id.clone())) != Some(false))
     });
     let theirs = !matches!(grant.which.spot, Spot::Checkout(..)) || profiles::get(cx).separate();
     there.is_some_and(|there| there.is(&grant.which)) && chat && theirs

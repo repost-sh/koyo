@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::shared::count;
-use crate::{ErrorCode, Hints, Operation, Reach, Scope};
+use crate::{ErrorCode, Hints, Operation, Scope};
 
 /// How many entries the log keeps: the most `activity_list` lists.
 pub const KEPT: u32 = 200;
@@ -113,7 +113,6 @@ impl Operation for ActivityList {
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "What clients did in Koyo lately, newest first: every changing call (refused or not) with its summary or error, and every time the person was asked to allow a client or confirm a destructive call, with their answer. Kept in memory while the app runs, the latest 200; reads aren't logged. An agent in a Koyo terminal or chat lists every client's entries; any other client lists its own (`onlyYours`).";
     const HINTS: Hints = Hints::READ;
-    const REACH: Reach = Reach::Window;
     type Input = ActivityListInput;
     type Output = ActivityListOutput;
 

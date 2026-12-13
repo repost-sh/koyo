@@ -5,8 +5,6 @@
 use std::collections::VecDeque;
 
 use koyo_app_control::ControlError;
-
-use super::CallerKey;
 /// What the person decided when asked: allowed (or confirmed), denied (or cancelled), or no
 /// answer in time, which counts as denied; as `activity_list` says it.
 pub use koyo_app_control::ops::activity::ActivityDecision as Decision;
@@ -40,8 +38,9 @@ pub enum ActivityKind {
 pub struct ActivityEntry {
     /// When, in milliseconds since the Unix epoch.
     pub at: u64,
-    /// The client: an agent Koyo runs, by its chat or terminal, or another by its name.
-    pub client: CallerKey,
+    /// The client: its name, `terminal:<handle>` for an agent in a terminal, or `chat:<id>`
+    /// for a chat's.
+    pub client: String,
     pub kind: ActivityKind,
 }
 
@@ -53,7 +52,7 @@ pub(crate) struct Activity {
 
 impl Activity {
     /// Adds `kind` for `client`, letting the oldest entry go past [`KEPT`].
-    pub fn record(&mut self, client: CallerKey, kind: ActivityKind) {
+    pub fn record(&mut self, client: String, kind: ActivityKind) {
         if self.entries.len() == KEPT {
             self.entries.pop_front();
         }
@@ -79,14 +78,13 @@ mod tests {
         let mut activity = Activity::default();
         for n in 0..KEPT + 5 {
             activity.record(
-                CallerKey::Client(format!("client-{n}")),
+                format!("client-{n}"),
                 ActivityKind::Approval(Decision::Allowed),
             );
         }
         let entries: Vec<_> = activity.newest().collect();
         assert_eq!(entries.len(), KEPT);
-        let client = |n: usize| CallerKey::Client(format!("client-{n}"));
-        assert_eq!(entries[0].client, client(KEPT + 4));
-        assert_eq!(entries[KEPT - 1].client, client(5));
+        assert_eq!(entries[0].client, format!("client-{}", KEPT + 4));
+        assert_eq!(entries[KEPT - 1].client, "client-5");
     }
 }

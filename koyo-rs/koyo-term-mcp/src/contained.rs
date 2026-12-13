@@ -3,18 +3,18 @@
 //! container, which a proxy device puts inside it. Both of the server's legs go through it, each
 //! a pipe of the chat this process serves (`KOYO_CHAT`, or `KOYO_CLI_CHAT` for a chat in its
 //! own CLI): `pipe.terminals` to the terminal daemon, which holds it to the container's
-//! worktree, and `pipe.window` to the app of the window that acts for the chat, which holds it
-//! to its seat. Outside a container nothing answers either on the door it's given.
+//! worktree, and `pipe.window` to the app of the window that acts for the chat, which serves it
+//! as a chat. Outside a container nothing answers either on the door it's given.
 
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
 use koyo_agent_wire::client::{ClientError, Piped, piped};
 use koyo_agent_wire::protocol::methods::{ClientKind, HelloParams, Method, PipeTerminals, PipeWindow};
-use koyo_agent_wire::protocol::pipes::{PipeParams, WindowParams};
+use koyo_agent_wire::protocol::pipes::PipeParams;
 use koyo_agent_wire::protocol::wire::WireError;
 use koyo_app_control::transport::Connection;
-use koyo_app_control::{Client, ClientInfo, ControlError, Hello, catalog_digest};
+use koyo_app_control::{Client, ClientInfo, ControlError, Hello};
 use koyo_term_control::{CliChat, ProtocolError};
 use serde::de::DeserializeOwned;
 
@@ -79,12 +79,7 @@ impl Door {
     /// `client`: what it is told of itself is all its hello says, as the app makes its caller
     /// from the pipe.
     pub(crate) fn window(&self, client: ClientInfo) -> Result<Client, ControlError> {
-        let params = WindowParams {
-            chat: self.chat.clone(),
-            catalog: catalog_digest(),
-            release: self.release.to_owned(),
-        };
-        let pipe = self.open::<PipeWindow>(&params).map_err(|error| {
+        let pipe = self.open::<PipeWindow>(&self.chat).map_err(|error| {
             let internal = koyo_app_control::ErrorCode::Internal;
             let (code, message, retryable) = said(error, "Koyo's window", internal);
             ControlError::new(code, message).retryable(retryable)

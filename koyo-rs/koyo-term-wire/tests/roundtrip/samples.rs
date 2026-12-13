@@ -38,7 +38,6 @@ fn worktree() -> WorktreeRef {
 
 fn record() -> TerminalRecord {
     TerminalRecord {
-        held: true,
         handle: Handle("term_01J0000000000000000000000A".into()),
         worktree: Some(worktree()),
         name: "tests".into(),
@@ -99,7 +98,6 @@ pub(crate) fn handle() -> Handle {
 /// Every request, one of each shape at least.
 fn requests() -> Vec<RequestBody> {
     let open = OpenRequest {
-        held: true,
         place: Place::Worktree {
             selector: Selector::Branch("feat-x".into()),
             cwd: Some("/w/feat-x/web".into()),

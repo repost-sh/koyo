@@ -13,13 +13,12 @@ use koyo_app_control::ops::browser::{
 };
 use serde_json::Value;
 
-use super::super::super::{Caller, output};
+use super::super::super::{Caller, main_shell, output, window_closed};
 use super::super::page;
 use super::super::refusals;
 use super::{Admission, Page, Persons, grants};
 use crate::browser::profiles::{self, By};
 use crate::browser::{BrowserView, agent};
-use crate::control::seen::{main_shell, window_closed};
 use crate::model::{Spot, Tab};
 
 /// Whose a browser pane is.
@@ -152,9 +151,8 @@ fn holder(pane: u64, view: &Entity<BrowserView>, caller: &Caller, cx: &App) -> O
     Some(said.to_owned())
 }
 
-/// Every browser pane in the window, `DevTools` left out: every worktree's on this machine, where
-/// the callers are, then the pinned, then each space's loose pages; and which is in the
-/// worktree's tab shown.
+/// Every browser pane in the window, `DevTools` left out: every worktree's, whatever its host,
+/// then the pinned, then each space's loose pages; and which is in the worktree's tab shown.
 fn pages(cx: &App) -> Result<(Vec<Listed>, Option<u64>), ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let workspace = &shell.read(cx).workspace;
@@ -162,13 +160,11 @@ fn pages(cx: &App) -> Result<(Vec<Listed>, Option<u64>), ControlError> {
     let mut pages = Vec::new();
     for (project_at, project) in workspace.projects.iter().enumerate() {
         for (branch, unit) in project.branches.iter().enumerate() {
-            let Some(path) = unit.local() else {
-                continue;
-            };
+            let path = &unit.worktree.path;
             for (at, tab) in unit.tabs().iter().enumerate() {
                 let spot = Spot::Checkout(project_at, branch, at);
-                let theirs = separate.then(|| Owner::PersonsWorktree(path.to_owned(), spot));
-                let owners = (&Owner::Worktree(path.to_owned()), theirs.as_ref());
+                let theirs = separate.then(|| Owner::PersonsWorktree(path.clone(), spot));
+                let owners = (&Owner::Worktree(path.clone()), theirs.as_ref());
                 add_checkouts(&mut pages, tab, owners, cx);
             }
         }

@@ -10,7 +10,7 @@ use gpui_kit::{App, AsyncApp, PromptLevel, Task};
 use koyo_app_control::ControlError;
 
 use super::activity::Decision;
-use super::seen::{main_shell, window_closed};
+use super::exec::{main_shell, window_closed};
 use super::{Caller, Control};
 
 /// What the person is asked: the question, what the call would do in detail, and the button

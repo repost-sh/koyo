@@ -1,15 +1,15 @@
-//! A window pipe served as a control connection (design 1.1, hop 3): the connection the app
-//! dialed back to the host a container's process asked on, joined there to that process, is
-//! served as the control socket's connections are (`listener`), its caller held to the pipe's
-//! seat and chat whatever its hello says (`Caller::held`). The chats hand it over once they've
-//! checked the pipe (`chat::pipes`), as they can't reach app control themselves.
+//! A window pipe served as a control connection: the connection the app dialed back to the host
+//! a chat's process asked on, joined there to that process, is served as the control socket's
+//! connections are (`listener`), its caller the chat its host named, in the worktree it named
+//! (`Caller::piped`). The chats hand it over once they've dialed it (`chat::pipes`), as they
+//! can't reach app control themselves.
 
 use std::thread;
 
 use gpui_kit::App;
 use koyo_app_control::transport::Connection;
 
-use super::caller::Held;
+use super::caller::Piped;
 use super::{Control, listener};
 use crate::chat::Served;
 
@@ -22,11 +22,11 @@ pub(crate) fn serve(served: Served, cx: &App) {
         seat,
         chat,
     } = served;
-    let held = Held { seat, chat };
+    let piped = Piped { seat, chat };
     let connection = Connection::over(stream, read);
     let serving = thread::Builder::new()
         .name("app-control-pipe".into())
-        .spawn(move || listener::serve(connection, Some(held), &requests));
+        .spawn(move || listener::serve(connection, Some(piped), &requests));
     if let Err(error) = serving {
         log::error!("couldn't serve a window pipe: {error}");
     }

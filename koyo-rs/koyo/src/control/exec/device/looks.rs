@@ -14,10 +14,10 @@ use koyo_app_control::ops::device::{
 use koyo_device_wire::{Answer, Ask, Orientation, Screen, Source, Step};
 
 use super::{SCREENSHOT, SNAPSHOT, WAIT_SLACK, asking, pane_of, unexpected, which};
+use crate::blocking;
 use crate::browser::control::Holder;
 use crate::control::Caller;
 use crate::control::exec::{Exec, output};
-use crate::control::seen::Mac;
 use crate::devices::connected::Connected;
 use crate::devices::{self, Link, Standing};
 
@@ -108,12 +108,10 @@ fn plugged_info(device: &Connected, cx: &App) -> DeviceInfo {
 
 /// `device_list`: Koyo's simulators, read from its set afresh, and the iPhones and iPads plugged
 /// in (as the watcher keeps them, else listed now), each as it stands.
-pub(crate) fn list(mac: Mac<'_>) -> Result<Exec, ControlError> {
-    let blocks = mac.blocks();
-    let cx = mac.app();
+pub(crate) fn list(cx: &mut App) -> Result<Exec, ControlError> {
     let set = devices::set_dir().ok_or_else(|| ControlError::internal("Koyo has no folder to keep its devices in."))?;
     let (path, asked) = (set.clone(), super::simctl_asked(cx));
-    let listed = blocks.spawn(cx.background_executor(), move |may| {
+    let listed = blocking::spawn(cx.background_executor(), move |may| {
         asked(may)?;
         devices::simulators::list(&path).map_err(ControlError::internal)
     });

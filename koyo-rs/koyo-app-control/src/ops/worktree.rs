@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::shared::{WorktreeInfo, count};
-use crate::{Hints, Operation, Reach, Scope};
+use crate::{Hints, Operation, Scope};
 
 /// Whose branches to list.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -54,7 +54,6 @@ impl Operation for WorktreeBranches {
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "A project's local and remote branches, the default base for new worktrees, the branch prefix and the folder new worktrees go in.";
     const HINTS: Hints = Hints::READ;
-    const REACH: Reach = Reach::Window;
     type Input = WorktreeBranchesInput;
     type Output = WorktreeBranchesOutput;
 
@@ -120,7 +119,6 @@ impl Operation for WorktreeCreate {
     const SCOPE: Scope = Scope::Manage;
     const DESCRIPTION: &'static str = "Creates a worktree of a project as the New Worktree dialog does: a branch `<prefix>/<slug>` from `base` (or `base` itself with `existing`), checked out in the project's worktrees folder, and lists it in the sidebar. The window switches to it, with a chat open on it, only with `select: true`, or with `select` left out when the person chose in Settings to see what agents open.";
     const HINTS: Hints = Hints::CHANGE;
-    const REACH: Reach = Reach::Window;
     type Input = WorktreeCreateInput;
     type Output = WorktreeCreateOutput;
 
@@ -166,7 +164,6 @@ impl Operation for WorktreeSelect {
     const DESCRIPTION: &'static str =
         "Switches the window to a worktree, selecting its project too.";
     const HINTS: Hints = Hints::IDEMPOTENT;
-    const REACH: Reach = Reach::Window;
     type Input = WorktreeSelectInput;
     type Output = WorktreeSelectOutput;
 
@@ -217,7 +214,6 @@ impl Operation for WorktreeDelete {
     const SCOPE: Scope = Scope::Destructive;
     const DESCRIPTION: &'static str = "Deletes a worktree's checkout and closes its tabs and terminals, once the person confirms in the window; the prompt names unpushed commits, changed files and running terminals. Refuses the main checkout. Declined or unanswered in 2 minutes, it fails user_declined.";
     const HINTS: Hints = Hints::DESTRUCTIVE;
-    const REACH: Reach = Reach::Window;
     const CONFIRM: bool = true;
     type Input = WorktreeDeleteInput;
     type Output = WorktreeDeleteOutput;

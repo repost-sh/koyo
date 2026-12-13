@@ -295,7 +295,6 @@ impl Executor {
                 Some(IfExistsArg::Attach) | None => IfExists::Attach,
             },
             respawn: args.respawn.unwrap_or(false),
-            held: false,
         };
         let (record, existed) = match self.request(RequestBody::Open(request))? {
             ResponseBody::Opened { terminal, existed } => (*terminal, existed),

@@ -4,8 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::reach::Names as _;
-use crate::{ControlError, Descriptor, Hints, Info, Operation, Reach, Scope, ops};
+use crate::{ControlError, Descriptor, Hints, Info, Operation, Scope, ops};
 
 /// An operation that is in the registry, so its input can be wrapped in a [`Command`].
 /// Implemented by the registry macro only.
@@ -47,14 +46,6 @@ macro_rules! registry {
                         }
                         scopes
                     })+
-                }
-            }
-
-            /// What this call reaches: its operation's own reach joined with what its input
-            /// names, a pane's kind or a setting's field.
-            pub fn reach(&self) -> Reach {
-                match self {
-                    $(Command::$variant(input) => <$op as Operation>::REACH.join(input.reach()),)+
                 }
             }
 

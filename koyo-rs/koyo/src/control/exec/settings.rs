@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::Task;
+use gpui_kit::{App, AsyncApp};
 use koyo_app_control::ControlError;
 use koyo_app_control::ops::settings::{
     AddressBar, Appearance, BranchPrefix, Devtools, DevtoolsDock, LoosePages, SaveScope,
@@ -15,9 +15,8 @@ use koyo_app_control::ops::settings::{
 use koyo_workspace_control::{ClientError, Facts};
 use serde_json::Value;
 
-use super::{Exec, output};
-use crate::control::seen::info;
-use crate::control::seen::{Later, Mac, Seen};
+use super::{Exec, info, output};
+use crate::blocking;
 use crate::hosts::{Host, Hosts};
 use crate::browser::{DOCK_MIN, Dock};
 use crate::place::HostId;
@@ -73,14 +72,11 @@ pub(crate) fn values(settings: &Settings, facts: Option<&Facts>) -> SettingsValu
 }
 
 /// The allowlisted settings, as `settings_get` answers them.
-pub(crate) fn get(seen: &mut Seen) -> Result<Value, ControlError> {
-    let facts = seen.mac().ok().and_then(this_facts);
-    output(&values(seen.window().settings(), facts.as_ref()))
-}
-
-/// What this Mac's host said of itself last, which says where its new worktrees go.
-fn this_facts(mac: Mac<'_>) -> Option<Facts> {
-    workspace_service::facts(&HostId::This, mac.app()).cloned()
+pub(crate) fn get(cx: &App) -> Result<Value, ControlError> {
+    output(&values(
+        settings::get(cx),
+        workspace_service::facts(&HostId::This, cx),
+    ))
 }
 
 /// A size in pixels from the input, refused outside `min..=max`.
@@ -147,7 +143,7 @@ fn arrange(
 
 /// Changes the settings `input` names, all or none, and answers the settings after: the folder new
 /// worktrees go in once this machine's host has it.
-pub(crate) fn set(seen: &mut Seen, input: SettingsSetInput) -> Result<Exec, ControlError> {
+pub(crate) fn set(input: SettingsSetInput, cx: &mut App) -> Result<Exec, ControlError> {
     check(&input)?;
     let worktrees_dir = input.worktrees_dir.clone();
     let sidebar_width = (input.sidebar_width)
@@ -167,7 +163,7 @@ pub(crate) fn set(seen: &mut Seen, input: SettingsSetInput) -> Result<Exec, Cont
     let width = (devtools.width)
         .map(|width| pixels("devtools.width", width, DOCK_MIN, 4000.))
         .transpose()?;
-    seen.window().set_settings(|settings| {
+    settings::update(cx, |settings| {
         if let Some(appearance) = input.appearance {
             settings.appearance = match appearance {
                 Appearance::System => ThemePreference::System,
@@ -232,36 +228,33 @@ pub(crate) fn set(seen: &mut Seen, input: SettingsSetInput) -> Result<Exec, Cont
         }
     });
     match worktrees_dir {
-        Some(dir) => Ok(Exec::Later(set_worktrees_dir(seen, dir.map(PathBuf::from)))),
-        None => Ok(Exec::Ready(get(seen))),
+        Some(dir) => Ok(Exec::Later(set_worktrees_dir(dir.map(PathBuf::from), cx))),
+        None => Ok(Exec::Ready(get(cx))),
     }
 }
 
-/// Has this Mac's host put new worktrees in `dir`, or its default with none, and answers the
-/// settings once it said where they go now: a folder of this Mac's, so through its Mac.
-fn set_worktrees_dir(seen: &mut Seen, dir: Option<PathBuf>) -> Task<Result<Value, ControlError>> {
+/// Has this machine's host put new worktrees in `dir`, or its default with none, and answers
+/// the settings once it said where they go now.
+fn set_worktrees_dir(
+    dir: Option<PathBuf>,
+    cx: &mut App,
+) -> gpui_kit::Task<Result<Value, ControlError>> {
     let host = HostId::This;
-    let mac = match seen.mac() {
-        Ok(mac) => mac,
-        Err(refused) => return Task::ready(Err(refused)),
-    };
-    let blocks = mac.blocks();
-    let cx = mac.app();
     let Some(client) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
         let unreached = ControlError::internal(workspace_service::unreached());
-        return Task::ready(Err(unreached));
+        return gpui_kit::Task::ready(Err(unreached));
     };
-    let setting = blocks.spawn(cx.background_executor(), move |_| {
+    let setting = blocking::spawn(cx.background_executor(), move |_| {
         client.set_worktrees_dir(dir.as_deref())?;
         client.facts()
     });
-    seen.later(async move |later: &mut Later| {
+    cx.spawn(async move |cx: &mut AsyncApp| {
         let facts = setting
             .await
             .map_err(|error: ClientError| ControlError::internal(error.to_string()))?;
-        later.update(|seen| {
-            workspace_service::told_facts(host, facts, seen.mac()?.app());
-            get(seen)
+        cx.update(|cx| {
+            workspace_service::told_facts(host, facts, cx);
+            get(cx)
         })
     })
 }

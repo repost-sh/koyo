@@ -5,7 +5,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{Hints, Operation, Reach, Scope};
+use crate::{Hints, Operation, Scope};
 
 /// How much a chat's agent may do without asking a person, planning aside.
 #[derive(
@@ -175,7 +175,6 @@ impl Operation for ChatChoicesRead {
         the `auto` mode; the modes; and what a chat `chat_create` starts runs with for what the \
         call leaves out.";
     const HINTS: Hints = Hints::READ;
-    const REACH: Reach = Reach::Window;
     type Input = ChatChoicesInput;
     type Output = ChatChoices;
 
@@ -240,7 +239,6 @@ impl Operation for ChatSet {
         refused, naming what it can. A chat at work takes the change as its session can, by its \
         next turn at the latest. The answer says what the chat runs with now.";
     const HINTS: Hints = Hints::IDEMPOTENT;
-    const REACH: Reach = Reach::Window;
     type Input = ChatSetInput;
     type Output = ChatChanged;
 

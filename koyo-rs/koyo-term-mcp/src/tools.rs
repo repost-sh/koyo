@@ -25,7 +25,7 @@ pub fn list(grants: &[Scope], with_app: Option<(Lists, bool)>) -> Vec<Tool> {
         return tools;
     };
     for descriptor in catalog() {
-        if !lists.lists(descriptor.reach) {
+        if !lists.lists(descriptor.info.hints) {
             continue;
         }
         if is_terminal(descriptor.name) || descriptor.name == APP_LAUNCH {
@@ -74,7 +74,7 @@ fn app(descriptor: Descriptor) -> Tool {
         .read_only(info.hints.read_only)
         .destructive(info.hints.destructive)
         .idempotent(info.hints.idempotent)
-        .open_world(info.reach.open_world());
+        .open_world(info.hints.open_world);
     Tool::new(info.name, info.description, Arc::new(input_schema))
         .with_title(info.title)
         .with_raw_output_schema(Arc::new(output_schema))

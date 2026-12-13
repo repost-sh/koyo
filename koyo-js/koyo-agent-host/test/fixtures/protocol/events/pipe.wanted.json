@@ -3,8 +3,6 @@
   "params": {
     "pipe": "5d1c0b8e-3f6a-4e27-9b1d-7a2c4e8f6031",
     "cliChat": "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11",
-    "worktree": "/var/lib/koyo/work/web",
-    "catalog": "fa7e448f7f6ae9b3c60e4fbb32ac459ae67220b1be28bc05297536b9ad2fdc95",
-    "release": "0.2.0"
+    "worktree": "/var/lib/koyo/work/web"
   }
 }

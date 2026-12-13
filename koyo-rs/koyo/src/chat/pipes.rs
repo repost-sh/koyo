@@ -1,15 +1,14 @@
-//! Window pipes (`docs/cloud.md`; D-38 design 1.1 hop 3, 3.3): a host asks the window that acts
-//! for one of its chats to serve a pipe a container's process opened for it (`pipe.wanted`).
-//! The window checks it serves the same window tools, that it shows the pipe's worktree on that
-//! host and knows the chat there, then dials the host back, one pipe at a time for each host, and
-//! hands the connection to app control (`Served`), which can't be reached from here; or refuses
-//! it (`pipe.refuse`). Which window acts the host tells from what the windows say they show: a
-//! CLI chat's pane is told it shows as it comes (`cli.open`), as it comes back with the
-//! connection or the window's launch (`resume`, no act), and as no pane does (`cli.close`).
+//! Window pipes (`docs/cloud.md`): a host asks the window that acts for one of its chats to serve
+//! a pipe a container's process opened for it (`pipe.wanted`). The window dials the host back,
+//! one pipe at a time for each host, and hands the connection to app control (`Served`), which
+//! can't be reached from here, with the worktree the host named and the chat; app control
+//! welcomes the chat on it as it does a chat here. Which window acts the host tells from what the
+//! windows say they show: a CLI chat's pane is told it shows as it comes (`cli.open`), as it comes
+//! back with the connection or the window's launch (`resume`, no act), and as no pane does
+//! (`cli.close`).
 
-use std::cmp::Ordering;
 use std::collections::{HashSet, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::{App, AppContext as _, Context, Global};
@@ -28,7 +27,7 @@ use crate::model::Workspace;
 use crate::place::{HostId, Seat};
 use crate::shell::Shell;
 
-/// A window pipe checked and dialed back: the connection, what was read of it with the answer
+/// A window pipe dialed back: the connection, what was read of it with the answer
 /// that made it a pipe, and the seat and chat it's for.
 pub(crate) struct Served {
     pub stream: Box<dyn Stream>,
@@ -53,7 +52,7 @@ pub(crate) fn serve_pipes_with(cx: &mut App, serve: impl Fn(Served, &mut App) + 
 /// What a host's chats keep of its window pipes and its CLI chats' panes.
 #[derive(Default)]
 pub(super) struct Pipes {
-    /// The pipes asked for and checked, waiting to be dialed, in turn.
+    /// The pipes asked for, waiting to be dialed, in turn.
     waiting: VecDeque<(Wanted, Seat)>,
     dialing: bool,
     /// The CLI chats the host was told a pane shows.
@@ -61,67 +60,17 @@ pub(super) struct Pipes {
 }
 
 impl Shell {
-    /// `host` asks for a window pipe: dialed in its turn once checked, else refused.
+    /// `host` asks for a window pipe: dialed in its turn.
     pub(super) fn pipe_wanted(&mut self, host: HostId, wanted: &Wanted, cx: &mut Context<Self>) {
         let Some(chats) = self.chat_tabs.of(&host).cloned() else {
             return;
         };
-        let checked = checked(&self.workspace, host, wanted, chats.read(cx));
-        chats.update(cx, |chats, cx| match checked {
-            Ok(seat) => chats.dial(wanted.clone(), seat, cx),
-            Err(error) => chats.refuse(&wanted.pipe, error, cx),
-        });
+        let seat = Seat {
+            host,
+            path: PathBuf::from(&wanted.worktree),
+        };
+        chats.update(cx, |chats, cx| chats.dial(wanted.clone(), seat, cx));
     }
-}
-
-/// The seat of the pipe `wanted` asks of `host`, whose chats are `chats`, once it's checked:
-/// the window serves the same window tools, shows that worktree of the host's, and knows the
-/// chat in it.
-fn checked(workspace: &Workspace, host: HostId, wanted: &Wanted, chats: &Chats) -> Result<Seat, WireError> {
-    if wanted.catalog != koyo_app_control::catalog_digest() {
-        return Err(behind(&wanted.release));
-    }
-    let seat = Seat {
-        host,
-        path: PathBuf::from(&wanted.worktree),
-    };
-    if workspace.unit_at(&seat).is_none() {
-        return Err(refusal(ErrorCode::NotFound, "Koyo's window doesn't show that worktree.", false));
-    }
-    let known = match &wanted.chat {
-        PipeParams::Chat(id) => (chats.summary(id)).is_some_and(|summary| Path::new(&summary.cwd) == seat.path),
-        PipeParams::CliChat(id) => workspace.cli_chats_on(&seat).any(|pane| pane.chat.id == id.0),
-    };
-    if !known {
-        let unknown = "Koyo's window doesn't know that chat in that worktree yet; try again in a moment.";
-        return Err(refusal(ErrorCode::NotFound, unknown, true));
-    }
-    Ok(seat)
-}
-
-/// Why a process of the release `theirs`, whose window tools aren't this build's, is refused:
-/// the side behind, by release.
-fn behind(theirs: &str) -> WireError {
-    let ours = env!("CARGO_PKG_VERSION");
-    let message = match release(ours).cmp(&release(theirs)) {
-        Ordering::Less => format!(
-            "This Mac's Koyo {ours} is behind the server's {theirs}, and its window tools differ: update Koyo on this Mac."
-        ),
-        Ordering::Greater => format!(
-            "The server's Koyo {theirs} is behind this Mac's {ours}, and its window tools differ: update Koyo on the server."
-        ),
-        Ordering::Equal => format!(
-            "This Mac and the server run different builds of Koyo {ours}, whose window tools differ: run one build on both."
-        ),
-    };
-    refusal(ErrorCode::DaemonVersionMismatch, message, false)
-}
-
-/// A release's numbers, in order, as `0.2.0` reads.
-fn release(release: &str) -> Vec<u64> {
-    (release.split(|c: char| !c.is_ascii_digit()))
-        .map_while(|part| part.parse().ok())
-        .collect()
 }
 
 fn refusal(code: ErrorCode, message: impl Into<String>, retryable: bool) -> WireError {
@@ -142,7 +91,7 @@ impl Chats {
         logged(self.ordered::<PipeRefuse>(params), "refusing a window pipe", cx);
     }
 
-    /// Dials the host back for `wanted`, checked for `seat`, once the pipes before it are.
+    /// Dials the host back for `wanted`, of the worktree at `seat`, once the pipes before it are.
     fn dial(&mut self, wanted: Wanted, seat: Seat, cx: &mut Context<Self>) {
         self.pipes.waiting.push_back((wanted, seat));
         self.next_dial(cx);
@@ -155,6 +104,13 @@ impl Chats {
         let Some((wanted, seat)) = self.pipes.waiting.pop_front() else {
             return;
         };
+        let Some(Serving(serve)) = cx.try_global::<Serving>() else {
+            log::error!("a window pipe was asked for, and nothing serves app control");
+            let unserved = "Koyo's window can't serve its tools.";
+            self.refuse(&wanted.pipe, refusal(ErrorCode::AppNotRunning, unserved, false), cx);
+            return self.next_dial(cx);
+        };
+        let serve = Rc::clone(serve);
         let Some(dial) = Hosts::global(cx).get(&self.on).and_then(Host::dial_chats) else {
             let unreached = "This Mac can't reach the server's agent host to serve the pipe.";
             self.refuse(&wanted.pipe, refusal(ErrorCode::AppNotRunning, unreached, true), cx);
@@ -208,14 +164,6 @@ impl Chats {
         for chat in self.pipes.shown.clone() {
             self.cli_shown(&chat, true, true, cx);
         }
-    }
-}
-
-/// Has app control serve `served`; dropped while nothing serves pipes, as in a test without it.
-fn serve(served: Served, cx: &mut App) {
-    if let Some(Serving(serving)) = cx.try_global::<Serving>() {
-        let serving = Rc::clone(serving);
-        serving(served, cx);
     }
 }
 

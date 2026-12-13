@@ -63,7 +63,7 @@ impl InProcess {
     pub fn hello(&self, client: ClientInfo) -> Result<Vec<Scope>, ControlError> {
         let hello = Hello::new(client);
         let welcome = ask(&self.requests, HELLO_TIMEOUT, |reply| Request::Hello {
-            held: None,
+            piped: None,
             hello,
             reply,
         })?;

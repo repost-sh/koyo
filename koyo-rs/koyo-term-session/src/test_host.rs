@@ -342,7 +342,6 @@ fn done(req: u32, body: ResponseBody) -> Message {
 
 fn record(handle: Handle) -> TerminalRecord {
     TerminalRecord {
-        held: false,
         handle,
         worktree: None,
         name: "zsh".into(),
