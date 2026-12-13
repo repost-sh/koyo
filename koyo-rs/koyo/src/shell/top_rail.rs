@@ -29,7 +29,7 @@ use crate::chat::Sign;
 use crate::model::{BranchUnit, Front, Spot, Tab, Win};
 use crate::pane::{CLOSE, ROW_BUTTON};
 use crate::shell::{
-    Shared, Shell, ellipsized, icon_button, new_page_button, new_tab_button, row_shape,
+    Keep, Shared, Shell, ellipsized, icon_button, new_page_button, new_tab_button, row_shape,
     selectable, tab_area, tab_close_button, tab_list, tab_row,
 };
 use crate::theme::{self, Palette};
@@ -63,7 +63,7 @@ pub fn pages_and_tabs(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     let keeps = shell.tab_hand.clone();
     let rail = div().min_w_0().h_full().flex().items_center().gap_1();
     let rail = gpui_kit::base::ElementExt::on_prepaint(rail, move |bounds, _, _| {
-        keeps.keeps_at(bounds);
+        keeps.keeps_at(Keep::TopRail, bounds);
     });
     tab_area(rail)
         .children(pinned)
@@ -162,7 +162,7 @@ fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement 
         .map(|(&tab_index, sign)| {
             let (at, tab) = ((project_index, branch_index, tab_index), &tabs[tab_index]);
             let active = shown == Some(at);
-            let torn = shell.tab_hand.tearing() == Some(tab.first().id);
+            let torn = shell.tab_hand.torn() == Some(tab.first().id);
             if branch.and_then(|unit| unit.held(tab_index)) != Some(by) || torn {
                 return away((at, tab), active, p, cx);
             }

@@ -4,7 +4,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use gpui_kit::{Along as _, Axis, Bounds, Hsla, Pixels, Point, Size, px};
+use gpui_kit::{Along as _, Axis, Bounds, Hsla, Pixels, Point, px};
 
 use super::{List, beyond_ends, outside};
 
@@ -30,15 +30,16 @@ pub struct TabHand {
     /// is: the loose pages, or the spot that stands for them while there's none
     /// (`docs/layout.md`). Over one, a tab of another list is off its own.
     takers: RefCell<Vec<(List, Bounds<Pixels>)>>,
-    /// Where in the window a tab let go stays in it, as last drawn: the sidebar and the top rail.
-    /// Let go anywhere else, inside the window or outside it, a tab no drop target takes is torn
-    /// off into a window of its own (`shell/torn.rs`).
-    keeps: RefCell<Vec<Bounds<Pixels>>>,
-    /// Where the pointer took hold of the tab in hand, from its corner, and how large its row is,
-    /// as last drawn: what its card grows out of off its list, and shrinks back into
-    /// (`shell/flight/card.rs`).
+    /// Where in the window a tab let go stays in it, as last drawn, while the window draws it: the
+    /// sidebar and the top rail, by [`Keep`]. Let go anywhere else, inside the window or outside
+    /// it, a tab no drop target takes is torn off into a window of its own (`shell/torn.rs`).
+    keeps: Cell<[Option<Bounds<Pixels>>; 2]>,
+    /// Where the pointer took hold of the tab in hand, from its corner; where its list last drew
+    /// its row, in the window; and where its chip was last drawn, from the pointer: what its card
+    /// grows out of off its list, and shrinks back into (`shell/flight/card.rs`).
     grabbed: Cell<Point<Pixels>>,
-    row: Cell<Option<Size<Pixels>>>,
+    row: Cell<Option<Bounds<Pixels>>>,
+    chip: Cell<Option<Bounds<Pixels>>>,
     /// The row watched for, by its key, and where its list drew it once it has: what a window
     /// coming back shrinks into (`shell/torn/arrive.rs`).
     watching: Cell<Option<u64>>,
@@ -48,6 +49,9 @@ pub struct TabHand {
 struct Drag {
     list: List,
     key: u64,
+    /// Which way its list runs, and where the list starts and ends along it, as last laid out.
+    axis: Axis,
+    span: Option<(Pixels, Pixels)>,
     /// How far into the tab the pointer took hold of it, along the list.
     grab: Pixels,
     /// Its slot, as last drawn.
@@ -59,8 +63,37 @@ struct Drag {
     off: bool,
     /// Whether it has been off its list since it was taken up.
     left: bool,
-    /// Whether letting go of it where the pointer is would tear it off ([`TabHand::tearing`]).
-    tearing: bool,
+    /// Whether letting go of it where the pointer is would tear it off, and whether its card
+    /// shows so yet.
+    tear: Tear,
+}
+
+/// Whether letting go of the tab in hand where the pointer is would tear it off
+/// ([`TabHand::tearing`]), and whether it shows torn off ([`TabHand::torn`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tear {
+    /// It wouldn't: it stays in the window.
+    Kept,
+    /// It would, its card not seen yet.
+    Waiting,
+    /// It would, its card seen over it.
+    Torn,
+}
+
+/// A place in the window where a tab let go stays in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keep {
+    Sidebar,
+    TopRail,
+}
+
+impl Keep {
+    fn slot(self) -> usize {
+        match self {
+            Keep::Sidebar => 0,
+            Keep::TopRail => 1,
+        }
+    }
 }
 
 /// The tab another one would join, and whether what joins it goes after it.
@@ -101,19 +134,21 @@ impl TabHand {
     pub fn take(&self, list: List, key: u64, at: usize, (grab, axis): (Point<Pixels>, Axis)) {
         self.elsewhere.set(None);
         self.takers.borrow_mut().clear();
-        self.keeps.borrow_mut().clear();
         self.grabbed.set(grab);
         self.row.set(None);
+        self.chip.set(None);
         *self.drag.borrow_mut() = Some(Drag {
             list,
             key,
+            axis,
+            span: None,
             grab: grab.along(axis),
             from: at,
             to: at,
             join: None,
             off: false,
             left: false,
-            tearing: false,
+            tear: Tear::Kept,
         });
     }
 
@@ -131,20 +166,27 @@ impl TabHand {
         self.elsewhere.set(Some(place));
     }
 
-    /// Notes where a tab let go stays in the window, as it's drawn there: the sidebar, the top
-    /// rail. It holds for the tab in hand, as `taken_at` does.
-    pub fn keeps_at(&self, place: Bounds<Pixels>) {
-        let mut keeps = self.keeps.borrow_mut();
-        if !keeps.contains(&place) {
-            keeps.push(place);
-        }
+    /// Notes where a tab let go stays in the window, `keep`, as it's drawn there.
+    pub fn keeps_at(&self, keep: Keep, place: Bounds<Pixels>) {
+        let mut keeps = self.keeps.get();
+        keeps[keep.slot()] = Some(place);
+        self.keeps.set(keeps);
+    }
+
+    /// Which of the places a tab let go stays in the window draws this frame: the sidebar, if
+    /// `sidebar`, and the top rail's tabs, if `top_rail`. One it doesn't draw keeps nothing.
+    pub fn keeps_drawn(&self, sidebar: bool, top_rail: bool) {
+        let [at_side, at_top] = self.keeps.get();
+        self.keeps
+            .set([at_side.filter(|_| sidebar), at_top.filter(|_| top_rail)]);
     }
 
     /// Whether a tab let go at `at` leaves where the window keeps it, as last drawn: what tears
     /// it off when no drop target takes it. Never before the window has drawn where it keeps one.
     pub fn leaves_at(&self, at: Point<Pixels>) -> bool {
-        let keeps = self.keeps.borrow();
-        !keeps.is_empty() && !keeps.iter().any(|place| place.contains(&at))
+        let keeps = self.keeps.get();
+        let mut drawn = keeps.iter().flatten().peekable();
+        drawn.peek().is_some() && !drawn.any(|place| place.contains(&at))
     }
 
     /// Notes where `list` takes a tab let go of another list, as it's drawn there, or the spot
@@ -183,13 +225,32 @@ impl TabHand {
     }
 
     /// The tab in hand, by its key, while letting go of it where the pointer is would tear it off:
-    /// it's off its list and outside where the window keeps it. Its row shows it gone already, as
-    /// it would be (`shell/sidebar/rows.rs`).
+    /// it's off its list and outside where the window keeps it.
     pub fn tearing(&self) -> Option<u64> {
         let drag = self.drag.borrow();
         drag.as_ref()
-            .filter(|drag| drag.tearing)
+            .filter(|drag| drag.tear != Tear::Kept)
             .map(|drag| drag.key)
+    }
+
+    /// The tab in hand, by its key, once it shows torn off: while it's [`TabHand::tearing`],
+    /// from the moment its card is seen over it. Its row shows it gone already, as it would be
+    /// (`shell/sidebar/rows.rs`), and its chip is gone, the card standing for both.
+    pub fn torn(&self) -> Option<u64> {
+        let drag = self.drag.borrow();
+        drag.as_ref()
+            .filter(|drag| drag.tear == Tear::Torn)
+            .map(|drag| drag.key)
+    }
+
+    /// The card of the tab in hand is seen, or it has none to wait for: whether that's news.
+    pub fn card_seen(&self) -> bool {
+        let mut drag = self.drag.borrow_mut();
+        let Some(drag) = drag.as_mut().filter(|drag| drag.tear == Tear::Waiting) else {
+            return false;
+        };
+        drag.tear = Tear::Torn;
+        true
     }
 
     /// Notes that the pointer is at `at`, for [`TabHand::tearing`], what's in hand torn off if
@@ -200,8 +261,12 @@ impl TabHand {
         let Some(drag) = drag.as_mut() else {
             return false;
         };
-        let tearing = tears && drag.off && leaves;
-        std::mem::replace(&mut drag.tearing, tearing) != tearing
+        let tear = match (tears && drag.off && leaves, drag.tear) {
+            (false, _) => Tear::Kept,
+            (true, Tear::Kept) => Tear::Waiting,
+            (true, tear) => tear,
+        };
+        std::mem::replace(&mut drag.tear, tear) != tear
     }
 
     /// Watches for the row known by `key`, to find where its list draws it next ([`watched`]).
@@ -230,11 +295,39 @@ impl TabHand {
         }
     }
 
-    /// The row of the tab in hand: where the pointer holds it, from its corner, and its size, as
-    /// its list last drew it; none before it has.
-    pub fn row_in_hand(&self) -> Option<(Point<Pixels>, Size<Pixels>)> {
-        self.drag.borrow().as_ref()?;
-        Some((self.grabbed.get(), self.row.get()?))
+    /// Where the pointer took hold of the tab in hand, from its corner.
+    pub fn grabbed(&self) -> Point<Pixels> {
+        self.grabbed.get()
+    }
+
+    /// Notes where the list draws the row of the tab in hand this frame, in the window.
+    pub(super) fn row_drawn(&self, at: Bounds<Pixels>) {
+        self.row.set(Some(at));
+    }
+
+    /// Notes where the chip under the pointer is drawn this frame, from the pointer.
+    pub fn chip_drawn(&self, from_pointer: Bounds<Pixels>) {
+        self.chip.set(Some(from_pointer));
+    }
+
+    /// Where the tab in hand shows with the pointer at `pointer`, in the window, as it was last
+    /// drawn: on its list, its row where the pointer holds it along the list; off it, its chip
+    /// under the pointer, or, with none, its row back in its place. None before its list drew it.
+    pub fn shows_at(&self, pointer: Point<Pixels>) -> Option<Bounds<Pixels>> {
+        let drag = self.drag.borrow();
+        let (drag, row) = (drag.as_ref()?, self.row.get()?);
+        if drag.off {
+            let chip = self.chip.get();
+            return Some(chip.map_or(row, |chip| Bounds::new(pointer + chip.origin, chip.size)));
+        }
+        let axis = drag.axis;
+        let len = row.size.along(axis);
+        let held = pointer.along(axis) - drag.grab;
+        let along = drag.span.map_or(held, |(start, end)| {
+            held.clamp(start, (end - len).max(start))
+        });
+        let origin = row.origin.apply_along(axis, |_| along);
+        Some(Bounds::new(origin, row.size))
     }
 
     /// Whether `list`'s tabs are still sliding into place after one was let go.
@@ -313,8 +406,8 @@ impl TabHand {
         drag.off = if leaves { pulled } else { self.leaves_at(at) };
         drag.left |= drag.off;
         drag.from = index;
-        self.row.set(Some(slots[index].size));
         let start = bounds.origin.along(axis);
+        drag.span = Some((start, start + bounds.size.along(axis)));
         let len = slots[index].size.along(axis);
         let pos = if drag.off {
             (drag.to, drag.join) = (index, None);

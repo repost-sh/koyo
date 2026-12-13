@@ -92,7 +92,7 @@ pub(super) fn branch_tabs(
                 &unit.tabs()[tab_index],
             );
             let active = shown == Some(at);
-            let torn = shell.tab_hand.tearing() == Some(tab.first().id);
+            let torn = shell.tab_hand.torn() == Some(tab.first().id);
             if unit.held(tab_index) == Some(shell.win) && !torn {
                 tab_row_of(shell, (at, tab), (says, active), look, cx)
             } else {

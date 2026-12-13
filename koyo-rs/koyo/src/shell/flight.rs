@@ -12,12 +12,14 @@
 //! once; where a window has no `NSWindow`, as a test's hasn't, nothing is drawn over the windows,
 //! and whatever would have flown is done at once.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Bounds, Context, IntoElement, ParentElement as _, Pixels,
-    Point, Render, Styled as _, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
-    WindowKind, WindowOptions, div, point, px,
+    Point, Render, Styled as _, Task, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowHandle, WindowKind, WindowOptions, div, point, px,
 };
 use objc2::rc::Retained;
 use objc2_app_kit::NSWindow;
@@ -30,10 +32,10 @@ pub(super) mod look;
 
 pub(super) use look::{Lights, Look, Shape};
 
-/// How long a row in hand takes to turn into its card, or back; a window's picture to grow out of
-/// the card it was let go as; and to shrink into its row: each quick off the mark and gliding in
-/// ([`spring`]), as the recording has them.
-const MORPH: Duration = Duration::from_millis(230);
+/// How long a row in hand takes to turn into its card, or back, easing out ([`Ease::Out`]); a
+/// window's picture to grow out of the card it was let go as; and to shrink into its row: each
+/// quick off the mark and gliding in ([`spring`]), as the recording has them.
+const MORPH: Duration = Duration::from_millis(260);
 pub(super) const GROW: Duration = Duration::from_millis(290);
 pub(super) const SHRINK: Duration = Duration::from_millis(340);
 /// How long the card a window grows out of takes to dissolve into it.
@@ -57,6 +59,26 @@ fn spring(share: f32) -> f32 {
     (at(share.clamp(0., 1.)) / at(1.)).min(1.)
 }
 
+/// How what flies goes along its way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Ease {
+    /// Quick off the mark and gliding in ([`spring`]): a window growing or shrinking.
+    Glide,
+    /// Slowing evenly to a stop, nearly half its way at a sixth of its time and nine tenths at
+    /// half of it: a card growing out of its row, or back, as the recording's does.
+    Out,
+}
+
+impl Ease {
+    /// How far along its way it is `share` of the way through its time, from 0 to 1.
+    fn along(self, share: f32) -> f32 {
+        match self {
+            Ease::Glide => spring(share),
+            Ease::Out => 1. - (1. - share.clamp(0., 1.)).powi(3),
+        }
+    }
+}
+
 /// What flies in an overlay: its look, from where it starts to where it lands, both in the
 /// overlay, its corners as round as each has them; and how much of a card's picture shows at
 /// each end.
@@ -74,6 +96,7 @@ pub(super) struct Sprite {
     fades: bool,
     /// When it took off: as it's first drawn.
     started: Option<Instant>,
+    ease: Ease,
 }
 
 impl Sprite {
@@ -99,6 +122,7 @@ impl Sprite {
             over: None,
             fades: false,
             started: None,
+            ease: Ease::Glide,
         }
     }
 
@@ -122,6 +146,11 @@ impl Sprite {
         }
     }
 
+    /// It, going along its way as `ease` has it.
+    pub fn eased(self, ease: Ease) -> Self {
+        Sprite { ease, ..self }
+    }
+
     /// It, fading onto what it lands on over the end of its way: a window shrinking into its row.
     pub fn landing(self) -> Self {
         Sprite {
@@ -133,7 +162,7 @@ impl Sprite {
     /// Where it is and how it's drawn `since` it took off, and whether it's still on its way.
     fn at(&self, since: Duration) -> (Point<Pixels>, Shape, bool) {
         let share = share(since, self.length);
-        let eased = spring(share);
+        let eased = self.ease.along(share);
         let mix = |a: f32, b: f32| a + (b - a) * eased;
         let (from, to) = (&self.from, &self.to);
         let picture = if to.picture >= from.picture {
@@ -265,6 +294,9 @@ pub(super) struct Flight {
     native: Retained<NSWindow>,
     mover: Mover,
     stage: Bounds<Pixels>,
+    /// What makes it an overlay and shows it in front once the app is free of the update that
+    /// opened it: never done if it closes first.
+    setting_up: Rc<RefCell<Vec<Task<()>>>>,
 }
 
 impl Flight {
@@ -301,18 +333,17 @@ impl Flight {
             return None;
         };
         let styled = native.clone();
-        cx.spawn(async move |_: &mut AsyncApp| screen::overlay(&styled))
-            .detach();
+        let styling = cx.spawn(async move |_: &mut AsyncApp| screen::overlay(&styled));
         let mover = Mover::new(native.clone());
         mover.place(stage, cx);
         let shown = native.clone();
-        cx.spawn(async move |_: &mut AsyncApp| screen::order_front(&shown))
-            .detach();
+        let showing = cx.spawn(async move |_: &mut AsyncApp| screen::order_front(&shown));
         Some(Flight {
             overlay,
             native,
             mover,
             stage,
+            setting_up: Rc::new(RefCell::new(vec![styling, showing])),
         })
     }
 
@@ -372,6 +403,7 @@ impl Flight {
 
     /// Takes the overlay off the screen now, and closes it.
     pub fn close(self, cx: &mut App) {
+        self.setting_up.borrow_mut().clear();
         crate::native::window::dismiss(&self.native);
         let _ = self
             .overlay

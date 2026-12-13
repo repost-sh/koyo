@@ -118,7 +118,15 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Div {
         let top = self.top_rail(shown, window, cx);
-        let body = div().flex_1().min_h_0().flex().child(gutter()).children(sidebar);
+        self.tab_hand
+            .keeps_drawn(sidebar.is_some(), !shown.in_sidebar);
+        self.row_hand.keeps_drawn(sidebar.is_some(), false);
+        let body = div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .child(gutter())
+            .children(sidebar);
         if shown.in_sidebar {
             let left = theme::GUTTER + self.sidebar_width(cx) * shown.open.0;
             let side = div()

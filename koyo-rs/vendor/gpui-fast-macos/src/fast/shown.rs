@@ -208,13 +208,15 @@ fn wait_shown(state: &MacWindowState, frame: u64) -> oneshot::Receiver<()> {
 
 /// Koyo: resolves once the frame `window` drew last is on screen: the one its layer was
 /// presented last or, where GPUI has drawn since and not presented, or the layer still waits
-/// for a drawable to draw it into, the next. Cancelled when the window closes first. None for
-/// a window `AppKit` doesn't draw, as a test's.
+/// for a drawable to draw it into, the next; for a window that has shown no frame yet, its
+/// first. Cancelled when the window closes first. None for a window `AppKit` doesn't draw, as a
+/// test's.
 pub fn drawn_frame_shown(window: &gpui::Window) -> Option<oneshot::Receiver<()>> {
     let window_state = state_of(window)?;
     let state = window_state.lock();
     let awaited = window.frame_awaits_presenting() || state.fast_composition.awaits_drawable();
-    Some(wait_shown(&state, state.renderer.presented() + u64::from(awaited)))
+    let frame = state.renderer.presented() + u64::from(awaited);
+    Some(wait_shown(&state, frame.max(1)))
 }
 
 /// Koyo: resolves once a frame `window` presents from now on is on screen, whatever it draws.

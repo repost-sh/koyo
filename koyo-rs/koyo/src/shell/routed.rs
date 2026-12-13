@@ -11,6 +11,7 @@ use gpui_kit::{
 
 use super::{Shared, Shell};
 use crate::model::{Spot, Win};
+use koyo_agent::protocol::ids::ThreadId;
 
 /// The windows open, each by what the tabs and projects call it, with the shell drawing it.
 #[derive(Default)]
@@ -65,6 +66,16 @@ impl Shared {
         (self.windows.0.iter())
             .find(|(open, ..)| *open == win)
             .map(|(_, handle, shell)| (*handle, shell.clone()))
+    }
+
+    /// The window holding the tab of thread `id`'s chat, while it's open: the main window for a
+    /// chat with no tab.
+    pub(crate) fn window_holding_chat(
+        &self,
+        id: &ThreadId,
+    ) -> Option<(AnyWindowHandle, WeakEntity<Shell>)> {
+        let found = (self.workspace).find_pane(|pane| pane.chat() == Some(id));
+        self.window_holding(found.map(|(at, _)| Spot::Checkout(at.0, at.1, at.2)))
     }
 
     /// The window holding the tab at `spot`, while it's open: the main window for a spot no tab

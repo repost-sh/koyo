@@ -449,3 +449,5 @@ fn a_worktree_dragged_out_of_the_sidebar_opens_in_a_window_and_comes_back(cx: &m
         "its row a worktree's again"
     );
 }
+
+mod notified;

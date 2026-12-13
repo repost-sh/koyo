@@ -10,7 +10,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _,
     IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle, Styled,
-    Subscription, Task, Window, div, px,
+    Subscription, Window, div, px,
 };
 
 use crate::model::{Front, NewPane, Pane, PaneKind, SettingsTab, Tab, Win};
@@ -94,7 +94,7 @@ pub(crate) use one_tab::Place;
 #[cfg(test)]
 pub use pinned::{ClosePinned, PinnedMenu, RemovePinned, RepinAtCurrent, Unpin};
 pub use pinned::{CopyToWorktree, hides_pinned_zone, pinned_picture, pinned_zone_says};
-pub use reorder::{InHand, List, MOTION, Reorder, Row, RowInHand, TabHand, key_of, on_move};
+pub use reorder::{InHand, Keep, List, MOTION, Reorder, Row, RowInHand, TabHand, key_of, on_move};
 pub use opening::{open_main_window, open_window};
 pub(crate) use routed::heard_where_held;
 pub use settings_tab::{settings_close, settings_row};
@@ -141,8 +141,6 @@ pub struct Shell {
     downloads: Entity<crate::browser::DownloadsButton>,
     /// Draws the shell again as the update moves (`update_prompt`).
     _updates: Option<Subscription>,
-    /// Shows the chat a notification the person clicked is of (`crate::chat`).
-    _notifications: Option<Task<()>>,
     /// The tab being dragged along its list, shared by every list of tabs.
     pub tab_hand: Rc<TabHand>,
     /// The row being dragged along its list in the sidebar: a worktree among its project's, or a
@@ -226,7 +224,6 @@ impl Shell {
             sidebar_top: sidebar::Top::new(cx),
             downloads,
             _updates: update_prompt::observe(cx),
-            _notifications: crate::chat::notifications_clicked(cx),
             tab_hand: Rc::default(),
             row_hand: Rc::default(),
             mark_hand: Rc::default(),

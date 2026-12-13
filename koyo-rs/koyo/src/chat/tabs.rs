@@ -6,10 +6,9 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use futures::StreamExt as _;
 use gpui_kit::{
     AnyView, App, AppContext as _, Context, Div, Entity, InteractiveElement as _, SharedString,
-    Subscription, Task,
+    Subscription,
 };
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::model::ThreadSummary;
@@ -23,25 +22,6 @@ use crate::settings::SetUpCli;
 use crate::shell::{Shared, Shell};
 
 mod views;
-
-/// Shows the chat a person clicked a notification of, or only brings Koyo to the front for a
-/// notice about anything else, for as long as the shell's there.
-pub fn notifications_clicked(cx: &mut Context<Shell>) -> Option<Task<()>> {
-    let mut clicks = notifications::clicks()?;
-    Some(cx.spawn(async move |shell, cx| {
-        while let Some(name) = clicks.next().await {
-            let shown = shell.update(cx, |shell, cx| {
-                if let Some(thread) = notifications::chat_of(&name) {
-                    shell.open_chat(&ThreadId(thread.to_owned()), cx);
-                }
-                cx.activate(true);
-            });
-            if shown.is_err() {
-                return;
-            }
-        }
-    }))
-}
 
 /// How many chats with no tab the launcher is given to list.
 const RECENT_CHATS: usize = 6;

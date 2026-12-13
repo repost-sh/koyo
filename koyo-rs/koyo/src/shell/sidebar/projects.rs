@@ -31,8 +31,8 @@ use crate::projects::{NewWorktreeIn, project_menu, worktree_menu};
 use crate::settings;
 use crate::shell::update_prompt;
 use crate::shell::{
-    List, Reorder, Row, RowInHand, Shell, add_project_row, ellipsized, icon, icon_button, key_of,
-    on_move, project_error, row_shape, sidebar_menu, with_menu,
+    Keep, List, Reorder, Row, RowInHand, Shell, add_project_row, ellipsized, icon, icon_button,
+    key_of, on_move, project_error, row_shape, sidebar_menu, with_menu,
 };
 
 /// What every project's rows are drawn by, read once for them all as the sidebar is: its shades,
@@ -94,8 +94,8 @@ pub fn sidebar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> i
         .flex_col()
         .on_scroll(cx.listener(Shell::swipe))
         .on_prepaint(move |bounds, _, _| {
-            keeps.keeps_at(bounds);
-            rows_keep.keeps_at(bounds);
+            keeps.keeps_at(Keep::Sidebar, bounds);
+            rows_keep.keeps_at(Keep::Sidebar, bounds);
         });
     with_menu(area, |_, cx| sidebar_menu(cx))
         .children(address)
@@ -185,7 +185,7 @@ fn project_group(
         });
     });
     let at = (place, key, project_index);
-    let torn = shell.row_hand.tearing() == Some(key);
+    let torn = shell.row_hand.torn() == Some(key);
     pill(div(), shared.look)
         .when(torn, |group| group.opacity(AWAY))
         .flex()
@@ -290,7 +290,7 @@ fn branch_rows(
     });
     let tabs = tabs.flatten();
     let row = branch_row(shell, at, (selected, tabs.is_some()), prefix, shared, cx);
-    let torn = shell.row_hand.tearing() == Some(at.2);
+    let torn = shell.row_hand.torn() == Some(at.2);
     (div().flex().flex_col().child(row).children(tabs))
         .when(torn, |rows| rows.opacity(AWAY))
         .into_any_element()

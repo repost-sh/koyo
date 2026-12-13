@@ -5,9 +5,10 @@
 
 use std::rc::Rc;
 
+use gpui_kit::base::ElementExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Div, DragMoveEvent, InteractiveElement as _, IntoElement,
+    AnyElement, Bounds, Context, Div, DragMoveEvent, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, Point, Render, SharedString, Styled, Window, deferred, div, point,
     px, relative,
 };
@@ -63,12 +64,19 @@ impl DraggedPane {
 
 impl Render for DraggedPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let elsewhere =
-            (self.hand.as_ref()).is_some_and(|hand| !hand.chip_shows() || hand.tearing().is_some());
-        if elsewhere {
+        let chip = drag_chip(&self.faces, self.grab, theme::palette(cx));
+        let Some(hand) = self.hand.clone() else {
+            return chip;
+        };
+        if !hand.chip_shows() || hand.torn().is_some() {
             return div();
         }
-        drag_chip(&self.faces, self.grab, theme::palette(cx))
+        let by = (self.grab - CHIP_AT).max(&Point::default());
+        chip.on_prepaint(move |drawn, window, _| {
+            let pointer = window.mouse_position();
+            let size = gpui_kit::size(drawn.size.width - by.x, drawn.size.height - by.y);
+            hand.chip_drawn(Bounds::new(drawn.origin + by - pointer, size));
+        })
     }
 }
 

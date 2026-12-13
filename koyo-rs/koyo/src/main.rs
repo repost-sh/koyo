@@ -71,6 +71,8 @@ mod wrapped;
 
 use std::process::ExitCode;
 
+use futures::StreamExt as _;
+
 use gpui_kit::{
     Action, App, AppContext as _, Context, Menu, MenuItem, Window, WindowBounds, px, size,
 };
@@ -135,6 +137,46 @@ fn open_handed_pages(pages: Vec<String>, cx: &mut App) {
             shell.open_browser_tab(Some(page), (true, false), None, window, cx);
         }
     });
+}
+
+/// Hears the notifications the person clicks, for as long as the app runs ([`notification_clicked`]).
+fn hear_notification_clicks(cx: &mut App) {
+    let Some(mut clicks) = native::notifications::clicks() else {
+        return;
+    };
+    cx.spawn(async move |cx| {
+        while let Some(name) = clicks.next().await {
+            cx.update(|cx| notification_clicked(&name, cx));
+        }
+    })
+    .detach();
+}
+
+/// The notification named `name` was clicked: a chat's shows that chat in the window holding its
+/// tab, or in the main window, opened again first if it was closed, for one with no tab; any
+/// other only brings Koyo to the front.
+fn notification_clicked(name: &str, cx: &mut App) {
+    cx.activate(true);
+    let Some(thread) = native::notifications::chat_of(name) else {
+        return;
+    };
+    let thread = koyo_agent::protocol::ids::ThreadId(thread.to_owned());
+    let holding =
+        shell::live_shared(cx).and_then(|shared| shared.read(cx).window_holding_chat(&thread));
+    let Some((window, shell)) =
+        holding.and_then(|(window, shell)| Some((window, shell.upgrade()?)))
+    else {
+        return in_main_window(cx, move |shell, _, cx| {
+            shell.open_chat(&thread, cx);
+        });
+    };
+    let shown = window.update(cx, |_, window, cx| {
+        window.activate_window();
+        shell.update(cx, |shell, cx| shell.open_chat(&thread, cx));
+    });
+    if let Err(error) = shown {
+        log::error!("couldn't reach the window: {error:#}");
+    }
 }
 
 /// Check for Updates…, from the app's menu: the feed is read now, and Settings → About is
@@ -421,6 +463,7 @@ fn launch(links: links::Links, cx: &mut App) {
         has_editor
     });
     links::open_as_they_come(links, open_handed_pages, cx);
+    hear_notification_clicks(cx);
     login_shell::warm(cx);
     if has_editor {
         browser::editor::warm(cx);

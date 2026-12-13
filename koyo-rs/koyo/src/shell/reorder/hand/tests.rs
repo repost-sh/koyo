@@ -179,3 +179,54 @@ fn a_list_leaves_another_lists_tab_alone_and_lets_go_once_the_drag_is_over() {
     assert!(hand.holding().is_none(), "gpui's drag is over");
     assert!(hand.settling(STRIP));
 }
+
+#[test]
+fn a_tab_in_hand_shows_under_the_pointer_on_its_list_and_as_its_chip_off_it() {
+    let hand = TabHand::default();
+    let (list, slots) = strip(3);
+    hand.take(STRIP, 100, 0, (point(px(30.), px(10.)), Axis::Horizontal));
+    hand.place(&list, &slots, at(120., 14.), true);
+    hand.row_drawn(Bounds::new(at(90., 0.), size(px(100.), px(28.))));
+    assert_eq!(
+        hand.shows_at(at(150., 20.)),
+        Some(Bounds::new(at(120., 0.), size(px(100.), px(28.)))),
+        "its row where the pointer holds it along the strip, in the strip across it"
+    );
+    assert_eq!(
+        hand.shows_at(at(400., 20.)).map(|row| row.origin),
+        Some(at(200., 0.)),
+        "no further than the strip's end"
+    );
+    hand.place(&list, &slots, at(120., 90.), true);
+    hand.chip_drawn(Bounds::new(at(-12., -14.), size(px(80.), px(28.))));
+    assert_eq!(
+        hand.shows_at(at(300., 200.)),
+        Some(Bounds::new(at(288., 186.), size(px(80.), px(28.)))),
+        "off it, its chip under the pointer"
+    );
+}
+
+#[test]
+fn a_tab_tearing_shows_torn_once_its_card_is_seen() {
+    let hand = TabHand::default();
+    let (list, slots) = strip(2);
+    hand.keeps_at(
+        Keep::TopRail,
+        Bounds::new(at(0., 0.), size(px(200.), px(40.))),
+    );
+    hand.take(STRIP, 100, 0, (point(px(30.), px(10.)), Axis::Horizontal));
+    hand.place(&list, &slots, at(50., 90.), true);
+    assert!(hand.note_pointer(at(50., 90.), true));
+    assert_eq!(hand.tearing(), Some(100));
+    assert_eq!(hand.torn(), None, "not before its card is seen");
+    assert!(hand.card_seen());
+    assert_eq!(hand.torn(), Some(100));
+    assert!(!hand.card_seen(), "seen once");
+    hand.note_pointer(at(50., 10.), true);
+    hand.note_pointer(at(50., 90.), true);
+    assert_eq!(
+        hand.torn(),
+        None,
+        "torn off again, its card is waited for again"
+    );
+}

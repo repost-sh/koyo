@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 
 use hand::{Holds, Laid};
-pub use hand::{Drop, TabHand};
+pub use hand::{Drop, Keep, TabHand};
 
 use super::Shell;
 
@@ -369,6 +369,11 @@ impl Element for Reorder {
         };
         if settled {
             self.hand.settled(self.list);
+        }
+        if let Some(held) = held {
+            let slot = slots[held.at];
+            let drawn = slot.origin + at_along(axis, offsets[held.at]);
+            self.hand.row_drawn(Bounds::new(drawn, slot.size));
         }
         let join = held.and_then(|held| held.join).map(|join| {
             let slot = slots[join.onto];

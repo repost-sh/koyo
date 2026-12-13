@@ -7,19 +7,15 @@
 //! was: nothing in it stops.
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, DispatchPhase, InteractiveElement as _, IntoElement,
-    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Size, Styled as _, Window,
-    WindowBounds, canvas, div, point, px, relative, size, transparent_black,
+    AnyElement, App, Bounds, Context, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Pixels, Point, Size, Styled as _, Window, WindowBounds, div, point, px,
+    relative, size, transparent_black,
 };
-use std::rc::Rc;
 
-use super::flight::Look;
-use super::flight::card::{self, InHand};
-use super::flight::look::{CARD, CARD_CORNERS};
-use super::reorder::{TabHand, key_of};
-use super::sidebar::ROUNDED;
+use super::flight::card;
+use super::reorder::key_of;
 use super::splits::{Dragged, DraggedPane};
-use super::{Row, RowInHand, Shared, Shell, pictures};
+use super::{Shared, Shell};
 use crate::model::{Spot, Win};
 use crate::native::screen;
 use crate::theme::Palette;
@@ -27,6 +23,7 @@ use arrive::ComingBack;
 
 pub(in crate::shell) use arrive::open_torn;
 pub(super) use elsewhere::{open_elsewhere, project_elsewhere, worktree_elsewhere};
+pub(super) use held::heard_let_go;
 
 /// How far up and left of where it's let go a tab torn off opens its window, so the pointer
 /// lands on the window's title bar, beside its traffic lights.
@@ -304,104 +301,6 @@ impl Shell {
     }
 }
 
-/// What follows a tab, a worktree or a project in hand, and hears it let go where nothing in the
-/// window takes it. Off its list, its card follows the pointer over every window
-/// (`flight/card.rs`).
-/// Let go outside the sidebar and the top rail, inside the window or outside it, and not on a
-/// side of a pane, which splits it, it's torn off into a window of its own
-/// (`TabHand::leaves_at`), which grows out of its card; let go anywhere else, its card goes.
-/// Painted first, at the window's root, it hears the pointer last, after every drop target had
-/// its turn; only while something's dragged. Once nothing is, a card left up goes.
-pub(super) fn heard_let_go(shell: &Shell, cx: &Context<Shell>) -> impl IntoElement {
-    let hands = (shell.tab_hand.clone(), shell.row_hand.clone());
-    let me = cx.weak_entity();
-    let listen = move |_: Bounds<Pixels>, (): (), window: &mut Window, cx: &mut App| {
-        if !cx.has_active_drag() {
-            if card::is_up(cx) {
-                cx.defer(card::put_down);
-            }
-            return;
-        }
-        let (following, noting) = (hands.clone(), me.clone());
-        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-            if phase != DispatchPhase::Bubble {
-                return;
-            }
-            let at = event.position;
-            let held = in_hand(&following, cx);
-            card::follow(window, at, held, cx);
-            let main = |shell: &Shell| shell.win == Win::Main;
-            let tab = cx.active_drag_value::<DraggedPane>();
-            let tab = tab.is_some_and(|held| matches!(held.what, Dragged::Tab(..)));
-            let row = cx.active_drag_value::<RowInHand>().is_some();
-            let _ = noting.update(cx, |shell, cx| {
-                let tabs = shell.tab_hand.note_pointer(at, tab && main(shell));
-                let rows = shell.row_hand.note_pointer(at, row && main(shell));
-                if tabs | rows {
-                    cx.notify();
-                }
-            });
-        });
-        let ((tabs, rows), me) = (hands.clone(), me.clone());
-        window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
-            if phase != DispatchPhase::Bubble {
-                return;
-            }
-            let at = event.position;
-            let tab = cx.active_drag_value::<DraggedPane>().map(|held| held.what);
-            let row = cx
-                .active_drag_value::<RowInHand>()
-                .map(|held| held.row.clone());
-            let _ = me.update(cx, |shell, cx| match (tab, row) {
-                (Some(Dragged::Tab(p, b, t)), _) if tabs.leaves_at(at) => {
-                    shell.tear_off_tab((p, b, t), at, window, cx);
-                }
-                (_, Some(Row::Project(project))) if rows.leaves_at(at) => {
-                    shell.tear_off_project(&project, at, window, cx);
-                }
-                (_, Some(Row::Worktree(worktree))) if rows.leaves_at(at) => {
-                    shell.tear_off_worktree(&worktree, at, window, cx);
-                }
-                _ => card::put_down(cx),
-            });
-        });
-    };
-    canvas(|_, _, _| (), listen).absolute().size_0()
-}
-
-/// What's in hand, for its card, while letting go of it would tear it off: a tab of a
-/// checkout's, a project or a worktree, held outside where the window keeps it
-/// (`TabHand::tearing`); none for anything else, or anywhere else.
-fn in_hand((tabs, rows): &(Rc<TabHand>, Rc<TabHand>), cx: &App) -> Option<InHand> {
-    if let Some(held) = cx.active_drag_value::<DraggedPane>() {
-        if !matches!(held.what, Dragged::Tab(..)) || tabs.tearing().is_none() {
-            return None;
-        }
-        let (grab, row) = tabs.row_in_hand()?;
-        let picture = (held.faces.first()).and_then(|face| pictures::of(face.id, cx));
-        let faces = held.faces.clone().into();
-        let look = Look::Card { faces, picture };
-        return Some(InHand {
-            look,
-            card: CARD,
-            grab,
-            row,
-            corners: (ROUNDED, CARD_CORNERS),
-        });
-    }
-    let held = cx.active_drag_value::<RowInHand>()?;
-    rows.tearing()?;
-    let (grab, row) = rows.row_in_hand()?;
-    let card = size(row.width.min(px(220.)), px(super::flight::look::HEAD));
-    Some(InHand {
-        look: Look::Chip(held.name.clone()),
-        card,
-        grab,
-        row,
-        corners: (ROUNDED, ROUNDED),
-    })
-}
-
 impl Shared {
     /// Closes the windows torn off that hold nothing any more, a moment from now: their last tab
     /// went back to the main window, or was closed.
@@ -476,5 +375,6 @@ fn inside(frame: Bounds<Pixels>, fills: Bounds<Pixels>) -> Bounds<Pixels> {
 
 mod arrive;
 mod elsewhere;
+mod held;
 #[cfg(test)]
 mod tests;
