@@ -10,11 +10,13 @@
 //! service's client, which can only connect.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io;
 use std::sync::Arc;
 
 use gpui_kit::{App, Global, SharedString};
 use koyo_agent::agent_client::AgentClient;
-use koyo_agent::client::{ClientError, Connected};
+use koyo_agent::client::{Client, Connector};
+use koyo_agent::protocol::methods::{ClientKind, HelloParams};
 use koyo_agent::own::OwnHost;
 use koyo_gateway_control::{Behind, DeviceId, Service, System};
 use koyo_term::{OwnTerminals, TermClient};
@@ -38,9 +40,13 @@ use retry::Wake;
 /// off.
 const THIS: &str = "This Mac";
 
-/// Hands over a connection to a member's agent host that has said hello: what the gateway opens
-/// to it (`docs/remote.md` 5.1), with the client's hello written.
-pub type ChatConnector = Box<dyn Fn() -> Result<Connected, ClientError> + Send + Sync>;
+/// Reaches a member's agent host: what the gateway opens to it (`docs/remote.md` 5.1), a
+/// connection nothing has been said on, which the app's client says its hello on, and a window
+/// pipe the app serves is dialed on.
+pub type ChatConnector = Connector;
+
+/// Dials a host's agent host again, for a window pipe the app serves.
+pub type ChatDial = Arc<Connector>;
 
 /// One of the pool's other members that is a host, as the gateway lists it, with a connector for
 /// each of its services.
@@ -73,7 +79,7 @@ impl Member {
             connected: false,
             behind: None,
             terminals: Box::new(move || Err(refused())),
-            chats: Box::new(move || Err(ClientError::Io(refused()))),
+            chats: Box::new(move || Err(refused())),
             workspace: Box::new(move || Err(refused())),
         }
     }
@@ -105,6 +111,8 @@ pub struct Own {
 pub struct Through {
     terminals: Arc<TermClient>,
     chats: Arc<AgentClient>,
+    /// Its agent host dialed again, for a window pipe.
+    dial: ChatDial,
     workspace: Arc<koyo_workspace_control::Client>,
     /// The system the gateway last listed it with.
     system: Option<System>,
@@ -119,10 +127,14 @@ pub struct Through {
 
 impl Through {
     /// The clients of `member`'s services; none if a client's thread couldn't be started.
-    fn of(member: Member) -> std::io::Result<Through> {
+    fn of(member: Member) -> io::Result<Through> {
+        let dial: ChatDial = Arc::new(member.chats);
+        let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
+        let reaching = Arc::clone(&dial);
         Ok(Through {
             terminals: TermClient::over(member.terminals, env!("CARGO_PKG_VERSION")),
-            chats: AgentClient::over(member.chats)?,
+            chats: AgentClient::over(move || Client::over(reaching()?, &hello)?.agreed())?,
+            dial,
             workspace: Arc::new(koyo_workspace_control::Client::over(
                 member.workspace,
                 env!("CARGO_PKG_VERSION"),
@@ -191,6 +203,19 @@ impl Host {
         match &self.reach {
             Reach::Own(own) => own.chats.as_ref().map(OwnHost::client),
             Reach::Through(through) => Some(&through.chats),
+        }
+    }
+
+    /// Its agent host dialed afresh, for a window pipe the app serves: none on this machine where
+    /// Koyo's agent host can't be found.
+    pub fn dial_chats(&self) -> Option<ChatDial> {
+        match &self.reach {
+            Reach::Own(own) => {
+                let socket = own.chats.as_ref()?.dir().socket();
+                let dial: Connector = Box::new(move || koyo_daemon::connect(&socket));
+                Some(Arc::new(dial))
+            }
+            Reach::Through(through) => Some(Arc::clone(&through.dial)),
         }
     }
 

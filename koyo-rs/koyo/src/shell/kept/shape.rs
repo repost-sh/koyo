@@ -265,6 +265,7 @@ impl Shell {
                     }
                     None => self.terminals.add_chat(),
                 };
+                self.chat_tabs.bring_back_cli(host, &chat.id);
                 let mut pane = Pane::of_cli_chat(chat.clone(), id);
                 if !title.is_empty() {
                     pane.title = title.clone().into();

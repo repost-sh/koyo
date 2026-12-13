@@ -103,6 +103,7 @@ impl Chats {
         for thread in self.threads.values().filter_map(WeakEntity::upgrade) {
             self.open(thread, cx);
         }
+        self.reshow_clis(cx);
         self.summaries_changed(cx);
         cx.notify();
         false

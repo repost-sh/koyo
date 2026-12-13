@@ -14,6 +14,7 @@ use koyo_term_control::Handle;
 use super::super::Caller;
 use crate::control::seen::resolve::{self, containing};
 use crate::shell::Shell;
+use crate::place::HostId;
 
 /// The most characters of a name a prompt shows.
 pub(super) const NAME: usize = 60;
@@ -94,7 +95,7 @@ pub(super) fn named(caller: &Caller, shell: &Shell, cx: &App) -> String {
         };
     }
     if let Some(handle) = &caller.terminal {
-        let Some((name, worktree)) = shell.terminal_named(&Handle(handle.clone())) else {
+        let Some((name, worktree)) = shell.terminal_named(HostId::This, &Handle(handle.clone())) else {
             return "An agent saying it runs in a Koyo terminal".to_owned();
         };
         let at = at(worktree).unwrap_or_default();
@@ -116,7 +117,7 @@ pub(super) fn worktree(caller: &Caller, shell: &Shell, cx: &App) -> Option<(usiz
         let chat = chats.summary(&ThreadId(id.clone()));
         chat.and_then(|chat| containing(workspace, Path::new(&chat.cwd)))
     } else if let Some(handle) = &caller.terminal {
-        let named = shell.terminal_named(&Handle(handle.clone()));
+        let named = shell.terminal_named(HostId::This, &Handle(handle.clone()));
         named.and_then(|(_, worktree)| containing(workspace, worktree?))
     } else {
         None

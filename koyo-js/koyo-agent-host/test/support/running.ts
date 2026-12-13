@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import { run } from "../../src/daemon/daemon";
 import { type Folder, folder } from "../../src/daemon/folder";
+import { HANDSHAKE_LIMIT } from "../../src/pipes/window";
 import { FakeProvider } from "../../src/providers/fake";
 import { LineClient } from "./line-client";
 import type { Server } from "./server";
@@ -31,8 +32,11 @@ export class Running {
     this.#clients = clients;
   }
 
-  /** The host of `on`'s data folder, with the fake provider, once it said it's ready. */
-  static async start(on: Server): Promise<Running> {
+  /**
+   * The host of `on`'s data folder, with the fake provider, once it said it's ready: its window
+   * pipes wait `handshake` ms for their app.
+   */
+  static async start(on: Server, handshake = HANDSHAKE_LIMIT): Promise<Running> {
     const ready = Promise.withResolvers<undefined>();
     const outcome = run({
       root: folderOf(on).root,
@@ -43,6 +47,7 @@ export class Running {
       onHost: false,
       providers: [new FakeProvider()],
       places: on.places,
+      handshake,
       ready: () => {
         ready.resolve(undefined);
       },

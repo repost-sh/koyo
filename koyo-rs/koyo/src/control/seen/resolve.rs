@@ -14,9 +14,11 @@ use koyo_git::Head;
 
 use super::super::Caller;
 use super::info;
+use super::sight::{no_pane, outside, sees_at, sees_tab, sees_unit, seat_project, seat_worktree};
 use super::targets::{ClosedAt, PaneAt, ProjectAt, TerminalAt, WorktreeAt};
 use super::Seen;
 use crate::model::{BranchUnit, ClosedFrom, Spot, Workspace};
+use crate::place::HostId;
 use koyo_term_control::Handle;
 
 /// Where a tab is, as `(project, branch, tab)`.
@@ -238,6 +240,9 @@ impl Seen<'_> {
         let caller = self.caller;
         self.read(|shell, _| {
             let workspace = &shell.workspace;
+            if let Some(held) = caller.sight.held() {
+                return seat_project(workspace, held, selector);
+            }
             let at = match selector {
                 Some(selector) => project(workspace, selector)?,
                 None => worktree(caller, workspace, None, None)?.0,
@@ -257,6 +262,9 @@ impl Seen<'_> {
         let caller = self.caller;
         self.read(|shell, _| {
             let workspace = &shell.workspace;
+            if let Some(held) = caller.sight.held() {
+                return seat_worktree(workspace, held, selector, project);
+            }
             let (project, branch) = worktree(caller, workspace, selector, project)?;
             Ok(WorktreeAt::at(workspace.projects[project].branches[branch].seat()))
         })
@@ -264,52 +272,87 @@ impl Seen<'_> {
 }
 
 impl Seen<'_> {
-    /// Pane `id`, of a worktree's tab: a pinned or a loose page is the person's, and refused so.
+    /// Pane `id`, of a worktree's tab: a pinned or a loose page is the person's, and refused so;
+    /// one out of the caller's sight isn't there.
     pub fn pane(&self, id: u64) -> Result<PaneAt, ControlError> {
-        self.read(|shell, _| pane(&shell.workspace, id).map(|_| PaneAt::of(id)))
+        let sight = self.sight();
+        self.read(|shell, _| {
+            let workspace = &shell.workspace;
+            if sight.held().is_none() {
+                return pane(workspace, id).map(|_| PaneAt::of(id));
+            }
+            (workspace.find_pane(|pane| pane.id == id))
+                .filter(|(at, _)| sees_at(workspace, sight, *at))
+                .map(|_| PaneAt::of(id))
+                .ok_or_else(|| no_pane(id))
+        })
     }
 
     /// The worktree whose tab holds `pane`.
     pub fn pane_worktree(&self, pane: PaneAt) -> Result<WorktreeAt, ControlError> {
+        let sight = self.sight();
         self.read(|shell, _| {
-            let (project, branch, _) = pane.find(&shell.workspace)?;
+            let (project, branch, _) = pane.find(&shell.workspace, sight)?;
             Ok(WorktreeAt::at(shell.workspace.projects[project].branches[branch].seat()))
         })
     }
 
-    /// The first pane of `worktree`'s tab at `index`.
+    /// The first pane of `worktree`'s tab at `index`, a tab in the caller's sight.
     pub fn tab_at(&self, worktree: &WorktreeAt, index: u32) -> Result<PaneAt, ControlError> {
+        let sight = self.sight();
         self.read(|shell, _| {
-            let (project, branch) = worktree.find(&shell.workspace)?;
+            let (project, branch) = worktree.find(&shell.workspace, sight)?;
             let unit = &shell.workspace.projects[project].branches[branch];
             let tab = usize::try_from(index).unwrap_or(usize::MAX);
-            (unit.tabs().get(tab))
-                .map(|tab| PaneAt::of(tab.first().id))
-                .ok_or_else(|| {
-                    ControlError::not_found(format!(
-                        "That worktree has {} tabs, so none at index {index}.",
-                        unit.tabs().len()
-                    ))
-                })
+            let found = unit.tabs().get(tab).filter(|tab| sees_tab(sight, tab));
+            found.map(|tab| PaneAt::of(tab.first().id)).ok_or_else(|| match sight.held() {
+                None => ControlError::not_found(format!(
+                    "That worktree has {} tabs, so none at index {index}.",
+                    unit.tabs().len()
+                )),
+                Some(_) => ControlError::not_found(format!(
+                    "No tab is at index {index}; tab_list lists the tabs."
+                )),
+            })
         })
     }
 
-    /// The terminal Koyo runs on this machine as `handle`, shown in a tab or not.
+    /// The terminal `handle`, shown in a tab or not: one this machine runs, for a caller of this
+    /// Mac; one of its worktree on its host, in a tab in its sight or none, for a seat.
     pub fn terminal(&self, handle: &str) -> Result<TerminalAt, ControlError> {
         let handle = Handle(handle.to_owned());
+        let sight = self.sight();
         self.read(|shell, _| {
-            let known = shell.terminal_tab(&handle).is_some() || shell.terminal_named(&handle).is_some();
-            known.then(|| TerminalAt::of(handle.clone())).ok_or_else(|| no_terminal(&handle))
+            let Some(held) = sight.held() else {
+                let host = HostId::This;
+                let known = shell.terminal_tab(host, &handle).is_some()
+                    || shell.terminal_named(host, &handle).is_some();
+                return known.then(|| TerminalAt::of(host, handle.clone())).ok_or_else(|| no_terminal(&handle));
+            };
+            let host = held.seat.host;
+            let in_tab = shell.terminal_tab(host, &handle);
+            let in_seat = match in_tab {
+                Some(at) => sees_at(&shell.workspace, sight, at),
+                None => shell.terminal_named(host, &handle).is_some_and(|(_, worktree)| worktree == Some(held.seat.path.as_path())),
+            };
+            in_seat
+                .then(|| TerminalAt::of(host, handle.clone()))
+                .ok_or_else(|| outside(format!("terminal {}", handle.0)))
         })
     }
 
-    /// The worktree's tab closed last, of a worktree still listed.
+    /// The worktree's tab closed last, of a worktree still listed, in the caller's sight.
     pub fn closed(&self) -> Result<ClosedAt, ControlError> {
+        let sight = self.sight();
         self.read(|shell, _| {
             let workspace = &shell.workspace;
+            let listed = |worktree| {
+                (workspace.unit_of(worktree))
+                    .is_some_and(|(project, branch)| sees_unit(sight, &workspace.projects[project].branches[branch]))
+            };
             (workspace.closed_tabs().iter().rev())
                 .find_map(|closed| match &closed.from {
-                    ClosedFrom::Checkout(worktree) if workspace.unit_of(worktree).is_some() => {
+                    ClosedFrom::Checkout(worktree) if listed(worktree) && sees_tab(sight, &closed.tab) => {
                         Some(ClosedAt::of(worktree.clone(), closed.tab.first().id))
                     }
                     _ => None,

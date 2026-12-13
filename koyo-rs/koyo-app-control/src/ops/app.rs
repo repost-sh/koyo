@@ -121,10 +121,10 @@ pub struct AppStatusOutput {
     pub bottom_panel_open: bool,
     /// What is selected.
     pub selected: Selected,
-    /// The MCP server's HTTP endpoint.
-    pub mcp: McpStatus,
-    /// The app's data folder.
-    pub data_dir: String,
+    /// The MCP server's HTTP endpoint; null to a chat on a server, as it's this Mac's own.
+    pub mcp: Option<McpStatus>,
+    /// The app's data folder; null to a chat on a server, as it's this Mac's own.
+    pub data_dir: Option<String>,
 }
 
 fn status_summary(output: &AppStatusOutput) -> String {

@@ -28,9 +28,10 @@ impl Seen<'_> {
 
 impl<'s> Whole<'s> {
     /// How the window stands, as `app_status` says it, with what's `selected` in it and this
-    /// Mac's own facts, its MCP server and its data folder: as a closed window while it's
-    /// closed.
-    pub fn status(self, selected: Selected, (mcp, data_dir): (McpStatus, String)) -> AppStatusOutput {
+    /// Mac's own facts, its MCP server and its data folder, to a caller lent them: as a closed
+    /// window while it's closed.
+    pub fn status(self, selected: Selected, this_mac: Option<(McpStatus, String)>) -> AppStatusOutput {
+        let (mcp, data_dir) = this_mac.unzip();
         let closed = AppStatusOutput {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             window_open: false,

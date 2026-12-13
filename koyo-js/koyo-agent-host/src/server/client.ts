@@ -2,7 +2,7 @@ import type { Socket } from "bun";
 
 import { log } from "../log";
 import type { End, Heard } from "../pipes/pipe";
-import type { Method } from "../protocol/methods";
+import type { ClientKind, Method } from "../protocol/methods";
 import { MAX_LINE_BYTES, PROTOCOL, RELEASE } from "../protocol/wire";
 import { LineReader } from "./lines";
 import { Outbox } from "./outbox";
@@ -16,9 +16,19 @@ const MAX_WAITING = 4 * MAX_LINE_BYTES;
  * What a client on a container's socket may ask: a hello, then its CLI chats' reports and pipes
  * for its chats.
  */
-const CONTAINERS: ReadonlySet<Method> = new Set(["hello", "cli.report", "pipe.terminals"]);
+const CONTAINERS: ReadonlySet<Method> = new Set([
+  "hello",
+  "cli.report",
+  "pipe.terminals",
+  "pipe.window",
+]);
 const CONTAINERS_ONLY = "A container's socket takes its CLI chats' reports and its chats' pipes "
   + "alone.";
+
+/** What only Koyo's app on a Mac asks: which chats its windows show, and their window pipes. */
+const APPS: ReadonlySet<Method> = new Set(["cli.open", "cli.close", "pipe.serve", "pipe.refuse"]);
+const APPS_ONLY = "Only Koyo's app on a Mac says which chats its windows show, and serves their "
+  + "window pipes.";
 
 /**
  * Where the client's hello left it: not said yet, of this protocol, or of another, with what each
@@ -57,7 +67,10 @@ export class Client {
   readonly #reader = new LineReader(MAX_LINE_BYTES);
   readonly #outbox = new Outbox();
   #greeting: Greeting = { kind: "none" };
+  #kind: ClientKind | null = null;
   #reading: Reading = { kind: "lines" };
+  /** What runs once the client is told the answer to the request that held it. */
+  readonly #onAnswered: (() => void)[] = [];
   /** Ends the connection once what waits has gone. */
   #ending = false;
   #closed = false;
@@ -66,6 +79,16 @@ export class Client {
   constructor(socket: Socket<Client>, container: string | null) {
     this.#socket = socket;
     this.container = container;
+  }
+
+  /** What the client said it is in its hello; `null` before it said hello. */
+  get kind(): ClientKind | null {
+    return this.#kind;
+  }
+
+  /** Whether the client is held for a pipe, its bytes unread (`hold`). */
+  get held(): boolean {
+    return this.#reading.kind === "held";
   }
 
   /**
@@ -102,6 +125,21 @@ export class Client {
   hold(): void {
     this.#reading = { kind: "held", held: [] };
     this.#socket.pause();
+  }
+
+  /**
+   * Runs `action` once the client is told the answer to the request that held it (`answered`):
+   * a pipe whose other end writes to it as it's joined waits for that.
+   */
+  onAnswered(action: () => void): void {
+    this.#onAnswered.push(action);
+  }
+
+  /** The client was told the answer to the request that held it, as the server sent it. */
+  answered(): void {
+    for (const action of this.#onAnswered.splice(0)) {
+      action();
+    }
   }
 
   /** The client as an end of a pipe: what's written to it waits for it with no bound of its own. */
@@ -141,8 +179,9 @@ export class Client {
     }
   }
 
-  /** The client said hello, speaking `protocol`, from release `release`. */
-  greet(protocol: number, release: string): void {
+  /** The client said hello as a client of kind `kind`, speaking `protocol`, from `release`. */
+  greet(kind: ClientKind, protocol: number, release: string): void {
+    this.#kind = kind;
     this.#greeting = protocol === PROTOCOL
       ? { kind: "agreed" }
       : { kind: "mismatch", refusal: mismatch(protocol, release) };
@@ -165,7 +204,7 @@ export class Client {
         return method === "shutdown" ? undefined : greeting.refusal;
       }
       case "agreed": {
-        return undefined;
+        return APPS.has(method) && this.#kind !== "app" ? APPS_ONLY : undefined;
       }
     }
   }

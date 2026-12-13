@@ -3,10 +3,11 @@ import { readdirSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 
+import { WireError } from "../src/protocol/errors";
 import { events } from "../src/protocol/events";
 import { methods } from "../src/protocol/methods";
 import { ThreadSummary } from "../src/protocol/model";
-import { isMethod, readLine, WireError } from "../src/protocol/wire";
+import { isMethod, readLine } from "../src/protocol/wire";
 
 const FIXTURES = new URL("fixtures/protocol/", import.meta.url);
 

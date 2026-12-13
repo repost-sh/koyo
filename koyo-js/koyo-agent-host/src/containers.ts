@@ -3,10 +3,11 @@ import { join } from "node:path";
 
 import { log } from "./log";
 import { Terminals } from "./pipes/terminals";
+import type { Windows } from "./pipes/window";
 import type { Places } from "./place/place";
 import type { CliChatId } from "./protocol/ids";
 import type { Result } from "./protocol/methods";
-import type { PipeChat } from "./protocol/pipes";
+import { type PipeChat, pipeKey, type WindowParams } from "./protocol/pipes";
 import { type Handlers, HostError } from "./protocol/wire";
 import type { Client } from "./server/client";
 import { serveContainer, type Server } from "./server/server";
@@ -23,6 +24,8 @@ export interface ContainersOptions {
   /** The place of each folder: the container a chat's folder is in, if it's in one. */
   readonly places: Places;
   readonly store: Pick<Store, "cliChatFolders" | "thread">;
+  /** The window pipes of the chats, which a container's `pipe.window` asks for. */
+  readonly windows: Windows;
   /**
    * What the containers' sockets answer with: the host's handlers, which are made with the
    * containers they answer for, and so after them.
@@ -94,13 +97,7 @@ export class Containers {
    * it. The pipe the chat had before ends.
    */
   async terminals(chat: PipeChat, client: Client): Promise<Result<"pipe.terminals">> {
-    const from = client.container;
-    if (from === null) {
-      throw new HostError("not_allowed", OWN_SOCKET);
-    }
-    if (this.#containerOf(chat) !== from) {
-      throw new HostError("not_allowed", ANOTHER_CONTAINER);
-    }
+    const from = this.#asker(chat, client);
     const key = pipeKey(chat);
     this.#terminals.get(key)?.end();
     const piping = new Terminals({
@@ -118,6 +115,17 @@ export class Containers {
     return {};
   }
 
+  /**
+   * Makes `client` a window pipe of the chat `asked` names, which must be one of the container
+   * whose socket it came on: the window that acts for the chat is asked for it, and told the
+   * container's worktree (`Windows`).
+   */
+  async window(asked: WindowParams, client: Client): Promise<Result<"pipe.window">> {
+    const from = this.#asker(asked, client);
+    await this.#options.windows.ask(asked, this.#options.places.worktree(from), client);
+    return {};
+  }
+
   /** Stops listening, and takes the sockets away; the pipes end with their clients. */
   stop(): void {
     for (const [name, server] of this.#servers) {
@@ -125,6 +133,21 @@ export class Containers {
       rmSync(this.#path(name), { force: true });
     }
     this.#servers.clear();
+  }
+
+  /**
+   * The container whose socket `client` came on to ask for a pipe of `chat`, which must be one of
+   * that container's: refused on the host's own socket, and for another's chat.
+   */
+  #asker(chat: PipeChat, client: Client): string {
+    const from = client.container;
+    if (from === null) {
+      throw new HostError("not_allowed", OWN_SOCKET);
+    }
+    if (this.#containerOf(chat) !== from) {
+      throw new HostError("not_allowed", ANOTHER_CONTAINER);
+    }
+    return from;
   }
 
   /** The container chat `chat`'s folder is in; `null` for one here, or a chat the host hasn't. */
@@ -139,9 +162,4 @@ export class Containers {
   #path(name: string): string {
     return join(this.#options.folder, `${name}.sock`);
   }
-}
-
-/** The key a chat's pipes are kept by, a chat of the chat view's apart from a CLI chat's. */
-function pipeKey(chat: PipeChat): string {
-  return "chat" in chat ? `chat:${chat.chat}` : `cli:${chat.cliChat}`;
 }

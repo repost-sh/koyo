@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { Brief } from "./brief";
+import { Release } from "./build";
 import { cliMethods, CliPreferences, CliStatus } from "./cli";
 import { RequestId, RunId, ThreadId } from "./ids";
 import {
@@ -19,15 +20,13 @@ import {
   ThreadSummary,
 } from "./model";
 import { moveMethods } from "./moves";
-import { pipeMethods } from "./pipes";
+import { pipeMethods, windowMethods } from "./pipes";
 
 const Empty = z.object({});
 /** The host's version (C9), its build's: an app meeting another restarts it, or asks to. */
 const Version = z.int().positive();
 /** The protocol's number (docs/remote.md 5.5): a client and a host work together if it's one. */
 const Protocol = z.int().nonnegative();
-/** A release of Koyo, as `0.2.0`. */
-const Release = z.string().min(1);
 const ThreadParams = z.object({ threadId: ThreadId });
 
 /**
@@ -335,6 +334,7 @@ export const methods = {
   ...cliMethods,
   ...moveMethods,
   ...pipeMethods,
+  ...windowMethods,
 } satisfies Record<string, { params: z.ZodType; result: z.ZodType }>;
 
 export type Method = keyof typeof methods;

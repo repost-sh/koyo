@@ -119,9 +119,8 @@ impl StandIn {
     /// would reach it: its terminals can't be reached.
     pub(crate) fn member(&self, key: DeviceId, name: &str) -> Member {
         let socket = self.dir.socket();
-        let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
         Member {
-            chats: Box::new(move || Client::over(koyo_daemon::connect(&socket)?, &hello)),
+            chats: Box::new(move || koyo_daemon::connect(&socket)),
             ..Member::unreachable(key, name)
         }
     }

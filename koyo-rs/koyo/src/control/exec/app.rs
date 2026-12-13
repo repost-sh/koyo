@@ -17,12 +17,13 @@ pub(crate) use focus::focus;
 
 /// What the window shows, as `app_status` answers it.
 pub(crate) fn status(seen: &mut Seen) -> AppStatusOutput {
-    let this_mac = this_mac(seen.mac());
+    let this_mac = seen.mac().ok().map(this_mac);
     let selected = seen.selected();
     seen.window().status(selected, this_mac)
 }
 
-/// What `app_status` says of this Mac's own: its MCP server, and its data folder.
+/// What `app_status` says of this Mac's own, to a caller lent it: its MCP server, and its data
+/// folder.
 fn this_mac(mac: Mac<'_>) -> (McpStatus, String) {
     let http = http_state(mac.app());
     let mcp = McpStatus {

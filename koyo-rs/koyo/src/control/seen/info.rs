@@ -9,6 +9,8 @@ use koyo_app_control::ops::shared::{
 use koyo_git::Head;
 
 use super::resolve::{self, TabAt};
+use super::sight::{project_path as seen_path, sees_tab, sees_unit};
+use crate::control::caller::Sight;
 use crate::model::{BranchUnit, Content, Editor, EditorFile, Pane, Project, SplitAxis, Tab};
 use crate::shell::Shell;
 
@@ -18,17 +20,18 @@ pub(crate) fn project_path(project: &Project) -> String {
     project.first_part().seat.path.display().to_string()
 }
 
-/// Project `at` as `project_list` lists it.
-pub(crate) fn project(shell: &Shell, at: usize) -> Option<ProjectInfo> {
+/// Project `at` as `project_list` lists it to `sight`: its worktrees in that sight.
+pub(crate) fn project(shell: &Shell, at: usize, sight: &Sight) -> Option<ProjectInfo> {
     let workspace = &shell.workspace;
     let project = workspace.projects.get(at)?;
     let selected = Some(at) == workspace.active_project();
     Some(ProjectInfo {
-        path: project_path(project),
+        path: seen_path(project, sight),
         name: project.name.to_string(),
         selected,
         error: project.error().map(ToString::to_string),
         worktrees: (project.branches.iter().enumerate())
+            .filter(|(_, unit)| sees_unit(sight, unit))
             .map(|(branch, unit)| {
                 worktree(shell, unit, selected && branch == project.active_branch)
             })
@@ -65,13 +68,27 @@ pub(crate) fn worktree_at(
     Some(worktree(shell, unit, selected))
 }
 
+/// What kind of pane `content` makes.
+pub(crate) fn kind(content: &Content) -> PaneKind {
+    match content {
+        Content::Chat(_) | Content::CliChat(_) => PaneKind::Chat,
+        Content::Terminal(_) => PaneKind::Terminal,
+        Content::Browser(_) => PaneKind::Browser,
+        Content::Editor(Editor::Untitled | Editor::File(_)) => PaneKind::Editor,
+        Content::Editor(Editor::Changes(_)) => PaneKind::Changes,
+        Content::Desktop(_) => PaneKind::Desktop,
+        Content::Device(_) => PaneKind::Device,
+        Content::Launcher => PaneKind::Launcher,
+    }
+}
+
 /// Pane `pane`, the one with the keyboard when `focused`: what it is, and what it shows, a
 /// page's address, a file's path whether it's open or waits for its tab to be shown and
 /// whether it has unsaved edits once open, a terminal's handle.
 pub(crate) fn pane(shell: &Shell, pane: &Pane, focused: bool, cx: &App) -> PaneInfo {
-    let of = |kind| PaneInfo {
+    let of = || PaneInfo {
         pane: pane.id,
-        kind,
+        kind: kind(&pane.content),
         title: pane.title.to_string(),
         url: None,
         file: None,
@@ -80,32 +97,31 @@ pub(crate) fn pane(shell: &Shell, pane: &Pane, focused: bool, cx: &App) -> PaneI
         focused,
     };
     match &pane.content {
-        Content::Chat(_) => of(PaneKind::Chat),
         Content::CliChat(chat) => PaneInfo {
             terminal: terminal_handle(shell, chat.terminal, cx),
-            ..of(PaneKind::Chat)
+            ..of()
         },
         Content::Terminal(id) => PaneInfo {
             terminal: id.and_then(|id| terminal_handle(shell, id, cx)),
-            ..of(PaneKind::Terminal)
+            ..of()
         },
         Content::Browser(browser) => PaneInfo {
             url: browser.address().map(str::to_owned),
-            ..of(PaneKind::Browser)
+            ..of()
         },
-        Content::Editor(Editor::Untitled) => of(PaneKind::Editor),
         Content::Editor(Editor::File(file)) => PaneInfo {
             file: Some(file.path(cx).display().to_string()),
             unsaved: match file {
                 EditorFile::Open(file) => Some(file.read(cx).is_dirty()),
                 EditorFile::Unopened(_) => None,
             },
-            ..of(PaneKind::Editor)
+            ..of()
         },
-        Content::Editor(Editor::Changes(_)) => of(PaneKind::Changes),
-        Content::Desktop(_) => of(PaneKind::Desktop),
-        Content::Device(_) => of(PaneKind::Device),
-        Content::Launcher => of(PaneKind::Launcher),
+        Content::Chat(_)
+        | Content::Editor(Editor::Untitled | Editor::Changes(_))
+        | Content::Desktop(_)
+        | Content::Device(_)
+        | Content::Launcher => of(),
     }
 }
 
@@ -139,10 +155,10 @@ pub(crate) fn tree(tab: &Tab) -> PaneTree {
     }
 }
 
-/// Where pane `id` is: its tab's index and its checkout.
+/// Where pane `id` is: its tab's index and its checkout, as a caller of this Mac finds it.
 pub(crate) fn place(shell: &Shell, id: u64) -> Result<PanePlace, ControlError> {
-    let (project, branch, tab) = resolve::pane(&shell.workspace, id)?;
-    Ok(place_at(shell, id, (project, branch, tab)))
+    let at = resolve::pane(&shell.workspace, id)?;
+    Ok(place_at(shell, id, at))
 }
 
 /// Pane `id` in the tab at `at`.
@@ -160,11 +176,11 @@ pub(crate) fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-/// The tabs of the worktrees at `units`, the person's own pages listed apart, as `tab_list`
-/// lists them.
+/// The tabs of the worktrees at `units` in `sight`, the person's own pages listed apart to a
+/// caller of this Mac, as `tab_list` lists them.
 pub(crate) fn tabs(
     shell: &Shell,
-    units: &[(usize, usize)],
+    (units, sight): (&[(usize, usize)], &Sight),
     window: &Window,
     cx: &App,
 ) -> TabListOutput {
@@ -177,6 +193,7 @@ pub(crate) fn tabs(
             let unit = &workspace.projects[project].branches[branch];
             let shown = selected == Some((project, branch));
             let tabs = (unit.tabs().iter().enumerate())
+                .filter(|(_, tab)| sees_tab(sight, tab))
                 .map(|(index, tab)| {
                     let focused = focused.filter(|_| shown);
                     tab_info(shell, (index, tab), Some(index) == unit.shown(), focused, cx)
@@ -188,7 +205,10 @@ pub(crate) fn tabs(
             }
         })
         .collect();
-    let persons = persons(shell, focused, cx);
+    let persons = match sight {
+        Sight::Whole => persons(shell, focused, cx),
+        Sight::Seat(_) => PersonsTabs::default(),
+    };
     TabListOutput { worktrees, persons }
 }
 

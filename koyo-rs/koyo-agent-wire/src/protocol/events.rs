@@ -11,6 +11,7 @@ use super::limits::AccountLimits;
 use super::methods::Empty;
 use super::model::{Beside, Item, NoticeLevel, Run, Thread, ThreadSummary};
 use super::moves::{FolderHeld, Waiting};
+use super::pipes::Wanted;
 use super::requests::Request;
 
 macro_rules! events {
@@ -74,6 +75,9 @@ events! {
     "folder.held" => FolderHeld(FolderHeld);
     /// The chats a hold waits for, as they change, to the client that asked for it.
     "move.waiting" => MoveWaiting(Waiting);
+    /// A container's process asks for a window pipe of a chat, to the window that acts for it
+    /// alone: its app dials back and serves it (`pipe.serve`), or refuses it (`pipe.refuse`).
+    "pipe.wanted" => PipeWanted(Wanted);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

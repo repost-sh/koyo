@@ -8,6 +8,7 @@ import { Containers } from "../src/containers";
 import { folder } from "../src/daemon/folder";
 import { handlers } from "../src/host";
 import { Moves } from "../src/move/moves";
+import { HANDSHAKE_LIMIT, Windows } from "../src/pipes/window";
 import { newId, RunId } from "../src/protocol/ids";
 import type { Thread } from "../src/protocol/model";
 import { FakeProvider } from "../src/providers/fake";
@@ -63,8 +64,9 @@ function host(extraProviders: readonly Provider[] = [], onHost = false): Running
   const provider = new FakeProvider();
   const providers = [provider, ...extraProviders];
   const { containers: sockets, terminals } = folder(dir);
+  const windows = new Windows(HANDSHAKE_LIMIT);
   const containers = new Containers({
-    folder: sockets, terminals, places: PLACES, store, answers: () => answers,
+    folder: sockets, terminals, places: PLACES, store, windows, answers: () => answers,
   });
   const threads = new Threads({
     store,
@@ -85,6 +87,7 @@ function host(extraProviders: readonly Provider[] = [], onHost = false): Running
     threads,
     cli,
     containers,
+    windows,
     providers,
     attachments,
     uploads: Uploads.open(folder(dir).uploads, attachments),

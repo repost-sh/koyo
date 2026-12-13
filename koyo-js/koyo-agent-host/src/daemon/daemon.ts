@@ -5,6 +5,7 @@ import { Containers } from "../containers";
 import { handlers } from "../host";
 import { log, logTo } from "../log";
 import { Moves } from "../move/moves";
+import { Windows } from "../pipes/window";
 import type { Places } from "../place/place";
 import { eventLine, HOST_VERSION } from "../protocol/wire";
 import type { Provider } from "../providers/provider";
@@ -54,6 +55,11 @@ export interface Options {
   readonly providers: readonly Provider[];
   /** The place of each folder, where a chat there runs and its files are. */
   readonly places: Places;
+  /**
+   * How long a window pipe waits for the app it's asked of to serve it or refuse it, in
+   * milliseconds (`HANDSHAKE_LIMIT`).
+   */
+  readonly handshake: number;
   /** Says the host listens: the `ready` line on stdout its starter waits for. */
   readonly ready: () => void;
 }
@@ -75,11 +81,13 @@ export async function run(options: Options): Promise<Served> {
   mkdirSync(dir.attachments, { recursive: true, mode: 0o700 });
   const uploads = Uploads.open(dir.uploads, dir.attachments);
   const store = Store.open(dir.database);
+  const windows = new Windows(options.handshake);
   const containers = new Containers({
     folder: dir.containers,
     terminals: dir.terminals,
     places: options.places,
     store,
+    windows,
     answers: () => answers,
   });
   const threads = new Threads({
@@ -120,6 +128,7 @@ export async function run(options: Options): Promise<Served> {
     threads,
     cli,
     containers,
+    windows,
     providers: options.providers,
     attachments: dir.attachments,
     uploads,

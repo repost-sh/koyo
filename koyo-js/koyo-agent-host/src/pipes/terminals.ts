@@ -100,13 +100,13 @@ export class Terminals {
       ended();
       log.warn("The terminal daemon's socket for containers wasn't reached", error);
       const message = `Koyo's terminal daemon wasn't reached here: ${errorMessage(error)}`;
-      throw new HostError("internal", message, true);
+      throw new HostError("internal", message, { last: true });
     }
     const daemon = socket.data;
     if (this.#ended) {
       daemon.end.end();
       ended();
-      throw new HostError("conflict", SUPERSEDED, true);
+      throw new HostError("conflict", SUPERSEDED, { last: true });
     }
     daemon.end.write(encoder.encode(`${JSON.stringify({ worktree })}\n`));
     const pipe = new Pipe(client.asEnd(), daemon.end, ended);

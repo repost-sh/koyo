@@ -21,11 +21,13 @@ use koyo_agent::protocol::model::{Effort, Mode, Thread, ThreadSummary, TitleSour
 use koyo_agent::protocol::wire::{HOST_VERSION, PROTOCOL};
 use koyo_app_control::ControlError;
 use koyo_daemon::DaemonDir;
+use koyo_gateway_control::DeviceId;
 use serde_json::{Value, json};
 
 use super::{Caller, Rig, Slot, op, read_shell, send, taken};
 use crate::chat::Connection;
 use crate::chat::chosen::Settings;
+use crate::hosts;
 
 /// The id the stand-in gives the chat it makes.
 pub(super) const MADE: &str = "0193a2f0-6c1e-7b3a-9f21-000000000001";
@@ -38,6 +40,13 @@ pub(super) struct Heard {
     asked: Arc<Mutex<Vec<Value>>>,
     chats: Arc<Mutex<Chats>>,
     summaries: Arc<Mutex<HashMap<ThreadId, ThreadSummary>>>,
+    /// Each watching connection's writing end, which what the host tells of its own goes to.
+    writers: Arc<Mutex<Vec<UnixStream>>>,
+    /// Whether it tells of each chat it makes, each of an id of its own, as a host does to the
+    /// clients that watch.
+    tells: bool,
+    /// The connections the app dialed back and made window pipes, once it was answered.
+    served: Arc<Mutex<Vec<UnixStream>>>,
 }
 
 impl Heard {
@@ -56,6 +65,30 @@ impl Heard {
             ..thread_of(blank())
         };
         self.chats.lock().unwrap().insert(thread.id.clone(), thread);
+    }
+
+    /// Has the stand-in tell every connection `event`, as a host tells the window that acts of
+    /// a pipe wanted.
+    pub(super) fn tell(&self, event: &Value) {
+        for writer in self.writers.lock().unwrap().iter_mut() {
+            let _ = writeln!(writer, "{event}");
+        }
+    }
+
+    /// The connection the app dialed back for a window pipe, once it has.
+    pub(super) fn served(&self) -> Option<UnixStream> {
+        self.served.lock().unwrap().pop()
+    }
+
+    /// Has the stand-in delete chat `id`, as the person would, telling every connection.
+    pub(super) fn remove(&self, id: &str) {
+        let id = ThreadId(id.to_owned());
+        self.chats.lock().unwrap().remove(&id);
+        self.summaries.lock().unwrap().remove(&id);
+        let event = json!({ "event": "thread.removed", "params": { "threadId": id } });
+        for writer in self.writers.lock().unwrap().iter_mut() {
+            let _ = writeln!(writer, "{event}");
+        }
     }
 
     /// The method of every request, in order.
@@ -114,20 +147,8 @@ pub(super) fn claude_catalog() -> Catalog {
 /// Has the shell's chats talk to a stand-in host offering `claude_catalog`, which hears what they
 /// ask; its socket is in the test's own scratch folder.
 pub(super) fn stand_in(rig: &Rig, cx: &mut TestAppContext) -> Heard {
-    let catalog = claude_catalog();
     let root = rig.worktrees.join(".host");
-    std::fs::create_dir_all(&root).unwrap();
-    let dir = DaemonDir::new(root, "host");
-    let listener = koyo_daemon::bind(&dir.socket()).unwrap();
-    let heard = Heard::default();
-    let hearing = heard.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { return };
-            let (hearing, catalog) = (hearing.clone(), catalog.clone());
-            std::thread::spawn(move || serve(stream, &hearing, &catalog));
-        }
-    });
+    let (dir, heard) = serving(&root, false);
     let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
     let never = || Command::new("/nonexistent/koyo-agent-host");
     let own = OwnHost::new(dir, hello, never).unwrap();
@@ -148,6 +169,39 @@ pub(super) fn stand_in(rig: &Rig, cx: &mut TestAppContext) -> Heard {
     heard
 }
 
+/// A stand-in host in `root`, serving each connection on a thread of its own, and what it hears.
+fn serving(root: &Path, tells: bool) -> (DaemonDir, Heard) {
+    let catalog = claude_catalog();
+    std::fs::create_dir_all(root).unwrap();
+    let dir = DaemonDir::new(root.to_owned(), "host");
+    let listener = koyo_daemon::bind(&dir.socket()).unwrap();
+    let heard = Heard {
+        tells,
+        ..Heard::default()
+    };
+    let hearing = heard.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { return };
+            let (hearing, catalog) = (hearing.clone(), catalog.clone());
+            std::thread::spawn(move || serve(stream, &hearing, &catalog));
+        }
+    });
+    (dir, heard)
+}
+
+/// The member `key`, whose agent host is a stand-in in `root` that tells of the chats it makes,
+/// its other services out of reach; and what its host hears.
+pub(super) fn member_host(key: DeviceId, root: &Path) -> (hosts::Member, Heard) {
+    let (dir, heard) = serving(root, true);
+    let socket = dir.socket();
+    let member = hosts::Member {
+        chats: Box::new(move || koyo_daemon::connect(&socket)),
+        ..hosts::Member::unreachable(key, "server")
+    };
+    (member, heard)
+}
+
 /// The chats the stand-in keeps, by id: one it didn't make is made when it's first asked of.
 type Chats = HashMap<ThreadId, Thread>;
 
@@ -158,12 +212,31 @@ fn serve(stream: UnixStream, heard: &Heard, catalog: &Catalog) {
         let Ok(line) = line else { return };
         let request: Value = serde_json::from_str(&line).unwrap();
         heard.asked.lock().unwrap().push(request.clone());
+        if request["method"] == "pipe.serve" {
+            let answered = json!({ "id": request["id"], "result": {} });
+            if writeln!(writer, "{answered}").is_ok() {
+                heard.served.lock().unwrap().push(writer);
+            }
+            return;
+        }
+        if request["method"] == "threads.watch" {
+            heard.writers.lock().unwrap().push(writer.try_clone().unwrap());
+        }
         if let Some(event) = told(&request, &heard.summaries)
             && writeln!(writer, "{event}").is_err()
         {
             return;
         }
-        let result = answer(&request, catalog, &heard.chats);
+        let result = answer(&request, catalog, &heard.chats, heard.tells);
+        if heard.tells
+            && request["method"] == "threads.create"
+            && let Some(summary) = summary_of(&result)
+        {
+            let event = json!({ "event": "thread.summary", "params": summary });
+            if writeln!(writer, "{event}").is_err() {
+                return;
+            }
+        }
         let reply = json!({ "id": request["id"], "result": result });
         if writeln!(writer, "{reply}").is_err() {
             return;
@@ -184,7 +257,13 @@ fn told(request: &Value, summaries: &Mutex<HashMap<ThreadId, ThreadSummary>>) ->
     Some(json!({ "event": "thread.summary", "params": summary }))
 }
 
-fn answer(request: &Value, catalog: &Catalog, made: &Mutex<Chats>) -> Value {
+/// What a chat `made` lists as, as a host tells it.
+fn summary_of(made: &Value) -> Option<ThreadSummary> {
+    let thread: Thread = serde_json::from_value(made.clone()).ok()?;
+    Some(super::chats::summary(&thread.id.0, Path::new(&thread.cwd), AT))
+}
+
+fn answer(request: &Value, catalog: &Catalog, made: &Mutex<Chats>, own_ids: bool) -> Value {
     let params = request["params"].clone();
     let mut made = made.lock().unwrap();
     match request["method"].as_str().unwrap_or_default() {
@@ -199,7 +278,10 @@ fn answer(request: &Value, catalog: &Catalog, made: &Mutex<Chats>) -> Value {
         }]),
         "catalog" => serde_json::to_value(catalog).unwrap(),
         "threads.create" => {
-            let thread = thread_of(serde_json::from_value(params).unwrap());
+            let mut thread = thread_of(serde_json::from_value(params).unwrap());
+            if own_ids {
+                thread.id = ThreadId(format!("{MADE}-{}", made.len()));
+            }
             let thread = made.entry(thread.id.clone()).insert_entry(thread);
             serde_json::to_value(thread.get()).unwrap()
         }

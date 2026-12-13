@@ -10,6 +10,7 @@ use koyo_term_control::Handle;
 use super::super::Caller;
 use crate::control::seen::resolve::{self, TabAt};
 use crate::shell::{Place, Shell};
+use crate::place::HostId;
 
 /// The tab `caller` runs in: its chat's, or its terminal's, when a tab shows it.
 pub(crate) fn own_tab(shell: &Shell, caller: &Caller) -> Option<TabAt> {
@@ -17,7 +18,7 @@ pub(crate) fn own_tab(shell: &Shell, caller: &Caller) -> Option<TabAt> {
         Some(chat) => (shell.workspace)
             .find_pane(|pane| pane.chat().is_some_and(|id| id.0 == *chat))
             .map(|(at, _)| at),
-        None => shell.terminal_tab(&Handle(caller.terminal.clone()?)),
+        None => shell.terminal_tab(HostId::This, &Handle(caller.terminal.clone()?)),
     }
 }
 

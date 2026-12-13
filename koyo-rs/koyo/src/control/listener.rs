@@ -19,6 +19,7 @@ use koyo_app_control::{
     ClientFrame, Command, ControlError, Endpoint, HELLO_TIMEOUT, ServerFrame, check_request_id,
 };
 
+use super::caller::Held;
 use super::pipeline::Pending;
 use super::{Caller, Request, Welcome, ask, next_connection, topics};
 
@@ -89,7 +90,7 @@ fn accept(listener: &Listener, stop: &AtomicBool, requests: &UnboundedSender<Req
                 let requests = requests.clone();
                 let serving = thread::Builder::new()
                     .name("app-control-connection".into())
-                    .spawn(move || serve(connection, &requests));
+                    .spawn(move || serve(connection, None, &requests));
                 if let Err(error) = serving {
                     log::error!("couldn't serve an app-control connection: {error}");
                 }
@@ -114,8 +115,13 @@ enum Out {
     Close(ServerFrame),
 }
 
-/// Serves one connection until it closes.
-pub(crate) fn serve(connection: Connection, requests: &UnboundedSender<Request>) {
+/// Serves one connection until it closes: the control socket's, its caller the one its hello
+/// names, or a window pipe's, `held` its seat and chat, which its hello doesn't change.
+pub(crate) fn serve(
+    connection: Connection,
+    held: Option<Held>,
+    requests: &UnboundedSender<Request>,
+) {
     let (mut reader, writer) = match connection.split() {
         Ok(halves) => halves,
         Err(error) => return log::warn!("couldn't use an app-control connection: {error}"),
@@ -127,7 +133,7 @@ pub(crate) fn serve(connection: Connection, requests: &UnboundedSender<Request>)
     if let Err(error) = writing {
         return log::error!("couldn't answer an app-control connection: {error}");
     }
-    let Some(welcome) = welcome(&mut reader, &out, requests) else {
+    let Some(welcome) = welcome(&mut reader, &out, held, requests) else {
         return;
     };
     let connection = next_connection();
@@ -164,11 +170,12 @@ fn refuse(out: &Sender<Out>, error: ControlError) {
     out.send(Out::Close(ServerFrame::refusal(error))).ok();
 }
 
-/// Reads the connection's hello and has the UI thread answer it: the welcome, written back,
-/// or `None` once the connection is refused.
+/// Reads the connection's hello and has the UI thread answer it, for the window pipe of `held`
+/// when it's one: the welcome, written back, or `None` once the connection is refused.
 fn welcome(
     reader: &mut FrameReader,
     out: &Sender<Out>,
+    held: Option<Held>,
     requests: &UnboundedSender<Request>,
 ) -> Option<Welcome> {
     reader.set_timeout(Some(HELLO_WAIT)).ok();
@@ -194,6 +201,7 @@ fn welcome(
     };
     match ask(requests, HELLO_TIMEOUT, |reply| Request::Hello {
         hello,
+        held,
         reply,
     }) {
         Ok(welcome) => {

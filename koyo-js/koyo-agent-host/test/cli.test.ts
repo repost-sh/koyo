@@ -7,6 +7,7 @@ import { Containers } from "../src/containers";
 import { folder } from "../src/daemon/folder";
 import { handlers } from "../src/host";
 import { Moves } from "../src/move/moves";
+import { HANDSHAKE_LIMIT, Windows } from "../src/pipes/window";
 import { CliChatId, newId } from "../src/protocol/ids";
 import type { AntigravityProfileConfig } from "../src/protocol/methods";
 import { FakeProvider } from "../src/providers/fake";
@@ -64,11 +65,13 @@ async function started(root: string): Promise<Started> {
   mkdirSync(dir.attachments, { recursive: true });
   const store = Store.open(dir.database);
   const provider = new FakeProvider();
+  const windows = new Windows(HANDSHAKE_LIMIT);
   const containers = new Containers({
     folder: dir.containers,
     terminals: dir.terminals,
     places: PLACES,
     store,
+    windows,
     answers: () => answers,
   });
   const threads = new Threads({
@@ -91,6 +94,7 @@ async function started(root: string): Promise<Started> {
     threads,
     cli,
     containers,
+    windows,
     providers,
     attachments: dir.attachments,
     uploads: Uploads.open(dir.uploads, dir.attachments),

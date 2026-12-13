@@ -215,7 +215,7 @@ fn open(
         PaneKind::Terminal => {
             if let Some(terminal) = terminal {
                 let handle = terminal.handle();
-                return (shell.reveal_terminal(handle, cx)).ok_or_else(|| no_terminal(handle));
+                return (shell.reveal_terminal(terminal.host(), handle, cx)).ok_or_else(|| no_terminal(handle));
             }
             let name = (spec.name.clone()).map_or(Naming::Shell, Naming::Exactly);
             let program = (spec.command.clone()).map_or(Program::Shell, Program::Line);

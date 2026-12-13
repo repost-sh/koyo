@@ -50,6 +50,11 @@ export function handlers(given: Partial<Handlers<Client>>): Handlers<Client> {
     "move.takeIn": notHere,
     "move.forget": notHere,
     "pipe.terminals": notHere,
+    "pipe.window": notHere,
+    "pipe.serve": notHere,
+    "pipe.refuse": notHere,
+    "cli.open": notHere,
+    "cli.close": notHere,
     ...given,
   };
 }

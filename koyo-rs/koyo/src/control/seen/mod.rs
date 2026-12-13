@@ -2,29 +2,35 @@
 //! place of the app. An executor reaches the window through its resolvers, which give targets
 //! (`targets`), its lists and reads (`lists`), and its acts on those targets (`acts`); work
 //! that waits does so through `later`, which hands its task a [`Later`] that gives the `Seen`
-//! again. Every caller sees the whole window, so a `Seen` also lends its [`Mac`], the app and
-//! the right to block, to the executors the window alone doesn't serve; nothing under `exec/`
-//! has either otherwise. The shell's helpers live here, beside what hands them their app, and
-//! `control::main_shell` serves the rest of Koyo.
+//! again. What each sees is its caller's sight (`sight`): the whole window for a caller of this
+//! Mac, its seat for a chat on a server, held to its worktree there; what a seat makes is
+//! bounded (`bounds`). A caller of this Mac is also lent its [`Mac`], the app and the right to
+//! block, for the executors the window alone doesn't serve; a seat never is, so it never gets
+//! the app. Nothing under `exec/` has either otherwise. The shell's helpers live here, beside
+//! what hands them their app, and `control::main_shell` serves the rest of Koyo.
 
 mod acts;
+mod bounds;
 pub(super) mod info;
 mod kept;
 mod lists;
 mod mac;
 pub(super) mod open;
 pub(super) mod resolve;
+mod sight;
 mod targets;
 mod window;
 
 use gpui_kit::base::Root;
 use gpui_kit::{AnyWindowHandle, App, AsyncApp, Context, Entity, Task, Window};
-use koyo_app_control::ControlError;
+use koyo_app_control::{ControlError, ErrorCode};
 
 use super::Caller;
+use super::caller::Sight;
 use crate::shell::Shell;
 
 pub(crate) use acts::{Branching, ChatsRead, Closing, Inspecting};
+pub(crate) use bounds::follow as follow_bounds;
 pub(crate) use mac::{Blocks, Mac};
 
 /// The window as `caller` sees it, over the app.
@@ -44,9 +50,17 @@ impl<'a> Seen<'a> {
         self.caller
     }
 
-    /// This Mac, lent to a caller that sees the whole window.
-    pub fn mac(&mut self) -> Mac<'_> {
-        Mac::lent(self.cx)
+    /// This Mac, lent to a caller that sees the whole window; a seat is refused it.
+    pub fn mac(&mut self) -> Result<Mac<'_>, ControlError> {
+        match self.caller.sight {
+            Sight::Whole => Ok(Mac::lent(self.cx)),
+            Sight::Seat(_) => Err(ControlError::new(ErrorCode::Unsupported, "That needs this Mac.")),
+        }
+    }
+
+    /// What the caller sees.
+    fn sight(&self) -> &'a Sight {
+        &self.caller.sight
     }
 
     /// Runs `work`, which waits, in a task of its own, handed a [`Later`] that gives this

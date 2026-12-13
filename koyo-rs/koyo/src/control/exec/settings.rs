@@ -74,7 +74,7 @@ pub(crate) fn values(settings: &Settings, facts: Option<&Facts>) -> SettingsValu
 
 /// The allowlisted settings, as `settings_get` answers them.
 pub(crate) fn get(seen: &mut Seen) -> Result<Value, ControlError> {
-    let facts = this_facts(seen.mac());
+    let facts = seen.mac().ok().and_then(this_facts);
     output(&values(seen.window().settings(), facts.as_ref()))
 }
 
@@ -241,7 +241,10 @@ pub(crate) fn set(seen: &mut Seen, input: SettingsSetInput) -> Result<Exec, Cont
 /// settings once it said where they go now: a folder of this Mac's, so through its Mac.
 fn set_worktrees_dir(seen: &mut Seen, dir: Option<PathBuf>) -> Task<Result<Value, ControlError>> {
     let host = HostId::This;
-    let mac = seen.mac();
+    let mac = match seen.mac() {
+        Ok(mac) => mac,
+        Err(refused) => return Task::ready(Err(refused)),
+    };
     let blocks = mac.blocks();
     let cx = mac.app();
     let Some(client) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
@@ -257,7 +260,7 @@ fn set_worktrees_dir(seen: &mut Seen, dir: Option<PathBuf>) -> Task<Result<Value
             .await
             .map_err(|error: ClientError| ControlError::internal(error.to_string()))?;
         later.update(|seen| {
-            workspace_service::told_facts(host, facts, seen.mac().app());
+            workspace_service::told_facts(host, facts, seen.mac()?.app());
             get(seen)
         })
     })

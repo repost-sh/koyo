@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
+use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
@@ -15,9 +16,17 @@ use koyo_frame::{Behind, Side, Stream};
 use parking_lot::Mutex;
 use serde_json::value::RawValue;
 
+mod piped;
+
+pub use piped::{Piped, piped};
+
 use crate::protocol::events::Event;
 use crate::protocol::methods::{Hello, HelloParams, HelloResult, Method};
 use crate::protocol::wire::{self, Inbound, MAX_LINE_BYTES, WireError};
+
+/// Reaches a host's agent host, however it's reached: a connection nothing has been said on yet,
+/// which a client says its hello on, or a pipe is asked on (`piped`).
+pub type Connector = Box<dyn Fn() -> io::Result<UnixStream> + Send + Sync>;
 
 /// How long a request may take before the caller gives up on it.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);

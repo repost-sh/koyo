@@ -1,6 +1,7 @@
 import { chmodSync } from "node:fs";
 
 import { log } from "../log";
+import type { WireError } from "../protocol/errors";
 import type { Method } from "../protocol/methods";
 import {
   errorLine,
@@ -90,6 +91,10 @@ function listen(path: string, handlers: Handlers<Client>, container: string | nu
   };
 }
 
+/**
+ * Answers the request `line` holds. One that holds its client for a pipe (`Client.hold`) tells
+ * it so once its answer is sent (`Client.answered`), which the pipe waits for.
+ */
 function answer(handlers: Handlers<Client>, client: Client, line: string): void {
   const request = readLine(line);
   if (request.kind === "invalid") {
@@ -102,17 +107,26 @@ function answer(handlers: Handlers<Client>, client: Client, line: string): void 
     client.send(errorLine(id, { code: "not_allowed", message: refusal }));
     return;
   }
+  let holds = false;
+  const told = (): void => {
+    if (holds) {
+      client.answered();
+    }
+  };
   const refuse = (error: unknown): void => {
     client.send(errorLine(id, failure(method, error)));
     if (error instanceof HostError && error.last) {
       client.end();
     }
+    told();
   };
   const reply = (result: unknown): void => {
     client.send(resultLine(id, result));
+    told();
   };
   try {
     const result = handle(handlers, method, request.params, client);
+    holds = client.held;
     if (result instanceof Promise) {
       result.then(reply, refuse);
     } else {
@@ -123,9 +137,9 @@ function answer(handlers: Handlers<Client>, client: Client, line: string): void 
   }
 }
 
-function failure(method: Method, error: unknown): { code: HostError["code"]; message: string } {
+function failure(method: Method, error: unknown): WireError {
   if (error instanceof HostError) {
-    return { code: error.code, message: error.message };
+    return { code: error.code, message: error.message, retryable: error.retryable };
   }
   log.error(`${method} failed`, error);
   return { code: "internal", message: "The host failed; its log says why." };

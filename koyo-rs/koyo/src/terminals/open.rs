@@ -101,39 +101,42 @@ impl Shell {
         pane
     }
 
-    /// Shows this machine's terminal `handle`: the tab showing it already, or a new tab on its
+    /// Shows `host`'s terminal `handle`: the tab showing it already, or a new tab on its
     /// checkout. The pane showing it; `None` when the daemon hasn't said it runs such a
     /// terminal.
     pub(crate) fn reveal_terminal(
         &mut self,
+        host: HostId,
         handle: &Handle,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
-        if let Some(id) = self.terminals.tab_of(HostId::This, handle) {
+        if let Some(id) = self.terminals.tab_of(host, handle) {
             let (at, pane) = self.workspace.find_pane(|pane| pane.terminal() == Some(id))?;
             self.workspace.select_tab(at.0, at.1, at.2);
             cx.notify();
             return Some(pane);
         }
-        let state = self.terminals.state(&HostId::This, handle)?;
+        let state = self.terminals.state(&host, handle)?;
         let (worktree, name) = (state.worktree.clone()?, state.name.clone());
         let source = Source::Existing {
             handle: handle.clone(),
             name: name.clone(),
             name_from: state.name_from,
         };
-        let id = self.terminals.add(HostId::This, source);
-        let pane = self
-            .workspace
-            .add_terminal_tab(&Seat::here(worktree), id, name.into(), true);
+        let id = self.terminals.add(host, source);
+        let seat = Seat {
+            host,
+            path: worktree,
+        };
+        let pane = self.workspace.add_terminal_tab(&seat, id, name.into(), true);
         cx.notify();
         pane
     }
 
-    /// Where the tab showing this machine's terminal `handle` is, as `(project, branch, tab)`,
-    /// if one does.
-    pub(crate) fn terminal_tab(&self, handle: &Handle) -> Option<(usize, usize, usize)> {
-        let id = self.terminals.tab_of(HostId::This, handle)?;
+    /// Where the tab showing `host`'s terminal `handle` is, as `(project, branch, tab)`, if one
+    /// does.
+    pub(crate) fn terminal_tab(&self, host: HostId, handle: &Handle) -> Option<(usize, usize, usize)> {
+        let id = self.terminals.tab_of(host, handle)?;
         let shown = self.workspace.find_pane(|pane| pane.terminal() == Some(id));
         shown.map(|(at, _)| at)
     }
@@ -144,10 +147,9 @@ impl Shell {
         Some(self.terminals.state(&HostId::This, handle)?.chat.is_some())
     }
 
-    /// What this machine's daemon says its terminal `handle` is called, and the checkout it runs
-    /// in.
-    pub(crate) fn terminal_named(&self, handle: &Handle) -> Option<(&str, Option<&Path>)> {
-        let state = self.terminals.state(&HostId::This, handle)?;
+    /// What `host`'s daemon says its terminal `handle` is called, and the checkout it runs in.
+    pub(crate) fn terminal_named(&self, host: HostId, handle: &Handle) -> Option<(&str, Option<&Path>)> {
+        let state = self.terminals.state(&host, handle)?;
         Some((&state.name, state.worktree.as_deref()))
     }
 }

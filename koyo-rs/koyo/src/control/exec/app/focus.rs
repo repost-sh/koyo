@@ -12,11 +12,15 @@ use crate::control::seen::{Later, Seen, main_shell, update_shell};
 /// Brings the window forward, opening it first when it's closed: then the answer comes once
 /// its file is read and it's open, as it stands then.
 pub(crate) fn focus(seen: &mut Seen) -> Exec {
-    if main_shell(seen.mac().app()).is_some() {
+    let cx = match seen.mac() {
+        Ok(mac) => mac.app(),
+        Err(refused) => return Exec::Ready(Err(refused)),
+    };
+    if main_shell(cx).is_some() {
         return Exec::Ready(focused(seen));
     }
     let (answer, answered) = oneshot::channel();
-    crate::reopen_main_window(seen.mac().app(), move |opened, _| {
+    crate::reopen_main_window(cx, move |opened, _| {
         let opened = opened.as_ref().map(|&()| ()).map_err(|error| {
             ControlError::internal(format!("Koyo couldn't open its window: {error:#}"))
         });
@@ -33,7 +37,7 @@ pub(crate) fn focus(seen: &mut Seen) -> Exec {
 
 /// Brings the open window forward, and says how it stands.
 fn focused(seen: &mut Seen) -> Result<Value, ControlError> {
-    let cx = seen.mac().app();
+    let cx = seen.mac()?.app();
     cx.activate(true);
     update_shell(cx, |_, window, _| window.activate_window())?;
     status_value(seen)

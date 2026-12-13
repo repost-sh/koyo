@@ -5,6 +5,7 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 
 import { run } from "../src/daemon/daemon";
 import { folder } from "../src/daemon/folder";
+import { HANDSHAKE_LIMIT } from "../src/pipes/window";
 import { FakeProvider } from "../src/providers/fake";
 import { Store } from "../src/store/store";
 import { prompt } from "./support/actor";
@@ -30,6 +31,7 @@ async function bare(root: string, service: boolean): ReturnType<typeof run> {
     onHost: false,
     providers: [],
     places: PLACES,
+    handshake: HANDSHAKE_LIMIT,
     ready: ignore,
   });
 }
@@ -50,6 +52,7 @@ async function started(provider = new FakeProvider(), root = scratch()): Promise
     onHost: false,
     providers: [provider],
     places: PLACES,
+    handshake: HANDSHAKE_LIMIT,
     ready: () => {
       ready.resolve(undefined);
     },
@@ -116,6 +119,7 @@ test("sweeps what no message names before it serves, and nothing a client sends 
       onHost: false,
       providers: [],
       places: PLACES,
+      handshake: HANDSHAKE_LIMIT,
       ready: () => {
         ready.resolve(readdirSync(attachments));
       },

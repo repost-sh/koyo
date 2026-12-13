@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { run } from "./daemon/daemon";
 import { folder } from "./daemon/folder";
 import { errorMessage, levelNamed, log, setLevel } from "./log";
+import { HANDSHAKE_LIMIT } from "./pipes/window";
 import { claudeHome } from "./place/here";
 import { CONTAINER_HOME, INCUS, Places, WORK } from "./place/place";
 import { AntigravityProvider } from "./providers/antigravity/provider";
@@ -135,6 +136,7 @@ await run({
   onHost,
   providers,
   places,
+  handshake: HANDSHAKE_LIMIT,
   ready: () => {
     process.stdout.write("ready\n");
   },

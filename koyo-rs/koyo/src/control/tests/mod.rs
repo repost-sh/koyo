@@ -22,6 +22,9 @@ mod persons_asked;
 mod persons_ends;
 mod pipeline;
 mod projects;
+mod seats;
+mod seats_bounds;
+mod seats_pipe;
 mod settings;
 mod shown;
 mod socket;
@@ -124,7 +127,34 @@ fn external(name: &str) -> Caller {
         worktree: None,
         cwd: None,
         connection: None,
+        sight: super::Sight::Whole,
     })
+}
+
+/// The caller of a window pipe of chat `chat`, held to `seat`, made as the app makes it from the
+/// pipe: its hello, which names it, says it's of this Mac's chat `chat`, at this Mac's folder
+/// `/`, and none of that is read.
+pub(crate) fn held(seat: &Seat, chat: &str, cx: &mut TestAppContext) -> Caller {
+    let (answered, reply) = slot();
+    let hello = Hello {
+        chat: Some(chat.into()),
+        cwd: Some("/".into()),
+        worktree: Some("/".into()),
+        ..Hello::new(ClientInfo {
+            name: "koyo mcp".into(),
+            version: "test".into(),
+        })
+    };
+    let held = super::caller::Held {
+        seat: seat.clone(),
+        chat: koyo_agent::protocol::pipes::PipeParams::Chat(koyo_agent::protocol::ids::ThreadId(
+            chat.into(),
+        )),
+    };
+    cx.update(|cx| handle(Request::Hello { hello, held: Some(held), reply }, cx));
+    cx.run_until_parked();
+    let welcome = taken(&answered).expect("the hello is answered");
+    connected(welcome.expect("the pipe's caller is welcomed").caller)
 }
 
 /// `caller` on the connection its name gives it: the same for the same name, as a client's
@@ -173,7 +203,7 @@ pub(crate) fn taken<T>(slot: &Slot<T>) -> Option<Result<T, ControlError>> {
 fn send_hello(caller: &Caller, cx: &mut TestAppContext) -> Slot<Welcome> {
     let (answered, reply) = slot();
     let hello = hello_of(caller);
-    cx.update(|cx| handle(Request::Hello { hello, reply }, cx));
+    cx.update(|cx| handle(Request::Hello { hello, held: None, reply }, cx));
     answered
 }
 

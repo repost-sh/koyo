@@ -10,9 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use koyo_agent::agent_client::AgentClient;
-use koyo_agent::client::{Client, ClientError};
+use koyo_agent::client::ClientError;
 use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::{ClientKind, HelloParams};
 use koyo_gateway_control::DeviceId;
 use serde_json::{Value, json};
 
@@ -172,14 +171,13 @@ struct Network {
 }
 
 /// The connection refused while a network's down, or this machine's host isn't there.
-fn refused() -> ClientError {
-    ClientError::Io(io::Error::new(io::ErrorKind::ConnectionRefused, "nobody listens"))
+fn refused() -> io::Error {
+    io::Error::new(io::ErrorKind::ConnectionRefused, "nobody listens")
 }
 
 /// The member `key`, called `name`, whose agent host `host` plays while `network` is up.
 fn behind(host: &StandIn, key: DeviceId, name: &str, network: &Arc<Mutex<Network>>) -> hosts::Member {
     let (socket, network) = (host.dir.socket(), Arc::clone(network));
-    let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
     hosts::Member {
         chats: Box::new(move || {
             let mut network = network.lock().unwrap();
@@ -188,7 +186,7 @@ fn behind(host: &StandIn, key: DeviceId, name: &str, network: &Arc<Mutex<Network
             }
             let stream = koyo_daemon::connect(&socket)?;
             network.open.push(stream.try_clone()?);
-            Client::over(stream, &hello)
+            Ok(stream)
         }),
         ..host.member(key, name)
     }
@@ -281,7 +279,7 @@ fn this_machines_chat_that_cant_reach_its_host_says_why_in_its_own_words(cx: &mu
     let (window, shell, view, _) = shell_with_chat("chat-own-gone", snapshot("0001", 1, Vec::new()), cx);
     let mine = chats_on(&shell, HostId::This, cx);
     mine.update(cx, |chats, cx| {
-        chats.use_over(AgentClient::over(|| Err(refused())).unwrap(), cx);
+        chats.use_over(AgentClient::over(|| Err(ClientError::Io(refused()))).unwrap(), cx);
         chats.connect(cx);
     });
 

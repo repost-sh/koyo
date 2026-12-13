@@ -4,6 +4,7 @@ import { CliChatSummary } from "./cli";
 import { ItemId, ThreadId } from "./ids";
 import { Rows } from "./methods";
 import { AccountLimits, Beside, NoticeLevel, Thread, ThreadSummary } from "./model";
+import { Wanted } from "./pipes";
 
 export const events = {
   /** A thread as lists show it, to clients that watch threads, when what they show changed. */
@@ -48,6 +49,12 @@ export const events = {
    * wait starts, then each time they change.
    */
   "move.waiting": z.object({ cwd: z.string(), threads: z.array(ThreadId) }),
+  /**
+   * A container's process asks for a window pipe of a chat, to the window that acts for the
+   * chat alone (`Showing`): its app dials back and serves it (`pipe.serve`), or refuses it
+   * (`pipe.refuse`). One chat's are asked one at a time.
+   */
+  "pipe.wanted": Wanted,
 } satisfies Record<string, z.ZodType>;
 
 export type EventName = keyof typeof events;

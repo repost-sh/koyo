@@ -8,17 +8,22 @@
 
 mod support;
 
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
 use koyo_agent::client::{self, Client, ClientError, Heard, Mark};
 use koyo_agent::protocol::events::Event;
 use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::{ClientKind, Empty, ThreadParams, ThreadsRead, ThreadsWatch};
+use koyo_agent::protocol::methods::{
+    ClientKind, Empty, PipeServe, ThreadParams, ThreadsRead, ThreadsWatch,
+};
+use koyo_agent::protocol::pipes::PipeId;
 use koyo_agent::protocol::wire::{ErrorCode, HOST_VERSION, PROTOCOL};
 use koyo_frame::{Behind, Side};
-use serde_json::json;
-use support::{HOST_RELEASE, RELEASE, hello, scratch, stand_in};
+use serde_json::{Value, json};
+use support::{HOST_RELEASE, RELEASE, hello, scratch, stand_in, stand_in_for};
 
 #[test]
 fn replies_go_to_their_requests_and_events_to_the_channel_until_the_host_hangs_up() {
@@ -234,4 +239,94 @@ fn the_host_starts_for_its_koyo_with_only_the_environment_it_needs_in_its_folder
         .iter()
         .any(|kept| name == kept)
     }));
+}
+
+#[test]
+fn a_served_pipe_hands_the_stream_back_with_what_was_read_past_the_answer() {
+    let dir = scratch();
+    let pipe = b"\x0a\xff{\"frame\":1}\n";
+    let listener = koyo_daemon::bind(&dir.socket()).unwrap();
+    let host = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut writer = stream;
+        let asked = |reader: &mut BufReader<UnixStream>| {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            serde_json::from_str::<Value>(&line).unwrap()
+        };
+        let hello = asked(&mut reader);
+        let met = json!({
+            "protocol": PROTOCOL, "release": HOST_RELEASE, "version": HOST_VERSION, "pid": 1,
+            "busy": false,
+        });
+        writeln!(writer, "{}", json!({ "id": hello["id"], "result": met })).unwrap();
+        let serve = asked(&mut reader);
+        assert_eq!(serve["method"], "pipe.serve");
+        assert_eq!(serve["params"], json!({ "pipe": "p-1" }));
+        let mut answer = format!("{}\n", json!({ "id": serve["id"], "result": {} })).into_bytes();
+        answer.extend_from_slice(pipe);
+        writer.write_all(&answer).unwrap();
+        let mut back = Vec::new();
+        reader.read_to_end(&mut back).unwrap();
+        assert_eq!(back, b"back\xfe");
+    });
+    let stream = koyo_daemon::connect(&dir.socket()).unwrap();
+    let wanted = PipeId {
+        pipe: "p-1".to_owned(),
+    };
+    let piped = client::piped::<PipeServe, _>(stream, &hello(ClientKind::App), &wanted).unwrap();
+    let mut read = piped.read;
+    let mut stream = piped.stream;
+    while read.len() < pipe.len() {
+        let mut more = [0; 64];
+        let got = stream.read(&mut more).unwrap();
+        assert_ne!(got, 0, "the pipe ended early");
+        read.extend_from_slice(&more[..got]);
+    }
+    assert_eq!(read, pipe);
+    stream.write_all(b"back\xfe").unwrap();
+    drop(stream);
+    host.join().unwrap();
+}
+
+#[test]
+fn a_pipe_refused_or_of_another_protocol_is_no_pipe() {
+    let dir = scratch();
+    let host = stand_in_for(
+        &dir,
+        vec![
+            Box::new(|mut host| {
+                host.greet("app", HOST_VERSION);
+                let serve = host.request();
+                let error = json!({ "code": "not_found", "message": "No pipe p-2 waits to be served." });
+                host.send(&json!({ "id": serve["id"], "error": error }));
+            }),
+            Box::new(|mut host| host.greet_speaking("app", PROTOCOL + 1, HOST_VERSION, false)),
+        ],
+    );
+    let wanted = PipeId {
+        pipe: "p-2".to_owned(),
+    };
+    let refused = client::piped::<PipeServe, _>(
+        koyo_daemon::connect(&dir.socket()).unwrap(),
+        &hello(ClientKind::App),
+        &wanted,
+    );
+    assert!(
+        matches!(&refused, Err(ClientError::Host(error)) if error.code == ErrorCode::NotFound),
+        "{:?}",
+        refused.err()
+    );
+    let other = client::piped::<PipeServe, _>(
+        koyo_daemon::connect(&dir.socket()).unwrap(),
+        &hello(ClientKind::App),
+        &wanted,
+    );
+    assert!(
+        matches!(&other, Err(ClientError::Mismatch(Behind { side: Side::Client, .. }))),
+        "{:?}",
+        other.err()
+    );
+    host.join().unwrap();
 }

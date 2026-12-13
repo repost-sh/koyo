@@ -1,0 +1,15 @@
+{
+  "request": {
+    "id": 10,
+    "method": "pipe.window",
+    "params": {
+      "chat": "0193a2f0-6c1e-7b3a-9f21-4d5e6f708192",
+      "catalog": "fa7e448f7f6ae9b3c60e4fbb32ac459ae67220b1be28bc05297536b9ad2fdc95",
+      "release": "0.2.0"
+    }
+  },
+  "response": {
+    "id": 10,
+    "result": {}
+  }
+}

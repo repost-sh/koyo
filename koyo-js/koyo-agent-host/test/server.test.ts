@@ -18,8 +18,8 @@ import { permissions, removeScratch, scratch } from "./support/scratch";
 const THREAD = "0193a2f0-6c1e-7b3a-9f21-4d5e6f708192";
 
 const greeted = handlers({
-  "hello": ({ protocol, release }, client) => {
-    client.greet(protocol, release);
+  "hello": ({ client: { kind }, protocol, release }, client) => {
+    client.greet(kind, protocol, release);
     return {
       protocol: PROTOCOL,
       release: RELEASE,

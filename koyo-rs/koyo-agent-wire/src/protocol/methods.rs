@@ -14,7 +14,7 @@ use super::model::{
     Attachment, Beside, Brief, Effort, Item, Mode, Prompt, Run, Thread, ThreadSummary,
 };
 use super::moves::{Chats, Folder, HandedOver, Held, Holding, OfMove, TakeInParams};
-use super::pipes::PipeParams;
+use super::pipes::{CliOpenParams, PipeId, PipeParams, RefuseParams, WindowParams};
 pub use super::providers::{
     Account, AntigravityAuthMethod, AntigravityProfileConfig, ChatViewStatus, Machine,
     Preferences, ProviderCapabilities, ProviderState, ProviderStatus,
@@ -123,6 +123,20 @@ methods! {
     /// protocol, held by the daemon to the container's worktree. A new one for the chat ends the
     /// one before. Refused on the host's own socket.
     "pipe.terminals" => PipeTerminals(PipeParams) -> Empty;
+    /// Makes the connection, on a container's socket, a pipe to the app of the window that acts
+    /// for one of that container's chats: after the answer, the bytes either way are app
+    /// control's frames. A new one for the chat ends the one before. Refused on the host's own
+    /// socket, and when no window acts for the chat.
+    "pipe.window" => PipeWindow(WindowParams) -> Empty;
+    /// Makes the connection, an app's on the host's own socket, the app's end of the window pipe
+    /// it was asked for (`pipe.wanted`).
+    "pipe.serve" => PipeServe(PipeId) -> Empty;
+    /// Refuses the window pipe the app was asked for: the container's process is told why.
+    "pipe.refuse" => PipeRefuse(RefuseParams) -> Empty;
+    /// A pane of the app's shows a CLI chat.
+    "cli.open" => CliOpen(CliOpenParams) -> Empty;
+    /// No pane of the app's shows a CLI chat any more.
+    "cli.close" => CliClose(ForgetParams) -> Empty;
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -4,7 +4,7 @@
 
 use std::fmt;
 use std::fs::{self, DirBuilder, Permissions};
-use std::io::{self, BufReader};
+use std::io::{self, BufReader, Chain, Cursor, Read as _};
 use std::net::Shutdown;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use koyo_frame::Stream;
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -103,7 +104,7 @@ impl Listener {
     pub fn accept(&self) -> io::Result<Connection> {
         self.socket
             .accept()
-            .map(|(stream, _)| Connection { stream })
+            .map(|(stream, _)| Connection::over(stream, Vec::new()))
     }
 
     /// The socket file.
@@ -150,18 +151,30 @@ pub fn nobody_listening(error: &io::Error) -> bool {
     )
 }
 
-/// One connection, from either side, before it's split into its reading and writing ends.
+/// One connection, from either side, before it's split into its reading and writing ends: a
+/// stream, the control socket's or any other a connection is carried over, and the bytes of it
+/// read already, which come first.
 pub struct Connection {
-    stream: UnixStream,
+    stream: Box<dyn Stream>,
+    read: Vec<u8>,
 }
 
 impl Connection {
+    /// The connection `stream` carries, `read` its bytes read already: a window pipe's, its
+    /// first bytes read with the answer that made it one.
+    pub fn over(stream: impl Stream, read: Vec<u8>) -> Connection {
+        Connection {
+            stream: Box::new(stream),
+            read,
+        }
+    }
+
     /// Connects to the app on `endpoint`.
     ///
     /// # Errors
     /// `NotFound` or `ConnectionRefused` when nothing listens there ([`nobody_listening`]).
     pub fn connect(endpoint: &Endpoint) -> io::Result<Connection> {
-        koyo_daemon::connect(endpoint.path()).map(|stream| Connection { stream })
+        koyo_daemon::connect(endpoint.path()).map(|stream| Connection::over(stream, Vec::new()))
     }
 
     /// A connected pair, for tests that need no socket file.
@@ -170,7 +183,7 @@ impl Connection {
     /// When the system can't make one.
     pub fn pair() -> io::Result<(Connection, Connection)> {
         let (a, b) = UnixStream::pair()?;
-        Ok((Connection { stream: a }, Connection { stream: b }))
+        Ok((Connection::over(a, Vec::new()), Connection::over(b, Vec::new())))
     }
 
     /// Splits the connection into a reader for one thread and a writer any thread may use.
@@ -182,7 +195,7 @@ impl Connection {
         let control = self.stream.try_clone()?;
         Ok((
             FrameReader {
-                reader: BufReader::new(reading),
+                reader: BufReader::new(Cursor::new(self.read).chain(reading)),
             },
             FrameWriter {
                 stream: Arc::new(Mutex::new(self.stream)),
@@ -192,9 +205,12 @@ impl Connection {
     }
 }
 
+/// What a connection's reading end reads: the bytes of it read already, then the stream.
+type Read = Chain<Cursor<Vec<u8>>, Box<dyn Stream>>;
+
 /// A connection's reading end: one frame per line.
 pub struct FrameReader {
-    reader: BufReader<UnixStream>,
+    reader: BufReader<Read>,
 }
 
 impl FrameReader {
@@ -220,7 +236,7 @@ impl FrameReader {
     /// # Errors
     /// When the system refuses the timeout.
     pub fn set_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
-        self.reader.get_ref().set_read_timeout(timeout)
+        self.reader.get_ref().get_ref().1.set_read_timeout(timeout)
     }
 }
 
@@ -228,9 +244,9 @@ impl FrameReader {
 /// frame goes out whole.
 #[derive(Clone)]
 pub struct FrameWriter {
-    stream: Arc<Mutex<UnixStream>>,
+    stream: Arc<Mutex<Box<dyn Stream>>>,
     /// The same socket outside the lock, so a shutdown never waits for a blocked write.
-    control: Arc<UnixStream>,
+    control: Arc<Box<dyn Stream>>,
 }
 
 impl FrameWriter {
@@ -248,11 +264,11 @@ impl FrameWriter {
     /// # Errors
     /// When the system refuses the timeout.
     pub fn set_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
-        self.control.set_write_timeout(timeout)
+        Stream::set_write_timeout(&**self.control, timeout)
     }
 
     /// Ends the connection both ways, waking whoever reads it. Writing after it fails.
     pub fn shutdown(&self) {
-        let _ = self.control.shutdown(Shutdown::Both);
+        let _ = Stream::shutdown(&**self.control, Shutdown::Both);
     }
 }

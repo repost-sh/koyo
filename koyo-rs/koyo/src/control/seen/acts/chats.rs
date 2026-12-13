@@ -3,7 +3,7 @@
 //! again by its id or its seat before each act.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use futures::future::OptionFuture;
 use gpui_kit::{App, Entity, Task};
@@ -13,8 +13,12 @@ use koyo_agent::protocol::methods::{Catalog, Delivery, Rows, Sent, UpdateParams}
 use koyo_agent::protocol::model::{Effort, Mode, Prompt, Thread, ThreadSummary};
 use koyo_app_control::ControlError;
 
+use super::super::bounds::{self, Made};
+use super::super::sight::outside;
 use super::super::targets::{ChatAt, PaneAt, WorktreeAt, went};
 use super::super::{Later, Seen, main_shell};
+use crate::control::caller::Sight;
+use koyo_agent::protocol::pipes::PipeParams;
 use crate::chat::Chats;
 use crate::chat::chosen::Settings;
 use crate::chat::start::{Unstarted, start};
@@ -30,26 +34,35 @@ pub(crate) struct ChatsRead {
 }
 
 impl Seen<'_> {
-    /// The chat `id`, of this machine's chats. A subagent's isn't one: it's its parent's to run.
+    /// The chat `id`, of this machine's chats, or for a seat of its worktree's on its host. A
+    /// subagent's isn't one: it's its parent's to run.
     pub fn chat(&self, id: &str) -> Result<ChatAt, ControlError> {
         let id = ThreadId(id.to_owned());
+        let sight = self.sight();
         self.read(|shell, cx| {
-            let known = shell.chats().read(cx).summary(&id).is_some();
-            known.then(|| ChatAt::of(HostId::This, id.clone())).ok_or_else(|| {
-                ControlError::not_found(format!(
+            let host = sight.held().map_or(HostId::This, |held| held.seat.host);
+            let chats = chats_on(shell, &host)?;
+            let found = (chats.read(cx).summary(&id))
+                .map(|summary| ChatAt::of(host, id.clone(), PathBuf::from(&summary.cwd)))
+                .filter(|chat| chat.in_sight(sight));
+            found.ok_or_else(|| match sight {
+                Sight::Seat(_) => outside(format!("chat `{id}`")),
+                Sight::Whole => ControlError::not_found(format!(
                     "No chat has the id `{id}`. `chat_list` lists them."
-                ))
+                )),
             })
         })
     }
 
     /// The chats of `worktree`, or of every worktree of this machine's, as `chat_list` lists
-    /// them.
+    /// them; a seat's every chat is its worktree's.
     pub fn chats(&mut self, worktree: Option<&WorktreeAt>) -> Result<ChatsRead, ControlError> {
-        let (chats, within) = self.read(|shell, _| match worktree {
-            None => Ok((shell.chats().clone(), None)),
-            Some(worktree) => {
-                let seat = worktree.found(&shell.workspace)?;
+        let sight = self.sight();
+        let (chats, within) = self.read(|shell, _| match (worktree, sight.held()) {
+            (None, None) => Ok((shell.chats().clone(), None)),
+            (None, Some(held)) => Ok((chats_on(shell, &held.seat.host)?, Some(held.seat.path.clone()))),
+            (Some(worktree), _) => {
+                let seat = worktree.found(&shell.workspace, sight)?;
                 Ok((chats_on(shell, &seat.host)?, Some(seat.path)))
             }
         })?;
@@ -76,7 +89,8 @@ impl Seen<'_> {
 
     /// What `chat` is, as this machine last heard.
     pub fn chat_summary(&self, chat: &ChatAt) -> Result<ThreadSummary, ControlError> {
-        self.read(|shell, cx| known(shell, chat, cx).map(|(_, summary)| summary))
+        let sight = self.sight();
+        self.read(|shell, cx| known(shell, (chat, sight), cx).map(|(_, summary)| summary))
     }
 
     /// What `chat`'s checkout's chats can run with, as its host says.
@@ -84,7 +98,8 @@ impl Seen<'_> {
         &mut self,
         chat: &ChatAt,
     ) -> Result<Task<Result<Catalog, ClientError>>, ControlError> {
-        let (chats, summary) = self.read(|shell, cx| known(shell, chat, cx))?;
+        let sight = self.sight();
+        let (chats, summary) = self.read(|shell, cx| known(shell, (chat, sight), cx))?;
         Ok(catalog_of(&chats, &summary, self.cx))
     }
 
@@ -94,8 +109,9 @@ impl Seen<'_> {
         worktree: &WorktreeAt,
         provider: &str,
     ) -> Result<Task<Result<Catalog, ClientError>>, ControlError> {
+        let sight = self.sight();
         let (chats, seat) = self.read(|shell, _| {
-            let seat = worktree.found(&shell.workspace)?;
+            let seat = worktree.found(&shell.workspace, sight)?;
             Ok((chats_on(shell, &seat.host)?, seat))
         })?;
         Ok(chats.update(self.cx, |chats, cx| chats.ask_catalog(provider, &seat.path, cx)))
@@ -107,7 +123,8 @@ impl Seen<'_> {
         chat: &ChatAt,
         turns: u32,
     ) -> Result<Task<Result<Rows, ClientError>>, ControlError> {
-        let (chats, _) = self.read(|shell, cx| known(shell, chat, cx))?;
+        let sight = self.sight();
+        let (chats, _) = self.read(|shell, cx| known(shell, (chat, sight), cx))?;
         Ok(chats.read(self.cx).history(chat.id(), None, turns, self.cx))
     }
 
@@ -116,9 +133,15 @@ impl Seen<'_> {
     /// a chat whose mode Koyo can't tell counts as asking first. `None` for a caller that isn't
     /// a chat's agent.
     pub fn own_mode(&mut self) -> Option<impl Future<Output = Mode> + use<>> {
-        let id = ThreadId(self.caller.chat.clone()?);
+        let (host, id) = match &self.caller.sight {
+            Sight::Whole => (HostId::This, ThreadId(self.caller.chat.clone()?)),
+            Sight::Seat(held) => match &held.chat {
+                PipeParams::Chat(id) => (held.seat.host, id.clone()),
+                PipeParams::CliChat(_) => return None,
+            },
+        };
         let (_, shell) = main_shell(self.cx)?;
-        let chats = shell.read(self.cx).chats().clone();
+        let chats = shell.read(self.cx).chats_on(&host)?.clone();
         let summary = chats.read(self.cx).summary(&id).cloned();
         let chosen = (summary.as_ref())
             .map(Settings::of_summary)
@@ -149,7 +172,11 @@ impl Seen<'_> {
 
     /// Shows `chat`: the tab showing it already, or a new one on its checkout.
     pub fn open_chat(&mut self, chat: &ChatAt) -> Result<PaneAt, ControlError> {
+        let sight = self.sight();
         self.change(|shell, _, cx| {
+            if !chat.in_sight(sight) {
+                return Err(went("The chat"));
+            }
             let pane = shell.open_chat(*chat.host(), chat.id(), cx).ok_or_else(|| {
                 ControlError::not_found(format!(
                     "No chat in a checkout Koyo lists has the id `{}`. `chat_list` lists them.",
@@ -168,8 +195,9 @@ impl Seen<'_> {
         provider: &str,
         select: bool,
     ) -> Result<PaneAt, ControlError> {
+        let sight = self.sight();
         self.change(|shell, window, cx| {
-            let seat = worktree.found(&shell.workspace)?;
+            let seat = worktree.found(&shell.workspace, sight)?;
             let pane = shell
                 .add_chat(&seat, chat.id().clone(), provider, select, cx)
                 .ok_or_else(|| {
@@ -189,7 +217,7 @@ impl Seen<'_> {
         prompt: Prompt,
         delivery: Delivery,
     ) -> Result<impl Future<Output = Result<Sent, ClientError>> + use<>, ControlError> {
-        let chats = self.read(|shell, _| chats_on(shell, chat.host()))?;
+        let chats = self.read(|shell, _| acted_on(shell, (chat, self.sight())))?;
         Ok(chats.read(self.cx).send(chat.id(), prompt, delivery))
     }
 
@@ -199,13 +227,14 @@ impl Seen<'_> {
         chat: &ChatAt,
         params: UpdateParams,
     ) -> Result<impl Future<Output = Result<Thread, ClientError>> + use<>, ControlError> {
-        let chats = self.read(|shell, _| chats_on(shell, chat.host()))?;
+        let chats = self.read(|shell, _| acted_on(shell, (chat, self.sight())))?;
         Ok(chats.read(self.cx).change(params))
     }
 
     /// Asks what `chat` is running to stop.
     pub fn stop_chat(&mut self, chat: &ChatAt) -> Result<(), ControlError> {
-        let (chats, _) = self.read(|shell, cx| known(shell, chat, cx))?;
+        let sight = self.sight();
+        let (chats, _) = self.read(|shell, cx| known(shell, (chat, sight), cx))?;
         chats.update(self.cx, |chats, cx| chats.stop(chat.id(), cx));
         Ok(())
     }
@@ -213,21 +242,34 @@ impl Seen<'_> {
 
 impl Later {
     /// Starts a chat on `provider` in `worktree`, on its host, running with what `choose` makes
-    /// of the host's catalog there: the chat made, that catalog, and the chat as a target.
+    /// of the host's catalog there: the chat made, that catalog, and the chat as a target. A
+    /// seat starts so many, each counted from its making.
     pub async fn start_chat<E>(
         &mut self,
         (worktree, provider): (&WorktreeAt, &str),
         choose: impl FnOnce(&Catalog) -> Result<Settings, E>,
     ) -> Result<Result<(ChatAt, Thread, Catalog), Unstarted<E>>, ControlError> {
-        let (chats, seat) = self.update(|seen| {
-            seen.read(|shell, _| {
-                let seat = worktree.found(&shell.workspace)?;
+        let held = self.caller.sight.held().map(|held| held.seat.clone());
+        let (chats, seat, reserved) = self.update(|seen| {
+            let sight = seen.sight();
+            let (chats, seat) = seen.read(|shell, _| {
+                let seat = worktree.found(&shell.workspace, sight)?;
                 Ok((chats_on(shell, &seat.host)?, seat))
-            })
+            })?;
+            let reserved = (held.as_ref())
+                .map(|held| bounds::reserve(held, Made::Chat, seen.cx))
+                .transpose()?;
+            Ok::<_, ControlError>((chats, seat, reserved))
         })?;
         let started = start(&chats, (provider, &seat.path), choose, None, &mut self.cx).await;
+        if let Some(reserved) = reserved {
+            self.update(|seen| match &started {
+                Ok((thread, _)) => reserved.made(thread.id.0.clone(), seen.cx),
+                Err(_) => reserved.failed(seen.cx),
+            });
+        }
         Ok(started.map(|(thread, catalog)| {
-            (ChatAt::of(seat.host, thread.id.clone()), thread, catalog)
+            (ChatAt::of(seat.host, thread.id.clone(), seat.path.clone()), thread, catalog)
         }))
     }
 }
@@ -238,14 +280,23 @@ fn chats_on(shell: &Shell, host: &HostId) -> Result<Entity<Chats>, ControlError>
         .ok_or_else(|| ControlError::not_found("Koyo doesn't reach that worktree's host's chats."))
 }
 
-/// `chat`'s host's chats, and what they know of it, while it's one of them.
+/// `chat`'s host's chats, to act on it, while it's in `sight`: whether the host has it is the
+/// host's to say, as a chat just made may not be listed yet.
+fn acted_on(shell: &Shell, (chat, sight): (&ChatAt, &Sight)) -> Result<Entity<Chats>, ControlError> {
+    if !chat.in_sight(sight) {
+        return Err(went("The chat"));
+    }
+    chats_on(shell, chat.host())
+}
+
+/// `chat`'s host's chats, and what they know of it, while it's one of them in `sight`.
 fn known(
     shell: &Shell,
-    chat: &ChatAt,
+    (chat, sight): (&ChatAt, &Sight),
     cx: &App,
 ) -> Result<(Entity<Chats>, ThreadSummary), ControlError> {
     let chats = chats_on(shell, chat.host())?;
-    let summary = chats.read(cx).summary(chat.id()).cloned();
+    let summary = (chats.read(cx).summary(chat.id()).cloned()).filter(|_| chat.in_sight(sight));
     let summary = summary.ok_or_else(|| went("The chat"))?;
     Ok((chats, summary))
 }

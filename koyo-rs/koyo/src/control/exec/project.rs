@@ -11,7 +11,7 @@ use koyo_app_control::ControlError;
 use koyo_app_control::ops::project::{ProjectAddInput, ProjectOutput, ProjectRemoveOutput};
 use serde_json::Value;
 
-use super::super::{Caller, policy};
+use super::super::{Caller, Sight, policy};
 use super::{Exec, output};
 use crate::control::seen::{info, main_shell, resolve, try_update_shell, update_shell, window_closed};
 use crate::place::Key;
@@ -69,7 +69,7 @@ fn project_output(key: &Key, cx: &mut App) -> Result<Value, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
     let project = (shell.workspace.project_index(key))
-        .and_then(|at| info::project(shell, at))
+        .and_then(|at| info::project(shell, at, &Sight::Whole))
         .ok_or_else(|| ControlError::not_found("The project isn't in the sidebar."))?;
     output(&ProjectOutput { project })
 }

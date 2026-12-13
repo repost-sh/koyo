@@ -15,6 +15,7 @@ use koyo_term_control::{ClientError, Handle, RequestBody, ResponseBody, Terminal
 use super::activity::{ActivityKind, Decision};
 use super::confirm::answered;
 use super::seen::main_shell;
+use super::caller::Held;
 use super::{Answer, Caller, CallerKey, Control, Welcome, gate, policy};
 use crate::settings;
 
@@ -29,13 +30,17 @@ pub(crate) struct Approval {
     waiting: Vec<(Caller, Answer<Welcome>)>,
 }
 
-/// Answers a hello: a welcome with the grant, or why not.
-pub(crate) fn hello(hello: &Hello, reply: Answer<Welcome>, cx: &mut App) {
+/// Answers a hello, on the window pipe of `held` when it's one: a welcome with the grant, or
+/// why not.
+pub(crate) fn hello(hello: &Hello, held: Option<Held>, reply: Answer<Welcome>, cx: &mut App) {
     if hello.protocol != PROTOCOL_VERSION {
         return reply(Err(ControlError::invalid_input(format!(
             "This client speaks control protocol {}, Koyo {PROTOCOL_VERSION}; use the koyo executable of the running app.",
             hello.protocol
         ))));
+    }
+    if let Some(held) = held {
+        return reply(welcomed(Caller::held(hello, held), cx));
     }
     let caller = Caller::from_hello(hello);
     match (caller.chat.clone(), caller.terminal.clone()) {
@@ -151,7 +156,7 @@ fn external_hello(caller: Caller, reply: Answer<Welcome>, cx: &mut App) {
     let name = caller.client.name.clone();
     if name.trim().is_empty() || Caller::agent_name(&name) {
         return reply(Err(ControlError::invalid_input(
-            "A client's name can't be empty or start with `terminal:` or `chat:`.",
+            "A client's name can't be empty or start with `terminal:`, `chat:` or `held:`.",
         )));
     }
     let policy = &settings::get(cx).external_control;

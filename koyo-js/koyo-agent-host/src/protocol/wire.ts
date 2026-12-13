@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import manifest from "../../../../koyo-rs/Cargo.toml";
+import type { ErrorCode, WireError } from "./errors";
 import type { EventName, EventParams } from "./events";
 import hostVersion from "./host-version.json";
 import { type Method, methods, type Params, type Result } from "./methods";
@@ -19,7 +20,7 @@ export const HOST_VERSION: number = hostVersion;
  * client and a host work together when theirs match. A client of another number may only shut
  * the host down. `koyo-rs/koyo-agent/src/protocol/wire.rs` has the same number.
  */
-export const PROTOCOL = 5;
+export const PROTOCOL = 6;
 
 /** What the host reads of the Rust workspace's manifest. */
 const Manifest = z.object({
@@ -35,36 +36,29 @@ export const RELEASE: string = Manifest.parse(manifest).workspace.package.versio
 /** The longest line either side accepts. */
 export const MAX_LINE_BYTES = 8 * 1024 * 1024;
 
-export const ErrorCode = z.enum([
-  "bad_request",
-  "unknown_method",
-  /** A method before `hello`, or one a client of another protocol may not call. */
-  "not_allowed",
-  "thread_not_found",
-  "run_not_found",
-  "request_not_found",
-  "conflict",
-  "provider_unavailable",
-  "internal",
-]);
-export type ErrorCode = z.infer<typeof ErrorCode>;
+/** How a refusal is told. */
+export interface Refusal {
+  /** Asking again may go otherwise: the client is told so (`retryable`). */
+  readonly retryable?: boolean;
+  /**
+   * The connection ends once it's told, as one that asked for a pipe whose bytes past the
+   * request were the pipe's.
+   */
+  readonly last?: boolean;
+}
 
-export const WireError = z.object({ code: ErrorCode, message: z.string() });
-export type WireError = z.infer<typeof WireError>;
-
-/**
- * A request the host refuses, with the code its client is told; `last` when the connection ends
- * once it's told, as one that asked for a pipe whose bytes past the request were the pipe's.
- */
+/** A request the host refuses, with the code its client is told, as `Refusal` says. */
 export class HostError extends Error {
   override readonly name = "HostError";
   readonly code: ErrorCode;
+  readonly retryable: boolean;
   readonly last: boolean;
 
-  constructor(code: ErrorCode, message: string, last = false) {
+  constructor(code: ErrorCode, message: string, refusal: Refusal = {}) {
     super(message);
     this.code = code;
-    this.last = last;
+    this.retryable = refusal.retryable ?? false;
+    this.last = refusal.last ?? false;
   }
 }
 
@@ -148,7 +142,9 @@ export function resultLine(id: number, result: unknown): string {
   return `${JSON.stringify({ id, result })}\n`;
 }
 
-export function errorLine(id: number | null, error: WireError): string {
+/** The refusal of request `id`, `retryable` written only when it's so. */
+export function errorLine(id: number | null, { code, message, retryable }: WireError): string {
+  const error = retryable === true ? { code, message, retryable } : { code, message };
   return `${JSON.stringify({ id, error })}\n`;
 }
 

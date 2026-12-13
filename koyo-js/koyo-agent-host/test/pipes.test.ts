@@ -2,11 +2,10 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, expect, test } from "bun:test";
-import { z } from "zod";
 
-import { PROTOCOL, RELEASE } from "../src/protocol/wire";
 import { NOTHING } from "../src/providers/shared/given";
-import { Listener, Peer } from "./support/peer";
+import { chatIn, greeted, joined } from "./support/door";
+import { Listener, type Peer } from "./support/peer";
 import { asked, Running, socketOf } from "./support/running";
 import { removeScratch } from "./support/scratch";
 import { checkout, type Server, server } from "./support/server";
@@ -42,45 +41,18 @@ async function serving(): Promise<{ on: Server; host: Running; terminals: Listen
   return { on, host, terminals };
 }
 
-const Created = z.object({ result: z.object({ id: z.string() }) });
-
-/** A chat of the chat view, made in container `name`'s worktree. */
-async function chatIn(on: Server, host: Running, name: string): Promise<string> {
-  const params = {
-    cwd: checkout(on, name),
-    provider: "fake",
-    model: null,
-    effort: null,
-    fast: false,
-    permission: null,
-    plan: false,
-    brief: null,
-  };
-  return Created.parse(await asked(host.app, 1, "threads.create", params)).result.id;
-}
-
 /** A client of container `name`'s socket, said hello. */
 async function inside(on: Server, name: string): Promise<Peer> {
-  const peer = await Peer.connect(socketOf(on, name));
+  const peer = await greeted(socketOf(on, name), "test");
   done.push(() => {
     peer.close();
   });
-  peer.request(0, "hello", { client: { kind: "test" }, protocol: PROTOCOL, release: RELEASE });
-  expect(await peer.line()).toMatchObject({ id: 0, result: { protocol: PROTOCOL } });
   return peer;
 }
 
 /** The line the terminal daemon is told, naming container `name`'s worktree. */
 function lineFor(on: Server, name: string): Uint8Array {
   return encoder.encode(`${JSON.stringify({ worktree: join(on.work, name) })}\n`);
-}
-
-/** `first` then `then`, as one piece. */
-function joined(first: Uint8Array, then: Uint8Array): Uint8Array {
-  const both = new Uint8Array(first.length + then.length);
-  both.set(first);
-  both.set(then, first.length);
-  return both;
 }
 
 test("a chat of the container is piped to the terminal daemon, behind the line naming the "

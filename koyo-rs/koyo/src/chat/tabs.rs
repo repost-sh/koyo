@@ -21,6 +21,7 @@ use koyo_agent::protocol::model::ThreadSummary;
 
 use super::view::details::{OpenIn, ToggleDetails, Workplace};
 use super::view::ChatView;
+use super::pipes::ClisShown;
 use super::{Chats, ChatsEvent};
 use crate::hosts::Hosts;
 use crate::model::{Pane, Workspace, titles_at_work};
@@ -82,6 +83,8 @@ pub struct ChatTabs {
     letting_go: HashMap<String, HostId>,
     /// What a pane's chat is told as soon as its view is made: the launcher's message.
     say_next: Option<(u64, String)>,
+    /// The CLI chats panes show, which their hosts are told of.
+    pub(super) clis: ClisShown,
     _clicked: Option<Task<()>>,
 }
 
@@ -116,6 +119,7 @@ fn followed(host: HostId, chats: Entity<Chats>, cx: &mut Context<Shell>) -> OfHo
         ChatsEvent::Summaries => this.follow_chats(cx),
         ChatsEvent::Providers | ChatsEvent::Unreached => cx.notify(),
         ChatsEvent::Removed(id) => this.close_chat_tabs(host, id, cx),
+        ChatsEvent::PipeWanted(wanted) => this.pipe_wanted(host, wanted, cx),
         ChatsEvent::News { id, title, said } => {
             notifications::post(&notifications::chat(&named(host), &id.0), title, said);
         }
@@ -133,6 +137,7 @@ impl ChatTabs {
             in_clis: HashMap::new(),
             letting_go: HashMap::new(),
             say_next: None,
+            clis: ClisShown::default(),
             _clicked,
         };
         tabs.follow_hosts(cx);
@@ -202,6 +207,7 @@ impl ChatTabs {
         let held = self.views.len();
         self.views.retain(|pane, made| panes.get(pane) == Some(&made.seat));
         let let_go = held - self.views.len();
+        self.tell_clis(workspace, cx);
         let shown = Self::shown_by(workspace, &[]);
         if shown == self.shown {
             return let_go;

@@ -3,13 +3,16 @@
 //! found again by its id.
 
 use gpui_kit::{App, Window};
-use koyo_app_control::ops::shared::PaneSpec;
+use koyo_app_control::ops::shared::{PaneKind, PaneSpec};
 use koyo_app_control::{ControlError, Reach};
 
+use super::super::bounds::{self, Made};
 use super::super::open;
 use super::super::resolve::TabAt;
+use super::super::sight::sees_unit;
 use super::super::targets::{ClosedAt, PaneAt, WorktreeAt};
-use super::super::{Seen, try_update_shell};
+use super::super::{Mac, Seen, try_update_shell};
+use crate::control::caller::Sight;
 use crate::model::{self, Pane, Tab};
 use crate::shell::{Shell, ToAsk};
 
@@ -25,7 +28,8 @@ impl Seen<'_> {
     /// Opens the pane `spec` describes on `worktree`, as the New Tab menu would, in a tab of its
     /// own: after the shown tab when `beside`, else after the last; shown when `shown`, else out
     /// of sight with the window kept where it was. A kind beyond the window's own panes opens
-    /// through this Mac; a terminal `spec` names is found as `terminal` finds it.
+    /// through this Mac; a terminal `spec` names is found as `terminal` finds it. A new terminal
+    /// a seat opens counts against its bound.
     pub fn open_on(
         &mut self,
         worktree: &WorktreeAt,
@@ -36,23 +40,36 @@ impl Seen<'_> {
         let terminal = (spec.terminal.as_deref())
             .map(|handle| self.terminal(handle))
             .transpose()?;
-        let caller = self.caller;
+        let (caller, sight) = (self.caller, self.sight());
+        let counted = (sight.held())
+            .filter(|_| spec.kind == PaneKind::Terminal && terminal.is_none())
+            .map(|held| held.seat.clone());
+        let reserved = (counted.as_ref())
+            .map(|seat| bounds::reserve(seat, Made::Terminal, self.cx))
+            .transpose()?;
         let cx = match spec.kind.reach() {
-            Reach::Window => &mut *self.cx,
-            Reach::Browser | Reach::Person | Reach::Disk | Reach::Mac => self.mac().app(),
+            Reach::Window => Ok(&mut *self.cx),
+            Reach::Browser | Reach::Person | Reach::Disk | Reach::Mac => self.mac().map(Mac::app),
         };
-        let opened = try_update_shell(cx, |shell, window, cx| {
-            let at = worktree.find(&shell.workspace)?;
-            open::open_on(shell, (caller, at), (spec, terminal.as_ref()), place, window, cx)
-        })?;
-        Ok(PaneAt::of(opened))
+        let opened = cx.and_then(|cx| {
+            try_update_shell(cx, |shell, window, cx| {
+                let at = worktree.find(&shell.workspace, sight)?;
+                open::open_on(shell, (caller, at), (spec, terminal.as_ref()), place, window, cx)
+            })
+        });
+        match (reserved, &opened) {
+            (Some(reserved), Ok(pane)) => reserved.made(pane.to_string(), self.cx),
+            (Some(reserved), Err(_)) => reserved.failed(self.cx),
+            (None, _) => {}
+        }
+        opened.map(PaneAt::of)
     }
 
     /// Browser pane `pane`, which this call just opened, is an agent's page from its making,
     /// and opens in the browser engine, the caller's page from then on.
     pub fn agents_page_made(&mut self, pane: PaneAt) -> Result<(), ControlError> {
         let caller = self.caller;
-        try_update_shell(self.mac().app(), |shell, window, cx| {
+        try_update_shell(self.mac()?.app(), |shell, window, cx| {
             open::agents_page_made(shell, pane.id(), cx);
             open::open_agents_page(shell, Some(caller), pane.id(), window, cx);
             Ok(())
@@ -61,8 +78,9 @@ impl Seen<'_> {
 
     /// Shows the tab holding `pane`.
     pub fn select_tab(&mut self, pane: PaneAt) -> Result<(), ControlError> {
+        let sight = self.sight();
         self.change(|shell, window, cx| {
-            let (project, branch, tab) = pane.find(&shell.workspace)?;
+            let (project, branch, tab) = pane.find(&shell.workspace, sight)?;
             shell.workspace.select_tab(project, branch, tab);
             shell.follow_selection(window, cx);
             cx.notify();
@@ -72,8 +90,9 @@ impl Seen<'_> {
 
     /// Moves the tab holding `pane` to place `to` in its strip, the last when past it.
     pub fn move_tab(&mut self, pane: PaneAt, to: usize) -> Result<(), ControlError> {
+        let sight = self.sight();
         self.change(|shell, _, cx| {
-            let (project, branch, from) = pane.find(&shell.workspace)?;
+            let (project, branch, from) = pane.find(&shell.workspace, sight)?;
             let Some(unit) = shell.workspace.unit_mut(project, branch) else {
                 return Err(ControlError::not_found("The pane's worktree went away."));
             };
@@ -87,8 +106,9 @@ impl Seen<'_> {
     /// What closing the tab holding `pane`, or with `whole_tab` false the pane alone, takes
     /// with it.
     pub fn closing(&mut self, pane: PaneAt, whole_tab: bool) -> Result<Closing, ControlError> {
+        let sight = self.sight();
         self.change(|shell, window, cx| {
-            let (at, ask) = to_ask(shell, pane, whole_tab, window, cx)?;
+            let (at, ask) = to_ask(shell, (pane, sight), whole_tab, window, cx)?;
             let title = (shell.workspace.tab(at))
                 .and_then(|tab| {
                     (tab.panes().into_iter()).find(|shown| whole_tab || shown.id == pane.id())
@@ -113,8 +133,9 @@ impl Seen<'_> {
         whole_tab: bool,
         discards: bool,
     ) -> Result<Vec<String>, ControlError> {
+        let sight = self.sight();
         self.change(|shell, window, cx| {
-            let (at, ask) = to_ask(shell, pane, whole_tab, window, cx)?;
+            let (at, ask) = to_ask(shell, (pane, sight), whole_tab, window, cx)?;
             let files = ask.unsaved_paths(cx);
             if !discards {
                 if !files.is_empty() {
@@ -135,7 +156,14 @@ impl Seen<'_> {
 
     /// Opens `closed` again, on its checkout at its place, and shows it: its first pane.
     pub fn reopen(&mut self, closed: &ClosedAt) -> Result<PaneAt, ControlError> {
+        let sight = self.sight();
         self.change(|shell, window, cx| {
+            let (worktree, _) = closed.known_by();
+            let unit = (shell.workspace.unit_of(worktree))
+                .map(|(project, branch)| &shell.workspace.projects[project].branches[branch]);
+            if !unit.is_some_and(|unit| sees_unit(sight, unit)) {
+                return Err(ControlError::not_found("No closed tab is left to reopen."));
+            }
             let at = shell
                 .reopen_closed_checkout_tab(closed.known_by(), window, cx)
                 .ok_or_else(|| ControlError::not_found("No closed tab is left to reopen."))?;
@@ -155,9 +183,10 @@ impl Seen<'_> {
         edge: model::Edge,
         (shown, made): (bool, bool),
     ) -> Result<(), ControlError> {
-        let opener = made.then_some(self.caller);
+        let (opener, sight) = (made.then_some(self.caller), self.sight());
         self.change(|shell, window, cx| {
-            let (project, branch, _) = target.find(&shell.workspace)?;
+            let (project, branch, _) = target.find(&shell.workspace, sight)?;
+            pane.find(&shell.workspace, sight)?;
             let unit = (shell.workspace.unit_mut(project, branch))
                 .ok_or_else(|| ControlError::not_found("The pane's worktree went away."))?;
             if unit.tab_with(pane.id()).is_none() {
@@ -182,8 +211,9 @@ impl Seen<'_> {
 
     /// Shows the tab holding `pane`, and gives the pane the keyboard.
     pub fn focus(&mut self, pane: PaneAt) -> Result<(), ControlError> {
+        let sight = self.sight();
         self.change(|shell, window, cx| {
-            pane.find(&shell.workspace)?;
+            pane.find(&shell.workspace, sight)?;
             shell.focus_pane(pane.id(), crate::keyboard::Intent::PaneFocus, window, cx);
             Ok(())
         })
@@ -191,8 +221,9 @@ impl Seen<'_> {
 
     /// Gives `pane` `ratio` of the split directly holding it.
     pub fn resize(&mut self, pane: PaneAt, ratio: f32) -> Result<(), ControlError> {
+        let sight = self.sight();
         self.change(|shell, _, cx| {
-            let at = pane.find(&shell.workspace)?;
+            let at = pane.find(&shell.workspace, sight)?;
             let tab = (shell.workspace.tab_mut(at))
                 .ok_or_else(|| ControlError::not_found("The pane's tab went away."))?;
             if !give(tab, pane.id(), ratio) {
@@ -209,8 +240,9 @@ impl Seen<'_> {
     /// Takes `pane` out of its split into a tab of its own right after its tab; a tab's only
     /// pane stays where it is.
     pub fn detach(&mut self, pane: PaneAt) -> Result<(), ControlError> {
+        let sight = self.sight();
         self.change(|shell, _, cx| {
-            let (project, branch, at) = pane.find(&shell.workspace)?;
+            let (project, branch, at) = pane.find(&shell.workspace, sight)?;
             let unit = (shell.workspace.unit_mut(project, branch))
                 .ok_or_else(|| ControlError::not_found("The pane's worktree went away."))?;
             if matches!(unit.tabs()[at], Tab::Split(_)) {
@@ -226,12 +258,12 @@ impl Seen<'_> {
 /// when `whole_tab`, else the pane's own.
 fn to_ask(
     shell: &Shell,
-    pane: PaneAt,
+    (pane, sight): (PaneAt, &Sight),
     whole_tab: bool,
     window: &Window,
     cx: &App,
 ) -> Result<(TabAt, ToAsk), ControlError> {
-    let at = pane.find(&shell.workspace)?;
+    let at = pane.find(&shell.workspace, sight)?;
     let tab = (shell.workspace.tab(at))
         .ok_or_else(|| ControlError::not_found("The pane's tab went away."))?;
     let closing: Vec<&Pane> = (tab.panes().into_iter())

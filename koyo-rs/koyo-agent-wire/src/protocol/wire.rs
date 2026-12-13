@@ -23,7 +23,7 @@ pub const HOST_VERSION: u32 = include!(concat!(
 /// The protocol's number (`docs/remote.md` 5.5): it changes when what's on the wire changes, and
 /// a client and a host work together when theirs match. The host's `PROTOCOL`
 /// (`koyo-js/koyo-agent-host/src/protocol/wire.ts`) is the same number.
-pub const PROTOCOL: u32 = 5;
+pub const PROTOCOL: u32 = 6;
 
 /// The longest line either side accepts.
 pub const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
@@ -46,6 +46,13 @@ pub enum ErrorCode {
     Conflict,
     ProviderUnavailable,
     Internal,
+    /// What a request names isn't there, as a window pipe the app was asked for and the app's
+    /// own refusal of one.
+    NotFound,
+    /// No app can be reached to serve a window pipe.
+    AppNotRunning,
+    /// The app and the container's process serve different window tools.
+    DaemonVersionMismatch,
     /// A code this build doesn't know, from a newer host.
     #[serde(untagged)]
     Unknown(String),
@@ -56,6 +63,9 @@ pub enum ErrorCode {
 pub struct WireError {
     pub code: ErrorCode,
     pub message: String,
+    /// Whether asking again may go otherwise; left out when it may not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub retryable: bool,
 }
 
 /// A line from the host.

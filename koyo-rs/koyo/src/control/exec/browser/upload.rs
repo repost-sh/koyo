@@ -26,6 +26,7 @@ use super::page::now;
 use super::refusals;
 use crate::blocking::Blocking;
 use crate::control::seen::{Blocks, Mac, main_shell, window_closed};
+use crate::place::HostId;
 
 mod given;
 
@@ -107,7 +108,7 @@ impl Claimed {
             let chats = shell.chats().read(cx);
             (chats.summary(&ThreadId(id.clone()))).map(|chat| PathBuf::from(&chat.cwd))
         } else if let Some(handle) = &caller.terminal {
-            let named = shell.terminal_named(&Handle(handle.clone()));
+            let named = shell.terminal_named(HostId::This, &Handle(handle.clone()));
             named.and_then(|(_, worktree)| worktree.map(Path::to_path_buf))
         } else {
             return Err(unnamed());

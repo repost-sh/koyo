@@ -1,6 +1,7 @@
 import type { CliChats } from "./cli/chats";
 import type { Containers } from "./containers";
 import type { Moves } from "./move/moves";
+import type { Windows } from "./pipes/window";
 import type { ChatViewStatus } from "./protocol/methods";
 import { eventLine, type Handlers, HOST_VERSION, PROTOCOL, RELEASE } from "./protocol/wire";
 import type { ChatView, Provider, ProviderReport } from "./providers/provider";
@@ -14,6 +15,8 @@ export interface Host {
   readonly cli: CliChats;
   /** The socket of each container, its processes' door to the host. */
   readonly containers: Containers;
+  /** The window pipes of the chats, and which app window shows and acts for each chat. */
+  readonly windows: Windows;
   readonly providers: readonly Provider[];
   /** The folder the messages' attachments are in. */
   readonly attachments: string;
@@ -47,15 +50,17 @@ export function reportHere(report: ProviderReport, onHost: boolean): ProviderRep
 }
 
 export function handlers(host: Host): Handlers<Client> {
-  const { threads, cli, containers, uploads, moves } = host;
+  const { threads, cli, containers, windows, uploads, moves } = host;
+  const { showing } = windows;
   const greeted = new Set<Client>();
   const answers: Handlers<Client> = {
-    "hello": ({ protocol, release }, client) => {
-      client.greet(protocol, release);
+    "hello": ({ client: { kind }, protocol, release }, client) => {
+      client.greet(kind, protocol, release);
       greeted.add(client);
       client.onClose(() => {
         greeted.delete(client);
         threads.forget(client);
+        showing.forget(client);
         uploads.drop(client);
         moves.drop(client);
       });
@@ -97,16 +102,26 @@ export function handlers(host: Host): Handlers<Client> {
       return summaries;
     },
     "threads.create": (params) => threads.create(params),
-    "threads.open": ({ threadId, sinceSeq }, client) =>
-      threads.actor(threadId).open(client, sinceSeq),
+    "threads.open": ({ threadId, sinceSeq }, client) => {
+      const snapshot = threads.actor(threadId).open(client, sinceSeq);
+      showing.open({ chat: threadId }, client);
+      return snapshot;
+    },
     "threads.history": ({ threadId, before, runs }) =>
       threads.actor(threadId).history(before, runs),
     "threads.close": ({ threadId }, client) => {
       threads.actor(threadId).close(client);
+      showing.close({ chat: threadId }, client);
       return {};
     },
-    "threads.update": ({ threadId, ...change }) => threads.actor(threadId).update(change),
-    "threads.tab": ({ threadId, open }) => {
+    "threads.update": ({ threadId, ...change }, client) => {
+      showing.acted({ chat: threadId }, client);
+      return threads.actor(threadId).update(change);
+    },
+    "threads.tab": ({ threadId, open }, client) => {
+      if (open) {
+        showing.acted({ chat: threadId }, client);
+      }
       threads.actor(threadId).tab(open);
       return {};
     },
@@ -118,40 +133,52 @@ export function handlers(host: Host): Handlers<Client> {
       threads.delete(threadId);
       return {};
     },
-    "threads.filesBack": async ({ threadId, runId }) => ({
-      filesBack: await threads.filesBack(threadId, runId),
-    }),
-    "threads.rewind": async ({ threadId, runId, restoreFiles }) => ({
-      prompt: await threads.rewind(threadId, runId, restoreFiles),
-    }),
-    "turns.send": ({ threadId, prompt, delivery }) => {
+    "threads.filesBack": async ({ threadId, runId }, client) => {
+      showing.acted({ chat: threadId }, client);
+      return { filesBack: await threads.filesBack(threadId, runId) };
+    },
+    "threads.rewind": async ({ threadId, runId, restoreFiles }, client) => {
+      showing.acted({ chat: threadId }, client);
+      return { prompt: await threads.rewind(threadId, runId, restoreFiles) };
+    },
+    "turns.send": ({ threadId, prompt, delivery }, client) => {
+      showing.acted({ chat: threadId }, client);
       const actor = threads.actor(threadId);
       checkMessage(host.attachments, prompt.text, prompt.attachments);
       return actor.send(prompt, delivery);
     },
-    "turns.stop": ({ threadId, force }) => {
+    "turns.stop": ({ threadId, force }, client) => {
+      showing.acted({ chat: threadId }, client);
       threads.actor(threadId).stop(force);
       return {};
     },
-    "turns.compact": ({ threadId }) => ({ runId: threads.actor(threadId).compact() }),
-    "queue.remove": ({ threadId, runId }) => {
+    "turns.compact": ({ threadId }, client) => {
+      showing.acted({ chat: threadId }, client);
+      return { runId: threads.actor(threadId).compact() };
+    },
+    "queue.remove": ({ threadId, runId }, client) => {
+      showing.acted({ chat: threadId }, client);
       threads.actor(threadId).state.removeQueued(runId);
       return {};
     },
-    "queue.edit": ({ threadId, runId, text, attachments }) => {
+    "queue.edit": ({ threadId, runId, text, attachments }, client) => {
+      showing.acted({ chat: threadId }, client);
       const actor = threads.actor(threadId);
       checkMessage(host.attachments, text, attachments);
       actor.state.editQueued(runId, text, attachments);
       return {};
     },
-    "queue.sendNow": ({ threadId, runId }) => ({
-      delivered: threads.actor(threadId).sendNow(runId),
-    }),
-    "queue.resume": ({ threadId }) => {
+    "queue.sendNow": ({ threadId, runId }, client) => {
+      showing.acted({ chat: threadId }, client);
+      return { delivered: threads.actor(threadId).sendNow(runId) };
+    },
+    "queue.resume": ({ threadId }, client) => {
+      showing.acted({ chat: threadId }, client);
       threads.actor(threadId).resume();
       return {};
     },
-    "requests.respond": ({ threadId, requestId, response }) => {
+    "requests.respond": ({ threadId, requestId, response }, client) => {
+      showing.acted({ chat: threadId }, client);
       threads.actor(threadId).respond(requestId, response);
       return {};
     },
@@ -170,7 +197,8 @@ export function handlers(host: Host): Handlers<Client> {
       containers.check(params.chat, client.container);
       return cli.report(params);
     },
-    "cli.ask": (params) => {
+    "cli.ask": (params, client) => {
+      showing.acted({ cliChat: params.chat }, client);
       cli.ask(params);
       return {};
     },
@@ -202,6 +230,26 @@ export function handlers(host: Host): Handlers<Client> {
       return {};
     },
     "pipe.terminals": async (chat, client) => await containers.terminals(chat, client),
+    "pipe.window": async (asked, client) => await containers.window(asked, client),
+    "pipe.serve": ({ pipe }, client) => {
+      windows.serve(pipe, client);
+      return {};
+    },
+    "pipe.refuse": ({ pipe, error }) => {
+      windows.refuse(pipe, error);
+      return {};
+    },
+    "cli.open": ({ chat, resume }, client) => {
+      showing.open({ cliChat: chat }, client);
+      if (!resume) {
+        showing.acted({ cliChat: chat }, client);
+      }
+      return {};
+    },
+    "cli.close": ({ chat }, client) => {
+      showing.close({ cliChat: chat }, client);
+      return {};
+    },
   };
   return answers;
 }

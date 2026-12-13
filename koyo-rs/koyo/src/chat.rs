@@ -19,6 +19,7 @@ mod marks;
 mod message;
 mod notify;
 mod output;
+mod pipes;
 mod queued;
 mod rewind;
 mod rows;
@@ -79,6 +80,7 @@ pub use sign::Sign;
 pub use spinner::spinner;
 pub use subagent_bar::OpenParent;
 pub(crate) use host::own_host;
+pub(crate) use pipes::{Served, serve_pipes_with};
 pub use tabs::{ChatTabs, heard_at_window};
 pub use view::details::ToggleDetails;
 
@@ -110,6 +112,8 @@ pub enum ChatsEvent {
     Unreached,
     /// A thread was deleted: its tabs go.
     Removed(ThreadId),
+    /// A container's process asks for a window pipe of one of the host's chats, of this window.
+    PipeWanted(koyo_agent::protocol::pipes::Wanted),
     /// A person who isn't looking should hear what a chat says.
     News {
         id: ThreadId,
@@ -149,6 +153,8 @@ pub struct Chats {
     settling: HashMap<Mark, Settling>,
     /// The attempt to reach the host under way, if any.
     connecting: Option<Task<()>>,
+    /// Its window pipes, and its CLI chats a pane shows.
+    pipes: pipes::Pipes,
     /// The person's preferences as the client last kept them, which every connection tells the
     /// host first.
     told_preferences: Option<Preferences>,
@@ -451,6 +457,7 @@ impl Chats {
                     }
                 }
                 Event::MoveWaiting(_) => {}
+                Event::PipeWanted(wanted) => cx.emit(ChatsEvent::PipeWanted(wanted)),
                 Event::Unknown { event, .. } => log::debug!("an event of a newer host: {event}"),
             }
         }

@@ -22,7 +22,7 @@ use crate::test_support::{repo, terminal_record};
 /// from it, the client's coming and going it tells as well answered on the way; fails once the
 /// thread making them has ended, `done` dropped, instead of waiting for a request that won't
 /// come.
-fn answer_next(rig: &mut Rig, done: &mut oneshot::Receiver<()>, cx: &mut TestAppContext) {
+pub(super) fn answer_next(rig: &mut Rig, done: &mut oneshot::Receiver<()>, cx: &mut TestAppContext) {
     loop {
         let request = match block_on(select(rig.requests.next(), &mut *done)) {
             Either::Left((Some(request), _)) => request,
@@ -38,7 +38,7 @@ fn answer_next(rig: &mut Rig, done: &mut oneshot::Receiver<()>, cx: &mut TestApp
     }
 }
 
-fn next_frame(reader: &mut FrameReader) -> Value {
+pub(super) fn next_frame(reader: &mut FrameReader) -> Value {
     let frame: ServerFrame = reader.read(MAX_SERVER_FRAME).unwrap().expect("a frame");
     serde_json::to_value(frame).unwrap()
 }
@@ -54,7 +54,7 @@ fn a_socket_client_says_hello_and_its_calls_are_answered(cx: &mut TestAppContext
     let (done, mut served) = oneshot::channel::<()>();
     let serving = std::thread::spawn(move || {
         let _done = done;
-        serve(app_end, &requests);
+        serve(app_end, None, &requests);
     });
     let (mut reader, writer) = client_end.split().unwrap();
     let hello = ClientFrame::Hello(hello_of(&terminal("term_1")));
@@ -111,7 +111,7 @@ fn a_connection_that_doesnt_say_hello_first_is_refused(cx: &mut TestAppContext) 
     let _rig = controlled("control-socket-rude", &[&root], cx);
     let requests = cx.read(|cx| Control::get(cx).requests.clone());
     let (app_end, client_end) = Connection::pair().unwrap();
-    let serving = std::thread::spawn(move || serve(app_end, &requests));
+    let serving = std::thread::spawn(move || serve(app_end, None, &requests));
     let (mut reader, writer) = client_end.split().unwrap();
     let call = json!({ "type": "call", "id": 1, "operation": "app_status" });
     writer.write(&call, MAX_CLIENT_FRAME).unwrap();

@@ -19,7 +19,6 @@ use std::sync::mpsc::Receiver;
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui_kit::App;
-use koyo_agent::protocol::methods::{ClientKind, HelloParams};
 use koyo_gateway_control::{
     Client, DeviceId, GatewayDir, Listening, OwnGateway, Service, Snapshot,
 };
@@ -161,12 +160,10 @@ fn opened(
     })
 }
 
-/// Reaches `host`'s agent host through the gateway in `dir`, and says the app's hello.
+/// Reaches `host`'s agent host through the gateway in `dir`.
 fn chats(dir: GatewayDir, host: DeviceId) -> ChatConnector {
-    let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
     Box::new(move || {
-        let stream = (Client::connect(&dir).and_then(|gateway| gateway.open(host, Service::Chats)))
-            .map_err(io::Error::other)?;
-        koyo_agent::client::Client::over(stream, &hello)?.agreed()
+        (Client::connect(&dir).and_then(|gateway| gateway.open(host, Service::Chats)))
+            .map_err(io::Error::other)
     })
 }

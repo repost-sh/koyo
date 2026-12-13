@@ -1,5 +1,5 @@
-//! The gate every call passes first: what the caller is granted now, and whether that
-//! covers every scope the call needs.
+//! The gate every call passes first: whether what the call reaches is served to the caller's
+//! sight, what the caller is granted now, and whether that covers every scope the call needs.
 
 use gpui_kit::App;
 use koyo_app_control::{Command, ControlError, ErrorCode, Scope};
@@ -33,8 +33,12 @@ pub(crate) fn grant(caller: &Caller, cx: &App) -> Result<Vec<Scope>, ControlErro
     }
 }
 
-/// Lets `command` through for `caller` when its grant covers every scope the call needs.
+/// Lets `command` through for `caller` when what it reaches is served to the caller's sight and
+/// its grant covers every scope the call needs.
 pub(crate) fn check(caller: &Caller, command: &Command, cx: &App) -> Result<(), ControlError> {
+    if let Some(words) = caller.sight.refuses(command.reach()) {
+        return Err(ControlError::new(ErrorCode::Unsupported, words));
+    }
     let grant = grant(caller, cx)?;
     match command
         .scopes()

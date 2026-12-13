@@ -16,6 +16,7 @@ mod gate;
 mod http;
 mod in_process;
 mod listener;
+mod pipe;
 mod pipeline;
 mod policy;
 mod receipts;
@@ -37,7 +38,7 @@ use koyo_app_control::{CONFIRM_TIMEOUT, ControlError, Endpoint, Hello, Scope, To
 
 #[cfg(test)]
 pub(crate) use activity::{ActivityEntry, ActivityKind, Decision};
-pub(crate) use caller::{Caller, CallerKey};
+pub(crate) use caller::{Caller, CallerKey, Sight};
 pub(crate) use seen::main_shell;
 pub use http::state as http_state;
 #[cfg(test)]
@@ -80,9 +81,11 @@ pub(crate) type Answer<T> = Box<dyn FnOnce(Result<T, ControlError>) + Send>;
 
 /// What the UI thread is asked by a connection.
 pub(crate) enum Request {
-    /// A client said hello: welcome it with its grant, ask the person, or refuse it.
+    /// A client said hello: welcome it with its grant, ask the person, or refuse it; on a
+    /// window pipe, `held` its seat and chat.
     Hello {
         hello: Hello,
+        held: Option<caller::Held>,
         reply: Answer<Welcome>,
     },
     /// A welcomed client called an operation.
@@ -223,12 +226,14 @@ fn install(cx: &mut App) -> UnboundedReceiver<Request> {
         let observer = cx.observe_self(|shell, cx| {
             topics::mark(&[Topic::App, Topic::Workspace], cx);
             exec::consents_follow(shell, cx);
+            seen::follow_bounds(shell, cx);
         });
         if cx.has_global::<Control>() {
             Control::get_mut(cx).hub.shell_observer = Some(observer);
         }
     });
     let settings = topics::follow_settings(cx);
+    crate::chat::serve_pipes_with(cx, |served, cx| pipe::serve(served, cx));
     cx.set_global(Control {
         requests,
         server: None,
@@ -276,7 +281,7 @@ fn ask<T: Send + 'static>(
 /// Answers one request on the UI thread.
 pub(crate) fn handle(request: Request, cx: &mut App) {
     match request {
-        Request::Hello { hello, reply } => auth::hello(&hello, reply, cx),
+        Request::Hello { hello, held, reply } => auth::hello(&hello, held, reply, cx),
         Request::Call(pending) => pipeline::call(pending, cx),
         Request::Subscribe {
             connection,
