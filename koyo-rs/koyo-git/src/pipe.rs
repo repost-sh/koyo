@@ -40,9 +40,10 @@ pub(crate) fn base_ref(id: &str) -> String {
     format!("refs/koyo/bases/{id}")
 }
 
-/// What a fetch asks the source's git to speak: protocol 2, whose ref listing names only the
-/// refs asked for.
-const PROTOCOL: &str = "version=2";
+/// What a fetch asks the source's git to speak, the variable and its value: protocol 2, whose
+/// ref listing names only the refs asked for. A pipe whose program doesn't hand the other end
+/// its own environment, as `koyo container exec` doesn't, gives it this.
+pub const PROTOCOL: (&str, &str) = ("GIT_PROTOCOL", "version=2");
 
 impl Repo {
     /// Serves a fetch from this repository on a connection: what the fetching side sends is read
@@ -57,7 +58,7 @@ impl Repo {
     ) -> Result<()> {
         let upload = Hookless::read(&self.place, &self.path)?.git(&self.path);
         let upload = match protocol {
-            Some(protocol) => upload.env("GIT_PROTOCOL", protocol),
+            Some(protocol) => upload.env(PROTOCOL.0, protocol),
             None => upload,
         };
         upload
@@ -232,7 +233,7 @@ impl Repo {
     fn fetching(&self) -> Result<Git> {
         Ok(Hookless::read(&Place::Here, &self.path)?
             .git(&self.path)
-            .env("GIT_PROTOCOL", PROTOCOL)
+            .env(PROTOCOL.0, PROTOCOL.1)
             .args([
                 "-c",
                 "protocol.ext.allow=always",

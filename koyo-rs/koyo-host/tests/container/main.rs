@@ -18,6 +18,7 @@
 
 mod chat;
 mod failed;
+mod given;
 mod inside;
 #[cfg(target_os = "linux")]
 mod piped;
@@ -34,7 +35,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use koyo_incus::testing::Standin;
-use koyo_place::{Layout, Place, Places, testing};
+use koyo_place::container_exec::Given;
+use koyo_place::{Config, Layout, Place, Places, testing};
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 /// Set for a run of this binary as the command: the stand-in's socket.
@@ -57,6 +59,7 @@ fn main() -> ExitCode {
     let mut tests: Vec<Test> = Vec::new();
     tests.extend_from_slice(chat::TESTS);
     tests.extend_from_slice(failed::TESTS);
+    tests.extend_from_slice(given::TESTS);
     tests.extend_from_slice(terminal::TESTS);
     #[cfg(target_os = "linux")]
     {
@@ -151,6 +154,17 @@ fn layout(socket: &Path) -> Layout {
         work: folder("work"),
         home: folder("home"),
     }
+}
+
+/// `environment` in a file of the test's own, for the command to be named and take, as its
+/// callers write it.
+fn environment_file(web: &Web, environment: &[(&str, &str)]) -> Given {
+    let folder = web.standin.socket.with_file_name("given");
+    fs::create_dir_all(&folder).unwrap();
+    let environment: Config = (environment.iter())
+        .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+        .collect();
+    Given::write(&folder, &environment).unwrap()
 }
 
 /// This binary, run as the command given `words`, on `web`'s stand-in, with the environment

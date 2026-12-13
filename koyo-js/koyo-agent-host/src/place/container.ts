@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
@@ -141,16 +143,19 @@ export function container(options: Omit<PlacesOptions, "work">, folder: string):
 
 /**
  * What runs `o` in the container's folder: `koyo container exec` of it, run in Koyo's data folder
- * here, `plain` for one of the base's programs rather than in a login shell. The environment is
- * the helper's own, which it gives the program, never its arguments.
+ * here with the host's own environment, `plain` for one of the base's programs rather than in a
+ * login shell. The program's environment, when it has one, is a file of the host's folder the
+ * helper takes (`given`), never the helper's own environment nor its arguments.
  */
 function exec(at: Reach, plain: boolean, o: ProcessOptions): ProcessOptions {
+  const file = given(at.options.folder, defined(o.env));
   return {
     command: at.options.koyo,
     args: [
       "container",
       "exec",
       ...(plain ? ["--plain"] : []),
+      ...(file === undefined ? [] : ["--environment", file]),
       "--cwd",
       at.folder,
       "--",
@@ -158,9 +163,24 @@ function exec(at: Reach, plain: boolean, o: ProcessOptions): ProcessOptions {
       ...o.args,
     ],
     cwd: at.options.data,
-    env: defined(o.env),
     signal: o.signal,
+    given: file,
   };
+}
+
+/**
+ * `env` in a new file of `folder`, the user's alone, under a name that says nothing of it: each
+ * variable `NAME=value` and a NUL, as `koyo container exec` reads it. None for no variable.
+ */
+function given(folder: string, env: Env): string | undefined {
+  const variables = Object.entries(env);
+  if (variables.length === 0) {
+    return undefined;
+  }
+  const file = join(folder, `koyo-environment-${randomUUID()}`);
+  const text = variables.map(([name, value]) => `${name}=${value}\0`).join("");
+  writeFileSync(file, text, { mode: 0o600, flag: "wx" });
+  return file;
 }
 
 /** Runs `script` with the base's `sh`, plainly, in the container's folder, to its end. */

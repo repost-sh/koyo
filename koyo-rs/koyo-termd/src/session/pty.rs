@@ -9,6 +9,7 @@ use std::os::fd::{AsRawFd, BorrowedFd, RawFd};
 use std::path::{Path, PathBuf};
 
 use koyo_place::Place;
+use koyo_place::container_exec::Given;
 use koyo_term_control::{Account, CliChat, Handle, Size, WorktreeRef};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
@@ -25,6 +26,9 @@ pub struct Pty {
     master: Box<dyn MasterPty + Send>,
     input: Input,
     pub pid: u32,
+    /// The file of its program's environment that `koyo container exec` takes, kept while the
+    /// program runs, so what the helper never took goes with it.
+    _given: Option<Given>,
 }
 
 impl Pty {
@@ -121,22 +125,32 @@ pub struct Start<'a> {
     pub dark: Option<bool>,
 }
 
+/// What starts a terminal's program: the command, and the file of its environment it hands
+/// `koyo container exec` when it runs in a container, which goes with the program.
+pub struct Command {
+    pub(super) builder: CommandBuilder,
+    pub(super) given: Option<Given>,
+}
+
 /// What starts `start`'s program (or the login shell when it names none) where its terminal
 /// runs (`Host::place`), here or in its worktree's container, in the environment it gets there.
 /// It may wait a while: on the login shell, whose environment the first program here starts
 /// from, or on Incus, asked what the container's shell takes.
-pub fn command(start: &Start<'_>, host: &Host) -> io::Result<CommandBuilder> {
+pub fn command(start: &Start<'_>, host: &Host) -> io::Result<Command> {
     let (place, cwd) = host.place(start.worktree, start.cwd);
     let start = Start { cwd: &cwd, ..*start };
     match place {
-        Place::Here => here(&start, host),
-        Place::Container(container) => Ok(contained::command(&start, host, &container)),
+        Place::Here => Ok(Command {
+            builder: here(&start, host)?,
+            given: None,
+        }),
+        Place::Container(container) => contained::command(&start, host, &container),
     }
 }
 
 /// Opens `of`'s terminal, of `size`, and starts `command` in it, which waits on nothing; the
 /// thread writing its input is named `thread`.
-pub fn open(command: CommandBuilder, size: Size, of: &Handle, thread: String) -> io::Result<Spawned> {
+pub fn open(command: Command, size: Size, of: &Handle, thread: String) -> io::Result<Spawned> {
     let pair = native_pty_system()
         .openpty(pty_size(size))
         .map_err(io::Error::other)?;
@@ -146,7 +160,7 @@ pub fn open(command: CommandBuilder, size: Size, of: &Handle, thread: String) ->
     let input = Input::start(writer, copy_of(pair.master.as_ref())?, of.clone(), thread)?;
     let child = pair
         .slave
-        .spawn_command(command)
+        .spawn_command(command.builder)
         .map_err(io::Error::other)?;
     drop(pair.slave);
     let pid = child.process_id().unwrap_or(0);
@@ -155,6 +169,7 @@ pub fn open(command: CommandBuilder, size: Size, of: &Handle, thread: String) ->
             master: pair.master,
             input,
             pid,
+            _given: command.given,
         },
         reader,
         child,
@@ -290,7 +305,7 @@ pub(crate) mod tests {
         let login = "printf 'PATH=/usr/bin:/bin:/login/bin\\0HOME=/home/me\\0CARGO_PKG_NAME=x\\0'";
         let shell = crate::host::tests::stub_shell("login", login);
         let places = koyo_place::Places::server();
-        Host::new("0", "/koyo".into(), "/data".into(), shell, places)
+        Host::new("0", "/koyo".into(), ("/data".into(), "/data/term".into()), shell, places)
     }
 
     fn start<'a>(

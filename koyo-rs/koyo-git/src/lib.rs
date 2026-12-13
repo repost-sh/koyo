@@ -53,6 +53,7 @@ pub use environment::{
 pub use files::exists;
 use files::real_path;
 pub use key::remote_key;
+pub use pipe::PROTOCOL;
 pub use koyo_place::Place;
 pub use merge::Merged;
 pub use offered::{OfferedFile, offered_files};

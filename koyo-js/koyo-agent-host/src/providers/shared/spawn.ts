@@ -1,4 +1,5 @@
 import { type ChildProcessByStdio, spawn } from "node:child_process";
+import { rmSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
 
 import { log } from "../../log";
@@ -27,6 +28,11 @@ export interface ProcessOptions {
   readonly cwd?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly signal?: AbortSignal | undefined;
+  /**
+   * A file the process is handed and takes as it starts, which goes once it has ended, so one
+   * it ended without taking is left nowhere.
+   */
+  readonly given?: string | undefined;
 }
 
 /** How a subprocess ended: its exit code or signal, or the spawn error if it never ran. */
@@ -55,7 +61,7 @@ export class Group {
   readonly #exited: Promise<ExitStatus>;
   #ended = false;
 
-  private constructor(child: Child, label: string) {
+  private constructor(child: Child, label: string, given: string | undefined) {
     this.#child = child;
     const exited = Promise.withResolvers<ExitStatus>();
     this.#exited = exited.promise;
@@ -63,12 +69,14 @@ export class Group {
       this.#ended = true;
       this.#signal("SIGTERM");
       this.#forget();
+      untaken(given);
       exited.resolve({ code, signal, error: null });
     });
     child.once("error", (error) => {
       log.warn(`${label} failed`, error);
       this.#ended = true;
       this.#forget();
+      untaken(given);
       exited.resolve({ code: null, signal: null, error });
     });
   }
@@ -82,13 +90,19 @@ export class Group {
     stderr: (text: string) => void,
     label = "Agent process",
   ): Group {
-    const child = spawn(options.command, [...options.args], {
-      ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-      ...(options.env === undefined ? {} : { env: { ...options.env } }),
-      stdio: ["pipe", "pipe", "pipe"],
-      detached: true,
-    });
-    const group = new Group(child, label);
+    let child: Child;
+    try {
+      child = spawn(options.command, [...options.args], {
+        ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+        ...(options.env === undefined ? {} : { env: { ...options.env } }),
+        stdio: ["pipe", "pipe", "pipe"],
+        detached: true,
+      });
+    } catch (error: unknown) {
+      untaken(options.given);
+      throw error;
+    }
+    const group = new Group(child, label, options.given);
     if (child.pid !== undefined) {
       live.add(child.pid);
     }
@@ -216,6 +230,13 @@ export class Groups {
     for (const group of this.#groups) {
       group.kill();
     }
+  }
+}
+
+/** Removes the file `given` a process was handed, which it didn't take, if one. */
+function untaken(given: string | undefined): void {
+  if (given !== undefined) {
+    rmSync(given, { force: true });
   }
 }
 

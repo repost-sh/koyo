@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import type { SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
@@ -84,8 +86,9 @@ async function exited(child: SpawnedProcess): Promise<void> {
 }
 
 describe("a chat in a container", () => {
-  test("starts Claude through `koyo container exec`, which is given what Claude is given as "
-    + "its environment, never as its arguments, and nothing of the server's login", async () => {
+  test("starts Claude through `koyo container exec`, which is handed what Claude is given in "
+    + "a file it takes, never as its own environment nor its arguments, and nothing of the "
+    + "server's login", async () => {
     const on = server(() => GIVEN);
     const cwd = checkout(on, "ledger-fix");
     const executable = program();
@@ -112,10 +115,12 @@ describe("a chat in a container", () => {
 
     const [run, ...more] = on.runs();
     expect(more).toHaveLength(0);
-    expect(run?.argv).toStrictEqual(["container", "exec", "--cwd", cwd, "--", executable, ...args]);
-    expect(run?.env).toMatchObject({ ...env });
-    expect(run?.env).not.toHaveProperty("HOME");
+    const helper = ["container", "exec", "--environment", "<given>", "--cwd", cwd, "--"];
+    expect(run?.argv).toStrictEqual([...helper, executable, ...args]);
+    expect(run?.given).toStrictEqual(env);
+    expect(Object.values(run?.env ?? {})).not.toContain(TOKEN);
     expect(run?.argv.join("\n")).not.toContain(TOKEN);
+    expect(readdirSync(on.folder)).toStrictEqual([]);
   });
 
   test("starts an ACP agent through `koyo container exec` likewise", async () => {
@@ -126,9 +131,12 @@ describe("a chat in a container", () => {
     const transport = openTransport(launch, on.places.of(cwd), cwd, "Gemini CLI");
     expect((await transport.exited).code).toBe(0);
     const [run] = on.runs();
-    expect(run?.argv).toStrictEqual(["container", "exec", "--cwd", cwd, "--", executable, "--acp"]);
-    expect(run?.env).toMatchObject({ GEMINI_API_KEY: TOKEN });
+    const helper = ["container", "exec", "--environment", "<given>", "--cwd", cwd, "--"];
+    expect(run?.argv).toStrictEqual([...helper, executable, "--acp"]);
+    expect(run?.given).toStrictEqual({ GEMINI_API_KEY: TOKEN });
+    expect(run?.env).not.toHaveProperty("GEMINI_API_KEY");
     expect(run?.argv.join("\n")).not.toContain(TOKEN);
+    expect(readdirSync(on.folder)).toStrictEqual([]);
   });
 
   test("has no Koyo tools, in Koyo's chat view or in Claude's own CLI, where one here has them",

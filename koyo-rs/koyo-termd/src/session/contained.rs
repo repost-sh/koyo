@@ -4,12 +4,16 @@
 //! holds it as it holds any terminal. A chat's CLI, `koyo cli-chat run`, starts the CLI there
 //! itself, and runs here as it is.
 //!
-//! What the helper is given is the program's whole environment in the container, so it is Koyo's
-//! own alone, never the server's: no login environment, and no `PATH` of Koyo's copies, which
-//! the container's profile has; its `SHELL` is the container's, which the PTY would otherwise
-//! take from the server's user. Its terminal resources are the container's own, written in it
-//! at each start under `<home>/.koyo/terminal`, laid out as this machine's cache of them is
-//! (`terminfo`, `resources`), and the container says whether its bash takes Ghostty's script.
+//! The program's whole environment in the container is Koyo's own alone, never the server's: no
+//! login environment, and no `PATH` of Koyo's copies, which the container's profile has; its
+//! `SHELL` is the container's, which the PTY would otherwise take from the server's user. It
+//! never reaches the helper's own environment, which runs here and starts with none: the daemon
+//! writes it to a file of its own folder, which the helper takes (`container_exec::Given`), so
+//! what a client asks a terminal to run with acts in its container alone. A chat's CLI, which
+//! runs here as Koyo's own, starts with it. Its terminal resources are the container's own,
+//! written in it at each start under `<home>/.koyo/terminal`, laid out as this machine's cache of
+//! them is (`terminfo`, `resources`), and the container says whether its bash takes Ghostty's
+//! script.
 //! The shell is the base's bash, interactive, in the login shell the helper starts it in, which
 //! has loaded the project's environment already.
 
@@ -17,20 +21,22 @@ use std::ffi::OsString;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
-use koyo_place::{Config, Container, Exec, Place, Run, container_exec};
+use koyo_place::container_exec::{self, Given};
+use koyo_place::{Config, Container, Exec, Place, Run};
 use portable_pty::CommandBuilder;
 
 use super::environment::{self, Resources};
 use super::integration::{self, BashVersion};
-use super::pty::Start;
+use super::pty::{Command, Start};
 use crate::host::Host;
 
 /// Where Koyo's terminal resources are in a container, under its home.
 const RESOURCES: &str = ".koyo/terminal";
 
 /// What starts `start`'s program (or the base's shell when it names none) in `container`, in
-/// the data folder here, with Koyo's environment alone.
-pub(super) fn command(start: &Start<'_>, host: &Host, container: &Container) -> CommandBuilder {
+/// the data folder here, with Koyo's environment alone: given to the helper in a file of the
+/// daemon's own folder, or, for a chat's CLI, as its own.
+pub(super) fn command(start: &Start<'_>, host: &Host, container: &Container) -> io::Result<Command> {
     let home = container.home();
     let scripts = PathBuf::from(format!("{home}/{RESOURCES}/resources"));
     let resources = Resources {
@@ -41,23 +47,33 @@ pub(super) fn command(start: &Start<'_>, host: &Host, container: &Container) -> 
     let shell = host.shell(&place).to_string_lossy().into_owned();
     let mut env = vec![("SHELL".to_owned(), shell.clone())];
     env.extend(environment::koyo_environment(start, host, &resources, std::iter::empty()));
-    let argv = if start.chat.is_some() {
-        start.command.to_vec()
-    } else {
-        let asked = match start.command {
-            [] => vec![shell],
-            command => command.to_vec(),
-        };
-        let get = |key: &str| match key {
-            "HOME" => Some(home.to_owned()),
-            _ => start.env.get(key).cloned(),
-        };
-        let runs = |program: &str, script: &Path| runs_there(container, program, script);
-        let mut injection = integration::inject(&asked, &scripts, get, runs);
-        env.append(&mut injection.env);
-        let program = injection.argv.unwrap_or(asked);
-        container_exec::command(&host.koyo, start.cwd, true, program)
+    if start.chat.is_some() {
+        let builder = builder(start.command.to_vec(), env, host);
+        return Ok(Command { builder, given: None });
+    }
+    let asked = match start.command {
+        [] => vec![shell],
+        command => command.to_vec(),
     };
+    let get = |key: &str| match key {
+        "HOME" => Some(home.to_owned()),
+        _ => start.env.get(key).cloned(),
+    };
+    let runs = |program: &str, script: &Path| runs_there(container, program, script);
+    let mut injection = integration::inject(&asked, &scripts, get, runs);
+    env.append(&mut injection.env);
+    let program = injection.argv.unwrap_or(asked);
+    let given = Given::write(&host.dir, &env.into_iter().collect())?;
+    let argv = container_exec::command(&host.koyo, start.cwd, true, Some(&given), program);
+    let builder = builder(argv, Vec::new(), host);
+    Ok(Command {
+        builder,
+        given: Some(given),
+    })
+}
+
+/// What starts `argv` in the data folder here, with the environment `env` alone.
+fn builder(argv: Vec<String>, env: Vec<(String, String)>, host: &Host) -> CommandBuilder {
     let mut builder = CommandBuilder::from_argv(argv.into_iter().map(OsString::from).collect());
     builder.env_clear();
     for (key, value) in env {

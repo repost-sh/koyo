@@ -7,6 +7,7 @@
 #![expect(clippy::unwrap_used, reason = "a test fails loudly at the step that broke")]
 
 mod files;
+mod given;
 mod of;
 #[cfg(target_os = "linux")]
 mod piped;

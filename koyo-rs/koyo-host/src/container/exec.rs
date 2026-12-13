@@ -29,9 +29,6 @@ pub(super) enum Failure {
     Incus(IncusError),
     /// This machine's side of it: what failed, and why.
     Here(&'static str, io::Error),
-    /// A variable of the environment whose name or value isn't UTF-8, which the place's file of
-    /// it can't carry.
-    Environment(OsString),
 }
 
 /// Runs `asked` in the container of `places` its folder names, its environment `environment`,
@@ -40,7 +37,7 @@ pub(super) enum Failure {
 pub(super) fn run(
     places: &Places,
     asked: &Asked,
-    environment: impl IntoIterator<Item = (OsString, OsString)>,
+    environment: &Config,
     held: &Held,
     may: Blocking<'_>,
 ) -> ExitCode {
@@ -57,22 +54,20 @@ pub(super) fn run(
 pub(crate) fn within(
     container: &Container,
     asked: &Asked,
-    environment: impl IntoIterator<Item = (OsString, OsString)>,
+    environment: &Config,
     held: &Held,
     may: Blocking<'_>,
 ) -> ExitCode {
-    let ended = config(environment).and_then(|environment| {
-        let exec = Exec {
-            argv: &asked.argv,
-            cwd: &asked.cwd,
-            environment: &environment,
-        };
-        if asked.terminal {
-            relay::terminal(container, &exec, asked.shell, held, may)
-        } else {
-            relay::piped(container, &exec, asked.shell, held, may)
-        }
-    });
+    let exec = Exec {
+        argv: &asked.argv,
+        cwd: &asked.cwd,
+        environment,
+    };
+    let ended = if asked.terminal {
+        relay::terminal(container, &exec, asked.shell, held, may)
+    } else {
+        relay::piped(container, &exec, asked.shell, held, may)
+    };
     match ended {
         Ok(status) => u8::try_from(status).map_or_else(
             |_| failed(&format!("koyo container exec: Incus said it ended {status}")),
@@ -88,14 +83,17 @@ pub(super) fn failed(sentence: &str) -> ExitCode {
     ExitCode::from(FAILED)
 }
 
-/// `environment` as the place gives it to the program.
-fn config(environment: impl IntoIterator<Item = (OsString, OsString)>) -> Result<Config, Failure> {
+/// `environment` as the place can give it to a program: its first variable whose name or value
+/// isn't UTF-8, which the place's file of it can't carry, by its name, when one isn't.
+pub(crate) fn config(
+    environment: impl IntoIterator<Item = (OsString, OsString)>,
+) -> Result<Config, OsString> {
     environment
         .into_iter()
         .map(|(name, value)| match (name.into_string(), value.into_string()) {
             (Ok(name), Ok(value)) => Ok((name, value)),
-            (Ok(name), Err(_)) => Err(Failure::Environment(name.into())),
-            (Err(name), _) => Err(Failure::Environment(name)),
+            (Ok(name), Err(_)) => Err(name.into()),
+            (Err(name), _) => Err(name),
         })
         .collect()
 }
@@ -105,11 +103,6 @@ impl fmt::Display for Failure {
         match self {
             Failure::Incus(error) => write!(f, "{error}"),
             Failure::Here(what, error) => write!(f, "{what}: {error}"),
-            Failure::Environment(name) => write!(
-                f,
-                "its environment's {} isn't UTF-8, which the container can't be given",
-                name.display()
-            ),
         }
     }
 }

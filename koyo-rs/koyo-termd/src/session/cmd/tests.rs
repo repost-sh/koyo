@@ -77,7 +77,8 @@ fn daemon(name: &str) -> Arc<Daemon> {
     let (stopper, _stopping) = koyo_daemon::stopper().unwrap();
     let login = "printf 'PATH=/usr/bin:/bin\\0'";
     let shell = crate::host::tests::stub_shell("respawn-login", login);
-    let host = Host::new("0", "/koyo".into(), "/data".into(), shell, koyo_place::Places::server());
+    let folders = ("/data".into(), "/data/term".into());
+    let host = Host::new("0", "/koyo".into(), folders, shell, koyo_place::Places::server());
     Arc::new(Daemon::new(dir, registry, stopper, host).unwrap())
 }
 

@@ -44,6 +44,9 @@ pub struct Host {
     pub koyo: PathBuf,
     /// The data folder the daemon's own is in, which that `koyo` runs a chat on.
     pub data_dir: PathBuf,
+    /// The daemon's own folder, Koyo's user's alone, where it writes the environment of a
+    /// program in a container for `koyo container exec` to take.
+    pub dir: PathBuf,
     /// The user's shell, which a terminal here runs when it's asked for no program.
     pub shell: PathBuf,
     /// Where each folder is: here, or in a worktree's container.
@@ -59,7 +62,7 @@ impl Host {
     pub fn new(
         release: &'static str,
         koyo: PathBuf,
-        data_dir: PathBuf,
+        (data_dir, dir): (PathBuf, PathBuf),
         shell: PathBuf,
         places: Places,
     ) -> Host {
@@ -67,6 +70,7 @@ impl Host {
             release,
             koyo,
             data_dir,
+            dir,
             shell,
             places,
             login: OnceLock::new(),
@@ -232,8 +236,8 @@ pub(crate) mod tests {
             home: "/home/koyo".to_owned(),
         };
         let places = Places::new(Client::new("/work/incus.sock", koyo_place::PROJECT), layout);
-        let (koyo, data) = ("/Apps/Koyo/koyo".into(), "/data".into());
-        Host::new("1.0.0", koyo, data, shell.into(), places)
+        let folders = ("/data".into(), "/data/term".into());
+        Host::new("1.0.0", "/Apps/Koyo/koyo".into(), folders, shell.into(), places)
     }
 
     /// A shell for a test, at `name` under the target folder, that runs `script` whatever

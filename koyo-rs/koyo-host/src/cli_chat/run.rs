@@ -119,7 +119,14 @@ pub fn start(
                 cwd: cwd.to_owned(),
                 argv: [program].into_iter().chain(args).collect(),
             };
-            exec::within(&container, &asked, environment, &held, may)
+            match exec::config(environment) {
+                Ok(environment) => exec::within(&container, &asked, &environment, &held, may),
+                Err(name) => fail(&format!(
+                    "Koyo can't start this chat in its container: its environment's {} isn't \
+                     UTF-8, which the container can't be given.",
+                    name.display()
+                )),
+            }
         }
     }
 }

@@ -96,8 +96,8 @@ pub(super) fn guest(model: &Model, exec: &Exec) -> Option<Program> {
 }
 
 /// Koyo's own program, as a container runs it, in the install folder `root` shares: `container
-/// exec`, `watch` and `splice`; and as the server runs it, `pipe`, as the module's documentation
-/// says.
+/// exec`, which runs its program with the file of the environment it is named alone, `watch`
+/// and `splice`; and as the server runs it, `pipe`, as the module's documentation says.
 pub(super) fn own_program(root: &Path) {
     let root = root.display();
     script(Path::new(&format!("{root}/install/current/koyo")), &format!(r#"#!/bin/bash
@@ -105,9 +105,14 @@ case "$1" in
 container)
   shift 2
   [ "$1" = --plain ] && shift
+  given=()
+  [ "$1" = --environment ] && {{
+    while IFS= read -r -d '' variable; do given+=("$variable"); done < "$2"
+    rm -f "$2"; shift 2
+  }}
   [ "$1" = --cwd ] && {{ cd "$2" || exit 1; shift 2; }}
   [ "$1" = -- ] && shift
-  exec "$@";;
+  exec /usr/bin/env -i PATH="$PATH" HOME="$HOME" "${{given[@]}}" "$@";;
 watch)
   echo "$PWD"
   gate="{root}/gates/$(basename "$PWD")-watch"

@@ -84,6 +84,7 @@ const places = new Places({
   work: WORK,
   home: CONTAINER_HOME,
   data: dir.data,
+  folder: dir.root,
   given: givenNow,
 });
 const providers: Provider[] = fake

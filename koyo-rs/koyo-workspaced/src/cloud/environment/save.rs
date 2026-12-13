@@ -374,7 +374,7 @@ impl Service {
         fetch: &FetchId,
         committed: &EnvironmentCommit,
     ) -> Result<String, ScriptFailed> {
-        let words = self.served_from(&saving.name);
+        let (_given, words) = self.served_from(&saving.name)?;
         let words: Vec<&OsStr> = words.iter().map(OsStr::new).collect();
         (server.take_base_through((&self.own.program, &words), &fetch.0))
             .map_err(|error| error.message)?;

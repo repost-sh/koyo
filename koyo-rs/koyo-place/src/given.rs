@@ -22,9 +22,6 @@
 //! word quoted whole, so it only ever sets variables: a name the shell can't set fails the
 //! command at its first step, the file gone already.
 
-use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher as _, Hasher as _};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use koyo_incus::{Config, IncusError};
 
@@ -106,10 +103,7 @@ impl Container {
     /// A new path for a file of an exec's, its environment or its pid record: in the layout's
     /// records folder, a name no other exec's file has, which says nothing of what it holds.
     pub(crate) fn exec_file(&self) -> String {
-        static STARTED: AtomicU64 = AtomicU64::new(0);
-        let mut hasher = RandomState::new().build_hasher();
-        hasher.write_u64(STARTED.fetch_add(1, Ordering::Relaxed));
-        format!("{}/koyo-exec-{:016x}", self.layout.records(), hasher.finish())
+        format!("{}/{}", self.layout.records(), crate::fresh("koyo-exec"))
     }
 }
 

@@ -3,7 +3,8 @@
 //! branch the container has under `refs/koyo/worktrees/<id>/`, those it no longer has pruned, and
 //! the one it has checked out, read from its `HEAD`, as itself too while no other worktree on the
 //! server has it checked out. The server's repository fetches them from the container's own,
-//! which `koyo container exec` serves from the checkout, so its `HEAD` is the checkout's. They're
+//! which `koyo container exec` serves from the checkout, so its `HEAD` is the checkout's, handed
+//! the protocol the fetch asks for in a file of the service's own folder. They're
 //! fetched each time the container's git settles after a change, and once more, with the commit
 //! it has checked out held, as its removal is counted and carried out. One fetch at a time, so
 //! two never race for the repository's refs. A saved environment's commit comes from the
@@ -12,7 +13,8 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
-use koyo_place::container_exec::{CWD, END, EXEC, PLAIN, SUBCOMMAND};
+use koyo_place::Config;
+use koyo_place::container_exec::{CWD, END, ENVIRONMENT, EXEC, Given, PLAIN, SUBCOMMAND};
 use koyo_workspace_control::{Head, WorktreeId};
 
 use super::list::head_in;
@@ -40,7 +42,7 @@ impl Service {
             }
             Head::Branch(_) | Head::Detached(_) => None,
         };
-        let words = self.served_from(name);
+        let (_given, words) = self.served_from(name)?;
         let words: Vec<&OsStr> = words.iter().map(OsStr::new).collect();
         let server = self.open(project).map_err(|failure| failure.message)?;
         let _one = self.cloud.keepers.fetching.lock();
@@ -50,11 +52,30 @@ impl Service {
     }
 
     /// The words after this program's own that serve a fetch from the repository of the
-    /// container `name`, its checkout's, from inside it (`koyo container exec`).
-    pub(crate) fn served_from(&self, name: &str) -> [String; 9] {
+    /// container `name`, its checkout's, from inside it (`koyo container exec`), and the file of
+    /// the environment they name, the protocol the fetch asks for, to keep until the fetch ends.
+    pub(crate) fn served_from(&self, name: &str) -> Result<(Given, [String; 11]), String> {
         let checkout = self.checkout_of(name);
-        [SUBCOMMAND, EXEC, PLAIN, CWD, &checkout, END, "git", "upload-pack", &checkout]
-            .map(str::to_owned)
+        let (variable, value) = koyo_git::PROTOCOL;
+        let environment = Config::from([(variable.to_owned(), value.to_owned())]);
+        let folder = self.store.lock().dir().root().to_path_buf();
+        let given = Given::write(&folder, &environment)
+            .map_err(|error| format!("Koyo couldn't write a fetch's environment: {error}."))?;
+        let file = given.path().to_string_lossy().into_owned();
+        let words = [
+            SUBCOMMAND,
+            EXEC,
+            PLAIN,
+            ENVIRONMENT,
+            &file,
+            CWD,
+            &checkout,
+            END,
+            "git",
+            "upload-pack",
+            &checkout,
+        ];
+        Ok((given, words.map(str::to_owned)))
     }
 
     /// Whether a worktree of `project` on the server but `worktree`, current or parked, has

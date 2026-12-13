@@ -5,18 +5,23 @@ import { Places } from "../../src/place/place";
 import type { Given } from "../../src/providers/shared/given";
 import { scratch } from "./scratch";
 
-/** What the server's `koyo` was asked to run: its arguments, and the environment it ran with. */
+/**
+ * What the server's `koyo` was asked to run: its arguments, the file of the program's
+ * environment it was named written `<given>`; the environment it ran with itself; and what that
+ * file held, the program's.
+ */
 export interface Run {
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string>>;
+  readonly given: Readonly<Record<string, string>>;
 }
 
 /**
  * A server whose containers' folders are this machine's own, in a scratch folder, and whose
  * `koyo container exec` runs the program it's given there, plainly: in the folder `--cwd`
- * names, with its own environment the program's, as the helper does in a container. What
- * each exec was asked is kept, for a test to read. `stat` and `dd` there are GNU's, as a
- * container's are.
+ * names, with the environment of the file `--environment` names alone, which it takes, as the
+ * helper does in a container. What each exec was asked is kept, for a test to read. `stat` and
+ * `dd` there are GNU's, as a container's are.
  */
 export interface Server {
   readonly places: Places;
@@ -28,28 +33,34 @@ export interface Server {
   readonly claudeHome: string;
   /** Koyo's data folder on the server. */
   readonly data: string;
+  /** The host's own folder, where it writes the environment the helper takes. */
+  readonly folder: string;
   /** What `koyo` was asked, in the order it ran. */
   readonly runs: () => Run[];
 }
 
 /** The server's `koyo`, which keeps what it's asked in the folder `LOG` and runs it. */
-const KOYO = `#!/bin/sh
+const KOYO = `#!/bin/bash
 log='LOG'
 stamp=$(/bin/date +%s)-$$
 printf '%s\\n' "$@" >"$log/$stamp.argv"
 /usr/bin/env >"$log/$stamp.env"
 [ "$1" = container ] && [ "$2" = exec ] || exit 2
 shift 2
+: >"$log/$stamp.given"
 while :; do
   case "$1" in
     --terminal|--plain) shift ;;
+    --environment) cp "$2" "$log/$stamp.given" && rm -f "$2" || exit 125; shift 2 ;;
     --cwd) cwd=$2; shift 2 ;;
     --) shift; break ;;
     *) exit 2 ;;
   esac
 done
+given=()
+while IFS= read -r -d '' variable; do given+=("$variable"); done <"$log/$stamp.given"
 cd "$cwd" || exit 125
-PATH='BIN':/usr/bin:/bin exec "$@"
+exec /usr/bin/env -i "\${given[@]}" PATH='BIN':/usr/bin:/bin "$@"
 `;
 
 /** GNU's `stat` as a container's base has it, for what Koyo asks of it. */
@@ -95,19 +106,20 @@ export function server(given: () => Given): Server {
     mkdirSync(dir, { recursive: true });
     return dir;
   };
-  const [log, bin, work, home, data] = [made("log"), made("bin"), made("work"), made("home"),
-    made("data")];
+  const [log, bin, work, home, data, folder] = [made("log"), made("bin"), made("work"),
+    made("home"), made("data"), made("agents")];
   const claudeHome = join(home, ".claude");
   const koyo = join(root, "koyo");
   script(koyo, KOYO.replace("LOG", log).replace("BIN", bin));
   script(join(bin, "stat"), STAT);
   script(join(bin, "dd"), DD);
   return {
-    places: new Places({ koyo, work, home, data, given }),
+    places: new Places({ koyo, work, home, data, folder, given }),
     work,
     home,
     claudeHome,
     data,
+    folder,
     runs: () => runsIn(log),
   };
 }
@@ -132,13 +144,15 @@ function runsIn(log: string): Run[] {
   });
   return ordered.map((name) => {
     const stem = name.slice(0, -".argv".length);
-    const argv = readFileSync(join(log, name), "utf8").split("\n").slice(0, -1);
-    const env = Object.fromEntries(readFileSync(join(log, `${stem}.env`), "utf8")
-      .split("\n")
-      .flatMap((line) => {
-        const at = line.indexOf("=");
-        return at < 0 ? [] : [[line.slice(0, at), line.slice(at + 1)]];
+    const argv = readFileSync(join(log, name), "utf8").split("\n").slice(0, -1).map((word, at,
+      words) => words[at - 1] === "--environment" ? "<given>" : word);
+    const read = (kind: string, end: string): Record<string, string> => {
+      const text = readFileSync(join(log, `${stem}.${kind}`), "utf8");
+      return Object.fromEntries(text.split(end).flatMap((variable) => {
+        const at = variable.indexOf("=");
+        return at < 0 ? [] : [[variable.slice(0, at), variable.slice(at + 1)]];
       }));
-    return { argv, env };
+    };
+    return { argv, env: read("env", "\n"), given: read("given", "\0") };
   });
 }

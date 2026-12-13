@@ -9,5 +9,6 @@ export const PLACES = new Places({
   work: WORK,
   home: CONTAINER_HOME,
   data: "/koyo-is-not-run-here",
+  folder: "/koyo-is-not-run-here",
   given: () => ({ vars: {}, account: null }),
 });

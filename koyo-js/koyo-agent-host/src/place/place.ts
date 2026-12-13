@@ -31,7 +31,8 @@ export const CONTAINER_HOME = "/home/koyo";
 export interface Place {
   /**
    * What starts `o` in the place's folder: `o` itself on this machine; in a container,
-   * `koyo container exec` of it there, its environment the helper's own, never its arguments.
+   * `koyo container exec` of it there, its environment a file the helper takes, never the
+   * helper's own environment nor its arguments.
    */
   readonly process: (o: ProcessOptions) => ProcessOptions;
   /** Puts `text` in the file at `path` in the place, in the folders it's in, made if need be. */
@@ -102,6 +103,11 @@ export interface PlacesOptions {
   readonly home: string;
   /** Koyo's data folder, which the helper runs in on this machine. */
   readonly data: string;
+  /**
+   * The host's own folder, the user's alone, where the environment of a program in a container
+   * is written for the helper to take.
+   */
+  readonly folder: string;
   /** What a process started now is given of the account in use (`readGiven`). */
   readonly given: () => Given;
 }

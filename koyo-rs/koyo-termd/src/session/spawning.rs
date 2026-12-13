@@ -17,7 +17,6 @@ use koyo_term_control::{
 };
 use koyo_term_engine::PromptScanner;
 use parking_lot::Mutex;
-use portable_pty::CommandBuilder;
 
 use super::handoff::Handoff;
 use super::{
@@ -28,7 +27,7 @@ use crate::journal::Journal;
 use crate::server::{Daemon, Starting};
 
 /// What starts a terminal's program, built before its terminal is opened ([`launch`]).
-pub struct Launch(CommandBuilder);
+pub struct Launch(pty::Command);
 
 /// What starts `record`'s program in `theme`, the theme of the client that opened it: built
 /// before the daemon's leave to start it is taken, as it may wait on the login shell or on Incus.

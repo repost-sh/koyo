@@ -1,12 +1,13 @@
 //! A piped program in the container, as the agent host runs a chat's harness through the
 //! command: this input reaches it and ends as this one does, its output and error output come
 //! here apart, and the command ends with its status, 127 for a program the container hasn't.
-//! Its environment is the command's own, whole, given through a file its first step reads, and
-//! none of it is on a command line.
+//! Its environment is the file the command is named, whole, given through a file its first step
+//! reads, and none of it is on a command line.
 
+use koyo_place::container_exec::Given;
 use koyo_place::{Config, testing};
 
-use super::{RECORD, STANDIN, Test, argv, piped, ran, strings, web};
+use super::{RECORD, Test, argv, environment_file, piped, ran, strings, web};
 
 pub(super) const TESTS: &[Test] = &[
     (
@@ -38,8 +39,11 @@ fn a_program_reads_this_input_writes_both_outputs_here_and_ends_with_its_status(
 
 fn a_program_the_container_hasnt_ends_127() {
     let web = web("container-piped-missing");
-    let words = ["exec", "--cwd", &web.checkout, "--", "koyo-no-such-program", "--version"];
-    let (out, err, status) = ran(piped(&web, &words, &[("PATH", "/usr/bin:/bin")]), "");
+    let file = environment_file(&web, &[("PATH", "/usr/bin:/bin")]);
+    let path = file.path().to_str().unwrap();
+    let program = ["koyo-no-such-program", "--version"];
+    let words = [&["exec", "--environment", path, "--cwd", &web.checkout, "--"][..], &program].concat();
+    let (out, err, status) = ran(piped(&web, &words, &[]), "");
     assert_eq!(out, "");
     assert!(err.contains("koyo-no-such-program"), "{err}");
     assert_eq!(status.code(), Some(127));
@@ -53,18 +57,19 @@ fn the_environment_arrives_whole_and_none_of_it_on_a_command_line() {
         ("KOYO_GIVEN", "two words, and 'quotes'"),
         ("HOME", "/root/of/the/server"),
     ];
-    let words = ["exec", "--plain", "--cwd", &web.checkout, "--", "/usr/bin/env"];
-    let (out, _, status) = ran(piped(&web, &words, &given), "");
+    let file: Given = environment_file(&web, &given);
+    let path = file.path().to_str().unwrap();
+    let words = ["exec", "--plain", "--environment", path, "--cwd", &web.checkout, "--", "/usr/bin/env"];
+    let (out, _, status) = ran(piped(&web, &words, &[]), "");
     assert_eq!(status.code(), Some(0));
     assert!(out.contains("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-koyo-test-token\n"), "{out}");
 
-    let socket = web.standin.socket.to_str().unwrap();
     let home = web.layout.home.as_str();
-    let mut expected: Config = [(STANDIN, socket)].into_iter().chain(given).map(owned).collect();
+    let mut expected: Config = given.into_iter().map(owned).collect();
     expected.extend([("HOME", home), ("USER", "koyo"), ("LOGNAME", "koyo")].map(owned));
     let exec = testing::ran(&web.standin).swap_remove(0);
     assert_eq!((exec.exec.environment, exec.environment), (Config::new(), expected));
-    let values: Vec<&str> = given.iter().map(|(_, value)| *value).chain([socket]).collect();
+    let values: Vec<&str> = given.iter().map(|(_, value)| *value).collect();
     web.standin.assert_nothing_on_a_command_line(&values);
 }
 

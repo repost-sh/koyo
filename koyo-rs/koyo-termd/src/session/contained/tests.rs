@@ -6,7 +6,7 @@ use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::start::StartEnvironment;
 use koyo_gateway_control::{DeviceId, GatewayDir};
 use koyo_incus::testing::Standin;
-use koyo_place::{Layout, Place, Places, testing};
+use koyo_place::{Layout, Place, Places, container_exec, testing};
 use koyo_term_control::{Account, CliChat, Handle, Program, Size, WorktreeRef};
 
 use super::*;
@@ -67,7 +67,7 @@ fn server(name: &str) -> Server {
     if let Place::Container(container) = places.of(Path::new(&checkout)) {
         container.make_records().unwrap();
     }
-    let host = Host::new("0", koyo, PathBuf::from(&data), shell, places);
+    let host = Host::new("0", koyo, (PathBuf::from(&data), PathBuf::from(folder("term"))), shell, places);
     Server {
         standin,
         layout,
@@ -77,12 +77,14 @@ fn server(name: &str) -> Server {
     }
 }
 
-/// How `koyo` was started here.
+/// How `koyo` was started here: its words, the file of its program's environment it is named
+/// written `<given>`; its folder; its own environment; and what that file holds.
 #[derive(Debug)]
 struct Started {
     argv: Vec<String>,
     cwd: String,
     env: BTreeMap<String, String>,
+    given: BTreeMap<String, String>,
 }
 
 /// Spawns `start` on `host`, and reads how its `koyo` was started.
@@ -99,6 +101,7 @@ fn started(start: &Start<'_>, host: &Host) -> Started {
         argv: Vec::new(),
         cwd: String::new(),
         env: BTreeMap::new(),
+        given: BTreeMap::new(),
     };
     let (said, env) = seen.split_once("env:\n").unwrap();
     for line in said.lines() {
@@ -112,6 +115,11 @@ fn started(start: &Start<'_>, host: &Host) -> Started {
     let env = env.filter_map(|line| line.split_once('='));
     let env = env.filter(|(key, _)| !OF_THE_STUB.contains(key));
     started.env = (env.map(|(key, value)| (key.to_owned(), value.to_owned()))).collect();
+    let named = started.argv.iter().position(|word| word == container_exec::ENVIRONMENT);
+    if let Some(file) = named.map(|at| at + 1) {
+        let path = std::mem::replace(&mut started.argv[file], "<given>".to_owned());
+        started.given = container_exec::take(Path::new(&path)).unwrap();
+    }
     started
 }
 
@@ -154,7 +162,8 @@ fn koyos(server: &Server, handle: &Handle, asked: &[(&str, &str)]) -> BTreeMap<S
 /// A terminal's shell and a chat's CLI in a container run from the data folder here with Koyo's
 /// environment alone: none of the server's login environment or of its copies, the token as a
 /// variable, and no value of the environment on the command line. The shell runs through
-/// `koyo container exec`; the chat's `koyo cli-chat run` reaches the container itself.
+/// `koyo container exec`, which starts with no environment and is named the file of the
+/// shell's; the chat's `koyo cli-chat run` reaches the container itself, and starts with it.
 #[test]
 fn a_containers_shell_and_chat_start_here_with_koyos_environment_alone() {
     let server = server("termd-contained");
@@ -177,7 +186,7 @@ fn a_containers_shell_and_chat_start_here_with_koyos_environment_alone() {
         repo_main: PathBuf::from(&server.checkout),
         branch: None,
     };
-    let helper = ["container", "exec", "--terminal", "--cwd", cwd.as_str(), "--"];
+    let helper = ["container", "exec", "--terminal", "--environment", "<given>", "--cwd", &cwd, "--"];
     let (id, data) = (chat.id.as_str(), server.data.as_str());
     let cli_chat = ["cli-chat", "run", "claude", id, "--data-dir", data, "--cwd", cwd.as_str()];
     let cases: [(&[String], Option<&CliChat>, Vec<&str>); 2] = [
@@ -195,7 +204,14 @@ fn a_containers_shell_and_chat_start_here_with_koyos_environment_alone() {
         let started = started(&start, &server.host);
         assert_eq!(started.argv, argv);
         assert_eq!(started.cwd, server.data);
-        assert_eq!(started.env, koyos(&server, &handle, &asked));
+        let koyos = koyos(&server, &handle, &asked);
+        if of.is_some() {
+            assert_eq!((started.env, started.given), (koyos, BTreeMap::new()));
+        } else {
+            let own: Vec<&str> = started.env.keys().map(String::as_str).collect();
+            assert_eq!(own, ["SHELL"], "the helper starts with nothing but the PTY's own");
+            assert_eq!(started.given, koyos);
+        }
         for value in [TOKEN, ASKED] {
             let carried = started.argv.iter().any(|arg| arg.contains(value));
             assert!(!carried, "{value} is on the command line {:?}", started.argv);
@@ -221,7 +237,7 @@ fn the_container_says_whether_its_bash_takes_ghosttys_script() {
     fs::write(&script, "").unwrap();
     let command = [bash.clone()];
     let checkout = server.checkout.as_str();
-    let helper = ["container", "exec", "--terminal", "--cwd", checkout, "--"];
+    let helper = ["container", "exec", "--terminal", "--environment", "<given>", "--cwd", checkout, "--"];
 
     let injected = started(&start(&server, &handle, &command), &server.host);
     assert_eq!(injected.argv, [&helper[..], &[bash.as_str(), "--posix"]].concat());
@@ -234,7 +250,7 @@ fn the_container_says_whether_its_bash_takes_ghosttys_script() {
     ];
     let mut expected = koyos(&server, &handle, &integration);
     expected.remove("KOYO_WORKTREE");
-    assert_eq!(injected.env, expected);
+    assert_eq!(injected.given, expected);
     let asked = testing::ran(&server.standin).pop().unwrap();
     assert_eq!(asked.program, [bash.as_str(), "--version"]);
     let read = (server.standin.requests().iter())
@@ -245,5 +261,5 @@ fn the_container_says_whether_its_bash_takes_ghosttys_script() {
     fs::remove_file(&script).unwrap();
     let left = started(&start(&server, &handle, &command), &server.host);
     assert_eq!(left.argv, [&helper[..], &[bash.as_str()]].concat());
-    assert!(!left.env.contains_key("ENV"), "{:?}", left.env);
+    assert!(!left.given.contains_key("ENV"), "{:?}", left.given);
 }

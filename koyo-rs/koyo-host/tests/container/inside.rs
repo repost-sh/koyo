@@ -1,5 +1,5 @@
 //! This binary run as the command, on the stand-in at the socket it's told: `koyo container`
-//! given its words, with its own environment, as `koyo container exec` runs; or, given
+//! given its words, as `koyo container exec` runs; or, given
 //! `cli-chat <folder> <program> [<arg>...]`, a CLI chat's start in that folder of the CLI the
 //! host says is that program, as `koyo cli-chat run` starts it once the host has said. Either
 //! holds its signals first, as the command does.
@@ -40,6 +40,6 @@ pub(super) fn run(socket: &Path, words: Vec<String>) -> ExitCode {
             };
             cli_chat::run::start(launch, &chat, cwd, &places, held, Blocking::lent())
         }
-        _ => container::run(words, &places, std::env::vars_os(), &held, Blocking::lent()),
+        _ => container::run(words, &places, &held, Blocking::lent()),
     }
 }

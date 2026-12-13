@@ -43,7 +43,7 @@ fn ran(server: &Server) -> Vec<String> {
     ran.lines().map(str::to_owned).collect()
 }
 
-fn wait_for(mut condition: impl FnMut() -> bool) {
+pub(super) fn wait_for(mut condition: impl FnMut() -> bool) {
     let deadline = Instant::now() + WAIT;
     while !condition() {
         assert!(Instant::now() < deadline, "not within {WAIT:?}");

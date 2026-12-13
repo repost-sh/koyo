@@ -40,7 +40,10 @@ mod signal;
 #[cfg(feature = "testing")]
 pub mod testing;
 
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher as _, Hasher as _};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use exec::{Exec, Process, Run};
 pub use koyo_incus::{Client, Config, IncusError, Input, Output, Size, Window};
@@ -165,4 +168,14 @@ impl Container {
     pub fn home(&self) -> &str {
         &self.layout.home
     }
+}
+
+/// A name for a new file of Koyo's, `prefix` and digits no other file of this process's has,
+/// which say nothing of what it holds: an exec's in a container, or a program's environment
+/// here.
+pub(crate) fn fresh(prefix: &str) -> String {
+    static MADE: AtomicU64 = AtomicU64::new(0);
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u64(MADE.fetch_add(1, Ordering::Relaxed));
+    format!("{prefix}-{:016x}", hasher.finish())
 }

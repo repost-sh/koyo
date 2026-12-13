@@ -16,6 +16,7 @@ use crate::host::Host;
 use crate::host::tests::stub_shell;
 use crate::registry::Registry;
 
+mod environment;
 mod moved;
 
 const WAIT: std::time::Duration = std::time::Duration::from_secs(20);
@@ -23,8 +24,9 @@ const WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 /// A server for a test: a stand-in Incus whose containers `web` and `api` are folders of a
 /// layout in the test's scratch, `web`'s checkout a worktree of `api`'s repository, so `api` is
 /// its main; a checkout of the server's own, outside every container; and a daemon of it in this
-/// process, whose `koyo` notes in `ran` how it was started each time, runs here what `koyo
-/// container exec` is asked to run, and runs a chat's CLI as a program that waits.
+/// process, whose `koyo` notes in `ran` how it was started each time, in `seen` the environment
+/// it started with and the file of its program's it took, runs here what `koyo container exec` is
+/// asked to run, and runs a chat's CLI as a program that waits.
 struct Server {
     _standin: Standin,
     daemon: Arc<Daemon>,
@@ -32,6 +34,7 @@ struct Server {
     api: PathBuf,
     plain: PathBuf,
     ran: PathBuf,
+    seen: PathBuf,
 }
 
 impl Drop for Server {
@@ -65,14 +68,19 @@ fn server(name: &str) -> Server {
     fs::write(api.join(".git/worktrees/web/HEAD"), "ref: refs/heads/fix-login\n").unwrap();
     let linked = format!("gitdir: {}/.git/worktrees/web\n", api.display());
     fs::write(web.join(".git"), linked).unwrap();
-    let ran = root.join("ran");
-    let notes = format!("printf '%s\\n' \"$*\" >> '{}'", ran.display());
+    let (ran, seen) = (root.join("ran"), folder("seen"));
+    let notes = format!(
+        "printf '%s\\n' \"$*\" >> '{ran}'; /usr/bin/env > '{seen}/.helper' && mv '{seen}/.helper' '{seen}/helper'",
+        ran = ran.display(),
+        seen = seen.display()
+    );
     let chats = r#"[ "$1" != cli-chat ] || exec /bin/sleep 60"#;
-    let runs = r#"while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done; [ "$#" -gt 0 ] || exit 3; shift; exec "$@""#;
+    let takes = format!(r#"[ "$1" != --environment ] || {{ cp "$2" '{seen}/.given' && mv '{seen}/.given' '{seen}/given' && rm -f "$2"; }}"#, seen = seen.display());
+    let runs = format!(r#"while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do {takes}; shift; done; [ "$#" -gt 0 ] || exit 3; shift; exec "$@""#);
     let koyo = stub_shell(&format!("koyo-{name}"), &format!("{notes}\n{chats}\n{runs}"));
     let shell = stub_shell("held-login", "printf 'PATH=/usr/bin:/bin\\0'");
     let places = Places::new(standin.client(), layout);
-    let host = Host::new("0", koyo, folder("data"), shell, places);
+    let host = Host::new("0", koyo, (folder("data"), folder("term")), shell, places);
     let dir = TermDir::at(root.join("term"));
     let registry = Registry::load(dir.registry());
     let (stopper, _stopping) = koyo_daemon::stopper().unwrap();
@@ -84,6 +92,7 @@ fn server(name: &str) -> Server {
         api,
         plain,
         ran,
+        seen,
     }
 }
 
