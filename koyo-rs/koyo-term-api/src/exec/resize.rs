@@ -1,14 +1,14 @@
-//! Sizing a terminal for every viewer (`docs/responsive.md` 3.1, 4.2): `terminal_resize` pins
+//! Sizing a terminal for every viewer: `terminal_resize` pins
 //! its cells or unpins it, then, as agent-terminal's `resize` does, waits for the program to
 //! redraw and reads the screen; and the size `terminal_open` was given, pinned for the agent
 //! that asked for it.
 
 use serde_json::{Value, json};
 
-use super::{Done, Executor, invalid, shape, unexpected};
+use super::{Done, Executor, invalid, shape};
 use crate::catalog::args::{CellsArg, ReadSpec, ResizeArgs, Then, WaitFor, WaitSpec};
 use crate::{
-    Handle, Pinned, ProtocolError, RequestBody, ResponseBody, Size, TerminalRecord, pin_cells_error,
+    Handle, Pinned, ProtocolError, Size, TerminalRecord, pin_cells_error,
 };
 
 /// How long the screen holds still before a resize's answer reads it, and the most it waits:
@@ -63,14 +63,7 @@ impl Executor {
         cells: Option<(u16, u16)>,
         free: bool,
     ) -> Result<(Size, Option<Pinned>), ProtocolError> {
-        let pin = || RequestBody::Pin {
-            handle: handle.clone(),
-            cells,
-        };
-        match self.request_claiming(handle, free, pin)? {
-            ResponseBody::Pinned { size, pinned } => Ok((size, pinned)),
-            other => Err(unexpected(&other)),
-        }
+        self.claiming(handle, free, || self.connection.pin(handle, cells))
     }
 
     /// Pins the size `terminal_open` was given, so the first view attaching doesn't size it

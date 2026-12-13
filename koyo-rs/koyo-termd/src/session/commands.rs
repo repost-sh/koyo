@@ -1,4 +1,4 @@
-//! The commands log's lines (`docs/terminals.md` 5.8): every command the shell ran, whoever
+//! The commands log's lines: every command the shell ran, whoever
 //! typed it, from its OSC 133 marks. Output goes through the engine cut at each mark, so the
 //! screen can be read where the mark fell: Ghostty's zsh integration sends a bare `133;C`, so
 //! the command is the line above the cursor then, soft wraps followed, less the prompt's

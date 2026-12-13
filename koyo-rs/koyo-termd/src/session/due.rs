@@ -1,5 +1,5 @@
 //! When a session next has something to do of its own accord, so its thread sleeps until then
-//! and no longer wakes on a timer (`docs/terminals.md` 5.1): an idle terminal wakes for nothing.
+//! and no longer wakes on a timer: an idle terminal wakes for nothing.
 //! Each duty its tick does has a time it falls due, or none while there's nothing to do: an
 //! agent's lease running out, a pause ending a line of typing, the grace a closing program gets,
 //! the screen kept 30 s after it changed, the status the output's flow or a bell says once quiet
@@ -29,7 +29,7 @@ impl Session {
             self.kept.due(),
             self.pty.as_ref().and(self.status.next_change(now)),
             self.preview_due,
-            self.clients
+            self.views
                 .values()
                 .any(|attached| attached.lagging)
                 .then(|| now + SOON),

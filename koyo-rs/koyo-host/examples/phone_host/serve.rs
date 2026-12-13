@@ -142,7 +142,7 @@ impl Served {
             Some(("close-terminal", handle)) => self.closed(Request::Terminal {
                 host: self.host.device()?,
                 terminal: Handle(handle.to_owned()),
-                act: Act::Close { force: true },
+                act: Act::Close,
             }),
             Some(("close-chat", thread)) => self.closed(Request::CloseThread {
                 host: self.host.device()?,

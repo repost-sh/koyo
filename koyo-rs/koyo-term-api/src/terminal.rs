@@ -1,5 +1,4 @@
 //! The records a terminal is described by, on the wire and in the daemon's registry.
-//! See `docs/terminals.md` 5.2, 5.5, 5.6 and 5.7.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -57,7 +56,7 @@ impl WorktreeRef {
 }
 
 /// How a caller names a worktree, the same words the Orca CLI takes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Selector {
     /// The caller's own checkout: its cwd resolved upward to the nearest worktree root.
     Current,
@@ -122,7 +121,7 @@ impl Default for Size {
 }
 
 /// The columns and the rows a pinned size may have, each: agent-terminal's limits, so a size
-/// that works there works here (`docs/responsive.md` 3.1).
+/// that works there works here.
 pub const PIN_CELLS: std::ops::RangeInclusive<u16> = 2..=1000;
 
 /// Why `cols` × `rows` can't be pinned, when a side is outside `PIN_CELLS`.
@@ -144,7 +143,7 @@ pub fn clamp_pin_cells(cols: u16, rows: u16) -> (u16, u16) {
 }
 
 /// A size pinned on a terminal for every viewer, and who pinned it: the person in the app or
-/// an agent through its relay. It lasts as long as the connection that set it.
+/// an agent through its relay. It lasts as long as the session that set it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pinned {
     pub cols: u16,
@@ -157,7 +156,7 @@ pub struct Pinned {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Actor {
     pub kind: ActorKind,
-    /// `app`, or `<client name>:<connection id>` for an agent.
+    /// `human`, `daemon`, or `<client name>:<session id>` for an agent.
     pub id: String,
     /// What the UI calls it: "you", "Claude Code".
     pub label: String,
@@ -181,7 +180,7 @@ pub enum ActorKind {
     System,
 }
 
-/// What the program in the terminal is up to, derived in the daemon (5.7).
+/// What the program in the terminal is up to, derived in the daemon.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema,
 )]
@@ -218,7 +217,7 @@ pub enum Progress {
     Paused(Option<u8>),
 }
 
-/// Who may write to a terminal (5.6).
+/// Who may write to a terminal.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Control {
     pub holder: Option<Controller>,
@@ -335,8 +334,7 @@ pub struct TerminalRecord {
     pub control: Control,
     pub attached_clients: u32,
     pub last_output_ms: u64,
-    /// The size pinned on it, which every viewer shows, while the connection that set it
-    /// lasts.
+    /// The size pinned on it, which every viewer shows, while the session that set it lasts.
     #[serde(default)]
     pub pinned: Option<Pinned>,
     /// The chat it runs, when it runs a provider's CLI as one.
@@ -349,7 +347,7 @@ pub struct TerminalRecord {
 }
 
 /// Where a terminal's name came from, which says what a new terminal for its tab on another
-/// host is called (`docs/hosts.md` H2): the same, for a name it was given; after the shell it
+/// host is called: the same, for a name it was given; after the shell it
 /// runs there, for one made from what it ran here.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

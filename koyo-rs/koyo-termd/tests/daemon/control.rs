@@ -1,26 +1,39 @@
-//! Control end to end (`docs/terminals.md` 5.6, D11): agents write under leases they claim,
+//! Control end to end: agents write under leases they claim,
 //! another agent takes over only by asking to, a person's typing is refused while an agent
 //! holds the terminal, their "Take control" takes it from any agent, and only their "Give
-//! back" opens it to agents again. Pastes go as frames, in order with the typing around them,
-//! and the daemon says a refusal of one as of typing.
+//! back" opens it to agents again. Pastes go on the terminal's stream, in order with the typing
+//! around them, and the daemon says a refusal of one on that stream as of typing.
 
+use std::time::Instant;
+
+use koyo_term_control::client::{Attachment, Frame};
 use koyo_term_control::{
-    Actor, ActorKind, ClientKind, ControlChange, Controller, ErrorCode,
-    ErrorDetails, EventKind, Handle, ProtocolError, RequestBody, ResponseBody,
+    Actor, ActorKind, ClientKind, ControlChange, Controller, ErrorCode, ErrorDetails, EventKind,
+    Handle, ProtocolError,
 };
 
-use super::{Client, ECHOER, StopOnDrop, connect, test_dir, wait_until};
+use super::{Client, ECHOER, Shows as _, StopOnDrop, WAIT, connect, test_dir, wait_until};
 
-impl Client {
-    /// Pastes `text` into the terminal attached at `index`, and the daemon's refusal of it.
-    fn paste_refused(&self, (index, handle): (u32, &Handle), text: &str) -> ProtocolError {
-        self.connection.paste(index, text).unwrap();
-        match self.event_until(handle, |kind| matches!(kind, EventKind::Refused { .. })) {
-            EventKind::Refused { error } => error,
-            other => panic!("{other:?}"),
+/// The daemon's next refusal of what was typed on `shown`'s stream.
+fn refusal(shown: &Attachment) -> ProtocolError {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match shown.frames.recv_timeout(left) {
+            Ok(Frame::Refused(error)) => return error,
+            Ok(_) => {}
+            Err(timeout) => panic!("no refusal within {WAIT:?} ({timeout})"),
         }
     }
+}
 
+/// Pastes `text` into the terminal `shown`, and the daemon's refusal of it.
+fn paste_refused(shown: &Attachment, text: &str) -> ProtocolError {
+    shown.typist.paste(text).unwrap();
+    refusal(shown)
+}
+
+impl Client {
     fn holder(&self, handle: &Handle) -> Option<Controller> {
         (self.list().into_iter())
             .find(|summary| summary.record.handle == *handle)
@@ -48,17 +61,15 @@ fn agents_hold_by_lease_and_a_person_takes_control_until_giving_back() {
     let claude = connect(&dir, ClientKind::Relay);
     let (terminal, _) = person.open("shared", &cwd, &ECHOER, false);
     let handle = terminal.handle;
-    let index = person.attach_ready(&handle);
-    let (codex_index, _) = codex.attach(&handle, None);
-    let (claude_index, _) = claude.attach(&handle, None);
-    let at_codex = (codex_index, &handle);
-    let at_claude = (claude_index, &handle);
+    let shown = person.attach_ready(&handle);
+    let at_codex = codex.attach(&handle, None);
+    let at_claude = claude.attach(&handle, None);
 
-    let early = codex.paste_refused(at_codex, "early\n");
+    let early = paste_refused(&at_codex, "early\n");
     assert_eq!(early.code, ErrorCode::ControlRequired);
     codex.claim(&handle, false).unwrap();
-    codex.connection.paste(codex_index, "from codex\n").unwrap();
-    person.output_until(index, "got:from codex");
+    at_codex.typist.paste("from codex\n").unwrap();
+    shown.output_until("got:from codex");
 
     let plain = claude.claim(&handle, false).unwrap_err();
     assert_eq!(plain.code, ErrorCode::ControlRequired);
@@ -81,23 +92,20 @@ fn agents_hold_by_lease_and_a_person_takes_control_until_giving_back() {
         panic!("{taken:?}")
     };
     assert_eq!(reason.as_deref(), Some("rerunning tests"));
-    let lost = codex.paste_refused(at_codex, "still me\n");
+    let lost = paste_refused(&at_codex, "still me\n");
     assert_eq!(lost.code, ErrorCode::ControlTakenBy);
-    person.connection.input(index, b"\x1b[I").unwrap();
-    person.output_until(index, "^[[I");
-    (claude.connection.paste(claude_index, "\u{15}from claude\n")).unwrap();
-    person.output_until(index, "got:from claude");
+    shown.typist.input(b"\x1b[I").unwrap();
+    shown.output_until("^[[I");
+    at_claude.typist.paste("\u{15}from claude\n").unwrap();
+    shown.output_until("got:from claude");
     assert!(matches!(
         person.holder(&handle),
         Some(Controller::Agent { .. })
     ));
 
-    person.connection.input(index, b"mine\r").unwrap();
-    let typed = person.event_until(&handle, |kind| matches!(kind, EventKind::Refused { .. }));
-    let EventKind::Refused { error: typed } = typed else {
-        panic!("{typed:?}")
-    };
-    for error in [typed, person.paste_refused((index, &handle), "mine\n")] {
+    shown.typist.input(b"mine\r").unwrap();
+    let typed = refusal(&shown);
+    for error in [typed, paste_refused(&shown, "mine\n")] {
         assert_eq!(error.code, ErrorCode::ControlRequired);
         assert_eq!(holder_kind(&error), ActorKind::Agent);
     }
@@ -117,23 +125,21 @@ fn agents_hold_by_lease_and_a_person_takes_control_until_giving_back() {
             }
         )
     });
-    person.connection.input(index, b"mine\r").unwrap();
-    person.output_until(index, "got:mine");
+    shown.typist.input(b"mine\r").unwrap();
+    shown.output_until("got:mine");
     for error in [
-        claude.paste_refused(at_claude, "mine again\n"),
+        paste_refused(&at_claude, "mine again\n"),
         claude.claim(&handle, true).unwrap_err(),
     ] {
         assert_eq!(error.code, ErrorCode::PersonHasControl);
         assert_eq!(holder_kind(&error), ActorKind::Human);
     }
 
-    let given = person.connection.request(RequestBody::Release {
-        handle: handle.clone(),
-    });
-    assert!(matches!(given, Ok(ResponseBody::Control { control }) if control.holder.is_none()));
+    let given = person.connection.release(&handle);
+    assert!(matches!(given, Ok(control) if control.holder.is_none()));
     codex.claim(&handle, false).unwrap();
-    codex.connection.paste(codex_index, "back\n").unwrap();
-    person.output_until(index, "got:back");
+    at_codex.typist.paste("back\n").unwrap();
+    shown.output_until("got:back");
 
     codex.connection.close();
     person.event_until(&handle, |kind| {
@@ -159,9 +165,9 @@ fn typing_in_a_free_terminal_takes_nothing_but_take_control_does() {
     let agent = connect(&dir, ClientKind::Relay);
     let (terminal, _) = person.open("free", &cwd, &ECHOER, false);
     let handle = terminal.handle;
-    let index = person.attach_ready(&handle);
-    person.connection.input(index, b"hello\r").unwrap();
-    person.output_until(index, "got:hello");
+    let shown = person.attach_ready(&handle);
+    shown.typist.input(b"hello\r").unwrap();
+    shown.output_until("got:hello");
     assert_eq!(person.holder(&handle), None);
 
     agent.claim(&handle, false).unwrap();

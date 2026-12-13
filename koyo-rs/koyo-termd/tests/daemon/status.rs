@@ -1,11 +1,10 @@
-//! Shell integration end to end: a real zsh with Ghostty's scripts, its marks read as status
-//! (`docs/terminals.md` 5.7).
+//! Shell integration end to end: a real zsh with Ghostty's scripts, its marks read as status.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use koyo_term_control::{
-    Account, ClientKind, IfExists, Input, Message, Naming, OpenRequest, Place, Program, RequestBody,
-    ResponseBody, Selector, Size, Status, TermDir, TerminalRecord,
+    Account, ClientKind, IfExists, Naming, OpenRequest, Place, Program, Selector, Size, Status,
+    TermDir, TerminalRecord,
 };
 
 use super::{Client, StopOnDrop, connect, test_dir, wait_until};
@@ -19,7 +18,7 @@ fn an_integrated_zsh_reports_prompts_commands_and_exit_codes() {
     let client = connect(&dir, ClientKind::App);
     let terminal = open_zsh(&client, &dir);
     let handle = terminal.handle;
-    let (index, _) = client.attach(&handle, None);
+    let shown = client.attach(&handle, None);
     let record = |client: &Client| {
         (client.list().into_iter())
             .find(|summary| summary.record.handle == handle)
@@ -30,11 +29,7 @@ fn an_integrated_zsh_reports_prompts_commands_and_exit_codes() {
         |record: &TerminalRecord| record.status == Status::Idle && record.status_reason == "prompt";
     wait_until("the prompt", || at_prompt(&record(&client)));
 
-    let typed = Input {
-        index,
-        bytes: "sleep 1; false\r".into(),
-    };
-    client.connection.send(&Message::Input(typed)).unwrap();
+    shown.typist.input(b"sleep 1; false\r").unwrap();
     wait_until("the command to run", || {
         let record = record(&client);
         record.status == Status::Running && record.status_reason == "command running"
@@ -43,7 +38,7 @@ fn an_integrated_zsh_reports_prompts_commands_and_exit_codes() {
         let record = record(&client);
         at_prompt(&record) && record.last_exit == Some(1)
     });
-    client.connection.request(RequestBody::Shutdown).unwrap();
+    client.connection.shutdown().unwrap();
     wait_until("the socket to go", || !dir.socket().exists());
 }
 
@@ -74,14 +69,7 @@ pub(super) fn open_zsh(client: &Client, dir: &TermDir) -> TerminalRecord {
         if_exists: IfExists::Attach,
         respawn: false,
     };
-    let ResponseBody::Opened { terminal, .. } = client
-        .connection
-        .request(RequestBody::Open(request))
-        .unwrap()
-    else {
-        panic!("not opened");
-    };
-    *terminal
+    client.opened(&request).0
 }
 
 /// Linux's bash is 5, which Koyo integrates as Ghostty does: a login shell that is bash runs
@@ -109,17 +97,14 @@ fn a_bash_login_shell_runs_in_posix_mode_and_reports_prompts_commands_and_exit_c
         size: Some(Size::cells(60, 12)),
         ..OpenRequest::new(place, Naming::Exactly("bash".into()), Program::Shell)
     };
-    let handle = client.opened(request).0.handle;
-    let (index, _) = client.attach(&handle, None);
+    let handle = client.opened(&request).0.handle;
+    let shown = client.attach(&handle, None);
     let at_prompt =
         |record: &TerminalRecord| record.status == Status::Idle && record.status_reason == "prompt";
     wait_until("the prompt", || at_prompt(&client.record(&handle)));
 
-    let typed = Input {
-        index,
-        bytes: "sleep 1; tr '\\0' ' ' < /proc/$$/cmdline; echo; false\r".into(),
-    };
-    client.connection.send(&Message::Input(typed)).unwrap();
+    let typed = "sleep 1; tr '\\0' ' ' < /proc/$$/cmdline; echo; false\r";
+    shown.typist.input(typed.as_bytes()).unwrap();
     wait_until("the command to run", || {
         let record = client.record(&handle);
         record.status == Status::Running && record.status_reason == "command running"

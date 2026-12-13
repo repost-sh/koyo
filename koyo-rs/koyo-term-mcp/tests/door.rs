@@ -108,7 +108,7 @@ async fn each_leg_is_a_pipe_of_its_chat_through_the_door() {
     let asked = door.next();
     assert_eq!(asked["method"], "pipe.terminals");
     assert_eq!(asked["params"], json!({ "chat": CHAT }));
-    assert_eq!(terminals.next_hello().client.version, RELEASE);
+    assert_eq!(terminals.next_hello().release, RELEASE);
 }
 
 #[tokio::test(flavor = "multi_thread")]

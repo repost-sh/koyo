@@ -24,11 +24,11 @@ mod tools;
 mod watch;
 
 use std::io::{self, Write as _};
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use koyo_app_control::Endpoint;
+use koyo_rpc::channel::Pipe;
 use koyo_term_control::catalog::Scope;
 use koyo_term_control::{CliChat, DaemonCommand, ErrorCode, OwnDaemon, ProtocolError, TermDir};
 
@@ -51,16 +51,17 @@ pub enum Reach {
 }
 
 impl Reach {
-    /// A connection to the daemon and the bytes of it read already, or why there's none, as the
-    /// server says it to its client.
-    fn connect(&self) -> Result<(UnixStream, Vec<u8>), ProtocolError> {
+    /// What a session with the daemon is opened over: a pipe to it, opened now with the bytes
+    /// of it read already; or why there's none, as the server says it to its client. A session
+    /// ends with its pipe: the next call opens a session anew ([`Server`]).
+    fn connect(&self) -> Result<Pipe, ProtocolError> {
         match self {
             Reach::Own(daemon) => daemon
                 .connect()
-                .map(|stream| (stream, Vec::new()))
+                .map(Pipe::from)
                 .map_err(|error| unreachable(&error)),
             Reach::Kept(socket) => koyo_daemon::connect(socket)
-                .map(|stream| (stream, Vec::new()))
+                .map(Pipe::from)
                 .map_err(|error| {
                     if koyo_daemon::not_running(&error) {
                         not_running()
@@ -68,7 +69,9 @@ impl Reach {
                         unreachable(&error)
                     }
                 }),
-            Reach::Door(door) => door.terminals().map(|pipe| (pipe.stream, pipe.read)),
+            Reach::Door(door) => door
+                .terminals()
+                .map(|pipe| Pipe::from(pipe.stream).with_read(pipe.read)),
         }
     }
 }

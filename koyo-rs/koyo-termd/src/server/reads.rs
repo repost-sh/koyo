@@ -1,22 +1,22 @@
-//! What a client reads of the host through its connection rather than from the host's files
-//! (`docs/remote.md` 6.6): a terminal's logs and screenshots, and the daemon's diagnostics. A
-//! client on another machine has none of these files, and the app's own is answered the same.
+//! What a client reads of the host through its session rather than from the host's files: a
+//! terminal's logs and screenshots, and the daemon's diagnostics. A client on another machine
+//! has none of these files, and the app's own is answered the same.
 
 use std::path::{Component, Path};
 
+use koyo_term_control::client::MAX_MESSAGE;
 use koyo_term_control::{
-    DAEMON_VERSION, Diagnostics, ErrorCode, Handle, LogFrom, LogKind, MAX_PAYLOAD, PROTOCOL,
-    ProtocolError, ResponseBody,
+    DAEMON_VERSION, Diagnostics, ErrorCode, Handle, LogFrom, LogKind, LogRead, ProtocolError,
 };
 
 use super::Daemon;
 use crate::journal;
 use crate::resolve::Terminal;
 
-/// The most a log read returns at once, well within a frame.
+/// The most a log read returns at once, well within a message.
 const READ_LIMIT: u32 = 8 << 20;
-/// The largest screenshot a frame carries, with room for the rest of the response.
-const SCREENSHOT_LIMIT: u64 = (MAX_PAYLOAD - (64 << 10)) as u64;
+/// The largest screenshot a message carries, with room for the rest of the response.
+const SCREENSHOT_LIMIT: u64 = (MAX_MESSAGE - (64 << 10)) as u64;
 
 impl Daemon {
     pub(super) fn read_log(
@@ -25,13 +25,12 @@ impl Daemon {
         kind: LogKind,
         from: LogFrom,
         max_bytes: u32,
-    ) -> Result<ResponseBody, ProtocolError> {
+    ) -> Result<LogRead, ProtocolError> {
         let handle = terminal.handle();
         self.known(handle)?;
         let path = self.dir.journal(handle, kind);
         let max = max_bytes.min(READ_LIMIT) as usize;
         journal::read(&path, from, max)
-            .map(ResponseBody::Log)
             .map_err(|error| internal(&format!("couldn't read the {kind:?} log: {error}")))
     }
 
@@ -41,7 +40,7 @@ impl Daemon {
         &self,
         terminal: &Terminal,
         path: &str,
-    ) -> Result<ResponseBody, ProtocolError> {
+    ) -> Result<Vec<u8>, ProtocolError> {
         let handle = terminal.handle();
         self.known(handle)?;
         let within = Path::new(path);
@@ -64,17 +63,15 @@ impl Daemon {
             .len();
         if len > SCREENSHOT_LIMIT {
             return Err(internal(&format!(
-                "{path} is {len} bytes, more than a frame carries"
+                "{path} is {len} bytes, more than a message carries"
             )));
         }
-        let bytes = std::fs::read(&file)
-            .map_err(|error| internal(&format!("couldn't read {path}: {error}")))?;
-        Ok(ResponseBody::Screenshot { bytes })
+        std::fs::read(&file).map_err(|error| internal(&format!("couldn't read {path}: {error}")))
     }
 
     /// What the daemon is and how it fares, with the newest whole lines of its log among its
     /// last `log_bytes`; a daemon that logs to its terminal, run in the foreground, has none.
-    pub(super) fn diagnostics(&self, log_bytes: u32) -> Result<ResponseBody, ProtocolError> {
+    pub(super) fn diagnostics(&self, log_bytes: u32) -> Result<Diagnostics, ProtocolError> {
         let bytes = log_bytes.min(READ_LIMIT);
         let log = journal::read(
             &self.dir.log(),
@@ -83,17 +80,16 @@ impl Daemon {
         )
         .map_err(|error| internal(&format!("couldn't read the daemon's log: {error}")))?
         .lines;
-        Ok(ResponseBody::Diagnostics(Box::new(Diagnostics {
+        Ok(Diagnostics {
             release: self.host.release.to_owned(),
-            protocol: PROTOCOL,
-            daemon_version: DAEMON_VERSION.to_string(),
+            daemon_version: DAEMON_VERSION,
             pid: std::process::id(),
             started_ms: self.started_ms,
-            clients: self.clients.lock().len() as u32,
+            sessions: self.clients.lock().len() as u32,
             terminals: self.registry.lock().iter().count() as u32,
             environment_error: self.host.environment_error(),
             log,
-        })))
+        })
     }
 
     /// Whether the daemon has terminal `handle`, running or remembered.

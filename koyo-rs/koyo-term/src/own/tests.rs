@@ -1,8 +1,6 @@
 use std::path::Path;
 
-use koyo_term_control::{
-    ClientError, DaemonCommand, OwnDaemon, RequestBody, ResponseBody, TermDir,
-};
+use koyo_term_control::{ClientError, DaemonCommand, OwnDaemon, TermDir};
 use koyo_term_session::test_host::Host;
 use koyo_term_session::{Presence, TermClient};
 
@@ -21,7 +19,7 @@ fn the_own_daemon_of_another_build_is_turned_away() {
         OwnDaemon::new(dir.clone(), DaemonCommand::binary("koyo")),
         "1.0.0",
     );
-    let asked = own.client.request(RequestBody::ListWorktrees);
+    let asked = own.client.connection_now().and_then(|session| session.list_worktrees());
     assert!(
         matches!(asked, Err(ClientError::OtherBuild(_))),
         "{asked:?}"
@@ -29,10 +27,8 @@ fn the_own_daemon_of_another_build_is_turned_away() {
     assert_eq!(own.client.presence(), Presence::OtherBuild);
     let socket = dir.socket();
     let hosts = TermClient::over(move || koyo_daemon::connect(&socket), "1.0.0");
-    assert!(matches!(
-        hosts.request(RequestBody::ListWorktrees),
-        Ok(ResponseBody::Done)
-    ));
+    let listed = hosts.connection_now().and_then(|session| session.list_worktrees());
+    assert!(listed.is_ok_and(|worktrees| worktrees.is_empty()));
     let _ = std::fs::remove_file(dir.socket());
 }
 
@@ -48,10 +44,7 @@ fn a_client_that_stopped_its_daemon_starts_it_no_more() {
         "1.0.0",
     );
     own.shutdown().unwrap();
-    let asked = own.client.request(RequestBody::ListTerminals {
-        worktree: None,
-        status: None,
-    });
+    let asked = (own.client.connection_now()).and_then(|session| session.list_terminals(None, &[]));
     assert!(matches!(asked, Err(ClientError::Offline(_))), "{asked:?}");
     assert!(!folder.exists());
 }

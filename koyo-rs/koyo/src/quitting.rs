@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::{Action, AnyWindowHandle, App, AppContext as _, KeyBinding, actions};
 use koyo_term::OwnTerminals;
-use koyo_term_control::{Handle, RequestBody, ResponseBody};
+use koyo_term_control::Handle;
 use serde::{Deserialize, Serialize};
 
 use crate::hosts::Hosts;
@@ -162,13 +162,14 @@ fn deal_with_what_runs(cx: &mut App) {
 }
 
 fn listed(own: &OwnTerminals) -> Listed {
-    let list = RequestBody::ListTerminals {
-        worktree: None,
-        status: None,
-    };
-    let records = match own.request_if_running(list) {
-        Ok(Some(ResponseBody::Terminals { terminals })) => terminals,
-        Ok(_) => return Listed::default(),
+    let listed = own.connection_if_running().and_then(|session| {
+        session
+            .map(|session| session.list_terminals(None, &[]))
+            .transpose()
+    });
+    let records = match listed {
+        Ok(Some(terminals)) => terminals,
+        Ok(None) => return Listed::default(),
         Err(error) => {
             log::warn!("couldn't list the running terminals before quitting: {error}");
             return Listed::default();

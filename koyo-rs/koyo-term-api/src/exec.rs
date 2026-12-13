@@ -1,4 +1,4 @@
-//! Carrying out the catalog's operations (`docs/terminals.md` 8.3, 8.5) over a connection to
+//! Carrying out the catalog's operations over a connection to
 //! the daemon, as the caller that connection is: the terminal it means when it names none,
 //! what it was granted, and the answer a repeated request id gets back.
 
@@ -21,8 +21,8 @@ use crate::catalog::args::{
 use crate::catalog::{Scope, operation};
 use crate::{
     Account, Actor, ClientError, Connection, Control, ErrorCode, ErrorDetails, Handle, IfExists,
-    LogKind, Naming, OpenRequest, Place, Program, ProtocolError, RequestBody, ResponseBody,
-    Selector, Size, Status, TerminalSummary,
+    LogKind, Naming, OpenRequest, Place, Program, ProtocolError, Selector, Size, Status,
+    TerminalSummary,
 };
 
 /// An operation's answer: what it found, and a line saying so.
@@ -154,8 +154,9 @@ impl Executor {
         }
     }
 
-    fn request(&self, body: RequestBody) -> Result<ResponseBody, ProtocolError> {
-        self.connection.request(body).map_err(|error| match error {
+    /// What a call of the session answered, its failure in the terminal tools' words.
+    fn answer<T>(called: Result<T, ClientError>) -> Result<T, ProtocolError> {
+        called.map_err(|error| match error {
             ClientError::Protocol(error) => error,
             ClientError::Timeout => ProtocolError::new(
                 ErrorCode::Timeout,
@@ -170,12 +171,8 @@ impl Executor {
         })
     }
 
-    fn terminals(&self, worktree: Option<Selector>) -> Result<Vec<TerminalSummary>, ProtocolError> {
-        let status = None;
-        match self.request(RequestBody::ListTerminals { worktree, status })? {
-            ResponseBody::Terminals { terminals } => Ok(terminals),
-            other => Err(unexpected(&other)),
-        }
+    fn terminals(&self, worktree: Option<&Selector>) -> Result<Vec<TerminalSummary>, ProtocolError> {
+        Self::answer(self.connection.list_terminals(worktree, &[]))
     }
 
     /// The terminal `given` names, or the one a call naming none means: the one last acted
@@ -186,7 +183,7 @@ impl Executor {
                 .find(|terminal| terminal.record.handle.as_str() == handle)
                 .ok_or_else(|| not_found(format!("no terminal is {handle}")));
         }
-        let mut here = self.terminals(Some(Selector::Current))?;
+        let mut here = self.terminals(Some(&Selector::Current))?;
         if let Some(name) = given {
             return (here.into_iter())
                 .find(|terminal| terminal.record.name == name)
@@ -238,11 +235,9 @@ impl Executor {
                 .as_deref()
                 .map_or(Selector::Current, Selector::parse),
         );
-        let status = args.status;
-        let mut terminals = match self.request(RequestBody::ListTerminals { worktree, status })? {
-            ResponseBody::Terminals { terminals } => terminals,
-            other => return Err(unexpected(&other)),
-        };
+        let status = args.status.unwrap_or_default();
+        let mut terminals =
+            Self::answer(self.connection.list_terminals(worktree.as_ref(), &status))?;
         if let Some(labels) = &args.labels {
             terminals.retain(|t| labels.iter().all(|label| t.record.labels.contains(label)));
         }
@@ -296,22 +291,15 @@ impl Executor {
             },
             respawn: args.respawn.unwrap_or(false),
         };
-        let (record, existed) = match self.request(RequestBody::Open(request))? {
-            ResponseBody::Opened { terminal, existed } => (*terminal, existed),
-            other => return Err(unexpected(&other)),
-        };
+        let (record, existed) = Self::answer(self.connection.open(&request))?;
         self.remember(&record.handle);
         let mut control = record.control.clone();
         let claiming = args.claim.unwrap_or(true);
-        if claiming && control.holder.is_none() {
-            let claim = RequestBody::Claim {
-                handle: record.handle.clone(),
-                takeover: false,
-                reason: None,
-            };
-            if let Ok(ResponseBody::Control { control: now }) = self.request(claim) {
-                control = now;
-            }
+        if claiming
+            && control.holder.is_none()
+            && let Ok(now) = self.connection.claim(&record.handle, false, None)
+        {
+            control = now;
         }
         let verb = if existed { "found" } else { "opened" };
         let mut summary = format!(
@@ -340,22 +328,15 @@ impl Executor {
     fn claim(&self, args: ClaimArgs) -> Result<Done, ProtocolError> {
         let terminal = self.terminal(args.terminal.as_deref())?;
         let handle = terminal.record.handle;
-        let claim = RequestBody::Claim {
-            handle: handle.clone(),
-            takeover: args.takeover.unwrap_or(false),
-            reason: args.reason,
-        };
-        let control = control_of(self.request(claim)?)?;
+        let takeover = args.takeover.unwrap_or(false);
+        let control = Self::answer(self.connection.claim(&handle, takeover, args.reason))?;
         self.remember(&handle);
         Ok(self.control_done(&terminal.record.name, &control, Value::Null))
     }
 
     fn release(&self, args: &TerminalArgs) -> Result<Done, ProtocolError> {
         let terminal = self.terminal(args.terminal.as_deref())?;
-        let release = RequestBody::Release {
-            handle: terminal.record.handle,
-        };
-        let control = control_of(self.request(release)?)?;
+        let control = Self::answer(self.connection.release(&terminal.record.handle))?;
         Ok(self.control_done(&terminal.record.name, &control, Value::Null))
     }
 
@@ -379,13 +360,9 @@ impl Executor {
 
     fn rename(&self, args: RenameArgs) -> Result<Done, ProtocolError> {
         let terminal = self.terminal(args.terminal.as_deref())?;
-        let rename = RequestBody::Rename {
-            handle: terminal.record.handle.clone(),
-            name: args.name,
-            title: args.title,
-            labels: args.labels.map(|labels| labels.into_iter().collect()),
-        };
-        self.request(rename)?;
+        let labels = args.labels.map(|labels| labels.into_iter().collect());
+        let handle = &terminal.record.handle;
+        Self::answer(self.connection.rename(handle, args.name, args.title, labels))?;
         let now = self.record(&terminal.record.handle)?;
         Ok(Done {
             summary: format!("renamed {} to {}", terminal.record.name, now.record.name),
@@ -395,11 +372,7 @@ impl Executor {
 
     fn signal(&self, args: &SignalArgs) -> Result<Done, ProtocolError> {
         let terminal = self.terminal(args.terminal.as_deref())?;
-        let signal = RequestBody::Signal {
-            handle: terminal.record.handle.clone(),
-            signal: args.signal,
-        };
-        self.request(signal)?;
+        Self::answer(self.connection.signal(&terminal.record.handle, args.signal))?;
         self.remember(&terminal.record.handle);
         Ok(Done {
             summary: format!("sent {} to {}", args.signal.name(), terminal.record.name),
@@ -423,11 +396,7 @@ impl Executor {
                 ),
             ));
         }
-        let close = RequestBody::Close {
-            handle: record.handle.clone(),
-            force: true,
-        };
-        self.request(close)?;
+        Self::answer(self.connection.close_terminal(&record.handle))?;
         Ok(Done {
             summary: format!("closed {}", record.name),
             structured: json!({ "closed": [record.handle], "confirmed": false }),
@@ -435,10 +404,7 @@ impl Executor {
     }
 
     fn worktrees(&self) -> Result<Done, ProtocolError> {
-        let worktrees = match self.request(RequestBody::ListWorktrees)? {
-            ResponseBody::Worktrees { worktrees } => worktrees,
-            other => return Err(unexpected(&other)),
-        };
+        let worktrees = Self::answer(self.connection.list_worktrees())?;
         let summary = format!("{} worktrees with terminals", worktrees.len());
         let worktrees: Vec<Value> = worktrees.iter().map(shape::worktree).collect();
         Ok(Done {
@@ -452,13 +418,6 @@ fn parse<T: DeserializeOwned>(args: &Value) -> Result<T, ProtocolError> {
     serde_json::from_value(args.clone()).map_err(|error| invalid(error.to_string()))
 }
 
-fn control_of(body: ResponseBody) -> Result<Control, ProtocolError> {
-    match body {
-        ResponseBody::Control { control } => Ok(control),
-        other => Err(unexpected(&other)),
-    }
-}
-
 fn invalid(message: impl Into<String>) -> ProtocolError {
     ProtocolError::new(ErrorCode::InvalidArgument, message)
 }
@@ -467,9 +426,3 @@ fn not_found(message: impl Into<String>) -> ProtocolError {
     ProtocolError::new(ErrorCode::TerminalNotFound, message)
 }
 
-fn unexpected(body: &ResponseBody) -> ProtocolError {
-    ProtocolError::new(
-        ErrorCode::Internal,
-        format!("the daemon answered with something else: {body:?}"),
-    )
-}

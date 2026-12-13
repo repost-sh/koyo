@@ -1,20 +1,25 @@
-//! A stand-in for the host's terminal daemon, listening where the service is told it does: it
-//! welcomes every client, lists the terminals a test has it run by their worktree, and closes
-//! one when asked, remembering which; or, as a test has it, refuses to, or holds the asking
-//! until the test lets it go on. It runs no program. The move tests of `koyo-host` share it.
+//! A stand-in for the host's terminal daemon, listening where the service is told it does and
+//! serving `koyo.term.v1.TerminalService` as the daemon does: it welcomes every client, lists
+//! the terminals a test has it run by their worktree, and closes one when asked, remembering
+//! which; or, as a test has it, refuses to, or holds the asking until the test lets it go on. It
+//! runs no program, and refuses every other call. The move tests of `koyo-host` share it.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{Read as _, Write as _};
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
+use koyo_proto::term::v1 as pb;
+use koyo_proto::term::v1::terminal_service_server::{TerminalService, TerminalServiceServer};
+use koyo_rpc::Origin;
+use koyo_term_control::convert::refusal;
 use koyo_term_control::{
-    Account, Actor, ActorKind, Control, Decoder, ErrorCode, Handle, Message, NameFrom, Outcome,
-    PROTOCOL, ProtocolError, Request, RequestBody, Response, ResponseBody, Selector, Size, Status,
-    TerminalRecord, TerminalSummary, Welcome, WorktreeRef,
+    Account, Actor, ActorKind, Control, ErrorCode, Handle, NameFrom, ProtocolError, Selector,
+    Size, TerminalRecord, TerminalSummary, Welcome, WorktreeRef,
 };
+use tokio_stream::StreamExt as _;
+use tonic::codegen::BoxStream;
+use tonic::{Request, Response, Status, Streaming};
 
 /// The stand-in, and what it runs.
 pub struct StandIn {
@@ -55,14 +60,14 @@ impl StandIn {
     pub fn start(socket: &Path) -> StandIn {
         let listener = koyo_daemon::bind(socket).unwrap();
         let state = Arc::new(State::default());
-        let serving = Arc::clone(&state);
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { return };
-                let state = Arc::clone(&serving);
-                std::thread::spawn(move || serve(stream, &state));
-            }
-        });
+        let (accepted, incoming) = koyo_rpc::serve::accepted();
+        let service = TerminalServiceServer::new(Serving(Arc::clone(&state)));
+        koyo_rpc::runtime().unwrap().spawn(
+            koyo_rpc::serve::server()
+                .add_service(service)
+                .serve_with_incoming(incoming),
+        );
+        std::thread::spawn(move || accepted.hand_every(&listener, &Origin::Here));
         StandIn { state }
     }
 
@@ -95,62 +100,154 @@ impl StandIn {
     }
 }
 
-/// Answers one client until it hangs up.
-fn serve(mut stream: UnixStream, state: &State) {
-    let mut decoder = Decoder::new();
-    let mut buffer = vec![0u8; 64 * 1024];
-    loop {
-        while let Some(frame) = decoder.next_frame().unwrap() {
-            let answer = match Message::decode(frame).unwrap() {
-                Message::Hello(_) => Message::Welcome(welcome()),
-                Message::Request(Request { req, body }) => Message::Response(Response {
-                    req,
-                    outcome: answer(body, state),
-                }),
-                other => panic!("the stand-in wasn't sent {other:?}"),
-            };
-            let mut out = Vec::new();
-            answer.encode(&mut out).unwrap();
-            if stream.write_all(&out).is_err() {
-                return;
-            }
-        }
-        match stream.read(&mut buffer) {
-            Ok(0) | Err(_) => return,
-            Ok(read) => decoder.feed(&buffer[..read]),
-        }
-    }
-}
+/// The stand-in as the server serves it.
+struct Serving(Arc<State>);
 
-fn answer(body: RequestBody, state: &State) -> Outcome {
-    match body {
-        RequestBody::ListTerminals {
-            worktree: Some(Selector::Path(path)),
-            status: None,
-        } => Outcome::Ok(ResponseBody::Terminals {
-            terminals: (state.running.lock().unwrap().iter())
-                .filter(|record| {
-                    record
-                        .worktree
-                        .as_ref()
-                        .is_some_and(|tree| tree.path == path)
-                })
-                .map(|record| TerminalSummary {
+type Answer<T> = Result<Response<T>, Status>;
+
+#[tonic::async_trait]
+impl TerminalService for Serving {
+    type WatchStream = BoxStream<pb::WatchResponse>;
+    type AttachStream = tokio_stream::Empty<Result<pb::AttachResponse, Status>>;
+
+    /// A session's events: its welcome, then nothing for as long as the client keeps it.
+    async fn watch(&self, _: Request<pb::WatchRequest>) -> Answer<Self::WatchStream> {
+        let welcome = pb::WatchResponse::from(&welcome());
+        let session = tokio_stream::once(Ok(welcome)).chain(tokio_stream::pending());
+        Ok(Response::new(Box::pin(session)))
+    }
+
+    async fn list_terminals(
+        &self,
+        request: Request<pb::ListTerminalsRequest>,
+    ) -> Answer<pb::ListTerminalsResponse> {
+        let list = request.into_inner();
+        let worktree = list.worktree.clone().map(Selector::try_from).transpose()?;
+        let (Some(Selector::Path(path)), true) = (worktree, list.status.is_empty()) else {
+            return Err(unasked(&format!("{list:?}")));
+        };
+        let terminals = (self.0.running.lock().unwrap().iter())
+            .filter(|record| {
+                record
+                    .worktree
+                    .as_ref()
+                    .is_some_and(|tree| tree.path == path)
+            })
+            .map(|record| {
+                pb::TerminalSummary::from(TerminalSummary {
                     record: record.clone(),
                     preview: String::new(),
                 })
-                .collect(),
-        }),
-        RequestBody::Close {
-            handle,
-            force: true,
-        } => close(&handle, state),
-        other => panic!("the stand-in wasn't asked {other:?}"),
+            })
+            .collect();
+        Ok(Response::new(pb::ListTerminalsResponse { terminals }))
+    }
+
+    async fn close(&self, request: Request<pb::CloseRequest>) -> Answer<pb::CloseResponse> {
+        let (handle, state) = (Handle(request.into_inner().handle), Arc::clone(&self.0));
+        let closed = tokio::task::spawn_blocking(move || close(&handle, &state))
+            .await
+            .unwrap();
+        match closed {
+            Ok(()) => Ok(Response::new(pb::CloseResponse {})),
+            Err(refused) => Err(refusal(&refused)),
+        }
+    }
+
+    async fn attach(
+        &self,
+        _: Request<Streaming<pb::AttachRequest>>,
+    ) -> Answer<Self::AttachStream> {
+        Err(unasked("Attach"))
+    }
+
+    async fn list_worktrees(
+        &self,
+        _: Request<pb::ListWorktreesRequest>,
+    ) -> Answer<pb::ListWorktreesResponse> {
+        Err(unasked("ListWorktrees"))
+    }
+
+    async fn open(&self, _: Request<pb::OpenRequest>) -> Answer<pb::OpenResponse> {
+        Err(unasked("Open"))
+    }
+
+    async fn pin(&self, _: Request<pb::PinRequest>) -> Answer<pb::PinResponse> {
+        Err(unasked("Pin"))
+    }
+
+    async fn rename(&self, _: Request<pb::RenameRequest>) -> Answer<pb::RenameResponse> {
+        Err(unasked("Rename"))
+    }
+
+    async fn signal(&self, _: Request<pb::SignalRequest>) -> Answer<pb::SignalResponse> {
+        Err(unasked("Signal"))
+    }
+
+    async fn claim(&self, _: Request<pb::ClaimRequest>) -> Answer<pb::ClaimResponse> {
+        Err(unasked("Claim"))
+    }
+
+    async fn release(&self, _: Request<pb::ReleaseRequest>) -> Answer<pb::ReleaseResponse> {
+        Err(unasked("Release"))
+    }
+
+    async fn renew(&self, _: Request<pb::RenewRequest>) -> Answer<pb::RenewResponse> {
+        Err(unasked("Renew"))
+    }
+
+    async fn send(&self, _: Request<pb::SendRequest>) -> Answer<pb::SendResponse> {
+        Err(unasked("Send"))
+    }
+
+    async fn read_screen(
+        &self,
+        _: Request<pb::ReadScreenRequest>,
+    ) -> Answer<pb::ReadScreenResponse> {
+        Err(unasked("ReadScreen"))
+    }
+
+    async fn read_stream(
+        &self,
+        _: Request<pb::ReadStreamRequest>,
+    ) -> Answer<pb::ReadStreamResponse> {
+        Err(unasked("ReadStream"))
+    }
+
+    async fn set_theme(&self, _: Request<pb::SetThemeRequest>) -> Answer<pb::SetThemeResponse> {
+        Err(unasked("SetTheme"))
+    }
+
+    async fn read_log(&self, _: Request<pb::ReadLogRequest>) -> Answer<pb::ReadLogResponse> {
+        Err(unasked("ReadLog"))
+    }
+
+    async fn read_screenshot(
+        &self,
+        _: Request<pb::ReadScreenshotRequest>,
+    ) -> Answer<pb::ReadScreenshotResponse> {
+        Err(unasked("ReadScreenshot"))
+    }
+
+    async fn get_diagnostics(
+        &self,
+        _: Request<pb::GetDiagnosticsRequest>,
+    ) -> Answer<pb::GetDiagnosticsResponse> {
+        Err(unasked("GetDiagnostics"))
+    }
+
+    async fn shutdown(&self, _: Request<pb::ShutdownRequest>) -> Answer<pb::ShutdownResponse> {
+        Err(unasked("Shutdown"))
     }
 }
 
+/// What the stand-in says of a call it wasn't to be asked.
+fn unasked(call: &str) -> Status {
+    Status::internal(format!("the stand-in wasn't asked {call}"))
+}
+
 /// Closes the terminal `handle`, as the stand-in is to.
-fn close(handle: &Handle, state: &State) -> Outcome {
+fn close(handle: &Handle, state: &State) -> Result<(), ProtocolError> {
     let name = |running: &[TerminalRecord]| {
         let record = running.iter().find(|record| record.handle == *handle);
         record.unwrap().name.clone()
@@ -158,8 +255,10 @@ fn close(handle: &Handle, state: &State) -> Outcome {
     let go = match &*state.closing.lock().unwrap() {
         Closing::Close => None,
         Closing::Refuse => {
-            let refused = ProtocolError::new(ErrorCode::PersonHasControl, "the person has it");
-            return Outcome::Err(refused);
+            return Err(ProtocolError::new(
+                ErrorCode::PersonHasControl,
+                "the person has it",
+            ));
         }
         Closing::Hold { asked, go } => {
             let _ = asked.send(name(&state.running.lock().unwrap()));
@@ -175,17 +274,15 @@ fn close(handle: &Handle, state: &State) -> Outcome {
         .position(|record| record.handle == *handle)
         .unwrap();
     state.closed.lock().unwrap().push(running.remove(at).name);
-    Outcome::Ok(ResponseBody::Done)
+    Ok(())
 }
 
 fn welcome() -> Welcome {
     Welcome {
-        protocol: PROTOCOL,
-        release: "1.0.0".into(),
-        daemon_version: "1".into(),
-        client_id: 1,
+        session: "1".into(),
         actor: human(),
-        features: Vec::new(),
+        release: "1.0.0".into(),
+        daemon_version: 1,
     }
 }
 
@@ -220,7 +317,7 @@ fn record(name: &str, worktree: &Path, main: &Path) -> TerminalRecord {
         incarnation: 1,
         pid: None,
         exit: None,
-        status: Status::Idle,
+        status: koyo_term_control::Status::Idle,
         status_reason: "prompt".into(),
         last_exit: None,
         progress: None,

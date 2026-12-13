@@ -1,110 +1,102 @@
-//! One client's connection: the handshake, then its frames read and dispatched for as long
-//! as it lasts, or until the daemon's stop ends its reading, and closed once what it owes the
-//! client is written; and the `Client` the rest of the daemon addresses it by.
+//! A session, as the rest of the daemon addresses it: who it is and what it reaches, which the
+//! `Watch` call that opened it and the listener it came on decided; the events it hears, which
+//! its `Watch` stream sends; and the views it shows terminals in, each on a stream of its own
+//! (`outbound::Lane`).
 
 use std::collections::HashMap;
-use std::io::{self, Read as _};
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
-use bytes::Bytes;
-use koyo_daemon::Woken;
-use koyo_term_control::message::decode_cbor;
-use koyo_term_control::{
-    Actor, ActorKind, ClientInfo, ClientKind, DAEMON_VERSION, Decoder, Event, EventKind, FrameKind,
-    HANDSHAKE_LIMIT, Handle, Hello, HelloHead, Message, Outcome, PROTOCOL, ProtocolError, Response,
-    ResponseBody, Speaks, Theme, Welcome,
-};
+use koyo_proto::term::v1 as pb;
+use koyo_rpc::Caller;
+use koyo_term_control::{Actor, ActorKind, ClientKind, Hello, ProtocolError, Theme, Welcome};
 use parking_lot::Mutex;
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::UnboundedReceiverStream;
+use tonic::Status;
 
 use crate::contained::TermReach;
-use crate::outbound::{Lane, Outbound};
-use crate::server::{Daemon, LAST_ANSWERS};
+use crate::outbound::{Lane, OnDrop};
 
-/// A client that said hello.
+/// A session.
 pub struct Client {
     pub id: u32,
-    /// What it reaches, which the listener that accepted it decided.
+    /// What it reaches, which the listener its connection came on decided.
     pub reach: TermReach,
+    /// Who its calls come from: only a call from the same caller acts in it.
+    pub caller: Caller,
     pub actor: Actor,
-    pub info: ClientInfo,
-    /// Where its hello says it runs, which `Current` reads; a held client's isn't kept.
+    pub hello: Hello,
+    /// Where its `Watch` says it runs, which `Current` reads; a held client's isn't kept.
     pub cwd: Option<PathBuf>,
-    pub capabilities: Vec<String>,
-    pub outbound: Outbound,
-    attachments: Mutex<Attachments>,
+    events: Mutex<Option<mpsc::UnboundedSender<Result<pb::WatchResponse, Status>>>>,
+    /// The streams it shows terminals on, by their lanes' ids.
+    lanes: Mutex<HashMap<u64, Arc<Lane>>>,
     /// The client's theme, once it said one: the terminals it leads or opens tell it their
     /// programs.
     theme: Mutex<Option<Theme>>,
 }
 
-#[derive(Default)]
-struct Attachments {
-    next_index: u32,
-    by_index: HashMap<u32, Handle>,
-    by_handle: HashMap<Handle, (u32, Arc<Lane>)>,
-}
+/// A session's events, as its `Watch` call sends them: it ends once the session is let go.
+pub type Events = OnDrop<UnboundedReceiverStream<Result<pb::WatchResponse, Status>>>;
 
 impl Client {
-    /// Queues a control message; what fails to encode is logged, since nothing on the wire
-    /// could carry the failure.
-    pub fn send(&self, message: &Message) {
-        let mut out = Vec::new();
-        match message.encode(&mut out) {
-            Ok(()) => self.outbound.send(Bytes::from(out)),
-            Err(error) => log::error!(
-                "client {}: couldn't encode a {:?}: {error}",
-                self.id,
-                message.kind()
-            ),
+    /// A session `id` of `caller`, as `hello` says, reaching what `reach` says: it, and its
+    /// events, the welcome `welcome` makes of its actor first.
+    pub fn new(
+        id: u32,
+        (caller, reach): (Caller, TermReach),
+        hello: Hello,
+        welcome: impl FnOnce(&Actor) -> Welcome,
+    ) -> (Arc<Client>, Events) {
+        let (actor, cwd) = match &reach {
+            TermReach::Daemon => (actor_for(&hello, id), hello.cwd.clone()),
+            TermReach::Worktree(worktree) => (worktree.actor(&hello.name, id), None),
+        };
+        let (tx, rx) = mpsc::unbounded_channel();
+        let _ = tx.send(Ok(pb::WatchResponse::from(&welcome(&actor))));
+        let client = Arc::new(Client {
+            id,
+            reach,
+            caller,
+            actor,
+            hello,
+            cwd,
+            events: Mutex::new(Some(tx)),
+            lanes: Mutex::default(),
+            theme: Mutex::default(),
+        });
+        (client, OnDrop::new(UnboundedReceiverStream::new(rx)))
+    }
+
+    /// Sends an event made for every session that hears it.
+    pub fn hear(&self, event: &pb::WatchResponse) {
+        if let Some(tx) = self.events.lock().as_ref() {
+            let _ = tx.send(Ok(event.clone()));
         }
     }
 
-    pub fn respond(&self, req: u32, outcome: impl Into<Outcome>) {
-        self.send(&Message::Response(Response {
-            req,
-            outcome: outcome.into(),
-        }));
+    /// Lets the session's events go: its `Watch` stream ends once it sent what it held.
+    pub fn let_go(&self) {
+        self.events.lock().take();
     }
 
-    pub fn event(&self, handle: &Handle, kind: EventKind) {
-        self.send(&Message::Event(Event {
-            handle: handle.clone(),
-            kind,
-        }));
+    /// Shows a terminal on `lane` from now on.
+    pub fn attach(&self, lane: &Arc<Lane>) {
+        self.lanes.lock().insert(lane.id, Arc::clone(lane));
     }
 
-    /// The index this connection's hot frames use for `handle`, allotted on first attach.
-    pub fn attach(&self, handle: &Handle) -> (u32, Arc<Lane>) {
-        let mut attachments = self.attachments.lock();
-        if let Some((index, lane)) = attachments.by_handle.get(handle) {
-            return (*index, Arc::clone(lane));
+    /// Stops showing a terminal on lane `lane`; whether it showed one there.
+    pub fn detach(&self, lane: u64) -> bool {
+        self.lanes.lock().remove(&lane).is_some()
+    }
+
+    /// Ends every stream it shows a terminal on, once each sent what it holds.
+    pub fn end_lanes(&self) {
+        let lanes = std::mem::take(&mut *self.lanes.lock());
+        for lane in lanes.into_values() {
+            lane.end();
         }
-        let index = attachments.next_index;
-        attachments.next_index += 1;
-        let lane = Arc::new(Lane::default());
-        attachments.by_index.insert(index, handle.clone());
-        attachments
-            .by_handle
-            .insert(handle.clone(), (index, Arc::clone(&lane)));
-        (index, lane)
-    }
-
-    pub fn detach(&self, handle: &Handle) {
-        let mut attachments = self.attachments.lock();
-        if let Some((index, _)) = attachments.by_handle.remove(handle) {
-            attachments.by_index.remove(&index);
-        }
-    }
-
-    pub fn handle_at(&self, index: u32) -> Option<Handle> {
-        self.attachments.lock().by_index.get(&index).cloned()
-    }
-
-    pub fn attached(&self) -> Vec<Handle> {
-        self.attachments.lock().by_handle.keys().cloned().collect()
     }
 
     pub fn theme(&self) -> Option<Theme> {
@@ -117,194 +109,14 @@ impl Client {
 
     /// Whether this client runs an engine that answers the terminal's queries itself.
     pub fn answers_queries(&self) -> bool {
-        self.capabilities
-            .iter()
-            .any(|capability| capability == "answers_queries")
-    }
-}
-
-/// Runs a connection to its end, or until the daemon's stop ends its reading, then closes it
-/// once what it owes the client is written; on the connection's own thread. Its client reaches
-/// what `reach` says.
-pub fn serve(daemon: &Arc<Daemon>, mut stream: UnixStream, id: u32, reach: TermReach) {
-    let client = match handshake(daemon, &mut stream, id, reach) {
-        Ok(client) => client,
-        Err(error) => {
-            log::info!("connection {id} ended before it said hello: {error}");
-            return;
-        }
-    };
-    log::info!(
-        "client {id} is {} ({} pid {})",
-        client.actor.id,
-        client.info.name,
-        client.info.pid
-    );
-    daemon.add_client(Arc::clone(&client));
-    let mut decoder = Decoder::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        match daemon.wait_to_read(&stream) {
-            Ok(Woken::Readable) => {}
-            Ok(Woken::Stopped) => break,
-            Err(error) => {
-                log::warn!("client {id}: waiting to read failed: {error}");
-                break;
-            }
-        }
-        let n = match stream.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => {
-                log::debug!("client {id}: read ended: {error}");
-                break;
-            }
-        };
-        decoder.feed(&buf[..n]);
-        loop {
-            match decoder.next_frame() {
-                Ok(Some(frame)) => match Message::decode(frame) {
-                    Ok(Message::Request(request)) => daemon.request(&client, request),
-                    Ok(Message::Input(input)) => daemon.input(&client, input),
-                    Ok(Message::Paste(paste)) => daemon.paste(&client, paste),
-                    Ok(other) => log::warn!(
-                        "client {id} sent a {:?} frame, which only the daemon sends",
-                        other.kind()
-                    ),
-                    Err(error) => {
-                        log::warn!("client {id} sent a frame the daemon can't read: {error}");
-                    }
-                },
-                Ok(None) => break,
-                Err(error) => {
-                    log::warn!("client {id}: closing, its stream is out of step: {error}");
-                    client.outbound.close();
-                    daemon.remove_client(&client);
-                    return;
-                }
-            }
-        }
-        if client.outbound.is_closed() {
-            break;
-        }
-    }
-    client.outbound.close_after(Instant::now() + LAST_ANSWERS);
-    daemon.remove_client(&client);
-    log::info!("client {id} left");
-}
-
-/// Answers a connection that is refused before it's a client with `error`, as an answer to no
-/// request, and closes it once that's written or a moment has passed.
-pub fn refuse(stream: UnixStream, id: u32, error: ProtocolError) {
-    match Outbound::start(stream, &id.to_string()) {
-        Ok(outbound) => refused(&outbound, error),
-        Err(error) => log::warn!("connection {id}: couldn't answer its refusal: {error}"),
-    }
-}
-
-fn refused(outbound: &Outbound, error: ProtocolError) {
-    let mut out = Vec::new();
-    if Message::Response(Response {
-        req: 0,
-        outcome: Outcome::Err(error),
-    })
-    .encode(&mut out)
-    .is_ok()
-    {
-        outbound.send(Bytes::from(out));
-    }
-    outbound.close_after(Instant::now() + Duration::from_secs(1));
-}
-
-/// Reads the `Hello`, answers `Welcome`, and makes the client, who reaches what `reach` says.
-/// A hello in another protocol is refused, saying what the daemon speaks, read from the part of
-/// it every protocol keeps.
-fn handshake(
-    daemon: &Arc<Daemon>,
-    stream: &mut UnixStream,
-    id: u32,
-    reach: TermReach,
-) -> io::Result<Arc<Client>> {
-    stream.set_read_timeout(Some(HANDSHAKE_LIMIT))?;
-    let payload = read_hello(stream)?;
-    stream.set_read_timeout(None)?;
-    let writer = stream.try_clone()?;
-    let outbound = Outbound::start(writer, &id.to_string())?;
-    let head: HelloHead = decode_cbor(FrameKind::Hello, &payload).map_err(io::Error::other)?;
-    let speaks = head.speaks();
-    if speaks.protocol != PROTOCOL {
-        log::info!(
-            "connection {id} speaks protocol {}, of Koyo {}",
-            speaks.protocol,
-            speaks.release
-        );
-        let ours = Speaks {
-            protocol: PROTOCOL,
-            release: daemon.host.release.to_owned(),
-        };
-        refused(&outbound, ProtocolError::speaks_other(ours, speaks.protocol));
-        return Err(io::Error::other(format!(
-            "client speaks protocol {}",
-            speaks.protocol
-        )));
-    }
-    let hello: Hello = decode_cbor(FrameKind::Hello, &payload).map_err(io::Error::other)?;
-    log::info!("connection {id} is of Koyo {}", hello.client.version);
-    let (actor, cwd) = match &reach {
-        TermReach::Daemon => (actor_for(&hello.client, id), hello.cwd),
-        TermReach::Worktree(worktree) => (worktree.actor(&hello.client, id), None),
-    };
-    let client = Arc::new(Client {
-        id,
-        reach,
-        actor: actor.clone(),
-        info: hello.client,
-        cwd,
-        capabilities: hello.capabilities,
-        outbound,
-        attachments: Mutex::default(),
-        theme: Mutex::default(),
-    });
-    client.send(&Message::Welcome(Welcome {
-        protocol: PROTOCOL,
-        release: daemon.host.release.to_owned(),
-        daemon_version: DAEMON_VERSION.to_string(),
-        client_id: id,
-        actor,
-        features: daemon.features(),
-    }));
-    Ok(client)
-}
-
-/// The payload of the client's first frame, which must be a hello.
-fn read_hello(stream: &mut UnixStream) -> io::Result<Bytes> {
-    let mut decoder = Decoder::new();
-    let mut buf = [0u8; 4096];
-    loop {
-        let n = stream.read(&mut buf)?;
-        if n == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "closed before hello",
-            ));
-        }
-        decoder.feed(&buf[..n]);
-        if let Some(frame) = decoder.next_frame().map_err(io::Error::other)? {
-            return match frame.kind {
-                FrameKind::Hello => Ok(frame.payload),
-                other => Err(io::Error::other(format!(
-                    "first frame was a {other:?}, not a hello"
-                ))),
-            };
-        }
+        self.hello.answers_queries
     }
 }
 
 /// Who a client is: the app's user and a command line are the person; a relay is the agent
-/// behind it, named by its client name and this connection; a service of Koyo's is Koyo.
-fn actor_for(info: &ClientInfo, id: u32) -> Actor {
-    match info.kind {
+/// behind it, named by its client name and this session; a service of Koyo's is Koyo.
+fn actor_for(hello: &Hello, id: u32) -> Actor {
+    match hello.kind {
         ClientKind::Koyo => Actor::system(),
         ClientKind::App | ClientKind::Mobile | ClientKind::Cli => Actor {
             kind: ActorKind::Human,
@@ -313,13 +125,17 @@ fn actor_for(info: &ClientInfo, id: u32) -> Actor {
         },
         ClientKind::Relay => Actor {
             kind: ActorKind::Agent,
-            id: format!("{}:{id:x}", info.name),
-            label: info.name.clone(),
+            id: format!("{}:{id:x}", hello.name),
+            label: hello.name.clone(),
         },
     }
 }
 
-/// A quick way to say a request succeeded with nothing to add.
-pub fn done() -> Outcome {
-    Outcome::Ok(ResponseBody::Done)
+/// Why a call has no answer: the daemon, or the terminal's thread, went before it gave one.
+pub fn unanswered() -> ProtocolError {
+    ProtocolError::new(
+        koyo_term_control::ErrorCode::Internal,
+        "the call went unanswered, the daemon or the terminal's thread ending first",
+    )
+    .retryable()
 }

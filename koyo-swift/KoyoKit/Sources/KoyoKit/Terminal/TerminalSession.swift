@@ -97,7 +97,7 @@ public final class TerminalSession {
         let previous = last
         grid = nil
         await previous?.value
-        switch await phone.ask(.terminal(host: key.host, terminal: key.terminal, act: .close(force: true))) {
+        switch await phone.ask(.terminal(host: key.host, terminal: key.terminal, act: .close)) {
         case .success:
             return true
         case .failure(let failure):

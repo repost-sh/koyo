@@ -9,7 +9,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use koyo_term_control::{
-    Naming, OpenRequest, Place, Program, RequestBody, ResponseBody, Selector,
+    Naming, OpenRequest, Place, Program, Selector,
 };
 use koyo_gateway_control::GatewayDir;
 use koyo_workspace_control::{Client, OwnWorkspace, WorkspaceDir};
@@ -76,9 +76,8 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     );
     let own = client.ok_or("the app has no terminal client")?;
     serve_here(drawn, &repo, &own.daemon().dir().socket())?;
-    match own.client.request(RequestBody::Open(open)) {
-        Ok(ResponseBody::Opened { .. }) => {}
-        other => return Err(format!("opening a terminal in the worktree: {other:?}")),
+    if let Err(error) = (own.client.connection_now()).and_then(|session| session.open(&open)) {
+        return Err(format!("opening a terminal in the worktree: {error}"));
     }
     wait_until(drawn, "the worktree's terminal known to the app", |drawn| {
         Ok(has_terminals(drawn, &gone))
@@ -119,11 +118,8 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     wait_until(drawn, "the worktree gone with its terminal", |drawn| {
         Ok(!gone.exists() && !has_terminals(drawn, &gone))
     })?;
-    let list = RequestBody::ListTerminals {
-        worktree: None,
-        status: None,
-    };
-    let Ok(ResponseBody::Terminals { terminals }) = own.client.request(list) else {
+    let listed = (own.client.connection_now()).and_then(|session| session.list_terminals(None, &[]));
+    let Ok(terminals) = listed else {
         return Err("the daemon didn't list its terminals".into());
     };
     let left = (terminals.iter()).any(|summary| {

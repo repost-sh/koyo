@@ -24,8 +24,7 @@ use gpui_kit::{App, AppContext as _, AsyncApp, Context, WeakEntity};
 use koyo_gateway_control::Service;
 use koyo_term::{Notice, OwnTerminals, Source, TermClient};
 use koyo_term_control::{
-    ActorKind, ClientError, ErrorCode, Event, EventKind, ProtocolError, RequestBody,
-    ResponseBody, TerminalRecord, TerminalSummary,
+    ActorKind, ClientError, Event, EventKind, TerminalRecord, TerminalSummary,
 };
 
 use super::states::Change;
@@ -41,7 +40,7 @@ pub(super) enum Listed {
     NoDaemon,
     /// This machine's daemon is another build's, which lists nothing of this build's.
     OtherBuild(String),
-    /// The daemon speaks another protocol: nothing to ask it until one side is updated.
+    /// The daemon lacks a call this side makes: nothing to ask it until it is updated.
     Behind(ClientError),
     /// It couldn't be reached, or didn't answer with its list.
     Failed(ClientError),
@@ -51,21 +50,18 @@ impl Listed {
     /// Asks `client`'s daemon; this machine's, `own`, is started for it only when its registry
     /// remembers terminals to bring back. Blocks.
     fn asked(client: &TermClient, own: Option<&OwnTerminals>) -> Listed {
-        let list = RequestBody::ListTerminals {
-            worktree: None,
-            status: None,
+        let session = match own {
+            Some(own) if !own.daemon().remembers() => own.connection_if_running(),
+            _ => client.connection_now().map(Some),
         };
-        let answered = match own {
-            Some(own) if !own.daemon().remembers() => own.request_if_running(list),
-            _ => client.request(list).map(Some),
-        };
+        let answered = session.and_then(|session| {
+            session
+                .map(|session| session.list_terminals(None, &[]))
+                .transpose()
+        });
         match answered {
-            Ok(Some(ResponseBody::Terminals { terminals })) => Listed::Terminals(terminals),
+            Ok(Some(terminals)) => Listed::Terminals(terminals),
             Ok(None) => Listed::NoDaemon,
-            Ok(Some(other)) => Listed::Failed(ClientError::Protocol(ProtocolError::new(
-                ErrorCode::Internal,
-                format!("the daemon answered the list with something else: {other:?}"),
-            ))),
             Err(ClientError::OtherBuild(which)) => Listed::OtherBuild(which),
             Err(error @ ClientError::Behind(_)) => Listed::Behind(error),
             Err(error) => Listed::Failed(error),

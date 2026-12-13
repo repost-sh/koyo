@@ -13,7 +13,7 @@ use gpui_kit::{
     SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use koyo_term::{TermClient, ToggleResponsive};
-use koyo_term_control::{Handle, RequestBody, Status};
+use koyo_term_control::{Handle, Status};
 
 use super::responsive::ResponsiveTerminal;
 use super::states::{State, most_urgent, waits};
@@ -148,19 +148,14 @@ impl Shell {
         let handle = handle.clone();
         let state = self.terminal_state(id)?;
         let client = self.terminals.client(&host)?;
-        let (said, id, request) = if state.agent().is_some() {
-            let claim = RequestBody::Claim {
-                handle,
-                takeover: false,
-                reason: None,
-            };
-            (Said::Watching, "terminal-take-control", claim)
+        let (said, id, take) = if state.agent().is_some() {
+            (Said::Watching, "terminal-take-control", true)
         } else if state.yours() {
-            (Said::InControl, "terminal-give-back", RequestBody::Release { handle })
+            (Said::InControl, "terminal-give-back", false)
         } else {
             return None;
         };
-        let on_click: OnClick = Box::new(move |_, _, cx| send(&client, request.clone(), cx));
+        let on_click: OnClick = Box::new(move |_, _, cx| control(&client, &handle, take, cx));
         Some(held::bar(Held { said, id, on_click }))
     }
 
@@ -211,10 +206,18 @@ fn stop_button(
         }))
 }
 
-fn send(client: &Arc<TermClient>, request: RequestBody, cx: &mut App) {
-    let client = Arc::clone(client);
+/// Takes control of `handle` for the person, or gives it back.
+fn control(client: &Arc<TermClient>, handle: &Handle, take: bool, cx: &mut App) {
+    let (client, handle) = (Arc::clone(client), handle.clone());
     cx.background_spawn(async move {
-        if let Err(error) = client.request(request) {
+        let done = client.connection_now().and_then(|session| {
+            if take {
+                session.claim(&handle, false, None)
+            } else {
+                session.release(&handle)
+            }
+        });
+        if let Err(error) = done {
             log::warn!("the daemon refused: {error}");
         }
     })

@@ -1,6 +1,6 @@
 //! The raw bytes a terminal's program wrote, the last few megabytes of them, each with its
 //! stream offset: what a client that was briefly away is caught up from, and what the MCP's
-//! stream read pages through. `docs/terminals.md` 5.3.
+//! stream read pages through.
 
 use std::collections::VecDeque;
 

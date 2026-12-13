@@ -4,28 +4,36 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use koyo_term_control::{ClientKind, Hello, OwnDaemon, TermDir};
+use koyo_term_control::{ClientError, ClientKind, DaemonCommand, Hello, OwnDaemon, TermDir};
 
-/// A daemon of an old build that never stops when asked: it holds the lock with its pid,
-/// listens on the socket, hangs up on every hello it can't read, and ignores SIGTERM.
+/// A daemon of an old build, as a released one is, that never stops when asked: it holds the
+/// lock with its pid, writes its build as released daemons do, a protocol and a version this
+/// build doesn't speak, listens on the socket, hangs up on whatever it's sent, after noting
+/// that something was, and ignores SIGTERM.
 const DEAF_DAEMON: &str = r#"
 use Fcntl qw(:flock);
 use IO::Socket::UNIX;
-my ($lock, $socket) = @ARGV;
+my ($lock, $socket, $version, $heard) = @ARGV;
 $SIG{TERM} = "IGNORE";
 open(my $held, "+>", $lock) or die "lock: $!";
 flock($held, LOCK_EX) or die "flock: $!";
 syswrite($held, "$$");
+open(my $build, ">", $version) or die "version: $!";
+print $build "protocol 6\ndaemon 29\nrelease 0.1.10\n";
+close($build);
 unlink $socket;
 my $server = IO::Socket::UNIX->new(Type => SOCK_STREAM(), Local => $socket, Listen => 8)
     or die "listen: $!";
 print "ready\n";
 STDOUT->flush();
-while (my $client = $server->accept()) { close($client); }
+while (my $client = $server->accept()) {
+    if (sysread($client, my $byte, 1)) { open(my $note, ">", $heard); close($note); }
+    close($client);
+}
 "#;
 
 #[test]
-fn a_daemon_that_ignores_sigterm_is_killed_so_this_builds_can_start() {
+fn an_old_builds_daemon_is_known_by_its_version_file_and_killed_so_this_builds_can_start() {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("stop-deaf");
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("scratch");
@@ -35,6 +43,8 @@ fn a_daemon_that_ignores_sigterm_is_killed_so_this_builds_can_start() {
         .arg(DEAF_DAEMON)
         .arg(dir.lock())
         .arg(dir.socket())
+        .arg(dir.version())
+        .arg(root.join("heard"))
         .stdout(Stdio::piped())
         .spawn()
         .expect("perl");
@@ -45,6 +55,17 @@ fn a_daemon_that_ignores_sigterm_is_killed_so_this_builds_can_start() {
     )
     .expect("ready");
     assert!(koyo_daemon::connect(&dir.socket()).is_ok(), "it listens");
+
+    let own = OwnDaemon::new(dir.clone(), DaemonCommand::binary("/usr/bin/false"));
+    let hello = Hello::new(ClientKind::App, "test", "0");
+    let asked = own.connection(&hello);
+    assert!(
+        matches!(asked, Err(ClientError::OtherBuild(ref which)) if which.contains("daemon 29")),
+        "{:?}",
+        asked.err()
+    );
+    std::thread::park_timeout(Duration::from_millis(200));
+    assert!(!root.join("heard").exists(), "the client spoke to it");
 
     let start = Instant::now();
     let stopped = OwnDaemon::stop(&dir, &Hello::new(ClientKind::App, "test", "0"));

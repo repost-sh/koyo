@@ -1,7 +1,7 @@
 //! Ghostty's shell integration, injected the way Ghostty injects it (its
 //! `src/shell-integration/README.md`, and `src/termio/shell_integration.zig` at the commit the
 //! engine pins, 83fb956), so the shell marks its prompts and commands (OSC 133) and reports its
-//! folder (OSC 7), which the status follows (`docs/terminals.md` 5.7): zsh through `ZDOTDIR`,
+//! folder (OSC 7), which the status follows: zsh through `ZDOTDIR`,
 //! fish through `XDG_DATA_DIRS`, bash by starting it in POSIX mode with `ENV` naming Ghostty's
 //! script, which then reads the startup files bash would have read. That script needs bash 4.4
 //! or later, so an older bash, as macOS's 3.2, is left alone, as is one where the script isn't:

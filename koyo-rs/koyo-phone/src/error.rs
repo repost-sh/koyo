@@ -4,7 +4,7 @@ use std::fmt;
 use std::net::SocketAddr;
 
 use koyo_gateway_wire::{AskRefused, Behind, DeviceId, Refusal, Service};
-use koyo_term_wire::Handle;
+use koyo_term_api::Handle;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

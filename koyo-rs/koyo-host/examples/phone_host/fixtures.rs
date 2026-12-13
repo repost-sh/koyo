@@ -444,7 +444,7 @@ fn terminals(
         read.flags & koyo_phone::packed::LEADS_ELSEWHERE != 0
     })?;
     put_screen(out, "frame-led-elsewhere", &led)?;
-    phone.act(device, &terminal, Act::Close { force: true })?;
+    phone.act(device, &terminal, Act::Close)?;
     let closed = second.until("the terminal closed on the other phone", |update| {
         matches!(update, Update::TerminalClosed { .. }).then(|| update.clone())
     })?;

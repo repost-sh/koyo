@@ -28,7 +28,7 @@ use koyo_gateway_wire::DeviceId;
 use koyo_term_engine::{
     Attrs, Cell, CursorFlags, CursorShape, Frame, Rgb, RowKind, Underline, Width,
 };
-use koyo_term_wire::Handle;
+use koyo_term_api::Handle;
 
 /// The format's number, first in every packed frame. It changes when the format does.
 pub const VERSION: u16 = 1;

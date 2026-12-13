@@ -1,21 +1,20 @@
 [package]
-name = "koyo-term-wire"
+name = "koyo-term-api"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "What the terminal daemon and every client of it agree on over a stream: its frames and messages, the terminal records they carry, the operation catalog, and the client's connection (docs/terminals.md)."
+description = "What the terminal daemon and every client of it agree on: the terminal records, the operation catalog, their form on the wire (proto/koyo/term/v1) and a client's session."
 
 [dependencies]
-# Frames are split off the socket's buffer and handed on without a copy.
+# Output passes from the wire to the engine without a copy.
 bytes = "1"
-# Control frames are CBOR: self-describing like JSON, so a field can be added behind a
-# feature flag, and compact enough for the mobile path.
-ciborium = "0.2"
-# The client's inbox and the channels answers come back on.
+# A session's events and an attached terminal's frames, which the caller drains on its threads.
 crossbeam-channel = "0.5"
-# The stream a connection runs over, however the daemon is reached.
+# Which side is behind, when the daemon lacks a call.
 koyo-frame = { path = "../koyo-frame" }
+koyo-proto = { path = "../koyo-proto" }
+koyo-rpc = { path = "../koyo-rpc" }
 # A signal's number on the system the daemon runs on (`Signal::number`).
 libc = "0.2"
 log = "0.4"
@@ -23,13 +22,15 @@ parking_lot = "0.12"
 # The random half of a handle's ULID.
 fastrand = "2"
 serde = { version = "1", features = ["derive"] }
-serde_bytes = "0.11"
 # The operation catalog: arguments and results as agents see them, and the schemas the MCP
 # lists for each tool.
 serde_json = "1"
 schemars = "1"
 # `terminal_wait`'s text and gone patterns.
 regex = "1"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+tokio-stream = "0.1"
+tonic = { version = "0.14", default-features = false, features = ["codegen", "transport", "channel"] }
 
 [lints]
 workspace = true

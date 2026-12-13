@@ -1,4 +1,4 @@
-//! The operation catalog (`docs/terminals.md` 8.1, 8.2, 8.4, 8.5): what a terminal can be
+//! The operation catalog: what a terminal can be
 //! asked to do, each operation with its name, title, description, scope, hints and argument
 //! schema. The MCP lists its tools from here, with no code of its own per tool, and
 //! [`crate::exec::Executor`] carries them out.

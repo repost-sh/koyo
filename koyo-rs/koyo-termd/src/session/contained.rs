@@ -1,4 +1,4 @@
-//! A terminal whose folder is in a worktree's container (`docs/cloud.md` 3.3 and 5). Its program
+//! A terminal whose folder is in a worktree's container. Its program
 //! runs there through `koyo container exec --terminal`, which runs in the terminal's PTY here, as
 //! ssh would: its output, scrollback, size and signals pass through the helper, so the session
 //! holds it as it holds any terminal. A chat's CLI, `koyo cli-chat run`, starts the CLI there

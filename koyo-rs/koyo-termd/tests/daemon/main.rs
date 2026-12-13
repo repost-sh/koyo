@@ -1,5 +1,5 @@
 //! The daemon end to end: a real `koyo-termd` in a folder under `target/`, real
-//! programs in real PTYs, clients over its socket. `docs/terminals.md` 13, M1.
+//! programs in real PTYs, clients over its socket.
 
 #![expect(
     clippy::unwrap_used,
@@ -8,18 +8,16 @@
 )]
 
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
-use std::io::{Read as _, Write as _};
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
+use koyo_term_control::client::{Attachment, Frame};
 use koyo_term_control::{
-    AttachMode, ClientError, ClientKind, Connection, Control, DaemonCommand, Decoder, EventKind,
-    Handle, Hello, LogFrom, LogKind, LogRead, Message, Naming, OpenRequest, OwnDaemon, Place,
-    Program, ProtocolError, RequestBody, ResponseBody, ScreenRead, Selector, Size, TermDir,
-    TerminalRecord, TerminalSummary, Welcome,
+    AttachMode, ClientError, ClientKind, Connection, Control, DaemonCommand, Event, EventKind,
+    Handle, Hello, LogFrom, LogKind, LogRead, Naming, OpenRequest, OwnDaemon, Place, Program,
+    ProtocolError, ScreenRead, Selector, Size, TermDir, TerminalRecord, TerminalSummary, Welcome,
 };
 use koyo_term_engine::{Engine, TextFormat};
 
@@ -60,15 +58,17 @@ fn test_dir(name: &str) -> TermDir {
 
 fn hello(kind: ClientKind, cwd: Option<PathBuf>) -> Hello {
     Hello {
-        capabilities: vec!["answers_queries".into()],
+        answers_queries: true,
         cwd,
+        snapshot_format: Some(koyo_term_engine::snapshot_format()),
         ..Hello::new(kind, "test", "0")
     }
 }
 
+/// A session with a test's daemon: it, the events it hears, and how the daemon welcomed it.
 struct Client {
     connection: Arc<Connection>,
-    inbox: Receiver<Message>,
+    events: Receiver<Event>,
     welcome: Welcome,
 }
 
@@ -92,27 +92,22 @@ fn connect(dir: &TermDir, kind: ClientKind) -> Client {
 
 /// Connects as a client running in `cwd`, which the daemon takes `current` to mean.
 fn connect_from(dir: &TermDir, kind: ClientKind, cwd: Option<PathBuf>) -> Client {
-    let (tx, inbox) = koyo_term_control::client::inbox();
-    let stream = own(dir).connect().unwrap();
-    let (connection, welcome) = Connection::over(stream, &hello(kind, cwd), tx).unwrap();
+    let (connection, events) = own(dir).connection(&hello(kind, cwd)).unwrap();
+    let welcome = connection.welcome().clone();
     Client {
         connection,
-        inbox,
+        events,
         welcome,
     }
 }
 
 impl Client {
     fn claim(&self, handle: &Handle, takeover: bool) -> Result<Control, ProtocolError> {
-        let request = RequestBody::Claim {
-            handle: handle.clone(),
-            takeover,
-            reason: takeover.then(|| "rerunning tests".to_owned()),
-        };
-        match self.connection.request(request) {
-            Ok(ResponseBody::Control { control }) => Ok(control),
+        let reason = takeover.then(|| "rerunning tests".to_owned());
+        match self.connection.claim(handle, takeover, reason) {
+            Ok(control) => Ok(control),
             Err(ClientError::Protocol(error)) => Err(error),
-            other => panic!("{other:?}"),
+            Err(other) => panic!("{other:?}"),
         }
     }
 
@@ -128,7 +123,7 @@ impl Client {
             cwd: Some(cwd.to_path_buf()),
         };
         let program = Program::argv(command.iter().map(|s| (*s).to_owned()).collect());
-        self.opened(OpenRequest {
+        self.opened(&OpenRequest {
             program: (!command.is_empty()).then_some(program),
             size: Some(Size::cells(60, 12)),
             respawn,
@@ -137,11 +132,8 @@ impl Client {
     }
 
     /// The terminal `request` opened, and whether it existed already.
-    fn opened(&self, request: OpenRequest) -> (TerminalRecord, bool) {
-        match self.connection.request(RequestBody::Open(request)).unwrap() {
-            ResponseBody::Opened { terminal, existed } => (*terminal, existed),
-            other => panic!("{other:?}"),
-        }
+    fn opened(&self, request: &OpenRequest) -> (TerminalRecord, bool) {
+        self.connection.open(request).unwrap()
     }
 
     /// The terminal `handle` as the daemon lists it now.
@@ -154,57 +146,78 @@ impl Client {
 
     /// One of the terminal's logs from `from` on, read through the connection.
     fn log(&self, handle: &Handle, kind: LogKind, from: LogFrom) -> LogRead {
-        let read = RequestBody::ReadLog {
-            handle: handle.clone(),
-            kind,
-            from,
-            max_bytes: 1 << 20,
-        };
-        match self.connection.request(read).unwrap() {
-            ResponseBody::Log(read) => read,
-            other => panic!("{other:?}"),
+        self.connection.read_log(handle, kind, from, 1 << 20).unwrap()
+    }
+
+    /// Shows the terminal in a view of 60 by 12, from `since` when given.
+    fn attach(&self, handle: &Handle, since: Option<u64>) -> Attachment {
+        let size = Some(Size::cells(60, 12));
+        (self.connection)
+            .attach(handle, size, AttachMode::Control, since)
+            .unwrap()
+    }
+
+    /// Shows a program that prints `ready`, and waits for it ([`Shows::ready`]).
+    fn attach_ready(&self, handle: &Handle) -> Attachment {
+        let shown = self.attach(handle, None);
+        shown.ready();
+        shown
+    }
+
+    fn event_until(&self, handle: &Handle, matches: impl Fn(&EventKind) -> bool) -> EventKind {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.events.recv_timeout(left) {
+                Ok(event) if event.handle == *handle && matches(&event.kind) => {
+                    return event.kind;
+                }
+                Ok(_) => {}
+                Err(timeout) => panic!("no such event within {WAIT:?} ({timeout})"),
+            }
         }
     }
 
-    fn attach(&self, handle: &Handle, since: Option<u64>) -> (u32, u64) {
-        let request = RequestBody::Attach {
-            handle: handle.clone(),
-            size: Some(Size::cells(60, 12)),
-            mode: AttachMode::Control,
-            since_offset: since,
-        };
-        match self.connection.request(request).unwrap() {
-            ResponseBody::Attached { index, offset, .. } => (index, offset),
-            other => panic!("{other:?}"),
-        }
+    fn list(&self) -> Vec<TerminalSummary> {
+        self.connection.list_terminals(None, &[]).unwrap()
     }
 
-    /// Attaches to a program that prints `ready`, and waits for it ([`Client::ready`]).
-    fn attach_ready(&self, handle: &Handle) -> u32 {
-        let (index, _) = self.attach(handle, None);
-        self.ready(index);
-        index
+    /// The terminal's screen as text, with what's around it.
+    fn screen(&self, handle: &Handle) -> ScreenRead {
+        self.connection.read_screen(handle).unwrap()
     }
+}
 
-    /// Waits for the program attached on `index` to print `ready`: in the snapshot when the
-    /// program was quicker than the attach, else in the output after it.
-    fn ready(&self, index: u32) {
-        let (_, screen) = self.snapshot_text(index);
+/// What a test reads of a terminal it shows.
+trait Shows {
+    /// Waits for the program to print `ready`: in the snapshot when the program was quicker than
+    /// the attach, else in the output after it.
+    fn ready(&self);
+
+    /// Output until the text seen so far contains `needle`; the text and the offset just past
+    /// the last byte received.
+    fn output_until(&self, needle: &str) -> (String, u64);
+
+    /// The next snapshot, decoded to the screen's text.
+    fn snapshot_text(&self) -> (u64, String);
+}
+
+impl Shows for Attachment {
+    fn ready(&self) {
+        let (_, screen) = self.snapshot_text();
         if !screen.contains("ready") {
-            self.output_until(index, "ready");
+            self.output_until("ready");
         }
     }
 
-    /// Output on `index` until the text seen so far contains `needle`; the text and the
-    /// offset just past the last byte received.
-    fn output_until(&self, index: u32, needle: &str) -> (String, u64) {
+    fn output_until(&self, needle: &str) -> (String, u64) {
         let mut text = String::new();
         let mut end = 0;
         let deadline = Instant::now() + WAIT;
         while !text.contains(needle) {
             let left = deadline.saturating_duration_since(Instant::now());
-            match self.inbox.recv_timeout(left) {
-                Ok(Message::Output(output)) if output.index == index => {
+            match self.frames.recv_timeout(left) {
+                Ok(Frame::Output(output)) => {
                     end = output.offset + output.bytes.len() as u64;
                     text.push_str(&String::from_utf8_lossy(&output.bytes));
                 }
@@ -215,14 +228,13 @@ impl Client {
         (text, end)
     }
 
-    /// The next snapshot on `index`, decoded to the screen's text.
-    fn snapshot_text(&self, index: u32) -> (u64, String) {
+    fn snapshot_text(&self) -> (u64, String) {
         let mut bytes = Vec::new();
         let deadline = Instant::now() + WAIT;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
-            match self.inbox.recv_timeout(left) {
-                Ok(Message::Snapshot(chunk)) if chunk.index == index => {
+            match self.frames.recv_timeout(left) {
+                Ok(Frame::Snapshot(chunk)) => {
                     bytes.extend_from_slice(&chunk.bytes);
                     if chunk.chunk + 1 == chunk.of {
                         let engine = Engine::restore(&bytes).unwrap_or_else(|error| {
@@ -235,49 +247,10 @@ impl Client {
                         return (chunk.offset, engine.screen_text(TextFormat::Plain).unwrap());
                     }
                 }
-                Ok(Message::Output(_)) => panic!("output before the snapshot"),
+                Ok(Frame::Output(_)) => panic!("output before the snapshot"),
                 Ok(_) => {}
                 Err(timeout) => panic!("no snapshot within {WAIT:?} ({timeout})"),
             }
-        }
-    }
-
-    fn event_until(&self, handle: &Handle, matches: impl Fn(&EventKind) -> bool) -> EventKind {
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            match self.inbox.recv_timeout(left) {
-                Ok(Message::Event(event)) if event.handle == *handle && matches(&event.kind) => {
-                    return event.kind;
-                }
-                Ok(_) => {}
-                Err(timeout) => panic!("no such event within {WAIT:?} ({timeout})"),
-            }
-        }
-    }
-
-    fn list(&self) -> Vec<TerminalSummary> {
-        match self
-            .connection
-            .request(RequestBody::ListTerminals {
-                worktree: None,
-                status: None,
-            })
-            .unwrap()
-        {
-            ResponseBody::Terminals { terminals } => terminals,
-            other => panic!("{other:?}"),
-        }
-    }
-
-    /// The terminal's screen as text, with what's around it.
-    fn screen(&self, handle: &Handle) -> ScreenRead {
-        let request = RequestBody::ReadScreen {
-            handle: handle.clone(),
-        };
-        match self.connection.request(request).unwrap() {
-            ResponseBody::Screen(screen) => *screen,
-            other => panic!("not a screen: {other:?}"),
         }
     }
 }
@@ -297,51 +270,5 @@ fn wait_until(what: &str, mut condition: impl FnMut() -> bool) {
             "{what} didn't happen within {WAIT:?}"
         );
         std::thread::park_timeout(Duration::from_millis(20));
-    }
-}
-
-/// A connection spoken by hand, frame by frame: one that reads only when a test says, as a client
-/// that falls behind, or reads every frame the daemon sends it, answers to requests no client
-/// waits on among them.
-struct ByHand {
-    stream: UnixStream,
-    decoder: Decoder,
-    buf: Vec<u8>,
-}
-
-impl ByHand {
-    /// Connects to `dir`'s daemon and says hello, as an app.
-    fn connect(dir: &TermDir) -> ByHand {
-        let stream = koyo_daemon::connect(&dir.socket()).unwrap();
-        stream.set_read_timeout(Some(WAIT)).unwrap();
-        let mut by_hand = ByHand {
-            stream,
-            decoder: Decoder::new(),
-            buf: vec![0; 64 * 1024],
-        };
-        by_hand.send(&Message::Hello(hello(ClientKind::App, None)));
-        assert!(matches!(by_hand.next(), Some(Message::Welcome(_))));
-        by_hand
-    }
-
-    fn send(&mut self, message: &Message) {
-        let mut out = Vec::new();
-        message.encode(&mut out).unwrap();
-        self.stream.write_all(&out).unwrap();
-    }
-
-    /// The next frame, or `None` at the connection's end, which comes in time.
-    fn next(&mut self) -> Option<Message> {
-        loop {
-            if let Some(frame) = self.decoder.next_frame().unwrap() {
-                return Some(Message::decode(frame).unwrap());
-            }
-            match self.stream.read(&mut self.buf) {
-                Ok(0) => return None,
-                Ok(n) => self.decoder.feed(&self.buf[..n]),
-                Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => return None,
-                Err(error) => panic!("reading the connection failed: {error}"),
-            }
-        }
     }
 }

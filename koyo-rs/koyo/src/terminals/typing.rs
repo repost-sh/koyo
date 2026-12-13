@@ -4,7 +4,7 @@
 //! done. Typed before the prompt, the terminal would echo it above the prompt.
 
 use gpui_kit::{AppContext as _, Context};
-use koyo_term_control::{Handle, Naming, Program, RequestBody, SendRequest, Status, terminal};
+use koyo_term_control::{Handle, Naming, Program, SendRequest, Status, terminal};
 
 use crate::model::BranchUnit;
 use crate::place::HostId;
@@ -60,7 +60,7 @@ impl Shell {
             interrupt: false,
         };
         cx.background_spawn(async move {
-            if let Err(error) = client.request(RequestBody::Send(send)) {
+            if let Err(error) = client.connection_now().and_then(|session| session.send(&send)) {
                 log::warn!("couldn't type the command into its terminal: {error}");
             }
         })

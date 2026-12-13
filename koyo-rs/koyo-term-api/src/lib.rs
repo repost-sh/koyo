@@ -1,16 +1,15 @@
-//! What the terminal daemon and every client of it agree on over a stream, however it reaches
-//! the daemon: the wire protocol's frames and messages, the terminal records they carry,
-//! worktree selectors, the operation catalog the MCP tools and the app's own calls are
-//! generated from, and the client's connection. Nothing here starts a daemon or knows its
-//! folder: that is `koyo-term-control`'s, which builds on this. See `docs/terminals.md`.
+//! What the terminal daemon and every client of it agree on, however it reaches the daemon: the
+//! terminal records they speak of, worktree selectors, the operation catalog the MCP tools and
+//! the app's own calls are generated from, their form on the wire (`convert`, to and from
+//! `proto/koyo/term/v1`), and a client's session (`client`). Nothing here starts a daemon or
+//! knows its folder: that is `koyo-term-control`'s, which builds on this.
 
 pub mod catalog;
 pub mod client;
+pub mod convert;
 pub mod event;
 pub mod exec;
-pub mod framing;
 pub mod log;
-pub mod message;
 pub mod protocol;
 pub mod reach;
 pub mod terminal;
@@ -19,19 +18,13 @@ pub mod ulid;
 
 pub use client::{ClientError, Connection};
 pub use event::{ControlChange, Event, EventKind};
-pub use framing::{
-    Decoder, Frame, FrameError, FrameKind, HEADER_LEN, Input, Lagging, MAX_PAYLOAD, Output, Paste,
-    SnapshotChunk,
-};
 pub use log::{
     ActivityEntry, CommandRecord, HumanInput, KEPT_OUTPUT_BYTES, LogKind, LogRead, ScreenshotEntry,
 };
-pub use message::Message;
 pub use protocol::{
-    Account, AttachMode, Auth, ClientInfo, ClientKind, DAEMON_VERSION, Diagnostics, ErrorCode,
-    ErrorDetails, HANDSHAKE_LIMIT, Hello, HelloHead, IfExists, LogFrom, Naming, OpenRequest,
-    Outcome, PROTOCOL, Place, Program, ProtocolError, Request, RequestBody, Response, ResponseBody,
-    ScreenCursor, ScreenRead, SendRequest, Signal, Speaks, Welcome, WorktreeSummary,
+    Account, AttachMode, ClientKind, DAEMON_VERSION, Diagnostics, ErrorCode, ErrorDetails, Hello,
+    IfExists, LogFrom, Naming, OpenRequest, Place, Program, ProtocolError, ScreenCursor,
+    ScreenRead, SendRequest, Signal, StreamRead, Welcome, WorktreeSummary,
 };
 pub use reach::ProgramReach;
 pub use terminal::{

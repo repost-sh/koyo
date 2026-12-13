@@ -1,10 +1,10 @@
-//! The app's own terminals (`docs/terminals.md` 5.1): its client of the daemon in its data
-//! folder, and that daemon, which only this type stops, for good as the app quits with its
-//! terminals ended, or for this build's to start in place of another's.
+//! The app's own terminals: its client of the daemon in its data folder, and that daemon, which
+//! only this type stops, for good as the app quits with its terminals ended, or for this
+//! build's to start in place of another's.
 
 use std::sync::Arc;
 
-use koyo_term_control::{ClientError, OwnDaemon, RequestBody, ResponseBody};
+use koyo_term_control::{ClientError, Connection, OwnDaemon};
 use koyo_term_session::TermClient;
 
 /// The client of the app's own daemon, and the daemon. Clones share both.
@@ -19,10 +19,7 @@ impl OwnTerminals {
     /// `release`. Nothing connects until the first request.
     pub fn new(daemon: OwnDaemon, release: &str) -> OwnTerminals {
         let connecting = daemon.clone();
-        let client = TermClient::own(
-            Box::new(move |hello, inbox| connecting.connection(hello, inbox)),
-            release,
-        );
+        let client = TermClient::own(Box::new(move |hello| connecting.connection(hello)), release);
         OwnTerminals { client, daemon }
     }
 
@@ -30,16 +27,14 @@ impl OwnTerminals {
         &self.daemon
     }
 
-    /// Like the client's `request`, but `None` rather than starting the daemon when it isn't
-    /// running: with no daemon there are no terminals to ask about.
-    pub fn request_if_running(
-        &self,
-        body: RequestBody,
-    ) -> Result<Option<ResponseBody>, ClientError> {
+    /// The session with the daemon, as the client's `connection_now` opens it, but `None`
+    /// rather than starting the daemon when it isn't running: with no daemon there are no
+    /// terminals to ask about.
+    pub fn connection_if_running(&self) -> Result<Option<Arc<Connection>>, ClientError> {
         if !self.is_running() {
             return Ok(None);
         }
-        self.client.request(body).map(Some)
+        self.client.connection_now().map(Some)
     }
 
     /// Stops the daemon if it runs, and every terminal in it. It's started no more: the views
@@ -51,12 +46,12 @@ impl OwnTerminals {
         }
         let connection = self.client.connection_now()?;
         self.daemon.start_no_more();
-        connection.request(RequestBody::Shutdown).map(drop)
+        connection.shutdown()
     }
 
-    /// Stops a daemon of another build, so the next request starts this build's in its place
-    /// (`docs/terminals.md` 5.1). Its programs end; the registry keeps its terminals. A
-    /// daemon of this build is left as it is. Blocks like `request`.
+    /// Stops a daemon of another build, so the next request starts this build's in its place.
+    /// Its programs end; the registry keeps its terminals. A daemon of this build is left as it
+    /// is. Blocks like a call.
     pub fn replace_daemon(&self) -> Result<(), ClientError> {
         match self.client.welcome() {
             Err(ClientError::OtherBuild(_)) => {}

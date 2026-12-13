@@ -13,6 +13,8 @@ path = "src/lib.rs"
 # The app's operations, its control socket and the client the relay forwards app calls with.
 koyo-app-control = { path = "../koyo-app-control" }
 koyo-term-control = { path = "../koyo-term-control" }
+# The pipe a session with the daemon is opened through: its socket here, or a container's door.
+koyo-rpc = { path = "../koyo-rpc" }
 # A container's door: the agent host's lines that open its pipes.
 koyo-agent-wire = { path = "../koyo-agent-wire" }
 # Reaching a terminal daemon a service manager keeps, by its socket.
@@ -41,6 +43,11 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 # A real MCP client for the end-to-end tests, over an in-memory duplex.
 rmcp = { version = "3.8", default-features = false, features = ["client", "server", "transport-io"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "io-util", "time"] }
+# A stand-in terminal daemon behind the stand-in door: the generated service, served as the
+# daemon serves its own.
+futures = "0.3"
+koyo-proto = { path = "../koyo-proto" }
+tonic = { version = "0.14", default-features = false, features = ["codegen", "server"] }
 
 [lints]
 workspace = true

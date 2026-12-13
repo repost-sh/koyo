@@ -5,28 +5,30 @@
 //! taken for it: it holds the name, which the chat's then can't take. What it runs the daemon builds from
 //! what is the host's own (`host.rs`). Its place, what it runs and what runs again are each
 //! resolved against the client's reach (`resolve`), and a terminal a held client starts counts
-//! against its worktree's bound (`contained`). `docs/terminals.md` 5.2, `docs/remote.md` 6.5.
+//! against its worktree's bound (`contained`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use koyo_term_control::{
     Control, ErrorCode, ErrorDetails, EventKind, Handle, IfExists, Naming, OpenRequest, Program,
-    ProtocolError, ResponseBody, Status, TerminalRecord, WorktreeRef, now_ms,
+    ProtocolError, Status, TerminalRecord, WorktreeRef, now_ms,
 };
 
 use crate::connection::Client;
-use crate::{host, resolve};
+use crate::request::{Opened, Reply};
 use crate::server::Daemon;
-use crate::session::{self, Cmd, Reply};
+use crate::session::{self, Cmd};
+use crate::{host, resolve};
 
-/// `Some(body)` to answer now; `None` when a session was asked and will answer itself.
+/// Finds, makes or runs again the terminal `open` asks for, and answers `reply` with it, or has
+/// its session answer once it ran it again; what's refused at once is returned.
 pub fn open(
     daemon: &Arc<Daemon>,
-    client: &Arc<Client>,
-    req: u32,
     open: OpenRequest,
-) -> Result<Option<ResponseBody>, ProtocolError> {
+    reply: Reply<Opened>,
+) -> Result<(), ProtocolError> {
+    let client = &Arc::clone(&reply.client);
     if let Naming::Exactly(name) | Naming::After(name) = &open.name {
         valid_name(name)?;
     }
@@ -53,12 +55,17 @@ pub fn open(
                 if let Some(holder) = holder {
                     return Err(taken(holder));
                 }
-                return start(daemon, client, (worktree, cwd), name.clone(), open).map(Some);
+                let terminal = start(daemon, client, (worktree, cwd), name.clone(), open)?;
+                reply.ok(Opened {
+                    terminal,
+                    existed: false,
+                });
+                return Ok(());
             };
             if open.if_exists == IfExists::Error {
                 return Err(taken(existing));
             }
-            return reopen(daemon, client, req, existing, (open.respawn, open.program));
+            return reopen(daemon, existing, (open.respawn, open.program), reply);
         }
         Naming::After(base) => base.clone(),
         Naming::Shell => {
@@ -69,9 +76,13 @@ pub fn open(
     let held = Held::free(daemon, worktree_path, &base);
     valid_name(&held.name)?;
     let name = held.name.clone();
-    let opened = start(daemon, client, (worktree, cwd), name, open);
+    let started = start(daemon, client, (worktree, cwd), name, open);
     drop(held);
-    opened.map(Some)
+    reply.ok(Opened {
+        terminal: started?,
+        existed: false,
+    });
+    Ok(())
 }
 
 /// A name held in the registry for a terminal starting, let go once it's the terminal's or
@@ -107,7 +118,7 @@ fn start(
     (worktree, cwd): (Option<WorktreeRef>, PathBuf),
     name: String,
     open: OpenRequest,
-) -> Result<ResponseBody, ProtocolError> {
+) -> Result<TerminalRecord, ProtocolError> {
     let program = open.program.unwrap_or(Program::Shell);
     resolve::program(client, &program)?;
     let runs_in = host::runs_in(worktree.as_ref(), &cwd);
@@ -151,10 +162,7 @@ fn start(
         },
     );
     log::info!("{handle} opened: {} in {}", record.name, place(&record));
-    Ok(ResponseBody::Opened {
-        terminal: Box::new(record),
-        existed: false,
-    })
+    Ok(record)
 }
 
 /// A terminal that exists: as it is, or, when asked to `respawn` and it has exited, run again,
@@ -162,11 +170,11 @@ fn start(
 /// said opened to every client, as it was first.
 fn reopen(
     daemon: &Arc<Daemon>,
-    client: &Arc<Client>,
-    req: u32,
     existing: TerminalRecord,
     (respawn, program): (bool, Option<Program>),
-) -> Result<Option<ResponseBody>, ProtocolError> {
+    reply: Reply<Opened>,
+) -> Result<(), ProtocolError> {
+    let client = &Arc::clone(&reply.client);
     let handle = existing.handle.clone();
     if let Some(session) = daemon.session(&handle) {
         let live = session.live.record.lock().clone().unwrap_or(existing);
@@ -180,23 +188,25 @@ fn reopen(
                 .send(Cmd::Respawn {
                     launch,
                     runs: (live.command, live.chat),
-                    reply: Reply::new(Arc::clone(client), req),
+                    reply,
                 })
                 .map_err(|_gone| {
                     ProtocolError::new(ErrorCode::Internal, "the terminal's thread is gone")
                 })?;
-            return Ok(None);
+            return Ok(());
         }
-        return Ok(Some(ResponseBody::Opened {
-            terminal: Box::new(live),
+        reply.ok(Opened {
+            terminal: live,
             existed: true,
-        }));
+        });
+        return Ok(());
     }
     if !respawn {
-        return Ok(Some(ResponseBody::Opened {
-            terminal: Box::new(existing),
+        reply.ok(Opened {
+            terminal: existing,
             existed: true,
-        }));
+        });
+        return Ok(());
     }
     resolve::again(client, program.as_ref(), &existing)?;
     let record = TerminalRecord {
@@ -211,10 +221,11 @@ fn reopen(
             terminal: Box::new(record.clone()),
         },
     );
-    Ok(Some(ResponseBody::Opened {
-        terminal: Box::new(record),
+    reply.ok(Opened {
+        terminal: record,
         existed: true,
-    }))
+    });
+    Ok(())
 }
 
 /// `record`, running `program` where it runs, which the host builds, where one is asked; as it

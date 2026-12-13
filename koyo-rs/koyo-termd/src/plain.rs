@@ -1,6 +1,6 @@
 //! Program output as the text it leaves: escape sequences dropped, a carriage return starting
 //! its line over, a backspace taking a character back. For logs and stream reads, where a
-//! screen isn't wanted (`docs/terminals.md` 5.8).
+//! screen isn't wanted.
 
 use std::iter::Peekable;
 use std::str::Chars;

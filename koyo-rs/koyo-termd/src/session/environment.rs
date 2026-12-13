@@ -1,5 +1,5 @@
-//! What a terminal's program is given: Koyo's own variables wherever it runs
-//! (`docs/terminals.md` 5.3), and here, what it inherits of the login shell's environment, and
+//! What a terminal's program is given: Koyo's own variables wherever it runs, and here, what
+//! it inherits of the login shell's environment, and
 //! the shell integration for this machine's shells.
 
 use std::ffi::OsString;

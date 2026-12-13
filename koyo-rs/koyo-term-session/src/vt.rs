@@ -1,9 +1,10 @@
-//! The VT thread (`docs/terminals.md` 7.2, step 2): one per terminal view, owning the view's
-//! engine. It restores the engine from the daemon's snapshot, feeds it the output that follows,
-//! turns the view's keys, mouse and wheel into the bytes the program reads, and publishes an
-//! owned frame for the view at most once per display refresh, however fast output arrives, and
-//! none while the view is out of sight. A view that lost its connection keeps its thread and
-//! engine, and attaches again from where the engine is (`stream`).
+//! The VT thread: one per terminal view, owning the view's engine. It restores the engine from
+//! the daemon's snapshot, feeds it the output that follows, turns the view's keys, mouse and
+//! wheel into the bytes the program reads, and publishes an owned frame for the view at most
+//! once per display refresh, however fast output arrives, and none while the view is out of
+//! sight. It reads the view's own stream, and what the session hears of the terminal, as they
+//! come. A view whose stream ended keeps its thread and engine, and attaches again from where
+//! the engine is (`stream`).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,14 +12,15 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, never, select};
 use futures::channel::mpsc::UnboundedSender;
-use koyo_term_wire::{Connection, EventKind};
+use koyo_term_api::client::Typist;
+use koyo_term_api::{EventKind, Size};
 use koyo_term_engine::{
     Effect, Engine, Frame, Geometry, GridPoint, KeyAction, MouseInput, OptionAsAlt, Rgb, Scroll,
     SelectUnit,
 };
 use parking_lot::Mutex;
 
-use crate::client::Stream;
+use crate::client::{Feed, Stream};
 use crate::keys::OwnedKey;
 
 /// The most often a frame goes out: a 120 Hz display's refresh.
@@ -54,6 +56,9 @@ pub enum Command {
     /// Text pasted, which the daemon brackets as the program asked. It goes from here so it
     /// reaches the program in order with the keys around it.
     Paste(String),
+    /// The view's new size, which sizes the terminal while the view leads. It goes on the
+    /// view's stream from here, in order with what's typed around it.
+    Resize(Size),
     Focus(bool),
     Colors {
         foreground: Rgb,
@@ -63,13 +68,9 @@ pub enum Command {
     /// Whether a person can see the view. Out of sight, the engine takes the output in as ever
     /// and no frame is made of it; seen again, one goes out at once.
     Seen(bool),
-    /// The terminal attached again, at `index` of a new connection, its stream on `stream`
-    /// starting where the engine is, or with a snapshot.
-    Reattach {
-        index: u32,
-        connection: Arc<Connection>,
-        stream: Receiver<Stream>,
-    },
+    /// The terminal attached again, typed into through `typist`, its stream `stream` starting
+    /// where the engine is, or with a snapshot.
+    Reattach { typist: Typist, stream: Feed },
 }
 
 /// What the VT thread tells its view.
@@ -100,12 +101,12 @@ struct Slot {
 }
 
 impl Vt {
-    /// Starts the thread for the terminal attached at `index`, its stream on `stream`.
+    /// Starts the thread for the terminal attached, typed into through `typist`, its stream
+    /// `stream`.
     pub fn start(
         name: &str,
-        index: u32,
-        connection: Arc<Connection>,
-        stream: Receiver<Stream>,
+        typist: Typist,
+        stream: Feed,
         updates: UnboundedSender<Update>,
     ) -> std::io::Result<Vt> {
         let (commands, received) = crossbeam_channel::unbounded();
@@ -115,12 +116,13 @@ impl Vt {
             offset: Mutex::new(None),
         });
         let for_thread = Arc::clone(&slot);
+        let thread_name = name.to_owned();
         std::thread::Builder::new()
             .name(format!("term-vt {name}"))
             .spawn(move || {
                 let thread = Thread {
-                    index,
-                    connection,
+                    name: thread_name,
+                    typist,
                     engine: None,
                     snapshot: Vec::new(),
                     offset: 0,
@@ -133,7 +135,7 @@ impl Vt {
                     updates,
                     slot: for_thread,
                 };
-                thread.run(&stream, &received);
+                thread.run(stream, &received);
             })?;
         Ok(Vt { commands, slot })
     }
@@ -156,8 +158,9 @@ impl Vt {
 }
 
 struct Thread {
-    index: u32,
-    connection: Arc<Connection>,
+    /// The terminal's name, which its log lines say.
+    name: String,
+    typist: Typist,
     /// `None` until the first snapshot arrives.
     engine: Option<Engine>,
     snapshot: Vec<u8>,
@@ -176,24 +179,25 @@ struct Thread {
 }
 
 impl Thread {
-    fn run(mut self, stream: &Receiver<Stream>, commands: &Receiver<Command>) {
-        let mut stream = stream.clone();
+    fn run(mut self, mut feed: Feed, commands: &Receiver<Command>) {
         loop {
             let deadline = self.next_frame_at();
             let timer = deadline.map_or_else(never, crossbeam_channel::at);
             select! {
-                recv(stream) -> message => match message {
-                    Ok(message) => self.stream(message),
-                    Err(_) => {
-                        stream = never();
-                    }
+                recv(feed.frames) -> frame => match frame {
+                    Ok(frame) => self.stream(Stream::Frame(frame)),
+                    Err(_) => self.ended(&mut feed),
+                },
+                recv(feed.events) -> said => match said {
+                    Ok(Stream::Disconnected) => self.ended(&mut feed),
+                    Ok(said) => self.stream(said),
+                    Err(_) => feed.events = never(),
                 },
                 recv(commands) -> command => match command {
-                    Ok(Command::Reattach { index, connection, stream: next }) => {
-                        log::debug!("attach {}: attached again as {index}", self.index);
-                        self.index = index;
-                        self.connection = connection;
-                        stream = next;
+                    Ok(Command::Reattach { typist, stream }) => {
+                        log::debug!("{}: attached again", self.name);
+                        self.typist = typist;
+                        feed = stream;
                     }
                     Ok(command) => self.command(command),
                     Err(_) => return,
@@ -204,6 +208,14 @@ impl Thread {
                 self.publish();
             }
         }
+    }
+
+    /// The view's stream, or the session, ended: the view is told, once, and nothing more is
+    /// read of `feed` until the terminal is attached again.
+    fn ended(&mut self, feed: &mut Feed) {
+        feed.frames = never();
+        feed.events = never();
+        self.stream(Stream::Disconnected);
     }
 
     /// When the next frame should go out, if one is due.
@@ -223,11 +235,7 @@ impl Thread {
         };
         match engine.frame() {
             Ok(frame) => {
-                log::trace!(
-                    "attach {}: a frame of {} rows",
-                    self.index,
-                    frame.rows.len()
-                );
+                log::trace!("{}: a frame of {} rows", self.name, frame.rows.len());
                 *self.slot.frame.lock() = Some(Arc::new(frame));
                 if !self.slot.signalled.swap(true, Ordering::AcqRel) {
                     let _ = self.updates.unbounded_send(Update::Frame);
@@ -281,8 +289,13 @@ impl Thread {
             Command::OptionAsAlt(option) => self.option_as_alt = option,
             Command::Seen(seen) => self.seen = seen,
             Command::Paste(text) => {
-                if let Err(error) = self.connection.paste(self.index, &text) {
+                if let Err(error) = self.typist.paste(&text) {
                     log::warn!("couldn't paste: {error}");
+                }
+            }
+            Command::Resize(size) => {
+                if let Err(error) = self.typist.resize(size) {
+                    log::warn!("couldn't resize the terminal: {error}");
                 }
             }
             Command::Copy(reply) => {
@@ -305,7 +318,7 @@ impl Thread {
                 };
                 self.dirty = true;
                 if !bytes.is_empty()
-                    && let Err(error) = self.connection.input(self.index, &bytes)
+                    && let Err(error) = self.typist.input(&bytes)
                 {
                     log::warn!("couldn't send input: {error}");
                 }
@@ -359,6 +372,7 @@ fn drive(
         | Command::Seen(_)
         | Command::Copy(_)
         | Command::Paste(_)
+        | Command::Resize(_)
         | Command::Reattach { .. } => Vec::new(),
     };
     Ok(bytes)

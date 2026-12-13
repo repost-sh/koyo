@@ -1,4 +1,4 @@
-//! `koyo mcp` end to end (`docs/terminals.md` 8): MCP's JSON-RPC over a pipe, the tools
+//! `koyo mcp` end to end: MCP's JSON-RPC over a pipe, the tools
 //! the catalog lists, and a shell driven through them as the client that named itself.
 
 use std::path::Path;

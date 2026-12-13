@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvTimeoutError};
 use koyo_app_control::Topic;
 use koyo_term_control::exec::Executor;
-use koyo_term_control::{Event, EventKind, Handle, LogKind, Message};
+use koyo_term_control::{Event, EventKind, Handle, LogKind};
 use parking_lot::Mutex;
 use tokio::sync::broadcast;
 
@@ -170,7 +170,7 @@ impl Watch {
 
     /// Follows a daemon connection's events and the watched screens until the connection
     /// ends; on a thread of its own.
-    pub fn follow(self: Arc<Self>, events: &Receiver<Message>, executor: &Executor) {
+    pub fn follow(self: Arc<Self>, events: &Receiver<Event>, executor: &Executor) {
         let mut gathered = BTreeSet::new();
         let mut gathering_since: Option<Instant> = None;
         let mut screens_at = Instant::now();
@@ -180,13 +180,13 @@ impl Watch {
                 None => SCREENS.saturating_sub(screens_at.elapsed()),
             };
             match events.recv_timeout(wait) {
-                Ok(Message::Event(event)) => {
+                Ok(event) => {
                     self.changed(&event, &mut gathered);
                     if !gathered.is_empty() && gathering_since.is_none() {
                         gathering_since = Some(Instant::now());
                     }
                 }
-                Ok(_) | Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
             if gathering_since.is_some_and(|since| since.elapsed() >= GATHER) {

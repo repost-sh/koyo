@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use koyo_host::blocking::Blocking;
 use koyo_host::remote::{Asked, Remote};
-use koyo_term_control::{Naming, OpenRequest, Place, Program, RequestBody, Selector};
+use koyo_term_control::{Naming, OpenRequest, Place, Program, Selector};
 
 use super::terminals::{connection, running};
 use super::{Host, RELEASE, WAIT};
@@ -65,7 +65,7 @@ fn a_switch_typed_in_a_terminal_it_ends_finishes() {
             .env
             .insert(name.into(), value.to_string_lossy().into_owned());
     }
-    let opened = connection(&terminals).request(RequestBody::Open(request));
+    let opened = connection(&terminals).open(&request);
     assert!(opened.is_ok(), "{opened:?}");
 
     let switched = alpha.root.join(SWITCHED);

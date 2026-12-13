@@ -6,7 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-# Which side is behind when a daemon speaks another protocol.
+# Which side is behind when a daemon lacks a call this side makes.
 koyo-frame = { path = "../koyo-frame" }
 # The app's own daemon, which its own terminals hold.
 koyo-term-control = { path = "../koyo-term-control" }

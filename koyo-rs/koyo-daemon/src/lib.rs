@@ -34,7 +34,7 @@ mod thread;
 mod user;
 
 pub use app::{APP_ID, FORMER_APP_ID, app_folder, data_dir, own_data_dir};
-pub use claim::{Claimed, claim, same_user};
+pub use claim::{Claimed, Closed, claim, same_user};
 pub use serve::{Stopper, Stopping, Woken, serve, stopper};
 pub use socket::{SOCKET_PATH_MAX, bind, connect, socket_address, way_from_here};
 pub use thread::spawn;
@@ -78,6 +78,13 @@ impl DaemonDir {
 
     pub fn log(&self) -> PathBuf {
         self.root.join(format!("{}.log", self.name))
+    }
+
+    /// The build of the daemon that holds the lock, which it writes before it listens: what a
+    /// client reads before it speaks to it, as a daemon of another build may speak another
+    /// protocol altogether.
+    pub fn version(&self) -> PathBuf {
+        self.root.join(format!("{}.version", self.name))
     }
 }
 

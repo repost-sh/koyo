@@ -10,7 +10,7 @@ use super::Session;
 impl Session {
     pub(super) fn effects(&mut self) {
         let answers = self
-            .clients
+            .views
             .values()
             .any(|attached| attached.client.answers_queries());
         for effect in self.engine.take_effects() {

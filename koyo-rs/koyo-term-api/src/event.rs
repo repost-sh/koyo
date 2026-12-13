@@ -1,25 +1,23 @@
-//! What the daemon tells every client as it happens, in `Event` frames: a terminal's life
+//! What the daemon tells every session as it happens, on its `Watch` stream: a terminal's life
 //! (opened, renamed, closed), what its program reported (title, cwd, bell, a notification),
-//! what the daemon derived (status, exit) and who holds control. `docs/terminals.md` 5.4.
+//! what the daemon derived (status, exit) and who holds control.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::ProtocolError;
 use crate::terminal::{
     Actor, Control, Exit, Handle, Pinned, Progress, Size, Status, TerminalRecord,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Event {
     pub handle: Handle,
     pub kind: EventKind,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EventKind {
     Opened {
         terminal: Box<TerminalRecord>,
@@ -59,7 +57,6 @@ pub enum EventKind {
     /// letterbox and the app's views lay the pinned grid out.
     Size {
         size: Size,
-        #[serde(default)]
         pinned: Option<Pinned>,
     },
     /// OSC 9 or 777: a program asks for attention.
@@ -72,11 +69,6 @@ pub enum EventKind {
     Logged {
         log: crate::log::LogKind,
         end: u64,
-    },
-    /// Only to the client whose `Input` or `Paste` the daemon refused, since those frames
-    /// carry no request number to answer.
-    Refused {
-        error: ProtocolError,
     },
 }
 
@@ -103,7 +95,7 @@ pub enum ControlChange {
     HumanReleased {
         by: Actor,
     },
-    /// An agent's lease lapsed or its connection closed.
+    /// An agent's lease lapsed or its session ended.
     Expired {
         was: Actor,
     },

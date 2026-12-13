@@ -20,7 +20,7 @@ use gpui_kit::{
     Styled as _, Subscription, Task, Window, div, px,
 };
 use koyo_term::{Source, TermClient, TerminalEvent, TerminalView};
-use koyo_term_control::{Naming, OpenRequest, RequestBody, ResponseBody, TerminalRecord};
+use koyo_term_control::{Naming, OpenRequest, TerminalRecord};
 
 use crate::blocking::{self, Blocking};
 use crate::hosts::{Host, Hosts};
@@ -72,15 +72,14 @@ impl Opened {
     /// The terminal `request` opens with `client`, as its daemon answers; why not, a sentence.
     fn open(
         client: Arc<TermClient>,
-        request: OpenRequest,
+        request: &OpenRequest,
         _: Blocking<'_>,
     ) -> Result<Opened, String> {
-        match client.request(RequestBody::Open(request)) {
-            Ok(ResponseBody::Opened { terminal, .. }) => Ok(Opened {
+        match client.connection_now().and_then(|session| session.open(request)) {
+            Ok((terminal, _)) => Ok(Opened {
                 client,
-                record: terminal,
+                record: Box::new(terminal),
             }),
-            Ok(other) => Err(format!("Its daemon answered the open with {other:?}.")),
             Err(error) => Err(format!("Couldn't open the terminal: {error}")),
         }
     }
@@ -91,11 +90,9 @@ impl Drop for Opened {
         let client = Arc::clone(&self.client);
         let handle = self.record.handle.clone();
         let ending = blocking::thread("koyo-sheet-terminal-end", move |_| {
-            let close = RequestBody::Close {
-                handle: handle.clone(),
-                force: true,
-            };
-            if let Err(error) = client.request(close) {
+            let closed = (client.connection_now())
+                .and_then(|session| session.close_terminal(&handle));
+            if let Err(error) = closed {
                 log::warn!("couldn't end a sheet's {handle}: {error}");
             }
         });
@@ -121,7 +118,7 @@ impl Held {
         };
         let (answer, answered) = oneshot::channel();
         let asking = blocking::thread("koyo-sheet-terminal-open", move |may| {
-            drop(answer.send(Opened::open(client, request, may)));
+            drop(answer.send(Opened::open(client, &request, may)));
         });
         if let Err(error) = asking {
             log::warn!("couldn't ask for a sheet's terminal: {error}");

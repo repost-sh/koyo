@@ -1,8 +1,9 @@
-//! What reaches the VT thread from the daemon: the snapshot it restores its engine from, and
-//! the output that follows, which carries on where the engine is across a connection lost
-//! and attached again.
+//! What reaches the VT thread from the daemon: the snapshot it restores its engine from, the
+//! output that follows, which carries on where the engine is across a stream that ended and
+//! one attached again, and what the session hears of the terminal.
 
-use koyo_term_wire::{EventKind, Output, SnapshotChunk};
+use koyo_term_api::EventKind;
+use koyo_term_api::client::{Frame, Output, SnapshotChunk};
 use koyo_term_engine::{Engine, Size};
 
 use super::{SCROLLBACK_BYTES, Thread, Update};
@@ -11,10 +12,13 @@ use crate::client::Stream;
 impl Thread {
     pub(super) fn stream(&mut self, message: Stream) {
         match message {
-            Stream::Output(output) => self.output(&output),
-            Stream::Snapshot(chunk) => self.snapshot(&chunk),
-            Stream::Lagging => {
+            Stream::Frame(Frame::Output(output)) => self.output(&output),
+            Stream::Frame(Frame::Snapshot(chunk)) => self.snapshot(&chunk),
+            Stream::Frame(Frame::Lagging) => {
                 let _ = self.updates.unbounded_send(Update::Lagging);
+            }
+            Stream::Frame(Frame::Refused(error)) => {
+                log::info!("{}: refused: {}", self.name, error.message);
             }
             Stream::Event(kind) => self.event(kind),
             Stream::Disconnected => {
@@ -83,11 +87,7 @@ impl Thread {
         };
         match restored {
             Ok(engine) => {
-                log::debug!(
-                    "attach {}: restored a snapshot at {}",
-                    self.index,
-                    chunk.offset
-                );
+                log::debug!("{}: restored a snapshot at {}", self.name, chunk.offset);
                 self.engine = Some(engine);
                 self.reached(chunk.offset);
                 self.apply_colors();

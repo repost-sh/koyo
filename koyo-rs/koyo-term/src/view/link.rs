@@ -1,9 +1,10 @@
 //! The view's link to its terminal: opened in the daemon if need be, attached with the size
 //! its first layout gives, its VT thread started and listened to, and the daemon told of
-//! each size the grid is laid out at, as it goes: a pane dragged resizes the program at every
-//! frame, as a terminal window does. A connection lost leaves the view offline with its VT
-//! thread, which attaches again from where its engine is once the client reaches the daemon
-//! again: at once for the app's own, which it starts, and for a host's once it's back. A
+//! each size the grid is laid out at on the view's stream, as it goes: a pane dragged resizes
+//! the program at every frame, as a terminal window does. A stream or a session lost leaves
+//! the view offline with its VT thread, which attaches again from where its engine is once the
+//! client reaches the daemon again: at once for the app's own, which it starts, and for a
+//! host's once it's back. A
 //! terminal whose program ended with the daemon it ran under can't be attached until it's run
 //! again, as whoever ran it may: the view attaches to it afresh once the daemon says so.
 
@@ -13,19 +14,19 @@ use futures::StreamExt as _;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui_kit::{AppContext as _, Context};
 use koyo_term_control::{
-    AttachMode, ClientError, ErrorCode, EventKind, Handle, OpenRequest, RequestBody,
-    ResponseBody, Size, clamp_pin_cells,
+    AttachMode, ClientError, Connection, ErrorCode, EventKind, Handle, OpenRequest, Size,
+    TerminalRecord, clamp_pin_cells,
 };
-
-use super::{Link, TerminalEvent, TerminalView};
-use koyo_term_session::client::{Notice, TermClient};
-use crate::element::Grid;
+use koyo_term_session::client::{Attachment, Notice, TermClient};
 use koyo_term_session::vt::{Command, Update, Vt};
 
+use super::{Link, TerminalEvent, TerminalView};
+use crate::element::Grid;
+
 /// What's to be sent the daemon next, whether a send is under way, and what was sent last:
-/// at most one send is under way, so what's asked for as a pane or a grip is dragged goes at
-/// every frame the daemon keeps up with, and what's asked for last goes last; what was sent
-/// last isn't sent again, unless it failed.
+/// at most one send is under way, so what's asked for as a grip is dragged goes at every frame
+/// the daemon keeps up with, and what's asked for last goes last; what was sent last isn't
+/// sent again, unless it failed.
 pub(super) struct Latest<T> {
     wanted: Option<T>,
     sending: bool,
@@ -46,21 +47,22 @@ impl TerminalView {
     pub(super) fn open(client: Arc<TermClient>, request: OpenRequest, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let opened = cx
-                .background_spawn(async move { client.request(RequestBody::Open(request)) })
+                .background_spawn(async move {
+                    (client.connection_now()).and_then(|connection| connection.open(&request))
+                })
                 .await;
             this.update(cx, |this, cx| this.opened(opened, cx)).ok();
         })
         .detach();
     }
 
-    fn opened(&mut self, opened: Result<ResponseBody, ClientError>, cx: &mut Context<Self>) {
+    fn opened(
+        &mut self,
+        opened: Result<(TerminalRecord, bool), ClientError>,
+        cx: &mut Context<Self>,
+    ) {
         let record = match opened {
-            Ok(ResponseBody::Opened { terminal, .. }) => terminal,
-            Ok(_) => {
-                self.link =
-                    Link::Failed("The daemon answered the open with something else.".into());
-                return cx.notify();
-            }
+            Ok((record, _existed)) => record,
             Err(error) => return self.unlinked(error, None, "open", cx),
         };
         self.handle = Some(record.handle.clone());
@@ -69,20 +71,21 @@ impl TerminalView {
         self.exited = record.exit;
         self.link = Link::Waiting;
         self.told_title = None;
-        cx.emit(TerminalEvent::Opened(record));
+        cx.emit(TerminalEvent::Opened(Box::new(record)));
         if let Some(grid) = self.fill.get() {
             self.attach(size_of(grid), None, cx);
         }
     }
 
     /// The element laid the grid out anew at the person's font: attach with it, or tell the
-    /// daemon, which keeps it for when the terminal isn't pinned.
+    /// daemon on the view's stream, in order with what's typed, and it keeps it for when the
+    /// terminal isn't pinned.
     pub(crate) fn grid_changed(&mut self, grid: Grid, cx: &mut Context<Self>) {
         let size = size_of(grid);
         log::debug!("{}: laid out {}x{}", self.name, size.cols, size.rows);
         match self.link {
             Link::Waiting => self.attach(size, None, cx),
-            Link::Attached { .. } => self.send_size(size, cx),
+            Link::Attached { .. } => self.send(Command::Resize(size)),
             Link::Opening
             | Link::Attaching { .. }
             | Link::Offline { .. }
@@ -93,24 +96,16 @@ impl TerminalView {
         }
     }
 
-    /// Tells the daemon of `size` now, or, while it's being told of another, once that's
-    /// answered: whichever size is the latest then, unless it's the one sent last.
-    fn send_size(&mut self, size: Size, cx: &mut Context<Self>) {
-        let request = |handle, size| RequestBody::Resize { handle, size };
-        let failed = |_: &mut Self, _, _: &mut Context<Self>| {};
-        self.send_latest(size, |this| &mut this.resize, request, failed, "resize", cx);
-    }
-
     /// Sends the daemon `value` now, or, while the last is being sent, once that's answered:
     /// whichever is the latest then, unless it's the one sent last. `latest` is where it
-    /// waits, `request` makes what's sent of it, `failed` hears of one that didn't go
-    /// through, which is sent again when it's asked for again, and `what` says what a
-    /// failure couldn't do.
-    pub(super) fn send_latest<T: Copy + PartialEq + 'static>(
+    /// waits, `call` sends it on the session, `failed` hears of one that didn't go through,
+    /// which is sent again when it's asked for again, and `what` says what a failure couldn't
+    /// do.
+    pub(super) fn send_latest<T: Copy + PartialEq + Send + 'static>(
         &mut self,
         value: T,
         latest: fn(&mut Self) -> &mut Latest<T>,
-        request: fn(Handle, T) -> RequestBody,
+        call: fn(&Connection, &Handle, T) -> Result<(), ClientError>,
         failed: fn(&mut Self, T, &mut Context<Self>),
         what: &'static str,
         cx: &mut Context<Self>,
@@ -138,9 +133,12 @@ impl TerminalView {
                 let Ok(Some(value)) = next else {
                     break;
                 };
-                let (client, body) = (Arc::clone(&client), request(handle.clone(), value));
+                let (client, handle) = (Arc::clone(&client), handle.clone());
                 let sent = cx
-                    .background_spawn(async move { client.request(body) })
+                    .background_spawn(async move {
+                        (client.connection_now())
+                            .and_then(|connection| call(&connection, &handle, value))
+                    })
                     .await;
                 if let Err(error) = sent {
                     log::warn!("couldn't {what} the terminal: {error}");
@@ -175,7 +173,6 @@ impl TerminalView {
             size.rows
         );
         self.link = Link::Attaching { vt };
-        self.resize.sent = Some(size);
         let client = Arc::clone(&self.client);
         let heard = (handle.clone(), client.subscribe());
         cx.spawn(async move |this, cx| {
@@ -191,7 +188,7 @@ impl TerminalView {
 
     fn attached(
         &mut self,
-        attached: Result<koyo_term_session::client::Attachment, ClientError>,
+        attached: Result<Attachment, ClientError>,
         heard: (Handle, UnboundedReceiver<Notice>),
         cx: &mut Context<Self>,
     ) {
@@ -208,12 +205,11 @@ impl TerminalView {
         };
         self.exited = attachment.record.exit;
         self.sized(attachment.record.size, attachment.record.pinned.clone(), cx);
-        let index = attachment.index;
+        let view = attachment.view;
         let vt = match kept {
             Some(vt) => {
                 vt.send(Command::Reattach {
-                    index,
-                    connection: attachment.connection,
+                    typist: attachment.typist,
                     stream: attachment.stream,
                 });
                 vt
@@ -234,24 +230,18 @@ impl TerminalView {
         });
         vt.send(Command::OptionAsAlt(self.option_as_alt));
         vt.send(Command::Seen(self.seen));
-        self.link = Link::Attached { vt, index };
+        self.link = Link::Attached { vt, view };
         cx.notify();
     }
 
     /// A VT thread for the terminal `attachment` attached, listened to from now on.
     fn start_vt(
         &mut self,
-        attachment: koyo_term_session::client::Attachment,
+        attachment: Attachment,
         cx: &mut Context<Self>,
     ) -> std::io::Result<Vt> {
         let (updates, mut received) = futures::channel::mpsc::unbounded();
-        let vt = Vt::start(
-            &self.name,
-            attachment.index,
-            attachment.connection,
-            attachment.stream,
-            updates,
-        )?;
+        let vt = Vt::start(&self.name, attachment.typist, attachment.stream, updates)?;
         self.updates = Some(cx.spawn(async move |this, cx| {
             while let Some(update) = received.next().await {
                 if this
@@ -284,8 +274,8 @@ impl TerminalView {
     }
 
     /// The daemon can't be reached: the view keeps `vt` and the frame it last drew, has the
-    /// client reach the daemon again, and attaches again once a connection is made, by this
-    /// or anything else that asks the daemon. A daemon reached that can't serve the view
+    /// client reach the daemon again, and attaches again once a session is opened, by this or
+    /// anything else that asks the daemon. A daemon reached that can't serve the view
     /// says so as the attach fails.
     fn offline(&mut self, vt: Option<Vt>, cx: &mut Context<Self>) {
         self.link = Link::Offline { vt };
@@ -308,7 +298,7 @@ impl TerminalView {
         }));
     }
 
-    /// A connection was made: an offline view attaches again from where it was, or opens its
+    /// A session was opened: an offline view attaches again from where it was, or opens its
     /// terminal again when it never had it.
     fn reachable(&mut self, cx: &mut Context<Self>) {
         let Link::Offline { vt } = std::mem::replace(&mut self.link, Link::Waiting) else {
@@ -326,7 +316,7 @@ impl TerminalView {
     /// The daemon answered the attach of terminal `handle` saying its program ended with the
     /// daemon it ran under: the view shows the terminal as it last was, which the terminal's bar
     /// says ended, until `notices`, heard since before the attach was asked, say the terminal
-    /// opened again, or the connection they came on ended, which may have missed it; then it
+    /// opened again, or the session they came on ended, which may have missed it; then it
     /// attaches afresh, as the terminal's output starts over when it runs again.
     fn ended(
         &mut self,
@@ -454,9 +444,6 @@ impl TerminalView {
                 EventKind::Bell => cx.emit(TerminalEvent::Bell),
                 EventKind::Title { title } => self.retitle(&title, cx),
                 EventKind::Size { size, pinned } => self.sized(size, pinned, cx),
-                EventKind::Refused { error } => {
-                    log::info!("{}: input refused: {}", self.name, error.message);
-                }
                 _ => {}
             },
             Update::Lagging => {}

@@ -139,7 +139,7 @@ fn a_terminal_closed_on_one_phone_is_let_go_on_another_that_has_it_attached() {
     second.act(host, &terminal, Act::Attach { grid: grid(80, 24) });
     second.screen(&terminal, "the second phone's first screen", |_| true);
 
-    first.act(host, &terminal, Act::Close { force: true });
+    first.act(host, &terminal, Act::Close);
     second.until("the second phone told the terminal closed", |update| {
         matches!(update, Update::TerminalClosed { terminal: closed, .. } if *closed == terminal)
             .then_some(())

@@ -191,7 +191,7 @@ fn removing_a_worktree_says_what_was_shown_and_what_goes() {
             loss,
             terminals: vec![Terminal {
                 name: "server".into(),
-                status: koyo_term_wire::Status::Running,
+                status: koyo_term_api::Status::Running,
                 reason: "command running".into(),
                 chat: None,
             }],

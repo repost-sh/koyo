@@ -13,7 +13,7 @@ struct WireTests {
             PhoneRequest.respond(host: host, respond: .init(threadId: "thread-1", requestId: "request-1", response: response))
         }
         let acts: [TerminalAct] = [
-            .attach(grid), .type("ls\n"), .key("ctrl+c"), .paste("pasted"), .resize(grid), .detach, .close(force: true),
+            .attach(grid), .type("ls\n"), .key("ctrl+c"), .paste("pasted"), .resize(grid), .detach, .close,
         ]
         let ours: [PhoneRequest] = [
             .join(code: "KOYO:100.101.102.103:6278/48219937"),

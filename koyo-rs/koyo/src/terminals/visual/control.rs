@@ -1,17 +1,18 @@
-//! The terminal's state as the person sees it (`docs/terminals.md` 5.6, 5.7, 7.4): the
-//! status following the shell's marks, an agent holding the terminal, the person's typing
-//! refused while it does, Take control making it the person's, the agent refused from then
-//! on, and Stop, which gives it back; a terminal the agent opens appearing as a tab without
-//! taking the focus, and going with its tab when the agent closes it.
+//! The terminal's state as the person sees it: the status following the shell's marks, an agent
+//! holding the terminal, the person's typing refused while it does, Take control making it the
+//! person's, the agent refused from then on, and Stop, which gives it back; a terminal the agent
+//! opens appearing as a tab without taking the focus, and going with its tab when the agent
+//! closes it.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use koyo_term::TermClient;
+use koyo_term_control::client::{Attachment, Frame};
 use koyo_term_control::{
-    AttachMode, ClientKind, Connection, ErrorCode, Event, EventKind, Handle, Hello, LogKind,
-    Message, Naming, OpenRequest, Place, Program, RequestBody, ResponseBody, Selector, Status,
+    AttachMode, ClientKind, Connection, ErrorCode, Handle, Hello, LogKind, Naming, OpenRequest,
+    Place, Program, Selector, Status,
 };
 
 use super::drive::{type_line, wait, wait_until};
@@ -55,10 +56,10 @@ pub fn control(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
         ))
     });
     let (own, handle) = found.ok_or("the shown terminal isn't known yet")?;
-    let (agent, heard) = connect_agent(own.daemon().dir())?;
+    let agent = connect_agent(own.daemon().dir())?;
     let dir = own.daemon().dir().clone();
     let client = own.client;
-    let index = attach_and_claim(&agent, &handle)?;
+    let attached = attach_and_claim(&agent, &handle)?;
     holds(drawn, "the bar to show the agent", |state| {
         state
             .agent()
@@ -66,13 +67,10 @@ pub fn control(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     })?;
     said.push(format!("{}", drawn.save("agent.png")?.display()));
 
-    person_takes_control(drawn, (&client, &dir), (&agent, &heard), (index, &handle), said)?;
+    person_takes_control(drawn, (&client, &dir), &attached, &handle, said)?;
 
-    let release = RequestBody::Release {
-        handle: handle.clone(),
-    };
-    client
-        .request(release)
+    (client.connection_now())
+        .and_then(|session| session.release(&handle))
         .map_err(|error| format!("giving back: {error}"))?;
     holds(drawn, "the terminal to be no one's", |state| {
         state.control.holder.is_none()
@@ -110,8 +108,8 @@ pub fn control(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 fn person_takes_control(
     drawn: &mut Drawn,
     (client, dir): (&TermClient, &koyo_term_control::TermDir),
-    (agent, heard): (&Connection, &impl Fn(Duration) -> Option<Message>),
-    (index, handle): (u32, &Handle),
+    attached: &Attachment,
+    handle: &Handle,
     said: &mut Vec<String>,
 ) -> Result<()> {
     type_line(drawn, "echo mine")?;
@@ -122,13 +120,8 @@ fn person_takes_control(
     })?;
     said.push("the person's typing was refused while the agent held the terminal".into());
 
-    let take = RequestBody::Claim {
-        handle: handle.clone(),
-        takeover: false,
-        reason: None,
-    };
-    client
-        .request(take)
+    (client.connection_now())
+        .and_then(|session| session.claim(handle, false, None))
         .map_err(|error| format!("taking control: {error}"))?;
     holds(drawn, "the terminal to be the person's", State::yours)?;
     type_line(drawn, "echo yours")?;
@@ -136,7 +129,7 @@ fn person_takes_control(
         text.lines().any(|line| line == "yours")
     })?;
     said.push(format!("{}", drawn.save("taken.png")?.display()));
-    match refused(agent, heard, (index, handle)) {
+    match refused(attached) {
         Some(ErrorCode::PersonHasControl) => {
             said.push("the agent's write was refused: person_has_control".into());
             Ok(())
@@ -168,9 +161,9 @@ fn agent_opens(
         Naming::Exactly("agent-made".into()),
         Program::argv(["/bin/sh", "-c", "sleep 60"].map(str::to_owned).to_vec()),
     );
-    let handle = match agent.request(RequestBody::Open(open)) {
-        Ok(ResponseBody::Opened { terminal, .. }) => terminal.handle,
-        other => return Err(format!("the agent's open: {other:?}")),
+    let handle = match agent.open(&open) {
+        Ok((terminal, _)) => terminal.handle,
+        Err(error) => return Err(format!("the agent's open: {error}")),
     };
     let tabbed = |drawn: &mut Drawn, handle: &Handle| {
         drawn.cx.read(|cx| {
@@ -191,16 +184,8 @@ fn agent_opens(
         return Err("the agent's terminal took the focus from the person's".into());
     }
     said.push(format!("{}", drawn.save("agent-tab.png")?.display()));
-    let claim = RequestBody::Claim {
-        handle: handle.clone(),
-        takeover: false,
-        reason: None,
-    };
-    let close = RequestBody::Close {
-        handle: handle.clone(),
-        force: true,
-    };
-    (agent.request(claim).and_then(|_| agent.request(close)))
+    (agent.claim(&handle, false, None))
+        .and_then(|_| agent.close_terminal(&handle))
         .map_err(|error| format!("the agent's close: {error}"))?;
     wait_until(drawn, "the agent's tab to go with its terminal", |drawn| {
         Ok(!tabbed(drawn, &handle))
@@ -211,65 +196,36 @@ fn agent_opens(
     Ok(())
 }
 
-/// The agent attaches to terminal `handle` in control and claims it: the index it's attached
-/// at.
-fn attach_and_claim(agent: &Connection, handle: &Handle) -> Result<u32> {
-    let attach = RequestBody::Attach {
-        handle: handle.clone(),
-        size: None,
-        mode: AttachMode::Control,
-        since_offset: None,
-    };
+/// The agent attaches to terminal `handle` in control and claims it: the terminal as it shows
+/// it, which it shows for as long as this is kept.
+fn attach_and_claim(agent: &Connection, handle: &Handle) -> Result<Attachment> {
     let attached = agent
-        .request(attach)
+        .attach(handle, None, AttachMode::Control, None)
         .map_err(|error| format!("the agent's attach: {error}"))?;
-    let ResponseBody::Attached { index, .. } = attached else {
-        return Err(format!("the agent's attach was answered with {attached:?}"));
-    };
-    let claim = RequestBody::Claim {
-        handle: handle.clone(),
-        takeover: false,
-        reason: None,
-    };
     agent
-        .request(claim)
+        .claim(handle, false, None)
         .map_err(|error| format!("the agent's claim: {error}"))?;
-    Ok(index)
+    Ok(attached)
 }
 
-/// A connection as an agent's relay makes one, and what it hears next within a time.
-fn connect_agent(
-    dir: &koyo_term_control::TermDir,
-) -> Result<(
-    Arc<Connection>,
-    impl Fn(Duration) -> Option<Message> + use<>,
-)> {
+/// A session as an agent's relay opens one.
+fn connect_agent(dir: &koyo_term_control::TermDir) -> Result<Arc<Connection>> {
     let hello = Hello::new(ClientKind::Relay, "visual-agent", "0");
-    let (tx, inbox) = koyo_term_control::client::inbox();
-    let stream = koyo_daemon::connect(&dir.socket())
+    let pipe = koyo_daemon::connect(&dir.socket())
+        .map_err(|error| format!("the agent couldn't reach the terminals: {error}"))?;
+    let (connection, _) = Connection::on(pipe, &hello)
         .map_err(|error| format!("the agent couldn't connect: {error}"))?;
-    let (connection, _) = Connection::over(stream, &hello, tx)
-        .map_err(|error| format!("the agent couldn't connect: {error}"))?;
-    Ok((connection, move |within| inbox.recv_timeout(within).ok()))
+    Ok(connection)
 }
 
-/// What the daemon says to an agent's paste into the terminal it attached at `index`, if it
+/// What the daemon says to an agent's paste into the terminal it shows as `attached`, if it
 /// refuses it within a few seconds.
-fn refused(
-    agent: &Connection,
-    heard: &impl Fn(Duration) -> Option<Message>,
-    (index, handle): (u32, &Handle),
-) -> Option<ErrorCode> {
-    agent.paste(index, "echo agent\n").ok()?;
+fn refused(attached: &Attachment) -> Option<ErrorCode> {
+    attached.typist.paste("echo agent\n").ok()?;
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let left = deadline.checked_duration_since(Instant::now())?;
-        if let Message::Event(Event {
-            handle: of,
-            kind: EventKind::Refused { error },
-        }) = heard(left)?
-            && of == *handle
-        {
+        if let Frame::Refused(error) = attached.frames.recv_timeout(left).ok()? {
             return Some(error.code);
         }
     }

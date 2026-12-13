@@ -1,71 +1,88 @@
-//! Catch-up end to end (`docs/terminals.md` 5.4): a client that stops reading falls behind a
-//! flood, is told it's lagging, and once it reads again gets a fresh snapshot and the stream
-//! from there on, its screen the live one. And a client attached again from where it was
-//! (`docs/remote.md` 6.7): over a new connection it's sent what it missed and nothing more;
-//! on the connection it's attached through, which every view of the terminal shares, it's sent
-//! a snapshot.
+//! Catch-up end to end: a client that stops reading falls behind a flood, is told it's
+//! lagging, and once it reads again gets a fresh snapshot and the stream from there on, its
+//! screen the live one. A client attached again from where it was, in a new session, is sent
+//! what it missed and nothing more. Every attach is a view of its own: two of one session show
+//! the terminal side by side, and dropping one leaves the other. A stream that names its
+//! terminal twice is ended.
 
 use std::time::Instant;
 
-use koyo_term_control::{
-    AttachMode, ClientKind, Handle, Input, Message, Outcome, Request, RequestBody, ResponseBody,
-    Size,
-};
+use bytes::Bytes;
+use futures::channel::mpsc;
+use koyo_proto::term::v1 as pb;
+use koyo_proto::term::v1::terminal_service_client::TerminalServiceClient;
+use koyo_term_control::client::{Frame, MAX_MESSAGE, SESSION_HEADER};
+use koyo_term_control::{ClientKind, Handle, Size, TermDir};
 use koyo_term_engine::{Engine, TextFormat};
 
-use super::{ByHand, Client, ECHOER, StopOnDrop, WAIT, connect, test_dir, wait_until};
+use super::{Client, ECHOER, Shows as _, StopOnDrop, WAIT, connect, test_dir, wait_until};
 
-/// What a client reading only when told to does.
+/// A terminal shown on a stream read only when the test says, as a client that falls behind
+/// reads it: an attach of a session's, through a channel of its own to the daemon's socket.
+struct ByHand {
+    stream: tonic::Streaming<pb::AttachResponse>,
+    typed: mpsc::UnboundedSender<pb::AttachRequest>,
+}
+
 impl ByHand {
-    /// The next frame, which comes before the connection's end.
-    fn frame(&mut self) -> Message {
-        self.next().unwrap_or_else(|| panic!("the daemon closed the connection"))
-    }
-
-    /// Attaches, and reads through the answer and the first snapshot.
-    fn attach(&mut self, handle: &Handle) -> u32 {
-        let body = RequestBody::Attach {
-            handle: handle.clone(),
-            size: Some(Size::cells(80, 24)),
-            mode: AttachMode::Control,
-            since_offset: None,
-        };
-        self.send(&Message::Request(Request { req: 1, body }));
-        let index = loop {
-            if let Message::Response(response) = self.frame() {
-                match response.outcome {
-                    Outcome::Ok(ResponseBody::Attached { index, .. }) => break index,
-                    other => panic!("{other:?}"),
-                }
-            }
-        };
+    /// Shows `handle` in `client`'s session, and reads through the first snapshot.
+    fn attach(dir: &TermDir, client: &Client, handle: &Handle) -> ByHand {
+        let (typed, asked) = mpsc::unbounded();
+        typed.unbounded_send(start(handle)).unwrap();
+        let mut request = tonic::Request::new(asked);
+        let session = client.welcome.session.parse().unwrap();
+        request.metadata_mut().insert(SESSION_HEADER, session);
+        let socket = koyo_daemon::connect(&dir.socket()).unwrap();
+        let stream = koyo_rpc::runtime().unwrap().block_on(async move {
+            let channel = koyo_rpc::channel::on(socket).await.unwrap();
+            let mut rpc = TerminalServiceClient::new(channel).max_decoding_message_size(MAX_MESSAGE);
+            rpc.attach(request).await.unwrap().into_inner()
+        });
+        let mut by_hand = ByHand { stream, typed };
+        assert!(matches!(by_hand.message(), pb::attach_response::Kind::Attached(_)));
         loop {
-            if let Message::Snapshot(chunk) = self.frame()
+            if let pb::attach_response::Kind::Snapshot(chunk) = by_hand.message()
                 && chunk.chunk + 1 == chunk.of
             {
-                return index;
+                return by_hand;
             }
         }
     }
 
-    fn type_in(&mut self, index: u32, text: &str) {
-        let input = Input {
-            index,
-            bytes: text.to_owned().into(),
-        };
-        self.send(&Message::Input(input));
+    /// The next message, or the status the stream ended with.
+    fn received(&mut self) -> Result<Option<pb::AttachResponse>, tonic::Status> {
+        let next = async { tokio::time::timeout(WAIT, self.stream.message()).await };
+        koyo_rpc::runtime().unwrap().block_on(next).unwrap()
+    }
+
+    /// The next message, which comes before the stream's end.
+    fn message(&mut self) -> pb::attach_response::Kind {
+        let message = self.received().unwrap().unwrap_or_else(|| panic!("the stream ended"));
+        message.kind.unwrap()
+    }
+
+    fn type_in(&self, text: &str) {
+        let input = pb::attach_request::Kind::Input(Bytes::copy_from_slice(text.as_bytes()));
+        self.typed.unbounded_send(pb::AttachRequest { kind: Some(input) }).unwrap();
+    }
+}
+
+/// The first message of a stream that shows `handle`.
+fn start(handle: &Handle) -> pb::AttachRequest {
+    let start = pb::AttachStart {
+        handle: handle.0.clone(),
+        size: Some(Size::cells(80, 24).into()),
+        mode: pb::AttachMode::Control.into(),
+        since_offset: None,
+    };
+    pb::AttachRequest {
+        kind: Some(pb::attach_request::Kind::Start(start)),
     }
 }
 
 /// The live screen's rows, as the daemon reads them.
 fn live_screen(client: &Client, handle: &Handle) -> Vec<String> {
-    let read = RequestBody::ReadScreen {
-        handle: handle.clone(),
-    };
-    match client.connection.request(read).unwrap() {
-        ResponseBody::Screen(screen) => screen.lines,
-        other => panic!("{other:?}"),
-    }
+    client.screen(handle).lines
 }
 
 /// The rows of `text` up to its last that isn't blank.
@@ -92,9 +109,9 @@ fn a_client_that_falls_behind_catches_up_from_a_snapshot() {
         "read go; seq 1 2000000; echo flooded; exec cat",
     ];
     let handle = app.open("flood", &cwd, &flood, false).0.handle;
-    let mut slow = ByHand::connect(&dir);
-    let index = slow.attach(&handle);
-    slow.type_in(index, "go\r");
+    let slow_session = connect(&dir, ClientKind::App);
+    let mut slow = ByHand::attach(&dir, &slow_session, &handle);
+    slow.type_in("go\r");
     wait_until("the flood to end", || {
         live_screen(&app, &handle)
             .iter()
@@ -110,10 +127,10 @@ fn a_client_that_falls_behind_catches_up_from_a_snapshot() {
             Instant::now() < deadline,
             "no catch-up (lagging: {lagging})"
         );
-        match slow.frame() {
-            Message::Lagging(_) => lagging = true,
-            Message::Snapshot(chunk) if lagging && chunk.index == index => {
-                snapshot.extend_from_slice(&chunk.bytes);
+        match slow.message() {
+            pb::attach_response::Kind::Lagging(_) => lagging = true,
+            pb::attach_response::Kind::Snapshot(chunk) if lagging => {
+                snapshot.extend_from_slice(&chunk.data);
                 if chunk.chunk + 1 == chunk.of {
                     caught_up = Some((Engine::restore(&snapshot).unwrap(), chunk.offset));
                 }
@@ -126,35 +143,30 @@ fn a_client_that_falls_behind_catches_up_from_a_snapshot() {
     let live = rows(&live_screen(&app, &handle).join("\n"));
     assert!(rows(&text).ends_with(&live), "{text}\n---\n{live:?}");
 
-    slow.type_in(index, "after\r");
+    slow.type_in("after\r");
     while !engine
         .screen_text(TextFormat::Plain)
         .unwrap()
         .contains("after\nafter")
     {
         assert!(Instant::now() < deadline, "no output after the catch-up");
-        if let Message::Output(output) = slow.frame() {
+        if let pb::attach_response::Kind::Output(output) = slow.message() {
             assert_eq!(output.offset, offset, "a gap after the snapshot");
-            offset += output.bytes.len() as u64;
-            engine.write(&output.bytes);
+            offset += output.data.len() as u64;
+            engine.write(&output.data);
         }
     }
 }
 
-/// The first output or snapshot on `index`.
-fn first_on(client: &Client, index: u32) -> Message {
+/// The first output or snapshot among `frames`.
+fn first_on(frames: &crossbeam_channel::Receiver<Frame>) -> Frame {
     let deadline = Instant::now() + WAIT;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
-        match client.inbox.recv_timeout(left) {
-            Ok(Message::Output(output)) if output.index == index => {
-                return Message::Output(output);
-            }
-            Ok(Message::Snapshot(chunk)) if chunk.index == index => {
-                return Message::Snapshot(chunk);
-            }
+        match frames.recv_timeout(left) {
+            Ok(frame @ (Frame::Output(_) | Frame::Snapshot(_))) => return frame,
             Ok(_) => {}
-            Err(timeout) => panic!("nothing on {index} within {WAIT:?} ({timeout})"),
+            Err(timeout) => panic!("nothing shown within {WAIT:?} ({timeout})"),
         }
     }
 }
@@ -168,19 +180,19 @@ fn a_client_attached_again_after_a_drop_is_sent_what_it_missed_and_no_snapshot()
     let handle = typist.open("echoer", &cwd, &ECHOER, false).0.handle;
     let typing = typist.attach_ready(&handle);
     let first = connect(&dir, ClientKind::App);
-    let index = first.attach_ready(&handle);
-    typist.connection.input(typing, b"one\r").unwrap();
-    let (_, reached) = first.output_until(index, "got:one");
+    let shown = first.attach_ready(&handle);
+    typing.typist.input(b"one\r").unwrap();
+    let (_, reached) = shown.output_until("got:one");
     first.connection.close();
-    drop(first);
+    drop((shown, first));
 
-    typist.connection.input(typing, b"two\r").unwrap();
-    typist.output_until(typing, "got:two");
+    typing.typist.input(b"two\r").unwrap();
+    typing.output_until("got:two");
     let again = connect(&dir, ClientKind::App);
-    let (index, offset) = again.attach(&handle, Some(reached));
-    assert_eq!(offset, reached);
-    match first_on(&again, index) {
-        Message::Output(output) => {
+    let shown = again.attach(&handle, Some(reached));
+    assert_eq!(shown.offset, reached);
+    match first_on(&shown.frames) {
+        Frame::Output(output) => {
             assert_eq!(output.offset, reached);
             let missed = String::from_utf8_lossy(&output.bytes);
             assert!(missed.contains("got:two"), "{missed:?}");
@@ -191,24 +203,42 @@ fn a_client_attached_again_after_a_drop_is_sent_what_it_missed_and_no_snapshot()
 }
 
 #[test]
-fn a_second_attach_on_the_same_connection_is_sent_a_snapshot() {
+fn two_attaches_of_one_session_are_two_views_and_dropping_one_leaves_the_other() {
     let dir = test_dir("catchup-shared");
     let _stop = StopOnDrop(dir.clone());
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let app = connect(&dir, ClientKind::App);
     let handle = app.open("echoer", &cwd, &ECHOER, false).0.handle;
-    let index = app.attach_ready(&handle);
-    app.connection.input(index, b"one\r").unwrap();
-    let (_, reached) = app.output_until(index, "got:one");
+    let first = app.attach_ready(&handle);
+    let second = app.attach_ready(&handle);
+    second.typist.input(b"one\r").unwrap();
+    first.output_until("got:one");
+    second.output_until("got:one");
+    assert_eq!(app.record(&handle).attached_clients, 1);
 
-    let (shared, offset) = app.attach(&handle, Some(0));
-    assert_eq!(shared, index, "one index per terminal on a connection");
-    assert!(
-        offset >= reached,
-        "attached at {offset}, before the live end"
-    );
-    match first_on(&app, index) {
-        Message::Snapshot(chunk) => assert_eq!(chunk.offset, offset),
-        other => panic!("{other:?}"),
+    drop(second);
+    first.typist.input(b"two\r").unwrap();
+    first.output_until("got:two");
+    assert!(!first.reading.is_finished(), "the first view went with the second");
+}
+
+#[test]
+fn a_stream_that_names_its_terminal_again_is_ended_invalid_argument() {
+    let dir = test_dir("catchup-restart");
+    let _stop = StopOnDrop(dir.clone());
+    let cwd = dir.root().parent().unwrap().to_path_buf();
+    let app = connect(&dir, ClientKind::App);
+    let handle = app.open("echoer", &cwd, &ECHOER, false).0.handle;
+    let mut shown = ByHand::attach(&dir, &app, &handle);
+    shown.typed.unbounded_send(start(&handle)).unwrap();
+    let ended = loop {
+        match shown.received() {
+            Ok(Some(_)) => {}
+            ended => break ended,
+        }
+    };
+    match ended {
+        Err(status) => assert_eq!(status.code(), tonic::Code::InvalidArgument, "{status}"),
+        Ok(_) => panic!("the stream ended without an error"),
     }
 }

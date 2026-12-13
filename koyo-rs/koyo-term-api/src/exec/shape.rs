@@ -1,4 +1,4 @@
-//! How the catalog's answers look to agents (`docs/terminals.md` 8.5): camelCase, times in
+//! How the catalog's answers look to agents: camelCase, times in
 //! Unix milliseconds, actors as `{ kind, id, label }`.
 
 use serde_json::{Value, json};
@@ -38,7 +38,7 @@ pub fn record(record: &TerminalRecord, preview: &str) -> Value {
     })
 }
 
-/// A pinned size and who pinned it (`docs/responsive.md` 4.2).
+/// A pinned size and who pinned it.
 pub fn pinned(pinned: &Pinned) -> Value {
     json!({ "cols": pinned.cols, "rows": pinned.rows, "by": pinned.by })
 }

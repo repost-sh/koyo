@@ -18,11 +18,25 @@ pub struct Claimed {
     pub listener: UnixListener,
 }
 
+/// A daemon's claim once it takes no more connections: its lock, held until it ends.
+pub struct Closed {
+    _lock: File,
+}
+
+impl Claimed {
+    /// Stops listening: a client that connects from now on is refused at once rather than left
+    /// waiting on a daemon that will never take it. The lock stays the daemon's.
+    pub fn close(self) -> Closed {
+        Closed { _lock: self._lock }
+    }
+}
+
 /// Takes `dir`'s lock and socket for the daemon `daemon`, named so in the error that says
 /// another one has them: the folder made the user's alone (0700), the pid written into the
-/// lock, and the socket made the user's alone (0600). A socket left by a daemon gone is
-/// replaced; one that still answers without its lock held is refused.
-pub fn claim(dir: &DaemonDir, daemon: &str) -> io::Result<Claimed> {
+/// lock, `build` into the version file before the socket listens, and the socket made the
+/// user's alone (0600). A socket left by a daemon gone is replaced; one that still answers
+/// without its lock held is refused.
+pub fn claim(dir: &DaemonDir, daemon: &str, build: &str) -> io::Result<Claimed> {
     fs::create_dir_all(dir.root())?;
     fs::set_permissions(dir.root(), fs::Permissions::from_mode(0o700))?;
     let lock_path = dir.lock();
@@ -51,6 +65,7 @@ pub fn claim(dir: &DaemonDir, daemon: &str) -> io::Result<Claimed> {
         }
         Err(TryLockError::Error(error)) => return Err(error),
     }
+    fs::write(dir.version(), build)?;
     let listener = listen(dir)?;
     lock.set_len(0)?;
     write!(lock, "{}", std::process::id())?;
@@ -122,14 +137,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_folder_is_claimed_once_and_its_connections_are_this_user() {
+    fn a_folder_is_claimed_once_its_build_written_and_its_connections_are_this_user() {
         let root = std::env::temp_dir().join(format!("koyo-claim-test-{}", std::process::id()));
         let dir = DaemonDir::new(&root, "probe");
-        let claimed = claim(&dir, "probe daemon").unwrap();
+        let claimed = claim(&dir, "probe daemon", "daemon 7\n").unwrap();
+        let build = fs::read_to_string(dir.version()).unwrap();
         let mode = fs::metadata(dir.root()).unwrap().permissions().mode() & 0o777;
         let socket_mode = fs::metadata(dir.socket()).unwrap().permissions().mode() & 0o777;
         let pid = fs::read_to_string(dir.lock()).unwrap();
-        let again = claim(&dir, "probe daemon").err().map(|error| error.to_string());
+        let again = (claim(&dir, "probe daemon", "daemon 8\n").err()).map(|error| error.to_string());
+        let kept = fs::read_to_string(dir.version()).unwrap();
         let client = crate::connect(&dir.socket()).unwrap();
         let (served, _) = claimed.listener.accept().unwrap();
         let same = same_user(&served);
@@ -137,6 +154,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         assert_eq!((mode, socket_mode), (0o700, 0o600));
         assert_eq!(pid, std::process::id().to_string());
+        assert_eq!((build.as_str(), kept.as_str()), ("daemon 7\n", "daemon 7\n"));
         assert!(
             again.is_some_and(|message| message.starts_with("another probe daemon runs")),
             "a second claim wasn't refused"

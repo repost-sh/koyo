@@ -1,24 +1,28 @@
 //! A stand-in for a container's door: the agent host's socket for one container, answering
 //! `hello` and the two pipes as the host does (`koyo-js/koyo-agent-host/src/containers.ts`),
-//! and joining a pipe it answers to the fake app's control socket or to a fake terminal daemon.
+//! and joining a pipe it answers to the fake app's control socket or to a stand-in terminal
+//! daemon.
 //! It tells the test each pipe it was asked for, and can end the window pipes it joined, as the
 //! host does when another window comes to act. Nothing here is the agent host's own code.
 
-use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender};
+use futures::StreamExt as _;
 use koyo_agent_wire::protocol::wire::PROTOCOL;
 use koyo_app_control::Endpoint;
-use koyo_term_control::{
-    Actor, Decoder, Message, Outcome, PROTOCOL as TERMINALS, Request, RequestBody, Response,
-    ResponseBody, Welcome,
-};
+use koyo_proto::term::v1 as pb;
+use koyo_proto::term::v1::terminal_service_server::{TerminalService, TerminalServiceServer};
+use koyo_rpc::Origin;
+use koyo_term_control::{Actor, Welcome};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
+use tonic::codegen::BoxStream;
+use tonic::{Request, Response, Status, Streaming};
 
 use super::HEARING;
 
@@ -166,8 +170,9 @@ fn answer(stream: UnixStream, kind: &Kind, tell: &Sender<Value>, windows: &Mutex
     let _ = target.shutdown(Shutdown::Both);
 }
 
-/// A fake terminal daemon: welcomes every client, tells the test each hello, and answers every
-/// list with none, anything else with nothing it has.
+/// A stand-in terminal daemon: the generated service on its own socket, each connection served
+/// as the daemon serves its container door's. It welcomes every session, tells the test each
+/// hello, and answers every list with none and anything else with nothing it has.
 pub struct FakeTerminals {
     path: PathBuf,
     hellos: Receiver<koyo_term_control::Hello>,
@@ -177,17 +182,18 @@ impl FakeTerminals {
     /// Listens at `path`.
     ///
     /// # Panics
-    /// When the socket can't be bound.
+    /// When the socket can't be bound, or the runtime that serves it can't start.
     pub fn start(path: &Path) -> FakeTerminals {
         let listener = UnixListener::bind(path).unwrap();
         let (tell, hellos) = crossbeam_channel::unbounded();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { return };
-                let tell = tell.clone();
-                std::thread::spawn(move || serve(stream, &tell));
-            }
-        });
+        let (accepted, incoming) = koyo_rpc::serve::accepted();
+        let service = TerminalServiceServer::new(Stand { tell });
+        koyo_rpc::runtime().unwrap().spawn(
+            koyo_rpc::serve::server()
+                .add_service(service)
+                .serve_with_incoming(incoming),
+        );
+        std::thread::spawn(move || accepted.hand_every(&listener, &Origin::Door("c-1".into())));
         FakeTerminals {
             path: path.to_owned(),
             hellos,
@@ -198,7 +204,7 @@ impl FakeTerminals {
         &self.path
     }
 
-    /// The hello of the next client.
+    /// The hello of the next session.
     ///
     /// # Panics
     /// When none comes within [`HEARING`].
@@ -206,56 +212,131 @@ impl FakeTerminals {
         self.hellos.recv_timeout(HEARING).unwrap()
     }
 
-    /// Whether no client said hello that the test hasn't read.
+    /// Whether no session said hello that the test hasn't read.
     pub fn heard_nothing(&self) -> bool {
         self.hellos.is_empty()
     }
 }
 
-fn serve(mut stream: UnixStream, tell: &Sender<koyo_term_control::Hello>) {
-    let mut decoder = Decoder::new();
-    let mut buf = vec![0; 64 * 1024];
-    loop {
-        let frame = loop {
-            if let Ok(Some(frame)) = decoder.next_frame() {
-                break frame;
-            }
-            match stream.read(&mut buf) {
-                Ok(0) | Err(_) => return,
-                Ok(n) => decoder.feed(&buf[..n]),
-            }
-        };
-        let answer = match Message::decode(frame) {
-            Ok(Message::Hello(hello)) => {
-                let _ = tell.send(hello);
-                Message::Welcome(Welcome {
-                    protocol: TERMINALS,
-                    release: "0".into(),
-                    daemon_version: "0".into(),
-                    client_id: 1,
-                    actor: Actor::system(),
-                    features: Vec::new(),
-                })
-            }
-            Ok(Message::Request(Request { req, body })) => {
-                let outcome = match body {
-                    RequestBody::ListWorktrees => ResponseBody::Worktrees {
-                        worktrees: Vec::new(),
-                    },
-                    _ => ResponseBody::Terminals {
-                        terminals: Vec::new(),
-                    },
-                };
-                Message::Response(Response {
-                    req,
-                    outcome: Outcome::Ok(outcome),
-                })
-            }
-            _ => return,
-        };
-        let mut out = Vec::new();
-        if answer.encode(&mut out).is_err() || stream.write_all(&out).is_err() {
-            return;
-        }
+struct Stand {
+    tell: Sender<koyo_term_control::Hello>,
+}
+
+type Answer<T> = Result<Response<T>, Status>;
+
+fn nothing<T>() -> Answer<T> {
+    Err(Status::not_found("the stand-in daemon has no terminals"))
+}
+
+#[tonic::async_trait]
+impl TerminalService for Stand {
+    type WatchStream = BoxStream<pb::WatchResponse>;
+    type AttachStream = BoxStream<pb::AttachResponse>;
+
+    async fn watch(&self, request: Request<pb::WatchRequest>) -> Answer<Self::WatchStream> {
+        let hello = koyo_term_control::Hello::try_from(request.into_inner()).unwrap();
+        let _ = self.tell.send(hello);
+        let first = pb::WatchResponse::from(&Welcome {
+            session: "1".into(),
+            actor: Actor::system(),
+            release: "0".into(),
+            daemon_version: 0,
+        });
+        let stream = futures::stream::once(async { Ok(first) }).chain(futures::stream::pending());
+        Ok(Response::new(Box::pin(stream)))
+    }
+
+    async fn list_worktrees(
+        &self,
+        _: Request<pb::ListWorktreesRequest>,
+    ) -> Answer<pb::ListWorktreesResponse> {
+        Ok(Response::new(pb::ListWorktreesResponse::default()))
+    }
+
+    async fn list_terminals(
+        &self,
+        _: Request<pb::ListTerminalsRequest>,
+    ) -> Answer<pb::ListTerminalsResponse> {
+        Ok(Response::new(pb::ListTerminalsResponse::default()))
+    }
+
+    async fn attach(&self, _: Request<Streaming<pb::AttachRequest>>) -> Answer<Self::AttachStream> {
+        nothing()
+    }
+
+    async fn open(&self, _: Request<pb::OpenRequest>) -> Answer<pb::OpenResponse> {
+        nothing()
+    }
+
+    async fn pin(&self, _: Request<pb::PinRequest>) -> Answer<pb::PinResponse> {
+        nothing()
+    }
+
+    async fn rename(&self, _: Request<pb::RenameRequest>) -> Answer<pb::RenameResponse> {
+        nothing()
+    }
+
+    async fn signal(&self, _: Request<pb::SignalRequest>) -> Answer<pb::SignalResponse> {
+        nothing()
+    }
+
+    async fn close(&self, _: Request<pb::CloseRequest>) -> Answer<pb::CloseResponse> {
+        nothing()
+    }
+
+    async fn claim(&self, _: Request<pb::ClaimRequest>) -> Answer<pb::ClaimResponse> {
+        nothing()
+    }
+
+    async fn release(&self, _: Request<pb::ReleaseRequest>) -> Answer<pb::ReleaseResponse> {
+        nothing()
+    }
+
+    async fn renew(&self, _: Request<pb::RenewRequest>) -> Answer<pb::RenewResponse> {
+        nothing()
+    }
+
+    async fn send(&self, _: Request<pb::SendRequest>) -> Answer<pb::SendResponse> {
+        nothing()
+    }
+
+    async fn read_screen(
+        &self,
+        _: Request<pb::ReadScreenRequest>,
+    ) -> Answer<pb::ReadScreenResponse> {
+        nothing()
+    }
+
+    async fn read_stream(
+        &self,
+        _: Request<pb::ReadStreamRequest>,
+    ) -> Answer<pb::ReadStreamResponse> {
+        nothing()
+    }
+
+    async fn set_theme(&self, _: Request<pb::SetThemeRequest>) -> Answer<pb::SetThemeResponse> {
+        nothing()
+    }
+
+    async fn read_log(&self, _: Request<pb::ReadLogRequest>) -> Answer<pb::ReadLogResponse> {
+        nothing()
+    }
+
+    async fn read_screenshot(
+        &self,
+        _: Request<pb::ReadScreenshotRequest>,
+    ) -> Answer<pb::ReadScreenshotResponse> {
+        nothing()
+    }
+
+    async fn get_diagnostics(
+        &self,
+        _: Request<pb::GetDiagnosticsRequest>,
+    ) -> Answer<pb::GetDiagnosticsResponse> {
+        nothing()
+    }
+
+    async fn shutdown(&self, _: Request<pb::ShutdownRequest>) -> Answer<pb::ShutdownResponse> {
+        nothing()
     }
 }

@@ -1,4 +1,4 @@
-//! Input bytes in words for the activity log (`docs/terminals.md` 5.8), a port of
+//! Input bytes in words for the activity log, a port of
 //! agent-terminal's `input_action`: runs of text typed, keys pressed by name, and bytes
 //! nothing accounts for, counted.
 

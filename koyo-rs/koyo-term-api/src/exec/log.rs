@@ -1,13 +1,13 @@
-//! A terminal's logs as `terminal_log` reads them (`docs/terminals.md` 8.5), asked of the
+//! A terminal's logs as `terminal_log` reads them, asked of the
 //! daemon: from the tail or on from a cursor, the failed commands alone when asked, in the
 //! answers' casing.
 
 use serde_json::{Value, json};
 
-use super::{Done, Executor, unexpected};
+use super::{Done, Executor};
 use crate::catalog::args::LogArgs;
 use crate::{
-    CommandRecord, Handle, LogFrom, LogKind, LogRead, ProtocolError, RequestBody, ResponseBody,
+    CommandRecord, Handle, LogFrom, LogKind, LogRead, ProtocolError,
 };
 
 /// How much of a log a read from its tail looks through.
@@ -93,16 +93,7 @@ impl Executor {
         from: LogFrom,
         max_bytes: u32,
     ) -> Result<LogRead, ProtocolError> {
-        let read = RequestBody::ReadLog {
-            handle: handle.clone(),
-            kind,
-            from,
-            max_bytes,
-        };
-        match self.request(read)? {
-            ResponseBody::Log(read) => Ok(read),
-            other => Err(unexpected(&other)),
-        }
+        Self::answer(self.connection.read_log(handle, kind, from, max_bytes))
     }
 }
 

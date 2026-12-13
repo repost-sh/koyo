@@ -1,8 +1,10 @@
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
 
+use crossbeam_channel::RecvTimeoutError;
 use futures::StreamExt as _;
-use koyo_term_wire::PROTOCOL;
+use koyo_frame::Side;
 
 use super::*;
 use crate::test_host::{Host, RELEASE};
@@ -10,71 +12,111 @@ use crate::test_host::{Host, RELEASE};
 /// How long an answer the test waits for may take.
 const PATIENCE: Duration = Duration::from_secs(10);
 
-fn output(offset: u64, text: &'static str) -> Stream {
-    Stream::Output(Output {
-        index: 0,
-        offset,
-        bytes: text.into(),
-    })
+/// `handle` attached by `client` for a new view of its own, from `since`.
+fn attached(client: &TermClient, handle: &Handle, since: Option<u64>) -> Attachment {
+    client
+        .attach(handle, Size::cells(80, 24), AttachMode::Control, since)
+        .unwrap()
 }
 
-fn offsets(stream: &Receiver<Stream>) -> Vec<u64> {
-    stream
-        .try_iter()
-        .filter_map(|stream| match stream {
-            Stream::Output(output) => Some(output.offset),
-            _ => None,
-        })
-        .collect()
+/// What a view's stream brings next, within `PATIENCE`, said shortly.
+fn next_frame(feed: &Feed) -> String {
+    match feed.frames.recv_timeout(PATIENCE) {
+        Ok(Frame::Output(output)) => format!(
+            "output {} {}",
+            output.offset,
+            String::from_utf8_lossy(&output.bytes)
+        ),
+        Ok(Frame::Snapshot(_)) => "snapshot".to_owned(),
+        Ok(Frame::Lagging) => "lagging".to_owned(),
+        Ok(Frame::Refused(_)) => "refused".to_owned(),
+        Err(RecvTimeoutError::Disconnected) => "ended".to_owned(),
+        Err(RecvTimeoutError::Timeout) => "nothing".to_owned(),
+    }
 }
 
+/// What the session tells a view next, within `PATIENCE`, said shortly.
+fn next_heard(feed: &Feed) -> String {
+    match feed.events.recv_timeout(PATIENCE) {
+        Ok(Stream::Event(_)) => "event".to_owned(),
+        Ok(Stream::Disconnected) => "disconnected".to_owned(),
+        Ok(Stream::Frame(_)) => "frame".to_owned(),
+        Err(RecvTimeoutError::Disconnected) => "ended".to_owned(),
+        Err(RecvTimeoutError::Timeout) => "nothing".to_owned(),
+    }
+}
+
+/// Every view of a terminal is attached on a stream of its own, which starts where it asked:
+/// attaching it again for another view leaves the first view's stream as it is, and each
+/// stream goes with its view's feed, the other's left running.
 #[test]
-fn two_views_of_a_terminal_both_hear_it_and_the_last_to_go_detaches() {
+fn every_view_of_a_terminal_has_a_stream_of_its_own() {
+    let (host, attaches) = Host::new("hello");
+    let let_go = host.let_go();
+    let client = TermClient::over(host.connector(), "1.0.0");
     let handle = Handle::generate();
-    let mut routes = Routes::default();
-    let (first_tx, first) = crossbeam_channel::unbounded();
-    routes.claim(0, handle.clone(), first_tx);
+    let first = attached(&client, &handle, None);
+    assert_eq!(attaches.recv_timeout(PATIENCE), Ok(None));
+    assert_eq!(next_frame(&first.stream), "output 0 hello");
 
-    assert_eq!(routes.expect(&handle), Some(0));
-    routes.route(0, output(10, "snapshot"));
-    let (second_tx, second) = crossbeam_channel::unbounded();
-    routes.claim(0, handle.clone(), second_tx);
-    routes.route(0, output(18, "after"));
-    assert_eq!(offsets(&first), [10, 18]);
-    assert_eq!(offsets(&second), [10, 18]);
-    assert_eq!(routes.early_bytes, 0);
+    host.print(" again");
+    let second = attached(&client, &handle, Some(5));
+    assert_ne!(first.view, second.view);
+    assert_eq!(attaches.recv_timeout(PATIENCE), Ok(Some(5)), "attached for the second view");
+    assert_eq!(next_frame(&second.stream), "output 5  again");
+    assert!(let_go.try_recv().is_err(), "the first view's stream let go");
+    assert!(first.stream.frames.try_recv().is_err(), "the second's output on the first's");
 
-    assert!(!routes.release(0), "a view still shows the terminal");
+    drop(second);
+    assert_eq!(let_go.recv_timeout(PATIENCE), Ok(handle.clone()), "the second's stream");
+    assert!(let_go.try_recv().is_err(), "the first's stream went with it");
     drop(first);
-    routes.route(0, output(23, "still"));
-    assert_eq!(offsets(&second), [23]);
-    assert!(routes.release(0), "the last view let go");
-    routes.route(0, output(28, "late"));
-    assert!(offsets(&second).is_empty());
-    assert_eq!(routes.early_bytes, 0);
+    assert_eq!(let_go.recv_timeout(PATIENCE), Ok(handle), "the first's stream");
 }
 
+/// What the session hears of a terminal reaches every view of it, until the view is let go.
 #[test]
-fn a_failed_attach_keeps_nothing_for_it() {
+fn what_the_session_hears_of_a_terminal_reaches_every_view_still_shown() {
+    let (host, _) = Host::new("hello");
+    let client = TermClient::over(host.connector(), "1.0.0");
     let handle = Handle::generate();
-    let mut routes = Routes::default();
-    let (tx, shown) = crossbeam_channel::unbounded();
-    routes.claim(0, handle.clone(), tx);
-    let shared = routes.expect(&handle);
-    routes.route(0, output(0, "kept"));
-    routes.unexpect(shared);
-    routes.route(0, output(4, "shown"));
-    assert_eq!(offsets(&shown), [0, 4]);
-    assert!(routes.early.is_empty());
-    assert_eq!(routes.early_bytes, 0);
+    let (first, second) = (
+        attached(&client, &handle, None),
+        attached(&client, &handle, None),
+    );
+
+    host.run_again(&handle, "hello");
+    assert_eq!(next_heard(&first.stream), "event");
+    assert_eq!(next_heard(&second.stream), "event");
+
+    client.detach(&handle, first.view);
+    host.run_again(&handle, "hello");
+    assert_eq!(next_heard(&second.stream), "event", "the view still shown");
+    assert!(first.stream.events.try_recv().is_err(), "the view let go");
 }
 
+/// A session that ended tells every view of every terminal, each to attach again, and every
+/// view's stream ends with it.
 #[test]
-fn an_unknown_terminal_expects_nothing() {
-    let mut routes = Routes::default();
-    assert_eq!(routes.expect(&Handle::generate()), None);
-    routes.unexpect(None);
-    assert!(routes.expecting.is_empty());
+fn every_view_hears_its_session_end() {
+    let (host, _) = Host::new("hello");
+    let let_go = host.let_go();
+    let client = TermClient::over(host.connector(), "1.0.0");
+    let (one, other) = (Handle::generate(), Handle::generate());
+    let (of_one, of_other) = (attached(&client, &one, None), attached(&client, &other, None));
+    assert_eq!(next_frame(&of_one.stream), "output 0 hello");
+    assert_eq!(next_frame(&of_other.stream), "output 0 hello");
+
+    host.cut();
+    assert_eq!(next_heard(&of_one.stream), "disconnected");
+    assert_eq!(next_heard(&of_other.stream), "disconnected");
+    assert_eq!(next_frame(&of_one.stream), "ended", "its stream");
+    assert_eq!(next_frame(&of_other.stream), "ended", "its stream");
+    let gone: HashSet<Handle> = [let_go.recv_timeout(PATIENCE), let_go.recv_timeout(PATIENCE)]
+        .into_iter()
+        .flatten()
+        .collect();
+    assert_eq!(gone, HashSet::from([one, other]), "every stream let go");
 }
 
 /// What a subscriber heard so far.
@@ -88,19 +130,20 @@ fn heard(notices: &mut UnboundedReceiver<Notice>) -> Vec<String> {
         .collect()
 }
 
-fn list() -> RequestBody {
-    RequestBody::ListWorktrees
+/// What `client` lists of its daemon's worktrees, connecting first if need be.
+fn listed(client: &TermClient) -> Result<Vec<koyo_term_api::WorktreeSummary>, ClientError> {
+    client.connection_now()?.list_worktrees()
 }
 
-/// A client of a host is handed its streams: the first request connects through it, says
-/// the connection was made, and takes the host's own build as it is.
+/// A client of a host is handed its streams: the first call connects through one, says a
+/// session was opened, and takes the host's own build as it is.
 #[test]
 fn a_hosts_client_connects_through_the_stream_it_is_handed() {
     let (host, _) = Host::new("");
     let client = TermClient::over(host.connector(), "1.0.0");
     let mut notices = client.subscribe();
     assert_eq!(client.presence(), Presence::Unasked);
-    assert!(matches!(client.request(list()), Ok(ResponseBody::Done)));
+    assert!(listed(&client).is_ok_and(|worktrees| worktrees.is_empty()));
     assert_eq!(client.presence(), Presence::Online);
     assert_eq!(client.welcome().unwrap().release, RELEASE);
     assert_eq!(heard(&mut notices), ["reachable"]);
@@ -109,7 +152,7 @@ fn a_hosts_client_connects_through_the_stream_it_is_handed() {
     let said = next(&mut notices);
     assert!(matches!(said, Some(Notice::Disconnected)), "{said:?}");
     assert_eq!(client.presence(), Presence::Offline);
-    assert!(matches!(client.request(list()), Ok(ResponseBody::Done)));
+    assert!(listed(&client).is_ok_and(|worktrees| worktrees.is_empty()));
     assert_eq!(heard(&mut notices), ["reachable"]);
 }
 
@@ -120,30 +163,33 @@ fn no_stream_to_a_host_is_offline_and_makes_nothing() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/no-such-host");
     let socket = folder.join("gateway.sock");
     let client = TermClient::over(move || koyo_daemon::connect(&socket), "1.0.0");
-    let asked = client.request(list());
+    let asked = listed(&client);
     assert!(matches!(asked, Err(ClientError::Offline(_))), "{asked:?}");
     assert_eq!(client.presence(), Presence::Offline);
     assert!(!folder.exists());
 }
 
-/// A host of another protocol refuses the hello, and the client says which side is behind
-/// and what it needs.
+/// A host that lacks the calls this side makes, the session's first among them, is behind,
+/// and the client says it needs this side's release.
 #[test]
-fn a_host_of_a_later_protocol_says_this_side_needs_its_release() {
+fn a_host_behind_says_it_needs_this_sides_release() {
     let (host, _) = Host::new("");
-    host.speak(PROTOCOL + 1);
+    host.behind();
     let client = TermClient::over(host.connector(), "1.0.0");
     let behind = Behind {
-        side: koyo_frame::Side::Client,
-        needs: RELEASE.into(),
+        side: Side::Host,
+        needs: "1.0.0".into(),
     };
-    let asked = client.request(list());
+    let asked = listed(&client);
     assert!(
         matches!(&asked, Err(ClientError::Behind(said)) if *said == behind),
         "{asked:?}"
     );
     assert_eq!(client.presence(), Presence::Behind(behind));
-    assert_eq!(asked.unwrap_err().to_string(), "Needs Koyo 9.9.0 or later");
+    assert_eq!(
+        asked.unwrap_err().to_string(),
+        "This host needs Koyo 1.0.0 or later"
+    );
 }
 
 /// The next thing `notices` says, within `PATIENCE`.

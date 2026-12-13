@@ -1,27 +1,29 @@
 //! The daemon's life: it claims its folder, accepts connections on its own socket and on
 //! `contained.sock` (`contained`), each socket on the loop every daemon of the app's shares
-//! (`koyo_daemon::serve`) and each connection on a thread of its own, writes its registry out
-//! now and then, and stops on a signal or when asked, taking its programs with it.
-//! `docs/terminals.md` 5.1.
+//! (`koyo_daemon::serve`), and hands each to its gRPC server (`service`), tagged with the socket
+//! it came on; writes its registry out now and then; and stops on a signal or when asked, taking
+//! its programs with it.
 
 use std::io::{self, Write as _};
-use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::Duration;
 
 use koyo_daemon::service::Readiness;
 use koyo_daemon::spawn;
+use koyo_rpc::{Accepted, Origin};
 use koyo_term_control::{DAEMON_VERSION, TermDir};
 
 use crate::claim;
-use crate::connection;
-use crate::contained::{self, TermReach};
+use crate::contained;
 use crate::host::Host;
 use crate::registry::Registry;
 use crate::server::Daemon;
+use crate::service;
 
 /// How often the registry is written out when something changed.
 const PERSIST_EVERY: Duration = Duration::from_secs(30);
+/// How long the stopping daemon waits for its server to end its connections.
+const SERVER_ENDS_WITHIN: Duration = Duration::from_secs(2);
 
 /// Runs the daemon of `host` in `dir` until it's asked to stop, saying it's ready once it listens
 /// on its standard output, for a client that started it, and with `readiness`, to a service
@@ -48,7 +50,17 @@ pub fn run(
     let (stopper, stopping) = koyo_daemon::stopper()?;
     stopper.stop_on_signals()?;
     let accepting = stopper.clone();
-    let daemon = Arc::new(Daemon::new(dir, registry, stopper, host)?);
+    let daemon = Arc::new(Daemon::new(dir, registry, stopper, host));
+    let runtime = koyo_rpc::runtime()?;
+    let (accepted, incoming) = koyo_rpc::serve::accepted();
+    let (stop_serving, serving_stopped) = tokio::sync::oneshot::channel::<()>();
+    let serving = runtime.spawn(
+        koyo_rpc::serve::server()
+            .add_service(service::service(Arc::clone(&daemon)))
+            .serve_with_incoming_shutdown(incoming, async {
+                let _ = serving_stopped.await;
+            }),
+    );
     spawn("termd-housekeeping", {
         let daemon = Arc::clone(&daemon);
         move || housekeeping(&daemon)
@@ -65,18 +77,20 @@ pub fn run(
             .name("termd-contained".into())
             .spawn_scoped(scope, || {
                 koyo_daemon::serve(&held, &stopping, |stream| {
-                    accept(&daemon, stream, contained::serve);
+                    hold(&daemon, &accepted, stream);
                 });
                 accepting.stop();
             })?;
         koyo_daemon::serve(&claimed.listener, &stopping, |stream| {
-            accept(&daemon, stream, |daemon, stream, id| {
-                connection::serve(daemon, stream, id, TermReach::Daemon);
-            });
+            if let Err(error) = accepted.hand(stream, Origin::Here) {
+                log::warn!("couldn't serve a connection: {error}");
+            }
         });
         accepting.stop();
         io::Result::Ok(())
     })?;
+    let claimed = claimed.close();
+    drop(held);
 
     if daemon.is_stopping() {
         log::info!("shutting down");
@@ -84,6 +98,13 @@ pub fn run(
         log::info!("stopping on a signal");
     }
     daemon.finish();
+    let _ = stop_serving.send(());
+    match runtime.block_on(async { tokio::time::timeout(SERVER_ENDS_WITHIN, serving).await }) {
+        Ok(Ok(Ok(()))) => {}
+        Ok(Ok(Err(error))) => log::warn!("the server ended with an error: {error}"),
+        Ok(Err(error)) => log::warn!("the server's task ended: {error}"),
+        Err(_late) => log::warn!("stopping with connections still open"),
+    }
     daemon.persist();
     let _ = std::fs::remove_file(daemon.dir.socket());
     let _ = std::fs::remove_file(daemon.dir.contained());
@@ -91,15 +112,14 @@ pub fn run(
     Ok(())
 }
 
-/// Serves `stream`, a connection one of the daemon's sockets took, with `serve` on a thread of
-/// its own.
-fn accept(daemon: &Arc<Daemon>, stream: UnixStream, serve: fn(&Arc<Daemon>, UnixStream, u32)) {
-    let id = daemon.next_client_id();
-    let serving = Arc::clone(daemon);
-    if let Err(error) = spawn(&format!("termd-client-{id}"), move || {
-        serve(&serving, stream, id);
+/// Takes `stream`, a connection `contained.sock` took, on a thread of its own, where the agent
+/// host's line is read before it's handed to the server.
+fn hold(daemon: &Arc<Daemon>, accepted: &Accepted, stream: std::os::unix::net::UnixStream) {
+    let (daemon, accepted) = (Arc::clone(daemon), accepted.clone());
+    if let Err(error) = spawn("termd-contained-line", move || {
+        contained::accept(&daemon, &accepted, stream);
     }) {
-        log::error!("couldn't start a thread for client {id}: {error}");
+        log::error!("couldn't start a thread for a connection to contained.sock: {error}");
     }
 }
 

@@ -1,6 +1,6 @@
 //! Where the daemon keeps its files, which its clients need to find it: under the app's data
 //! folder, `~/Library/Application Support/codes.koyo.desktop/term/` on macOS, or wherever
-//! `KOYO_DATA_DIR` points, as the app's settings do. `docs/terminals.md` 5.1.
+//! `KOYO_DATA_DIR` points, as the app's settings do.
 
 use std::path::{Path, PathBuf};
 
@@ -62,9 +62,9 @@ impl TermDir {
         self.daemon().start_lock()
     }
 
-    /// The running daemon's protocol and build, for clients that can't connect yet.
+    /// The running daemon's build, which a client reads before it speaks to it.
     pub fn version(&self) -> PathBuf {
-        self.root.join("daemon.version")
+        self.daemon().version()
     }
 
     pub fn log(&self) -> PathBuf {

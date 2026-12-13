@@ -1,7 +1,7 @@
 //! The terminal scenarios: a program in a terminal the terminal daemon runs, read by a client
 //! as the app's view reads it, its output written into the engine the view draws from. Each
-//! sample is wall time on the bench's own thread, from the input written to the socket to
-//! the client's engine having taken what the program answered; the paint isn't in it.
+//! sample is wall time on the bench's own thread, from the input typed on the terminal's stream
+//! to the client's engine having taken what the program answered; the paint isn't in it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -11,12 +11,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use crossbeam_channel::{Receiver, RecvTimeoutError};
-use koyo_term_control::client::inbox;
+use crossbeam_channel::RecvTimeoutError;
+use koyo_term_control::client::{Attachment, Frame, Output};
 use koyo_term_control::{
-    Account, AttachMode, ClientKind, Connection, DaemonCommand, Handle, Hello, IfExists, Message,
-    Naming, OpenRequest, Output, OwnDaemon, Place, Program, RequestBody, ResponseBody, Selector,
-    Size, TermDir,
+    Account, AttachMode, ClientKind, Connection, DaemonCommand, Hello, IfExists, Naming,
+    OpenRequest, OwnDaemon, Place, Program, Selector, Size, TermDir,
 };
 use koyo_term_engine::{Engine, TextFormat};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
@@ -64,7 +63,7 @@ fn echo(dir: &TermDir, deadline: Deadline, measured: &mut Measured) -> Result<()
     stats::sample(deadline, measured, KEYSTROKES, |i| {
         let (key, col): (&[u8], u16) = if i % 2 == 0 { (b"x", 1) } else { (b"\x7f", 0) };
         let started = Instant::now();
-        client.connection.input(client.index, key)?;
+        client.shown.typist.input(key)?;
         let until = Instant::now() + PATIENCE;
         while client.cursor_col()? != Some(col) {
             client.read(until)?;
@@ -107,9 +106,7 @@ fn cat(
         let done = format!("{DONE}{i}");
         let from = client.received;
         let started = Instant::now();
-        client
-            .connection
-            .input(client.index, format!("{i}\n").as_bytes())?;
+        client.shown.typist.input(format!("{i}\n").as_bytes())?;
         client.output_until(done.as_bytes())?;
         client
             .engine
@@ -142,7 +139,7 @@ fn cat(
 
 /// How many times the bare PTY's reader reads again at once on an empty queue before it
 /// waits in `poll`: Ghostty's reader's 16, the fastest of any way of reading measured on an
-/// M4 Max (`docs/terminals.md` 7.5), half again a blocking read's rate.
+/// M4 Max, half again a blocking read's rate.
 const BARE_SPINS: u32 = 16;
 
 /// How long a bare PTY takes to carry the file, and the bytes it read: `cat` in it, its
@@ -218,9 +215,9 @@ fn rate(bytes: u64, taken: Duration) -> f64 {
 
 /// A client attached to one terminal, with the engine the view would draw it from.
 struct Client {
-    connection: Arc<Connection>,
-    inbox: Receiver<Message>,
-    index: u32,
+    _connection: Arc<Connection>,
+    /// The terminal's stream: what's typed on it, and its output and snapshots.
+    shown: Attachment,
     engine: Engine,
     snapshot: Vec<u8>,
     /// Output bytes taken into the engine, and the frames they came in.
@@ -241,12 +238,9 @@ impl Client {
             program: std::env::current_exe()?,
             args: vec!["termd".into()],
         };
-        let (tx, inbox) = inbox();
-        let stream = OwnDaemon::new(dir.clone(), daemon)
-            .connect()
-            .context("starting the terminal daemon")?;
-        let (connection, _) =
-            Connection::over(stream, &hello(), tx).context("saying hello to the daemon")?;
+        let (connection, _) = OwnDaemon::new(dir.clone(), daemon)
+            .connection(&hello())
+            .context("starting the terminal daemon and opening a session with it")?;
         let request = OpenRequest {
             place: Place::Worktree {
                 selector: Selector::Current,
@@ -261,24 +255,13 @@ impl Client {
             if_exists: IfExists::Attach,
             respawn: false,
         };
-        let handle: Handle = match connection.request(RequestBody::Open(request))? {
-            ResponseBody::Opened { terminal, .. } => terminal.handle,
-            other => bail!("opening a terminal answered {other:?}"),
-        };
-        let attach = RequestBody::Attach {
-            handle,
-            size: Some(Size::cells(COLS, ROWS)),
-            mode: AttachMode::Control,
-            since_offset: None,
-        };
-        let index = match connection.request(attach)? {
-            ResponseBody::Attached { index, .. } => index,
-            other => bail!("attaching answered {other:?}"),
-        };
+        let (terminal, _) = connection.open(&request).context("opening a terminal")?;
+        let size = Some(Size::cells(COLS, ROWS));
+        let shown = (connection.attach(&terminal.handle, size, AttachMode::Control, None))
+            .context("attaching to the terminal")?;
         let mut client = Client {
-            connection,
-            inbox,
-            index,
+            _connection: connection,
+            shown,
             engine: client_engine(Engine::new(
                 koyo_term_engine::Size::cells(COLS, ROWS),
                 SCROLLBACK_BYTES,
@@ -298,15 +281,15 @@ impl Client {
     fn read(&mut self, until: Instant) -> Result<Read> {
         loop {
             let left = until.saturating_duration_since(Instant::now());
-            let message = match self.inbox.recv_timeout(left) {
-                Ok(message) => message,
+            let frame = match self.shown.frames.recv_timeout(left) {
+                Ok(frame) => frame,
                 Err(RecvTimeoutError::Timeout) => {
                     bail!("the terminal said nothing for {PATIENCE:?}")
                 }
-                Err(RecvTimeoutError::Disconnected) => bail!("the daemon closed the connection"),
+                Err(RecvTimeoutError::Disconnected) => bail!("the daemon ended the stream"),
             };
-            match message {
-                Message::Output(output) if output.index == self.index => {
+            match frame {
+                Frame::Output(output) => {
                     let started = Instant::now();
                     self.engine.write(&output.bytes);
                     self.longest_write = self.longest_write.max(started.elapsed());
@@ -314,7 +297,7 @@ impl Client {
                     self.frames += 1;
                     return Ok(Read::Output(output));
                 }
-                Message::Snapshot(chunk) if chunk.index == self.index => {
+                Frame::Snapshot(chunk) => {
                     if chunk.chunk == 0 {
                         self.snapshot.clear();
                     }
@@ -325,8 +308,8 @@ impl Client {
                         return Ok(Read::Snapshot);
                     }
                 }
-                Message::Lagging(lagging) if lagging.index == self.index => self.lagged += 1,
-                _ => {}
+                Frame::Lagging => self.lagged += 1,
+                Frame::Refused(_) => {}
             }
         }
     }

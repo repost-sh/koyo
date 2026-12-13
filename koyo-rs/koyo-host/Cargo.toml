@@ -70,6 +70,14 @@ koyo-place = { path = "../koyo-place", features = ["testing"] }
 # The terminal `koyo container exec --terminal` and a CLI chat run in, in their tests, as the
 # terminal daemon opens one: the version it builds.
 portable-pty = "0.9"
+# The stand-in terminal daemon the move tests share with the workspace service's
+# (koyo-workspaced/tests/workspace/terminals.rs): the generated service, served as the daemon
+# serves its own, its close waiting where blocking is fine.
+koyo-proto = { path = "../koyo-proto" }
+koyo-rpc = { path = "../koyo-rpc" }
+tokio = { version = "1", features = ["rt"] }
+tokio-stream = "0.1"
+tonic = { version = "0.14", default-features = false, features = ["codegen", "server", "router"] }
 
 # `koyo container exec` holds its signals from the start of its process, before any thread, as
 # the command does, and each test runs this binary again as the command, so it is a binary of its

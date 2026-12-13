@@ -1,14 +1,14 @@
-//! A host's terminals as the phone shows them (`docs/terminals.md` 10, `docs/remote.md` 6.3):
-//! listed by worktree, opened with the host's own shell, and attached in control with the
-//! phone's grid, each with a VT thread of its own (`koyo_term_session`). The terminal's size is
-//! the daemon's to decide: it follows the device that typed last (D13), and a frame says when
-//! that's another device, for the renderer to scale. Each frame the VT thread publishes, at
-//! most once a display refresh and only when the screen changed, goes to the app packed
-//! (`packed`). When the connection ends, an attached terminal attaches again from where its
+//! A host's terminals as the phone shows them: listed by worktree, opened with the host's own
+//! shell, and attached in control with the phone's grid, each with a VT thread of its own
+//! (`koyo_term_session`) and a stream of its own, which carries its keys and its size. The
+//! terminal's size is the daemon's to decide: it follows the device that typed last (D13), and
+//! a frame says when that's another device, for the renderer to scale. Each frame the VT thread
+//! publishes, at most once a display refresh and only when the screen changed, goes to the app
+//! packed (`packed`). When its stream ends, an attached terminal attaches again from where its
 //! engine is, calling the host again each heartbeat, then longer, until it can. One closed on
 //! the host, by any device, is let go, and the app told (`Update::TerminalClosed`). From the
-//! moment a connection ends until it's attached again it takes no keys, and the app is told
-//! both (`Update::TerminalLink`).
+//! moment its stream ends until it's attached again it takes no keys, and the app is told both
+//! (`Update::TerminalLink`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -19,13 +19,13 @@ use crossbeam_channel::{RecvTimeoutError, Sender, bounded, never};
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use futures::executor::block_on_stream;
 use koyo_gateway_wire::DeviceId;
+use koyo_term_api::client::REQUEST_TIMEOUT;
+use koyo_term_api::{
+    AttachMode, ClientError, ErrorCode, EventKind, Handle, Naming, OpenRequest, Place, Program,
+    Selector, Size, TerminalRecord, TerminalSummary, clamp_pin_cells,
+};
 use koyo_term_engine::{Frame, KeyAction, chord};
 use koyo_term_session::{Command, OwnedKey, Update as VtUpdate, Vt};
-use koyo_term_wire::client::REQUEST_TIMEOUT;
-use koyo_term_wire::{
-    AttachMode, ClientError, ErrorCode, EventKind, Handle, Naming, OpenRequest, Place, Program,
-    RequestBody, ResponseBody, Selector, Size, TerminalRecord, TerminalSummary, clamp_pin_cells,
-};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
@@ -54,8 +54,8 @@ pub enum Act {
     Resize { grid: Size },
     /// Lets it go; it runs on.
     Detach,
-    /// Ends its process and forgets it; `force` skips the confirmation a live process asks for.
-    Close { force: bool },
+    /// Ends its process and forgets it, whatever runs in it.
+    Close,
 }
 
 /// Does `act` to `terminal` on `host`.
@@ -72,7 +72,7 @@ pub fn act(
         Act::Paste { text } => input(shared, host, terminal, Command::Paste(text)),
         Act::Resize { grid } => resize(shared, host, terminal, within(grid)),
         Act::Detach => detach(shared, host, terminal),
-        Act::Close { force } => close(shared, host, terminal, force),
+        Act::Close => close(shared, host, terminal),
     }
 }
 
@@ -86,8 +86,8 @@ fn within(grid: Size) -> Size {
 /// A terminal attached.
 struct Attached {
     vt: Vt,
-    /// Where the connection numbers it.
-    index: Mutex<u32>,
+    /// Which of the terminal's views the client knows it as, which lets it go.
+    view: Mutex<u64>,
     /// The grid the phone shows it in, as it attached and last resized.
     grid: Mutex<Size>,
     /// The last frame the VT thread published, packed again when only the lead changed.
@@ -95,7 +95,7 @@ struct Attached {
     /// What went to the app last, so nothing that didn't change goes again.
     sent: Mutex<Vec<u8>>,
     detached: AtomicBool,
-    /// Whether its connection is up: false from the moment it ended until it's attached again.
+    /// Whether its stream is up: false from the moment it ended until it's attached again.
     linked: AtomicBool,
 }
 
@@ -131,14 +131,10 @@ pub fn list(
     worktree: Option<PathBuf>,
 ) -> Result<Vec<TerminalSummary>, PhoneError> {
     let services = shared.services(host)?;
-    let body = RequestBody::ListTerminals {
-        worktree: worktree.map(Selector::Path),
-        status: None,
-    };
-    match shared.answer(host, services.terminals.request(body))? {
-        ResponseBody::Terminals { terminals } => Ok(terminals),
-        other => Err(unexpected(&other)),
-    }
+    let worktree = worktree.map(Selector::Path);
+    let listed = (services.terminals.connection_now())
+        .and_then(|daemon| daemon.list_terminals(worktree.as_ref(), &[]));
+    shared.answer(host, listed)
 }
 
 /// A new terminal in `worktree` on `host`: the host's shell, which the host names.
@@ -153,10 +149,8 @@ pub fn open(
         Naming::Shell,
         Program::Shell,
     );
-    match shared.answer(host, services.terminals.request(RequestBody::Open(request)))? {
-        ResponseBody::Opened { terminal, .. } => Ok(*terminal),
-        other => Err(unexpected(&other)),
-    }
+    let opened = (services.terminals.connection_now()).and_then(|daemon| daemon.open(&request));
+    shared.answer(host, opened).map(|(terminal, _)| terminal)
 }
 
 /// Attaches `terminal` on `host` in control, in a `grid` of the phone's, and returns once its
@@ -177,17 +171,11 @@ fn attach(
         .attach(terminal, grid, AttachMode::Control, None);
     let attachment = shared.answer(host, attaching)?;
     let (updates, received) = unbounded();
-    let vt = Vt::start(
-        terminal.as_str(),
-        attachment.index,
-        attachment.connection,
-        attachment.stream,
-        updates,
-    )
-    .map_err(|error| PhoneError::Failed(error.to_string()))?;
+    let vt = Vt::start(terminal.as_str(), attachment.typist, attachment.stream, updates)
+        .map_err(|error| PhoneError::Failed(error.to_string()))?;
     let attached = Arc::new(Attached {
         vt,
-        index: Mutex::new(attachment.index),
+        view: Mutex::new(attachment.view),
         grid: Mutex::new(grid),
         last: Mutex::new(None),
         sent: Mutex::new(Vec::new()),
@@ -211,8 +199,8 @@ fn attach(
 }
 
 /// Hands `command` to `terminal`'s VT thread: text, a key or a paste. Refused while its
-/// connection is down and it's being attached again, as the Mac's terminal takes no keys while
-/// it can't reach its host: what's typed then would go nowhere.
+/// stream is down and it's being attached again, as the Mac's terminal takes no keys while it
+/// can't reach its host: what's typed then would go nowhere.
 fn input(
     shared: &Shared,
     host: DeviceId,
@@ -242,21 +230,17 @@ fn key(written: &str) -> Result<Command, PhoneError> {
 }
 
 /// Shows `terminal` in `grid` from now on, as the phone turns or its keyboard comes and goes:
-/// the daemon is told, and takes it when the phone leads the size.
+/// its stream tells the daemon, which takes it when the phone leads the size. While the stream
+/// is down, the terminal is attached again in `grid`.
 fn resize(
-    shared: &Arc<Shared>,
+    shared: &Shared,
     host: DeviceId,
     terminal: &Handle,
     grid: Size,
 ) -> Result<(), PhoneError> {
     let attached = shared.terminals_open.get(host, terminal)?;
     *attached.grid.lock() = grid;
-    let services = shared.services(host)?;
-    let body = RequestBody::Resize {
-        handle: terminal.clone(),
-        size: grid,
-    };
-    shared.answer(host, services.terminals.request(body))?;
+    attached.vt.send(Command::Resize(grid));
     hand_on(shared, host, terminal, &attached);
     Ok(())
 }
@@ -267,32 +251,22 @@ fn detach(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle) -> Result<(),
         .remove(&(host, terminal.clone()))
         .ok_or_else(|| PhoneError::NotAttached(terminal.clone()))?;
     attached.detached.store(true, Ordering::Release);
-    let index = *attached.index.lock();
-    shared.services(host)?.terminals.detach(terminal, index);
+    let view = *attached.view.lock();
+    shared.services(host)?.terminals.detach(terminal, view);
     Ok(())
 }
 
-/// Ends `terminal`'s process and forgets it; `force` skips the confirmation a live process asks
-/// for.
-fn close(
-    shared: &Arc<Shared>,
-    host: DeviceId,
-    terminal: &Handle,
-    force: bool,
-) -> Result<(), PhoneError> {
+/// Ends `terminal`'s process and forgets it.
+fn close(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle) -> Result<(), PhoneError> {
     if let Some(attached) =
         (shared.terminals_open.attached.lock()).remove(&(host, terminal.clone()))
     {
         attached.detached.store(true, Ordering::Release);
     }
     let services = shared.services(host)?;
-    let body = RequestBody::Close {
-        handle: terminal.clone(),
-        force,
-    };
-    shared
-        .answer(host, services.terminals.request(body))
-        .map(drop)
+    let closed =
+        (services.terminals.connection_now()).and_then(|daemon| daemon.close_terminal(terminal));
+    shared.answer(host, closed)
 }
 
 /// Follows what `terminal`'s VT thread says until it's detached or the phone stops, and says
@@ -357,7 +331,7 @@ fn hand_on(shared: &Shared, host: DeviceId, terminal: &Handle, attached: &Attach
     });
 }
 
-/// Attaches `terminal` again from where its engine is, once its connection ended: the host is
+/// Attaches `terminal` again from where its engine is, once its stream ended: the host is
 /// called again each heartbeat, then twice as long each time, until it takes the attach, the
 /// terminal is let go, or the phone stops; false when the host has no such terminal any more,
 /// closed while this phone was away.
@@ -381,10 +355,9 @@ fn reattach(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle, attached: &
         }
         match shared.answer(host, attaching) {
             Ok(attachment) => {
-                *attached.index.lock() = attachment.index;
+                *attached.view.lock() = attachment.view;
                 attached.vt.send(Command::Reattach {
-                    index: attachment.index,
-                    connection: attachment.connection,
+                    typist: attachment.typist,
                     stream: attachment.stream,
                 });
                 linked(shared, host, terminal, attached, true);
@@ -397,8 +370,8 @@ fn reattach(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle, attached: &
     true
 }
 
-/// `terminal`'s connection is up, or isn't: the app is told, to say so over its screen and take
-/// no keys meanwhile.
+/// `terminal`'s stream is up, or isn't: the app is told, to say so over its screen and take no
+/// keys meanwhile.
 fn linked(shared: &Shared, host: DeviceId, terminal: &Handle, attached: &Attached, up: bool) {
     attached.linked.store(up, Ordering::Release);
     shared.feed.update(Update::TerminalLink {
@@ -425,10 +398,4 @@ fn ended(shared: &Shared, host: DeviceId, terminal: &Handle, attached: &Attached
         host,
         terminal: terminal.clone(),
     });
-}
-
-fn unexpected(body: &ResponseBody) -> PhoneError {
-    PhoneError::Failed(format!(
-        "the terminal daemon answered something else: {body:?}"
-    ))
 }

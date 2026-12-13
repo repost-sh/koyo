@@ -14,15 +14,13 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, Entity, TestAppContext, VisualTestContext, font, hsla, px,
 };
 use koyo_frame::{Behind, Side};
-use koyo_term_control::{
-    DaemonCommand, EventKind, Handle, NameFrom, OwnDaemon, PROTOCOL, TermDir,
-};
+use koyo_term_control::{DaemonCommand, EventKind, Handle, NameFrom, OwnDaemon, TermDir};
 use koyo_term_engine::{Engine, Frame, Rgb, Size};
 
 use super::{BLINK, Source, TerminalEvent, TerminalView};
 use crate::glyphs::Look;
 use koyo_term_session::client::TermClient;
-use koyo_term_session::test_host::{Host, RELEASE};
+use koyo_term_session::test_host::Host;
 use koyo_term_session::vt::Update;
 
 /// The time between two frames of a 60 Hz display.
@@ -336,12 +334,12 @@ async fn the_notice_of_a_host_away_lies_above_the_grid_and_covers_none_of_it(
     assert_eq!(view.read_with(cx, |view, _| view.notice()), Some(said.into()));
 }
 
-/// A host of a later protocol can't serve the view, which says what this side needs and
-/// tells whoever shows it.
+/// A host that lacks the calls this side makes can't serve the view, which says what the host
+/// needs and tells whoever shows it.
 #[gpui_kit::test]
-fn a_view_of_a_host_ahead_says_what_this_side_needs(cx: &mut TestAppContext) {
+fn a_view_of_a_host_behind_says_what_the_host_needs(cx: &mut TestAppContext) {
     let (host, _) = Host::new("");
-    host.speak(PROTOCOL + 1);
+    host.behind();
     let client = TermClient::over(host.connector(), "1.0.0");
     let source = Source::Existing {
         handle: Handle::generate(),
@@ -361,8 +359,8 @@ fn a_view_of_a_host_ahead_says_what_this_side_needs(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let needs = Behind {
-        side: Side::Client,
-        needs: RELEASE.into(),
+        side: Side::Host,
+        needs: "1.0.0".into(),
     };
     assert_eq!(*told.borrow(), std::slice::from_ref(&needs));
     assert!(view.read_with(cx, |view, _| {

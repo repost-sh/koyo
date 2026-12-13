@@ -1,55 +1,77 @@
-//! A host's daemon of the tests' own, reached over stream pairs as the gateway hands them
-//! out: it welcomes a hello in this protocol as another build's daemon, refuses one when it's
-//! told to speak another, answers an attach with the terminal's output from where the attach
-//! asks, says what each attach asked for, and can be taken away and brought back. Its terminal
-//! can end with it, as a restart ends it, refusing attaches until it runs again, which every
-//! connection is told. It opens a terminal by a fresh handle, keeping it until it's closed, and
-//! lists those it keeps; told to, it holds the opens that come until it's told to let them
-//! through.
+//! A host's daemon of the tests' own: a stand-in for `koyo.term.v1.TerminalService`, served on
+//! gRPC's runtime in this process (`koyo_rpc`) through the streams the gateway would hand out, or
+//! at a socket in a folder as a daemon serves. It welcomes a session as another build's daemon;
+//! told it's behind, it lacks every call, the session's first among them, as a daemon of a
+//! release before this side's does. It answers an attach with the terminal's output from where
+//! the attach asks, says what each attach asked for and which terminal each stream that ends
+//! was of, and can be taken away and brought back. Its terminal can end with it, as a restart
+//! ends it, refusing attaches until it runs again, which every session is told. It opens a
+//! terminal by a fresh handle, keeping it until it's closed, and lists those it keeps; told to,
+//! it holds the opens that come until it's told to let them through. It says each size a view
+//! asks for on its stream, and takes what's typed there to nowhere. A call that only sets what
+//! it doesn't keep (a name, a signal, a theme) is answered done; one that reads or holds what it
+//! doesn't keep, or stops it, is refused as unsupported.
 
-use std::io::{self, Read as _, Write as _};
+mod service;
+
+use std::io;
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crossbeam_channel::{Receiver, Sender};
-use koyo_term_wire::{
-    Account, Actor, Control, Decoder, ErrorCode, Event, EventKind, Handle, Message, NameFrom,
-    Naming, OpenRequest, Outcome, Output, PROTOCOL, ProtocolError, Request, RequestBody, Response,
-    ResponseBody, Size, Speaks, Status, TerminalRecord, TerminalSummary, Welcome,
+use futures::channel::mpsc::UnboundedSender;
+use koyo_proto::term::v1 as pb;
+use koyo_rpc::Origin;
+use koyo_rpc::serve::{Accepted, Incoming};
+use koyo_term_api::{
+    Account, Actor, Control, Event, EventKind, Handle, NameFrom, OpenRequest, Size, Status,
+    TerminalRecord,
 };
-use parking_lot::{Condvar, Mutex};
+use parking_lot::Mutex;
 
 /// The release the host says it is of.
 pub const RELEASE: &str = "9.9.0";
 
+/// The host. Its clones are the same host, served while any of them is kept.
 #[derive(Clone)]
 pub struct Host {
-    shared: Arc<Shared>,
+    state: Arc<State>,
+    /// What hands the server each connection made.
+    accepted: Accepted,
+    /// The connections handed, until the first connection starts the server on them.
+    incoming: Arc<Mutex<Option<Incoming>>>,
 }
 
-struct Shared {
+/// What the host keeps, which its service answers from.
+struct State {
     up: AtomicBool,
-    /// The protocol it speaks.
-    protocol: Mutex<u32>,
+    /// Whether it lacks every call.
+    behind: AtomicBool,
     /// The terminal's output so far.
     output: Mutex<Vec<u8>>,
-    /// The server's end of every connection made, to take them away.
+    /// The host's end of every connection made through its connector, to take them away.
     streams: Mutex<Vec<UnixStream>>,
-    /// What writes to each connection served, to tell it what the daemon tells every client.
-    writers: Mutex<Vec<Arc<Mutex<UnixStream>>>>,
+    /// Where each session's events go, to tell every session what the daemon tells them all.
+    sessions: Mutex<Vec<UnboundedSender<Result<pb::WatchResponse, tonic::Status>>>>,
+    /// The number the next session is known by.
+    next_session: AtomicU32,
     /// Whether the terminal's program ended with the daemon it ran under, so an attach is
     /// refused until it runs again.
     ended: AtomicBool,
     /// What each attach asked to start from.
     attaches: Sender<Option<u64>>,
+    /// The terminal of each attach stream that ended, as it ends.
+    let_go: (Sender<Handle>, Receiver<Handle>),
+    /// Each size a view asked for on its stream, as it asks.
+    sizes: (Sender<Size>, Receiver<Size>),
     /// The terminals opened and not closed yet.
     terminals: Mutex<Vec<TerminalRecord>>,
     /// Every terminal opened, closed since or not.
     opened: Mutex<Vec<Handle>>,
-    /// Whether an open that comes waits, with the connection it came on, until it's let through.
-    holding: Mutex<bool>,
-    let_through: Condvar,
+    /// Whether an open that comes waits until it's let through.
+    holding: tokio::sync::watch::Sender<bool>,
     /// Each open, as it comes, before it's answered.
     opening: (Sender<OpenRequest>, Receiver<OpenRequest>),
 }
@@ -58,22 +80,27 @@ impl Host {
     /// A host, up, whose terminal has printed `output`; and what each attach asks for.
     pub fn new(output: &str) -> (Host, Receiver<Option<u64>>) {
         let (attaches, asked) = crossbeam_channel::unbounded();
-        let shared = Shared {
+        let state = State {
             up: AtomicBool::new(true),
-            protocol: Mutex::new(PROTOCOL),
+            behind: AtomicBool::new(false),
             output: Mutex::new(output.as_bytes().to_vec()),
             streams: Mutex::default(),
-            writers: Mutex::default(),
+            sessions: Mutex::default(),
+            next_session: AtomicU32::new(1),
             ended: AtomicBool::new(false),
             attaches,
+            let_go: crossbeam_channel::unbounded(),
+            sizes: crossbeam_channel::unbounded(),
             terminals: Mutex::default(),
             opened: Mutex::default(),
-            holding: Mutex::new(false),
-            let_through: Condvar::new(),
+            holding: tokio::sync::watch::Sender::new(false),
             opening: crossbeam_channel::unbounded(),
         };
+        let (accepted, incoming) = koyo_rpc::serve::accepted();
         let host = Host {
-            shared: Arc::new(shared),
+            state: Arc::new(state),
+            accepted,
+            incoming: Arc::new(Mutex::new(Some(incoming))),
         };
         (host, asked)
     }
@@ -85,261 +112,127 @@ impl Host {
     }
 
     fn connect(&self) -> io::Result<UnixStream> {
-        if !self.shared.up.load(Ordering::Acquire) {
+        if !self.state.up.load(Ordering::Acquire) {
             return Err(io::Error::from(io::ErrorKind::ConnectionRefused));
         }
+        self.serve()?;
         let (ours, theirs) = UnixStream::pair()?;
-        self.shared.streams.lock().push(ours.try_clone()?);
-        let shared = Arc::clone(&self.shared);
-        std::thread::spawn(move || serve(&shared, ours));
+        self.state.streams.lock().push(ours.try_clone()?);
+        self.accepted.hand(ours, Origin::Here)?;
         Ok(theirs)
     }
 
-    /// Serves at `socket` too, as a daemon in its folder does.
-    pub fn listen(&self, socket: &std::path::Path) -> io::Result<()> {
-        let listener = koyo_daemon::bind(socket)?;
-        let shared = Arc::clone(&self.shared);
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { break };
-                let shared = Arc::clone(&shared);
-                std::thread::spawn(move || serve(&shared, stream));
+    /// Starts the server on the connections handed to it, the first time it's asked.
+    fn serve(&self) -> io::Result<()> {
+        let runtime = koyo_rpc::runtime()?;
+        let Some(incoming) = self.incoming.lock().take() else {
+            return Ok(());
+        };
+        let router = koyo_rpc::serve::server().add_service(service::served(&self.state));
+        runtime.spawn(async move {
+            if let Err(error) = router.serve_with_incoming(incoming).await {
+                log::warn!("the tests' host stopped serving: {error}");
             }
+        });
+        Ok(())
+    }
+
+    /// Serves at `socket` too, as a daemon in its folder does.
+    pub fn listen(&self, socket: &Path) -> io::Result<()> {
+        self.serve()?;
+        let listener = koyo_daemon::bind(socket)?;
+        let accepted = self.accepted.clone();
+        std::thread::spawn(move || {
+            let ended = accepted.hand_every(&listener, &Origin::Here);
+            log::warn!("the tests' host stopped listening: {ended}");
         });
         Ok(())
     }
 
     /// Whether it can be reached from now on.
     pub fn set_up(&self, up: bool) {
-        self.shared.up.store(up, Ordering::Release);
+        self.state.up.store(up, Ordering::Release);
     }
 
-    /// Speaks `protocol` from the next hello on.
-    pub fn speak(&self, protocol: u32) {
-        *self.shared.protocol.lock() = protocol;
+    /// Lacks every call from now on, the session's first among them, as a daemon of a release
+    /// before this side's calls does: each is answered `UNIMPLEMENTED`.
+    pub fn behind(&self) {
+        self.state.behind.store(true, Ordering::Release);
     }
 
     /// The terminal prints `more`, which attaches from now on are sent.
     pub fn print(&self, more: &str) {
-        self.shared.output.lock().extend_from_slice(more.as_bytes());
+        self.state.output.lock().extend_from_slice(more.as_bytes());
     }
 
     /// The terminal's program ends with the daemon, as a restart ends it: an attach is refused
     /// as the daemon refuses one, until it runs again.
     pub fn end(&self) {
-        self.shared.ended.store(true, Ordering::Release);
+        self.state.ended.store(true, Ordering::Release);
     }
 
     /// The terminal `handle` runs again, as the daemon runs one that ended with it, having
-    /// printed `output`: attaches are answered from now on, and every connection is told it
+    /// printed `output`: attaches are answered from now on, and every session is told it
     /// opened.
     pub fn run_again(&self, handle: &Handle, output: &str) {
-        *self.shared.output.lock() = output.as_bytes().to_vec();
-        self.shared.ended.store(false, Ordering::Release);
-        let opened = Message::Event(Event {
+        *self.state.output.lock() = output.as_bytes().to_vec();
+        self.state.ended.store(false, Ordering::Release);
+        let said = pb::WatchResponse::from(&Event {
             handle: handle.clone(),
             kind: EventKind::Opened {
                 terminal: Box::new(record(handle.clone())),
             },
         });
-        (self.shared.writers.lock()).retain(|writer| send(writer, &opened).is_ok());
+        (self.state.sessions.lock())
+            .retain(|session| session.unbounded_send(Ok(said.clone())).is_ok());
     }
 
     /// Holds the opens that come from now on, each unanswered, until `let_opens`.
     pub fn hold_opens(&self) {
-        *self.shared.holding.lock() = true;
+        self.state.holding.send_replace(true);
     }
 
     /// Lets the opens held through, each answered, and answers those that come after at once.
     pub fn let_opens(&self) {
-        *self.shared.holding.lock() = false;
-        self.shared.let_through.notify_all();
+        self.state.holding.send_replace(false);
     }
 
     /// Each open as it comes, before it's answered.
     pub fn opens(&self) -> Receiver<OpenRequest> {
-        self.shared.opening.1.clone()
+        self.state.opening.1.clone()
+    }
+
+    /// The terminal of each attach stream that ends, as it ends: let go by its client, or cut.
+    pub fn let_go(&self) -> Receiver<Handle> {
+        self.state.let_go.1.clone()
+    }
+
+    /// Each size a view asks for on its stream, as it asks.
+    pub fn sizes(&self) -> Receiver<Size> {
+        self.state.sizes.1.clone()
     }
 
     /// Every terminal it opened, closed since or not.
     pub fn opened(&self) -> Vec<Handle> {
-        self.shared.opened.lock().clone()
+        self.state.opened.lock().clone()
     }
 
     /// The terminals it keeps: opened and not closed.
     pub fn terminals(&self) -> Vec<Handle> {
-        (self.shared.terminals.lock().iter())
+        (self.state.terminals.lock().iter())
             .map(|record| record.handle.clone())
             .collect()
     }
 
-    /// Ends every connection to it, as a host that goes away does.
+    /// Ends every connection made through its connector, as a host that goes away does.
     pub fn cut(&self) {
-        for stream in self.shared.streams.lock().drain(..) {
+        for stream in self.state.streams.lock().drain(..) {
             let _ = stream.shutdown(std::net::Shutdown::Both);
         }
     }
 }
 
-/// Serves a connection: each request answered in turn, but an open, which may be held, answered
-/// on a thread of its own, so what's asked meanwhile is answered meanwhile.
-fn serve(shared: &Arc<Shared>, mut stream: UnixStream) {
-    let Ok(writer) = stream.try_clone() else {
-        return;
-    };
-    let writer = Arc::new(Mutex::new(writer));
-    shared.writers.lock().push(Arc::clone(&writer));
-    let mut decoder = Decoder::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        let n = match stream.read(&mut buf) {
-            Ok(0) | Err(_) => return,
-            Ok(n) => n,
-        };
-        decoder.feed(&buf[..n]);
-        while let Ok(Some(frame)) = decoder.next_frame() {
-            let answers = match Message::decode(frame) {
-                Ok(Message::Hello(_)) => vec![hello(shared)],
-                Ok(Message::Request(Request {
-                    req,
-                    body: RequestBody::Open(request),
-                })) => {
-                    let (shared, writer) = (Arc::clone(shared), Arc::clone(&writer));
-                    std::thread::spawn(move || {
-                        let opened = done(req, opened(&shared, request));
-                        let _ = send(&writer, &opened);
-                    });
-                    Vec::new()
-                }
-                Ok(Message::Request(request)) => answer(shared, request),
-                _ => Vec::new(),
-            };
-            for answer in answers {
-                if send(&writer, &answer).is_err() {
-                    return;
-                }
-            }
-        }
-    }
-}
-
-/// Writes `message` whole to the connection `writer` writes to.
-fn send(writer: &Mutex<UnixStream>, message: &Message) -> io::Result<()> {
-    let mut out = Vec::new();
-    message.encode(&mut out).map_err(io::Error::other)?;
-    writer.lock().write_all(&out)
-}
-
-/// A welcome as a daemon of another build, or the refusal of one that speaks another
-/// protocol.
-fn hello(shared: &Shared) -> Message {
-    let protocol = *shared.protocol.lock();
-    if protocol == PROTOCOL {
-        return Message::Welcome(Welcome {
-            protocol,
-            release: RELEASE.into(),
-            daemon_version: "0".into(),
-            client_id: 1,
-            actor: Actor::system(),
-            features: Vec::new(),
-        });
-    }
-    let speaks = Speaks {
-        protocol,
-        release: RELEASE.into(),
-    };
-    Message::Response(Response {
-        req: 0,
-        outcome: Outcome::Err(ProtocolError::speaks_other(speaks, PROTOCOL)),
-    })
-}
-
-fn answer(shared: &Shared, Request { req, body }: Request) -> Vec<Message> {
-    let (handle, since_offset) = match body {
-        RequestBody::Attach {
-            handle,
-            since_offset,
-            ..
-        } => (handle, since_offset),
-        RequestBody::Close { handle, .. } => {
-            shared.terminals.lock().retain(|record| record.handle != handle);
-            return vec![done(req, ResponseBody::Done)];
-        }
-        RequestBody::ListTerminals { .. } => {
-            let terminals = (shared.terminals.lock().iter())
-                .map(|record| TerminalSummary {
-                    record: record.clone(),
-                    preview: String::new(),
-                })
-                .collect();
-            return vec![done(req, ResponseBody::Terminals { terminals })];
-        }
-        _ => return vec![done(req, ResponseBody::Done)],
-    };
-    let _ = shared.attaches.send(since_offset);
-    if shared.ended.load(Ordering::Acquire) {
-        let ended = ProtocolError::new(
-            ErrorCode::Exited,
-            "the terminal's program ended with the daemon it ran under; open it again with respawn",
-        );
-        return vec![Message::Response(Response {
-            req,
-            outcome: Outcome::Err(ended),
-        })];
-    }
-    let offset = since_offset.unwrap_or(0);
-    let output = shared.output.lock().clone();
-    let from = usize::try_from(offset).map_or(output.len(), |at| at.min(output.len()));
-    let attached = ResponseBody::Attached {
-        terminal: Box::new(record(handle)),
-        index: 0,
-        offset,
-    };
-    vec![
-        done(req, attached),
-        Message::Output(Output {
-            index: 0,
-            offset,
-            bytes: output[from..].to_vec().into(),
-        }),
-    ]
-}
-
-/// Opens the terminal `request` asks for by a fresh handle, once opens aren't held, called as
-/// it asks, after the shell when it names none, its name given or made as the host's would be.
-fn opened(shared: &Shared, request: OpenRequest) -> ResponseBody {
-    let name = match &request.name {
-        Naming::Exactly(name) | Naming::After(name) => name.clone(),
-        Naming::Shell => "zsh".to_owned(),
-    };
-    let (name_from, account) = (request.name.name_from(), request.account);
-    let _ = shared.opening.0.send(request);
-    let mut holding = shared.holding.lock();
-    while *holding {
-        shared.let_through.wait(&mut holding);
-    }
-    drop(holding);
-    let terminal = TerminalRecord {
-        name,
-        name_from,
-        account,
-        ..record(Handle::generate())
-    };
-    shared.terminals.lock().push(terminal.clone());
-    shared.opened.lock().push(terminal.handle.clone());
-    ResponseBody::Opened {
-        terminal: Box::new(terminal),
-        existed: false,
-    }
-}
-
-fn done(req: u32, body: ResponseBody) -> Message {
-    Message::Response(Response {
-        req,
-        outcome: Outcome::Ok(body),
-    })
-}
-
+/// The terminal `handle` as the host keeps it.
 fn record(handle: Handle) -> TerminalRecord {
     TerminalRecord {
         handle,

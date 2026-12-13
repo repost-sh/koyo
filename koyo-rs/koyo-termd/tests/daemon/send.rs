@@ -1,10 +1,8 @@
-//! An agent writing and reading without attaching (`docs/terminals.md` 8.5): text and named
+//! An agent writing and reading without attaching: text and named
 //! keys encoded for the terminal, the screen read back, and the person's control still the
 //! last word.
 
-use koyo_term_control::{
-    ClientError, ClientKind, ErrorCode, Handle, RequestBody, ResponseBody, SendRequest, Status,
-};
+use koyo_term_control::{ClientError, ClientKind, ErrorCode, Handle, SendRequest, Status};
 
 use super::status::open_zsh;
 use super::{StopOnDrop, connect, test_dir, wait_until};
@@ -20,7 +18,7 @@ fn send(handle: &Handle) -> SendRequest {
     }
 }
 
-fn refusal(result: Result<ResponseBody, ClientError>) -> Option<ErrorCode> {
+fn refusal<T>(result: Result<T, ClientError>) -> Option<ErrorCode> {
     match result {
         Err(ClientError::Protocol(error)) => Some(error.code),
         _ => None,
@@ -49,25 +47,20 @@ fn an_agent_sends_text_and_keys_and_reads_the_screen_without_attaching() {
         text: Some("echo nope".into()),
         ..send(&handle)
     };
-    let refused = refusal(agent.connection.request(RequestBody::Send(unclaimed)));
+    let refused = refusal(agent.connection.send(&unclaimed));
     assert_eq!(
         refused,
         Some(ErrorCode::ControlRequired),
         "an agent claims first"
     );
-    let claim = RequestBody::Claim {
-        handle: handle.clone(),
-        takeover: false,
-        reason: None,
-    };
-    agent.connection.request(claim).unwrap();
+    agent.connection.claim(&handle, false, None).unwrap();
     let typed = SendRequest {
         text: Some("echo sent-by-agent".into()),
         enter: true,
         ..send(&handle)
     };
-    let sent = agent.connection.request(RequestBody::Send(typed)).unwrap();
-    assert_eq!(sent, ResponseBody::Sent { bytes: 19 });
+    let sent = agent.connection.send(&typed).unwrap();
+    assert_eq!(sent, 19);
     wait_until("the agent's output on the screen", || {
         agent
             .screen(&handle)
@@ -79,7 +72,7 @@ fn an_agent_sends_text_and_keys_and_reads_the_screen_without_attaching() {
         keys: vec!["hyper+x".into()],
         ..send(&handle)
     };
-    let refused = refusal(agent.connection.request(RequestBody::Send(unknown)));
+    let refused = refusal(agent.connection.send(&unknown));
     assert_eq!(refused, Some(ErrorCode::InvalidArgument));
 
     let sleeping = SendRequest {
@@ -87,10 +80,7 @@ fn an_agent_sends_text_and_keys_and_reads_the_screen_without_attaching() {
         enter: true,
         ..send(&handle)
     };
-    agent
-        .connection
-        .request(RequestBody::Send(sleeping))
-        .unwrap();
+    agent.connection.send(&sleeping).unwrap();
     wait_until("the program to run", || {
         let screen = agent.screen(&handle);
         screen.status == Status::Running && screen.lines.iter().any(|line| line == "asleep")
@@ -99,10 +89,7 @@ fn an_agent_sends_text_and_keys_and_reads_the_screen_without_attaching() {
         interrupt: true,
         ..send(&handle)
     };
-    agent
-        .connection
-        .request(RequestBody::Send(interrupt))
-        .unwrap();
+    agent.connection.send(&interrupt).unwrap();
     wait_until("the prompt after Ctrl-C", || {
         let record = (person.list().into_iter())
             .find(|summary| summary.record.handle == handle)
@@ -116,8 +103,8 @@ fn an_agent_sends_text_and_keys_and_reads_the_screen_without_attaching() {
         keys: vec!["up".into()],
         ..send(&handle)
     };
-    let refused = refusal(agent.connection.request(RequestBody::Send(again)));
+    let refused = refusal(agent.connection.send(&again));
     assert_eq!(refused, Some(ErrorCode::PersonHasControl));
-    person.connection.request(RequestBody::Shutdown).unwrap();
+    person.connection.shutdown().unwrap();
     wait_until("the socket to go", || !dir.socket().exists());
 }

@@ -1,18 +1,20 @@
-//! `Send` and `ReadScreen` (`docs/terminals.md` 8.5, `terminal_send` and `terminal_read`):
-//! text, named keys, a paste, Enter and Ctrl-C written as the caller without attaching, under
-//! the rules typing follows (5.6), and the screen read off the daemon's own engine.
+//! `Send` and `ReadScreen` (`terminal_send` and `terminal_read`): text, named keys, a paste,
+//! Enter and Ctrl-C written as the caller without attaching, under the rules typing follows
+//! (`control.rs`), and the screen read off the daemon's own engine.
 
 use koyo_term_control::{
-    ErrorCode, ProtocolError, ResponseBody, ScreenCursor, ScreenRead, SendRequest, TerminalRecord,
+    ErrorCode, ProtocolError, ScreenCursor, ScreenRead, SendRequest, TerminalRecord,
 };
+
 use koyo_term_engine::{Engine, KeyAction, KeyInput, OptionAsAlt, chord};
 
 use super::Session;
 use super::activity::quoted;
-use super::cmd::{Reply, exited};
+use super::cmd::exited;
+use crate::request::Reply;
 
 impl Session {
-    pub(super) fn send(&mut self, reply: &Reply, send: &SendRequest) {
+    pub(super) fn send(&mut self, reply: Reply<u32>, send: &SendRequest) {
         let bytes = match self.encode_send(send) {
             Ok(bytes) => bytes,
             Err(error) => return reply.err(error),
@@ -31,9 +33,7 @@ impl Session {
         self.commands.last_writer = Some(actor.clone());
         self.log(&actor, command, action, Ok(()));
         self.write_pty(&bytes);
-        reply.ok(ResponseBody::Sent {
-            bytes: u32::try_from(bytes.len()).unwrap_or(u32::MAX),
-        });
+        reply.ok(u32::try_from(bytes.len()).unwrap_or(u32::MAX));
     }
 
     fn encode_send(&mut self, send: &SendRequest) -> Result<Vec<u8>, ProtocolError> {
@@ -89,9 +89,9 @@ impl Session {
             })
     }
 
-    pub(super) fn read_screen(&mut self, reply: &Reply) {
+    pub(super) fn read_screen(&mut self, reply: Reply<ScreenRead>) {
         match screen_read(&mut self.engine, &self.record) {
-            Ok(screen) => reply.ok(ResponseBody::Screen(Box::new(screen))),
+            Ok(screen) => reply.ok(screen),
             Err(error) => reply.err(ProtocolError::new(
                 ErrorCode::Internal,
                 format!("couldn't read the screen: {error}"),

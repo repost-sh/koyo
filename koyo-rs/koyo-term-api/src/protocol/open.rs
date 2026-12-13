@@ -1,6 +1,6 @@
 //! `Open`: what a client asks of a new terminal, by what it wants rather than how it's built.
 //! The host names it and builds its command from what is the host's own, its shell, its
-//! `koyo` and its data folder (`docs/remote.md` 6.5), so a client on another machine never
+//! `koyo` and its data folder, so a client on another machine never
 //! names a path of its own for the host to run. Which worktree it's of is the client's to say,
 //! by `Place`: one a selector names, or none, which the host never files under a checkout.
 
@@ -12,8 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::terminal::{CliChat, NameFrom, Selector, Size};
 
 /// What `Open` does when the name is taken in the worktree.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum IfExists {
     #[default]
     Attach,
@@ -21,8 +20,7 @@ pub enum IfExists {
 }
 
 /// What a terminal `Open` finds or makes is called.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Naming {
     /// This name: a terminal the worktree has by it is the one opened, as `if_exists` says.
     Exactly(String),
@@ -45,8 +43,7 @@ impl Naming {
 }
 
 /// What a new terminal runs.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Program {
     /// The host's login shell.
     Shell,
@@ -54,7 +51,7 @@ pub enum Program {
     Line(String),
     /// A program and its arguments, as given.
     Argv { program: String, args: Vec<String> },
-    /// A chat in a provider's own CLI (`docs/chat.md`), which the host's own `koyo` runs on
+    /// A chat in a provider's own CLI, which the host's own `koyo` runs on
     /// its own data folder.
     Chat(CliChat),
 }
@@ -74,8 +71,7 @@ impl Program {
 }
 
 /// Which worktree a new terminal is of, and the folder it starts in.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Place {
     /// Of the worktree `selector` names, started in `cwd`, else at its root. `Current` and
     /// `Main` read `cwd`, else the client's own folder; a `cwd` in no checkout makes it a
@@ -113,7 +109,7 @@ pub enum Account {
 }
 
 /// `Open`: find or make a terminal in a worktree, or in none.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenRequest {
     pub place: Place,
     pub name: Naming,
@@ -122,7 +118,6 @@ pub struct OpenRequest {
     pub program: Option<Program>,
     pub env: BTreeMap<String, String>,
     /// Whether its program runs as the account in use; left out, it does.
-    #[serde(default)]
     pub account: Account,
     pub size: Option<Size>,
     pub labels: BTreeSet<String>,

@@ -1,10 +1,10 @@
-//! The logs end to end (`docs/terminals.md` 5.8): what the person and an agent did, and the
+//! The logs end to end: what the person and an agent did, and the
 //! commands the shell ran, read on by offset through the connection, as the app and the MCP
 //! read them.
 
 use koyo_term_control::{
-    ActivityEntry, ActorKind, ClientError, ClientKind, CommandRecord, ErrorCode, EventKind, Handle,
-    HumanInput, LogFrom, LogKind, PROTOCOL, RequestBody, ResponseBody, Status,
+    ActivityEntry, ActorKind, ClientError, ClientKind, CommandRecord, DAEMON_VERSION, ErrorCode,
+    EventKind, Handle, HumanInput, LogFrom, LogKind, Status, StreamRead,
 };
 use serde::de::DeserializeOwned;
 
@@ -26,7 +26,7 @@ fn the_logs_keep_who_did_what_and_every_command_the_shell_ran() {
     let agent = connect(&dir, ClientKind::Relay);
     let terminal = open_zsh(&person, &dir);
     let handle = terminal.handle;
-    let (index, _) = person.attach(&handle, None);
+    let shown = person.attach(&handle, None);
     let idle = |record: &koyo_term_control::TerminalRecord| {
         record.status == Status::Idle && record.status_reason == "prompt"
     };
@@ -39,7 +39,7 @@ fn the_logs_keep_who_did_what_and_every_command_the_shell_ran() {
     wait_until("the prompt", || idle(&record()));
 
     for key in ["e", "c", "h", "o", " ", "h", "i", "\r"] {
-        person.connection.input(index, key.as_bytes()).unwrap();
+        shown.typist.input(key.as_bytes()).unwrap();
     }
     person.event_until(&handle, |kind| {
         matches!(
@@ -50,14 +50,9 @@ fn the_logs_keep_who_did_what_and_every_command_the_shell_ran() {
             }
         )
     });
-    let (agent_index, _) = agent.attach(&handle, None);
-    let claim = RequestBody::Claim {
-        handle: handle.clone(),
-        takeover: false,
-        reason: None,
-    };
-    agent.connection.request(claim).unwrap();
-    agent.connection.input(agent_index, b"false\r").unwrap();
+    let agents = agent.attach(&handle, None);
+    agent.connection.claim(&handle, false, None).unwrap();
+    agents.typist.input(b"false\r").unwrap();
     wait_until("the second command", || {
         entries::<CommandRecord>(&person, &handle, LogKind::Commands).len() == 2
     });
@@ -120,23 +115,17 @@ fn the_output_reads_as_text_from_where_the_last_read_ended() {
     let shell = ["/usr/bin/env", "PS1=% ", "/bin/sh", "-i"];
     let (terminal, _) = person.open("stream", &cwd, &shell, false);
     let handle = terminal.handle;
-    let (index, _) = person.attach(&handle, None);
+    let shown = person.attach(&handle, None);
     let read = |since: Option<u64>| {
-        let request = RequestBody::ReadStream {
-            handle: handle.clone(),
-            since,
-            max_bytes: None,
-        };
-        match person.connection.request(request).unwrap() {
-            ResponseBody::Stream { text, next, .. } => (text, next),
-            other => panic!("not a stream: {other:?}"),
-        }
+        let StreamRead { text, next, .. } =
+            person.connection.read_stream(&handle, since, None).unwrap();
+        (text, next)
     };
     wait_until("the prompt", || read(None).0.contains('%'));
     let (_, mark) = read(None);
-    person
-        .connection
-        .input(index, b"printf '\\033[1mbold\\033[0m\\n'\r")
+    shown
+        .typist
+        .input(b"printf '\\033[1mbold\\033[0m\\n'\r")
         .unwrap();
     wait_until("the output since the mark", || {
         read(Some(mark)).0.contains("\nbold\n")
@@ -160,17 +149,8 @@ fn screenshots_and_diagnostics_are_read_through_the_connection() {
     let shots = dir.terminal(&handle).join("screenshots");
     std::fs::create_dir_all(&shots).unwrap();
     std::fs::write(shots.join("one.png"), b"\x89PNG").unwrap();
-    let screenshot = |path: &str| {
-        let read = RequestBody::ReadScreenshot {
-            handle: handle.clone(),
-            path: path.to_owned(),
-        };
-        client.connection.request(read)
-    };
-    match screenshot("screenshots/one.png").unwrap() {
-        ResponseBody::Screenshot { bytes } => assert_eq!(bytes, b"\x89PNG"),
-        other => panic!("{other:?}"),
-    }
+    let screenshot = |path: &str| client.connection.read_screenshot(&handle, path);
+    assert_eq!(screenshot("screenshots/one.png").unwrap(), b"\x89PNG");
     for outside in [
         "../../registry.json",
         "/etc/hosts",
@@ -185,19 +165,10 @@ fn screenshots_and_diagnostics_are_read_through_the_connection() {
         }
     }
 
-    let diagnostics = match client
-        .connection
-        .request(RequestBody::Diagnostics {
-            log_bytes: 64 << 10,
-        })
-        .unwrap()
-    {
-        ResponseBody::Diagnostics(diagnostics) => diagnostics,
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(diagnostics.protocol, PROTOCOL);
+    let diagnostics = client.connection.diagnostics(64 << 10).unwrap();
+    assert_eq!(diagnostics.daemon_version, DAEMON_VERSION);
     assert_eq!(diagnostics.terminals, 1);
-    assert!(diagnostics.clients >= 1);
+    assert!(diagnostics.sessions >= 1);
     assert!(
         (diagnostics.log.iter()).any(|line| line.contains("opened: reads")),
         "{:?}",

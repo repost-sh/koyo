@@ -1,4 +1,4 @@
-//! A terminal's status (`docs/terminals.md` 5.7), from what its program does: the shell's
+//! A terminal's status, from what its program does: the shell's
 //! OSC 133 marks when it makes them, else how the output flows. A notification, or a bell
 //! that quiet follows, asks for the person until they type or the program gets busy again.
 

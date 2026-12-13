@@ -1,5 +1,5 @@
-//! The app's MCP over HTTP against the daemon (`docs/app-control.md` 6, `docs/responsive.md`
-//! 3.1): each session's terminal calls go to the daemon on a connection of its own, which
+//! The app's MCP over HTTP against the daemon: each session's terminal calls go to the daemon
+//! on a connection of its own, which
 //! ends with the session, so what the session pinned goes when its client ends it and when
 //! the server stops.
 
@@ -10,6 +10,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use koyo_term_control::catalog::Scope;
+use koyo_term_control::client::Attachment;
 use koyo_term_control::{ClientKind, EventKind, Handle, Pinned};
 use koyo_term_mcp::http::HttpServer;
 use koyo_term_mcp::{Config, Reach};
@@ -144,14 +145,20 @@ fn unchunked(mut body: &[u8]) -> Vec<u8> {
     }
 }
 
-/// Pins a terminal from `session` at 100x30, and the person watching it sees the pin.
-fn pin_from(session: &mut Session, person: &Client, name: &str, cwd: &Path) -> Handle {
+/// Pins a terminal from `session` at 100x30, and the person watching it sees the pin: the
+/// terminal, and the person's view of it.
+fn pin_from(
+    session: &mut Session,
+    person: &Client,
+    name: &str,
+    cwd: &Path,
+) -> (Handle, Attachment) {
     let opened = session.call(
         "terminal_open",
         &json!({ "name": name, "command": ["/bin/sh", "-c", "read line"], "cwd": cwd }),
     );
     let handle = Handle(opened["terminal"]["terminal"].as_str().unwrap().to_owned());
-    person.attach(&handle, None);
+    let watching = person.attach(&handle, None);
     let resized = session.call(
         "terminal_resize",
         &json!({ "terminal": handle.0, "cols": 100, "rows": 30, "then": {} }),
@@ -167,7 +174,7 @@ fn pin_from(session: &mut Session, person: &Client, name: &str, cwd: &Path) -> H
         )
     });
     assert_eq!(pinned(person, &handle).unwrap().cols, 100);
-    handle
+    (handle, watching)
 }
 
 /// Waits until the person watching `handle` hears its pin went.
@@ -206,13 +213,13 @@ fn an_http_sessions_pin_goes_when_its_client_ends_it_or_the_server_stops() {
     let server = HttpServer::start(0, config, connect).unwrap();
 
     let mut session = Session::start(server.port());
-    let handle = pin_from(&mut session, &person, "ended", &cwd);
+    let (handle, _watching) = pin_from(&mut session, &person, "ended", &cwd);
     let ended = session.send("DELETE", None);
     assert!((200..300).contains(&ended.status), "{}", ended.body);
     unpinned(&person, &handle);
 
     let mut session = Session::start(server.port());
-    let handle = pin_from(&mut session, &person, "stopped", &cwd);
+    let (handle, _watching) = pin_from(&mut session, &person, "stopped", &cwd);
     drop(server);
     unpinned(&person, &handle);
 }

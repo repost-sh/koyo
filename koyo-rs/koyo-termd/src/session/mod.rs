@@ -1,6 +1,6 @@
 //! One terminal, on its own thread: the thread owns the PTY, the child, the headless engine
-//! (which can't leave it), the byte ring and the clients attached, and acts on commands from
-//! the connections. `docs/terminals.md` 5.3.
+//! (which can't leave it), the byte ring and the views attached, and acts on commands from the
+//! sessions.
 
 mod activity;
 mod cmd;
@@ -39,7 +39,7 @@ use parking_lot::Mutex;
 
 use crate::journal::Journal;
 use crate::server::Daemon;
-pub use cmd::{Attached, Cmd, Reply};
+pub use cmd::{Attached, Cmd};
 use effects::signal_number;
 use handoff::{Handoff, LOOK_AGAIN};
 pub use persist::screen as kept_screen;
@@ -89,8 +89,9 @@ pub struct Session {
     commands: commands::Commands,
     typing: Option<activity::Typing>,
     pub(super) pty: Option<Pty>,
-    pub(super) clients: HashMap<u32, Attached>,
-    /// The connection whose pin `record.pinned` is, which takes it with it when it goes.
+    /// The views attached, by their lanes' ids.
+    pub(super) views: HashMap<u64, Attached>,
+    /// The session whose pin `record.pinned` is, which takes it with it when it goes.
     pub(super) pinned_by: Option<u32>,
     /// The program's output, from the PTY's reader, and what wakes the thread for it.
     handoff: Option<Arc<Handoff>>,
@@ -147,7 +148,7 @@ impl Session {
         self.daemon.session_ended(&self.record.handle, &ended);
     }
 
-    /// Raw bytes from the program: into the ring, the engine, and out to every client.
+    /// Raw bytes from the program: into the ring, the engine, and out to every view.
     pub(super) fn output(&mut self, chunk: &Bytes) {
         self.record.last_output_ms = now_ms();
         let start = self.ring.end();
@@ -268,7 +269,7 @@ impl Session {
 
     /// Copies the record where lists read it; `durable` also hands it to the registry.
     pub(super) fn publish(&mut self, durable: bool) {
-        self.record.attached_clients = self.clients.len() as u32;
+        self.record.attached_clients = self.clients_attached();
         *self.live.record.lock() = Some(self.record.clone());
         if durable {
             self.daemon.registry.lock().put(self.record.clone());

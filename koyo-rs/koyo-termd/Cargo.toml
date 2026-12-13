@@ -21,13 +21,21 @@ path = "src/bin/koyo-term.rs"
 # Claiming its folder and socket, and its log.
 koyo-daemon = { path = "../koyo-daemon" }
 # What the gateway gives a program started now of the pool's account in use, which it keeps in
-# its folder (`docs/hosts.md` 5.2).
+# its folder.
 koyo-gateway-control = { path = "../koyo-gateway-control" }
-# Where a terminal's folder is, here or in a worktree's container, and a container's files
-# (`docs/cloud.md` 3.3).
+# Where a terminal's folder is, here or in a worktree's container, and a container's files.
 koyo-place = { path = "../koyo-place" }
 koyo-term-control = { path = "../koyo-term-control" }
 koyo-term-engine = { path = "../koyo-term-engine" }
+# What it serves, koyo.term.v1, and how: the runtime beside its threads, its sockets' connections
+# handed over with who they're from.
+koyo-proto = { path = "../koyo-proto" }
+koyo-rpc = { path = "../koyo-rpc" }
+futures = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+# A session's events and a terminal's stream, as the server sends them.
+tokio-stream = "0.1"
+tonic = { version = "0.14", default-features = false, features = ["codegen", "transport", "server"] }
 bytes = "1"
 # Timestamps in the activity files; the version the app already builds.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
@@ -45,18 +53,17 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [dev-dependencies]
+# The MCP server end to end over an in-memory pipe (`tests/daemon/mcp.rs`).
+tokio = { version = "1", features = ["rt-multi-thread", "io-util", "time"] }
 # The stand-in Incus whose containers are folders here, which the tests of a container's
 # terminals run against.
 koyo-incus = { path = "../koyo-incus", features = ["testing"] }
 # What those tests see of each exec there: its program, once the place's first step is done.
 koyo-place = { path = "../koyo-place", features = ["testing"] }
-# Which side is behind, as a client of another protocol is told.
-koyo-frame = { path = "../koyo-frame" }
 # The MCP server end to end, over a pipe, against the daemon the tests start.
 koyo-term-mcp = { path = "../koyo-term-mcp" }
 # The error the server's app tools answer with when no app runs.
 koyo-app-control = { path = "../koyo-app-control" }
-tokio = { version = "1", features = ["rt-multi-thread", "io-util", "time"] }
 
 [lints]
 workspace = true

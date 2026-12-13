@@ -10,7 +10,7 @@ use std::sync::Arc;
 use koyo_term::{Source, TermClient};
 
 use gpui_kit::{AppContext as _, Context, Focusable as _, Window};
-use koyo_term_control::{Handle, Naming, RequestBody, Status};
+use koyo_term_control::{Handle, Naming, Status};
 
 use super::states::State;
 use super::{Shown, new_shell};
@@ -201,11 +201,10 @@ impl Shell {
 /// Closes `handles` in the daemon, waiting for each.
 pub(crate) fn close_all(client: &Arc<TermClient>, handles: Vec<Handle>) {
     for handle in handles {
-        let close = RequestBody::Close {
-            handle: handle.clone(),
-            force: true,
-        };
-        if let Err(error) = client.request(close) {
+        if let Err(error) = client
+            .connection_now()
+            .and_then(|session| session.close_terminal(&handle))
+        {
             log::warn!("couldn't stop {handle}: {error}");
         }
     }

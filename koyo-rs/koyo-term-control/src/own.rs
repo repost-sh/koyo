@@ -1,6 +1,6 @@
-//! The app's own daemon (`docs/terminals.md` 5.1): the one in its data folder, which the app
-//! starts when none runs, and stops for its own build's to start in its place. Only this
-//! type starts or stops a daemon; a host's terminals are reached over a connection alone.
+//! The app's own daemon: the one in its data folder, which the app starts when none runs, and
+//! stops for its own build's to start in its place. Only this type starts or stops a daemon; a
+//! host's terminals are reached over a connection alone.
 
 use std::io;
 use std::os::unix::net::UnixStream;
@@ -9,12 +9,12 @@ use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crossbeam_channel::Sender;
+use crossbeam_channel::Receiver;
 
-use crate::client::{ClientError, Connection, inbox};
-use crate::message::Message;
+use crate::client::{ClientError, Connection};
+use crate::event::Event;
 use crate::paths::TermDir;
-use crate::protocol::{DAEMON_VERSION, Hello, RequestBody, Welcome};
+use crate::protocol::{DAEMON_VERSION, Hello};
 
 /// How to start the daemon: a program and the arguments that come before `--dir`. The app
 /// runs itself as `koyo termd`; the command line and the tests run `koyo-termd`.
@@ -76,28 +76,39 @@ impl OwnDaemon {
         koyo_daemon::connect_or_start(&self.dir.daemon(), || self.command.command())
     }
 
-    /// A connection to it, started if need be, as `Connection::over` makes one, from this
-    /// build's daemon only: one of another build, or that speaks another protocol, is
-    /// `ClientError::OtherBuild`, which `OwnDaemon::stop` makes way for. Nothing connected is
-    /// `ClientError::Offline`.
+    /// A session with it, started if need be, as `Connection::on` opens one, from this
+    /// build's daemon only: one whose version file names another build, or that lacks a call of
+    /// this build's, is `ClientError::OtherBuild`, which `OwnDaemon::stop` makes way for. Nothing
+    /// connected is `ClientError::Offline`.
     pub fn connection(
         &self,
         hello: &Hello,
-        inbox: Sender<Message>,
-    ) -> Result<(Arc<Connection>, Welcome), ClientError> {
-        let stream = self.connect().map_err(ClientError::Offline)?;
-        let (connection, welcome) = match Connection::over(stream, hello, inbox) {
-            Err(ClientError::Behind(_)) => return Err(other_build("speaking another protocol")),
-            connected => connected?,
-        };
-        if welcome.daemon_version != DAEMON_VERSION.to_string() {
-            connection.close();
-            return Err(other_build(&format!(
-                "daemon {} of Koyo {}",
-                welcome.daemon_version, welcome.release
-            )));
+    ) -> Result<(Arc<Connection>, Receiver<Event>), ClientError> {
+        if self.is_running()
+            && let Some(other) = self.other_build()
+        {
+            return Err(other_build(&other));
         }
-        Ok((connection, welcome))
+        let pipe = self.connect().map_err(ClientError::Offline)?;
+        match Connection::on(pipe, hello) {
+            Err(ClientError::Behind(_)) => Err(other_build("lacking a call of this build's")),
+            connected => connected,
+        }
+    }
+
+    /// What the running daemon wrote of its build before it listened, when it isn't this
+    /// build's: read before a word is said to it, as a daemon of another build may speak another
+    /// protocol altogether.
+    fn other_build(&self) -> Option<String> {
+        let written = std::fs::read_to_string(self.dir.version()).unwrap_or_default();
+        let daemon = written
+            .lines()
+            .find_map(|line| line.strip_prefix("daemon "))
+            .and_then(|number| number.trim().parse::<u32>().ok());
+        (daemon != Some(DAEMON_VERSION)).then(|| match daemon {
+            Some(daemon) => format!("daemon {daemon}"),
+            None => "a daemon that wrote no build".to_owned(),
+        })
     }
 
     /// Whether its registry remembers terminals, which it would list if it were started now,
@@ -132,19 +143,15 @@ impl OwnDaemon {
         self.ended.store(true, Ordering::Release);
     }
 
-    /// Stops the daemon serving `dir`, whichever build's, so another can start in its place
-    /// (`docs/terminals.md` 5.1): asked to shut down when it takes `hello`, else signalled,
+    /// Stops the daemon serving `dir`, whichever build's, so another can start in its place:
+    /// asked to shut down when it takes `hello`, else signalled,
     /// then killed if it doesn't stop (`koyo_daemon::stop`). Returns once nothing listens in
     /// the folder. A daemon's folder is all stopping it needs: what would start one there
     /// doesn't matter.
     pub fn stop(dir: &TermDir, hello: &Hello) -> Result<(), ClientError> {
-        let ask = |stream| {
-            let (tx, _inbox) = inbox();
-            Connection::over(stream, hello, tx).is_ok_and(|(connection, _)| {
-                matches!(
-                    connection.request(RequestBody::Shutdown),
-                    Ok(_) | Err(ClientError::Closed)
-                )
+        let ask = |stream: UnixStream| {
+            Connection::on(stream, hello).is_ok_and(|(connection, _)| {
+                matches!(connection.shutdown(), Ok(()) | Err(ClientError::Closed))
             })
         };
         Ok(koyo_daemon::stop(&dir.daemon(), ask)?)

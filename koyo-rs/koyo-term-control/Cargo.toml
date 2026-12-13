@@ -4,23 +4,17 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "The terminal daemon's local half: its folder and the app's own daemon, on top of koyo-term-wire, re-exported whole."
+description = "The terminal daemon's local half: its folder and the app's own daemon, on top of koyo-term-api, re-exported whole."
 
 [dependencies]
-# The client's inbox, which the own daemon's connection hands its frames to.
+# The events a session with the own daemon hears.
 crossbeam-channel = "0.5"
 # Starting and stopping the daemon, as the app's other daemon (the agent host) is.
 koyo-daemon = { path = "../koyo-daemon" }
 # What every client speaks to the daemon, re-exported whole.
-koyo-term-wire = { path = "../koyo-term-wire" }
-log = "0.4"
+koyo-term-api = { path = "../koyo-term-api" }
 # The registry the own daemon keeps in its folder, read as JSON whatever build wrote it.
 serde_json = "1"
-
-[dev-dependencies]
-# Protocol 4's shapes, frozen as its daemon reads and writes them.
-serde = { version = "1", features = ["derive"] }
-serde_bytes = "0.11"
 
 [lints]
 workspace = true

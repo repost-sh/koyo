@@ -136,7 +136,7 @@ fn acts() -> Vec<Request> {
         },
         Act::Resize { grid },
         Act::Detach,
-        Act::Close { force: true },
+        Act::Close,
     ];
     (acts.into_iter())
         .map(|act| Request::Terminal {

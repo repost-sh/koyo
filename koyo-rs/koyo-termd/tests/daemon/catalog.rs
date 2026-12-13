@@ -1,4 +1,4 @@
-//! The operation catalog end to end (`docs/terminals.md` 8.5), as an agent's MCP calls carry
+//! The operation catalog end to end, as an agent's MCP calls carry
 //! it out: open, send with its wait and read, the screen and the stream, waits, logs, a
 //! repeated request id, and the person's control as the last word.
 
@@ -138,7 +138,7 @@ fn the_person_takes_it_back(dir: &koyo_term_control::TermDir, agent: &Executor, 
 }
 
 /// An agent's terminals are its worktree's: one in another checkout lists, names and finds
-/// only that checkout's (`docs/terminals.md` M4).
+/// only that checkout's.
 #[test]
 fn each_agent_sees_its_own_worktrees_terminals() {
     let dir = test_dir("scope");

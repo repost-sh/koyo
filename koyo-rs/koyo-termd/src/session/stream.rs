@@ -1,108 +1,113 @@
-//! The clients attached to a session: attaching with a snapshot or a replay from the ring,
-//! fanning output out, and catching a lagging client up; what they type marks who leads
-//! (`lead.rs`). `docs/terminals.md` 5.4.
+//! The views attached to a session, each a client's stream of its own (`outbound::Lane`), by
+//! their lanes' ids: attaching with a snapshot or a replay from the ring, fanning output out,
+//! catching a lagging view up, and what each view types and how it's sized, which mark who
+//! leads (`lead.rs`). A client may show the terminal in as many views as it has.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use koyo_term_control::{
-    ActorKind, AttachMode, ErrorCode, EventKind, Lagging, Message, Output, ProtocolError,
-    ResponseBody, Size, SnapshotChunk,
-};
+use koyo_proto::term::v1 as pb;
+use koyo_term_control::{ActorKind, AttachMode, ErrorCode, ProtocolError, Size};
+use koyo_term_engine::snapshot_format;
 
-use super::cmd::{Attached, Reply, exited};
+use super::cmd::{Attached, exited};
 use super::{Session, control};
-
-/// Snapshots go out in pieces of this size.
-const SNAPSHOT_CHUNK: usize = 4 << 20;
+use crate::outbound::{Lane, PIECE};
+use crate::request::Reply;
 
 impl Session {
     pub(super) fn attach(
         &mut self,
-        reply: &Reply,
-        size: Option<Size>,
-        mode: AttachMode,
-        since_offset: Option<u64>,
+        reply: Reply<()>,
+        (size, mode, since_offset): (Option<Size>, AttachMode, Option<u64>),
+        lane: &Arc<Lane>,
     ) {
         if let Some(Err(error)) = size.map(super::pin::sized) {
             return reply.err(error);
         }
         let client = Arc::clone(&reply.client);
-        let missed = self.missed(client.id, since_offset);
-        let (index, lane) = client.attach(&self.record.handle);
+        let missed = self.missed(since_offset);
+        client.attach(lane);
         log::info!(
-            "{}: client {} attached as {index}, {mode:?} at {size:?}",
+            "{}: client {} attached on lane {}, {mode:?} at {size:?}",
             self.record.handle,
-            client.id
-        );
-        lane.bump();
-        let again = (self.clients.get(&client.id)).map(|again| (again.since, again.typed));
-        let (since, typed) = match again {
-            Some(again) => again,
-            None => (self.stamp(), None),
-        };
-        self.clients.insert(
             client.id,
+            lane.id
+        );
+        let since = self.stamp();
+        self.views.insert(
+            lane.id,
             Attached {
-                client: Arc::clone(&client),
-                index,
-                lane: Arc::clone(&lane),
+                client,
+                lane: Arc::clone(lane),
                 mode,
                 size,
                 lagging: false,
                 since,
-                typed,
+                typed: None,
             },
         );
         self.refresh_observers();
         self.follow_lead();
         self.publish(false);
         if let Some((since, bytes)) = missed {
-            reply.ok(ResponseBody::Attached {
-                terminal: Box::new(self.record.clone()),
-                index,
-                offset: since,
-            });
+            lane.attached(&self.record, since);
+            reply.ok(());
             if !bytes.is_empty() {
-                self.send_output(client.id, since, Bytes::from(bytes));
+                self.send_output(lane.id, since, &Bytes::from(bytes));
             }
             return;
         }
         let offset = self.ring.end();
-        reply.ok(ResponseBody::Attached {
-            terminal: Box::new(self.record.clone()),
-            index,
-            offset,
-        });
-        self.send_snapshot(client.id, offset);
+        lane.attached(&self.record, offset);
+        reply.ok(());
+        self.send_snapshot(lane.id, offset);
     }
 
-    /// What a client attaching from `since` is sent of the output it missed, rather than a
-    /// snapshot: the ring from there, when the ring still holds it and the client isn't
-    /// attached already. A client attached already shares its index with the views attached
-    /// before, whose queued output the attach drops: they need the snapshot as much as it does.
-    fn missed(&self, client_id: u32, since: Option<u64>) -> Option<(u64, Vec<u8>)> {
-        let since = since.filter(|_| !self.clients.contains_key(&client_id))?;
+    /// What a view attaching from `since` is sent of the output it missed, rather than a
+    /// snapshot: the ring from there, when the ring still holds it.
+    fn missed(&self, since: Option<u64>) -> Option<(u64, Vec<u8>)> {
+        let since = since?;
         Some((since, self.ring.read(since, usize::MAX)?))
     }
 
-    pub(super) fn detach(&mut self, client_id: u32) {
-        if let Some(attached) = self.clients.remove(&client_id) {
-            log::info!("{}: client {client_id} detached", self.record.handle);
-            attached.client.detach(&self.record.handle);
-            attached.lane.bump();
+    pub(super) fn detach(&mut self, lane: u64) {
+        if let Some(attached) = self.views.remove(&lane) {
+            log::info!(
+                "{}: client {} detached lane {lane}",
+                self.record.handle,
+                attached.client.id
+            );
+            attached.lane.end();
             self.refresh_observers();
             self.follow_lead();
             self.publish(false);
         }
     }
 
-    pub(super) fn input(&mut self, client_id: u32, bytes: &[u8]) {
-        let Some(attached) = self.clients.get(&client_id) else {
-            log::debug!(
-                "{}: input from client {client_id}, which isn't attached",
-                self.record.handle
-            );
+    /// Detaches every view of the client `client_id`, whose session ended.
+    pub(super) fn detach_client(&mut self, client_id: u32) {
+        let lanes: Vec<u64> = (self.views.iter())
+            .filter(|(_, attached)| attached.client.id == client_id)
+            .map(|(lane, _)| *lane)
+            .collect();
+        for lane in lanes {
+            self.detach(lane);
+        }
+    }
+
+    /// How many clients show the terminal, in however many views.
+    pub(super) fn clients_attached(&self) -> u32 {
+        let clients: HashSet<u32> = (self.views.values())
+            .map(|attached| attached.client.id)
+            .collect();
+        clients.len() as u32
+    }
+
+    pub(super) fn input(&mut self, lane: u64, bytes: &[u8]) {
+        let Some(attached) = self.views.get(&lane) else {
+            log::debug!("{}: input on lane {lane}, which isn't attached", self.record.handle);
             return;
         };
         let refused = if attached.mode != AttachMode::Control {
@@ -115,7 +120,7 @@ impl Session {
         } else {
             None
         };
-        let client = Arc::clone(&attached.client);
+        let (client, view) = (Arc::clone(&attached.client), Arc::clone(&attached.lane));
         let passive = client.actor.kind == ActorKind::Human && control::is_passive(bytes);
         let refused = refused.or_else(|| {
             if passive {
@@ -126,7 +131,7 @@ impl Session {
         });
         if let Some(error) = refused {
             self.log_refused_input(&client.actor, bytes, &error);
-            client.event(&self.record.handle, EventKind::Refused { error });
+            view.refused(&error);
             return;
         }
         if !passive {
@@ -135,21 +140,22 @@ impl Session {
             self.log_input(&client.actor, bytes);
         }
         if !control::is_passive(bytes) {
-            self.typed_on(client_id);
+            self.typed_on(lane);
         }
         self.write_pty(bytes);
     }
 
-    /// Text pasted by a client attached in control, refused as its input would be.
-    pub(super) fn paste(&mut self, client_id: u32, text: &str) {
-        let Some(attached) = self.clients.get(&client_id) else {
-            log::debug!(
-                "{}: a paste from client {client_id}, which isn't attached",
-                self.record.handle
-            );
+    /// Text pasted in a view attached in control, refused as its input would be.
+    pub(super) fn paste(&mut self, lane: u64, text: &str) {
+        let Some(attached) = self.views.get(&lane) else {
+            log::debug!("{}: a paste on lane {lane}, which isn't attached", self.record.handle);
             return;
         };
-        let (mode, client) = (attached.mode, Arc::clone(&attached.client));
+        let (mode, client, view) = (
+            attached.mode,
+            Arc::clone(&attached.client),
+            Arc::clone(&attached.lane),
+        );
         let refused = if mode != AttachMode::Control {
             Some(ProtocolError::new(
                 ErrorCode::ControlRequired,
@@ -164,15 +170,45 @@ impl Session {
             None
         };
         if let Some(error) = refused {
-            client.event(&self.record.handle, EventKind::Refused { error });
+            view.refused(&error);
             return;
         }
         self.commands.last_writer = Some(client.actor.clone());
         self.log_paste(&client.actor, text, Ok(()));
         let bytes = self.paste_bytes(text);
         self.status.input();
-        self.typed_on(client_id);
+        self.typed_on(lane);
         self.write_pty(&bytes);
+    }
+
+    /// Keeps the size of a view attached in control, which sizes the terminal while it leads;
+    /// a person's resize takes nothing from an agent. What's refused is said on the view.
+    pub(super) fn resize(&mut self, lane: u64, size: Size) {
+        let Some(attached) = self.views.get(&lane) else {
+            log::debug!("{}: a size on lane {lane}, which isn't attached", self.record.handle);
+            return;
+        };
+        let (mode, actor, view) = (
+            attached.mode,
+            attached.client.actor.clone(),
+            Arc::clone(&attached.lane),
+        );
+        let refused = super::pin::sized(size)
+            .and_then(|()| self.may_resize(&actor, Some((size.cols, size.rows))))
+            .and_then(|()| match mode {
+                AttachMode::Control => Ok(()),
+                AttachMode::Observe => Err(ProtocolError::new(
+                    ErrorCode::ControlRequired,
+                    "observers don't size the terminal",
+                )),
+            });
+        if let Err(error) = refused {
+            return view.refused(&error);
+        }
+        if let Some(attached) = self.views.get_mut(&lane) {
+            attached.size = Some(size);
+        }
+        self.settle_size(false);
     }
 
     /// What pasting `text` writes: line ends as carriage returns, as a keyboard sends them,
@@ -189,124 +225,104 @@ impl Session {
         }
     }
 
-    /// One chunk of output, starting at `offset`, to every attached client.
+    /// One chunk of output, starting at `offset`, to every view attached.
     pub(super) fn fan_out(&mut self, offset: u64, body: &Bytes) {
-        let ids: Vec<u32> = self.clients.keys().copied().collect();
-        for id in ids {
-            self.send_output(id, offset, body.clone());
+        let lanes: Vec<u64> = self.views.keys().copied().collect();
+        for lane in lanes {
+            self.send_output(lane, offset, body);
         }
     }
 
-    /// Queues `body` as an `Output` frame for one client; a client whose queue is full is
-    /// marked lagging and told so, and gets a snapshot once it drains.
-    fn send_output(&mut self, client_id: u32, offset: u64, body: Bytes) {
-        let Some(attached) = self.clients.get_mut(&client_id) else {
+    /// Queues `body` as output for one view; a view whose queue is full is marked lagging and
+    /// told so, and gets a snapshot once it drains.
+    fn send_output(&mut self, lane: u64, offset: u64, body: &Bytes) {
+        let Some(attached) = self.views.get_mut(&lane) else {
             return;
         };
         if attached.lagging {
             return;
         }
-        let mut head = Vec::with_capacity(16);
-        if let Err(error) = Output::encode_header(attached.index, offset, body.len(), &mut head) {
-            log::error!("{}: {error}", self.record.handle);
-            return;
-        }
-        if !attached
-            .client
-            .outbound
-            .send_stream(Bytes::from(head), body, &attached.lane)
-        {
-            attached.lagging = true;
-            attached.lane.bump();
-            attached.client.send(&Message::Lagging(Lagging {
-                index: attached.index,
-            }));
-            log::info!("{}: client {} is lagging", self.record.handle, client_id);
+        if !attached.lane.output(offset, body) {
+            lag(attached);
+            log::info!("{}: lane {lane} is lagging", self.record.handle);
         }
     }
 
-    /// The engine's state as of `offset`, in chunks; the ring replayed when the engine
-    /// can't encode one.
-    fn send_snapshot(&mut self, client_id: u32, offset: u64) {
-        let snapshot = match self.engine.snapshot() {
-            Ok(snapshot) => snapshot,
-            Err(error) => {
-                log::warn!(
-                    "{}: no snapshot ({error}); replaying the ring instead",
-                    self.record.handle
-                );
+    /// The engine's state as of `offset`, in pieces, for a view whose client's engine restores
+    /// this daemon's snapshots; the ring replayed for one whose engine restores another's, or
+    /// when the engine can't encode one.
+    fn send_snapshot(&mut self, lane: u64, offset: u64) {
+        let Some(attached) = self.views.get(&lane) else {
+            return;
+        };
+        let format = attached.client.hello.snapshot_format.as_deref();
+        let restores = format == Some(snapshot_format().as_str());
+        let snapshot = if restores {
+            self.engine.snapshot().map_err(|error| error.to_string())
+        } else {
+            Err("the client's engine restores another's".to_owned())
+        };
+        let snapshot = match snapshot {
+            Ok(snapshot) => Bytes::from(snapshot),
+            Err(why) => {
+                log::info!("{}: no snapshot ({why}); replaying the ring instead", self.record.handle);
                 let start = self.ring.start();
                 if let Some(bytes) = self.ring.read(start, usize::MAX) {
-                    self.send_output(client_id, start, Bytes::from(bytes));
+                    self.send_output(lane, start, &Bytes::from(bytes));
                 }
                 return;
             }
         };
-        let Some(attached) = self.clients.get_mut(&client_id) else {
+        let Some(attached) = self.views.get_mut(&lane) else {
             return;
         };
-        let pieces: Vec<&[u8]> = if snapshot.is_empty() {
-            vec![&[][..]]
-        } else {
-            snapshot.chunks(SNAPSHOT_CHUNK).collect()
-        };
-        let of = pieces.len() as u16;
-        for (i, piece) in pieces.into_iter().enumerate() {
-            let chunk = SnapshotChunk {
-                index: attached.index,
+        let of = snapshot.len().div_ceil(PIECE).max(1);
+        for chunk in 0..of {
+            let start = chunk * PIECE;
+            let piece = pb::Snapshot {
                 offset,
-                chunk: i as u16,
-                of,
-                bytes: Bytes::copy_from_slice(piece),
+                chunk: chunk as u32,
+                of: of as u32,
+                data: snapshot.slice(start..(start + PIECE).min(snapshot.len())),
             };
-            let mut head = Vec::with_capacity(24);
-            if let Err(error) = chunk.encode_header(&mut head) {
-                log::error!("{}: {error}", self.record.handle);
-                return;
-            }
-            if !attached
-                .client
-                .outbound
-                .send_stream(Bytes::from(head), chunk.bytes, &attached.lane)
-            {
-                attached.lagging = true;
-                attached.lane.bump();
-                attached.client.send(&Message::Lagging(Lagging {
-                    index: attached.index,
-                }));
+            if !attached.lane.snapshot(piece) {
+                lag(attached);
                 return;
             }
         }
     }
 
-    /// Lagging clients whose queues drained get a fresh snapshot; clients whose
-    /// connections closed are let go.
+    /// Lagging views whose queues drained get a fresh snapshot; views whose streams are gone
+    /// are let go.
     pub(super) fn resume_lagging(&mut self) {
-        let gone: Vec<u32> = self
-            .clients
-            .values()
-            .filter(|a| a.client.outbound.is_closed())
-            .map(|a| a.client.id)
+        let gone: Vec<u64> = (self.views.iter())
+            .filter(|(_, attached)| attached.lane.is_closed())
+            .map(|(lane, _)| *lane)
             .collect();
-        for id in gone {
-            self.detach(id);
+        for lane in gone {
+            self.detach(lane);
         }
-        let ready: Vec<u32> = self
-            .clients
-            .values()
-            .filter(|a| a.lagging && a.client.outbound.drained())
-            .map(|a| a.client.id)
+        let ready: Vec<u64> = (self.views.iter())
+            .filter(|(_, attached)| attached.lagging && attached.lane.drained())
+            .map(|(lane, _)| *lane)
             .collect();
-        for id in ready {
-            if let Some(attached) = self.clients.get_mut(&id) {
+        for lane in ready {
+            if let Some(attached) = self.views.get_mut(&lane) {
                 attached.lagging = false;
             }
             let offset = self.ring.end();
             log::info!(
-                "{}: client {id} caught up; sending a snapshot",
+                "{}: lane {lane} caught up; sending a snapshot",
                 self.record.handle
             );
-            self.send_snapshot(id, offset);
+            self.send_snapshot(lane, offset);
         }
     }
+}
+
+/// Marks `attached` lagging: what's queued for it is dropped, and it's told.
+fn lag(attached: &mut Attached) {
+    attached.lagging = true;
+    attached.lane.bump();
+    attached.lane.lagging();
 }

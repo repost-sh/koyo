@@ -1,5 +1,5 @@
-//! A terminal as a view (`docs/terminals.md` 7.1): attached once its first layout gives the
-//! size to attach with, fed frames by its VT thread, sized to its bounds as they change, and
+//! A terminal as a view: attached once its first layout gives the size to attach with, on a
+//! stream of its own, fed frames by its VT thread, sized to its bounds as they change, and
 //! detached, never closed, when it goes away: the terminal lives on in the daemon. While the
 //! daemon can't be reached it shows the terminal as it last was, and carries on from there; so
 //! it does while the terminal's program ended with its daemon, until the terminal runs again.
@@ -114,10 +114,9 @@ pub enum TerminalEvent {
     /// reached.
     PinRefused(u16, u16),
     /// The person asked for the app's own daemon, another build's, to be replaced: the app
-    /// does, then has every view try again (`docs/terminals.md` 5.1).
+    /// does, then has every view try again.
     ReplaceDaemon,
-    /// The daemon speaks another protocol: the side behind needs updating
-    /// (`docs/remote.md` 7.6).
+    /// The daemon lacks a call this side makes: the side behind needs updating.
     Behind(Behind),
     /// A link was ⌘-clicked: what it opens.
     OpenLink(LinkTarget),
@@ -135,10 +134,12 @@ pub(crate) enum Link {
     },
     Attached {
         vt: Vt,
-        index: u32,
+        /// Which of the client's views this is, which it stops telling of the terminal as the
+        /// view goes.
+        view: u64,
     },
     /// The daemon can't be reached: the view shows the terminal as it last was, and once a
-    /// connection is made attaches again from there.
+    /// session is opened attaches again from there.
     Offline {
         vt: Option<Vt>,
     },
@@ -146,9 +147,9 @@ pub(crate) enum Link {
     /// run again by its handle: the view shows it as it last was, and attaches to it afresh once
     /// the daemon says it runs again.
     Ended,
-    /// The daemon can't serve this client: it speaks another protocol, and one side is
-    /// behind; or, with `None`, it's the app's own daemon of another build, which the notice
-    /// offers to replace (`docs/terminals.md` 5.1).
+    /// The daemon can't serve this client: it lacks a call this side makes, and is behind; or,
+    /// with `None`, it's the app's own daemon of another build, which the notice offers to
+    /// replace.
     Mismatch(Option<Behind>),
     /// The app replaces its own daemon of another build.
     Replacing,
@@ -174,7 +175,7 @@ pub struct TerminalView {
     pub(crate) fill: Rc<Shared<Option<Grid>>>,
     /// The element's bounds as last laid out, which a pin is fitted to.
     pub(crate) pane: Rc<Shared<Option<Bounds<Pixels>>>>,
-    /// The terminal's size in the daemon, and the pin it comes from (`docs/responsive.md`).
+    /// The terminal's size in the daemon, and the pin it comes from.
     pub(crate) size: Option<Size>,
     pub(crate) pinned: Option<Pinned>,
     pub(crate) fitting: Rc<Shared<Fitting>>,
@@ -185,13 +186,9 @@ pub struct TerminalView {
     /// The pin to send next, one at a time (`None` unpins), and the one sent last.
     pin: link::Latest<Option<(u16, u16)>>,
     pub(crate) focus: FocusHandle,
-    /// The size to send the daemon next, one at a time, and the one sent last: a pane
-    /// dragged resizes the program at every frame the daemon keeps up with, and at the size
-    /// it's dragged to last.
-    resize: link::Latest<Size>,
     updates: Option<Task<()>>,
-    /// Waits for what has the view attach again: a connection to attach over, while the daemon
-    /// can't be reached; its terminal run again, while it ended with its daemon.
+    /// Waits for what has the view attach again: a session to attach in, while the daemon can't
+    /// be reached; its terminal run again, while it ended with its daemon.
     waiting: Option<Task<()>>,
     /// The title the view last said the terminal has, since it last said it opened.
     told_title: Option<String>,
@@ -260,7 +257,6 @@ impl TerminalView {
             scale: Scale::Fit,
             pin: link::Latest::default(),
             focus,
-            resize: link::Latest::default(),
             updates: None,
             waiting: None,
             told_title: None,
@@ -395,14 +391,8 @@ impl TerminalView {
 
 impl Drop for TerminalView {
     fn drop(&mut self) {
-        if let (Link::Attached { index, .. }, Some(handle)) = (&self.link, self.handle.clone()) {
-            let (client, index) = (Arc::clone(&self.client), *index);
-            let detached = std::thread::Builder::new()
-                .name("term-detach".into())
-                .spawn(move || client.detach(&handle, index));
-            if let Err(error) = detached {
-                log::warn!("couldn't detach {}: {error}", self.name);
-            }
+        if let (Link::Attached { view, .. }, Some(handle)) = (&self.link, &self.handle) {
+            self.client.detach(handle, *view);
         }
     }
 }

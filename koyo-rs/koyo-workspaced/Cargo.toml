@@ -35,18 +35,17 @@ koyo-gateway = { path = "../koyo-gateway" }
 # The host's gateway, through which a move reaches the host it goes to.
 koyo-gateway-control = { path = "../koyo-gateway-control" }
 koyo-git = { path = "../koyo-git" }
-# Incus, through its REST API on its socket, which a Linux host is prepared for Cloud with
-# (docs/cloud.md 3.1).
+# Incus, through its REST API on its socket, which a Linux host is prepared for Cloud with.
 koyo-incus = { path = "../koyo-incus" }
 # Where a checkout is, this machine or its container, and Koyo's one way to read or write a
-# file there (docs/cloud.md 3.3): a container's checkouts' records.
+# file there: a container's checkouts' records.
 koyo-place = { path = "../koyo-place" }
 # What runs in a worktree, listed and stopped before it's removed, and a Cloud worktree's
 # processes, run as its container starts, through the host's terminal daemon, which the service
-# only connects to.
+# only connects to, each session on the one connection it opens.
 koyo-term-control = { path = "../koyo-term-control" }
 # Koyo's terminal resources, its terminfo and shell integration, which a worktree's container
-# gets a copy of each time it starts (docs/cloud.md 3.3).
+# gets a copy of each time it starts.
 koyo-term-engine = { path = "../koyo-term-engine" }
 koyo-workspace-control = { path = "../koyo-workspace-control" }
 log = "0.4"
@@ -59,7 +58,7 @@ parking_lot = "0.12"
 rustix = { version = "1", features = ["fs", "system"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# A project's `.koyo/koyo.yml` (docs/cloud.md 3.5): the version already in the lockfile.
+# A project's `.koyo/koyo.yml`: the version already in the lockfile.
 serde-saphyr = "1.3"
 # The base's name, after its recipe's digest, so a changed recipe makes a new base: the
 # version already in the lockfile.
@@ -73,6 +72,13 @@ koyo-incus = { path = "../koyo-incus", features = ["testing"] }
 # What the tests see of each exec in a container: its program and the environment its file gave
 # it.
 koyo-place = { path = "../koyo-place", features = ["testing"] }
+# A stand-in terminal daemon where the service is told one listens: the generated service,
+# served as the daemon serves its own, its close waiting where blocking is fine.
+koyo-proto = { path = "../koyo-proto" }
+koyo-rpc = { path = "../koyo-rpc" }
+tokio = { version = "1", features = ["rt"] }
+tokio-stream = "0.1"
+tonic = { version = "0.14", default-features = false, features = ["codegen", "server", "router"] }
 
 [features]
 # The service served in a client's own process (`in_process`), for the app's tests and its

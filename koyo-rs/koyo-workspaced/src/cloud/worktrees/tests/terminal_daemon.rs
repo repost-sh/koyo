@@ -1,23 +1,29 @@
 //! A stand-in for the host's terminal daemon, which a test that runs processes starts where the
-//! service is told it listens: it welcomes a client, and keeps each open it's asked, beside the
-//! kind of client that asked, running the terminal it names unless one by that name runs, which
-//! it leaves as it is. It runs no program. Restarted, it ends every terminal and every
+//! service is told it listens, serving `koyo.term.v1.TerminalService` as the daemon does: it
+//! welcomes a client, and keeps each open it's asked, beside the kind of client whose session
+//! asked, running the terminal it names unless one by that name runs, which it leaves as it is.
+//! It runs no program, and refuses every other call. Restarted, it ends every terminal and every
 //! connection, as the daemon's restart does, and listens on.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::io::{Read as _, Write as _};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+use koyo_proto::term::v1 as pb;
+use koyo_proto::term::v1::terminal_service_server::{TerminalService, TerminalServiceServer};
+use koyo_rpc::Origin;
+use koyo_term_control::client::SESSION_HEADER;
 use koyo_term_control::{
-    Account, Actor, ClientKind, Control, Decoder, Handle, Message, NameFrom, Naming, OpenRequest,
-    Outcome, PROTOCOL, Place, Request, RequestBody, Response, ResponseBody, Selector, Size,
-    Status, TerminalRecord, Welcome,
+    Account, Actor, ClientKind, Control, Handle, Hello, NameFrom, Naming, OpenRequest, Place,
+    Selector, Size, Status, TerminalRecord, Welcome,
 };
 use parking_lot::{Condvar, Mutex};
+use tokio_stream::StreamExt as _;
+use tonic::codegen::BoxStream;
+use tonic::{Request, Response, Streaming};
 
 use super::WAIT;
 
@@ -40,6 +46,8 @@ struct State {
     opens: Mutex<Opens>,
     changed: Condvar,
     connections: Mutex<Vec<UnixStream>>,
+    /// The kind of client of each session, by the name its welcome gave it.
+    sessions: Mutex<HashMap<String, ClientKind>>,
 }
 
 impl TerminalDaemon {
@@ -47,12 +55,20 @@ impl TerminalDaemon {
     pub(super) fn start(socket: &Path) -> TerminalDaemon {
         let listener = UnixListener::bind(socket).unwrap();
         let state = Arc::new(State::default());
+        let (accepted, incoming) = koyo_rpc::serve::accepted();
+        let service = TerminalServiceServer::new(Serving(Arc::clone(&state)));
+        koyo_rpc::runtime().unwrap().spawn(
+            koyo_rpc::serve::server()
+                .add_service(service)
+                .serve_with_incoming(incoming),
+        );
         let serving = Arc::clone(&state);
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 serving.connections.lock().push(stream.try_clone().unwrap());
-                let state = Arc::clone(&serving);
-                std::thread::spawn(move || answer(stream, &state));
+                if accepted.hand(stream, Origin::Here).is_err() {
+                    return;
+                }
             }
         });
         TerminalDaemon { state }
@@ -83,77 +99,180 @@ impl TerminalDaemon {
     }
 }
 
-/// Answers one client until it hangs up or the stand-in restarts.
-fn answer(mut stream: UnixStream, state: &State) {
-    let mut decoder = Decoder::new();
-    let mut buffer = vec![0u8; 64 * 1024];
-    let mut kind = None;
-    loop {
-        while let Some(frame) = decoder.next_frame().unwrap() {
-            let answer = match Message::decode(frame).unwrap() {
-                Message::Hello(hello) => {
-                    kind = Some(hello.client.kind);
-                    Message::Welcome(welcome())
-                }
-                Message::Request(Request {
-                    req,
-                    body: RequestBody::Open(open),
-                }) => {
-                    let outcome = Outcome::Ok(opened(state, kind.unwrap(), open));
-                    Message::Response(Response { req, outcome })
-                }
-                other => panic!("the terminal daemon wasn't to be sent {other:?}"),
-            };
-            let mut out = Vec::new();
-            answer.encode(&mut out).unwrap();
-            if stream.write_all(&out).is_err() {
-                return;
-            }
-        }
-        match stream.read(&mut buffer) {
-            Ok(0) | Err(_) => return,
-            Ok(read) => decoder.feed(&buffer[..read]),
-        }
+/// The stand-in as the server serves it.
+struct Serving(Arc<State>);
+
+type Answer<T> = Result<Response<T>, tonic::Status>;
+
+#[tonic::async_trait]
+impl TerminalService for Serving {
+    type WatchStream = BoxStream<pb::WatchResponse>;
+    type AttachStream = tokio_stream::Empty<Result<pb::AttachResponse, tonic::Status>>;
+
+    /// A session's events: its welcome, then nothing for as long as the client keeps it.
+    async fn watch(&self, request: Request<pb::WatchRequest>) -> Answer<Self::WatchStream> {
+        let hello = Hello::try_from(request.into_inner())?;
+        let mut sessions = self.0.sessions.lock();
+        let session = format!("{:x}", sessions.len() + 1);
+        sessions.insert(session.clone(), hello.kind);
+        let welcome = pb::WatchResponse::from(&welcome(session));
+        let events = tokio_stream::once(Ok(welcome)).chain(tokio_stream::pending());
+        Ok(Response::new(Box::pin(events)))
+    }
+
+    async fn open(&self, request: Request<pb::OpenRequest>) -> Answer<pb::OpenResponse> {
+        let session = (request.metadata().get(SESSION_HEADER))
+            .and_then(|named| named.to_str().ok())
+            .and_then(|named| self.0.sessions.lock().get(named).copied());
+        let Some(kind) = session else {
+            return Err(tonic::Status::failed_precondition("no such session"));
+        };
+        let open = OpenRequest::try_from(request.into_inner())?;
+        let (terminal, existed) = opened(&self.0, kind, open)?;
+        Ok(Response::new(pb::OpenResponse {
+            terminal: Some(terminal.into()),
+            existed,
+        }))
+    }
+
+    async fn attach(
+        &self,
+        _: Request<Streaming<pb::AttachRequest>>,
+    ) -> Answer<Self::AttachStream> {
+        Err(unasked("Attach"))
+    }
+
+    async fn list_worktrees(
+        &self,
+        _: Request<pb::ListWorktreesRequest>,
+    ) -> Answer<pb::ListWorktreesResponse> {
+        Err(unasked("ListWorktrees"))
+    }
+
+    async fn list_terminals(
+        &self,
+        _: Request<pb::ListTerminalsRequest>,
+    ) -> Answer<pb::ListTerminalsResponse> {
+        Err(unasked("ListTerminals"))
+    }
+
+    async fn pin(&self, _: Request<pb::PinRequest>) -> Answer<pb::PinResponse> {
+        Err(unasked("Pin"))
+    }
+
+    async fn rename(&self, _: Request<pb::RenameRequest>) -> Answer<pb::RenameResponse> {
+        Err(unasked("Rename"))
+    }
+
+    async fn signal(&self, _: Request<pb::SignalRequest>) -> Answer<pb::SignalResponse> {
+        Err(unasked("Signal"))
+    }
+
+    async fn close(&self, _: Request<pb::CloseRequest>) -> Answer<pb::CloseResponse> {
+        Err(unasked("Close"))
+    }
+
+    async fn claim(&self, _: Request<pb::ClaimRequest>) -> Answer<pb::ClaimResponse> {
+        Err(unasked("Claim"))
+    }
+
+    async fn release(&self, _: Request<pb::ReleaseRequest>) -> Answer<pb::ReleaseResponse> {
+        Err(unasked("Release"))
+    }
+
+    async fn renew(&self, _: Request<pb::RenewRequest>) -> Answer<pb::RenewResponse> {
+        Err(unasked("Renew"))
+    }
+
+    async fn send(&self, _: Request<pb::SendRequest>) -> Answer<pb::SendResponse> {
+        Err(unasked("Send"))
+    }
+
+    async fn read_screen(
+        &self,
+        _: Request<pb::ReadScreenRequest>,
+    ) -> Answer<pb::ReadScreenResponse> {
+        Err(unasked("ReadScreen"))
+    }
+
+    async fn read_stream(
+        &self,
+        _: Request<pb::ReadStreamRequest>,
+    ) -> Answer<pb::ReadStreamResponse> {
+        Err(unasked("ReadStream"))
+    }
+
+    async fn set_theme(&self, _: Request<pb::SetThemeRequest>) -> Answer<pb::SetThemeResponse> {
+        Err(unasked("SetTheme"))
+    }
+
+    async fn read_log(&self, _: Request<pb::ReadLogRequest>) -> Answer<pb::ReadLogResponse> {
+        Err(unasked("ReadLog"))
+    }
+
+    async fn read_screenshot(
+        &self,
+        _: Request<pb::ReadScreenshotRequest>,
+    ) -> Answer<pb::ReadScreenshotResponse> {
+        Err(unasked("ReadScreenshot"))
+    }
+
+    async fn get_diagnostics(
+        &self,
+        _: Request<pb::GetDiagnosticsRequest>,
+    ) -> Answer<pb::GetDiagnosticsResponse> {
+        Err(unasked("GetDiagnostics"))
+    }
+
+    async fn shutdown(&self, _: Request<pb::ShutdownRequest>) -> Answer<pb::ShutdownResponse> {
+        Err(unasked("Shutdown"))
     }
 }
 
+/// What the stand-in says of a call it wasn't to be asked.
+fn unasked(call: &str) -> tonic::Status {
+    tonic::Status::internal(format!("the terminal daemon wasn't to be asked {call}"))
+}
+
 /// Keeps `open`, which a client of `kind` asked, and runs its terminal unless one by its name
-/// runs: the stand-in's answer.
-fn opened(state: &State, kind: ClientKind, open: OpenRequest) -> ResponseBody {
-    let terminal = Box::new(record(&open));
+/// runs: the stand-in's answer, the terminal and whether it was there already.
+fn opened(
+    state: &State,
+    kind: ClientKind,
+    open: OpenRequest,
+) -> Result<(TerminalRecord, bool), tonic::Status> {
+    let terminal = record(&open)?;
     let mut opens = state.opens.lock();
     let named = |(_, asked): &(ClientKind, OpenRequest)| asked.name == open.name;
     let existed = opens.asked.iter().any(named);
     opens.running.insert(terminal.name.clone());
     opens.asked.push((kind, open));
     state.changed.notify_all();
-    ResponseBody::Opened { terminal, existed }
+    Ok((terminal, existed))
 }
 
-fn welcome() -> Welcome {
+fn welcome(session: String) -> Welcome {
     Welcome {
-        protocol: PROTOCOL,
-        release: "1.0.0".into(),
-        daemon_version: "1".into(),
-        client_id: 1,
+        session,
         actor: Actor::system(),
-        features: Vec::new(),
+        release: "1.0.0".into(),
+        daemon_version: 1,
     }
 }
 
 /// The terminal `open` asks for, as the stand-in says it runs.
-fn record(open: &OpenRequest) -> TerminalRecord {
+fn record(open: &OpenRequest) -> Result<TerminalRecord, tonic::Status> {
     let Place::Worktree {
         selector: Selector::Path(cwd),
         ..
     } = &open.place
     else {
-        panic!("the terminal daemon wasn't to be asked for {:?}", open.place);
+        return Err(unasked(&format!("for {:?}", open.place)));
     };
     let Naming::Exactly(name) = &open.name else {
-        panic!("the terminal daemon wasn't to be asked for {:?}", open.name);
+        return Err(unasked(&format!("for {:?}", open.name)));
     };
-    TerminalRecord {
+    Ok(TerminalRecord {
         handle: Handle(format!("term_{name}")),
         worktree: None,
         name: name.clone(),
@@ -180,5 +299,5 @@ fn record(open: &OpenRequest) -> TerminalRecord {
         pinned: None,
         chat: None,
         name_from: NameFrom::Given,
-    }
+    })
 }

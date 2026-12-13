@@ -1,4 +1,4 @@
-//! A terminal's logs (`docs/terminals.md` 5.8): what was done to it, the commands its shell
+//! A terminal's logs: what was done to it, the commands its shell
 //! ran, and the screenshots taken of it, one JSON object a line in `activity.jsonl`,
 //! `commands.jsonl` and `screenshots.jsonl` under its folder. The daemon appends; the app and
 //! the MCP ask it for what came past the byte offset they reached (`ReadLog`), so an idle log
@@ -15,7 +15,7 @@ use crate::terminal::Actor;
 /// What's kept of a call's or a command's output; the rest is counted, not kept.
 pub const KEPT_OUTPUT_BYTES: usize = 64 * 1024;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LogKind {
     Activity,
@@ -118,7 +118,7 @@ pub struct ScreenshotEntry {
 }
 
 /// The complete lines a log gained past an offset, as `ReadLog` answers.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LogRead {
     pub lines: Vec<String>,
     /// Where to read on from next time.

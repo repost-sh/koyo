@@ -25,7 +25,7 @@ koyo-gateway-wire = { path = "../koyo-gateway-wire" }
 # engine's frames, packed for a renderer.
 koyo-term-engine = { path = "../koyo-term-engine" }
 koyo-term-session = { path = "../koyo-term-session" }
-koyo-term-wire = { path = "../koyo-term-wire" }
+koyo-term-api = { path = "../koyo-term-api" }
 koyo-workspace-wire = { path = "../koyo-workspace-wire" }
 log = "0.4"
 parking_lot = "0.12"

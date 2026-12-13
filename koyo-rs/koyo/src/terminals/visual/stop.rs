@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use koyo_term_control::{Handle, RequestBody, ResponseBody, Status};
+use koyo_term_control::{Handle, Status};
 
 use super::control;
 use super::drive::{act, press, text, type_line, wait, wait_until};
@@ -115,14 +115,9 @@ pub(super) fn end_everything(drawn: &mut Drawn, said: &mut Vec<String>) -> Resul
     let own = (drawn.cx)
         .update(|cx| shell.read(cx).own_terminals(cx))
         .ok_or("the app has no terminal client")?;
-    let list = RequestBody::ListTerminals {
-        worktree: None,
-        status: None,
-    };
-    let listed = (own.client.request(list)).map_err(|error| format!("listing: {error}"))?;
-    let ResponseBody::Terminals { terminals } = listed else {
-        return Err("the daemon answered the list with something else".into());
-    };
+    let terminals = (own.client.connection_now())
+        .and_then(|session| session.list_terminals(None, &[]))
+        .map_err(|error| format!("listing: {error}"))?;
     let handles = terminals
         .into_iter()
         .map(|summary| summary.record.handle)
@@ -173,18 +168,9 @@ fn in_the_daemon(drawn: &mut Drawn, handle: &Handle) -> Result<bool> {
     let own = drawn
         .cx
         .update(|cx| shell.read(cx).own_terminals(cx));
-    let list = RequestBody::ListTerminals {
-        worktree: None,
-        status: None,
-    };
-    let listed = (own
-        .ok_or("the app has no terminal client")?
-        .client
-        .request(list))
-    .map_err(|error| format!("listing: {error}"))?;
-    let ResponseBody::Terminals { terminals } = listed else {
-        return Err("the daemon answered the list with something else".into());
-    };
+    let terminals = (own.ok_or("the app has no terminal client")?.client.connection_now())
+        .and_then(|session| session.list_terminals(None, &[]))
+        .map_err(|error| format!("listing: {error}"))?;
     Ok((terminals.iter()).any(|summary| summary.record.handle == *handle))
 }
 

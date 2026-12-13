@@ -1,4 +1,4 @@
-//! The pool's Claude account in use reaches the programs (`docs/hosts.md` 5.2, Tokens): a
+//! The pool's Claude account in use reaches the programs: a
 //! terminal is given what the gateway of its data folder decided, the account in use's token or
 //! nothing; a terminal started after it changed has the new one, and one started before keeps
 //! what it had. One opened with the account withheld is given none of it, as the one that runs
@@ -15,7 +15,7 @@ use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::start::StartEnvironment;
 use koyo_gateway_control::{DeviceId, GatewayDir};
 use koyo_term_control::{
-    Account, ClientKind, EventKind, Naming, OpenRequest, Place, Program, RequestBody, Size,
+    Account, ClientKind, EventKind, Naming, OpenRequest, Place, Program, Size,
 };
 
 use super::{DAEMON, StopOnDrop, connect, test_dir, wait_until};
@@ -174,7 +174,7 @@ fn a_terminal_withholding_the_account_runs_setup_token_on_its_own_login_and_leav
         size: Some(Size::cells(100, 24)),
         ..OpenRequest::new(Place::NoWorktree { cwd: home }, Naming::After("claude".into()), program)
     };
-    let handle = client.opened(request).0.handle;
+    let handle = client.opened(&request).0.handle;
     client.event_until(&handle, |kind| matches!(kind, EventKind::Exited { .. }));
     let printed = client.screen(&handle).lines.join("\n");
     assert!(printed.contains("Use this token by setting"), "{printed}");
@@ -182,11 +182,7 @@ fn a_terminal_withholding_the_account_runs_setup_token_on_its_own_login_and_leav
     let folder = dir.terminal(&handle);
     assert!(folder.exists(), "what it printed kept while it's open");
 
-    let close = RequestBody::Close {
-        handle: handle.clone(),
-        force: true,
-    };
-    client.connection.request(close).unwrap();
+    client.connection.close_terminal(&handle).unwrap();
     client.event_until(&handle, |kind| matches!(kind, EventKind::Closed));
     let left: Vec<_> = (std::fs::read_dir(&folder).into_iter().flatten())
         .map(|entry| entry.unwrap().file_name())

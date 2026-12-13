@@ -1,6 +1,6 @@
 //! The terminal daemon: owns every terminal's process, keeps them while no window is open,
-//! and serves the app, the MCP relay and later a mobile client over its socket.
-//! See `docs/terminals.md` section 5.
+//! and serves the app, the MCP relay, other machines' clients and the phone as
+//! `koyo.term.v1.TerminalService` (`proto/koyo/term/v1`).
 //!
 //! Run as `koyo-termd [--dir <folder>] [--foreground] [--incus <socket>] [--work <folder>]
 //! [--home <folder>]`, or as `koyo termd ...` from the app's own executable, which is how the app
@@ -18,9 +18,11 @@ mod open;
 mod outbound;
 mod plain;
 mod registry;
+mod request;
 mod resolve;
 mod route;
 mod server;
+mod service;
 mod session;
 mod worktree;
 

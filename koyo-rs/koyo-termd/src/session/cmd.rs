@@ -1,149 +1,112 @@
-//! What a session is told to do, and how it answers.
+//! What a session is told to do, and how it answers: a command that asks holds the reply its
+//! call waits on (`request::Reply`).
 
-use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 
 use bytes::Bytes;
 use koyo_term_control::{
-    Actor, ActorKind, AttachMode, CliChat, ErrorCode, EventKind, ProtocolError, ResponseBody,
-    SendRequest, Signal, Size,
+    Actor, ActorKind, AttachMode, CliChat, Control, ErrorCode, EventKind, Pinned, ProtocolError,
+    ScreenRead, SendRequest, Signal, Size, StreamRead,
 };
 
 use super::spawning::Launch;
 use super::{CLOSE_GRACE, Ended, Session};
 use crate::connection::Client;
 use crate::outbound::Lane;
-
-/// Who may answer a request: the client's connection, by request number. A reply dropped
-/// unanswered, as when the session's thread ends with requests still queued, answers with
-/// an error, so no caller waits out its timeout for nothing.
-pub struct Reply {
-    pub client: Arc<Client>,
-    pub req: u32,
-    answered: Cell<bool>,
-}
-
-impl Reply {
-    pub fn new(client: Arc<Client>, req: u32) -> Reply {
-        Reply {
-            client,
-            req,
-            answered: Cell::new(false),
-        }
-    }
-
-    pub(super) fn ok(&self, body: ResponseBody) {
-        self.answered.set(true);
-        self.client.respond(self.req, Ok(body));
-    }
-
-    pub(super) fn err(&self, error: ProtocolError) {
-        self.answered.set(true);
-        self.client.respond(self.req, Err(error));
-    }
-}
-
-impl Drop for Reply {
-    fn drop(&mut self) {
-        if !self.answered.get() {
-            let error = ProtocolError::new(
-                ErrorCode::Internal,
-                "the terminal's thread ended before it answered",
-            )
-            .retryable();
-            self.client.respond(self.req, Err(error));
-        }
-    }
-}
+use crate::request::{Opened, Reply};
 
 pub enum Cmd {
+    /// Shows the terminal in a view of the client's, on `lane`.
     Attach {
-        reply: Reply,
+        reply: Reply<()>,
         size: Option<Size>,
         mode: AttachMode,
         since_offset: Option<u64>,
+        lane: Arc<Lane>,
     },
-    Detach {
-        reply: Reply,
+    /// The view on lane `lane` let the terminal go.
+    Detached {
+        lane: u64,
     },
-    /// The client's connection closed: it's detached, and an agent's lease ends.
+    /// The client's session ended: its views are detached, and an agent's lease ends.
     ClientGone {
         client_id: u32,
         actor: Actor,
     },
+    /// Bytes typed in the view on lane `lane`.
     Input {
-        client_id: u32,
+        lane: u64,
         bytes: Bytes,
     },
-    /// Text pasted, which the daemon brackets as the program asked.
+    /// Text pasted in the view on lane `lane`, which the daemon brackets as the program asked.
     Paste {
-        client_id: u32,
+        lane: u64,
         text: String,
     },
+    /// The view on lane `lane` is `size` now.
     Resize {
-        reply: Reply,
+        lane: u64,
         size: Size,
     },
     /// Pins the terminal's cells for every viewer, or unpins it with `None`.
     Pin {
-        reply: Reply,
+        reply: Reply<(Size, Option<Pinned>)>,
         cells: Option<(u16, u16)>,
     },
     Rename {
-        reply: Reply,
+        reply: Reply<()>,
         name: Option<String>,
         title: Option<String>,
         labels: Option<BTreeSet<String>>,
     },
     Signal {
-        reply: Reply,
+        reply: Reply<()>,
         signal: Signal,
     },
     Claim {
-        reply: Reply,
+        reply: Reply<Control>,
         takeover: bool,
         reason: Option<String>,
     },
     Release {
-        reply: Reply,
+        reply: Reply<Control>,
     },
     Renew {
-        reply: Reply,
+        reply: Reply<Control>,
     },
     ReadStream {
-        reply: Reply,
+        reply: Reply<StreamRead>,
         since: Option<u64>,
         max_bytes: Option<u32>,
     },
     Send {
-        reply: Reply,
+        reply: Reply<u32>,
         send: SendRequest,
     },
     ReadScreen {
-        reply: Reply,
+        reply: Reply<ScreenRead>,
     },
     /// Start the program again after it exited, as `launch` starts it, unless it runs again
     /// already: `runs`, its command and the chat it runs, if any, from then on.
     Respawn {
         launch: Launch,
         runs: (Vec<String>, Option<CliChat>),
-        reply: Reply,
+        reply: Reply<Opened>,
     },
     Close {
-        reply: Option<Reply>,
+        reply: Reply<()>,
     },
-    /// A client's theme changed: the terminal takes it if that client leads.
+    /// A client's theme changed: the terminal takes it if a view of that client's leads.
     FollowTheme,
     /// The daemon is going down: end the program and the thread.
     Shutdown,
 }
 
-/// A client attached to the terminal.
+/// A view attached to the terminal: a client's stream showing it.
 pub struct Attached {
     pub client: Arc<Client>,
-    pub index: u32,
     pub lane: Arc<Lane>,
     pub mode: AttachMode,
     pub size: Option<Size>,
@@ -162,13 +125,11 @@ impl Session {
                 size,
                 mode,
                 since_offset,
-            } => self.attach(&reply, size, mode, since_offset),
-            Cmd::Detach { reply } => {
-                self.detach(reply.client.id);
-                reply.ok(ResponseBody::Done);
-            }
+                lane,
+            } => self.attach(reply, (size, mode, since_offset), &lane),
+            Cmd::Detached { lane } => self.detach(lane),
             Cmd::ClientGone { client_id, actor } => {
-                self.detach(client_id);
+                self.detach_client(client_id);
                 self.client_gone(&actor);
                 self.pin_gone(client_id);
             }
@@ -177,7 +138,7 @@ impl Session {
                 takeover,
                 reason,
             } => match self.claim(&reply.client.actor, takeover, reason) {
-                Ok(()) => reply.ok(self.control()),
+                Ok(()) => reply.ok(self.record.control.clone()),
                 Err(error) => {
                     let command = if takeover {
                         "claim --takeover"
@@ -192,60 +153,38 @@ impl Session {
             },
             Cmd::Release { reply } => {
                 self.release(&reply.client.actor);
-                reply.ok(self.control());
+                reply.ok(self.record.control.clone());
             }
             Cmd::Renew { reply } => {
                 self.expire_lease();
-                match self.renew(&reply.client.actor) {
-                    Ok(()) => reply.ok(self.control()),
-                    Err(error) => reply.err(error),
-                }
+                let renewed = self.renew(&reply.client.actor);
+                reply.send(renewed.map(|()| self.record.control.clone()));
             }
-            Cmd::Input { client_id, bytes } => self.input(client_id, &bytes),
+            Cmd::Input { lane, bytes } => self.input(lane, &bytes),
             Cmd::FollowTheme => self.follow_theme(),
-            Cmd::Paste { client_id, text } => self.paste(client_id, &text),
-            Cmd::Resize { reply, size } => self.resize(&reply, size),
-            Cmd::Pin { reply, cells } => self.pin(&reply, cells),
+            Cmd::Paste { lane, text } => self.paste(lane, &text),
+            Cmd::Resize { lane, size } => self.resize(lane, size),
+            Cmd::Pin { reply, cells } => self.pin(reply, cells),
             Cmd::Rename {
                 reply,
                 name,
                 title,
                 labels,
-            } => self.rename(&reply, name, title, labels),
-            Cmd::Signal { reply, signal } => self.signal(&reply, signal),
+            } => self.rename(reply, name, title, labels),
+            Cmd::Signal { reply, signal } => self.signal(reply, signal),
             Cmd::Respawn {
                 launch,
                 runs,
                 reply,
-            } => self.respawn(launch, runs, &reply),
+            } => self.respawn(launch, runs, reply),
             Cmd::ReadStream {
                 reply,
                 since,
                 max_bytes,
-            } => self.read_stream(&reply, since, max_bytes),
-            Cmd::Send { reply, send } => self.send(&reply, &send),
-            Cmd::ReadScreen { reply } => self.read_screen(&reply),
-            Cmd::Close { reply: Some(reply) }
-                if let Err(error) = self.agent_may_act(&reply.client.actor) =>
-            {
-                let actor = reply.client.actor.clone();
-                let action = "tried to close the terminal".to_owned();
-                self.log(&actor, "close".into(), action, Err(&error));
-                reply.err(error);
-            }
-            Cmd::Close { reply } => {
-                if let Some(reply) = reply {
-                    let actor = reply.client.actor.clone();
-                    let action = "closed the terminal".to_owned();
-                    self.log(&actor, "close".into(), action, Ok(()));
-                    reply.ok(ResponseBody::Done);
-                }
-                if self.pty.is_none() {
-                    return Some(Ended::Closed);
-                }
-                self.hangup();
-                self.closing = Some(Instant::now());
-            }
+            } => self.read_stream(reply, since, max_bytes),
+            Cmd::Send { reply, send } => self.send(reply, &send),
+            Cmd::ReadScreen { reply } => self.read_screen(reply),
+            Cmd::Close { reply } => return self.close(reply),
             Cmd::Shutdown => {
                 self.keep();
                 self.end_program(CLOSE_GRACE);
@@ -257,35 +196,30 @@ impl Session {
 }
 
 impl Session {
-    /// Keeps the size of a client that writes to it, which sizes the terminal while it leads;
-    /// a person's resize takes nothing from an agent.
-    fn resize(&mut self, reply: &Reply, size: Size) {
-        if let Err(error) = super::pin::sized(size) {
-            return reply.err(error);
-        }
+    /// Closes the terminal, as the client asks: an agent needs its lease; a person takes
+    /// nothing from it. The program is told to go, and killed once the grace period is over.
+    fn close(&mut self, reply: Reply<()>) -> Option<Ended> {
         let actor = reply.client.actor.clone();
-        if let Err(error) = self.may_resize(&actor, Some((size.cols, size.rows))) {
-            return reply.err(error);
+        if let Err(error) = self.agent_may_act(&actor) {
+            let action = "tried to close the terminal".to_owned();
+            self.log(&actor, "close".into(), action, Err(&error));
+            reply.err(error);
+            return None;
         }
-        match self.clients.get_mut(&reply.client.id) {
-            Some(attached) if attached.mode == AttachMode::Control => {
-                attached.size = Some(size);
-                self.settle_size(false);
-                reply.ok(ResponseBody::Resized {
-                    size: self.record.size,
-                });
-            }
-            Some(_) => reply.err(ProtocolError::new(
-                ErrorCode::ControlRequired,
-                "observers don't size the terminal",
-            )),
-            None => reply.err(not_attached()),
+        let action = "closed the terminal".to_owned();
+        self.log(&actor, "close".into(), action, Ok(()));
+        reply.ok(());
+        if self.pty.is_none() {
+            return Some(Ended::Closed);
         }
+        self.hangup();
+        self.closing = Some(Instant::now());
+        None
     }
 
     fn rename(
         &mut self,
-        reply: &Reply,
+        reply: Reply<()>,
         name: Option<String>,
         title: Option<String>,
         labels: Option<BTreeSet<String>>,
@@ -308,12 +242,12 @@ impl Session {
                 labels: self.record.labels.clone(),
             },
         );
-        reply.ok(ResponseBody::Done);
+        reply.ok(());
     }
 
     /// A signal is writing to the terminal: a person's is refused while an agent holds it, an
     /// agent's needs its lease.
-    fn signal(&mut self, reply: &Reply, signal: Signal) {
+    fn signal(&mut self, reply: Reply<()>, signal: Signal) {
         let actor = reply.client.actor.clone();
         let outcome = self.may_act(&actor);
         let command = format!(
@@ -327,7 +261,7 @@ impl Session {
         }
         match self.pty.as_ref() {
             Some(pty) => match pty.signal(signal.number()) {
-                Ok(()) => reply.ok(ResponseBody::Done),
+                Ok(()) => reply.ok(()),
                 Err(error) => reply.err(ProtocolError::new(
                     ErrorCode::Internal,
                     format!("couldn't send {}: {error}", signal.name()),
@@ -337,10 +271,10 @@ impl Session {
         }
     }
 
-    fn read_stream(&self, reply: &Reply, since: Option<u64>, max_bytes: Option<u32>) {
+    fn read_stream(&self, reply: Reply<StreamRead>, since: Option<u64>, max_bytes: Option<u32>) {
         let max = max_bytes.map_or(STREAM_READ, |max| max as usize);
         match self.ring.read_text(since, max.clamp(1, MAX_STREAM_READ)) {
-            Some(read) => reply.ok(ResponseBody::Stream {
+            Some(read) => reply.ok(StreamRead {
                 text: read.text,
                 next: read.next,
                 oldest: self.ring.start(),
@@ -360,7 +294,7 @@ impl Session {
         &mut self,
         launch: Launch,
         (command, chat): (Vec<String>, Option<CliChat>),
-        reply: &Reply,
+        reply: Reply<Opened>,
     ) {
         if self.pty.is_none() {
             self.record.incarnation += 1;
@@ -370,8 +304,8 @@ impl Session {
                 return reply.err(error);
             }
         }
-        reply.ok(ResponseBody::Opened {
-            terminal: Box::new(self.record.clone()),
+        reply.ok(Opened {
+            terminal: self.record.clone(),
             existed: true,
         });
     }
@@ -384,21 +318,11 @@ impl Session {
             Ok(())
         }
     }
-
-    fn control(&self) -> ResponseBody {
-        ResponseBody::Control {
-            control: self.record.control.clone(),
-        }
-    }
 }
 
-/// A stream read's bytes when the caller doesn't say (`docs/terminals.md` 8.5), and the most.
+/// A stream read's bytes when the caller doesn't say, and the most.
 const STREAM_READ: usize = 64 * 1024;
 const MAX_STREAM_READ: usize = 1 << 20;
-
-pub(super) fn not_attached() -> ProtocolError {
-    ProtocolError::new(ErrorCode::NotAttached, "attach to the terminal first")
-}
 
 pub(super) fn exited() -> ProtocolError {
     ProtocolError::new(

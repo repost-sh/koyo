@@ -1,9 +1,9 @@
 //! The daemon's second socket, `contained.sock`, which a worktree's container reaches through the
 //! agent host's pipe: the agent host writes one line on it before any byte of the container's,
 //! `{"worktree":"<work>/<name>"}`, naming the container's worktree, and the connection is then
-//! a client like any other, held to that worktree's terminals as an agent, whatever it says of
-//! itself. Its reach is the listener's and the line's, never the client's: nothing the client
-//! writes sets or widens it.
+//! served as the door of that container (`Origin::Door`): its sessions are held to that
+//! worktree's terminals as agents, whatever they say of themselves. Their reach is the
+//! listener's and the line's, never the client's: nothing the client sends sets or widens it.
 
 use std::fs;
 use std::io::{self, Read as _};
@@ -14,16 +14,16 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use koyo_place::{Place, Places};
-use koyo_term_control::{
-    Actor, ActorKind, ClientInfo, ErrorCode, HANDSHAKE_LIMIT, ProtocolError, TermDir, WorktreeRef,
-};
+use koyo_rpc::{Accepted, Origin};
+use koyo_term_control::{Actor, ActorKind, ErrorCode, ProtocolError, TermDir, WorktreeRef};
 use serde::Deserialize;
 
-use crate::connection;
 use crate::server::Daemon;
 
 /// The longest line the agent host may write: a path and its JSON, with room to spare.
 const LINE_LIMIT: usize = 16 << 10;
+/// How long the agent host may take to write it.
+const LINE_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// What a client reaches, which the listener that accepted it decides before anything the
 /// client writes is read.
@@ -49,13 +49,22 @@ impl Held {
         &self.folder
     }
 
-    /// Who the client is: an agent, named by the container and its connection, labelled with
+    /// The worktree of the container `name` of `places`.
+    pub fn named(places: &Places, name: &str) -> Held {
+        let container = places.container(name);
+        Held {
+            folder: container.worktree(),
+            container: name.to_owned(),
+        }
+    }
+
+    /// Who the client is: an agent, named by the container and its session, labelled with
     /// the name its hello gives, whatever kind its hello says.
-    pub fn actor(&self, info: &ClientInfo, id: u32) -> Actor {
+    pub fn actor(&self, name: &str, id: u32) -> Actor {
         Actor {
             kind: ActorKind::Agent,
             id: format!("held:{}:{id:x}", self.container),
-            label: info.name.clone(),
+            label: name.to_owned(),
         }
     }
 
@@ -87,36 +96,32 @@ pub fn listen(dir: &TermDir) -> io::Result<UnixListener> {
     Ok(listener)
 }
 
-/// Serves a connection to `contained.sock`, on its own thread: the agent host's line names the
-/// worktree its client is held to, and the client is served held to it. A line that names no
-/// container's worktree is answered with why, and the connection closed.
-pub fn serve(daemon: &Arc<Daemon>, mut stream: UnixStream, id: u32) {
+/// Takes a connection to `contained.sock`, on its own thread: the agent host's line names the
+/// worktree its client is held to, and the connection is handed to the server as the door of
+/// that worktree's container. A line that names no container's worktree ends the connection.
+pub fn accept(daemon: &Arc<Daemon>, accepted: &Accepted, mut stream: UnixStream) {
     let line = match read_line(&mut stream) {
         Ok(line) => line,
         Err(error) => {
-            log::info!("connection {id} to contained.sock ended before its line: {error}");
+            log::info!("a connection to contained.sock ended before its line: {error}");
             return;
         }
     };
     match held(&daemon.host.places, &line) {
         Ok(held) => {
-            log::info!(
-                "connection {id} is held to {}",
-                held.folder.display()
-            );
-            connection::serve(daemon, stream, id, TermReach::Worktree(held));
+            log::info!("a connection is held to {}", held.folder.display());
+            if let Err(error) = accepted.hand(stream, Origin::Door(held.container)) {
+                log::warn!("couldn't serve a connection to contained.sock: {error}");
+            }
         }
-        Err(error) => {
-            log::warn!("connection {id} to contained.sock was refused: {error}");
-            connection::refuse(stream, id, error);
-        }
+        Err(error) => log::warn!("a connection to contained.sock was refused: {error}"),
     }
 }
 
-/// The line, read a byte at a time so nothing of what follows it is taken, all of it within the
-/// time a hello is waited for.
+/// The line, read a byte at a time so nothing of what follows it is taken, all of it within
+/// [`LINE_WITHIN`].
 fn read_line(stream: &mut UnixStream) -> io::Result<Vec<u8>> {
-    let deadline = Instant::now() + HANDSHAKE_LIMIT;
+    let deadline = Instant::now() + LINE_WITHIN;
     let mut line = Vec::new();
     let mut byte = [0u8; 1];
     loop {

@@ -1,13 +1,13 @@
 //! What the daemon knows of the machine it runs on, from which it names and builds the
-//! terminals it's asked for (`docs/remote.md` 6.5): a client says what it wants, and the host
+//! terminals it's asked for: a client says what it wants, and the host
 //! builds it from what is its own, its shell, its `koyo` and its data folder, never from a path
 //! of the client's machine.
 //!
 //! What a terminal's program starts from: the login shell's environment, as
-//! `koyo_daemon::login` reads it (`docs/remote.md` 6.5), once, at the first terminal's start.
+//! `koyo_daemon::login` reads it, once, at the first terminal's start.
 //!
 //! Where a terminal runs, here or in a worktree's container on a server, its `places` say of its
-//! worktree's folder, or of its own folder for a terminal of none (`docs/cloud.md` C11): a
+//! worktree's folder, or of its own folder for a terminal of none: a
 //! container's terminal runs the base's bash, never the host's shell, in the login shell `koyo
 //! container exec` starts it in, and a chat's CLI is told its folder, which may be a
 //! container's.
@@ -34,7 +34,7 @@ use crate::worktree;
 /// How long `bash --version` may take.
 const VERSION_LIMIT: Duration = Duration::from_secs(5);
 
-/// The shell of every worktree's container, the base's bash (`docs/cloud.md` 3.1).
+/// The shell of every worktree's container, the base's bash.
 const CONTAINED_SHELL: &str = "/bin/bash";
 
 pub struct Host {
@@ -166,11 +166,10 @@ impl Host {
         }
     }
 
-    /// What a program started now is given of the pool's account in use (`docs/hosts.md` 5.2,
-    /// Tokens), as the gateway of this data folder decided it (`koyo_gateway_control::start`):
-    /// read at each start and never kept, so a terminal started after a switch has what's given
-    /// now and one started before keeps what it had. Nothing with no file, or one that can't be
-    /// read, which is logged.
+    /// What a program started now is given of the pool's account in use, as the gateway of this
+    /// data folder decided it (`koyo_gateway_control::start`): read at each start and never
+    /// kept, so a terminal started after a switch has what's given now and one started before
+    /// keeps what it had. Nothing with no file, or one that can't be read, which is logged.
     pub fn start_environment(&self) -> StartEnvironment {
         let gateway = GatewayDir::in_data(&self.data_dir);
         StartEnvironment::read(&gateway).unwrap_or_else(|error| {

@@ -5,7 +5,7 @@
 //! the terminal shows the same one; what's drawn round it (the bar, the grips) is the app's.
 
 use gpui_kit::{Bounds, Context, Pixels};
-use koyo_term_control::{Pinned, RequestBody, Size, clamp_pin_cells};
+use koyo_term_control::{Connection, Handle, Pinned, Size, clamp_pin_cells};
 
 use super::{TerminalEvent, TerminalView};
 use crate::fit::{self, Scale};
@@ -100,12 +100,14 @@ impl TerminalView {
     /// being sent, once that's answered: whichever is the latest then, unless it's the one
     /// sent last. A pin that didn't take is said, for what showed it asked.
     fn send_pin(&mut self, cells: Option<(u16, u16)>, cx: &mut Context<Self>) {
-        let request = |handle, cells| RequestBody::Pin { handle, cells };
+        let call = |connection: &Connection, handle: &Handle, cells| {
+            connection.pin(handle, cells).map(drop)
+        };
         let failed = |_: &mut Self, cells: Option<(u16, u16)>, cx: &mut Context<Self>| {
             if let Some((cols, rows)) = cells {
                 cx.emit(TerminalEvent::PinRefused(cols, rows));
             }
         };
-        self.send_latest(cells, |this| &mut this.pin, request, failed, "size", cx);
+        self.send_latest(cells, |this| &mut this.pin, call, failed, "size", cx);
     }
 }

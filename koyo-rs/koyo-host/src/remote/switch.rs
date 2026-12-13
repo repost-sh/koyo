@@ -1,11 +1,11 @@
-//! Switching remote access on and off (`docs/remote.md` 7.4): the four daemons' jobs registered
-//! with the service manager, which keeps them running, or none, the daemons then started by
-//! their clients as with no remote access. A daemon a client started is stopped before its job
-//! is registered, or the job's would find it holding the daemon's claim, both under the daemon's
-//! start lock, which a client holds to start one, so none starts another in between; a job
-//! removed stops its daemon. Either way the terminal daemon's terminals end, so a switch that would end some
-//! names them and does nothing, unless it's told it may. On a Mac, the jobs loaded over SSH
-//! with nobody at the screen are the app's to take over once it's opened there.
+//! Switching remote access on and off: the four daemons' jobs registered with the service manager,
+//! which keeps them running, or none, the daemons then started by their clients as with no remote
+//! access. A daemon a client started is stopped before its job is registered, or the job's would
+//! find it holding the daemon's claim, both under the daemon's start lock, which a client holds to
+//! start one, so none starts another in between; a job removed stops its daemon. Either way the
+//! terminal daemon's terminals end, so a switch that would end some names them and does nothing,
+//! unless it's told it may. On a Mac, the jobs loaded over SSH with nobody at the screen are the
+//! app's to take over once it's opened there.
 
 use std::fs::File;
 use std::io;
@@ -17,9 +17,7 @@ use koyo_agent::protocol::methods::{ClientKind as AgentClient, HelloParams};
 use koyo_daemon::service::{self, Job, Manager, OwnJob, Standing, System};
 use koyo_gateway_control::update::Daemon;
 use koyo_gateway_control::{Client, GatewayDir, Status as GatewayStatus};
-use koyo_term_control::{
-    ClientKind, Connection, Hello, OwnDaemon, RequestBody, ResponseBody, Status,
-};
+use koyo_term_control::{ClientKind, Connection, Hello, OwnDaemon, Status};
 
 use super::{OFF, Remote};
 use crate::blocking::Blocking;
@@ -28,14 +26,13 @@ use crate::daemons::{All, through_hang_up};
 /// How long the gateway of a device removed may take to take its own job away.
 const GATEWAY_GONE: Duration = Duration::from_secs(10);
 
-/// What the gateway's command does once its gateway was removed from the pool
-/// (`docs/remote.md` 4): this host's remote access is off, so the gateway's job is taken away,
-/// from inside the job's own process, its last act, and the manager doesn't start it again. Its
-/// key, its pool and the pool's records are gone with it: its clients start it again on no
-/// network, a device of its own with none of them, the pool's accounts among them. The other
-/// three daemons' jobs stay, so nothing running here ends for an act on another device; the
-/// next `koyo remote off` or `on` sees to them. A gateway a client started has no job, which is
-/// nothing to take away.
+/// What the gateway's command does once its gateway was removed from the pool: this host's remote
+/// access is off, so the gateway's job is taken away, from inside the job's own process, its last
+/// act, and the manager doesn't start it again. Its key, its pool and the pool's records are gone
+/// with it: its clients start it again on no network, a device of its own with none of them, the
+/// pool's accounts among them. The other three daemons' jobs stay, so nothing running here ends for
+/// an act on another device; the next `koyo remote off` or `on` sees to them. A gateway a client
+/// started has no job, which is nothing to take away.
 pub fn removed(dir: &GatewayDir, _: Blocking<'_>) -> io::Result<()> {
     OwnJob::of(&dir.daemon()).unregister(&System::of_this_user()?)
 }
@@ -48,8 +45,8 @@ pub enum State {
 }
 
 /// Remote access, switched on: what the gateway says of itself, and, on Linux where only an
-/// administrator can let this user linger, the user by name: the daemons stop once they log
-/// out (`docs/remote.md` 7.4, 8.4). A Mac has no lingering.
+/// administrator can let this user linger, the user by name: the daemons stop once they log out. A
+/// Mac has no lingering.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct On {
     pub status: GatewayStatus,
@@ -97,13 +94,12 @@ impl<M: Manager> Remote<'_, M> {
         Ok(State::On(status))
     }
 
-    /// Turns remote access on, registering what of the four daemons' jobs is missing, or as
-    /// another release wrote it, and says what the gateway says of itself, where it listens
-    /// among it. On Linux it makes sure this
-    /// user lingers, so the daemons run once they log out, and says whether they do: where only
-    /// an administrator can let them, remote access is on all the same, for as long as the user
-    /// is logged in (`docs/remote.md` 8.4). Refused while terminals run that it would end,
-    /// unless `end_terminals`.
+    /// Turns remote access on, registering what of the four daemons' jobs is missing, or as another
+    /// release wrote it, and says what the gateway says of itself, where it listens among it. On
+    /// Linux it makes sure this user lingers, so the daemons run once they log out, and says
+    /// whether they do: where only an administrator can let them, remote access is on all the same,
+    /// for as long as the user is logged in. Refused while terminals run that it would end, unless
+    /// `end_terminals`.
     pub fn switch_on(&self, end_terminals: bool, may: Blocking<'_>) -> Result<On, Refused> {
         let mut registering = Vec::new();
         for daemon in All::ALL {
@@ -141,11 +137,10 @@ impl<M: Manager> Remote<'_, M> {
         Ok(through_hang_up(|| self.unregister(&all))?)
     }
 
-    /// Keeps a Mac to one set of jobs, the app's at the screen (`docs/remote.md` 7.4): the
-    /// four daemons' jobs loaded over SSH with nobody at the screen move to the screen's
-    /// login, where they read the Keychain. Their daemons restart; the terminal daemon's
-    /// terminals end with it, so it's refused while some run, unless `end_terminals`. Whether
-    /// any moved.
+    /// Keeps a Mac to one set of jobs, the app's at the screen: the four daemons' jobs loaded over
+    /// SSH with nobody at the screen move to the screen's login, where they read the Keychain.
+    /// Their daemons restart; the terminal daemon's terminals end with it, so it's refused while
+    /// some run, unless `end_terminals`. Whether any moved.
     #[cfg(target_os = "macos")]
     pub fn take_over(&self, end_terminals: bool, may: Blocking<'_>) -> Result<bool, Refused> {
         let jobs = (All::ALL.into_iter())
@@ -278,7 +273,8 @@ impl<M: Manager> Remote<'_, M> {
         }
     }
 
-    /// The terminals whose process runs, of the terminal daemon if it's running.
+    /// The terminals whose process runs, of the terminal daemon if it's running, asked in a
+    /// session on the one connection that found it running.
     pub fn running_terminals(&self, _: Blocking<'_>) -> Result<Vec<Running>, String> {
         let unread = |error: &dyn std::fmt::Display| {
             format!("Koyo can't tell which terminals are running here: {error}.")
@@ -288,25 +284,17 @@ impl<M: Manager> Remote<'_, M> {
             Err(error) if koyo_daemon::not_running(&error) => return Ok(Vec::new()),
             Err(error) => return Err(unread(&error)),
         };
-        let (tx, _inbox) = koyo_term_control::client::inbox();
         let (connection, _) =
-            Connection::over(stream, &self.terminal_hello(), tx).map_err(|error| unread(&error))?;
-        let listed = connection.request(RequestBody::ListTerminals {
-            worktree: None,
-            status: None,
-        });
-        match listed {
-            Ok(ResponseBody::Terminals { terminals }) => Ok((terminals.into_iter())
-                .map(|terminal| terminal.record)
-                .filter(|record| record.status != Status::Exited)
-                .map(|record| Running {
-                    name: record.name,
-                    cwd: record.cwd,
-                })
-                .collect()),
-            Ok(_) => Err(unread(&"it answered something else")),
-            Err(error) => Err(unread(&error)),
-        }
+            Connection::on(stream, &self.terminal_hello()).map_err(|error| unread(&error))?;
+        let terminals = (connection.list_terminals(None, &[])).map_err(|error| unread(&error))?;
+        Ok((terminals.into_iter())
+            .map(|terminal| terminal.record)
+            .filter(|record| record.status != Status::Exited)
+            .map(|record| Running {
+                name: record.name,
+                cwd: record.cwd,
+            })
+            .collect())
     }
 
     /// Whether `daemon`'s job is registered.

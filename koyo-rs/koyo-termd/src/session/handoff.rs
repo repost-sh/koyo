@@ -1,4 +1,4 @@
-//! The program's output from the PTY reader to the session thread (`docs/terminals.md` 5.3).
+//! The program's output from the PTY reader to the session thread.
 //! A macOS PTY gives a flood a kilobyte a read, and the program writing waits on each
 //! handoff: one more call by the reader between reads (a `poll`, an `ioctl`, waking the
 //! session thread) slows it by about a quarter (measured).

@@ -1,5 +1,5 @@
 //! The pseudo-terminal a terminal's program runs in, opened and spawned as agent-terminal
-//! does with portable-pty, with the environment `docs/terminals.md` 5.3 lists.
+//! does with portable-pty, with the environment the host gives it (`environment.rs`).
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -19,7 +19,7 @@ use super::environment::{self, inherits};
 use crate::host::Host;
 
 /// The program's terminal as the session holds it. Its reads are non-blocking (the reader
-/// spins on an empty queue, `docs/terminals.md` 5.3); what's written to it, the signals sent to
+/// spins on an empty queue); what's written to it, the signals sent to
 /// its program and its size go in order, without the session's thread waiting on the program
 /// (`session::input`).
 pub struct Pty {

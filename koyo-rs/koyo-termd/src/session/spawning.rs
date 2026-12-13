@@ -155,7 +155,7 @@ impl Session {
             commands,
             typing: None,
             pty: None,
-            clients: HashMap::new(),
+            views: HashMap::new(),
             pinned_by: None,
             handoff: None,
             woken: never(),

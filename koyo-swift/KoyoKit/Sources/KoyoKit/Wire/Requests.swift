@@ -60,7 +60,7 @@ public enum TerminalAct: Encodable, Hashable, Sendable {
     case paste(String)
     case resize(Grid)
     case detach
-    case close(force: Bool)
+    case close
 
     public func encode(to encoder: any Encoder) throws {
         switch self {
@@ -70,7 +70,7 @@ public enum TerminalAct: Encodable, Hashable, Sendable {
         case .paste(let text): try encoder.variant("paste", ["text": text])
         case .resize(let grid): try encoder.variant("resize", ["grid": grid])
         case .detach: try encoder.variant("detach")
-        case .close(let force): try encoder.variant("close", ["force": force])
+        case .close: try encoder.variant("close")
         }
     }
 }

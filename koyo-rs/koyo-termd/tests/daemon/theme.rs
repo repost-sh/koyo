@@ -2,7 +2,7 @@
 //! `COLORFGBG`, and its engine answers a program asking whether the theme is light or dark. A
 //! program started again in its terminal starts in the theme the terminal follows.
 
-use koyo_term_control::{ClientKind, RequestBody, Status, Theme};
+use koyo_term_control::{ClientKind, Status, Theme};
 
 use super::{StopOnDrop, connect, test_dir, wait_until};
 
@@ -17,10 +17,7 @@ fn a_program_is_told_the_apps_theme() {
     let dir = test_dir("theme");
     let _stop = StopOnDrop(dir.clone());
     let client = connect(&dir, ClientKind::App);
-    client
-        .connection
-        .request(RequestBody::Theme(LIGHT))
-        .unwrap();
+    client.connection.set_theme(LIGHT).unwrap();
     let script = [
         r#"echo "fgbg=$COLORFGBG""#,
         "stty -echo -icanon min 1 time 0",
@@ -46,10 +43,7 @@ fn a_program_started_again_is_told_its_terminals_theme() {
     let dir = test_dir("theme-again");
     let _stop = StopOnDrop(dir.clone());
     let opener = connect(&dir, ClientKind::App);
-    opener
-        .connection
-        .request(RequestBody::Theme(LIGHT))
-        .unwrap();
+    opener.connection.set_theme(LIGHT).unwrap();
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let says = ["/bin/sh", "-c", r#"echo "fgbg=$COLORFGBG""#];
     let (terminal, _) = opener.open("again", &cwd, &says, false);
@@ -61,7 +55,7 @@ fn a_program_started_again_is_told_its_terminals_theme() {
         dark: true,
         ..LIGHT
     };
-    asking.connection.request(RequestBody::Theme(dark)).unwrap();
+    asking.connection.set_theme(dark).unwrap();
     let (again, existed) = asking.open("again", &cwd, &says, true);
     assert_eq!((existed, again.incarnation), (true, 2));
     let lines = || opener.screen(&terminal.handle).lines;

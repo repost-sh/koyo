@@ -17,7 +17,7 @@ use gpui_kit::{AppContext as _, Context, Image, ImageFormat, ScrollHandle, Task}
 use koyo_term::{Notice, TermClient};
 use koyo_term_control::{
     ActivityEntry, ClientError, CommandRecord, EventKind, Handle, LogFrom, LogKind, LogRead,
-    RequestBody, ResponseBody, ScreenshotEntry, TerminalRecord,
+    ScreenshotEntry, StreamRead, TerminalRecord,
 };
 use log::{Log, ReadFrom};
 
@@ -235,13 +235,12 @@ impl ActivityPanel {
         cx.spawn(async move |this, cx| {
             let listed = cx
                 .background_spawn(async move {
-                    client.request(RequestBody::ListTerminals {
-                        worktree: None,
-                        status: None,
-                    })
+                    client
+                        .connection_now()
+                        .and_then(|session| session.list_terminals(None, &[]))
                 })
                 .await;
-            let Ok(ResponseBody::Terminals { terminals }) = listed else {
+            let Ok(terminals) = listed else {
                 return;
             };
             let record = (terminals.into_iter())
@@ -308,16 +307,16 @@ impl ActivityPanel {
         self.reads.set(self.reads.get() + 1);
         let client = Arc::clone(&self.client);
         let max = if since.is_some() { OUTPUT_BYTES } else { 1 };
-        let request = RequestBody::ReadStream {
-            handle: self.handle.clone(),
-            since,
-            max_bytes: Some(u32::try_from(max).unwrap_or(u32::MAX)),
-        };
+        let handle = self.handle.clone();
+        let max_bytes = Some(u32::try_from(max).unwrap_or(u32::MAX));
         cx.spawn(async move |this, cx| {
             let read = cx
-                .background_spawn(async move { client.request(request) })
+                .background_spawn(async move {
+                    (client.connection_now())
+                        .and_then(|session| session.read_stream(&handle, since, max_bytes))
+                })
                 .await;
-            let Ok(ResponseBody::Stream { text, next, .. }) = read else {
+            let Ok(StreamRead { text, next, .. }) = read else {
                 return;
             };
             this.update(cx, |this, cx| {

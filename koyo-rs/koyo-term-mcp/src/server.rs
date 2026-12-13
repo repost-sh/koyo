@@ -158,20 +158,16 @@ impl Inner {
         if let Some(executor) = slot.as_ref().filter(|executor| !executor.is_closed()) {
             return Ok(Arc::clone(executor));
         }
-        let mut hello = Hello {
+        let hello = Hello {
             cwd: self.config.cwd.clone(),
+            agent_session: self.config.session.clone(),
             ..Hello::new(ClientKind::Relay, client, self.config.release)
         };
-        hello.client.session.clone_from(&self.config.session);
-        let (inbox, events) = koyo_term_control::client::inbox();
-        let (stream, read) = self.config.daemon.connect()?;
-        let (connection, welcome) = Connection::over_read(stream, &read, &hello, inbox)
-            .map_err(|error| crate::unreachable(&error))?;
-        let executor = Arc::new(Executor::new(
-            connection,
-            welcome.actor,
-            &self.config.grants,
-        ));
+        let pipe = self.config.daemon.connect()?;
+        let (connection, events) =
+            Connection::on(pipe, &hello).map_err(|error| crate::unreachable(&error))?;
+        let actor = connection.welcome().actor.clone();
+        let executor = Arc::new(Executor::new(connection, actor, &self.config.grants));
         let watch = Arc::clone(&self.watch);
         let following = Arc::clone(&executor);
         let followed = std::thread::Builder::new()

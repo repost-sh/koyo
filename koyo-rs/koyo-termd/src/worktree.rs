@@ -1,8 +1,7 @@
 //! Which checkout a path is in, read from `.git` without running git: the root, the
-//! repository's main checkout and the branch; and the worktrees a selector names.
-//! `docs/terminals.md` 5.2 and 5.5. A folder in a worktree's container is of that container's
-//! worktree, where its layout puts it; its branch is read there, through Incus, never from the
-//! server's disk (`docs/cloud.md` C8).
+//! repository's main checkout and the branch; and the worktrees a selector names. A folder in a
+//! worktree's container is of that container's worktree, where its layout puts it; its branch
+//! is read there, through Incus, never from the server's disk.
 
 use std::path::{Path, PathBuf};
 
@@ -35,10 +34,10 @@ fn discover_here(path: &Path) -> Option<WorktreeRef> {
 }
 
 /// The worktree of every folder in `container`: its own, where its layout puts it,
-/// `<work>/<name>` (`docs/cloud.md` C11), its repository's one checkout and so its own main
-/// (3.2). Its disk, which the container's own code writes as root, says nothing of where it is:
-/// its branch alone is read there, through Incus, from its `.git`, a file naming the checkout's
-/// folder in the container's repository, or a folder of its own with a `HEAD`.
+/// `<work>/<name>`, its repository's one checkout and so its own main. Its disk, which the
+/// container's own code writes as root, says nothing of where it is: its branch alone is read
+/// there, through Incus, from its `.git`, a file naming the checkout's folder in the container's
+/// repository, or a folder of its own with a `HEAD`.
 fn discover_in(container: &Container) -> WorktreeRef {
     let read = |path: &Path| {
         let bytes = container.read(path.to_str()?).ok()??;
@@ -97,7 +96,7 @@ fn branch(head: &str) -> Option<String> {
 }
 
 /// Every checkout of the repository whose main checkout is `repo_main`, the main one first. In
-/// a container, the checkout alone: it is its repository's one worktree (`docs/cloud.md` 3.2),
+/// a container, the checkout alone: it is its repository's one worktree,
 /// and Incus's files API, which the place reads through, reads files, not folders.
 pub fn project_worktrees(places: &Places, repo_main: &Path) -> Vec<WorktreeRef> {
     let mut found: Vec<WorktreeRef> = discover(places, repo_main).into_iter().collect();
@@ -274,7 +273,7 @@ pub(crate) mod tests {
 
     /// A folder in a worktree's container is read there, through Incus: the stand-in's
     /// containers are folders here, `web`'s checkout a worktree of the container's repository
-    /// as a server's are (`docs/cloud.md` 3.2), `api`'s a repository's own.
+    /// as a server's are, `api`'s a repository's own.
     #[test]
     fn discovers_a_checkout_in_a_container_through_incus() {
         let standin = Standin::here("termd-worktree-in-container").unwrap();

@@ -1,4 +1,4 @@
-//! A terminal's last screen and scrollback, kept on disk (`docs/terminals.md` 5.9): written
+//! A terminal's last screen and scrollback, kept on disk: written
 //! once the screen changed and 30 s went by, when the program exits and when the daemon
 //! stops, so after a restart the screen reads as it was and a terminal run again starts from
 //! it. Only the engine that wrote a file reads it; another's is removed.

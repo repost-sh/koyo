@@ -29,6 +29,7 @@ pub mod opencode;
 mod panel;
 mod paste;
 mod stop;
+mod older;
 mod upgrade;
 
 use std::path::PathBuf;

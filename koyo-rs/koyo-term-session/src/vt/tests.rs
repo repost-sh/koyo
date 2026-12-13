@@ -1,62 +1,65 @@
-//! The VT thread against a daemon that only says welcome: the stream is the test's, so what it
-//! sends is the program's output, and what the thread makes of it comes out of the slot.
+//! The VT thread against the tests' own host, whose attach gives it what it types through: the
+//! stream is the test's, so what it sends is the program's output, and what the thread makes of
+//! it comes out of the slot.
 
-use std::io::{Read as _, Write as _};
-use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crossbeam_channel::Sender;
 use futures::channel::mpsc::UnboundedReceiver;
-use koyo_term_wire::{
-    Actor, ClientKind, Connection, DAEMON_VERSION, Hello, Message, Output, PROTOCOL, Welcome,
-};
+use koyo_term_api::client::{Frame, Output, Typist};
+use koyo_term_api::{AttachMode, Handle, Size};
 
 use super::{Command, Update, Vt};
-use crate::client::Stream;
+use crate::client::{Feed, Stream, TermClient};
+use crate::test_host::Host;
 
 /// How long a frame that's due may take to come.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// How long a frame that isn't due is waited for.
 const AWHILE: Duration = Duration::from_millis(300);
 
-/// A connection to a daemon of the test's own, which says welcome and nothing more.
-fn welcomed() -> Arc<Connection> {
-    let (ours, mut theirs) = UnixStream::pair().unwrap();
-    std::thread::spawn(move || {
-        let mut hello = [0; 4096];
-        let _ = theirs.read(&mut hello).unwrap();
-        let welcome = Welcome {
-            protocol: PROTOCOL,
-            release: "0".into(),
-            daemon_version: DAEMON_VERSION.to_string(),
-            client_id: 1,
-            actor: Actor::system(),
-            features: Vec::new(),
-        };
-        let mut out = Vec::new();
-        Message::Welcome(welcome).encode(&mut out).unwrap();
-        theirs.write_all(&out).unwrap();
-        let _ = theirs.read_to_end(&mut Vec::new());
-    });
-    let hello = Hello::new(ClientKind::App, "koyo-term tests", "0");
-    let (inbox, _) = crossbeam_channel::unbounded();
-    Connection::over(ours, &hello, inbox).unwrap().0
+/// What the test sends a VT thread as the daemon would: what the view's stream brings, and
+/// what the session hears of the terminal.
+struct Program {
+    frames: Sender<Frame>,
+    session: Sender<Stream>,
 }
 
-fn output(offset: u64, text: &'static str) -> Stream {
-    Stream::Output(Output {
-        index: 0,
+/// A view's feed of the test's own, which `Program` speaks into, and what the thread types
+/// through: a terminal of `host`, attached by a client of it, which keeps it attached.
+fn fed(host: &Host) -> (Arc<TermClient>, Typist, Program, Feed) {
+    let client = TermClient::over(host.connector(), "0");
+    let attached = client
+        .attach(&Handle::generate(), Size::cells(80, 24), AttachMode::Control, None)
+        .unwrap();
+    let (frames, brought) = crossbeam_channel::unbounded();
+    let (session, events) = crossbeam_channel::unbounded();
+    let feed = Feed {
+        frames: brought,
+        events,
+        _reading: attached.stream._reading,
+    };
+    (client, attached.typist, Program { frames, session }, feed)
+}
+
+fn output(offset: u64, text: &'static str) -> Frame {
+    Frame::Output(Output {
         offset,
         bytes: text.into(),
     })
 }
 
-/// Whether the thread says a frame waits in the slot within `time`.
-fn framed(updates: &mut UnboundedReceiver<Update>, time: Duration) -> bool {
+/// Whether the thread says what `wanted` looks for within `time`.
+fn told(
+    updates: &mut UnboundedReceiver<Update>,
+    time: Duration,
+    wanted: fn(&Update) -> bool,
+) -> bool {
     let until = Instant::now() + time;
     while Instant::now() < until {
         match updates.try_recv() {
-            Ok(Update::Frame) => return true,
+            Ok(update) if wanted(&update) => return true,
             Ok(_) => {}
             Err(_) => {
                 let _ = crossbeam_channel::after(Duration::from_millis(5)).recv();
@@ -64,6 +67,16 @@ fn framed(updates: &mut UnboundedReceiver<Update>, time: Duration) -> bool {
         }
     }
     false
+}
+
+/// Whether the thread says a frame waits in the slot within `time`.
+fn framed(updates: &mut UnboundedReceiver<Update>, time: Duration) -> bool {
+    told(updates, time, |update| matches!(update, Update::Frame))
+}
+
+/// Whether the thread says the terminal must be attached again within `time`.
+fn disconnected(updates: &mut UnboundedReceiver<Update>, time: Duration) -> bool {
+    told(updates, time, |update| matches!(update, Update::Disconnected))
 }
 
 /// Has the thread take in every command sent before this one.
@@ -77,18 +90,18 @@ fn settled(vt: &Vt) {
 /// again, a frame with all of it goes out at once.
 #[test]
 fn out_of_sight_output_is_taken_in_and_framed_once_it_is_seen_again() {
-    let (program, stream) = crossbeam_channel::unbounded();
     let (said, mut updates) = futures::channel::mpsc::unbounded();
-    let vt = Vt::start("test", 0, welcomed(), stream, said).unwrap();
+    let (_client, typist, program, feed) = fed(&Host::new("").0);
+    let vt = Vt::start("test", typist, feed, said).unwrap();
 
-    program.send(output(0, "first")).unwrap();
+    program.frames.send(output(0, "first")).unwrap();
     assert!(framed(&mut updates, PATIENCE), "a frame of what came in sight");
     assert!(vt.take_frame().unwrap().text().contains("first"));
 
     vt.send(Command::Seen(false));
     settled(&vt);
-    program.send(output(5, "\r\nsecond")).unwrap();
-    program.send(output(13, "\r\nthird")).unwrap();
+    program.frames.send(output(5, "\r\nsecond")).unwrap();
+    program.frames.send(output(13, "\r\nthird")).unwrap();
     assert!(!framed(&mut updates, AWHILE), "a frame made out of sight");
 
     vt.send(Command::Seen(true));
@@ -100,39 +113,41 @@ fn out_of_sight_output_is_taken_in_and_framed_once_it_is_seen_again() {
     );
 }
 
-/// A view that lost its connection keeps its thread: attached again, at another index of
-/// another connection, the output that follows carries on in the same engine from where it
-/// was, which is where the view attaches again from.
+/// A view whose stream ended keeps its thread, and is told once, though its session ended
+/// too: attached again, typed into through another session's stream, the output that follows
+/// carries on in the same engine from where it was, which is where the view attaches again
+/// from.
 #[test]
 fn attached_again_the_engine_carries_on_from_where_it_was() {
-    let (program, stream) = crossbeam_channel::unbounded();
     let (said, mut updates) = futures::channel::mpsc::unbounded();
-    let vt = Vt::start("test", 0, welcomed(), stream, said).unwrap();
+    let (_client, typist, program, feed) = fed(&Host::new("").0);
+    let vt = Vt::start("test", typist, feed, said).unwrap();
     assert_eq!(vt.offset(), None, "nothing came yet");
 
-    program.send(output(0, "first")).unwrap();
+    program.frames.send(output(0, "first")).unwrap();
     assert!(
         framed(&mut updates, PATIENCE),
         "a frame of the first output"
     );
     assert!(vt.take_frame().unwrap().text().contains("first"));
     assert_eq!(vt.offset(), Some(5));
-    program.send(Stream::Disconnected).unwrap();
+    program.session.send(Stream::Disconnected).unwrap();
     drop(program);
+    assert!(
+        disconnected(&mut updates, PATIENCE),
+        "told its stream ended"
+    );
+    assert!(
+        !disconnected(&mut updates, AWHILE),
+        "told twice, by its stream and its session"
+    );
 
-    let (again, stream) = crossbeam_channel::unbounded();
+    let (_again_client, typist, again, feed) = fed(&Host::new("").0);
     vt.send(Command::Reattach {
-        index: 3,
-        connection: welcomed(),
-        stream,
+        typist,
+        stream: feed,
     });
-    again
-        .send(Stream::Output(Output {
-            index: 3,
-            offset: 5,
-            bytes: " second".into(),
-        }))
-        .unwrap();
+    again.frames.send(output(5, " second")).unwrap();
     assert!(
         framed(&mut updates, PATIENCE),
         "a frame after attaching again"
@@ -140,4 +155,21 @@ fn attached_again_the_engine_carries_on_from_where_it_was() {
     let text = vt.take_frame().unwrap().text();
     assert!(text.contains("first second"), "{text:?}");
     assert_eq!(vt.offset(), Some(12));
+    assert!(
+        !disconnected(&mut updates, AWHILE),
+        "told again by the stream before"
+    );
+}
+
+/// The view's size goes to the daemon on the view's own stream, from its thread.
+#[test]
+fn the_views_size_goes_on_its_stream() {
+    let (host, _) = Host::new("");
+    let sizes = host.sizes();
+    let (said, _updates) = futures::channel::mpsc::unbounded();
+    let (_client, typist, _program, feed) = fed(&host);
+    let vt = Vt::start("test", typist, feed, said).unwrap();
+
+    vt.send(Command::Resize(Size::cells(100, 30)));
+    assert_eq!(sizes.recv_timeout(PATIENCE), Ok(Size::cells(100, 30)));
 }

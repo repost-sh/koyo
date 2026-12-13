@@ -49,3 +49,8 @@ pub fn shell_integration_dir() -> std::io::Result<std::path::PathBuf> {
 /// The Ghostty commit the engine was built from, for version checks between the daemon and
 /// its clients: a snapshot only restores into the same engine.
 pub const GHOSTTY_COMMIT: &str = ghostty_vt::ffi::GHOSTTY_COMMIT;
+
+/// The engine's snapshots, as a session names those it restores: `ghostty <commit>`.
+pub fn snapshot_format() -> String {
+    format!("ghostty {GHOSTTY_COMMIT}")
+}

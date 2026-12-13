@@ -1,71 +1,49 @@
-use std::io::{Read as _, Write as _};
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
+use koyo_rpc::Caller;
 use koyo_term_control::{
-    ClientKind, Decoder, Event, Hello, Message, Naming, OpenRequest, Outcome, Place, Program,
-    Request, RequestBody, Response, TermDir,
+    ClientKind, Hello, Naming, OpenRequest, Place, Program, TermDir, Welcome,
 };
+use tokio::sync::oneshot;
 
 use super::*;
+use crate::contained::TermReach;
 use crate::host::Host;
 use crate::registry::Registry;
+use crate::request::RequestBody;
 use crate::server::Daemon;
 
-/// A connection to a daemon in this process, spoken by hand: every frame the daemon sends it is
-/// read, answers to requests it never sent among them.
-struct Raw {
-    stream: UnixStream,
-    decoder: Decoder,
+const WAIT: Duration = Duration::from_secs(10);
+
+/// A session of the person's app with `daemon`, made in this process as a `Watch` makes one.
+fn person(daemon: &Daemon) -> Arc<Client> {
+    let hello = Hello::new(ClientKind::App, "test", "0");
+    let id = daemon.next_client_id();
+    let (client, events) = Client::new(id, (Caller::Here, TermReach::Daemon), hello, |actor| {
+        Welcome {
+            session: format!("{id:x}"),
+            actor: actor.clone(),
+            release: "0".into(),
+            daemon_version: 0,
+        }
+    });
+    drop(events);
+    daemon.add_client(Arc::clone(&client));
+    client
 }
 
-impl Raw {
-    /// Connects to `daemon`, whose side is served on a thread of its own, and says hello.
-    fn connect(daemon: &Arc<Daemon>) -> Raw {
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        let (serving, id) = (Arc::clone(daemon), daemon.next_client_id());
-        std::thread::spawn(move || {
-            crate::connection::serve(&serving, theirs, id, crate::contained::TermReach::Daemon);
-        });
-        ours.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-        let mut raw = Raw {
-            stream: ours,
-            decoder: Decoder::new(),
-        };
-        raw.send(&Message::Hello(Hello::new(ClientKind::App, "test", "0")));
-        assert!(matches!(raw.next(), Message::Welcome(_)));
-        raw
-    }
+/// The reply to a call of `client`'s, and where its answer comes.
+fn asking<T>(client: &Arc<Client>) -> (Reply<T>, oneshot::Receiver<Result<T, ProtocolError>>) {
+    let (answer, answered) = oneshot::channel();
+    (Reply::new(Arc::clone(client), answer), answered)
+}
 
-    fn send(&mut self, message: &Message) {
-        let mut out = Vec::new();
-        message.encode(&mut out).unwrap();
-        self.stream.write_all(&out).unwrap();
-    }
-
-    fn next(&mut self) -> Message {
-        let mut buf = [0u8; 4096];
-        loop {
-            if let Some(frame) = self.decoder.next_frame().unwrap() {
-                return Message::decode(frame).unwrap();
-            }
-            let n = self.stream.read(&mut buf).unwrap();
-            assert!(n > 0, "the daemon closed the connection");
-            self.decoder.feed(&buf[..n]);
-        }
-    }
-
-    /// The answer to `req`, past what comes before it.
-    fn answer(&mut self, req: u32) -> Outcome {
-        loop {
-            if let Message::Response(response) = self.next()
-                && response.req == req
-            {
-                return response.outcome;
-            }
-        }
-    }
+/// The answer that comes on `answered`, within [`WAIT`].
+fn answer<T>(answered: oneshot::Receiver<Result<T, ProtocolError>>) -> Result<T, ProtocolError> {
+    let runtime = koyo_rpc::runtime().unwrap();
+    let within = async { tokio::time::timeout(WAIT, answered).await };
+    runtime.block_on(within).unwrap().unwrap()
 }
 
 /// A daemon at `name` under the target folder, from nothing, whose login shell gives a `PATH`.
@@ -79,7 +57,7 @@ fn daemon(name: &str) -> Arc<Daemon> {
     let shell = crate::host::tests::stub_shell("respawn-login", login);
     let folders = ("/data".into(), "/data/term".into());
     let host = Host::new("0", "/koyo".into(), folders, shell, koyo_place::Site::server().places());
-    Arc::new(Daemon::new(dir, registry, stopper, host).unwrap())
+    Arc::new(Daemon::new(dir, registry, stopper, host))
 }
 
 /// A program two clients ask to start again at once, each before the other's ask reached its
@@ -92,42 +70,30 @@ fn a_program_asked_to_start_again_twice_at_once_starts_once_and_both_are_answere
     let cwd = Path::new(env!("KOYO_TARGET_DIR")).join("test-daemons").join("respawn-twice-cwd");
     let _ = std::fs::remove_dir_all(&cwd);
     std::fs::create_dir_all(&cwd).unwrap();
-    let mut person = Raw::connect(&daemon);
+    let person = person(&daemon);
     let program = Program::argv(["/bin/sh", "-c", "[ ! -e again ] || sleep 30"].map(Into::into).to_vec());
     let place = Place::NoWorktree { cwd: cwd.clone() };
     let open = OpenRequest::new(place, Naming::Exactly("twice".into()), program);
-    person.send(&Message::Request(Request {
-        req: 1,
-        body: RequestBody::Open(open),
-    }));
-    let (mut terminal, mut exited) = (None, false);
-    while terminal.is_none() || !exited {
-        match person.next() {
-            Message::Response(Response {
-                req: 1,
-                outcome: Outcome::Ok(ResponseBody::Opened { terminal: opened, .. }),
-            }) => terminal = Some(opened.handle),
-            Message::Event(Event {
-                kind: EventKind::Exited { .. },
-                ..
-            }) => exited = true,
-            Message::Response(other) => panic!("{other:?}"),
-            _ => {}
-        }
+    let (reply, answered) = asking(&person);
+    daemon.request(&person, RequestBody::Open { open, reply }).unwrap();
+    let terminal = answer(answered).unwrap().terminal.handle;
+    let deadline = Instant::now() + WAIT;
+    while daemon.record(&terminal).unwrap().exit.is_none() {
+        assert!(Instant::now() < deadline, "the program didn't exit within {WAIT:?}");
+        std::thread::park_timeout(Duration::from_millis(20));
     }
     std::fs::write(cwd.join("again"), "").unwrap();
-    let session = daemon.session(&terminal.unwrap()).unwrap();
-    let client = daemon.clients().pop().unwrap();
+    let session = daemon.session(&terminal).unwrap();
     let live = session.live.record.lock().clone().unwrap();
-    for req in [2, 3] {
+    let asked = [asking(&person), asking(&person)].map(|(reply, answered)| {
         let launch = crate::session::launch(&daemon, &live, None).unwrap();
-        let reply = Reply::new(Arc::clone(&client), req);
         let runs = (live.command.clone(), live.chat.clone());
         session.tx.send(Cmd::Respawn { launch, runs, reply }).unwrap();
-    }
-    let answered = [2, 3].map(|req| match person.answer(req) {
-        Outcome::Ok(ResponseBody::Opened { terminal, existed }) => (existed, terminal.incarnation),
-        other => panic!("{req}: {other:?}"),
+        answered
+    });
+    let answered = asked.map(|answered| {
+        let opened = answer(answered).unwrap();
+        (opened.existed, opened.terminal.incarnation)
     });
     daemon.stop();
     daemon.finish();

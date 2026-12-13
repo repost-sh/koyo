@@ -1,13 +1,11 @@
 //! How the daemon stops, asked to or on a signal: it takes no more requests, answering each it
-//! refuses with why, and answers the ones it's answering; then it lets no session start, waits
-//! for those starting, which wait on nothing (`session::spawning`), and ends every program; and
-//! stops each connection's reading, whose thread answers what it read, then closes it once what
-//! it owes the client is written. A request it read is answered, even one whose program asked
-//! it to stop, within the stop's deadline ([`LAST_ANSWERS`]); what a connection's client sent
-//! that it hadn't read is never read, and the client sees the connection end. No program it
-//! started outlives it. The waits on requests and on connections have their deadline, past
-//! which the daemon goes all the same; a session's thread waits on nothing but its program's
-//! end, which it hastens (`Session::end_program`).
+//! refuses with why, and answers the ones it's answering; then it lets no terminal's session
+//! start, waits for those starting, which wait on nothing (`session::spawning`), and ends every
+//! program; and lets every client's session go, whose streams end once they sent what they hold.
+//! A request it took is answered, even one whose program asked it to stop, within the stop's
+//! deadline ([`LAST_ANSWERS`]), past which the daemon goes all the same. No program it started
+//! outlives it; a session's thread waits on nothing but its program's end, which it hastens
+//! (`Session::end_program`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -20,9 +18,7 @@ use parking_lot::RwLockReadGuard;
 use super::Daemon;
 use crate::session::{Cmd, SessionHandle};
 
-/// How long the stopping daemon waits for its last answers: first for the requests being
-/// answered, then for its connections to answer what they read and write what they owe; and
-/// how long a connection that ended waits for what it owes to be written.
+/// How long the stopping daemon waits for the requests being answered.
 pub(crate) const LAST_ANSWERS: Duration = Duration::from_millis(500);
 
 /// The daemon's sessions, by their terminal's handle; how many are starting; and whether the
@@ -106,8 +102,7 @@ impl Daemon {
     }
 
     /// Winds the daemon down once its accept loop ended: no request is taken from now on, the
-    /// ones being answered are, every program is ended, and each connection is closed once
-    /// it answered what it read and what's queued for its client is written.
+    /// ones being answered are, every program is ended, and every client's session let go.
     pub fn finish(&self) {
         self.stopping.store(true, Ordering::Release);
         if self
@@ -121,20 +116,12 @@ impl Daemon {
         self.end_connections();
     }
 
-    /// Stops every connection's reading, whose thread answers what it read, then closes it
-    /// once what it owes its client is written, and waits for them to go: those left at the
-    /// deadline are closed. A connection that says hello from now on goes at once, as its
-    /// reading was stopped before it began.
+    /// Lets every session go: its `Watch` stream and the streams of the terminals it shows end
+    /// once they sent what they hold, and its client sees the daemon go.
     fn end_connections(&self) {
-        let deadline = Instant::now() + LAST_ANSWERS;
-        self.stops_reading.stop();
-        let mut clients = self.clients.lock();
-        let left = self.left.wait_while_until(&mut clients, |clients| !clients.is_empty(), deadline);
-        if left.timed_out() {
-            log::warn!("stopping with {} connections still answering", clients.len());
-        }
-        for client in clients.values() {
-            client.outbound.close();
+        for client in self.clients() {
+            client.end_lanes();
+            client.let_go();
         }
     }
 
@@ -174,7 +161,7 @@ mod tests {
         let dir = TermDir::at(Path::new(env!("KOYO_TARGET_DIR")).join("test-daemons").join(name));
         let registry = Registry::load(dir.registry());
         let (stopper, _stopping) = koyo_daemon::stopper().unwrap();
-        Daemon::new(dir, registry, stopper, host("/bin/sh")).unwrap()
+        Daemon::new(dir, registry, stopper, host("/bin/sh"))
     }
 
     #[test]

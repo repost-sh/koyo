@@ -27,7 +27,12 @@ pub fn run(config: Config) -> io::Result<()> {
         config.release,
         config.dir.root().display()
     );
-    let claimed = koyo_daemon::claim(&config.dir.daemon(), "koyo-workspaced")?;
+    let build = format!(
+        "daemon {}\nrelease {}\n",
+        koyo_workspace_control::DAEMON_VERSION,
+        config.release
+    );
+    let claimed = koyo_daemon::claim(&config.dir.daemon(), "koyo-workspaced", &build)?;
     let host = Host::read(&config.dir).map_err(io::Error::other)?;
     let store = Store::load(&config.dir)?;
     log::info!("{} projects", store.projects().count());

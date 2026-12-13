@@ -18,10 +18,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crossbeam_channel::Receiver;
+use koyo_term_control::client::Frame;
 use koyo_term_control::{
-    Account, AttachMode, ClientKind, Connection, DaemonCommand, EventKind, Handle, Hello, IfExists,
-    Message, Naming, OpenRequest, OwnDaemon, Place, Program, RequestBody, ResponseBody, Selector,
-    Size, TermDir,
+    Account, AttachMode, ClientKind, Connection, DaemonCommand, Event, EventKind, Handle, Hello,
+    IfExists, Naming, OpenRequest, OwnDaemon, Place, Program, Selector, Size, TermDir,
 };
 use koyo_term_engine::{Engine, TextFormat};
 
@@ -43,35 +43,27 @@ fn run(args: &[String]) -> Result<(), Failure> {
         return Err("usage: koyo-term <list|open|attach|close|shutdown> [ARGS]".into());
     };
     let dir = TermDir::from_env().ok_or("no data folder: set KOYO_DATA_DIR")?;
-    let (inbox, received) = koyo_term_control::client::inbox();
     let daemon = OwnDaemon::new(dir, DaemonCommand::binary(daemon_binary()?));
-    let (connection, _welcome) = Connection::over(daemon.connect()?, &hello(), inbox)?;
+    let (connection, events) = Connection::on(daemon.connect()?, &hello())?;
     match command.as_str() {
         "list" => list(&connection, rest),
-        "open" => open(&connection, &received, rest),
+        "open" => open(&connection, &events, rest),
         "attach" => {
             let handle = rest.first().ok_or("usage: koyo-term attach <handle>")?;
-            attach(&connection, &received, &Handle(handle.clone()))
+            attach(&connection, &events, &Handle(handle.clone()))
         }
         "close" => {
             let handle = rest.first().ok_or("usage: koyo-term close <handle>")?;
-            connection.request(RequestBody::Close {
-                handle: Handle(handle.clone()),
-                force: true,
-            })?;
-            Ok(())
+            Ok(connection.close_terminal(&Handle(handle.clone()))?)
         }
-        "shutdown" => {
-            connection.request(RequestBody::Shutdown)?;
-            Ok(())
-        }
+        "shutdown" => Ok(connection.shutdown()?),
         other => Err(format!("unknown command {other}").into()),
     }
 }
 
 fn hello() -> Hello {
     Hello {
-        capabilities: vec!["answers_queries".into()],
+        answers_queries: true,
         cwd: std::env::current_dir().ok(),
         ..Hello::new(ClientKind::Cli, "koyo-term", env!("CARGO_PKG_VERSION"))
     }
@@ -98,13 +90,7 @@ fn option<'a>(args: &'a [String], name: &str) -> Option<&'a String> {
 
 fn list(connection: &Connection, args: &[String]) -> Result<(), Failure> {
     let worktree = option(args, "--worktree").map(|text| Selector::parse(text));
-    let ResponseBody::Terminals { terminals } = connection.request(RequestBody::ListTerminals {
-        worktree,
-        status: None,
-    })?
-    else {
-        return Err("unexpected answer".into());
-    };
+    let terminals = connection.list_terminals(worktree.as_ref(), &[])?;
     let mut out = std::io::stdout().lock();
     for summary in terminals {
         let record = summary.record;
@@ -130,7 +116,7 @@ fn list(connection: &Connection, args: &[String]) -> Result<(), Failure> {
 
 fn open(
     connection: &Arc<Connection>,
-    received: &Receiver<Message>,
+    events: &Receiver<Event>,
     args: &[String],
 ) -> Result<(), Failure> {
     let name = args
@@ -156,11 +142,7 @@ fn open(
         if_exists: IfExists::Attach,
         respawn: options.iter().any(|arg| arg == "--respawn"),
     };
-    let ResponseBody::Opened { terminal, existed } =
-        connection.request(RequestBody::Open(request))?
-    else {
-        return Err("unexpected answer".into());
-    };
+    let (terminal, existed) = connection.open(&request)?;
     let _ = writeln!(
         std::io::stderr(),
         "{} {} ({})",
@@ -171,28 +153,21 @@ fn open(
     if options.iter().any(|arg| arg == "--no-attach") {
         return Ok(());
     }
-    attach(connection, received, &terminal.handle)
+    attach(connection, events, &terminal.handle)
 }
 
-/// Mirrors the terminal here, raw, until Ctrl-] or the program exits.
+/// Mirrors the terminal here, raw, until Ctrl-] or the program exits; the terminal lives on.
 fn attach(
     connection: &Arc<Connection>,
-    received: &Receiver<Message>,
+    events: &Receiver<Event>,
     handle: &Handle,
 ) -> Result<(), Failure> {
     let size = window_size();
-    let ResponseBody::Attached { index, .. } = connection.request(RequestBody::Attach {
-        handle: handle.clone(),
-        size,
-        mode: AttachMode::Control,
-        since_offset: None,
-    })?
-    else {
-        return Err("unexpected answer".into());
-    };
+    let attachment = connection.attach(handle, size, AttachMode::Control, None)?;
+    let typed = attachment.typist.clone();
     let _raw = RawMode::enable()?;
     let (detach_tx, detach_rx) = crossbeam_channel::bounded::<()>(1);
-    let stdin_connection = Arc::clone(connection);
+    let typist = attachment.typist.clone();
     std::thread::spawn(move || {
         use std::io::Read as _;
         let mut stdin = std::io::stdin().lock();
@@ -205,7 +180,7 @@ fn attach(
             if buf[..n].contains(&0x1d) {
                 break;
             }
-            if stdin_connection.input(index, &buf[..n]).is_err() {
+            if typist.input(&buf[..n]).is_err() {
                 break;
             }
         }
@@ -216,12 +191,12 @@ fn attach(
     let mut last_size = size;
     loop {
         crossbeam_channel::select! {
-            recv(received) -> message => match message {
-                Ok(Message::Output(output)) if output.index == index => {
+            recv(attachment.frames) -> frame => match frame {
+                Ok(Frame::Output(output)) => {
                     stdout.write_all(&output.bytes)?;
                     stdout.flush()?;
                 }
-                Ok(Message::Snapshot(chunk)) if chunk.index == index => {
+                Ok(Frame::Snapshot(chunk)) => {
                     snapshot.extend_from_slice(&chunk.bytes);
                     if chunk.chunk + 1 == chunk.of {
                         let text = Engine::restore(&snapshot).and_then(|engine| engine.screen_text(TextFormat::Vt));
@@ -235,7 +210,12 @@ fn attach(
                         }
                     }
                 }
-                Ok(Message::Event(event)) if event.handle == *handle => match event.kind {
+                Ok(Frame::Refused(error)) => write!(stdout, "\r\n[refused: {}]\r\n", error.message)?,
+                Ok(Frame::Lagging) => {}
+                Err(_) => break,
+            },
+            recv(events) -> event => match event {
+                Ok(event) if event.handle == *handle => match event.kind {
                     EventKind::Exited { exit } => {
                         write!(stdout, "\r\n[exited {:?}]\r\n", exit.code)?;
                         break;
@@ -244,7 +224,6 @@ fn attach(
                         write!(stdout, "\r\n[closed]\r\n")?;
                         break;
                     }
-                    EventKind::Refused { error } => write!(stdout, "\r\n[refused: {}]\r\n", error.message)?,
                     _ => {}
                 },
                 Ok(_) => {}
@@ -255,14 +234,11 @@ fn attach(
                 let now = window_size();
                 if now != last_size && let Some(size) = now {
                     last_size = now;
-                    let _ = connection.request(RequestBody::Resize { handle: handle.clone(), size });
+                    let _ = typed.resize(size);
                 }
             }
         }
     }
-    let _ = connection.request(RequestBody::Detach {
-        handle: handle.clone(),
-    });
     Ok(())
 }
 

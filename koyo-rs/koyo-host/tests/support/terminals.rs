@@ -7,8 +7,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use koyo_term_control::{
-    ClientKind, Connection, Hello, Naming, OpenRequest, Place, Program, RequestBody, ResponseBody,
-    Selector, Status, TermDir,
+    ClientKind, Connection, Hello, Naming, OpenRequest, Place, Program, Selector, Status, TermDir,
 };
 
 /// Starts the terminal daemon in `terminals` as `command` runs it.
@@ -17,12 +16,11 @@ pub fn start(terminals: &TermDir, command: Command) {
     koyo_daemon::start(&terminals.daemon(), command).unwrap();
 }
 
-/// A connection to the terminal daemon in `terminals`, which runs.
+/// A session with the terminal daemon in `terminals`, which runs.
 pub fn connection(terminals: &TermDir) -> Arc<Connection> {
-    let stream = koyo_daemon::connect(&terminals.socket()).unwrap();
     let hello = Hello::new(ClientKind::Cli, "test", env!("CARGO_PKG_VERSION"));
-    let (tx, _inbox) = koyo_term_control::client::inbox();
-    Connection::over(stream, &hello, tx).unwrap().0
+    let stream = koyo_daemon::connect(&terminals.socket()).unwrap();
+    Connection::on(stream, &hello).unwrap().0
 }
 
 /// Opens a terminal called `name` in `cwd`, in the terminal daemon in `terminals`, whose process
@@ -40,21 +38,15 @@ pub fn open(terminals: &TermDir, name: &str, cwd: &Path) {
             args: vec!["60".into()],
         },
     );
-    let opened = connection(terminals).request(RequestBody::Open(request));
+    let opened = connection(terminals).open(&request);
     assert!(opened.is_ok(), "{opened:?}");
 }
 
 /// The names of the terminals whose process runs in the terminal daemon in `terminals`.
 pub fn running(terminals: &TermDir) -> Vec<String> {
-    let listed = connection(terminals).request(RequestBody::ListTerminals {
-        worktree: None,
-        status: None,
-    });
-    match listed.unwrap() {
-        ResponseBody::Terminals { terminals } => (terminals.into_iter())
-            .filter(|terminal| terminal.record.status != Status::Exited)
-            .map(|terminal| terminal.record.name)
-            .collect(),
-        other => panic!("{other:?}"),
-    }
+    let listed = connection(terminals).list_terminals(None, &[]).unwrap();
+    (listed.into_iter())
+        .filter(|terminal| terminal.record.status != Status::Exited)
+        .map(|terminal| terminal.record.name)
+        .collect()
 }

@@ -1,18 +1,19 @@
-//! A size pinned on a terminal end to end (`docs/responsive.md` 3.1, 4.2, 6): it sizes the
+//! A size pinned on a terminal end to end: it sizes the
 //! program and the engine over every client's size, goes when unpinned or with the
 //! connection that set it, is an agent's resize under its lease, stays within the limits,
 //! isn't set on a program that ended, and comes from `terminal_open`'s size and
 //! `terminal_resize`, which answers with the screen the program redrew.
 
 use koyo_term_control::catalog::Scope;
+use koyo_term_control::client::Attachment;
 use koyo_term_control::exec::Executor;
 use koyo_term_control::{
     ActivityEntry, ActorKind, ClientError, ClientKind, ErrorCode, EventKind, Handle, LogFrom,
-    LogKind, Pinned, ProtocolError, RequestBody, ResponseBody, Size, Status,
+    LogKind, Pinned, ProtocolError, Size, Status,
 };
 use serde_json::{Value, json};
 
-use super::{Client, StopOnDrop, connect, connect_from, test_dir, wait_until};
+use super::{Client, Shows as _, StopOnDrop, connect, connect_from, test_dir, wait_until};
 
 /// Prints `ready`, then the pty's size, `size:<rows> <cols>`, for each line it reads.
 const SIZER: [&str; 3] = [
@@ -37,27 +38,23 @@ impl Client {
         handle: &Handle,
         cells: Option<(u16, u16)>,
     ) -> Result<(Size, Option<Pinned>), ProtocolError> {
-        let request = RequestBody::Pin {
-            handle: handle.clone(),
-            cells,
-        };
-        match self.connection.request(request) {
-            Ok(ResponseBody::Pinned { size, pinned }) => Ok((size, pinned)),
+        match self.connection.pin(handle, cells) {
+            Ok(pinned) => Ok(pinned),
             Err(ClientError::Protocol(error)) => Err(error),
-            other => panic!("{other:?}"),
+            Err(other) => panic!("{other:?}"),
         }
     }
+}
 
-    /// Types a line into `SIZER` and the size it prints, `<rows> <cols>`.
-    fn stty(&self, index: u32) -> String {
-        self.connection.input(index, b"\r").unwrap();
-        let (mut text, _) = self.output_until(index, "size:");
-        let start = text.find("size:").unwrap() + "size:".len();
-        while !text[start..].contains('\n') {
-            text.push_str(&self.output_until(index, "\n").0);
-        }
-        text[start..].lines().next().unwrap().trim_end().to_owned()
+/// Types a line into `SIZER`, shown in `shown`, and the size it prints, `<rows> <cols>`.
+fn stty(shown: &Attachment) -> String {
+    shown.typist.input(b"\r").unwrap();
+    let (mut text, _) = shown.output_until("size:");
+    let start = text.find("size:").unwrap() + "size:".len();
+    while !text[start..].contains('\n') {
+        text.push_str(&shown.output_until("\n").0);
     }
+    text[start..].lines().next().unwrap().trim_end().to_owned()
 }
 
 fn cells(size: Size) -> (u16, u16) {
@@ -72,8 +69,8 @@ fn a_pin_sizes_the_terminal_over_its_clients_and_unpinning_gives_it_back() {
     let person = connect(&dir, ClientKind::App);
     let (terminal, _) = person.open("sizer", &cwd, &SIZER, false);
     let handle = terminal.handle;
-    let index = person.attach_ready(&handle);
-    assert_eq!(person.stty(index), "12 60");
+    let shown = person.attach_ready(&handle);
+    assert_eq!(stty(&shown), "12 60");
 
     let (size, pinned) = person.pin(&handle, Some((100, 30))).unwrap();
     assert_eq!(cells(size), (100, 30));
@@ -90,26 +87,19 @@ fn a_pin_sizes_the_terminal_over_its_clients_and_unpinning_gives_it_back() {
             pinned: Some(pinned.clone()),
         }
     );
-    assert_eq!(person.stty(index), "30 100");
-    let ResponseBody::Screen(screen) = (person.connection)
-        .request(RequestBody::ReadScreen {
-            handle: handle.clone(),
-        })
-        .unwrap()
-    else {
-        panic!("not a screen");
-    };
+    assert_eq!(stty(&shown), "30 100");
+    let screen = person.screen(&handle);
     assert_eq!((screen.cols, screen.rows), (100, 30));
 
     let other = connect(&dir, ClientKind::Cli);
-    other.attach(&handle, None);
+    let _watching = other.attach(&handle, None);
     let record = person.record(&handle);
     assert_eq!(cells(record.size), (100, 30));
     assert_eq!(record.pinned, Some(pinned));
 
     let (size, pinned) = person.pin(&handle, None).unwrap();
     assert_eq!((cells(size), pinned), ((60, 12), None));
-    assert_eq!(person.stty(index), "12 60");
+    assert_eq!(stty(&shown), "12 60");
     assert_eq!(person.record(&handle).pinned, None);
 }
 
@@ -121,16 +111,11 @@ fn a_pin_goes_with_the_connection_that_set_it_and_a_later_one_replaces_it() {
     let person = connect(&dir, ClientKind::App);
     let (terminal, _) = person.open("sizer", &cwd, &SIZER, false);
     let handle = terminal.handle;
-    person.attach_ready(&handle);
+    let _shown = person.attach_ready(&handle);
     person.pin(&handle, Some((80, 24))).unwrap();
 
     let agent = connect(&dir, ClientKind::Relay);
-    let claim = RequestBody::Claim {
-        handle: handle.clone(),
-        takeover: false,
-        reason: None,
-    };
-    agent.connection.request(claim).unwrap();
+    agent.connection.claim(&handle, false, None).unwrap();
     let (size, pinned) = agent.pin(&handle, Some((120, 40))).unwrap();
     assert_eq!(cells(size), (120, 40));
     assert_eq!(pinned.unwrap().by.kind, ActorKind::Agent);
@@ -152,17 +137,12 @@ fn an_agents_pin_needs_its_lease_and_is_logged_and_a_persons_takes_nothing_from_
     let agent = connect(&dir, ClientKind::Relay);
     let (terminal, _) = person.open("sizer", &cwd, &SIZER, false);
     let handle = terminal.handle;
-    person.attach_ready(&handle);
+    let _shown = person.attach_ready(&handle);
 
     let refused = agent.pin(&handle, Some((120, 40))).unwrap_err();
     assert_eq!(refused.code, ErrorCode::ControlRequired);
     assert_eq!(person.record(&handle).pinned, None);
-    let claim = RequestBody::Claim {
-        handle: handle.clone(),
-        takeover: false,
-        reason: None,
-    };
-    agent.connection.request(claim).unwrap();
+    agent.connection.claim(&handle, false, None).unwrap();
     agent.pin(&handle, Some((120, 40))).unwrap();
 
     let (_, pinned) = person.pin(&handle, Some((80, 24))).unwrap();
@@ -198,7 +178,7 @@ fn pins_outside_the_limits_or_on_a_program_that_ended_are_refused() {
     let person = connect(&dir, ClientKind::App);
     let (terminal, _) = person.open("sizer", &cwd, &SIZER, false);
     let handle = terminal.handle;
-    person.attach_ready(&handle);
+    let _shown = person.attach_ready(&handle);
     for (cols, rows) in [(1, 24), (80, 1), (1001, 24), (80, 1001), (0, 0)] {
         let error = person.pin(&handle, Some((cols, rows))).unwrap_err();
         assert_eq!(error.code, ErrorCode::InvalidArgument, "{cols}x{rows}");
@@ -245,7 +225,7 @@ fn an_agent_sizes_a_terminal_by_opening_it_and_resizing_it_and_reads_the_redraw(
     assert_eq!(waited["met"], true, "{waited}");
 
     let person = connect(&dir, ClientKind::App);
-    person.attach(&handle, None);
+    let _watching = person.attach(&handle, None);
     let record = person.record(&handle);
     assert_eq!(cells(record.size), (50, 8));
     let listed = call("terminal_list", json!({}));

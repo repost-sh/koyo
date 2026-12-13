@@ -1,4 +1,4 @@
-//! The operations that read and wait (`docs/terminals.md` 8.5): the screen or the stream,
+//! The operations that read and wait: the screen or the stream,
 //! input sent with its wait and read in one call, and waits on a terminal's state or screen.
 
 use std::time::{Duration, Instant};
@@ -6,10 +6,10 @@ use std::time::{Duration, Instant};
 use regex::Regex;
 use serde_json::{Value, json};
 
-use super::{Done, Executor, invalid, shape, unexpected};
+use super::{Done, Executor, invalid, shape};
 use crate::catalog::args::{ReadArgs, ReadMode, ReadSpec, SendArgs, WaitArgs, WaitFor, WaitSpec};
 use crate::{
-    Controller, ErrorCode, Handle, LogKind, ProtocolError, RequestBody, ResponseBody, ScreenRead,
+    ClientError, Controller, ErrorCode, Handle, LogKind, ProtocolError, ScreenRead, StreamRead,
     SendRequest, Status,
 };
 
@@ -67,13 +67,7 @@ impl Executor {
     }
 
     fn screen(&self, handle: &Handle) -> Result<ScreenRead, ProtocolError> {
-        let read = RequestBody::ReadScreen {
-            handle: handle.clone(),
-        };
-        match self.request(read)? {
-            ResponseBody::Screen(screen) => Ok(*screen),
-            other => Err(unexpected(&other)),
-        }
+        Self::answer(self.connection.read_screen(handle))
     }
 
     pub(super) fn read_spec(
@@ -127,20 +121,12 @@ impl Executor {
                 Ok((structured, summary))
             }
             ReadMode::Stream => {
-                let read = RequestBody::ReadStream {
-                    handle: handle.clone(),
-                    since: spec.cursor,
-                    max_bytes: spec.limit,
-                };
-                let ResponseBody::Stream {
+                let StreamRead {
                     text,
                     next,
                     oldest,
                     truncated,
-                } = self.request(read)?
-                else {
-                    return Err(ProtocolError::new(ErrorCode::Internal, "not a stream"));
-                };
+                } = Self::answer(self.connection.read_stream(handle, spec.cursor, spec.limit))?;
                 let summary = format!("{} bytes of output, up to cursor {next}", text.len());
                 let structured = json!({
                     "source": "stream",
@@ -167,10 +153,7 @@ impl Executor {
         };
         let commands_before = self.log_len(&handle, LogKind::Commands)?;
         let free = terminal.record.control.holder.is_none();
-        let sent = self.request_claiming(&handle, free, || RequestBody::Send(request.clone()))?;
-        let ResponseBody::Sent { bytes } = sent else {
-            return Err(unexpected(&sent));
-        };
+        let bytes = self.claiming(&handle, free, || self.connection.send(&request))?;
         self.remember(&handle);
         let then = args.then.unwrap_or_default();
         let waited = (then.wait.as_ref())
@@ -205,23 +188,18 @@ impl Executor {
         })
     }
 
-    /// Asks the daemon `body` for `handle`; a terminal no one holds (`free`) that needs
-    /// control for it is claimed first, as an agent takes one to write to it, and asked again.
-    pub(super) fn request_claiming(
+    /// Makes `call` of `handle`; a terminal no one holds (`free`) that needs control for it is
+    /// claimed first, as an agent takes one to write to it, and the call made again.
+    pub(super) fn claiming<T>(
         &self,
         handle: &Handle,
         free: bool,
-        body: impl Fn() -> RequestBody,
-    ) -> Result<ResponseBody, ProtocolError> {
-        match self.request(body()) {
+        call: impl Fn() -> Result<T, ClientError>,
+    ) -> Result<T, ProtocolError> {
+        match Self::answer(call()) {
             Err(error) if error.code == ErrorCode::ControlRequired && free => {
-                let claim = RequestBody::Claim {
-                    handle: handle.clone(),
-                    takeover: false,
-                    reason: None,
-                };
-                self.request(claim)?;
-                self.request(body())
+                Self::answer(self.connection.claim(handle, false, None))?;
+                Self::answer(call())
             }
             answer => answer,
         }

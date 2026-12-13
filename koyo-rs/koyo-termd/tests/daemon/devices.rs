@@ -1,15 +1,15 @@
-//! Several devices on one terminal (`docs/remote.md` 6.3, D13): its size and theme are the
-//! client's last typed on, else the one attached first's. A second device attaching doesn't
-//! resize it; typing on it takes the size and the theme; its leaving gives them back. Looking
-//! at it or scrolling it isn't typing, and a client that writes without attaching never leads.
-//! Closing it closes it for every client.
+//! Several devices on one terminal: its size and theme are the client's last typed on, else
+//! the one attached first's. A second device attaching doesn't
+//! resize it; typing on it takes the size and the theme; its leaving, the stream it showed the
+//! terminal on let go, gives them back. Looking at it or scrolling it isn't typing, and a client
+//! that writes without attaching never leads. Closing it closes it for every client.
 
+use koyo_term_control::client::Attachment;
 use koyo_term_control::{
-    AttachMode, ClientKind, Connection, EventKind, Handle, Hello, RequestBody, ResponseBody,
-    SendRequest, Size, TermDir, Theme,
+    AttachMode, ClientKind, EventKind, Handle, Hello, SendRequest, Size, TermDir, Theme,
 };
 
-use super::{Client, StopOnDrop, connect, own, test_dir};
+use super::{Client, Shows as _, StopOnDrop, connect, own, test_dir, wait_until};
 
 const LIGHT: Theme = Theme {
     foreground: [20, 20, 22],
@@ -30,35 +30,28 @@ const ASKS: &str = r#"stty -echo -icanon min 1 time 0; echo ready; while key=$(d
 /// A device whose view leaves the terminal's queries to the daemon, which answers them in the
 /// theme of whoever leads.
 fn device(dir: &TermDir, kind: ClientKind) -> Client {
-    let (tx, inbox) = koyo_term_control::client::inbox();
-    let stream = own(dir).connect().unwrap();
-    let hello = Hello::new(kind, "test", "0");
-    let (connection, welcome) = Connection::over(stream, &hello, tx).unwrap();
+    let hello = Hello {
+        snapshot_format: Some(koyo_term_engine::snapshot_format()),
+        ..Hello::new(kind, "test", "0")
+    };
+    let (connection, events) = own(dir).connection(&hello).unwrap();
+    let welcome = connection.welcome().clone();
     Client {
         connection,
-        inbox,
+        events,
         welcome,
     }
 }
 
 fn said(client: &Client, theme: Theme) {
-    client
-        .connection
-        .request(RequestBody::Theme(theme))
-        .unwrap();
+    client.connection.set_theme(theme).unwrap();
 }
 
-fn attach(client: &Client, handle: &Handle, cols: u16, rows: u16) -> u32 {
-    let request = RequestBody::Attach {
-        handle: handle.clone(),
-        size: Some(Size::cells(cols, rows)),
-        mode: AttachMode::Control,
-        since_offset: None,
-    };
-    match client.connection.request(request).unwrap() {
-        ResponseBody::Attached { index, .. } => index,
-        other => panic!("{other:?}"),
-    }
+fn attach(client: &Client, handle: &Handle, cols: u16, rows: u16) -> Attachment {
+    let size = Some(Size::cells(cols, rows));
+    (client.connection)
+        .attach(handle, size, AttachMode::Control, None)
+        .unwrap()
 }
 
 fn size(client: &Client, handle: &Handle) -> (u16, u16) {
@@ -77,7 +70,7 @@ fn ask(writer: &Client, handle: &Handle) {
         enter: false,
         interrupt: false,
     };
-    writer.connection.request(RequestBody::Send(send)).unwrap();
+    writer.connection.send(&send).unwrap();
 }
 
 #[test]
@@ -94,7 +87,7 @@ fn the_size_and_theme_follow_the_client_last_typed_on() {
     let (terminal, _) = mac.open("devices", &cwd, &["/bin/sh", "-c", ASKS], false);
     let handle = terminal.handle;
     let at_mac = attach(&mac, &handle, 100, 30);
-    mac.ready(at_mac);
+    at_mac.ready();
     assert_eq!(size(&mac, &handle), (100, 30), "the first attached leads");
     let at_phone = attach(&phone, &handle, 40, 20);
     assert_eq!(
@@ -103,23 +96,18 @@ fn the_size_and_theme_follow_the_client_last_typed_on() {
         "a second attach doesn't resize"
     );
 
-    let claim = RequestBody::Claim {
-        handle: handle.clone(),
-        takeover: false,
-        reason: None,
-    };
-    relay.connection.request(claim).unwrap();
+    relay.connection.claim(&handle, false, None).unwrap();
     ask(&relay, &handle);
-    mac.output_until(at_mac, "scheme=[?997;2n size=30 100");
+    at_mac.output_until("scheme=[?997;2n size=30 100");
     assert_eq!(
         size(&mac, &handle),
         (100, 30),
         "a relay's send doesn't lead"
     );
 
-    phone
-        .connection
-        .input(at_phone, b"\x1b[I\x1b[<64;5;5M\x1b[O")
+    at_phone
+        .typist
+        .input(b"\x1b[I\x1b[<64;5;5M\x1b[O")
         .unwrap();
     phone.screen(&handle);
     assert_eq!(
@@ -128,35 +116,23 @@ fn the_size_and_theme_follow_the_client_last_typed_on() {
         "focus and the wheel aren't typing"
     );
 
-    let release = RequestBody::Release {
-        handle: handle.clone(),
-    };
-    relay.connection.request(release).unwrap();
-    phone.connection.input(at_phone, b"q").unwrap();
-    mac.output_until(at_mac, "scheme=[?997;1n size=20 40");
+    relay.connection.release(&handle).unwrap();
+    at_phone.typist.input(b"q").unwrap();
+    at_mac.output_until("scheme=[?997;1n size=20 40");
     assert_eq!(
         size(&mac, &handle),
         (40, 20),
         "typing takes the size and the theme"
     );
 
-    let detach = RequestBody::Detach {
-        handle: handle.clone(),
-    };
-    phone.connection.request(detach).unwrap();
-    assert_eq!(
-        size(&mac, &handle),
-        (100, 30),
-        "leaving gives the size back"
-    );
+    drop(at_phone);
+    wait_until("leaving to give the size back", || {
+        size(&mac, &handle) == (100, 30)
+    });
     ask(&cli, &handle);
-    mac.output_until(at_mac, "scheme=[?997;2n size=30 100");
+    at_mac.output_until("scheme=[?997;2n size=30 100");
 
-    let close = RequestBody::Close {
-        handle: handle.clone(),
-        force: true,
-    };
-    mac.connection.request(close).unwrap();
+    mac.connection.close_terminal(&handle).unwrap();
     for client in [&mac, &phone] {
         client.event_until(&handle, |event| matches!(event, EventKind::Closed));
     }

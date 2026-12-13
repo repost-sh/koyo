@@ -1,19 +1,19 @@
-//! A size pinned on the terminal for every viewer (`docs/responsive.md` 3.1): set by the app
-//! for the person or by a relay for an agent, it wins over the clients' sizes until it's
-//! unpinned, replaced, or the connection that set it goes. An agent's pin is a resize under
+//! A size pinned on the terminal for every viewer: set by the app for the person or by a relay
+//! for an agent, it wins over the views' sizes until it's unpinned, replaced, or the session
+//! that set it goes. An agent's pin is a resize under
 //! its lease and is logged as one; a person's takes nothing from an agent.
 
 use koyo_term_control::{
-    Actor, ActorKind, ErrorCode, Pinned, ProtocolError, ResponseBody, Size, pin_cells_error,
+    Actor, ActorKind, ErrorCode, Pinned, ProtocolError, Size, pin_cells_error,
 };
 
 use super::Session;
-use super::cmd::{Reply, exited};
+use super::cmd::exited;
+use crate::request::Reply;
 
 /// Whether `cols` × `rows` may be a terminal's size, opened, attached at, resized or pinned
 /// to, for any client: no screen is wider or taller than `PIN_CELLS` has, and none narrower or
-/// shorter is drawn. Answered in the request's handler, never at decoding, where a frame the
-/// daemon can't read is never answered.
+/// shorter is drawn. Answered where the request is carried out, so the caller hears why.
 pub fn within(cols: u16, rows: u16) -> Result<(), ProtocolError> {
     pin_cells_error(cols, rows).map_or(Ok(()), |message| {
         Err(ProtocolError::new(ErrorCode::InvalidArgument, message))
@@ -26,7 +26,11 @@ pub fn sized(size: Size) -> Result<(), ProtocolError> {
 }
 
 impl Session {
-    pub(super) fn pin(&mut self, reply: &Reply, cells: Option<(u16, u16)>) {
+    pub(super) fn pin(
+        &mut self,
+        reply: Reply<(Size, Option<Pinned>)>,
+        cells: Option<(u16, u16)>,
+    ) {
         if let Some((cols, rows)) = cells {
             if let Err(error) = within(cols, rows) {
                 return reply.err(error);
@@ -54,14 +58,11 @@ impl Session {
         self.record.pinned = pinned;
         self.pinned_by = cells.map(|_| reply.client.id);
         self.settle_size(news);
-        reply.ok(ResponseBody::Pinned {
-            size: self.record.size,
-            pinned: self.record.pinned.clone(),
-        });
+        reply.ok((self.record.size, self.record.pinned.clone()));
     }
 
-    /// The connection `client_id` closed: the pin it set goes, and the clients size the
-    /// terminal again.
+    /// The session `client_id` ended: the pin it set goes, and the views size the terminal
+    /// again.
     pub(super) fn pin_gone(&mut self, client_id: u32) {
         if self.pinned_by != Some(client_id) {
             return;

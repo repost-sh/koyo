@@ -1,22 +1,23 @@
-//! A connection to a daemon (`docs/terminals.md` 7.2, step 1): the app's own, which it starts
-//! when none runs (`koyo_term::OwnTerminals`), or a host's, which it only connects to, through its
-//! gateway or, from a phone, over TCP (`docs/remote.md` 6.8). A dispatcher thread hands each attached terminal's stream to that
-//! terminal's VT thread and every event to whoever subscribed. Whatever asks once the
-//! connection is gone connects again, and each new connection is told as
-//! `Notice::Reachable`: the views attached through the one before attach again from where
-//! they were.
+//! A client of a daemon: the app's own, which it starts when none runs (`koyo_term::OwnTerminals`),
+//! or a host's, which it only connects to, through its gateway or, from a phone, over TCP. One
+//! session at a time: a thread hands its events to whoever subscribed and to the views of the
+//! terminal each is of (`routes`). Every view is attached on a stream of its own, which it
+//! owns ([`Feed`]). Whatever asks once the session is gone opens another, each over a pipe of
+//! its own, and each new one is told as `Notice::Reachable`: the views attached through the one
+//! before attach again from where they were.
 
 use std::io;
-use std::os::unix::net::UnixStream;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use crossbeam_channel::{Receiver, Sender};
+use crossbeam_channel::Receiver;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-use koyo_frame::{Behind, Stream as Transport};
-use koyo_term_wire::{
-    AttachMode, ClientError, ClientKind, Connection, ErrorCode, Event, EventKind, Handle, Hello,
-    LogFrom, LogKind, LogRead, Message, Output, ProtocolError, RequestBody, ResponseBody, Size,
-    SnapshotChunk, TerminalRecord, Theme, Welcome,
+use koyo_frame::Behind;
+use koyo_rpc::channel::Pipe;
+use koyo_term_api::client::{Frame, Reading, Typist};
+use koyo_term_api::{
+    AttachMode, ClientError, ClientKind, Connection, Event, EventKind, Handle, Hello, LogFrom,
+    LogKind, LogRead, Size, TerminalRecord, Theme, Welcome,
 };
 use parking_lot::Mutex;
 
@@ -24,15 +25,14 @@ use routes::Routes;
 
 mod routes;
 
-/// What reaches a terminal's VT thread from the daemon.
+/// What reaches a view's VT thread from the daemon.
 #[derive(Clone, Debug)]
 pub enum Stream {
-    Output(Output),
-    Snapshot(SnapshotChunk),
-    /// The daemon dropped output this view was too slow for; a snapshot follows.
-    Lagging,
+    /// What the view's own stream brings.
+    Frame(Frame),
+    /// What the session heard of the terminal.
     Event(Box<EventKind>),
-    /// The connection to the daemon ended: the terminal must be attached again.
+    /// The view's stream, or the session, ended: the terminal must be attached again.
     Disconnected,
 }
 
@@ -40,9 +40,9 @@ pub enum Stream {
 #[derive(Clone, Debug)]
 pub enum Notice {
     Event(Box<Event>),
-    /// The connection ended; whatever was attached must be attached again.
+    /// The session ended; whatever was attached must be attached again.
     Disconnected,
-    /// A connection was made: what waits for the daemon may ask it again.
+    /// A session was opened: what waits for the daemon may ask it again.
     Reachable,
 }
 
@@ -52,9 +52,9 @@ pub enum Presence {
     /// Nothing asked it yet.
     Unasked,
     Online,
-    /// It couldn't be reached, or its connection was lost.
+    /// It couldn't be reached, or its session was lost.
     Offline,
-    /// It speaks another protocol, and one side is behind.
+    /// It lacks a call this side makes: it is behind.
     Behind(Behind),
     /// The app's own daemon is another build's, which `koyo_term::OwnTerminals` replaces.
     OtherBuild,
@@ -63,46 +63,55 @@ pub enum Presence {
 /// A terminal attached for one view.
 pub struct Attachment {
     pub record: TerminalRecord,
-    pub index: u32,
+    /// Which of the session's views this is, which `TermClient::detach` lets go.
+    pub view: u64,
     /// Where in the terminal's output the stream begins.
     pub offset: u64,
-    pub stream: Receiver<Stream>,
-    pub connection: Arc<Connection>,
+    pub stream: Feed,
+    /// What the view types into the terminal, and sizes it, through.
+    pub typist: Typist,
 }
 
-/// Gives a stream to a host's daemon through a local socket, however it's reached: what the
-/// app hands a client that only connects (`TermClient::over`), so whoever hands one over names
-/// no socket.
-pub type Connector = Box<dyn Fn() -> io::Result<UnixStream> + Send + Sync>;
+/// A view's own stream of its terminal, which lasts as long as this is kept: what the stream
+/// brings, and what the session hears of the terminal, for the view's VT thread to read.
+pub struct Feed {
+    pub(crate) frames: Receiver<Frame>,
+    /// `Stream::Event`s, then `Stream::Disconnected` when the session ends.
+    pub(crate) events: Receiver<Stream>,
+    /// Lets the stream go as it's dropped.
+    pub(crate) _reading: Reading,
+}
 
-/// Connects to the daemon and says the hello given, the connection's messages going to the
-/// inbox given: the app's own as it makes them (`koyo_term_control::OwnDaemon::connection`),
-/// started when none runs and taken only when it's this build's, or a host's, whose build is
-/// the host's own, over a stream of whatever kind ([`TermClient::over`]).
+/// Gives a pipe to a host's daemon through a local socket, however it's reached: what the app
+/// hands a client that only connects (`TermClient::over`), so whoever hands one over names no
+/// socket.
+pub type Connector = Box<dyn Fn() -> io::Result<std::os::unix::net::UnixStream> + Send + Sync>;
+
+/// Opens a session with a daemon as `hello` says, over a pipe of its own: the app's own as it
+/// opens them (`koyo_term_control::OwnDaemon::connection`), started when none runs and taken
+/// only when it's this build's, or a host's, whose build is the host's own, through a pipe of
+/// whatever kind ([`TermClient::over`]). The session, and the events it hears.
 pub type Connect = Box<
-    dyn Fn(&Hello, Sender<Message>) -> Result<(Arc<Connection>, Welcome), ClientError>
-        + Send
-        + Sync,
+    dyn Fn(&Hello) -> Result<(Arc<Connection>, Receiver<Event>), ClientError> + Send + Sync,
 >;
 
 pub struct TermClient {
     connect: Connect,
-    /// What every connection says first.
+    /// What every session says first.
     hello: Hello,
     live: Mutex<Option<Live>>,
     presence: Mutex<Presence>,
     subscribers: Arc<Mutex<Vec<UnboundedSender<Notice>>>>,
     /// The app's theme, which every daemon this client connects to is told.
     theme: Mutex<Option<Theme>>,
+    /// The number the next view is known by, in this session or any after it: a view of a
+    /// session gone that lets go can't name a view of the one now.
+    next_view: AtomicU64,
 }
 
 struct Live {
     connection: Arc<Connection>,
-    welcome: Welcome,
     routes: Arc<Mutex<Routes>>,
-    /// Held across an attach or a detach and the daemon's answer, so a detach of a terminal
-    /// another view is attaching can't reach the daemon after it.
-    serial: Arc<Mutex<()>>,
 }
 
 impl TermClient {
@@ -112,10 +121,10 @@ impl TermClient {
         TermClient::reaching(connection, ClientKind::App, release)
     }
 
-    /// A client of a host's daemon, which it reaches through `connect` and never starts or
-    /// stops, as Koyo's `release`. Nothing connects until the first request.
-    pub fn over<S: Transport>(
-        connect: impl Fn() -> io::Result<S> + Send + Sync + 'static,
+    /// A client of a host's daemon, which it reaches through the pipe `connect` opens and never
+    /// starts or stops, as Koyo's `release`. Nothing connects until the first request.
+    pub fn over<P: Into<Pipe>>(
+        connect: impl Fn() -> io::Result<P> + Send + Sync + 'static,
         release: &str,
     ) -> Arc<TermClient> {
         TermClient::over_as(ClientKind::App, connect, release)
@@ -123,34 +132,38 @@ impl TermClient {
 
     /// A client of a host's daemon, as [`over`](TermClient::over) makes one, whose hello says
     /// it is a client of `kind`: a phone's says `ClientKind::Mobile`.
-    pub fn over_as<S: Transport>(
+    pub fn over_as<P: Into<Pipe>>(
         kind: ClientKind,
-        connect: impl Fn() -> io::Result<S> + Send + Sync + 'static,
+        connect: impl Fn() -> io::Result<P> + Send + Sync + 'static,
         release: &str,
     ) -> Arc<TermClient> {
-        let connection: Connect = Box::new(move |hello, inbox| {
-            Connection::over(connect().map_err(ClientError::Offline)?, hello, inbox)
+        let connection: Connect = Box::new(move |hello| {
+            let pipe = connect().map_err(ClientError::Offline)?;
+            Connection::on(pipe, hello)
         });
         TermClient::reaching(connection, kind, release)
     }
 
     fn reaching(connect: Connect, kind: ClientKind, release: &str) -> Arc<TermClient> {
+        let mut hello = Hello::new(kind, "koyo", release);
+        hello.snapshot_format = Some(koyo_term_engine::snapshot_format());
         Arc::new(TermClient {
             connect,
-            hello: Hello::new(kind, "koyo", release),
+            hello,
             live: Mutex::new(None),
             presence: Mutex::new(Presence::Unasked),
             subscribers: Arc::default(),
             theme: Mutex::new(None),
+            next_view: AtomicU64::new(0),
         })
     }
 
-    /// What every connection says first.
+    /// What every session says first.
     pub fn hello(&self) -> &Hello {
         &self.hello
     }
 
-    /// Every event of every terminal, word when the connection ends, and when one is made.
+    /// Every event of every terminal, word when the session ends, and when one is opened.
     pub fn subscribe(&self) -> UnboundedReceiver<Notice> {
         let (tx, rx) = unbounded();
         self.subscribers.lock().push(tx);
@@ -168,24 +181,17 @@ impl TermClient {
 
     /// The daemon's welcome, connecting first if need be.
     pub fn welcome(&self) -> Result<Welcome, ClientError> {
-        self.with_live(|live| Ok(live.welcome.clone()))
+        self.with_live(|live| Ok(live.connection.welcome().clone()))
     }
 
-    /// Connects now when no connection is open, as a view that lost its terminal asks: a
-    /// connection made is told every subscriber as `Notice::Reachable`. Blocks like
-    /// `request`.
+    /// Opens a session now when none is open, as a view that lost its terminal asks: a session
+    /// opened is told every subscriber as `Notice::Reachable`. Blocks like a call.
     pub fn reach(&self) -> Result<(), ClientError> {
         self.with_live(|_| Ok(()))
     }
 
-    /// Sends a request and waits for its answer; blocks, so call it off the UI thread.
-    pub fn request(&self, body: RequestBody) -> Result<ResponseBody, ClientError> {
-        self.connection_now()?.request(body)
-    }
-
     /// The complete lines of one of terminal `handle`'s logs from `from` on, about `max_bytes`
-    /// of them, asked of the daemon, whose files these are (`docs/remote.md` 6.6). Blocks like
-    /// `request`.
+    /// of them, asked of the daemon, whose files these are. Blocks like a call.
     pub fn read_log(
         &self,
         handle: &Handle,
@@ -193,60 +199,46 @@ impl TermClient {
         from: LogFrom,
         max_bytes: u32,
     ) -> Result<LogRead, ClientError> {
-        let read = RequestBody::ReadLog {
-            handle: handle.clone(),
-            kind,
-            from,
-            max_bytes,
-        };
-        match self.request(read)? {
-            ResponseBody::Log(read) => Ok(read),
-            other => Err(unexpected(&other)),
-        }
+        self.connection_now()?
+            .read_log(handle, kind, from, max_bytes)
     }
 
     /// The PNG of terminal `handle`'s screenshot at `path`, as its screenshots log names it.
-    /// Blocks like `request`.
+    /// Blocks like a call.
     pub fn screenshot(&self, handle: &Handle, path: &str) -> Result<Vec<u8>, ClientError> {
-        let read = RequestBody::ReadScreenshot {
-            handle: handle.clone(),
-            path: path.to_owned(),
-        };
-        match self.request(read)? {
-            ResponseBody::Screenshot { bytes } => Ok(bytes),
-            other => Err(unexpected(&other)),
-        }
+        self.connection_now()?.read_screenshot(handle, path)
     }
 
-    /// Keeps `theme` for the daemon to tell every terminal's program, on every connection
-    /// from now on; whether it changed, when `send_theme` tells the daemon connected now.
+    /// Keeps `theme` for the daemon to tell every terminal's program, in every session from
+    /// now on; whether it changed, when `send_theme` tells the daemon connected now.
     pub fn keep_theme(&self, theme: Theme) -> bool {
         self.theme.lock().replace(theme) != Some(theme)
     }
 
     /// Tells the daemon connected now `theme`; one connected later is told the theme kept as
-    /// it connects. Blocks like `request`.
+    /// it connects. Blocks like a call.
     pub fn send_theme(&self, theme: Theme) {
         if let Some(connection) = self.connection() {
             tell_theme(&connection, theme);
         }
     }
 
-    /// The connection to the daemon, while it's open.
+    /// The session with the daemon, while it's open.
     pub fn connection(&self) -> Option<Arc<Connection>> {
         (self.live.lock().as_ref())
             .filter(|live| !live.connection.is_closed())
             .map(|live| Arc::clone(&live.connection))
     }
 
-    /// The connection to the daemon, made now if none is open.
+    /// The session with the daemon, opened now if none is open: every call of the daemon's is
+    /// made on it, and blocks, so off the UI thread.
     pub fn connection_now(&self) -> Result<Arc<Connection>, ClientError> {
         self.with_live(|live| Ok(Arc::clone(&live.connection)))
     }
 
-    /// Attaches `handle` for a view of `size`: its stream starts with a snapshot, or with the
-    /// output from `since` on when it's a view that showed the terminal up to there and the
-    /// daemon still holds it.
+    /// Attaches `handle` for a view of `size`, on a stream of the view's own: it starts with a
+    /// snapshot, or with the output from `since` on when it's a view that showed the terminal
+    /// up to there and the daemon still holds it. Blocks like a call.
     pub fn attach(
         &self,
         handle: &Handle,
@@ -254,66 +246,31 @@ impl TermClient {
         mode: AttachMode,
         since: Option<u64>,
     ) -> Result<Attachment, ClientError> {
-        let (connection, routes, serial) = self.with_live(|live| {
-            let routes = Arc::clone(&live.routes);
-            Ok((
-                Arc::clone(&live.connection),
-                routes,
-                Arc::clone(&live.serial),
-            ))
+        let (connection, routes) = self.with_live(|live| {
+            Ok((Arc::clone(&live.connection), Arc::clone(&live.routes)))
         })?;
-        let _serial = serial.lock();
-        let shared = routes.lock().expect(handle);
-        let body = RequestBody::Attach {
-            handle: handle.clone(),
-            size: Some(size),
-            mode,
-            since_offset: since,
-        };
-        let (terminal, index, offset) = match connection.request(body) {
-            Ok(ResponseBody::Attached {
-                terminal,
-                index,
-                offset,
-            }) => (terminal, index, offset),
-            other => {
-                routes.lock().unexpect(shared);
-                return Err(other.err().unwrap_or(ClientError::Closed));
-            }
-        };
-        let (tx, stream) = crossbeam_channel::unbounded();
-        routes.lock().claim(index, handle.clone(), tx);
+        let attached = connection.attach(handle, Some(size), mode, since)?;
+        let (tx, events) = crossbeam_channel::unbounded();
+        let view = self.next_view.fetch_add(1, Ordering::Relaxed);
+        routes.lock().show(handle, view, tx);
         Ok(Attachment {
-            record: *terminal,
-            index,
-            offset,
-            stream,
-            connection,
+            record: attached.record,
+            view,
+            offset: attached.offset,
+            stream: Feed {
+                frames: attached.frames,
+                events,
+                _reading: attached.reading,
+            },
+            typist: attached.typist,
         })
     }
 
-    /// Lets the terminal at `index` go; the terminal keeps running. The daemon is told only
-    /// when no other view of this connection still shows it. Blocks like `request`.
-    pub fn detach(&self, handle: &Handle, index: u32) {
-        let live = self.live.lock().as_ref().map(|live| {
-            let routes = Arc::clone(&live.routes);
-            (
-                Arc::clone(&live.connection),
-                routes,
-                Arc::clone(&live.serial),
-            )
-        });
-        let Some((connection, routes, serial)) = live else {
-            return;
-        };
-        let _serial = serial.lock();
-        if !routes.lock().release(index) {
-            return;
-        }
-        if let Err(error) = connection.request(RequestBody::Detach {
-            handle: handle.clone(),
-        }) {
-            log::debug!("detaching {handle}: {error}");
+    /// Tells view `view` of `handle` no more of what the session hears of it, as it goes. Its
+    /// stream goes with its [`Feed`]; the terminal keeps running.
+    pub fn detach(&self, handle: &Handle, view: u64) {
+        if let Some(live) = self.live.lock().as_ref() {
+            live.routes.lock().release(handle, view);
         }
     }
 
@@ -340,8 +297,8 @@ impl TermClient {
     }
 
     fn connect(&self) -> Result<Live, ClientError> {
-        let (inbox, received) = koyo_term_wire::client::inbox();
-        let (connection, welcome) = (self.connect)(&self.hello, inbox)?;
+        let (connection, heard) = (self.connect)(&self.hello)?;
+        let welcome = connection.welcome();
         log::info!(
             "connected to the terminal daemon {} of Koyo {}",
             welcome.daemon_version,
@@ -351,65 +308,38 @@ impl TermClient {
         let (for_thread, subscribers) = (Arc::clone(&routes), Arc::clone(&self.subscribers));
         std::thread::Builder::new()
             .name("term-dispatch".into())
-            .spawn(move || dispatch(&received, &for_thread, &subscribers))?;
+            .spawn(move || dispatch(&heard, &for_thread, &subscribers))?;
         if let Some(theme) = *self.theme.lock() {
             tell_theme(&connection, theme);
         }
-        Ok(Live {
-            connection,
-            welcome,
-            routes,
-            serial: Arc::default(),
-        })
+        Ok(Live { connection, routes })
     }
 }
 
+/// Hands the session's events to the views of their terminals and to every subscriber, until
+/// the session ends, then tells them all.
 fn dispatch(
-    inbox: &Receiver<Message>,
+    events: &Receiver<Event>,
     routes: &Mutex<Routes>,
     subscribers: &Mutex<Vec<UnboundedSender<Notice>>>,
 ) {
-    while let Ok(message) = inbox.recv() {
-        match message {
-            Message::Output(output) => routes.lock().route(output.index, Stream::Output(output)),
-            Message::Snapshot(chunk) => routes.lock().route(chunk.index, Stream::Snapshot(chunk)),
-            Message::Lagging(lagging) => routes.lock().route(lagging.index, Stream::Lagging),
-            Message::Event(event) => {
-                {
-                    let mut routes = routes.lock();
-                    if let Some(&index) = routes.by_handle.get(&event.handle) {
-                        routes.route(index, Stream::Event(Box::new(event.kind.clone())));
-                    }
-                }
-                subscribers.lock().retain(|tx| {
-                    tx.unbounded_send(Notice::Event(Box::new(event.clone())))
-                        .is_ok()
-                });
-            }
-            other => log::debug!("the daemon sent an unexpected {:?} frame", other.kind()),
-        }
+    while let Ok(event) = events.recv() {
+        let kind = Stream::Event(Box::new(event.kind.clone()));
+        routes.lock().route(&event.handle, &kind);
+        subscribers.lock().retain(|tx| {
+            tx.unbounded_send(Notice::Event(Box::new(event.clone())))
+                .is_ok()
+        });
     }
-    log::warn!("the terminal daemon's connection ended");
-    let streams: Vec<Sender<Stream>> = (routes.lock().streams.drain())
-        .flat_map(|(_, views)| views)
-        .collect();
-    for tx in streams {
-        let _ = tx.send(Stream::Disconnected);
-    }
+    log::warn!("the terminal daemon's session ended");
+    routes.lock().disconnected();
     subscribers
         .lock()
         .retain(|tx| tx.unbounded_send(Notice::Disconnected).is_ok());
 }
 
-fn unexpected(body: &ResponseBody) -> ClientError {
-    ClientError::Protocol(ProtocolError::new(
-        ErrorCode::Internal,
-        format!("the daemon answered with something else: {body:?}"),
-    ))
-}
-
 fn tell_theme(connection: &Connection, theme: Theme) {
-    if let Err(error) = connection.request(RequestBody::Theme(theme)) {
+    if let Err(error) = connection.set_theme(theme) {
         log::warn!("couldn't tell the terminal daemon the theme: {error}");
     }
 }

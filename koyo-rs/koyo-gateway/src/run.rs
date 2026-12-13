@@ -47,7 +47,12 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
         config.release,
         config.dir.root().display()
     );
-    let claimed = koyo_daemon::claim(&config.dir.daemon(), "koyo-gateway")?;
+    let build = format!(
+        "daemon {}\nrelease {}\n",
+        koyo_gateway_control::protocol::DAEMON_VERSION,
+        config.release
+    );
+    let claimed = koyo_daemon::claim(&config.dir.daemon(), "koyo-gateway", &build)?;
     let (key, made) = key::load_or_make(&config.dir.key())?;
     let (pool, mut records) = if made {
         log::info!("made this device's key: {}", key.device());

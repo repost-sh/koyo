@@ -1,13 +1,13 @@
 #!/bin/sh
 # The daemons' versions: the terminal daemon's `DAEMON_VERSION` in
-# koyo-rs/koyo-term-wire/src/protocol/hello.rs, the agent host's `HOST_VERSION`, the number in
+# koyo-rs/koyo-term-api/src/protocol/hello.rs, the agent host's `HOST_VERSION`, the number in
 # koyo-js/koyo-agent-host/src/protocol/host-version.json, which the host and the app are both
-# built from (docs/chat.md C9), the gateway's `DAEMON_VERSION` in
-# koyo-rs/koyo-gateway-control/src/protocol.rs (docs/remote.md), and the workspace service's
-# `DAEMON_VERSION` in koyo-rs/koyo-workspace-wire/src/protocol.rs (docs/remote.md 7.2).
-# An app meeting a daemon of another version has it restarted (docs/terminals.md 5.1), so a
-# change to what a daemon runs bumps its version, and an update then restarts it rather than
-# leave the old one serving the new app.
+# built from, the gateway's `DAEMON_VERSION` in koyo-rs/koyo-gateway-control/src/protocol.rs,
+# and the workspace service's `DAEMON_VERSION` in koyo-rs/koyo-workspace-wire/src/protocol.rs.
+# An app meeting a daemon of another version has it restarted, so a change to what a daemon
+# runs bumps its version, and an update then restarts it rather than leave the old one serving
+# the new app. What daemons and clients say to each other is the schema's, proto/, whatever
+# their versions.
 #
 # koyo-rs/daemon-version.txt holds each version beside a fingerprint of what that daemon is
 # built from. The terminal daemon's, the gateway's and the workspace service's: the crates
@@ -32,7 +32,7 @@ cd -P "$(dirname "$0")/../koyo-rs"
 RECORD=daemon-version.txt
 DAEMONS="termd host gateway workspace"
 # The Rust daemons, one a line: the name, the file its `DAEMON_VERSION` is in, and its crate.
-RUST_DAEMONS='termd koyo-term-wire/src/protocol/hello.rs koyo-termd
+RUST_DAEMONS='termd koyo-term-api/src/protocol/hello.rs koyo-termd
 gateway koyo-gateway-control/src/protocol.rs koyo-gateway
 workspace koyo-workspace-wire/src/protocol.rs koyo-workspaced'
 RUST_LINE='^pub const DAEMON_VERSION: u32 = \([0-9][0-9]*\);$'

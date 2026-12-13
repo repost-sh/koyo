@@ -15,9 +15,9 @@ use koyo_agent_wire::client::{self as agent, Client as AgentConnection};
 use koyo_agent_wire::protocol::methods::{ClientKind, HelloParams};
 use koyo_frame::Behind;
 use koyo_gateway_wire::{DeviceId, Intent, Service};
+use koyo_term_api as terminals;
 use koyo_term_session::TermClient;
 use koyo_term_session::client::Notice as TermNotice;
-use koyo_term_wire as terminals;
 use koyo_workspace_wire as workspace;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -92,9 +92,7 @@ impl Failed for terminals::ClientError {
             | terminals::ClientError::Closed
             | terminals::ClientError::Timeout
             | terminals::ClientError::OtherBuild(_) => ServiceState::Offline,
-            terminals::ClientError::Protocol(_) | terminals::ClientError::Frame(_) => {
-                ServiceState::Online
-            }
+            terminals::ClientError::Protocol(_) => ServiceState::Online,
         }
     }
 }

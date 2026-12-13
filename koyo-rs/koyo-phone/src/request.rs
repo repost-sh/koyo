@@ -10,7 +10,7 @@ use koyo_agent_wire::protocol::methods::{
 };
 use koyo_agent_wire::protocol::model::{Thread, ThreadSummary};
 use koyo_gateway_wire::{DeviceId, JoinCode};
-use koyo_term_wire::{Handle, TerminalRecord, TerminalSummary};
+use koyo_term_api::{Handle, TerminalRecord, TerminalSummary};
 use serde::{Deserialize, Serialize};
 
 use crate::chats::{self, FileToSend};

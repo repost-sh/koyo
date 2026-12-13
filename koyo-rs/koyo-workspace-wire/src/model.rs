@@ -5,7 +5,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use koyo_gateway_wire::System;
-use koyo_term_wire::Status;
+use koyo_term_api::Status;
 use serde::{Deserialize, Serialize};
 
 use crate::cloud::Cloud;

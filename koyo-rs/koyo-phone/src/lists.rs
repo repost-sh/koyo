@@ -16,7 +16,7 @@ use koyo_agent_wire::protocol::ids::ThreadId;
 use koyo_agent_wire::protocol::methods::{Empty, ThreadsWatch};
 use koyo_agent_wire::protocol::model::ThreadSummary;
 use koyo_gateway_wire::DeviceId;
-use koyo_term_wire::EventKind;
+use koyo_term_api::EventKind;
 use koyo_workspace_wire::{self as workspace, Followed, Project};
 use parking_lot::Mutex;
 

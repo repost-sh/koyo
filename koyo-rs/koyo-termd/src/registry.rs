@@ -1,5 +1,5 @@
 //! Every terminal the daemon has, and the file that remembers them across a restart so the
-//! app and agents can offer to run them again. `docs/terminals.md` 5.2 and 5.9.
+//! app and agents can offer to run them again.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;

@@ -143,6 +143,15 @@ impl Places {
         }
     }
 
+    /// The container `name`, whose worktree is the work folder's `<name>`.
+    pub fn container(&self, name: &str) -> Container {
+        Container {
+            incus: self.incus.clone(),
+            name: name.to_owned(),
+            layout: self.layout.clone(),
+        }
+    }
+
     /// The place of `folder`: the container `<name>` for a folder in the work folder's
     /// `<name>`, this machine for any other.
     pub fn of(&self, folder: &Path) -> Place {

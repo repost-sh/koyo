@@ -21,7 +21,7 @@ fn a_held_clients_environment_never_reaches_a_process_on_the_server() {
         env,
         ..waiting("environment", of(Selector::Current))
     };
-    held.open(request).unwrap();
+    held.open(&request).unwrap();
     let helper = server.seen.join("helper");
     wait_for(|| helper.exists());
     let started = fs::read_to_string(&helper).unwrap();

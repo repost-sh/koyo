@@ -1,4 +1,4 @@
-//! What each operation takes (`docs/terminals.md` 8.5): camelCase, unknown fields refused,
+//! What each operation takes: camelCase, unknown fields refused,
 //! each field described for the schema agents read.
 
 use std::collections::BTreeMap;

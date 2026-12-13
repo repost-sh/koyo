@@ -1,19 +1,12 @@
-//! A daemon of another build under the app (`docs/terminals.md` 5.1): a stand-in on the
-//! daemon's socket that speaks this protocol as another build's daemon and stops when told
-//! to. The person's shell comes back as a tab that says so; the notice's button has the app
-//! stop the stand-in, and the shell runs again on this build's daemon.
-
-use std::io::{Read as _, Write as _};
-use std::os::unix::net::UnixStream;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+//! A daemon of another build under the app: a stand-in on the daemon's socket that welcomes a
+//! session as another build's daemon and stops when told to. The person's shell comes back as a
+//! tab that says so; the notice's button has the app stop the stand-in, and the shell runs again
+//! on this build's daemon.
 
 use koyo_term::TerminalView;
-use koyo_term_control::{
-    Actor, Decoder, ErrorCode, Message, Outcome, PROTOCOL, ProtocolError, Request, RequestBody,
-    Response, ResponseBody, Status, TermDir, Welcome,
-};
+use koyo_term_control::Status;
 
+use super::older::Older;
 use super::{control, stop_daemon, terminal, wait_until};
 use crate::shell::Shell;
 use crate::visual::{Drawn, Result};
@@ -73,85 +66,3 @@ pub(super) fn other_build(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<(
     Ok(())
 }
 
-/// A stand-in for another build's daemon, serving on its own thread.
-struct Older {
-    stopped: Arc<AtomicBool>,
-}
-
-impl Older {
-    fn start(dir: &TermDir) -> Result<Older> {
-        let socket = dir.socket();
-        let listener = koyo_daemon::bind(&socket)
-            .map_err(|error| format!("couldn't stand in for the daemon: {error}"))?;
-        let stopped = Arc::new(AtomicBool::new(false));
-        let done = Arc::clone(&stopped);
-        std::thread::Builder::new()
-            .name("older-daemon".into())
-            .spawn(move || {
-                for stream in listener.incoming() {
-                    let Ok(stream) = stream else { break };
-                    if serve(stream) {
-                        break;
-                    }
-                }
-                let _ = std::fs::remove_file(&socket);
-                done.store(true, Ordering::Release);
-            })
-            .map_err(|error| error.to_string())?;
-        Ok(Older { stopped })
-    }
-
-    fn stopped(&self) -> bool {
-        self.stopped.load(Ordering::Acquire)
-    }
-}
-
-/// Serves one client until it hangs up: its hello welcomed as another build's daemon, a
-/// shutdown done, anything else refused; whether it asked for the shutdown.
-fn serve(mut stream: UnixStream) -> bool {
-    let mut decoder = Decoder::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        let n = match stream.read(&mut buf) {
-            Ok(0) | Err(_) => return false,
-            Ok(n) => n,
-        };
-        decoder.feed(&buf[..n]);
-        while let Ok(Some(frame)) = decoder.next_frame() {
-            let (answer, shutdown) = match Message::decode(frame) {
-                Ok(Message::Hello(_)) => (Message::Welcome(welcome()), false),
-                Ok(Message::Request(Request { req, body })) => {
-                    let shutdown = matches!(body, RequestBody::Shutdown);
-                    let outcome = if shutdown {
-                        Outcome::Ok(ResponseBody::Done)
-                    } else {
-                        Outcome::Err(ProtocolError::new(
-                            ErrorCode::DaemonVersionMismatch,
-                            "the stand-in for an older daemon only stops",
-                        ))
-                    };
-                    (Message::Response(Response { req, outcome }), shutdown)
-                }
-                _ => continue,
-            };
-            let mut out = Vec::new();
-            if answer.encode(&mut out).is_err() || stream.write_all(&out).is_err() {
-                return false;
-            }
-            if shutdown {
-                return true;
-            }
-        }
-    }
-}
-
-fn welcome() -> Welcome {
-    Welcome {
-        protocol: PROTOCOL,
-        release: "0.0.1".into(),
-        daemon_version: "0".into(),
-        client_id: 1,
-        actor: Actor::system(),
-        features: Vec::new(),
-    }
-}

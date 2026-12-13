@@ -8,7 +8,7 @@ use koyo_agent_wire::protocol::requests::Request;
 use koyo_agent_wire::replica::Replica;
 use koyo_agent_wire::timeline::{self, Row, WorkFold};
 use koyo_gateway_wire::DeviceId;
-use koyo_term_wire::{Handle, TerminalSummary};
+use koyo_term_api::{Handle, TerminalSummary};
 use serde::{Deserialize, Serialize};
 
 use crate::projects::Project;

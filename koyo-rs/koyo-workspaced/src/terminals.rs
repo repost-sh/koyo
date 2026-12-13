@@ -1,17 +1,18 @@
 //! The host's terminal daemon, as the service reaches it to say what runs in a worktree, to stop
-//! that before the worktree goes (`docs/remote.md` 7.2), and to run a Cloud worktree's processes
+//! that before the worktree goes, and to run a Cloud worktree's processes
 //! as its container starts, and followed, to hear it go and come back, as it does when it
 //! restarts: only connected to, at the socket its command line names, and never started, as
-//! Koyo's own service (`ClientKind::Koyo`), so what it opens is Koyo's. With no daemon listening
-//! there, the host runs no terminals, and none run in any worktree.
+//! Koyo's own service (`ClientKind::Koyo`), so what it opens is Koyo's. Each session lasts as
+//! long as the connection it was opened on. With no daemon listening there, the host runs no
+//! terminals, and none run in any worktree.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crossbeam_channel::Receiver;
 use koyo_term_control::{
-    ClientKind, Connection, Hello, Message, Naming, OpenRequest, Place, Program, RequestBody,
-    ResponseBody, Selector, TerminalRecord,
+    ClientKind, Connection, Event, Hello, Naming, OpenRequest, Place, Program, Selector,
+    TerminalRecord,
 };
 use koyo_workspace_control::{Code, Failure, Terminal};
 
@@ -49,11 +50,7 @@ impl Terminals {
             return Ok(());
         };
         for record in daemon.list(path)? {
-            let close = RequestBody::Close {
-                handle: record.handle.clone(),
-                force: true,
-            };
-            daemon.0.request(close).map_err(|error| {
+            daemon.0.close_terminal(&record.handle).map_err(|error| {
                 failure(format!("Couldn't stop the terminal {}: {error}", record.name))
             })?;
         }
@@ -79,18 +76,13 @@ impl Terminals {
                     Program::Line((*command).to_owned()),
                 )
             };
-            match daemon.0.request(RequestBody::Open(open)) {
-                Ok(ResponseBody::Opened { .. }) => {}
-                Ok(other) => {
-                    return Err(failure(format!("The terminals answered an open with {other:?}.")));
-                }
-                Err(error) => return Err(failure(format!("Couldn't run {name}: {error}"))),
-            }
+            (daemon.0.open(&open))
+                .map_err(|error| failure(format!("Couldn't run {name}: {error}")))?;
         }
         Ok(())
     }
 
-    /// The daemon followed: a connection to it, which ends as it goes; none when no daemon
+    /// The daemon followed: a session with it, which ends as it goes; none when no daemon
     /// listens on its socket.
     pub fn follow(&self) -> Result<Option<Followed>, Failure> {
         let followed = self.connect()?;
@@ -100,9 +92,9 @@ impl Terminals {
         }))
     }
 
-    /// A connection to the daemon, and what it says unasked on it, which ends with it; or none
+    /// A session with the daemon, and what it says unasked in it, which ends with it; or none
     /// when no daemon listens on its socket.
-    fn connect(&self) -> Result<Option<(Daemon, Receiver<Message>)>, Failure> {
+    fn connect(&self) -> Result<Option<(Daemon, Receiver<Event>)>, Failure> {
         let stream = match koyo_daemon::connect(&self.socket) {
             Ok(stream) => stream,
             Err(error) if koyo_daemon::not_running(&error) => return Ok(None),
@@ -114,55 +106,40 @@ impl Terminals {
             }
         };
         let hello = Hello::new(ClientKind::Koyo, "koyo-workspaced", self.release.clone());
-        let (inbox, heard) = koyo_term_control::client::inbox();
-        let (connection, _) = Connection::over(stream, &hello, inbox)
+        let (connection, heard) = Connection::on(stream, &hello)
             .map_err(|error| failure(format!("Couldn't reach the terminals: {error}")))?;
         Ok(Some((Daemon(connection), heard)))
     }
 }
 
-/// The daemon followed: its connection, held open, and what it says on it unasked, which ends as
+/// The daemon followed: its session, held open, and what it says in it unasked, which ends as
 /// the daemon goes.
 pub struct Followed {
     _daemon: Daemon,
-    heard: Receiver<Message>,
+    heard: Receiver<Event>,
 }
 
 impl Followed {
     /// What the daemon says unasked, which ends once it's gone.
-    pub fn heard(&self) -> &Receiver<Message> {
+    pub fn heard(&self) -> &Receiver<Event> {
         &self.heard
     }
 }
 
-/// A connection to the terminal daemon, closed when dropped.
+/// A session with the terminal daemon, which ends as it's dropped.
 struct Daemon(Arc<Connection>);
 
 impl Daemon {
     /// The records of the terminals that run in the worktree at `path`.
     fn list(&self, path: &Path) -> Result<Vec<TerminalRecord>, Failure> {
-        let listing = RequestBody::ListTerminals {
-            worktree: Some(Selector::Path(path.to_owned())),
-            status: None,
-        };
-        match self.0.request(listing) {
-            Ok(ResponseBody::Terminals { terminals }) => {
-                Ok(terminals.into_iter().map(|summary| summary.record).collect())
-            }
-            Ok(other) => Err(failure(format!(
-                "The terminals answered a list with {other:?}."
-            ))),
+        let worktree = Selector::Path(path.to_owned());
+        match self.0.list_terminals(Some(&worktree), &[]) {
+            Ok(terminals) => Ok(terminals.into_iter().map(|summary| summary.record).collect()),
             Err(error) => Err(failure(format!(
                 "Couldn't list the terminals in {}: {error}",
                 path.display()
             ))),
         }
-    }
-}
-
-impl Drop for Daemon {
-    fn drop(&mut self) {
-        self.0.close();
     }
 }
 

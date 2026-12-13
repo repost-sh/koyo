@@ -12,7 +12,7 @@ use gpui_kit::{App, AppContext as _, AsyncApp, PromptLevel, Task};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::pipes::PipeParams;
 use koyo_app_control::{ControlError, ErrorCode, Hello, PROTOCOL_VERSION, Scope};
-use koyo_term_control::{ClientError, Handle, RequestBody, ResponseBody, TerminalRecord};
+use koyo_term_control::{ClientError, Handle, TerminalRecord};
 
 use super::activity::{ActivityKind, Decision};
 use super::confirm::answered;
@@ -168,16 +168,11 @@ fn daemon_terminals(cx: &mut App) -> Option<Task<Result<Option<Vec<TerminalRecor
     }
     let own = crate::hosts::Hosts::global(cx).own_terminals().cloned()?;
     Some(cx.background_spawn(async move {
-        let listed = own.request_if_running(RequestBody::ListTerminals {
-            worktree: None,
-            status: None,
-        })?;
-        Ok(listed.map(|listed| match listed {
-            ResponseBody::Terminals { terminals } => {
-                terminals.into_iter().map(|summary| summary.record).collect()
-            }
-            _ => Vec::new(),
-        }))
+        let Some(session) = own.connection_if_running()? else {
+            return Ok(None);
+        };
+        let terminals = session.list_terminals(None, &[])?;
+        Ok(Some(terminals.into_iter().map(|summary| summary.record).collect()))
     }))
 }
 

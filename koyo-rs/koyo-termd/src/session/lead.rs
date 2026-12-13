@@ -1,8 +1,8 @@
-//! Who leads a terminal's size and theme (`docs/remote.md` 6.3, D13): of the clients attached
-//! in control, the one last typed on, else the one attached first. A second device attaching
-//! doesn't resize the terminal; typing on it takes the size and the theme, and its leaving gives
-//! them back. Input that only reports what a view did (a focus change, a wheel turn) isn't
-//! typing, and a client that writes without attaching, as a relay's `Send` does, never leads.
+//! Who leads a terminal's size and theme: of the views attached in control, the one last typed
+//! on, else the one attached first. A second device attaching doesn't resize the terminal;
+//! typing on it takes the size and the theme, and its leaving gives them back. Input that only
+//! reports what a view did (a focus change, a wheel turn) isn't typing, and a client that writes
+//! without attaching, as a relay's `Send` does, never leads.
 
 use std::cmp::Reverse;
 
@@ -12,9 +12,9 @@ use super::cmd::Attached;
 use super::{Session, engine_size};
 
 impl Session {
-    /// The client that leads, of those attached in control.
+    /// The view that leads, of those attached in control.
     fn lead(&self) -> Option<&Attached> {
-        (self.clients.values())
+        (self.views.values())
             .filter(|attached| attached.mode == AttachMode::Control)
             .max_by_key(|attached| (attached.typed, Reverse(attached.since)))
     }
@@ -25,16 +25,16 @@ impl Session {
         self.stamps
     }
 
-    /// Client `client_id` typed into the terminal: it leads from now on.
-    pub(super) fn typed_on(&mut self, client_id: u32) {
+    /// The view on lane `lane` typed into the terminal: it leads from now on.
+    pub(super) fn typed_on(&mut self, lane: u64) {
         let stamp = self.stamp();
-        if let Some(attached) = self.clients.get_mut(&client_id) {
+        if let Some(attached) = self.views.get_mut(&lane) {
             attached.typed = Some(stamp);
             self.follow_lead();
         }
     }
 
-    /// Takes the lead's size and theme, after the clients attached changed or one typed.
+    /// Takes the lead's size and theme, after the views attached changed or one typed.
     pub(super) fn follow_lead(&mut self) {
         self.settle_size(false);
         self.follow_theme();

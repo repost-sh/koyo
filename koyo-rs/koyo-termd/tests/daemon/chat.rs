@@ -1,12 +1,12 @@
-//! The chat a terminal runs (`docs/chat.md`): the app names it at `Open`, the daemon builds
+//! The chat a terminal runs: the app names it at `Open`, the daemon builds
 //! the command that runs it from its own `koyo`, data folder and the chat's folder, and keeps it
 //! for as long as it keeps the terminal.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use koyo_term_control::{
-    Account, CliChat, ClientKind, IfExists, Naming, OpenRequest, Place, Program, RequestBody,
-    ResponseBody, Selector, Size, Status,
+    Account, CliChat, ClientKind, IfExists, Naming, OpenRequest, Place, Program, Selector, Size,
+    Status,
 };
 
 use super::{DAEMON, StopOnDrop, connect, test_dir, wait_until};
@@ -35,13 +35,7 @@ fn a_chats_stamp_is_listed_and_survives_a_restart_and_a_respawn() {
         respawn: true,
     };
     let app = connect(&dir, ClientKind::App);
-    let opened = app
-        .connection
-        .request(RequestBody::Open(request.clone()))
-        .unwrap();
-    let ResponseBody::Opened { terminal, existed } = opened else {
-        panic!("{opened:?}");
-    };
+    let (terminal, existed) = app.opened(&request);
     assert!(!existed);
     assert_eq!(terminal.chat.as_ref(), Some(&chat));
     let data = dir.data_dir().unwrap().to_string_lossy().into_owned();
@@ -77,7 +71,7 @@ fn a_chats_stamp_is_listed_and_survives_a_restart_and_a_respawn() {
     };
     assert_eq!(stamps(app.list()), [Some(chat.clone()), None]);
 
-    app.connection.request(RequestBody::Shutdown).unwrap();
+    app.connection.shutdown().unwrap();
     wait_until("the socket to go", || !dir.socket().exists());
     let again = connect(&dir, ClientKind::App);
     let listed = again.list();
@@ -88,16 +82,10 @@ fn a_chats_stamp_is_listed_and_survives_a_restart_and_a_respawn() {
     );
     assert_eq!(stamps(listed), [Some(chat.clone()), None]);
 
-    let reopened = again
-        .connection
-        .request(RequestBody::Open(request))
-        .unwrap();
-    let ResponseBody::Opened { terminal, existed } = reopened else {
-        panic!("{reopened:?}");
-    };
+    let (terminal, existed) = again.opened(&request);
     assert!(existed);
     assert_eq!(terminal.incarnation, 2);
     assert_eq!(terminal.chat, Some(chat));
-    again.connection.request(RequestBody::Shutdown).unwrap();
+    again.connection.shutdown().unwrap();
     wait_until("the socket to go", || !dir.socket().exists());
 }

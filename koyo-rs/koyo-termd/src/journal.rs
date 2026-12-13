@@ -1,4 +1,4 @@
-//! A terminal's logs (`docs/terminals.md` 5.8): appended to a line at a time, each file capped
+//! A terminal's logs: appended to a line at a time, each file capped
 //! and rotated once to `.1`, the older half dropped; and read on from an offset for a client,
 //! which asks rather than reads the host's files (`ReadLog`).
 

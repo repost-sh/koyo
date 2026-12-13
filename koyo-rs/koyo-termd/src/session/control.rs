@@ -1,8 +1,8 @@
-//! Who may write to the terminal (`docs/terminals.md` 5.6, D11). A person may while no agent
+//! Who may write to the terminal. A person may while no agent
 //! holds it. While one does, their input is refused: only their Take control, a claim, takes
 //! the terminal, and from then on agents stay out until they give it back. An agent writes
-//! under a lease it claims, renews by acting, and loses when it lapses, its connection closes,
-//! or another agent takes over.
+//! under a lease it claims, renews by acting, and loses when it lapses, its session ends, or
+//! another agent takes over.
 
 use koyo_term_control::{
     Actor, ActorKind, AttachMode, ControlChange, Controller, ErrorCode, ErrorDetails, EventKind,
@@ -17,7 +17,7 @@ pub const LEASE_MS: u64 = 120_000;
 /// Input that only reports what the person's view did, a focus change (`CSI I`, `CSI O`) or
 /// a wheel turn in a program tracking the mouse (SGR buttons 64 to 67), and so goes through
 /// even while an agent holds the terminal: looking at a terminal or scrolling it isn't typing
-/// in it (7.3).
+/// in it.
 pub fn is_passive(mut bytes: &[u8]) -> bool {
     if bytes.is_empty() {
         return false;
@@ -147,7 +147,7 @@ impl Session {
         Ok(())
     }
 
-    /// An agent's lease ends with the connection it was claimed on.
+    /// An agent's lease ends with the session it was claimed in.
     pub(super) fn client_gone(&mut self, actor: &Actor) {
         if actor.kind != ActorKind::Agent {
             return;
@@ -177,7 +177,7 @@ impl Session {
 
     /// Who watches without writing: the clients attached to observe.
     pub(super) fn refresh_observers(&mut self) {
-        let mut observers: Vec<Actor> = (self.clients.values())
+        let mut observers: Vec<Actor> = (self.views.values())
             .filter(|attached| attached.mode == AttachMode::Observe)
             .map(|attached| attached.client.actor.clone())
             .collect();

@@ -1,4 +1,4 @@
-//! The activity log's lines (`docs/terminals.md` 5.8): what each writer did to the terminal,
+//! The activity log's lines: what each writer did to the terminal,
 //! refusals included, typing run together into one line until a pause, and every change of
 //! control.
 
