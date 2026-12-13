@@ -423,6 +423,7 @@ pub fn terminal_record(
     reason: &str,
 ) -> TerminalRecord {
     TerminalRecord {
+        held: false,
         handle: Handle(handle.into()),
         worktree: Some(WorktreeRef {
             path: worktree.into(),

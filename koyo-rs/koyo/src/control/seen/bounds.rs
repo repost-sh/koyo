@@ -1,5 +1,6 @@
-//! What a held seat may keep (design 5.7): the terminals the app opened by tab for its held
-//! callers, and the chats and worktrees they made. Room for each is held as it's asked for, so
+//! What a held seat may keep (design 5.7): the chats and worktrees its held callers made. The
+//! terminals it opens are its worktree's in its host's daemon, which counts them
+//! (`koyo_term_control::HELD_TERMINALS`). Room for each is held as it's asked for, so
 //! calls made at once can't each find it. It counts until it's made, then while the window,
 //! which follows its host, hasn't listed it yet, and once listed whenever the window lists it:
 //! one gone counts no more, and one the window drops for a moment as its host's listings arrive
@@ -13,7 +14,6 @@ use std::path::PathBuf;
 use gpui_kit::{App, Global};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_app_control::{ControlError, ErrorCode};
-use koyo_term_control::HELD_TERMINALS;
 
 use super::{main_shell, window_closed};
 use crate::place::Seat;
@@ -27,8 +27,6 @@ pub(crate) const HELD_WORKTREES: usize = 4;
 /// What a seat makes that's bounded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Made {
-    /// A terminal opened by tab, by its pane.
-    Terminal,
     /// A chat, by its id.
     Chat,
     /// A worktree, by its folder on the seat's host.
@@ -38,7 +36,6 @@ pub(super) enum Made {
 impl Made {
     fn bound(self) -> usize {
         match self {
-            Made::Terminal => HELD_TERMINALS,
             Made::Chat => HELD_CHATS,
             Made::Worktree => HELD_WORKTREES,
         }
@@ -48,9 +45,6 @@ impl Made {
     fn refused(self) -> ControlError {
         let bound = self.bound();
         ControlError::new(ErrorCode::ScopeDenied, match self {
-            Made::Terminal => format!(
-                "A chat on a server keeps at most {bound} terminals open in its worktree; close one first."
-            ),
             Made::Chat => format!(
                 "A chat on a server keeps at most {bound} chats it made in its worktree; the person can delete one."
             ),
@@ -90,8 +84,6 @@ pub(super) struct Reserved {
 /// Whether the window lists `seat`'s `made` known by `known_by` now.
 fn listed(shell: &Shell, (seat, made): (&Seat, Made), known_by: &str, cx: &App) -> bool {
     match made {
-        Made::Terminal => (known_by.parse::<u64>())
-            .is_ok_and(|id| shell.workspace.find_pane(|pane| pane.id == id).is_some()),
         Made::Chat => (shell.chats_on(&seat.host)).is_some_and(|chats| {
             chats.read(cx).summary(&ThreadId(known_by.to_owned())).is_some()
         }),

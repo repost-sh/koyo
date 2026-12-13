@@ -3,8 +3,9 @@
 //! `{"worktree":"<work>/<name>"}`, naming the container's worktree, and the connection is then
 //! a client like any other, held to that worktree's terminals as an agent, whatever it says of
 //! itself. Its reach is the listener's and the line's, never the client's: nothing the client
-//! writes sets or widens it. What a held worktree's clients keep open is counted against
-//! `HELD_TERMINALS`, since it lives in the daemon, outside the container's limits.
+//! writes sets or widens it. What a held worktree's clients keep, and what the app opens for a
+//! held seat of it, is counted against `HELD_TERMINALS` until it's closed, since it lives in the
+//! daemon, outside the container's limits.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -18,7 +19,7 @@ use std::time::Instant;
 use koyo_place::{Place, Places};
 use koyo_term_control::{
     Actor, ActorKind, ClientInfo, ErrorCode, HANDSHAKE_LIMIT, HELD_TERMINALS, Handle,
-    ProgramReach, ProtocolError, TermDir, TerminalRecord, WorktreeRef,
+    ProtocolError, TermDir, WorktreeRef, held_terminals_full,
 };
 use parking_lot::Mutex;
 use serde::Deserialize;
@@ -69,63 +70,82 @@ impl Held {
     }
 }
 
-/// The sessions held clients started, by the worktree they're held to, which count against
-/// `HELD_TERMINALS` while they live, and those starting.
+/// The terminals held clients, and the app for a held seat, opened in each worktree, which
+/// count against `HELD_TERMINALS` until they're closed (`TerminalRecord::held_in`), and those
+/// starting.
 #[derive(Default)]
 pub struct Opened {
     by_worktree: Mutex<HashMap<PathBuf, Opening>>,
 }
 
+/// A worktree's terminals that started and aren't kept in the registry yet, and how many are
+/// starting.
 #[derive(Default)]
 struct Opening {
     started: HashSet<Handle>,
     starting: usize,
 }
 
-/// Leave to start one session: a client of the daemon's socket always has it, a held client
-/// while its worktree's count is under `HELD_TERMINALS`. Given back when no session started.
+/// Leave to start one terminal: one not held is always given it, a held one while its worktree's
+/// count is under `HELD_TERMINALS`. Given back when none started.
 pub struct Leave<'a> {
     opened: &'a Opened,
     worktree: Option<PathBuf>,
 }
 
 impl Opened {
-    /// Leave for `client` to start a session of `daemon`'s, or the refusal that says the held
-    /// worktree's terminals are at their bound.
-    pub fn leave(&self, daemon: &Daemon, client: &Client) -> Result<Leave<'_>, ProtocolError> {
+    /// Leave for `client` to start a terminal of `worktree`, `asked` held or not: a held client's
+    /// is held whatever it asks, one of the daemon's socket held when it asks; a held one counts
+    /// against its worktree's bound, else the refusal that says it's at its bound.
+    pub fn leave(
+        &self,
+        daemon: &Daemon,
+        client: &Client,
+        (worktree, asked): (Option<&Path>, bool),
+    ) -> Result<Leave<'_>, ProtocolError> {
         let held = match &client.reach {
-            TermReach::Daemon => {
-                return Ok(Leave {
-                    opened: self,
-                    worktree: None,
-                });
-            }
-            TermReach::Worktree(held) => held,
+            TermReach::Worktree(held) => Some(held.folder.as_path()),
+            TermReach::Daemon if asked => Some(worktree.ok_or_else(|| {
+                ProtocolError::new(
+                    ErrorCode::InvalidArgument,
+                    "a terminal opened for a held seat is of its worktree",
+                )
+            })?),
+            TermReach::Daemon => None,
+        };
+        let Some(folder) = held else {
+            return Ok(Leave {
+                opened: self,
+                worktree: None,
+            });
         };
         let mut by_worktree = self.by_worktree.lock();
-        let opening = by_worktree.entry(held.folder.clone()).or_default();
-        opening.started.retain(|handle| {
-            let runs_here = |record: TerminalRecord| record.reach() == ProgramReach::Place;
-            daemon.session(handle).is_some() && daemon.record(handle).is_some_and(runs_here)
-        });
-        if opening.started.len() + opening.starting >= HELD_TERMINALS {
-            return Err(ProtocolError::new(
-                ErrorCode::ScopeDenied,
-                format!(
-                    "A chat on a server keeps at most {HELD_TERMINALS} terminals open in its worktree; close one first."
-                ),
-            ));
+        let opening = by_worktree.entry(folder.to_path_buf()).or_default();
+        let kept: HashSet<Handle> = (daemon.registry.lock().iter())
+            .filter(|record| record.held_in(folder))
+            .map(|record| record.handle.clone())
+            .collect();
+        opening
+            .started
+            .retain(|handle| !kept.contains(handle) && daemon.session(handle).is_some());
+        if kept.len() + opening.started.len() + opening.starting >= HELD_TERMINALS {
+            return Err(ProtocolError::new(ErrorCode::ScopeDenied, held_terminals_full()));
         }
         opening.starting += 1;
         Ok(Leave {
             opened: self,
-            worktree: Some(held.folder.clone()),
+            worktree: Some(folder.to_path_buf()),
         })
     }
 }
 
 impl Leave<'_> {
-    /// The session of `handle` started with this leave: it counts while it lives.
+    /// Whether the terminal started with it is held, as its record says.
+    pub fn held(&self) -> bool {
+        self.worktree.is_some()
+    }
+
+    /// The terminal of `handle` started with this leave: it counts until it's closed.
     pub fn started(mut self, handle: &Handle) {
         if let Some(worktree) = self.worktree.take() {
             let mut by_worktree = self.opened.by_worktree.lock();

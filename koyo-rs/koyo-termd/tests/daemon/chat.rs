@@ -21,6 +21,7 @@ fn a_chats_stamp_is_listed_and_survives_a_restart_and_a_respawn() {
         id: "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11".into(),
     };
     let request = OpenRequest {
+        held: false,
         place: Place::Worktree {
             selector: Selector::Current,
             cwd: Some(cwd.clone()),

@@ -4,9 +4,9 @@
 
 use gpui_kit::{App, Window};
 use koyo_app_control::ops::shared::{PaneKind, PaneSpec};
-use koyo_app_control::{ControlError, Reach};
+use koyo_app_control::{ControlError, ErrorCode, Reach};
+use koyo_term_control::{HELD_TERMINALS, held_terminals_full};
 
-use super::super::bounds::{self, Made};
 use super::super::open;
 use super::super::resolve::TabAt;
 use super::super::sight::{moved_to, sees_unit};
@@ -29,7 +29,10 @@ impl Seen<'_> {
     /// own: after the shown tab when `beside`, else after the last; shown when `shown`, else out
     /// of sight with the window kept where it was. A kind beyond the window's own panes opens
     /// through this Mac; a terminal `spec` names is found as `terminal` finds it. A new terminal
-    /// a seat opens counts against its bound.
+    /// a seat opens is its worktree's in its host's daemon, which counts it against
+    /// `HELD_TERMINALS` with what the seat's held callers open there, until it's closed: past
+    /// it, refused, as the daemon counts as it last said, and by the daemon itself when calls
+    /// at once pass that.
     pub fn open_on(
         &mut self,
         worktree: &WorktreeAt,
@@ -44,9 +47,14 @@ impl Seen<'_> {
         let counted = (sight.held())
             .filter(|_| spec.kind == PaneKind::Terminal && terminal.is_none())
             .map(|held| held.seat.clone());
-        let reserved = (counted.as_ref())
-            .map(|seat| bounds::reserve(seat, Made::Terminal, self.cx))
-            .transpose()?;
+        if let Some(seat) = &counted {
+            self.read(|shell, _| {
+                let held = shell.terminals.held_in(&seat.host, &seat.path);
+                (held < HELD_TERMINALS).then_some(()).ok_or_else(|| {
+                    ControlError::new(ErrorCode::ScopeDenied, held_terminals_full())
+                })
+            })?;
+        }
         let cx = match spec.kind.reach() {
             Reach::Window => Ok(&mut *self.cx),
             Reach::Browser | Reach::Person | Reach::Disk | Reach::Mac => self.mac().map(Mac::app),
@@ -57,11 +65,6 @@ impl Seen<'_> {
                 open::open_on(shell, (caller, at), (spec, terminal.as_ref()), place, window, cx)
             })
         });
-        match (reserved, &opened) {
-            (Some(reserved), Ok(pane)) => reserved.made(pane.to_string(), self.cx),
-            (Some(reserved), Err(_)) => reserved.failed(self.cx),
-            (None, _) => {}
-        }
         opened.map(PaneAt::of)
     }
 

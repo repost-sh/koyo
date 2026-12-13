@@ -248,6 +248,7 @@ impl Client {
         let (connection, _) =
             Connection::over(stream, &hello(), tx).context("saying hello to the daemon")?;
         let request = OpenRequest {
+            held: false,
             place: Place::Worktree {
                 selector: Selector::Current,
                 cwd: Some(checkout_root()),

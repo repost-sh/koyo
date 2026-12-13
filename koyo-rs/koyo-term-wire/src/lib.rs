@@ -19,7 +19,7 @@ pub mod theme;
 pub mod ulid;
 
 pub use client::{ClientError, Connection};
-pub use contained::HELD_TERMINALS;
+pub use contained::{HELD_TERMINALS, held_terminals_full};
 pub use event::{ControlChange, Event, EventKind};
 pub use framing::{
     Decoder, Frame, FrameError, FrameKind, HEADER_LEN, Input, Lagging, MAX_PAYLOAD, Output, Paste,

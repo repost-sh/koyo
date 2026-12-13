@@ -79,6 +79,7 @@ pub(super) fn open_on(
     cx: &mut Context<Shell>,
 ) -> Result<u64, ControlError> {
     let mode = page_mode(caller, spec, window, cx)?;
+    let held = caller.sight.held().is_some();
     let panel = spec.kind == PaneKind::Changes || spec.file.is_some();
     on_checkout(
         shell,
@@ -87,7 +88,7 @@ pub(super) fn open_on(
         window,
         cx,
         |shell, seat, window, cx| {
-            open(shell, seat, (spec, terminal), mode, (beside, shown), window, cx)
+            open(shell, seat, (spec, terminal, held), mode, (beside, shown), window, cx)
         },
     )
 }
@@ -201,11 +202,12 @@ pub(super) fn check(spec: &PaneSpec) -> Result<(), ControlError> {
 /// after the shown tab when `beside`, else after the last; a page starting in `mode`. Unless
 /// `shown`, a terminal's tab
 /// comes without being shown and a file's editor without the keyboard, the window being
-/// put back by whoever opens it out of sight.
+/// put back by whoever opens it out of sight. A new terminal opened for a `held` seat counts
+/// against its worktree's bound in its host's daemon.
 fn open(
     shell: &mut Shell,
     seat: &Seat,
-    (spec, terminal): (&PaneSpec, Option<&TerminalAt>),
+    (spec, terminal, held): (&PaneSpec, Option<&TerminalAt>, bool),
     mode: Option<Responsive>,
     (beside, shown): (bool, bool),
     window: &mut Window,
@@ -219,7 +221,7 @@ fn open(
             }
             let name = (spec.name.clone()).map_or(Naming::Shell, Naming::Exactly);
             let program = (spec.command.clone()).map_or(Program::Shell, Program::Line);
-            let opened = shell.open_terminal(seat, name, program, None, shown, cx);
+            let opened = shell.open_terminal(seat, name, program, None, (shown, held), cx);
             let pane = opened.ok_or_else(|| {
                 ControlError::new(
                     ErrorCode::Unsupported,

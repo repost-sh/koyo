@@ -350,6 +350,10 @@ pub struct TerminalRecord {
     /// and keep their names.
     #[serde(default)]
     pub name_from: NameFrom,
+    /// Opened by or for a held client of its worktree: it counts against the worktree's
+    /// `HELD_TERMINALS` until it's closed ([`TerminalRecord::held_in`]).
+    #[serde(default)]
+    pub held: bool,
 }
 
 /// Where a terminal's name came from, which says what a new terminal for its tab on another
@@ -373,6 +377,12 @@ impl TerminalRecord {
             self.name = name;
             self.name_from = NameFrom::Given;
         }
+    }
+
+    /// Whether it counts against the `HELD_TERMINALS` of the worktree at `worktree`: opened by
+    /// or for a held client of it, and not closed, as it's listed.
+    pub fn held_in(&self, worktree: &Path) -> bool {
+        self.held && (self.worktree.as_ref()).is_some_and(|ours| ours.path == worktree)
     }
 
     /// Whether `cwd` has left the worktree the terminal belongs to.

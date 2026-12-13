@@ -55,6 +55,7 @@ pub(super) fn open_zsh(client: &Client, dir: &TermDir) -> TerminalRecord {
     std::fs::write(home.join(".zshrc"), "PS1='%# '\n").unwrap();
     let home_text = home.to_string_lossy().into_owned();
     let request = OpenRequest {
+        held: false,
         place: Place::Worktree {
             selector: Selector::Current,
             cwd: Some(home),

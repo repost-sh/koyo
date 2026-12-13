@@ -6,11 +6,11 @@ use std::sync::{Arc, Mutex};
 use gpui_kit::TestAppContext;
 use koyo_app_control::{ErrorCode, Scope, Topic};
 use koyo_gateway_control::DeviceId;
-use koyo_term_control::HELD_TERMINALS;
+use koyo_term_control::{Event, EventKind, HELD_TERMINALS, Handle, Status, TerminalRecord};
 use serde_json::{Value, json};
 
 use super::host::{member_host, until_answered};
-use super::seats::{OWN, seated, seated_on};
+use super::seats::{OWN, WEB, seated, seated_on};
 use super::{
     Request, allow, call, controlled, external, held, op, read_shell, send, slot, taken, terminal,
 };
@@ -18,11 +18,15 @@ use crate::control::handle;
 use crate::control::topics::BATCH;
 use crate::hosts::{self, Host, Hosts};
 use crate::place::{HostId, Seat};
-use crate::test_support::{repo, scratch};
+use crate::test_support::{repo, scratch, terminal_record};
 use crate::workspace_service::stand_in::until;
 
+/// A seat's terminals opened by tab are its worktree's in its host's daemon, opened as held,
+/// which the daemon counts with what the seat's held callers open there until each is closed:
+/// closing their tabs, which leaves them running, frees no room; the daemon closing one does.
+/// The person's own terminals there aren't counted.
 #[gpui_kit::test]
-fn a_seat_keeps_so_many_terminals_open_by_tab_and_one_more_once_one_closes(
+fn a_seat_keeps_so_many_terminals_open_by_tab_until_its_hosts_daemon_closes_one(
     cx: &mut TestAppContext,
 ) {
     let seated = seated("seat-terminals", cx);
@@ -30,6 +34,31 @@ fn a_seat_keeps_so_many_terminals_open_by_tab_and_one_more_once_one_closes(
     let panes: Vec<Value> = (0..HELD_TERMINALS)
         .map(|_| call(&seated.caller, "tab_open", open.clone(), cx).unwrap()["pane"].clone())
         .collect();
+    let opening = |pane: &Value, cx: &mut TestAppContext| {
+        read_shell(&seated.rig, cx, |shell, _| {
+            let id = pane.as_u64().unwrap();
+            let ((project, branch, _), _) = shell.workspace.find_pane(|found| found.id == id).unwrap();
+            let unit = &shell.workspace.projects[project].branches[branch];
+            let terminal = unit.pane(id).and_then(crate::model::Pane::terminal).unwrap();
+            shell.terminals.asked_open(terminal).map(|request| request.held)
+        })
+    };
+    let held: Vec<Option<bool>> = panes.iter().map(|pane| opening(pane, cx)).collect();
+    let member = seated.member;
+    let handles: Vec<String> = (0..HELD_TERMINALS).map(|n| format!("term_seat_{n}")).collect();
+    seated.rig.shell.update(cx, |shell, _| {
+        for handle in &handles {
+            let record = TerminalRecord {
+                held: true,
+                ..terminal_record(handle, WEB, Status::Idle, "prompt")
+            };
+            let opened = EventKind::Opened { terminal: Box::new(record) };
+            shell.terminals.heard_on(member, &Event { handle: Handle(handle.clone()), kind: opened });
+        }
+    });
+    for pane in &panes {
+        call(&seated.caller, "tab_close", json!({ "pane": pane }), cx).unwrap();
+    }
     let past = call(&seated.caller, "tab_open", open.clone(), cx).expect_err("past the bound");
     assert_eq!(past.code, ErrorCode::ScopeDenied);
     assert_eq!(
@@ -38,11 +67,17 @@ fn a_seat_keeps_so_many_terminals_open_by_tab_and_one_more_once_one_closes(
             "A chat on a server keeps at most {HELD_TERMINALS} terminals open in its worktree; close one first."
         )
     );
-    let split = json!({ "pane": panes[0], "kind": "terminal", "edge": "right" });
-    assert_eq!(call(&seated.caller, "pane_split", split, cx).unwrap_err().code, ErrorCode::ScopeDenied);
+    assert!(held.iter().all(|held| *held == Some(true)), "each opened as held");
     let person = terminal("term_1");
-    call(&person, "tab_open", json!({ "kind": "launcher", "worktree": "koyo/web" }), cx).unwrap();
-    call(&seated.caller, "tab_close", json!({ "pane": panes[0] }), cx).unwrap();
+    let persons = call(&person, "tab_open", json!({ "kind": "terminal", "worktree": "koyo/web" }), cx);
+    let persons = persons.unwrap()["pane"].clone();
+    assert_eq!(opening(&persons, cx), Some(false), "the person's isn't held");
+    let split = json!({ "pane": persons, "kind": "terminal", "edge": "right" });
+    assert_eq!(call(&seated.caller, "pane_split", split, cx).unwrap_err().code, ErrorCode::ScopeDenied);
+    seated.rig.shell.update(cx, |shell, _| {
+        let closed = Event { handle: Handle(handles[0].clone()), kind: EventKind::Closed };
+        shell.terminals.heard_on(member, &closed);
+    });
     call(&seated.caller, "tab_open", open, cx).unwrap();
 }
 

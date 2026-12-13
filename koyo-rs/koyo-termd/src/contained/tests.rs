@@ -16,6 +16,7 @@ use crate::host::Host;
 use crate::host::tests::stub_shell;
 use crate::registry::Registry;
 
+mod bound;
 mod environment;
 mod moved;
 mod named;
@@ -420,25 +421,6 @@ fn a_held_client_has_nothing_of_the_daemons_own() {
     }
     assert!(!server.daemon.is_stopping());
     assert!(held.open(waiting("still", of(Selector::Current))).is_ok());
-}
-
-/// A held worktree keeps at most `HELD_TERMINALS` terminals its held clients opened: past them
-/// an open is refused until one is closed; the person's own aren't counted.
-#[test]
-fn past_held_terminals_a_held_client_opens_none_until_one_closes() {
-    let server = server("termd-held-bound");
-    let held = held(&server, ClientKind::Relay);
-    let person = person(&server);
-    let opened: Vec<TerminalRecord> = (0..HELD_TERMINALS)
-        .map(|n| held.open(waiting(&format!("t{n}"), of(Selector::Current))).unwrap())
-        .collect();
-    assert_eq!(held.open(waiting("one-more", of(Selector::Current))).map(|_| ()), Err(ErrorCode::ScopeDenied));
-    assert!(person.open(waiting("persons", of(Selector::Path(server.web.clone())))).is_ok());
-    let first = &opened[0].handle;
-    held.ask(RequestBody::Claim { handle: first.clone(), takeover: false, reason: None }).unwrap();
-    held.ask(RequestBody::Close { handle: first.clone(), force: true }).unwrap();
-    held.heard_until(first, |kind| matches!(kind, EventKind::Closed));
-    assert!(held.open(waiting("one-more", of(Selector::Current))).is_ok());
 }
 
 /// A terminal's size is held to `PIN_CELLS` for a held client as for any other.

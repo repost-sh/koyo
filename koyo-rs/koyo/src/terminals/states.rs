@@ -29,6 +29,8 @@ pub struct State {
     pub chat: Option<CliChat>,
     /// Where its name came from.
     pub name_from: NameFrom,
+    /// Opened by or for a held client of its worktree, which counts it against its bound.
+    pub held: bool,
 }
 
 impl State {
@@ -45,6 +47,7 @@ impl State {
             pid: record.pid,
             chat: record.chat.clone(),
             name_from: record.name_from,
+            held: record.held,
         }
     }
 
@@ -214,6 +217,15 @@ impl States {
         shells
     }
 
+    /// How many terminals of the worktree at `worktree` count against its `HELD_TERMINALS`, as
+    /// the daemon counts them (`TerminalRecord::held_in`): opened by or for a held client of it,
+    /// and not closed.
+    pub fn held_in(&self, worktree: &Path) -> usize {
+        (self.by_handle.values())
+            .filter(|state| state.held && state.worktree.as_deref() == Some(worktree))
+            .count()
+    }
+
     /// How many terminals the checkout at `worktree` has, its chats' aside.
     pub fn count_in(&self, worktree: &Path) -> usize {
         self.shells_of(worktree).len()
@@ -307,6 +319,7 @@ mod tests {
         use koyo_term_control::{Account, Actor, Size, WorktreeRef};
 
         let record = |name: &str, worktree: &str| TerminalRecord {
+            held: false,
             handle: Handle::generate(),
             worktree: Some(WorktreeRef {
                 path: worktree.into(),

@@ -4,8 +4,8 @@
 //! terminal of that name that runs that chat, so one another client named as the chat's is never
 //! taken for it: it holds the name, which the chat's then can't take. What it runs the daemon builds from
 //! what is the host's own (`host.rs`). Its place, what it runs and what runs again are each
-//! resolved against the client's reach (`resolve`), and a terminal a held client starts counts
-//! against its worktree's bound (`contained`). `docs/terminals.md` 5.2, `docs/remote.md` 6.5.
+//! resolved against the client's reach (`resolve`), and a new terminal a held client starts, or
+//! the app starts for a held seat, counts against its worktree's bound (`contained`). `docs/terminals.md` 5.2, `docs/remote.md` 6.5.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,6 +16,7 @@ use koyo_term_control::{
 };
 
 use crate::connection::Client;
+use crate::contained::Leave;
 use crate::{host, resolve};
 use crate::server::Daemon;
 use crate::session::{self, Cmd, Reply};
@@ -110,6 +111,8 @@ fn start(
 ) -> Result<ResponseBody, ProtocolError> {
     let program = open.program.unwrap_or(Program::Shell);
     resolve::program(client, &program)?;
+    let at = worktree.as_ref().map(|worktree| worktree.path.as_path());
+    let leave = daemon.held_opened.leave(daemon, client, (at, open.held))?;
     let runs_in = host::runs_in(worktree.as_ref(), &cwd);
     let (at, cwd) = daemon.host.place(&runs_in, &cwd);
     let (command, chat) = daemon.host.command(program, &at, &cwd);
@@ -141,9 +144,10 @@ fn start(
         pinned: None,
         chat,
         name_from,
+        held: leave.held(),
     };
     let handle = record.handle.clone();
-    let record = run(daemon, client, record)?;
+    let record = run(daemon, client, record, Some(leave))?;
     daemon.broadcast(
         &record,
         &EventKind::Opened {
@@ -204,7 +208,7 @@ fn reopen(
         exit: None,
         ..asked(daemon, existing, program)
     };
-    let record = run(daemon, client, record)?;
+    let record = run(daemon, client, record, None)?;
     daemon.broadcast(
         &record,
         &EventKind::Opened {
@@ -234,18 +238,20 @@ fn asked(daemon: &Daemon, record: TerminalRecord, program: Option<Program>) -> T
 
 /// Starts `record`'s program in the theme of `client`, who opened it or asked for it again, and
 /// keeps its session: what starts it is built first, then started with the daemon's leave, which
-/// its stop takes away, and the client's, which a held client's bound takes away. What the
-/// session keeps of the terminal is returned.
+/// its stop takes away, and for a new terminal the `leave` its worktree's bound gave, a terminal
+/// run again counting already. What the session keeps of the terminal is returned.
 fn run(
     daemon: &Arc<Daemon>,
     client: &Client,
     record: TerminalRecord,
+    leave: Option<Leave<'_>>,
 ) -> Result<TerminalRecord, ProtocolError> {
-    let leave = daemon.held_opened.leave(daemon, client)?;
     let theme = client.theme();
     let launch = session::launch(daemon, &record, theme)?;
     let record = session::start(daemon.starting()?, launch, record, theme)?;
-    leave.started(&record.handle);
+    if let Some(leave) = leave {
+        leave.started(&record.handle);
+    }
     daemon.persist();
     Ok(record)
 }
