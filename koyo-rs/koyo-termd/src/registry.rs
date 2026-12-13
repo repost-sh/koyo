@@ -141,10 +141,11 @@ impl Registry {
         removed
     }
 
-    /// The worktrees with terminals, each with how many and how many want a person.
-    pub fn worktrees(&self) -> Vec<WorktreeSummary> {
+    /// The worktrees with terminals that are `seen`, each with how many and how many want a
+    /// person.
+    pub fn worktrees(&self, seen: impl Fn(&TerminalRecord) -> bool) -> Vec<WorktreeSummary> {
         let mut found: BTreeMap<&Path, WorktreeSummary> = BTreeMap::new();
-        for record in self.terminals.values() {
+        for record in self.terminals.values().filter(|record| seen(record)) {
             let Some(worktree) = &record.worktree else {
                 continue;
             };
@@ -163,7 +164,7 @@ impl Registry {
 
     /// The distinct worktrees, for resolving selectors against.
     pub fn known_worktrees(&self) -> Vec<WorktreeRef> {
-        self.worktrees()
+        self.worktrees(|_| true)
             .into_iter()
             .map(|summary| summary.worktree)
             .collect()
@@ -273,8 +274,8 @@ mod tests {
         registry.put(a.clone());
         registry.put(b.clone());
         registry.put(record("c", "/w/feat-c"));
-        assert_eq!(registry.worktrees().len(), 2);
-        assert_eq!(registry.worktrees()[0].terminals, 2);
+        assert_eq!(registry.worktrees(|_| true).len(), 2);
+        assert_eq!(registry.worktrees(|_| true)[0].terminals, 2);
         assert_eq!(registry.list(Some(Path::new("/w/feat-c")), None).len(), 1);
         assert_eq!(
             registry

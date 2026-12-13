@@ -17,7 +17,7 @@ use std::ffi::OsString;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
-use koyo_place::{Config, Container, Exec, Run, container_exec};
+use koyo_place::{Config, Container, Exec, Place, Run, container_exec};
 use portable_pty::CommandBuilder;
 
 use super::environment::{self, Resources};
@@ -37,7 +37,8 @@ pub(super) fn command(start: &Start<'_>, host: &Host, container: &Container) -> 
         terminfo: Some(format!("{home}/{RESOURCES}/terminfo")),
         integration: Some(scripts.clone()),
     };
-    let shell = host.shell(start.cwd).to_string_lossy().into_owned();
+    let place = Place::Container(container.clone());
+    let shell = host.shell(&place).to_string_lossy().into_owned();
     let mut env = vec![("SHELL".to_owned(), shell.clone())];
     env.extend(environment::koyo_environment(start, host, &resources, std::iter::empty()));
     let argv = if start.chat.is_some() {

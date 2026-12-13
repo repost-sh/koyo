@@ -11,6 +11,7 @@ use koyo_term_control::{
 
 use super::Daemon;
 use crate::journal;
+use crate::resolve::Terminal;
 
 /// The most a log read returns at once, well within a frame.
 const READ_LIMIT: u32 = 8 << 20;
@@ -20,11 +21,12 @@ const SCREENSHOT_LIMIT: u64 = (MAX_PAYLOAD - (64 << 10)) as u64;
 impl Daemon {
     pub(super) fn read_log(
         &self,
-        handle: &Handle,
+        terminal: &Terminal,
         kind: LogKind,
         from: LogFrom,
         max_bytes: u32,
     ) -> Result<ResponseBody, ProtocolError> {
+        let handle = terminal.handle();
         self.known(handle)?;
         let path = self.dir.journal(handle, kind);
         let max = max_bytes.min(READ_LIMIT) as usize;
@@ -37,9 +39,10 @@ impl Daemon {
     /// a path that would leave the folder is refused.
     pub(super) fn read_screenshot(
         &self,
-        handle: &Handle,
+        terminal: &Terminal,
         path: &str,
     ) -> Result<ResponseBody, ProtocolError> {
+        let handle = terminal.handle();
         self.known(handle)?;
         let within = Path::new(path);
         let inside = within.components().next().is_some()

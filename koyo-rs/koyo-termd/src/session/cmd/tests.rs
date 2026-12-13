@@ -25,7 +25,9 @@ impl Raw {
     fn connect(daemon: &Arc<Daemon>) -> Raw {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let (serving, id) = (Arc::clone(daemon), daemon.next_client_id());
-        std::thread::spawn(move || crate::connection::serve(&serving, theirs, id));
+        std::thread::spawn(move || {
+            crate::connection::serve(&serving, theirs, id, crate::contained::TermReach::Daemon);
+        });
         ours.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         let mut raw = Raw {
             stream: ours,

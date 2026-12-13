@@ -6,10 +6,11 @@
 //! What a terminal's program starts from: the login shell's environment, as
 //! `koyo_daemon::login` reads it (`docs/remote.md` 6.5), once, at the first terminal's start.
 //!
-//! Where a terminal's folder is, here or in a worktree's container on a server, its `places`
-//! say (`docs/cloud.md` C11): a container's terminal runs the base's bash, never the host's
-//! shell, in the login shell `koyo container exec` starts it in, and a chat's CLI is told its
-//! folder, which may be a container's.
+//! Where a terminal runs, here or in a worktree's container on a server, its `places` say of its
+//! worktree's folder, or of its own folder for a terminal of none (`docs/cloud.md` C11): a
+//! container's terminal runs the base's bash, never the host's shell, in the login shell `koyo
+//! container exec` starts it in, and a chat's CLI is told its folder, which may be a
+//! container's.
 
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
@@ -23,11 +24,12 @@ use koyo_gateway_control::GatewayDir;
 use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::start::StartEnvironment;
 use koyo_term_control::terminal::name_after;
-use koyo_term_control::{CliChat, Program};
+use koyo_term_control::{CliChat, Program, WorktreeRef};
 use koyo_place::{Place, Places};
 use parking_lot::Mutex;
 
 use crate::session::integration::BashVersion;
+use crate::worktree;
 
 /// How long `bash --version` may take.
 const VERSION_LIMIT: Duration = Duration::from_secs(5);
@@ -72,33 +74,55 @@ impl Host {
         }
     }
 
-    /// The shell a terminal in `cwd` runs when it's asked for no program: the user's here, as a
-    /// login shell, the base's bash in a worktree's container, interactive in the login shell
+    /// Where a terminal of `worktree` whose folder is `cwd` runs, and the folder it starts in.
+    /// A terminal of a worktree runs in its worktree's place, wherever its program said its
+    /// folder moved to; in a container, in a folder of its worktree's, by which `koyo container
+    /// exec` names the container, else at the worktree's root. A terminal of no worktree runs
+    /// where its folder is.
+    pub fn place(&self, worktree: Option<&WorktreeRef>, cwd: &Path) -> (Place, PathBuf) {
+        let Some(worktree) = worktree else {
+            return (self.places.of(cwd), cwd.to_path_buf());
+        };
+        let place = self.places.of(&worktree.path);
+        let start = match place {
+            Place::Container(_) if !worktree::inside(cwd, &worktree.path) => worktree.path.clone(),
+            Place::Container(_) | Place::Here => cwd.to_path_buf(),
+        };
+        (place, start)
+    }
+
+    /// The shell a terminal at `place` runs when it's asked for no program: the user's here, as
+    /// a login shell, the base's bash in a worktree's container, interactive in the login shell
     /// its helper starts.
-    pub fn shell(&self, cwd: &Path) -> PathBuf {
-        match self.places.of(cwd) {
+    pub fn shell(&self, place: &Place) -> PathBuf {
+        match place {
             Place::Here => self.shell.clone(),
             Place::Container(_) => PathBuf::from(CONTAINED_SHELL),
         }
     }
 
-    /// What a terminal in `cwd` named after its shell is called: `zsh`, `bash`, `fish`.
-    pub fn shell_name(&self, cwd: &Path) -> String {
-        let shell = self.shell(cwd);
+    /// What a terminal at `place` named after its shell is called: `zsh`, `bash`, `fish`.
+    pub fn shell_name(&self, place: &Place) -> String {
+        let shell = self.shell(place);
         let file = (shell.file_name()).map(|name| name.to_string_lossy().into_owned());
         file.as_deref()
             .and_then(name_after)
             .unwrap_or_else(|| "shell".to_owned())
     }
 
-    /// The argv that runs `program` in `cwd`, empty for the login shell, and the chat it runs.
-    /// A line runs in the user's login shell here, and in the base's bash in a container, whose
-    /// helper starts it in a login shell already.
-    pub fn command(&self, program: Program, cwd: &Path) -> (Vec<String>, Option<CliChat>) {
+    /// The argv that runs `program` at `place` in `cwd`, empty for the login shell, and the chat
+    /// it runs. A line runs in the user's login shell here, and in the base's bash in a
+    /// container, whose helper starts it in a login shell already.
+    pub fn command(
+        &self,
+        program: Program,
+        place: &Place,
+        cwd: &Path,
+    ) -> (Vec<String>, Option<CliChat>) {
         match program {
             Program::Shell => (Vec::new(), None),
             Program::Line(line) => {
-                let (shell, flags) = match self.places.of(cwd) {
+                let (shell, flags) = match place {
                     Place::Here => (self.shell.to_string_lossy().into_owned(), "-lc"),
                     Place::Container(_) => (CONTAINED_SHELL.to_owned(), "-c"),
                 };
@@ -252,28 +276,29 @@ pub(crate) mod tests {
     fn the_host_builds_each_program_from_what_is_its_own() {
         let host = host("/usr/bin/zsh");
         let (here, contained) = (Path::new("/src/app"), Path::new("/work/web/src"));
-        assert_eq!(host.shell_name(here), "zsh");
-        assert_eq!(host.shell_name(contained), "bash");
-        assert_eq!(host.command(Program::Shell, here), (Vec::new(), None));
+        let (at_here, at_contained) = (host.places.of(here), host.places.of(contained));
+        assert_eq!(host.shell_name(&at_here), "zsh");
+        assert_eq!(host.shell_name(&at_contained), "bash");
+        assert_eq!(host.command(Program::Shell, &at_here, here), (Vec::new(), None));
         let line = || Program::Line("pnpm dev".into());
         assert_eq!(
-            host.command(line(), here).0,
+            host.command(line(), &at_here, here).0,
             ["/usr/bin/zsh", "-lc", "pnpm dev"]
         );
         assert_eq!(
-            host.command(line(), contained).0,
+            host.command(line(), &at_contained, contained).0,
             ["/bin/bash", "-c", "pnpm dev"]
         );
         let argv = Program::Argv {
             program: "make".into(),
             args: vec!["test".into()],
         };
-        assert_eq!(host.command(argv, here).0, ["make", "test"]);
+        assert_eq!(host.command(argv, &at_here, here).0, ["make", "test"]);
         let chat = CliChat {
             provider: "claude".into(),
             id: "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11".into(),
         };
-        let (command, of) = host.command(Program::Chat(chat.clone()), contained);
+        let (command, of) = host.command(Program::Chat(chat.clone()), &at_contained, contained);
         assert_eq!(
             command,
             [

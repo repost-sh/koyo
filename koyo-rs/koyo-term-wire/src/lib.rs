@@ -6,17 +6,20 @@
 
 pub mod catalog;
 pub mod client;
+pub mod contained;
 pub mod event;
 pub mod exec;
 pub mod framing;
 pub mod log;
 pub mod message;
 pub mod protocol;
+pub mod reach;
 pub mod terminal;
 pub mod theme;
 pub mod ulid;
 
 pub use client::{ClientError, Connection};
+pub use contained::HELD_TERMINALS;
 pub use event::{ControlChange, Event, EventKind};
 pub use framing::{
     Decoder, Frame, FrameError, FrameKind, HEADER_LEN, Input, Lagging, MAX_PAYLOAD, Output, Paste,
@@ -32,6 +35,7 @@ pub use protocol::{
     Outcome, PROTOCOL, Place, Program, ProtocolError, Request, RequestBody, Response, ResponseBody,
     ScreenCursor, ScreenRead, SendRequest, Signal, Speaks, Welcome, WorktreeSummary,
 };
+pub use reach::ProgramReach;
 pub use terminal::{
     Actor, ActorKind, CliChat, Control, Controller, Exit, Handle, NameFrom, PIN_CELLS, Pinned,
     Progress, Selector, Size, Status, TerminalRecord, TerminalSummary, WorktreeRef,

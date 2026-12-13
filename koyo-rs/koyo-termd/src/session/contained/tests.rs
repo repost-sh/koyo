@@ -164,9 +164,10 @@ fn a_containers_shell_and_chat_start_here_with_koyos_environment_alone() {
         id: "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11".into(),
     };
     let cwd = format!("{}/src", server.checkout);
+    let at = server.host.places.of(Path::new(&cwd));
     let (chats, _) = server
         .host
-        .command(Program::Chat(chat.clone()), Path::new(&cwd));
+        .command(Program::Chat(chat.clone()), &at, Path::new(&cwd));
     let asked = [("ASKED_FOR", ASKED), ("KOYO_SHELL_INTEGRATION", "off")];
     let env: BTreeMap<String, String> = (asked.iter())
         .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))

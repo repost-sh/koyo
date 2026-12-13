@@ -24,7 +24,7 @@ use koyo_term_session::{Command, OwnedKey, Update as VtUpdate, Vt};
 use koyo_term_wire::client::REQUEST_TIMEOUT;
 use koyo_term_wire::{
     AttachMode, ClientError, ErrorCode, EventKind, Handle, Naming, OpenRequest, Place, Program,
-    RequestBody, ResponseBody, Selector, Size, TerminalRecord, TerminalSummary,
+    RequestBody, ResponseBody, Selector, Size, TerminalRecord, TerminalSummary, clamp_pin_cells,
 };
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -66,14 +66,21 @@ pub fn act(
     act: Act,
 ) -> Result<(), PhoneError> {
     match act {
-        Act::Attach { grid } => attach(shared, host, terminal, grid),
+        Act::Attach { grid } => attach(shared, host, terminal, within(grid)),
         Act::Type { text } => input(shared, host, terminal, Command::Text(text)),
         Act::Key { key: written } => input(shared, host, terminal, key(&written)?),
         Act::Paste { text } => input(shared, host, terminal, Command::Paste(text)),
-        Act::Resize { grid } => resize(shared, host, terminal, grid),
+        Act::Resize { grid } => resize(shared, host, terminal, within(grid)),
         Act::Detach => detach(shared, host, terminal),
         Act::Close { force } => close(shared, host, terminal, force),
     }
+}
+
+/// The phone's `grid`, each side within `PIN_CELLS`, which the daemon holds every size to: a
+/// view laid out narrower or shorter than two cells shows the corner of a terminal of two.
+fn within(grid: Size) -> Size {
+    let (cols, rows) = clamp_pin_cells(grid.cols, grid.rows);
+    Size { cols, rows, ..grid }
 }
 
 /// A terminal attached.

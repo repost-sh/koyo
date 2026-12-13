@@ -1,21 +1,22 @@
 //! `Open`: find the terminal called by a name in a worktree, or make it, or run it again; or
 //! make one named after something, the next free name, which the daemon picks under the
 //! registry's lock so two opens at once get two names. What it runs the daemon builds from
-//! what is the host's own (`host.rs`). `docs/terminals.md` 5.2, `docs/remote.md` 6.5.
+//! what is the host's own (`host.rs`). Its place, what it runs and what runs again are each
+//! resolved against the client's reach (`resolve`), and a terminal a held client starts counts
+//! against its worktree's bound (`contained`). `docs/terminals.md` 5.2, `docs/remote.md` 6.5.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use koyo_place::Places;
 use koyo_term_control::{
-    Control, ErrorCode, ErrorDetails, EventKind, Handle, IfExists, Naming, OpenRequest, Place,
-    Program, ProtocolError, ResponseBody, Status, TerminalRecord, WorktreeRef, now_ms,
+    Control, ErrorCode, ErrorDetails, EventKind, Handle, IfExists, Naming, OpenRequest, Program,
+    ProtocolError, ResponseBody, Status, TerminalRecord, WorktreeRef, now_ms,
 };
 
 use crate::connection::Client;
+use crate::resolve;
 use crate::server::Daemon;
 use crate::session::{self, Cmd, Reply};
-use crate::worktree;
 
 /// `Some(body)` to answer now; `None` when a session was asked and will answer itself.
 pub fn open(
@@ -27,9 +28,10 @@ pub fn open(
     if let Naming::Exactly(name) | Naming::After(name) = &open.name {
         valid_name(name)?;
     }
-    let known = daemon.registry.lock().known_worktrees();
-    let places = &daemon.host.places;
-    let (worktree, cwd) = placed(places, &open.place, client.cwd.as_deref(), &known)?;
+    if let Some(size) = open.size {
+        session::sized(size)?;
+    }
+    let (worktree, cwd) = resolve::place(daemon, client, &open.place)?;
     let worktree_path = worktree.as_ref().map(|worktree| worktree.path.clone());
     let base = match &open.name {
         Naming::Exactly(name) => {
@@ -39,6 +41,7 @@ pub fn open(
             let Some(existing) = existing else {
                 return start(daemon, client, (worktree, cwd), name.clone(), open).map(Some);
             };
+            resolve::named(client, &existing)?;
             if open.if_exists == IfExists::Error {
                 return Err(ProtocolError::new(
                     ErrorCode::NameTaken,
@@ -51,7 +54,7 @@ pub fn open(
             return reopen(daemon, client, req, existing, (open.respawn, open.program));
         }
         Naming::After(base) => base.clone(),
-        Naming::Shell => daemon.host.shell_name(&cwd),
+        Naming::Shell => (daemon.host).shell_name(&daemon.host.place(worktree.as_ref(), &cwd).0),
     };
     let held = Held::free(daemon, worktree_path, &base);
     valid_name(&held.name)?;
@@ -59,30 +62,6 @@ pub fn open(
     let opened = start(daemon, client, (worktree, cwd), name, open);
     drop(held);
     opened.map(Some)
-}
-
-/// The worktree a terminal at `place` is of, `None` for none, and the folder it starts in, from
-/// where the client is, `client_cwd`, and the worktrees the daemon knows.
-fn placed(
-    places: &Places,
-    place: &Place,
-    client_cwd: Option<&Path>,
-    known: &[WorktreeRef],
-) -> Result<(Option<WorktreeRef>, PathBuf), ProtocolError> {
-    let (selector, cwd) = match place {
-        Place::NoWorktree { cwd } => return Ok((None, cwd.clone())),
-        Place::Worktree { selector, cwd } => (selector, cwd),
-    };
-    match worktree::resolve(places, Some(selector), cwd.as_deref().or(client_cwd), known) {
-        Ok(worktree) => {
-            let start = cwd.clone().unwrap_or_else(|| worktree.path.clone());
-            Ok((Some(worktree), start))
-        }
-        Err(error) if error.code == ErrorCode::WorktreeRequired => {
-            cwd.clone().map(|cwd| (None, cwd)).ok_or(error)
-        }
-        Err(error) => Err(error),
-    }
 }
 
 /// A name held in the registry for a terminal starting, let go once it's the terminal's or
@@ -110,8 +89,8 @@ impl Drop for Held<'_> {
     }
 }
 
-/// Makes a terminal called `name` of `worktree`, started in `cwd`, running what `open` asks,
-/// which the host builds, in the theme of the client that opened it.
+/// Makes a terminal called `name` of `worktree`, started in `cwd` where it runs (`Host::place`),
+/// running what `open` asks, which the host builds, in the theme of the client that opened it.
 fn start(
     daemon: &Arc<Daemon>,
     client: &Arc<Client>,
@@ -120,7 +99,9 @@ fn start(
     open: OpenRequest,
 ) -> Result<ResponseBody, ProtocolError> {
     let program = open.program.unwrap_or(Program::Shell);
-    let (command, chat) = daemon.host.command(program, &cwd);
+    resolve::program(client, &program)?;
+    let (at, cwd) = daemon.host.place(worktree.as_ref(), &cwd);
+    let (command, chat) = daemon.host.command(program, &at, &cwd);
     let name_from = open.name.name_from();
     let record = TerminalRecord {
         handle: Handle::generate(),
@@ -152,7 +133,7 @@ fn start(
     let handle = record.handle.clone();
     let record = run(daemon, client, record)?;
     daemon.broadcast(
-        &handle,
+        &record,
         &EventKind::Opened {
             terminal: Box::new(record.clone()),
         },
@@ -178,6 +159,7 @@ fn reopen(
     if let Some(session) = daemon.session(&handle) {
         let live = session.live.record.lock().clone().unwrap_or(existing);
         if respawn && live.pid.is_none() {
+            resolve::again(client, program.as_ref(), &live)?;
             let live = asked(daemon, live, program);
             let theme = *session.live.theme.lock();
             let launch = session::launch(daemon, &live, theme)?;
@@ -204,6 +186,7 @@ fn reopen(
             existed: true,
         }));
     }
+    resolve::again(client, program.as_ref(), &existing)?;
     let record = TerminalRecord {
         incarnation: existing.incarnation + 1,
         exit: None,
@@ -211,7 +194,7 @@ fn reopen(
     };
     let record = run(daemon, client, record)?;
     daemon.broadcast(
-        &handle,
+        &record,
         &EventKind::Opened {
             terminal: Box::new(record.clone()),
         },
@@ -222,13 +205,14 @@ fn reopen(
     }))
 }
 
-/// `record`, running `program` in its folder where one is asked, which the host builds; as it
+/// `record`, running `program` where it runs, which the host builds, where one is asked; as it
 /// is where none is.
 fn asked(daemon: &Daemon, record: TerminalRecord, program: Option<Program>) -> TerminalRecord {
     let Some(program) = program else {
         return record;
     };
-    let (command, chat) = daemon.host.command(program, &record.cwd);
+    let (at, cwd) = daemon.host.place(record.worktree.as_ref(), &record.cwd);
+    let (command, chat) = daemon.host.command(program, &at, &cwd);
     TerminalRecord {
         command,
         chat,
@@ -238,15 +222,18 @@ fn asked(daemon: &Daemon, record: TerminalRecord, program: Option<Program>) -> T
 
 /// Starts `record`'s program in the theme of `client`, who opened it or asked for it again, and
 /// keeps its session: what starts it is built first, then started with the daemon's leave, which
-/// its stop takes away. What the session keeps of the terminal is returned.
+/// its stop takes away, and the client's, which a held client's bound takes away. What the
+/// session keeps of the terminal is returned.
 fn run(
     daemon: &Arc<Daemon>,
     client: &Client,
     record: TerminalRecord,
 ) -> Result<TerminalRecord, ProtocolError> {
+    let leave = daemon.held_opened.leave(daemon, client)?;
     let theme = client.theme();
     let launch = session::launch(daemon, &record, theme)?;
     let record = session::start(daemon.starting()?, launch, record, theme)?;
+    leave.started(&record.handle);
     daemon.persist();
     Ok(record)
 }

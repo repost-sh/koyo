@@ -251,7 +251,7 @@ impl Session {
         self.record.control.holder = holder;
         self.publish(false);
         self.daemon.broadcast(
-            &self.record.handle,
+            &self.record,
             &EventKind::Control {
                 change,
                 control: self.record.control.clone(),

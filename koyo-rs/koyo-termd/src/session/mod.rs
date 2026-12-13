@@ -43,6 +43,7 @@ pub use cmd::{Attached, Cmd, Reply};
 use effects::signal_number;
 use handoff::{Handoff, LOOK_AGAIN};
 pub use persist::screen as kept_screen;
+pub use pin::sized;
 pub use spawning::{launch, start};
 use pty::Pty;
 use ring::Ring;
@@ -203,7 +204,7 @@ impl Session {
         self.keep();
         self.publish(true);
         self.daemon
-            .broadcast(&self.record.handle, &EventKind::Exited { exit });
+            .broadcast(&self.record, &EventKind::Exited { exit });
         let action = format!(
             "the program {}",
             reason.replacen("exited ", "exited with ", 1)
@@ -242,7 +243,7 @@ impl Session {
         reason.clone_into(&mut self.record.status_reason);
         self.publish(false);
         self.daemon.broadcast(
-            &self.record.handle,
+            &self.record,
             &EventKind::Status {
                 status,
                 reason: reason.to_owned(),

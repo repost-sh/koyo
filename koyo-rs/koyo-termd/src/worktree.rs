@@ -137,6 +137,13 @@ pub fn project_worktrees(places: &Places, repo_main: &Path) -> Vec<WorktreeRef> 
     found
 }
 
+/// Whether `path` is `folder` or in it: absolute, with no `.` or `..` to leave it by.
+pub fn inside(path: &Path, folder: &Path) -> bool {
+    let plain = (path.components())
+        .all(|part| matches!(part, std::path::Component::RootDir | std::path::Component::Normal(_)));
+    path.is_absolute() && plain && path.starts_with(folder)
+}
+
 /// The worktree a selector means, from where the caller is and what the daemon knows.
 pub fn resolve(
     places: &Places,

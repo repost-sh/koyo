@@ -14,7 +14,7 @@ use futures::channel::mpsc::UnboundedReceiver;
 use gpui_kit::{AppContext as _, Context};
 use koyo_term_control::{
     AttachMode, ClientError, ErrorCode, EventKind, Handle, OpenRequest, RequestBody,
-    ResponseBody, Size,
+    ResponseBody, Size, clamp_pin_cells,
 };
 
 use super::{Link, TerminalEvent, TerminalView};
@@ -468,11 +468,14 @@ impl TerminalView {
     }
 }
 
-/// The size the daemon is told for a grid: its cells, and a cell in device pixels.
+/// The size the daemon is told for a grid: its cells, each side within `PIN_CELLS`, which the
+/// daemon holds every size to, and a cell in device pixels. A pane narrower or shorter than two
+/// cells shows the corner of a terminal of two.
 fn size_of(grid: Grid) -> Size {
+    let (cols, rows) = clamp_pin_cells(grid.cols, grid.rows);
     Size {
-        cols: grid.cols,
-        rows: grid.rows,
+        cols,
+        rows,
         cell_width_px: (f32::from(grid.metrics.cell_width) * grid.scale).round() as u32,
         cell_height_px: (f32::from(grid.metrics.cell_height) * grid.scale).round() as u32,
     }

@@ -90,6 +90,6 @@ impl Session {
             size: self.record.size,
             pinned: self.record.pinned.clone(),
         };
-        self.daemon.broadcast(&self.record.handle, &event);
+        self.daemon.broadcast(&self.record, &event);
     }
 }

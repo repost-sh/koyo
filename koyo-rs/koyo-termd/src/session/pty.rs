@@ -121,14 +121,16 @@ pub struct Start<'a> {
     pub dark: Option<bool>,
 }
 
-/// What starts `start`'s program (or the login shell when it names none), here or in the
-/// worktree's container its folder is in, in the environment it gets there. It may wait a while:
-/// on the login shell, whose environment the first program here starts from, or on Incus, asked
-/// what the container's shell takes.
+/// What starts `start`'s program (or the login shell when it names none) where its terminal
+/// runs (`Host::place`), here or in its worktree's container, in the environment it gets there.
+/// It may wait a while: on the login shell, whose environment the first program here starts
+/// from, or on Incus, asked what the container's shell takes.
 pub fn command(start: &Start<'_>, host: &Host) -> io::Result<CommandBuilder> {
-    match host.places.of(start.cwd) {
-        Place::Here => here(start, host),
-        Place::Container(container) => Ok(contained::command(start, host, &container)),
+    let (place, cwd) = host.place(start.worktree, start.cwd);
+    let start = Start { cwd: &cwd, ..*start };
+    match place {
+        Place::Here => here(&start, host),
+        Place::Container(container) => Ok(contained::command(&start, host, &container)),
     }
 }
 

@@ -8,6 +8,7 @@
 
 mod claim;
 mod connection;
+mod contained;
 mod host;
 mod journal;
 mod listen;
@@ -15,6 +16,7 @@ mod open;
 mod outbound;
 mod plain;
 mod registry;
+mod resolve;
 mod route;
 mod server;
 mod session;

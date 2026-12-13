@@ -224,7 +224,7 @@ impl Session {
         self.set_status(Status::Running, "started");
         self.publish(true);
         self.daemon.broadcast(
-            &self.record.handle,
+            &self.record,
             &EventKind::Spawned {
                 pid,
                 incarnation: self.record.incarnation,

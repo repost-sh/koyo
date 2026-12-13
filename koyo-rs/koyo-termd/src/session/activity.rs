@@ -207,7 +207,7 @@ impl Session {
     pub(super) fn append_log(&self, kind: LogKind, entry: &impl Serialize) {
         if let Some(end) = self.journal.append(kind, entry) {
             self.daemon
-                .broadcast(&self.record.handle, &EventKind::Logged { log: kind, end });
+                .broadcast(&self.record, &EventKind::Logged { log: kind, end });
         }
     }
 }

@@ -19,14 +19,18 @@ use koyo_term_control::{
 };
 use parking_lot::Mutex;
 
+use crate::contained::TermReach;
 use crate::outbound::{Lane, Outbound};
 use crate::server::{Daemon, LAST_ANSWERS};
 
 /// A client that said hello.
 pub struct Client {
     pub id: u32,
+    /// What it reaches, which the listener that accepted it decided.
+    pub reach: TermReach,
     pub actor: Actor,
     pub info: ClientInfo,
+    /// Where its hello says it runs, which `Current` reads; a held client's isn't kept.
     pub cwd: Option<PathBuf>,
     pub capabilities: Vec<String>,
     pub outbound: Outbound,
@@ -120,9 +124,10 @@ impl Client {
 }
 
 /// Runs a connection to its end, or until the daemon's stop ends its reading, then closes it
-/// once what it owes the client is written; on the connection's own thread.
-pub fn serve(daemon: &Arc<Daemon>, mut stream: UnixStream, id: u32) {
-    let client = match handshake(daemon, &mut stream, id) {
+/// once what it owes the client is written; on the connection's own thread. Its client reaches
+/// what `reach` says.
+pub fn serve(daemon: &Arc<Daemon>, mut stream: UnixStream, id: u32, reach: TermReach) {
+    let client = match handshake(daemon, &mut stream, id, reach) {
         Ok(client) => client,
         Err(error) => {
             log::info!("connection {id} ended before it said hello: {error}");
@@ -189,9 +194,38 @@ pub fn serve(daemon: &Arc<Daemon>, mut stream: UnixStream, id: u32) {
     log::info!("client {id} left");
 }
 
-/// Reads the `Hello`, answers `Welcome`, and makes the client. A hello in another protocol
-/// is refused, saying what the daemon speaks, read from the part of it every protocol keeps.
-fn handshake(daemon: &Arc<Daemon>, stream: &mut UnixStream, id: u32) -> io::Result<Arc<Client>> {
+/// Answers a connection that is refused before it's a client with `error`, as an answer to no
+/// request, and closes it once that's written or a moment has passed.
+pub fn refuse(stream: UnixStream, id: u32, error: ProtocolError) {
+    match Outbound::start(stream, &id.to_string()) {
+        Ok(outbound) => refused(&outbound, error),
+        Err(error) => log::warn!("connection {id}: couldn't answer its refusal: {error}"),
+    }
+}
+
+fn refused(outbound: &Outbound, error: ProtocolError) {
+    let mut out = Vec::new();
+    if Message::Response(Response {
+        req: 0,
+        outcome: Outcome::Err(error),
+    })
+    .encode(&mut out)
+    .is_ok()
+    {
+        outbound.send(Bytes::from(out));
+    }
+    outbound.close_after(Instant::now() + Duration::from_secs(1));
+}
+
+/// Reads the `Hello`, answers `Welcome`, and makes the client, who reaches what `reach` says.
+/// A hello in another protocol is refused, saying what the daemon speaks, read from the part of
+/// it every protocol keeps.
+fn handshake(
+    daemon: &Arc<Daemon>,
+    stream: &mut UnixStream,
+    id: u32,
+    reach: TermReach,
+) -> io::Result<Arc<Client>> {
     stream.set_read_timeout(Some(HANDSHAKE_LIMIT))?;
     let payload = read_hello(stream)?;
     stream.set_read_timeout(None)?;
@@ -209,17 +243,7 @@ fn handshake(daemon: &Arc<Daemon>, stream: &mut UnixStream, id: u32) -> io::Resu
             protocol: PROTOCOL,
             release: daemon.host.release.to_owned(),
         };
-        let mut out = Vec::new();
-        if Message::Response(Response {
-            req: 0,
-            outcome: Outcome::Err(ProtocolError::speaks_other(ours, speaks.protocol)),
-        })
-        .encode(&mut out)
-        .is_ok()
-        {
-            outbound.send(Bytes::from(out));
-        }
-        outbound.close_after(Instant::now() + Duration::from_secs(1));
+        refused(&outbound, ProtocolError::speaks_other(ours, speaks.protocol));
         return Err(io::Error::other(format!(
             "client speaks protocol {}",
             speaks.protocol
@@ -227,12 +251,16 @@ fn handshake(daemon: &Arc<Daemon>, stream: &mut UnixStream, id: u32) -> io::Resu
     }
     let hello: Hello = decode_cbor(FrameKind::Hello, &payload).map_err(io::Error::other)?;
     log::info!("connection {id} is of Koyo {}", hello.client.version);
-    let actor = actor_for(&hello.client, id);
+    let (actor, cwd) = match &reach {
+        TermReach::Daemon => (actor_for(&hello.client, id), hello.cwd),
+        TermReach::Worktree(worktree) => (worktree.actor(&hello.client, id), None),
+    };
     let client = Arc::new(Client {
         id,
+        reach,
         actor: actor.clone(),
         info: hello.client,
-        cwd: hello.cwd,
+        cwd,
         capabilities: hello.capabilities,
         outbound,
         attachments: Mutex::default(),

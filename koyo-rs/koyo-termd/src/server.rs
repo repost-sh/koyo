@@ -13,19 +13,20 @@ use std::sync::atomic::{AtomicBool, AtomicU32};
 
 use koyo_daemon::{Stopper, Stopping};
 use koyo_term_control::{
-    ErrorCode, EventKind, Exit, Handle, Input, Paste, ProtocolError, Request,
-    RequestBody, ResponseBody, Selector, Status, TermDir, TerminalRecord, TerminalSummary, now_ms,
+    ErrorCode, EventKind, Exit, Handle, Input, Paste, ProtocolError, Request, ResponseBody,
+    Selector, Status, TermDir, TerminalRecord, TerminalSummary, now_ms,
 };
 use parking_lot::{Condvar, Mutex, RwLock};
 
 use crate::connection::{Client, done};
+use crate::contained::Opened;
 use crate::host::Host;
 use crate::registry::Registry;
-use crate::route::{Route, route};
+use crate::resolve::{self, Terminal};
+use crate::route::{OnTerminal, Route, Whole, route};
 use crate::session::{Cmd, Ended, Reply, SessionHandle};
 pub(crate) use stopping::{LAST_ANSWERS, Starting};
 use stopping::Sessions;
-use crate::worktree;
 
 pub struct Daemon {
     pub dir: TermDir,
@@ -36,6 +37,8 @@ pub struct Daemon {
     /// Told as a client leaves.
     left: Condvar,
     sessions: Mutex<Sessions>,
+    /// The sessions held clients started, counted against their bound.
+    pub(crate) held_opened: Opened,
     /// Told as the last session starting is added or fails.
     started: Condvar,
     next_client: AtomicU32,
@@ -62,6 +65,7 @@ impl Daemon {
             clients: Mutex::default(),
             left: Condvar::new(),
             sessions: Mutex::default(),
+            held_opened: Opened::default(),
             started: Condvar::new(),
             next_client: AtomicU32::new(1),
             stopping: AtomicBool::new(false),
@@ -91,61 +95,76 @@ impl Daemon {
         }
     }
 
-    /// Answers a request, on the connection's thread; requests about a terminal's process
-    /// go to its session, which answers in its own time.
+    /// Answers a request, on the connection's thread, once its target is resolved against the
+    /// client's reach; requests about a terminal's process go to its session, which answers in
+    /// its own time.
     pub fn request(self: &Arc<Self>, client: &Arc<Client>, request: Request) {
         let req = request.req;
         let Some(_answering) = self.answering() else {
             client.respond(req, Err(stopping::refused()));
             return;
         };
-        let body = match route(request.body, || Reply::new(Arc::clone(client), req)) {
-            Route::Session(handle, cmd) => return self.to_session(client, req, &handle, cmd),
-            Route::Daemon(body) => body,
-        };
-        match body {
-            RequestBody::ListWorktrees => {
-                let worktrees = self.registry.lock().worktrees();
-                client.respond(req, Ok(ResponseBody::Worktrees { worktrees }));
-            }
-            RequestBody::ListTerminals { worktree, status } => {
-                let outcome = self.list(client, worktree.as_ref(), status.as_deref());
-                client.respond(req, outcome);
-            }
-            RequestBody::Open(open) => match crate::open::open(self, client, req, open) {
+        match route(request.body) {
+            Route::Terminal(handle, on) => match resolve::terminal(self, client, handle) {
+                Ok(terminal) => self.on_terminal(client, req, &terminal, on),
+                Err(error) => client.respond(req, Err(error)),
+            },
+            Route::Open(open) => match crate::open::open(self, client, req, open) {
                 Ok(Some(body)) => client.respond(req, Ok(body)),
                 Ok(None) => {}
                 Err(error) => client.respond(req, Err(error)),
             },
-            RequestBody::Rename {
-                handle,
+            Route::Terminals { worktree, status } => {
+                let outcome = self.list(client, worktree.as_ref(), status.as_deref());
+                client.respond(req, outcome);
+            }
+            Route::Worktrees => {
+                let seen = |record: &TerminalRecord| resolve::sees(client, record);
+                let worktrees = self.registry.lock().worktrees(seen);
+                client.respond(req, Ok(ResponseBody::Worktrees { worktrees }));
+            }
+            Route::Daemon(whole) => match resolve::whole(client) {
+                Ok(()) => self.whole(client, req, whole),
+                Err(error) => client.respond(req, Err(error)),
+            },
+        }
+    }
+
+    fn on_terminal(&self, client: &Arc<Client>, req: u32, terminal: &Terminal, on: OnTerminal) {
+        match on {
+            OnTerminal::Session(cmd) => {
+                let cmd = cmd(Reply::new(Arc::clone(client), req));
+                self.to_session(client, req, terminal, cmd);
+            }
+            OnTerminal::Rename {
                 name,
                 title,
                 labels,
-            } => self.rename(client, req, &handle, name, title, labels),
-            RequestBody::Close { handle, force: _ } => self.close(client, req, &handle),
-            RequestBody::Theme(theme) => {
-                self.set_theme(client, theme);
-                client.respond(req, done());
-            }
-            RequestBody::ReadLog {
-                handle,
+            } => self.rename(client, req, terminal, (name, title, labels)),
+            OnTerminal::Close => self.close(client, req, terminal),
+            OnTerminal::ReadLog {
                 kind,
                 from,
                 max_bytes,
-            } => client.respond(req, self.read_log(&handle, kind, from, max_bytes)),
-            RequestBody::ReadScreenshot { handle, path } => {
-                client.respond(req, self.read_screenshot(&handle, &path));
+            } => client.respond(req, self.read_log(terminal, kind, from, max_bytes)),
+            OnTerminal::ReadScreenshot { path } => {
+                client.respond(req, self.read_screenshot(terminal, &path));
             }
-            RequestBody::Diagnostics { log_bytes } => {
-                client.respond(req, self.diagnostics(log_bytes));
+        }
+    }
+
+    fn whole(&self, client: &Client, req: u32, whole: Whole) {
+        match whole {
+            Whole::Theme(theme) => {
+                self.set_theme(client, theme);
+                client.respond(req, done());
             }
-            RequestBody::Shutdown => {
+            Whole::Diagnostics { log_bytes } => client.respond(req, self.diagnostics(log_bytes)),
+            Whole::Shutdown => {
                 log::info!("client {} asked the daemon to shut down", client.id);
                 self.stop();
                 client.respond(req, done());
             }
-            _ => {}
         }
     }
 
@@ -155,11 +174,10 @@ impl Daemon {
         &self,
         client: &Arc<Client>,
         req: u32,
-        handle: &Handle,
-        name: Option<String>,
-        title: Option<String>,
-        labels: Option<BTreeSet<String>>,
+        terminal: &Terminal,
+        (name, title, labels): (Option<String>, Option<String>, Option<BTreeSet<String>>),
     ) {
+        let handle = terminal.handle();
         if let Some(name) = &name
             && let Err(error) = self.check_name(handle, name)
         {
@@ -175,21 +193,22 @@ impl Daemon {
             title,
             labels,
         };
-        self.to_session(client, req, handle, cmd);
+        self.to_session(client, req, terminal, cmd);
     }
 
     /// Closes a running terminal through its session; forgets one that isn't running.
-    fn close(&self, client: &Arc<Client>, req: u32, handle: &Handle) {
-        if self.session(handle).is_none() {
-            return client.respond(req, self.forget(handle));
+    fn close(&self, client: &Arc<Client>, req: u32, terminal: &Terminal) {
+        if self.session(terminal.handle()).is_none() {
+            return client.respond(req, self.forget(terminal.handle()));
         }
         let reply = Some(Reply::new(Arc::clone(client), req));
-        self.to_session(client, req, handle, Cmd::Close { reply });
+        self.to_session(client, req, terminal, Cmd::Close { reply });
     }
 
-    /// Hands `cmd` to the session of `handle`, which answers `req` itself; says why not when
+    /// Hands `cmd` to the session of `terminal`, which answers `req` itself; says why not when
     /// there's no session to hand it to.
-    fn to_session(&self, client: &Arc<Client>, req: u32, handle: &Handle, cmd: Cmd) {
+    fn to_session(&self, client: &Arc<Client>, req: u32, terminal: &Terminal, cmd: Cmd) {
+        let handle = terminal.handle();
         let error = match self.live_session(handle) {
             Ok(session) => {
                 if session.tx.send(cmd).is_ok() {
@@ -245,19 +264,8 @@ impl Daemon {
         worktree: Option<&Selector>,
         status: Option<&[Status]>,
     ) -> Result<ResponseBody, ProtocolError> {
+        let path = resolve::listed(self, client, worktree)?;
         let registry = self.registry.lock();
-        let path = match worktree {
-            Some(selector) => Some(
-                worktree::resolve(
-                    &self.host.places,
-                    Some(selector),
-                    client.cwd.as_deref(),
-                    &registry.known_worktrees(),
-                )?
-                .path,
-            ),
-            None => None,
-        };
         let sessions = self.sessions.lock();
         let terminals = registry
             .list(path.as_deref(), None)
@@ -273,6 +281,7 @@ impl Daemon {
                 },
             })
             .filter(|summary| status.is_none_or(|wanted| wanted.contains(&summary.record.status)))
+            .filter(|summary| resolve::sees(client, &summary.record))
             .collect();
         Ok(ResponseBody::Terminals { terminals })
     }
@@ -325,22 +334,22 @@ impl Daemon {
             title: record.title.clone(),
             labels: record.labels.clone(),
         };
-        registry.put(record);
+        registry.put(record.clone());
         drop(registry);
         self.persist();
-        self.broadcast(handle, &event);
+        self.broadcast(&record, &event);
         Ok(ResponseBody::Done)
     }
 
     /// Drops a remembered terminal that has no session.
     fn forget(&self, handle: &Handle) -> Result<ResponseBody, ProtocolError> {
-        if self.registry.lock().remove(handle).is_none() {
+        let Some(record) = self.registry.lock().remove(handle) else {
             return Err(ProtocolError::new(
                 ErrorCode::TerminalNotFound,
                 format!("no terminal {handle}"),
             ));
-        }
-        self.gone(handle);
+        };
+        self.gone(&record);
         Ok(ResponseBody::Done)
     }
 
@@ -348,7 +357,8 @@ impl Daemon {
     /// kept, its screen, its scrollback and its logs, which are read only of a terminal the
     /// registry has, so nothing it printed outlives it; then the registry is written out and the
     /// clients told.
-    fn gone(&self, handle: &Handle) {
+    fn gone(&self, record: &TerminalRecord) {
+        let handle = &record.handle;
         let folder = self.dir.terminal(handle);
         if let Err(error) = std::fs::remove_dir_all(&folder)
             && error.kind() != io::ErrorKind::NotFound
@@ -356,7 +366,7 @@ impl Daemon {
             log::warn!("{handle}: couldn't remove {}: {error}", folder.display());
         }
         self.persist();
-        self.broadcast(handle, &EventKind::Closed);
+        self.broadcast(record, &EventKind::Closed);
     }
 
     pub fn persist(&self) {
@@ -372,8 +382,10 @@ impl Daemon {
         self.sessions.lock().live.remove(handle);
         match ended {
             Ended::Closed => {
-                self.registry.lock().remove(handle);
-                self.gone(handle);
+                let record = self.registry.lock().remove(handle);
+                if let Some(record) = record {
+                    self.gone(&record);
+                }
                 log::info!("{handle} closed");
             }
             Ended::Crashed => {
@@ -383,16 +395,17 @@ impl Daemon {
                     daemon_restart: false,
                 };
                 let mut registry = self.registry.lock();
-                if let Some(record) = registry.get(handle).cloned() {
-                    registry.put(ended_by_daemon(
-                        record,
-                        exit,
-                        "the daemon lost the terminal's thread",
-                    ));
+                let record = (registry.get(handle).cloned()).map(|record| {
+                    ended_by_daemon(record, exit, "the daemon lost the terminal's thread")
+                });
+                if let Some(record) = &record {
+                    registry.put(record.clone());
                 }
                 drop(registry);
                 self.persist();
-                self.broadcast(handle, &EventKind::Exited { exit });
+                if let Some(record) = &record {
+                    self.broadcast(record, &EventKind::Exited { exit });
+                }
             }
             Ended::Shutdown => {
                 let exit = Exit {
@@ -428,7 +441,8 @@ impl Daemon {
         });
     }
 
-    /// Hands what the client typed into the terminal at its `index` to the terminal's session.
+    /// Hands what the client typed into the terminal at its `index` to the terminal's session,
+    /// when the client still reaches it: a terminal run again as a chat's is no held client's.
     fn typed(&self, client: &Arc<Client>, index: u32, cmd: impl FnOnce(u32) -> Cmd) {
         let Some(handle) = client.handle_at(index) else {
             log::debug!(
@@ -437,6 +451,9 @@ impl Daemon {
             );
             return;
         };
+        if let Err(error) = resolve::terminal(self, client, handle.clone()) {
+            return client.event(&handle, EventKind::Refused { error });
+        }
         match self.session(&handle) {
             Some(session) => {
                 let _ = session.tx.send(cmd(client.id));

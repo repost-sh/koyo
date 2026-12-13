@@ -40,7 +40,7 @@ mod signal;
 #[cfg(feature = "testing")]
 pub mod testing;
 
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 pub use exec::{Exec, Process, Run};
 pub use koyo_incus::{Client, Config, IncusError, Input, Output, Size, Window};
@@ -154,6 +154,11 @@ impl Container {
     /// Its name in Incus, which is its worktree's folder's in the work folder.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Its worktree's folder, `<work>/<name>` (C11).
+    pub fn worktree(&self) -> PathBuf {
+        Path::new(&self.layout.work).join(&self.name)
     }
 
     /// `koyo`'s home in it, which its processes' `HOME` says (its [`Layout`]'s).

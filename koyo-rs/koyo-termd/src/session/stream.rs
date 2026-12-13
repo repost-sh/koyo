@@ -24,6 +24,9 @@ impl Session {
         mode: AttachMode,
         since_offset: Option<u64>,
     ) {
+        if let Some(Err(error)) = size.map(super::pin::sized) {
+            return reply.err(error);
+        }
         let client = Arc::clone(&reply.client);
         let missed = self.missed(client.id, since_offset);
         let (index, lane) = client.attach(&self.record.handle);

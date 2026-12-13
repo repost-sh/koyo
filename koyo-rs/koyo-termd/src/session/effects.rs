@@ -24,7 +24,7 @@ impl Session {
                     self.record.title = Some(title.clone());
                     self.publish(false);
                     self.daemon
-                        .broadcast(&self.record.handle, &EventKind::Title { title });
+                        .broadcast(&self.record, &EventKind::Title { title });
                 }
                 Effect::Pwd(uri) => {
                     if let Some(path) = file_uri_path(&uri) {
@@ -32,7 +32,7 @@ impl Session {
                         let outside = self.record.outside_worktree();
                         self.publish(false);
                         self.daemon.broadcast(
-                            &self.record.handle,
+                            &self.record,
                             &EventKind::Cwd {
                                 cwd: path,
                                 outside_worktree: outside,
@@ -42,12 +42,12 @@ impl Session {
                 }
                 Effect::Bell => {
                     self.status.bell(std::time::Instant::now());
-                    self.daemon.broadcast(&self.record.handle, &EventKind::Bell);
+                    self.daemon.broadcast(&self.record, &EventKind::Bell);
                 }
                 Effect::Notification { title, body } => {
                     self.status.notification(&title, &body);
                     self.daemon.broadcast(
-                        &self.record.handle,
+                        &self.record,
                         &EventKind::Notification { title, body },
                     );
                 }

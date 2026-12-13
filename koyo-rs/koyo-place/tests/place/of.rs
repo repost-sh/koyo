@@ -37,6 +37,11 @@ fn the_work_folder_is_the_layouts() {
     let places = Places::new(incus, layout);
     assert!(matches!(places.of(Path::new("/srv/work/web")), Place::Container(_)));
     assert!(matches!(places.of(Path::new("/var/lib/koyo/work/web")), Place::Here));
+    let worktree = match places.of(Path::new("/srv/work/web/src/lib")) {
+        Place::Container(container) => Some(container.worktree()),
+        Place::Here => None,
+    };
+    assert_eq!(worktree.as_deref(), Some(Path::new("/srv/work/web")));
 }
 
 #[test]

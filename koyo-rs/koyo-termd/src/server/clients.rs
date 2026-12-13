@@ -1,6 +1,6 @@
 //! The daemon's connections: each client kept while it's connected, by the id its connection
-//! is known by, told what every client hears, and its reading waited on until the daemon's stop
-//! ends it.
+//! is known by, told what each client hears of the terminals it reaches, and its reading waited
+//! on until the daemon's stop ends it.
 
 use std::io;
 use std::os::unix::net::UnixStream;
@@ -8,10 +8,11 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use koyo_daemon::Woken;
-use koyo_term_control::{Event, EventKind, Handle, Message};
+use koyo_term_control::{Event, EventKind, Message, TerminalRecord};
 
 use super::Daemon;
 use crate::connection::Client;
+use crate::resolve;
 use crate::session::{Cmd, SessionHandle};
 
 impl Daemon {
@@ -50,10 +51,12 @@ impl Daemon {
         self.clients.lock().values().cloned().collect()
     }
 
-    /// Tells every client, the event encoded once for all of them.
-    pub fn broadcast(&self, handle: &Handle, kind: &EventKind) {
+    /// Tells every client that sees `terminal` what happened to it, the event encoded once for
+    /// all of them: a client of the daemon's socket hears of every terminal, a held client of
+    /// those of its worktree's it sees (`resolve::sees`).
+    pub fn broadcast(&self, terminal: &TerminalRecord, kind: &EventKind) {
         let message = Message::Event(Event {
-            handle: handle.clone(),
+            handle: terminal.handle.clone(),
             kind: kind.clone(),
         });
         let mut out = Vec::new();
@@ -63,7 +66,9 @@ impl Daemon {
         }
         let out = bytes::Bytes::from(out);
         for client in self.clients() {
-            client.outbound.send(out.clone());
+            if resolve::sees(&client, terminal) {
+                client.outbound.send(out.clone());
+            }
         }
     }
 }

@@ -1,9 +1,11 @@
-//! The daemon's life: it claims its folder, accepts connections on the loop every daemon of
-//! the app's shares (`koyo_daemon::serve`), each on a thread of its own, writes its registry
-//! out now and then, and stops on a signal or when asked, taking its programs with it.
+//! The daemon's life: it claims its folder, accepts connections on its own socket and on
+//! `contained.sock` (`contained`), each socket on the loop every daemon of the app's shares
+//! (`koyo_daemon::serve`) and each connection on a thread of its own, writes its registry out
+//! now and then, and stops on a signal or when asked, taking its programs with it.
 //! `docs/terminals.md` 5.1.
 
 use std::io::{self, Write as _};
+use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,6 +15,7 @@ use koyo_term_control::{DAEMON_VERSION, TermDir};
 
 use crate::claim;
 use crate::connection;
+use crate::contained::{self, TermReach};
 use crate::host::Host;
 use crate::registry::Registry;
 use crate::server::Daemon;
@@ -36,6 +39,7 @@ pub fn run(
         dir.root().display()
     );
     let claimed = claim::claim(&dir, host.release)?;
+    let held = contained::listen(&dir)?;
     let registry = Registry::load(dir.registry());
     log::info!(
         "{} terminals remembered from before",
@@ -43,6 +47,7 @@ pub fn run(
     );
     let (stopper, stopping) = koyo_daemon::stopper()?;
     stopper.stop_on_signals()?;
+    let accepting = stopper.clone();
     let daemon = Arc::new(Daemon::new(dir, registry, stopper, host)?);
     spawn("termd-housekeeping", {
         let daemon = Arc::clone(&daemon);
@@ -55,15 +60,23 @@ pub fn run(
         log::error!("couldn't tell the service manager it's ready: {error}");
     }
 
-    koyo_daemon::serve(&claimed.listener, &stopping, |stream| {
-        let id = daemon.next_client_id();
-        let serving = Arc::clone(&daemon);
-        if let Err(error) = spawn(&format!("termd-client-{id}"), move || {
-            connection::serve(&serving, stream, id);
-        }) {
-            log::error!("couldn't start a thread for client {id}: {error}");
-        }
-    });
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("termd-contained".into())
+            .spawn_scoped(scope, || {
+                koyo_daemon::serve(&held, &stopping, |stream| {
+                    accept(&daemon, stream, contained::serve);
+                });
+                accepting.stop();
+            })?;
+        koyo_daemon::serve(&claimed.listener, &stopping, |stream| {
+            accept(&daemon, stream, |daemon, stream, id| {
+                connection::serve(daemon, stream, id, TermReach::Daemon);
+            });
+        });
+        accepting.stop();
+        io::Result::Ok(())
+    })?;
 
     if daemon.is_stopping() {
         log::info!("shutting down");
@@ -73,8 +86,21 @@ pub fn run(
     daemon.finish();
     daemon.persist();
     let _ = std::fs::remove_file(daemon.dir.socket());
+    let _ = std::fs::remove_file(daemon.dir.contained());
     drop(claimed);
     Ok(())
+}
+
+/// Serves `stream`, a connection one of the daemon's sockets took, with `serve` on a thread of
+/// its own.
+fn accept(daemon: &Arc<Daemon>, stream: UnixStream, serve: fn(&Arc<Daemon>, UnixStream, u32)) {
+    let id = daemon.next_client_id();
+    let serving = Arc::clone(daemon);
+    if let Err(error) = spawn(&format!("termd-client-{id}"), move || {
+        serve(&serving, stream, id);
+    }) {
+        log::error!("couldn't start a thread for client {id}: {error}");
+    }
 }
 
 fn housekeeping(daemon: &Daemon) {

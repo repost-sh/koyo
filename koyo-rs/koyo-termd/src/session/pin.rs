@@ -4,17 +4,32 @@
 //! its lease and is logged as one; a person's takes nothing from an agent.
 
 use koyo_term_control::{
-    Actor, ActorKind, ErrorCode, Pinned, ProtocolError, ResponseBody, pin_cells_error,
+    Actor, ActorKind, ErrorCode, Pinned, ProtocolError, ResponseBody, Size, pin_cells_error,
 };
 
 use super::Session;
 use super::cmd::{Reply, exited};
 
+/// Whether `cols` × `rows` may be a terminal's size, opened, attached at, resized or pinned
+/// to, for any client: no screen is wider or taller than `PIN_CELLS` has, and none narrower or
+/// shorter is drawn. Answered in the request's handler, never at decoding, where a frame the
+/// daemon can't read is never answered.
+pub fn within(cols: u16, rows: u16) -> Result<(), ProtocolError> {
+    pin_cells_error(cols, rows).map_or(Ok(()), |message| {
+        Err(ProtocolError::new(ErrorCode::InvalidArgument, message))
+    })
+}
+
+/// Whether `size` may be a terminal's ([`within`]).
+pub fn sized(size: Size) -> Result<(), ProtocolError> {
+    within(size.cols, size.rows)
+}
+
 impl Session {
     pub(super) fn pin(&mut self, reply: &Reply, cells: Option<(u16, u16)>) {
         if let Some((cols, rows)) = cells {
-            if let Some(message) = pin_cells_error(cols, rows) {
-                return reply.err(ProtocolError::new(ErrorCode::InvalidArgument, message));
+            if let Err(error) = within(cols, rows) {
+                return reply.err(error);
             }
             if self.pty.is_none() {
                 return reply.err(exited());

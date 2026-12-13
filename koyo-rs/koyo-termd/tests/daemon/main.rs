@@ -26,6 +26,7 @@ mod accounts;
 mod catalog;
 mod catchup;
 mod chat;
+mod contained;
 mod control;
 mod devices;
 mod host;
