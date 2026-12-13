@@ -13,7 +13,11 @@ use koyo_term_engine::snapshot_format;
 
 use super::cmd::{Attached, exited};
 use super::{Session, control};
-use crate::outbound::{Lane, PIECE};
+use crate::outbound::{HIGH_WATER, LOW_WATER, Lane, PIECE};
+
+/// The most of the ring a view that restores no snapshot of this engine is sent in its place:
+/// what its queue takes once it has drained, so it isn't behind again at once.
+const REPLAY_BYTES: usize = HIGH_WATER - LOW_WATER;
 use crate::request::Reply;
 
 impl Session {
@@ -266,7 +270,8 @@ impl Session {
             Ok(snapshot) => Bytes::from(snapshot),
             Err(why) => {
                 log::info!("{}: no snapshot ({why}); replaying the ring instead", self.record.handle);
-                let start = self.ring.start();
+                let newest = self.ring.end().saturating_sub(REPLAY_BYTES as u64);
+                let start = self.ring.start().max(newest);
                 if let Some(bytes) = self.ring.read(start, usize::MAX) {
                     self.send_output(lane, start, &Bytes::from(bytes));
                 }

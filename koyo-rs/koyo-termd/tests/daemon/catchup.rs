@@ -12,7 +12,7 @@ use futures::channel::mpsc;
 use koyo_proto::term::v1 as pb;
 use koyo_proto::term::v1::terminal_service_client::TerminalServiceClient;
 use koyo_term_control::client::{Frame, MAX_MESSAGE, SESSION_HEADER};
-use koyo_term_control::{ClientKind, Handle, Size, TermDir};
+use koyo_term_control::{ClientKind, Handle, Hello, Size, TermDir};
 use koyo_term_engine::{Engine, TextFormat};
 
 use super::{Client, ECHOER, Shows as _, StopOnDrop, WAIT, connect, test_dir, wait_until};
@@ -27,6 +27,18 @@ struct ByHand {
 impl ByHand {
     /// Shows `handle` in `client`'s session, and reads through the first snapshot.
     fn attach(dir: &TermDir, client: &Client, handle: &Handle) -> ByHand {
+        let mut by_hand = ByHand::open(dir, client, handle);
+        loop {
+            if let pb::attach_response::Kind::Snapshot(chunk) = by_hand.message()
+                && chunk.chunk + 1 == chunk.of
+            {
+                return by_hand;
+            }
+        }
+    }
+
+    /// Shows `handle` in `client`'s session, read as far as its answer.
+    fn open(dir: &TermDir, client: &Client, handle: &Handle) -> ByHand {
         let (typed, asked) = mpsc::unbounded();
         typed.unbounded_send(start(handle)).unwrap();
         let mut request = tonic::Request::new(asked);
@@ -40,13 +52,7 @@ impl ByHand {
         });
         let mut by_hand = ByHand { stream, typed };
         assert!(matches!(by_hand.message(), pb::attach_response::Kind::Attached(_)));
-        loop {
-            if let pb::attach_response::Kind::Snapshot(chunk) = by_hand.message()
-                && chunk.chunk + 1 == chunk.of
-            {
-                return by_hand;
-            }
-        }
+        by_hand
     }
 
     /// The next message, or the status the stream ended with.
@@ -95,6 +101,52 @@ fn rows(text: &str) -> Vec<String> {
         rows.pop();
     }
     rows
+}
+
+/// A client whose engine restores another's snapshots is caught up with the newest output the
+/// daemon holds that its queue can take: never more, or it would fall behind again at once and
+/// never catch up.
+#[test]
+fn a_client_of_another_engine_that_falls_behind_is_sent_the_newest_output_it_can_take() {
+    let dir = test_dir("catchup-raw");
+    let _stop = StopOnDrop(dir.clone());
+    let app = connect(&dir, ClientKind::Cli);
+    let cwd = dir.root().parent().unwrap().to_path_buf();
+    let flood = ["/bin/sh", "-c", "read go; seq 1 2000000; echo flooded; exec cat"];
+    let handle = app.open("flood-raw", &cwd, &flood, false).0.handle;
+    let another = Hello {
+        snapshot_format: None,
+        ..super::hello(ClientKind::App, None)
+    };
+    let (connection, events) = super::own(&dir).connection(&another).unwrap();
+    let welcome = connection.welcome().clone();
+    let other = Client {
+        connection,
+        events,
+        welcome,
+    };
+    let mut slow = ByHand::open(&dir, &other, &handle);
+    slow.type_in("go\r");
+    wait_until("the flood to end", || {
+        live_screen(&app, &handle)
+            .iter()
+            .any(|row| row == "flooded")
+    });
+    let deadline = Instant::now() + WAIT;
+    let mut lagging = false;
+    let mut caught_up = Vec::new();
+    while !caught_up.windows(7).any(|seen| seen == b"flooded") {
+        assert!(Instant::now() < deadline, "no catch-up (lagging: {lagging})");
+        match slow.message() {
+            pb::attach_response::Kind::Lagging(_) => lagging = true,
+            pb::attach_response::Kind::Snapshot(_) => panic!("a snapshot, to another engine"),
+            pb::attach_response::Kind::Output(output) if lagging => {
+                caught_up.extend_from_slice(&output.data);
+            }
+            _ => {}
+        }
+    }
+    assert!(lagging, "the client never fell behind");
 }
 
 #[test]
