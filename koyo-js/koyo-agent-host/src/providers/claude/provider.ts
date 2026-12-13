@@ -6,7 +6,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { errorMessage, log } from "../../log";
-import { configIn, type Place, type Places } from "../../place/place";
+import type { Place, Places } from "../../place/place";
 import { hasTurns, messageIds } from "../../place/transcripts";
 import type { CliStatus, Launch as CliLaunch } from "../../protocol/cli";
 import type { Catalog } from "../../protocol/methods";
@@ -165,7 +165,7 @@ export class ClaudeProvider implements Provider, ChatView {
   };
 
   instructions(): string {
-    return sessionInstructions(this.#config.koyoTools, this.#config.progress);
+    return sessionInstructions(this.#config.koyoTools !== null, this.#config.progress);
   }
 
   async #cliStatus(files: string): Promise<CliStatus | null> {
@@ -195,14 +195,14 @@ export class ClaudeProvider implements Provider, ChatView {
       return refused(MISSING_CLI_CHAT[whose(this.#deps.onHost)]);
     }
     const place = this.#deps.places.of(chat.cwd);
-    const config = configIn(this.#config, place);
+    const config = this.#config;
     const files = claudeFiles(place.cliFiles(chat.files));
     const { conversation } = chat;
     const [resumes] = await Promise.all([
       conversation === null
         ? false
         : this.#deps.resumable(conversation, chat.cwd),
-      writeClaudeFiles(files, chat.koyo, place),
+      writeClaudeFiles(files, chat.koyo, place, config),
     ]);
     return {
       state: "ready",

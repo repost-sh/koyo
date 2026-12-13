@@ -9,7 +9,7 @@ use koyo_app_control::ops::shared::{
 use koyo_git::Head;
 
 use super::resolve::{self, TabAt};
-use super::sight::{project_path as seen_path, sees_tab, sees_unit};
+use super::sight::{project_path as seen_path, seen_index, sees_tab, sees_unit};
 use crate::control::caller::Sight;
 use crate::model::{BranchUnit, Content, Editor, EditorFile, Pane, Project, SplitAxis, Tab};
 use crate::shell::Shell;
@@ -158,15 +158,15 @@ pub(crate) fn tree(tab: &Tab) -> PaneTree {
 /// Where pane `id` is: its tab's index and its checkout, as a caller of this Mac finds it.
 pub(crate) fn place(shell: &Shell, id: u64) -> Result<PanePlace, ControlError> {
     let at = resolve::pane(&shell.workspace, id)?;
-    Ok(place_at(shell, id, at))
+    Ok(place_at(shell, id, at, &Sight::Whole))
 }
 
-/// Pane `id` in the tab at `at`.
-pub(crate) fn place_at(shell: &Shell, id: u64, (project, branch, tab): TabAt) -> PanePlace {
+/// Pane `id` in the tab at `at`, its tab numbered among those `sight` sees.
+pub(crate) fn place_at(shell: &Shell, id: u64, (project, branch, tab): TabAt, sight: &Sight) -> PanePlace {
     let unit = &shell.workspace.projects[project].branches[branch];
     PanePlace {
         pane: id,
-        tab: count(tab),
+        tab: count(seen_index(sight, unit, tab)),
         worktree: unit.worktree.path.display().to_string(),
     }
 }
@@ -194,9 +194,10 @@ pub(crate) fn tabs(
             let shown = selected == Some((project, branch));
             let tabs = (unit.tabs().iter().enumerate())
                 .filter(|(_, tab)| sees_tab(sight, tab))
-                .map(|(index, tab)| {
+                .enumerate()
+                .map(|(index, (at, tab))| {
                     let focused = focused.filter(|_| shown);
-                    tab_info(shell, (index, tab), Some(index) == unit.shown(), focused, cx)
+                    tab_info(shell, (index, tab), Some(at) == unit.shown(), focused, cx)
                 })
                 .collect();
             WorktreeTabs {

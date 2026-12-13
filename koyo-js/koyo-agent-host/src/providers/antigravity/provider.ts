@@ -130,7 +130,7 @@ export class AntigravityProvider extends AcpProvider {
         isInteraction: isAntigravityInteraction,
         optionWarning: antigravityOptionWarning,
       },
-      instructions: (config) => koyoSystemPrompt(config.koyoTools),
+      instructions: (config) => koyoSystemPrompt(config.koyoTools !== null),
       cli: {
         refusal: antigravityRefusal,
         resume: antigravityResume,

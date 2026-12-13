@@ -9,7 +9,7 @@ use koyo_app_control::{ControlError, Reach};
 use super::super::bounds::{self, Made};
 use super::super::open;
 use super::super::resolve::TabAt;
-use super::super::sight::sees_unit;
+use super::super::sight::{moved_to, sees_unit};
 use super::super::targets::{ClosedAt, PaneAt, WorktreeAt};
 use super::super::{Mac, Seen, try_update_shell};
 use crate::control::caller::Sight;
@@ -93,10 +93,10 @@ impl Seen<'_> {
         let sight = self.sight();
         self.change(|shell, _, cx| {
             let (project, branch, from) = pane.find(&shell.workspace, sight)?;
+            let to = moved_to(sight, &shell.workspace.projects[project].branches[branch], from, to);
             let Some(unit) = shell.workspace.unit_mut(project, branch) else {
                 return Err(ControlError::not_found("The pane's worktree went away."));
             };
-            let to = to.min(unit.tabs().len() - 1);
             unit.move_tab(from, to);
             cx.notify();
             Ok(())

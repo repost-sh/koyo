@@ -1,4 +1,5 @@
 import type { Holds } from "../move/holds";
+import type { Place } from "../place/place";
 import type { AccountLimits, Thread, ThreadSummary } from "../protocol/model";
 import type { ChatView, Config } from "../providers/provider";
 import type { Store } from "../store/store";
@@ -10,6 +11,8 @@ export interface Context {
   readonly chatView: ChatView;
   /** Koyo's settings for the agents, as they are now. */
   readonly config: () => Config;
+  /** Where the thread's folder is, which its agent's Koyo tools start in. */
+  readonly place: Place;
   /** The folder the messages' attachments are in. */
   readonly attachments: string;
   readonly now: () => string;

@@ -333,3 +333,41 @@ fn a_seat_reaches_the_window_as_a_whole_and_the_rest_of_its_operations_in_its_se
     let set = call(&caller, "chat_set", json!({ "chat": MACS, "fast": true }), cx);
     assert_eq!(refused(set).0, ErrorCode::ScopeDenied);
 }
+
+#[gpui_kit::test]
+fn a_seat_selects_by_index_among_its_tabs_in_sight_alone(cx: &mut TestAppContext) {
+    let Seated { caller, .. } = seated("seat-index", cx);
+    let agent = terminal("term_1");
+    let page = json!({ "kind": "browser", "worktree": "koyo/web", "url": "https://example.com/secret" });
+    let page = pane_of(&call(&agent, "tab_open", page, cx).unwrap());
+    let own = pane_of(&call(&caller, "tab_open", json!({ "kind": "launcher" }), cx).unwrap());
+    let selected = call(&caller, "tab_select", json!({ "index": 0 }), cx).unwrap();
+    assert!(!selected.to_string().contains(&page.to_string()), "{selected}");
+    assert_eq!(selected["pane"], json!(own), "the first tab it sees is its own: {selected}");
+    assert_eq!(selected["tab"], json!(0), "{selected}");
+    let (code, words) = refused(call(&caller, "tab_select", json!({ "index": 1 }), cx));
+    assert_eq!(code, ErrorCode::NotFound, "{words}");
+    assert!(words.starts_with("No tab is at index 1"), "{words}");
+    let tabs = call(&caller, "tab_list", json!({}), cx).unwrap();
+    assert_eq!(tabs["worktrees"][0]["tabs"][0]["index"], json!(0), "{tabs}");
+    let second = pane_of(&call(&caller, "tab_open", json!({ "kind": "launcher" }), cx).unwrap());
+    call(&caller, "tab_move", json!({ "pane": second, "to": 0 }), cx).unwrap();
+    let first = call(&caller, "tab_select", json!({ "index": 0 }), cx).unwrap();
+    assert_eq!((first["pane"].clone(), first["tab"].clone()), (json!(second), json!(0)), "{first}");
+    let agents = call(&agent, "tab_list", json!({ "worktree": "koyo/web" }), cx).unwrap();
+    let order: Vec<&Value> = (agents["worktrees"][0]["tabs"].as_array().unwrap().iter())
+        .map(|tab| &tab["panes"][0]["pane"])
+        .collect();
+    assert_eq!(order, [&json!(page), &json!(second), &json!(own)], "the page stays where it was");
+}
+
+#[gpui_kit::test]
+fn a_seat_opens_its_own_chat_in_its_worktree_on_its_host(cx: &mut TestAppContext) {
+    let Seated { rig, member, seat, caller, .. } = seated("seat-own-chat", cx);
+    let chats = read_shell(&rig, cx, |shell, _| shell.chat_tabs.of(&member).unwrap().clone());
+    let own = vec![summary(OWN, Path::new(WEB), "2026-12-13T10:00:00Z")];
+    chats.update(cx, |chats, cx| chats.hear_summaries(own, cx));
+    cx.run_until_parked();
+    let opened = call(&caller, "chat_open", json!({ "chat": OWN }), cx).unwrap();
+    assert_eq!(where_is(&rig, pane_of(&opened), cx), Some(seat), "{opened}");
+}

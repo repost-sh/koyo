@@ -2,7 +2,6 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 
-import type { Config } from "../providers/provider";
 import type { Env } from "../providers/shared/environment";
 import type { Given } from "../providers/shared/given";
 import type { ProcessOptions } from "../providers/shared/spawn";
@@ -88,18 +87,29 @@ export interface Place {
    */
   readonly environment: (here: Env) => Env;
   /**
-   * Whether a chat in the place has Koyo's tools: they drive Koyo's window and the person's
-   * other machines, which an agent in a container shouldn't reach (docs/cloud.md 3.3).
+   * How a chat's agent in the place starts Koyo's MCP server, of `koyo`, the host's own: on this
+   * machine `koyo mcp`; in a container `koyo mcp --in-container`, which reaches Koyo through the
+   * container's door.
    */
-  readonly koyoTools: boolean;
+  readonly koyoServer: (koyo: string) => KoyoServer;
+}
+
+/**
+ * How a chat's agent starts Koyo's MCP server in a place: the program and its words. The provider
+ * adds the environment that names the chat.
+ */
+export interface KoyoServer {
+  readonly command: string;
+  readonly args: readonly string[];
 }
 
 /** A file, and when it was last written. */
 export type Written = readonly [file: string, at: number];
 
 /**
- * Where a machine's containers are, which the host is told as `--incus`, `--work` and `--home`, a
- * server's for each left out, and tells `koyo container exec` in turn (`koyo_place::Site`).
+ * Where a machine's containers are, which the host is told as `--incus`, `--work`, `--home` and
+ * `--doors`, a server's for each left out, and tells `koyo container exec` in turn
+ * (`koyo_place::Site`).
  */
 export interface PlacesOptions {
   /** Koyo's own program on this machine, whose `koyo container exec` runs in a container. */
@@ -110,6 +120,12 @@ export interface PlacesOptions {
   readonly work: string;
   /** The home folder of a container's user (`CONTAINER_HOME`). */
   readonly home: string;
+  /**
+   * The folder of the containers' doors, each `<doors>/<name>.sock` in its container, where the
+   * containers' paths are this machine's, as a stand-in's are; `null` on a server, where each
+   * container's door is at the host's own socket's path in it (`Layout::doors`).
+   */
+  readonly doors: string | null;
   /** Koyo's data folder, which the helper runs in on this machine. */
   readonly data: string;
   /**
@@ -131,7 +147,8 @@ export class Places {
 
   /** Where `cwd` is. */
   of(cwd: string): Place {
-    return this.containerOf(cwd) === null ? here(cwd) : container(this.#options, cwd);
+    const name = this.containerOf(cwd);
+    return name === null ? here(cwd) : container(this.#options, cwd, this.door(name));
   }
 
   /** The worktree of container `name`: its folder under the work folder, `<work>/<name>`. */
@@ -145,9 +162,15 @@ export class Places {
     const [name = ""] = from.split(sep);
     return name === "" || name === ".." || isAbsolute(from) ? null : name;
   }
-}
 
-/** What Koyo's settings come to for a chat in `place`: without Koyo's tools where it has none. */
-export function configIn(config: Config, place: Place): Config {
-  return place.koyoTools ? config : { ...config, koyoTools: null };
+  /**
+   * The door of container `name`, as a path in it, as `Layout::door` has it: on a server the
+   * host's own socket's path, `<data>/agents/host.sock`, where a container made by an earlier
+   * build has its device and a CLI chat's reporter of the server's `koyo` dials it; with the
+   * doors' folder, `<doors>/<name>.sock`.
+   */
+  door(name: string): string {
+    const { doors, data } = this.#options;
+    return doors === null ? join(data, "agents", "host.sock") : join(doors, `${name}.sock`);
+  }
 }

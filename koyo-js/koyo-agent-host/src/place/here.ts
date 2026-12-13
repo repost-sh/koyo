@@ -6,7 +6,7 @@ import { getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
 
 import { followed, keepFile } from "../providers/shared/files";
 import { readBytes, writeBytes } from "../threads/attachments";
-import type { Place } from "./place";
+import type { KoyoServer, Place } from "./place";
 
 /**
  * Claude's configuration folder, where it keeps its conversations and its settings: this
@@ -22,6 +22,11 @@ export function claudeHome(): string {
 export function realPathHere(cwd: string): string {
   const real = followed(resolve(cwd));
   return process.platform === "darwin" ? real.normalize("NFC") : real;
+}
+
+/** How an agent on this machine starts Koyo's MCP server, of `koyo`: `koyo mcp`. */
+export function koyoServerHere(koyo: string): KoyoServer {
+  return { command: koyo, args: ["mcp"] };
 }
 
 /** The folder `folder` of this machine, where the host's own processes and files are the chat's. */
@@ -61,7 +66,7 @@ export function here(folder: string): Place {
     },
     cliFiles: (files) => files,
     environment: (env) => env,
-    koyoTools: true,
+    koyoServer: koyoServerHere,
   };
 }
 

@@ -23,6 +23,38 @@ pub(super) fn sees_tab(sight: &Sight, tab: &Tab) -> bool {
     (tab.panes().into_iter()).all(|pane| sight.serves(info::kind(&pane.content).reach()))
 }
 
+/// Where the window's tab `tab` of `unit` is among the tabs `sight` sees of it: the tabs before
+/// it that are in its sight. A caller numbers a worktree's tabs among those it sees, in what it
+/// reads and what it names (design 5.4, row 17), so a seat counts no tab out of its sight, and a
+/// caller of this Mac counts them all.
+pub(super) fn seen_index(sight: &Sight, unit: &BranchUnit, tab: usize) -> usize {
+    let before = unit.tabs().get(..tab).unwrap_or(unit.tabs());
+    before.iter().filter(|tab| sees_tab(sight, tab)).count()
+}
+
+/// The window's place of the tab `index` among those of `unit` `sight` sees, if there's one.
+pub(super) fn window_index(sight: &Sight, unit: &BranchUnit, index: usize) -> Option<usize> {
+    (unit.tabs().iter().enumerate())
+        .filter(|(_, tab)| sees_tab(sight, tab))
+        .nth(index)
+        .map(|(at, _)| at)
+}
+
+/// Where in the window the tab at `from` of `unit` goes to be at `to` among the tabs `sight` sees,
+/// its own place taken out first, as the window's move takes it: in front of the tab it then comes
+/// before, else just after the last it sees, past the end being last.
+pub(super) fn moved_to(sight: &Sight, unit: &BranchUnit, from: usize, to: usize) -> usize {
+    let others: Vec<usize> = (unit.tabs().iter().enumerate())
+        .filter(|(at, tab)| *at != from && sees_tab(sight, tab))
+        .map(|(at, _)| at)
+        .collect();
+    let taken_out = |at: usize| if at > from { at - 1 } else { at };
+    match others.get(to) {
+        Some(&before) => taken_out(before),
+        None => others.last().map_or(from, |&last| taken_out(last) + 1),
+    }
+}
+
 /// Whether the tab at `(project, branch, tab)` of `workspace` is in `sight`.
 pub(super) fn sees_at(workspace: &Workspace, sight: &Sight, (project, branch, tab): (usize, usize, usize)) -> bool {
     let unit = (workspace.projects.get(project)).and_then(|held| held.branches.get(branch));

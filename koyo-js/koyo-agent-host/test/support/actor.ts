@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { Place } from "../../src/place/place";
 import { events } from "../../src/protocol/events";
 import type { ThreadId } from "../../src/protocol/ids";
 import type { Rows } from "../../src/protocol/methods";
@@ -11,6 +12,7 @@ import { Store } from "../../src/store/store";
 import { ThreadActor } from "../../src/threads/actor";
 import type { Context } from "../../src/threads/context";
 import { textPrompt } from "../../src/threads/records";
+import { PLACES } from "./places";
 import { thread } from "./records";
 import { settle } from "./wait";
 
@@ -29,6 +31,8 @@ export class Harness {
   readonly id: ThreadId;
   /** Koyo's settings, as the actor reads them. */
   config: Config = DEFAULT_CONFIG;
+  /** Where the thread's folder is: this machine. */
+  readonly #place: Place;
   #tick = 0;
   #actor: ThreadActor | undefined;
 
@@ -40,6 +44,7 @@ export class Harness {
     this.provider = new FakeProvider({ capabilities, clientMintsSessionId });
     const chat = given.thread ?? thread();
     this.id = chat.id;
+    this.#place = PLACES.of(chat.cwd);
     this.store.commit(chat.id, { ...given, thread: chat });
   }
 
@@ -88,6 +93,7 @@ export class Harness {
       store: this.store,
       chatView: this.provider,
       config: () => this.config,
+      place: this.#place,
       attachments: "/attachments",
       now: () => {
         this.#tick += 1;

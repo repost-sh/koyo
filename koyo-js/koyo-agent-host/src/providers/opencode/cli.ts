@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
+import { koyoServerHere } from "../../place/here";
 import { opening } from "../../threads/records";
 import { cliConfig, type CliReport, type Koyo, NOTHING_REPORTED } from "../cli";
 import type { Config } from "../provider";
@@ -80,9 +81,10 @@ const OpencodeConfig = z.looseObject({
  * The configuration a chat's opencode reads, as text: the person's own, `theirs`, as their
  * settings give it, with Koyo's joined to it. Koyo's plugin reports the chat, started with the
  * `koyo` that reports and the data folder it serves; with Koyo's tools on, their server goes
- * with theirs, Koyo's reads run without asking and what Koyo withholds is denied, unless a
- * permission of theirs says otherwise, and while Koyo's instructions are on, how to use them.
- * `null` when theirs can't be read as opencode's.
+ * with theirs, as this machine starts it, where opencode runs its chats; Koyo's reads run without
+ * asking and what Koyo withholds is denied, unless a permission of theirs says otherwise, and
+ * while Koyo's instructions are on, how to use them. `null` when theirs can't be read as
+ * opencode's.
  */
 export function opencodeConfig(
   theirs: string | undefined,
@@ -103,9 +105,10 @@ export function opencodeConfig(
   if (config.koyoTools === null) {
     return JSON.stringify({ ...given, plugins });
   }
+  const entry = koyoServerHere(koyo.program);
   const server = {
     type: "local",
-    command: [koyo.program, "mcp"],
+    command: [entry.command, ...entry.args],
     environment: { KOYO_DATA_DIR: koyo.dataDir },
   };
   const permission = Object.fromEntries([

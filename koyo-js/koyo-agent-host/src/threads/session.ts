@@ -1,4 +1,5 @@
 import { errorMessage, log } from "../log";
+import type { Place } from "../place/place";
 import type { Plan, RequestPayload, Thread } from "../protocol/model";
 import type {
   ChatView,
@@ -17,10 +18,15 @@ const IDLE_MS = 5 * 60_000;
 
 /**
  * The session `thread` runs its turns in, as conversation `sessionId`: in the chat's mode, or
- * Koyo's `defaultMode` when it names none (C12), with Koyo's tools and the progress tool while
- * Koyo's settings say, and the chat's brief whatever they say.
+ * Koyo's `defaultMode` when it names none (C12), with Koyo's tools as the chat's `place` starts
+ * them and the progress tool while Koyo's settings say, and the chat's brief whatever they say.
  */
-export function specFor(thread: Thread, sessionId: string | null, config: Config): SessionSpec {
+export function specFor(
+  thread: Thread,
+  sessionId: string | null,
+  config: Config,
+  place: Place,
+): SessionSpec {
   return {
     threadId: thread.id,
     cwd: thread.cwd,
@@ -32,7 +38,7 @@ export function specFor(thread: Thread, sessionId: string | null, config: Config
     permission: thread.permission ?? config.defaultMode,
     plan: thread.plan,
     resumeAt: thread.resumeAt,
-    koyoTools: config.koyoTools,
+    koyoTools: config.koyoTools === null ? null : place.koyoServer(config.koyoTools),
     progress: config.progress,
     instructions: config.instructions,
     brief: thread.brief,

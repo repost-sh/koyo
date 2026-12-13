@@ -129,15 +129,19 @@ export interface AcpProviderSpec {
   readonly cli?: AcpCli;
 }
 
-/** Builds the stdio `koyo mcp` server entry when Koyo tools are enabled for `spec`. */
+/**
+ * Builds the stdio entry of Koyo's MCP server, as the chat's place starts it, when Koyo tools are
+ * enabled for `spec`.
+ */
 export function koyoMcpServers(spec: SessionSpec): AcpMcpServer[] {
-  if (spec.koyoTools === null) {
+  const server = spec.koyoTools;
+  if (server === null) {
     return [];
   }
   return [{
     name: "koyo",
-    command: spec.koyoTools,
-    args: ["mcp"],
+    command: server.command,
+    args: [...server.args],
     env: [{ name: "KOYO_CHAT", value: spec.threadId }],
   }];
 }

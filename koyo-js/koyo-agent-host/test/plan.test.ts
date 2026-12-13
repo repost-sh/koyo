@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { events } from "../src/protocol/events";
 import { Thread } from "../src/protocol/model";
-import { SHOWN_PLAN } from "../src/providers/fake";
+import { SHOWN_PLAN } from "../src/providers/fake-answer";
 import { Board } from "./progress/board";
 import { closeHarnesses, harness, running } from "./support/actor";
 import { settle } from "./support/wait";

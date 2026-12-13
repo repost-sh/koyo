@@ -1,7 +1,7 @@
 import type { UUID } from "node:crypto";
 
 import type { Machine } from "../daemon/machine";
-import type { Place } from "../place/place";
+import type { KoyoServer, Place } from "../place/place";
 import type { Brief } from "../protocol/brief";
 import type { CliConfig } from "../protocol/cli";
 import type {
@@ -102,8 +102,11 @@ export interface SessionSpec {
   readonly plan: boolean;
   /** The entry of the conversation to go on from, dropping what came after; else its latest. */
   readonly resumeAt: string | null;
-  /** The `koyo` the session starts as Koyo's MCP server, while the person has Koyo's tools on. */
-  readonly koyoTools: string | null;
+  /**
+   * How the session starts Koyo's MCP server in the chat's place, while the person has Koyo's
+   * tools on (`Place.koyoServer`).
+   */
+  readonly koyoTools: KoyoServer | null;
   /** Whether the agent keeps the chat's plan with Koyo's progress tool, as Koyo's settings say. */
   readonly progress: boolean;
   /** Whether Koyo adds its own instructions to the agent's, as Koyo's settings say. */

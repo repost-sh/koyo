@@ -162,7 +162,8 @@ describe("GeminiCliProvider", () => {
     expect(probes).toBe(2);
 
     const sink = new Sink();
-    const session = provider.open(acpSpec({ koyoTools: "/usr/local/bin/koyo" }), sink);
+    const koyoTools = { command: "/usr/local/bin/koyo", args: ["mcp"] };
+    const session = provider.open(acpSpec({ koyoTools }), sink);
     session.start(turnOf("hi"));
     await sink.finished;
     expect(sink.of("turn.finished")[0]?.outcome).toBe("completed");

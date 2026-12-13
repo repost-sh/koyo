@@ -66,6 +66,7 @@ fn the_command_names_the_file_and_nothing_of_what_it_holds() {
         layout: Layout {
             work: "/w".to_owned(),
             home: "/h".to_owned(),
+            doors: None,
         },
     };
     let argv = command(Path::new("/k/koyo"), &site, Path::new("/w/web"), true, Some(&given), program);

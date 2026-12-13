@@ -289,6 +289,7 @@ mod tests {
         let layout = koyo_place::Layout {
             work: root.join("work").to_str().unwrap().to_owned(),
             home: root.join("home").to_str().unwrap().to_owned(),
+            doors: None,
         };
         let checkout = root.join("work").join("web");
         fs::create_dir_all(&layout.home).unwrap();

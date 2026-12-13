@@ -38,13 +38,16 @@ export function koyoCliInstructions(config: Config): string | null {
   return config.koyoTools === null ? null : KOYO_TOOLS_PROMPT;
 }
 
-/** Joins Koyo's base prompt, optional Koyo-tools instructions, and any provider extras. */
+/**
+ * Joins Koyo's base prompt, Koyo's tools' instructions while the chat has them (`tools`), and any
+ * provider extras.
+ */
 export function koyoSystemPrompt(
-  koyoTools: string | null,
+  tools: boolean,
   ...extras: readonly (string | null | undefined)[]
 ): string {
   const parts: string[] = [KOYO_PROMPT];
-  if (koyoTools !== null) {
+  if (tools) {
     parts.push(KOYO_TOOLS_PROMPT);
   }
   for (const part of extras) {

@@ -334,7 +334,7 @@ impl Service {
             install: install.to_owned(),
             data: self.host.data_dir.clone(),
         };
-        let devices = devices::worktree(&shared, copied.project, copied.name)
+        let devices = devices::worktree(&shared, &self.cloud.layout, copied.project, copied.name)
             .map_err(|error| format!("Couldn't make the harnesses' folders: {error}"))?;
         let new = NewInstance {
             name: copied.name,

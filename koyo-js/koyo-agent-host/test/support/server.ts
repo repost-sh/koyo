@@ -31,6 +31,8 @@ export interface Server {
   readonly work: string;
   /** The home folder of every container's user. */
   readonly home: string;
+  /** The folder of the containers' doors; `null` for a server's, each at the host's socket. */
+  readonly doors: string | null;
   /** Claude's folder in every container, in the home folder. */
   readonly claudeHome: string;
   /** Koyo's data folder on the server. */
@@ -53,7 +55,7 @@ shift 2
 while :; do
   case "$1" in
     --terminal|--plain) shift ;;
-    --incus|--work|--home) shift 2 ;;
+    --incus|--work|--home|--doors) shift 2 ;;
     --environment) cp "$2" "$log/$stamp.given" && rm -f "$2" || exit 125; shift 2 ;;
     --cwd) cwd=$2; shift 2 ;;
     --) shift; break ;;
@@ -101,8 +103,11 @@ if [ -n "\${new-}" ]; then set -C; exec cat >"$out"; fi
 exec /bin/dd of="$out" bs="$seek" seek=1 conv=notrunc status=none
 `;
 
-/** A server whose processes are given `given`. */
-export function server(given: () => Given): Server {
+/**
+ * A server whose processes are given `given`; with `withDoors`, one whose containers' doors are
+ * in a folder of their own, as a stand-in's are.
+ */
+export function server(given: () => Given, withDoors = false): Server {
   const root = scratch();
   const made = (name: string): string => {
     const dir = join(root, name);
@@ -112,16 +117,18 @@ export function server(given: () => Given): Server {
   const [log, bin, work, home, data, folder] = [made("log"), made("bin"), made("work"),
     made("home"), made("data"), made("agents")];
   const claudeHome = join(home, ".claude");
+  const doors = withDoors ? join(root, "doors") : null;
   const incus = join(root, "incus.sock");
   const koyo = join(root, "koyo");
   script(koyo, KOYO.replace("LOG", log).replace("BIN", bin));
   script(join(bin, "stat"), STAT);
   script(join(bin, "dd"), DD);
   return {
-    places: new Places({ koyo, incus, work, home, data, folder, given }),
+    places: new Places({ koyo, incus, work, home, doors, data, folder, given }),
     incus,
     work,
     home,
+    doors,
     claudeHome,
     data,
     folder,
@@ -131,7 +138,15 @@ export function server(given: () => Given): Server {
 
 /** The words that tell `koyo container exec` where `on`'s containers are. */
 export function siteOf(on: Server): string[] {
-  return ["--incus", on.incus, "--work", on.work, "--home", on.home];
+  return [
+    "--incus",
+    on.incus,
+    "--work",
+    on.work,
+    "--home",
+    on.home,
+    ...on.doors === null ? [] : ["--doors", on.doors],
+  ];
 }
 
 /** The folder `repo` of container `name`, made. */

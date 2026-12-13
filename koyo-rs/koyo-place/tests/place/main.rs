@@ -40,6 +40,7 @@ fn web(name: &str) -> Web {
     let layout = Layout {
         work: folder(&root, "work"),
         home: folder(&root, "home"),
+        doors: None,
     };
     let checkout = format!("{}/web", layout.work);
     fs::create_dir(&checkout).unwrap();

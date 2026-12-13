@@ -308,7 +308,8 @@ describe("AntigravityProvider", () => {
       },
     }));
     const sink = new Sink();
-    const session = provider.open(acpSpec({ koyoTools: "/usr/local/bin/koyo" }), sink);
+    const koyoTools = { command: "/usr/local/bin/koyo", args: ["mcp"] };
+    const session = provider.open(acpSpec({ koyoTools }), sink);
     session.start(turnOf("hello"));
     await sink.finished;
 
@@ -361,7 +362,8 @@ describe("AntigravityProvider", () => {
       },
     }));
     const sink = new Sink();
-    const spec = acpSpec({ koyoTools: "/usr/local/bin/koyo", instructions: false });
+    const koyoTools = { command: "/usr/local/bin/koyo", args: ["mcp"] };
+    const spec = acpSpec({ koyoTools, instructions: false });
     const session = provider.open(spec, sink);
     session.start(turnOf("hello"));
     await sink.finished;

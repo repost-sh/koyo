@@ -6,6 +6,7 @@ import type {
   SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
 
+import type { KoyoServer } from "../../place/place";
 import { PROGRESS_PROMPT, PROGRESS_SERVER, PROGRESS_TOOL } from "../../progress/prompt";
 import type { Mode } from "../../protocol/model";
 import { brief } from "../../setup/brief";
@@ -95,25 +96,35 @@ function invoked(invocation: Invocation): Pick<
 type Tools = Required<Pick<Options, "mcpServers" | "allowedTools" | "disallowedTools">>;
 
 /**
- * Koyo's tools for a chat: `koyo mcp` from the app's own `koyo`, started with `env`, which says
- * what the server can't find out itself (the chat it serves in Koyo's chat view, the data
- * folder of the Koyo a CLI chat runs in); the app trusts it as it trusts an agent in its
- * terminals. Its reads are allowed, and what a chat shouldn't reach for is taken away: Claude's
- * own worktrees, which move the session's folder where the chat can't follow, deleting a
- * worktree, which an agent isn't granted, and launching Koyo, which a chat would do only once
- * the person quit it.
+ * What a chat with Koyo's tools may do with them: their reads are allowed, and what a chat
+ * shouldn't reach for is taken away: Claude's own worktrees, which move the session's folder
+ * where the chat can't follow, deleting a worktree, which an agent isn't granted, and launching
+ * Koyo, which a chat would do only once the person quit it.
  */
-export function koyoTools(koyo: string, env: Readonly<Record<string, string>>): Tools {
+export function koyoToolRules(): Pick<Tools, "allowedTools" | "disallowedTools"> {
   return {
-    mcpServers: {
-      koyo: { type: "stdio", command: koyo, args: ["mcp"], env: { ...env } },
-    },
     allowedTools: KOYO_READS.map((name) => `mcp__koyo__${name}`),
     disallowedTools: [
       "EnterWorktree",
       "ExitWorktree",
       ...KOYO_WITHHELD.map((name) => `mcp__koyo__${name}`),
     ],
+  };
+}
+
+/**
+ * Koyo's tools for a chat: Koyo's MCP server as the chat's place starts it, `server`, from the
+ * host's own `koyo`, started with `env`, which says what the server can't find out itself (the
+ * chat it serves in Koyo's chat view, the data folder of the Koyo a CLI chat runs in); the app
+ * trusts it as it trusts an agent in its terminals. What the chat may do with them is
+ * `koyoToolRules`'.
+ */
+export function koyoTools(server: KoyoServer, env: Readonly<Record<string, string>>): Tools {
+  return {
+    mcpServers: {
+      koyo: { type: "stdio", command: server.command, args: [...server.args], env: { ...env } },
+    },
+    ...koyoToolRules(),
   };
 }
 
@@ -170,10 +181,10 @@ function sessionArg(
 
 /**
  * What Koyo adds to Claude Code's own system prompt in a chat session: what it's told of Koyo,
- * of Koyo's tools while the chat has them (`koyo`), and of the plan while it keeps one.
+ * of Koyo's tools while the chat has them (`tools`), and of the plan while it keeps one.
  */
-export function sessionInstructions(koyo: string | null, plan: boolean): string {
-  return koyoSystemPrompt(koyo, plan ? PROGRESS_PROMPT : null);
+export function sessionInstructions(tools: boolean, plan: boolean): string {
+  return koyoSystemPrompt(tools, plan ? PROGRESS_PROMPT : null);
 }
 
 /**
@@ -187,7 +198,7 @@ export function appended(
   plan: boolean,
 ): string | null {
   const parts = [
-    ...(spec.instructions ? [sessionInstructions(spec.koyoTools, plan)] : []),
+    ...(spec.instructions ? [sessionInstructions(spec.koyoTools !== null, plan)] : []),
     ...(spec.brief === null ? [] : [brief(spec.brief)]),
   ];
   return parts.length === 0 ? null : parts.join("\n\n");
@@ -217,11 +228,11 @@ export function sessionOptions(
 ): Options {
   const mode = spec.permission;
   const permissionMode = requested(spec.plan, mode);
-  const koyo = spec.koyoTools;
+  const server = spec.koyoTools;
   const { progress } = opening;
   const append = appended(spec, progress !== null);
   const tools = [
-    ...(koyo === null ? [] : [koyoTools(koyo, { KOYO_CHAT: spec.threadId })]),
+    ...(server === null ? [] : [koyoTools(server, { KOYO_CHAT: spec.threadId })]),
     ...(progress === null ? [] : [planTools(progress)]),
   ];
   return {

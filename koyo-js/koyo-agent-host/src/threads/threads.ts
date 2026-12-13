@@ -2,7 +2,7 @@ import { type Machine, readMachine } from "../daemon/machine";
 import { Readings } from "../daemon/readings";
 import { log } from "../log";
 import { Holds } from "../move/holds";
-import { configIn, type Places } from "../place/place";
+import type { Places } from "../place/place";
 import type { RunId, ThreadId } from "../protocol/ids";
 import { type FilesBack, type Params, Preferences } from "../protocol/methods";
 import {
@@ -344,7 +344,8 @@ export class Threads {
     return {
       store: this.#options.store,
       chatView: this.#chatViewOf(thread),
-      config: () => configIn(this.config, place),
+      config: () => this.config,
+      place,
       attachments: this.#options.attachments,
       now: this.#options.now,
       summarized: (shown) => {

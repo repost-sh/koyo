@@ -14,7 +14,9 @@ use koyo_git::Head;
 
 use super::super::Caller;
 use super::info;
-use super::sight::{no_pane, outside, sees_at, sees_tab, sees_unit, seat_project, seat_worktree};
+use super::sight::{
+    no_pane, outside, sees_at, sees_tab, sees_unit, seat_project, seat_worktree, window_index,
+};
 use super::targets::{ClosedAt, PaneAt, ProjectAt, TerminalAt, WorktreeAt};
 use super::Seen;
 use crate::model::{BranchUnit, ClosedFrom, Spot, Workspace};
@@ -303,8 +305,8 @@ impl Seen<'_> {
         self.read(|shell, _| {
             let (project, branch) = worktree.find(&shell.workspace, sight)?;
             let unit = &shell.workspace.projects[project].branches[branch];
-            let tab = usize::try_from(index).unwrap_or(usize::MAX);
-            let found = unit.tabs().get(tab).filter(|tab| sees_tab(sight, tab));
+            let seen = usize::try_from(index).unwrap_or(usize::MAX);
+            let found = window_index(sight, unit, seen).and_then(|tab| unit.tabs().get(tab));
             found.map(|tab| PaneAt::of(tab.first().id)).ok_or_else(|| match sight.held() {
                 None => ControlError::not_found(format!(
                     "That worktree has {} tabs, so none at index {index}.",

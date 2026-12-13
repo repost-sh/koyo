@@ -8,7 +8,8 @@ import { claudeHome } from "./place/here";
 import { CONTAINER_HOME, INCUS, Places, WORK } from "./place/place";
 import { AntigravityProvider } from "./providers/antigravity/provider";
 import { ClaudeProvider } from "./providers/claude/provider";
-import { answer, FakeProvider } from "./providers/fake";
+import { FakeProvider } from "./providers/fake";
+import { answer } from "./providers/fake-answer";
 import { GeminiCliProvider } from "./providers/gemini/provider";
 import { OpencodeProvider } from "./providers/opencode/provider";
 import type { Provider } from "./providers/provider";
@@ -18,7 +19,7 @@ import { readAsHost, readGiven } from "./providers/shared/given";
 import { koyoHarnesses } from "./providers/shared/harnesses";
 
 const USAGE = "usage: koyo-agent-host --dir <folder> --koyo <program> [--foreground] [--service] "
-  + "[--incus <socket>] [--work <folder>] [--home <folder>]";
+  + "[--incus <socket>] [--work <folder>] [--home <folder>] [--doors <folder>]";
 
 interface Args {
   readonly dir: string;
@@ -28,6 +29,7 @@ interface Args {
   readonly incus: string;
   readonly work: string;
   readonly home: string;
+  readonly doors: string | null;
   readonly foreground: boolean;
   /** Started by a service manager, which keeps it running: no exit for being idle. */
   readonly service: boolean;
@@ -45,14 +47,15 @@ function args(): Args | undefined {
         incus: { type: "string", default: INCUS },
         work: { type: "string", default: WORK },
         home: { type: "string", default: CONTAINER_HOME },
+        doors: { type: "string" },
       },
     });
-    const { dir, koyo, foreground, service, incus, work, home } = values;
+    const { dir, koyo, foreground, service, incus, work, home, doors } = values;
     if (dir === undefined || koyo === undefined) {
       return undefined;
     }
     return { dir, koyo, foreground: foreground === true, service: service === true, incus, work,
-      home };
+      home, doors: doors ?? null };
   } catch (error) {
     log.error(errorMessage(error));
     return undefined;
@@ -95,12 +98,13 @@ const places = new Places({
   incus: given.incus,
   work: given.work,
   home: given.home,
+  doors: given.doors,
   data: dir.data,
   folder: dir.root,
   given: givenNow,
 });
 const providers: Provider[] = fake
-  ? [new FakeProvider({ onStart: answer })]
+  ? [new FakeProvider({ onStart: answer, places })]
   : [
       new ClaudeProvider({
         environment,

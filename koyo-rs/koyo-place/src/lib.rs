@@ -52,7 +52,7 @@ pub use koyo_incus::{Client, Config, IncusError, Input, Output, Size, Window};
 pub use recorded::{Piped, Running, Shell, Terminal};
 pub use script::login_here;
 pub use signal::SignalError;
-pub use site::{HOME, INCUS, Site, WORK};
+pub use site::{DOORS, HOME, INCUS, Site, WORK};
 
 /// The Incus project that holds a server's worktrees' containers, and nothing else (3.2).
 pub const PROJECT: &str = "koyo";
@@ -72,6 +72,11 @@ pub struct Layout {
     pub work: String,
     /// `koyo`'s home, its processes' `HOME`, on the container's disk.
     pub home: String,
+    /// The folder of the containers' doors, each `<doors>/<name>.sock` in its container, where
+    /// the containers' paths are this machine's, as a stand-in's are: apart from the agent host's
+    /// own socket. `None` on a server, where each container's door is at the agent host's own
+    /// socket's path in it ([`Layout::door`]).
+    pub doors: Option<String>,
 }
 
 /// The places of one machine's checkouts: this machine's own, and its worktrees' containers.
@@ -104,6 +109,19 @@ impl Layout {
         Layout {
             work: "/var/lib/koyo/work".to_owned(),
             home: "/home/koyo".to_owned(),
+            doors: None,
+        }
+    }
+
+    /// The door of container `name`, in it: where the agent host's socket for that container is
+    /// put there, of a machine whose Koyo keeps its data in `data`. On a server the agent host's
+    /// own socket's path, `<data>/agents/host.sock`, which a CLI chat's reporter of the server's
+    /// `koyo` dials there as it would on the server; with [`Layout::doors`],
+    /// `<doors>/<name>.sock`.
+    pub fn door(&self, name: &str, data: &Path) -> PathBuf {
+        match &self.doors {
+            None => koyo_daemon::agent_host::dir(data).socket(),
+            Some(doors) => Path::new(doors).join(format!("{name}.sock")),
         }
     }
 

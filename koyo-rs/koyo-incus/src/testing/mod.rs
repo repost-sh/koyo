@@ -5,12 +5,14 @@
 //! (`exec`). A [`Model`] keeps what it's asked to make, as Incus keeps it, and a stand-in serving
 //! it ([`Standin::model`]) answers as it holds, its execs ending as their instance stops, and
 //! sends its listeners each lifecycle event of their project (`events`); [`Standin::here`]
-//! answers with this machine's processes and files instead (`here`, `run`).
+//! answers with this machine's processes and files instead (`here`, `run`). It serves an
+//! instance's unix proxy devices as Incus does (`proxy`).
 
 mod events;
 mod exec;
 mod here;
 mod model;
+mod proxy;
 mod run;
 mod scratch;
 
@@ -32,6 +34,7 @@ use events::Listeners;
 use exec::Execs;
 pub use exec::{Exec, Program};
 pub use model::{Container, Model, Snapshot};
+pub use proxy::Proxies;
 pub use scratch::Scratch;
 
 /// How long a test waits for the stand-in to see what it expects before failing.

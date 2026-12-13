@@ -182,6 +182,7 @@ impl Server {
         let layout = Layout {
             work: folder(&root, "work"),
             home: folder(&root, "home"),
+            doors: None,
         };
         let program = root.join("install").join("current").join("koyo");
         let kept = PathBuf::from(folder(&root, "reads"));

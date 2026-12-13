@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import type { Place } from "../../place/place";
+import type { KoyoServer, Place } from "../../place/place";
 import type { Beside } from "../../protocol/model";
 import { opening } from "../../threads/records";
 import {
@@ -17,7 +17,7 @@ import {
 import type { Config } from "../provider";
 import { settingsJson } from "../shared/files";
 import { KOYO_TOOLS_PROMPT } from "../shared/prompts";
-import { koyoTools, PERMISSION } from "./options";
+import { koyoToolRules, koyoTools, PERMISSION } from "./options";
 
 /**
  * The hooks of Claude Code that say what a chat is doing, each of which the reporter's plugin
@@ -86,7 +86,7 @@ export function claudeArgs(
  */
 export function claudeAdds(config: Config, files: ClaudeFiles): string[] {
   return [
-    ...(config.koyoTools === null ? [] : toolArgs(config.koyoTools, config.instructions, files)),
+    ...(config.koyoTools === null ? [] : toolArgs(config.instructions, files)),
     "--plugin-dir",
     files.plugin,
   ];
@@ -102,8 +102,8 @@ export function claudeOwn(config: Config): string[] {
 }
 
 /** Koyo's tools as Claude Code's arguments, with how to use them while `instructed`. */
-function toolArgs(koyo: string, instructed: boolean, files: ClaudeFiles): string[] {
-  const { allowedTools, disallowedTools } = koyoTools(koyo, {});
+function toolArgs(instructed: boolean, files: ClaudeFiles): string[] {
+  const { allowedTools, disallowedTools } = koyoToolRules();
   return [
     `--mcp-config=${files.mcp}`,
     `--allowedTools=${allowedTools.join(",")}`,
@@ -113,15 +113,17 @@ function toolArgs(koyo: string, instructed: boolean, files: ClaudeFiles): string
 }
 
 /**
- * Writes the files `claudeArgs` names, for a Claude Code that `koyo` started in `place`, where
- * it reads them: the server entry that starts `koyo mcp` on the data folder that Koyo serves,
- * none in a place without Koyo's tools, Koyo's instructions, and the reporter's plugin. Each
- * start writes them, and they read the same until Koyo moves.
+ * Writes the files `claudeArgs` names under Koyo's settings `config`, for a Claude Code that
+ * `koyo` started in `place`, where it reads them: while Koyo's tools are on, the server entry
+ * that starts Koyo's MCP server as the place starts it, on the data folder that Koyo serves, and
+ * Koyo's instructions; and the reporter's plugin. Each start writes them, and they read the same
+ * until Koyo moves.
  */
 export async function writeClaudeFiles(
   files: ClaudeFiles,
   koyo: Koyo,
   place: Place,
+  config: Config,
 ): Promise<void> {
   const manifest = {
     name: "koyo-chat",
@@ -134,16 +136,25 @@ export async function writeClaudeFiles(
       timeout: HOOK_SECONDS,
     }],
   }]]));
+  const tools = config.koyoTools;
   await Promise.all([
-    ...(place.koyoTools ? toolFiles(files, koyo, place) : []),
+    ...(tools === null ? [] : toolFiles(files, place.koyoServer(tools), koyo, place)),
     place.write(join(files.plugin, ".claude-plugin", "plugin.json"), settingsJson(manifest)),
     place.write(join(files.plugin, "hooks", "hooks.json"), settingsJson({ hooks })),
   ]);
 }
 
-/** The files Koyo's tools need, its MCP file and its instructions: in a place that has them. */
-function toolFiles(files: ClaudeFiles, koyo: Koyo, place: Place): Promise<void>[] {
-  const { mcpServers } = koyoTools(koyo.program, { KOYO_DATA_DIR: koyo.dataDir });
+/**
+ * The files Koyo's tools need in `place`, its MCP file, whose entry starts `server`, and its
+ * instructions.
+ */
+function toolFiles(
+  files: ClaudeFiles,
+  server: KoyoServer,
+  koyo: Koyo,
+  place: Place,
+): Promise<void>[] {
+  const { mcpServers } = koyoTools(server, { KOYO_DATA_DIR: koyo.dataDir });
   return [
     place.write(files.mcp, settingsJson({ mcpServers })),
     place.write(files.instructions, `${KOYO_TOOLS_PROMPT}\n`),

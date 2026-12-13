@@ -72,7 +72,7 @@ impl Seen<'_> {
         let sight = self.sight();
         self.read(|shell, _| {
             let at = pane.find(&shell.workspace, sight)?;
-            Ok(info::place_at(shell, pane.id(), at))
+            Ok(info::place_at(shell, pane.id(), at, sight))
         })
     }
 

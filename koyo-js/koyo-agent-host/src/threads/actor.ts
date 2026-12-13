@@ -349,7 +349,7 @@ export class ThreadActor {
     });
     this.#state.startTurn(run);
     try {
-      const spec = specFor(thread, sessionId, this.#cx.config());
+      const spec = specFor(thread, sessionId, this.#cx.config(), this.#cx.place);
       const session = this.#session.ensure(spec);
       const input = turnInput(PlainUUID.parse(run.id), run.prompt, this.#cx.attachments, "turn");
       session.start(told(input, thread.arrival));

@@ -99,6 +99,7 @@ fn mac_service(server: &Server) -> Arc<Service> {
     let layout = Layout {
         work: folder(&root, "work"),
         home: folder(&root, "home"),
+        doors: None,
     };
     let dir = WorkspaceDir::at(root.join("workspace"));
     fs::create_dir(dir.root()).unwrap();

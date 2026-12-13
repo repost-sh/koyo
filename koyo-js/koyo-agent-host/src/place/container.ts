@@ -93,9 +93,9 @@ interface Script {
  * programs run as the container's user in it, with the environment Koyo gives them alone, and its
  * files are read and written by plain programs of the container's base (docs/cloud.md 3.3).
  * Claude's folder and the files its chats' CLIs start with are the container's own, in its user's
- * home folder.
+ * home folder. Its agents reach Koyo through `door`, the container's door as a path in it.
  */
-export function container(options: PlacesOptions, folder: string): Place {
+export function container(options: PlacesOptions, folder: string, door: string): Place {
   const at: Reach = { options, folder };
   const claude = join(options.home, ".claude");
   return {
@@ -137,7 +137,7 @@ export function container(options: PlacesOptions, folder: string): Place {
       DISABLE_AUTOUPDATER: "1",
       CLAUDE_CONFIG_DIR: claude,
     }),
-    koyoTools: false,
+    koyoServer: (koyo) => ({ command: koyo, args: ["mcp", "--in-container", "--door", door] }),
   };
 }
 
@@ -149,7 +149,7 @@ export function container(options: PlacesOptions, folder: string): Place {
  * its arguments.
  */
 function exec(at: Reach, plain: boolean, o: ProcessOptions): ProcessOptions {
-  const { koyo, incus, work, home, folder } = at.options;
+  const { koyo, incus, work, home, doors, folder } = at.options;
   const file = given(folder, defined(o.env));
   return {
     command: koyo,
@@ -162,6 +162,7 @@ function exec(at: Reach, plain: boolean, o: ProcessOptions): ProcessOptions {
       work,
       "--home",
       home,
+      ...(doors === null ? [] : ["--doors", doors]),
       ...(plain ? ["--plain"] : []),
       ...(file === undefined ? [] : ["--environment", file]),
       "--cwd",

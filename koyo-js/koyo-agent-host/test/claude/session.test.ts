@@ -99,10 +99,11 @@ describe("a session's options", () => {
 
 describe("Koyo's tools in a session", () => {
   const KOYO = "/Applications/Koyo.app/Contents/MacOS/koyo";
+  const HERE = { command: KOYO, args: ["mcp"] };
 
   test("are Koyo's own server naming the chat, its reads allowed, Claude's worktrees taken away",
     async () => {
-      const opened = spec({ koyoTools: KOYO });
+      const opened = spec({ koyoTools: HERE });
       const { options } = await bench(opened).query();
       expect(options.mcpServers).toEqual({
         koyo: { type: "stdio", command: KOYO, args: ["mcp"], env: { KOYO_CHAT: opened.threadId } },
@@ -135,7 +136,7 @@ describe("Koyo's tools in a session", () => {
 
   test("stay while Koyo's instructions are off, which leave Claude Code's own prompt alone",
     async () => {
-      const { options } = await bench(spec({ koyoTools: KOYO, instructions: false })).query();
+      const { options } = await bench(spec({ koyoTools: HERE, instructions: false })).query();
       expect(options.mcpServers).toHaveProperty("koyo");
       expect(options.systemPrompt).toEqual({ type: "preset", preset: "claude_code" });
     });

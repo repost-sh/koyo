@@ -183,7 +183,7 @@ describe("the host", () => {
       expect(chats.provider.session.spec).toMatchObject({
         threadId: thread.id,
         permission: "accept_edits",
-        koyoTools: KOYO,
+        koyoTools: { command: KOYO, args: ["mcp"] },
         progress: true,
         brief: null,
       });

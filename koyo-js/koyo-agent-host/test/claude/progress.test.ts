@@ -27,7 +27,7 @@ import { bench, closeBenches, type Sink, spec } from "./support";
 
 afterEach(closeBenches);
 
-const KOYO = "/Applications/Koyo.app/Contents/MacOS/koyo";
+const KOYO_SERVER = { command: "/Applications/Koyo.app/Contents/MacOS/koyo", args: ["mcp"] };
 const PLAN = {
   steps: [
     {
@@ -131,7 +131,7 @@ describe("the progress tool in a session", () => {
     });
 
   test("comes after Koyo's tools and their prompt, each list keeping both", async () => {
-    const { options } = await bench(spec({ progress: true, koyoTools: KOYO })).query();
+    const { options } = await bench(spec({ progress: true, koyoTools: KOYO_SERVER })).query();
     expect(Object.keys(options.mcpServers ?? {})).toEqual(["koyo", PROGRESS_SERVER]);
     expect(options.allowedTools).toContain("mcp__koyo__terminal_read");
     expect(options.allowedTools?.at(-1)).toBe(PROGRESS_TOOL);

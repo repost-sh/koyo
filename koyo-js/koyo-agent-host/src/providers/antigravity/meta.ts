@@ -98,7 +98,7 @@ export function antigravitySessionMeta(
   const supported = extractAntigravityMeta(init.agentCapabilities?._meta).systemPromptAppend
     || extractAntigravityMeta(init._meta).systemPromptAppend;
   return supported && spec.instructions
-    ? { antigravity: { systemPrompt: { append: koyoSystemPrompt(spec.koyoTools) } } }
+    ? { antigravity: { systemPrompt: { append: koyoSystemPrompt(spec.koyoTools !== null) } } }
     : undefined;
 }
 

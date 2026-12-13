@@ -13,6 +13,7 @@ fn site() -> Site {
         layout: koyo_place::Layout {
             work: "/t/work".to_owned(),
             home: "/t/home".to_owned(),
+            doors: None,
         },
     }
 }

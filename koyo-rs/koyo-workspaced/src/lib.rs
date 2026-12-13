@@ -48,6 +48,7 @@ mod wire;
 use std::io::{self, Write as _};
 use std::process::ExitCode;
 
+pub use crate::cloud::worktrees::devices::{DOOR, door_device};
 pub use crate::config::Own;
 pub use crate::store::carry_in;
 #[cfg(feature = "testing")]

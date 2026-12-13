@@ -59,6 +59,7 @@ fn server(name: &str) -> Server {
     let layout = Layout {
         work: text(folder("work")),
         home: text(folder("home")),
+        doors: None,
     };
     let (api, plain, web) = (folder("work/api"), folder("plain"), folder("work/web/src"));
     let web = web.parent().unwrap().to_path_buf();

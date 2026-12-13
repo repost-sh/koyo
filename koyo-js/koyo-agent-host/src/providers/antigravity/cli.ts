@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 
 import { errorMessage, log } from "../../log";
+import { koyoServerHere } from "../../place/here";
 import type { Mode } from "../../protocol/model";
 import type { CliBin } from "../acp/provider";
 import {
@@ -161,7 +162,9 @@ function chatHook(koyo: Koyo, event: string): object {
  * plugin does nothing in one that isn't a chat of Koyo's: its MCP server serves Koyo's tools
  * to a chat's `agy` alone (`koyo mcp --chat`), and its hooks tell the host of each
  * conversation that starts in a chat, which answers with what Koyo adds to its instructions,
- * and of each MCP tool about to run, which answers whether Koyo's own runs without asking.
+ * and of each MCP tool about to run, which answers whether Koyo's own runs without asking. It is
+ * one plugin for every session of the `agy` of this machine, where it's installed, so its server
+ * starts as this machine starts it.
  */
 function pluginFiles(koyo: Koyo): Record<string, string> {
   const manifest = {
@@ -170,9 +173,10 @@ function pluginFiles(koyo: Koyo): Record<string, string> {
     version: "1.0.0",
     description: "Koyo's tools and instructions, for the chats Koyo runs in agy.",
   };
+  const entry = koyoServerHere(koyo.program);
   const server = {
-    command: koyo.program,
-    args: ["mcp", "--chat"],
+    command: entry.command,
+    args: [...entry.args, "--chat"],
     env: { KOYO_DATA_DIR: koyo.dataDir },
   };
   const hooks = {
