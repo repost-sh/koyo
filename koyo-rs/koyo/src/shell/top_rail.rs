@@ -136,7 +136,7 @@ fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement 
         let at = workspace.selected_checkout(by);
         let count = workspace.branch(by).map_or(0, |unit| unit.tabs().len());
         (0..count)
-            .filter(|tab| at.is_some_and(|(p, b)| workspace.lists(by, Spot::Checkout(p, b, *tab))))
+            .filter(|tab| at.is_some_and(|(p, b)| workspace.shows(by, Spot::Checkout(p, b, *tab))))
             .collect()
     };
     let says: Vec<(u64, Work, Option<Hsla>)> = {
@@ -166,8 +166,12 @@ fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement 
             let (at, tab) = ((project_index, branch_index, tab_index), &tabs[tab_index]);
             let active = shown == Some(at);
             let torn = shell.tab_hand.torn() == Some(tab.first().id);
-            if branch.and_then(|unit| unit.held(tab_index)) != Some(by) || torn {
-                return away((at, tab), active, p, cx);
+            let holder = branch
+                .and_then(|unit| unit.held(tab_index))
+                .unwrap_or_default();
+            if holder != by || torn {
+                let restores = workspace.comes_back_to(by, holder);
+                return away((at, tab), (active, restores), p, cx);
             }
             let row = Shell::tab_press(rail_tab(("rail-tab", tab_index), active, p), at, cx);
             #[cfg(feature = "visual-check")]
@@ -297,12 +301,13 @@ fn rail_tab(id: impl Into<ElementId>, active: bool, p: Palette) -> Stateful<Div>
         .when(!active, |tab| tab.text_color(p.muted))
 }
 
-/// The tab `tab` at `at` that another window holds, in the main window's top rail
-/// (`shell/torn.rs`): dimmed, with the button that brings it back here. Picked, the window shows
-/// that it's open in another window in its place; it isn't dragged.
+/// The tab `tab` at `at` that another window holds, in the top rail of a window it was torn off
+/// (`shell/torn.rs`): dimmed, with, where it `restores` here, the button that brings it back.
+/// Picked, the window shows that it's open in another window in its place, or, a window torn
+/// off, brings that one in front; it isn't dragged.
 fn away(
     (at, tab): ((usize, usize, usize), &Tab),
-    active: bool,
+    (active, restores): (bool, bool),
     p: Palette,
     cx: &Context<Shell>,
 ) -> (u64, AnyElement) {
@@ -310,12 +315,19 @@ fn away(
     let faces = Face::all(tab, None);
     let titles: Vec<&str> = faces.iter().map(|face| face.title.as_ref()).collect();
     let icon = faces.first().map(|face| face.icon(13.));
-    let restore = icon_button(("rail-tab-restore", first), IconName::Undo2, "Restore to This Window", cx)
+    let restore = restores.then(|| {
+        icon_button(
+            ("rail-tab-restore", first),
+            IconName::Undo2,
+            "Restore to This Window",
+            cx,
+        )
         .xsmall()
         .on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
             this.restore_tab(at, window, cx);
-        }));
+        }))
+    });
     let dimmed = div()
         .min_w_0()
         .flex()
@@ -325,7 +337,12 @@ fn away(
         .children(icon)
         .child(cut_to_fit(titles.join("  ·  ")));
     let tab = Shell::tab_press(rail_tab(("rail-tab", at.2), active, p), at, cx);
-    let tab = tab.max_w(px(TAB_MOST)).pl_2().pr_1().child(dimmed).child(restore);
+    let tab = tab
+        .max_w(px(TAB_MOST))
+        .pl_2()
+        .pr_1()
+        .child(dimmed)
+        .children(restore);
     (first, tab.into_any_element())
 }
 

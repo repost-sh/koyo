@@ -225,14 +225,16 @@ fn kept_of(mut before: WindowBefore, naming: &Naming<'_>) -> Kept {
     }
 }
 
-/// The window torn off `before` kept, as it's kept now: its project by its key, and the checkout
-/// it had selected by its id; none for a project this machine's service doesn't list.
+/// The window torn off `before` kept, as it's kept now: torn off the main window, as every window
+/// the builds before tore off was, its project by its key, and the checkout it had selected by
+/// its id; none for a project this machine's service doesn't list.
 fn torn_of(before: TornBefore, naming: &Naming<'_>) -> Option<KeptTorn> {
     let project = naming.key(&before.project)?.clone();
     let checkout = (before.checkout.as_deref())
         .and_then(|checkout| naming.id(checkout, slice::from_ref(&before.project)));
     Some(KeptTorn {
         number: before.number,
+        from: None,
         project,
         holds: before.holds,
         checkout,

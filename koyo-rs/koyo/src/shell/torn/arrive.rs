@@ -217,7 +217,7 @@ impl Shell {
             seen.then_some(torn)
         });
         let seen = torn_seen.filter(|_| flies_over(window, cx));
-        let (Win::Main, Some(torn)) = (self.win, seen) else {
+        let Some(torn) = seen else {
             return (coming.back)(self, cx);
         };
         let me = cx.entity();

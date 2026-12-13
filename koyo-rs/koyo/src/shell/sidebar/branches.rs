@@ -73,9 +73,11 @@ pub(super) fn branch_rows(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let workspace = &shell.shared.read(cx).workspace;
-    if (workspace.unit_holder(at.0, at.1)).elsewhere_from(shell.win) {
+    let holder = workspace.unit_holder(at.0, at.1);
+    if holder.elsewhere_from(shell.win) {
         let title = workspace.projects[at.0].branches[at.1].title(prefix);
-        return away_branch((at.0, at.1), title, selected, shared.look, cx).into_any_element();
+        let shown = (selected, workspace.comes_back_to(shell.win, holder));
+        return away_branch((at.0, at.1), title, shown, shared.look, cx).into_any_element();
     }
     let tabs = (shared.tabs).then(|| {
         let drawn = (shared.shown, shared.look);

@@ -406,9 +406,7 @@ impl Render for Shell {
                 root.bg(p.rail_tint)
             })
             .text_color(p.text)
-            .when(self.win == Win::Main, |root| {
-                root.child(torn::heard_let_go(self, cx))
-            })
+            .child(torn::heard_let_go(self, cx))
             .child(backdrop::backdrop(cx))
             .child(self.frame(shown, (sidebar, card), window, cx))
             .child(div().h(px(theme::GUTTER)).flex_shrink_0())

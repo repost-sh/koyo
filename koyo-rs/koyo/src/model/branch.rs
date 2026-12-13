@@ -159,9 +159,9 @@ impl BranchUnit {
         }
     }
 
-    /// `by` shows on it the tab the main window shows.
-    pub(super) fn show_as_main(&mut self, by: Win) {
-        if let Some(shown) = self.shown(Win::Main) {
+    /// `by` shows on it the tab `from` shows.
+    pub(super) fn show_as(&mut self, from: Win, by: Win) {
+        if let Some(shown) = self.shown(from) {
             self.show(by, shown);
         }
     }

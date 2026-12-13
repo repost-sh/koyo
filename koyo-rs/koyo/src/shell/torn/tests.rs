@@ -33,9 +33,19 @@ fn pane_middle(
     shell: &Entity<Shell>,
     cx: &mut TestAppContext,
 ) -> Point<Pixels> {
+    pane_middle_of(window, shell, Win::Main, cx)
+}
+
+/// The middle of the pane window `by`, drawn in `window`, shows.
+fn pane_middle_of(
+    window: AnyWindowHandle,
+    shell: &Entity<Shell>,
+    by: Win,
+    cx: &mut TestAppContext,
+) -> Point<Pixels> {
     let shown = cx.read(|cx| {
         let workspace = &shell.read(cx).shared.read(cx).workspace;
-        workspace.tab_shown(Win::Main).map(|tab| tab.first().id)
+        workspace.tab_shown(by).map(|tab| tab.first().id)
     });
     let pane = shown.expect("a tab is shown");
     drawn(window, format!("pane-{pane}"), cx)
@@ -116,7 +126,9 @@ fn shown(shell: &Entity<Shell>, by: Win, cx: &mut TestAppContext) -> (Option<At>
         let shared = shell.read(cx).shared.read(cx);
         (
             shared.workspace.shown_checkout_tab(by),
-            shared.shown_elsewhere(Win::Main).map(|(at, _)| at),
+            shared
+                .shown_elsewhere(Win::Main)
+                .map(|elsewhere| elsewhere.at),
         )
     })
 }
@@ -201,10 +213,12 @@ fn a_tab_brought_back_before_its_window_opened_opens_none(cx: &mut TestAppContex
     let out = pane_middle(window, &shell, cx);
     let _ = cx.update_window(window, |_, window, cx| {
         shell.update(cx, |shell, cx| {
-            let tear = |workspace: &mut crate::model::Workspace| workspace.tear_tab((0, 0, 0));
+            let tear = |workspace: &mut crate::model::Workspace, by: Win| {
+                workspace.tear_tab(by, (0, 0, 0))
+            };
             shell.tear_off(tear, out, window, cx);
             shell.shared.update(cx, |shared, cx| {
-                shared.workspace.restore_to_main((0, 0, 0));
+                shared.workspace.restore_tab_to(Win::Main, (0, 0, 0));
                 cx.notify();
             });
         });
@@ -319,7 +333,9 @@ fn a_project_dragged_out_of_the_sidebar_opens_in_a_window_and_comes_back(cx: &mu
         cx.update(|cx| {
             let shared = shell.read(cx).shared.read(cx);
             let tabs = shared.workspace.projects[0].branches[0].holders().to_vec();
-            let elsewhere = shared.project_elsewhere(Win::Main).map(|(at, _)| at);
+            let elsewhere = shared
+                .project_elsewhere(Win::Main)
+                .map(|elsewhere| elsewhere.at);
             (shared.workspace.project_holder(0), tabs, elsewhere)
         })
     };
@@ -472,5 +488,6 @@ fn a_worktree_dragged_out_of_the_sidebar_opens_in_a_window_and_comes_back(cx: &m
 
 mod budget;
 mod leaving;
+mod nested;
 mod notified;
 mod shown;

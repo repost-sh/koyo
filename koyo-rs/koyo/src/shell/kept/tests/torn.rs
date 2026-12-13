@@ -34,6 +34,7 @@ fn a_window_torn_off_opens_again_where_it_was_holding_what_it_held(cx: &mut Test
     }];
     kept.torn = vec![KeptTorn {
         number: 7,
+        from: None,
         project: Seat::here(&root).stand_in_key(),
         holds: KeptHolds::Tabs,
         checkout: Some(Seat::here(&root).stand_in_id()),
@@ -104,6 +105,7 @@ fn a_window_torn_off_with_a_worktree_opens_again_holding_it(cx: &mut TestAppCont
     }];
     kept.torn = vec![KeptTorn {
         number: 3,
+        from: None,
         project: Seat::here(&root).stand_in_key(),
         holds: KeptHolds::Checkout,
         checkout: Some(Seat::here(&root).stand_in_id()),
@@ -148,4 +150,59 @@ fn a_window_kept_on_a_screen_gone_opens_inside_the_main_one(cx: &mut TestAppCont
     };
     assert_eq!(display, None, "on the main screen");
     assert!(fills.intersect(&at) == at, "{at:?} inside {fills:?}");
+}
+
+#[gpui_kit::test]
+fn a_window_torn_off_a_torn_window_opens_again_torn_off_it(cx: &mut TestAppContext) {
+    let root = repo("kept-torn-nested", &[("README.md", "hi\n")]);
+    let frame = KeptFrame {
+        fills: Fills::Windowed,
+        x: 120.,
+        y: 80.,
+        width: 900.,
+        height: 600.,
+        screen: None,
+    };
+    let tabs = [
+        page("https://example.com/", "Example"),
+        page("https://example.org/", "Org"),
+        page("https://example.net/", "Net"),
+    ];
+    let mut kept = main_with(&root, 0, &tabs);
+    kept.projects[0].worktrees[0].held = vec![
+        KeptHeld {
+            window: 7,
+            tabs: vec![1],
+            shown: 1,
+        },
+        KeptHeld {
+            window: 8,
+            tabs: vec![2],
+            shown: 2,
+        },
+    ];
+    let window = |number: u64, from: Option<u64>| KeptTorn {
+        number,
+        from,
+        project: Seat::here(&root).stand_in_key(),
+        holds: KeptHolds::Tabs,
+        checkout: Some(Seat::here(&root).stand_in_id()),
+        frame: frame.clone(),
+    };
+    kept.torn = vec![window(7, None), window(8, Some(7))];
+    let path = file("kept-torn-nested-file", &kept);
+    let (_, shell) = launched(&path, &[&root], cx);
+
+    let from = cx.read(|cx| {
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        workspace.torn_window(2).map(|torn| torn.from)
+    });
+    assert_eq!(from, Some(Win::Torn(1)), "torn off the first, as it was");
+    let now = written(&path, cx);
+    let froms: Vec<_> = now
+        .torn
+        .iter()
+        .map(|torn| (torn.number, torn.from))
+        .collect();
+    assert_eq!(froms, [(1, None), (2, Some(1))], "kept as it is");
 }

@@ -165,10 +165,12 @@ fn project_group(
 ) -> Div {
     let model = shell.shared.read(cx);
     let project = &model.workspace.projects[project_index];
-    if (model.workspace.project_holder(project_index)).elsewhere_from(shell.win) {
+    let holder = model.workspace.project_holder(project_index);
+    if holder.elsewhere_from(shell.win) {
         let selected = model.workspace.active_project(shell.win) == Some(project_index);
+        let restores = model.workspace.comes_back_to(shell.win, holder);
         let name = project.name.clone();
-        return away_project((project_index, name), selected, shared.look, cx);
+        return away_project((project_index, name), (selected, restores), shared.look, cx);
     }
     let folded = settings::get(cx).is_folded(&project.key);
     let id = Rc::new(project.key.clone());

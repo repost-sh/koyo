@@ -1,9 +1,9 @@
-//! The windows torn off the main window, kept with it: each with the project it lists, by its
-//! key, whether it holds that project or a worktree of it whole ([`KeptHolds`]), the worktree it
-//! has selected, by its id, and where it is on screen; and on each worktree, the tabs each holds
-//! and the one it shows ([`KeptHeld`]). Each opens again as the window comes back from the file,
-//! where it was, with a number of its own then; one whose tabs are all gone doesn't, and what's
-//! left of it is the main window's.
+//! The windows torn off, kept with the main window: each with the window it was torn off, the
+//! project it lists, by its key, whether it holds that project or a worktree of it whole
+//! ([`KeptHolds`]), the worktree it has selected, by its id, and where it is on screen; and on
+//! each worktree, the tabs each holds and the one it shows ([`KeptHeld`]). Each opens again as the
+//! window comes back from the file, where it was, with a number of its own then; one whose tabs
+//! are all gone doesn't, and what's left of it is the main window's.
 
 use gpui_kit::{App, Bounds, Context, DisplayId, Window, WindowBounds, point, px, size};
 use serde::{Deserialize, Serialize};
@@ -14,11 +14,14 @@ use crate::place::{Key, WorktreeId};
 use crate::shell::Shell;
 use crate::shell::torn::{inside, open_torn};
 
-/// A window torn off the main window, as it's kept.
+/// A window torn off another, as it's kept.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct KeptTorn {
     /// What the checkouts' tabs it holds know it by in the file.
     pub number: u64,
+    /// The window it was torn off, by its number in the file; left out for the main window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<u64>,
     /// The project it lists, by its key.
     pub project: Key,
     /// What it holds whole besides the tabs it holds; left out when it holds tabs alone.
@@ -198,6 +201,7 @@ impl Shared {
                 };
                 Some(KeptTorn {
                     number: torn.number,
+                    from: torn.from.torn(),
                     project: torn.project.clone(),
                     holds,
                     checkout: project.branch(by).map(|unit| unit.id.clone()),
@@ -209,8 +213,9 @@ impl Shared {
 
     /// Opens again each window torn off of `torn`, as the file kept them, that still holds
     /// something: the project or a worktree of it whole, or a tab of `back`, the worktrees coming
-    /// back each with the places of its tabs that do. The rest don't come back. What each is
-    /// now, by its number in the file.
+    /// back each with the places of its tabs that do; torn off the window it was, as that's open
+    /// again before it, or else off the main window. The rest don't come back. What each is now,
+    /// by its number in the file.
     pub(super) fn torn_back(
         &mut self,
         torn: Vec<KeptTorn>,
@@ -240,7 +245,10 @@ impl Shared {
                 (KeptHolds::Checkout, Some(checkout)) => Whole::Checkout(checkout.clone()),
                 (KeptHolds::Checkout, None) => continue,
             };
-            let Some(number) = self.workspace.reopen_torn(project, whole) else {
+            let from = (kept.from)
+                .and_then(|was| now.iter().find(|(kept, _)| *kept == was))
+                .map_or(Win::Main, |(_, by)| *by);
+            let Some(number) = self.workspace.reopen_torn(from, project, whole) else {
                 continue;
             };
             let by = Win::Torn(number);

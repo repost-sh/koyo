@@ -262,11 +262,18 @@ impl Shell {
 
 impl Shared {
     /// Makes the tab holding pane `id` the one shown, wherever it is, a loose page's space
-    /// coming to show with it unless the space shown lists it. Whether there's such a tab.
+    /// coming to show with it unless the space shown lists it. Whether there's such a tab. One a
+    /// window torn off this one holds shows there instead, brought in front.
     fn select_tab_holding(&mut self, by: Win, id: u64, cx: &mut Context<Self>) -> bool {
         let Some(located) = self.workspace.locate(|pane| pane.id == id) else {
             return false;
         };
+        if let Spot::Checkout(project, branch, tab) = located.spot
+            && !self.workspace.lists(by, located.spot)
+        {
+            self.show_where_held(by, (project, branch, tab), cx);
+            return false;
+        }
         if let Spot::Loose(space) = located.spot
             && !self.workspace.lists_loose_of(space)
         {

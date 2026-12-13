@@ -64,7 +64,7 @@ pub(super) fn branch_tabs(
         let workspace = &shell.shared.read(cx).workspace;
         let unit = &workspace.projects[project_index].branches[branch_index];
         let lists = |tab: &usize| {
-            workspace.lists(shell.win, Spot::Checkout(project_index, branch_index, *tab))
+            workspace.shows(shell.win, Spot::Checkout(project_index, branch_index, *tab))
         };
         let listed: Rc<[usize]> = (0..unit.tabs().len()).filter(lists).collect();
         (unit.is_collapsed(), listed)
@@ -98,10 +98,12 @@ pub(super) fn branch_tabs(
             );
             let active = shown == Some(at);
             let torn = shell.tab_hand.torn() == Some(tab.first().id);
-            if unit.held(tab_index) == Some(shell.win) && !torn {
+            let holder = unit.held(tab_index).unwrap_or_default();
+            if holder == shell.win && !torn {
                 tab_row_of(shell, (at, tab, link.as_ref()), (says, active), look, cx)
             } else {
-                away_row((at, tab, link.as_ref()), active, look, cx)
+                let restores = workspace.comes_back_to(shell.win, holder);
+                away_row((at, tab, link.as_ref()), (active, restores), look, cx)
             }
         })
         .collect();
@@ -165,12 +167,13 @@ fn tab_row_of(
     })
 }
 
-/// The tab `tab` at `at` that another window holds, as its row in the main window's sidebar
-/// (`shell/torn.rs`): dimmed, and at its end the button that brings it back here. Picked, the
-/// window shows that it's open in another window in its place; it isn't dragged.
+/// The tab `tab` at `at` that another window holds, as its row in the sidebar of a window it was
+/// torn off (`shell/torn.rs`): dimmed, and at its end, where it `restores` here, the button that
+/// brings it back. Picked, the window shows that it's open in another window in its place, or,
+/// a window torn off, brings that one in front; it isn't dragged.
 fn away_row(
     (at, tab, link): ((usize, usize, usize), &Tab, Option<&Line>),
-    active: bool,
+    (active, restores): (bool, bool),
     look: Look,
     cx: &Context<Shell>,
 ) -> (u64, AnyElement) {
@@ -178,6 +181,7 @@ fn away_row(
     let first = tab.first().id;
     let row = sidebar_row(("sidebar-tab", branch_index * 100 + tab_index)).group("sidebar-tab");
     let row = Shell::tab_press(look.lit(row, active).pr(px(ROW_END)), at, cx);
+    let row = row.debug_selector(move || format!("sidebar-tab-away-{first}"));
     let row = noted(row, move || format!("sidebar-tab-away-{first}"));
     let faces = Face::all(tab, link);
     let titles: Vec<&str> = faces.iter().map(|face| face.title.as_ref()).collect();
@@ -186,13 +190,12 @@ fn away_row(
         .flex()
         .child(cut_to_fit(titles.join("  ·  ")));
     let icon = faces.first().map(|face| look.badge(face.icon(TAB_ICON)));
-    let restore = restore_button(
-        ("sidebar-tab-restore", first),
-        cx,
-        move |this, window, cx| {
+    let restore = restores.then(|| {
+        let back = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
             this.restore_tab(at, window, cx);
-        },
-    );
+        };
+        end_place().child(restore_button(("sidebar-tab-restore", first), cx, back))
+    });
     let dimmed = div()
         .flex_1()
         .min_w_0()
@@ -202,7 +205,7 @@ fn away_row(
         .opacity(AWAY)
         .children(icon)
         .child(title);
-    let row = row.child(dimmed).child(end_place().child(restore));
+    let row = row.child(dimmed).children(restore);
     (first, row.into_any_element())
 }
 

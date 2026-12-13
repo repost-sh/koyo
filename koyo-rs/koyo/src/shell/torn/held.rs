@@ -17,8 +17,8 @@ use crate::shell::sidebar::ROUNDED;
 use crate::shell::splits::{Dragged, DraggedPane};
 use crate::shell::{RowInHand, Shell, pictures};
 
-/// What follows a tab, a worktree or a project in hand in the main window, the only one that
-/// tears off, and hears it let go where nothing in the window takes it. Off its list, its card
+/// What follows a tab, a worktree or a project in hand in a window, and hears it let go where
+/// nothing in the window takes it, which tears off what the window holds. Off its list, its card
 /// follows the pointer over every window (`flight/card.rs`). Let go outside the sidebar and the
 /// top rail, inside the window or outside it, and not on a side of a pane, which splits it, it's
 /// torn off into a window of its own (`TabHand::leaves_at`), which grows out of its card; let go
@@ -42,9 +42,7 @@ pub(in crate::shell) fn heard_let_go(shell: &Shell, cx: &Context<Shell>) -> impl
             }
             let at = event.position;
             let (tabs, rows) = &following;
-            let tab = cx.active_drag_value::<DraggedPane>();
-            let tab = tab.is_some_and(|held| matches!(held.what, Dragged::Tab(..)));
-            let row = cx.active_drag_value::<RowInHand>().is_some();
+            let (tab, row) = noting.read_with(cx, tears_off).unwrap_or_default();
             if tabs.note_pointer(at, tab) | rows.note_pointer(at, row) {
                 let _ = noting.update(cx, |_, cx| cx.notify());
             }
@@ -71,17 +69,36 @@ pub(in crate::shell) fn heard_let_go(shell: &Shell, cx: &Context<Shell>) -> impl
                 .map(|held| held.row.clone());
             let _ = me.update(cx, |shell, cx| match (tab, row) {
                 (Some(Dragged::Tab(p, b, t)), _) if tabs.leaves_at(at) => {
-                    let tear = |workspace: &mut Workspace| workspace.tear_tab((p, b, t));
+                    let tear = |workspace: &mut Workspace, by| workspace.tear_tab(by, (p, b, t));
                     shell.tear_off(tear, at, window, cx);
                 }
                 (_, Some(row)) if rows.leaves_at(at) => {
-                    shell.tear_off(|workspace| row.tear_off(workspace), at, window, cx);
+                    shell.tear_off(|workspace, by| row.tear_off(workspace, by), at, window, cx);
                 }
                 _ => card::put_down(cx),
             });
         });
     };
     canvas(|_, _, _| (), listen).absolute().size_0()
+}
+
+/// Whether this window, `shell`'s, holds what's in hand, a tab or a row, to tear it off: a tab of a
+/// checkout's or a project or a worktree it holds ([`Workspace::may_tear`]).
+fn tears_off(shell: &Shell, cx: &App) -> (bool, bool) {
+    let (workspace, by) = (&shell.shared.read(cx).workspace, shell.win);
+    let tab = cx
+        .active_drag_value::<DraggedPane>()
+        .is_some_and(|held| match held.what {
+            Dragged::Tab(project, branch, tab) => {
+                workspace.may_tear_tab(by, (project, branch, tab))
+            }
+            Dragged::Pane(_) | Dragged::Loose => false,
+        });
+    let row = cx.active_drag_value::<RowInHand>();
+    (
+        tab,
+        row.is_some_and(|held| held.row.may_tear(workspace, by)),
+    )
 }
 
 /// What's in hand with the pointer at `at`, for its card: a tab of a checkout's, a project or a

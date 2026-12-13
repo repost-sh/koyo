@@ -111,6 +111,7 @@ fn the_windows_torn_off_a_released_build_kept_are_carried_to_keys_and_ids() {
     };
     let torn = KeptTorn {
         number: 4,
+        from: None,
         project: key(),
         holds: KeptHolds::Checkout,
         checkout: Some(id("feat")),

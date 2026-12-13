@@ -20,7 +20,9 @@ fn a_tab_torn_off_is_listed_by_both_windows_and_shown_by_each_as_it_chooses() {
     for title in ["a", "b", "c"] {
         workspace.push_tab(Win::Main, chat(title));
     }
-    let number = workspace.tear_tab((0, 0, 1)).expect("a window of its own");
+    let number = workspace
+        .tear_tab(Win::Main, (0, 0, 1))
+        .expect("a window of its own");
     let torn = Win::Torn(number);
     assert_eq!(workspace.holder_of(Spot::Checkout(0, 0, 1)), torn);
     assert_eq!(
@@ -59,7 +61,9 @@ fn a_window_closed_gives_back_what_it_held_where_it_was() {
     for title in ["a", "b"] {
         workspace.push_tab(Win::Main, chat(title));
     }
-    let number = workspace.tear_tab((0, 0, 0)).expect("a window of its own");
+    let number = workspace
+        .tear_tab(Win::Main, (0, 0, 0))
+        .expect("a window of its own");
     workspace.push_tab(Win::Torn(number), chat("c"));
     assert!(workspace.holds_any(number));
     workspace.forget_window(number);
@@ -76,9 +80,14 @@ fn a_tab_restored_shows_in_the_main_window_and_its_window_holds_nothing() {
     for title in ["a", "b"] {
         workspace.push_tab(Win::Main, chat(title));
     }
-    let number = workspace.tear_tab((0, 0, 0)).expect("a window of its own");
-    assert!(workspace.restore_to_main((0, 0, 0)));
-    assert!(!workspace.restore_to_main((0, 0, 0)), "back already");
+    let number = workspace
+        .tear_tab(Win::Main, (0, 0, 0))
+        .expect("a window of its own");
+    assert!(workspace.restore_tab_to(Win::Main, (0, 0, 0)));
+    assert!(
+        !workspace.restore_tab_to(Win::Main, (0, 0, 0)),
+        "back already"
+    );
     assert_eq!(listed(&workspace, Win::Main).1.as_deref(), Some("a"));
     assert!(!workspace.holds_any(number), "its window holds nothing");
 }
@@ -89,8 +98,12 @@ fn a_project_torn_off_takes_every_tab_on_it_and_a_window_holding_one_holds_nothi
     for title in ["a", "b"] {
         workspace.push_tab(Win::Main, chat(title));
     }
-    let tab = workspace.tear_tab((0, 0, 1)).expect("a window of its own");
-    let project = workspace.tear_project(0).expect("a window of its own");
+    let tab = workspace
+        .tear_tab(Win::Main, (0, 0, 1))
+        .expect("a window of its own");
+    let project = workspace
+        .tear_project(Win::Main, 0)
+        .expect("a window of its own");
     assert_eq!(workspace.project_holder(0), Win::Torn(project));
     assert!(
         !workspace.holds_any(tab),
@@ -99,10 +112,10 @@ fn a_project_torn_off_takes_every_tab_on_it_and_a_window_holding_one_holds_nothi
     assert_eq!(listed(&workspace, Win::Torn(project)).0, ["a", "b"]);
     assert_eq!(workspace.active_project(Win::Torn(project)), Some(0));
     assert!(
-        workspace.tear_tab((0, 0, 0)).is_none(),
+        workspace.tear_tab(Win::Main, (0, 0, 0)).is_none(),
         "its tabs go with it"
     );
-    assert!(workspace.restore_project_to_main(0));
+    assert!(workspace.restore_project_to(Win::Main, 0));
     assert_eq!(workspace.project_holder(0), Win::Main);
     assert!(
         !workspace.holds_any(tab) && !workspace.holds_any(project),
@@ -113,7 +126,11 @@ fn a_project_torn_off_takes_every_tab_on_it_and_a_window_holding_one_holds_nothi
 #[test]
 fn a_worktree_git_lists_later_in_a_project_torn_off_is_listed_there() {
     let mut workspace = workspace(&["feature"]);
-    let by = Win::Torn(workspace.tear_project(0).expect("a window of its own"));
+    let by = Win::Torn(
+        workspace
+            .tear_project(Win::Main, 0)
+            .expect("a window of its own"),
+    );
     let mut listed: Vec<_> = (workspace.projects[0].branches.iter())
         .map(|unit| unit.worktree.clone())
         .collect();
@@ -132,9 +149,11 @@ fn a_worktree_torn_off_takes_every_tab_on_it_and_is_listed_alone_there() {
     for title in ["a", "b"] {
         workspace.push_tab(Win::Main, chat(title));
     }
-    let tab = workspace.tear_tab((0, 1, 0)).expect("a window of its own");
+    let tab = workspace
+        .tear_tab(Win::Main, (0, 1, 0))
+        .expect("a window of its own");
     let number = workspace
-        .tear_worktree((0, 1))
+        .tear_worktree(Win::Main, (0, 1))
         .expect("a window of its own");
     let by = Win::Torn(number);
     let project = &workspace.projects[0];
@@ -160,16 +179,19 @@ fn a_worktree_torn_off_takes_every_tab_on_it_and_is_listed_alone_there() {
         Some("b")
     );
     assert!(
-        workspace.tear_tab((0, 1, 0)).is_none(),
+        workspace.tear_tab(Win::Main, (0, 1, 0)).is_none(),
         "its tabs go with it"
     );
     assert!(
-        workspace.tear_worktree((0, 1)).is_none(),
+        workspace.tear_worktree(Win::Main, (0, 1)).is_none(),
         "torn off already"
     );
     workspace.select_branch(Win::Main, 0, 0);
-    assert!(workspace.restore_worktree_to_main((0, 1)));
-    assert!(!workspace.restore_worktree_to_main((0, 1)), "back already");
+    assert!(workspace.restore_worktree_to(Win::Main, (0, 1)));
+    assert!(
+        !workspace.restore_worktree_to(Win::Main, (0, 1)),
+        "back already"
+    );
     assert!(
         !workspace.holds_any(number),
         "its window holds nothing, for the app to close"
@@ -186,13 +208,15 @@ fn a_worktree_torn_off_takes_every_tab_on_it_and_is_listed_alone_there() {
 fn a_project_torn_off_takes_its_worktree_torn_off_before() {
     let mut workspace = workspace(&["feature"]);
     let worktree = workspace
-        .tear_worktree((0, 1))
+        .tear_worktree(Win::Main, (0, 1))
         .expect("a window of its own");
     assert!(
         workspace.holds_any(worktree),
         "a worktree with no tab is held all the same"
     );
-    let project = workspace.tear_project(0).expect("a window of its own");
+    let project = workspace
+        .tear_project(Win::Main, 0)
+        .expect("a window of its own");
     assert!(!workspace.holds_any(worktree), "it went with the project");
     assert_eq!(workspace.branches_listed(Win::Torn(project), 0), [0, 1]);
     workspace.forget_window(project);
@@ -206,10 +230,87 @@ fn a_project_torn_off_takes_its_worktree_torn_off_before() {
 fn a_window_torn_off_never_goes_by_the_number_of_one_that_closed() {
     let mut workspace = workspace(&[]);
     workspace.push_tab(Win::Main, chat("a"));
-    let first = workspace.tear_tab((0, 0, 0)).expect("a window of its own");
+    let first = workspace
+        .tear_tab(Win::Main, (0, 0, 0))
+        .expect("a window of its own");
     workspace.forget_window(first);
-    let next = workspace.tear_tab((0, 0, 0)).expect("a window of its own");
+    let next = workspace
+        .tear_tab(Win::Main, (0, 0, 0))
+        .expect("a window of its own");
     assert!(next > first, "{next} after {first}");
+}
+
+#[test]
+fn a_tab_torn_off_a_torn_window_goes_back_to_it_as_its_window_closes() {
+    let mut workspace = workspace(&[]);
+    for title in ["a", "b"] {
+        workspace.push_tab(Win::Main, chat(title));
+    }
+    let first = Win::Torn(workspace.tear_tab(Win::Main, (0, 0, 0)).expect("a window"));
+    workspace.push_tab(first, chat("c"));
+    assert!(
+        workspace.tear_tab(Win::Main, (0, 0, 2)).is_none(),
+        "not the main window's"
+    );
+    let second = workspace
+        .tear_tab(first, (0, 0, 2))
+        .expect("a window of its own");
+    assert_eq!(
+        workspace.torn_window(second).map(|torn| torn.from),
+        Some(first)
+    );
+    let spot = Spot::Checkout(0, 0, 2);
+    assert!(
+        workspace.shows(first, spot) && !workspace.lists(first, spot),
+        "dimmed there"
+    );
+    assert!(workspace.comes_back_to(first, Win::Torn(second)));
+    workspace.forget_window(second);
+    assert_eq!(workspace.holder_of(spot), first, "back where it came from");
+
+    let third = workspace
+        .tear_tab(first, (0, 0, 2))
+        .expect("a window of its own");
+    workspace.forget_window(first.torn().expect("a window torn off"));
+    assert_eq!(workspace.holder_of(Spot::Checkout(0, 0, 0)), Win::Main);
+    assert_eq!(
+        workspace.torn_window(third).map(|torn| torn.from),
+        Some(Win::Main),
+        "torn off the main window now"
+    );
+    assert!(workspace.restore_tab_to(Win::Main, (0, 0, 2)));
+    assert_eq!(workspace.holder_of(spot), Win::Main);
+}
+
+#[test]
+fn a_worktree_torn_off_a_project_window_is_held_by_its_own_and_comes_back_to_it() {
+    let mut workspace = workspace(&["feature"]);
+    let project = Win::Torn(workspace.tear_project(Win::Main, 0).expect("a window"));
+    assert!(
+        !workspace.may_tear(project, 0, &crate::model::Whole::Project),
+        "its own"
+    );
+    let worktree = workspace
+        .tear_worktree(project, (0, 1))
+        .expect("a window of its own");
+    assert_eq!(
+        workspace.unit_holder(0, 1),
+        Win::Torn(worktree),
+        "its own window first"
+    );
+    assert_eq!(workspace.unit_holder(0, 0), project);
+    assert_eq!(
+        workspace.branches_listed(project, 0),
+        [0, 1],
+        "dimmed there"
+    );
+    assert!(
+        !workspace.restore_worktree_to(Win::Main, (0, 1)),
+        "the main window shows its project away"
+    );
+    assert!(workspace.restore_worktree_to(project, (0, 1)));
+    assert_eq!(workspace.unit_holder(0, 1), project);
+    assert!(!workspace.holds_any(worktree));
 }
 
 #[test]

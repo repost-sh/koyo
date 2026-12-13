@@ -18,7 +18,11 @@ use crate::theme::card::island;
 /// What the main window shows in place of the tab `tab` at `at` that window `holder` holds, the
 /// window in front as `front` says.
 pub(in crate::shell) fn open_elsewhere(
-    (at, holder): ((usize, usize, usize), Win),
+    Elsewhere {
+        at,
+        holder,
+        restores,
+    }: Elsewhere<(usize, usize, usize)>,
     tab: &Tab,
     (p, front): (Palette, bool),
     cx: &Context<Shell>,
@@ -30,6 +34,7 @@ pub(in crate::shell) fn open_elsewhere(
         title: titles.join("  ·  ").into(),
         says: "This tab is open in another window.",
         holder,
+        restores,
     };
     let back = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
         this.restore_tab(at, window, cx);
@@ -40,7 +45,11 @@ pub(in crate::shell) fn open_elsewhere(
 /// What the main window shows in place of the project at `project`, named `name`, that window
 /// `holder` holds, the window in front as `front` says.
 pub(in crate::shell) fn project_elsewhere(
-    (project, holder): (usize, Win),
+    Elsewhere {
+        at: project,
+        holder,
+        restores,
+    }: Elsewhere<usize>,
     name: SharedString,
     (p, front): (Palette, bool),
     cx: &Context<Shell>,
@@ -50,6 +59,7 @@ pub(in crate::shell) fn project_elsewhere(
         title: name,
         says: "This project is open in another window.",
         holder,
+        restores,
     };
     let back = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
         this.restore_project(project, window, cx);
@@ -60,7 +70,11 @@ pub(in crate::shell) fn project_elsewhere(
 /// What the main window shows in place of the worktree at `at`, as `(project, branch)`, named
 /// `name`, that window `holder` holds, the window in front as `front` says.
 pub(in crate::shell) fn worktree_elsewhere(
-    (at, holder): ((usize, usize), Win),
+    Elsewhere {
+        at,
+        holder,
+        restores,
+    }: Elsewhere<(usize, usize)>,
     name: SharedString,
     (p, front): (Palette, bool),
     cx: &Context<Shell>,
@@ -70,6 +84,7 @@ pub(in crate::shell) fn worktree_elsewhere(
         title: name,
         says: "This worktree is open in another window.",
         holder,
+        restores,
     };
     let back = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
         this.restore_worktree(at, window, cx);
@@ -77,12 +92,23 @@ pub(in crate::shell) fn worktree_elsewhere(
     card.drawn(back, (p, front), cx)
 }
 
-/// What a place of something open elsewhere says, and the window holding it.
+/// Something another window holds, as a window shows it in its place: where it is, the window
+/// holding it, and whether it comes back to this window ([`crate::model::Workspace::comes_back_to`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::shell) struct Elsewhere<A> {
+    pub at: A,
+    pub holder: Win,
+    pub restores: bool,
+}
+
+/// What a place of something open elsewhere says, the window holding it, and whether it comes
+/// back here.
 struct Card {
     icon: Option<AnyElement>,
     title: SharedString,
     says: &'static str,
     holder: Win,
+    restores: bool,
 }
 
 impl Card {
@@ -127,19 +153,21 @@ impl Card {
                 this.shared
                     .update(cx, |shared, cx| shared.bring_in_front(holder, cx));
             }));
-        let back = div()
-            .id("open-elsewhere-restore")
-            .debug_selector(|| "open-elsewhere-restore".to_owned())
-            .mt_2()
-            .flex()
-            .items_center()
-            .gap_1()
-            .cursor_pointer()
-            .text_sm()
-            .text_color(ink)
-            .child("Restore to This Window")
-            .child(icon(IconName::Undo2, 13.))
-            .on_click(cx.listener(move |this, _, window, cx| back(this, window, cx)));
+        let back = self.restores.then(|| {
+            div()
+                .id("open-elsewhere-restore")
+                .debug_selector(|| "open-elsewhere-restore".to_owned())
+                .mt_2()
+                .flex()
+                .items_center()
+                .gap_1()
+                .cursor_pointer()
+                .text_sm()
+                .text_color(ink)
+                .child("Restore to This Window")
+                .child(icon(IconName::Undo2, 13.))
+                .on_click(cx.listener(move |this, _, window, cx| back(this, window, cx)))
+        });
         let title = div()
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(p.text)
@@ -155,37 +183,47 @@ impl Card {
             .child(title)
             .child(div().text_sm().text_color(p.muted).child(self.says))
             .child(div().mt_2().child(go))
-            .child(back)
+            .children(back)
             .into_any_element()
     }
 }
 
 impl Shared {
-    /// The project window `by` shows, by its place, while another window holds it, and that
-    /// window: what the main window shows in its place is that it's open there.
-    pub(in crate::shell) fn project_elsewhere(&self, by: Win) -> Option<(usize, Win)> {
+    /// The project window `by` shows, by its place, while another window holds it: what the
+    /// window shows in its place is that it's open there.
+    pub(in crate::shell) fn project_elsewhere(&self, by: Win) -> Option<Elsewhere<usize>> {
         let at = self.workspace.active_project(by)?;
-        let holder = self.workspace.project_holder(at);
-        holder.elsewhere_from(by).then_some((at, holder))
+        self.elsewhere(by, at, self.workspace.project_holder(at))
     }
 
     /// The worktree window `by` selected, as `(project, branch)`, while another window holds it
-    /// whole, and that window: what the main window shows in its place is that it's open there.
-    pub(in crate::shell) fn checkout_elsewhere(&self, by: Win) -> Option<((usize, usize), Win)> {
+    /// whole: what the window shows in its place is that it's open there.
+    pub(in crate::shell) fn checkout_elsewhere(
+        &self,
+        by: Win,
+    ) -> Option<Elsewhere<(usize, usize)>> {
         let at = self.workspace.selected_checkout(by)?;
-        let holder = self.workspace.unit_holder(at.0, at.1);
-        holder.elsewhere_from(by).then_some((at, holder))
+        self.elsewhere(by, at, self.workspace.unit_holder(at.0, at.1))
     }
 
     /// Where the checkout's tab window `by` shows is, as `(project, branch, tab)`, while another
-    /// window holds it, and that window: what the main window shows in its place is that it's
-    /// open there.
+    /// window holds it: what the window shows in its place is that it's open there.
     pub(in crate::shell) fn shown_elsewhere(
         &self,
         by: Win,
-    ) -> Option<((usize, usize, usize), Win)> {
+    ) -> Option<Elsewhere<(usize, usize, usize)>> {
         let at = self.workspace.shown_checkout_tab(by)?;
         let holder = self.workspace.holder_of(Spot::Checkout(at.0, at.1, at.2));
-        (holder != by).then_some((at, holder))
+        self.elsewhere(by, at, holder)
+    }
+
+    /// What's at `at`, held by `holder`, as window `by` shows it in its place: none unless a
+    /// window torn off other than `by` holds it.
+    fn elsewhere<A>(&self, by: Win, at: A, holder: Win) -> Option<Elsewhere<A>> {
+        holder.elsewhere_from(by).then(|| Elsewhere {
+            at,
+            holder,
+            restores: self.workspace.comes_back_to(by, holder),
+        })
     }
 }

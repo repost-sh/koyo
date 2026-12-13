@@ -1,10 +1,10 @@
-//! Tabs, worktrees and projects torn off the main window into windows of their own, and back.
-//! Dragged out of the sidebar or the top rail, a tab of the main window opens in a whole window,
-//! its sidebar listing the tab's project, and a worktree or a project with every tab on it; the
-//! main window goes on listing it, dimmed, and shows in its place that it's open in another
-//! window, which brings that window in front or it back. A window torn off that holds
-//! nothing any more closes, and closing one gives the main window back what it held, where it
-//! was: nothing in it stops.
+//! Tabs, worktrees and projects torn off a window into windows of their own, and back. Dragged out
+//! of the sidebar or the top rail of any window holding it, a tab opens in a whole window, its
+//! sidebar listing the tab's project, and a worktree or a project with every tab on it; the
+//! window it came from goes on listing it, dimmed, as every window it came from in turn does, and
+//! shows in its place that it's open in another window, which brings that window in front or it
+//! back. A window torn off that holds nothing any more closes, and closing one gives the window it
+//! came from back what it held, where it was: nothing in it stops.
 
 use std::rc::Rc;
 
@@ -41,18 +41,19 @@ const LEAST: Size<Pixels> = Size {
 };
 
 impl Shell {
-    /// Tears off what `tear` tears off the workspace into a window of its own, opened where it
-    /// was let go, `dropped` in this window, on the same screen, growing out of its card. Only the
-    /// main window hears what's let go to tear off (`held.rs`).
+    /// Tears off what `tear` tears off the workspace, of what this window holds, into a window of
+    /// its own, opened where it was let go, `dropped` in this window, on the same screen, growing
+    /// out of its card.
     pub(crate) fn tear_off(
         &mut self,
-        tear: impl FnOnce(&mut Workspace) -> Option<u64>,
+        tear: impl FnOnce(&mut Workspace, Win) -> Option<u64>,
         dropped: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let by = self.win;
         let torn = self.shared.update(cx, |shared, cx| {
-            let torn = tear(&mut shared.workspace);
+            let torn = tear(&mut shared.workspace, by);
             cx.notify();
             torn
         });
@@ -67,7 +68,7 @@ impl Shell {
         cx.defer(move |cx| open_torn(&shared, number, placed, landing, cx));
     }
 
-    /// Brings the worktree at `(project, branch)`, and every tab on it, back to the main window,
+    /// Brings the worktree at `(project, branch)`, and every tab on it, back into this window,
     /// which selects it, found by its id once its window has shrunk into its row
     /// ([`Shell::bring_back`]).
     pub(crate) fn restore_worktree(
@@ -82,15 +83,14 @@ impl Shell {
         };
         let closes = (workspace.unit_holder(project, branch).torn())
             .map(|number| (number, self.row_hand.clone(), key_of(&id)));
-        let back = move |workspace: &mut Workspace| {
-            (workspace.unit_of(&id)).is_some_and(|at| workspace.restore_worktree_to_main(at))
+        let back = move |workspace: &mut Workspace, by: Win| {
+            (workspace.unit_of(&id)).is_some_and(|at| workspace.restore_worktree_to(by, at))
         };
         self.bring_back(closes, back, window, cx);
     }
 
-    /// Brings the project at `project`, and every tab on it, back to the main window, which
-    /// selects it, found by its key once its window has shrunk into its row
-    /// ([`Shell::bring_back`]).
+    /// Brings the project at `project`, and every tab on it, back into this window, which shows
+    /// it, found by its key once its window has shrunk into its row ([`Shell::bring_back`]).
     pub(crate) fn restore_project(
         &mut self,
         project: usize,
@@ -103,15 +103,15 @@ impl Shell {
         };
         let closes = (workspace.project_holder(project).torn())
             .map(|number| (number, self.row_hand.clone(), key_of(&key)));
-        let back = move |workspace: &mut Workspace| {
+        let back = move |workspace: &mut Workspace, by: Win| {
             (workspace.project_index(&key))
-                .is_some_and(|project| workspace.restore_project_to_main(project))
+                .is_some_and(|project| workspace.restore_project_to(by, project))
         };
         self.bring_back(closes, back, window, cx);
     }
 
-    /// Brings the tab at `at` back to the main window, which shows it, found by its first pane
-    /// once its window, if it held nothing else, has shrunk into its row ([`Shell::bring_back`]).
+    /// Brings the tab at `at` back into this window, which shows it, found by its first pane once
+    /// its window, if it held nothing else, has shrunk into its row ([`Shell::bring_back`]).
     pub(crate) fn restore_tab(
         &mut self,
         at: (usize, usize, usize),
@@ -129,27 +129,28 @@ impl Shell {
         let closes = (workspace.holder_of(spot).torn())
             .filter(|_| workspace.holds_alone(spot))
             .map(|number| (number, self.tab_hand.clone(), key));
-        let back = move |workspace: &mut Workspace| {
+        let back = move |workspace: &mut Workspace, by: Win| {
             let found = workspace.find_pane(|pane| pane.id == key);
-            found.is_some_and(|(at, _)| workspace.restore_to_main(at))
+            found.is_some_and(|(at, _)| workspace.restore_tab_to(by, at))
         };
         self.bring_back(closes, back, window, cx);
     }
 
-    /// Brings something back to the main window as `back` does to the workspace: once the window
+    /// Brings something back into this window as `back` does to the workspace: once the window
     /// torn off with the number `closes` gives, which holds nothing else and closes with it, has
     /// shrunk into the row known by its key in its hand's lists (`arrive.rs`); else at once. The
     /// window then holding nothing closes (`Shared::close_windows_holding_nothing`).
     fn bring_back(
         &mut self,
         closes: Option<(u64, Rc<TabHand>, u64)>,
-        back: impl FnOnce(&mut Workspace) -> bool + 'static,
+        back: impl FnOnce(&mut Workspace, Win) -> bool + 'static,
         window: &Window,
         cx: &mut Context<Self>,
     ) {
+        let by = self.win;
         let back = move |shell: &mut Shell, cx: &mut Context<Shell>| {
             shell.shared.update(cx, |shared, cx| {
-                if back(&mut shared.workspace) {
+                if back(&mut shared.workspace, by) {
                     cx.notify();
                 }
             });
@@ -163,7 +164,7 @@ impl Shell {
         }
     }
 
-    /// The window torn off is closing: what it held is the main window's again.
+    /// The window torn off is closing: what it held is the window's it came from again.
     pub(super) fn give_back(&self, cx: &mut App) {
         let Some(number) = self.win.torn() else {
             return;
@@ -177,13 +178,10 @@ impl Shell {
 }
 
 impl Shell {
-    /// The middle of a pane while something's in hand, in the main window: a tab of the window
-    /// let go there opens in a window of its own, which it says while one's over it. A side of
-    /// the pane splits it (`splits.rs`); the middle of a window torn off is no one's.
-    pub(super) fn tear_zone(&self, p: Palette, cx: &Context<Self>) -> Option<AnyElement> {
-        if self.win != Win::Main {
-            return None;
-        }
+    /// The middle of a pane while something's in hand: a tab of the window let go there opens in
+    /// a window of its own, which it says while one's over it. A side of the pane splits it
+    /// (`splits.rs`).
+    pub(super) fn tear_zone(&self, p: Palette, cx: &Context<Self>) -> AnyElement {
         let tab = |held: &dyn std::any::Any, _: &mut Window, _: &mut App| {
             let held = held.downcast_ref::<DraggedPane>();
             matches!(held.map(|held| held.what), Some(Dragged::Tab(..)))
@@ -215,12 +213,13 @@ impl Shell {
             .on_drop(cx.listener(|this, held: &DraggedPane, window, cx| {
                 if let Dragged::Tab(project, branch, tab) = held.what {
                     let at = window.mouse_position();
-                    let tear =
-                        |workspace: &mut Workspace| workspace.tear_tab((project, branch, tab));
+                    let tear = |workspace: &mut Workspace, by: Win| {
+                        workspace.tear_tab(by, (project, branch, tab))
+                    };
                     this.tear_off(tear, at, window, cx);
                 }
             }));
-        Some(zone.into_any_element())
+        zone.into_any_element()
     }
 }
 

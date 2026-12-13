@@ -240,7 +240,7 @@ impl Shell {
             .when(dimmed, |part| part.child(away(p)))
             .when(in_hand, |part| {
                 part.children(drop_zones(pane.id, p, cx).into_iter().map(deferred))
-                    .children(self.tear_zone(p, cx).map(deferred))
+                    .child(deferred(self.tear_zone(p, cx)))
             })
             .into_any_element()
     }

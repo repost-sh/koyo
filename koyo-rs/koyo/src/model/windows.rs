@@ -1,8 +1,9 @@
 //! Which window holds what. The main window lists everything; a tab, a whole worktree or a whole
-//! project the person tore off it is held by a window of its own, which lists only that project,
-//! or that worktree of it, and the main window goes on listing what it holds, dimmed. Each window
-//! chooses for itself what it shows: the worktree selected in each project, and the tab shown on
-//! each worktree ([`PerWindow`]).
+//! project the person tore off a window is held by a window of its own, which lists only that
+//! project, or that worktree of it, and the window it came from goes on listing what it holds,
+//! dimmed, as every window it came from in turn does: the main window, every one
+//! (`windows/tearing.rs`). Each window chooses for itself what it shows: the worktree selected in
+//! each project, and the tab shown on each worktree ([`PerWindow`]).
 
 use super::{BranchUnit, Spot, Workspace};
 use crate::place::{Key, WorktreeId};
@@ -34,13 +35,14 @@ impl Win {
     }
 }
 
-/// A window torn off the main window: its number, the project it lists, by its key, and what
-/// of it it holds whole.
+/// A window torn off another: its number, the project it lists, by its key, what of it it holds
+/// whole, and the window it was torn off, which what it holds goes back to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Torn {
     pub number: u64,
     pub project: Key,
     pub whole: Whole,
+    pub from: Win,
 }
 
 /// What a window torn off holds whole, with every tab on it, besides the tabs it holds alone:
@@ -127,10 +129,31 @@ impl Workspace {
         }
     }
 
-    /// Whether window `by` lists the tab at `spot`: the main window lists every tab, and a
-    /// window torn off the ones it holds.
+    /// Whether window `by` lists the tab at `spot`, to show: the main window lists every tab, and
+    /// a window torn off the ones it holds.
     pub fn lists(&self, by: Win, spot: Spot) -> bool {
         by == Win::Main || self.holder_of(spot) == by
+    }
+
+    /// Whether window `by` shows the tab at `spot` among its rows: as its own, or, dimmed, held by
+    /// a window torn off it ([`Workspace::within`]). The main window shows every one.
+    pub fn shows(&self, by: Win, spot: Spot) -> bool {
+        self.within(self.holder_of(spot), by)
+    }
+
+    /// Whether window `win` is `of`, or was torn off it, or off a window torn off it, and so on:
+    /// every window is the main window's.
+    pub fn within(&self, win: Win, of: Win) -> bool {
+        let mut at = win;
+        loop {
+            if at == of {
+                return true;
+            }
+            let Win::Torn(number) = at else {
+                return false;
+            };
+            at = self.torn_window(number).map_or(Win::Main, |torn| torn.from);
+        }
     }
 
     /// Whether window `by` holds the tab pane `pane` is in: the main window holds a pinned or a
@@ -164,17 +187,17 @@ impl Workspace {
         self.holding(|torn| torn.whole == Whole::Project && torn.project == *key)
     }
 
-    /// The window holding the worktree at `(project, branch)` whole: the one holding its project
-    /// whole, or one it was torn off into, or else the main window.
+    /// The window holding the worktree at `(project, branch)` whole: one it was torn off into, or
+    /// the one holding its project whole, or else the main window.
     pub fn unit_holder(&self, project: usize, branch: usize) -> Win {
-        let whole = self.project_holder(project);
-        if whole != Win::Main {
-            return whole;
+        let id = self.unit(project, branch).map(|unit| &unit.id);
+        let own = id.map(|id| {
+            self.holding(|torn| matches!(&torn.whole, Whole::Checkout(held) if held == id))
+        });
+        match own {
+            Some(own @ Win::Torn(_)) => own,
+            _ => self.project_holder(project),
         }
-        let Some(id) = self.unit(project, branch).map(|unit| &unit.id) else {
-            return Win::Main;
-        };
-        self.holding(|torn| matches!(&torn.whole, Whole::Checkout(held) if held == id))
     }
 
     /// The window torn off that `holds`, or else the main window.
@@ -229,178 +252,8 @@ impl Workspace {
             .map(|unit| unit.holders().iter().filter(|held| **held == by).count())
             .sum()
     }
-
-    /// The number the next window torn off goes by: one no window torn off before had, so what
-    /// was meant for one that closed never reaches another.
-    fn next_torn(&mut self) -> u64 {
-        self.torn_count += 1;
-        self.torn_count
-    }
-
-    /// Tears the tab at `(project, branch, tab)` off into a window of its own, which shows it:
-    /// the window's number, unless there's no such tab or its worktree or its project is torn
-    /// off already.
-    pub fn tear_tab(&mut self, (project, branch, at): (usize, usize, usize)) -> Option<u64> {
-        let tab = self.unit(project, branch)?.tabs().get(at);
-        if tab.is_none() || self.unit_holder(project, branch) != Win::Main {
-            return None;
-        }
-        let number = self.torn_with(project, Whole::Tabs)?;
-        let by = Win::Torn(number);
-        self.unit_mut(project, branch)?.hold(at, by);
-        self.select_tab(by, project, branch, at);
-        Some(number)
-    }
-
-    /// Tears the project at `project` off into a window of its own, with every tab on it, those
-    /// another window held among them: the window's number, unless there's no such project or
-    /// it's torn off already. The window selects the worktree and shows the tabs the main window
-    /// did.
-    pub fn tear_project(&mut self, project: usize) -> Option<u64> {
-        let number = self.torn_with(project, Whole::Project)?;
-        let by = Win::Torn(number);
-        let held = &mut self.projects[project];
-        held.active_branch
-            .set(by, held.active_branch.get(Win::Main));
-        for unit in &mut held.branches {
-            unit.show_as_main(by);
-        }
-        Some(number)
-    }
-
-    /// Tears the worktree at `branch` of `project` off into a window of its own, with every tab
-    /// on it, those another window held among them: the window's number, unless there's no such
-    /// worktree, or it or its project is torn off already. The window selects it and shows the
-    /// tab the main window did.
-    pub fn tear_worktree(&mut self, (project, branch): (usize, usize)) -> Option<u64> {
-        let id = self.unit(project, branch)?.id.clone();
-        let number = self.torn_with(project, Whole::Checkout(id))?;
-        let by = Win::Torn(number);
-        let held = &mut self.projects[project];
-        held.active_branch.set(by, branch);
-        held.branches[branch].show_as_main(by);
-        Some(number)
-    }
-
-    /// Opens again, as the app comes back, a window torn off the main window that lists the
-    /// project at `project` and holds what `whole` says, with every tab on it, now: the number it
-    /// goes by now, unless there's no such project or worktree, or another window holds it.
-    pub fn reopen_torn(&mut self, project: usize, whole: Whole) -> Option<u64> {
-        self.torn_with(project, whole)
-    }
-
-    /// A window torn off from now on, listing the project at `project` and holding what `whole`
-    /// says with every tab on it: its number, unless there's no such project or worktree of it,
-    /// or another window holds it whole already. Torn off whole, the project takes along the
-    /// worktrees of it windows held, which hold them no more.
-    fn torn_with(&mut self, project: usize, whole: Whole) -> Option<u64> {
-        let key = self.projects.get(project)?.key.clone();
-        let held = match &whole {
-            Whole::Tabs => Win::Main,
-            Whole::Project => self.project_holder(project),
-            Whole::Checkout(id) => {
-                let (found, branch) = self.unit_of(id).filter(|(found, _)| *found == project)?;
-                self.unit_holder(found, branch)
-            }
-        };
-        if held != Win::Main {
-            return None;
-        }
-        let number = self.next_torn();
-        let by = Win::Torn(number);
-        if whole == Whole::Project {
-            for torn in self.torn.iter_mut().filter(|torn| torn.project == key) {
-                torn.whole = Whole::Tabs;
-            }
-        }
-        let taken = |unit: &BranchUnit| match &whole {
-            Whole::Tabs => false,
-            Whole::Project => true,
-            Whole::Checkout(id) => unit.id == *id,
-        };
-        for unit in (self.projects[project].branches.iter_mut()).filter(|unit| taken(unit)) {
-            unit.hold_every(by);
-        }
-        self.torn.push(Torn {
-            number,
-            project: key,
-            whole,
-        });
-        Some(number)
-    }
-
-    /// Brings the tab at `(project, branch, tab)` back to the main window, which shows it.
-    /// False when there's no such tab, or the main window holds it already.
-    pub fn restore_to_main(&mut self, (project, branch, at): (usize, usize, usize)) -> bool {
-        let Some(unit) = self.unit_mut(project, branch) else {
-            return false;
-        };
-        if unit.held(at).is_none_or(|held| held == Win::Main) {
-            return false;
-        }
-        unit.hold(at, Win::Main);
-        self.select_tab(Win::Main, project, branch, at);
-        true
-    }
-
-    /// Brings the project at `project`, and every tab on it, back to the main window, which
-    /// selects it; the window that held it holds nothing then, and closes. False when no window
-    /// torn off holds it.
-    pub fn restore_project_to_main(&mut self, project: usize) -> bool {
-        let Some(number) = self.project_holder(project).torn() else {
-            return false;
-        };
-        self.give_back(number);
-        self.show_project(project);
-        true
-    }
-
-    /// Brings the worktree at `(project, branch)`, and every tab on it, back to the main window,
-    /// which selects it; the window that held it holds nothing then, and closes. False when no
-    /// window torn off holds it whole.
-    pub fn restore_worktree_to_main(&mut self, (project, branch): (usize, usize)) -> bool {
-        let Some(number) = self.unit_holder(project, branch).torn() else {
-            return false;
-        };
-        self.give_back(number);
-        self.select_branch(Win::Main, project, branch);
-        true
-    }
-
-    /// Everything the window torn off with `number` holds is the main window's again, where it
-    /// was: the window holds nothing.
-    fn give_back(&mut self, number: u64) {
-        let by = Win::Torn(number);
-        if let Some(torn) = self.torn.iter_mut().find(|torn| torn.number == number) {
-            torn.whole = Whole::Tabs;
-        }
-        for unit in self
-            .projects
-            .iter_mut()
-            .flat_map(|project| &mut project.branches)
-        {
-            let held: Vec<usize> = (unit.holders().iter().enumerate())
-                .filter_map(|(at, holder)| (*holder == by).then_some(at))
-                .collect();
-            for at in held {
-                unit.hold(at, Win::Main);
-            }
-        }
-    }
-
-    /// The window torn off with `number` closed: everything it held is the main window's again,
-    /// where it was, and what it chose goes with it.
-    pub fn forget_window(&mut self, number: u64) {
-        self.give_back(number);
-        self.torn.retain(|torn| torn.number != number);
-        for project in &mut self.projects {
-            project.active_branch.forget(number);
-            for unit in &mut project.branches {
-                unit.forget(number);
-            }
-        }
-    }
 }
 
+mod tearing;
 #[cfg(test)]
 mod tests;

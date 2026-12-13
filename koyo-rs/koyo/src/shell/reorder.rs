@@ -22,6 +22,7 @@ use hand::{Holds, Laid};
 pub use hand::{Drop, Keep, TabHand};
 
 use super::Shell;
+use crate::model::{Whole, Win, Workspace};
 use crate::place::{Key, WorktreeId};
 
 /// A row or a tile in hand. Nothing's drawn for it under the pointer: its list or grid draws it
@@ -54,15 +55,29 @@ pub enum Row {
 }
 
 impl Row {
-    /// Tears what the row is off `workspace` into a window of its own: the window's number, as
-    /// `Workspace::tear_project` and `tear_worktree` give it.
-    pub fn tear_off(&self, workspace: &mut crate::model::Workspace) -> Option<u64> {
+    /// Whether window `by` holds what the row is, to tear it off ([`Workspace::may_tear`]).
+    pub fn may_tear(&self, workspace: &Workspace, by: Win) -> bool {
+        match self {
+            Row::Project(key) => (workspace.project_index(key))
+                .is_some_and(|project| workspace.may_tear(by, project, &Whole::Project)),
+            Row::Worktree(id) => (workspace.unit_of(id)).is_some_and(|(project, _)| {
+                workspace.may_tear(by, project, &Whole::Checkout(WorktreeId::clone(id)))
+            }),
+        }
+    }
+
+    /// Tears what the row is, which window `by` holds, off `workspace` into a window of its own:
+    /// the window's number, as `Workspace::tear_project` and `tear_worktree` give it.
+    pub fn tear_off(&self, workspace: &mut Workspace, by: Win) -> Option<u64> {
         match self {
             Row::Project(key) => {
                 let project = workspace.project_index(key)?;
-                workspace.tear_project(project)
+                workspace.tear_project(by, project)
             }
-            Row::Worktree(id) => workspace.tear_worktree(workspace.unit_of(id)?),
+            Row::Worktree(id) => {
+                let at = workspace.unit_of(id)?;
+                workspace.tear_worktree(by, at)
+            }
         }
     }
 }
