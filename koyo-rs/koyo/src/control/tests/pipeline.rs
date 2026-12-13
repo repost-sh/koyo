@@ -27,7 +27,7 @@ fn a_call_needs_every_scope_it_uses(cx: &mut TestAppContext) {
     let refused = call(
         &external("Claude Code"),
         "settings_set",
-        json!({ "previewFiles": false }),
+        json!({ "sidebarOpenOnLaunch": false }),
         cx,
     );
     assert_eq!(
@@ -83,7 +83,7 @@ fn a_destructive_call_goes_ahead_once_the_person_confirms(cx: &mut TestAppContex
     let (question, _) = cx.pending_prompt().expect("the person is asked");
     assert_eq!(
         question,
-        "“Claude Code” wants to close the tab “New chat”, discarding unsaved edits"
+        "“Claude Code” wants to close the tab “New chat”, stopping a chat that's working"
     );
     assert!(taken(&closing).is_none());
     let second = call(
@@ -101,7 +101,7 @@ fn a_destructive_call_goes_ahead_once_the_person_confirms(cx: &mut TestAppContex
     cx.run_until_parked();
     assert_eq!(
         taken(&closing).unwrap().unwrap(),
-        json!({ "closed": true, "discarded": [] })
+        json!({ "closed": true })
     );
     let kinds = read_shell(&rig, cx, |shell, _| {
         let tabs = shell.workspace.branch().unwrap().tabs();
@@ -251,11 +251,11 @@ fn followers_hear_of_a_change_once_it_settles(cx: &mut TestAppContext) {
         [Topic::Workspace],
         "two changes, one event"
     );
-    call(&agent, "settings_set", json!({ "previewFiles": true }), cx).unwrap();
+    call(&agent, "settings_set", json!({ "sidebarOpenOnLaunch": true }), cx).unwrap();
     cx.executor().advance_clock(BATCH);
     cx.run_until_parked();
     assert_eq!(heard.lock().unwrap().len(), 1);
-    call(&agent, "settings_set", json!({ "previewFiles": false }), cx).unwrap();
+    call(&agent, "settings_set", json!({ "sidebarOpenOnLaunch": false }), cx).unwrap();
     cx.executor().advance_clock(BATCH);
     cx.run_until_parked();
     assert_eq!(*heard.lock().unwrap(), [Topic::Workspace, Topic::Settings]);

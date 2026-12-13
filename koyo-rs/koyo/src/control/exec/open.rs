@@ -1,13 +1,12 @@
 //! Opening a pane of any kind on a checkout, as the New Tab menu would, for `tab_open`,
-//! `pane_split` and `file_open`: a terminal, new or one the daemon runs already; a browser
-//! page, in responsive mode at the size its call or the person's default says
-//! (`page_mode`); a file in an editor, at a line and column; the checkout's Changes; a chat.
+//! `pane_split`, `file_open` and `changes_open`: a terminal, new or one the daemon runs
+//! already; a browser page, in responsive mode at the size its call or the person's default
+//! says (`page_mode`); the checkout's Editor, on a file at a line and column, or on what changed
+//! in its Source Control, a picture, a drawing or a PDF in a viewer's tab instead; a chat.
 //! Shown, or out of sight with the window kept where it was (`kept`).
 
-use std::path::Path;
-
 use gpui_kit::{App, Context, Window};
-use koyo_app_control::ops::shared::{PaneKind, PaneSpec};
+use koyo_app_control::ops::shared::{OpenKind, PaneSpec};
 use koyo_app_control::{ControlError, ErrorCode};
 use koyo_term_control::Handle;
 use koyo_term_control::terminal::is_terminal_name;
@@ -20,8 +19,8 @@ use crate::browser::BrowserView;
 use crate::browser::Responsive;
 use crate::browser::agent::{self, SetBy};
 use crate::browser::profiles::By;
-use crate::files::{At, Place};
-use crate::model::{self, Content, Pane, Tab};
+use crate::editor::{At, Place, Show};
+use crate::model::{Content, NewPane, Pane, Tab};
 use crate::place::{HostId, Seat};
 use crate::shell::Shell;
 
@@ -37,21 +36,20 @@ pub(crate) fn show_worktree(
     shell.workspace.projects[project].branches[branch].seat()
 }
 
-/// Runs `opening` on the checkout at `(project, branch)`, where it is, which an opening goes through as
-/// the person's menus do: selected, and followed by the right panel when the opening reads
-/// it there (`panel`: a file, the Changes) or shows. Not `shown`, the window is put back as it
-/// was before anything is drawn ([`Kept`]), and a checkout the person never looked at gets no
-/// panels unless the opening needs them.
+/// Runs `opening` on the checkout at `(project, branch)`, where it is, which an opening goes
+/// through as the person's menus do: selected, and its checkout held when `shown`. Not `shown`,
+/// the window is put back as it was before anything is drawn ([`Kept`]), and a checkout the
+/// person never looked at isn't held unless the opening needs it, as a viewer does.
 pub(crate) fn on_checkout<T>(
     shell: &mut Shell,
     (project, branch): (usize, usize),
-    (shown, panel): (bool, bool),
+    shown: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
     opening: impl FnOnce(&mut Shell, &Seat, &mut Window, &mut Context<Shell>) -> T,
 ) -> T {
     let kept = (!shown).then(|| Kept::of(shell, (project, branch), window, cx));
-    let seat = if shown || panel {
+    let seat = if shown {
         show_worktree(shell, (project, branch), window, cx)
     } else {
         shell.workspace.select_branch(project, branch);
@@ -79,11 +77,10 @@ pub(crate) fn open_on(
 ) -> Result<u64, ControlError> {
     check(spec)?;
     let mode = page_mode(caller, spec, window, cx)?;
-    let panel = spec.kind == PaneKind::Changes || spec.file.is_some();
     on_checkout(
         shell,
         at,
-        (shown, panel),
+        shown,
         window,
         cx,
         |shell, seat, window, cx| {
@@ -101,7 +98,7 @@ pub(crate) fn page_mode(
     window: &Window,
     cx: &App,
 ) -> Result<Option<Responsive>, ControlError> {
-    if spec.kind != PaneKind::Browser {
+    if spec.kind != OpenKind::Browser {
         return Ok(None);
     }
     let asked = (spec.viewport.as_ref())
@@ -164,17 +161,13 @@ fn check(spec: &PaneSpec) -> Result<(), ControlError> {
     let file = spec.file.is_some() || spec.line.is_some() || spec.column.is_some();
     let page = spec.url.is_some() || spec.viewport.is_some();
     let stray = match spec.kind {
-        PaneKind::Terminal => (spec.terminal.is_some()
+        OpenKind::Terminal => (spec.terminal.is_some()
             && (spec.name.is_some() || spec.command.is_some()))
         .then_some("`terminal` (an existing terminal) with `name` or `command` (a new one)")
         .or_else(|| (page || file).then_some("`url`, `viewport`, `file`, `line` or `column`")),
-        PaneKind::Browser => (terminal || file).then_some("terminal or file fields"),
-        PaneKind::Editor => (terminal || page).then_some("terminal fields, `url` or `viewport`"),
-        PaneKind::Changes
-        | PaneKind::Chat
-        | PaneKind::Desktop
-        | PaneKind::Device
-        | PaneKind::Launcher => {
+        OpenKind::Browser => (terminal || file).then_some("terminal or file fields"),
+        OpenKind::Editor => (terminal || page).then_some("terminal fields, `url` or `viewport`"),
+        OpenKind::Chat | OpenKind::Desktop | OpenKind::Device | OpenKind::Launcher => {
             (terminal || file || page).then_some("terminal, file or browser fields")
         }
     };
@@ -199,10 +192,10 @@ fn check(spec: &PaneSpec) -> Result<(), ControlError> {
 
 /// Opens the pane `spec` describes on the selected checkout, at `seat`, in a tab of its own, a
 /// terminal it names by its handle being one of `host`'s, the caller's: after the shown tab when
-/// `beside`, else after the last; a page starting in `mode`. Unless
-/// `shown`, a terminal's tab
-/// comes without being shown and a file's editor without the keyboard, the window being
-/// put back by whoever opens it out of sight.
+/// `beside`, else after the last; a page starting in `mode`; the checkout's one Editor, or one
+/// viewer's tab for each file, where they are. Unless `shown`, a terminal's or the Editor's tab
+/// comes without being shown and without the keyboard, the window being put back by whoever
+/// opens it out of sight.
 fn open(
     shell: &mut Shell,
     (seat, host): (&Seat, HostId),
@@ -213,7 +206,7 @@ fn open(
     cx: &mut Context<Shell>,
 ) -> Result<u64, ControlError> {
     match spec.kind {
-        PaneKind::Terminal => {
+        OpenKind::Terminal => {
             if let Some(handle) = &spec.terminal {
                 return shell
                     .reveal_terminal(host, &Handle(handle.clone()), cx)
@@ -244,43 +237,35 @@ fn open(
             }
             Ok(pane)
         }
-        PaneKind::Browser => shell
+        OpenKind::Browser => shell
             .open_browser_tab(spec.url.clone(), (false, beside), mode, window, cx)
             .ok_or_else(|| ControlError::not_found("No checkout is selected to open a page on.")),
-        PaneKind::Editor => match &spec.file {
-            Some(file) => open_file(
-                shell,
-                seat,
-                file,
-                (spec.line, spec.column),
-                (true, shown),
-                window,
-                cx,
-            ),
-            None => Ok(push(
-                shell,
-                Pane::new(model::PaneKind::Editor),
-                beside,
-                cx,
-            )),
-        },
-        PaneKind::Changes => open_changes(shell, window, cx),
-        PaneKind::Desktop => {
+        OpenKind::Editor => {
+            if let Some(file) = &spec.file {
+                open_file(shell, seat, file, (spec.line, spec.column), shown, window, cx)
+            } else {
+                let at = shell.place(shown);
+                (shell.editor_pane_at(at, cx)).ok_or_else(|| {
+                    ControlError::not_found("No checkout is selected to open the Editor on.")
+                })
+            }
+        }
+        OpenKind::Desktop => {
             let pane = shell.desktop_pane(shown, cx).ok_or_else(|| {
                 ControlError::not_found("No checkout is selected to open the agent desktop on.")
             });
             cx.notify();
             pane
         }
-        PaneKind::Chat => {
+        OpenKind::Chat => {
             let pane = shell.chat_pane(cx);
             Ok(push(shell, pane, beside, cx))
         }
-        PaneKind::Launcher => {
-            let pane = Pane::new(model::PaneKind::Launcher);
+        OpenKind::Launcher => {
+            let pane = Pane::new(NewPane::Launcher);
             Ok(push(shell, pane, beside, cx))
         }
-        PaneKind::Device => {
+        OpenKind::Device => {
             let pane = shell.device_pane(None, shown, cx).ok_or_else(|| {
                 ControlError::not_found("No checkout is selected to open a device's tab on.")
             });
@@ -302,16 +287,17 @@ fn push(shell: &mut Shell, pane: Pane, beside: bool, cx: &mut Context<Shell>) ->
     id
 }
 
-/// Shows the file at `file`, relative to the selected checkout at `seat` unless it's
-/// absolute, as the tree does, at a line and a column counted from 1, kept open unless
-/// `kept` is false and previews are on, its editor taking the keyboard when `focus`; its
-/// pane. Files are opened on this machine's checkouts alone (`docs/remote.md` D8).
+/// Opens the file at `file`, relative to the selected checkout at `seat` unless it's
+/// absolute, at a line and a column counted from 1 (`Shell::open_file`): in the checkout's
+/// Editor, or a picture, a drawing or a PDF in a viewer's tab; shown with the keyboard when
+/// `shown`, else out of sight. Its pane. Files are opened on this machine's checkouts alone
+/// (`docs/remote.md` D8).
 pub(crate) fn open_file(
     shell: &mut Shell,
     seat: &Seat,
     file: &str,
     (line, column): (Option<u32>, Option<u32>),
-    (kept, focus): (bool, bool),
+    shown: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Result<u64, ControlError> {
@@ -325,73 +311,24 @@ pub(crate) fn open_file(
             path.display()
         )));
     }
-    let at = line.map(|line| {
-        at(
-            &path,
-            line.saturating_sub(1),
-            column.map(|column| column.saturating_sub(1)),
-        )
-    });
-    shell.open_file(
-        Place {
-            path: path.clone(),
-            at,
-        },
-        kept,
-        focus,
-        window,
-        cx,
-    );
-    shown_file(shell, &path, cx)
+    let place = Place {
+        path: path.clone(),
+        at: line.map(|line| At { line, column }),
+    };
+    let at = shell.place(shown);
+    (shell.open_file_at(place, at, shown, window, cx))
         .ok_or_else(|| ControlError::internal(format!("{} didn't open.", path.display())))
 }
 
-/// Where line `line` and column `column` of the file at `path` are, both counted from 0, the
-/// column in characters: bytes of its text when it can be read, else the line's start.
-fn at(path: &Path, line: u32, column: Option<u32>) -> At {
-    let Some(column) = column else {
-        return At::Line(line);
-    };
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return At::Line(line);
-    };
-    let start = (text.split_inclusive('\n'))
-        .take(usize::try_from(line).unwrap_or(usize::MAX))
-        .map(str::len)
-        .sum::<usize>();
-    let rest = text.get(start..).unwrap_or_default();
-    let in_line = rest.split('\n').next().unwrap_or_default();
-    let offset = (in_line.char_indices())
-        .nth(usize::try_from(column).unwrap_or(usize::MAX))
-        .map_or(in_line.len(), |(offset, _)| offset);
-    At::Bytes(start + offset..start + offset)
-}
-
-/// The pane on the selected checkout showing the file at `path`.
-fn shown_file(shell: &Shell, path: &Path, cx: &App) -> Option<u64> {
-    let unit = shell.workspace.branch()?;
-    let mut panes = unit.tabs().iter().flat_map(Tab::panes);
-    panes
-        .find(|pane| pane.file().is_some_and(|file| file.read(cx).path == path))
-        .map(|pane| pane.id)
-}
-
-/// Shows the selected checkout's Changes tab, opening it if it isn't open; its pane.
+/// Shows what the selected checkout changed in its Editor's Source Control: shown with the
+/// keyboard when `shown`, else out of sight. The Editor's pane.
 pub(crate) fn open_changes(
     shell: &mut Shell,
+    shown: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Result<u64, ControlError> {
-    let panel = shell.changes_panel(window, cx).ok_or_else(|| {
-        ControlError::not_found("No checkout is selected to show the changes of.")
-    })?;
-    shell.show_changes(&panel, cx);
-    let unit = shell
-        .workspace
-        .branch()
-        .ok_or_else(|| ControlError::not_found("No checkout is selected."))?;
-    (unit.tabs().iter().flat_map(Tab::panes))
-        .find(|pane| pane.shows_changes())
-        .map(|pane| pane.id)
-        .ok_or_else(|| ControlError::internal("The Changes tab didn't open."))
+    let at = shell.place(shown);
+    (shell.edit_at(Some(Show::Changes), at, shown, window, cx))
+        .ok_or_else(|| ControlError::not_found("No checkout is selected to show the changes of."))
 }

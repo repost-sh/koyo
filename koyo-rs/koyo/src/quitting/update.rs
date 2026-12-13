@@ -1,5 +1,5 @@
-//! A restart into an update (`updates::RestartToUpdate`) and the agent host, once unsaved edits
-//! and pages have been asked about. The staged release says the version of the agent host it
+//! A restart into an update (`updates::RestartToUpdate`) and the agent host, once the pages
+//! have been asked whether the person may leave them. The staged release says the version of the agent host it
 //! carries (`updates::restart_brings`); the host that runs in the app's data folder, if one
 //! does, says its own in its hello, asked without starting one.
 //! - None runs, or one of the release's version: the release is handed over and the app ends.

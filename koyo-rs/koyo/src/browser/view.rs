@@ -18,18 +18,20 @@ use super::dialog::Question;
 use super::dock::{Asked, Devtools};
 use super::find::{ACTUAL_SIZE, FindBar};
 use super::host::Browsers;
-use super::profiles::By;
 use crate::history::How;
-use crate::place::Key;
 use crate::keyboard::{Cause, Intent, Part, Surface};
 
 mod about;
 mod extensions;
+mod kind;
+use kind::Kind;
+pub use kind::{Cookie, Workbench};
 pub(super) mod lifecycle;
 pub use lifecycle::Leave;
 mod navigation;
 mod profile;
 pub(super) mod sight;
+mod workbench;
 use super::menu::MenuRequest;
 use sight::Shown;
 pub use navigation::{Controls, Visit};
@@ -73,25 +75,6 @@ pub enum BrowserEvent {
     /// The pages back and forward of the page, or where it's scrolled, changed: what the
     /// window keeps of it to bring it back (`docs/browser.md` 7).
     SessionChanged,
-}
-
-/// What a pane's browser shows.
-enum Kind {
-    /// A page of `project`'s, opened by `by` in `profile`, the one its pages used then
-    /// (`browser::profile`).
-    Page {
-        profile: String,
-        project: Option<Key>,
-        by: By,
-    },
-    /// The `DevTools` of another pane's page. They open once the page is open, and the
-    /// host closes them with it.
-    DevTools {
-        inspected: Entity<BrowserView>,
-        /// A point of the page to reveal when the inspector opens.
-        inspect: Option<ipc::Point>,
-        _inspected: Subscription,
-    },
 }
 
 pub(super) enum Notice {
@@ -256,30 +239,7 @@ impl BrowserView {
         }
         let pane = adopted.unwrap_or_else(|| NEXT_PANE.fetch_add(1, Ordering::Relaxed));
         let focus = cx.focus_handle();
-        let subscriptions = vec![
-            cx.observe_window_visibility(window, |this, visibility, _, cx| {
-                this.window_visible = visibility.is_visible();
-                this.tell_sight(cx);
-            }),
-            crate::history::observe_icons(cx, Self::kept_favicons_changed),
-            cx.on_focus(&focus, window, |this, window, cx| this.focus_moved(true, window, cx)),
-            cx.on_blur(&focus, window, |this, window, cx| this.focus_moved(false, window, cx)),
-            cx.subscribe_in(
-                &address,
-                window,
-                |this, address, event, _, cx| match event {
-                    InputEvent::PressEnter { .. } => {
-                        let text = address.read(cx).value();
-                        this.go_to_typed(&text, cx);
-                    }
-                    InputEvent::Blur => {
-                        this.settle.address_stale = true;
-                        cx.notify();
-                    }
-                    InputEvent::Change | InputEvent::Focus => {}
-                },
-            ),
-        ];
+        let subscriptions = Self::subscriptions((&kind, &focus, &address), window, cx);
         let (weak, id) = (cx.weak_entity(), cx.entity_id());
         browsers.update(cx, |browsers, _| browsers.attach(pane, weak.clone()));
         let releasing = browsers.clone();
@@ -350,6 +310,33 @@ impl BrowserView {
         }
     }
 
+    fn subscriptions(
+        (kind, focus, address): (&Kind, &FocusHandle, &Entity<InputState>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Subscription> {
+        let mut subscriptions = vec![
+            cx.observe_window_visibility(window, |this, visibility, _, cx| {
+                this.window_visible = visibility.is_visible();
+                this.tell_sight(cx);
+            }),
+            cx.on_focus(focus, window, |this, window, cx| this.focus_moved(true, window, cx)),
+            cx.on_blur(focus, window, |this, window, cx| this.focus_moved(false, window, cx)),
+            cx.subscribe_in(address, window, |this, address, event, _, cx| match event {
+                InputEvent::PressEnter { .. } => this.go_to_typed(&address.read(cx).value(), cx),
+                InputEvent::Blur => {
+                    this.settle.address_stale = true;
+                    cx.notify();
+                }
+                InputEvent::Change | InputEvent::Focus => {}
+            }),
+        ];
+        if matches!(kind, Kind::Page { .. }) {
+            subscriptions.push(crate::history::observe_icons(cx, Self::kept_favicons_changed));
+        }
+        subscriptions
+    }
+
     /// Shows the element at `at` of the inspected page, `page`, in the open inspector, or
     /// once it opens; `dock` is the side the page has its tools at. The page asks this as
     /// it's updated, so it says both itself.
@@ -378,14 +365,17 @@ impl BrowserView {
     }
 
     pub(super) fn page_changed(&mut self, page: PageState, cx: &mut Context<Self>) {
-        let gone = self.favicon_named(&page.favicon);
+        let browses = self.browses();
+        let gone = browses && self.favicon_named(&page.favicon);
+        let loading_changed = page.loading != self.page.loading;
         let loaded = self.page.loading && !page.loading;
         if page.loading && !self.page.loading {
             self.progress = 0;
         }
         let moved = page.url != self.page.url;
-        let changed = gone || loaded || moved || page.title != self.page.title;
-        if page.zoom != self.page.zoom {
+        let zoom_changed = page.zoom != self.page.zoom;
+        let changed = gone || loaded || moved || (browses && page.title != self.page.title);
+        if zoom_changed {
             self.zoom = page.zoom.0;
         }
         self.responsive.reload_hint &= !page.loading;
@@ -393,19 +383,28 @@ impl BrowserView {
         if !self.page.url.is_empty() {
             self.target.clone_from(&self.page.url);
         }
-        self.settle.address_stale = true;
+        if browses {
+            self.settle.address_stale = true;
+        }
         if changed {
-            cx.emit(BrowserEvent::Changed);
+            if browses {
+                cx.emit(BrowserEvent::Changed);
+            }
             self.picture_due(cx);
         }
         if loaded || (moved && !self.page.loading) {
             self.loaded(cx);
         }
-        cx.notify();
+        if browses || loading_changed || moved || zoom_changed {
+            cx.notify();
+        }
     }
 
     /// How much of the loading page has loaded, which the toolbar's line shows.
     pub(super) fn progressed(&mut self, percent: u8, cx: &mut Context<Self>) {
+        if !self.browses() {
+            return;
+        }
         if std::mem::replace(&mut self.progress, percent) != percent {
             cx.notify();
         }
@@ -457,9 +456,11 @@ impl BrowserView {
         Some(if bar { Part::Bar(self.pane) } else { Part::Other })
     }
 
-    /// What the render has to do first, with the window: focus, menus and dialogs asked
-    /// for since the last one, and the address once the person is done editing it.
+    /// What the render has to do first, with the window: the keyboard kept out of a page an
+    /// agent holds, focus, menus and dialogs asked for since the last one, and the address
+    /// once the person is done editing it.
     pub(super) fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::keyboard::page_watched(self.pane, self.agent_holding().is_some());
         if std::mem::take(&mut self.settle.focus_page) {
             window.focus(&self.focus, cx);
         }

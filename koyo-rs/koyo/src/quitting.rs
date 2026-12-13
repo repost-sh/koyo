@@ -1,11 +1,12 @@
 //! Quitting: ⌘Q, and Quit Koyo in the app's menu (`crate::bar`), which hears ⌘Q with no window
 //! open, no view being left to. Terminals outlive the app in their daemon and chats in the agent
 //! host, so a person quitting with some still running says whether they keep running or stop, or
-//! has said so for good in Settings → General. Unsaved edits are asked about first. Quitting
-//! from the Dock or by logging out can't be held up to ask, and leaves them running.
+//! has said so for good in Settings → General. Pages that ask to confirm leaving, an Editor's
+//! workbench among them, are asked first. Quitting from the Dock or by logging out can't be
+//! held up to ask, and leaves them running.
 //!
 //! A restart into an update (`updates::RestartToUpdate`) is not a quit of what runs: it asks
-//! about unsaved edits and pages as a quit does, then deals with the agent host (`update.rs`),
+//! the pages as a quit does, then deals with the agent host (`update.rs`),
 //! and ends the app. Terminals aren't asked about and aren't stopped, whatever Settings →
 //! General says a quit does: they live in their daemon, and the Koyo that opens picks them up.
 //! Chats carry on the same way unless the release carries an agent host of another version
@@ -105,14 +106,14 @@ fn next(choice: OnQuit, running: usize) -> Next {
     }
 }
 
-/// Asks about unsaved edits, and the pages whether the person may leave them, then goes on to
-/// `then`: what runs, for a quit; handing the staged release over, for a restart into it.
+/// Asks the pages whether the person may leave them, then goes on to `then`: what runs, for a
+/// quit; handing the staged release over, for a restart into it.
 fn ask_all_then(then: fn(&mut App), cx: &mut App) {
     let Some((window, shell)) = crate::control::main_shell(cx) else {
         return then(cx);
     };
-    (window.update(cx, |_, window, cx| {
-        shell.update(cx, |shell, cx| shell.ask_all_then(then, window, cx));
+    (window.update(cx, |_, _, cx| {
+        shell.update(cx, |shell, cx| shell.ask_all_then(then, cx));
     }))
     .ok();
 }

@@ -297,7 +297,7 @@ impl Render for MoveSheet {
         let fits = self.height(window, cx);
         if (fits - self.fitted).abs() >= 0.5 {
             self.fitted = fits;
-            modal::fit_height(fits, window, cx);
+            modal::fit_height(fits, window);
         }
         let p = theme::palette(cx);
         let parked_changed = self.unmovable(cx) == Some(&Reason::ParkedChanged);

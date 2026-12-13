@@ -114,28 +114,27 @@ impl Worker {
         shared.set_scanned(Scanned { counts, elapsed });
     }
 
-    /// Takes up one batch: reads again the folders written in, and those asked for, and tells
-    /// subscribers what changed and what was written outside the ignored folders.
+    /// Takes up one batch: reads again the folders written in, and tells subscribers what
+    /// changed and what was written outside the ignored folders.
     fn take_up(&mut self, batch: Pending) {
         let started = Instant::now();
         Counters::add(&self.shared.counters.batches, 1);
         let Pending {
             mut written,
             git,
-            loads,
             rescans,
             ..
         } = batch;
-        let mut jobs = self.loads(&loads);
-        if written == Written::Everything {
+        let jobs = if written == Written::Everything {
             self.base = Ignores::excludes(&self.shared.root, &self.excludes);
-            jobs.push(self.root(&self.shared.tree(), true));
+            vec![self.root(&self.shared.tree(), true)]
         } else {
-            jobs.extend(self.relists(&written, &rescans));
+            let jobs = self.relists(&written, &rescans);
             for dir in rescans {
                 written.insert_folder(dir, self.shared.most);
             }
-        }
+            jobs
+        };
         let mut update = Update::default();
         self.read(jobs, &mut update, |_| {});
         {
@@ -147,31 +146,6 @@ impl Worker {
         self.shared.publish(&update);
         let busy = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         Counters::add(&self.shared.counters.busy_ns, busy);
-    }
-
-    /// The ignored folders asked for that can be read: listed in their parent, and not yet
-    /// read themselves. They stay listed from then on.
-    fn loads(&self, loads: &[Arc<str>]) -> Vec<Job> {
-        let mut tree = self.shared.tree_mut();
-        let mut jobs = Vec::new();
-        for dir in loads {
-            if tree.dirs.contains_key(dir) {
-                continue;
-            }
-            let Some((above, folder)) = tree.folder(dir) else {
-                continue;
-            };
-            let job = Job {
-                dir: dir.clone(),
-                ignored: folder.ignored,
-                above: above.rules.clone(),
-                deep: false,
-                before: None,
-            };
-            tree.loaded.insert(dir.clone());
-            jobs.push(job);
-        }
-        jobs
     }
 
     /// The folders to read again for what was `written`: each one written in, or the nearest
@@ -231,8 +205,8 @@ fn before(tree: &Tree, dir: &str) -> Option<Before> {
 }
 
 /// Files a folder as read, and adds to `next` the folders under it to read: new ones, ones
-/// whose rules changed, and all of them for a deep read. Folders gone, or ignored now and
-/// not asked for, are taken out; one read under rules changed since is left to be read again.
+/// whose rules changed, and all of them for a deep read. Folders gone, or ignored now, are
+/// taken out; one read under rules changed since is left to be read again.
 fn file(tree: &mut Tree, read: Read, update: &mut Update, next: &mut Vec<Job>) {
     let Read {
         job,
@@ -263,7 +237,7 @@ fn file(tree: &mut Tree, read: Read, update: &mut Update, next: &mut Vec<Job>) {
     for folder in entries.iter().filter(|entry| entry.kind == Kind::Dir) {
         let path = join(&job.dir, &folder.name);
         let listed = tree.dirs.get(&path).map(|dir| dir.ignored);
-        if !tree.reads(&path, folder) {
+        if folder.ignored {
             if listed.is_some() {
                 gone.push(path);
             }

@@ -6,7 +6,7 @@ use gpui_kit::{AnyElement, ClickEvent, Context};
 
 use super::Desk;
 use super::view::DeskView;
-use crate::browser::control::{Lease, Leased, Mode};
+use crate::browser::control::{Lease, Leased};
 use crate::theme::held::{Held, Said};
 
 impl Leased for Desk {
@@ -38,7 +38,7 @@ impl DeskView {
         let said = self.desk.read(cx).lease.control.said()?;
         let held = if matches!(said, Said::Watching) {
             let take = cx.listener(|this, _: &ClickEvent, _, cx| {
-                (this.desk).update(cx, |desk, cx| desk.person_acts(Mode::Explicit, cx));
+                (this.desk).update(cx, Desk::take_control);
             });
             Held { said, id: "desktop-take-control", on_click: Box::new(take) }
         } else {

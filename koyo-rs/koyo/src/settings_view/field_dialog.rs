@@ -149,7 +149,7 @@ impl Render for FieldDialog {
         let fits = height(&self.field.title, &note, window);
         if (fits - self.fitted).abs() >= 0.5 {
             self.fitted = fits;
-            modal::fit_height(fits, window, cx);
+            modal::fit_height(fits, window);
         }
         let [cancel, keep] = self.field.ids;
         let note = (div().mt(px(NOTE_GAP)).text_size(px(NOTE_SIZE)))

@@ -26,11 +26,10 @@ use std::time::Duration;
 use gpui_kit::{Action, point, px};
 
 use crate::browser::profiles::By;
-use crate::model::{Browser, Content, Pane, PaneKind, Tab, Unloaded};
+use crate::model::{Browser, Content, NewPane, Pane, Tab, Unloaded};
 use crate::place::Seat;
 use crate::settings::{self, Tabs};
 use crate::shell::Shell;
-use crate::shell::ToggleRightPanel;
 use crate::test_support::try_git;
 use crate::theme::{UseDarkTheme, UseLightTheme};
 use crate::visual::{Drawn, Result, checkout};
@@ -76,7 +75,7 @@ fn web_page(address: &str, title: &str) -> Tab {
 }
 
 /// A tab of `kind`, titled `title`.
-fn titled(kind: PaneKind, title: &str) -> Tab {
+fn titled(kind: NewPane, title: &str) -> Tab {
     let mut pane = Pane::new(kind);
     pane.title = title.to_owned().into();
     Tab::Single(pane)
@@ -90,10 +89,10 @@ fn open_tabs(shell: &mut Shell) {
         .push_tab(web_page("https://www.example.com/docs", "Example Domain"));
     shell
         .workspace
-        .push_tab(titled(PaneKind::Chat, "Sidebar on its card"));
+        .push_tab(titled(NewPane::Chat, "Sidebar on its card"));
     shell
         .workspace
-        .push_tab(titled(PaneKind::Terminal, "cargo test"));
+        .push_tab(titled(NewPane::Terminal, "cargo test"));
     shell.workspace.push_tab(Tab::beside(
         web_page("https://x.com/history", "History / X"),
         web_page("https://normas.example/", "Normas"),
@@ -112,7 +111,7 @@ fn edge_fade(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
         shell.update(cx, |shell, cx| {
             shell.show_space(0, cx);
             for at in 0..60 {
-                let tab = titled(PaneKind::Editor, &format!("Tab {at}"));
+                let tab = titled(NewPane::Terminal, &format!("Tab {at}"));
                 shell.workspace.push_tab(tab);
             }
             cx.notify();
@@ -173,11 +172,6 @@ fn draw() -> Result<Vec<String>> {
         Ok(()) => "the project's avatar came from its git host".into(),
         Err(why) => format!("no avatar ({why}): the project shows initials"),
     });
-    (drawn.cx)
-        .update_window(drawn.window, |_, window, cx| {
-            window.dispatch_action(Box::new(ToggleRightPanel), cx);
-        })
-        .map_err(|error| error.to_string())?;
     let themes: [(&dyn Action, &str); 2] = [(&UseLightTheme, "light"), (&UseDarkTheme, "dark")];
     for (theme, name) in themes {
         drawn.cx.update(|cx| cx.dispatch_action(theme));

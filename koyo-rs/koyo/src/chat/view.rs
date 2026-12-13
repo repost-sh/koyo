@@ -1,7 +1,8 @@
 //! A chat tab: the timeline, and what floats over it (`docs/chat.md` 5.3). The two are views of
-//! their own, each drawn only for its own changes; this is what's left: where they go, left of the
-//! details card while it's up beside them, the pill back to the end, and the older runs as the top
-//! gets near (`scrolling.rs`). What floats is among the window's overlays, drawn over the timeline. That draws
+//! their own, each drawn only for its own changes; this is what's left: where they go, the pill
+//! back to the end, and the older runs as the top gets near (`scrolling.rs`). Its details are a
+//! card the window shows in its right sidebar (`details`). What floats is among the window's
+//! overlays, drawn over the timeline. That draws
 //! this view again for any change under it (a deferred element's reads aren't told apart), so
 //! it's kept to very little.
 
@@ -35,7 +36,7 @@ use crate::settings::{self, ProjectScript};
 use crate::shell::with_menu;
 use crate::theme;
 use crate::viewer::Viewer;
-use details::{Details, OpenIn, ToggleDetails, Workplace};
+use details::{Details, Workplace};
 use floating::{CARD_GUESS, Floating};
 
 /// What the shell hears from a chat tab.
@@ -80,9 +81,11 @@ pub struct ChatView {
     pill: bool,
     /// Waits to show the pill.
     showing_pill: Option<Task<()>>,
-    /// The card that says where the chat works, and its controls in the pane's header.
+    /// What says where the chat works: its card, which the window's right sidebar shows, and the
+    /// card's controls in the pane's header.
     details: Details,
     header: Entity<details::Controls>,
+    card: Entity<details::Card>,
     /// The prompt floating over the timeline, and how tall its card was last laid out.
     pub(super) floating: Option<Floating>,
     card_height: Rc<Cell<Pixels>>,
@@ -123,7 +126,8 @@ impl ChatView {
             ChatComposer::new(c_chats, at, place, provider, c_opened, window, cx)
         });
         let this = cx.weak_entity();
-        let header = cx.new(|_| details::Controls::new(this));
+        let header = cx.new(|_| details::Controls::new());
+        let card = cx.new(|_| details::Card::new(this));
         let subscriptions = vec![
             cx.subscribe_in(&composer, window, |view, _, event, window, cx| {
                 view.composer_said(event, window, cx);
@@ -145,6 +149,7 @@ impl ChatView {
             showing_pill: None,
             details: Details::default(),
             header,
+            card,
             floating: None,
             card_height: Rc::new(Cell::new(px(CARD_GUESS))),
             hidden: Pixels::MAX,
@@ -312,12 +317,6 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Whether the details card is up.
-    #[cfg(test)]
-    pub(super) fn details_up(&self, cx: &App) -> bool {
-        self.details.is_up(cx)
-    }
-
     #[cfg(test)]
     pub(super) fn details_folder(&self) -> Option<PathBuf> {
         self.details.folder()
@@ -383,13 +382,12 @@ impl Focusable for ChatView {
 
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        details::follow(self, window, cx);
+        details::follow(window, cx);
         self.note_seen(window, cx);
         cx.defer_in(window, |this, _, cx| this.float(cx));
         let timeline = (self.showing()).map(|shown| {
             let list = (shown.timeline.clone()).cached(StyleRefinement::default().size_full());
-            let beside = self.details.aside(cx);
-            div().absolute().inset_0().right(beside).child(list)
+            div().absolute().inset_0().child(list)
         });
         div()
             .id("chat")
@@ -410,17 +408,10 @@ impl Render for ChatView {
                     });
                 }
             }))
-            .on_action(cx.listener(|this, _: &ToggleDetails, _, cx| {
-                this.details.toggle(cx);
-                cx.notify();
-            }))
-            .on_action(cx.listener(|this, open: &OpenIn, _, cx| details::opened_in(this, open, cx)))
             .map(|chat| with_menu(chat, context_menu::menu))
-            .child(details::measure(cx))
             .children(timeline)
             .children(self.floating_prompt(cx))
             .children(self.scroll_pill(cx))
-            .children(details::floating(self, cx))
             .child(self.composer_in_place(cx))
             .children(self.picture_over(cx))
     }

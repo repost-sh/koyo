@@ -17,7 +17,7 @@ use super::row::said;
 use super::{Opening, RestartContainer, TryContainerAgain};
 use crate::checklist::{Line, Mark};
 use crate::hosts::{self, Member, Pool};
-use crate::model::{BranchUnit, Pane, PaneKind, Tab};
+use crate::model::{BranchUnit, Content, Pane, PaneKind, Tab};
 use crate::place::{HostId, Seat};
 use crate::right_panel::environment::{self, Setup};
 use crate::shell::Shell;
@@ -279,7 +279,7 @@ fn a_new_worktrees_chat_opens_once_its_container_runs_behind_what_the_person_ope
                 pace: under_way(NOW),
             });
             if opened {
-                unit.open(usize::MAX, Tab::Single(Pane::new(PaneKind::Editor)));
+                unit.open(usize::MAX, Tab::Single(Pane::of(Content::Editor(None))));
             }
             let made = unit.id.clone();
             shell.once_running(made, Opening::NewChat, cx);

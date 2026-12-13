@@ -26,11 +26,11 @@ use std::ffi::CStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use cef::{BrowserSettings, BrowserView, ImplPanel, ImplWindow, RequestContext, View, Window};
-use koyo_browser_ipc::{PaneId, Viewport};
+use koyo_browser_ipc::{OwnCookie, PaneId, Viewport};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::{NSView, NSWindow};
-use objc2_foundation::{NSRect, NSSize};
+use objc2_foundation::NSSize;
 
 mod adopt;
 mod holder;
@@ -50,6 +50,7 @@ use holder::{closing, hold};
 pub(crate) use parts::extra_info;
 use parts::{HolderDelegate, PageViewDelegate};
 pub(crate) use reveal::fade_in_over;
+pub use settle::place;
 use settle::{Sight, Spot, park, settle, spot};
 pub(crate) use strays::{client as stray_client, close_all as close_strays, count as strays};
 pub use report::describe;
@@ -60,12 +61,13 @@ const COMPOSITOR: &CStr = c"ViewsCompositorSuperview";
 const WEB_CONTENTS: &CStr = c"WebContentsViewCocoa";
 const KEYS: &CStr = c"RenderWidgetHostViewCocoa";
 
-/// What a page shows where its document names no colour, as a browser does: opaque white. A page
-/// whose root asks for a dark scheme (`color-scheme: dark`) gets Chromium's dark canvas over it,
-/// as in Chrome. Chromium takes it from the page's view, whose own colour a Chrome-style browser
+/// What a page shows where its document names no colour, as a browser does: opaque white, or
+/// for a page of the app's own the colour the app gave it ([`Entry::base`]). A page whose root
+/// asks for a dark scheme (`color-scheme: dark`) gets Chromium's dark canvas over it, as in
+/// Chrome. Chromium takes it from the page's view, whose own colour a Chrome-style browser
 /// takes from the theme, dark with the app's dark appearance, so the view is given it each time a
 /// theme is (`PageViewDelegate::on_theme_changed`), besides the browser's settings and CEF's.
-pub(crate) const PAGE_BASE: u32 = 0xFFFF_FFFF;
+pub(crate) use koyo_browser_ipc::PAGE_BASE;
 
 struct Entry {
     /// CEF's window the page is made in, and the `NSWindow` under it.
@@ -89,6 +91,8 @@ struct Entry {
     painted: bool,
     /// The page's size in points, for its holder while no pane says where it is.
     size: NSSize,
+    /// The colour the page shows where its document names none.
+    base: u32,
 }
 
 impl Entry {
@@ -174,33 +178,43 @@ pub(crate) fn profiles_cleared() {
 /// first, and CEF makes no browser view before): a Chrome-style browser view with the pane's
 /// client, in a holder of its own. No profile is `DevTools`, which use the engine's own
 /// context. Its browser arrives in `on_after_created`. The page is `viewport`'s size until
-/// a pane places it, and on screen for the engine until the app says it isn't.
+/// a pane places it, shows `base` where its document names no colour, and is on screen for
+/// the engine until the app says it isn't.
 pub(crate) fn create(
     pane: PaneId,
     url: &str,
-    viewport: Viewport,
-    profile: Option<(&str, RequestContext)>,
+    (viewport, base): (Viewport, u32),
+    profile: Option<(&str, RequestContext, Option<OwnCookie>)>,
 ) {
+    let (shown_in, home, placed) = settle::take_pending(pane);
     let entry = Entry {
         holder: None,
         views: None,
-        shown_in: None,
+        shown_in,
         withdrawn: false,
-        home: None,
+        home,
         sight: Sight { kept: true, seen: true },
         screen: Screen::Shown,
         painted: false,
-        size: NSSize::new(f64::from(viewport.width.max(1)), f64::from(viewport.height.max(1))),
+        size: placed.unwrap_or_else(|| NSSize::new(f64::from(viewport.width.max(1)), f64::from(viewport.height.max(1)))),
+        base,
     };
     PAGES.with(|pages| pages.borrow_mut().insert(pane, entry));
     let url = url.to_owned();
-    let Some((name, context)) = profile else {
+    let Some((name, context, cookie)) = profile else {
         make(pane, &url, None);
         return;
     };
-    let make = move || make(pane, &url, Some(context));
+    let name = name.to_owned();
+    let ready = name.clone();
+    let make = move || match cookie {
+        Some(cookie) if !crate::host::has_cookie(&name, &cookie) => {
+            crate::host::set_cookie_and_open(pane, url, name, context, cookie);
+        }
+        _ => make(pane, &url, Some(context)),
+    };
     let now = PROFILES.with(|profiles| {
-        match profiles.borrow_mut().entry(name.to_owned()).or_insert_with(|| Profile::Waiting(Vec::new())) {
+        match profiles.borrow_mut().entry(ready).or_insert_with(|| Profile::Waiting(Vec::new())) {
             Profile::Ready => Some(make),
             Profile::Waiting(makes) => {
                 makes.push(Box::new(make));
@@ -213,18 +227,18 @@ pub(crate) fn create(
     }
 }
 
-fn make(pane: PaneId, url: &str, mut context: Option<RequestContext>) {
-    if page(pane, |_| ()).is_none() {
+pub(crate) fn make(pane: PaneId, url: &str, mut context: Option<RequestContext>) {
+    let Some(base) = page(pane, |entry| entry.base) else {
         return;
-    }
+    };
     let devtools = context.is_none();
     let mut client = crate::pane::client(pane, devtools);
-    let mut delegate = PageViewDelegate::new(pane);
+    let mut delegate = PageViewDelegate::new(pane, base);
     let settings = BrowserSettings {
-        background_color: PAGE_BASE,
+        background_color: base,
         ..BrowserSettings::default()
     };
-    let mut info = extra_info(devtools);
+    let mut info = extra_info(devtools, !devtools && crate::host::is_own(pane));
     let made = cef::browser_view_create(
         Some(&mut client),
         Some(&url.into()),
@@ -261,44 +275,6 @@ fn window_created(pane: PaneId, window: &Window, view: &BrowserView) {
     }
     crate::embedded::showing(|| window.show());
     settle(pane);
-}
-
-/// Shows `pane`'s page in `container`, a view of the app's, which the page's views fill, and
-/// puts its holder over `screen`, where the container is on screen (in points from the bottom
-/// left): the page is that size. Whole points, both: Chromium lays the page out by its
-/// holder's size, a window's, and the views resize with the container, so the two have to
-/// agree, and a view between points puts Chromium's picture off it (`docs/native-pages.md`
-/// 6). `home` is the app's own view in that window, which takes the keys the page leaves.
-/// The app calls this as it draws the pane, each time.
-pub fn place(pane: PaneId, container: &NSView, home: &NSView, screen: NSRect) {
-    let Some((moved, holder)) = page(pane, |entry| {
-        let same = entry.shown_by(container);
-        if !same {
-            entry.shown_in = Some(Retained::from(container));
-            entry.withdrawn = false;
-            entry.home = Some(Retained::from(home));
-        }
-        entry.size = screen.size;
-        let moved = !same || entry.views.is_none();
-        (moved, entry.holder.as_ref().map(|(_, holder)| holder.clone()))
-    }) else {
-        return;
-    };
-    if moved {
-        settle(pane);
-    }
-    let Some(holder) = holder else {
-        return;
-    };
-    debug_assert!(
-        screen.size.width.fract() == 0. && screen.size.height.fract() == 0.,
-        "a native page between points: {} by {}",
-        screen.size.width,
-        screen.size.height
-    );
-    if holder.frame() != screen {
-        holder.setFrame_display(screen, false);
-    }
 }
 
 /// The app's window `pane`'s page is in now, its views moved there from the holder: the
@@ -440,6 +416,7 @@ pub(crate) fn unhandled_key(pane: PaneId, event: *mut AnyObject) -> bool {
 
 /// `pane`'s browser has closed: its views and its holder go.
 pub(crate) fn closed(pane: PaneId) {
+    settle::forget_pending(pane);
     if page(pane, |_| ()).is_some() {
         tell_keyboard(pane, Views::Leaving);
     }
@@ -459,6 +436,8 @@ pub(crate) fn closed(pane: PaneId) {
 
 /// Lets go of every page, as CEF is about to stop.
 pub(crate) fn clear() {
+    crate::host::clear_cookies();
+    settle::clear_pending();
     PAGES.with(|pages| pages.borrow_mut().clear());
     PROFILES.with(|profiles| profiles.borrow_mut().clear());
     adopt::clear();

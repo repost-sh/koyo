@@ -13,10 +13,10 @@ use super::{
     MADE, Offer, Rig, THIS, making, nothing_yet, started, to_agent, until, written,
 };
 use crate::checklist::{Line, Mark};
-use crate::files::tests::with_shell;
+use crate::test_support::with_shell;
 use crate::keyboard::Intent;
 use crate::right_panel::environment::EnvironmentPanel;
-use crate::right_panel::{ToggleEnvironment, View};
+use crate::right_panel::ToggleEnvironment;
 use crate::test_support::{
     act, center_of, click, click_pane, git, hover, keyboard_in, terminal_listed,
 };
@@ -148,7 +148,7 @@ fn save_and_send_to_agent_pressed_leave_the_keyboard_in_the_terminal(cx: &mut Te
 
     click_pane(rig.window, terminal, cx);
     let shows = |cx: &TestAppContext| {
-        rig.shell.read_with(cx, |shell, _| shell.right_panel.shows(View::Environment))
+        rig.shell.read_with(cx, |shell, _| shell.right_panel.shows())
     };
     act(rig.window, ToggleEnvironment, cx);
     assert!(!shows(cx), "the panel closed");

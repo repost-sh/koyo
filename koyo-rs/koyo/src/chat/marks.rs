@@ -11,11 +11,10 @@ use gpui_kit::{
 use koyo_agent::protocol::model::{FileChange, Item, ItemBody, NoticeLevel, Run};
 use koyo_agent::words::{UNKNOWN_ITEM, compaction_line, failure_line, files_line, stopped_line};
 
+use super::output::counts;
 use super::rows::Drawing;
 use super::view::ChatViewEvent;
-use crate::changes::counts;
-use crate::files::relative;
-use crate::shell::{cut_to_fit, icon};
+use crate::shell::{cut_to_fit, icon, relative};
 
 impl Drawing {
     pub(super) fn compaction(&self, item: &Item) -> AnyElement {

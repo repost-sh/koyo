@@ -3,7 +3,7 @@
 #
 #   launch  the window as it opens, nothing added: what starting up leaves running
 #   idle    a terminal, a file:// page and a chat open, the chat shown
-#   term    then the Changes panel, beside a terminal printing 50 lines a second
+#   term    then a terminal printing 50 lines a second
 #
 #   .agents/skills/verify/bin/perf-run <pid> <label> [seconds]
 #
@@ -68,7 +68,6 @@ app chat_create '{"text":"hello","select":true}'
 sleep "${KOYO_PERF_SETTLE:-15}"
 total "$seconds" idle
 
-app layout_set '{"rightPanel":"changes"}'
 app tab_open '{"kind":"terminal","command":"/bin/sh -c \"while :; do date; sleep 0.02; done\"","select":true}'
 sleep 5
 total "$seconds" term

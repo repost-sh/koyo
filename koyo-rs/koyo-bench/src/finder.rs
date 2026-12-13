@@ -1,17 +1,28 @@
-//! The finder scenarios: Go to File's search over the tree of half a million files the rows
-//! scenarios work, held in memory by folder as the project hands them out. No window opens:
-//! each sample is the search's own work, off the main thread in the app, up to the results
-//! the next frame draws.
+//! The finder scenarios: Go to File's search over a tree of half a million files, held in
+//! memory by folder as the project hands them out. Nothing is read from disk and no window
+//! opens: each sample is the search's own work, off the main thread in the app, up to the
+//! results the next frame draws.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail, ensure};
-use koyo_project::{Finder, Folder, MOST_FOUND, Results};
+use koyo_project::{Entry, Finder, Folder, Kind as EntryKind, MOST_FOUND, Results, order};
 
-use crate::rows::Tree;
 use crate::scenarios::{Kind, Scenario};
 use crate::stats::{self, Deadline, Measured};
+
+/// `big/`, one folder of this many files.
+const WIDE: usize = 10_000;
+/// `deep/`, folders this deep with one file at the bottom.
+const DEPTH: usize = 24;
+/// `src/`: packages of modules of files.
+const PACKAGES: usize = 100;
+const MODULES: usize = 50;
+const FILES: usize = 100;
+/// Every file in the tree.
+pub const TREE_FILES: usize = WIDE + 1 + PACKAGES * MODULES * FILES + 2;
 
 /// Typed a letter at a time, then erased: every prefix of it matches each of `src/`'s
 /// 500,000 files, so no keystroke gets off lightly.
@@ -22,6 +33,61 @@ const UPDATES: usize = 60;
 /// The folder each `finder-update` sample adds, with this many files the query matches.
 const ADDED: &str = "src/pkg-000/mod-new";
 const ADDED_FILES: usize = 1000;
+
+/// The tree's listings, by folder.
+struct Tree {
+    dirs: HashMap<Arc<str>, Arc<[Entry]>>,
+}
+
+impl Tree {
+    fn new() -> Tree {
+        let mut tree = Tree {
+            dirs: HashMap::new(),
+        };
+        tree.put("", &["big/", "deep/", "src/", "Cargo.toml", "README.md"]);
+        let big: Vec<String> = (0..WIDE).map(|n| format!("item-{n:05}.rs")).collect();
+        tree.put("big", &big);
+        let mut dir = "deep".to_owned();
+        for level in 0..DEPTH {
+            tree.put(&dir, &[format!("d{level}/")]);
+            dir = format!("{dir}/d{level}");
+        }
+        tree.put(&dir, &["leaf.rs"]);
+        let packages: Vec<String> = (0..PACKAGES).map(|n| format!("pkg-{n:03}/")).collect();
+        tree.put("src", &packages);
+        let modules: Vec<String> = (0..MODULES).map(|n| format!("mod-{n:02}/")).collect();
+        let files: Vec<String> = (0..FILES).map(|n| format!("file-{n:03}.rs")).collect();
+        for package in 0..PACKAGES {
+            let package = format!("src/pkg-{package:03}");
+            tree.put(&package, &modules);
+            for module in 0..MODULES {
+                tree.put(&format!("{package}/mod-{module:02}"), &files);
+            }
+        }
+        tree
+    }
+
+    /// Lists `names` in `dir`, in the project's order: a name ending in `/` is a folder.
+    fn put(&mut self, dir: &str, names: &[impl AsRef<str>]) {
+        let mut entries: Vec<Entry> = (names.iter())
+            .map(|name| {
+                let name = name.as_ref();
+                let kind = if name.ends_with('/') {
+                    EntryKind::Dir
+                } else {
+                    EntryKind::File
+                };
+                Entry {
+                    name: name.trim_end_matches('/').into(),
+                    kind,
+                    ignored: false,
+                }
+            })
+            .collect();
+        entries.sort_by(order);
+        self.dirs.insert(dir.into(), entries.into());
+    }
+}
 
 pub fn run(scenario: Scenario, deadline: Deadline) -> Result<Measured> {
     let folders = folders(&Tree::new());

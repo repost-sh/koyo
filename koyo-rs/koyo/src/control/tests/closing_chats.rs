@@ -193,7 +193,7 @@ fn an_agent_closing_a_working_chat_is_refused_unless_it_discards(cx: &mut TestAp
     cx.run_until_parked();
     assert_eq!(
         taken(&closing).unwrap().unwrap(),
-        json!({ "closed": true, "discarded": [] })
+        json!({ "closed": true })
     );
     assert!(!shows(&rig, &told.id, cx));
     assert_eq!(told.tabs(cx)[1], ("one".to_owned(), false));

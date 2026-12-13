@@ -310,7 +310,7 @@ fn is_launcher(tab: &Tab) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::model::{BranchUnit, Edge, Pane, PaneKind, Tab};
+    use crate::model::{BranchUnit, Edge, Pane, NewPane, Tab};
 
     /// A checkout with `count` chat tabs, the last one shown, and their panes' ids.
     fn unit(count: usize) -> (BranchUnit, Vec<u64>) {
@@ -321,7 +321,7 @@ mod tests {
         };
         let seat = crate::place::Seat::here("/work/moves");
         let mut unit = BranchUnit::new(seat.stand_in_id(), seat.host, worktree);
-        let panes: Vec<Pane> = (0..count).map(|_| Pane::new(PaneKind::Chat)).collect();
+        let panes: Vec<Pane> = (0..count).map(|_| Pane::new(NewPane::Chat)).collect();
         let ids = panes.iter().map(|pane| pane.id).collect();
         for pane in panes {
             let at = unit.push(Tab::Single(pane));
@@ -406,7 +406,7 @@ mod tests {
         assert_eq!((unit.shown(), unit.is_collapsed()), (None, false));
         assert!(!unit.toggle_collapsed(), "none to collapse");
         assert!(!unit.is_collapsed());
-        unit.push(Tab::Single(Pane::new(PaneKind::Chat)));
+        unit.push(Tab::Single(Pane::new(NewPane::Chat)));
         assert_eq!((unit.shown(), unit.is_collapsed()), (Some(0), false), "listed");
     }
 }

@@ -2,10 +2,5 @@
 # entry is debt, not an exemption: the file may shrink but not grow, and comes off the list
 # once it's under the limit.
 
-# The changes panel's view: the file list, its keys, scrolling and the file actions, to be
-# split along those lines; the diff rows are in view/diffs.rs already.
-koyo/src/changes/view.rs  # 826 lines
 # The theme picker's pad, presets, opacity slider and texture dial.
 koyo/src/picker.rs  # 984 lines
-# Listing changes, diffing files, and staging, unstaging and discarding them.
-koyo-git/src/changes.rs  # 713 lines

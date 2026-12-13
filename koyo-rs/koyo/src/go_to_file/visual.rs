@@ -1,6 +1,6 @@
 //! Go to File drawn as the app draws it: the real shell off screen on this repository's own
-//! checkout with a file open in the Files viewer, ⌘P typed into it, the arrow keys held over
-//! what it lists, a query typed and Enter pressed, saved as PNGs in `.artifacts/qa/finder/`.
+//! checkout, ⌘P typed into it, the arrow keys held over what it lists and a query typed, saved
+//! as PNGs in `.artifacts/qa/finder/`.
 //! The palette is a window of its own; the pictures of it over the shell paste it onto the
 //! shell's, which is what the system shows.
 //!
@@ -18,7 +18,6 @@ use image::{RgbaImage, imageops};
 use koyo_project::{MOST_FOUND, Project};
 
 use super::view::GoToFile;
-use crate::files::Place;
 use crate::modal;
 use crate::visual::{self, Drawn, Result};
 
@@ -26,8 +25,6 @@ use crate::visual::{self, Drawn, Result};
 const OUT: &str = ".artifacts/qa/finder";
 /// How long the project gets to list the checkout, and the palette to search it.
 const PATIENCE: Duration = Duration::from_secs(30);
-/// The file the Files viewer shows behind the palette.
-const BEHIND: &str = "koyo-rs/koyo/src/shell.rs";
 /// How many times each arrow key is pressed while timed.
 const STEPS: usize = 60;
 
@@ -41,12 +38,6 @@ fn draw() -> Result<Vec<String>> {
     drawn.until(PATIENCE, |drawn| Ok(project(drawn).is_some()))?;
     drawn.settle(PATIENCE, |drawn| {
         Ok(project(drawn).is_some_and(|project| project.scanned().is_some()))
-    })?;
-    let (shell, window) = (drawn.shell.clone(), drawn.window);
-    on(&mut drawn, window, |window, cx| {
-        shell.update(cx, |shell, cx| {
-            shell.view_file(Place::file(BEHIND), window, cx);
-        });
     })?;
     drawn.pause()?;
 
@@ -81,22 +72,13 @@ fn draw() -> Result<Vec<String>> {
         "koyo-rs/koyo-project/src/finder/rank.rs",
     )?);
     lines.push(save_over(&mut drawn, palette, "finder-line.png")?);
-
-    drawn.cx.simulate_keystrokes(palette, "enter");
-    drawn.pause()?;
-    let viewed = drawn.cx.read(|cx| {
-        let file = drawn.shell.read(cx).viewing()?;
-        Some(file.read(cx).path.clone())
-    });
-    lines.push(format!("shown after enter: {viewed:?}"));
-    lines.push(drawn.save("finder-opened.png")?.display().to_string());
     Ok(lines)
 }
 
 /// The selected checkout's project, once it's open.
 fn project(drawn: &Drawn) -> Option<Arc<Project>> {
     drawn.cx.read(|cx| {
-        let checkout = drawn.shell.read(cx).right_panel.checkout()?;
+        let checkout = drawn.shell.read(cx).checkouts.selected()?;
         checkout.read(cx).project().cloned()
     })
 }

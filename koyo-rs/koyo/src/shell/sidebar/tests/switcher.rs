@@ -4,7 +4,7 @@
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
 use super::{chat, shown, sidebar_shell};
-use crate::files::tests::let_go;
+use crate::test_support::let_go_of_modifiers;
 use crate::model::tests::loose;
 use crate::place::Seat;
 use crate::settings::{self, LoosePages};
@@ -26,7 +26,7 @@ fn switch(window: AnyWindowHandle, times: usize, cx: &mut TestAppContext) {
     for _ in 0..times {
         press(window, "ctrl-tab", cx);
     }
-    let_go(window, cx);
+    let_go_of_modifiers(window, cx);
     draw(window, cx);
 }
 

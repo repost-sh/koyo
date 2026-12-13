@@ -16,7 +16,7 @@ use koyo_device_wire::{
 use super::host::{self, Incoming};
 use super::picture::Picture;
 use crate::blocking::Blocking;
-use crate::browser::control::{Lease, Leased, Mode};
+use crate::browser::control::{Lease, Leased};
 use crate::hosted::host::{Host, follow};
 use crate::sight::{Showable, ShownBy};
 
@@ -410,12 +410,12 @@ impl Link {
     }
 
     /// The person's input in the tab: passed on to a device that stands ready, and the device
-    /// theirs while they're at it. Nothing pressed while it starts is kept for later.
+    /// theirs while they're at it; nowhere while an agent holds it. Nothing pressed while it
+    /// starts is kept for later.
     pub fn input(&mut self, input: Input, cx: &mut Context<Self>) {
-        if !self.ready() {
+        if !self.ready() || !self.person_uses(cx) {
             return;
         }
-        self.person_acts(Mode::Implicit, cx);
         self.tell(ToHost::Input { input });
     }
 

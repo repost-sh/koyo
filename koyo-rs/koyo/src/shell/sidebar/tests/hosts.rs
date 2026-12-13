@@ -17,7 +17,7 @@ use super::drag;
 use super::super::projects::Checkout;
 use crate::shell::elements::QUIET_GAP;
 use crate::hosts::{self, Heard, Host, Hosts, Member};
-use crate::model::{Pane, PaneKind, Tab};
+use crate::model::{Content, Pane, Tab};
 use crate::place::{HostId, Key, Seat};
 use crate::projects::{AddProject, WorktreeRead};
 use crate::settings::{self, SetTabs, Tabs};
@@ -100,6 +100,7 @@ fn main_on_both(
         repo("sidebar-row-there", &[("README.md", "hi\n")]),
     );
     let (window, shell) = shell_with(&[&here], cx);
+    cx.update(|cx| settings::update(cx, |settings| settings.tabs = Tabs::TopRail));
     cx.update(|cx| hosts::set_members(cx, vec![Member::unreachable(key(7), name)]));
     let member = HostId::Member(key(7));
     let theirs = koyo_workspace_control::Project {
@@ -222,7 +223,7 @@ fn a_worktrees_tabs_say_what_its_row_says_of_its_hosts_link(cx: &mut TestAppCont
     cx.update(|cx| cx.set_reduce_motion(true));
     let [ours, theirs] = [0, 1].map(|branch| {
         shell.update(cx, |shell, _| {
-            let pane = Pane::new(PaneKind::Editor);
+            let pane = Pane::of(Content::Editor(None));
             let id = pane.id;
             shell.workspace.unit_mut(0, branch).expect("the checkout").push(Tab::Single(pane));
             id

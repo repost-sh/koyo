@@ -29,14 +29,6 @@ pub enum Kind {
     BurstIgnored,
     /// Files written into tracked folders, until the listings show them all.
     BurstTracked,
-    /// The file tree's 10,000-file folder opened, among half a million rows open.
-    RowsExpand,
-    /// The same folder closed.
-    RowsCollapse,
-    /// A folder near the top of the open tree listed anew, with a file more or less.
-    RowsUpdate,
-    /// A file 25 folders deep revealed, every folder above it closed.
-    RowsReveal,
     /// Go to File's query typed a letter at a time over the tree's files, then erased.
     FinderQuery,
     /// A folder of files added while Go to File's query is typed.
@@ -48,7 +40,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    const ALL: [Self; 19] = [
+    const ALL: [Self; 15] = [
         Self::Open,
         Self::Scroll,
         Self::Type,
@@ -60,10 +52,6 @@ impl Kind {
         Self::ScanTouch,
         Self::BurstIgnored,
         Self::BurstTracked,
-        Self::RowsExpand,
-        Self::RowsCollapse,
-        Self::RowsUpdate,
-        Self::RowsReveal,
         Self::FinderQuery,
         Self::FinderUpdate,
         Self::TermEcho,
@@ -83,10 +71,6 @@ impl Kind {
             Self::ScanTouch => "scan-touch",
             Self::BurstIgnored => "burst-ignored",
             Self::BurstTracked => "burst-tracked",
-            Self::RowsExpand => "rows-expand",
-            Self::RowsCollapse => "rows-collapse",
-            Self::RowsUpdate => "rows-update",
-            Self::RowsReveal => "rows-reveal",
             Self::FinderQuery => "finder-query",
             Self::FinderUpdate => "finder-update",
             Self::TermEcho => "term-echo",
@@ -111,18 +95,10 @@ impl Kind {
         matches!(self, Self::TermEcho | Self::TermCat)
     }
 
-    /// Whether it works the tree held in memory, its rows or its files searched, rather
-    /// than a file or a checkout.
+    /// Whether it searches the files of the tree held in memory rather than a file or a
+    /// checkout.
     pub fn lists(self) -> bool {
-        matches!(
-            self,
-            Self::RowsExpand
-                | Self::RowsCollapse
-                | Self::RowsUpdate
-                | Self::RowsReveal
-                | Self::FinderQuery
-                | Self::FinderUpdate
-        )
+        matches!(self, Self::FinderQuery | Self::FinderUpdate)
     }
 }
 
@@ -175,7 +151,7 @@ pub struct Scenario {
 }
 
 /// Whether `kind` is measured on `fixture`: the scans on the repository and only there; the
-/// rows on the tree and only there; the terminal's echo on the program typed into and its
+/// finder on the tree and only there; the terminal's echo on the program typed into and its
 /// `cat` on the file shown; the single line is opened, scrolled and typed in; search runs on
 /// the fixtures marked for it; everything else runs on every file.
 fn applies(kind: Kind, fixture: &Fixture) -> bool {
@@ -225,19 +201,15 @@ impl Scenario {
 
     /// Keystroke to paint under 4 ms, a scroll frame under 8.3 ms (120 Hz), a resize never
     /// blocking over 5 ms, and the first paint of a mebibyte under 50 ms. A checkout listed
-    /// within 3 s, and a file written shown in its folder's listing within 100 ms. The file
-    /// tree's rows never take 2 ms, well inside a frame; Go to File's results are ready
-    /// within a frame of a keystroke or a folder added. A keystroke's echo is in the
-    /// terminal's engine within a frame at 120 Hz. `reference_ms` is what the run measured
-    /// to hold a relative budget to: `cat` through the terminal takes at most
+    /// within 3 s, and a file written shown in its folder's listing within 100 ms. Go to
+    /// File's results are ready within a frame of a keystroke or a folder added. A keystroke's
+    /// echo is in the terminal's engine within a frame at 120 Hz. `reference_ms` is what the
+    /// run measured to hold a relative budget to: `cat` through the terminal takes at most
     /// `TERM_CAT_SLACK` more than through a bare PTY, which no terminal beats.
     pub fn budget(self, fixture_bytes: usize, reference_ms: Option<f64>) -> Option<Budget> {
         let (ms, stat) = match self.kind {
             Kind::TermCat => (reference_ms? * (1. + TERM_CAT_SLACK), Stat::P50),
             Kind::FinderQuery | Kind::FinderUpdate => (16., Stat::P95),
-            Kind::RowsExpand | Kind::RowsCollapse | Kind::RowsUpdate | Kind::RowsReveal => {
-                (2., Stat::Max)
-            }
             Kind::Scan => (3000., Stat::Max),
             Kind::ScanTouch => (100., Stat::P95),
             Kind::Type | Kind::TypeWrap | Kind::SearchQuery | Kind::SearchEdit => (4., Stat::P95),
@@ -260,7 +232,7 @@ mod tests {
         for scenario in &all {
             assert_eq!(Scenario::from_id(&scenario.id()), Some(*scenario));
         }
-        assert_eq!(all.len(), 60);
+        assert_eq!(all.len(), 56);
         let terminal: Vec<String> = (all.iter())
             .filter(|scenario| scenario.kind.terminal())
             .map(|scenario| scenario.id())
@@ -279,21 +251,11 @@ mod tests {
                 "burst-tracked/repo-300k"
             ]
         );
-        let rows: Vec<String> = (all.iter())
+        let listed: Vec<String> = (all.iter())
             .filter(|scenario| scenario.kind.lists())
             .map(|scenario| scenario.id())
             .collect();
-        assert_eq!(
-            rows,
-            [
-                "rows-expand/tree-500k",
-                "rows-collapse/tree-500k",
-                "rows-update/tree-500k",
-                "rows-reveal/tree-500k",
-                "finder-query/tree-500k",
-                "finder-update/tree-500k"
-            ]
-        );
+        assert_eq!(listed, ["finder-query/tree-500k", "finder-update/tree-500k"]);
         let last: Vec<String> = all[all.len() - 3..].iter().map(|s| s.id()).collect();
         assert_eq!(last, ["open/json-1mb", "scroll/json-1mb", "type/json-1mb"]);
     }

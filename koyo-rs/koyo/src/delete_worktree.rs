@@ -354,7 +354,7 @@ impl Render for DeleteWorktreeDialog {
         let fits = self.height(window);
         if (fits - self.fitted).abs() >= 0.5 {
             self.fitted = fits;
-            modal::fit_height(fits, window, cx);
+            modal::fit_height(fits, window);
         }
         let p = theme::palette(cx);
         let path = div()

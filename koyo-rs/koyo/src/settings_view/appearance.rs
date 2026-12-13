@@ -1,5 +1,6 @@
-//! Appearance: light, dark or the system's, and the gradient glass of each; the layout: where the
-//! tabs, the address bar and the Changes and Files buttons go, whether the unpinned pages are each
+//! Appearance: light, dark or the system's, the gradient glass of each, and whether the panes
+//! of a split a person isn't in are faded; the layout: where the
+//! tabs, the address bar and the Changes button go, whether the unpinned pages are each
 //! space's or shared, and how far in the sidebar's rows step (`docs/layout.md`,
 //! Settings); the wallpaper behind chats; the fonts; and, in debug builds, the transitions to
 //! tune.
@@ -8,6 +9,7 @@ use gpui_kit::App;
 use gpui_kit::component::ActiveTheme as _;
 
 use super::components::{MenuButton, PillButton, SettingRow, SettingsSection};
+use super::native_switch::NativeSwitch;
 use super::{chat_backdrop, fonts};
 use crate::gradient::{self, GradientTheme};
 use crate::picker;
@@ -48,6 +50,15 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
                         |event, window, cx| {
                             picker::open(event.position(), window, cx);
                         },
+                    )),
+            )
+            .row(
+                SettingRow::new("Fade inactive tabs")
+                    .description("In a split, the panes you aren't in are dimmed.")
+                    .control(NativeSwitch::new(
+                        "fade-inactive-tabs",
+                        |settings| settings.fade_inactive_tabs,
+                        |settings, on| settings.fade_inactive_tabs = on,
                     )),
             ),
         layout(cx),

@@ -17,7 +17,7 @@ use koyo_workspace_control::ContainerState;
 
 use crate::chat::Chats;
 use crate::modal;
-use crate::model::{PaneKind, Tab};
+use crate::model::{NewPane, Tab};
 use crate::place::{HostId, WorktreeId};
 use crate::workspace_service::on_host;
 
@@ -162,7 +162,7 @@ impl Shell {
     fn open_made_chat(&mut self, at: (usize, usize), cx: &mut Context<Self>) {
         let opened = self.workspace.projects[at.0].branches[at.1].holds_opened_tab();
         if !opened && self.workspace.selected_checkout() == Some(at) {
-            self.new_tab(PaneKind::Chat, cx);
+            self.new_tab(NewPane::Chat, cx);
             return;
         }
         let pane = self.chat_pane(cx);

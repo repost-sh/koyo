@@ -1,8 +1,8 @@
 //! A checkout's tabs as the window keeps them (`docs/browser.md` 2): each tab a pane or a
 //! split of two, and each pane a reference to what it showed, which outlives the window: a
-//! page's address, a terminal's handle in the daemon, a chat's thread in the host, a file's
-//! path, or the checkout's diffs. And both ways between them and the tabs: what a tab is kept
-//! as, and the tab a kept one comes back as.
+//! page's address, a terminal's handle in the daemon, a chat's thread in the host, the
+//! checkout's Editor, or a viewer's file's path. And both ways between them and the tabs: what
+//! a tab is kept as, and the tab a kept one comes back as.
 
 use std::path::PathBuf;
 
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::browser;
 use crate::browser::profiles::By;
 use crate::cli_chat;
-use crate::model::{ChatPane, Content, Editor, Pane, Split, SplitAxis, Tab};
+use crate::model::{ChatPane, Content, Pane, Split, SplitAxis, Tab};
 use crate::place::HostId;
 use crate::providers;
 use crate::shell::Shell;
@@ -70,11 +70,12 @@ pub enum KeptPane {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         terminal: Option<Handle>,
     },
-    File {
+    /// The checkout's Editor, on the checkout's folder.
+    Editor,
+    /// A picture, a drawing or a PDF, by its path.
+    Viewer {
         path: PathBuf,
     },
-    /// The checkout's diffs.
-    Changes,
     /// A device, by its id: brought back not running, a simulator being gigabytes.
     Device {
         udid: String,
@@ -160,9 +161,9 @@ impl Shell {
                 },
                 None => KeptPane::NewChat,
             }),
-            Content::Editor(Editor::Changes(_)) => Some(KeptPane::Changes),
-            Content::Editor(Editor::File(file)) => Some(KeptPane::File { path: file.path(cx) }),
-            Content::Editor(Editor::Untitled) | Content::Desktop(_) | Content::Launcher => None,
+            Content::Editor(_) => Some(KeptPane::Editor),
+            Content::Viewer(file) => Some(KeptPane::Viewer { path: file.path(cx) }),
+            Content::Desktop(_) | Content::Launcher => None,
             Content::Device(device) => {
                 let chosen = device.chosen(cx)?;
                 Some(KeptPane::Device {
@@ -207,8 +208,8 @@ impl Shell {
     }
 
     /// The pane `kept` comes back as, showing what it showed once its tab is shown: a page
-    /// that opens its address then, a terminal and a chat whose views are made then, a file
-    /// and the diffs opened then. Not a file that's gone; a terminal that ended or a chat
+    /// that opens its address then, a terminal, a chat and the Editor whose views are made
+    /// then, a viewer's file opened then. Not a file that's gone; a terminal that ended or a chat
     /// deleted goes once the daemon or the host says so.
     fn pane_of_kept(
         &mut self,
@@ -272,8 +273,10 @@ impl Shell {
                 }
                 Some(pane)
             }
-            KeptPane::File { path } => path.exists().then(|| Pane::of_path(path.clone())),
-            KeptPane::Changes => Some(Pane::of_changes(None)),
+            KeptPane::Editor => Some(Pane::of(Content::Editor(None))),
+            KeptPane::Viewer { path } => {
+                path.exists().then(|| Pane::of_unopened_viewer(path.clone()))
+            }
             KeptPane::Device { udid, name, ipad, phone } => {
                 let chosen = crate::devices::Chosen {
                     udid: udid.clone(),

@@ -1,8 +1,10 @@
 //! Frame pacing for macOS windows.
 //!
-//! On macOS 14 and later a window is paced by a `CAMetalDisplayLink` on its
-//! layer ([`gpui_apple::display_link::MetalFrameSource`]). Earlier systems use
-//! the shared `CVDisplayLink` registry described below ([`WindowFrameSource`]).
+//! Koyo: on macOS 14 and later a window is paced by its view's `CADisplayLink`
+//! ([`ViewFrameSource`]), and its layers' drawables are fetched off the main
+//! thread ([`ViewFrames`]). Upstream paced it by a `CAMetalDisplayLink` on its
+//! layer. Earlier systems use the shared `CVDisplayLink` registry described
+//! below ([`WindowFrameSource`]).
 //!
 //! CVDisplayLink has no safe teardown: `CVDisplayLinkStop` merely flags the
 //! link's io thread to exit "soon" and returns immediately, and there is no
@@ -59,17 +61,28 @@ use anyhow::Result;
 use collections::FxHashMap;
 use core_graphics::display::CGDirectDisplayID;
 use dispatch2::{
-    _dispatch_source_type_data_add, DispatchObject, DispatchQueue, DispatchRetained, DispatchSource,
+    _dispatch_source_type_data_add, DispatchObject, DispatchQoS, DispatchQueue, DispatchQueueAttr,
+    DispatchRetained, DispatchSource,
 };
-use gpui::{CompositionSurfaceId, FrameRequestSource, PlatformFrameSignal};
-use gpui_apple::display_link::MetalFrameSource;
+use gpui::{CompositionSurfaceId, DevicePixels, FrameRequestSource, PlatformFrameSignal, Size};
 use gpui_util::ResultExt;
+use objc2::{
+    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
+    rc::{Retained, autoreleasepool},
+    runtime::ProtocolObject,
+    sel,
+};
+use objc2_app_kit::NSView;
+use objc2_foundation::{NSObject, NSObjectProtocol, NSRunLoop, NSRunLoopCommonModes};
+use objc2_quartz_core::{CACurrentMediaTime, CADisplayLink, CAMetalDrawable, CAMetalLayer};
 use scheduler::Instant;
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, btree_map},
     ffi::c_void,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    mem,
+    rc::Rc,
+    sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
     time::Duration,
 };
 
@@ -295,47 +308,763 @@ fn unsubscribe(display_id: CGDirectDisplayID, subscriber_id: SubscriberId) {
     }
 }
 
-/// Koyo: what [`MetalFrames`] asks of a display link, so that a test, which has no main
-/// thread to make a `CAMetalDisplayLink` on, can stand links of its own in.
-pub trait FrameLink {
+/// Koyo: what [`ViewFrames`] asks of the link that ticks a window, so that a test, which has
+/// no window's view to make a display link of, can stand a link of its own in.
+pub trait FrameTick {
     fn set_paused(&self, paused: bool);
     fn is_paused(&self) -> bool;
 }
 
-// Koyo: a window's links are `CAMetalDisplayLink`s.
-impl FrameLink for MetalFrameSource {
-    fn set_paused(&self, paused: bool) {
-        MetalFrameSource::set_paused(self, paused);
+/// Koyo: how [`ViewFrames`] has its layers' drawables fetched, each layer's on the queue of its
+/// fetcher, off the main thread ([`DrawableFetcher`]), so that a test can stand in fetches it
+/// answers itself, on the same queues.
+pub trait FetchDrawables {
+    type Fetch: FetchDrawable;
+
+    /// What fetches `layer`'s drawables on its fetcher's queue, made on the main thread as the
+    /// fetcher starts fetching.
+    fn fetch(&self, layer: &Retained<CAMetalLayer>) -> Self::Fetch;
+}
+
+/// Koyo: what fetches a layer's drawables, one at a time, on the queue of the layer's fetcher.
+pub trait FetchDrawable: Clone + Send + Sync + 'static {
+    /// The layer's next drawable, once Core Animation has one to hand out, or none where the
+    /// layer can make none, as at no size.
+    fn next_drawable(&self) -> Option<FetchedDrawable>;
+
+    /// A fetch is over, and it `landed` a drawable its fetcher keeps ready for the layer: the
+    /// window's link wakes for it, on the main thread.
+    fn finish(&self, landed: bool);
+}
+
+/// Koyo: a drawable of a layer's, fetched for it ahead of the frame drawn into it.
+pub type Drawable = Retained<ProtocolObject<dyn CAMetalDrawable>>;
+
+struct DisplayLinkTargetIvars {
+    callback: Box<dyn Fn(&CADisplayLink)>,
+}
+
+define_class!(
+    // SAFETY: `NSObject` has no subclassing requirements.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = DisplayLinkTargetIvars]
+    struct DisplayLinkTarget;
+
+    impl DisplayLinkTarget {
+        #[unsafe(method(tick:))]
+        fn tick(&self, link: &CADisplayLink) {
+            // The callback may destroy its frame source, which lets go of the link and with it
+            // the link's retain of its target.
+            let target = self.retain();
+            (target.ivars().callback)(link);
+        }
     }
 
-    fn is_paused(&self) -> bool {
-        MetalFrameSource::is_paused(self)
+    unsafe impl NSObjectProtocol for DisplayLinkTarget {}
+);
+
+impl DisplayLinkTarget {
+    fn new(
+        main_thread: MainThreadMarker,
+        callback: impl Fn(&CADisplayLink) + 'static,
+    ) -> Retained<Self> {
+        let this = Self::alloc(main_thread).set_ivars(DisplayLinkTargetIvars {
+            callback: Box::new(callback),
+        });
+        // SAFETY: `NSObject`'s `init` is its designated initializer.
+        unsafe { msg_send![super(this), init] }
     }
 }
 
-/// Koyo: a link a test makes off the main thread. The test keeps its [`TestLinkState`], which
-/// says whether the link is paused and whether it's been dropped, as a `CAMetalDisplayLink`
-/// is invalidated when it is.
+/// Koyo: the link that ticks a window on macOS 14 and later: the `CADisplayLink` `AppKit`
+/// makes for the window's view (`-[NSView displayLinkWithTarget:selector:]`), which follows
+/// the display the view is on, on the main run loop in its common modes. Upstream paced a
+/// window with a `CAMetalDisplayLink` on its layer, which never followed a display macOS found
+/// again: the Mac woken on a display plugged in while it slept left the window's link, and
+/// every link made on its layer after it, silent, and the window took input and drew nothing
+/// until it was closed. A view's link made before macOS has found the display again stays
+/// bound to the display it had too, unpaused and never ticking, so it's made anew wherever
+/// macOS may have found the window's display again: as the window is seen again, which it
+/// isn't while its display sleeps or comes back, and as it goes to another screen
+/// (`link_anew` in `src/fast/composition.rs`).
+pub struct ViewFrameSource {
+    link: Retained<CADisplayLink>,
+    _main_thread: MainThreadMarker,
+}
+
+impl ViewFrameSource {
+    /// Whether this system makes a view's display link (macOS 14+).
+    pub fn is_available() -> bool {
+        NSView::class().responds_to(sel!(displayLinkWithTarget:selector:))
+    }
+
+    /// Starts ticking for `view`, which is in a window, or returns `None` where a view has no
+    /// display link.
+    pub fn new(
+        view: &NSView,
+        main_thread: MainThreadMarker,
+        callback: impl Fn(&CADisplayLink) + 'static,
+    ) -> Option<Self> {
+        if !Self::is_available() {
+            return None;
+        }
+        let target = DisplayLinkTarget::new(main_thread, callback);
+        // SAFETY: `target` is a `DisplayLinkTarget`, whose `tick:` takes the link that calls it.
+        // The link holds its target until it's invalidated.
+        let link = unsafe { view.displayLinkWithTarget_selector(&target, sel!(tick:)) };
+        // SAFETY: the retained marker confines the source to the main thread, and the main run
+        // loop outlives the source.
+        unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
+        Some(Self {
+            link,
+            _main_thread: main_thread,
+        })
+    }
+}
+
+impl FrameTick for ViewFrameSource {
+    /// A paused link ticks no more.
+    fn set_paused(&self, paused: bool) {
+        self.link.setPaused(paused);
+    }
+
+    fn is_paused(&self) -> bool {
+        self.link.isPaused()
+    }
+}
+
+impl Drop for ViewFrameSource {
+    fn drop(&mut self) {
+        self.link.invalidate();
+    }
+}
+
+/// Koyo: when a tick of a window's link was due: the time its link says the frame before it
+/// was shown at (`timestamp`, on Core Animation's clock), taken from `received_at` by how long
+/// ago that was by `media_time`, Core Animation's clock as the tick ran. A timestamp from the
+/// future or none at all falls back to `received_at`.
+fn tick_instant(timestamp: f64, media_time: f64, received_at: Instant) -> Instant {
+    Duration::try_from_secs_f64(media_time - timestamp)
+        .ok()
+        .and_then(|age| received_at.checked_sub(age))
+        .unwrap_or(received_at)
+}
+
+/// Koyo: when the tick running now, whose link says `timestamp`, was due ([`tick_instant`]).
+pub(crate) fn tick_signal(timestamp: f64) -> Instant {
+    let (media_time, received_at) = (CACurrentMediaTime(), Instant::now());
+    tick_instant(timestamp, media_time, received_at)
+}
+
+/// Koyo: fetches a window's layers' drawables from Core Animation, each layer's on its
+/// fetcher's queue, off the main thread, and wakes the window's link on the main thread as one
+/// lands. `-[CAMetalLayer nextDrawable]` waits until Core Animation has a drawable of the
+/// layer's to hand out, about a second a drawable while the system doesn't show the layer, as
+/// after the display woke or came back: upstream asked for a layer's drawables over a native
+/// view on the main thread, in the frame, and the window, its input and the browser pages on
+/// the same thread froze while it waited.
+pub struct QueueFetches {
+    /// Wakes the window's link on the main queue: a fetch that lands a drawable merges into it
+    /// from its queue, and landings before the main queue gets to it wake the link once.
+    landed: DispatchRetained<DispatchSource>,
+}
+
+impl QueueFetches {
+    /// The fetches of the window whose frames are at `frames`, which they wake as a drawable
+    /// lands.
+    ///
+    /// # Safety
+    ///
+    /// `frames` holds the fetches, on the main thread: it's live for as long as they are.
+    unsafe fn waking(frames: *const ViewFrames) -> Self {
+        // SAFETY: the source's context is `frames`, which its handler wakes on the main queue,
+        // where they live. The source is cancelled as the fetches go, before `frames` does,
+        // and it never runs its handler after.
+        let landed = unsafe {
+            let landed = DispatchSource::new(
+                &raw const _dispatch_source_type_data_add as *mut _,
+                0,
+                0,
+                Some(DispatchQueue::main()),
+            );
+            landed.set_context(frames.cast_mut().cast());
+            landed.set_event_handler_f(wake_frames);
+            // Resume before this source can ever be dropped: destroying a suspended dispatch
+            // source is undefined behavior.
+            landed.resume();
+            landed
+        };
+        Self { landed }
+    }
+}
+
+/// Koyo: wakes the window's frames a fetch landed a drawable for, on the main queue.
+extern "C" fn wake_frames(frames: *mut c_void) {
+    // SAFETY: the context of the source of `QueueFetches`, the frames that hold it, live while
+    // it runs its handler ([`QueueFetches::waking`]).
+    unsafe { &*frames.cast_const().cast::<ViewFrames>() }.wake();
+}
+
+impl Drop for QueueFetches {
+    fn drop(&mut self) {
+        // Cancelling first guarantees the handler never runs again: its context points at the
+        // frames being dropped. A fetch that lands after merges into the source to no effect.
+        self.landed.cancel();
+    }
+}
+
+impl FetchDrawables for QueueFetches {
+    type Fetch = QueueFetch;
+
+    fn fetch(&self, layer: &Retained<CAMetalLayer>) -> QueueFetch {
+        QueueFetch {
+            layer: FetchedLayer(layer.clone()),
+            landed: self.landed.clone(),
+        }
+    }
+}
+
+/// Koyo: what fetches a window's layer's drawables from Core Animation ([`QueueFetches`]).
+#[derive(Clone)]
+pub struct QueueFetch {
+    layer: FetchedLayer,
+    landed: DispatchRetained<DispatchSource>,
+}
+
+impl FetchDrawable for QueueFetch {
+    /// Asked for in a pool of its own, so that nothing but its fetcher holds the drawable: it
+    /// goes back to its layer as soon as the fetcher lets it go, not once the queue's thread
+    /// drains a pool.
+    fn next_drawable(&self) -> Option<FetchedDrawable> {
+        autoreleasepool(|_| self.layer.0.nextDrawable().map(FetchedDrawable::new))
+    }
+
+    fn finish(&self, landed: bool) {
+        if landed {
+            self.landed.merge_data(1);
+        }
+    }
+}
+
+/// Koyo: a layer its fetcher's queue asks for drawables.
+#[derive(Clone)]
+struct FetchedLayer(Retained<CAMetalLayer>);
+
+// SAFETY: the queue does nothing with the layer but ask it for its next drawable, which Core
+// Animation lets any thread do (`-[CAMetalLayer nextDrawable]` is thread-safe), and a
+// `Retained`'s retain and release are atomic. A fetch that outlives its fetcher lets go of the
+// layer on the queue, which Core Animation allows of a layer on any thread.
+unsafe impl Send for FetchedLayer {}
+// SAFETY: as for `Send`: `nextDrawable` is the one message sent to the layer off the main
+// thread, and it's thread-safe.
+unsafe impl Sync for FetchedLayer {}
+
+/// Koyo: a drawable fetched off the main thread, with its size, read as it was fetched: the
+/// size of its layer's drawables then, which a resize since may have changed.
+pub struct FetchedDrawable {
+    drawable: Drawable,
+    size: Size<DevicePixels>,
+}
+
+impl FetchedDrawable {
+    pub(crate) fn new(drawable: Drawable) -> Self {
+        let size = crate::renderer::drawable_size(&drawable);
+        Self { drawable, size }
+    }
+}
+
+// SAFETY: the queue that fetched the drawable lands it untouched, and only the main thread uses
+// it from then on, or it's let go of on the queue, as its fetcher has gone. A drawable is tied
+// to no thread: Metal presents one from whichever thread its command buffer is scheduled on
+// (`presentDrawable:`) and lets go of it on its own, a `Retained`'s retain and release are
+// atomic, and Core Animation takes a drawable let go of on any thread back.
+unsafe impl Send for FetchedDrawable {}
+
+/// Koyo: what a layer's fetcher shares with its queue while it fetches: what fetches the layer's
+/// drawables, and where each fetch lands what it fetched. The fetcher holds it alone, and its
+/// queue reaches it only through a `Weak`, so it goes as the fetcher stops fetching: a fetch
+/// that ends after finds it gone and lets go of its drawable on the queue ([`run_fetch`]), and
+/// one that landed goes back as the fetcher lets go of it. No drawable a fetcher fetched waits
+/// on the main thread to go back to its layer, and the queue hops to the main thread only to
+/// wake the window's link for a drawable that landed. A frame drawn at once stops every fetcher
+/// and asks Core Animation for drawables on the main thread (`draw_in_transaction` in
+/// `src/window.rs`), which wait there until one goes back: had a drawable gone to the main
+/// thread through the main queue, behind that frame, with Core Animation's others on screen and
+/// in the transaction, the main thread would wait for good.
+struct Landing<F> {
+    fetch: F,
+    /// What the fetch on its way brought back, once it's back: the layer's next drawable, or
+    /// none.
+    back: Mutex<Option<Option<FetchedDrawable>>>,
+}
+
+impl<F> Landing<F> {
+    fn back(&self) -> MutexGuard<'_, Option<Option<FetchedDrawable>>> {
+        self.back.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Koyo: runs a fetch on the queue of a layer's fetcher, which `landing` is a `Weak` of what it
+/// shares with the queue, made raw ([`DrawableFetcher::fetch`]). Nothing is fetched for a
+/// fetcher that stopped before the fetch ran, and what's fetched for one that stopped as it ran
+/// is let go of here.
+extern "C" fn run_fetch<F: FetchDrawable>(landing: *mut c_void) {
+    // SAFETY: the context is a `Weak<Landing<F>>` made raw for this call alone.
+    let landing = unsafe { Weak::from_raw(landing.cast_const().cast::<Landing<F>>()) };
+    let Some(fetch) = landing.upgrade().map(|landing| landing.fetch.clone()) else {
+        return;
+    };
+    let fetched = fetch.next_drawable();
+    let landed = match landing.upgrade() {
+        Some(landing) => {
+            let landed = fetched.is_some();
+            *landing.back() = Some(fetched);
+            landed
+        }
+        None => {
+            drop(fetched);
+            false
+        }
+    };
+    fetch.finish(landed);
+}
+
+/// Koyo: a layer's drawable fetcher, for as long as the layer is in the window. It keeps at
+/// most one drawable ready for the layer's next frame and has at most one fetch on its way,
+/// never both: the first is fetched as the layer is first lent one, and the next as the ready
+/// one is drawn into, so one normally waits at the next tick. Its fetches run on a serial queue
+/// of its own, so a layer whose drawables Core Animation holds on to holds up no other layer's.
+struct DrawableFetcher<F> {
+    layer: Retained<CAMetalLayer>,
+    queue: DispatchRetained<DispatchQueue>,
+    /// What the fetcher shares with its queue while it fetches; none until it's first lent a
+    /// drawable, and once it stops.
+    landing: Option<Arc<Landing<F>>>,
+    next: NextDrawable,
+}
+
+/// Koyo: where a layer's next drawable is.
+enum NextDrawable {
+    /// Nowhere: the fetcher hasn't fetched since it was made or stopped, and fetches as the
+    /// layer is next lent a drawable; or the last fetch came back empty, as the layer can make
+    /// no drawable, at no size, say, and one is fetched when the layer next wants one.
+    Missing,
+    Fetching,
+    Ready(FetchedDrawable),
+    /// Lent to the layer's renderer for the frame being drawn, at this size.
+    Lent(Size<DevicePixels>),
+}
+
+// Koyo: a fetcher's queue holds a `Weak` of what it shares with the fetcher, which is `Send` as
+// what fetches is and a drawable fetched is.
+impl<F: FetchDrawable> DrawableFetcher<F>
+where
+    Weak<Landing<F>>: Send,
+{
+    /// Koyo: a fetcher for `layer`, which fetches nothing until the layer is first lent a
+    /// drawable.
+    fn new(layer: &CAMetalLayer) -> Self {
+        let attributes = DispatchQueueAttr::with_qos_class(
+            DispatchQueueAttr::SERIAL,
+            DispatchQoS::UserInteractive,
+            0,
+        );
+        Self {
+            layer: layer.retain(),
+            queue: DispatchQueue::new("gpui.drawable_fetcher", Some(&attributes)),
+            landing: None,
+            next: NextDrawable::Missing,
+        }
+    }
+
+    /// Koyo: fetches the layer's next drawable on the fetcher's queue, unless one is ready or
+    /// on its way.
+    fn fetch(&mut self, fetches: &impl FetchDrawables<Fetch = F>) {
+        if !matches!(self.next, NextDrawable::Missing) {
+            return;
+        }
+        let layer = &self.layer;
+        let landing = self.landing.get_or_insert_with(|| {
+            Arc::new(Landing {
+                fetch: fetches.fetch(layer),
+                back: Mutex::new(None),
+            })
+        });
+        let landing = Weak::into_raw(Arc::downgrade(landing));
+        // SAFETY: `run_fetch::<F>` takes the `Weak<Landing<F>>` back from its context, once,
+        // on the queue, which may hold it as it's `Send`.
+        unsafe {
+            self.queue
+                .exec_async_f(landing.cast_mut().cast(), run_fetch::<F>);
+        }
+        self.next = NextDrawable::Fetching;
+    }
+
+    /// Koyo: stops fetching: what the fetcher has ready or landed for it goes back to the layer
+    /// here, and what a fetch still on its way fetches goes back on the queue. It fetches again
+    /// as the layer is next lent a drawable.
+    fn stop(&mut self) {
+        self.landing = None;
+        self.next = NextDrawable::Missing;
+    }
+
+    /// Koyo: takes what a fetch on its way brought back, once it's back.
+    fn settle(&mut self) {
+        if let NextDrawable::Fetching = self.next
+            && let Some(back) = self.landing.as_ref().and_then(|landing| landing.back().take())
+        {
+            self.next = back.map_or(NextDrawable::Missing, NextDrawable::Ready);
+        }
+    }
+
+    /// Koyo: lends the drawable ready, if it's `size`, the size the layer's drawables are now;
+    /// one from before a resize is let go of, and the next fetched. A fetcher that isn't
+    /// fetching starts.
+    fn lend(
+        &mut self,
+        fetches: &impl FetchDrawables<Fetch = F>,
+        size: Size<DevicePixels>,
+    ) -> Option<Drawable> {
+        self.settle();
+        match mem::replace(&mut self.next, NextDrawable::Missing) {
+            NextDrawable::Ready(ready) if ready.size == size => {
+                self.next = NextDrawable::Lent(size);
+                return Some(ready.drawable);
+            }
+            NextDrawable::Ready(_) => {}
+            NextDrawable::Missing if self.landing.is_none() => {}
+            other => {
+                self.next = other;
+                return None;
+            }
+        }
+        self.fetch(fetches);
+        None
+    }
+
+    /// Koyo: takes back the drawable lent, `unused` if nothing was drawn into it, and has the
+    /// next fetched once one is drawn into or the layer `wants` one. Returns whether one was
+    /// drawn into.
+    fn give_back(
+        &mut self,
+        fetches: &impl FetchDrawables<Fetch = F>,
+        unused: Option<Drawable>,
+        wants: bool,
+    ) -> bool {
+        self.settle();
+        let drew = match (&self.next, unused) {
+            (&NextDrawable::Lent(size), Some(drawable)) => {
+                self.next = NextDrawable::Ready(FetchedDrawable { drawable, size });
+                false
+            }
+            (NextDrawable::Lent(_), None) => {
+                self.next = NextDrawable::Missing;
+                true
+            }
+            _ => false,
+        };
+        if drew || wants {
+            self.fetch(fetches);
+        }
+        drew
+    }
+
+    fn debug_state(&self) -> &'static str {
+        match self.next {
+            NextDrawable::Missing if self.landing.is_none() => "unfetched",
+            NextDrawable::Missing => "missing",
+            NextDrawable::Fetching => "fetching",
+            NextDrawable::Ready(_) => "ready",
+            NextDrawable::Lent(_) => "lent",
+        }
+    }
+}
+
+/// A window's display link and its layers' drawable fetchers, shared with
+/// GPUI's frame waker so that a wake reaches the current link without taking
+/// the window's lock.
+///
+/// The link pauses after any tick in which GPUI neither drew, presented, nor
+/// asked for another frame, so an idle window fetches no more drawables. GPUI
+/// decides when frames are needed (including presenting after high-rate
+/// input); this only stops the link between those decisions.
+///
+/// Koyo: the window's view's display link ticks ([`ViewFrameSource`]), and each
+/// layer of the window, its own and each over a native view, has a drawable
+/// fetcher of its own for as long as it's in the window ([`DrawableFetcher`]),
+/// which fetches off the main thread ([`QueueFetches`]). At a tick each layer is
+/// lent the drawable its fetcher has ready ([`ViewFrames::lend`]); the main
+/// thread never asks Core Animation for one, which waits until Core Animation
+/// has one to hand out: a second a frame after the display woke.
+pub struct ViewFrames<Tick = ViewFrameSource, Fetches: FetchDrawables = QueueFetches> {
+    /// Koyo: the window's link.
+    link: RefCell<Link<Tick>>,
+    /// Koyo: what fetches the window's layers' drawables.
+    fetches: Fetches,
+    /// Koyo: the fetcher of the window's own layer.
+    window: RefCell<DrawableFetcher<Fetches::Fetch>>,
+    /// Koyo: the fetcher of each layer over a native view, by the layer's surface.
+    layers: RefCell<FxHashMap<CompositionSurfaceId, DrawableFetcher<Fetches::Fetch>>>,
+    /// Whether GPUI asked for a frame since the current tick began.
+    woken: Cell<bool>,
+}
+
+/// Koyo: the link that ticks a window, if it has one.
+enum Link<Tick> {
+    /// None, as the window isn't seen.
+    Unlinked,
+    /// The link ticks the window, and its layers draw into the drawables their fetchers lend
+    /// them.
+    Ticking(Tick),
+    /// The link rests through a frame drawn at once, whose layers ask Core Animation for their
+    /// drawables ([`ViewFrames::hold`]).
+    Held(Tick),
+}
+
+impl ViewFrames {
+    /// Koyo: the frames of a window whose own layer is `layer`, which no link ticks yet
+    /// ([`ViewFrames::link`]).
+    pub fn new(layer: &CAMetalLayer) -> Rc<Self> {
+        Rc::new_cyclic(|frames| {
+            // SAFETY: the frames hold the fetches, which wake them through this pointer.
+            let fetches = unsafe { QueueFetches::waking(frames.as_ptr()) };
+            Self::with_fetches(fetches, layer)
+        })
+    }
+}
+
+impl<Tick: FrameTick, Fetches: FetchDrawables> ViewFrames<Tick, Fetches> {
+    /// Koyo: the frames of a window whose own layer is `layer`, its layers' drawables fetched
+    /// through `fetches`.
+    pub(crate) fn with_fetches(fetches: Fetches, layer: &CAMetalLayer) -> Self {
+        Self {
+            link: RefCell::new(Link::Unlinked),
+            fetches,
+            window: RefCell::new(DrawableFetcher::new(layer)),
+            layers: RefCell::default(),
+            woken: Cell::new(false),
+        }
+    }
+
+    /// Koyo: `tick` ticks the window from now on, in place of the link before, and every
+    /// layer's fetcher starts anew: what they fetched before goes back to their layers. A link
+    /// made while the window draws a frame at once rests until the frame is drawn.
+    pub fn link(&self, tick: Tick) {
+        let unlinked = {
+            let mut link = self.link.borrow_mut();
+            let linked = match *link {
+                Link::Held(_) => {
+                    tick.set_paused(true);
+                    Link::Held(tick)
+                }
+                Link::Unlinked | Link::Ticking(_) => Link::Ticking(tick),
+            };
+            mem::replace(&mut *link, linked)
+        };
+        drop(unlinked);
+        self.stop_fetching();
+    }
+
+    /// Koyo: the window's link stops, and every layer's fetcher with it.
+    pub fn unlink(&self) {
+        let unlinked = self.link.replace(Link::Unlinked);
+        drop(unlinked);
+        self.stop_fetching();
+    }
+
+    /// Koyo: the window draws a frame at once: its link rests and every layer's fetcher stops,
+    /// what they fetched going back to their layers, and the layers ask Core Animation for
+    /// their drawables until the window's frames are released ([`ViewFrames::release`]).
+    pub fn hold(&self) {
+        {
+            let mut link = self.link.borrow_mut();
+            *link = match mem::replace(&mut *link, Link::Unlinked) {
+                Link::Ticking(tick) => {
+                    tick.set_paused(true);
+                    Link::Held(tick)
+                }
+                other => other,
+            };
+        }
+        self.stop_fetching();
+    }
+
+    /// Koyo: the frame drawn at once is drawn: the window's link ticks again, and its layers'
+    /// fetchers fetch as they're next lent a drawable.
+    pub fn release(&self) {
+        {
+            let mut link = self.link.borrow_mut();
+            *link = match mem::replace(&mut *link, Link::Unlinked) {
+                Link::Held(tick) => Link::Ticking(tick),
+                other => other,
+            };
+        }
+        self.wake();
+    }
+
+    /// Koyo: whether the window's layers draw into the drawables their fetchers lend them: while
+    /// its link ticks it. Otherwise each asks Core Animation for its own.
+    pub fn is_lending(&self) -> bool {
+        matches!(*self.link.borrow(), Link::Ticking(_))
+    }
+
+    fn stop_fetching(&self) {
+        self.window.borrow_mut().stop();
+        for fetcher in self.layers.borrow_mut().values_mut() {
+            fetcher.stop();
+        }
+    }
+
+    /// Koyo: gives the layer of `surface`, `layer`, a fetcher of its own, as it joins the
+    /// window.
+    pub fn add_layer(&self, surface: CompositionSurfaceId, layer: &CAMetalLayer) {
+        let replaced = self
+            .layers
+            .borrow_mut()
+            .insert(surface, DrawableFetcher::new(layer));
+        drop(replaced);
+    }
+
+    /// Koyo: takes the fetcher of the layer of `surface` away, as the layer leaves the window.
+    pub fn remove_layer(&self, surface: CompositionSurfaceId) {
+        let removed = self.layers.borrow_mut().remove(&surface);
+        drop(removed);
+    }
+
+    pub fn wake(&self) {
+        self.woken.set(true);
+        // A link being replaced starts unpaused, so skipping it is safe.
+        if let Ok(link) = self.link.try_borrow()
+            && let Link::Ticking(tick) = &*link
+        {
+            tick.set_paused(false);
+        }
+    }
+
+    pub fn begin_frame(&self) {
+        self.woken.set(false);
+    }
+
+    /// Koyo: runs `use_fetcher` with the fetcher of the layer of `surface`, the window's own for
+    /// none, if the layer is in the window.
+    fn with_fetcher<R>(
+        &self,
+        surface: Option<CompositionSurfaceId>,
+        use_fetcher: impl FnOnce(&mut DrawableFetcher<Fetches::Fetch>, &Fetches) -> R,
+    ) -> Option<R> {
+        match surface {
+            None => Some(use_fetcher(&mut self.window.borrow_mut(), &self.fetches)),
+            Some(surface) => (self.layers.borrow_mut().get_mut(&surface))
+                .map(|fetcher| use_fetcher(fetcher, &self.fetches)),
+        }
+    }
+
+    /// Koyo: lends the layer of `surface`, the window's own for none, the drawable its fetcher
+    /// has ready, for the frame the tick draws, if it's `size`, the size the layer's drawables
+    /// are now: one from before a resize is let go of and the next fetched, and the layer waits
+    /// for it. A fetcher first lent a drawable fetches its first.
+    pub fn lend(
+        &self,
+        surface: Option<CompositionSurfaceId>,
+        size: Size<DevicePixels>,
+    ) -> Option<Drawable> {
+        self.with_fetcher(surface, |fetcher, fetches| fetcher.lend(fetches, size))
+            .flatten()
+    }
+
+    /// Koyo: the frame is drawn, and the layer of `surface` gives back the drawable lent it,
+    /// `unused` if nothing was drawn into it, which its fetcher has ready again. The next is
+    /// fetched once one is drawn into, or once the layer `wants` one and has none ready or on
+    /// its way, as after a fetch came back empty. Returns whether the layer was drawn into the
+    /// drawable lent it.
+    pub fn give_back(
+        &self,
+        surface: Option<CompositionSurfaceId>,
+        unused: Option<Drawable>,
+        wants: bool,
+    ) -> bool {
+        self.with_fetcher(surface, |fetcher, fetches| {
+            fetcher.give_back(fetches, unused, wants)
+        })
+        .unwrap_or(false)
+    }
+
+    pub fn debug_state(&self) -> serde_json::Value {
+        let link = self.link.try_borrow().ok();
+        let tick = link.as_deref().and_then(|link| match link {
+            Link::Unlinked => None,
+            Link::Ticking(tick) | Link::Held(tick) => Some(tick),
+        });
+        let window = self.window.try_borrow().ok();
+        let layers = self.layers.try_borrow().ok();
+        serde_json::json!({
+            "kind": "CADisplayLink",
+            "linked": tick.is_some(),
+            "held": link.as_deref().map(|link| matches!(link, Link::Held(_))),
+            "paused": tick.map(FrameTick::is_paused),
+            // Koyo: where each layer's next drawable is, the window's own layer's first.
+            "drawables": window.zip(layers).map(|(window, layers)| {
+                std::iter::once(&*window)
+                    .chain(layers.values())
+                    .map(DrawableFetcher::debug_state)
+                    .collect::<Vec<_>>()
+            }),
+            "woken": self.woken.get(),
+        })
+    }
+
+    /// Ends a tick, pausing the link if GPUI neither drew nor asked for
+    /// another frame while it ran. Returns whether it paused.
+    ///
+    /// Koyo: `drew` is whether any layer of the window was drawn into the drawable lent it at
+    /// the tick. A layer that waits for a drawable on its way keeps the link from pausing no
+    /// more than a resting window: the drawable wakes the link as it lands
+    /// ([`FetchDrawable::finish`]). A paused window's fetchers keep what they have ready, and
+    /// fetch nothing more.
+    pub fn end_frame(&self, drew: bool) -> bool {
+        let pause = !drew && !self.woken.get();
+        if pause && let Link::Ticking(tick) = &*self.link.borrow() {
+            tick.set_paused(true);
+        }
+        pause
+    }
+
+    /// Koyo: whether the layer of `surface`, the window's own for none, has a fetch on its way,
+    /// which it has only with no drawable ready.
+    #[cfg(test)]
+    pub(crate) fn fetching(&self, surface: Option<CompositionSurfaceId>) -> bool {
+        self.with_fetcher(surface, |fetcher, _| {
+            fetcher.settle();
+            matches!(fetcher.next, NextDrawable::Fetching)
+        })
+        .unwrap_or(false)
+    }
+}
+
+/// Koyo: a link a test makes off the main thread. The test keeps its [`TestTickState`], which
+/// says whether the link is paused and whether it's been dropped, as a display link is
+/// invalidated when it is.
 #[cfg(test)]
-pub(crate) struct TestLink(std::rc::Rc<TestLinkState>);
+pub(crate) struct TestTick(Rc<TestTickState>);
 
 #[cfg(test)]
 #[derive(Default)]
-pub(crate) struct TestLinkState {
+pub(crate) struct TestTickState {
     paused: Cell<bool>,
     dropped: Cell<bool>,
 }
 
 #[cfg(test)]
-impl TestLink {
-    pub(crate) fn new() -> (Self, std::rc::Rc<TestLinkState>) {
-        let state = std::rc::Rc::<TestLinkState>::default();
+impl TestTick {
+    pub(crate) fn new() -> (Self, Rc<TestTickState>) {
+        let state = Rc::<TestTickState>::default();
         (Self(state.clone()), state)
     }
 }
 
 #[cfg(test)]
-impl TestLinkState {
+impl TestTickState {
     pub(crate) fn is_paused(&self) -> bool {
         self.paused.get()
     }
@@ -346,14 +1075,14 @@ impl TestLinkState {
 }
 
 #[cfg(test)]
-impl Drop for TestLink {
+impl Drop for TestTick {
     fn drop(&mut self) {
         self.0.dropped.set(true);
     }
 }
 
 #[cfg(test)]
-impl FrameLink for TestLink {
+impl FrameTick for TestTick {
     fn set_paused(&self, paused: bool) {
         self.0.paused.set(paused);
     }
@@ -363,145 +1092,161 @@ impl FrameLink for TestLink {
     }
 }
 
-/// A window's `CAMetalDisplayLink`, shared with GPUI's frame waker so that a
-/// wake reaches the current link without taking the window's lock.
-///
-/// The link pauses after any update in which GPUI neither drew, presented,
-/// nor asked for another frame, so an idle window acquires no drawables. GPUI
-/// decides when frames are needed (including presenting after high-rate
-/// input); this only stops the link between those decisions.
-///
-/// Koyo: a window that composes native views has a layer over them for each of its other
-/// GPUI surfaces, and each of those layers has a link of its own here ([`WindowLinks`]),
-/// which hands it its drawables as the window's hands the window's layer its own. Upstream
-/// gave only the window's layer a link, and a layer over a native view asked Core Animation
-/// for a drawable in the frame, on the main thread, which waits for as long as Core
-/// Animation keeps the layer's: a second a frame after the display woke.
-pub struct MetalFrames<Link = MetalFrameSource> {
-    // Koyo: the window's links, its own layer's and its other layers', there together or not
-    // at all. Upstream held the window's own alone.
-    links: RefCell<Option<WindowLinks<Link>>>,
-    /// Whether GPUI asked for a frame since the current update began.
-    woken: Cell<bool>,
+/// Koyo: fetches a test answers itself ([`TestFetches::answer`]), run on the fetchers' own
+/// queues as every fetch is: a fetch waits on its queue for the test's answer, where Core
+/// Animation's waits for a drawable to hand out. The test's thread stands in for the main
+/// thread, and no main queue runs.
+#[cfg(test)]
+#[derive(Clone)]
+pub(crate) struct TestFetches(Rc<TestFetching>);
+
+#[cfg(test)]
+struct TestFetching {
+    /// What fetches each layer's drawables, by the order the fetchers started fetching in.
+    fetchers: RefCell<Vec<TestFetcher>>,
+    /// Which fetchers a fetch has started on the queue for, by their place in `fetchers`.
+    started: (
+        std::sync::mpsc::Sender<usize>,
+        std::sync::mpsc::Receiver<usize>,
+    ),
+    /// The fetchers a fetch started for and the test hasn't answered.
+    running: RefCell<Vec<usize>>,
 }
 
-/// Koyo: the links of a window while they're live: its own layer's, and one for each layer
-/// over a native view, by the layer's surface. They run and pause together, so a layer's
-/// link is made paused or running as the window's own is then ([`MetalFrames::link_layer`]);
-/// no layer has a link while the window's own has none.
-struct WindowLinks<Link> {
-    window: Link,
-    layers: FxHashMap<CompositionSurfaceId, Link>,
+/// Koyo: what fetches a layer's drawables, as the test sees it.
+#[cfg(test)]
+struct TestFetcher {
+    layer: Retained<CAMetalLayer>,
+    answer: std::sync::mpsc::Sender<Option<FetchedDrawable>>,
+    finished: std::sync::mpsc::Receiver<bool>,
 }
 
-impl<Link: FrameLink> WindowLinks<Link> {
-    fn set_paused(&self, paused: bool) {
-        self.window.set_paused(paused);
-        for link in self.layers.values() {
-            link.set_paused(paused);
-        }
-    }
+/// Koyo: what fetches a layer's drawables, as its queue runs it.
+#[cfg(test)]
+#[derive(Clone)]
+pub(crate) struct TestFetch {
+    fetcher: usize,
+    started: std::sync::mpsc::Sender<usize>,
+    answers: Arc<Mutex<std::sync::mpsc::Receiver<Option<FetchedDrawable>>>>,
+    finished: std::sync::mpsc::Sender<bool>,
 }
 
-// Koyo: `Default` by hand, as a derived one would ask it of `Link`.
-impl<Link> Default for MetalFrames<Link> {
+/// Koyo: how long a test waits for a fetch to start or finish on its queue.
+#[cfg(test)]
+const FETCH_PATIENCE: Duration = Duration::from_secs(10);
+
+#[cfg(test)]
+impl Default for TestFetches {
     fn default() -> Self {
-        Self {
-            links: RefCell::new(None),
-            woken: Cell::new(false),
+        Self(Rc::new(TestFetching {
+            fetchers: RefCell::default(),
+            started: std::sync::mpsc::channel(),
+            running: RefCell::default(),
+        }))
+    }
+}
+
+#[cfg(test)]
+impl TestFetches {
+    /// Waits for a fetch of `layer`'s to start on its fetcher's queue, unless one has, and
+    /// returns its fetcher's place.
+    pub(crate) fn under_way(&self, layer: &CAMetalLayer) -> usize {
+        loop {
+            let running = self.0.running.borrow().iter().copied().find(|&fetcher| {
+                std::ptr::eq(&*self.0.fetchers.borrow()[fetcher].layer, layer)
+            });
+            if let Some(fetcher) = running {
+                return fetcher;
+            }
+            let started = (self.0.started.1)
+                .recv_timeout(FETCH_PATIENCE)
+                .expect("a fetch of the layer's starts");
+            self.0.running.borrow_mut().push(started);
+        }
+    }
+
+    /// Answers the fetch of `layer`'s running on its fetcher's queue with `drawable`, as Core
+    /// Animation would, and waits for it to finish; then wakes `frames` if it landed a
+    /// drawable, as the main queue would.
+    pub(crate) fn answer<Tick: FrameTick>(
+        &self,
+        frames: &ViewFrames<Tick, Self>,
+        layer: &CAMetalLayer,
+        drawable: Option<Drawable>,
+    ) {
+        let fetcher = self.under_way(layer);
+        self.0.running.borrow_mut().retain(|&running| running != fetcher);
+        let landed = {
+            let fetchers = self.0.fetchers.borrow();
+            let fetcher = &fetchers[fetcher];
+            let fetched = drawable.map(|drawable| autoreleasepool(|_| FetchedDrawable::new(drawable)));
+            fetcher
+                .answer
+                .send(fetched)
+                .expect("the fetch waits for its answer");
+            fetcher
+                .finished
+                .recv_timeout(FETCH_PATIENCE)
+                .expect("the fetch finishes")
+        };
+        if landed {
+            frames.wake();
         }
     }
 }
 
-impl<Link: FrameLink> MetalFrames<Link> {
-    /// Koyo: the window's own link, made anew, starts with no layer linked; `None` drops the
-    /// links of every layer with the window's own.
-    pub fn replace(&self, source: Option<Link>) {
-        let links = source.map(|window| WindowLinks {
-            window,
-            layers: FxHashMap::default(),
+#[cfg(test)]
+impl FetchDrawables for TestFetches {
+    type Fetch = TestFetch;
+
+    fn fetch(&self, layer: &Retained<CAMetalLayer>) -> TestFetch {
+        let (answer, answers) = std::sync::mpsc::channel();
+        let (finish, finished) = std::sync::mpsc::channel();
+        let mut fetchers = self.0.fetchers.borrow_mut();
+        fetchers.push(TestFetcher {
+            layer: layer.clone(),
+            answer,
+            finished,
         });
-        let replaced = self.links.replace(links);
-        drop(replaced);
-    }
-
-    pub fn is_attached(&self) -> bool {
-        self.links.borrow().is_some()
-    }
-
-    /// Koyo: gives the layer of `surface` the link `make` makes, paused or running as the
-    /// window's own is, while the window has its own. Returns whether the layer has its link:
-    /// a window whose links don't run makes none for its layers, which get theirs with the
-    /// window's own.
-    pub fn link_layer(
-        &self,
-        surface: CompositionSurfaceId,
-        make: impl FnOnce() -> Option<Link>,
-    ) -> bool {
-        let mut links = self.links.borrow_mut();
-        let Some(links) = links.as_mut() else {
-            return false;
-        };
-        let Some(link) = make() else {
-            return false;
-        };
-        link.set_paused(links.window.is_paused());
-        drop(links.layers.insert(surface, link));
-        true
-    }
-
-    /// Koyo: takes the link of the layer of `surface` away, as the layer leaves the window.
-    pub fn unlink_layer(&self, surface: CompositionSurfaceId) {
-        let unlinked = self
-            .links
-            .borrow_mut()
-            .as_mut()
-            .and_then(|links| links.layers.remove(&surface));
-        drop(unlinked);
-    }
-
-    pub fn wake(&self) {
-        self.woken.set(true);
-        // A source being replaced starts unpaused, so skipping it is safe.
-        // Koyo: every link of the window starts.
-        if let Ok(links) = self.links.try_borrow()
-            && let Some(links) = links.as_ref()
-        {
-            links.set_paused(false);
+        TestFetch {
+            fetcher: fetchers.len() - 1,
+            started: self.0.started.0.clone(),
+            answers: Arc::new(Mutex::new(answers)),
+            finished: finish,
         }
     }
+}
 
-    pub fn begin_frame(&self) {
-        self.woken.set(false);
+#[cfg(test)]
+impl FetchDrawable for TestFetch {
+    /// A fetch the test never answers, as it ends, comes back empty.
+    fn next_drawable(&self) -> Option<FetchedDrawable> {
+        self.started.send(self.fetcher).ok();
+        let answers = self.answers.lock().ok()?;
+        answers.recv().ok().flatten()
     }
 
-    pub fn debug_state(&self) -> serde_json::Value {
-        let links = self.links.try_borrow().ok();
-        let links = links.as_ref().and_then(|links| links.as_ref());
-        serde_json::json!({
-            "kind": "CAMetalDisplayLink",
-            "attached": self.is_attached(),
-            "paused": links.map(|links| links.window.is_paused()),
-            // Koyo: each layer's over a native view.
-            "layers_paused": links.map(|links| {
-                links.layers.values().map(Link::is_paused).collect::<Vec<_>>()
-            }),
-            "woken": self.woken.get(),
-        })
+    /// A test that no longer waits for the fetch hears nothing of it.
+    fn finish(&self, landed: bool) {
+        self.finished.send(landed).ok();
     }
+}
 
-    /// Ends an update, pausing the link if GPUI neither used its drawable nor
-    /// asked for another frame while it ran. Returns whether it paused.
-    ///
-    /// Koyo: the layers' links pause with the window's, and none pauses while a layer still
-    /// waits for a drawable (`awaiting_drawable`): its link is what hands it one.
-    pub fn end_frame(&self, used_drawable: bool, awaiting_drawable: bool) -> bool {
-        let pause = !used_drawable && !awaiting_drawable && !self.woken.get();
-        if pause && let Some(links) = self.links.borrow().as_ref() {
-            links.set_paused(true);
-        }
-        pause
-    }
+/// Koyo: a renderer of a window's own layer for a test, its drawables 64 pixels square.
+#[cfg(test)]
+pub(crate) fn test_renderer() -> crate::renderer::MetalRenderer {
+    let mut renderer = crate::renderer::MetalRenderer::new(Default::default(), false, false)
+        .expect("a renderer");
+    renderer.update_drawable_size(gpui::size(DevicePixels(64), DevicePixels(64)));
+    renderer
+}
+
+/// Koyo: a drawable of `renderer`'s layer, which the test alone holds: Core Animation's own
+/// hold on it is let go of with the pool it's asked for in.
+#[cfg(test)]
+pub(crate) fn next_drawable(renderer: &crate::renderer::MetalRenderer) -> Drawable {
+    autoreleasepool(|_| renderer.layer().and_then(|layer| layer.nextDrawable()))
+        .expect("a drawable of the layer's")
 }
 
 /// A per-window source of frame requests, paced by the display the window is
@@ -758,153 +1503,154 @@ mod sys {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use objc2::AnyThread;
-    use objc2_quartz_core::CAMetalDisplayLink;
-    use std::rc::Rc;
+    use crate::renderer::MetalRenderer;
 
     #[test]
-    fn metal_frames_pause_only_when_gpui_neither_draws_nor_asks_again() {
-        let frames = MetalFrames::<MetalFrameSource>::default();
+    fn frames_pause_only_when_gpui_neither_draws_nor_asks_again() {
+        let renderer = test_renderer();
+        let frames = ViewFrames::<TestTick, TestFetches>::with_fetches(
+            TestFetches::default(),
+            renderer.layer().unwrap(),
+        );
 
         frames.begin_frame();
         assert!(
-            !frames.end_frame(true, false),
+            !frames.end_frame(true),
             "a frame that drew keeps the link running"
         );
 
         frames.begin_frame();
         frames.wake();
         assert!(
-            !frames.end_frame(false, false),
+            !frames.end_frame(false),
             "a wake during the update, like a throttled frame's retry, keeps it running"
         );
 
         frames.wake();
         frames.begin_frame();
         assert!(
-            frames.end_frame(false, false),
+            frames.end_frame(false),
             "a wake before the update was served by it"
         );
 
         frames.begin_frame();
+        assert!(frames.end_frame(false), "an idle update pauses the link");
+    }
+
+    // Koyo: a window whose link ticks it, its own layer `renderer`'s, and what the link and the
+    // fetches do.
+    fn linked() -> (
+        ViewFrames<TestTick, TestFetches>,
+        Rc<TestTickState>,
+        TestFetches,
+        MetalRenderer,
+    ) {
+        let (renderer, fetches) = (test_renderer(), TestFetches::default());
+        let frames = ViewFrames::with_fetches(fetches.clone(), renderer.layer().unwrap());
+        let (tick, seen) = TestTick::new();
+        frames.link(tick);
+        (frames, seen, fetches, renderer)
+    }
+
+    #[test]
+    fn a_fetcher_keeps_one_drawable_ready_and_fetches_the_next_once_one_is_drawn_into() {
+        let (frames, tick, fetches, renderer) = linked();
+        let (layer, size) = (renderer.layer().unwrap(), renderer.drawable_size());
+        assert!(!frames.fetching(None), "a fetcher fetches nothing until it's first lent a drawable");
+        frames.begin_frame();
+        assert!(frames.lend(None, size).is_none(), "which has its first fetched");
+        assert!(frames.fetching(None));
+        assert!(!frames.give_back(None, None, false));
+        assert!(frames.end_frame(false), "and the link rests while it's on its way");
+
+        fetches.answer(&frames, layer, Some(next_drawable(&renderer)));
+        assert!(!tick.is_paused(), "a drawable landing wakes the link");
+        let lent = frames.lend(None, size);
+        assert!(lent.is_some(), "whose tick lends it to the layer");
+        assert!(!frames.give_back(None, lent, false), "one not drawn into");
+        assert!(!frames.fetching(None), "is ready again, and nothing more is fetched");
+
+        assert!(frames.lend(None, size).is_some());
+        assert!(frames.give_back(None, None, false), "one drawn into");
+        assert!(frames.fetching(None), "has the next fetched");
+        assert!(frames.lend(None, size).is_none(), "which the layer waits for");
+    }
+
+    #[test]
+    fn a_fetch_that_comes_back_empty_is_asked_again_once_the_layer_wants_a_drawable() {
+        let (frames, tick, fetches, renderer) = linked();
+        let (layer, size) = (renderer.layer().unwrap(), renderer.drawable_size());
+        frames.begin_frame();
+        assert!(frames.lend(None, size).is_none());
+        assert!(frames.end_frame(false));
+
+        fetches.answer(&frames, layer, None);
+        assert!(tick.is_paused(), "nothing fetched wakes nothing");
+        assert!(frames.lend(None, size).is_none());
+        assert!(!frames.give_back(None, None, false));
+        assert!(!frames.fetching(None), "a layer that wants no drawable fetches none");
+        assert!(!frames.give_back(None, None, true));
+        assert!(frames.fetching(None), "one that wants one has it fetched again");
+    }
+
+    #[test]
+    fn what_a_fetch_lands_for_a_layer_that_left_goes_back_to_it_on_the_queue() {
+        let (frames, tick, fetches, _window) = linked();
+        let (surface, over) = (CompositionSurfaceId::default(), test_renderer());
+        let layer = over.layer().unwrap();
+        frames.add_layer(surface, layer);
+        assert!(!frames.fetching(Some(surface)), "a layer joining the window fetches nothing yet");
+        frames.begin_frame();
+        assert!(frames.lend(Some(surface), over.drawable_size()).is_none());
+        assert!(frames.end_frame(false));
+        fetches.under_way(layer);
+
+        frames.remove_layer(surface);
+        let drawable = next_drawable(&over);
+        let fetched = objc2::rc::Weak::from_retained(&drawable);
+        fetches.answer(&frames, layer, Some(drawable));
         assert!(
-            frames.end_frame(false, false),
-            "an idle update pauses the link"
+            fetched.load().is_none() && tick.is_paused(),
+            "the fetch of a layer that left lets go of its drawable, and wakes nothing"
+        );
+
+        frames.unlink();
+        assert!(!tick.is_live() && !frames.is_lending(), "an unlinked window lends nothing");
+    }
+
+    #[test]
+    fn a_held_link_rests_and_lends_nothing_until_it_is_released() {
+        let (frames, tick, fetches, renderer) = linked();
+        let (layer, size) = (renderer.layer().unwrap(), renderer.drawable_size());
+        frames.begin_frame();
+        assert!(frames.lend(None, size).is_none());
+        fetches.answer(&frames, layer, Some(next_drawable(&renderer)));
+
+        frames.hold();
+        frames.wake();
+        assert!(
+            tick.is_live() && tick.is_paused() && !frames.is_lending(),
+            "a held link rests, whatever wakes it"
+        );
+        frames.release();
+        assert!(!tick.is_paused() && frames.is_lending(), "and ticks once released");
+        assert!(
+            frames.lend(None, size).is_none() && frames.fetching(None),
+            "its fetchers fetch anew, what they had ready gone back to their layers"
         );
     }
 
-    // Koyo: a window with its own link and one layer linked, and what each link does.
-    fn linked_window() -> (MetalFrames<TestLink>, Rc<TestLinkState>, Rc<TestLinkState>) {
-        let frames = MetalFrames::<TestLink>::default();
-        let ((window, window_seen), (above, above_seen)) = (TestLink::new(), TestLink::new());
-        frames.replace(Some(window));
-        assert!(frames.link_layer(CompositionSurfaceId::default(), || Some(above)));
-        (frames, window_seen, above_seen)
-    }
-
     #[test]
-    fn every_link_of_a_window_pauses_and_wakes_with_its_own() {
-        let (frames, window, above) = linked_window();
-        let paused = || [window.is_paused(), above.is_paused()];
-
-        frames.begin_frame();
-        assert!(frames.end_frame(false, false));
-        assert_eq!(paused(), [true; 2], "an idle update pauses every link");
-
-        frames.wake();
-        assert_eq!(paused(), [false; 2], "a wake starts every link");
-
-        frames.begin_frame();
-        assert!(frames.end_frame(false, false));
-        frames.unlink_layer(CompositionSurfaceId::default());
-        assert!(!above.is_live(), "a layer's link taken away is invalidated");
-        frames.wake();
-        assert!(!window.is_paused(), "and the window's own wakes alone");
-    }
-
-    #[test]
-    fn a_layer_linked_later_runs_or_pauses_as_the_window_does_then() {
-        for idle in [true, false] {
-            let frames = MetalFrames::<TestLink>::default();
-            frames.replace(Some(TestLink::new().0));
-            frames.begin_frame();
-            if !idle {
-                frames.wake();
-            }
-            assert_eq!(frames.end_frame(false, false), idle);
-            let (link, seen) = TestLink::new();
-            assert!(frames.link_layer(CompositionSurfaceId::default(), || Some(link)));
-            assert_eq!(
-                seen.is_paused(),
-                idle,
-                "a layer linked while the window's link is paused={idle} is paused={idle}"
-            );
+    fn a_tick_is_dated_by_its_link_and_falls_back_to_its_receipt() {
+        let received_at = Instant::now();
+        assert_eq!(
+            tick_instant(10.0, 10.25, received_at),
+            received_at - Duration::from_millis(250)
+        );
+        for (timestamp, media_time) in [(10.5, 10.25), (f64::NAN, 10.25), (0.0, f64::INFINITY)] {
+            assert_eq!(tick_instant(timestamp, media_time, received_at), received_at);
         }
     }
-
-    #[test]
-    fn no_layer_has_a_link_while_the_window_has_none() {
-        let (frames, window, above) = linked_window();
-        frames.replace(None);
-        assert!(
-            !window.is_live() && !above.is_live(),
-            "the window's link goes, and every layer's with it"
-        );
-        let made = Cell::new(false);
-        assert!(!frames.link_layer(CompositionSurfaceId::default(), || {
-            made.set(true);
-            Some(TestLink::new().0)
-        }));
-        assert!(!made.get(), "a window without its link makes none for a layer");
-    }
-
-    #[test]
-    fn links_keep_running_while_a_layer_waits_for_a_drawable() {
-        let (frames, window, above) = linked_window();
-        let paused = || [window.is_paused(), above.is_paused()];
-
-        frames.begin_frame();
-        assert!(
-            !frames.end_frame(false, true),
-            "a frame that drew nothing, with a layer still waiting, pauses nothing"
-        );
-        assert_eq!(paused(), [false; 2]);
-
-        frames.begin_frame();
-        assert!(frames.end_frame(false, false));
-        assert_eq!(paused(), [true; 2], "a layer that has its drawable lets them pause");
-    }
-
-    #[test]
-    fn a_renderer_draws_normally_after_its_display_link_is_invalidated() {
-        if !MetalFrameSource::is_available() {
-            return;
-        }
-        let mut renderer =
-            crate::renderer::MetalRenderer::new(Default::default(), false, false).unwrap();
-        renderer.update_drawable_size(gpui::size(gpui::DevicePixels(64), gpui::DevicePixels(64)));
-        let layer = renderer.layer().expect("window renderer has a layer");
-        // The link is never added to a run loop: attaching it to the layer is
-        // the state under test.
-        let link = CAMetalDisplayLink::initWithMetalLayer(CAMetalDisplayLink::alloc(), layer);
-        renderer.set_display_link_attached(true);
-        // Koyo: with no drawable handed out, the renderer draws nothing and asks for none.
-        assert_eq!(
-            renderer.draw(&gpui::Scene::default()),
-            crate::renderer::Presented::AwaitingDrawable
-        );
-
-        link.invalidate();
-        renderer.set_display_link_attached(false);
-        assert_eq!(
-            renderer.draw(&gpui::Scene::default()),
-            crate::renderer::Presented::Drawn(gpui::size(
-                gpui::DevicePixels(64),
-                gpui::DevicePixels(64)
-            ))
-        );
-    }
-
     #[test]
     fn host_timestamp_preserves_request_age_at_different_clock_rates() {
         let received_at = Instant::now();

@@ -13,6 +13,7 @@ impl BrowserView {
         match &self.kind {
             Kind::Page { .. } => toolbar::tab_title(&self.page.title, &self.page.url),
             Kind::DevTools { .. } => "DevTools".into(),
+            Kind::Editor { .. } => "Editor".into(),
         }
     }
 
@@ -35,6 +36,22 @@ impl BrowserView {
         matches!(self.kind, Kind::DevTools { .. })
     }
 
+    /// A page the person browses: one of the web's, with a page's controls, its place in the
+    /// history and its profile's extensions; not `DevTools`, nor the Editor's workbench.
+    pub fn browses(&self) -> bool {
+        matches!(self.kind, Kind::Page { .. })
+    }
+
+    /// The key context of the page's element, which the keys bound to a page name: a page
+    /// and `DevTools` take the browser's (`browser::init`), the Editor's workbench only what
+    /// a workbench can't hear as keys.
+    pub(in crate::browser) fn key_context(&self) -> &'static str {
+        match self.kind {
+            Kind::Page { .. } | Kind::DevTools { .. } => "BrowserPage",
+            Kind::Editor(_) => crate::editor::WORKBENCH,
+        }
+    }
+
     pub fn is_start_page(&self) -> bool {
         self.target.is_empty() && self.page.url.is_empty()
     }
@@ -43,7 +60,7 @@ impl BrowserView {
     pub fn inspected(&self) -> Option<&Entity<BrowserView>> {
         match &self.kind {
             Kind::DevTools { inspected, .. } => Some(inspected),
-            Kind::Page { .. } => None,
+            Kind::Page { .. } | Kind::Editor { .. } => None,
         }
     }
 }

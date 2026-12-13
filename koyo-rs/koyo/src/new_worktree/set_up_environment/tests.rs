@@ -30,7 +30,6 @@ use crate::hosts::Member;
 use crate::model::{BranchUnit, PaneKind};
 use crate::modal;
 use crate::place::{HostId, Seat};
-use crate::right_panel::View;
 use crate::right_panel::environment::{EnvironmentPanel, Offer, to_agent};
 use crate::shell::Shell;
 use crate::test_support::{shell_on, under_way};
@@ -383,13 +382,13 @@ fn start_makes_the_worktree_and_starts_its_briefed_chat_told_once_the_container_
     until(cx, "selected where it's made", |cx| selected(cx) == Some(rig.seat()));
     until(cx, "the sheet closed", |cx| cx.read(modal::current::<SetUpSheet>).is_none());
     let shows = |cx: &mut TestAppContext| {
-        shell.read_with(cx, |shell, _| shell.right_panel.shows(View::Environment))
+        shell.read_with(cx, |shell, _| shell.right_panel.shows())
     };
     assert!(shows(cx), "the Environment panel open beside it");
-    let views = shell.read_with(cx, |shell, _| {
-        (shell.workspace.selected_checkout()).map(|at| shell.views_at(at))
+    let has = shell.read_with(cx, |shell, _| {
+        (shell.workspace.selected_checkout()).map(|at| shell.has_environment(at))
     });
-    assert_eq!(views, Some(&[View::Environment][..]), "its header's one panel button");
+    assert_eq!(has, Some(true), "its header has the Environment panel's button");
     let followed = Request::FollowEnvironment {
         project: rig.project.clone(),
         worktree: rig.id.clone(),

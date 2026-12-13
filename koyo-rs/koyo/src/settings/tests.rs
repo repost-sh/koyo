@@ -59,7 +59,6 @@ fn settings_survive_a_round_trip() {
         appearance: ThemePreference::Dark,
         tabs: Tabs::Sidebar,
         sidebar_width: 320.,
-        changes_files_width: 400.,
         branch_prefix: BranchPrefix::Custom("me".into()),
         ..Settings::default()
     };
@@ -79,21 +78,9 @@ fn missing_fields_fall_back_to_defaults() {
     let settings: Settings = serde_json::from_str(r#"{ "tabs": "Sidebar" }"#).unwrap();
     assert_eq!(settings.tabs, Tabs::Sidebar);
     assert_eq!(settings.sidebar_width, theme::SIDEBAR_WIDTH);
-    assert_eq!(settings.changes_files_width, theme::CHANGES_FILES_WIDTH);
     assert_eq!(settings.dark_theme, GradientTheme::default());
     assert_eq!(settings.branch_prefix, BranchPrefix::GitHubUser);
-    assert!(settings.preview_files);
-    assert!(settings.inlay_hints);
-    assert_eq!(settings.most_language_servers, None);
-    assert!(!settings.stop_idle_language_servers);
-    assert!(settings.runs_server("rust-analyzer", None));
     assert_eq!(settings.chat_activity, ChatActivity::Subtle);
-    assert_eq!(
-        settings.markdown_opens_as,
-        crate::files::MarkdownMode::Preview
-    );
-    let limited: Settings = serde_json::from_str(r#"{ "most_language_servers": 2 }"#).unwrap();
-    assert_eq!(limited.most_language_servers, Some(2));
 }
 
 #[gpui_kit::test]
@@ -193,16 +180,14 @@ fn a_file_with_retired_keys_reads_without_them() {
         "worktrees_dir": "/work",
         "files_width": 280,
         "native_pages": true,
+        "chat_details": { "open": false, "width": 320.0, "height": 400.0, "editor": "Cursor",
+            "hidden": ["OpenIn", "Scripts"] },
         "key_repeat": {
             "delay_ms": 200,
             "start_per_frame": 0.8,
             "accelerate_after_ms": 500,
             "full_speed_after_ms": 1500,
             "most_per_frame": 30.0
-        },
-        "language_servers": {
-            "rust-analyzer": { "enabled": false },
-            "vtsls": { "enabled": false, "off_in": ["/old/project"] }
         }
     }"#;
     std::fs::write(&path, old).unwrap();
@@ -216,6 +201,8 @@ fn a_file_with_retired_keys_reads_without_them() {
     assert!(value.get("native_pages").is_none());
     assert!(value.get("projects").is_none(), "the host's, carried into its store at launch");
     assert!(value.get("worktrees_dir").is_none(), "the host's setting");
+    let details = serde_json::json!({ "open": false, "width": 320.0, "hidden": ["Scripts"] });
+    assert_eq!(value["chat_details"], details, "no height of its own, and no editor to open in");
     assert_eq!(value["key_repeat"], serde_json::json!({ "delay_ms": 200 }));
     let settings = read(&path).unwrap();
     assert_eq!(settings.tabs, Tabs::Sidebar);
@@ -227,19 +214,63 @@ fn a_file_with_retired_keys_reads_without_them() {
         ..KeyRepeat::default()
     };
     assert_eq!(settings.key_repeat, repeat);
-    let servers: Vec<_> = settings
-        .language_servers
-        .keys()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(servers, ["pyrefly", "rust-analyzer", "typescript"]);
-    assert!(!settings.runs_server("rust-analyzer", None));
-    assert!(!settings.runs_server("typescript", None));
-    assert_eq!(
-        settings.language_servers["typescript"].off_in,
-        [PathBuf::from("/old/project")]
-    );
-    assert!(settings.runs_server("pyrefly", None));
+}
+
+/// A file the build with an editor and a changes panel of Koyo's own wrote, their settings and
+/// the language servers' among the rest, reads with the rest as it was, and saves without them.
+#[test]
+#[expect(clippy::float_cmp, reason = "a width read back is the number written")]
+fn a_file_with_the_editors_settings_reads_with_the_rest_and_saves_without_them() {
+    let path = scratch("settings-editor-keys").join(FILE);
+    let old = r#"{
+        "appearance": "Dark",
+        "sidebar_width": 300.0,
+        "changes_files_width": 360.0,
+        "files_tree_width": 280.0,
+        "preview_files": false,
+        "save_scope": "All",
+        "markdown_opens_as": "Code",
+        "inlay_hints": false,
+        "semantic_colouring": false,
+        "most_language_servers": 2,
+        "stop_idle_language_servers": true,
+        "language_servers": {
+            "pyrefly": { "enabled": true, "off_in": [] },
+            "rust-analyzer": { "enabled": false, "off_in": [] },
+            "typescript": { "enabled": true, "off_in": ["/src/app"] }
+        },
+        "fonts": { "interface": null, "code": "JetBrains Mono", "chat_text_size": 14.0 },
+        "chat_backdrop": {
+            "on": true,
+            "surfaces": {
+                "chat": true,
+                "explorer": false,
+                "files": true,
+                "diff": false,
+                "terminal": true,
+                "devices": true
+            }
+        },
+        "projects": ["/src/app"],
+        "worktrees_dir": "/work"
+    }"#;
+    std::fs::write(&path, old).unwrap();
+    let settings = read(&path).unwrap();
+    assert_eq!(settings.appearance, ThemePreference::Dark);
+    assert_eq!(settings.sidebar_width, 300.);
+    assert_eq!(settings.fonts.code.as_deref(), Some("JetBrains Mono"));
+    assert!(settings.chat_backdrop.on);
+    assert!(settings.chat_backdrop.shows(Surface::Files));
+    let saved = serde_json::to_value(&settings).unwrap();
+    let editors = ["files_tree_width", "preview_files", "save_scope", "markdown_opens_as"];
+    let languages = ["inlay_hints", "semantic_colouring", "most_language_servers"];
+    let servers = ["stop_idle_language_servers", "language_servers", "changes_files_width"];
+    for gone in editors.into_iter().chain(languages).chain(servers) {
+        assert!(saved.get(gone).is_none(), "{gone} isn't saved again");
+    }
+    for gone in ["diff", "explorer"] {
+        assert!(saved["chat_backdrop"]["surfaces"].get(gone).is_none(), "{gone} isn't saved");
+    }
 }
 
 /// A file from a build that gave each space a theme of its own reads with the window's one
@@ -458,34 +489,4 @@ fn the_search_engine_is_google_until_a_person_picks_another_which_is_kept() {
         assert_eq!(json["search_engine"], format!("{engine:?}"));
         assert_eq!(serde_json::from_value::<Settings>(json).unwrap(), picked);
     }
-}
-
-#[test]
-fn a_language_server_is_turned_off_and_on_everywhere_or_in_a_project() {
-    let (app, other) = (Path::new("/src/app"), Path::new("/src/other"));
-    let mut settings = Settings::default();
-    assert!(
-        serde_json::to_string(&settings)
-            .unwrap()
-            .contains(r#""rust-analyzer":{"enabled":true"#)
-    );
-    assert!(settings.runs_server("rust-analyzer", Some(app)));
-
-    settings.set_server("rust-analyzer", &Scope::Project(app.into()), false);
-    assert!(!settings.runs_server("rust-analyzer", Some(app)));
-    assert!(settings.runs_server("rust-analyzer", Some(other)));
-    settings.set_server("rust-analyzer", &Scope::Project(app.into()), false);
-    assert_eq!(settings.language_servers["rust-analyzer"].off_in.len(), 1);
-
-    settings.set_server("rust-analyzer", &Scope::Everywhere, false);
-    assert!(!settings.runs_server("rust-analyzer", Some(other)));
-    assert!(!settings.runs_server("rust-analyzer", None));
-    settings.set_server("rust-analyzer", &Scope::Project(other.into()), true);
-    assert!(settings.runs_server("rust-analyzer", Some(other)));
-    assert!(!settings.runs_server("rust-analyzer", Some(app)));
-    settings.set_server("rust-analyzer", &Scope::Project(app.into()), true);
-    assert!(settings.runs_server("rust-analyzer", Some(app)));
-
-    let named: Settings = serde_json::from_str(r#"{ "language_servers": {} }"#).unwrap();
-    assert!(named.runs_server("rust-analyzer", Some(app)));
 }

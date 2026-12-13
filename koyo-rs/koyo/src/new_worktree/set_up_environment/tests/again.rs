@@ -20,7 +20,6 @@ use crate::chat::chosen::Settings;
 use crate::hosts::Member;
 use crate::place::Seat;
 use crate::providers::CLAUDE;
-use crate::right_panel::View;
 use crate::right_panel::environment::EnvironmentPanel;
 use crate::test_support::shell_on;
 
@@ -71,7 +70,7 @@ fn a_window_opened_again_finds_the_setup_chat_by_its_brief(cx: &mut TestAppConte
     until(cx, "buildbox lists the worktree", |cx| at(cx).is_some());
 
     let unit = at(cx).unwrap();
-    shell.update(cx, |shell, cx| shell.toggle_in(unit, View::Environment, cx));
+    shell.update(cx, |shell, cx| shell.toggle_environment_in(unit, cx));
     let rig = Rig {
         window,
         shell: shell.clone(),

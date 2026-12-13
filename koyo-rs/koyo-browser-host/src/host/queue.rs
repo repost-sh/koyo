@@ -34,6 +34,8 @@ pub(super) enum Queued {
     /// The next page of what's brought back to `pane`, loaded once the callback that found
     /// it has returned (`restoring.rs`).
     Restoring { pane: PaneId, url: String },
+    /// A cookie write for an app-owned pane finished (`cookies.rs`).
+    CookieSet { token: u64, ok: bool },
 }
 
 /// Work waiting for the UI thread.
@@ -120,6 +122,7 @@ fn drain() {
             Queued::ToPage { page, messages } => to_page(page, &messages),
             Queued::Protocol(message) => crate::extensions::heard(&message),
             Queued::Restoring { pane, url } => super::restoring::load(pane, &url),
+            Queued::CookieSet { token, ok } => super::cookies::finished(token, ok),
         }
     }
 }

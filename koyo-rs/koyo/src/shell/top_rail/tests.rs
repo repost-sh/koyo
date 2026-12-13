@@ -17,7 +17,7 @@ use crate::model::Edge;
 use crate::model::tests::chat;
 use crate::place::Seat;
 use crate::projects::MoveProjectToNewSpace;
-use crate::settings;
+use crate::settings::{self, Tabs};
 use crate::shell::Shell;
 use crate::test_support::{
     act, carry, click, cursor_at, draw, drawn, fingers, hold, let_go, let_go_on, loose, open_page,
@@ -28,6 +28,12 @@ use crate::theme::TITLE_BAR_HEIGHT;
 /// Whether `bounds` lie in the top rail.
 fn in_rail(bounds: Bounds<Pixels>) -> bool {
     bounds.top() >= px(0.) && bounds.bottom() <= px(TITLE_BAR_HEIGHT)
+}
+
+/// Puts the tabs on the top rail, which these tests are about, and draws `window` with them there.
+fn tabs_on_the_rail(window: AnyWindowHandle, cx: &mut TestAppContext) {
+    cx.update(|cx| settings::update(cx, |settings| settings.tabs = Tabs::TopRail));
+    draw(window, cx);
 }
 
 /// The address of the page the panes show, the pinned page shown and the loose page shown, by
@@ -62,6 +68,7 @@ fn drag_drawn(
 #[gpui_kit::test]
 fn the_pinned_pages_sit_in_a_pill_in_the_rail_and_one_picked_shows(cx: &mut TestAppContext) {
     let (window, shell) = shell_on_chat("rail-pins", cx);
+    tabs_on_the_rail(window, cx);
     let pages = ["https://a.example/", "https://b.example/", "https://c.example/"];
     pin(window, &shell, &pages, cx);
     let pill = drawn(window, "rail-pinned", cx).expect("the pinned pages' pill");
@@ -96,6 +103,7 @@ fn with_none_pinned_a_zone_says_where_one_goes_and_comes_back_for_a_tab_in_hand(
     cx: &mut TestAppContext,
 ) {
     let (window, shell) = shell_on_chat("rail-zone", cx);
+    tabs_on_the_rail(window, cx);
     open_page(window, &shell, Some("https://example.com/"), cx);
     let zone = drawn(window, "rail-pinned-zone", cx).expect("the zone");
     assert!(in_rail(zone), "{zone:?}");
@@ -123,6 +131,7 @@ fn a_pages_tab_let_go_on_the_pill_lands_where_the_buttons_made_room_for_it(
     cx: &mut TestAppContext,
 ) {
     let (window, shell) = shell_on_chat("rail-land", cx);
+    tabs_on_the_rail(window, cx);
     let [one, two, three, four, five, six] = [
         "https://one.example/",
         "https://two.example/",
@@ -169,6 +178,7 @@ fn the_spaces_loose_pages_come_before_the_checkouts_tabs_a_hairline_between(
     cx: &mut TestAppContext,
 ) {
     let (window, shell) = shell_on_chat("rail-loose", cx);
+    tabs_on_the_rail(window, cx);
     cx.update(|cx| settings::update(cx, |settings| settings.pinned_zone_dismissed = true));
     let news = open_page(window, &shell, Some("https://news.example/"), cx);
     let maps = open_page(window, &shell, Some("https://maps.example/"), cx);
@@ -211,6 +221,7 @@ fn the_spaces_loose_pages_come_before_the_checkouts_tabs_a_hairline_between(
 #[gpui_kit::test]
 fn a_pages_tab_let_go_on_the_spot_is_the_last_loose_page_and_shows(cx: &mut TestAppContext) {
     let (window, shell) = shell_on_chat("rail-spot", cx);
+    tabs_on_the_rail(window, cx);
     let (news, maps) = ("https://news.example/", "https://maps.example/");
     open_page(window, &shell, Some(news), cx);
     open_page(window, &shell, Some(maps), cx);
@@ -247,6 +258,7 @@ fn the_checkouts_tabs_slide_within_their_own_place_never_over_the_pinned_zone(
 ) {
     let roots = ["rail-slide-here", "rail-slide-next"].map(|name| repo(name, &[("a", "a\n")]));
     let (window, shell) = shell_with(&[&roots[0], &roots[1]], cx);
+    tabs_on_the_rail(window, cx);
     shell.update(cx, Shell::save_projects);
     select(&shell, &roots[0], cx);
     shell.update(cx, |shell, cx| {
@@ -280,6 +292,7 @@ fn the_checkouts_tabs_slide_within_their_own_place_never_over_the_pinned_zone(
 #[gpui_kit::test]
 fn a_chats_tab_says_its_work_and_what_waits_side_by_side(cx: &mut TestAppContext) {
     let (window, shell) = shell_on_chat("rail-sign", cx);
+    tabs_on_the_rail(window, cx);
     let (root, pane) = cx.read(|cx| {
         let unit = shell.read(cx).workspace.branch().expect("a checkout");
         (unit.worktree.path.clone(), unit.tabs()[0].first().id)
@@ -313,6 +326,7 @@ fn a_chats_tab_says_its_work_and_what_waits_side_by_side(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn a_splits_tab_says_one_sign_after_its_panes(cx: &mut TestAppContext) {
     let (window, shell) = shell_on_chat("rail-split-sign", cx);
+    tabs_on_the_rail(window, cx);
     let (root, pane) = shell.update(cx, |shell, cx| {
         shell.workspace.push_tab(chat("beside"));
         let unit = shell.workspace.branch_mut().expect("a checkout");

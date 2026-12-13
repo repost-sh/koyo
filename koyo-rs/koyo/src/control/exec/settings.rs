@@ -1,16 +1,16 @@
 //! The settings an operation may read and change: an allowlist, camelCase. The projects in
 //! the sidebar are the project operations', and the control policy is the person's alone,
-//! so neither is here; nor are the themes' gradients or the language server tables. The folder
-//! new worktrees go in is this machine's host's own setting, read from what it said last and
-//! changed through its workspace service.
+//! so neither is here; nor are the themes' gradients. The folder new worktrees go in is this
+//! machine's host's own setting, read from what it said last and changed through its
+//! workspace service.
 
 use std::path::PathBuf;
 
 use gpui_kit::{App, AsyncApp};
 use koyo_app_control::ControlError;
 use koyo_app_control::ops::settings::{
-    AddressBar, Appearance, BranchPrefix, Devtools, DevtoolsDock, LoosePages, SaveScope,
-    SettingsSetInput, SettingsValues, Tabs,
+    AddressBar, Appearance, BranchPrefix, Devtools, DevtoolsDock, LoosePages, SettingsSetInput,
+    SettingsValues, Tabs,
 };
 use koyo_workspace_control::{ClientError, Facts};
 use serde_json::Value;
@@ -39,13 +39,6 @@ pub(crate) fn values(settings: &Settings, facts: Option<&Facts>) -> SettingsValu
             settings::LoosePages::PerSpace => LoosePages::PerSpace,
             settings::LoosePages::Shared => LoosePages::Shared,
         },
-        preview_files: settings.preview_files,
-        save_scope: match settings.save_scope {
-            settings::SaveScope::Shown => SaveScope::Shown,
-            settings::SaveScope::All => SaveScope::All,
-        },
-        inlay_hints: settings.inlay_hints,
-        semantic_colouring: settings.semantic_colouring,
         sidebar_open_on_launch: settings.sidebar_open_on_launch,
         worktrees_dir: (facts.filter(|facts| facts.worktrees_dir_chosen))
             .map(|facts| facts.worktrees_dir.display().to_string()),
@@ -54,9 +47,6 @@ pub(crate) fn values(settings: &Settings, facts: Option<&Facts>) -> SettingsValu
             settings::BranchPrefix::Custom(prefix) => BranchPrefix::Custom(prefix.clone()),
             settings::BranchPrefix::None => BranchPrefix::None,
         },
-        most_language_servers: (settings.most_language_servers)
-            .map(|most| u32::try_from(most).unwrap_or(u32::MAX)),
-        stop_idle_language_servers: settings.stop_idle_language_servers,
         sidebar_width: info::decimal(settings.sidebar_width()),
         devtools: Devtools {
             dock: match settings.devtools.dock {
@@ -94,8 +84,8 @@ fn pixels(name: &str, value: f64, min: f32, max: f32) -> Result<f32, ControlErro
     }
 }
 
-/// Refuses the fields of `input` no setting takes: a relative worktrees folder, an empty
-/// custom prefix, a limit of no language servers.
+/// Refuses the fields of `input` no setting takes: a relative worktrees folder or an empty
+/// custom prefix.
 fn check(input: &SettingsSetInput) -> Result<(), ControlError> {
     if let Some(Some(dir)) = &input.worktrees_dir
         && !PathBuf::from(dir).is_absolute()
@@ -109,11 +99,6 @@ fn check(input: &SettingsSetInput) -> Result<(), ControlError> {
     {
         return Err(ControlError::invalid_input(
             "A custom branch prefix can't be empty; pass `\"none\"` for no prefix.",
-        ));
-    }
-    if input.most_language_servers == Some(Some(0)) {
-        return Err(ControlError::invalid_input(
-            "`mostLanguageServers` is at least 1, or null for no limit.",
         ));
     }
     Ok(())
@@ -172,29 +157,8 @@ pub(crate) fn set(input: SettingsSetInput, cx: &mut App) -> Result<Exec, Control
             };
         }
         arrange(input.tabs, input.address_bar, input.loose_pages, settings);
-        if let Some(scope) = input.save_scope {
-            settings.save_scope = match scope {
-                SaveScope::Shown => settings::SaveScope::Shown,
-                SaveScope::All => settings::SaveScope::All,
-            };
-        }
-        let switches = [
-            (input.preview_files, &mut settings.preview_files),
-            (input.inlay_hints, &mut settings.inlay_hints),
-            (input.semantic_colouring, &mut settings.semantic_colouring),
-            (
-                input.sidebar_open_on_launch,
-                &mut settings.sidebar_open_on_launch,
-            ),
-            (
-                input.stop_idle_language_servers,
-                &mut settings.stop_idle_language_servers,
-            ),
-        ];
-        for (asked, switch) in switches {
-            if let Some(on) = asked {
-                *switch = on;
-            }
+        if let Some(on) = input.sidebar_open_on_launch {
+            settings.sidebar_open_on_launch = on;
         }
         if let Some(prefix) = input.branch_prefix {
             settings.branch_prefix = match prefix {
@@ -204,10 +168,6 @@ pub(crate) fn set(input: SettingsSetInput, cx: &mut App) -> Result<Exec, Control
                 }
                 BranchPrefix::None => settings::BranchPrefix::None,
             };
-        }
-        if let Some(most) = input.most_language_servers {
-            settings.most_language_servers =
-                most.map(|most| usize::try_from(most).unwrap_or(usize::MAX));
         }
         if let Some(width) = sidebar_width {
             settings.sidebar_width = width;

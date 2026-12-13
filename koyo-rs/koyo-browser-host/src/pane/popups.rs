@@ -79,7 +79,7 @@ pub(super) fn take(
         return false;
     };
     *client = Some(tab);
-    *extra_info = crate::native::extra_info(false);
+    *extra_info = crate::native::extra_info(false, false);
     true
 }
 

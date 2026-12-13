@@ -3,35 +3,17 @@
 use gpui_kit::App;
 
 use super::{
-    FlipDetailsItem, SetBranchPrefix, SetChatActivity, SetChatMode,
-    SetChatTextSize, SetChatVerbosity, SetChatWidth, SetLanguageServer, SetLoosePages,
-    SetMostLanguageServers, SetPreviewFiles, SetSaveScope, chat_cli, chat_provider, placement,
-    update,
+    FlipDetailsItem, SetBranchPrefix, SetChatActivity, SetChatMode, SetChatTextSize,
+    SetChatVerbosity, SetChatWidth, SetLoosePages, chat_cli, chat_provider, placement, update,
 };
 
 pub(super) fn init(cx: &mut App) {
     placement::init(cx);
     chat_provider::init(cx);
     chat_cli::init(cx);
-    cx.on_action(|SetPreviewFiles(on): &SetPreviewFiles, cx| {
-        update(cx, |settings| settings.preview_files = *on);
-    });
-    cx.on_action(|SetSaveScope(scope): &SetSaveScope, cx| {
-        update(cx, |settings| settings.save_scope = *scope);
-    });
     cx.on_action(|SetLoosePages(pages): &SetLoosePages, cx| {
         update(cx, |settings| settings.loose_pages = *pages);
     });
-    cx.on_action(
-        |SetMostLanguageServers(most): &SetMostLanguageServers, cx| {
-            update(cx, |settings| settings.most_language_servers = *most);
-        },
-    );
-    cx.on_action(
-        |SetLanguageServer { name, scope, on }: &SetLanguageServer, cx| {
-            update(cx, |settings| settings.set_server(name, scope, *on));
-        },
-    );
     cx.on_action(|SetChatVerbosity(verbosity): &SetChatVerbosity, cx| {
         update(cx, |settings| settings.chat_verbosity = *verbosity);
     });

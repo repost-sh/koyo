@@ -1,7 +1,7 @@
 //! How the person's consent for one of their pages ends: as the page moves, closes, is pinned
 //! again or at another address; unused for 10 minutes; with the connection it was given on; as
-//! the person takes the page, after which no lease of the client's brings it back; and in the
-//! middle of a call, which then answers `consent_required`.
+//! the person takes control of the page, after which no lease of the client's brings it back;
+//! and in the middle of a call, which then answers `consent_required`.
 
 use std::time::Duration;
 
@@ -13,7 +13,8 @@ use super::persons::{allowed, listed, persons_page, reading};
 use super::{activity, call, controlled, op, read_shell, send, taken, terminal};
 use crate::control::ActivityKind;
 use crate::browser::BrowserEvent;
-use crate::browser::control::IMPLICIT_HOLD;
+use crate::browser::control::Leased as _;
+use crate::browser::BrowserView;
 use crate::control::exec::IDLE;
 use crate::control::{Caller, Request, handle};
 use crate::test_support::{click_pane, draw, repo, select};
@@ -145,13 +146,15 @@ fn consent_ends_as_the_person_takes_the_page_and_no_lease_brings_it_back(
     allowed(&agent, page, cx);
 
     click_pane(rig.window, page, cx);
-    assert_eq!(listed(&agent, page, cx)["controller"], json!("person"));
-    cx.executor().advance_clock(IMPLICIT_HOLD + Duration::from_millis(100));
-    cx.run_until_parked();
-    assert_eq!(listed(&agent, page, cx)["controller"], Value::Null);
+    assert_eq!(listed(&agent, page, cx)["controller"], json!("you"), "a click takes nothing");
     let view = read_shell(&rig, cx, |shell, _| shell.workspace.pane(page)?.view().cloned());
+    let view = view.expect("the page");
+    view.update(cx, BrowserView::take_control);
+    assert_eq!(listed(&agent, page, cx)["controller"], json!("person"));
+    view.update(cx, BrowserView::give_back);
+    assert_eq!(listed(&agent, page, cx)["controller"], Value::Null);
     let actor = agent.actor();
-    (view.expect("the page")).update(cx, |view, cx| {
+    view.update(cx, |view, cx| {
         view.agent_claims(actor, false, None, cx).unwrap();
     });
     assert_eq!(listed(&agent, page, cx)["controller"], json!("agent"), "under no consent");

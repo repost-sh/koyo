@@ -1,5 +1,5 @@
 //! ⌃⇥ tapped shows the tab looked at before with no panel. Held a moment, or pressed again, it
-//! shows its panel: the tabs looked at last, files and the rest, the latest first, the one before
+//! shows its panel: the tabs looked at last, pictures and the rest, the latest first, the one before
 //! picked. Every key is heard in the window behind, which keeps the keyboard: each ⌃⇥ moves the
 //! pick, letting go of ⌃ shows the tab picked, and Escape leaves things as they were. The pointer
 //! moved over a card picks it, and a click shows its tab. Tabs open but not looked at yet are
@@ -13,12 +13,14 @@ use gpui_kit::{
 
 use super::card::Card;
 use super::{HOLD, Switcher, placed};
-use crate::files::At;
-use crate::files::tests::{checkout, editing, let_go, new_chat, shell_showing, tabs};
+use crate::editor::Place;
 use crate::model::tests::chat;
 use crate::popup::{self, Kind};
 use crate::shell::Shell;
-use crate::test_support::{draw, press};
+use crate::test_support::{
+    draw, let_go_of_modifiers as let_go, new_chat, press, repo, select, shell_with, tabs,
+    with_shell,
+};
 
 /// The switcher, if it's up: its cards' titles, the pick, and whether its panel shows.
 fn up(cx: &TestAppContext) -> Option<(Vec<String>, usize, bool)> {
@@ -41,20 +43,39 @@ fn shown(shell: &Entity<Shell>, cx: &TestAppContext) -> Option<String> {
     (tabs(shell, cx).into_iter()).find(|tab| tab.starts_with('['))
 }
 
-/// A checkout's shell with its README, `src/lib.rs`, a chat and `src/main.rs` shown in turn: the
-/// switcher lists them the latest first, `main.rs`, the chat, `lib.rs`, the README.
+/// Opens the picture `name` of the selected checkout in a tab of its own, as a link does.
+fn picture(window: AnyWindowHandle, shell: &Entity<Shell>, name: &str, cx: &mut TestAppContext) {
+    with_shell(window, shell, cx, |shell, window, cx| {
+        shell.open_file(Place::file(name), true, window, cx);
+    });
+    draw(window, cx);
+}
+
+/// A checkout's shell with `one.png` shown in a tab.
+fn showing(name: &str, cx: &mut TestAppContext) -> (PathBuf, AnyWindowHandle, Entity<Shell>) {
+    let root = repo(name, &[]);
+    for name in ["one.png", "two.png", "three.png"] {
+        std::fs::write(root.join(name), "not drawn\n").unwrap();
+    }
+    let (window, shell) = shell_with(&[&root], cx);
+    select(&shell, &root, cx);
+    picture(window, &shell, "one.png", cx);
+    (root, window, shell)
+}
+
+/// A checkout's shell with `one.png`, `two.png`, a chat and `three.png` shown in turn: the
+/// switcher lists them the latest first, `three.png`, the chat, `two.png`, `one.png`.
 fn four_tabs(name: &str, cx: &mut TestAppContext) -> (PathBuf, AnyWindowHandle, Entity<Shell>) {
-    let root = checkout(name);
-    let (window, shell, _) = shell_showing(&root, cx);
-    editing(window, &shell, "src/lib.rs", At::Bytes(0..0), cx);
+    let (root, window, shell) = showing(name, cx);
+    picture(window, &shell, "two.png", cx);
     new_chat(window, cx);
-    editing(window, &shell, "src/main.rs", At::Bytes(0..0), cx);
+    picture(window, &shell, "three.png", cx);
     (root, window, shell)
 }
 
 /// The four tabs as the switcher lists them.
 fn latest() -> Vec<String> {
-    ["main.rs", "New chat", "lib.rs", "README.md"]
+    ["three.png", "New chat", "two.png", "one.png"]
         .map(String::from)
         .to_vec()
 }
@@ -72,12 +93,12 @@ fn ctrl_tab_tapped_shows_the_tab_before_and_no_panel(cx: &mut TestAppContext) {
     assert_eq!(up(cx), None, "no panel after a tap");
     press(window, "ctrl-tab", cx);
     let_go(window, cx);
-    assert_eq!(shown(&shell, cx).as_deref(), Some("[main.rs]"));
+    assert_eq!(shown(&shell, cx).as_deref(), Some("[three.png]"));
 
     press(window, "ctrl-tab ctrl-tab", cx);
     assert_eq!(picked(cx), Some((2, true)));
     let_go(window, cx);
-    assert_eq!(shown(&shell, cx).as_deref(), Some("[lib.rs]"));
+    assert_eq!(shown(&shell, cx).as_deref(), Some("[two.png]"));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -97,7 +118,7 @@ fn ctrl_tab_held_shows_the_panel_and_letting_go_shows_the_tab_picked(cx: &mut Te
     assert_eq!(picked(cx), Some((3, true)));
     let_go(window, cx);
     assert_eq!(up(cx), None, "gone once ⌃ is let go");
-    assert_eq!(shown(&shell, cx).as_deref(), Some("[README.md]"));
+    assert_eq!(shown(&shell, cx).as_deref(), Some("[one.png]"));
 
     let within = point(px(300.), px(300.));
     VisualTestContext::from_window(window, cx).simulate_mouse_move(within, None, Modifiers::none());
@@ -108,16 +129,15 @@ fn ctrl_tab_held_shows_the_panel_and_letting_go_shows_the_tab_picked(cx: &mut Te
     cx.run_until_parked();
     assert_eq!(up(cx), None, "gone on Escape");
     let_go(window, cx);
-    assert_eq!(shown(&shell, cx).as_deref(), Some("[README.md]"));
+    assert_eq!(shown(&shell, cx).as_deref(), Some("[one.png]"));
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui_kit::test]
 fn tabs_open_but_not_looked_at_yet_are_switched_among_too(cx: &mut TestAppContext) {
-    let root = checkout("shell-switcher-unseen");
-    let (window, shell, _) = shell_showing(&root, cx);
+    let (root, window, shell) = showing("shell-switcher-unseen", cx);
     shell.update(cx, |shell, cx| {
-        let readme = shell.workspace.shown_tab().expect("the README's tab");
+        let readme = shell.workspace.shown_tab().expect("the picture's tab");
         for title in ["Second", "First"] {
             shell.workspace.insert_tab_after(readme, chat(title));
         }
@@ -125,7 +145,7 @@ fn tabs_open_but_not_looked_at_yet_are_switched_among_too(cx: &mut TestAppContex
     });
 
     press(window, "ctrl-tab", cx);
-    let listed = ["README.md", "First", "Second"].map(String::from).to_vec();
+    let listed = ["one.png", "First", "Second"].map(String::from).to_vec();
     assert_eq!(up(cx), Some((listed, 1, false)));
     let pictured = cx.read(|cx| {
         let switcher = popup::root::<Switcher>(Kind::Switcher, cx)?;
@@ -178,6 +198,6 @@ fn the_pointer_over_a_card_picks_it_and_a_click_shows_its_tab(cx: &mut TestAppCo
     pointer.simulate_click(third, Modifiers::default());
     cx.run_until_parked();
     assert_eq!(up(cx), None, "gone once a card is clicked");
-    assert_eq!(shown(&shell, cx).as_deref(), Some("[lib.rs]"));
+    assert_eq!(shown(&shell, cx).as_deref(), Some("[two.png]"));
     let _ = std::fs::remove_dir_all(&root);
 }

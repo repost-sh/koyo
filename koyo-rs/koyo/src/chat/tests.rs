@@ -17,13 +17,12 @@ use koyo_agent::protocol::requests::{Question, QuestionOption};
 
 use super::Chats;
 use super::thread::{ChatThread, ThreadEvent};
-use crate::model::PaneKind;
+use crate::model::NewPane;
 use crate::shell::Shell;
 use crate::test_support::{draw, repo, select, shell_with};
 
 mod activity;
 pub(super) mod asks;
-mod beside;
 mod budget;
 mod config;
 mod details;
@@ -36,10 +35,10 @@ mod marks;
 mod pointer;
 mod progress;
 mod recent;
-mod resize;
 mod rewind;
 mod said;
 mod seen;
+mod sidebar;
 mod sight;
 pub(crate) mod stand_in;
 mod tabs;
@@ -355,7 +354,7 @@ fn a_chat_made_while_the_first_list_was_on_its_way_is_not_brought_back_by_it(
     let (window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
     shell.update(cx, |shell, cx| {
-        shell.new_tab(PaneKind::Chat, cx);
+        shell.new_tab(NewPane::Chat, cx);
         let pane = shell.workspace.branch().unwrap().tabs()[0].first().id;
         shell.workspace.set_chat(pane, ThreadId("0001".into()));
     });
@@ -401,7 +400,7 @@ fn a_chat_pane_gets_its_view_only_once_it_is_shown_and_loses_it_with_the_pane(
     let root = repo("chat-view", &[("README.md", "hi\n")]);
     let (window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
-    shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));
+    shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     draw(window, cx);
     let chats = chats_of(&shell, cx);
     chats.update(cx, |chats, cx| {

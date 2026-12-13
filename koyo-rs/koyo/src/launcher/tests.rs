@@ -1,6 +1,6 @@
 //! ⌘T opens a launcher pane in a new tab; Tab goes through the kinds; Enter opens a tab of the
-//! kind, empty or doing what's typed; and what the history holds is offered, filtered as it's
-//! typed, and forgotten on ⇧⌫.
+//! kind, empty or doing what's typed (`kinds` for those a worktree or the window has one of);
+//! and what the history holds is offered, filtered as it's typed, and forgotten on ⇧⌫.
 
 use std::path::Path;
 
@@ -8,7 +8,7 @@ use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
 use super::rows::Act;
 use super::{Kind, Launcher};
-use crate::files::tests::{dialog, tabs};
+use crate::test_support::{dialog, tabs};
 use crate::history::{self, Place};
 use crate::new_worktree::NewWorktreeDialog;
 use crate::place::Seat;
@@ -17,6 +17,7 @@ use crate::test_support::{draw, launcher_in, press, repo, select, shell_with};
 
 mod chat_in;
 mod icons;
+mod kinds;
 mod on_page;
 mod pages;
 mod pane;
@@ -96,6 +97,8 @@ fn cmd_t_opens_the_launcher_and_tab_goes_through_its_kinds(cx: &mut TestAppConte
     press(launcher_window, "tab", cx);
     assert_eq!(kind(&launcher, cx), Kind::Terminal);
     press(launcher_window, "tab", cx);
+    assert_eq!(kind(&launcher, cx), Kind::Editor);
+    press(launcher_window, "tab", cx);
     assert_eq!(kind(&launcher, cx), Kind::Desktop);
     press(launcher_window, "tab", cx);
     assert_eq!(kind(&launcher, cx), Kind::Device);
@@ -147,37 +150,6 @@ fn enter_with_nothing_typed_opens_an_empty_tab_of_the_kind(cx: &mut TestAppConte
     assert_eq!(tabs(&shell, cx), ["New tab", "[New chat]"]);
 }
 
-#[gpui_kit::test]
-fn the_desktop_kind_opens_the_agent_desktops_one_tab(cx: &mut TestAppContext) {
-    let (window, shell, _) = shell("launcher-desktop", cx);
-    let (launcher_window, launcher) = launch(window, &shell, cx);
-    press(launcher_window, "tab tab tab", cx);
-    assert_eq!(kind(&launcher, cx), Kind::Desktop);
-    press(launcher_window, "enter", cx);
-    cx.run_until_parked();
-    assert_eq!(tabs(&shell, cx), ["[Agent desktop]"]);
-
-    let (launcher_window, _) = launch(window, &shell, cx);
-    press(launcher_window, "enter", cx);
-    cx.run_until_parked();
-    assert_eq!(tabs(&shell, cx), ["Agent desktop", "[New tab]"]);
-    let (launcher_window, _) = launch(window, &shell, cx);
-    press(launcher_window, "tab tab tab enter", cx);
-    cx.run_until_parked();
-    assert_eq!(tabs(&shell, cx), ["[Agent desktop]", "New tab"]);
-}
-
-#[gpui_kit::test]
-fn the_device_kind_opens_a_device_tab_on_its_picker(cx: &mut TestAppContext) {
-    let (window, shell, _) = shell("launcher-device", cx);
-    let (launcher_window, launcher) = launch(window, &shell, cx);
-    press(launcher_window, "tab tab tab tab", cx);
-    assert_eq!(kind(&launcher, cx), Kind::Device);
-    press(launcher_window, "enter", cx);
-    cx.run_until_parked();
-    assert_eq!(tabs(&shell, cx), ["[Devices]"]);
-}
-
 fn simulator(udid: &str, name: &str, ipad: bool) -> crate::devices::Simulator {
     crate::devices::Simulator {
         udid: udid.into(),
@@ -209,7 +181,7 @@ fn the_device_kind_lists_the_simulators_and_opens_the_one_picked(cx: &mut TestAp
         });
     });
     let (launcher_window, launcher) = launch(window, &shell, cx);
-    press(launcher_window, "tab tab tab tab", cx);
+    press(launcher_window, "tab tab tab tab tab", cx);
     assert_eq!(rows_of(&launcher, cx), ["iPhone 17 Pro", "iPad Pro 13-inch (M5)", "Sam's iPad"]);
     cx.simulate_input(launcher_window, "ipad");
     cx.run_until_parked();
@@ -222,7 +194,7 @@ fn the_device_kind_lists_the_simulators_and_opens_the_one_picked(cx: &mut TestAp
     cx.run_until_parked();
     assert_eq!(tabs(&shell, cx), ["iPad Pro 13-inch (M5)", "[Devices]"]);
     let (launcher_window, launcher) = launch(window, &shell, cx);
-    press(launcher_window, "tab tab tab tab", cx);
+    press(launcher_window, "tab tab tab tab tab", cx);
     let rows = ["iPad Pro 13-inch (M5)", "Devices", "iPhone 17 Pro", "Sam's iPad"];
     assert_eq!(rows_of(&launcher, cx), rows, "the open tabs first");
     let first = cx.read(|cx| launcher.read(cx).rows[0].act.clone());

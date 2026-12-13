@@ -3,7 +3,7 @@
 
 use crate::model::tests::{shown, with_pages};
 use crate::place::Seat;
-use crate::model::{Edge, PaneKind, Unloaded, Workspace};
+use crate::model::{Edge, NewPane, Unloaded, Workspace};
 
 /// Pins the first of the main checkout's pages, the tab after its chat, where it is.
 fn pin_first_page(workspace: &mut Workspace) {
@@ -100,7 +100,7 @@ fn a_pinned_page_stays_shown_while_another_project_is_selected_until_a_tab_is_pi
     assert_eq!(workspace.pinned_shown(), None);
     assert!(workspace.tab_shown().is_none(), "the worktree has no tab");
     workspace.show_pinned(0);
-    workspace.new_tab(PaneKind::Chat);
+    workspace.new_tab(NewPane::Chat);
     assert_eq!(workspace.pinned_shown(), None);
     workspace.show_pinned(0);
     assert!(workspace.apart_shown());

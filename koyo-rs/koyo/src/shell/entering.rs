@@ -1,8 +1,9 @@
 //! Where the person is (`docs/layout.md`, Headers): the pane of the tab shown they're in, or the
-//! Changes or Files panel beside the panes. A press puts them where it lands, and so does the
-//! pointer coming over a pane or the panel with no button down while focus follows the mouse
-//! (Settings › General), with the keyboard. Where they are has its hairline brighter; every other
-//! pane, and the panel while it's open, is dimmed.
+//! Environment panel beside the panes (`crate::right_panel`). A press puts them where it lands,
+//! and so does the pointer coming over a pane or the panel with no button down while focus
+//! follows the mouse (Settings › General), with the keyboard in a pane; the panel takes no key.
+//! Where they are has its hairline brighter; the panel is dimmed while they aren't in it, and
+//! every other pane is faded where they have that on (Settings › Appearance, Fade inactive tabs).
 
 use gpui_kit::{
     App, Bounds, Context, DispatchPhase, IntoElement, MouseDownEvent, MouseMoveEvent, Pixels,
@@ -18,7 +19,7 @@ use crate::settings;
 pub(super) enum Over {
     /// The pane of the tab shown with this id.
     Pane(u64),
-    /// The Changes or Files panel.
+    /// The Environment panel.
     Panel,
 }
 
@@ -31,9 +32,9 @@ impl Shell {
         }
     }
 
-    /// Whether the person is in the Changes or Files panel beside the panes.
+    /// Whether the person is in the Environment panel beside the panes.
     pub(crate) fn in_panel(&self) -> bool {
-        self.has_right_panel() && self.right_panel.entered()
+        self.environment_panel_open() && self.right_panel.entered()
     }
 
     /// A press landed `over` there: the person is in it from now on.
@@ -41,7 +42,7 @@ impl Shell {
         match over {
             Over::Pane(id) => self.enter_pane(id, cx),
             Over::Panel => {
-                if self.right_panel.enter(false) {
+                if self.right_panel.enter() {
                     cx.notify();
                 }
             }
@@ -49,7 +50,7 @@ impl Shell {
     }
 
     /// The pointer came `over` there with focus following the mouse: the person is in it from
-    /// now on, with the keyboard, unless they already were.
+    /// now on, with the keyboard in a pane, unless they already were.
     fn pointer_over(&mut self, over: Over, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_in(over) {
             return;
@@ -59,7 +60,7 @@ impl Shell {
                 self.focus_pane(id, Intent::PaneFocus, window, cx);
             }
             Over::Panel => {
-                self.right_panel.enter(true);
+                self.right_panel.enter();
                 cx.notify();
             }
         }

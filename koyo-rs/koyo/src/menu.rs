@@ -387,7 +387,7 @@ fn open_surface<B: MenuBody>(
                 if tip.is_some() {
                     extent.height += px(TIP);
                 }
-                popup::fit(window, extent, corner, cx);
+                popup::fit(window, extent, corner);
             }),
             body: body.into(),
             tip,

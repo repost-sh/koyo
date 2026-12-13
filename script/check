@@ -15,6 +15,9 @@ if [ "$(uname -s)" = Linux ]; then
   # shellcheck disable=SC2046 # one word per flag
   KOYO_CONFIG_DIR="$config" script/cargo test $(script/host-packages)
 else
+  # The editor's extension is bundled and its themes made from the palette, into the server
+  # Koyo runs: a build that fails fails the check.
+  script/editor-server
   # The browser engine's tests run the engine packaged from the host just built.
   script/browser-engine
   KOYO_CONFIG_DIR="$config" script/cargo test --workspace

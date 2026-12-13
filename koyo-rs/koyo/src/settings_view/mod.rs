@@ -12,13 +12,11 @@ mod chat_backdrop;
 mod components;
 mod details;
 mod devices;
-mod editor;
 mod field_dialog;
 mod fonts;
 mod general;
 mod held_terminal;
 mod keyboard_shortcuts;
-mod languages;
 mod mcp_agents;
 mod mcp_clients;
 mod mcp_server;
@@ -55,8 +53,6 @@ const PAGE_GROUPS: [(&str, &[SettingsPage]); 2] = [
             SettingsPage::General,
             SettingsPage::Chat,
             SettingsPage::Accounts,
-            SettingsPage::Editor,
-            SettingsPage::Languages,
             SettingsPage::Appearance,
             SettingsPage::Browser,
             SettingsPage::KeyboardShortcuts,
@@ -75,8 +71,6 @@ impl SettingsPage {
             SettingsPage::General => "General",
             SettingsPage::Chat => "Chat",
             SettingsPage::Accounts => "Accounts",
-            SettingsPage::Editor => "Editor",
-            SettingsPage::Languages => "Languages",
             SettingsPage::Appearance => "Appearance",
             SettingsPage::Browser => "Browser",
             SettingsPage::KeyboardShortcuts => "Keyboard shortcuts",
@@ -93,8 +87,6 @@ impl SettingsPage {
             SettingsPage::General => IconName::Settings,
             SettingsPage::Chat => IconName::MessageSquare,
             SettingsPage::Accounts => IconName::Users,
-            SettingsPage::Editor => IconName::SquarePen,
-            SettingsPage::Languages => IconName::Languages,
             SettingsPage::Appearance => IconName::SunMoon,
             SettingsPage::Browser => IconName::Globe,
             SettingsPage::KeyboardShortcuts => IconName::Keyboard,
@@ -111,8 +103,6 @@ impl SettingsPage {
             SettingsPage::General => general::sections(cx),
             SettingsPage::Chat => chat::sections(cx),
             SettingsPage::Accounts => accounts::sections(cx),
-            SettingsPage::Editor => editor::sections(cx),
-            SettingsPage::Languages => languages::sections(cx),
             SettingsPage::Appearance => appearance::sections(cx),
             SettingsPage::Browser => browser::sections(cx),
             SettingsPage::KeyboardShortcuts => keyboard_shortcuts::sections(cx),
@@ -230,8 +220,6 @@ mod tests {
             SettingsPage::General,
             SettingsPage::Chat,
             SettingsPage::Accounts,
-            SettingsPage::Editor,
-            SettingsPage::Languages,
             SettingsPage::Appearance,
             SettingsPage::KeyboardShortcuts,
             SettingsPage::McpServer,

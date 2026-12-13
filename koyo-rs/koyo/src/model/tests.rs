@@ -5,6 +5,8 @@ use koyo_git::Head;
 use crate::browser::profiles::By;
 use crate::place::HostId;
 
+mod closed;
+
 fn worktree(path: &str, branch: &str) -> Worktree {
     Worktree {
         path: path.into(),
@@ -47,7 +49,7 @@ pub(super) fn workspace(worktrees: &[&str]) -> Workspace {
 
 /// A chat's tab, titled `title`.
 pub(crate) fn chat(title: &str) -> Tab {
-    let mut pane = Pane::new(PaneKind::Chat);
+    let mut pane = Pane::new(NewPane::Chat);
     pane.title = title.to_owned().into();
     Tab::Single(pane)
 }
@@ -79,7 +81,7 @@ pub(crate) fn page(address: &str) -> Tab {
 /// at `addresses`, the last shown.
 pub(super) fn with_pages(addresses: &[&str]) -> Workspace {
     let mut workspace = workspace(&["feature"]);
-    workspace.new_tab(PaneKind::Chat);
+    workspace.new_tab(NewPane::Chat);
     for address in addresses {
         workspace.push_tab(page(address));
     }
@@ -92,121 +94,6 @@ pub(super) fn shown(workspace: &Workspace) -> String {
     tab.first().title.to_string()
 }
 
-fn unit_with_tabs(count: usize, active: usize) -> Workspace {
-    let mut workspace = workspace(&[]);
-    let unit = workspace.branch_mut().unwrap();
-    for _ in 0..count {
-        unit.push(Tab::Single(Pane {
-            title: "chat".into(),
-            ..Pane::new(PaneKind::Chat)
-        }));
-    }
-    unit.show(active);
-    workspace
-}
-
-#[test]
-fn closing_a_tab_before_the_active_one_keeps_the_same_tab_active() {
-    let mut workspace = unit_with_tabs(3, 2);
-    workspace.close_tab(0, 0, 0);
-    assert_eq!(workspace.branch().unwrap().shown(), Some(1));
-}
-
-#[test]
-fn closing_the_last_active_tab_activates_its_left_neighbour() {
-    let mut workspace = unit_with_tabs(3, 2);
-    workspace.close_tab(0, 0, 2);
-    assert_eq!(workspace.branch().unwrap().shown(), Some(1));
-}
-
-#[gpui_kit::test]
-fn a_closed_tab_comes_back_where_it_was_and_shows(cx: &mut gpui_kit::TestAppContext) {
-    let mut workspace = unit_with_tabs(3, 0);
-    let ids = |workspace: &Workspace| {
-        let tabs = workspace.branch().unwrap().tabs();
-        tabs.iter().map(|tab| tab.panes()[0].id).collect::<Vec<_>>()
-    };
-    let before = ids(&workspace);
-    let tab = workspace.close_tab(0, 0, 1).unwrap();
-    let closed = ClosedTab {
-        from: ClosedFrom::Checkout(Seat::here("/src/app").stand_in_id()),
-        at: 1,
-        tab,
-    };
-    cx.update(|cx| workspace.remember_closed(closed, cx));
-    let (closed, at) = workspace.take_closed(|_| true).unwrap();
-    assert_eq!(at, Spot::Checkout(0, 0, 1));
-    workspace.restore_tab((0, 0, 1), closed.tab);
-    assert_eq!(ids(&workspace), before);
-    assert_eq!(workspace.branch().unwrap().shown(), Some(1));
-    assert!(
-        workspace.take_closed(|_| true).is_none(),
-        "each closed tab comes back once"
-    );
-}
-
-#[gpui_kit::test]
-fn closed_tabs_of_a_checkout_gone_since_are_let_go(cx: &mut gpui_kit::TestAppContext) {
-    let mut workspace = unit_with_tabs(2, 0);
-    for (checkout, at) in [("/src/app", 0), ("/work/gone", 0)] {
-        let tab = workspace.close_tab(0, 0, 0).unwrap();
-        let closed = ClosedTab {
-            from: ClosedFrom::Checkout(Seat::here(checkout).stand_in_id()),
-            at,
-            tab,
-        };
-        cx.update(|cx| workspace.remember_closed(closed, cx));
-    }
-    let (_, at) = workspace.take_closed(|_| true).unwrap();
-    assert_eq!(at, Spot::Checkout(0, 0, 0));
-    assert!(workspace.take_closed(|_| true).is_none());
-}
-
-#[gpui_kit::test]
-fn a_closed_loose_page_goes_back_to_its_space_and_a_take_of_worktree_tabs_leaves_it(
-    cx: &mut gpui_kit::TestAppContext,
-) {
-    let mut workspace = unit_with_tabs(1, 0);
-    let tab = workspace.branch().unwrap().tabs()[0].clone();
-    let loose = ClosedFrom::Loose {
-        space: 7,
-        project: Some(Seat::here("/src/app").stand_in_key()),
-    };
-    for from in [ClosedFrom::Checkout(Seat::here("/src/app").stand_in_id()), loose.clone()] {
-        let closed = ClosedTab {
-            from,
-            at: 0,
-            tab: tab.clone(),
-        };
-        cx.update(|cx| workspace.remember_closed(closed, cx));
-    }
-    let checkout = |from: &ClosedFrom| matches!(from, ClosedFrom::Checkout(_));
-    let (_, back) = workspace.take_closed(checkout).unwrap();
-    assert_eq!(back, Spot::Checkout(0, 0, 0));
-    assert!(workspace.take_closed(checkout).is_none());
-    let (closed, back) = workspace.take_closed(|_| true).unwrap();
-    assert_eq!((closed.from, back), (loose, Spot::Loose(7)));
-}
-
-#[gpui_kit::test]
-fn only_the_newest_closed_tabs_are_kept(cx: &mut gpui_kit::TestAppContext) {
-    let mut workspace = unit_with_tabs(1, 0);
-    let tab = workspace.branch().unwrap().tabs()[0].clone();
-    for at in 0..closed::KEPT + 5 {
-        let closed = ClosedTab {
-            from: ClosedFrom::Checkout(Seat::here("/src/app").stand_in_id()),
-            at,
-            tab: tab.clone(),
-        };
-        cx.update(|cx| workspace.remember_closed(closed, cx));
-    }
-    let mut kept = 0;
-    while workspace.take_closed(|_| true).is_some() {
-        kept += 1;
-    }
-    assert_eq!(kept, closed::KEPT);
-}
-
 #[test]
 fn a_tab_moves_to_another_checkout_and_shows_there() {
     let mut workspace = workspace(&["feat"]);
@@ -216,7 +103,7 @@ fn a_tab_moves_to_another_checkout_and_shows_there() {
             .unwrap()
             .push(Tab::Single(Pane {
                 title: title.into(),
-                ..Pane::new(PaneKind::Chat)
+                ..Pane::new(NewPane::Chat)
             }));
     }
     workspace
@@ -224,7 +111,7 @@ fn a_tab_moves_to_another_checkout_and_shows_there() {
         .unwrap()
         .push(Tab::Single(Pane {
             title: "three".into(),
-            ..Pane::new(PaneKind::Chat)
+            ..Pane::new(NewPane::Chat)
         }));
     let titles = |workspace: &Workspace, branch: usize| -> Vec<String> {
         (workspace.projects[0].branches[branch].tabs().iter())
@@ -243,6 +130,12 @@ fn a_tab_moves_to_another_checkout_and_shows_there() {
     assert_eq!(titles(&workspace, 1), ["two", "three", "one"]);
     assert!(!workspace.move_tab_to_checkout((0, 1, 0), (0, 1), 2));
     assert!(!workspace.move_tab_to_checkout((0, 1, 0), (0, 5), 0));
+    let unit = workspace.unit_mut(0, 1).unwrap();
+    unit.push(Tab::Single(Pane::of(Content::Editor(None))));
+    assert!(
+        !workspace.move_tab_to_checkout((0, 1, 3), (0, 0), 0),
+        "the Editor stays with its checkout"
+    );
 }
 
 #[test]
@@ -256,7 +149,7 @@ fn projects_are_called_by_their_folder() {
 fn rereading_worktrees_keeps_tabs_and_selection() {
     let mut workspace = workspace(&["feat", "fix"]);
     workspace.select_branch(0, 2);
-    workspace.new_tab(PaneKind::Terminal);
+    workspace.new_tab(NewPane::Terminal);
     let listed = vec![
         worktree("/src/app", "main"),
         worktree("/work/new", "new"),
@@ -395,7 +288,7 @@ fn a_worktree_another_host_lists_keeps_its_tabs_there() {
     };
     workspace.hold_project(&key, "app".into(), there);
     workspace.select_branch(0, 1);
-    workspace.new_tab(PaneKind::Terminal);
+    workspace.new_tab(NewPane::Terminal);
     let feat = workspace.projects[0].branches[1].id.clone();
     let moved = Worktree {
         path: "/srv/work/feat".into(),
@@ -440,16 +333,19 @@ fn removing_the_selected_last_project_selects_the_one_before() {
 #[test]
 fn a_workspace_without_projects_has_nothing_selected() {
     let mut workspace = Workspace::default();
-    workspace.new_tab(PaneKind::Chat);
+    workspace.new_tab(NewPane::Chat);
     assert!(workspace.branch().is_none());
 }
 
 #[test]
 fn a_pane_is_the_persons_unless_it_is_a_page_an_agent_opened() {
-    for kind in PaneKind::ALL {
+    for kind in NewPane::ALL {
         assert_eq!(Pane::new(kind).by(), By::Person, "{kind:?}");
     }
-    let waiting = [Pane::of_path("/src/app/README.md".into()), Pane::of_changes(None)];
+    let waiting = [
+        Pane::of_unopened_viewer("/src/app/shot.png".into()),
+        Pane::of(Content::Editor(None)),
+    ];
     for pane in waiting {
         assert_eq!(pane.by(), By::Person);
     }
@@ -465,11 +361,11 @@ fn a_pane_is_the_persons_unless_it_is_a_page_an_agent_opened() {
 
 #[test]
 fn a_pane_waiting_to_open_is_titled_as_what_it_opens() {
-    let file = Pane::of_path("/src/app/src/main.rs".into());
+    let picture = Pane::of_unopened_viewer("/src/app/shot.png".into());
     assert_eq!(
-        (file.kind(), file.title.as_ref()),
-        (PaneKind::Editor, "main.rs")
+        (picture.kind(), picture.title.as_ref()),
+        (PaneKind::Viewer, "shot.png")
     );
-    let changes = Pane::of_changes(None);
-    assert_eq!((changes.kind(), changes.title.as_ref()), (PaneKind::Editor, "Changes"));
+    let editor = Pane::of(Content::Editor(None));
+    assert_eq!((editor.kind(), editor.title.as_ref()), (PaneKind::Editor, "Editor"));
 }

@@ -105,6 +105,8 @@ impl Viewer {
         viewer
     }
 
+    /// The file it shows, as tests look at it.
+    #[cfg(test)]
     pub fn path(&self) -> &Path {
         &self.path
     }

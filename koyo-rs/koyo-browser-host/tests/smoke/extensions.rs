@@ -82,8 +82,8 @@ fn an_extension_is_listed_acts_on_the_page_opens_a_tab_and_is_pinned_and_removed
         .send(&AppRequest::Active { pane: 1 })
         .and_then(|()| press(&mut session, &id))
         .expect("act");
-    let (mut said, mut opened, mut got_tab) = (None, None, false);
-    session.wait("the action run and its tab opened", |event| {
+    let (mut said, mut opened, mut got_tab, mut loaded) = (None, None, false, Vec::new());
+    session.wait("the action run, its tab opened and the tab's page loaded", |event| {
         match event {
             HostEvent::ExtensionAction { pane: None, action, .. } if action.title.starts_with('{') => {
                 said = serde_json::from_str::<serde_json::Value>(&action.title).ok();
@@ -94,9 +94,10 @@ fn an_extension_is_listed_acts_on_the_page_opens_a_tab_and_is_pinned_and_removed
             HostEvent::TabOpened { pane, opener: 1, url, active: false } => {
                 opened = Some((*pane, url.clone()));
             }
+            HostEvent::Page { pane, state } if !state.loading => loaded.push((*pane, state.url.clone())),
             _ => {}
         }
-        said.is_some() && opened.is_some() && got_tab
+        said.is_some() && got_tab && opened.as_ref().is_some_and(|opened| loaded.contains(opened))
     });
     let said = said.expect("said");
     assert_eq!(said["pressed"], address, "{said}");
@@ -105,9 +106,6 @@ fn an_extension_is_listed_acts_on_the_page_opens_a_tab_and_is_pinned_and_removed
     let (tab, url) = opened.expect("opened");
     assert!(tab >= 1 << 40, "a pane number of the host's own: {tab}");
     assert_eq!(url, format!("{address}opened"));
-    session.wait("the opened tab's page to load", |event| {
-        matches!(event, HostEvent::Page { pane, state } if *pane == tab && state.url == url && !state.loading)
-    });
 
     press(&mut session, &id).expect("act again");
     let (mut went, mut closed) = (false, false);

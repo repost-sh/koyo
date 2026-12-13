@@ -147,13 +147,13 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use crate::model::{Content, Edge, Pane, PaneKind, Tab, Workspace};
+    use crate::model::{Content, Edge, NewPane, Pane, Tab, Workspace};
     use crate::place::Seat;
 
     /// One project with its main checkout, which has one chat tab, shown.
     fn workspace() -> Workspace {
         let mut workspace = crate::model::tests::workspace(&[]);
-        workspace.new_tab(PaneKind::Chat);
+        workspace.new_tab(NewPane::Chat);
         workspace
     }
 

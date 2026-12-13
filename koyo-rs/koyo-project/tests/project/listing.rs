@@ -1,11 +1,11 @@
-//! What the first scan lists, and how: the order, what's never listed, what git ignores, and
-//! the ignored folders read only when asked for.
+//! What the first scan lists, and how: the order, what's never listed, and what git ignores,
+//! whose folders are never read.
 
 use std::sync::Arc;
 
 use koyo_project::{Excludes, Feed, Kind, Options};
 
-use crate::common::{Checkout, ignored, names, until_listed};
+use crate::common::{Checkout, ignored, names};
 
 #[test]
 fn listings_put_folders_first_then_names_as_people_sort_them() {
@@ -81,32 +81,6 @@ fn nested_negated_excluded_and_global_rules_are_followed() {
     let sub = project.listing("sub").unwrap();
     assert_eq!(ignored(&sub), ["b.log", "excluded.txt", "secret.txt"]);
     assert!(project.listing("build").is_none());
-}
-
-#[test]
-fn ignored_folders_are_read_only_when_asked_one_level_at_a_time() {
-    let checkout = Checkout::new("lazy");
-    checkout.write(".gitignore", "node_modules/\n");
-    checkout.write("node_modules/react/index.js", "");
-    checkout.write("node_modules/react/lib/a.js", "");
-    checkout.write("node_modules/.bin/react", "");
-    let (project, updates) = checkout.open();
-    assert_eq!(ignored(&project.listing("").unwrap()), ["node_modules"]);
-    assert!(project.listing("node_modules").is_none());
-
-    project.load("node_modules");
-    assert!(until_listed(&updates, "node_modules", |listing| listing
-        .is_some_and(
-            |listing| names(listing) == [".bin", "react"] && ignored(listing) == [".bin", "react"]
-        )));
-    assert!(project.listing("node_modules/react").is_none());
-
-    project.load("node_modules/react");
-    assert!(until_listed(&updates, "node_modules/react", |listing| {
-        listing.is_some_and(|listing| ignored(listing) == ["lib", "index.js"])
-    }));
-    assert!(project.listing("node_modules/react/lib").is_none());
-    assert_eq!(&*project.files(), [Arc::from(".gitignore")]);
 }
 
 #[cfg(unix)]

@@ -31,6 +31,8 @@ done
 
 script/browser-engine
 script/agent-host
+# The editor server isn't in this bundle: its app runs the one assembled in koyo-rs/target.
+script/editor-server
 script/cargo build -p koyo ${features:+--features "$features"}
 
 version=$(awk '/^name = "cef-dll-sys"$/ { getline; sub(/^version = "[^+]*\+/, ""); sub(/"$/, ""); print }' koyo-rs/Cargo.lock)

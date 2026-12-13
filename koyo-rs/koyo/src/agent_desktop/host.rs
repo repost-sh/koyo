@@ -85,17 +85,6 @@ pub fn loader() -> Result<Loader, String> {
         .ok_or_else(|| "Koyo Agent Desktop isn't in this build of Koyo.".to_owned())
 }
 
-/// The program a process runs, as the kernel has it.
-fn program(pid: i32) -> Option<PathBuf> {
-    let mut path = [0u8; 4096];
-    // SAFETY: a buffer of the size the call is told, filled with the path's bytes.
-    let length = unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), 4096) };
-    let length = usize::try_from(length).ok().filter(|length| *length > 0)?;
-    Some(PathBuf::from(
-        String::from_utf8_lossy(&path[..length]).into_owned(),
-    ))
-}
-
 /// Waits for the host to connect. A connection from any other program than the loader's own
 /// (inside `app`) is closed: what the person types in the tab goes down this link.
 fn accept(listener: &UnixListener, app: &Path, _: Blocking<'_>) -> io::Result<UnixStream> {
@@ -106,7 +95,7 @@ fn accept(listener: &UnixListener, app: &Path, _: Blocking<'_>) -> io::Result<Un
         match listener.accept() {
             Ok((stream, _)) => {
                 let theirs = (mach::Process::at_other_end(&stream).ok())
-                    .and_then(|host| program(host.pid()))
+                    .and_then(|host| mach::program(host.pid()))
                     .and_then(|program| std::fs::canonicalize(program).ok());
                 let known = (theirs.as_deref().and_then(Path::parent))
                     .zip(ours.as_deref())

@@ -14,7 +14,7 @@ use serde_json::json;
 use super::stand_in::{Reply, StandIn, told, until};
 use super::{chats_of, snapshot, summary, tabs, tell};
 use crate::chat::chosen::Settings;
-use crate::model::PaneKind;
+use crate::model::NewPane;
 use crate::place::{HostId, Seat};
 use crate::test_support::{draw, repo, select, shell_with};
 
@@ -121,7 +121,7 @@ fn a_chat_made_here_gets_one_tab_though_word_of_it_comes_before_the_answer(
     });
     let chats = chats_of(&shell, cx);
     chats.update(cx, |chats, cx| chats.use_over(host.connecting(), cx));
-    shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));
+    shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     draw(window, cx);
     let pane = shell.read_with(cx, |shell, _| {
         shell.workspace.branch().unwrap().tabs()[0].first().id

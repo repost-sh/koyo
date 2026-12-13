@@ -21,8 +21,6 @@ use koyo_term_control::{
 #[cfg(test)]
 use crate::browser::BrowserView;
 #[cfg(test)]
-use crate::right_panel::{ToggleChanges, View};
-#[cfg(test)]
 use crate::shell::Shell;
 
 #[cfg(test)]
@@ -37,6 +35,8 @@ mod pointer;
 mod shells;
 mod providers;
 mod started;
+#[cfg(test)]
+mod tabs;
 #[cfg(test)]
 pub use keys::{act, frames, press, pressed};
 #[cfg(test)]
@@ -53,6 +53,10 @@ pub use shells::{
 };
 #[cfg(test)]
 pub use started::init_settings;
+#[cfg(test)]
+pub use tabs::{
+    dialog, editors_asked, let_go_of_modifiers, new_chat, tabs, with_shell,
+};
 #[cfg(feature = "visual-check")]
 pub use providers::agents;
 pub use providers::{agents_said, cli_said, said};
@@ -251,15 +255,6 @@ pub fn open_page_view(
         let pane = shell.workspace.pane(pane).expect("the tab's pane");
         pane.view().expect("its page").clone()
     })
-}
-
-/// Opens the right panel on the changes of the selected checkout and draws it.
-#[cfg(test)]
-pub fn open_changes(window: AnyWindowHandle, shell: &Entity<Shell>, cx: &mut TestAppContext) {
-    cx.dispatch_action(window, ToggleChanges);
-    draw(window, cx);
-    let open = shell.read_with(cx, |shell, _| shell.right_panel.shows(View::Changes));
-    assert!(open, "the right panel is open on the changes");
 }
 
 /// Clicks in the middle of pane `pane` of the tab shown, as a person does to be in it.

@@ -2,7 +2,9 @@
 //! its view changing and what's typed in its prompt build the chat and leave the shell alone.
 //! What the sidebar shows of it, its summary, renders the shell once when it changes.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
@@ -21,9 +23,11 @@ use super::drawing::{settled, shell_with_chat_set, tool};
 use super::{answer, appended, at, chats_of, hears, run, snapshot};
 use crate::beat::IN_FRONT;
 use crate::budget::{
-    Built, built_after, built_again, built_for, frame_of, held_behind_and_in_front, ratchet, within,
+    Built, built_after, built_again, built_for, frame_of, held_behind_and_in_front, ratchet,
+    settle, within,
 };
-use crate::settings::{self, ChatActivity};
+use crate::checkout::{HeadMoved, Touched};
+use crate::settings::{self, ChatActivity, Tabs};
 use crate::shell::Shell;
 use crate::terminals::budget::terminal_shown;
 use crate::test_support::{Blank, in_front, in_window, on_screen};
@@ -37,15 +41,30 @@ pub(super) fn root_of(shell: &Entity<Shell>, cx: &TestAppContext) -> PathBuf {
     })
 }
 
-/// A window showing chat `0001`'s tab with the rows of `shown`, its details card down: the card
-/// reads the branch whenever the window comes in front (`docs/chat.md` 5.4), which is its own
-/// work, not the chat's frames these hold.
+/// A window showing chat `0001`'s tab with the rows of `shown`, the right sidebar closed on its
+/// details card: the card reads the branch whenever the window comes in front (`docs/chat.md`
+/// 5.4), which is its own work, not the chat's frames these hold.
 fn chat_card_down(
     name: &str,
     shown: ThreadSnapshot,
     cx: &mut TestAppContext,
 ) -> (AnyWindowHandle, Entity<Shell>, Entity<ChatView>, Entity<ChatThread>) {
     shell_with_chat_set(name, shown, |settings| settings.chat_details.open = false, cx)
+}
+
+/// As `chat_card_down`, with the tabs on the top rail: a working chat's spinners turn on its tab
+/// there and on its checkout's row in the sidebar, where with the tabs in the sidebar its tab's
+/// row under its checkout's says it alone.
+fn chat_card_down_on_the_rail(
+    name: &str,
+    shown: ThreadSnapshot,
+    cx: &mut TestAppContext,
+) -> (AnyWindowHandle, Entity<Shell>, Entity<ChatView>, Entity<ChatThread>) {
+    let on_the_rail = |settings: &mut settings::Settings| {
+        settings.chat_details.open = false;
+        settings.tabs = Tabs::TopRail;
+    };
+    shell_with_chat_set(name, shown, on_the_rail, cx)
 }
 
 #[gpui_kit::test]
@@ -106,6 +125,31 @@ fn what_is_typed_in_a_chats_prompt_leaves_the_shell_alone(cx: &mut TestAppContex
     within(built_again(window, cx, key), budget, "a key typed");
 }
 
+/// The platform losing track of the chat's checkout, which has it read whole again with its git
+/// folder, builds nothing where nothing changed, the chat's card down: macOS loses track of every
+/// checkout of the app at once when it's flooded. `HEAD`, read again, is where it was, so
+/// nothing hears it moved.
+#[gpui_kit::test]
+fn the_chats_checkout_read_again_unchanged_builds_nothing(cx: &mut TestAppContext) {
+    let (window, shell, _, _) = chat_card_down("budget-lost-track", settled("0001"), cx);
+    settle(cx);
+    let checkout = shell.read_with(cx, |shell, _| shell.checkouts.selected().unwrap().clone());
+    let moved = Rc::new(Cell::new(false));
+    let _heard = cx.update(|cx| {
+        let moved = moved.clone();
+        cx.subscribe(&checkout, move |_, _: &HeadMoved, _| moved.set(true))
+    });
+    let lost = |cx: &mut TestAppContext| {
+        checkout.update(cx, |checkout, cx| {
+            checkout.touched(vec![Touched::Everything, Touched::Index, Touched::Head], cx);
+        });
+    };
+
+    let built = built_after(window, cx, lost);
+    within(built, Built::default(), "the checkout read again, nothing changed");
+    assert!(!moved.get(), "HEAD is where it was");
+}
+
 #[gpui_kit::test]
 fn a_chats_summary_renders_the_shell_once_when_it_changes_and_not_when_it_is_the_same(
     cx: &mut TestAppContext,
@@ -156,16 +200,15 @@ fn a_chats_summary_renders_nothing_when_only_what_the_shell_does_not_show_change
 /// While a chat works out of sight, as one in another checkout does while a person reads a chat
 /// at rest, its spinners on its tab and its checkout's row turn at each beat (`crate::beat`), and
 /// each beat builds the spinners' own views and the views around them, never the shell
-/// (`chat/spinner.rs`). The chat shown defers draws outside the spinners, its details toggle
-/// (`view/details.rs`) and its floating bars (`view/floating.rs`), and GPUI copies them from last
-/// frame, holding nothing that changed (gpui-fast's `splice_layout`, `vendor/README.md`). Here
+/// (`chat/spinner.rs`). The chat shown defers draws outside the spinners, its floating bars
+/// (`view/floating.rs`), and GPUI copies them from last frame, holding nothing that changed (gpui-fast's `splice_layout`, `vendor/README.md`). Here
 /// the chat shown is the one the host says works, its own thread at rest, so nothing in it moves
 /// but the spinners.
 #[gpui_kit::test]
 fn a_chat_working_out_of_sight_builds_its_spinners_and_never_the_shell_at_each_beat(
     cx: &mut TestAppContext,
 ) {
-    let (window, shell, _, _) = chat_card_down("budget-spinner", settled("0001"), cx);
+    let (window, shell, _, _) = chat_card_down_on_the_rail("budget-spinner", settled("0001"), cx);
     let (chats, root) = (chats_of(&shell, cx), root_of(&shell, cx));
     hears(&chats, at(&root, Status::Working), cx);
 
@@ -253,7 +296,8 @@ fn changed(run: Run, item: Item) -> ThreadEvent {
 /// the shell's alone.
 #[gpui_kit::test]
 fn a_working_chat_draws_its_spinners_edge_and_live_row(cx: &mut TestAppContext) {
-    let (window, shell, _, thread) = chat_card_down("budget-working", settled("0001"), cx);
+    let (window, shell, _, thread) =
+        chat_card_down_on_the_rail("budget-working", settled("0001"), cx);
     let (chats, root) = (chats_of(&shell, cx), root_of(&shell, cx));
     works(&chats, &root, &thread, cx);
 
@@ -277,7 +321,8 @@ fn a_working_chat_draws_its_spinners_edge_and_live_row(cx: &mut TestAppContext) 
 fn a_working_chat_with_its_edge_still_or_off_leaves_the_shell_alone_at_each_beat(
     cx: &mut TestAppContext,
 ) {
-    let (window, shell, _, thread) = chat_card_down("budget-edge-still", settled("0001"), cx);
+    let (window, shell, _, thread) =
+        chat_card_down_on_the_rail("budget-edge-still", settled("0001"), cx);
     let (chats, root) = (chats_of(&shell, cx), root_of(&shell, cx));
     let held_behind = Built {
         shell: 0,
@@ -335,7 +380,8 @@ fn a_chat_that_stops_working_with_reduced_motion_stops_the_beat(cx: &mut TestApp
 fn a_terminal_shown_beside_a_working_chats_spinners_leaves_the_shell_alone(
     cx: &mut TestAppContext,
 ) {
-    let (window, shell, _, thread) = chat_card_down("budget-terminal-beside", settled("0001"), cx);
+    let (window, shell, _, thread) =
+        chat_card_down_on_the_rail("budget-terminal-beside", settled("0001"), cx);
     let (chats, root) = (chats_of(&shell, cx), root_of(&shell, cx));
     works(&chats, &root, &thread, cx);
     terminal_shown(window, &shell, &root, cx);
@@ -400,17 +446,12 @@ fn a_running_items_time_builds_the_timeline_each_second_where_it_is_seen(cx: &mu
     let timeline = view.read_with(cx, |view, _| view.showing().unwrap().timeline.clone());
     let drawn = |cx: &TestAppContext| timeline.read_with(cx, |timeline, _| timeline.renders);
 
-    let held_behind = Built {
+    let held = Built {
         shell: 0,
         views: 6,
         frames: 2,
     };
-    let held_in_front = Built {
-        shell: 0,
-        views: 6,
-        frames: 2,
-    };
-    held_behind_and_in_front(window, 2 * SECOND, held_behind, held_in_front, cx);
+    held_behind_and_in_front(window, 2 * SECOND, held, held, cx);
 
     on_screen(window, false, cx);
     built_for(window, cx, SECOND);
@@ -419,7 +460,7 @@ fn a_running_items_time_builds_the_timeline_each_second_where_it_is_seen(cx: &mu
     let was = drawn(cx);
     on_screen(window, true, cx);
     assert!(drawn(cx) > was, "drawn as it is now once it's seen again");
-    ratchet(built_for(window, cx, 2 * SECOND), held_behind, "seen again");
+    ratchet(built_for(window, cx, 2 * SECOND), held, "seen again");
 }
 
 /// The composer's caret blinks while it has the keyboard, each turn building the composer

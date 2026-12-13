@@ -46,19 +46,20 @@ impl BrowserView {
         self.opener.as_ref()?.upgrade()
     }
 
-    /// The profile the page is of; none for the developer tools, which are of none.
+    /// The profile whose extensions the page has; none for the developer tools, which are of
+    /// no profile, and for the Editor's workbench, whose own takes none.
     pub(in crate::browser) fn profile(&self) -> Option<&str> {
         match &self.kind {
             Kind::Page { profile, .. } => Some(profile),
-            Kind::DevTools { .. } => None,
+            Kind::DevTools { .. } | Kind::Editor { .. } => None,
         }
     }
 
     /// Tells the host the person is on this page, which extensions get as the current tab
-    /// (`docs/extensions.md` 3): it has the keyboard, or was shown last. The developer tools
-    /// are no tab of theirs.
+    /// (`docs/extensions.md` 3): it has the keyboard, or was shown last. Only a page the person
+    /// browses is a tab of theirs.
     pub(in crate::browser) fn tell_active(&mut self, cx: &mut Context<Self>) {
-        if !self.is_inspector() {
+        if self.browses() {
             let pane = self.pane;
             self.send_to_page(AppRequest::Active { pane }, cx);
         }

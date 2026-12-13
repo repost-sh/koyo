@@ -160,7 +160,7 @@ impl AddHost {
         cx: &mut Context<Self>,
     ) {
         self.stage = Stage::started(destination, code, true);
-        modal::fit_height(RUNNING, window, cx);
+        modal::fit_height(RUNNING, window);
         cx.notify();
     }
 
@@ -228,7 +228,7 @@ impl AddHost {
     /// Holds `held` as the terminal shown, the sheet as high as one takes.
     fn hold(&mut self, held: Held, window: &mut Window, cx: &mut Context<Self>) {
         self.terminal = Some(held);
-        modal::fit_height(RUNNING, window, cx);
+        modal::fit_height(RUNNING, window);
         cx.notify();
     }
 

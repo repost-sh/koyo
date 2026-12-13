@@ -142,7 +142,7 @@ fn an_in_process_client_goes_through_the_same_gate(cx: &mut TestAppContext) {
         let grant = client.hello(info).unwrap();
         let status = client.call(None, op("app_status", json!({}))).unwrap();
         let refused = client
-            .call(None, op("settings_set", json!({ "previewFiles": false })))
+            .call(None, op("settings_set", json!({ "sidebarOpenOnLaunch": false })))
             .unwrap_err();
         let (tell, told) = std::sync::mpsc::channel();
         client

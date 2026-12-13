@@ -13,7 +13,7 @@ use gpui_kit::{
 use crate::harness::{Bench, HEIGHT, Setup, WIDTH};
 use crate::scenarios::{Kind, Scenario};
 use crate::stats::{self, Deadline, Measured};
-use crate::{finder, rows, scan, term};
+use crate::{finder, scan, term};
 
 /// Fresh editors opened per file; the first is cold, the rest find fonts and glyphs cached.
 const OPENS: usize = 5;
@@ -38,9 +38,6 @@ pub fn run(scenario: Scenario, deadline: Deadline) -> Result<Measured> {
         Kind::SearchEdit => Run::search_edit,
         Kind::Scan | Kind::ScanTouch | Kind::BurstIgnored | Kind::BurstTracked => {
             return scan::run(scenario, deadline);
-        }
-        Kind::RowsExpand | Kind::RowsCollapse | Kind::RowsUpdate | Kind::RowsReveal => {
-            return rows::run(scenario, deadline);
         }
         Kind::FinderQuery | Kind::FinderUpdate => return finder::run(scenario, deadline),
         Kind::TermEcho | Kind::TermCat => return term::run(scenario, deadline),

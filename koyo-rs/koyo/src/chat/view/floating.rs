@@ -22,7 +22,7 @@ use crate::chat::rows::{
     earlier_folders,
     BUBBLE_RADIUS, PROMPT_ROOM, bubble, markdown, message_of, room_over, show_more,
 };
-use crate::files::ChatFolders;
+use crate::chat::links::ChatFolders;
 use crate::pane::tab_button;
 use crate::settings;
 use crate::shell::icon;
@@ -113,7 +113,7 @@ impl ChatView {
         let place = div()
             .absolute()
             .left_0()
-            .right(self.details.aside(cx))
+            .right_0()
             .flex()
             .flex_col()
             .items_center()
@@ -334,7 +334,7 @@ impl ChatView {
             .top_0()
             .bottom(self.inset())
             .left_0()
-            .right(self.details.aside(cx))
+            .right_0()
             .overflow_hidden()
             .flex()
             .flex_col()
@@ -394,7 +394,7 @@ impl ChatView {
             .absolute()
             .bottom(self.inset())
             .left_0()
-            .right(self.details.aside(cx))
+            .right_0()
             .flex()
             .justify_center()
             .child(pill);

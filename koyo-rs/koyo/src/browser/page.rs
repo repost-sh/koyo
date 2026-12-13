@@ -88,7 +88,7 @@ impl Element for PageSurface {
         cx: &mut App,
     ) -> Placed {
         let scale = window.scale_factor();
-        let (laid, responsive, free, placed, pane, open) = {
+        let (laid, responsive, free, placed, pane, mut open) = {
             let view = self.view.read(cx);
             let mode = view.responsive.mode.as_ref();
             let laid = view.lay_out(bounds, scale);
@@ -101,13 +101,14 @@ impl Element for PageSurface {
         if self.view.read(cx).rounded != rounded {
             self.view.update(cx, |view, _| view.rounded = rounded);
         }
+        if !self.covered {
+            self.note_shown(pane, window, cx);
+        }
         if !placed {
             self.view.update(cx, |view, cx| {
                 view.place_page(laid, bounds.size, window, cx);
             });
-        }
-        if !self.covered {
-            self.note_shown(pane, window, cx);
+            open = self.view.read(cx).is_open(cx);
         }
         let hitbox = window.insert_hitbox(shown, HitboxBehavior::Normal);
         #[cfg(debug_assertions)]
@@ -167,7 +168,7 @@ impl Element for PageSurface {
                             .is_some_and(super::native::NativePage::resizing)
                     });
                 if resizing {
-                    crate::native::window::draw_in_transaction(window, cx);
+                    crate::native::window::draw_in_transaction(window);
                 }
             });
         }
@@ -318,11 +319,12 @@ impl BrowserView {
         let start = self.is_start_page();
         let responsive = self.responsive.mode.is_some();
         let overlay = toolbar::overlay(self, &status, cx);
+        let watched = toolbar::watched(self);
         let bar = toolbar::control_bar(self, cx);
         let marks = pointer::overlay(self, window, cx);
         let page = div()
             .id(ElementId::NamedInteger("browser-page".into(), self.pane))
-            .key_context("BrowserPage")
+            .key_context(self.key_context())
             .track_focus(&self.focus)
             .size_full()
             .relative()
@@ -335,6 +337,7 @@ impl BrowserView {
             })
             .when(start, |page| page.child(toolbar::start_page(p)))
             .children(marks)
+            .children(watched)
             .children(bar)
             .children(overlay)
             .children(self.responsive.mode.as_ref().and_then(|mode| {

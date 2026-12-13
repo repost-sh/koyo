@@ -271,7 +271,7 @@ impl Render for NewWorktreeDialog {
         let fits = self.height(cx);
         if (fits - self.fitted).abs() >= 0.5 {
             self.fitted = fits;
-            modal::fit_height(fits, window, cx);
+            modal::fit_height(fits, window);
         }
         let p = theme::palette(cx);
         let label = |text: &'static str| label(text, p);

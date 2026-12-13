@@ -17,7 +17,6 @@ use objc2_core_video::CVPixelBuffer;
 
 use super::{Switcher, avatar};
 use crate::model::{Spot, Visited, Workspace};
-use crate::pane::unsaved_dot;
 use crate::shell::elements::cut_to_fit;
 use crate::shell::pictures;
 use crate::shell::tab_face::Face;
@@ -57,8 +56,6 @@ pub(super) struct Card {
     pub(super) title: SharedString,
     /// The picture of it, as the window last drew it: none until it's been shown.
     picture: Option<CFRetained<CVPixelBuffer>>,
-    preview: bool,
-    dirty: bool,
     /// The project it's of, when that's not the one shown.
     project: Option<Badge>,
 }
@@ -73,11 +70,9 @@ impl Card {
     /// `visited` as its card shows it in `workspace`, whose project shown its badge is told
     /// from; none for a tab with no pane, which there isn't.
     pub(super) fn of(visited: &Visited<'_>, workspace: &Workspace, cx: &mut App) -> Option<Card> {
-        let faces = Face::all(visited.tab, None, cx);
+        let faces = Face::all(visited.tab, None);
         let titles: Vec<&str> = faces.iter().map(|face| face.title.as_ref()).collect();
         let title = titles.join("  ·  ").into();
-        let preview = matches!(faces.as_slice(), [only] if only.preview);
-        let dirty = faces.iter().any(|face| face.dirty);
         let project = match visited.spot {
             Spot::Checkout(project, ..) if Some(project) != workspace.active_project() => {
                 workspace.projects.get(project).map(|project| Badge {
@@ -92,8 +87,6 @@ impl Card {
             picture: pictures::of(face.id, cx),
             face,
             title,
-            preview,
-            dirty,
             project,
         })
     }
@@ -128,12 +121,7 @@ impl Card {
             .gap(at(TITLE_GAP))
             .text_size(at(TITLE))
             .child(self.face.icon(ICON * scale))
-            .child(
-                cut_to_fit(self.title.clone())
-                    .flex_1()
-                    .when(self.preview, Styled::italic),
-            )
-            .when(self.dirty, |title| title.child(unsaved_dot(p)));
+            .child(cut_to_fit(self.title.clone()).flex_1());
         div()
             .id(("tab-switcher-card", index))
             .debug_selector(move || format!("tab-switcher-card-{index}"))

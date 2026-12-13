@@ -28,7 +28,7 @@ use koyo_agent::protocol::model::Attachment;
 
 use super::host_files::HostFile;
 use crate::blocking::{self, Blocking};
-use crate::files::{file_icon, file_name};
+use crate::shell::{file_icon, file_name};
 use crate::shell::icon;
 use crate::theme::Palette;
 

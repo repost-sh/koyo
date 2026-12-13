@@ -142,7 +142,7 @@ fn person_holds(drawn: &mut Drawn, take: bool) {
     drawn.cx.update(|cx| {
         link.update(cx, |link, cx| {
             if take {
-                link.person_acts(crate::browser::control::Mode::Explicit, cx);
+                link.take_control(cx);
             } else {
                 link.give_back(cx);
             }

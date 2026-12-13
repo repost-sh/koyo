@@ -22,7 +22,8 @@ impl Shell {
         let checkouts_changed = self.let_go_at.checkouts.replace(checkouts) != Some(checkouts);
         let tabs_changed = self.let_go_at.tabs.replace(tabs) != Some(tabs);
         if checkouts_changed {
-            self.let_go_of_checkouts_gone(cx);
+            self.let_go_of_checkouts_gone();
+            self.let_go_of_environments_gone();
         }
         if tabs_changed {
             self.let_go_of_tabs_gone(cx);
@@ -31,7 +32,8 @@ impl Shell {
         {
             let missed = |what| format!("the numbers said no {what} went, and one had");
             assert!(
-                checkouts_changed || self.let_go_of_checkouts_gone(cx) == 0,
+                checkouts_changed
+                    || self.let_go_of_checkouts_gone() + self.let_go_of_environments_gone() == 0,
                 "{}",
                 missed("checkout")
             );

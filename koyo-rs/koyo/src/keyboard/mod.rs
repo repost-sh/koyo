@@ -111,6 +111,18 @@ pub fn page_closed(pane: PaneId) {
     seam::page_closed(pane);
 }
 
+/// The page in `pane` hears its keys first: while it has the keyboard, its shortcuts come
+/// before Koyo's.
+pub fn page_hears_first(pane: PaneId) {
+    seam::page_hears_first(pane);
+}
+
+/// An agent holds the page in `pane`, or no longer does: while it does, the person's keys
+/// don't reach the page.
+pub fn page_watched(pane: PaneId, watched: bool) {
+    seam::page_watched(pane, watched);
+}
+
 /// `window`, a floating window of Koyo's (a menu, a dialog, the launcher, the tab switcher's
 /// panel), belongs to `over`, which has the keys back if it closes with them.
 pub fn opened_over(window: &Window, over: AnyWindowHandle) {

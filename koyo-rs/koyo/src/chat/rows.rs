@@ -32,7 +32,7 @@ use super::host_files::HostFiles;
 use super::timeline::Timeline;
 use super::work;
 use super::{asks, subagents};
-use crate::files::{ChatFolders, FileLinks};
+use super::links::{ChatFolders, FileLinks};
 use crate::pane::tab_button;
 use crate::settings::{ChatWidth, Shows, Verbosity};
 use crate::shell::{cut_to_fit, icon};
@@ -300,7 +300,7 @@ impl Drawing {
     pub(super) fn opens_links(
         &self,
     ) -> impl Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static {
-        crate::files::chat_opens_links(self.folders())
+        super::links::chat_opens_links(self.folders())
     }
 
     fn answer(&self, id: &ItemId, text: &Entity<TextViewState>, meta: Option<String>) -> Div {
@@ -350,11 +350,12 @@ impl Drawing {
     }
 }
 
-/// `text` drawn as what a chat in `folders` says is: its links to files read as the tree names
-/// them, and open in a tab on a click, a link to a page in a browser tab beside the chat's.
+/// `text` drawn as what a chat in `folders` says is: its links to files read as the palettes
+/// name them, and open where they say on a click, a link to a page in a browser tab beside the
+/// chat's.
 pub(super) fn markdown(text: TextView, folders: ChatFolders) -> TextView {
     text.plugin(FileLinks::new(folders.clone()))
-        .on_link_click(crate::files::chat_opens_links(folders))
+        .on_link_click(super::links::chat_opens_links(folders))
 }
 
 /// The folders `thread` worked in before the one it's in now, as its worktree moved.

@@ -14,7 +14,7 @@ use gpui_kit::{
 use super::Shell;
 use super::reorder::{Drop, List, Reorder, TabHand};
 use super::splits::{Dragged, DraggedPane};
-use super::tab_face::{Face, split_chips};
+use super::tab_face::Face;
 use crate::checklist::Line;
 use crate::model::Tab;
 use crate::pane::ROW_BUTTON;
@@ -42,26 +42,19 @@ pub fn tab_list(
 }
 
 /// The tab `tab` at `at`, as `(project, branch, tab)`, saying `link` after each title
-/// (`Face::of`), in its list along `axis`, keyed by what it keeps as it moves: `row` showing a split's panes as chips and
-/// `split_end` after them, and a single pane as `single` has it. Dragged, it's taken up by the
-/// list, and what's dropped on it from a split goes where it is.
+/// (`Face::of`), in its list along `axis`, keyed by what it keeps as it moves: `row` showing its
+/// panes as `shown` has them, a single pane's or a split's. Dragged, it's taken up by the list,
+/// and what's dropped on it from a split goes where it is.
 pub fn tab_row(
     row: Stateful<Div>,
     (at, tab, link): ((usize, usize, usize), &Tab, Option<&Line>),
     (axis, hand): (Axis, &Rc<TabHand>),
-    split_end: Option<Div>,
     p: Palette,
     cx: &mut Context<Shell>,
-    single: impl FnOnce(Stateful<Div>, &Face, &mut Context<Shell>) -> Stateful<Div>,
+    shown: impl FnOnce(Stateful<Div>, &[Face], &mut Context<Shell>) -> Stateful<Div>,
 ) -> (u64, AnyElement) {
-    let faces = Face::all(tab, link, cx);
-    let row = match (tab, faces.first()) {
-        (Tab::Single(_), Some(face)) => single(row, face, cx),
-        _ => row
-            .when(axis == Axis::Horizontal, |row| row.px(px(3.)))
-            .child(split_chips(&faces, axis, p, cx))
-            .children(split_end),
-    };
+    let faces = Face::all(tab, link);
+    let row = shown(row, &faces, cx);
     let key = tab.first().id;
     let row = tab_drag(row, (at, key), (axis, hand), faces, p, cx);
     (key, row.into_any_element())
@@ -136,19 +129,15 @@ fn tab_drag(
 
 impl Shell {
     /// `row`, the row of the tab at `at`, as `(project, branch, tab)`, on the rail or in the
-    /// sidebar: picked, its tab shows, and double-clicked, the files it previews stay open
-    /// (`keep_tab`); a middle click closes it.
+    /// sidebar: picked, its tab shows; a middle click closes it.
     pub(super) fn tab_press(
         row: Stateful<Div>,
         at: (usize, usize, usize),
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let (project, branch, tab) = at;
-        row.on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+        row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             this.pick_tab(project, branch, tab, cx);
-            if event.click_count() > 1 {
-                this.keep_tab(at, cx);
-            }
         }))
         .on_mouse_down(
             MouseButton::Middle,

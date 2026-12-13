@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::browser::OpenViewport;
-use super::shared::{Closed, Edge, PaneId, PaneKind, PanePlace, PaneSpec};
+use super::shared::{Closed, Edge, OpenKind, PaneId, PanePlace, PaneSpec};
 use super::tab::CloseInput;
 use crate::{ControlError, Hints, Operation, Scope};
 
@@ -19,10 +19,10 @@ pub struct PaneSplitInput {
     /// An existing pane to move there, taken from its tab. Give this or `kind`.
     #[serde(rename = "move", default, skip_serializing_if = "Option::is_none")]
     pub move_pane: Option<PaneId>,
-    /// What a new pane shows: `terminal`, `browser`, `editor`, `changes`, `chat`, `desktop` or
-    /// `device`. Give this or `move`; the fields below go with it, as in `tab_open`.
+    /// What a new pane shows: `terminal`, `browser`, `editor`, `chat`, `desktop` or `device`.
+    /// Give this or `move`; the fields below go with it, as in `tab_open`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<PaneKind>,
+    pub kind: Option<OpenKind>,
     /// A new browser pane's address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -31,7 +31,7 @@ pub struct PaneSplitInput {
     /// 1440 × 900 unless they changed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub viewport: Option<OpenViewport>,
-    /// A new editor pane's file, absolute or relative to the worktree.
+    /// The file the Editor shows, absolute or relative to the worktree, as in `tab_open`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     /// The line to show in the file, from 1.
@@ -220,7 +220,7 @@ impl Operation for PaneClose {
     const SUBJECT: &'static [&'static str] = &["pane"];
     const SCOPE: Scope = Scope::Navigate;
     const ALSO: &'static [Scope] = &[Scope::Destructive];
-    const DESCRIPTION: &'static str = "Closes one pane, its split's other side taking the room; the last pane closes its tab. Closing a chat's pane stops the chat, unless another pane shows it. Refuses with unsaved_changes when it's an editor with unsaved edits, and with chat_at_work when it's a chat that's working, unless `discard: true`, which needs the destructive scope and the person's confirmation.";
+    const DESCRIPTION: &'static str = "Closes one pane, its split's other side taking the room; the last pane closes its tab. Closing a chat's pane stops the chat, unless another pane shows it. Refuses with chat_at_work when it's a chat that's working, unless `discard: true`, which needs the destructive scope and the person's confirmation.";
     const HINTS: Hints = Hints::IDEMPOTENT;
     type Input = CloseInput;
     type Output = Closed;

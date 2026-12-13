@@ -1,18 +1,17 @@
-//! The checkouts open in the app, each scanned and watched once however many panels show it:
-//! the changes panel subscribes to a checkout's project, and the file tree will join it there
-//! rather than watch the disk again.
+//! The checkouts open in the app, each scanned and watched once however many windows hold it:
+//! each window's checkout subscribes to its project rather than watch the disk again.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use gpui_kit::{App, Global};
-use koyo_git::Checkout as Git;
+use koyo_git::{Checkout as Git, HeadAt};
 use koyo_project::{GitDirs, Options, Project};
 
 use crate::blocking::Blocking;
 
-/// The projects open, by checkout root. Each closes once the last panel holding it lets go.
+/// The projects open, by checkout root. Each closes once the last window holding it lets go.
 #[derive(Default)]
 struct Checkouts(HashMap<PathBuf, Weak<Project>>);
 
@@ -23,14 +22,16 @@ impl Global for Checkouts {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckoutRoot(PathBuf);
 
-/// Git opened on a checkout, its folders as its project takes them, and its root.
+/// Git opened on a checkout, its folders as its project takes them, its root, and where its
+/// `HEAD` is, none where git can't say.
 pub struct Opened {
     pub git: Git,
     pub dirs: GitDirs,
     pub root: CheckoutRoot,
+    pub head: Option<HeadAt>,
 }
 
-/// The project for the checkout at `root`, opened unless a panel has it open already.
+/// The project for the checkout at `root`, opened unless a window has it open already.
 pub fn project(root: &CheckoutRoot, git: GitDirs, cx: &mut App) -> Arc<Project> {
     let open = &mut cx.default_global::<Checkouts>().0;
     open.retain(|_, project| project.strong_count() > 0);
@@ -53,7 +54,13 @@ pub fn open_git(path: &Path, _: Blocking<'_>) -> koyo_git::Result<Opened> {
     let root = CheckoutRoot(
         std::fs::canonicalize(git.root()).unwrap_or_else(|_| git.root().to_owned()),
     );
-    Ok(Opened { git, dirs, root })
+    let head = git.head().ok();
+    Ok(Opened {
+        git,
+        dirs,
+        root,
+        head,
+    })
 }
 
 #[cfg(test)]

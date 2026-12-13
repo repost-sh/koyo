@@ -378,7 +378,7 @@ impl Shell {
     /// Takes the project out of the sidebar, and off every host that holds it, as the person
     /// asks, once they may leave its pages; `over` hears why when a host couldn't.
     fn ask_to_remove_project(&mut self, project: Key, over: AnyWindowHandle, cx: &mut Context<Self>) {
-        let pages = self.pages_of_projects(std::slice::from_ref(&project));
+        let pages = self.pages_of_projects(std::slice::from_ref(&project), cx);
         let remove = move |shell: &mut Self, cx: &mut Context<Self>| {
             let removing = shell.remove_project(&project, cx);
             cx.spawn(async move |_, cx| {
@@ -408,7 +408,7 @@ impl Shell {
             return;
         };
         let here = |spot| matches!(spot, Spot::Checkout(project, branch, _) if (project, branch) == unit);
-        let pages = self.pages_of(here);
+        let pages = self.pages_of(here, cx);
         let over = window.window_handle();
         let ask = move |_: &mut Self, cx: &mut Context<Self>| {
             delete_worktree::open(cx.weak_entity(), part, (at, seat.path), over, cx);
@@ -422,15 +422,15 @@ impl Shell {
         let Some(space) = settings.space_index(space).map(|at| &settings.spaces[at]) else {
             return Vec::new();
         };
-        let mut pages = self.pages_of_projects(&space.projects);
-        pages.extend(self.pages_of(|spot| spot == Spot::Loose(space.id)));
+        let mut pages = self.pages_of_projects(&space.projects, cx);
+        pages.extend(self.pages_of(|spot| spot == Spot::Loose(space.id), cx));
         pages
     }
 
-    /// The pages of `projects`' checkouts.
-    pub(crate) fn pages_of_projects(&self, projects: &[Key]) -> Vec<WeakEntity<BrowserView>> {
-        let at: Vec<usize> = projects.iter().filter_map(|key| self.workspace.project_index(key)).collect();
-        self.pages_of(|spot| matches!(spot, Spot::Checkout(project, ..) if at.contains(&project)))
+    /// The pages of the checkouts of the projects `of`.
+    pub(crate) fn pages_of_projects(&self, of: &[Key], cx: &App) -> Vec<WeakEntity<BrowserView>> {
+        let at: Vec<usize> = of.iter().filter_map(|key| self.workspace.project_index(key)).collect();
+        self.pages_of(|spot| matches!(spot, Spot::Checkout(project, ..) if at.contains(&project)), cx)
     }
 
     /// Takes the project with key `key` off every host that holds it, through each host's

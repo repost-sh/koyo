@@ -16,6 +16,7 @@ impl fmt::Display for Part {
             Part::Window => f.write_str("the window's keys"),
             Part::Pane(pane) => write!(f, "pane {pane}"),
             Part::Bar(pane) => write!(f, "a bar of page {pane}"),
+            Part::Watched(pane) => write!(f, "page {pane}, which an agent holds"),
             Part::Other => f.write_str("another part"),
         }
     }
@@ -59,6 +60,8 @@ impl fmt::Display for Cause {
             Cause::DialogOpened => "dialog opened",
             Cause::DialogClosed => "dialog closed",
             Cause::PageClosed => "page closed",
+            Cause::AgentHolds => "an agent holds the page",
+            Cause::AgentLetGo => "no agent holds the page",
             Cause::MenuOpened => "menu opened",
             Cause::MenuClosed => "menu closed",
             Cause::AppActive => "app active",

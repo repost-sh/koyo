@@ -3,8 +3,8 @@
 //! Updates… in the app's menu), and when a newer Koyo this Mac can run is out, the top bar
 //! offers it. One click downloads the release's disk image into a folder of
 //! the attempt's own beside the bundle, checks it's signed as this Koyo is, copies the app out,
-//! checks the copy, and restarts: unsaved edits and pages are asked about as at a quit, the
-//! staged release is handed to `koyo install-update`, and the app ends. The installer waits
+//! checks the copy, and restarts: the pages are asked whether the person may leave them, as at
+//! a quit, the staged release is handed to `koyo install-update`, and the app ends. The installer waits
 //! for it to be gone, checks for itself that the staged bundle may replace the one it runs
 //! from, exchanges the two in one step, and opens it. A staged release is put in place however
 //! Koyo quits. A bundle made here names no feed and never checks.

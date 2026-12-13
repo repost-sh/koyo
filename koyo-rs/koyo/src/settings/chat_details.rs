@@ -1,4 +1,5 @@
-//! What the details card over a chat shows, and whether it's up (`docs/chat.md` 5.3).
+//! What a chat's details card shows, in the window's right sidebar, and whether that's open
+//! (`docs/chat.md` 5.3).
 
 use gpui_kit::Action;
 use serde::{Deserialize, Serialize};
@@ -7,7 +8,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DetailsItem {
     Worktree,
-    OpenIn,
     Scripts,
     Git,
     Changes,
@@ -17,9 +17,8 @@ pub enum DetailsItem {
 }
 
 impl DetailsItem {
-    pub const ALL: [DetailsItem; 8] = [
+    pub const ALL: [DetailsItem; 7] = [
         DetailsItem::Worktree,
-        DetailsItem::OpenIn,
         DetailsItem::Scripts,
         DetailsItem::Git,
         DetailsItem::Changes,
@@ -31,7 +30,6 @@ impl DetailsItem {
     pub fn label(self) -> &'static str {
         match self {
             DetailsItem::Worktree => "Branch and worktree",
-            DetailsItem::OpenIn => "Open in editor",
             DetailsItem::Scripts => "Project scripts",
             DetailsItem::Git => "Git actions and pull request",
             DetailsItem::Changes => "Changes",
@@ -45,16 +43,12 @@ impl DetailsItem {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChatDetails {
-    /// Whether it's up where it has room beside the timeline.
+    /// Whether the sidebar is open on it.
     pub open: bool,
     /// What a person turned off of it.
     pub hidden: Vec<DetailsItem>,
-    /// The editor its checkout last opened in.
-    pub editor: Option<String>,
-    /// How wide a person dragged it, by its left edge; unset, as wide as it comes.
+    /// How wide a person dragged the sidebar, by its left edge; unset, as wide as it comes.
     pub width: Option<f32>,
-    /// How tall a person dragged it, by its bottom edge; unset, as tall as what it shows.
-    pub height: Option<f32>,
     /// Whether its progress is open to the plan's phases, or shows only how far the plan has come.
     pub progress_open: bool,
 }
@@ -64,9 +58,7 @@ impl Default for ChatDetails {
         ChatDetails {
             open: true,
             hidden: Vec::new(),
-            editor: None,
             width: None,
-            height: None,
             progress_open: false,
         }
     }

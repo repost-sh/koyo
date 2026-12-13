@@ -127,12 +127,12 @@ fn error_of_a_call() {
         &ServerFrame::answer(9, Err(ControlError::not_found("No pane 12."))),
         r#"{"type":"error","id":9,"error":{"code":"not_found","message":"No pane 12.","retryable":false}}"#,
     );
-    let unsaved = ControlError::unsaved_changes(&["/w/a.rs".into()]);
+    let working = ControlError::chat_at_work(&["Fix the build".into()]);
     let golden = format!(
-        r#"{{"type":"error","id":10,"error":{{"code":"unsaved_changes","message":{},"retryable":false,"details":{{"files":["/w/a.rs"]}}}}}}"#,
-        serde_json::to_string(&unsaved.message).unwrap()
+        r#"{{"type":"error","id":10,"error":{{"code":"chat_at_work","message":{},"retryable":false,"details":{{"chats":["Fix the build"]}}}}}}"#,
+        serde_json::to_string(&working.message).unwrap()
     );
-    server(&ServerFrame::answer(10, Err(unsaved)), &golden);
+    server(&ServerFrame::answer(10, Err(working)), &golden);
 }
 
 #[test]

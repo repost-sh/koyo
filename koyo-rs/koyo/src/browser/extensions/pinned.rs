@@ -20,7 +20,7 @@ use crate::theme;
 pub fn icons(view: &Entity<BrowserView>, cx: &App) -> Vec<AnyElement> {
     let p = theme::palette(cx);
     let page = view.read(cx);
-    let shown = if page.is_inspector() { Vec::new() } else { page.extensions(true, cx) };
+    let shown = if page.browses() { page.extensions(true, cx) } else { Vec::new() };
     let icons = shown.into_iter().enumerate().map(|(index, shown)| {
         let says = shown.title.clone();
         let (pressed, asked) = (shown.id.clone(), shown.clone());

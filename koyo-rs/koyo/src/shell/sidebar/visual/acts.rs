@@ -13,9 +13,8 @@ use koyo_agent::protocol::model::{Beside, Status, ThreadSummary};
 
 use super::{OUT, titled, web_page};
 use crate::modal;
-use crate::model::{Edge, Pane, PaneKind, Tab};
+use crate::model::{Edge, NewPane, Pane, PaneKind, Tab};
 use crate::settings;
-use crate::shell::ToggleRightPanel;
 use crate::theme::{self, UseDarkTheme, UseLightTheme};
 use crate::visual::{Drawn, Result, checkout};
 
@@ -271,14 +270,9 @@ fn bar(drawn: &Drawn) -> (String, Option<String>) {
 /// and ⌘L opens the launcher on the page, where an address typed loads in it.
 pub fn address(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let (shell, window) = (drawn.shell.clone(), drawn.window);
-    (drawn.cx)
-        .update_window(window, |_, window, cx| {
-            window.dispatch_action(Box::new(ToggleRightPanel), cx);
-        })
-        .map_err(|error| error.to_string())?;
     drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            let chat = titled(PaneKind::Chat, "Plan the release");
+            let chat = titled(NewPane::Chat, "Plan the release");
             let page = web_page("https://www.example.com/docs?page=2", "Example Domain");
             shell.workspace.push_tab(Tab::beside(chat, page));
             cx.notify();

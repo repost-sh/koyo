@@ -136,7 +136,7 @@ pub fn rows(query: &Query, cx: &mut App) -> Vec<Row> {
         (Kind::Terminal, true) => words(history::Kind::Command, "", query.here, MOST_EMPTY, cx),
         (Kind::Terminal, false) => terminal(query.here, typed, cx),
         (Kind::Device, _) => devices(query.here, typed, cx),
-        (Kind::Worktree | Kind::Desktop, _) => Vec::new(),
+        (Kind::Worktree | Kind::Editor | Kind::Desktop, _) => Vec::new(),
     };
     rows.truncate(MOST);
     rows

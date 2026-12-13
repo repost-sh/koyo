@@ -1,5 +1,6 @@
 //! Go to File: ⌘P opens a palette over the window that finds any file of the selected
-//! checkout by fuzzy path, and opens the one picked in a tab, as double-clicking it in the tree does.
+//! checkout by fuzzy path, and opens the one picked (`Shell::open_file`): in the checkout's
+//! Editor, or a picture, a drawing or a PDF in a tab of its own.
 //! The search runs off the main thread (`koyo_project::Finder`); each checkout keeps its
 //! finder and the files opened from it lately while the app runs, so the palette opens on
 //! what it found the last time, with the latest files first.
@@ -13,9 +14,13 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui_kit::{App, Context, Div, Global, InteractiveElement as _, KeyBinding, Window, actions};
+use gpui_kit::{
+    AnyWindowHandle, App, Context, Div, Global, InteractiveElement as _, KeyBinding, WeakEntity,
+    Window, actions,
+};
 use koyo_project::Finder;
 
+use crate::editor::Place;
 use crate::place::Seat;
 use crate::shell::Shell;
 
@@ -27,9 +32,10 @@ actions!(go_to_file, [GoToFile]);
 /// How many of the files opened lately each checkout remembers.
 const MOST_RECENT: usize = 50;
 
-/// ⌘P anywhere but in a page, which prints it then (`browser::init`), as ⌘P in Chrome does;
-/// and in the palette's field, the keys that move through what it found, which the field would
-/// otherwise take.
+/// ⌘P anywhere but in a page, which prints it then (`browser::init`), as ⌘P in Chrome does,
+/// the Editor's workbench, offered it first, taking it for its own Quick Open; and in the
+/// palette's field, the keys that move through what it found, which the field would otherwise
+/// take.
 pub fn init(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("cmd-p", GoToFile, Some("!BrowserPage"))]);
     crate::list::bind_keys("GoToFile > Input", cx);
@@ -75,10 +81,26 @@ impl Shell {
         root.on_action(cx.listener(Self::go_to_file))
     }
 
+    /// Opens the file `place` names from a dialog over `behind`, as [`Self::open_file`] does,
+    /// with the keyboard, in that window.
+    pub fn open_behind(
+        shell: &WeakEntity<Shell>,
+        behind: AnyWindowHandle,
+        place: Place,
+        cx: &mut App,
+    ) {
+        let shown = behind.update(cx, |_, window, cx| {
+            shell.update(cx, |shell, cx| shell.open_file(place, true, window, cx))
+        });
+        if let Err(error) = shown.and_then(|shown| shown.map(drop)) {
+            log::warn!("couldn't show the file picked: {error}");
+        }
+    }
+
     /// Opens the palette on the selected checkout, letting go of what's kept for checkouts
     /// gone from the sidebar.
     fn go_to_file(&mut self, _: &GoToFile, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(checkout) = self.right_panel.checkout().cloned() else {
+        let Some(checkout) = self.checkouts.selected().cloned() else {
             return;
         };
         let root = checkout.read(cx).root().clone();

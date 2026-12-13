@@ -177,7 +177,6 @@ registry! {
     PaneDetach => ops::pane::PaneDetach,
     PaneClose => ops::pane::PaneClose,
     FileOpen => ops::file::FileOpen,
-    FileSave => ops::file::FileSave,
     ChangesOpen => ops::file::ChangesOpen,
     BrowserList => ops::browser::BrowserList,
     BrowserNavigate => ops::browser::BrowserNavigate,

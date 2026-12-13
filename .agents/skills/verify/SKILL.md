@@ -70,7 +70,7 @@ Read these before every run. Each one protects the owner's machine.
 
    ```sh
    $B prepare                                   # Koyo's default layout, no pins
-   $B prepare --tabs Sidebar --pin "file://$PWD/.superpowers/v/fixture/focus.html"   # tabs in the sidebar, a pinned page
+   $B prepare --tabs TopRail --pin "file://$PWD/.superpowers/v/fixture/focus.html"   # tabs on the top rail, a pinned page
    $B prepare --bundle "$PWD/koyo-rs/target/bundle-dev/Koyo Dev.app" --real-agents   # real chats, Linux hosts
    ```
 
@@ -345,7 +345,7 @@ Run `$B stop` after every failed attempt too, so no process or socket outlives i
   history. Open terminals with a command, `{"command": ["/bin/zsh", "-f"]}`, and never run
   `koyo`, `claude` or `git push` in them.
 - **Pinned and loose pages aren't in `tab_list` or `browser_list`.** App control can't drive
-  them. Seed them with `$B prepare --pin <url>` (`--tabs Sidebar` shows their tiles, the default
+  them. Seed them with `$B prepare --pin <url>` (the sidebar shows their tiles, `--tabs TopRail`'s
   rail a pill of buttons), click them through the probe, and read them with
   `probe eval <hostPane>`.
 - **The probe's `type` sends key code 0 for every character.** A page sees the right
@@ -384,8 +384,8 @@ None of these is on the default path, but each is worth knowing:
   are the cheapest proof of focus and layout logic. Run them with
   `nice -n 10 script/cargo test -p koyo --bin koyo <filter>`.
 - **Visual checks.** `script/cargo run -p koyo --features visual-check -- --visual-check-<name>`
-  takes one of `finder lsp settings chat chat-theme chat-markdown native-controls accounts
-  accent sidebar terminal switcher devices`, or plain `--visual-check` for files. Each opens real
+  takes one of `finder settings chat chat-theme chat-markdown native-controls accounts
+  accent sidebar terminal switcher devices`. Each opens real
   windows off screen and saves PNGs under `.superpowers/qa/<name>/`. They need
   `KOYO_CONFIG_DIR`, `KOYO_DATA_DIR`, `TMPDIR` and `KOYO_LOG_DIR` inside the checkout, and the
   chat ones need `KOYO_AGENT_PROVIDER=fake` (`docs/tab-switcher.md` section 7 has the full

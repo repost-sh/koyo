@@ -92,7 +92,7 @@ pub(super) fn open_dev_tools(
     let begin = inspected.session.begin();
     let url = crate::devtools::frontend_url(&bridge);
     with(|host| {
-        let mut inspector = Pane::new(&url);
+        let mut inspector = Pane::new(&url, false);
         inspector.inspector = Some((page, bridge));
         host.panes.insert(devtools, inspector);
         if let Some(page) = host.panes.get_mut(&page) {
@@ -100,7 +100,7 @@ pub(super) fn open_dev_tools(
         }
     });
     host.send_dev_tools_message(Some(begin.as_bytes()));
-    crate::native::create(devtools, &url, viewport, None);
+    crate::native::create(devtools, &url, (viewport, ipc::PAGE_BASE), None);
 }
 
 /// Makes sure `page`'s protocol messages reach the host.

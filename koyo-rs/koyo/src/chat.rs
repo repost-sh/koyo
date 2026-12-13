@@ -14,6 +14,7 @@ mod connection;
 pub mod drafts;
 mod host;
 mod host_files;
+pub(crate) mod links;
 mod machine;
 mod marks;
 mod message;
@@ -74,6 +75,7 @@ pub use composer::{
     ImplementPlan, OpenModelMenu, RecallPrompt, SkipQuestion, StopTurn, TogglePlan,
 };
 pub use activity::Activity;
+pub use links::{OpenLinkedPage, open_linked_page};
 #[cfg(test)]
 pub use activity::Attention;
 pub use sign::Sign;

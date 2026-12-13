@@ -9,8 +9,6 @@ publish.workspace = true
 # Status and diffs read in-process: no git process per call, files diffed in parallel.
 # Creating and removing worktrees stays on the git CLI.
 gix = { version = "0.90", default-features = false, features = ["sha1", "status", "max-performance"] }
-# Discarding an untracked file moves it to the trash, so it can be put back.
-trash = "5.2"
 # Each git command run, at debug, through the facade the app's log reads.
 log = "0.4"
 # Where a checkout is, this machine or its container, and Koyo's one way to run git and read or

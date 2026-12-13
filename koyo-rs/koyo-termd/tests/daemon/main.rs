@@ -16,9 +16,10 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
 use koyo_term_control::{
-    AttachMode, ClientKind, Connection, DaemonCommand, Decoder, EventKind, Handle, Hello, LogFrom,
-    LogKind, LogRead, Message, Naming, OpenRequest, OwnDaemon, Place, Program, RequestBody,
-    ResponseBody, ScreenRead, Selector, Size, TermDir, TerminalRecord, TerminalSummary, Welcome,
+    AttachMode, ClientError, ClientKind, Connection, Control, DaemonCommand, Decoder, EventKind,
+    Handle, Hello, LogFrom, LogKind, LogRead, Message, Naming, OpenRequest, OwnDaemon, Place,
+    Program, ProtocolError, RequestBody, ResponseBody, ScreenRead, Selector, Size, TermDir,
+    TerminalRecord, TerminalSummary, Welcome,
 };
 use koyo_term_engine::{Engine, TextFormat};
 
@@ -102,6 +103,19 @@ fn connect_from(dir: &TermDir, kind: ClientKind, cwd: Option<PathBuf>) -> Client
 }
 
 impl Client {
+    fn claim(&self, handle: &Handle, takeover: bool) -> Result<Control, ProtocolError> {
+        let request = RequestBody::Claim {
+            handle: handle.clone(),
+            takeover,
+            reason: takeover.then(|| "rerunning tests".to_owned()),
+        };
+        match self.connection.request(request) {
+            Ok(ResponseBody::Control { control }) => Ok(control),
+            Err(ClientError::Protocol(error)) => Err(error),
+            other => panic!("{other:?}"),
+        }
+    }
+
     fn open(
         &self,
         name: &str,

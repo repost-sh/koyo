@@ -1,11 +1,10 @@
 //! Who drives a page: a lease one controller holds at a time, the person or an agent, as a
-//! terminal's is (`docs/terminals.md`, 5.6). Reads never need it; acting does. The person
-//! pre-empts any agent: implicitly, with a click or key they send the page, which holds the
-//! page only while they're at it, the page going back [`IMPLICIT_HOLD`] after their last
-//! act; or explicitly, with Take control, which holds it, agents refused, until they give
-//! it back. Unlike a terminal's, then, a page taken by using it comes back on its own: a
-//! click on a page an agent drives is a pause, not a takeover. A device and the agent desktop
-//! hold the same lease ([`Leased`]) as a page, where an agent's hold also lapses once it rests.
+//! terminal's is. Reads never need it; acting does. While an agent holds the page the person
+//! watches it, their own input kept from it, and only Take control makes it theirs, agents
+//! refused, until they give it back: a press or key by mistake never stops an agent. A page no
+//! agent holds is the person's while they use it, going back [`IMPLICIT_HOLD`] after their last
+//! act. A device and the agent desktop hold the same lease ([`Leased`]) as a page, where an
+//! agent's hold also lapses once it rests.
 
 use std::time::{Duration, Instant};
 
@@ -14,7 +13,7 @@ use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
 use super::view::BrowserView;
 use crate::theme::held::Said;
 
-/// How long a page taken by acting in it stays the person's past their last act.
+/// How long a page no agent held stays the person's past their last act in it.
 pub const IMPLICIT_HOLD: Duration = Duration::from_secs(5);
 
 /// An agent, by the id the control layer keeps its calls under and the name the person
@@ -25,7 +24,7 @@ pub struct Actor {
     pub label: String,
 }
 
-/// How the person took a page: by acting in it, or by asking for it.
+/// How the person holds a page: by using it while no agent held it, or by taking control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Implicit,
@@ -51,7 +50,7 @@ pub enum Holder {
 pub enum Refused {
     /// The person holds the page: agents stay out until they give it back, which a page
     /// they're only using is on its own once they've left it be ([`IMPLICIT_HOLD`]), and a
-    /// page they asked for is when they say so.
+    /// page they took control of is when they say so.
     PersonHasControl { since: Instant, mode: Mode },
     /// Another agent holds the page; a claim with takeover would succeed.
     ControlRequired { holder: Actor },
@@ -119,23 +118,38 @@ impl Control {
         }
     }
 
-    /// The person acts in the page or asks for it: theirs from now on. The agent that
-    /// drove it, if one did, is displaced, and named until the person gives the page back.
-    pub fn person_takes(&mut self, mode: Mode) -> Option<Actor> {
-        let displaced = match self.holder.take() {
-            Some(Holder::Human { since, mode: held }) => {
-                let mode = if mode == Mode::Explicit { mode } else { held };
-                self.holder = Some(Holder::Human { since, mode });
-                return None;
+    /// The person uses the page, as they press, type or browse in it: refused while an agent
+    /// holds it, which only [`Control::person_takes`] takes from it; theirs while they're at
+    /// it otherwise.
+    pub fn person_uses(&mut self) -> bool {
+        match &self.holder {
+            Some(Holder::Agent { .. }) => false,
+            Some(Holder::Human { .. }) => true,
+            None => {
+                self.holder = Some(Holder::Human {
+                    since: Instant::now(),
+                    mode: Mode::Implicit,
+                });
+                true
             }
-            Some(Holder::Agent { actor, .. }) => Some(actor),
-            None => None,
+        }
+    }
+
+    /// The person takes the page with Take control: theirs until they give it back. The agent
+    /// that drove it, if one did, is displaced, and named until then.
+    pub fn person_takes(&mut self) -> Option<Actor> {
+        let (since, displaced) = match self.holder.take() {
+            Some(Holder::Human { since, .. }) => (since, None),
+            Some(Holder::Agent { actor, .. }) => (Instant::now(), Some(actor)),
+            None => (Instant::now(), None),
         };
         self.holder = Some(Holder::Human {
-            since: Instant::now(),
-            mode,
+            since,
+            mode: Mode::Explicit,
         });
-        self.displaced.clone_from(&displaced);
+        if displaced.is_some() {
+            self.displaced.clone_from(&displaced);
+        }
         displaced
     }
 
@@ -195,7 +209,7 @@ impl Control {
 /// How long after its last act an agent still has a device or the agent desktop.
 pub const RESTS_AFTER: Duration = Duration::from_secs(10);
 
-/// What comes to its end by itself: the person's hold by acting, an agent's by resting.
+/// What comes to its end by itself: the person's hold by using, an agent's by resting.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Ends {
     Hold,
@@ -242,9 +256,9 @@ impl Lease {
     }
 }
 
-/// A page, a device or the agent desktop, which agents share and the person pre-empts, by its
-/// [`Lease`]: the person by acting in its tab, which holds it while they're at it and
-/// [`IMPLICIT_HOLD`] after, or with Take control, which holds it until they give it back. On a
+/// A page, a device or the agent desktop, which agents share, by its [`Lease`]. The person
+/// uses it while no agent holds it, theirs while they're at it and [`IMPLICIT_HOLD`] after, and
+/// takes it from an agent only with Take control, which holds it until they give it back. On a
 /// device or the agent desktop, an agent's act takes it for that agent, from another agent too,
 /// and an agent that rests [`RESTS_AFTER`] has let it go.
 pub trait Leased: Sized + 'static {
@@ -256,22 +270,30 @@ pub trait Leased: Sized + 'static {
     /// ends.
     fn agent_displaced(&mut self, _cx: &mut Context<Self>) {}
 
-    /// The person acts in the tab, or asks for it: theirs from now on, whoever drove it, and
-    /// for [`IMPLICIT_HOLD`] past this act unless they asked for it.
-    fn person_acts(&mut self, mode: Mode, cx: &mut Context<Self>) {
-        let held = self.lease().control.holder.clone();
-        if let Some(displaced) = self.lease_mut().control.person_takes(mode) {
-            log::info!("the person took {} from {}", self.named(), displaced.label);
-            self.agent_displaced(cx);
+    /// The person uses it: whether they may, which they may not while an agent holds it. Theirs
+    /// for [`IMPLICIT_HOLD`] past this act unless they took it with Take control.
+    fn person_uses(&mut self, cx: &mut Context<Self>) -> bool {
+        let free = self.lease().control.holder.is_none();
+        if !self.lease_mut().control.person_uses() {
+            return false;
         }
         if self.lease().control.person_using() {
             ends(self, Ends::Hold, IMPLICIT_HOLD, cx);
-        } else {
-            self.lease_mut().lapse = None;
         }
-        if self.lease().control.holder != held {
+        if free {
             cx.notify();
         }
+        true
+    }
+
+    /// The person pressed Take control: theirs until they give it back, whoever drove it.
+    fn take_control(&mut self, cx: &mut Context<Self>) {
+        if let Some(displaced) = self.lease_mut().control.person_takes() {
+            log::info!("the person took {} from {}", self.named(), displaced.label);
+            self.agent_displaced(cx);
+        }
+        self.lease_mut().lapse = None;
+        cx.notify();
     }
 
     /// The person gives it back: nobody holds it, and an agent may act again.

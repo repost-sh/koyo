@@ -203,7 +203,9 @@ wrap_display_handler! {
             if frame.is_some_and(|f| f.is_main() == 1) {
                 let url = text(url);
                 host::page_changed(self.pane, |page| page.url.clone_from(&url));
-                if let Some(browser) = browser.as_deref() {
+                if !host::is_own(self.pane)
+                    && let Some(browser) = browser.as_deref()
+                {
                     crate::session::history_changed(self.pane, browser);
                 }
                 crate::location::opened(browser, &url);
@@ -211,6 +213,9 @@ wrap_display_handler! {
         }
 
         fn on_loading_progress_change(&self, _browser: Option<&mut Browser>, progress: f64) {
+            if host::is_own(self.pane) {
+                return;
+            }
             #[expect(
                 clippy::cast_possible_truncation,
                 clippy::cast_sign_loss,
@@ -221,6 +226,9 @@ wrap_display_handler! {
         }
 
         fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
+            if host::is_own(self.pane) {
+                return;
+            }
             host::page_changed(self.pane, |page| {
                 page.title = title.map(ToString::to_string).unwrap_or_default();
             });
@@ -234,6 +242,9 @@ wrap_display_handler! {
             browser: Option<&mut Browser>,
             icon_urls: Option<&mut CefStringList>,
         ) {
+            if host::is_own(self.pane) {
+                return;
+            }
             let urls = crate::dialogs::strings(icon_urls);
             let first = urls.first().cloned().unwrap_or_default();
             let named = host::page_changed(self.pane, |page| page.favicon = first);
@@ -286,7 +297,9 @@ wrap_load_handler! {
                 page.can_go_forward = can_go_forward != 0;
             });
             host::loading_changed(self.pane, is_loading != 0);
-            if let Some(browser) = browser {
+            if !host::is_own(self.pane)
+                && let Some(browser) = browser
+            {
                 crate::session::history_changed(self.pane, browser);
             }
         }
@@ -361,7 +374,7 @@ wrap_life_span_handler! {
             _use_default_window: Option<&mut c_int>,
         ) {
             if let Some(extra_info) = extra_info {
-                *extra_info = crate::native::extra_info(true);
+                *extra_info = crate::native::extra_info(true, false);
             }
         }
 

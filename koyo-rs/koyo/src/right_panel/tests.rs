@@ -1,95 +1,122 @@
-use std::path::PathBuf;
+use std::path::Path;
 
 use gpui_kit::{
-    Action, AnyWindowHandle, CursorStyle, Entity, Modifiers, MouseButton, Pixels, Point,
-    TestAppContext, VisualTestContext, point,
+    AnyWindowHandle, CursorStyle, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext,
+    VisualTestContext, point, px,
 };
+use koyo_gateway_control::DeviceId;
+use koyo_workspace_control::{ContainerState, Head, Listing, Worktree};
 
-use super::*;
-use crate::files::tests::shell_showing;
-use crate::place::Seat;
-use crate::shell::ToggleRightPanel;
+use super::ToggleEnvironment;
+use crate::model::{NewPane, Pane, Tab};
+use crate::place::{HostId, Seat};
+use crate::projects::WorktreeRead;
+use crate::settings;
+use crate::shell::Shell;
 use crate::test_support::{
-    GRAB, act, center_of, click, cursor_at, drag, draw, drawn, open_page, pin, repo, select,
-    shell_on_chat, shell_with,
+    GRAB, act, center_of, cursor_at, drag, draw, drawn, open_page, pin, repo, select,
+    shell_with,
 };
+use crate::theme;
+use crate::workspace_service::stand_in::{checkout, main_checkout};
 
-/// The width the Files panel is set to.
-fn files_width(cx: &TestAppContext) -> f32 {
-    cx.read(|cx| settings::get(cx).files_tree_width)
+/// The width the Environment panel is set to.
+fn environment_width(cx: &TestAppContext) -> f32 {
+    cx.read(|cx| settings::get(cx).environment_width)
 }
 
-/// The selected checkout and its file tree, as the right panel holds them.
-fn shown(shell: &Entity<Shell>, cx: &TestAppContext) -> (Entity<Checkout>, Entity<FilesPanel>) {
-    cx.read(|cx| {
-        let panels = shell.read(cx).right_panel.shown().unwrap();
-        (panels.checkout.clone(), panels.files.clone().unwrap())
-    })
+/// A window over a checkout here and a project on a server whose worktrees `made` are in Cloud,
+/// each setting the project's environment up, the first selected with a tab of its own: the
+/// window, the shell, and where each worktree is.
+fn cloud(
+    name: &str,
+    made: &[&str],
+    cx: &mut TestAppContext,
+) -> (AnyWindowHandle, Entity<Shell>, Vec<Seat>) {
+    let root = repo(name, &[("README.md", "hi\n")]);
+    let (window, shell) = shell_with(&[&root], cx);
+    cx.update(|cx| settings::update(cx, |settings| settings.tabs = settings::Tabs::TopRail));
+    select(&shell, &root, cx);
+    let project = Seat {
+        host: HostId::Member(DeviceId::from_bytes([2; 32])),
+        path: format!("/var/lib/koyo/projects/{name}").into(),
+    };
+    let made: Vec<Worktree> = (made.iter())
+        .map(|folder| Worktree {
+            container: Some(ContainerState::Running),
+            ..checkout(
+                Path::new(&format!("/var/lib/koyo/work/{folder}")),
+                Head::Branch("koyo/environment".into()),
+                false,
+            )
+        })
+        .collect();
+    let seats = shell.update(cx, |shell, cx| {
+        let key = project.stand_in_key();
+        shell.workspace.hold_project(&key, name.into(), project.clone());
+        let mut worktrees = vec![main_checkout(&project.path)];
+        worktrees.extend(made.iter().cloned());
+        let listing = Listing {
+            worktrees,
+            user: None,
+        };
+        let read = WorktreeRead::of(WorktreeRead::number(), Ok(listing));
+        shell.show_worktrees_on(&project, read, cx);
+        assert!(shell.workspace.select_worktree(&made[0].id));
+        shell.workspace.push_tab(Tab::Single(Pane::new(NewPane::Launcher)));
+        cx.notify();
+        let seat = |worktree: &Worktree| {
+            let (project, branch) = shell.workspace.unit_of(&worktree.id).expect("listed");
+            shell.workspace.projects[project].branches[branch].seat()
+        };
+        made.iter().map(seat).collect()
+    });
+    draw(window, cx);
+    (window, shell, seats)
 }
 
-#[gpui_kit::test]
-fn each_checkout_keeps_its_panels_until_it_leaves_the_sidebar(cx: &mut TestAppContext) {
-    let (one, two) = (repo("right-panel-one", &[]), repo("right-panel-two", &[]));
-    let (window, shell) = shell_with(&[&one, &two], cx);
-    select(&shell, &one, cx);
-    cx.dispatch_action(window, ShowFiles);
-    cx.run_until_parked();
-    let first = shown(&shell, cx);
-    select(&shell, &two, cx);
-    cx.dispatch_action(window, ShowFiles);
-    cx.run_until_parked();
-    let second = shown(&shell, cx);
-    assert_ne!(first.1, second.1, "each checkout has a tree of its own");
-    select(&shell, &one, cx);
-    assert_eq!(shown(&shell, cx), first);
+/// Selects the worktree at `seat`.
+fn select_seat(shell: &Entity<Shell>, seat: &Seat, cx: &mut TestAppContext) {
     shell.update(cx, |shell, cx| {
-        let project = shell.workspace.project_at(&Seat::here(&two)).unwrap();
-        shell.workspace.remove_project(project);
+        let (project, branch) = shell.workspace.unit_at(seat).expect("listed");
+        shell.workspace.select_branch(project, branch);
         cx.notify();
     });
     cx.run_until_parked();
-    let kept: Vec<PathBuf> = cx.read(|cx| {
-        shell
-            .read(cx)
-            .right_panel
-            .checkouts
-            .keys()
-            .cloned()
-            .collect()
-    });
-    assert_eq!(kept, std::slice::from_ref(&one));
-    for root in [one, two] {
-        let _ = std::fs::remove_dir_all(root);
-    }
 }
 
-/// Each checkout keeps whether its panel's open and on which: going to another finds that one's
-/// as it was left, closed until it's opened there, and coming back finds the first's.
+/// Whether the selected worktree's panel is open.
+fn shows(shell: &Entity<Shell>, cx: &TestAppContext) -> bool {
+    cx.read(|cx| shell.read(cx).environment_panel_open())
+}
+
+/// Each worktree keeps whether its panel's open: going to another finds that one's as it was
+/// left, closed until it's opened there; a checkout here has none; and coming back finds the
+/// first's.
 #[gpui_kit::test]
-fn each_checkout_keeps_whether_its_panel_is_open_and_on_which(cx: &mut TestAppContext) {
-    let (one, two) = (repo("right-panel-side-one", &[]), repo("right-panel-side-two", &[]));
-    let (window, shell) = shell_with(&[&one, &two], cx);
-    let shown = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).right_panel.shown_view());
-    select(&shell, &one, cx);
-    cx.dispatch_action(window, ShowFiles);
-    cx.run_until_parked();
-    assert_eq!(shown(cx), Some(View::Files));
+fn each_worktree_keeps_whether_its_panel_is_open(cx: &mut TestAppContext) {
+    let (window, shell, seats) = cloud("right-panel-side", &["side-one", "side-two"], cx);
+    act(window, ToggleEnvironment, cx);
+    assert!(shows(&shell, cx));
 
-    select(&shell, &two, cx);
-    assert_eq!(shown(cx), None, "the other checkout's panel is closed");
-    cx.dispatch_action(window, ToggleChanges);
-    cx.run_until_parked();
-    assert_eq!(shown(cx), Some(View::Changes));
+    select_seat(&shell, &seats[1], cx);
+    assert!(!shows(&shell, cx), "the other worktree's panel is closed");
+    act(window, ToggleEnvironment, cx);
+    assert!(shows(&shell, cx));
 
-    select(&shell, &one, cx);
-    assert_eq!(shown(cx), Some(View::Files), "the first's as it was left");
-    cx.dispatch_action(window, ToggleFiles);
-    cx.run_until_parked();
-    select(&shell, &two, cx);
-    assert_eq!(shown(cx), Some(View::Changes), "closing one leaves the other's");
-    for root in [one, two] {
-        let _ = std::fs::remove_dir_all(root);
-    }
+    select_seat(&shell, &seats[0], cx);
+    assert!(shows(&shell, cx), "the first's as it was left");
+    act(window, ToggleEnvironment, cx);
+    select_seat(&shell, &seats[1], cx);
+    assert!(shows(&shell, cx), "closing one leaves the other's");
+
+    let here = cx.read(|cx| {
+        let workspace = &shell.read(cx).workspace;
+        workspace.projects.iter().find_map(|project| project.here().cloned())
+    });
+    select_seat(&shell, &here.expect("the checkout here"), cx);
+    act(window, ToggleEnvironment, cx);
+    assert!(!shows(&shell, cx), "a checkout here has no Environment panel");
 }
 
 /// Drags what's at `from` `by` across, in steps, and lets go only once `between` has looked at
@@ -116,95 +143,72 @@ fn drag_and_look(
     reason = "a width not saved is the one read before, not near it"
 )]
 fn a_dragged_edge_moves_as_it_goes_and_is_saved_once_let_go(cx: &mut TestAppContext) {
-    let root = repo("right-panel-drag", &[("a.txt", "a\n")]);
-    let (window, shell) = shell_with(&[&root], cx);
-    select(&shell, &root, cx);
-    cx.dispatch_action(window, ShowFiles);
-    cx.run_until_parked();
+    let (window, _, _) = cloud("right-panel-drag", &["drag"], cx);
+    act(window, ToggleEnvironment, cx);
     let cx = &mut VisualTestContext::from_window(window, cx);
-    let set = files_width(cx);
+    let set = environment_width(cx);
     let edge = |selector, cx: &mut VisualTestContext| {
         cx.debug_bounds(selector).unwrap().center().x.as_f32()
     };
-    let before = edge("right-panel-resize", cx);
-    let from = cx.debug_bounds("right-panel-resize").unwrap().center();
+    let before = edge("environment-resize", cx);
+    let from = cx.debug_bounds("environment-resize").unwrap().center();
     drag_and_look(from, -60., cx, |cx| {
-        let after = edge("right-panel-resize", cx);
+        let after = edge("environment-resize", cx);
         assert!((before - after - 60.).abs() < GRAB, "{before} to {after}");
-        assert_eq!(files_width(cx), set, "nothing's saved mid-drag");
+        assert_eq!(environment_width(cx), set, "nothing's saved mid-drag");
     });
-    let saved = files_width(cx);
+    let saved = environment_width(cx);
     assert!((saved - set - 60.).abs() < GRAB, "{set} to {saved}");
-    let _ = std::fs::remove_dir_all(root);
 }
 
-/// The edge, the glass between the file shown's island and the panel's, is picked up across all
-/// of it, the resize cursor over all of it.
+/// The edge, the glass between the tab's island and the panel's, is picked up across all of it,
+/// the resize cursor over all of it.
 #[gpui_kit::test]
 fn the_edge_is_picked_up_across_the_glass_between_the_islands(cx: &mut TestAppContext) {
-    let root = repo("right-panel-reach", &[("README.md", "hi\n")]);
-    let (window, _, _) = shell_showing(&root, cx);
+    let (window, _, _) = cloud("right-panel-reach", &["reach"], cx);
+    act(window, ToggleEnvironment, cx);
     let near = theme::GUTTER / 2. - 1.;
     draw(window, cx);
     for reach in [-near, near] {
         picked_up(window, reach, &format!("{reach} from the edge"), cx);
     }
-    let _ = std::fs::remove_dir_all(root);
 }
 
 /// Picks the edge up `reach` across from its middle and drags it 30 points left: the resize
 /// cursor shows there, and the panel widens by about as far.
 fn picked_up(window: AnyWindowHandle, reach: f32, what: &str, cx: &mut TestAppContext) {
-    let middle = center_of(window, "right-panel-resize", cx);
+    let middle = center_of(window, "environment-resize", cx);
     let at = point(middle.x + px(reach), middle.y);
     assert_eq!(
         cursor_at(window, at, cx),
         CursorStyle::ResizeColumn,
         "{what}"
     );
-    let set = files_width(cx);
+    let set = environment_width(cx);
     drag(window, at, at - point(px(30.), px(0.)), cx);
-    let grown = files_width(cx) - set;
+    let grown = environment_width(cx) - set;
     assert!((grown - 30.).abs() < 10., "{what}: it widened {grown}");
 }
 
-/// What the Toggle Changes and Toggle Files actions do: each opens the panel on its view and
-/// closes it, and the panel opens again after it's closed, though what had the keyboard went
-/// with it.
+/// What Toggle Environment does, as the panel's button does: it opens the panel and closes it,
+/// and the panel opens again after it's closed.
 #[gpui_kit::test]
 fn a_panel_closed_by_its_action_opens_again(cx: &mut TestAppContext) {
-    let root = repo("right-panel-reopen", &[("a.txt", "a\n")]);
-    let (window, shell) = shell_with(&[&root], cx);
-    select(&shell, &root, cx);
-    toggles(&shell, window, View::Changes, &ToggleChanges, cx);
-    toggles(&shell, window, View::Files, &ToggleFiles, cx);
-    let _ = std::fs::remove_dir_all(root);
-}
-
-/// Toggles `view` open and closed twice with `toggle`, as its button does.
-fn toggles(
-    shell: &Entity<Shell>,
-    window: AnyWindowHandle,
-    view: View,
-    toggle: &(impl Action + Clone),
-    cx: &mut TestAppContext,
-) {
+    let (window, shell, _) = cloud("right-panel-reopen", &["reopen"], cx);
     for open in [true, false, true, false] {
-        cx.dispatch_action(window, toggle.clone());
-        cx.run_until_parked();
-        let shows = cx.read(|cx| shell.read(cx).right_panel.shows(view));
-        assert_eq!(shows, open, "{view:?} after toggling it to {open}");
+        act(window, ToggleEnvironment, cx);
+        assert_eq!(shows(&shell, cx), open, "after toggling it to {open}");
     }
 }
 
-/// A branch's panel is beside its own tabs alone: a pinned or an unpinned page shown, no branch's,
-/// hides it, with its button's light, and the branch's tab shown again finds it as it was. Asked
-/// for over such a page, it shows beside its branch's tab.
+/// A worktree's panel is beside its own tabs alone: a pinned or an unpinned page shown, no
+/// worktree's, hides it, and the worktree's tab shown again finds it as it was. Asked for over
+/// such a page, it shows beside its worktree's tab.
 #[gpui_kit::test]
-fn a_branchs_panel_hides_while_a_page_of_no_branch_shows(cx: &mut TestAppContext) {
-    let (window, shell) = shell_on_chat("right-panel-apart", cx);
+fn a_worktrees_panel_hides_while_a_page_of_no_worktree_shows(cx: &mut TestAppContext) {
+    let (window, shell, _) = cloud("right-panel-apart", &["apart"], cx);
     let key = pin(window, &shell, &["https://a.example/"], cx)[0];
-    let panel = |cx: &mut TestAppContext| drawn(window, "right-panel-resize", cx).is_some();
+    let panel = |cx: &mut TestAppContext| drawn(window, "environment-resize", cx).is_some();
     let on_page = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).workspace.apart_shown());
     let show_page = |cx: &mut TestAppContext| {
         shell.update(cx, |shell, cx| {
@@ -214,27 +218,30 @@ fn a_branchs_panel_hides_while_a_page_of_no_branch_shows(cx: &mut TestAppContext
         });
         draw(window, cx);
     };
-    click(window, "tab-0-0-0", cx);
-    act(window, ToggleChanges, cx);
-    assert!(panel(cx), "beside the branch's tab");
+    let (project, branch) = cx.read(|cx| shell.read(cx).workspace.selected_checkout().unwrap());
+    let show_tab = |cx: &mut TestAppContext| {
+        shell.update(cx, |shell, cx| {
+            shell.workspace.select_tab(project, branch, 0);
+            cx.notify();
+        });
+        draw(window, cx);
+    };
+    show_tab(cx);
+    act(window, ToggleEnvironment, cx);
+    assert!(panel(cx), "beside the worktree's tab");
     show_page(cx);
     assert!(!panel(cx), "a pinned page shows");
-    click(window, "tab-0-0-0", cx);
-    assert!(panel(cx), "back with the branch's tab");
+    show_tab(cx);
+    assert!(panel(cx), "back with the worktree's tab");
 
-    let toggles: [&dyn Action; 2] = [&ToggleChanges, &ToggleRightPanel];
-    for toggle in toggles {
-        show_page(cx);
-        cx.update_window(window, |_, window, cx| window.dispatch_action(toggle.boxed_clone(), cx))
-            .unwrap();
-        cx.run_until_parked();
-        draw(window, cx);
-        assert!(panel(cx) && !on_page(cx), "{}: asked for, beside its branch's tab", toggle.name());
-    }
-    act(window, ToggleRightPanel, cx);
+    show_page(cx);
+    shell.update(cx, |shell, cx| shell.set_environment_panel_open(true, cx));
+    draw(window, cx);
+    assert!(panel(cx) && !on_page(cx), "asked for, beside its worktree's tab");
+    act(window, ToggleEnvironment, cx);
     assert!(!panel(cx), "closed while it's there");
 
-    act(window, ToggleChanges, cx);
+    act(window, ToggleEnvironment, cx);
     open_page(window, &shell, Some("https://b.example/"), cx);
     shell.update(cx, |shell, cx| {
         let at = shell.workspace.shown_tab().expect("the page's tab");

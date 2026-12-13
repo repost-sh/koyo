@@ -92,6 +92,16 @@ pub fn new_overlay_renderer(
     crate::fast::composition::new_overlay_renderer(context, base)
 }
 
+/// Koyo: the size of `drawable`, which a frame drawn into it is drawn at: its layer's drawable
+/// size when it was fetched, which a resize since may have changed.
+pub fn drawable_size(drawable: &ProtocolObject<dyn CAMetalDrawable>) -> Size<DevicePixels> {
+    let texture = drawable.texture();
+    size(
+        (texture.width() as i32).into(),
+        (texture.height() as i32).into(),
+    )
+}
+
 pub struct InstanceBufferPool {
     buffer_size: usize,
     buffers: Vec<InstanceBuffer>,
@@ -152,11 +162,13 @@ impl InstanceBufferPool {
     }
 }
 
-enum DisplayLinkMode {
-    Detached,
-    Attached {
-        drawable: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
-    },
+/// Koyo: where a renderer's drawables come from.
+enum DrawableSource {
+    /// The layer, asked for each frame's as it's drawn (`nextDrawable`).
+    Layer,
+    /// Lent to the renderer for each frame (`set_frame_drawable`): the one lent for the frame
+    /// being drawn, while the renderer holds it.
+    Lent(Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>),
 }
 
 /// Koyo: what became of a scene given to [`MetalRenderer::draw`].
@@ -165,19 +177,20 @@ enum DisplayLinkMode {
 pub enum Presented {
     /// Drawn into a drawable this size, which is on its way to the layer.
     Drawn(Size<DevicePixels>),
-    /// A display link hands the layer its drawables, and the renderer holds none: nothing is
-    /// drawn, and the layer is asked for no drawable, which `nextDrawable` waits for on the
-    /// calling thread for as long as Core Animation keeps the layer's. The scene is the
-    /// caller's to draw once the link has handed one over (`set_frame_drawable`).
+    /// The layer's drawables are lent to the renderer (`set_drawables_lent`), fetched off the
+    /// calling thread, and the renderer holds none: nothing is drawn, and the layer is asked
+    /// for no drawable, which `nextDrawable` waits for on the calling thread for as long as
+    /// Core Animation keeps the layer's. The scene is the caller's to draw once one has been
+    /// lent (`set_frame_drawable`).
     AwaitingDrawable,
     /// Not drawn, for a reason that's logged.
     Failed,
 }
 
-/// Koyo: what a renderer tells once a frame it presented is on screen, with which frame it was,
-/// counted from the renderer's first ([`MetalRenderer::tell_shown`]). Metal calls it on a thread
-/// of its own.
-pub type TellShown = Arc<dyn Fn(u64) + Send + Sync>;
+/// Koyo: what a renderer tells as Metal hands back a frame it presented, with which frame it
+/// was, counted from the renderer's first, and the time Metal says it was shown at, none where
+/// Metal gives none ([`MetalRenderer::tell_shown`]). Metal calls it on a thread of its own.
+pub type TellShown = Arc<dyn Fn(u64, Option<f64>) + Send + Sync>;
 
 pub struct MetalRenderer {
     pub(crate) device: Retained<ProtocolObject<dyn MTLDevice>>,
@@ -185,7 +198,9 @@ pub struct MetalRenderer {
     is_apple_gpu: bool,
     pub(crate) is_unified_memory: bool,
     presents_with_transaction: bool,
-    display_link_mode: DisplayLinkMode,
+    drawable_source: DrawableSource,
+    /// Koyo: the size of the layer's drawables, as last set (`update_drawable_size`).
+    drawable_size: Size<DevicePixels>,
     /// Koyo: how many frames the renderer has presented to its layer.
     presented: u64,
     /// Koyo: what's told as each of them reaches the screen (`tell_shown`).
@@ -520,7 +535,8 @@ impl MetalRenderer {
             device,
             layer,
             presents_with_transaction: false,
-            display_link_mode: DisplayLinkMode::Detached,
+            drawable_source: DrawableSource::Layer,
+            drawable_size: Size::default(),
             presented: 0,
             tell_shown: None,
             is_apple_gpu,
@@ -571,10 +587,10 @@ impl MetalRenderer {
 
     /// Draw the next frame into `drawable` instead of asking the layer for one.
     ///
-    /// A `CAMetalDisplayLink` hands out each frame's drawable early enough for
-    /// the frame to reach the display on time; `nextDrawable` would instead
-    /// wait for the compositor to release one. Pass `None` once the frame is
-    /// done, so a drawable the frame did not use goes back to the layer.
+    /// Koyo: the drawable was fetched off the main thread, ahead of the frame;
+    /// `nextDrawable` here would instead wait for the compositor to release
+    /// one. Pass `None` once the frame is done, so a drawable the frame did not
+    /// use goes back to whoever lent it.
     ///
     /// Returns the drawable this replaces: after a frame, `Some` means the
     /// frame neither drew nor presented.
@@ -585,32 +601,39 @@ impl MetalRenderer {
         &mut self,
         drawable: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
     ) -> Option<Retained<ProtocolObject<dyn CAMetalDrawable>>> {
-        match &mut self.display_link_mode {
-            DisplayLinkMode::Attached { drawable: current } => mem::replace(current, drawable),
-            DisplayLinkMode::Detached => {
-                // Only a live link hands out drawables, and a link is detached
-                // only after it has been invalidated.
+        match &mut self.drawable_source {
+            DrawableSource::Lent(current) => mem::replace(current, drawable),
+            DrawableSource::Layer => {
+                // Koyo: drawables are lent only while the renderer takes them,
+                // and it asks its layer again only once nothing lends them.
                 debug_assert!(
                     drawable.is_none(),
-                    "received a display link drawable while detached"
+                    "lent a drawable while asking the layer for them"
                 );
                 None
             }
         }
     }
 
-    /// Record whether a `CAMetalDisplayLink` drives the layer. While one
-    /// does, frames are drawn only into the drawables it hands out.
-    pub fn set_display_link_attached(&mut self, attached: bool) {
-        self.display_link_mode = if attached {
-            DisplayLinkMode::Attached { drawable: None }
+    /// Koyo: record whether the layer's drawables are lent to the renderer
+    /// (`set_frame_drawable`). While they are, frames are drawn only into
+    /// those.
+    pub fn set_drawables_lent(&mut self, lent: bool) {
+        self.drawable_source = if lent {
+            DrawableSource::Lent(None)
         } else {
-            DisplayLinkMode::Detached
+            DrawableSource::Layer
         };
     }
 
-    pub fn is_display_link_attached(&self) -> bool {
-        matches!(self.display_link_mode, DisplayLinkMode::Attached { .. })
+    /// Koyo: whether the layer's drawables are lent to the renderer.
+    pub fn drawables_lent(&self) -> bool {
+        matches!(self.drawable_source, DrawableSource::Lent(_))
+    }
+
+    /// Koyo: the size of the layer's drawables, as last set (`update_drawable_size`).
+    pub fn drawable_size(&self) -> Size<DevicePixels> {
+        self.drawable_size
     }
 
     pub fn presents_with_transaction(&self) -> bool {
@@ -622,15 +645,18 @@ impl MetalRenderer {
         self.presented
     }
 
-    /// Koyo: has `tell` told of each frame the renderer presents from now on, once it's on
-    /// screen. A frame presented is on its way to the screen and not on it: Core Animation shows
-    /// it two or three refreshes later, and what an app changes in its window's views meanwhile
-    /// lands ahead of it. Only a frame Metal gives the time it was shown at is told
-    /// (`presentedTime`), within a millisecond of that time as measured. Metal gives none for a
-    /// frame it dropped for a later one, and none for the first frames a layer presents after
-    /// its display link has rested, which do reach the screen: it calls back for those anywhere
-    /// from 30 ms before they're there, so they tell nothing (recorded on the owner's screen,
-    /// 2026-12-05: of 45 first frames 26 had no time, of 979 frames in a run of them 5).
+    /// Koyo: has `tell` told of each frame the renderer presents from now on as Metal hands it
+    /// back (`addPresentedHandler`), with the time Metal says it was shown at (`presentedTime`),
+    /// which the handler runs within a millisecond of, as measured. A frame presented is on its
+    /// way to the screen and not on it: Core Animation shows it two or three refreshes later,
+    /// and what an app changes in its window's views meanwhile lands ahead of it. Metal gives
+    /// no time for a frame it dropped for a later one, nor, on a display that times what it
+    /// shows, for the first frames a layer presents after its display link has rested, which
+    /// do reach the screen: it hands those back anywhere from 30 ms before they're there
+    /// (recorded on the owner's screen, 2026-12-05: of 45 first frames 26 had no time, of 979
+    /// frames in a run of them 5). On a display that times nothing, as a virtual one, no frame
+    /// has a time. Which frames are on screen by then is the caller's to work out
+    /// (`gpui-fast-macos`'s `fast/shown.rs`).
     pub fn tell_shown(&mut self, tell: TellShown) {
         self.tell_shown = Some(tell);
     }
@@ -643,6 +669,7 @@ impl MetalRenderer {
     }
 
     pub fn update_drawable_size(&mut self, size: Size<DevicePixels>) {
+        self.drawable_size = size;
         if let Some(layer) = &self.layer {
             layer.setDrawableSize(CGSize::new(size.width.0 as f64, size.height.0 as f64));
         }
@@ -741,14 +768,14 @@ impl MetalRenderer {
                 return Presented::Failed;
             }
         };
-        let drawable = match &mut self.display_link_mode {
-            DisplayLinkMode::Attached { drawable } => {
+        let drawable = match &mut self.drawable_source {
+            DrawableSource::Lent(drawable) => {
                 let Some(drawable) = drawable.take() else {
                     return Presented::AwaitingDrawable;
                 };
                 drawable
             }
-            DisplayLinkMode::Detached => {
+            DrawableSource::Layer => {
                 let Some(drawable) = layer.nextDrawable() else {
                     log::error!(
                         "failed to retrieve next drawable, drawable size: {:?}",
@@ -759,13 +786,9 @@ impl MetalRenderer {
                 drawable
             }
         };
-        // A display link's drawable was sized when the link handed it out,
-        // which can be before a resize the layer has since taken.
-        let texture = drawable.texture();
-        let viewport_size: Size<DevicePixels> = size(
-            (texture.width() as i32).into(),
-            (texture.height() as i32).into(),
-        );
+        // A lent drawable was sized when it was fetched, which can be
+        // before a resize the layer has since taken.
+        let viewport_size = drawable_size(&drawable);
 
         let command_buffer = match self.render_frame(scene, &drawable.texture(), viewport_size) {
             Ok(command_buffer) => command_buffer,
@@ -780,9 +803,8 @@ impl MetalRenderer {
             let frame = self.presented;
             let block = RcBlock::new(move |shown: ptr::NonNull<ProtocolObject<dyn MTLDrawable>>| {
                 // SAFETY: Metal hands the handler the drawable it was added to, live for the call.
-                if unsafe { shown.as_ref() }.presentedTime() > 0. {
-                    tell(frame);
-                }
+                let shown_at = unsafe { shown.as_ref() }.presentedTime();
+                tell(frame, (shown_at > 0.).then_some(shown_at));
             });
             // SAFETY: Metal copies the live block and calls it once the drawable is on screen
             // or dropped; what it captures is `Send` and `Sync`.
@@ -883,7 +905,7 @@ impl MetalRenderer {
             (viewport_size.width.ceil() as i32).into(),
             (viewport_size.height.ceil() as i32).into(),
         );
-        // CAMetalDisplayLink owns the drawable, so render into a texture we own.
+        // The layer's drawables are presented, never read back, so render into a texture we own.
         self.render_offscreen(scene, viewport_size)
     }
 
@@ -2931,7 +2953,7 @@ mod tests {
     }
 
     #[test]
-    fn display_link_mode_consumes_and_clears_drawables() -> Result<()> {
+    fn lent_drawables_are_consumed_and_cleared() -> Result<()> {
         let mut renderer = MetalRenderer::new(Default::default(), false, false)?;
         renderer.update_drawable_size(size(DevicePixels(64), DevicePixels(64)));
         let drawable = renderer
@@ -2939,28 +2961,19 @@ mod tests {
             .and_then(|layer| layer.nextDrawable())
             .context("window renderer must supply a drawable")?;
 
-        renderer.set_display_link_attached(true);
-        assert!(matches!(
-            renderer.display_link_mode,
-            DisplayLinkMode::Attached { drawable: None }
-        ));
+        renderer.set_drawables_lent(true);
+        assert!(matches!(renderer.drawable_source, DrawableSource::Lent(None)));
         assert!(
             renderer
                 .set_frame_drawable(Some(drawable.clone()))
                 .is_none()
         );
-        assert!(matches!(
-            renderer.display_link_mode,
-            DisplayLinkMode::Attached { drawable: Some(_) }
-        ));
+        assert!(matches!(renderer.drawable_source, DrawableSource::Lent(Some(_))));
         assert_eq!(
             renderer.draw(&Scene::default()),
             Presented::Drawn(size(DevicePixels(64), DevicePixels(64)))
         );
-        assert!(matches!(
-            renderer.display_link_mode,
-            DisplayLinkMode::Attached { drawable: None }
-        ));
+        assert!(matches!(renderer.drawable_source, DrawableSource::Lent(None)));
         // A frame that drew consumed its drawable; one that didn't hands it back.
         assert!(
             renderer
@@ -2970,26 +2983,20 @@ mod tests {
         assert!(renderer.set_frame_drawable(None).is_some());
 
         renderer.set_frame_drawable(Some(drawable));
-        renderer.set_display_link_attached(false);
-        assert!(matches!(
-            renderer.display_link_mode,
-            DisplayLinkMode::Detached
-        ));
+        renderer.set_drawables_lent(false);
+        assert!(matches!(renderer.drawable_source, DrawableSource::Layer));
         Ok(())
     }
 
-    // Koyo: a renderer a display link drives never asks its layer for a drawable, which
-    // `nextDrawable` waits for on the calling thread while Core Animation keeps the layer's.
+    // Koyo: a renderer lent its drawables never asks its layer for one, which `nextDrawable`
+    // waits for on the calling thread while Core Animation keeps the layer's.
     #[test]
-    fn an_attached_renderer_without_a_drawable_draws_nothing_and_says_so() -> Result<()> {
+    fn a_renderer_lent_no_drawable_draws_nothing_and_says_so() -> Result<()> {
         let mut renderer = MetalRenderer::new(Default::default(), false, false)?;
         renderer.update_drawable_size(size(DevicePixels(64), DevicePixels(64)));
-        renderer.set_display_link_attached(true);
+        renderer.set_drawables_lent(true);
         assert_eq!(renderer.draw(&Scene::default()), Presented::AwaitingDrawable);
-        assert!(matches!(
-            renderer.display_link_mode,
-            DisplayLinkMode::Attached { drawable: None }
-        ));
+        assert!(matches!(renderer.drawable_source, DrawableSource::Lent(None)));
         Ok(())
     }
 

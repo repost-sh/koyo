@@ -13,8 +13,6 @@ pub enum SettingsPage {
     General,
     Chat,
     Accounts,
-    Editor,
-    Languages,
     Appearance,
     Browser,
     KeyboardShortcuts,
@@ -69,7 +67,7 @@ mod tests {
             }
             assert_eq!(first("cmd-[", &["Workspace"]), Some("navigation::GoBack"));
             assert_eq!(
-                first("cmd-]", &["Workspace", "Editor"]),
+                first("cmd-]", &["Workspace", "Terminal"]),
                 Some("navigation::GoForward")
             );
         });

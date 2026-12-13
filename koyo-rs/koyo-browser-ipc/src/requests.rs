@@ -26,6 +26,19 @@ pub enum AppRequest {
         /// project, so projects never share logins.
         profile: String,
     },
+    /// The page `pane` opens next ([`Self::Open`], sent just after) is one of the app's own,
+    /// not a page of the web's: where its document names no colour it shows `base`, the app's
+    /// own, from before its first frame, where a page of the web's shows [`crate::PAGE_BASE`],
+    /// and when `cookie` is given the host puts it on the page's profile before the page opens.
+    Own {
+        /// The pane.
+        pane: PaneId,
+        /// The colour, as `0xAARRGGBB`.
+        base: u32,
+        /// A cookie set on the page's profile before the page loads.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cookie: Option<OwnCookie>,
+    },
     /// The page `pane` opens next ([`Self::Open`], sent just after) is one brought back, with
     /// the history and scroll it had: it opens with that history behind and ahead of it,
     /// scrolled where it was.
@@ -266,6 +279,7 @@ impl AppRequest {
     pub fn pane(&self) -> Option<PaneId> {
         match self {
             Self::Open { pane, .. }
+            | Self::Own { pane, .. }
             | Self::BringBack { pane, .. }
             | Self::OpenDevTools { pane, .. }
             | Self::Resize { pane, .. }
@@ -294,6 +308,18 @@ impl AppRequest {
             | Self::Shutdown => None,
         }
     }
+}
+
+/// A cookie the host sets on a profile before an app-owned page opens ([`AppRequest::Own`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnCookie {
+    /// The server's address, which the cookie is for.
+    pub url: String,
+    /// The cookie's name.
+    pub name: String,
+    /// The cookie's value.
+    pub value: String,
 }
 
 /// Whose a protocol command on a page is ([`AppRequest::Cdp`]).

@@ -1,64 +1,46 @@
-//! The card at a chat's right that says where it works and how that's going (`docs/chat.md` 5.3):
-//! its branch and folder, what's changed there, its subagents, how full its conversation is and
-//! how far the plan of its task has come. It's up by itself beside the chat where the pane has
-//! room for both, the chat keeping to what's left of it, and over the chat where a person asks for
-//! it and there's none; down, its controls still say how far the plan has come.
+//! A chat's details (`docs/chat.md` 5.3): where it works and how that's going. Its branch and
+//! folder, what's changed there, its subagents, how full its conversation is and how far the plan
+//! of its task has come. They're a card in the window's right sidebar (`shell/chat_details.rs`),
+//! beside the panes of the tab the chat is in, which shows the card of the chat a person is in;
+//! closed, the chat's controls in its pane's header still say how far the plan has come.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, App, ClickEvent, Context, Div, ElementId, Entity, Hsla,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Pixels, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled as _, Window, actions, deferred, div, px,
-    relative,
+    AnyElement, AnyView, App, ClickEvent, Context, Div, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, actions, div, px, relative,
 };
 use koyo_agent::replica::Replica;
 use koyo_agent::words::{NEARLY_FULL, context_line, context_percent};
-use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::path::PathBuf;
-use std::rc::Rc;
 
+mod card;
 mod commit_dialog;
 mod controls;
 mod git_actions;
-mod open_in;
 mod progress;
-mod resize;
-mod room;
 mod scripts;
 mod subagents;
 
 #[cfg(test)]
 pub(in crate::chat) use git_actions::{commit_files, went_old};
-use git_actions::keep_fresh;
 pub(super) use git_actions::window_active_again;
+pub(in crate::chat) use card::Card;
 pub(in crate::chat) use controls::Controls;
-pub(in crate::chat) use open_in::OpenIn;
-pub(super) use open_in::opened_in;
-pub(super) use room::measure;
 
 use super::ChatView;
 use crate::checkout::Checkout;
+use crate::editor::ShowChanges;
 use crate::menu::MenuItem;
 use crate::place::Key;
-use crate::right_panel::ToggleChanges;
 use crate::settings::{self, ChatDetails, DetailsItem, FlipDetailsItem};
 use crate::shell::{cut_to_fit, icon};
 use crate::theme::{self, Palette};
 
 actions!(chat, [ToggleDetails]);
 
-/// How wide the card comes.
-const WIDTH: f32 = 280.;
-/// What it keeps from the pane's edges.
-const MARGIN: f32 = 12.;
-/// How tall a control in the card is, with room round it.
-const CONTROLS: f32 = 28.;
-/// What it leaves at the bottom for the composer, over the chat.
-const COMPOSER: f32 = 180.;
-const RADIUS: f32 = 16.;
 const ROW_ICON: f32 = 15.;
 
 pub(in super::super) fn bind_keys(cx: &mut App) {
@@ -79,20 +61,12 @@ pub(in super::super) struct Workplace {
 #[derive(Default)]
 pub(super) struct Details {
     place: Option<Workplace>,
-    /// How big the pane was last drawn.
-    pane: (Pixels, Pixels),
-    /// Whether a person asked for it where it has no room beside the chat.
-    over: bool,
     /// Whether the subagents that ended show.
     previous: bool,
     /// What a person opened or closed of the plan, by its steps' ids, phases' and sub-steps'
     /// alike: it holds over what a step's status opens.
     opened_steps: HashMap<String, bool>,
     git: git_actions::GitState,
-    resize: resize::Resize,
-    /// How tall the card was last drawn, border and all, which its bottom is dragged from while
-    /// it's as tall as what it shows.
-    drawn: Rc<Cell<f32>>,
 }
 
 impl Details {
@@ -112,39 +86,20 @@ impl Details {
     }
 }
 
-/// The card, while it's up: at the pane's top right, under the pane's header, where its controls
-/// are (`controls`).
-pub(super) fn floating(view: &ChatView, cx: &mut Context<ChatView>) -> Option<AnyElement> {
-    let card = view.details.is_up(cx).then(|| card(view, cx))?;
-    let drawn = view.details.drawn.clone();
-    Some(
-        deferred(
-            div()
-                .absolute()
-                .top(px(MARGIN))
-                .right(px(MARGIN))
-                .child(card)
-                .on_children_prepainted(move |bounds, _, _| {
-                    if let Some(card) = bounds.first() {
-                        drawn.set(card.size.height.as_f32());
-                    }
-                }),
-        )
-        .into_any_element(),
-    )
+/// Whether the sidebar is open on the chats' cards.
+pub(in super::super) fn open(cx: &App) -> bool {
+    settings::get(cx).chat_details.open
 }
 
-/// What the card keeps up with as the chat's drawn: what git says of where it works, while it's
-/// up, and its controls in the pane's header, told once the chat's drawn.
-pub(super) fn follow(view: &mut ChatView, window: &mut Window, cx: &mut Context<ChatView>) {
-    keep_fresh(view, window, cx);
+/// What the card's controls in the pane's header keep up with as the chat's drawn, told once it
+/// is: what they show.
+pub(super) fn follow(window: &mut Window, cx: &mut Context<ChatView>) {
     cx.defer_in(window, |view, _, cx| controls::tell(view, cx));
 }
 
-/// Puts the card up, or down.
-fn toggle(view: &mut ChatView, cx: &mut Context<ChatView>) {
-    view.details.toggle(cx);
-    cx.notify();
+/// Opens the sidebar on the chats' cards, or closes it.
+pub(in crate::chat) fn toggle(cx: &mut App) {
+    settings::update(cx, |settings| settings.chat_details.open ^= true);
 }
 
 impl ChatView {
@@ -152,42 +107,24 @@ impl ChatView {
     pub fn header(&self) -> AnyView {
         self.header.clone().into()
     }
+
+    /// The chat's card, which the window's right sidebar shows.
+    pub fn card(&self) -> AnyView {
+        self.card.clone().into()
+    }
 }
 
-fn control(id: &'static str, mark: IconName, p: Palette) -> Stateful<Div> {
-    control_shell(id, p).w(px(CONTROLS - 6.)).child(icon(mark, 14.))
-}
-
-/// What a control is drawn in, round and muted until the pointer's on it, as wide as what it
-/// holds.
-fn control_shell(id: &'static str, p: Palette) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .h(px(CONTROLS - 6.))
-        .rounded_full()
-        .cursor_pointer()
-        .text_color(p.muted)
-        .hover(move |control| control.bg(p.hover).text_color(p.text))
-}
-
+/// The card's parts, one under another, as tall as what they show.
 fn card(view: &ChatView, cx: &mut Context<ChatView>) -> AnyElement {
     let p = theme::palette(cx);
     let choice = settings::get(cx).chat_details.clone();
     let replica = view
         .showing()
         .and_then(|shown| shown.thread.read(cx).replica());
-    let height = view.details.height(cx);
     let sections: Vec<Div> = [
         choice
             .shows(DetailsItem::Worktree)
             .then(|| worktree(view, p, cx))
-            .flatten(),
-        choice
-            .shows(DetailsItem::OpenIn)
-            .then(|| open_in::line(view, p, cx))
             .flatten(),
         choice
             .shows(DetailsItem::Scripts)
@@ -214,26 +151,12 @@ fn card(view: &ChatView, cx: &mut Context<ChatView>) -> AnyElement {
     .into_iter()
     .flatten()
     .collect();
-    let surface = div()
+    div()
         .debug_selector(|| "chat-details-card".into())
-        .relative()
-        .w(px(view.details.width(cx)))
-        .when_some(height, |surface, height| surface.h(px(height)))
-        .occlude()
-        .text_sm();
-    let body = div()
-        .id("chat-details")
-        .map(|body| {
-            if height.is_some() {
-                body.h_full()
-            } else {
-                body.max_h(px(view.details.tallest()))
-            }
-        })
-        .overflow_y_scroll()
         .flex()
         .flex_col()
         .p(px(6.))
+        .text_sm()
         .children(sections.into_iter().enumerate().map(|(at, section)| {
             section.when(at > 0, |section| {
                 section
@@ -242,10 +165,7 @@ fn card(view: &ChatView, cx: &mut Context<ChatView>) -> AnyElement {
                     .border_t_1()
                     .border_color(p.hairline)
             })
-        }));
-    theme::frosted::card(surface, px(RADIUS), p)
-        .child(body)
-        .children(resize::handles(&view.details, p, cx))
+        }))
         .into_any_element()
 }
 
@@ -332,7 +252,7 @@ fn changes(view: &ChatView, p: Palette, cx: &Context<ChatView>) -> Option<Div> {
         clickable(line, "chat-details-changes", p)
             .debug_selector(|| "chat-details-changes".into())
             .on_click(|_, window, cx| {
-                window.dispatch_action(Box::new(ToggleChanges), cx);
+                window.dispatch_action(Box::new(ShowChanges), cx);
             }),
     ))
 }

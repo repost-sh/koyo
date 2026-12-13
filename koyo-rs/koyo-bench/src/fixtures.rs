@@ -23,7 +23,7 @@ enum Source {
     /// A git repository of about `tracked` files in nested folders, and `ignored` more in
     /// `node_modules/` and `target/`: what the scan scenarios read.
     Repo { tracked: usize, ignored: usize },
-    /// A tree of folders held in memory, made afresh by each run of the rows scenarios.
+    /// A tree of folders held in memory, made afresh by each run of the finder scenarios.
     Tree,
     /// What the terminal scenarios run: a program in a terminal, and the file it shows when
     /// there's one.
@@ -64,8 +64,8 @@ pub struct Fixture {
 /// Every fixture, in the order the results list them. The two under 256 KB are where the
 /// highlighter parses on the main thread at every keystroke and scans the whole tree for
 /// injections; every larger file is parsed in the background. Then a repository, for the
-/// scan scenarios only, a tree held in memory, for the rows scenarios only, and the terminal's
-/// two: a program typed into, and 150 MiB of text to `cat`.
+/// scan scenarios only, a tree held in memory, for the finder scenarios only, and the
+/// terminal's two: a program typed into, and 150 MiB of text to `cat`.
 pub const FIXTURES: [Fixture; 12] = [
     fixture(
         "rust-4k",
@@ -186,7 +186,7 @@ impl Fixture {
         matches!(self.source, Source::Repo { .. })
     }
 
-    /// Whether it's the tree the rows scenarios work, which is never on disk.
+    /// Whether it's the tree the finder scenarios search, which is never on disk.
     pub fn is_tree(&self) -> bool {
         self.source == Source::Tree
     }
@@ -250,7 +250,7 @@ impl Fixture {
             bytes: 0,
             lines: 0,
             longest_line_bytes: 0,
-            files: crate::rows::TREE_FILES,
+            files: crate::finder::TREE_FILES,
             hash: "-".to_owned(),
         }
     }

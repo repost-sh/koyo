@@ -9,15 +9,15 @@ use gpui_kit::{AnyView, App, Entity, Image, SharedString};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_term_control::CliChat;
 
-use super::PaneKind;
-use super::content::{CliChatPane, Content, Device, Editor, EditorFile};
+use super::content::{CliChatPane, Content, Device, ViewerFile};
 use super::page::Browser;
+use super::{NewPane, PaneKind};
 use crate::browser::BrowserView;
 use crate::browser::profiles::By;
-use crate::changes::Diffs;
 use crate::devices::DeviceView;
-use crate::files::{FilePane, file_name};
+use crate::browser::EditorView;
 use crate::providers;
+use crate::files::ViewerPane;
 
 /// Ids for panes, never reused while the app runs.
 static NEXT_PANE: AtomicU64 = AtomicU64::new(1);
@@ -38,7 +38,7 @@ pub struct Pane {
 
 impl Pane {
     /// An empty pane of `kind`, titled as a new tab of it.
-    pub fn new(kind: PaneKind) -> Self {
+    pub fn new(kind: NewPane) -> Self {
         Pane::of(Content::empty(kind))
     }
 
@@ -59,8 +59,8 @@ impl Pane {
         }
     }
 
-    /// What it shows: a chat, a terminal, a page, a file or the diffs, the agent desktop or a
-    /// device.
+    /// What it shows: a chat, a terminal, a page, the Editor, a file shown as what it is, the
+    /// agent desktop or a device.
     pub fn kind(&self) -> PaneKind {
         self.content.kind()
     }
@@ -163,6 +163,13 @@ impl Pane {
         self.page()?.view()
     }
 
+    /// The page in the pane, once there is one: a browser pane's, or the one the Editor's
+    /// workbench is in. It has the keyboard when the pane has it, and it's asked whether the
+    /// person may leave it before the pane closes.
+    pub fn page_within<'a>(&'a self, cx: &'a App) -> Option<&'a Entity<BrowserView>> {
+        self.view().or_else(|| self.editor()?.read(cx).page())
+    }
+
     /// The page the window's own controls act on for a browser pane: its own, or the one its
     /// `DevTools` inspect (`Shell::shown_page`).
     pub fn steered_page(&self) -> Option<&Entity<BrowserView>> {
@@ -201,64 +208,60 @@ impl Pane {
     }
 
     /// The image a pane's tab shows for its icon: a browser pane's site's, its page's or the
-    /// one kept for its address while it has no view; a chat's, its provider's icon.
+    /// one kept for its address while it has no view; a chat's, its provider's icon; the
+    /// Editor's, the mark of the open-source VS Code it is.
     pub fn favicon(&self) -> Option<Arc<Image>> {
         match &self.content {
             Content::Browser(browser) => browser.favicon(),
             Content::Chat(chat) => Some(providers::favicon(&chat.provider)),
             Content::CliChat(pane) => Some(providers::favicon(&pane.chat.provider)),
+            Content::Editor(_) => Some(crate::browser::editor::mark()),
             Content::Terminal(_)
-            | Content::Editor(_)
+            | Content::Viewer(_)
             | Content::Desktop(_)
             | Content::Device(_)
             | Content::Launcher => None,
         }
     }
 
-    /// An editor pane showing `file`, titled with its name.
-    pub fn of_file(file: Entity<FilePane>, cx: &App) -> Self {
-        Pane {
-            title: file.read(cx).name().into(),
-            ..Pane::of(Content::Editor(Editor::File(EditorFile::Open(file))))
+    /// The Editor's view, once it has one.
+    pub fn editor(&self) -> Option<&Entity<EditorView>> {
+        match &self.content {
+            Content::Editor(view) => view.as_ref(),
+            _ => None,
         }
     }
 
-    /// An editor pane that opens the file at `path` once its tab is shown, titled with its
+    /// A viewer's pane showing `pane`'s file, titled with its name.
+    pub fn of_viewer(pane: Entity<ViewerPane>, cx: &App) -> Self {
+        Pane {
+            title: pane.read(cx).name().into(),
+            ..Pane::of(Content::Viewer(ViewerFile::Open(pane)))
+        }
+    }
+
+    /// A viewer's pane that opens the file at `path` once its tab is shown, titled with its
     /// name as it will be then.
-    pub fn of_path(path: PathBuf) -> Self {
+    pub fn of_unopened_viewer(path: PathBuf) -> Self {
         Pane {
-            title: file_name(&path).into(),
-            ..Pane::of(Content::Editor(Editor::File(EditorFile::Unopened(path))))
+            title: ViewerPane::name_of(&path).into(),
+            ..Pane::of(Content::Viewer(ViewerFile::Unopened(path)))
         }
     }
 
-    /// The file an editor pane shows, once the shell has opened one in it.
-    pub fn file(&self) -> Option<&Entity<FilePane>> {
+    /// The pane showing a picture, a drawing or a PDF, once the shell has opened it.
+    pub fn viewer(&self) -> Option<&Entity<ViewerPane>> {
         match &self.content {
-            Content::Editor(Editor::File(EditorFile::Open(file))) => Some(file),
+            Content::Viewer(ViewerFile::Open(pane)) => Some(pane),
             _ => None,
         }
     }
 
-    /// An editor pane showing the checkout's diffs, titled for them; with none, it shows them
-    /// once its tab is shown.
-    pub fn of_changes(changes: Option<Diffs>) -> Self {
-        Pane {
-            title: "Changes".into(),
-            ..Pane::of(Content::Editor(Editor::Changes(changes.map(Box::new))))
-        }
-    }
-
-    /// The checkout's diffs, when it's an editor pane showing them rather than a file.
-    pub fn changes(&self) -> Option<&Diffs> {
+    /// The file a viewer's pane shows, open or not; `None` for another kind.
+    pub fn viewed(&self, cx: &App) -> Option<PathBuf> {
         match &self.content {
-            Content::Editor(Editor::Changes(changes)) => changes.as_deref(),
+            Content::Viewer(file) => Some(file.path(cx)),
             _ => None,
         }
-    }
-
-    /// Whether it shows its checkout's diffs, or will once its tab is shown.
-    pub fn shows_changes(&self) -> bool {
-        matches!(self.content, Content::Editor(Editor::Changes(_)))
     }
 }

@@ -7,12 +7,12 @@ use gpui_kit::{App, Entity};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_term_control::CliChat;
 
-use super::PaneKind;
 use super::page::Browser;
+use super::{NewPane, PaneKind};
 use crate::agent_desktop::DeskView;
-use crate::changes::Diffs;
 use crate::devices::{Chosen, DeviceView};
-use crate::files::FilePane;
+use crate::browser::EditorView;
+use crate::files::ViewerPane;
 
 /// What a chat pane shows: its thread once its first message is sent, and which provider runs it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,7 +55,11 @@ pub enum Content {
     /// Its terminal, by the number `crate::terminals` knows it by.
     Terminal(Option<u64>),
     Browser(Browser),
-    Editor(Editor),
+    /// The checkout's Editor (`crate::editor`), its one at most: its view, none until its tab
+    /// is shown or something is shown in it.
+    Editor(Option<Entity<EditorView>>),
+    /// A picture, a drawing or a PDF, shown as what it is.
+    Viewer(ViewerFile),
     /// The agent desktop's view (`docs/agent-desktop.md` 9); none until its tab is shown, for
     /// one closed and brought back.
     Desktop(Option<Entity<DeskView>>),
@@ -72,6 +76,7 @@ impl Content {
             Content::Terminal(_) => PaneKind::Terminal,
             Content::Browser(_) => PaneKind::Browser,
             Content::Editor(_) => PaneKind::Editor,
+            Content::Viewer(_) => PaneKind::Viewer,
             Content::Desktop(_) => PaneKind::Desktop,
             Content::Device(_) => PaneKind::Device,
             Content::Launcher => PaneKind::Launcher,
@@ -79,63 +84,48 @@ impl Content {
     }
 
     /// What a new pane of `kind` shows: a chat with no thread, a terminal with none, the start
-    /// page, an untitled editor, the desktop or the device picker with no view yet.
-    pub fn empty(kind: PaneKind) -> Self {
+    /// page, the desktop or the device picker with no view yet, or the launcher.
+    pub fn empty(kind: NewPane) -> Self {
         match kind {
-            PaneKind::Chat => Content::Chat(ChatPane::new(crate::providers::CLAUDE)),
-            PaneKind::Terminal => Content::Terminal(None),
-            PaneKind::Browser => Content::Browser(Browser::start()),
-            PaneKind::Editor => Content::Editor(Editor::Untitled),
-            PaneKind::Desktop => Content::Desktop(None),
-            PaneKind::Device => Content::Device(Device::Unmade(None)),
-            PaneKind::Launcher => Content::Launcher,
+            NewPane::Chat => Content::Chat(ChatPane::new(crate::providers::CLAUDE)),
+            NewPane::Terminal => Content::Terminal(None),
+            NewPane::Browser => Content::Browser(Browser::start()),
+            NewPane::Desktop => Content::Desktop(None),
+            NewPane::Device => Content::Device(Device::Unmade(None)),
+            NewPane::Launcher => Content::Launcher,
         }
     }
 
     /// Lets go of its views, for a tab kept closed, keeping what makes them again once the tab
     /// is back and shown (`Shell::make_shown`): a page its address, its icon and whose it is, a
-    /// file its path, a device the device it shows; the diffs and the desktop are made anew.
+    /// viewer its file, a device the device it shows; the Editor and the desktop are made anew.
     pub(super) fn let_go(&mut self, cx: &App) {
         match self {
-            Content::Chat(_)
-            | Content::CliChat(_)
-            | Content::Terminal(_)
-            | Content::Launcher
-            | Content::Editor(Editor::Untitled) => {}
+            Content::Chat(_) | Content::CliChat(_) | Content::Terminal(_) | Content::Launcher => {}
             Content::Browser(browser) => browser.let_go(),
-            Content::Editor(Editor::File(file)) => *file = EditorFile::Unopened(file.path(cx)),
-            Content::Editor(Editor::Changes(changes)) => *changes = None,
+            Content::Editor(view) => *view = None,
+            Content::Viewer(file) => *file = ViewerFile::Unopened(file.path(cx)),
             Content::Desktop(view) => *view = None,
             Content::Device(device) => *device = Device::Unmade(device.chosen(cx)),
         }
     }
 }
 
-/// What an editor pane shows: nothing, a file, or the checkout's diffs.
-#[derive(Clone, Debug)]
-pub enum Editor {
-    Untitled,
-    File(EditorFile),
-    /// The checkout's diffs, made over its panels, which only the selected checkout has; none
-    /// until its tab is shown, for one brought back with the window or with its tab.
-    Changes(Option<Box<Diffs>>),
-}
-
-/// The file an editor pane shows: open, or, brought back with the window (`docs/browser.md`
+/// The file a viewer's pane shows: open, or, brought back with the window (`docs/browser.md`
 /// 4) or with its tab, its path, opened once its tab is shown as a page brought back opens its
 /// address then.
 #[derive(Clone, Debug)]
-pub enum EditorFile {
-    Open(Entity<FilePane>),
+pub enum ViewerFile {
+    Open(Entity<ViewerPane>),
     Unopened(PathBuf),
 }
 
-impl EditorFile {
+impl ViewerFile {
     /// The file's path, open or not.
     pub fn path(&self, cx: &App) -> PathBuf {
         match self {
-            EditorFile::Open(file) => file.read(cx).path.clone(),
-            EditorFile::Unopened(path) => path.clone(),
+            ViewerFile::Open(pane) => pane.read(cx).path.clone(),
+            ViewerFile::Unopened(path) => path.clone(),
         }
     }
 }

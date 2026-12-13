@@ -16,7 +16,7 @@ use super::checklist::{self, Scale};
 use crate::checklist::Line;
 use crate::cut::Cut;
 use crate::launcher::{NewTab, NewUnpinnedPage};
-use crate::pane::{sized_close_button, tab_button, unsaved_dot};
+use crate::pane::sized_close_button;
 use crate::projects::AddProject;
 use crate::theme::{self, Palette};
 
@@ -152,49 +152,38 @@ pub fn selectable(row: Stateful<Div>, selected: bool, (lit, hover): (Hsla, Hsla)
         .when(!selected, |row| row.hover(|style| style.bg(hover)))
 }
 
-/// The × that closes the tab at `(project, branch, tab)` without selecting it, asking
-/// first about unsaved edits and running programs, `glyph` wide; a dot in its place while its
-/// files have unsaved edits.
+/// The × that closes the tab at `(project, branch, tab)` without selecting it, asking first
+/// whether its pages and running programs may go, `glyph` wide.
 pub fn tab_close_button(
     id: impl Into<ElementId>,
     (project, branch, tab): (usize, usize, usize),
-    (dirty, glyph): (bool, f32),
+    glyph: f32,
     p: Palette,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let at = (project, branch, tab);
-    close_or_dot(id, dirty, glyph, p).on_click(cx.listener(move |this, _, window, cx| {
+    sized_close_button(id, glyph, p).on_click(cx.listener(move |this, _, window, cx| {
         cx.stop_propagation();
         this.close_tab_at(at, window, cx);
     }))
 }
 
-/// A tab's ×, `glyph` wide, or its dot while its files have unsaved edits.
-fn close_or_dot(id: impl Into<ElementId>, dirty: bool, glyph: f32, p: Palette) -> Stateful<Div> {
-    if dirty {
-        tab_button(id, p).child(unsaved_dot(p))
-    } else {
-        sized_close_button(id, glyph, p)
-    }
-}
-
 /// The × that closes pane `id` alone, out of its split, `name` naming it beside the pane,
-/// asking first about unsaved edits; a dot in its place while its file has them. Pressed,
-/// it doesn't take up what it's on.
+/// `glyph` wide. Pressed, it doesn't take up what it's on.
 pub fn pane_close_button(
     name: &'static str,
     id: u64,
-    (dirty, glyph): (bool, f32),
+    glyph: f32,
     p: Palette,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let button = close_or_dot((name, id), dirty, glyph, p)
+    let button = sized_close_button((name, id), glyph, p)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
     closes_pane(button, name, id, cx)
 }
 
 /// `button`, `name` naming it beside pane `id`, made what closes that pane: out of its split
-/// or with its tab, asking first about unsaved edits.
+/// or with its tab, asking first whether its pages may go.
 pub fn closes_pane(
     button: Stateful<Div>,
     name: &'static str,

@@ -1,29 +1,17 @@
 //! Control end to end (`docs/terminals.md` 5.6, D11): agents write under leases they claim,
-//! another agent takes over only by asking to, a person's typing takes the terminal from any
-//! agent, and only their "Give back" opens it to agents again. Pastes go as frames, in order
-//! with the typing around them, and the daemon says a refusal of one as of typing.
+//! another agent takes over only by asking to, a person's typing is refused while an agent
+//! holds the terminal, their "Take control" takes it from any agent, and only their "Give
+//! back" opens it to agents again. Pastes go as frames, in order with the typing around them,
+//! and the daemon says a refusal of one as of typing.
 
 use koyo_term_control::{
-    Actor, ActorKind, ClientError, ClientKind, Control, ControlChange, Controller, ErrorCode,
+    Actor, ActorKind, ClientKind, ControlChange, Controller, ErrorCode,
     ErrorDetails, EventKind, Handle, ProtocolError, RequestBody, ResponseBody,
 };
 
 use super::{Client, ECHOER, StopOnDrop, connect, test_dir, wait_until};
 
 impl Client {
-    fn claim(&self, handle: &Handle, takeover: bool) -> Result<Control, ProtocolError> {
-        let request = RequestBody::Claim {
-            handle: handle.clone(),
-            takeover,
-            reason: takeover.then(|| "rerunning tests".to_owned()),
-        };
-        match self.connection.request(request) {
-            Ok(ResponseBody::Control { control }) => Ok(control),
-            Err(ClientError::Protocol(error)) => Err(error),
-            other => panic!("{other:?}"),
-        }
-    }
-
     /// Pastes `text` into the terminal attached at `index`, and the daemon's refusal of it.
     fn paste_refused(&self, (index, handle): (u32, &Handle), text: &str) -> ProtocolError {
         self.connection.paste(index, text).unwrap();
@@ -51,7 +39,7 @@ fn holder_kind(error: &ProtocolError) -> ActorKind {
 }
 
 #[test]
-fn agents_hold_by_lease_and_a_person_takes_over_until_giving_back() {
+fn agents_hold_by_lease_and_a_person_takes_control_until_giving_back() {
     let dir = test_dir("control");
     let _stop = StopOnDrop(dir.clone());
     let cwd = dir.root().parent().unwrap().to_path_buf();
@@ -105,20 +93,32 @@ fn agents_hold_by_lease_and_a_person_takes_over_until_giving_back() {
     ));
 
     person.connection.input(index, b"mine\r").unwrap();
-    person.output_until(index, "got:mine");
+    let typed = person.event_until(&handle, |kind| matches!(kind, EventKind::Refused { .. }));
+    let EventKind::Refused { error: typed } = typed else {
+        panic!("{typed:?}")
+    };
+    for error in [typed, person.paste_refused((index, &handle), "mine\n")] {
+        assert_eq!(error.code, ErrorCode::ControlRequired);
+        assert_eq!(holder_kind(&error), ActorKind::Agent);
+    }
+    assert!(matches!(
+        person.holder(&handle),
+        Some(Controller::Agent { .. })
+    ));
+
+    let control = person.claim(&handle, false).unwrap();
+    assert!(matches!(control.holder, Some(Controller::Human { .. })));
     claude.event_until(&handle, |kind| {
         matches!(
             kind,
             EventKind::Control {
-                change: ControlChange::HumanTook { implicit: true, .. },
+                change: ControlChange::HumanTook { .. },
                 ..
             }
         )
     });
-    assert!(matches!(
-        person.holder(&handle),
-        Some(Controller::Human { implicit: true, .. })
-    ));
+    person.connection.input(index, b"mine\r").unwrap();
+    person.output_until(index, "got:mine");
     for error in [
         claude.paste_refused(at_claude, "mine again\n"),
         claude.claim(&handle, true).unwrap_err(),
@@ -166,13 +166,7 @@ fn typing_in_a_free_terminal_takes_nothing_but_take_control_does() {
 
     agent.claim(&handle, false).unwrap();
     let control = person.claim(&handle, false).unwrap();
-    assert!(matches!(
-        control.holder,
-        Some(Controller::Human {
-            implicit: false,
-            ..
-        })
-    ));
+    assert!(matches!(control.holder, Some(Controller::Human { .. })));
     assert_eq!(
         agent.claim(&handle, true).unwrap_err().code,
         ErrorCode::PersonHasControl

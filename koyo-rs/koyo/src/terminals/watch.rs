@@ -28,7 +28,7 @@ use koyo_term_control::{
     ResponseBody, TerminalRecord, TerminalSummary,
 };
 
-use super::states::{Change, NOTICE_SECS};
+use super::states::Change;
 use crate::hosts::{self, Heard, Hosts, REACHING, Retry};
 use crate::place::{HostId, Seat};
 use crate::shell::Shell;
@@ -204,11 +204,7 @@ impl Shell {
             EventKind::Renamed { name, .. } => self.terminals.renamed(host, &event.handle, name),
             _ => {}
         }
-        let states = &mut self.terminals.of_mut(host).states;
-        let control = matches!(event.kind, EventKind::Control { .. });
-        let before = control.then(|| states.takeover.clone());
-        let change = states.apply(event);
-        let after = states.takeover.clone();
+        let change = self.terminals.of_mut(host).states.apply(event);
         if change != Change::Nothing {
             self.type_waiting(cx);
         }
@@ -222,14 +218,6 @@ impl Shell {
         }
         if matches!(event.kind, EventKind::Closed) {
             self.forget_cli_chats_gone(cx);
-        }
-        if before.is_some_and(|before| after.is_some() && after != before) {
-            cx.spawn(async move |this, cx| {
-                let due = Duration::from_secs(NOTICE_SECS) + Duration::from_millis(100);
-                cx.background_executor().timer(due).await;
-                this.update(cx, |_, cx| cx.notify()).ok();
-            })
-            .detach();
         }
     }
 

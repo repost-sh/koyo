@@ -20,6 +20,7 @@ mod command;
 mod create;
 mod environment;
 mod files;
+mod head;
 mod hookless;
 mod key;
 mod merge;
@@ -39,10 +40,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 pub use arrive::Arrival;
-pub use changes::{
-    Change, ChangedWords, Checkout, Content, Discarding, FileDiff, Hunk, Lines, Status,
-    changed_words,
-};
+pub use changes::{Change, ChangedWords, Checkout, LineCounts, Status, changed_words};
 use command::Git;
 pub use command::{GitError, Result};
 pub use carry::{CarriedFile, write_files};
@@ -52,6 +50,7 @@ pub use environment::{
 };
 pub use files::exists;
 use files::real_path;
+pub use head::HeadAt;
 pub use key::remote_key;
 pub use pipe::PROTOCOL;
 pub use koyo_place::Place;

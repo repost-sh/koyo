@@ -276,6 +276,7 @@ impl Browsers {
         let kept = matches!(
             request,
             AppRequest::Open { .. }
+                | AppRequest::Own { .. }
                 | AppRequest::BringBack { .. }
                 | AppRequest::OpenDevTools { .. }
                 | AppRequest::Navigate { .. }

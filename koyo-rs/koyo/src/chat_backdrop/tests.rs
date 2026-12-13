@@ -19,7 +19,7 @@ use super::texture::Texture;
 use crate::budget::wakes_a_minute;
 use crate::chat_backdrop::layout::Scaling;
 use crate::chat_backdrop::wallpaper::Wallpaper;
-use crate::model::{Pane, PaneKind};
+use crate::model::{Content, NewPane, Pane};
 use crate::settings::{ChatBackdrop, Quality, Surface, Tabs};
 use crate::test_support::{Blank, draw, in_window, on_screen, scratch, shell_on_chat, shell_with};
 use crate::viewer::bitmap::Canvas;
@@ -415,20 +415,19 @@ fn a_picture_no_chat_shows_is_let_go_a_while_on(cx: &mut TestAppContext) {
 }
 
 /// Behind each kind of pane, the backdrop of what it shows, as that one's switch in Settings
-/// has it: the diffs' behind the diffs' pane, the files' behind a file's, the devices' behind
-/// the agent desktop's and a device's, and none behind a page, whose view covers it.
+/// has it: the files' behind a picture's, the devices' behind the agent desktop's and a
+/// device's, and none behind a page or the Editor, whose views cover it.
 #[gpui_kit::test]
 fn each_kind_of_pane_has_the_backdrop_of_what_it_shows(cx: &mut TestAppContext) {
     cx.update(crate::test_support::init);
     let panes = [
-        ("a chat", Pane::new(PaneKind::Chat), Some(Surface::Chat)),
-        ("a terminal", Pane::new(PaneKind::Terminal), Some(Surface::Terminal)),
-        ("the diffs", Pane::of_changes(None), Some(Surface::Diff)),
-        ("a file", Pane::of_path("/src/app/README.md".into()), Some(Surface::Files)),
-        ("untitled", Pane::new(PaneKind::Editor), Some(Surface::Files)),
-        ("the desktop", Pane::new(PaneKind::Desktop), Some(Surface::Devices)),
-        ("a device", Pane::new(PaneKind::Device), Some(Surface::Devices)),
-        ("a page", Pane::new(PaneKind::Browser), None),
+        ("a chat", Pane::new(NewPane::Chat), Some(Surface::Chat)),
+        ("a terminal", Pane::new(NewPane::Terminal), Some(Surface::Terminal)),
+        ("a picture", Pane::of_unopened_viewer("/src/app/shot.png".into()), Some(Surface::Files)),
+        ("the Editor", Pane::of(Content::Editor(None)), None),
+        ("the desktop", Pane::new(NewPane::Desktop), Some(Surface::Devices)),
+        ("a device", Pane::new(NewPane::Device), Some(Surface::Devices)),
+        ("a page", Pane::new(NewPane::Browser), None),
     ];
     for surface in Surface::ALL {
         cx.update(|cx| {

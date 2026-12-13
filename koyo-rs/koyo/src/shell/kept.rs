@@ -160,6 +160,19 @@ impl KeptWindow {
         addresses.extend(self.pins.addresses());
         addresses
     }
+
+    /// Whether any worktree's tab it brings back holds an Editor pane.
+    pub fn has_editor(&self) -> bool {
+        fn in_tree(tree: &KeptTree) -> bool {
+            match tree {
+                KeptTree::Split { first, second, .. } => in_tree(first) || in_tree(second),
+                KeptTree::Pane(KeptPane::Editor) => true,
+                KeptTree::Pane(_) => false,
+            }
+        }
+        let worktrees = self.kept.projects.iter().flat_map(|project| &project.worktrees);
+        worktrees.flat_map(|worktree| &worktree.tabs).any(in_tree)
+    }
 }
 
 impl KeptWorktree {

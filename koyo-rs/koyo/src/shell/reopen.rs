@@ -1,16 +1,15 @@
 //! ⌘⇧T: the tab closed last comes back where it was, a worktree's on its checkout a loose
-//! page among its space's and a pinned page in its tile, each pane making what it showed again (`Shell::make_shown`): its
-//! pages at the addresses they showed, its files as they are on disk, the diffs' pane on the
-//! checkout's diffs. And the file panes the window or ⌘⇧T brought back, which open their files
-//! once their tab is shown.
+//! page among its space's and a pinned page in its tile, each pane making what it showed
+//! again (`Shell::make_shown`): its pages at the addresses they showed, its viewers' files as
+//! they are on disk, its Editor on the checkout's folder. And the viewers' panes the window or
+//! ⌘⇧T brought back, which open their files once their tab is shown.
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{Context, Entity, Window};
+use gpui_kit::{Context, Window};
 
 use super::Shell;
-use crate::files::FilePane;
-use crate::model::{ClosedFrom, ClosedTab, Content, Editor, EditorFile, Loose, Pane, Spot};
+use crate::model::{ClosedFrom, ClosedTab, Content, Loose, Pane, Spot, ViewerFile};
 
 impl Shell {
     /// Opens the tab closed last again where it was, and shows it: a worktree's tab on its
@@ -48,7 +47,7 @@ impl Shell {
         let (ClosedTab { from, at, tab }, back) = self.workspace.take_closed(which)?;
         let back = match (from, back) {
             (_, Spot::Checkout(project, branch, place)) => {
-                self.workspace.restore_tab((project, branch, place), tab);
+                let place = self.workspace.restore_tab((project, branch, place), tab);
                 Spot::Checkout(project, branch, place)
             }
             (ClosedFrom::Checkout(_), Spot::Pinned | Spot::Loose(_))
@@ -73,31 +72,33 @@ impl Shell {
         Some(back)
     }
 
-    /// Shows the selected checkout's tab brought back with the window for the file at `path`,
-    /// if one still waits to be shown, and opens the file in it: where it is, as `(project,
-    /// branch, tab)`, and the file, so opening it again finds that tab rather than making
-    /// another.
+    /// Shows the selected checkout's viewer's tab brought back with the window for the file
+    /// at `path`, if one still waits to be shown, and opens the file in it: its pane, so
+    /// opening it again finds that tab rather than making another.
     pub(crate) fn open_brought_back(
         &mut self,
         path: &Path,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<((usize, usize, usize), Entity<FilePane>)> {
+    ) -> Option<u64> {
         let (project, branch) = self.workspace.selected_checkout()?;
         let waits = |pane: &&Pane| match &pane.content {
-            Content::Editor(Editor::File(EditorFile::Unopened(waits))) => waits == path,
+            Content::Viewer(ViewerFile::Unopened(waits)) => waits == path,
             _ => false,
         };
-        let at =
-            (self.workspace.branch()?.tabs().iter()).position(|tab| tab.panes().iter().any(waits))?;
+        let unit = self.workspace.branch()?;
+        let (at, id) = (unit.tabs().iter().enumerate()).find_map(|(at, tab)| {
+            let pane = tab.panes().into_iter().find(waits)?;
+            Some((at, pane.id))
+        })?;
         self.workspace.select_tab(project, branch, at);
         self.make_shown(window, cx);
-        self.open_already(path, cx)
+        Some(id)
     }
 
-    /// The file panes of the tab back at `at`, as `(project, branch, tab)`, which is shown,
-    /// open the `files` they showed, by their panes' ids, kept.
-    pub(super) fn reopen_files(
+    /// The viewers' panes of the tab back at `at`, as `(project, branch, tab)`, which is
+    /// shown, open the `files` they showed, by their panes' ids.
+    pub(super) fn reopen_viewers(
         &mut self,
         at: (usize, usize, usize),
         files: &[(u64, PathBuf)],
@@ -107,25 +108,16 @@ impl Shell {
         if files.is_empty() {
             return;
         }
-        self.follow_selection(window, cx);
-        let Some(checkout) = self.right_panel.checkout().cloned() else {
-            return;
-        };
         let opened: Vec<_> = (files.iter())
-            .map(|(id, path)| {
-                (
-                    *id,
-                    self.file_pane(path.clone(), &checkout, false, None, window, cx),
-                )
-            })
+            .filter_map(|(id, path)| Some((*id, self.viewer_pane(path.clone(), window, cx)?)))
             .collect();
         let Some(tab) = self.workspace.tab_mut(at) else {
             return;
         };
         for pane in tab.panes_mut() {
             let opened = opened.iter().find(|(id, _)| *id == pane.id);
-            if let (Some((_, file)), Content::Editor(editor)) = (opened, &mut pane.content) {
-                *editor = Editor::File(EditorFile::Open(file.clone()));
+            if let (Some((_, viewer)), Content::Viewer(file)) = (opened, &mut pane.content) {
+                *file = ViewerFile::Open(viewer.clone());
             }
         }
     }

@@ -2,7 +2,7 @@
 //! top rail and the sidebar together, the rail going with them; a branch's tabs a step further in
 //! than its row, every row as wide as the sidebar; a branch's row collapsing its tabs in the
 //! sidebar and selecting it with them on the rail; ⌥↑ and ⌥↓ along the tabs where they are; the
-//! Changes and Files buttons in each pane's header, open panel or not; and the unpinned pages'
+//! Changes button in each pane's header, open panel or not; and the unpinned pages'
 //! rows in the one scroll area with the projects, under the address bar and the pinned tiles.
 
 use std::path::PathBuf;
@@ -16,7 +16,6 @@ use crate::shell::spaces::{NextTab, PreviousTab};
 use crate::model::tests::chat;
 use crate::navigation::OpenSettings;
 use crate::projects::read_worktrees;
-use crate::right_panel::View;
 use crate::settings::{self, LoosePages, SetLoosePages, SetTabs, Tabs};
 use crate::shell::Shell;
 use crate::test_support::{
@@ -94,7 +93,8 @@ fn with_feat(
 #[gpui_kit::test]
 fn the_tabs_go_into_the_sidebar_together_and_take_the_rail_away(cx: &mut TestAppContext) {
     let (window, _) = with_pages("sidebar-tabs-in-sidebar", cx);
-    let rail = ["rail-pinned", "rail-unpinned-0", "rail-new-page", "tab-0-0-0", "rail-title"];
+    act(window, SetTabs(Tabs::TopRail), cx);
+    let rail =["rail-pinned", "rail-unpinned-0", "rail-new-page", "tab-0-0-0", "rail-title"];
     let sidebar_only = ["sidebar-pinned", "sidebar-unpinned-0", "sidebar-new-page", "sidebar-top"];
     let on_rail = |cx: &mut TestAppContext| {
         rail.map(|selector| drawn(window, selector, cx).is_some_and(in_rail))
@@ -312,6 +312,7 @@ fn step(
 #[gpui_kit::test]
 fn option_up_and_down_go_along_the_tabs_where_they_are(cx: &mut TestAppContext) {
     let (window, shell, [project, ..]) = with_feat("sidebar-tab-steps", cx);
+    act(window, SetTabs(Tabs::TopRail), cx);
     shell.update(cx, |shell, cx| {
         for (branch, title) in [(0, "m1"), (1, "f1")] {
             shell.workspace.select_branch(0, branch);
@@ -353,38 +354,24 @@ fn option_up_and_down_go_along_the_tabs_where_they_are(cx: &mut TestAppContext) 
     assert_eq!(folded, ["loose", "loose"], "nothing of the folded project's");
 }
 
-/// The Changes and Files buttons are never in the top rail, the sidebar nor on a branch's row:
-/// they're at the right of each pane's header, and stay there while the right panel is open, left
-/// of it, each opening and closing the panel, wherever the tabs are.
+/// The Changes button is never in the top rail, the sidebar nor on a branch's row: it's at the
+/// right of each pane's header, wherever the tabs are.
 #[gpui_kit::test]
-fn changes_and_files_are_in_the_panes_header_open_panel_or_not(cx: &mut TestAppContext) {
+fn changes_is_in_the_panes_header(cx: &mut TestAppContext) {
     let (window, shell) = shell_on_chat("sidebar-tabs-panel-buttons", cx);
     cx.update(|cx| cx.set_reduce_motion(true));
     draw(window, cx);
     let pane = cx.read(|cx| shell.read(cx).workspace.tab_shown().expect("the chat's tab").first().id);
     let header = format!("pane-header-{pane}");
-    let files = |cx: &mut TestAppContext| bounds(window, "toggle-files-0-0", cx);
-    let open = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).right_panel.shows(View::Files));
     for tabs in [Tabs::TopRail, Tabs::Sidebar] {
         act(window, SetTabs(tabs), cx);
         let bar = bounds(window, &header, cx);
-        let closed = files(cx);
-        assert!(within(closed, bar), "{tabs:?}: in the pane's header: {closed:?} in {bar:?}");
+        let changes = bounds(window, "show-changes-0-0", cx);
+        assert!(within(changes, bar), "{tabs:?}: in the pane's header: {changes:?} in {bar:?}");
         assert!(
-            closed.right() > bar.right() - px(120.),
-            "{tabs:?}: at its right: {closed:?}"
+            changes.right() > bar.right() - px(120.),
+            "{tabs:?}: at its right: {changes:?}"
         );
-        click(window, "toggle-files-0-0", cx);
-        assert!(open(cx));
-        let opened = files(cx);
-        let panel = bounds(window, "right-panel-resize", cx);
-        assert!(within(opened, bounds(window, &header, cx)), "{tabs:?}: still in the header");
-        assert!(
-            opened.right() <= panel.left(),
-            "{tabs:?}: left of the open panel: {opened:?}"
-        );
-        click(window, "toggle-files-0-0", cx);
-        assert!(!open(cx));
     }
 }
 

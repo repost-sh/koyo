@@ -1,7 +1,7 @@
 //! Each kind of pane kept as what it shows, and brought back showing it: a page, an agent's
 //! page as an agent's with the history and scroll it had, a terminal by its handle, a chat by its thread and one with nothing
-//! sent, a file, the diffs and a device; never the agent desktop or a page's `DevTools`. A file
-//! and the diffs not opened yet are kept as what they will open.
+//! sent, the checkout's Editor, a picture and a device; never the agent desktop or a page's
+//! `DevTools`. A picture and the Editor not made yet are kept as what they will make.
 
 use gpui_kit::TestAppContext;
 use koyo_agent::protocol::ids::ThreadId;
@@ -9,13 +9,16 @@ use koyo_term_control::{Handle, NameFrom};
 
 use super::{file, launched, main_with, page, written};
 use crate::browser::Dock;
-use crate::model::{Pane, PaneKind};
+use crate::model::{Pane, NewPane};
 use crate::shell::kept::{KeptPane, KeptTree};
 use crate::test_support::{draw, repo, select, terminals_listed};
 
 #[gpui_kit::test]
 fn each_kind_of_pane_is_kept_as_what_it_shows_and_comes_back_so(cx: &mut TestAppContext) {
-    let root = repo("kept-window-kinds", &[("README.md", "hi\n")]);
+    let root = repo(
+        "kept-window-kinds",
+        &[("README.md", "hi\n"), ("shot.png", "not drawn\n")],
+    );
     let tabs = [
         page("https://example.com/", "Example"),
         KeptTree::Pane(KeptPane::Page {
@@ -42,10 +45,10 @@ fn each_kind_of_pane_is_kept_as_what_it_shows_and_comes_back_so(cx: &mut TestApp
             provider: None,
         }),
         KeptTree::Pane(KeptPane::NewChat),
-        KeptTree::Pane(KeptPane::File {
-            path: root.join("README.md"),
+        KeptTree::Pane(KeptPane::Viewer {
+            path: root.join("shot.png"),
         }),
-        KeptTree::Pane(KeptPane::Changes),
+        KeptTree::Pane(KeptPane::Editor),
         KeptTree::Pane(KeptPane::Device {
             udid: "UDID-KINDS".into(),
             name: "iPhone 17 Pro".into(),
@@ -90,30 +93,33 @@ fn each_kind_of_pane_is_kept_as_what_it_shows_and_comes_back_so(cx: &mut TestApp
     );
 }
 
-/// A file and the diffs brought back with the window, their tabs not shown since, are kept
-/// again as they were brought back when the window is kept for another change.
+/// A picture and the Editor brought back with the window, their tabs not shown since, are
+/// kept again as they were brought back when the window is kept for another change.
 #[gpui_kit::test]
-fn a_file_and_the_diffs_not_shown_since_they_came_back_are_kept_as_they_were(
+fn a_picture_and_the_editor_not_shown_since_they_came_back_are_kept_as_they_were(
     cx: &mut TestAppContext,
 ) {
-    let root = repo("kept-window-waiting", &[("README.md", "hi\n")]);
-    let file_tab = KeptTree::Pane(KeptPane::File {
-        path: root.join("README.md"),
+    let root = repo(
+        "kept-window-waiting",
+        &[("README.md", "hi\n"), ("shot.png", "not drawn\n")],
+    );
+    let picture = KeptTree::Pane(KeptPane::Viewer {
+        path: root.join("shot.png"),
     });
     let tabs = [
         KeptTree::Pane(KeptPane::NewChat),
-        file_tab,
-        KeptTree::Pane(KeptPane::Changes),
+        picture,
+        KeptTree::Pane(KeptPane::Editor),
     ];
     let path = file("kept-window-waiting-file", &main_with(&root, 0, &tabs));
     let (window, shell) = launched(&path, &[&root], cx);
     select(&shell, &root, cx);
     draw(window, cx);
-    shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));
+    shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     draw(window, cx);
     let waiting = cx.read(|cx| {
         let unit = shell.read(cx).workspace.branch().expect("the checkout");
-        let opened = |pane: &Pane| pane.file().is_some() || pane.changes().is_some();
+        let opened = |pane: &Pane| pane.viewer().is_some() || pane.editor().is_some();
         !(unit.tabs()[1..3].iter()).any(|tab| opened(tab.first()))
     });
     assert!(waiting, "neither is opened while its tab isn't shown");

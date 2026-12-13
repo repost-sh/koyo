@@ -78,9 +78,7 @@ fn read_value(path: &Path, _: Blocking<'_>) -> Result<Value, String> {
 
 /// `value` read as settings.
 fn settings(value: &Value) -> Result<Settings, String> {
-    let mut settings = Settings::deserialize(value).map_err(|error| error.to_string())?;
-    settings.list_every_server();
-    Ok(settings)
+    Settings::deserialize(value).map_err(|error| error.to_string())
 }
 
 /// The settings in the file at `path` as the app launches: carried over first, with what

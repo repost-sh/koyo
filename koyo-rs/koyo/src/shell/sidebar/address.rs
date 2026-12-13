@@ -1,8 +1,8 @@
 //! The top of the sidebar while the address bar is in it (`docs/layout.md`,
 //! `docs/sidebar.md` 1, 2): back, forward and reload for the page shown, in the window's
 //! top row, and the address bar, which says what the pane the person is in shows: a page's
-//! address, a terminal's program, a chat's name, "File" or "Settings". Clicked with a page
-//! shown, it opens the launcher on the page, as ⌘L does; with no tab open it asks for an
+//! address, a terminal's program, a chat's name, the Editor's or a picture's title, or
+//! "Settings". Clicked with a page shown, it opens the launcher on the page, as ⌘L does; with no tab open it asks for an
 //! address, and a click opens a new page with its address ready to type in; right-clicked, the
 //! menu of where the address bar is. It's a field as a search field is: a magnifier at its head,
 //! and while a click on it opens the launcher, ⌘L's keys at its end, which give way to the page's
@@ -191,10 +191,11 @@ pub(super) fn said(shell: &Shell, shown: Option<&Entity<BrowserView>>) -> (Share
         Content::Terminal(_)
         | Content::Chat(_)
         | Content::CliChat(_)
+        | Content::Editor(_)
+        | Content::Viewer(_)
         | Content::Desktop(_)
         | Content::Device(_) => (pane.title.clone(), false),
         Content::Launcher => (ASKS_FOR_ADDRESS.into(), true),
-        Content::Editor(_) => ("File".into(), false),
     }
 }
 

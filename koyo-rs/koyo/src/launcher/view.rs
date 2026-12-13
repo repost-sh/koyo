@@ -429,9 +429,7 @@ impl Launcher {
             Some(row) => row.act.clone(),
             None if self.kind == Kind::Worktree => Act::StartWorktree(typed.clone()),
             None if self.kind == Kind::Browser && self.page.is_some() => return,
-            None if typed.is_empty() || matches!(self.kind, Kind::Desktop | Kind::Device) => {
-                Act::Empty(self.kind)
-            }
+            None if typed.is_empty() || self.kind.opens_as_it_is() => Act::Empty(self.kind),
             None => return,
         };
         let learned = match (row.and_then(|row| row.entry.clone()), &act) {

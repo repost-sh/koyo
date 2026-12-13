@@ -1,11 +1,14 @@
 //! The CEF application object, shared by the browser process and helpers.
 use cef::{
-    App, Browser, BrowserProcessHandler, CefString, CommandLine, Frame, ImplApp,
-    ImplBrowserProcessHandler, ImplCommandLine, ImplLoadHandler, ImplRenderProcessHandler,
-    LoadHandler, ProcessId, ProcessMessage, RenderProcessHandler, TransitionType, V8Context,
-    WrapApp, WrapBrowserProcessHandler, WrapLoadHandler, WrapRenderProcessHandler, rc::Rc,
-    wrap_app, wrap_browser_process_handler, wrap_load_handler, wrap_render_process_handler,
+    App, Browser, BrowserProcessHandler, CefString, CommandLine, DictionaryValue, Frame, ImplApp,
+    ImplBrowser, ImplBrowserProcessHandler, ImplCommandLine, ImplDictionaryValue, ImplFrame,
+    ImplLoadHandler, ImplRenderProcessHandler, ImplV8Context, LoadHandler, ProcessId,
+    ProcessMessage, RenderProcessHandler, TransitionType, V8Context, WrapApp,
+    WrapBrowserProcessHandler, WrapLoadHandler, WrapRenderProcessHandler, rc::Rc, wrap_app,
+    wrap_browser_process_handler, wrap_load_handler, wrap_render_process_handler,
 };
+use std::cell::RefCell;
+use std::collections::HashSet;
 use std::os::raw::c_int;
 
 mod switches;
@@ -56,23 +59,90 @@ wrap_app! {
     }
 }
 
+thread_local! {
+    /// Browser ids marked `koyo_own` in their `extra_info` (the Editor's workbench), whose
+    /// renderer skips web-page watchers (`canvas`, `session`, `sight`, `passkeys`).
+    static OWN_BROWSERS: RefCell<HashSet<i32>> = RefCell::new(HashSet::new());
+}
+
+/// Seeds VS Code's global storage once so the Accounts activity icon is hidden by default until
+/// the person explicitly toggles it back on.
+const SEED_EDITOR_STORAGE: &str = "(() => { \
+if (location.protocol !== 'http:' || typeof indexedDB === 'undefined') return; \
+try { \
+  const req = indexedDB.open('vscode-web-state-db-global'); \
+  req.onupgradeneeded = () => { \
+    const db = req.result; \
+    if (!db.objectStoreNames.contains('ItemTable')) db.createObjectStore('ItemTable'); \
+  }; \
+  req.onsuccess = () => { \
+    const db = req.result; \
+    if (!db.objectStoreNames.contains('ItemTable')) { db.close(); return; } \
+    const tx = db.transaction('ItemTable', 'readwrite'); \
+    const store = tx.objectStore('ItemTable'); \
+    const key = 'workbench.activity.showAccounts'; \
+    const got = store.get(key); \
+    got.onsuccess = () => { if (got.result === undefined) store.put('false', key); }; \
+    tx.oncomplete = () => db.close(); \
+    tx.onerror = () => db.close(); \
+  }; \
+} catch {} })()";
+
+fn is_own_browser(browser: Option<&mut Browser>) -> bool {
+    browser.is_some_and(|browser| {
+        OWN_BROWSERS.with(|own| own.borrow().contains(&browser.identifier()))
+    })
+}
+
 wrap_render_process_handler! {
     struct PageScripts;
 
     impl RenderProcessHandler {
+        fn on_browser_created(
+            &self,
+            browser: Option<&mut Browser>,
+            extra_info: Option<&mut DictionaryValue>,
+        ) {
+            let own = extra_info.is_some_and(|info| info.bool(Some(&"koyo_own".into())) != 0);
+            if own && let Some(browser) = browser {
+                OWN_BROWSERS.with(|set| set.borrow_mut().insert(browser.identifier()));
+            }
+        }
+
+        fn on_browser_destroyed(&self, browser: Option<&mut Browser>) {
+            if let Some(browser) = browser {
+                OWN_BROWSERS.with(|set| set.borrow_mut().remove(&browser.identifier()));
+            }
+        }
+
         fn on_context_created(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             frame: Option<&mut Frame>,
             context: Option<&mut V8Context>,
         ) {
-            if let (Some(frame), Some(context)) = (frame, context) {
-                crate::session::renderer::context_created(frame, context);
-                crate::canvas::renderer::context_created(frame, context);
-                crate::presented::renderer::context_created(frame, context);
-                crate::sight::renderer::context_created(frame, context);
-                crate::passkeys::renderer::context_created(frame, context);
+            let (Some(frame), Some(context)) = (frame, context) else {
+                return;
+            };
+            crate::presented::renderer::context_created(frame, context);
+            if is_own_browser(browser) {
+                if frame.is_main() == 1 {
+                    let mut retval = None;
+                    let mut exception = None;
+                    let _ = context.eval(
+                        Some(&CefString::from(SEED_EDITOR_STORAGE)),
+                        Some(&CefString::from("")),
+                        0,
+                        Some(&mut retval),
+                        Some(&mut exception),
+                    );
+                }
+                return;
             }
+            crate::session::renderer::context_created(frame, context);
+            crate::canvas::renderer::context_created(frame, context);
+            crate::sight::renderer::context_created(frame, context);
+            crate::passkeys::renderer::context_created(frame, context);
         }
 
         fn on_context_released(

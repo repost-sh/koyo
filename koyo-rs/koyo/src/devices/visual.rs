@@ -254,7 +254,7 @@ fn states(drawn: &mut Drawn, lines: &mut Vec<String>) -> Result<()> {
         });
     });
     lines.push(format!("{}", drawn.save("agent.png")?.display()));
-    drawn.cx.update(|cx| link.update(cx, |link, cx| link.person_acts(crate::browser::control::Mode::Explicit, cx)));
+    drawn.cx.update(|cx| link.update(cx, super::Link::take_control));
     lines.push(format!("{}", drawn.save("taken.png")?.display()));
     split(drawn, lines)?;
     drawn.cx.update(|cx| link.update(cx, |link, cx| link.failed("iPhone 17 Pro's host stopped three times in a minute.", cx)));

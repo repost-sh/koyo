@@ -1,16 +1,14 @@
 //! The rails round the islands: the top rail, with room for the traffic lights and the window's
 //! buttons, across the window while the tabs are on it, over the sidebar on the glass and the
 //! islands, after them the pinned pages, the space's loose pages and the selected checkout's tabs
-//! (`top_rail::pages_and_tabs`), and the selected worktree's Changes and Files buttons at
-//! its end; with the tabs in the sidebar, the sidebar's top row over the sidebar alone, where the
-//! islands rise beside it to the gutter along the window's top, as they stop at the one along its
-//! bottom; and the status bar along the bottom. Down the left there's only the gutter, as on the
-//! right: settings are in the app's menu, ⌘, opens them. ⌘B folds them away with the sidebar into
+//! (`top_rail::pages_and_tabs`); with the tabs in the sidebar, the sidebar's top row over the
+//! sidebar alone, where the islands rise beside it to the gutter along the window's top, as they
+//! stop at the one along its bottom. Down the left there's only the gutter, as on the right and
+//! along the bottom: settings are in the app's menu, ⌘, opens them. ⌘B folds them away with the sidebar into
 //! compact mode, as the Arc browser's: every edge then as thin as the gutter right of the islands,
 //! and the traffic lights gone; but for the top rail, which holds the tabs and stays. They move on
 //! springs, all at once, and turn round mid-way, keeping their speed, when ⌘B is pressed again;
 //! with Reduce Motion on in System Settings they fold and come back at once (gpui-base follows it).
-//! The status bar is only tall while the sidebar is out and it has language servers to show.
 
 use std::time::Duration;
 
@@ -55,14 +53,6 @@ fn lights_area(hover: impl Fn(&bool, &mut Window, &mut App) + 'static) -> gpui_k
         .on_hover(hover)
 }
 
-/// What the rails follow besides the sidebar.
-#[derive(Default)]
-pub(super) struct Rails {
-    /// Whether the selected checkout has language servers to show, which the status bar is
-    /// tall for.
-    pub servers: bool,
-}
-
 /// Where the rails are this frame, each from as thin as the gutter (0) to its full size (1), and
 /// where the tabs have them run.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,18 +62,9 @@ pub(super) struct Shown {
     /// What runs along the window's top as the tabs have it (`Shell::frame`): the top rail,
     /// always out, as it holds the tabs, or the sidebar's top row, out with the sidebar.
     pub top: AnimationPhase,
-    /// The status bar.
-    pub status: AnimationPhase,
     /// Whether the tabs are in the sidebar, which leaves no top rail: the sidebar's top row runs
     /// along the window's top instead (`Settings::tabs_in_sidebar`).
     pub in_sidebar: bool,
-}
-
-/// A window edge a rail runs along.
-#[derive(Clone, Copy)]
-enum Edge {
-    Top,
-    Bottom,
 }
 
 /// How much of the traffic lights shows with the top rail `open` this far: they fade as it
@@ -102,17 +83,11 @@ fn gutter() -> Div {
     div().w(px(theme::GUTTER)).flex_shrink_0()
 }
 
-/// How wide the left gutter and the `sidebar`-wide sidebar, left of the chat, are together once
-/// they've settled with the sidebar `open`.
-pub(super) fn left_of_chat(open: bool, sidebar: f32) -> f32 {
-    let shown = AnimationPhase::from(open);
-    theme::GUTTER + shown.interpolate(0., sidebar)
-}
-
-/// A rail along `edge`, `shown` this far from the gutter's thickness to `full`, holding what
-/// `content` makes laid out at `full`. The content keeps to the card's side of the rail, so as
-/// the rail thins it slides out of the window, fading as it goes; once thin, the rail is bare.
-fn rail(edge: Edge, full: f32, shown: AnimationPhase, content: impl FnOnce() -> Div) -> Div {
+/// A rail along the window's top, `shown` this far from the gutter's thickness to `full`,
+/// holding what `content` makes laid out at `full`. The content keeps to the card's side of the
+/// rail, so as the rail thins it slides out of the window, fading as it goes; once thin, the
+/// rail is bare.
+fn rail(full: f32, shown: AnimationPhase, content: impl FnOnce() -> Div) -> Div {
     let thick = thickness(full, shown);
     let rail = div()
         .flex_shrink_0()
@@ -125,14 +100,11 @@ fn rail(edge: Edge, full: f32, shown: AnimationPhase, content: impl FnOnce() -> 
     }
     let past = px(thick - full);
     let content = content().flex_shrink_0().relative().opacity(shown.0);
-    rail.child(match edge {
-        Edge::Top => content.h(px(full)).top(past),
-        Edge::Bottom => content.h(px(full)),
-    })
+    rail.child(content.h(px(full)).top(past))
 }
 
 impl Shell {
-    /// The window between the status bar and its top, with the `sidebar` and the `card` beside
+    /// The window between the gutters along its bottom and its top, with the `sidebar` and the `card` beside
     /// it, as the tabs have it (`docs/layout.md`, Address bar). On the top rail, the rail runs
     /// across the window over the sidebar on the glass and the card beside it. In the sidebar
     /// there's no top rail: the sidebar's top row is over the sidebar alone, as wide as the gutter
@@ -166,8 +138,8 @@ impl Shell {
         }
     }
 
-    /// Where the rails are this frame: out with the sidebar, the status bar only with servers
-    /// to show too, and the top rail always, the sidebar's top row with the sidebar.
+    /// Where the rails are this frame: out with the sidebar, and the top rail always, the
+    /// sidebar's top row with the sidebar.
     pub(super) fn move_rails(&self, window: &mut Window, cx: &mut App) -> Shown {
         let open = self.sidebar_open;
         let sidebar = spring("rails-open", open, MOTION, window, cx);
@@ -179,13 +151,6 @@ impl Shell {
             } else {
                 AnimationPhase::from(true)
             },
-            status: spring(
-                "rails-status",
-                open && self.rails.servers,
-                MOTION,
-                window,
-                cx,
-            ),
             in_sidebar,
         }
     }
@@ -205,7 +170,7 @@ impl Shell {
         #[cfg(target_os = "macos")]
         crate::native::traffic_lights::fade(window, lights(shown.top) * strength);
         let controls = settings::get(cx).address_in_sidebar().then(|| self.sidebar_top.controls());
-        rail(Edge::Top, theme::TITLE_BAR_HEIGHT, shown.top, || {
+        rail(theme::TITLE_BAR_HEIGHT, shown.top, || {
             let toggle = action_button(
                 "toggle-sidebar",
                 IconName::PanelLeft,
@@ -253,13 +218,6 @@ impl Shell {
     /// sidebar has the update's card instead (`update_prompt.rs`).
     fn shown_update_pill(&self, cx: &App) -> Option<AnyElement> {
         (!self.sidebar_open).then(|| update_prompt::pill(cx)).flatten()
-    }
-
-    pub(super) fn status_rail(&self, shown: Shown, cx: &App) -> Div {
-        let p = theme::palette(cx);
-        rail(Edge::Bottom, theme::STATUS_BAR_HEIGHT, shown.status, || {
-            self.status_bar.render(p)
-        })
     }
 }
 

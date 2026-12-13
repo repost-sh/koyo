@@ -75,7 +75,7 @@ pub enum KeyRoute {
     Whole,
     /// GPUI's bindings alone, never the text system; unused, the key goes on.
     Bindings,
-    /// Not GPUI's: it's left to the view that has the keyboard.
+    /// Not GPUI's: the view that has the keyboard is offered it, before the menu bar is.
     Deliver,
     /// Nobody's.
     Drop,

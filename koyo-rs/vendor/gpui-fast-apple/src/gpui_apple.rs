@@ -7,7 +7,6 @@
 //! while leaving application lifecycle, windowing, and input to each platform backend.
 
 mod dispatcher;
-pub mod display_link;
 mod fast;
 pub mod keychain;
 mod metal_atlas;

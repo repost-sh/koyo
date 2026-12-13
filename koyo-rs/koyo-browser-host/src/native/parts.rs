@@ -13,13 +13,16 @@ use std::os::raw::c_int;
 
 use super::{PAGE_BASE, adopted, adopting, window_created, window_destroyed};
 
-/// The `extra_info` of a browser the host makes for a pane or lets CEF make from one, a page's
-/// or a `DevTools` one's: its [`mark`], if it has one. Always a dictionary of the host's own,
-/// empty with no mark: a `DevTools` window CEF makes starts with its page's, and the cef crate
-/// keeps what CEF offered when the answer is none.
-pub(crate) fn extra_info(devtools: bool) -> Option<DictionaryValue> {
+/// The `extra_info` of a browser the host makes for a pane or lets CEF make from one, a page's,
+/// an app-owned pane's, or a `DevTools` one's: its [`mark`] and, for app-owned panes, `koyo_own`
+/// so the renderer skips web-page watchers. Always a dictionary of the host's own, empty with no
+/// marks: a `DevTools` window CEF makes starts with its page's, and the cef crate keeps what CEF
+/// offered when the answer is none.
+pub(crate) fn extra_info(devtools: bool, own: bool) -> Option<DictionaryValue> {
     let info = cef::dictionary_value_create()?;
-    if let Some(mark) = mark(devtools, crate::extensions::on()) {
+    if own {
+        info.set_bool(Some(&"koyo_own".into()), 1);
+    } else if let Some(mark) = mark(devtools, crate::extensions::on()) {
         info.set_bool(Some(&mark.into()), 1);
     }
     Some(info)
@@ -38,16 +41,18 @@ pub(super) fn mark(devtools: bool, extensions: bool) -> Option<&'static str> {
 wrap_browser_view_delegate! {
     pub(super) struct PageViewDelegate {
         pane: PaneId,
+        base: u32,
     }
 
     impl ViewDelegate {
-        /// The page's colour where its document names none, white, in place of the theme's
-        /// that was just given the view, which is dark with the app's dark appearance and
-        /// showed through every page that leaves its background to the browser ([`PAGE_BASE`]).
-        /// It's called as the view goes into its holder and whenever the appearance changes.
+        /// The page's colour where its document names none (`base`), white for a page of the
+        /// web's, in place of the theme's that was just given the view, which is dark with the app's dark
+        /// appearance and showed through every page that leaves its background to the browser
+        /// ([`PAGE_BASE`]). It's called as the view goes into its holder and whenever the
+        /// appearance changes.
         fn on_theme_changed(&self, view: Option<&mut View>) {
             if let Some(view) = view {
-                view.set_background_color(PAGE_BASE);
+                view.set_background_color(self.base);
             }
         }
     }
@@ -75,7 +80,7 @@ wrap_browser_view_delegate! {
             if is_devtools != 0 {
                 return None;
             }
-            adopting(client?).map(PageViewDelegate::new)
+            adopting(client?).map(|pane| PageViewDelegate::new(pane, PAGE_BASE))
         }
 
         fn on_popup_browser_view_created(

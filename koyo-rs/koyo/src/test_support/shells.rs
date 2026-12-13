@@ -6,7 +6,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, siz
 
 use super::{draw, in_window, init, repo};
 use crate::blocking::in_test;
-use crate::model::PaneKind;
+use crate::model::NewPane;
 use crate::place::before::Naming;
 use crate::place::{HostId, Seat};
 use crate::projects::read_worktrees;
@@ -70,7 +70,7 @@ pub fn shell_on_chat(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, E
     let (window, shell, _) = shell_on(name, cx);
     cx.update(|cx| cx.set_reduce_motion(true));
     shell.update(cx, |shell, cx| {
-        shell.workspace.new_tab(PaneKind::Chat);
+        shell.workspace.new_tab(NewPane::Chat);
         cx.notify();
     });
     draw(window, cx);

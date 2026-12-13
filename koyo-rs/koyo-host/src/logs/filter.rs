@@ -106,11 +106,11 @@ mod tests {
 
     #[test]
     fn a_module_covers_the_modules_inside_it_and_the_longest_wins() {
-        let filter = Filter::parse("warn, koyo=info, koyo::changes=trace").unwrap();
+        let filter = Filter::parse("warn, koyo=info, koyo::checkout=trace").unwrap();
         assert_eq!(filter.level("gpui_fast::window"), LevelFilter::Warn);
         assert_eq!(filter.level("koyo::shell"), LevelFilter::Info);
-        assert_eq!(filter.level("koyo::changes"), LevelFilter::Trace);
-        assert_eq!(filter.level("koyo::changes::state"), LevelFilter::Trace);
+        assert_eq!(filter.level("koyo::checkout"), LevelFilter::Trace);
+        assert_eq!(filter.level("koyo::checkout::reread"), LevelFilter::Trace);
         assert_eq!(filter.level("koyo_git"), LevelFilter::Warn);
         assert_eq!(filter.most(), LevelFilter::Trace);
     }

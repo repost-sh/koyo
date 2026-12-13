@@ -51,7 +51,7 @@ pub fn loose_row(
     single: impl FnOnce(Stateful<Div>, &Face) -> Stateful<Div>,
 ) -> Stateful<Div> {
     let key = page.key();
-    let face = Face::of(page.tab.first(), None, cx);
+    let face = Face::of(page.tab.first(), None);
     let lifted = hand.holding() == Some(key);
     let held = DraggedPane {
         what: Dragged::Loose,

@@ -1,5 +1,5 @@
 //! Where the person is: a press or, while focus follows the mouse, the pointer puts them in a pane
-//! of a split or in the Changes or Files panel, and puts them in nothing while it's off.
+//! of a split, and puts them in nothing while it's off.
 
 use std::any::Any;
 use std::cell::Cell;
@@ -10,14 +10,9 @@ use gpui_kit::{
     TestAppContext, point, px,
 };
 
-use super::Over;
-use crate::files::tests::{checkout, shell_showing};
-use crate::right_panel::{ShowFiles, ToggleChanges, View};
-use crate::shell::CloseTab;
 use crate::settings;
 use crate::shell::Shell;
-use crate::test_support::{act, center_of, click, draw, drawn, hover, keyboard_in, shell_on_chat};
-use crate::workspace_service::stand_in::until;
+use crate::test_support::{center_of, click, draw, drawn, hover, shell_on_chat};
 
 /// The pane the person is in, of the tab shown.
 fn current(shell: &Entity<Shell>, cx: &TestAppContext) -> u64 {
@@ -108,70 +103,20 @@ fn with_focus_following_the_mouse_the_pointer_over_a_native_view_puts_the_person
     assert_eq!(current(&shell, cx), beside, "over the native view, the person is in its pane");
 }
 
+/// The panes of a split the person isn't in are faded only where they turned that on (Settings
+/// › Appearance, Fade inactive tabs): off, as it comes, nothing is laid over them.
 #[gpui_kit::test]
-fn the_pointer_over_the_files_panel_puts_the_person_in_it_and_back_over_the_pane_in_the_pane(
-    cx: &mut TestAppContext,
-) {
-    let (window, shell) = shell_on_chat("entering-panel", cx);
+fn the_panes_the_person_isnt_in_are_faded_only_where_thats_on(cx: &mut TestAppContext) {
+    let (window, shell) = shell_on_chat("split-fade-inactive", cx);
     let chat = current(&shell, cx);
-    act(window, ShowFiles, cx);
-    let is_in = |over: Over, cx: &TestAppContext| shell.read_with(cx, |shell, _| shell.is_in(over));
-    assert!(shell.read_with(cx, |shell, _| shell.right_panel.shows(View::Files)));
-    assert!(is_in(Over::Panel, cx), "opened, the panel has the person");
-    assert!(!is_in(Over::Pane(chat), cx));
-
-    hover(window, center_of(window, format!("pane-{chat}"), cx), cx);
     draw(window, cx);
-    assert!(is_in(Over::Pane(chat), cx), "over the pane, the person is in it");
-    assert!(!is_in(Over::Panel, cx));
-
-    hover(window, center_of(window, "right-panel-island", cx), cx);
+    click(window, format!("pane-split-right-{chat}"), cx);
     draw(window, cx);
-    assert!(is_in(Over::Panel, cx), "over the panel, the person is in it again");
-}
+    assert!(drawn(window, "pane-away", cx).is_none(), "off, no pane is faded");
 
-/// While focus follows the mouse, the pointer coming over the Files panel, and over the Changes
-/// panel, gives its list the keyboard, each taking keys of its own; back over the pane, the list
-/// has it no more.
-#[gpui_kit::test]
-fn with_focus_following_the_mouse_the_pointer_over_the_files_or_changes_panel_gives_it_the_keyboard(
-    cx: &mut TestAppContext,
-) {
-    let root = checkout("entering-panel-keys");
-    let (window, shell, _) = shell_showing(&root, cx);
-    let pane = current(&shell, cx);
-    let over_the_pane_then_the_panel = |keys: &str, cx: &mut TestAppContext| {
-        draw(window, cx);
-        hover(window, center_of(window, format!("pane-{pane}"), cx), cx);
-        assert!(!keyboard_in(window, keys, cx), "{keys}: over the pane, the panel has no keyboard");
-        hover(window, center_of(window, "right-panel-island", cx), cx);
-        assert!(keyboard_in(window, keys, cx), "{keys}: over the panel, it has the keyboard");
-    };
-    over_the_pane_then_the_panel("FilesTree", cx);
-
-    act(window, ToggleChanges, cx);
-    until(cx, "the changes read", |cx| {
-        shell.read_with(cx, |shell, cx| {
-            let checkout = shell.right_panel.checkout().map(|checkout| checkout.read(cx));
-            checkout.is_some_and(|checkout| !checkout.is_loading() && !checkout.files().is_empty())
-        })
-    });
-    over_the_pane_then_the_panel("ChangesFiles", cx);
-    let _ = std::fs::remove_dir_all(root);
-}
-
-/// ⌘W in the Files panel closes the panel, not the tab, and the person is in the pane again.
-#[gpui_kit::test]
-fn cmd_w_in_the_files_panel_closes_the_panel_and_leaves_the_tab(cx: &mut TestAppContext) {
-    let (window, shell) = shell_on_chat("entering-panel-close", cx);
-    let chat = current(&shell, cx);
-    act(window, ShowFiles, cx);
-    let is_in = |over: Over, cx: &TestAppContext| shell.read_with(cx, |shell, _| shell.is_in(over));
-    assert!(is_in(Over::Panel, cx));
-
-    act(window, CloseTab, cx);
+    cx.update(|cx| settings::update(cx, |settings| settings.fade_inactive_tabs = true));
     draw(window, cx);
-    assert!(!shell.read_with(cx, |shell, _| shell.right_panel.shows(View::Files)), "the panel closed");
-    assert_eq!(current(&shell, cx), chat, "the tab stays");
-    assert!(is_in(Over::Pane(chat), cx), "the person is in the pane again");
+    let faded = drawn(window, "pane-away", cx).expect("on, the pane they aren't in is faded");
+    let away = drawn(window, format!("pane-{chat}"), cx).expect("the chat's pane");
+    assert!(away.contains(&faded.center()), "the chat's pane, which they left: {faded:?}");
 }

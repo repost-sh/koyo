@@ -19,10 +19,9 @@
 use gpui_kit::{App, Context, Entity, FocusHandle, Focusable as _, Window};
 
 use super::Shell;
-use crate::files::FilePane;
 use crate::browser::BrowserView;
 use crate::keyboard::{self, Cause, Intent, Part, Surface};
-use crate::model::{Content, Editor, EditorFile, Pane, PaneKind, Spot};
+use crate::model::{Content, Pane, PaneKind, Spot, ViewerFile};
 
 /// What's still to happen to the keyboard, between what the person did and the frame that
 /// settles it.
@@ -35,30 +34,6 @@ pub(crate) struct Handing {
     left: Option<bool>,
     /// What the person asked for that hands it over, if they asked: else it's the tab shown.
     intent: Option<Intent>,
-}
-
-/// What takes the keyboard for a pane: the focus of its chat, its terminal or its page, or its
-/// file, which has its editor take it.
-enum Keys {
-    View(FocusHandle),
-    File(Entity<FilePane>),
-}
-
-impl Keys {
-    fn take(&self, window: &mut Window, cx: &mut App) {
-        match self {
-            Keys::View(focus) => window.focus(focus, cx),
-            Keys::File(file) => file.update(cx, |file, cx| file.focus(window, cx)),
-        }
-    }
-
-    /// Whether the keyboard is there now.
-    fn held(&self, window: &Window, cx: &App) -> bool {
-        match self {
-            Keys::View(focus) => focus.contains_focused(window, cx),
-            Keys::File(file) => file.read(cx).has_focus(window, cx),
-        }
-    }
 }
 
 impl Shell {
@@ -87,7 +62,7 @@ impl Shell {
         match keys {
             Some((keys, surface)) => {
                 keyboard::set(window, surface, asked);
-                keys.take(window, cx);
+                window.focus(&keys, cx);
             }
             None if terminal.is_some() => {}
             None => {
@@ -132,10 +107,10 @@ impl Shell {
         shown
     }
 
-    /// What takes the keyboard for `pane`: its chat's, its terminal's or its page's view, once
-    /// that's made, the agent desktop's or a device's, or its file once it's open.
-    fn keys_of(&self, pane: &Pane, cx: &App) -> Option<Keys> {
-        let view = match &pane.content {
+    /// What takes the keyboard for `pane`: its chat's, its terminal's, its page's, its
+    /// Editor's or its viewer's view, once that's made, the agent desktop's or a device's.
+    fn keys_of(&self, pane: &Pane, cx: &App) -> Option<FocusHandle> {
+        Some(match &pane.content {
             Content::Chat(_) => self.chat_tabs.view(pane.id)?.focus_handle(cx),
             Content::Terminal(id) => self.terminals.view((*id)?)?.focus_handle(cx),
             Content::CliChat(chat) => self.terminals.view(chat.terminal)?.focus_handle(cx),
@@ -143,14 +118,12 @@ impl Shell {
             Content::Desktop(view) => view.as_ref()?.read(cx).focus_handle().clone(),
             Content::Device(device) => device.view()?.read(cx).focus_handle().clone(),
             Content::Launcher => self.launchers.view(pane.id)?.read(cx).focus_handle(cx),
-            Content::Editor(Editor::File(EditorFile::Open(file))) => {
-                return Some(Keys::File(file.clone()));
+            Content::Editor(view) => view.as_ref()?.focus_handle(cx),
+            Content::Viewer(ViewerFile::Open(viewer)) => {
+                viewer.read(cx).viewer().read(cx).focus_handle(cx)
             }
-            Content::Editor(
-                Editor::Untitled | Editor::File(EditorFile::Unopened(_)) | Editor::Changes(_),
-            ) => return None,
-        };
-        Some(Keys::View(view))
+            Content::Viewer(ViewerFile::Unopened(_)) => return None,
+        })
     }
 
     /// The pane of the shown tab the person is in: the one with the keyboard, or, while the
@@ -169,7 +142,7 @@ impl Shell {
 
     /// Whether `pane` has the keyboard now.
     fn has_keyboard(&self, pane: &Pane, window: &Window, cx: &App) -> bool {
-        (self.keys_of(pane, cx)).is_some_and(|keys| keys.held(window, cx))
+        (self.keys_of(pane, cx)).is_some_and(|keys| keys.contains_focused(window, cx))
     }
 
     /// Shows the tab at `tab` of the checkout at `branch` of `project`, as a press on its row
@@ -189,7 +162,7 @@ impl Shell {
 
     /// The person pressed in pane `id`, or gave it the keyboard: they're in it from now on, and
     /// what follows the pane they're in, as the sidebar's address does, is drawn again.
-    /// They're no longer in the Changes or Files panel.
+    /// They're no longer in the Environment panel.
     pub(crate) fn enter_pane(&mut self, id: u64, cx: &mut Context<Self>) {
         let left_panel = self.right_panel.leave();
         if self.workspace.enter_pane(id) || left_panel {
@@ -233,10 +206,9 @@ impl Shell {
     /// The tab asked to take the keyboard (`keys_to_shown_tab`) takes it, as the workspace
     /// draws it: the keyboard's holder is told so, with what the person asked if they did
     /// (`intend`), and GPUI's focus follows. It goes to the page the tab had it in as it was
-    /// left, its own or its `DevTools`; else to the pane the person was in, a file among them,
-    /// else to the tab's first terminal, chat, page or device. A file they've only looked at
-    /// leaves the keyboard where it is, as the tree previews one, and so does a chat that
-    /// wasn't just opened.
+    /// left, its own, its `DevTools`' or the Editor's; else to the pane the person was in, the
+    /// Editor or a viewer among them, else to the tab's first terminal, chat, page or device. A
+    /// chat that wasn't just opened leaves the keyboard where it is.
     pub(super) fn tab_takes_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((to, prompt)) = self.keys.to else {
             self.keys.intent = None;
@@ -258,8 +230,7 @@ impl Shell {
             });
             return;
         }
-        let theirs =
-            Some(tab.current()).filter(|pane| pane.file().is_none() || pane.entered_at > 0);
+        let theirs = Some(tab.current());
         let mut panes: Vec<_> = (tab.panes().into_iter())
             .filter_map(|pane| Some((takes_keys_after(pane.kind())?, pane)))
             .collect();
@@ -276,7 +247,7 @@ impl Shell {
         let (id, surface) = (pane.id, surface_of(pane, cx));
         cx.defer_in(window, move |this, window, cx| {
             keyboard::set(window, surface, cause);
-            keys.take(window, cx);
+            window.focus(&keys, cx);
             this.enter_pane(id, cx);
         });
     }
@@ -309,33 +280,33 @@ impl Shell {
 
 /// Where a pane of `kind` comes among a tab's panes when the tab shown hands the keyboard to
 /// the first that takes it, the pane the person was in aside (`Shell::tab_takes_keys`): its
-/// launchers and terminals first, then its chats, its pages and its devices. A file, the diffs and the agent
-/// desktop take it only as the pane the person was in.
+/// launchers and terminals first, then its chats, its pages and its devices. The Editor, a
+/// viewer and the agent desktop take it only as the pane the person was in.
 fn takes_keys_after(kind: PaneKind) -> Option<u8> {
     match kind {
         PaneKind::Launcher | PaneKind::Terminal => Some(0),
         PaneKind::Chat => Some(1),
         PaneKind::Browser => Some(2),
         PaneKind::Device => Some(3),
-        PaneKind::Editor | PaneKind::Desktop => None,
+        PaneKind::Editor | PaneKind::Viewer | PaneKind::Desktop => None,
     }
 }
 
 /// What has the keyboard when `pane` has it: its page, or GPUI's view for anything else.
 fn surface_of(pane: &Pane, cx: &App) -> Surface {
-    match pane.view() {
+    match pane.page_within(cx) {
         Some(browser) => Surface::Page(browser.read(cx).page_id()),
         None => Surface::Gpui(Part::Pane(pane.id)),
     }
 }
 
-/// The pane among `panes` showing the page known by `page`, its own or its `DevTools`', and
-/// the page's view.
+/// The pane among `panes` showing the page known by `page`, its own, the Editor's, or its
+/// `DevTools`', and the page's view.
 fn page_in(panes: &[&Pane], page: u64, cx: &App) -> Option<(u64, Entity<BrowserView>)> {
     let is = |view: &Entity<BrowserView>| view.read(cx).page_id() == page;
-    let own = |pane: &&&Pane| pane.view().is_some_and(is);
+    let own = |pane: &&&Pane| pane.page_within(cx).is_some_and(is);
     if let Some(pane) = panes.iter().find(own) {
-        return Some((pane.id, pane.view()?.clone()));
+        return Some((pane.id, pane.page_within(cx)?.clone()));
     }
     panes.iter().find_map(|pane| {
         let tools = pane.view()?.read(cx).devtools()?.clone();

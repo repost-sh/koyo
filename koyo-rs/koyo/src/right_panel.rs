@@ -1,140 +1,50 @@
-//! The right panel beside the chat: the selected checkout's changed files, or its file tree,
-//! each opened and closed by its own button in the header of each pane (`buttons`), and closed
-//! by the one in its own header; a file picked in either opens in the workspace's tabs, its diff
-//! in the checkout's Changes tab or the file in a tab of its own. A worktree in Cloud an agent
-//! sets its project's environment up in has the Environment panel instead (`environment`,
-//! `docs/cloud.md` 6.3), as its files and git are its server's. Each worktree in the sidebar
-//! keeps its panels while it's there, and whether its panel's open and on which (`side`), so
-//! leaving it and coming back finds its panel, its open folders, its pick and its scroll as they
-//! were. The panel follows the shell after each change to it rather than while it's drawn, so
-//! nothing is made or swapped mid-frame.
+//! The right panel: the Environment panel (`environment`, `docs/cloud.md` 6.3) right of the
+//! panes of a worktree in Cloud whose agent sets its project's environment up (`sets_up`), left
+//! of the chat's details while they're open (`shell/chat_details.rs`). A checkout's changes and
+//! files are its Editor's (`crate::editor`). Each such worktree keeps its panel while it's in the
+//! sidebar, and whether it's open, so leaving it and coming back finds it as it was left. Its
+//! button in the header of each of the worktree's chats and terminals (`button`) and
+//! `layout_set` open and close it, the one in its own header closes it, and Set Up Environment
+//! opens it as it makes the worktree. Its left edge, dragged, sizes it, kept in settings once
+//! it's let go. It takes no key: a press in it, or the pointer over it while focus follows the
+//! mouse, puts the person in it (`shell/entering.rs`), and the keyboard stays where it was. It
+//! follows the shell after each change to it rather than while it's drawn, so nothing is made
+//! mid-frame.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem;
-use std::path::{Path, PathBuf};
 
-use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Div, DragMoveEvent, Empty, Entity,
-    FocusHandle, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Stateful,
-    StatefulInteractiveElement as _, Styled, Subscription, WeakEntity, Window, actions, div, px,
+    AnyElement, App, Context, Div, DragMoveEvent, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Styled as _, Window, div, px,
 };
 
-use crate::changes::ChangesPanel;
-use crate::checkout::{Checkout, Seen, TotalsChanged};
-use crate::files::{FilesPanel, Place};
-use crate::language;
+use environment::{Held, sets_up};
 use crate::place::Seat;
 use crate::settings;
-use crate::shell::{Shell, ToggleRightPanel};
-use crate::theme::{self, Palette, header};
+use crate::shell::Shell;
+use crate::theme;
 
-actions!(right_panel, [ShowFiles, ToggleChanges, ToggleFiles, ToggleEnvironment]);
+gpui_kit::actions!(right_panel, [ToggleEnvironment]);
 
-pub use crate::list::{
-    Activate, Collapse, Expand, NextFile, PageDown, PageUp, PreviousFile, SelectFirst, SelectLast,
-    SelectNext, SelectPrevious, page,
-};
-
-/// ⌘⇧E anywhere for the files; and the keys that move through either panel's list, the same
-/// in both, while it has focus.
-pub fn init(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("cmd-shift-e", ShowFiles, None)]);
-    for context in ["ChangesFiles", "FilesTree"] {
-        crate::list::bind_keys(context, cx);
-        let list = Some(context);
-        cx.bind_keys([
-            KeyBinding::new("home", SelectFirst, list),
-            KeyBinding::new("end", SelectLast, list),
-            KeyBinding::new("k", PreviousFile, list),
-            KeyBinding::new("j", NextFile, list),
-            KeyBinding::new("left", Collapse, list),
-            KeyBinding::new("right", Expand, list),
-            KeyBinding::new("enter", Activate, list),
-            KeyBinding::new("space", Activate, list),
-        ]);
-    }
-}
-
-/// What the right panel shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum View {
-    #[default]
-    Changes,
-    Files,
-    /// The environment an agent sets up in a worktree in Cloud.
-    Environment,
-}
-
-impl View {
-    /// How narrow and how wide the panel can be when it shows this, and how wide it's set.
-    fn widths(self, settings: &settings::Settings) -> (f32, f32, f32) {
-        match self {
-            View::Changes => (
-                theme::CHANGES_FILES_MIN_WIDTH,
-                theme::CHANGES_FILES_MAX_WIDTH,
-                settings.changes_files_width,
-            ),
-            View::Files => (
-                theme::FILES_TREE_MIN_WIDTH,
-                theme::FILES_TREE_MAX_WIDTH,
-                settings.files_tree_width,
-            ),
-            View::Environment => (
-                theme::ENVIRONMENT_MIN_WIDTH,
-                theme::ENVIRONMENT_MAX_WIDTH,
-                settings.environment_width,
-            ),
-        }
-    }
-}
-
-/// The drag payload while the right panel's left edge is being dragged.
+/// The drag payload while the panel's left edge is being dragged.
 #[derive(Clone)]
-pub struct RightPanelResize;
-
-/// One checkout's panels, each made the first time it's shown.
-struct Panels {
-    checkout: Entity<Checkout>,
-    /// The lines its changes add and remove, for the changes button: the shell reads these, not
-    /// the checkout, which would draw it at each of the checkout's changes.
-    totals: (u32, u32),
-    changes: Option<Entity<ChangesPanel>>,
-    files: Option<Entity<FilesPanel>>,
-    _subscriptions: Vec<Subscription>,
-}
-
-impl Panels {
-    /// The changes panel, made now if it isn't: a file picked in its list shows the diffs.
-    fn changes(&mut self, window: &mut Window, cx: &mut Context<Shell>) -> Entity<ChangesPanel> {
-        if let Some(changes) = &self.changes {
-            return changes.clone();
-        }
-        let checkout = self.checkout.clone();
-        let changes = cx.new(|cx| ChangesPanel::new(checkout, cx));
-        (self._subscriptions).push(cx.subscribe_in(&changes, window, Shell::changes_event));
-        self.changes = Some(changes.clone());
-        changes
-    }
-}
+struct EnvironmentResize;
 
 #[derive(Default)]
 pub struct RightPanel {
-    /// What each worktree's panel shows, by where it is.
-    sides: HashMap<Seat, side::Side>,
-    /// Whether the panel is owed the keyboard once it's next shown, as it is when opened: what
-    /// takes keys in what it shows then has it (`keys`).
-    focus: bool,
-    /// The panels of each checkout on this machine in the sidebar, by its path.
-    checkouts: HashMap<PathBuf, Panels>,
-    /// The Environment panel of each worktree in Cloud setting its project's environment up, by
-    /// where it is (`environment`).
-    environments: HashMap<Seat, environment::Held>,
-    /// The worktree selected, if its panel has a view, as the panels were last told.
+    /// The worktrees whose panel is open, by where they are.
+    open: HashSet<Seat>,
+    /// The panel of each worktree in Cloud setting its project's environment up, once it's made,
+    /// by where it is.
+    held: HashMap<Seat, Held>,
+    /// The worktree selected, if it has a panel, as the panels were last told.
     selected: Option<Seat>,
-    /// The widest the panel could be at the last frame and leave the chat room.
+    /// The widest the panel could be at the last frame and leave the panes room.
     widest: f32,
+    /// How wide what's right of the panel was at the last frame: the chat's details, if shown.
+    right_of: f32,
     /// The panel's width while its edge is dragged, before it's saved.
     dragged: Option<f32>,
     /// Whether the person is in the panel: since it opened, a press in it or the pointer over
@@ -143,32 +53,19 @@ pub struct RightPanel {
 }
 
 impl RightPanel {
+    /// Whether the selected worktree's panel is open.
+    pub fn shows(&self) -> bool {
+        self.selected.as_ref().is_some_and(|seat| self.open.contains(seat))
+    }
+
     /// Whether the person is in the panel, while it's open.
     pub fn entered(&self) -> bool {
-        self.entered && self.selected_side().open
+        self.entered && self.shows()
     }
 
-    /// The person is in the panel, which is owed the keyboard if `keys`; whether they weren't.
-    pub fn enter(&mut self, keys: bool) -> bool {
-        self.focus |= keys;
+    /// The person is in the panel; whether they weren't.
+    pub fn enter(&mut self) -> bool {
         !mem::replace(&mut self.entered, true)
-    }
-
-    /// What takes keys in what the selected worktree's panel shows, while it's open and that's
-    /// made: the list of its changes, or its file tree. The Environment panel takes no key, so
-    /// nothing in it does, and the keyboard stays where it was while the person is in it.
-    fn keys(&self, cx: &App) -> Option<FocusHandle> {
-        let side = self.selected_side();
-        if !side.open {
-            return None;
-        }
-        match side.view {
-            View::Changes => {
-                Some(self.shown()?.changes.as_ref()?.read(cx).focus_handle().clone())
-            }
-            View::Files => Some(self.shown()?.files.as_ref()?.read(cx).focus_handle().clone()),
-            View::Environment => None,
-        }
     }
 
     /// The person is in a pane; whether they were in the panel.
@@ -176,64 +73,39 @@ impl RightPanel {
         mem::replace(&mut self.entered, false)
     }
 
-    fn shown(&self) -> Option<&Panels> {
-        self.checkouts.get(self.selected.as_ref()?.local()?)
+    /// The selected worktree's panel, once it's made.
+    fn selected_panel(&self) -> Option<&Held> {
+        self.held.get(self.selected.as_ref()?)
     }
 
-    /// The selected checkout.
-    pub fn checkout(&self) -> Option<&Entity<Checkout>> {
-        Some(&self.shown()?.checkout)
-    }
-
-    /// The selected checkout, if it's the one at `root`.
-    pub fn checkout_at(&self, root: &Path) -> Option<&Entity<Checkout>> {
-        self.checkout().filter(|_| self.is_selected(root))
-    }
-
-    fn is_selected(&self, root: &Path) -> bool {
-        self.selected.as_ref().and_then(Seat::local) == Some(root)
-    }
-
-    /// The selected checkout's changed files, once they've been shown.
+    /// The panel of the worktree at `seat`, once it's made.
     #[cfg(test)]
-    pub fn changes(&self) -> Option<&Entity<ChangesPanel>> {
-        self.shown()?.changes.as_ref()
+    pub(crate) fn environment_at(&self, seat: &Seat) -> Option<&gpui_kit::Entity<environment::EnvironmentPanel>> {
+        self.held.get(seat).map(|held| &held.panel)
     }
 
-    /// The selected checkout's file tree, once it's been shown.
-    pub fn files(&self) -> Option<&Entity<FilesPanel>> {
-        self.shown()?.files.as_ref()
-    }
-
-    /// The lines the changes of the checkout at `root` add and remove, while it's the selected
-    /// one and they've been read.
-    pub fn totals_in(&self, root: &Path) -> (u32, u32) {
-        let shown = self.shown().filter(|_| self.is_selected(root));
-        shown.map_or((0, 0), |panels| panels.totals)
-    }
-
-    /// The right panel beside the tab shown, if it's open while it's `shown`, `beside` being
-    /// how wide what's left of the chat is, and `hears` what hears the pointer over it: its
-    /// hairline brighter while the person is in it, dimmed while they aren't.
+    /// The panel beside the tab shown, while it's open and `shown`, with `room` what's left of it
+    /// (the left gutter and the sidebar, or in compact mode the gutter alone) and right of it (the
+    /// chat's details), and `hears` what hears the pointer over it: its hairline brighter while
+    /// the person is in it, dimmed while they aren't.
     pub fn render(
         &mut self,
         shown: bool,
-        (beside, hears): (f32, AnyElement),
+        ((left, right), hears): ((f32, f32), AnyElement),
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Div> {
         let here = self.entered();
-        self.widest = widest(beside, window);
-        let side = self.selected_side();
-        if !(shown && side.open) {
+        self.right_of = right;
+        self.widest = window.viewport_size().width.as_f32()
+            - theme::GUTTER
+            - left
+            - right
+            - theme::CHAT_MIN_WIDTH;
+        if !(shown && self.shows()) {
             return None;
         }
-        let panel: AnyElement = match side.view {
-            View::Changes => self.shown()?.changes.clone().map(Entity::into_any_element),
-            View::Files => self.shown()?.files.clone().map(Entity::into_any_element),
-            View::Environment => (self.environment()).map(|held| held.panel.clone().into_any_element()),
-        }
-        .unwrap_or_else(|| Empty.into_any_element());
+        let panel = self.selected_panel()?.panel.clone();
         let width = self.width(cx);
         let p = theme::palette(cx);
         Some(
@@ -241,35 +113,29 @@ impl RightPanel {
                 .h_full()
                 .flex_shrink_0()
                 .flex()
-                .child(theme::card::seam("right-panel-resize", true, RightPanelResize))
+                .child(theme::card::seam("environment-resize", true, EnvironmentResize))
                 .child(
                     theme::card::island(p)
-                        .debug_selector(|| "right-panel-island".to_owned())
+                        .debug_selector(|| "environment-island".to_owned())
                         .when(here, |island| island.border_color(p.focus_line))
                         .h_full()
                         .w(px(width))
                         .flex_shrink_0()
-                        .children(crate::chat_backdrop::backdrop(
-                            settings::Surface::Explorer,
-                            "explorer-backdrop",
-                            cx,
-                        ))
                         .child(hears)
-                        .child(panel)
+                        .child(panel.into_any_element())
                         .when(!here, |island| island.child(theme::card::away(p))),
                 ),
         )
     }
 
-    /// The panel's width as set for what it shows, or as its edge is being dragged, within
-    /// its limits, unless the window is too narrow for that and the chat both.
+    /// The panel's width as set, or as its edge is being dragged, within its limits, unless the
+    /// window is too narrow for that and the panes both.
     fn width(&self, cx: &App) -> f32 {
-        let (min, max, set) = self.selected_side().view.widths(settings::get(cx));
-        self.dragged
-            .unwrap_or(set)
-            .clamp(min, max)
+        let set = settings::get(cx).environment_width;
+        (self.dragged.unwrap_or(set))
+            .clamp(theme::ENVIRONMENT_MIN_WIDTH, theme::ENVIRONMENT_MAX_WIDTH)
             .min(self.widest)
-            .max(min)
+            .max(theme::ENVIRONMENT_MIN_WIDTH)
     }
 
     /// Whether the panel's edge is being dragged.
@@ -284,179 +150,133 @@ impl RightPanel {
         }
         let width = self.width(cx);
         self.dragged = None;
-        let view = self.selected_side().view;
-        settings::update(cx, |settings| match view {
-            View::Changes => settings.changes_files_width = width,
-            View::Files => settings.files_tree_width = width,
-            View::Environment => settings.environment_width = width,
-        });
-    }
-
-    /// Makes the panels of the checkout at `path`, unless it has them, and tells the language
-    /// servers whether it's seen, now and as that changes. The shell going with its window
-    /// takes it out of sight, unless it left the sidebar first, which lets go of its servers.
-    fn make_panels(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Shell>) {
-        if !self.checkouts.contains_key(path) {
-            let checkout = cx.new(|cx| Checkout::new(path.to_owned(), window, cx));
-            let root = path.to_owned();
-            let counted = cx.subscribe(&checkout, move |shell, _, TotalsChanged(totals), cx| {
-                if let Some(panels) = shell.right_panel.checkouts.get_mut(&root) {
-                    panels.totals = *totals;
-                }
-                if shell.right_panel.is_selected(&root) {
-                    cx.notify();
-                }
-            });
-            let root = path.to_owned();
-            let seen = cx.subscribe(&checkout, move |_, _, Seen(seen), cx| {
-                language::seen(&root, *seen, cx);
-            });
-            let root = path.to_owned();
-            let gone = cx.on_release(move |_, cx| language::seen(&root, false, cx));
-            language::seen(path, checkout.read(cx).is_seen(), cx);
-            let panels = Panels {
-                totals: checkout.read(cx).totals(),
-                checkout,
-                changes: None,
-                files: None,
-                _subscriptions: vec![counted, seen, gone],
-            };
-            self.checkouts.insert(path.to_owned(), panels);
-        }
+        settings::update(cx, |settings| settings.environment_width = width);
     }
 }
 
 impl Shell {
-    /// The views the panel of the worktree at `at`, as `(project, branch)`, has, the one it's on
-    /// first: a checkout on this machine its changes and its files; a worktree in Cloud an agent
-    /// sets its project's environment up in, that environment; any other, none.
-    pub(crate) fn views_at(&self, (project, branch): (usize, usize)) -> &'static [View] {
+    /// Whether the worktree at `at`, as `(project, branch)`, has an Environment panel: one in
+    /// Cloud an agent sets its project's environment up in.
+    pub(crate) fn has_environment(&self, (project, branch): (usize, usize)) -> bool {
         let held = self.workspace.projects.get(project);
-        let Some(unit) = held.and_then(|held| held.branches.get(branch)) else {
-            return &[];
-        };
-        if unit.local().is_some() {
-            &[View::Changes, View::Files]
-        } else if environment::sets_up(unit.container.as_ref(), &unit.worktree.head) {
-            &[View::Environment]
-        } else {
-            &[]
+        let unit = held.and_then(|held| held.branches.get(branch));
+        unit.is_some_and(|unit| sets_up(unit.container.as_ref(), &unit.worktree.head))
+    }
+
+    /// Points the panels at the selected worktree, if it has one, and its panel as it was left:
+    /// made now if it's open and isn't, and told how its setup stands (`follow_environment`).
+    /// Runs after each change to the shell.
+    pub(crate) fn follow_environment_panel(&mut self, cx: &mut Context<Self>) {
+        let at = self.workspace.selected_checkout().filter(|at| self.has_environment(*at));
+        let selected = at.and_then(|_| Some(self.workspace.branch()?.seat()));
+        self.right_panel.selected.clone_from(&selected);
+        if let Some(seat) = selected {
+            let open = self.right_panel.open.contains(&seat);
+            self.follow_environment(&seat, open, cx);
         }
     }
 
-    /// Lets go of the panels of worktrees gone from the sidebar, and of their checkouts'
-    /// language servers. Says how many.
-    pub(crate) fn let_go_of_checkouts_gone(&mut self, cx: &mut Context<Self>) -> usize {
-        let (panel, workspace) = (&mut self.right_panel, &self.workspace);
+    /// Lets go of the panels of worktrees gone from the sidebar. Says how many.
+    pub(crate) fn let_go_of_environments_gone(&mut self) -> usize {
+        let (panels, workspace) = (&mut self.right_panel, &self.workspace);
         let listed = |seat: &Seat| workspace.unit_at(seat).is_some();
-        let mut gone = Vec::new();
-        panel.checkouts.retain(|path, _| {
-            let kept = listed(&Seat::here(path));
-            if !kept {
-                gone.push(path.clone());
+        let before = panels.held.len();
+        (panels.held).retain(|seat, _| listed(seat));
+        (panels.open).retain(|seat| listed(seat));
+        before - panels.held.len()
+    }
+
+    /// Whether the selected worktree's panel is open and has a place in the window: not beside
+    /// the Settings tab, a pinned or a loose page, which are no worktree's.
+    pub(crate) fn environment_panel_open(&self) -> bool {
+        self.workspace.checkout_shown() && self.right_panel.shows()
+    }
+
+    /// Opens or closes the panel of the worktree at `seat`. Opened, the person is in it; closed
+    /// while they were, they're in the tab shown again, which has the keyboard back.
+    pub(crate) fn set_environment_open(&mut self, seat: Seat, open: bool, cx: &mut Context<Self>) {
+        let was_in = self.in_panel();
+        let panels = &mut self.right_panel;
+        if open {
+            panels.open.insert(seat);
+        } else {
+            panels.open.remove(&seat);
+        }
+        panels.entered = open;
+        if was_in && !open {
+            self.keys_to_shown_tab(cx);
+        }
+        cx.notify();
+    }
+
+    /// Opens or closes the selected worktree's panel, if it has one, as `layout_set` asks; the
+    /// Settings tab and a pinned or a loose page, which the panel isn't drawn beside, are left
+    /// for the worktree's tab when it opens.
+    pub(crate) fn set_environment_panel_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        let at = self.workspace.selected_checkout().filter(|at| self.has_environment(*at));
+        let Some(seat) = at.and_then(|_| Some(self.workspace.branch()?.seat())) else {
+            return;
+        };
+        if open {
+            self.workspace.leave_apart();
+        }
+        self.set_environment_open(seat, open, cx);
+    }
+
+    /// What the panel's button and its action do: on the worktree at `at`, as
+    /// `(project, branch)`, selected, closes its panel if it's shown and opens it otherwise; on
+    /// another, opens its panel and selects it.
+    pub(crate) fn toggle_environment_in(
+        &mut self,
+        (project, branch): (usize, usize),
+        cx: &mut Context<Self>,
+    ) {
+        if !self.has_environment((project, branch)) {
+            return;
+        }
+        let seat = self.workspace.projects[project].branches[branch].seat();
+        if self.right_panel.selected.as_ref() == Some(&seat) {
+            let open = !self.environment_panel_open();
+            self.set_environment_panel_open(open, cx);
+        } else {
+            self.set_environment_open(seat, true, cx);
+            self.workspace.select_branch(project, branch);
+        }
+    }
+
+    /// Opens the Environment panel of the worktree at `seat`, as Set Up Environment does once
+    /// it's made.
+    pub(crate) fn show_environment(&mut self, seat: Seat, cx: &mut Context<Self>) {
+        self.set_environment_open(seat, true, cx);
+    }
+
+    /// What the window does with the panel's action and its edge's drag.
+    pub(crate) fn handle_environment(root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(cx.listener(|this, _: &ToggleEnvironment, _, cx| {
+            if let Some(at) = this.workspace.selected_checkout() {
+                this.toggle_environment_in(at, cx);
             }
-            kept
-        });
-        let environments = panel.environments.len();
-        (panel.environments).retain(|seat, _| listed(seat));
-        (panel.sides).retain(|seat, _| listed(seat));
-        for root in &gone {
-            language::forget(root, cx);
-        }
-        gone.len() + environments - panel.environments.len()
+        }))
+        .on_drag_move(cx.listener(Self::resize_environment))
     }
 
-    /// The selected checkout's changes panel, made now if it isn't, as the panel would be on
-    /// it.
-    pub(crate) fn changes_panel(
+    fn resize_environment(
         &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Entity<ChangesPanel>> {
-        let root = self.right_panel.selected.as_ref()?.local()?.to_path_buf();
-        let panels = self.right_panel.checkouts.get_mut(&root)?;
-        Some(panels.changes(window, cx))
-    }
-
-    /// Shows the file `place` is in from a dialog over `behind`, in a tab: as
-    /// [`Self::view_file`] does, in that window.
-    pub fn view_behind(
-        shell: &WeakEntity<Shell>,
-        behind: AnyWindowHandle,
-        place: Place,
-        cx: &mut App,
-    ) {
-        let shown = behind.update(cx, |_, window, cx| {
-            shell.update(cx, |shell, cx| shell.view_file(place, window, cx))
-        });
-        if let Err(error) = shown.and_then(|shown| shown) {
-            log::warn!("couldn't show the file picked: {error}");
-        }
-    }
-
-    fn resize_right_panel(
-        &mut self,
-        event: &DragMoveEvent<RightPanelResize>,
+        event: &DragMoveEvent<EnvironmentResize>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let right = window.viewport_size().width.as_f32() - theme::GUTTER;
-        let width = (right - event.event.position.x.as_f32()).min(self.right_panel.widest);
-        if self.right_panel.dragged != Some(width) {
-            self.right_panel.dragged = Some(width);
+        let panels = &mut self.right_panel;
+        let right = window.viewport_size().width.as_f32() - theme::GUTTER - panels.right_of;
+        let width = (right - event.event.position.x.as_f32()).min(panels.widest);
+        if panels.dragged != Some(width) {
+            panels.dragged = Some(width);
             cx.notify();
         }
     }
 }
 
-/// The widest the right panel can be and leave the chat room, `beside` being how wide what's
-/// left of the chat is: the left gutter and the sidebar, or in compact mode the gutter alone.
-fn widest(beside: f32, window: &Window) -> f32 {
-    window.viewport_size().width.as_f32() - theme::GUTTER - beside - theme::CHAT_MIN_WIDTH
-}
-
-/// The header over either panel, as over a pane (`theme::header`): its icon and `label` at its
-/// left, then what the panel adds before the close button at its end.
-pub fn panel_bar(glyph: IconName, label: &'static str, p: Palette) -> Div {
-    header::bar(p).child(header::title(header::icon(glyph), div().child(label), p))
-}
-
-/// The button at the end of either panel's header, which closes the panel.
-pub fn close_button(p: Palette) -> Stateful<Div> {
-    let button = header::button("right-panel-close", IconName::X, false, p)
-        .debug_selector(|| "right-panel-close".to_owned())
-        .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleRightPanel), cx));
-    header::tip(button, "Close", Some(Box::new(ToggleRightPanel)))
-}
-
-/// A header in a panel's place: a symbol's places'.
-pub fn panel_header(p: Palette) -> Div {
-    div()
-        .h(px(theme::PANEL_HEADER_HEIGHT))
-        .flex_shrink_0()
-        .px_2()
-        .flex()
-        .items_center()
-        .gap_2()
-        .border_b_1()
-        .border_color(p.hairline)
-}
-
-/// What either panel says in place of its list: nothing changed, or why there's nothing.
-pub fn note(p: Palette) -> Div {
-    div()
-        .flex_1()
-        .flex()
-        .items_center()
-        .justify_center()
-        .px_4()
-        .text_sm()
-        .text_color(p.muted)
-}
-
-mod buttons;
+mod button;
 pub(crate) mod environment;
-mod follow;
-mod side;
 #[cfg(test)]
 mod tests;

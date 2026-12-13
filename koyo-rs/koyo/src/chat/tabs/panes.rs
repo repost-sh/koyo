@@ -5,9 +5,7 @@ use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use gpui_kit::{
-    Action, App, AppContext as _, Context, Entity, Focusable as _, SharedString, Window,
-};
+use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Window};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::ProviderStatus;
 use koyo_workspace_control::MoveState;
@@ -16,7 +14,7 @@ use super::super::view::details::Workplace;
 use super::super::view::{ChatView, ChatViewEvent};
 use super::super::Chats;
 use super::{ChatTabs, Made, RECENT_CHATS};
-use crate::files::Place;
+use crate::editor::Place;
 use crate::hosts::Hosts;
 use crate::model::{ChatPane, chat_title};
 use crate::place::{HostId, Seat, WorktreeId};
@@ -75,8 +73,8 @@ impl Shell {
         }
     }
 
-    /// Tells the shown tab's chats where they work, once the right panel holds its checkout,
-    /// which it does of this machine's alone.
+    /// Tells the shown tab's chats where they work, once the window holds its checkout, which it
+    /// does of this machine's alone.
     fn tell_chats_where_they_work(&mut self, cx: &mut Context<Self>) {
         let (Some(project), Some(unit)) = (self.workspace.project(), self.workspace.branch())
         else {
@@ -85,7 +83,7 @@ impl Shell {
         let Some(folder) = unit.local() else {
             return;
         };
-        let held = self.right_panel.checkout_at(folder);
+        let held = self.checkouts.selected_at(folder);
         let (Some(checkout), Some(tab)) = (held, unit.shown_tab()) else {
             return;
         };
@@ -134,7 +132,7 @@ impl Shell {
                     }
                 }
                 ChatViewEvent::OpenFile(path) => {
-                    this.open_file(Place::file(path.clone()), true, true, window, cx);
+                    this.open_file(Place::file(path.clone()), true, window, cx);
                 }
                 ChatViewEvent::RunScript { script, folder } => {
                     this.run_script(folder.clone(), script, cx);
@@ -147,10 +145,11 @@ impl Shell {
                 composer.update(cx, |composer, cx| composer.say(&text, window, cx));
             });
         }
-        let header = view.read(cx).header();
+        let (header, card) = (view.read(cx).header(), view.read(cx).card());
         let made = Made {
             view,
             header,
+            card,
             seat: seat.clone(),
             place: None,
             seen: Cell::new(true),
@@ -158,25 +157,6 @@ impl Shell {
             _events: events,
         };
         self.chat_tabs.views.insert(pane, made);
-    }
-
-    /// Hands `action`, heard at the window, on to the chat the person is in, where the
-    /// workspace shows it.
-    pub(super) fn tell_chat(
-        &mut self,
-        action: &dyn Action,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let chat = (self.focused_pane(window, cx))
-            .and_then(|pane| self.chat_tabs.view(pane))
-            .map(|chat| chat.focus_handle(cx));
-        match chat {
-            Some(chat) if !chat.contains_focused(window, cx) => {
-                chat.dispatch_action(action, window, cx);
-            }
-            _ => cx.propagate(),
-        }
     }
 
     /// Opens a new chat on the selected checkout, on the person's provider and where they have

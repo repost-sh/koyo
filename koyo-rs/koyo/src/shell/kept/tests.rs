@@ -10,7 +10,7 @@ use koyo_workspace_control::Head;
 
 use super::{Kept, KeptPane, KeptProject, KeptTree, KeptWorktree, SAVE_DELAY};
 use crate::blocking::in_test;
-use crate::model::{Edge, PaneKind, SplitAxis};
+use crate::model::{Edge, NewPane, SplitAxis};
 use crate::place::before::Naming;
 use crate::place::{HostId, Key, Seat};
 use crate::shell::Shell;
@@ -189,7 +189,7 @@ fn an_agents_page_is_kept_as_one_and_any_other_as_before() {
 }
 
 #[test]
-fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
+fn the_file_reads_back_what_was_written() {
     let app = Path::new("/src/app");
     let feature = Path::new("/src/app-feature");
     let member = DeviceId::from_bytes([1; 32]);
@@ -232,10 +232,10 @@ fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
                 0,
                 &[
                     KeptTree::Pane(KeptPane::NewChat),
-                    KeptTree::Pane(KeptPane::File {
-                        path: "/src/app-feature/README.md".into(),
+                    KeptTree::Pane(KeptPane::Viewer {
+                        path: "/src/app-feature/shot.png".into(),
                     }),
-                    KeptTree::Pane(KeptPane::Changes),
+                    KeptTree::Pane(KeptPane::Editor),
                 ],
             ),
             theirs,
@@ -271,17 +271,36 @@ fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
     assert_eq!(tabs[1]["axis"], "row");
     assert_eq!(tabs[1]["first"]["handle"], "term_01");
     assert_eq!(tabs[1]["second"]["thread"], "0001");
-    assert_eq!(worktrees[1]["tabs"][0]["kind"], "newChat");
+    let feature_tabs = &worktrees[1]["tabs"];
+    assert_eq!(feature_tabs[0]["kind"], "newChat");
+    assert_eq!(feature_tabs[1]["kind"], "viewer");
+    assert_eq!(feature_tabs[1]["path"], "/src/app-feature/shot.png");
+    assert_eq!(feature_tabs[2], serde_json::json!({ "kind": "editor" }));
+}
 
+/// Tabs of a kind this build doesn't know, a later build's or an earlier one's (a file's and the
+/// diffs'), read back as of no kind; a worktree that names no host is this machine's; and a file
+/// that isn't one, or isn't there, is nothing.
+#[test]
+fn unknown_tabs_read_back_as_of_no_kind_and_a_bad_file_as_nothing() {
+    let path = file("kept-window-file-unknown", &Kept::default());
     let later = serde_json::json!({"projects": [{
         "key": {"kind": "minted", "id": "k"}, "name": "a", "hosts": [{"path": "/a"}],
         "worktrees": [{"id": "w", "path": "/a", "head": {"branch": "main"},
-            "tabs": [{"kind": "canvas", "board": 7}]}],
+            "tabs": [
+                {"kind": "file", "path": "/a/README.md"}, {"kind": "changes"},
+                {"kind": "canvas", "board": 7}
+            ]}],
     }]});
     std::fs::write(&path, later.to_string()).unwrap();
     let read = read_file(&path);
     let worktree = &read.projects[0].worktrees[0];
-    assert_eq!(worktree.tabs, [KeptTree::Pane(KeptPane::Unknown)]);
+    let unknown = KeptTree::Pane(KeptPane::Unknown);
+    assert_eq!(
+        worktree.tabs,
+        [unknown.clone(), unknown.clone(), unknown],
+        "a file's and the diffs' tabs of an older build, as a kind of a later one"
+    );
     assert_eq!(worktree.shown, 0);
     assert_eq!(worktree.seat.host, HostId::This, "one naming no host is this machine's");
 
@@ -301,7 +320,7 @@ fn the_file_follows_the_window_as_tabs_open_split_resize_and_close(cx: &mut Test
     select(&shell, &root, cx);
 
     let example = open_page(window, &shell, Some("https://example.com/"), cx);
-    shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));
+    shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     let docs = page("https://example.com/", "example.com");
     let new_chat = KeptTree::Pane(KeptPane::NewChat);
     assert_eq!(

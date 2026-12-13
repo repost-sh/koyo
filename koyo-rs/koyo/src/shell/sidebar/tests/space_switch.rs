@@ -12,7 +12,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestApp
 
 use crate::model::tests::chat;
 use crate::place::Seat;
-use crate::settings::{self, LoosePages};
+use crate::settings::{self, LoosePages, Tabs};
 use crate::shell::Shell;
 use crate::test_support::{
     click, draw, drawn, fingers, frames, open_page, pin, pressed, repo, select, shell_on,
@@ -192,7 +192,10 @@ fn tab_shown(shell: &Entity<Shell>, cx: &TestAppContext) -> String {
 #[gpui_kit::test]
 fn option_up_and_down_step_the_tabs_in_the_order_the_rail_lists_them(cx: &mut TestAppContext) {
     let (window, shell, _) = shell_on("sidebar-tab-keys", cx);
-    cx.update(|cx| cx.set_reduce_motion(true));
+    cx.update(|cx| {
+        settings::update(cx, |settings| settings.tabs = Tabs::TopRail);
+        cx.set_reduce_motion(true);
+    });
     pin(window, &shell, &["https://pinned.example/"], cx);
     let page = open_page(window, &shell, Some("https://loose.example/"), cx);
     shell.update(cx, |shell, cx| {
@@ -257,6 +260,7 @@ fn moved(
 #[gpui_kit::test]
 fn the_rails_pieces_of_the_space_move_with_it(cx: &mut TestAppContext) {
     let (window, shell) = shell_on_chat("rail-slide", cx);
+    cx.update(|cx| settings::update(cx, |settings| settings.tabs = Tabs::TopRail));
     pin(window, &shell, &["https://pinned.example/"], cx);
     let page = open_page(window, &shell, Some("https://loose.example/"), cx);
     shell.update(cx, |shell, cx| {

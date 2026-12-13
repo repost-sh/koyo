@@ -30,8 +30,6 @@ pub enum ErrorCode {
     ControlDisabled,
     /// No Koyo answers on the control socket of this data folder.
     AppNotRunning,
-    /// An editor holds unsaved edits; `details` lists the files.
-    UnsavedChanges,
     /// A chat is at work, which closing its tab stops; `details` lists the chats.
     ChatAtWork,
     /// The person took the page or terminal: leave it and use another.
@@ -88,7 +86,7 @@ pub enum ErrorCode {
 
 impl ErrorCode {
     /// Every code, in declaration order.
-    pub const ALL: [ErrorCode; 33] = [
+    pub const ALL: [ErrorCode; 32] = [
         ErrorCode::InvalidInput,
         ErrorCode::NotFound,
         ErrorCode::Ambiguous,
@@ -97,7 +95,6 @@ impl ErrorCode {
         ErrorCode::RequestConflict,
         ErrorCode::ControlDisabled,
         ErrorCode::AppNotRunning,
-        ErrorCode::UnsavedChanges,
         ErrorCode::ChatAtWork,
         ErrorCode::PersonHasControl,
         ErrorCode::ControlRequired,
@@ -135,7 +132,6 @@ impl ErrorCode {
             ErrorCode::RequestConflict => "request_conflict",
             ErrorCode::ControlDisabled => "control_disabled",
             ErrorCode::AppNotRunning => "app_not_running",
-            ErrorCode::UnsavedChanges => "unsaved_changes",
             ErrorCode::ChatAtWork => "chat_at_work",
             ErrorCode::PersonHasControl => "person_has_control",
             ErrorCode::ControlRequired => "control_required",
@@ -287,15 +283,6 @@ impl ControlError {
             "Koyo closed the control connection before answering, so the call may or may not have taken effect. Check the current state before repeating a change; a call with a requestId can be repeated safely.",
         )
         .retryable(true)
-    }
-
-    /// The editors of `files` hold unsaved edits, listed in `details.files`.
-    pub fn unsaved_changes(files: &[String]) -> ControlError {
-        ControlError::new(
-            ErrorCode::UnsavedChanges,
-            "An editor here has unsaved edits. Save them first (file_save), or pass `discard: true`, which needs the destructive scope and the person's confirmation.",
-        )
-        .with_details(serde_json::json!({ "files": files }))
     }
 
     /// The chats titled `chats` are at work, and closing their tab stops them; listed in

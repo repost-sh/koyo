@@ -25,6 +25,7 @@ mod extensions;
 mod leaving;
 mod location;
 mod media;
+mod own_cookie;
 mod passkeys;
 mod popups;
 mod saves;

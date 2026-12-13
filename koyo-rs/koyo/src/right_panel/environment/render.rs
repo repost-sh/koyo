@@ -21,14 +21,14 @@ use gpui_kit::{
     Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use super::shown::{Row, Section, Shown};
+use super::super::ToggleEnvironment;
 use super::{EnvironmentPanel, Offer, Said};
-use crate::right_panel::{close_button, note, panel_bar};
 use crate::checklist::{Line, Mark};
 use crate::cut::Cut;
 use crate::shell::checklist::{self, Scale, checklist};
 use crate::shell::solid;
 use crate::sight::tick_later;
-use crate::theme::{self, Palette};
+use crate::theme::{self, Palette, header};
 
 /// How high the output of a step that failed shows at most before it scrolls.
 const OUTPUT: f32 = 240.;
@@ -51,7 +51,7 @@ impl Render for EnvironmentPanel {
             .size_full()
             .flex()
             .flex_col()
-            .child(panel_bar(IconName::Container, "Environment", p).child(close_button(p)))
+            .child(panel_bar(p))
             .child(body)
     }
 }
@@ -187,4 +187,28 @@ fn row(row: Row<'_>, p: Palette) -> Div {
         Row::Code(script) => line.font_family(p.mono).child(script.to_owned()),
         Row::Unread(why) => line.text_color(p.danger).child(why.to_owned()),
     }
+}
+
+/// The panel's header, as over a pane (`theme::header`): its icon and name at its left, then the
+/// button that closes it.
+fn panel_bar(p: Palette) -> Div {
+    let glyph = crate::shell::icon(IconName::Container, header::TITLE_ICON);
+    let title = header::title(glyph, div().child("Environment"), p);
+    let close = header::button("environment-close", IconName::X, false, p)
+        .debug_selector(|| "environment-close".to_owned())
+        .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleEnvironment), cx));
+    let close = header::tip(close, "Close", Some(Box::new(ToggleEnvironment)));
+    header::bar(p).child(title).child(close)
+}
+
+/// What the panel says in place of what's written, while it reads it.
+fn note(p: Palette) -> Div {
+    div()
+        .flex_1()
+        .flex()
+        .items_center()
+        .justify_center()
+        .px_4()
+        .text_sm()
+        .text_color(p.muted)
 }

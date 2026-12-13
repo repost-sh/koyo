@@ -18,8 +18,8 @@ use crate::{Project, lock};
 /// What a subscriber wants to hear.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Feed {
-    /// What's written: for a consumer that reads files rather than lists them, as the
-    /// changes panel does.
+    /// What's written: for a consumer that reads files rather than lists them, as reading a
+    /// checkout's changes does.
     Written,
     /// The listings, as they're read, and the first scan's end as well: for one that shows
     /// the folders.

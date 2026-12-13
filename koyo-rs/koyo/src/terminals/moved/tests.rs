@@ -12,7 +12,7 @@ use super::super::{Shown, Terminals};
 use crate::chat::Chats;
 use crate::cli_chat;
 use crate::hosts::{self, Member};
-use crate::model::{BranchUnit, Content, Pane, PaneKind, Tab, Workspace};
+use crate::model::{BranchUnit, Content, NewPane, Pane, Tab, Workspace};
 use crate::place::{HostId, Listed, Seat, WorktreeId};
 use crate::test_support::{repo, select, shell_with};
 
@@ -43,7 +43,7 @@ fn feat_with_a_shell_called(name: &str, name_from: NameFrom) -> (Workspace, Term
     ];
     workspace.set_worktrees((0, HostId::This), listed, &[]);
     assert!(workspace.select_at(&Seat::here("/work/feat")));
-    workspace.new_tab(PaneKind::Terminal);
+    workspace.new_tab(NewPane::Terminal);
     let pane = workspace.tab_shown_mut().unwrap().panes_mut().remove(0);
     pane.content = Content::Terminal(Some(7));
     let mut terminals = Terminals::default();

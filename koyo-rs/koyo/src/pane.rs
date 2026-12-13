@@ -1,13 +1,13 @@
-//! Tab contents: each pane's chat, terminal, page, file, diffs, the agent desktop or a device,
-//! and placeholders for what a pane shows until its view is made.
+//! Tab contents: each pane's chat, terminal, page, the checkout's Editor, a viewer, the agent
+//! desktop or a device, and placeholders for what a pane shows until its view is made.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Stateful, Styled as _, div, px,
+    ParentElement as _, Render, Stateful, Styled as _, div, px,
 };
 
-use crate::model::{Content, Editor, EditorFile, Pane};
+use crate::model::{Content, Pane, ViewerFile};
 use crate::shell::{Shell, icon};
 use crate::theme::Palette;
 
@@ -34,11 +34,6 @@ pub fn dot(color: Hsla) -> Div {
     div().size(px(7.)).flex_shrink_0().rounded_full().bg(color)
 }
 
-/// The dot that marks a file with unsaved edits, on its tab and in the switcher.
-pub fn unsaved_dot(p: Palette) -> Div {
-    dot(p.text)
-}
-
 /// `button`, a tab's, at a sidebar row's size.
 pub fn row_sized(button: Stateful<Div>) -> Stateful<Div> {
     button.size(px(ROW_BUTTON)).rounded(px(6.))
@@ -57,9 +52,9 @@ pub fn tab_button(id: impl Into<ElementId>, p: Palette) -> Stateful<Div> {
 }
 
 impl Shell {
-    /// What `pane` shows: its chat's, its terminal's, its page's, the agent desktop's or a
-    /// device's view, its file or the checkout's diffs, once made (`Shell::make_shown`); until
-    /// then, what stands in for it.
+    /// What `pane` shows: its chat's, its terminal's, its page's, the Editor's, a viewer's, the
+    /// agent desktop's or a device's view, once made (`Shell::make_shown`); until then, what
+    /// stands in for it.
     pub fn pane_content(&self, pane: &Pane, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         match &pane.content {
             Content::Chat(_) => (self.chat_tabs.view(pane.id)).map_or_else(
@@ -73,13 +68,9 @@ impl Shell {
                 (self.cli_chat_content(chat.terminal)).unwrap_or_else(|| terminal(p))
             }
             Content::Browser(browser) => view_or_empty(browser.view()),
-            Content::Editor(Editor::File(EditorFile::Open(file))) => {
-                file.clone().into_any_element()
-            }
-            Content::Editor(Editor::Changes(Some(changes))) => changes.view().clone().into_any_element(),
-            Content::Editor(
-                Editor::Untitled | Editor::File(EditorFile::Unopened(_)) | Editor::Changes(None),
-            ) => editor(&pane.title, p),
+            Content::Editor(view) => view_or_empty(view.as_ref()),
+            Content::Viewer(ViewerFile::Open(viewer)) => viewer.clone().into_any_element(),
+            Content::Viewer(ViewerFile::Unopened(_)) => gpui_kit::Empty.into_any_element(),
             Content::Desktop(view) => view_or_empty(view.as_ref()),
             Content::Device(device) => view_or_empty(device.view()),
             Content::Launcher => self.launcher_content(pane.id),
@@ -114,53 +105,5 @@ fn terminal(p: Palette) -> AnyElement {
                 .child("test result: ok. 42 passed"),
         )
         .child("$ ")
-        .into_any_element()
-}
-
-fn editor(title: &SharedString, p: Palette) -> AnyElement {
-    let lines = [
-        "[workspace]",
-        "resolver = \"3\"",
-        "members = [\"koyo\", \"koyo-*\"]",
-        "",
-        "[workspace.package]",
-        "edition = \"2024\"",
-    ];
-    div()
-        .size_full()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .h(px(34.))
-                .px_4()
-                .flex()
-                .items_center()
-                .border_b_1()
-                .border_color(p.hairline)
-                .text_sm()
-                .text_color(p.muted)
-                .child(title.clone()),
-        )
-        .child(
-            div()
-                .p_4()
-                .font_family(p.mono)
-                .text_sm()
-                .flex()
-                .flex_col()
-                .children(lines.iter().enumerate().map(|(index, line)| {
-                    div()
-                        .flex()
-                        .gap_4()
-                        .child(
-                            div()
-                                .w(px(24.))
-                                .text_color(p.muted)
-                                .child((index + 1).to_string()),
-                        )
-                        .child(div().text_color(p.text).child(*line))
-                })),
-        )
         .into_any_element()
 }

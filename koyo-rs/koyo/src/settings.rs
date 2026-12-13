@@ -24,14 +24,12 @@ mod devices;
 mod file;
 mod fonts;
 mod into_focus;
-mod language_servers;
 mod loose_pages;
 mod menus;
 mod migration;
 mod picks;
 mod placement;
 mod project_scripts;
-mod save_scope;
 #[cfg(target_os = "macos")]
 mod watch;
 
@@ -57,16 +55,14 @@ pub use fonts::LARGEST_CHAT_SIZE;
 pub use fonts::{
     CHAT_SIZES, Fonts, SetChatTextSize, SetCodeFont, SetInterfaceFont, chat_size_menu,
 };
-pub use language_servers::{LanguageServers, Scope, SetLanguageServer};
 pub use loose_pages::{LoosePages, SetLoosePages};
 pub use menus::{checked_items, checked_menu};
-pub use picks::{SetBranchPrefix, SetMostLanguageServers, SetPreviewFiles};
+pub use picks::SetBranchPrefix;
 #[cfg(test)]
 pub use placement::SetAddressBar;
 pub use placement::{AddressBar, SetTabs, Tabs};
 pub(crate) use migration::objects_within;
 pub use project_scripts::{ProjectScript, ProjectScripts};
-pub use save_scope::{SaveScope, SetSaveScope};
 
 use crate::blocking::{self, Blocking};
 use crate::gradient::GradientTheme;
@@ -113,30 +109,14 @@ pub struct Settings {
     /// Where the address of the page shown is, with back, forward and reload.
     pub address_bar: AddressBar,
     pub sidebar_width: f32,
-    pub changes_files_width: f32,
-    /// The Files panel's width, its tree's.
-    pub files_tree_width: f32,
     /// The Environment panel's width.
     pub environment_width: f32,
-    /// Whether a file picked in the tree, by a click or the arrow keys, opens in a preview
-    /// tab the next one picked takes over, rather than in a tab of its own.
-    pub preview_files: bool,
-    /// What ⌘S saves: the file shown, or every file with unsaved edits in the window.
-    pub save_scope: SaveScope,
-    /// How a markdown file opens: as it reads, as GitHub shows it, or as its code. Opened at a
-    /// place in its text, a search result say, it opens as code either way.
-    pub markdown_opens_as: crate::files::MarkdownMode,
-    /// Whether the types and parameter names a language server infers are shown greyed in
-    /// the code where they'd go (inlay hints). On, as in Zed and VS Code.
-    pub inlay_hints: bool,
-    /// Whether a language server's own reading of the code colours it over the grammar's
-    /// (semantic tokens): methods, fields, parameters, types in macros, doc comments; and
-    /// the names in a language with no grammar here. On, as in VS Code.
-    pub semantic_colouring: bool,
     pub sidebar_open_on_launch: bool,
-    /// Whether the pointer coming over a pane of a split, or the Changes or Files panel beside
-    /// the panes, puts the person in it, with the keyboard, as a click does. On unless turned off.
+    /// Whether the pointer coming over a pane of a split puts the person in it, with the
+    /// keyboard, as a click does. On unless turned off.
     pub focus_follows_mouse: bool,
+    /// Whether the panes of a split the person isn't in are faded. Off unless turned on.
+    pub fade_inactive_tabs: bool,
     /// The spaces the sidebar shows the projects in (`docs/sidebar.md` 9), each its projects in
     /// the order the sidebar lists them, and the one it shows, by its place among them. The
     /// projects are their hosts' (`workspace_service`).
@@ -150,19 +130,9 @@ pub struct Settings {
     /// Whether each space lists loose pages of its own or every space the same ones.
     pub loose_pages: LoosePages,
     pub branch_prefix: BranchPrefix,
-    /// The most language servers running at once, or `None` (`null`) for no limit, as in Zed
-    /// and VS Code. rust-analyzer takes a few gigabytes on a big workspace; past this, the
-    /// least recently used one stops for the next.
-    pub most_language_servers: Option<usize>,
-    /// Whether a language server stops once it has had no file open for ten minutes. Off,
-    /// as in Zed and VS Code: a server runs only once a file of its language is open, and
-    /// starting it again means indexing again.
-    pub stop_idle_language_servers: bool,
-    /// Which language servers run, everywhere and in each project.
-    pub language_servers: LanguageServers,
     /// How much of what an agent did along the way shows in a chat.
     pub chat_verbosity: Verbosity,
-    /// What the details card over a chat shows, and whether it's up.
+    /// What a chat's details card shows, and whether the right sidebar is open on it.
     pub chat_details: ChatDetails,
     /// Whether a chat's agent keeps a plan of its task with Koyo's progress tool, which the chat's
     /// details card shows (`docs/chat.md` 5.5).
@@ -281,25 +251,16 @@ impl Default for Settings {
             tabs: Tabs::default(),
             address_bar: AddressBar::default(),
             sidebar_width: theme::SIDEBAR_WIDTH,
-            changes_files_width: theme::CHANGES_FILES_WIDTH,
-            files_tree_width: theme::FILES_TREE_WIDTH,
             environment_width: theme::ENVIRONMENT_WIDTH,
-            preview_files: true,
-            save_scope: SaveScope::default(),
-            markdown_opens_as: crate::files::MarkdownMode::Preview,
-            inlay_hints: true,
-            semantic_colouring: true,
             sidebar_open_on_launch: true,
             focus_follows_mouse: true,
+            fade_inactive_tabs: false,
             spaces: Vec::new(),
             space: 0,
             project_looks: crate::spaces::ProjectLooks::new(),
             pinned_zone_dismissed: false,
             loose_pages: LoosePages::default(),
             branch_prefix: BranchPrefix::default(),
-            most_language_servers: None,
-            stop_idle_language_servers: false,
-            language_servers: language_servers::every_server(),
             chat_verbosity: Verbosity::default(),
             chat_details: ChatDetails::default(),
             chat_progress: true,
@@ -337,8 +298,7 @@ impl Default for Settings {
     }
 }
 
-/// The folder the app keeps what it fetches in, language servers among it: the one its
-/// daemons and relays find, wherever `KOYO_DATA_DIR` points or the app's own.
+/// The folder the app keeps what it fetches in: the one its daemons and relays find, wherever `KOYO_DATA_DIR` points or the app's own.
 pub fn data_dir() -> Option<PathBuf> {
     koyo_daemon::data_dir()
 }

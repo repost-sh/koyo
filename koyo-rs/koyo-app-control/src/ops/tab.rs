@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::browser::OpenViewport;
 use super::shared::{
-    Closed, NoInput, PaneId, PaneInfo, PaneKind, PanePlace, PaneSpec, PaneTree, count,
+    Closed, NoInput, OpenKind, PaneId, PaneInfo, PanePlace, PaneSpec, PaneTree, count,
 };
 use crate::{ControlError, Hints, Operation, Scope};
 
@@ -81,7 +81,7 @@ impl Operation for TabList {
     const TITLE: &'static str = "List tabs";
     const SUBJECT: &'static [&'static str] = &["worktree"];
     const SCOPE: Scope = Scope::Read;
-    const DESCRIPTION: &'static str = "A worktree's tabs (or every worktree's, with `all`), each with its split layout and panes: id, kind, title, address, file, unsaved edits, terminal handle, focus. Pane ids from here address every pane and browser tool. `persons` lists the person's own pages, pinned and loose: the window tools refuse them, and the browser tools need the person's consent (browser_claim asks).";
+    const DESCRIPTION: &'static str = "A worktree's tabs (or every worktree's, with `all`), each with its split layout and panes: id, kind, title, address, a viewer's file, terminal handle, focus. Pane ids from here address every pane and browser tool. `persons` lists the person's own pages, pinned and loose: the window tools refuse them, and the browser tools need the person's consent (browser_claim asks).";
     const HINTS: Hints = Hints::READ;
     type Input = TabListInput;
     type Output = TabListOutput;
@@ -119,9 +119,9 @@ pub struct TabOpenInput {
     /// selected one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
-    /// What the tab shows: `terminal`, `browser`, `editor`, `changes`, `chat`, `desktop` or
-    /// `device`.
-    pub kind: PaneKind,
+    /// What the tab shows: `terminal`, `browser`, `editor` (the worktree's one Editor, at a
+    /// `file` when given), `chat`, `desktop` or `device`.
+    pub kind: OpenKind,
     /// A browser tab's address; a blank page when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -131,7 +131,8 @@ pub struct TabOpenInput {
     /// server: responsive mode at 1440 × 900 unless they changed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub viewport: Option<OpenViewport>,
-    /// An editor tab's file, absolute or relative to the worktree.
+    /// The file the Editor shows, absolute or relative to the worktree; a picture, a drawing
+    /// or a PDF opens in a tab of its own instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     /// The line to show in the file, from 1.
@@ -185,7 +186,7 @@ impl Operation for TabOpen {
     const TITLE: &'static str = "Open tab";
     const SUBJECT: &'static [&'static str] = &["kind", "url", "file", "terminal"];
     const SCOPE: Scope = Scope::Navigate;
-    const DESCRIPTION: &'static str = "Opens a tab of a kind as the menu would: a terminal (new, or an existing one by `terminal` handle), a browser page at `url`, a `file` in an editor at `line`, the changes, a chat, the agent desktop (`desktop`: its one tab, the one there is or a new one), or a device tab on its picker (`device`; device_open opens one on a device). A browser page opens in responsive mode at 1440 × 900 (the person's default in Settings → MCP server), scaled down to fit its pane; `viewport` asks for another size, a `device`, or `fill: true` to fill the pane. The window shows it only with `select: true`, or with `select` left out when the person chose in Settings to see what agents open; otherwise it joins its worktree's tabs and the window stays where it was. Answers the new pane's id and tab.";
+    const DESCRIPTION: &'static str = "Opens a tab of a kind as the menu would: a terminal (new, or an existing one by `terminal` handle), a browser page at `url`, the worktree's Editor (`editor`: VS Code's workbench, its one tab, the one there is or a new one; with `file`, that file at `line` and `column`, a picture, a drawing or a PDF in a tab of its own instead), a chat, the agent desktop (`desktop`: its one tab, the one there is or a new one), or a device tab on its picker (`device`; device_open opens one on a device). A browser page opens in responsive mode at 1440 × 900 (the person's default in Settings → MCP server), scaled down to fit its pane; `viewport` asks for another size, a `device`, or `fill: true` to fill the pane. The window shows it only with `select: true`, or with `select` left out when the person chose in Settings to see what agents open; otherwise it joins its worktree's tabs and the window stays where it was. Answers the new pane's id and tab.";
     const HINTS: Hints = Hints::CHANGE;
     type Input = TabOpenInput;
     type Output = PanePlace;
@@ -297,14 +298,14 @@ impl Operation for TabMove {
 pub struct CloseInput {
     /// The pane, from `tab_list`.
     pub pane: PaneId,
-    /// Close even with unsaved edits, discarding them, or a chat at work, stopping it. Needs
-    /// the destructive scope, and the person confirms it in the window.
+    /// Close even with a chat at work, stopping it. Needs the destructive scope, and the person
+    /// confirms it in the window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discard: Option<bool>,
 }
 
 impl CloseInput {
-    /// Whether the call may discard unsaved edits and stop chats at work.
+    /// Whether the call may stop chats at work.
     pub fn discards(&self) -> bool {
         self.discard == Some(true)
     }
@@ -320,7 +321,7 @@ impl Operation for TabClose {
     const SUBJECT: &'static [&'static str] = &["pane"];
     const SCOPE: Scope = Scope::Navigate;
     const ALSO: &'static [Scope] = &[Scope::Destructive];
-    const DESCRIPTION: &'static str = "Closes the tab holding `pane`, with all its panes. Terminals keep running in the daemon, but closing a chat's tab stops the chat, unless another tab shows it. Refuses with unsaved_changes, listing the files, when an editor in it has unsaved edits, and with chat_at_work, listing the chats, when a chat in it is working, unless `discard: true`, which needs the destructive scope and the person's confirmation.";
+    const DESCRIPTION: &'static str = "Closes the tab holding `pane`, with all its panes. Terminals keep running in the daemon, but closing a chat's tab stops the chat, unless another tab shows it. Refuses with chat_at_work, listing the chats, when a chat in it is working, unless `discard: true`, which needs the destructive scope and the person's confirmation.";
     const HINTS: Hints = Hints::IDEMPOTENT;
     type Input = CloseInput;
     type Output = Closed;

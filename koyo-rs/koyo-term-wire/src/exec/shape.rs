@@ -46,16 +46,11 @@ pub fn pinned(pinned: &Pinned) -> Value {
 /// `ControlState`: who holds the terminal, who watches, and whether it's `me`.
 pub fn control(control: &Control, me: &Actor) -> Value {
     let holder = control.holder.as_ref().map(|holder| match holder {
-        Controller::Human {
-            actor,
-            since_ms,
-            implicit,
-        } => json!({
+        Controller::Human { actor, since_ms } => json!({
             "kind": "human",
             "id": actor.id,
             "label": actor.label,
             "since": since_ms,
-            "implicit": implicit,
         }),
         Controller::Agent {
             actor,

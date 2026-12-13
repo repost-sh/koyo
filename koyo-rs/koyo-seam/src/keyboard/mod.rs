@@ -86,6 +86,24 @@ pub fn page_closed(pane: PaneId) {
     change(|keyboards| keyboards.page_closed(pane));
 }
 
+/// An agent holds the page in `pane`, or no longer does. While it does the page takes none of
+/// the person's keys: they go to GPUI's view, and come back to the page once it's free or the
+/// person took it.
+pub fn page_watched(pane: PaneId, watched: bool) {
+    change(|keyboards| keyboards.watched(pane, watched));
+}
+
+/// The page in `pane` hears its keys first: while it has the keyboard it's offered every key
+/// before Koyo's bindings (`keys::First::Hearing`), for as long as it's open.
+pub fn page_hears_first(pane: PaneId) {
+    KEYBOARDS.with(|keyboards| keyboards.borrow_mut().hears_first(pane));
+}
+
+/// Whether the keyboard in `window` is in such a page.
+pub fn in_page_that_hears_first(window: WindowKey) -> bool {
+    KEYBOARDS.with(|keyboards| keyboards.borrow().in_one_that_hears_first(window))
+}
+
 /// A dialog of the app's opened over `window`, or closed: open, it has that window's keys.
 pub fn dialog(window: WindowKey, open: bool) {
     change(|keyboards| keyboards.dialog(window, open));

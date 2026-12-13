@@ -7,7 +7,7 @@
 
 use gpui_kit::{App, AsyncApp, Context, Task, Window};
 use koyo_app_control::ops::browser::{BrowserClaimInput, BrowserDuplicateInput, Lease};
-use koyo_app_control::ops::shared::{PaneKind, PaneSpec};
+use koyo_app_control::ops::shared::{OpenKind, PaneSpec};
 use koyo_app_control::{ControlError, Scope};
 use serde_json::Value;
 
@@ -162,7 +162,7 @@ fn copy(
     cx: &mut Context<Shell>,
 ) -> Result<u64, ControlError> {
     let spec = PaneSpec {
-        kind: PaneKind::Browser,
+        kind: OpenKind::Browser,
         url: None,
         file: None,
         line: None,
@@ -179,7 +179,7 @@ fn copy(
     let opened = open::on_checkout(
         shell,
         at,
-        (shown, false),
+        shown,
         window,
         cx,
         |shell, _, window, cx| {

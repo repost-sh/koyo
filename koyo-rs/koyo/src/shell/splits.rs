@@ -17,6 +17,7 @@ use super::entering::{Over, hears_the_pointer};
 use super::reorder::TabHand;
 use super::tab_face::Face;
 use crate::model::{Edge, Pane, SPLIT_MIN, Split, SplitAxis, Tab};
+use crate::settings;
 use crate::theme::card::{away, island};
 use crate::theme::{self, Palette};
 
@@ -205,7 +206,7 @@ impl Shell {
         let id = pane.id;
         let alone_apart = self.workspace.apart_shown() && !in_split;
         let here = !alone_apart && self.is_in(Over::Pane(id));
-        let dimmed = !alone_apart && !here;
+        let dimmed = !alone_apart && !here && settings::get(cx).fade_inactive_tabs;
         island(p)
             .debug_selector(move || format!("pane-{id}"))
             .when(here, |island| island.border_color(p.focus_line))

@@ -1,16 +1,17 @@
 //! The terminal's state as the person sees it (`docs/terminals.md` 5.6, 5.7, 7.4): the
-//! status following the shell's marks, an agent holding the terminal, the person taking it
-//! by typing with the notice that says so, the agent refused from then on, and Stop, which gives it back;
-//! a terminal the agent opens appearing as a tab without taking the focus, and going with
-//! its tab when the agent closes it.
+//! status following the shell's marks, an agent holding the terminal, the person's typing
+//! refused while it does, Take control making it the person's, the agent refused from then
+//! on, and Stop, which gives it back; a terminal the agent opens appearing as a tab without
+//! taking the focus, and going with its tab when the agent closes it.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use koyo_term::TermClient;
 use koyo_term_control::{
-    AttachMode, ClientKind, Connection, ErrorCode, Event, EventKind, Handle, Hello, Message,
-    Naming, OpenRequest, Place, Program, RequestBody, ResponseBody, Selector, Status,
+    AttachMode, ClientKind, Connection, ErrorCode, Event, EventKind, Handle, Hello, LogKind,
+    Message, Naming, OpenRequest, Place, Program, RequestBody, ResponseBody, Selector, Status,
 };
 
 use super::drive::{type_line, wait, wait_until};
@@ -55,6 +56,7 @@ pub fn control(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     });
     let (own, handle) = found.ok_or("the shown terminal isn't known yet")?;
     let (agent, heard) = connect_agent(own.daemon().dir())?;
+    let dir = own.daemon().dir().clone();
     let client = own.client;
     let index = attach_and_claim(&agent, &handle)?;
     holds(drawn, "the bar to show the agent", |state| {
@@ -64,31 +66,7 @@ pub fn control(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     })?;
     said.push(format!("{}", drawn.save("agent.png")?.display()));
 
-    type_line(drawn, "echo mine")?;
-    wait(drawn, "the person's command", |text| {
-        text.lines().any(|line| line == "mine")
-    })?;
-    holds(drawn, "the terminal to be the person's", State::yours)?;
-    let noticed = drawn
-        .cx
-        .read(|cx| {
-            let states = shell.read(cx).terminals.states(&HostId::This);
-            states.is_some_and(|states| states.takeover(&handle).is_some())
-        });
-    if !noticed {
-        return Err("typing took the terminal but no notice says so".into());
-    }
-    said.push(format!("{}", drawn.save("takeover.png")?.display()));
-    match refused(&agent, &heard, (index, &handle)) {
-        Some(ErrorCode::PersonHasControl) => {
-            said.push("the agent's write was refused: person_has_control".into());
-        }
-        other => {
-            return Err(format!(
-                "the agent's write after the takeover got {other:?}"
-            ));
-        }
-    }
+    person_takes_control(drawn, (&client, &dir), (&agent, &heard), (index, &handle), said)?;
 
     let release = RequestBody::Release {
         handle: handle.clone(),
@@ -124,6 +102,49 @@ pub fn control(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     })?;
     said.push("a notification made the terminal need the person, and typing answered it".into());
     Ok(())
+}
+
+/// The person's typing while the agent holds the terminal is refused and takes nothing; Take
+/// control, which the pill's button asks for, makes the terminal theirs, and the agent is
+/// refused from then on.
+fn person_takes_control(
+    drawn: &mut Drawn,
+    (client, dir): (&TermClient, &koyo_term_control::TermDir),
+    (agent, heard): (&Connection, &impl Fn(Duration) -> Option<Message>),
+    (index, handle): (u32, &Handle),
+    said: &mut Vec<String>,
+) -> Result<()> {
+    type_line(drawn, "echo mine")?;
+    let activity = dir.journal(handle, LogKind::Activity);
+    wait_until(drawn, "the daemon to refuse the person's typing", |_| {
+        Ok(std::fs::read_to_string(&activity)
+            .is_ok_and(|logged| logged.contains("tried to write: pressed enter")))
+    })?;
+    said.push("the person's typing was refused while the agent held the terminal".into());
+
+    let take = RequestBody::Claim {
+        handle: handle.clone(),
+        takeover: false,
+        reason: None,
+    };
+    client
+        .request(take)
+        .map_err(|error| format!("taking control: {error}"))?;
+    holds(drawn, "the terminal to be the person's", State::yours)?;
+    type_line(drawn, "echo yours")?;
+    wait(drawn, "the person's command", |text| {
+        text.lines().any(|line| line == "yours")
+    })?;
+    said.push(format!("{}", drawn.save("taken.png")?.display()));
+    match refused(agent, heard, (index, handle)) {
+        Some(ErrorCode::PersonHasControl) => {
+            said.push("the agent's write was refused: person_has_control".into());
+            Ok(())
+        }
+        other => Err(format!(
+            "the agent's write after Take control got {other:?}"
+        )),
+    }
 }
 
 /// The agent opens a terminal in the branch: it gets a tab, the person's terminal still

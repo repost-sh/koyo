@@ -1,11 +1,11 @@
 // Modified by Longbridge for gpui-fast.
 use super::{
-    LayerScene, MacComposition, MacGpuiSurface, draw_layer, draws_in_transaction, end_frame,
-    link_layer, mount_in_order, set_presents_with_transaction, start_links, stop_links,
-    surface_renderer, whole_scene_layer,
+    LayerScene, MacComposition, MacGpuiSurface, add_layer, begin_frame, draw_layer,
+    draws_in_transaction, end_frame, hold_frames, link_anew, mount_in_order, release_frames,
+    set_presents_with_transaction, surface_renderer, whole_scene_layer,
 };
-use crate::{MetalFrames, TestLink, TestLinkState};
-use std::{cell::RefCell, ptr::NonNull, rc::Rc};
+use crate::{TestFetches, TestTick, TestTickState, ViewFrames, next_drawable, test_renderer};
+use std::{ptr::NonNull, rc::Rc};
 use gpui::{
     AppContext as _, Bounds, ComposedSceneLayer, CompositionSurfaceId, ContentMask, Context,
     DevicePixels, IntoElement, ParentElement as _, PlatformHeadlessRenderer as _, Quad, Render,
@@ -14,8 +14,8 @@ use gpui::{
 
 use crate::metal_renderer::MetalHeadlessRenderer;
 use crate::renderer::MetalRenderer;
-use objc2::{rc::Retained, runtime::ProtocolObject};
-use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
+use objc2::{rc::Weak, runtime::ProtocolObject};
+use objc2_quartz_core::CAMetalDrawable;
 
 #[gpui::test]
 fn whole_scene_with_empty_layers_matches_balanced_replay(cx: &mut TestAppContext) {
@@ -208,49 +208,63 @@ fn views_put_in_a_new_order_never_leave_their_parent_and_so_never_their_window()
     assert_eq!(LEFT_PARENT.load(std::sync::atomic::Ordering::SeqCst), 0, "a view was taken out of its parent");
 }
 
-// Koyo: a window that composes a native view, as display links pace it: the window's own
+// Koyo: a window that composes a native view, as its display link paces it: the window's own
 // renderer and one GPUI surface over the view, driven through the functions the window runs
-// (`start_display_link`, `stop_display_link`, `metal_frame`, `display_layer`, and the update
-// of a layer's link). The links are the test's (`TestLink`); the drawables a link would hand
-// out are asked of the layers, which a test can do as no window shows them.
+// (`start_display_link`, `stop_display_link`, `view_tick`, `display_layer`,
+// `draw_in_transaction`). The link and the fetches are the test's (`TestTick`, `TestFetches`):
+// a fetch, on its fetcher's queue, comes back when the test answers it, with a drawable asked of
+// the layer, which a test can do as no window shows the layer. The test's thread stands in for
+// the main thread, and no main queue runs.
 struct ComposedWindow {
     base: MetalRenderer,
     composition: MacComposition,
-    frames: MetalFrames<TestLink>,
-    window_link: Option<Rc<TestLinkState>>,
-    layer_links: RefCell<Vec<Rc<TestLinkState>>>,
+    frames: ViewFrames<TestTick, TestFetches>,
+    fetches: TestFetches,
+    tick: Option<Rc<TestTickState>>,
 }
 
 const SIDE: i32 = 64;
 
+// The window's own layer, as `ViewFrames` names it.
+const WINDOW: Option<CompositionSurfaceId> = None;
+
+// The layer of the surface over the native view.
+fn over() -> Option<CompositionSurfaceId> {
+    Some(CompositionSurfaceId::default())
+}
+
 impl ComposedWindow {
     fn new() -> Self {
-        let mut base = MetalRenderer::new(Default::default(), false, false).unwrap();
-        base.update_drawable_size(size(DevicePixels(SIDE), DevicePixels(SIDE)));
+        let (base, fetches) = (test_renderer(), TestFetches::default());
         Self {
+            frames: ViewFrames::with_fetches(fetches.clone(), base.layer().unwrap()),
             base,
             composition: MacComposition::new(Default::default()),
-            frames: MetalFrames::default(),
-            window_link: None,
-            layer_links: RefCell::new(Vec::new()),
+            fetches,
+            tick: None,
         }
     }
 
-    // `start_display_link`: the window's own link made, and its layers'.
-    fn start(&mut self) {
-        let (link, seen) = TestLink::new();
-        self.window_link = Some(seen);
-        let make_link = link_maker(&self.layer_links);
-        start_links(&mut self.base, &mut self.composition, &self.frames, link, make_link);
+    // `start_display_link`, the window `visible` or not: its link made anew, or stopped, and
+    // every layer's fetcher with it.
+    fn link_anew(&mut self, visible: bool) {
+        let tick = &mut self.tick;
+        link_anew(&mut self.base, &mut self.composition, &self.frames, visible, || {
+            let (link, seen) = TestTick::new();
+            *tick = Some(seen);
+            Some(link)
+        });
     }
 
-    // `stop_display_link`.
-    fn stop(&mut self) {
-        stop_links(&mut self.base, &mut self.composition, &self.frames);
+    // The window seen (`start_display_link`), and its link's first tick, at which nothing is
+    // drawn and each layer is first lent a drawable, which has its first fetched.
+    fn start(&mut self) {
+        self.link_anew(true);
+        self.tick(|_| {});
     }
 
     // `set_composition_order`: a GPUI surface made with the renderer `create_gpui_surface`
-    // makes joins the window, and its layer gets a link while the window's links run.
+    // makes joins the window, and its layer gets a fetcher.
     fn join(&mut self) -> CompositionSurfaceId {
         let id = CompositionSurfaceId::default();
         let (renderer, metal_layer) = surface_renderer(
@@ -268,9 +282,8 @@ impl ComposedWindow {
             input_regions: Default::default(),
         };
         self.composition.gpui_surfaces.insert(id, surface);
-        let make_link = link_maker(&self.layer_links);
         let surface = self.composition.gpui_surfaces.get_mut(&id).unwrap();
-        link_layer(Some(&self.frames), id, surface, &make_link);
+        add_layer(Some(&self.frames), id, surface);
         id
     }
 
@@ -282,21 +295,41 @@ impl ComposedWindow {
         self.composition.gpui_surfaces.values_mut().next().unwrap()
     }
 
-    // `layer_frame`: the surface's link hands its layer its next drawable.
-    fn hand_surface_a_drawable(&mut self) {
-        let drawable = next_drawable(&self.surface().renderer);
-        self.composition
-            .drawable_handed(CompositionSurfaceId::default(), drawable);
+    fn renderer(&self, layer: Option<CompositionSurfaceId>) -> &MetalRenderer {
+        match layer {
+            None => &self.base,
+            Some(_) => &self.surface().renderer,
+        }
     }
 
-    // `metal_frame`: the window's own link hands its layer a drawable, GPUI draws `scene` on
-    // the window's layer and `over` on the surface's (`draw_composed`), and the frame ends.
-    fn paced_frame(&mut self, scene: Option<LayerScene<'_>>, over: Option<LayerScene<'_>>) {
-        let drawable = next_drawable(&self.base);
-        drop(self.base.set_frame_drawable(Some(drawable)));
-        self.frames.begin_frame();
-        self.draw(scene, over);
+    // The fetch of `layer`'s running on its fetcher's queue comes back with a drawable of the
+    // layer's size now, which lands for its fetcher, if it hasn't stopped, and wakes the link.
+    // Returns the drawable, which nothing holds once it has gone back to its layer.
+    fn fetched(&self, layer: Option<CompositionSurfaceId>) -> Weak<ProtocolObject<dyn CAMetalDrawable>> {
+        let renderer = self.renderer(layer);
+        let drawable = next_drawable(renderer);
+        let fetched = Weak::from_retained(&drawable);
+        self.fetches
+            .answer(&self.frames, renderer.layer().unwrap(), Some(drawable));
+        fetched
+    }
+
+    // `view_tick`: a tick of the window's link lends each layer the drawable it has ready,
+    // GPUI draws its frame, `frame`, and the tick ends.
+    fn tick(&mut self, frame: impl FnOnce(&mut Self)) {
+        begin_frame(&mut self.base, &mut self.composition, &self.frames);
+        frame(self);
         end_frame(&mut self.base, &mut self.composition, &self.frames);
+    }
+
+    // A tick at which GPUI draws `scene` on the window's layer and `over` on the surface's
+    // (`draw_composed`), the window's own layer's fetch, if one is on its way, having come back
+    // by then, as one normally has.
+    fn paced_frame(&mut self, scene: Option<LayerScene<'_>>, over: Option<LayerScene<'_>>) {
+        if self.frames.fetching(WINDOW) {
+            self.fetched(WINDOW);
+        }
+        self.tick(|window| window.draw(scene, over));
     }
 
     fn draw(&mut self, scene: Option<LayerScene<'_>>, over: Option<LayerScene<'_>>) {
@@ -318,12 +351,23 @@ impl ComposedWindow {
     // `draw_in_transaction`: a frame drawn at once, in Core Animation's transaction, as a live
     // resize has it and the app (`FrameAtOnce::draw`).
     fn frame_at_once(&mut self, scene: LayerScene<'_>, over: LayerScene<'_>, during: impl FnOnce(&mut Self)) {
-        self.stop();
-        set_presents_with_transaction(&mut self.base, &mut self.composition, true);
+        self.begin_at_once();
         self.draw(Some(scene), Some(over));
         during(self);
+        self.end_at_once();
+    }
+
+    // The window's link is held and every fetcher stops before a frame drawn at once is drawn,
+    // and the layers present in the transaction.
+    fn begin_at_once(&mut self) {
+        hold_frames(&mut self.base, &mut self.composition, &self.frames);
+        set_presents_with_transaction(&mut self.base, &mut self.composition, true);
+    }
+
+    // The frame drawn at once is drawn, and the window's link released.
+    fn end_at_once(&mut self) {
         set_presents_with_transaction(&mut self.base, &mut self.composition, false);
-        self.start();
+        release_frames(&mut self.base, &mut self.composition, &self.frames);
     }
 
     fn resize(&mut self, side: i32) {
@@ -332,14 +376,19 @@ impl ComposedWindow {
         self.surface_mut().renderer.update_drawable_size(drawable_size);
     }
 
-    fn surface_link(&self) -> Rc<TestLinkState> {
-        self.layer_links.borrow().last().unwrap().clone()
+    fn tick_state(&self) -> Rc<TestTickState> {
+        self.tick.clone().unwrap()
     }
 
-    fn links_paused(&self) -> [bool; 2] {
-        let (window, surface) = (self.window_link.clone().unwrap(), self.surface_link());
-        assert!(window.is_live() && surface.is_live(), "the window holds both links");
-        [window.is_paused(), surface.is_paused()]
+    fn tick_paused(&self) -> bool {
+        let tick = self.tick_state();
+        assert!(tick.is_live(), "the window holds its link");
+        tick.is_paused()
+    }
+
+    // What the window's own layer shows: the side of the drawable last drawn for it.
+    fn window_shows(&self) -> Option<i32> {
+        self.composition.base_layer.shown.as_ref().map(|shown| shown.size.width.0)
     }
 
     // What the surface's layer shows: the side of the drawable last drawn for it.
@@ -347,19 +396,10 @@ impl ComposedWindow {
         self.surface().layer.shown.as_ref().map(|shown| shown.size.width.0)
     }
 
-    fn surface_drawable_unused(&mut self) -> bool {
-        self.surface_mut().renderer.set_frame_drawable(None).is_some()
-    }
-}
-
-// The links `start_links` and `link_layer` make, which `links` keeps the state of.
-fn link_maker(
-    links: &RefCell<Vec<Rc<TestLinkState>>>,
-) -> impl Fn(CompositionSurfaceId, &CAMetalLayer) -> Option<TestLink> + '_ {
-    |_, _| {
-        let (link, seen) = TestLink::new();
-        links.borrow_mut().push(seen);
-        Some(link)
+    // Whether the surface's layer has a fetch on its way, which it has only with no drawable
+    // ready.
+    fn surface_fetching(&self) -> bool {
+        self.frames.fetching(over())
     }
 }
 
@@ -370,10 +410,6 @@ fn plain_view() -> *mut objc2::runtime::AnyObject {
         let view: *mut objc2::runtime::AnyObject = msg_send![class!(NSView), alloc];
         msg_send![view, initWithFrame: objc2_foundation::NSRect::ZERO]
     }
-}
-
-fn next_drawable(renderer: &MetalRenderer) -> Retained<ProtocolObject<dyn CAMetalDrawable>> {
-    renderer.layer().and_then(|layer| layer.nextDrawable()).unwrap()
 }
 
 fn square(side: f32) -> LayerScene<'static> {
@@ -392,137 +428,231 @@ fn square(side: f32) -> LayerScene<'static> {
 }
 
 // Koyo: no paced frame asks a layer over a page for a drawable, which waits on the main thread
-// while Core Animation holds the layer's: the layer's own link hands it one, even when the
-// layer joins a window whose links idle.
+// while Core Animation holds the layer's: its own fetcher fetches them off the main thread, from
+// the first tick that lends it one, and the layer draws only into the one it's lent.
 #[test]
-fn a_layer_joining_an_idle_window_idles_too_and_draws_only_what_its_link_hands_it() {
+fn a_layer_joining_the_window_fetches_its_drawables_and_draws_only_into_what_it_is_lent() {
     let mut window = ComposedWindow::new();
     window.start();
     window.paced_frame(None, None);
-    assert_eq!(window.window_link.as_ref().map(|link| link.is_paused()), Some(true));
+    assert!(window.tick_paused(), "an idle window rests");
 
     window.join();
-    assert!(window.surface_link().is_paused(), "a layer joining an idle window idles too");
+    assert!(!window.surface_fetching(), "a layer joining the window fetches nothing yet");
+    assert!(window.tick_paused(), "and the window rests on");
     window.frames.wake();
-    assert_eq!(window.links_paused(), [false; 2], "and wakes with it");
-
     window.paced_frame(None, Some(square(16.)));
-    assert_eq!(window.surface_shows(), None, "the layer asked for no drawable");
-    assert_eq!(window.links_paused(), [false; 2], "the links run on while it waits");
+    assert_eq!(window.surface_shows(), None, "the layer, with no drawable yet, asked for none");
+    assert!(window.surface_fetching(), "the tick had it fetch its first");
+    assert!(window.tick_paused(), "and the link rests while it's on its way");
 
-    window.hand_surface_a_drawable();
-    assert_eq!(window.surface_shows(), Some(SIDE), "its link's drawable shows the scene");
-    window.hand_surface_a_drawable();
+    window.fetched(over());
+    assert!(!window.tick_paused(), "and wakes as it lands");
     window.paced_frame(None, None);
-    assert_eq!(window.links_paused(), [true; 2], "and with nothing waiting, the links idle");
+    assert_eq!(window.surface_shows(), Some(SIDE), "its drawable fetched shows the scene at the tick");
+    window.fetched(over());
+    window.paced_frame(None, None);
+    assert!(window.tick_paused(), "and with nothing waiting, the window rests");
     assert!(
-        !window.surface_drawable_unused(),
-        "the layer lets go of the drawable its link handed it and nothing was drawn into"
+        !window.surface_fetching(),
+        "the drawable nothing was drawn into is ready again, and no more is fetched"
     );
 }
 
-// Koyo: a layer whose window's links don't run, as while it can't be seen, has no link and
-// asks for its drawables itself; it never waits for a link it hasn't got, which would keep
-// every link of the window running for good.
+// Koyo: a layer whose window's link doesn't run, as while it can't be seen, asks for its
+// drawables itself; it never waits for a drawable no fetcher lends, which would keep the
+// window's link running for good.
 #[test]
-fn a_layer_with_no_link_draws_into_a_drawable_it_asks_for() {
+fn a_layer_of_a_window_with_no_link_draws_into_a_drawable_it_asks_for() {
     let mut window = ComposedWindow::new();
     window.join();
-    assert!(window.layer_links.borrow().is_empty(), "a window whose links don't run makes none");
+    assert!(!window.surface_fetching(), "a window with no link fetches nothing");
     window.draw(None, Some(square(16.)));
     assert_eq!(window.surface_shows(), Some(SIDE), "the layer draws at once");
     assert!(window.surface().layer.wanted.is_none(), "and waits for nothing");
 
     window.start();
-    assert_eq!(window.links_paused(), [false; 2], "the layer is linked with the window's own");
+    assert!(window.surface_fetching(), "the layer fetches its first drawable as the link ticks");
     window.paced_frame(None, Some(square(32.)));
-    assert!(window.surface().layer.wanted.is_some(), "and now waits for its link's drawable");
+    assert!(window.surface().layer.wanted.is_some(), "and now waits for the drawable it fetches");
+}
+
+// Koyo: macOS may find a window's display again while the window isn't seen, as the display
+// sleeps or comes back, and a link made before stays bound to the display it had and never
+// ticks: as `AppKit` says the window is seen again (`window_did_change_occlusion_state`) or on
+// another screen (`window_did_change_screen`), `start_display_link` has it tick from a link made
+// anew, and its layers fetch anew, what they fetched before let go of. While it isn't seen, it
+// has no link.
+#[test]
+fn a_window_seen_again_or_on_another_screen_ticks_from_a_new_link_and_fetches_anew() {
+    let mut window = ComposedWindow::new();
+    window.join();
+    window.start();
+    let first = window.tick_state();
+    window.fetched(over());
+
+    window.link_anew(false);
+    assert!(
+        !first.is_live() && !window.frames.is_lending(),
+        "a window that isn't seen has no link, and lends no drawable"
+    );
+    window.link_anew(true);
+    let seen_again = window.tick_state();
+    assert!(
+        seen_again.is_live() && !seen_again.is_paused(),
+        "seen again, it ticks from a link made anew"
+    );
+    window.paced_frame(None, Some(square(16.)));
+    assert_eq!(
+        window.surface_shows(),
+        None,
+        "the drawable its layer had ready before the window was hidden is let go of"
+    );
+    window.fetched(over());
+    window.paced_frame(None, None);
+    assert_eq!(window.surface_shows(), Some(SIDE), "and one its layer fetches anew is drawn into");
+
+    window.link_anew(true);
+    assert!(
+        !seen_again.is_live() && window.tick_state().is_live(),
+        "a window on another screen, seen all along, ticks from a link made anew too"
+    );
+}
+
+// Koyo: a frame drawn at once asks Core Animation for each layer's drawable on the main thread
+// (`draw_in_transaction`), which waits there until Core Animation has one to hand out, and no
+// drawable the window's fetcher fetched is one it waits on: each goes back to its layer without
+// the main thread, which no main queue runs here to stand in for. One that landed, its wake
+// still on its way to the main thread, goes back as the fetcher stops; one on its way then goes
+// back as it lands, on the fetcher's queue.
+#[test]
+fn a_frame_drawn_at_once_waits_on_no_drawable_the_window_fetched() {
+    for landed_before_the_frame in [true, false] {
+        let mut window = ComposedWindow::new();
+        window.start();
+        let landed = if landed_before_the_frame {
+            Some(window.fetched(WINDOW))
+        } else {
+            window.fetches.under_way(window.base.layer().unwrap());
+            None
+        };
+
+        window.begin_at_once();
+        let fetched = landed.unwrap_or_else(|| window.fetched(WINDOW));
+        assert!(
+            fetched.load().is_none(),
+            "the drawable fetched for the window, landed before the frame: \
+             {landed_before_the_frame}, has gone back to its layer"
+        );
+        window.draw(Some(square(8.)), None);
+        assert_eq!(window.window_shows(), Some(SIDE), "and the frame is drawn at once");
+        window.end_at_once();
+    }
 }
 
 // Koyo: a frame drawn at once presents every layer in Core Animation's transaction, as the
-// page's view moves in it, with no link live: each layer asks for a drawable of its size now,
-// never presenting one a link handed it before a resize, and the links run again after. A live
-// resize has one, and so does the app (`FrameAtOnce`), which asks no question of `AppKit`.
+// page's view moves in it, with the window's link held and no fetcher lending: each layer asks
+// for a drawable of its size now, never presenting one fetched before a resize, and the link
+// ticks again after, the same link, as nothing changed the display it's bound to. A live resize
+// has one, and so does the app (`FrameAtOnce`), which asks no question of `AppKit`.
 #[test]
-fn a_frame_drawn_at_once_presents_every_layer_in_the_transaction_with_no_link_live() {
+fn a_frame_drawn_at_once_presents_every_layer_in_the_transaction_with_the_link_held() {
     let mut window = ComposedWindow::new();
-    window.start();
     window.join();
-    window.hand_surface_a_drawable();
+    window.start();
+    window.fetched(over());
     window.resize(SIDE / 2);
     assert!(window.appkit_asks(true), "a live resize is drawn at once");
-    let (window_link, surface_link) = (window.window_link.clone().unwrap(), window.surface_link());
+    let tick = window.tick_state();
 
     window.frame_at_once(square(8.), square(16.), |window| {
-        assert!(!window_link.is_live() && !surface_link.is_live(), "no link is live");
+        assert!(
+            tick.is_live() && tick.is_paused() && !window.frames.is_lending(),
+            "the link rests, and no fetcher lends"
+        );
         for (renderer, layer) in [
             (&window.base, window.base.layer().unwrap()),
             (&window.surface().renderer, &*window.surface().metal_layer),
         ] {
             assert!(renderer.presents_with_transaction() && layer.presentsWithTransaction());
         }
-        assert_eq!(
-            window.composition.base_layer.shown.as_ref().map(|shown| shown.size.width.0),
-            Some(SIDE / 2),
-            "the window's layer is drawn at its size"
-        );
+        assert_eq!(window.window_shows(), Some(SIDE / 2), "the window's layer is drawn at its size");
         assert_eq!(window.surface_shows(), Some(SIDE / 2), "and the surface's at its own");
     });
 
-    assert_eq!(window.links_paused(), [false; 2], "every link runs again after");
+    assert!(tick.is_live() && !tick.is_paused(), "the link ticks again after");
     for renderer in [&window.base, &window.surface().renderer] {
-        assert!(renderer.is_display_link_attached() && !renderer.presents_with_transaction());
+        assert!(renderer.drawables_lent() && !renderer.presents_with_transaction());
     }
 }
 
 // Koyo: `AppKit` asking the window to draw with no person resizing it, as when macOS fits the
 // window to a display that just came back, while Core Animation holds the layers' drawables,
-// draws nothing then: no link stops, so no layer asks Core Animation for a drawable on the main
-// thread, and the links wake, so their next update draws the window at its new size.
+// draws nothing then: the link isn't held, so no layer asks Core Animation for a drawable on
+// the main thread, and it wakes, so a tick draws the window at its new size.
 #[test]
-fn appkit_asking_outside_a_live_resize_wakes_the_links_and_draws_at_their_next_update() {
+fn appkit_asking_outside_a_live_resize_wakes_the_link_and_draws_at_a_tick() {
     let mut window = ComposedWindow::new();
-    window.start();
     window.join();
+    window.start();
+    window.fetched(over());
     window.paced_frame(None, None);
-    assert_eq!(window.links_paused(), [true; 2], "an idle window's links pause");
+    assert!(window.tick_paused(), "an idle window's link pauses");
     window.resize(SIDE / 2);
 
     assert!(!window.appkit_asks(false), "nothing is drawn at once");
-    assert_eq!(window.links_paused(), [false; 2], "every link wakes, and none stopped");
+    assert!(!window.tick_paused(), "the link wakes, and isn't held");
     for renderer in [&window.base, &window.surface().renderer] {
-        assert!(renderer.is_display_link_attached() && !renderer.presents_with_transaction());
+        assert!(renderer.drawables_lent() && !renderer.presents_with_transaction());
     }
     assert!(
-        window.composition.base_layer.shown.is_none() && window.surface_shows().is_none(),
+        window.window_shows().is_none() && window.surface_shows().is_none(),
         "and no layer was drawn"
     );
 
     window.paced_frame(Some(square(8.)), Some(square(16.)));
+    window.fetched(over());
+    window.paced_frame(None, None);
     assert_eq!(
-        window.composition.base_layer.shown.as_ref().map(|shown| shown.size.width.0),
-        Some(SIDE / 2),
-        "the next update draws the window's layer at its new size"
+        (window.window_shows(), window.surface_shows()),
+        (Some(SIDE / 2), Some(SIDE / 2)),
+        "a tick draws each layer at its new size into a drawable of that size"
     );
-    window.hand_surface_a_drawable();
-    assert_eq!(window.surface_shows(), Some(SIDE / 2), "and the surface's at its next drawable");
 }
 
-// Koyo: a drawable a link handed out before a resize is the old size; the scene drawn into it
-// shows stretched, and is drawn again into the next one.
+// Koyo: a drawable a fetcher has ready from before a resize is the old size: it's let go of at
+// the tick and the next fetched, rather than drawn into stretched. One lent at the tick, as the
+// window is resized in the frame, shows the scene stretched, and the scene is drawn again into
+// the next.
 #[test]
-fn a_layer_drawn_into_a_drawable_from_before_a_resize_draws_again_at_the_next() {
+fn a_ready_drawable_of_the_wrong_size_is_let_go_and_the_layer_drawn_into_its_next() {
     let mut window = ComposedWindow::new();
-    window.start();
     window.join();
-    window.hand_surface_a_drawable();
+    window.start();
+    window.fetched(over());
     window.resize(SIDE / 2);
+    let presented = window.surface().renderer.presented();
     window.paced_frame(None, Some(square(16.)));
-    assert_eq!(window.surface_shows(), None, "drawn at the old size, the layer still wants it");
-    assert_eq!(window.links_paused(), [false; 2]);
+    assert_eq!(
+        (window.surface().renderer.presented(), window.surface_shows()),
+        (presented, None),
+        "the drawable from before the resize isn't drawn into"
+    );
+    assert!(window.surface_fetching(), "it's let go of, and the next fetched");
 
-    window.hand_surface_a_drawable();
+    window.fetched(over());
+    window.paced_frame(None, None);
     assert_eq!(window.surface_shows(), Some(SIDE / 2));
+
+    window.fetched(over());
+    window.tick(|window| {
+        window.resize(SIDE / 4);
+        window.draw(None, Some(square(8.)));
+    });
+    assert_eq!(window.surface_shows(), None, "drawn at the size before, the layer still wants it");
+    window.fetched(over());
+    window.paced_frame(None, None);
+    assert_eq!(window.surface_shows(), Some(SIDE / 4));
 }
 
 #[test]
@@ -533,16 +663,16 @@ fn a_layer_without_a_drawable_shows_the_latest_scene_at_its_next_drawable() {
     window.paced_frame(None, Some(square(16.)));
     window.paced_frame(None, Some(square(32.)));
 
-    window.hand_surface_a_drawable();
-    assert!(!window.surface_drawable_unused(), "the layer's next drawable shows what it waited to");
+    window.fetched(over());
+    window.paced_frame(None, None);
+    assert!(window.surface_fetching(), "the layer's next drawable shows what it waited to");
 
-    window.hand_surface_a_drawable();
-    window.draw(None, Some(square(32.)));
-    assert!(window.surface_drawable_unused(), "the layer shows the latest scene, not drawn again");
+    window.fetched(over());
+    window.paced_frame(None, Some(square(32.)));
+    assert!(!window.surface_fetching(), "the layer shows the latest scene, not drawn again");
 
-    window.hand_surface_a_drawable();
     window.paced_frame(None, Some(square(16.)));
-    assert!(!window.surface_drawable_unused(), "the earlier scene is not what the layer shows");
+    assert!(window.surface_fetching(), "the earlier scene is not what the layer shows");
 }
 
 // Koyo: one layer with no drawable doesn't hold up the frame, as one Core Animation kept the
@@ -553,13 +683,10 @@ fn a_layer_without_a_drawable_is_left_out_of_the_frame_and_the_window_drawn() {
     window.start();
     window.join();
     window.paced_frame(Some(square(8.)), Some(square(16.)));
-    assert_eq!(
-        window.composition.base_layer.shown.as_ref().map(|shown| shown.size.width.0),
-        Some(SIDE),
-        "the window's layer, which has its drawable, is drawn"
-    );
+    assert_eq!(window.window_shows(), Some(SIDE), "the window's layer, which has its drawable, is drawn");
     assert_eq!(window.surface_shows(), None);
 
-    window.hand_surface_a_drawable();
-    assert_eq!(window.surface_shows(), Some(SIDE), "the other at its own next drawable");
+    window.fetched(over());
+    window.paced_frame(None, None);
+    assert_eq!(window.surface_shows(), Some(SIDE), "the other at the tick after its own comes");
 }

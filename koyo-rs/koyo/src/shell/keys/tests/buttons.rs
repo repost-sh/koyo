@@ -4,7 +4,7 @@
 use gpui_kit::TestAppContext;
 
 use super::ask_for;
-use crate::model::{Pane, PaneKind, Tab};
+use crate::model::{Content, Pane, Tab};
 use crate::settings::{self, Tabs};
 use crate::terminals::budget::no_daemon;
 use crate::test_support::{click, draw, keyboard_in, shell_on, terminals_listed};
@@ -28,7 +28,7 @@ fn a_press_on_another_tabs_close_button_leaves_the_keyboard_in_the_terminal(
             let found = shell.workspace.find_pane(|pane| pane.terminal().is_some());
             let terminal = found.map(|(_, pane)| pane).expect("the terminal's tab");
             let unit = shell.workspace.branch_mut().expect("the checkout is selected");
-            let other = unit.open(usize::MAX, Tab::Single(Pane::new(PaneKind::Editor)));
+            let other = unit.open(usize::MAX, Tab::Single(Pane::of(Content::Editor(None))));
             cx.notify();
             (terminal, other)
         });

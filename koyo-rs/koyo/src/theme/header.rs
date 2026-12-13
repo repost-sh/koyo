@@ -1,7 +1,6 @@
-//! The header over each window (`docs/layout.md`, Headers): every pane of the tab shown,
-//! and the Changes or Files panel beside them. Its icon and title at its left, its buttons at
-//! its right, each round, lit under the pointer and in the accent while what it opens is shown,
-//! its tooltip saying what it does and the key that does it too.
+//! The header over each pane of the tab shown (`docs/layout.md`, Headers). Its icon and title at
+//! its left, its buttons at its right, each round, lit under the pointer and in the accent while
+//! what it opens is shown, its tooltip saying what it does and the key that does it too.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
@@ -51,11 +50,6 @@ pub fn title(icon: impl IntoElement, title: Div, p: Palette) -> Div {
         .gap_2()
         .child(icon)
         .child(title.min_w_0().text_color(p.text))
-}
-
-/// The icon before a title.
-pub fn icon(glyph: IconName) -> AnyElement {
-    Icon::new(glyph).size(px(TITLE_ICON)).into_any_element()
 }
 
 /// A round button showing `glyph`, lit under the pointer, in the accent while `lit`. Pressed, it

@@ -5,7 +5,7 @@ use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
 use super::SplitDown;
 use crate::shell::CloseTab;
-use crate::files::tests::tabs;
+use crate::test_support::tabs;
 use crate::model::{PaneKind, SplitAxis, Tab};
 use crate::shell::Shell;
 use crate::test_support::{click, draw, launcher_in, press, shell_on_chat};

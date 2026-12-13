@@ -1,6 +1,7 @@
-//! Viewers in the workspace's tabs: a picture opens as a picture where a file's text would,
-//! the pointer zooms it about itself, a drawing shows its text on asking, a file written
-//! again is shown again, a link to a file opens it, and a moving picture moves while it's seen.
+//! Viewers in the workspace's tabs: a picture opens as a picture in a tab of its own, the
+//! pointer zooms it about itself, a drawing's text opens in the Editor on asking, a file
+//! written again is shown again, a link to a file opens it, and a moving picture moves while
+//! it's seen.
 
 use std::cell::Cell;
 use std::path::Path;
@@ -8,18 +9,23 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    Action as _, AnyWindowHandle, AppContext as _, Entity, Modifiers, PinchEvent, ScrollDelta,
+    Action as _, AnyWindowHandle, AppContext as _, Entity, Focusable as _, Modifiers, PinchEvent,
+    ScrollDelta,
     ScrollEvent, TestAppContext, TouchPhase, VisualTestContext, point, px,
 };
 use image::codecs::gif::GifEncoder;
 use image::{Delay, Frame, Rgba, RgbaImage};
 
 use super::view::{State, Viewer};
-use crate::files::tests::{checkout, shell_with_tree, tabs, with_shell};
-use crate::files::{At, FilePane, OpenLinked, Place};
 use crate::budget::built_for;
+use crate::chat::links::OpenLinked;
+use crate::editor::{At, Place, Show};
+use crate::files::ViewerPane;
+use crate::model::PaneKind;
 use crate::shell::Shell;
-use crate::test_support::{draw, on_screen, open_page};
+use crate::test_support::{
+    draw, on_screen, open_page, repo, select, shell_with, tabs, with_shell,
+};
 
 /// A picture `width` by `height` at `path` under `root`, grey with a see-through corner.
 fn picture(root: &Path, path: &str, width: u32, height: u32) {
@@ -33,16 +39,28 @@ fn picture(root: &Path, path: &str, width: u32, height: u32) {
     picture.save(root.join(path)).unwrap();
 }
 
-/// The file the shown tab shows.
-fn shown_file(shell: &Entity<Shell>, cx: &TestAppContext) -> Entity<FilePane> {
-    cx.read(|cx| shell.read(cx).viewing())
-        .expect("a file shown")
+/// The viewer's pane the shown tab shows.
+fn shown_file(shell: &Entity<Shell>, cx: &TestAppContext) -> Entity<ViewerPane> {
+    cx.read(|cx| {
+        let tab = shell.read(cx).workspace.tab_shown()?;
+        tab.current().viewer().cloned()
+    })
+    .expect("a viewer's pane shown")
 }
 
 fn shown_viewer(shell: &Entity<Shell>, cx: &TestAppContext) -> Entity<Viewer> {
     let file = shown_file(shell, cx);
-    cx.read(|cx| file.read(cx).viewer().cloned())
-        .expect("a viewer")
+    cx.read(|cx| file.read(cx).viewer().clone())
+}
+
+/// A shell over the checkout at `root`, selected.
+fn shell_over(
+    root: &Path,
+    cx: &mut TestAppContext,
+) -> (AnyWindowHandle, Entity<Shell>) {
+    let (window, shell) = shell_with(&[root], cx);
+    select(&shell, root, cx);
+    (window, shell)
 }
 
 /// Runs what's pending, drawing `window` each time, until `done` says so: a viewer's thread
@@ -67,7 +85,7 @@ fn until(window: AnyWindowHandle, cx: &mut TestAppContext, done: impl Fn(&TestAp
 
 fn open(path: &str, window: AnyWindowHandle, shell: &Entity<Shell>, cx: &mut TestAppContext) {
     with_shell(window, shell, cx, |shell, window, cx| {
-        shell.preview_file(Place::file(path), window, cx);
+        shell.open_file(Place::file(path), true, window, cx);
     });
 }
 
@@ -80,26 +98,19 @@ fn zoom(viewer: &Entity<Viewer>, cx: &TestAppContext) -> (f32, bool) {
 
 #[gpui_kit::test]
 fn a_picture_opens_as_a_picture_and_the_pointer_zooms_it_about_itself(cx: &mut TestAppContext) {
-    let root = checkout("viewer-tab-picture");
+    let root = repo("viewer-tab-picture", &[]);
     picture(&root, "shot.png", 300, 200);
-    let (window, shell, _) = shell_with_tree(&root, cx);
+    let (window, shell) = shell_over(&root, cx);
     open("shot.png", window, &shell, cx);
     let viewer = shown_viewer(&shell, cx);
     until(window, cx, |cx| cx.read(|cx| viewer.read(cx).is_drawn()));
-    assert_eq!(
-        tabs(&shell, cx),
-        ["[shot.png*]"],
-        "previewed in a tab as any file is"
-    );
-    let file = shown_file(&shell, cx);
-    assert!(
-        cx.read(|cx| file.read(cx).editor().is_none()),
-        "no editor over a picture"
-    );
+    assert_eq!(tabs(&shell, cx), ["[shot.png]"], "in a tab of its own");
     assert!(cx.read(|cx| matches!(viewer.read(cx).state, State::Open)));
     assert_eq!(zoom(&viewer, cx), (1., true));
     let focused = cx
-        .update_window(window, |_, window, cx| file.read(cx).has_focus(window, cx))
+        .update_window(window, |_, window, cx| {
+            viewer.read(cx).focus_handle(cx).contains_focused(window, cx)
+        })
         .unwrap();
     assert!(focused, "the viewer has the keyboard");
 
@@ -157,56 +168,42 @@ fn a_picture_opens_as_a_picture_and_the_pointer_zooms_it_about_itself(cx: &mut T
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A drawing's Source, over it, opens its text in the checkout's Editor, which takes the
+/// keyboard; the drawing's tab stays.
 #[gpui_kit::test]
-fn a_drawing_shows_its_text_on_asking_and_itself_again(cx: &mut TestAppContext) {
-    let root = checkout("viewer-tab-drawing");
+fn a_drawings_source_opens_its_text_in_the_editor(cx: &mut TestAppContext) {
+    let root = repo("viewer-tab-drawing", &[]);
     std::fs::write(
         root.join("logo.svg"),
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32"><rect width="64" height="32"/></svg>"#,
     )
     .unwrap();
-    let (window, shell, _) = shell_with_tree(&root, cx);
+    let (window, shell) = shell_over(&root, cx);
     open("logo.svg", window, &shell, cx);
     let viewer = shown_viewer(&shell, cx);
     until(window, cx, |cx| cx.read(|cx| viewer.read(cx).is_drawn()));
-    let file = shown_file(&shell, cx);
-    assert!(cx.read(|cx| !file.read(cx).shows_text()));
-    (cx.update_window(window, |_, window, cx| {
-        file.update(cx, |file, cx| file.show_text(true, window, cx));
-    }))
-    .unwrap();
-    let text = |cx: &TestAppContext| {
-        cx.read(|cx| {
-            file.read(cx)
-                .editor()
-                .and_then(|editor| editor.read(cx).text(cx))
-        })
-    };
-    until(window, cx, |cx| text(cx).is_some());
-    assert!(cx.read(|cx| file.read(cx).shows_text()));
-    let editor = cx.read(|cx| file.read(cx).editor().cloned()).unwrap();
-    let text = text(cx).unwrap_or_default();
-    assert!(text.starts_with("<svg"), "its text: {text}");
-    let focused = (cx.update_window(window, |_, window, cx| {
-        editor.read(cx).has_focus(window, cx)
-    }))
-    .unwrap();
-    assert!(focused, "the editor has the keyboard");
-    (cx.update_window(window, |_, window, cx| {
-        file.update(cx, |file, cx| file.show_text(false, window, cx));
-    }))
-    .unwrap();
-    cx.run_until_parked();
-    assert!(cx.read(|cx| !file.read(cx).shows_text()));
-    assert!(cx.read(|cx| file.read(cx).editor().is_some()));
+    let mut visual = VisualTestContext::from_window(window, cx);
+    let source = visual.debug_bounds("show-text").expect("the drawing's Source");
+    visual.simulate_click(source.center(), Modifiers::none());
+    visual.run_until_parked();
+    let editor = cx.read(|cx| {
+        let shell = shell.read(cx);
+        let (at, _) = shell.workspace.find_pane(|pane| pane.kind() == PaneKind::Editor)?;
+        let tab = shell.workspace.tab(at)?;
+        tab.panes().into_iter().find_map(|pane| pane.editor().cloned())
+    });
+    let editor = editor.expect("the checkout's Editor");
+    let asked = cx.read(|cx| editor.read(cx).asked().to_vec());
+    assert_eq!(asked, [Show::File(Place::file(root.join("logo.svg")))]);
+    assert_eq!(tabs(&shell, cx), ["logo.svg", "[Editor]"]);
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui_kit::test]
 fn a_picture_written_again_is_shown_again(cx: &mut TestAppContext) {
-    let root = checkout("viewer-tab-reread");
+    let root = repo("viewer-tab-reread", &[]);
     picture(&root, "shot.png", 300, 200);
-    let (window, shell, _) = shell_with_tree(&root, cx);
+    let (window, shell) = shell_over(&root, cx);
     open("shot.png", window, &shell, cx);
     let viewer = shown_viewer(&shell, cx);
     until(window, cx, |cx| cx.read(|cx| viewer.read(cx).is_drawn()));
@@ -224,11 +221,13 @@ fn a_picture_written_again_is_shown_again(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A link to a file opens it: text in the checkout's Editor, at the line and column the link
+/// names, and a picture in a tab of its own, in the checkout or outside it.
 #[gpui_kit::test]
-fn a_link_to_a_file_opens_it_in_a_tab(cx: &mut TestAppContext) {
-    let root = checkout("viewer-tab-link");
+fn a_link_to_a_file_opens_it_in_the_editor_or_a_tab_of_its_own(cx: &mut TestAppContext) {
+    let root = repo("viewer-tab-link", &[("src/lib.rs", "pub fn a() {}\npub fn b() {}\n")]);
     picture(&root, "shot.png", 30, 20);
-    let (window, shell, _) = shell_with_tree(&root, cx);
+    let (window, shell) = shell_over(&root, cx);
     let open = |path: &Path, at: Option<At>, cx: &mut TestAppContext| {
         let path = path.to_path_buf();
         (cx.update_window(window, |_, window, cx| {
@@ -238,20 +237,34 @@ fn a_link_to_a_file_opens_it_in_a_tab(cx: &mut TestAppContext) {
         cx.run_until_parked();
         tabs(&shell, cx)
     };
-    assert_eq!(
-        open(&root.join("src/lib.rs"), Some(At::Line(1)), cx),
-        ["[lib.rs*]"]
-    );
-    assert_eq!(open(&root.join("shot.png"), None, cx), ["[shot.png*]"]);
-    assert_eq!(open(&root.join("gone.png"), None, cx), ["[shot.png*]"]);
+    let line = At {
+        line: 2,
+        column: Some(5),
+    };
+    assert_eq!(open(&root.join("src/lib.rs"), Some(line), cx), ["[Editor]"]);
+    let asked = cx.read(|cx| {
+        let tab = shell.read(cx).workspace.tab_shown()?;
+        Some(tab.current().editor()?.read(cx).asked().to_vec())
+    });
+    let place = Place {
+        path: root.join("src/lib.rs"),
+        at: Some(line),
+    };
+    assert_eq!(asked, Some(vec![Show::File(place)]));
+    assert_eq!(open(&root.join("shot.png"), None, cx), ["Editor", "[shot.png]"]);
     let elsewhere = crate::test_support::scratch("viewer-tab-link-pasted");
     picture(&elsewhere, "koyo-paste-1.png", 30, 20);
     assert_eq!(
         open(&elsewhere.join("koyo-paste-1.png"), None, cx),
-        ["[koyo-paste-1.png*]"]
+        ["Editor", "shot.png", "[koyo-paste-1.png]"]
     );
     let viewer = shown_viewer(&shell, cx);
     until(window, cx, |cx| cx.read(|cx| viewer.read(cx).is_drawn()));
+    assert_eq!(
+        open(&root.join("shot.png"), None, cx),
+        ["Editor", "[shot.png]", "koyo-paste-1.png"],
+        "a picture open already is shown where it is"
+    );
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&elsewhere);
 }
@@ -270,9 +283,9 @@ fn moving(path: &Path) {
 /// a tab not shown, nothing wakes for its frames, and seen again it moves on.
 #[gpui_kit::test]
 fn a_moving_picture_moves_only_while_it_is_seen(cx: &mut TestAppContext) {
-    let root = checkout("viewer-tab-moving");
+    let root = repo("viewer-tab-moving", &[]);
     moving(&root.join("moving.gif"));
-    let (window, shell, _) = shell_with_tree(&root, cx);
+    let (window, shell) = shell_over(&root, cx);
     open("moving.gif", window, &shell, cx);
     let viewer = shown_viewer(&shell, cx);
     let frames = |cx: &TestAppContext| {

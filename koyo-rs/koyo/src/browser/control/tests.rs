@@ -33,38 +33,21 @@ fn an_agent_claims_a_free_page_and_takes_over_another_agents_only_by_saying_so()
 }
 
 #[test]
-fn the_person_takes_a_page_and_agents_stay_out_until_they_give_it_back() {
+fn the_person_using_a_page_an_agent_holds_changes_nothing_and_take_control_takes_it() {
     let mut control = Control::default();
     control.agent_claims(agent("a"), false, None).ok();
-    assert_eq!(control.person_takes(Mode::Implicit), Some(agent("a")));
+    assert!(!control.person_uses(), "a press or key by mistake");
+    assert_eq!(control.agent(), Some(&agent("a")));
+    assert_eq!(control.displaced, None);
+    assert_eq!(control.person_takes(), Some(agent("a")));
     assert!(control.person_holds());
+    assert!(!control.person_using(), "theirs to keep");
     assert_eq!(control.displaced, Some(agent("a")));
+    assert!(control.person_uses());
+    assert!(!control.person_using(), "using it doesn't make it a page they're only using");
     assert!(matches!(
         control.agent_claims(agent("a"), true, None),
-        Err(Refused::PersonHasControl {
-            mode: Mode::Implicit,
-            ..
-        })
-    ));
-    assert_eq!(control.person_takes(Mode::Explicit), None, "already theirs");
-    assert!(
-        matches!(
-            control.agent_claims(agent("a"), true, None),
-            Err(Refused::PersonHasControl {
-                mode: Mode::Explicit,
-                ..
-            })
-        ),
-        "asked for, a page they were using is theirs to keep"
-    );
-    assert_eq!(control.person_takes(Mode::Implicit), None);
-    assert!(
-        !control.person_using(),
-        "and using it doesn't make it a page they're only using"
-    );
-    assert!(matches!(
-        control.agent_claims(agent("b"), false, None),
-        Err(Refused::PersonHasControl { .. })
+        Err(Refused::PersonHasControl { mode: Mode::Explicit, .. })
     ));
     control.person_gives_back();
     assert_eq!(control.holder, None);
@@ -79,7 +62,7 @@ fn a_lease_taken_again_after_the_person_had_the_page_is_another() {
     let first = control.agent_lease().map(|(_, lease)| lease);
     control.agent_claims(agent("a"), false, None).unwrap();
     assert_eq!(control.agent_lease().map(|(_, lease)| lease), first, "renewed");
-    control.person_takes(Mode::Implicit);
+    control.person_takes();
     control.person_gives_back();
     assert_eq!(control.agent_lease(), None);
     control.agent_claims(agent("a"), false, None).unwrap();
@@ -90,7 +73,7 @@ fn a_lease_taken_again_after_the_person_had_the_page_is_another() {
 #[test]
 fn a_page_nobody_held_is_the_persons_once_they_use_it() {
     let mut control = Control::default();
-    assert_eq!(control.person_takes(Mode::Implicit), None);
+    assert!(control.person_uses());
     assert!(control.person_holds());
     assert!(control.person_using());
     assert_eq!(control.displaced, None, "nobody to name");

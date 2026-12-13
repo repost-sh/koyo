@@ -35,8 +35,6 @@ pub(crate) enum Seen {
 pub(crate) struct Pending {
     pub written: Written,
     pub git: Git,
-    /// Ignored folders a consumer asked to read.
-    pub loads: Vec<Arc<str>>,
     /// Folders to read again, and everything listed under them.
     pub rescans: HashSet<Arc<str>>,
     /// When the first write waiting was reported.
@@ -48,10 +46,7 @@ pub(crate) struct Pending {
 
 impl Pending {
     fn is_empty(&self) -> bool {
-        self.written.is_empty()
-            && self.git.is_empty()
-            && self.loads.is_empty()
-            && self.rescans.is_empty()
+        self.written.is_empty() && self.git.is_empty() && self.rescans.is_empty()
     }
 }
 
@@ -192,29 +187,21 @@ impl Shared {
         }
     }
 
-    pub(crate) fn load(&self, dir: Arc<str>) {
-        lock(&self.pending).loads.push(dir);
-        self.wake.notify_one();
-    }
-
     pub(crate) fn stop(&self) {
         self.stopped.store(true, Ordering::Relaxed);
         lock(&self.pending).stopped = true;
         self.wake.notify_one();
     }
 
-    /// What's waiting, once there's something: a folder asked for at once; writes once
-    /// `window` has passed since the first of them, so a burst is taken up together; and a
-    /// folder, or everything, to read again whole once nothing has been reported about the
-    /// checkout for `window`, or `longest` has passed. `None` once the project is dropped.
+    /// What's waiting, once there's something: writes once `window` has passed since the
+    /// first of them, so a burst is taken up together; and a folder, or everything, to read
+    /// again whole once nothing has been reported about the checkout for `window`, or
+    /// `longest` has passed. `None` once the project is dropped.
     pub(crate) fn next_batch(&self, window: Duration, longest: Duration) -> Option<Pending> {
         let mut pending = lock(&self.pending);
         loop {
             if pending.stopped {
                 return None;
-            }
-            if !pending.loads.is_empty() {
-                break;
             }
             let Some(since) = pending.since.filter(|_| !pending.is_empty()) else {
                 pending = (self.wake.wait(pending)).unwrap_or_else(PoisonError::into_inner);

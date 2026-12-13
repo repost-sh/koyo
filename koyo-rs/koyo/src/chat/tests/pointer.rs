@@ -9,10 +9,9 @@ use gpui_kit::{
 use koyo_agent::protocol::model::{ItemBody, Tool, ToolFamily};
 
 use super::drawing::{settled, settled_with, shell_with_chat, shows_of};
-use super::tabs;
 use crate::model::PaneKind;
 use crate::settings::Shows;
-use crate::test_support::draw;
+use crate::test_support::{draw, tabs};
 
 /// A step's words and what it printed can be dragged over and copied, as in a terminal; a click on
 /// its words still opens it, and the drag doesn't.
@@ -75,10 +74,11 @@ fn a_steps_words_and_output_can_be_selected_and_a_click_still_opens_it(cx: &mut 
     assert_eq!(selected(cx), "one\ntwo");
 }
 
-/// A link in an answer to a file in the chat's checkout reads as the file tree names the file, and
-/// a click on it opens the file in a tab; a link to a page stays a link.
+/// A link in an answer to a file in the chat's checkout reads as the palettes name the file, and
+/// a click on it opens the file in the checkout's Editor, beside the chat; a link to a page stays
+/// a link.
 #[gpui_kit::test]
-fn a_link_to_a_file_shows_as_the_tree_names_it_and_opens_it(cx: &mut TestAppContext) {
+fn a_link_to_a_file_shows_as_the_palettes_name_it_and_opens_it(cx: &mut TestAppContext) {
     let mut shown = settled("0001");
     let said = "See [README.md](README.md) and [the site](https://example.com).";
     if let Some(ItemBody::AssistantText(text)) = shown.items.last_mut().map(|item| &mut item.body) {
@@ -94,7 +94,6 @@ fn a_link_to_a_file_shows_as_the_tree_names_it_and_opens_it(cx: &mut TestAppCont
             .is_none(),
         "a page's link stays a link"
     );
-    let before = tabs(&shell, cx);
     let mut visual = VisualTestContext::from_window(window, cx);
     let none = Modifiers::default();
     visual.simulate_mouse_move(label.center(), None, none);
@@ -102,11 +101,7 @@ fn a_link_to_a_file_shows_as_the_tree_names_it_and_opens_it(cx: &mut TestAppCont
     visual.simulate_mouse_up(label.center(), MouseButton::Left, none);
     draw(window, cx);
     let after = tabs(&shell, cx);
-    assert_eq!(after.len(), before.len() + 1, "{before:?} to {after:?}");
-    assert!(
-        after.iter().any(|tab| tab.contains("README.md")),
-        "{after:?}"
-    );
+    assert_eq!(after, ["[A chat|Editor]"], "the Editor is beside the chat");
 }
 
 /// A click on a link to a page in an answer opens the page in a Koyo browser tab right after the

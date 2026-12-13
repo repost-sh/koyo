@@ -1,5 +1,5 @@
-//! The Environment panel (`docs/cloud.md` 4.2 step 4, 6.3), beside the chat of a worktree in
-//! Cloud whose agent sets its project's environment up on `koyo/environment`: what the checkout's
+//! The Environment panel (`docs/cloud.md` 4.2 step 4, 6.3), right of the panes of a worktree in
+//! Cloud whose agent sets its project's environment up on `koyo/environment` (`right_panel`): what the checkout's
 //! `.koyo/` holds and what it makes of the project as the server follows it
 //! (`environment.follow`), section by section, its Nix, dependencies, services, install and start
 //! (`shown`), each as soon as it's known, and how it stands (`said`). Its container being made, or
@@ -37,8 +37,6 @@ use koyo_workspace_control::{
     Setting, Signature,
 };
 
-use super::side::Side;
-use super::{RightPanel, View};
 use crate::blocking::{self, Blocking};
 use crate::hosts::{Host, Hosts};
 use crate::place::{HostId, Seat, WorktreeId};
@@ -296,29 +294,14 @@ pub(crate) struct Held {
     _told: Subscription,
 }
 
-impl RightPanel {
-    /// The selected worktree's Environment panel, once it's made.
-    pub(super) fn environment(&self) -> Option<&Held> {
-        self.environments.get(self.selected.as_ref()?)
-    }
-
-    /// The Environment panel of the worktree at `seat`, once it's made.
-    #[cfg(test)]
-    pub(crate) fn environment_at(&self, seat: &Seat) -> Option<&Entity<EnvironmentPanel>> {
-        self.environments.get(seat).map(|held| &held.panel)
-    }
-}
-
 impl Shell {
-    /// Points the Environment panel of the worktree at `seat`, selected, as `side` says: made
-    /// now if it's open and isn't, and told how its setup stands. It takes no key, and so no
-    /// keyboard (`RightPanel::keys`).
-    pub(super) fn follow_environment(&mut self, seat: &Seat, side: Side, cx: &mut Context<Self>) {
-        let open = side.open && side.view == View::Environment;
+    /// Points the Environment panel of the worktree at `seat`, selected: made now if it's `open`
+    /// and isn't, and told how its setup stands. It takes no key, and so no keyboard.
+    pub(super) fn follow_environment(&mut self, seat: &Seat, open: bool, cx: &mut Context<Self>) {
         let panel = if open {
             self.environment_panel(seat, cx)
         } else {
-            (self.right_panel.environments.get(seat)).map(|held| held.panel.clone())
+            (self.right_panel.held.get(seat)).map(|held| held.panel.clone())
         };
         let Some(panel) = panel else {
             return;
@@ -335,7 +318,7 @@ impl Shell {
         seat: &Seat,
         cx: &mut Context<Self>,
     ) -> Option<Entity<EnvironmentPanel>> {
-        if let Some(held) = self.right_panel.environments.get(seat) {
+        if let Some(held) = self.right_panel.held.get(seat) {
             return Some(held.panel.clone());
         }
         let (project, branch) = self.workspace.unit_at(seat)?;
@@ -356,7 +339,7 @@ impl Shell {
             panel: panel.clone(),
             _told,
         };
-        self.right_panel.environments.insert(seat.clone(), held);
+        self.right_panel.held.insert(seat.clone(), held);
         Some(panel)
     }
 
@@ -370,7 +353,7 @@ impl Shell {
             return;
         };
         let seat = self.workspace.projects[project].branches[branch].seat();
-        if let Some(held) = self.right_panel.environments.get(&seat) {
+        if let Some(held) = self.right_panel.held.get(&seat) {
             (held.panel).update(cx, |panel, cx| panel.heard(followed.environment, cx));
         }
     }
@@ -378,17 +361,11 @@ impl Shell {
     /// Follows the environment of each Environment panel of a worktree on `host` again, as the
     /// window's connection to its service is back.
     pub(crate) fn follow_environments_on(&mut self, host: HostId, cx: &mut Context<Self>) {
-        for (seat, held) in &self.right_panel.environments {
+        for (seat, held) in &self.right_panel.held {
             if seat.host == host {
                 held.panel.update(cx, EnvironmentPanel::follow);
             }
         }
-    }
-
-    /// Opens the Environment panel of the worktree at `seat`, as Set Up Environment does once
-    /// it's made.
-    pub(crate) fn show_environment(&mut self, seat: Seat, cx: &mut Context<Self>) {
-        self.set_side(seat, true, Some(View::Environment), cx);
     }
 
     /// Has the Environment panel of the worktree at `seat` say `error`.

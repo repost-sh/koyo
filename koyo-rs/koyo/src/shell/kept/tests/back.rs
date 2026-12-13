@@ -10,20 +10,20 @@ use super::{
     at, file, launched, main_with, opened, page, project, read_file, split, tabs_of, titles,
     worktree, written,
 };
-use crate::model::{Content, Editor, EditorFile, SplitAxis, Tab};
+use crate::editor::{Place, Show};
+use crate::model::{Content, SplitAxis, Tab, ViewerFile};
 use crate::place::Seat;
 use crate::shell::kept::{Kept, KeptPane, KeptTree, KeptWorktree};
 use crate::test_support::{draw, git, open_page, repo, select, terminal_listed, terminals_listed};
 
 #[gpui_kit::test]
 fn the_window_comes_back_split_ordered_and_selected_as_it_was(cx: &mut TestAppContext) {
-    let root = repo("kept-window-back", &[("README.md", "hi\n")]);
+    let root = repo("kept-window-back", &[("shot.png", "not drawn\n")]);
     let feature = root.with_file_name(format!("kept-window-back-feature-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&feature);
     let folder = feature.to_str().unwrap();
     git(&root, &["worktree", "add", "-q", "-b", "feature", folder]);
     let feature = std::fs::canonicalize(&feature).unwrap();
-    let readme = feature.join("README.md");
     let main = worktree(
         &root,
         true,
@@ -46,10 +46,12 @@ fn the_window_comes_back_split_ordered_and_selected_as_it_was(cx: &mut TestAppCo
             1,
             &[
                 KeptTree::Pane(KeptPane::NewChat),
-                KeptTree::Pane(KeptPane::File { path: readme }),
-                KeptTree::Pane(KeptPane::Changes),
-                KeptTree::Pane(KeptPane::File {
-                    path: feature.join("gone.rs"),
+                KeptTree::Pane(KeptPane::Viewer {
+                    path: feature.join("shot.png"),
+                }),
+                KeptTree::Pane(KeptPane::Editor),
+                KeptTree::Pane(KeptPane::Viewer {
+                    path: feature.join("gone.png"),
                 }),
             ],
         )
@@ -72,7 +74,7 @@ fn the_window_comes_back_split_ordered_and_selected_as_it_was(cx: &mut TestAppCo
     );
     assert_eq!(
         tabs_of(&shell, &feature, cx),
-        (titles(&[&["New chat"], &["README.md"], &["Changes"]]), 1)
+        (titles(&[&["New chat"], &["shot.png"], &["Editor"]]), 1)
     );
     cx.read(|cx| {
         let workspace = &shell.read(cx).workspace;
@@ -93,24 +95,24 @@ fn the_window_comes_back_split_ordered_and_selected_as_it_was(cx: &mut TestAppCo
             let unit = shell.read(cx).workspace.branch().expect("a checkout");
             let pane = unit.tabs()[tab].first();
             (
-                pane.file().is_some(),
-                pane.changes().is_some(),
+                pane.viewer().is_some(),
+                pane.editor().is_some(),
                 matches!(
                     pane.content,
-                    Content::Editor(Editor::File(EditorFile::Unopened(_)) | Editor::Changes(None))
+                    Content::Viewer(ViewerFile::Unopened(_)) | Content::Editor(None)
                 ),
             )
         })
     };
-    assert_eq!(opened(1, cx), (true, false, false), "the file it showed");
-    assert_eq!(opened(2, cx), (false, false, true), "not shown, not opened");
+    assert_eq!(opened(1, cx), (true, false, false), "the picture it showed");
+    assert_eq!(opened(2, cx), (false, false, true), "not shown, not made");
     shell.update(cx, |shell, cx| {
         let (project, branch, _) = shell.workspace.shown_tab().unwrap();
         shell.workspace.select_tab(project, branch, 2);
         cx.notify();
     });
     draw(window, cx);
-    assert_eq!(opened(2, cx), (false, true, false), "the checkout's diffs");
+    assert_eq!(opened(2, cx), (false, true, false), "the checkout's Editor");
 
     let mut expected = kept;
     expected.projects[0].worktrees[1].tabs.pop();
@@ -119,35 +121,34 @@ fn the_window_comes_back_split_ordered_and_selected_as_it_was(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
-fn a_file_or_the_diffs_brought_back_is_found_rather_than_opened_again(cx: &mut TestAppContext) {
+fn a_picture_or_the_editor_brought_back_is_found_rather_than_opened_again(
+    cx: &mut TestAppContext,
+) {
     let root = repo(
         "kept-window-again",
-        &[("README.md", "hi\n"), ("notes.md", "notes\n")],
+        &[("README.md", "hi\n"), ("shot.png", "not drawn\n")],
     );
-    let file = |name: &str| {
-        KeptTree::Pane(KeptPane::File {
-            path: root.join(name),
-        })
-    };
     let kept = main_with(
         &root,
         0,
         &[
             KeptTree::Pane(KeptPane::NewChat),
-            file("README.md"),
-            KeptTree::Pane(KeptPane::Changes),
+            KeptTree::Pane(KeptPane::Viewer {
+                path: root.join("shot.png"),
+            }),
+            KeptTree::Pane(KeptPane::Editor),
         ],
     );
-    let path = super::file("kept-window-again-file", &kept);
+    let path = file("kept-window-again-file", &kept);
     let (window, shell) = launched(&path, &[&root], cx);
     select(&shell, &root, cx);
     draw(window, cx);
-    let before = titles(&[&["New chat"], &["README.md"], &["Changes"]]);
+    let before = titles(&[&["New chat"], &["shot.png"], &["Editor"]]);
     assert_eq!(tabs_of(&shell, &root, cx), (before.clone(), 0));
 
     cx.update_window(window, |_, window, cx| {
         shell.update(cx, |shell, cx| {
-            shell.view_file(crate::files::Place::file("README.md"), window, cx);
+            shell.open_file(Place::file("shot.png"), true, window, cx);
         });
     })
     .unwrap();
@@ -155,26 +156,24 @@ fn a_file_or_the_diffs_brought_back_is_found_rather_than_opened_again(cx: &mut T
     assert_eq!(tabs_of(&shell, &root, cx), (before.clone(), 1));
     let opened = cx.read(|cx| {
         let pane = shell.read(cx).workspace.tab_shown().map(Tab::first);
-        pane.is_some_and(|pane| pane.file().is_some())
+        pane.is_some_and(|pane| pane.viewer().is_some())
     });
-    assert!(opened, "the file it was brought back for");
+    assert!(opened, "the picture it was brought back for");
 
     cx.update_window(window, |_, window, cx| {
-        shell.update(cx, |shell, cx| {
-            let panel = shell.changes_panel(window, cx).expect("the changes panel");
-            shell.show_changes(&panel, cx);
-        });
+        shell.update(cx, |shell, cx| shell.edit(Show::Changes, true, window, cx));
     })
     .unwrap();
     draw(window, cx);
     assert_eq!(tabs_of(&shell, &root, cx), (before, 2));
-    let diffs = cx.read(|cx| {
-        let pane = shell.read(cx).workspace.tab_shown().map(Tab::first);
-        pane.is_some_and(|pane| pane.changes().is_some())
+    let asked = cx.read(|cx| {
+        let pane = shell.read(cx).workspace.tab_shown().map(Tab::first)?;
+        Some(pane.editor()?.read(cx).asked().to_vec())
     });
-    assert!(
-        diffs,
-        "the checkout's diffs, in the tab brought back for them"
+    assert_eq!(
+        asked,
+        Some(vec![Show::Changes]),
+        "the checkout's Editor, the one brought back"
     );
 }
 
@@ -238,7 +237,7 @@ fn a_window_closed_and_opened_again_comes_back_as_it_was(cx: &mut TestAppContext
     select(&shell, &root, cx);
     let example = open_page(window, &shell, Some("https://example.com/"), cx);
     shell.update(cx, |shell, cx| {
-        shell.new_tab(crate::model::PaneKind::Chat, cx);
+        shell.new_tab(crate::model::NewPane::Chat, cx);
         let unit = shell.workspace.branch_mut().unwrap();
         assert!(unit.drop_tab(1, example, crate::model::Edge::Right));
         unit.tabs_mut()[0].split_at_mut(&[]).unwrap().ratio = 0.25;

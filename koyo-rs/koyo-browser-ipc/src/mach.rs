@@ -12,8 +12,8 @@
 
 use std::ffi::{CString, c_char};
 use std::io;
-use std::os::fd::AsRawFd as _;
-use std::os::unix::net::UnixStream;
+
+pub use process::{Process, end_and_wait, program, runs};
 
 type KernReturn = i32;
 type MachPort = u32;
@@ -149,51 +149,6 @@ pub fn release(port: u32) {
     // SAFETY: deallocating a name we own; an invalid name only returns an error.
     unsafe {
         mach_port_deallocate(task(), port);
-    }
-}
-
-/// A process as the kernel vouches for it: its audit token, which a socket's peer has
-/// (`LOCAL_PEERTOKEN`) and every mach message carries in its trailer. A process started later
-/// under the same pid has another token: the pid's version in it differs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Process {
-    token: [u32; 8],
-}
-
-impl Process {
-    /// The process at the other end of `stream`, as the kernel has it. On a socket pair that is
-    /// the one that used the other end last: ask once it has spoken.
-    ///
-    /// # Errors
-    /// When the socket isn't connected, or the process at its other end is gone.
-    pub fn at_other_end(stream: &UnixStream) -> io::Result<Self> {
-        let mut token = [0u32; 8];
-        let mut size = libc::socklen_t::try_from(size_of_val(&token)).map_err(io::Error::other)?;
-        // SAFETY: a live socket, and an out-pointer of the size the option is said to have.
-        let got = unsafe {
-            libc::getsockopt(
-                stream.as_raw_fd(),
-                libc::SOL_LOCAL,
-                libc::LOCAL_PEERTOKEN,
-                (&raw mut token).cast(),
-                &raw mut size,
-            )
-        };
-        if got == 0 {
-            Ok(Self { token })
-        } else {
-            let error = io::Error::last_os_error();
-            Err(io::Error::new(
-                error.kind(),
-                format!("no process at the other end of the socket to name: {error}"),
-            ))
-        }
-    }
-
-    /// Its pid.
-    #[must_use]
-    pub fn pid(&self) -> i32 {
-        self.token[5].cast_signed()
     }
 }
 
@@ -466,6 +421,7 @@ pub fn new_port() -> io::Result<u32> {
     Ok(name)
 }
 
+mod process;
 mod refused;
 
 #[cfg(test)]

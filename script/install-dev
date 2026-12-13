@@ -63,6 +63,7 @@ if pgrep -f "$APP_EXE" >/dev/null 2>&1; then
   fi
 fi
 pkill -f "^$DEST/Contents/MacOS/koyo-agent-host([[:space:]]|\$)" >/dev/null 2>&1 || true
+pkill -f "^$DEST/Contents/Resources/editor-server/lib/node([[:space:]]|\$)" >/dev/null 2>&1 || true
 
 rm -rf "$STAGED"
 # Cloned, not copied: on APFS the bundle's few hundred megabytes of engine cost nothing to place.

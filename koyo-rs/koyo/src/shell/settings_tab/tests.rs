@@ -7,7 +7,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::{AnyWindowHandle, Bounds, Entity, Pixels, TestAppContext, px};
 
-use crate::model::{PaneKind, SettingsTab};
+use crate::model::{NewPane, PaneKind, SettingsTab};
 use crate::navigation::SettingsPage;
 use crate::settings::{self, Tabs};
 use crate::shell::Shell;
@@ -24,7 +24,7 @@ fn chat_shell(name: &str, tabs: Tabs, cx: &mut TestAppContext) -> (AnyWindowHand
         cx.set_reduce_motion(true);
     });
     shell.update(cx, |shell, cx| {
-        shell.workspace.new_tab(PaneKind::Chat);
+        shell.workspace.new_tab(NewPane::Chat);
         cx.notify();
     });
     draw(window, cx);
@@ -57,7 +57,7 @@ fn on_general(window: AnyWindowHandle, cx: &mut TestAppContext) -> bool {
 }
 
 /// The link to the Appearance page in Settings' own list.
-const APPEARANCE: &str = "settings-page-link-5";
+const APPEARANCE: &str = "settings-page-link-3";
 
 #[gpui_kit::test]
 fn settings_opens_as_one_loose_tab_in_the_top_rail_and_opening_it_again_picks_it(

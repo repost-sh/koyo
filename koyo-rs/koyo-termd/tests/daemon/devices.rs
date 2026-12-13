@@ -128,6 +128,10 @@ fn the_size_and_theme_follow_the_client_last_typed_on() {
         "focus and the wheel aren't typing"
     );
 
+    let release = RequestBody::Release {
+        handle: handle.clone(),
+    };
+    relay.connection.request(release).unwrap();
     phone.connection.input(at_phone, b"q").unwrap();
     mac.output_until(at_mac, "scheme=[?997;1n size=20 40");
     assert_eq!(

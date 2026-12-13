@@ -11,8 +11,8 @@ test instance that [SKILL.md](../SKILL.md) launches, never the owner's Koyo.
   `$B doctor` shows no `warn` about a stale binary.
 - The instance comes from `$B prepare`: an empty data folder, the fixture repository
   `.superpowers/v/fixture/repo` (one commit on `main`) as the only project, the fixture page
-  `file://<checkout>/.superpowers/v/fixture/focus.html`, and Koyo's default layout (tabs on the
-  top rail, the address bar in the sidebar) unless the journey says `--tabs Sidebar` or
+  `file://<checkout>/.superpowers/v/fixture/focus.html`, and Koyo's default layout (tabs in the
+  sidebar, the address bar in the sidebar) unless the journey says `--tabs TopRail` or
   `--address-bar Page`.
 - It was opened with `desktop_open` after the owner's go, and `$B confirm <pid>` passed.
 - `$B doctor` exits 0, and `$B run <feature-id>` started the evidence folder.

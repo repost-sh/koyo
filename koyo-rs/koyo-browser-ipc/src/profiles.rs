@@ -90,53 +90,16 @@ pub fn free(root: &Path, host_name: &str) -> io::Result<()> {
 /// Kills `pid` and waits up to two seconds for it to exit, which releases the lock.
 #[cfg(target_os = "macos")]
 fn stop(pid: i32) -> io::Result<()> {
-    let would_not = || {
-        io::Error::other(format!(
-            "an earlier browser host (process {pid}) would not stop"
-        ))
+    let kill = || {
+        // SAFETY: a signal to the orphaned host, by its pid.
+        unsafe { libc::kill(pid, libc::SIGKILL) };
     };
-    // SAFETY: plain syscalls; a closed or failed queue only makes the wait fail.
-    unsafe {
-        let queue = libc::kqueue();
-        if queue < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let watch = libc::kevent {
-            ident: usize::try_from(pid).map_err(io::Error::other)?,
-            filter: libc::EVFILT_PROC,
-            flags: libc::EV_ADD | libc::EV_ONESHOT,
-            fflags: libc::NOTE_EXIT,
-            data: 0,
-            udata: std::ptr::null_mut(),
-        };
-        let watched = libc::kevent(
-            queue,
-            &raw const watch,
-            1,
-            std::ptr::null_mut(),
-            0,
-            std::ptr::null(),
-        );
-        if watched < 0 {
-            libc::close(queue);
-            return Ok(());
-        }
-        libc::kill(pid, libc::SIGKILL);
-        let mut exited = watch;
-        let patience = libc::timespec {
-            tv_sec: 2,
-            tv_nsec: 0,
-        };
-        let seen = libc::kevent(
-            queue,
-            std::ptr::null(),
-            0,
-            &raw mut exited,
-            1,
-            &raw const patience,
-        );
-        libc::close(queue);
-        if seen == 1 { Ok(()) } else { Err(would_not()) }
+    if crate::mach::end_and_wait(pid, kill, std::time::Duration::from_secs(2))? {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!(
+            "an earlier browser host (process {pid}) would not stop"
+        )))
     }
 }
 
@@ -157,11 +120,7 @@ fn hostname() -> Option<String> {
 /// A live process's executable file name and its parent's pid.
 #[cfg(target_os = "macos")]
 fn process(pid: i32) -> Option<(String, i32)> {
-    let mut path = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-    // SAFETY: the buffer and its length match.
-    let len = unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) };
-    let len = usize::try_from(len).ok().filter(|&len| len > 0)?;
-    let path = std::path::PathBuf::from(String::from_utf8_lossy(&path[..len]).into_owned());
+    let path = crate::mach::program(pid)?;
     let name = path.file_name()?.to_string_lossy().into_owned();
     // SAFETY: an all-zero `proc_bsdinfo` is valid, and the size passed is its own.
     let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };

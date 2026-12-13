@@ -111,16 +111,13 @@ fn an_agent_sends_text_and_keys_and_reads_the_screen_without_attaching() {
         record.status == Status::Idle && record.last_exit == Some(130)
     });
 
-    let (index, _) = person.attach(&handle, None);
-    person.connection.input(index, b" ").unwrap();
-    wait_until("the agent to be refused", || {
-        let again = SendRequest {
-            keys: vec!["up".into()],
-            ..send(&handle)
-        };
-        refusal(agent.connection.request(RequestBody::Send(again)))
-            == Some(ErrorCode::PersonHasControl)
-    });
+    person.claim(&handle, false).unwrap();
+    let again = SendRequest {
+        keys: vec!["up".into()],
+        ..send(&handle)
+    };
+    let refused = refusal(agent.connection.request(RequestBody::Send(again)));
+    assert_eq!(refused, Some(ErrorCode::PersonHasControl));
     person.connection.request(RequestBody::Shutdown).unwrap();
     wait_until("the socket to go", || !dir.socket().exists());
 }

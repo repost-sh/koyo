@@ -18,7 +18,7 @@ use super::FirstMessage;
 use crate::terminals::watch::Listed;
 use crate::chat::Attention;
 use crate::cli_chat;
-use crate::model::PaneKind;
+use crate::model::{NewPane, PaneKind};
 use crate::place::HostId;
 use crate::terminals::Shown;
 use crate::settings::{self, Harness};
@@ -35,7 +35,7 @@ fn chatting(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<She
         let claude = harnesses::Harness::Claude;
         settings::update(cx, |settings| settings.chat_cli_mut(claude).runs_in = Harness::Cli);
     });
-    shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));
+    shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     cx.run_until_parked();
     let (chat, id) = shell.read_with(cx, |shell, _| {
         let pane = shell.workspace.tab_shown().unwrap().current();

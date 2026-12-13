@@ -25,6 +25,7 @@ pub(crate) mod control;
 mod dialog;
 mod dock;
 mod downloads;
+pub(crate) mod editor;
 mod engine;
 mod extensions;
 mod favicon;
@@ -69,7 +70,8 @@ pub use search::{SearchEngine, SetSearchEngine};
 pub use extensions::pinned::icons as pinned_extensions;
 pub use site::{FADE as SITE_BUTTONS_FADE, buttons as site_buttons, shown as site_buttons_shown};
 pub(crate) use tabs::page_brought_back;
-pub use view::{BrowserEvent, BrowserView, Controls, Leave, Visit};
+pub use editor::{EditorEvent, EditorView};
+pub use view::{BrowserEvent, BrowserView, Controls, Cookie, Leave, Visit, Workbench};
 
 use crate::place::Key;
 
@@ -133,7 +135,9 @@ actions!(
 );
 
 /// The edits a page takes while it has focus, and ⌘P, which prints it then and is Go to File
-/// anywhere else; the keys the address bar and the find bar share with it; and where
+/// anywhere else; the clipboard's keys, which the Editor's workbench takes as a page does
+/// and which reach a page only as edits, every other key being the workbench's own to hear
+/// (`crate::editor::WORKBENCH`); the keys the address bar and the find bar share with a page; and where
 /// `DevTools` open and the search engine, picked in settings. ⌘L isn't among them: it's the
 /// window's, heard wherever the keyboard is (`launcher::OpenAddress`). And the profiles, carried
 /// over with what `naming` names if they're kept as the builds before kept them.
@@ -159,6 +163,12 @@ pub fn init(
         KeyBinding::new("cmd-z", Undo, page),
         KeyBinding::new("cmd-shift-z", Redo, page),
         KeyBinding::new("cmd-p", Print, page),
+    ]);
+    let workbench = Some(crate::editor::WORKBENCH);
+    cx.bind_keys([
+        KeyBinding::new("cmd-c", Copy, workbench),
+        KeyBinding::new("cmd-x", Cut, workbench),
+        KeyBinding::new("cmd-v", Paste, workbench),
     ]);
     for context in ["BrowserPage", "BrowserAddress", "BrowserFind"] {
         let context = Some(context);

@@ -1,7 +1,8 @@
 //! The toolbar in a page's pane header: history, reload, the address, responsive mode and the
 //! inspector; none while the address bar is in the sidebar, which has them with the window's top
 //! row (`docs/layout.md`). And what's shown over the page itself: the start page, a notice when the
-//! engine or the page failed, and the bar that says who has the page when it's contested.
+//! engine or the page failed, and the bar that says who has the page when it's contested, over
+//! what keeps the person's pointer from a page an agent holds.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -14,11 +15,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, Bounds, ClickEvent, Context, Div, ElementId, Empty, Focusable as _,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
+    StatefulInteractiveElement as _, Styled as _, Window, deferred, div, px, relative,
 };
 use koyo_browser_ipc::Go;
 
-use super::control::{Leased as _, Mode};
+use super::control::Leased as _;
 use super::host::HostStatus;
 use super::view::{BrowserView, Notice};
 use crate::theme::held::{self, Held, Said};
@@ -59,7 +60,7 @@ fn pinned_extensions(view: &BrowserView, p: Palette, cx: &mut Context<BrowserVie
     use gpui_kit::component::tooltip::Tooltip;
 
     use super::extensions::icon;
-    if view.is_inspector() {
+    if !view.browses() {
         return Vec::new();
     }
     let shown = view.extensions(true, cx);
@@ -119,13 +120,14 @@ impl BrowserView {
 
 /// The toolbar, in the pane's header: history, reload, the address and the inspector, lit while
 /// the shell shows the `DevTools`. None while the address bar is in the sidebar, the page fills
-/// the screen, or the pane is `DevTools` of their own.
+/// the screen, or the pane isn't a page the person browses: `DevTools` of their own, or the
+/// Editor's workbench.
 pub(super) fn toolbar(
     view: &mut BrowserView,
     window: &mut Window,
     cx: &mut Context<BrowserView>,
 ) -> AnyElement {
-    if settings::get(cx).address_in_sidebar() || view.fills_screen() || view.is_inspector() {
+    if settings::get(cx).address_in_sidebar() || view.fills_screen() || !view.browses() {
         return Empty.into_any_element();
     }
     let p = theme::palette(cx);
@@ -266,7 +268,7 @@ fn address(
 pub(super) fn control_bar(view: &BrowserView, cx: &mut Context<BrowserView>) -> Option<AnyElement> {
     let said = view.lease.control.said()?;
     let held = if matches!(said, Said::Watching) {
-        let take = cx.listener(|this, _: &ClickEvent, _, cx| this.person_acts(Mode::Explicit, cx));
+        let take = cx.listener(|this, _: &ClickEvent, _, cx| this.take_control(cx));
         Held { said, id: "browser-take-control", on_click: Box::new(take) }
     } else {
         let give_back = cx.listener(|this, _: &ClickEvent, _, cx| this.give_back(cx));
@@ -275,8 +277,44 @@ pub(super) fn control_bar(view: &BrowserView, cx: &mut Context<BrowserView>) -> 
     Some(held::bar(held))
 }
 
+/// What lies over the page while an agent holds it, under the pill: it takes the pointer,
+/// presses, hovers and the wheel alike, so nothing the person does reaches the page until they
+/// take control.
+pub(super) fn watched(view: &BrowserView) -> Option<AnyElement> {
+    view.agent_holding()?;
+    let glass = div().id("browser-watched").absolute().inset_0().occlude();
+    Some(deferred(glass).into_any_element())
+}
+
 /// What a notice's button does.
-type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+pub(super) type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// A notice's button: its id, what it says, and what it does.
+pub(super) type Action = (&'static str, &'static str, OnClick);
+
+/// What's said where a page can't be shown, with a button under it when there's something to
+/// do about it.
+pub(super) fn notice(p: Palette, message: &Line, action: Option<Action>) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap_3()
+        .child(
+            div()
+                .max_w(px(420.))
+                .text_center()
+                .text_color(p.muted)
+                .child(checklist::waited(message, Scale::Text, p)),
+        )
+        .children(action.map(|(id, label, on_click)| {
+            held::button(id, label, (p.raised, p.hover))
+                .text_sm()
+                .text_color(p.text)
+                .on_click(on_click)
+        }))
+}
 
 /// What covers the page when it can't be shown: the engine failed or is starting, or the
 /// page stopped.
@@ -299,30 +337,13 @@ pub(super) fn overlay(
         }
         _ => return None,
     };
+    let action = action.map(|(label, on_click)| ("browser-notice-action", label, on_click));
     Some(
-        div()
+        notice(p, &message, action)
             .absolute()
             .inset_0()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_3()
             .bg(p.floating())
             .occlude()
-            .child(
-                div()
-                    .max_w(px(420.))
-                    .text_center()
-                    .text_color(p.muted)
-                    .child(checklist::waited(&message, Scale::Text, p)),
-            )
-            .children(action.map(|(label, on_click)| {
-                held::button("browser-notice-action", label, (p.raised, p.hover))
-                    .text_sm()
-                    .text_color(p.text)
-                    .on_click(on_click)
-            }))
             .into_any_element(),
     )
 }
