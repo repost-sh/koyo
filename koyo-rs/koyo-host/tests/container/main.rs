@@ -153,7 +153,6 @@ fn layout(socket: &Path) -> Layout {
     Layout {
         work: folder("work"),
         home: folder("home"),
-        doors: None,
     }
 }
 

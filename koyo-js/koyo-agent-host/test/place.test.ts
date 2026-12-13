@@ -85,12 +85,9 @@ async function optionsOf(on: Server, opened: SessionSpec): Promise<Options | und
   return queries[0]?.options;
 }
 
-/**
- * The door of `on`'s container `name`, as a path in it: the host's own socket's path on a
- * server, else its own in the doors' folder (`Layout::door`).
- */
-function doorOf(on: Server, name: string): string {
-  return on.doors === null ? join(on.data, "agents", "host.sock") : join(on.doors, `${name}.sock`);
+/** A container's door of `on`'s, as a path in it: the host's own socket's path. */
+function doorOf(on: Server): string {
+  return join(on.data, "agents", "host.sock");
 }
 
 async function exited(child: SpawnedProcess): Promise<void> {
@@ -161,36 +158,35 @@ describe("a chat in a container", () => {
   });
 
   test("has Koyo's tools as `koyo mcp --in-container --door <door>`, in Koyo's chat view and for "
-    + "an ACP agent, where one here keeps `koyo mcp`: its door the host's own socket's path on a "
-    + "server, its own in the doors' folder beside", async () => {
+    + "an ACP agent, where one here keeps `koyo mcp`: its door the host's own socket's path",
+  async () => {
     const preferences = Preferences.parse({ koyoTools: true });
-    for (const on of [server(() => GIVEN), server(() => GIVEN, true)]) {
-      const inContainer = ["mcp", "--in-container", "--door", doorOf(on, "ledger-fix")];
-      const chats = [
-        { folder: checkout(on, "ledger-fix"), args: inContainer },
-        { folder: scratch(), args: ["mcp"] },
-      ];
-      for (const { folder, args } of chats) {
-        const viewed = chat(folder, {}, on.places);
-        viewed.threads.setPreferences(preferences);
-        viewed.threads.actor(viewed.thread.id).send(prompt("Find the flaky test."), "auto");
-        const opened = viewed.provider.session.spec;
-        const koyoTools = { command: HERE_KOYO, args };
-        expect(opened.koyoTools).toStrictEqual(koyoTools);
-        const env = { KOYO_CHAT: viewed.thread.id };
-        expect((await optionsOf(on, opened))?.mcpServers?.["koyo"])
-          .toStrictEqual({ type: "stdio", ...koyoTools, env });
-        expect(koyoMcpServers(opened)).toStrictEqual([
-          { name: "koyo", ...koyoTools, env: [{ name: "KOYO_CHAT", value: viewed.thread.id }] },
-        ]);
-      }
+    const on = server(() => GIVEN);
+    const inContainer = ["mcp", "--in-container", "--door", doorOf(on)];
+    const chats = [
+      { folder: checkout(on, "ledger-fix"), args: inContainer },
+      { folder: scratch(), args: ["mcp"] },
+    ];
+    for (const { folder, args } of chats) {
+      const viewed = chat(folder, {}, on.places);
+      viewed.threads.setPreferences(preferences);
+      viewed.threads.actor(viewed.thread.id).send(prompt("Find the flaky test."), "auto");
+      const opened = viewed.provider.session.spec;
+      const koyoTools = { command: HERE_KOYO, args };
+      expect(opened.koyoTools).toStrictEqual(koyoTools);
+      const env = { KOYO_CHAT: viewed.thread.id };
+      expect((await optionsOf(on, opened))?.mcpServers?.["koyo"])
+        .toStrictEqual({ type: "stdio", ...koyoTools, env });
+      expect(koyoMcpServers(opened)).toStrictEqual([
+        { name: "koyo", ...koyoTools, env: [{ name: "KOYO_CHAT", value: viewed.thread.id }] },
+      ]);
     }
   });
 
   test("keeps the files its Claude CLI starts with in a folder of the container's own, which "
     + "its arguments name, Koyo's tools' among them, their server `koyo mcp --in-container`",
   async () => {
-    const on = server(() => GIVEN, true);
+    const on = server(() => GIVEN);
     const cwd = checkout(on, "ledger-fix");
     const { claude } = claudeOn(on, program());
     claude.setConfig(koyoSettings());
@@ -223,7 +219,7 @@ describe("a chat in a container", () => {
     expect(hooks).toMatchObject({
       hooks: { Stop: [{ hooks: [{ command: reporter(koyo, "claude", "Stop") }] }] },
     });
-    const args = ["mcp", "--in-container", "--door", doorOf(on, "ledger-fix")];
+    const args = ["mcp", "--in-container", "--door", doorOf(on)];
     expect(JSON.parse(readFileSync(mcp, "utf8"))).toStrictEqual({
       mcpServers: { koyo: { type: "stdio", command: KOYO, args, env: { KOYO_DATA_DIR: on.data } } },
     });

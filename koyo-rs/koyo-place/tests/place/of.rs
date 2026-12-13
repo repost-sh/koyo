@@ -70,21 +70,16 @@ fn the_containers_are_where_the_words_say_and_a_servers_where_they_say_nothing()
         Ok((site, others))
     };
     assert_eq!(read(&["--foreground"]), Ok((Site::server(), vec!["--foreground".to_owned()])));
-    let said = ["--work", "/srv/work", "--dir", "--incus", "/srv/incus.sock", "--doors", "/srv/doors"];
+    let said = ["--work", "/srv/work", "--dir", "--incus", "/srv/incus.sock"];
     let (site, others) = read(&said).unwrap();
     assert_eq!(others, ["--dir"]);
     let expected = Site {
         incus: "/srv/incus.sock".into(),
         layout: Layout {
             work: "/srv/work".to_owned(),
-            doors: Some("/srv/doors".to_owned()),
             ..Layout::server()
         },
     };
-    assert!(!Site::server().words().contains(&"--doors".to_owned()), "a server's doors go unsaid");
-    let data = Path::new("/srv/data");
-    assert_eq!(site.layout.door("web", data), Path::new("/srv/doors/web.sock"));
-    assert_eq!(Layout::server().door("web", data), Path::new("/srv/data/agents/host.sock"));
     assert_eq!(site, expected);
     assert!(read(&["--home"]).is_err());
 

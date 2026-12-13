@@ -48,7 +48,6 @@ fn a_checkout_in_a_container_is_listed_recorded_and_checked_for_removal_there() 
     let layout = Layout {
         work: folder("work"),
         home: folder("home"),
-        doors: None,
     };
     let seed = PathBuf::from(folder("seed"));
     git(&seed, &["init", "--quiet", "-b", "main"]);

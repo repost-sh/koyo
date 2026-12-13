@@ -9,8 +9,6 @@ description = "Where a checkout is, this machine or a worktree's container (docs
 [dependencies]
 # A container's execs and files, through Incus's API (C9).
 koyo-incus = { path = "../koyo-incus" }
-# Where the agent host's socket is in a data folder, which a server's container's door is at.
-koyo-daemon = { path = "../koyo-daemon" }
 
 [dev-dependencies]
 # The stand-in Incus whose containers run their execs here, which the tests run against.

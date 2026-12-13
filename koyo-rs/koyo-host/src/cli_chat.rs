@@ -170,7 +170,6 @@ mod tests {
             layout: koyo_place::Layout {
                 work: "/srv/work".to_owned(),
                 home: "/srv/home".to_owned(),
-                doors: None,
             },
         };
         let mut command = chat.command(koyo, data, folder);

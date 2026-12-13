@@ -45,7 +45,6 @@ fn web(name: &str) -> Web {
     let layout = Layout {
         work: folder("work"),
         home: folder("home"),
-        doors: None,
     };
     let seed = PathBuf::from(folder("seed"));
     git(&seed, &["init", "--quiet", "-b", "main"]);

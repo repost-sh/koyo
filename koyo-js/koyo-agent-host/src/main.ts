@@ -19,7 +19,7 @@ import { readAsHost, readGiven } from "./providers/shared/given";
 import { koyoHarnesses } from "./providers/shared/harnesses";
 
 const USAGE = "usage: koyo-agent-host --dir <folder> --koyo <program> [--foreground] [--service] "
-  + "[--incus <socket>] [--work <folder>] [--home <folder>] [--doors <folder>]";
+  + "[--incus <socket>] [--work <folder>] [--home <folder>]";
 
 interface Args {
   readonly dir: string;
@@ -29,7 +29,6 @@ interface Args {
   readonly incus: string;
   readonly work: string;
   readonly home: string;
-  readonly doors: string | null;
   readonly foreground: boolean;
   /** Started by a service manager, which keeps it running: no exit for being idle. */
   readonly service: boolean;
@@ -47,15 +46,14 @@ function args(): Args | undefined {
         incus: { type: "string", default: INCUS },
         work: { type: "string", default: WORK },
         home: { type: "string", default: CONTAINER_HOME },
-        doors: { type: "string" },
       },
     });
-    const { dir, koyo, foreground, service, incus, work, home, doors } = values;
+    const { dir, koyo, foreground, service, incus, work, home } = values;
     if (dir === undefined || koyo === undefined) {
       return undefined;
     }
     return { dir, koyo, foreground: foreground === true, service: service === true, incus, work,
-      home, doors: doors ?? null };
+      home };
   } catch (error) {
     log.error(errorMessage(error));
     return undefined;
@@ -98,7 +96,6 @@ const places = new Places({
   incus: given.incus,
   work: given.work,
   home: given.home,
-  doors: given.doors,
   data: dir.data,
   folder: dir.root,
   given: givenNow,

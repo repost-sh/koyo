@@ -5949,7 +5949,6 @@ dependencies = [
 name = "koyo-place"
 version = "0.1.0"
 dependencies = [
- "koyo-daemon",
  "koyo-incus",
  "koyo-place",
 ]

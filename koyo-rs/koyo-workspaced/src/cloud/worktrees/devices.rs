@@ -9,11 +9,10 @@
 //! - the server's repository of the project, which the container's own repository fetches from.
 //!
 //! Each is shifted to the container's users, so `koyo` there reads it as the server's `koyo`
-//! does. The container's door, through which its CLI chats report and its chats reach Koyo's
-//! tools, is a proxy Incus listens on in the container where the layout puts it
-//! ([`Layout::door`]: on a server the agent host's own socket's path, `<data>/agents/host.sock`)
-//! and connects to the container's own socket on the server, `<data>/agents/containers/<name>.sock`,
-//! where the agent host serves that container's chats alone.
+//! does. The CLI chats' reports reach the agent host through a proxy Incus listens on in the
+//! container at the agent host's own socket's path, `<data>/agents/host.sock`, and connects to the
+//! container's own socket on the server, `<data>/agents/containers/<name>.sock`, where the agent
+//! host serves that container's chats alone.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -21,12 +20,10 @@ use std::path::{Path, PathBuf};
 
 use koyo_daemon::harnesses::{Copies, Harness};
 use koyo_incus::{Config, Devices};
-use koyo_place::{GID, Layout, UID};
+use koyo_place::{GID, UID};
 
 /// The device that shares the server's repository of the project.
 pub const REPOSITORY: &str = "koyo-repository";
-/// The container's door ([`door_device`]).
-pub const DOOR: &str = "koyo-reports";
 
 /// What a container of the server's is given: where Koyo is installed, and the server's data
 /// folder.
@@ -36,15 +33,9 @@ pub struct Shared {
     pub data: PathBuf,
 }
 
-/// The devices of the worktree's container `name`, laid out as `layout` says, of the project whose
-/// repository on the server is `repository`. The harnesses' folders are made first where they're
-/// missing.
-pub fn worktree(
-    shared: &Shared,
-    layout: &Layout,
-    repository: &Path,
-    name: &str,
-) -> io::Result<Devices> {
+/// The devices of the worktree's container `name`, of the project whose repository on the server
+/// is `repository`. The harnesses' folders are made first where they're missing.
+pub fn worktree(shared: &Shared, repository: &Path, name: &str) -> io::Result<Devices> {
     let mut devices = environment(repository);
     devices.insert("koyo-install".to_owned(), read_only(&shared.install));
     for folder in harness_folders(&shared.data) {
@@ -53,27 +44,19 @@ pub fn worktree(
         let named = relative.unwrap_or(&folder).to_string_lossy().replace(['/', '.'], "-");
         devices.insert(format!("koyo-harness{named}"), read_only(&folder));
     }
-    devices.insert(DOOR.to_owned(), door_device(layout, &shared.data, name));
-    Ok(devices)
-}
-
-/// The door of the container `name`, laid out as `layout` says, of a server whose Koyo keeps its
-/// data in `data`: a proxy Incus listens on in the container at its door ([`Layout::door`]), for
-/// the container's user, and connects to the container's own socket on the server,
-/// `<data>/agents/containers/<name>.sock`, where the agent host serves that container's chats
-/// alone.
-pub fn door_device(layout: &Layout, data: &Path, name: &str) -> Config {
-    let agents = koyo_daemon::agent_host::dir(data);
+    let agents = koyo_daemon::agent_host::dir(&shared.data);
     let connect = agents.root().join("containers").join(format!("{name}.sock"));
-    settings([
+    let proxy = [
         ("type", "proxy".to_owned()),
         ("bind", "container".to_owned()),
-        ("listen", format!("unix:{}", layout.door(name, data).display())),
+        ("listen", format!("unix:{}", agents.socket().display())),
         ("connect", format!("unix:{}", connect.display())),
         ("uid", UID.to_string()),
         ("gid", GID.to_string()),
         ("mode", "0660".to_owned()),
-    ])
+    ];
+    devices.insert("koyo-reports".to_owned(), settings(proxy));
+    Ok(devices)
 }
 
 /// The devices of an environment's container, of the project whose repository on the server is
@@ -128,24 +111,4 @@ fn settings<const N: usize>(pairs: [(&str, String); N]) -> Config {
         .into_iter()
         .map(|(key, value)| (key.to_owned(), value))
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_containers_door_is_where_its_layout_puts_it() {
-        let data = Path::new("/var/lib/koyo/data");
-        let server = door_device(&Layout::server(), data, "web");
-        assert_eq!(server["listen"], "unix:/var/lib/koyo/data/agents/host.sock");
-        assert_eq!(server["connect"], "unix:/var/lib/koyo/data/agents/containers/web.sock");
-        let doors = Layout {
-            doors: Some("/srv/scratch/doors".to_owned()),
-            ..Layout::server()
-        };
-        let stand_in = door_device(&doors, data, "web");
-        assert_eq!(stand_in["listen"], "unix:/srv/scratch/doors/web.sock");
-        assert_eq!(stand_in["connect"], server["connect"]);
-    }
 }

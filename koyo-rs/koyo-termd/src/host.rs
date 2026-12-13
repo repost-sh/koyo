@@ -240,7 +240,6 @@ pub(crate) mod tests {
         let layout = Layout {
             work: "/work".to_owned(),
             home: "/home/koyo".to_owned(),
-            doors: None,
         };
         let places = Places::new(Client::new("/work/incus.sock", koyo_place::PROJECT), layout);
         let folders = ("/data".into(), "/data/term".into());

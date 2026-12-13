@@ -160,10 +160,8 @@ test("its fake chat shows what starts Koyo's tools for it, as its place runs the
   + "the command line says the containers are; nothing while the tools are off", async () => {
   const root = scratch();
   const work = join(root, "work");
-  const doors = join(root, "doors");
   const koyo = "/Applications/Koyo.app/Contents/MacOS/koyo";
-  const site = ["--incus", join(root, "incus.sock"), "--work", work, "--home", join(root, "h"),
-    "--doors", doors];
+  const site = ["--incus", join(root, "incus.sock"), "--work", work, "--home", join(root, "h")];
   const command = [process.execPath, MAIN, "--dir", root, "--koyo", koyo, "--foreground"];
   const host = Bun.spawn([...command, ...site], {
     cwd: root,
@@ -200,7 +198,7 @@ test("its fake chat shows what starts Koyo's tools for it, as its place runs the
   expect(contained).toStrictEqual({
     command: koyo,
     args: ["container", "exec", ...site, "--environment", given, "--cwd", there, "--", koyo, "mcp",
-      "--in-container", "--door", join(doors, "web.sock")],
+      "--in-container", "--door", join(folder(root).data, "agents", "host.sock")],
     cwd: folder(root).data,
   });
   expect(readFileSync(given, "utf8")).toBe(`KOYO_CHAT=${inside}\0`);

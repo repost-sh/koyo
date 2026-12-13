@@ -149,7 +149,7 @@ export function container(options: PlacesOptions, folder: string, door: string):
  * its arguments.
  */
 function exec(at: Reach, plain: boolean, o: ProcessOptions): ProcessOptions {
-  const { koyo, incus, work, home, doors, folder } = at.options;
+  const { koyo, incus, work, home, folder } = at.options;
   const file = given(folder, defined(o.env));
   return {
     command: koyo,
@@ -162,7 +162,6 @@ function exec(at: Reach, plain: boolean, o: ProcessOptions): ProcessOptions {
       work,
       "--home",
       home,
-      ...(doors === null ? [] : ["--doors", doors]),
       ...(plain ? ["--plain"] : []),
       ...(file === undefined ? [] : ["--environment", file]),
       "--cwd",

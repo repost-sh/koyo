@@ -107,8 +107,8 @@ export interface KoyoServer {
 export type Written = readonly [file: string, at: number];
 
 /**
- * Where a machine's containers are, which the host is told as `--incus`, `--work`, `--home` and
- * `--doors`, a server's for each left out, and tells `koyo container exec` in turn
+ * Where a machine's containers are, which the host is told as `--incus`, `--work` and `--home`, a
+ * server's for each left out, and tells `koyo container exec` in turn
  * (`koyo_place::Site`).
  */
 export interface PlacesOptions {
@@ -120,12 +120,6 @@ export interface PlacesOptions {
   readonly work: string;
   /** The home folder of a container's user (`CONTAINER_HOME`). */
   readonly home: string;
-  /**
-   * The folder of the containers' doors, each `<doors>/<name>.sock` in its container, where the
-   * containers' paths are this machine's, as a stand-in's are; `null` on a server, where each
-   * container's door is at the host's own socket's path in it (`Layout::doors`).
-   */
-  readonly doors: string | null;
   /** Koyo's data folder, which the helper runs in on this machine. */
   readonly data: string;
   /**
@@ -148,7 +142,7 @@ export class Places {
   /** Where `cwd` is. */
   of(cwd: string): Place {
     const name = this.containerOf(cwd);
-    return name === null ? here(cwd) : container(this.#options, cwd, this.door(name));
+    return name === null ? here(cwd) : container(this.#options, cwd, this.door());
   }
 
   /** The worktree of container `name`: its folder under the work folder, `<work>/<name>`. */
@@ -164,13 +158,11 @@ export class Places {
   }
 
   /**
-   * The door of container `name`, as a path in it, as `Layout::door` has it: on a server the
-   * host's own socket's path, `<data>/agents/host.sock`, where a container made by an earlier
-   * build has its device and a CLI chat's reporter of the server's `koyo` dials it; with the
-   * doors' folder, `<doors>/<name>.sock`.
+   * A container's door, as a path in it: the host's own socket's path, `<data>/agents/host.sock`,
+   * where the workspace service puts each container's device and a CLI chat's reporter of the
+   * server's `koyo` dials it.
    */
-  door(name: string): string {
-    const { doors, data } = this.#options;
-    return doors === null ? join(data, "agents", "host.sock") : join(doors, `${name}.sock`);
+  door(): string {
+    return join(this.#options.data, "agents", "host.sock");
   }
 }

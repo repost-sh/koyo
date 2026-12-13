@@ -49,7 +49,6 @@ fn server(name: &str) -> Server {
     let layout = Layout {
         work: folder("work"),
         home: folder("home"),
-        doors: None,
     };
     let (data, checkout) = (folder("data"), folder("work/web"));
     let gateway = GatewayDir::in_data(Path::new(&data));
