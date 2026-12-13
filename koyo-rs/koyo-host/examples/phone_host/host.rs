@@ -12,6 +12,7 @@ use std::time::Duration;
 use koyo_daemon::DaemonDir;
 use koyo_gateway_control::{Client, DeviceId, GatewayDir, Listening};
 use koyo_host::daemons::All;
+use koyo_place::Site;
 
 #[path = "../../tests/support/login.rs"]
 mod login;
@@ -59,7 +60,11 @@ impl Host {
         }
         std::fs::create_dir_all(root)?;
         let root = std::fs::canonicalize(root)?;
-        let daemons = All::run_by(&root.join("d"), program, agent_host, &root.join("incus.sock"))?;
+        let site = Site {
+            incus: root.join("incus.sock"),
+            ..Site::server()
+        };
+        let daemons = All::run_by(&root.join("d"), program, agent_host, &site)?;
         let host = Host {
             root,
             name: name.to_owned(),
@@ -70,8 +75,8 @@ impl Host {
             host.daemons.terminal().dir(),
             host.daemons.terminal().command().command(),
         )?;
-        let mut agents =
-            koyo_agent::client::host_command(agent_host, program, host.daemons.agent_host().dir());
+        let dir = host.daemons.agent_host().dir();
+        let mut agents = koyo_agent::client::host_command(agent_host, program, &[], dir);
         agents.env("KOYO_AGENT_PROVIDER", "fake");
         host.run(host.daemons.agent_host().dir(), agents)?;
         Ok(host)

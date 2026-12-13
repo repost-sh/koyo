@@ -43,9 +43,11 @@ pub fn main(args: impl Iterator<Item = String>, release: &str, may: Blocking<'_>
             chat,
             data_dir,
             cwd,
+            site,
         }) => {
             let held = signals::hold();
-            run(&chat, Path::new(&data_dir), cwd, &hello, held, may)
+            let at = (Path::new(&data_dir), &site.places());
+            run(&chat, at, cwd, &hello, held, may)
         }
         Ok(Asked::Report {
             provider,
@@ -66,10 +68,10 @@ fn fail(sentence: &str) -> ExitCode {
 }
 
 /// Starts `chat`'s CLI, of the folder `cwd`, this process's own when it's none, as the host in
-/// `data_dir` says, on this server's places.
+/// `data_dir` says, here or in a container of `places`.
 fn run(
     chat: &CliChat,
-    data_dir: &Path,
+    (data_dir, places): (&Path, &Places),
     cwd: Option<String>,
     hello: &HelloParams,
     held: Held,
@@ -80,7 +82,7 @@ fn run(
         Err(message) => return fail(&message),
     };
     match launch(chat, data_dir, &cwd, hello, may) {
-        Ok(launch) => start(launch, chat, &cwd, &Places::server(), held, may),
+        Ok(launch) => start(launch, chat, &cwd, places, held, may),
         Err(message) => fail(&message),
     }
 }

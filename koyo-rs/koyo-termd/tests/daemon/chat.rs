@@ -57,9 +57,16 @@ fn a_chats_stamp_is_listed_and_survives_a_restart_and_a_respawn() {
             "--data-dir",
             &data,
             "--cwd",
-            &folder
+            &folder,
+            "--incus",
+            "/var/lib/incus/unix.socket",
+            "--work",
+            "/var/lib/koyo/work",
+            "--home",
+            "/home/koyo"
         ],
-        "the daemon's own program, on its own data folder, of the chat's folder"
+        "the daemon's own program, on its own data folder, of the chat's folder, its containers a \
+         server's"
     );
     let (shell, _) = app.open("shell", &cwd, &["/bin/sh", "-c", "sleep 30"], false);
     assert_eq!(shell.chat, None);

@@ -10,6 +10,9 @@ import type { ReadPiece } from "../threads/attachments";
 import { container } from "./container";
 import { here } from "./here";
 
+/** The socket of a server's Incus, which runs its worktrees' containers. */
+export const INCUS = "/var/lib/incus/unix.socket";
+
 /**
  * The folder of a server's worktrees, each in the container named as its folder here: a folder
  * under `<WORK>/<name>` is in container `<name>` (docs/cloud.md C11, 3.2).
@@ -94,9 +97,15 @@ export interface Place {
 /** A file, and when it was last written. */
 export type Written = readonly [file: string, at: number];
 
+/**
+ * Where a machine's containers are, which the host is told as `--incus`, `--work` and `--home`, a
+ * server's for each left out, and tells `koyo container exec` in turn (`koyo_place::Site`).
+ */
 export interface PlacesOptions {
   /** Koyo's own program on this machine, whose `koyo container exec` runs in a container. */
   readonly koyo: string;
+  /** The socket of the Incus that runs the containers (`INCUS`). */
+  readonly incus: string;
   /** The folder of the server's worktrees (`WORK`). */
   readonly work: string;
   /** The home folder of a container's user (`CONTAINER_HOME`). */

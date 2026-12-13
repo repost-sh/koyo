@@ -43,6 +43,7 @@ use koyo_daemon::service::fake::{Fake, Runs};
 use koyo_gateway_control::{Client, DeviceId, Listening, Member, OwnGateway};
 use koyo_host::blocking::Blocking;
 use koyo_host::daemons::All;
+use koyo_place::Site;
 use koyo_host::remote::{self, Done, Remote};
 
 use scratch::scratch;
@@ -222,8 +223,11 @@ impl Drop for Host {
 /// that keeps them, which a process of its own over the same folder shares.
 fn parts(root: &Path, name: &str) -> (All, Fake) {
     let agent_host = root.join("koyo-agent-host");
-    let incus = root.join("incus.sock");
-    let daemons = All::run_by(&root.join("d"), Path::new(PROGRAM), &agent_host, &incus).unwrap();
+    let site = Site {
+        incus: root.join("incus.sock"),
+        ..Site::server()
+    };
+    let daemons = All::run_by(&root.join("d"), Path::new(PROGRAM), &agent_host, &site).unwrap();
     let gateway = [
         "gateway",
         "--network",

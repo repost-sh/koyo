@@ -21,7 +21,7 @@ fn a_folder_outside_the_work_folder_or_a_word_amiss_ends_125_saying_why() {
     let words = ["exec", "--cwd", &web.checkout, "/bin/sh", "-c", "echo ran"];
     let (out, err, status) = ran(piped(&web, &words, &[]), "");
     assert_eq!(out, "");
-    assert!(err.starts_with("usage: koyo container exec [--terminal]"), "{err}");
+    assert!(err.starts_with("usage: koyo container exec [--incus <socket>]"), "{err}");
     assert_eq!(status.code(), Some(125));
     assert_eq!(web.standin.requests().len(), made);
 }

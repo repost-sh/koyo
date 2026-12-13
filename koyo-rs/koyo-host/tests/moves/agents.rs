@@ -41,7 +41,7 @@ impl Host {
     /// says.
     pub(crate) fn start_agents(&self) {
         let mut command =
-            koyo_agent::client::host_command(&program(), Path::new(PROGRAM), &self.agents);
+            koyo_agent::client::host_command(&program(), Path::new(PROGRAM), &[], &self.agents);
         command.env("KOYO_AGENT_PROVIDER", "fake");
         self.run(&self.agents, command);
     }

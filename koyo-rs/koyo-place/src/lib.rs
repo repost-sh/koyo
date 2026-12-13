@@ -26,7 +26,8 @@
 //! - a process here runs a program there, with a terminal of its own, through `koyo container
 //!   exec`, whose words and command are [`container_exec`]'s.
 //!
-//! Where a container keeps these, its [`Layout`], is a value, a server's or a test's.
+//! Where a container keeps these, its [`Layout`], is a value, a server's or a test's, and so is
+//! where a machine's containers are, its Incus and their layout ([`Site`]).
 //!
 //! Requests block the calling thread, as koyo-incus's do.
 
@@ -37,6 +38,7 @@ mod given;
 mod recorded;
 mod script;
 mod signal;
+mod site;
 #[cfg(feature = "testing")]
 pub mod testing;
 
@@ -50,6 +52,7 @@ pub use koyo_incus::{Client, Config, IncusError, Input, Output, Size, Window};
 pub use recorded::{Piped, Running, Shell, Terminal};
 pub use script::login_here;
 pub use signal::SignalError;
+pub use site::{HOME, INCUS, Site, WORK};
 
 /// The Incus project that holds a server's worktrees' containers, and nothing else (3.2).
 pub const PROJECT: &str = "koyo";
@@ -127,15 +130,17 @@ impl Layout {
 }
 
 impl Places {
-    /// A server's: Incus on its socket, for the project [`PROJECT`], its containers laid out as
-    /// [`Layout::server`] says.
-    pub fn server() -> Places {
-        Places::new(Client::new(koyo_incus::SOCKET, PROJECT), Layout::server())
-    }
-
     /// `incus`'s containers, laid out as `layout` says.
     pub fn new(incus: Client, layout: Layout) -> Places {
         Places { incus, layout }
+    }
+
+    /// Where its containers are, which a program it starts that reaches them is told.
+    pub fn site(&self) -> Site {
+        Site {
+            incus: self.incus.socket().to_owned(),
+            layout: self.layout.clone(),
+        }
     }
 
     /// The place of `folder`: the container `<name>` for a folder in the work folder's

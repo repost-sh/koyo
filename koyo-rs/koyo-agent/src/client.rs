@@ -33,10 +33,16 @@ const KEPT_ENVIRONMENT: &[&str] = &[
 
 /// The command that starts the host executable `program` in `dir`, with only the environment
 /// it needs, for the Koyo whose program is `koyo`: what a chat runs for Koyo's tools and a
-/// chat's CLI runs to report. Starting it adds `--dir` (`koyo_daemon::start`).
-pub fn host_command(program: &Path, koyo: &Path, dir: &DaemonDir) -> Command {
+/// chat's CLI runs to report. `places` are the words that tell it where its containers are
+/// (`koyo_place::Site`), none for a server's. Starting it adds `--dir` (`koyo_daemon::start`).
+pub fn host_command(
+    program: &Path,
+    koyo: &Path,
+    places: &[String],
+    dir: &DaemonDir,
+) -> Command {
     let mut command = Command::new(program);
-    command.arg("--koyo").arg(koyo);
+    command.arg("--koyo").arg(koyo).args(places);
     command.env_clear().current_dir(dir.root());
     for name in KEPT_ENVIRONMENT {
         if let Some(value) = std::env::var_os(name) {

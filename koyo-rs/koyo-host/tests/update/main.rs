@@ -31,6 +31,7 @@ use koyo_daemon::service::{self, OwnJob};
 use koyo_gateway_control::update::{Daemon, Outcome, Step};
 use koyo_host::blocking::Blocking;
 use koyo_host::daemons::All;
+use koyo_place::Site;
 use koyo_host::install::Root;
 use koyo_host::update::{self, Halt, Update};
 use koyo_term_control::TermDir;
@@ -68,7 +69,10 @@ impl Host {
             &root.join("d"),
             &install.current().join("koyo"),
             &install.current().join("koyo-agent-host"),
-            &root.join("incus.sock"),
+            &Site {
+                incus: root.join("incus.sock"),
+                ..Site::server()
+            },
         )
         .unwrap();
         let mut manager = Fake::new(root.join("j"), root.join("l"), true);

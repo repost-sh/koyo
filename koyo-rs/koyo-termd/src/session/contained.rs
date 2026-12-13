@@ -64,7 +64,8 @@ pub(super) fn command(start: &Start<'_>, host: &Host, container: &Container) -> 
     env.append(&mut injection.env);
     let program = injection.argv.unwrap_or(asked);
     let given = Given::write(&host.dir, &env.into_iter().collect())?;
-    let argv = container_exec::command(&host.koyo, start.cwd, true, Some(&given), program);
+    let site = host.places.site();
+    let argv = container_exec::command(&host.koyo, &site, start.cwd, true, Some(&given), program);
     let builder = builder(argv, Vec::new(), host);
     Ok(Command {
         builder,

@@ -47,6 +47,7 @@ use crossbeam_channel::Receiver;
 use koyo_daemon::DaemonDir;
 use koyo_gateway_control::{DeviceId, GatewayDir};
 use koyo_host::daemons::All;
+use koyo_place::Site;
 use koyo_workspace_control::words::{Named, Naming};
 use koyo_workspace_control::{
     Arriving, Asked, Client, Destination, Going, MoveState, Notice, Reason, Ref, Start, Worktree,
@@ -101,9 +102,12 @@ impl Host {
     fn with(name: &str, terminals: bool, agents_behind: bool) -> Host {
         let root = scratch(name);
         std::fs::create_dir_all(root.join("h")).unwrap();
-        let incus = root.join("incus.sock");
+        let site = Site {
+            incus: root.join("incus.sock"),
+            ..Site::server()
+        };
         let daemons =
-            All::run_by(&root.join("d"), Path::new(PROGRAM), &agents::program(), &incus).unwrap();
+            All::run_by(&root.join("d"), Path::new(PROGRAM), &agents::program(), &site).unwrap();
         let socket = daemons.workspace().dir().socket();
         let client = Client::over(move || koyo_daemon::connect(&socket), RELEASE);
         let agents = if agents_behind {

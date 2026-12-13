@@ -32,7 +32,7 @@ pub const KOYO: &str = "/Applications/Koyo.app/Contents/MacOS/koyo";
 pub fn real(dir: &DaemonDir) -> OwnHost {
     let (program, folder) = (compiled_host(), dir.clone());
     OwnHost::new(dir.clone(), hello(ClientKind::App), move || {
-        let mut command = client::host_command(&program, Path::new(KOYO), &folder);
+        let mut command = client::host_command(&program, Path::new(KOYO), &[], &folder);
         command.env("KOYO_AGENT_PROVIDER", "fake");
         command
     })

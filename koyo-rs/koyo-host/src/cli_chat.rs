@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 
 use koyo_agent::protocol::ids::CliChatId;
+use koyo_place::{HOME, INCUS, Site, WORK};
 use koyo_term_control::CliChat;
 
 /// The command a chat's terminal runs (`run`), and its CLI runs to report (`report`): the
@@ -32,11 +33,12 @@ const OF_THE_SHELL: [&str; 4] = ["PWD", "OLDPWD", "SHLVL", "_"];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asked {
     /// Start `chat`'s CLI, of the folder `cwd`, this process's own when it names none, as the
-    /// host in `data_dir` says.
+    /// host in `data_dir` says, here or in a container of `site`.
     Run {
         chat: CliChat,
         data_dir: String,
         cwd: Option<String>,
+        site: Site,
     },
     /// Tell the host in `data_dir` what `provider`'s CLI said by `event`, given on the input.
     Report {
@@ -51,14 +53,10 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Asked, String> {
     let words: Vec<String> = args.into_iter().collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     match words.as_slice() {
-        [RUN, provider, id, DATA_DIR, dir, folder @ ..]
+        [RUN, provider, id, DATA_DIR, dir, rest @ ..]
             if !provider.is_empty() && CliChatId::parse(id).is_some() =>
         {
-            let cwd = match folder {
-                [] => None,
-                [CWD, cwd] => Some((*cwd).to_owned()),
-                _ => return Err(usage()),
-            };
+            let (cwd, site) = run_words(rest)?;
             Ok(Asked::Run {
                 chat: CliChat {
                     provider: (*provider).to_owned(),
@@ -66,6 +64,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Asked, String> {
                 },
                 data_dir: (*dir).to_owned(),
                 cwd,
+                site,
             })
         }
         [REPORT, provider, event, DATA_DIR, dir] if !provider.is_empty() && !event.is_empty() => {
@@ -79,9 +78,26 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Asked, String> {
     }
 }
 
+/// The words of a run after its data folder: the chat's folder, which a terminal kept from
+/// before it was said leaves out, and where its containers are, a server's for each left out.
+fn run_words(words: &[&str]) -> Result<(Option<String>, Site), String> {
+    let amiss = |missing: String| format!("{}\n{missing}", usage());
+    let (mut cwd, mut site) = (None, Site::server());
+    let mut words = words.iter().map(|word| (*word).to_owned());
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            CWD if cwd.is_none() => cwd = Some(words.next().ok_or_else(usage)?),
+            other if site.take(other, &mut words).map_err(amiss)? => {}
+            _ => return Err(usage()),
+        }
+    }
+    Ok((cwd, site))
+}
+
 fn usage() -> String {
     format!(
-        "usage: koyo {CLI_CHAT} {RUN} <provider> <chat id> {DATA_DIR} <folder> [{CWD} <folder>]\n       \
+        "usage: koyo {CLI_CHAT} {RUN} <provider> <chat id> {DATA_DIR} <folder> [{CWD} <folder>] \
+         [{INCUS} <socket>] [{WORK} <folder>] [{HOME} <folder>]\n       \
          koyo {CLI_CHAT} {REPORT} <provider> <event> {DATA_DIR} <folder>"
     )
 }
@@ -144,12 +160,20 @@ mod tests {
     }
 
     #[test]
-    fn the_command_the_daemon_builds_reads_back_as_the_chat_it_runs() {
+    fn the_command_the_daemon_builds_reads_back_as_the_chat_it_runs_where_its_containers_are() {
         let chat = chat("claude");
         let koyo = Path::new("/Applications/Koyo.app/Contents/MacOS/koyo");
         let data = Path::new("/Users/ana/Library/Application Support/Koyo");
-        let folder = Path::new("/var/lib/koyo/work/web");
-        let command = chat.command(koyo, data, folder);
+        let folder = Path::new("/srv/work/web");
+        let site = Site {
+            incus: "/srv/incus.sock".into(),
+            layout: koyo_place::Layout {
+                work: "/srv/work".to_owned(),
+                home: "/srv/home".to_owned(),
+            },
+        };
+        let mut command = chat.command(koyo, data, folder);
+        command.extend(site.words());
         assert_eq!(command[0], koyo.to_string_lossy());
         assert_eq!(command[1], CLI_CHAT);
         assert_eq!(
@@ -158,6 +182,7 @@ mod tests {
                 chat,
                 data_dir: data.to_string_lossy().into_owned(),
                 cwd: Some(folder.to_string_lossy().into_owned()),
+                site,
             })
         );
     }
@@ -171,6 +196,7 @@ mod tests {
                 chat: chat("claude"),
                 data_dir: "/data".into(),
                 cwd: None,
+                site: Site::server(),
             })
         );
         let folder = "/var/lib/koyo/work/web";
@@ -181,6 +207,7 @@ mod tests {
                 chat: chat("claude"),
                 data_dir: "/data".into(),
                 cwd: Some(folder.into()),
+                site: Site::server(),
             })
         );
     }

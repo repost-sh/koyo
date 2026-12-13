@@ -95,3 +95,39 @@ fn a_size_out_of_range_is_answered_invalid_argument_for_any_client() {
         other => panic!("{other:?}"),
     }
 }
+
+/// The daemon told a stand-in Incus and a layout of a test's folders, as a server's is told its
+/// own: `contained.sock` takes the agent host's line for a container of that layout, and only
+/// of that layout.
+#[test]
+fn a_daemon_told_its_incus_and_folders_holds_a_client_to_a_worktree_of_that_layout() {
+    let dir = test_dir("contained-site");
+    let _stop = StopOnDrop(dir.clone());
+    let incus = koyo_incus::testing::Standin::here("termd-contained-site").unwrap();
+    let root = dir.root().parent().unwrap();
+    let (work, home) = (root.join("work"), root.join("home"));
+    std::fs::create_dir_all(work.join("web")).unwrap();
+    let args = [
+        ("--incus", incus.socket.as_path()),
+        ("--work", work.as_path()),
+        ("--home", home.as_path()),
+    ];
+    let command = DaemonCommand {
+        program: DAEMON.into(),
+        args: (args.iter())
+            .flat_map(|(word, path)| [(*word).to_owned(), path.display().to_string()])
+            .collect(),
+    };
+    OwnDaemon::new(dir.clone(), command).connect().unwrap();
+
+    let line = format!("{{\"worktree\":\"{}\"}}\n", work.join("web").display());
+    let held = behind(&dir, &line).unwrap();
+    assert_eq!(held.welcome.actor.kind, ActorKind::Agent);
+    assert!(held.welcome.actor.id.starts_with("held:web:"), "{:?}", held.welcome.actor);
+    assert!(matches!(
+        held.connection.request(RequestBody::ListWorktrees),
+        Ok(ResponseBody::Worktrees { .. })
+    ));
+    let a_servers = behind(&dir, "{\"worktree\":\"/var/lib/koyo/work/web\"}\n");
+    assert_eq!(code(a_servers.map(|_| ResponseBody::Done)), Some(ErrorCode::InvalidArgument));
+}

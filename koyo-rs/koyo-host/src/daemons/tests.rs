@@ -6,6 +6,20 @@ const DATA: &str = "/data/koyo";
 const KOYO: &str = "/opt/koyo/current/koyo";
 const HOST: &str = "/opt/koyo/current/koyo-agent-host";
 
+/// Where a test's containers are: a stand-in Incus and folders of its own.
+fn site() -> Site {
+    Site {
+        incus: "/t/incus.sock".into(),
+        layout: koyo_place::Layout {
+            work: "/t/work".to_owned(),
+            home: "/t/home".to_owned(),
+        },
+    }
+}
+
+/// The words that tell a daemon [`site`].
+const SITE: [&str; 6] = ["--incus", "/t/incus.sock", "--work", "/t/work", "--home", "/t/home"];
+
 fn command(arguments: &[&str]) -> DaemonCommand {
     DaemonCommand {
         program: KOYO.into(),
@@ -40,8 +54,7 @@ fn the_gateway_forwards_to_the_sockets_of_the_other_three_on_no_network_as_a_cli
 
 #[test]
 fn the_workspace_service_is_told_its_terminal_daemon_its_agent_host_its_gateway_and_incus() {
-    let incus = Path::new("/var/lib/incus/unix.socket");
-    let daemon = Daemon::workspace_of(Path::new(DATA), Path::new(KOYO), incus).unwrap();
+    let daemon = Daemon::workspace_of(Path::new(DATA), Path::new(KOYO), &site()).unwrap();
     let arguments = [
         "workspace",
         "--terminals",
@@ -51,18 +64,19 @@ fn the_workspace_service_is_told_its_terminal_daemon_its_agent_host_its_gateway_
         "--gateway",
         "/data/koyo/gateway",
         "--incus",
-        "/var/lib/incus/unix.socket",
+        "/t/incus.sock",
     ];
     assert_eq!(daemon.command(), command(&arguments));
 }
 
 #[test]
-fn the_workspace_services_job_starts_once_the_terminal_daemon_says_it_is_ready() {
-    let incus = Path::new("/var/lib/incus/unix.socket");
-    let terminal = Daemon::terminal_of(Path::new(DATA), Path::new(KOYO));
-    let workspace = Daemon::workspace_of(Path::new(DATA), Path::new(KOYO), incus).unwrap();
+fn the_terminal_daemon_is_told_its_containers_and_the_workspace_service_starts_after_it() {
+    let terminal = Daemon::terminal_of(Path::new(DATA), Path::new(KOYO), &site()).unwrap();
+    let workspace = Daemon::workspace_of(Path::new(DATA), Path::new(KOYO), &site()).unwrap();
     let dir = DaemonDir::new("/data/koyo/term", "daemon");
-    let notifying = job(&dir, KOYO, &["termd"]).notifying();
+    let arguments = [&["termd"][..], &SITE].concat();
+    assert_eq!(terminal.command(), command(&arguments));
+    let notifying = job(&dir, KOYO, &arguments).notifying();
     assert_eq!(terminal.job().unwrap(), notifying);
     let arguments: Vec<&str> = workspace.arguments.iter().map(String::as_str).collect();
     let after = job(workspace.dir(), KOYO, &arguments).after(&notifying);
@@ -70,22 +84,21 @@ fn the_workspace_services_job_starts_once_the_terminal_daemon_says_it_is_ready()
 }
 
 #[test]
-fn the_agent_hosts_job_is_the_command_it_starts_with_as_a_service_of_its_data_folder() {
-    let host = AgentHost::of(Path::new(DATA), Path::new(HOST), Path::new(KOYO));
+fn the_agent_hosts_job_is_the_command_it_starts_with_told_its_containers_as_a_service() {
+    let host = AgentHost::of(Path::new(DATA), Path::new(HOST), Path::new(KOYO), &site()).unwrap();
     let dir = DaemonDir::new("/data/koyo/agents", "host");
     assert_eq!(host.dir(), &dir);
-    let started = client::host_command(Path::new(HOST), Path::new(KOYO), &dir);
+    let started = client::host_command(Path::new(HOST), Path::new(KOYO), &host.places, &dir);
     assert_eq!(started.get_program(), OsStr::new(HOST));
-    assert_eq!(
-        started.get_args().collect::<Vec<_>>(),
-        [OsStr::new("--koyo"), OsStr::new(KOYO)]
-    );
+    let told = [&["--koyo", KOYO][..], &SITE].concat();
+    let args: Vec<&OsStr> = told.iter().map(OsStr::new).collect();
+    assert_eq!(started.get_args().collect::<Vec<_>>(), args);
     let mut environment: Vec<(&str, &OsStr)> = (started.get_envs())
         .filter(|(name, _)| *name != "KOYO_DATA_DIR")
         .filter_map(|(name, value)| Some((name.to_str().unwrap(), value?)))
         .collect();
     environment.push(("KOYO_DATA_DIR", OsStr::new(DATA)));
-    let arguments = ["--koyo", KOYO, "--service"];
+    let arguments = [&told[..], &["--service"]].concat();
     assert_eq!(
         host.job().unwrap(),
         Job::of(&dir, Path::new(HOST), &arguments, &environment).unwrap()

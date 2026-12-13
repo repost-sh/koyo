@@ -203,10 +203,9 @@ fn an_update_writes_again_the_jobs_another_release_wrote_and_leaves_the_rest() {
     use crate::daemons::All;
 
     let root = scratch("rewrite-stale");
-    let incus = Path::new("/var/lib/incus/unix.socket");
     let koyo = Path::new("/opt/koyo/current/koyo");
     let host = Path::new("/opt/koyo/current/koyo-agent-host");
-    let all = All::run_by(&root.join("d"), koyo, host, incus).unwrap();
+    let all = All::run_by(&root.join("d"), koyo, host, &koyo_place::Site::server()).unwrap();
     let manager = Fake::new(root.join("jobs"), root.join("loaded"), false);
     let terminal = all.job(Kept::Terminals).unwrap();
     let workspace = all.job(Kept::Workspace).unwrap();

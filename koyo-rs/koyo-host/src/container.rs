@@ -5,7 +5,8 @@
 //! program's environment is never this command's own, which runs here: it is the file the
 //! command is named, which it takes first (`container_exec::Given`), and none without one; the
 //! place gives it through a file in the container, never Incus's request nor a command line
-//! (claim 13). It exits as the program did ([`exec`]).
+//! (claim 13). Its containers are where its words say, a server's for each they leave out
+//! (`koyo_place::Site`). It exits as the program did ([`exec`]).
 
 pub mod exec;
 mod relay;
@@ -14,7 +15,7 @@ pub mod signals;
 use std::path::Path;
 use std::process::ExitCode;
 
-use koyo_place::{Config, Places, Shell, container_exec};
+use koyo_place::{Config, HOME, INCUS, Shell, Site, WORK, container_exec};
 
 use crate::blocking::Blocking;
 use signals::Held;
@@ -43,24 +44,19 @@ pub struct Asked {
     pub argv: Vec<String>,
 }
 
-/// Runs `koyo container`, given the words after it, on this server's Incus. The signals it
-/// passes on are held first, before anything starts a thread.
+/// Runs `koyo container`, given the words after it. The signals it passes on are held first,
+/// before anything starts a thread.
 pub fn main(args: impl Iterator<Item = String>, may: Blocking<'_>) -> ExitCode {
     let held = signals::hold();
-    run(args, &Places::server(), &held, may)
+    run(args, &held, may)
 }
 
-/// Runs `koyo container`, given the words after it, on the containers of `places`, with the
-/// signals `held` held on this thread since before any thread started; and says how it ended, as
-/// the command exits. The file of the program's environment is taken first, before Incus is
-/// asked anything.
-pub fn run(
-    args: impl IntoIterator<Item = String>,
-    places: &Places,
-    held: &Held,
-    may: Blocking<'_>,
-) -> ExitCode {
-    let (asked, file) = match parse(args) {
+/// Runs `koyo container`, given the words after it, on the containers they say, with the signals
+/// `held` held on this thread since before any thread started; and says how it ended, as the
+/// command exits. The file of the program's environment is taken first, before Incus is asked
+/// anything.
+pub fn run(args: impl IntoIterator<Item = String>, held: &Held, may: Blocking<'_>) -> ExitCode {
+    let (asked, file, site) = match parse(args) {
         Ok(parsed) => parsed,
         Err(usage) => return exec::failed(&usage),
     };
@@ -74,23 +70,28 @@ pub fn run(
         },
         None => Config::new(),
     };
-    exec::run(places, &asked, &environment, held, may)
+    exec::run(&site.places(), &asked, &environment, held, may)
 }
 
-/// Reads the words after `container`: what is asked, and the file of the program's environment
-/// it's named, if one; an error is the usage.
-pub fn parse(args: impl IntoIterator<Item = String>) -> Result<(Asked, Option<String>), String> {
+/// Reads the words after `container`: what is asked, the file of the program's environment it's
+/// named, if one, and where its containers are; an error is the usage.
+pub fn parse(
+    args: impl IntoIterator<Item = String>,
+) -> Result<(Asked, Option<String>, Site), String> {
     let usage = || {
         format!(
-            "usage: koyo {CONTAINER} {EXEC} [{TERMINAL}] [{PLAIN}] [{ENVIRONMENT} <file>] {CWD} \
-             <folder> {END} <program> [ARGS]"
+            "usage: koyo {CONTAINER} {EXEC} [{INCUS} <socket>] [{WORK} <folder>] [{HOME} \
+             <folder>] [{TERMINAL}] [{PLAIN}] [{ENVIRONMENT} <file>] {CWD} <folder> {END} \
+             <program> [ARGS]"
         )
     };
+    let amiss = |missing: String| format!("{}\n{missing}", usage());
     let mut args = args.into_iter();
     if args.next().as_deref() != Some(EXEC) {
         return Err(usage());
     }
     let (mut terminal, mut shell, mut environment, mut cwd) = (false, Shell::Login, None, None);
+    let mut site = Site::server();
     loop {
         match args.next().as_deref() {
             Some(TERMINAL) => terminal = true,
@@ -100,6 +101,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<(Asked, Option<St
             }
             Some(CWD) if cwd.is_none() => cwd = Some(args.next().ok_or_else(usage)?),
             Some(END) => break,
+            Some(word) if site.take(word, &mut args).map_err(amiss)? => {}
             _ => return Err(usage()),
         }
     }
@@ -112,7 +114,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<(Asked, Option<St
                 cwd,
                 argv: program,
             };
-            Ok((asked, environment))
+            Ok((asked, environment, site))
         }
         _ => Err(usage()),
     }
@@ -136,7 +138,7 @@ mod tests {
             cwd: folder.to_owned(),
             argv: words(&["claude", "--", "-p"]),
         };
-        assert_eq!(asked, Ok((expected.clone(), None)));
+        assert_eq!(asked, Ok((expected.clone(), None, Site::server())));
         let given = "/var/lib/koyo/data/agents/koyo-environment-0";
         let asked = parse(words(&[
             "exec", "--plain", "--environment", given, "--cwd", folder, "--terminal", "--",
@@ -147,15 +149,23 @@ mod tests {
             shell: Shell::Plain,
             ..expected
         };
-        assert_eq!(asked, Ok((expected, Some(given.to_owned()))));
+        assert_eq!(asked, Ok((expected, Some(given.to_owned()), Site::server())));
     }
 
     #[test]
     fn the_command_a_containers_terminal_runs_is_read_as_it_was_built() {
-        let folder = "/var/lib/koyo/work/web";
+        let folder = "/srv/work/web";
         let program = words(&["bash", "--", "-l"]);
         let koyo = Path::new("/k/koyo");
-        let command = container_exec::command(koyo, Path::new(folder), true, None, program.clone());
+        let site = Site {
+            incus: "/srv/incus.sock".into(),
+            layout: koyo_place::Layout {
+                work: "/srv/work".to_owned(),
+                home: "/srv/home".to_owned(),
+            },
+        };
+        let command =
+            container_exec::command(koyo, &site, Path::new(folder), true, None, program.clone());
         let expected = Asked {
             terminal: true,
             shell: Shell::Login,
@@ -163,7 +173,7 @@ mod tests {
             argv: program,
         };
         assert_eq!(command[1], CONTAINER);
-        assert_eq!(parse(command.into_iter().skip(2)), Ok((expected, None)));
+        assert_eq!(parse(command.into_iter().skip(2)), Ok((expected, None, site)));
     }
 
     #[test]
@@ -177,6 +187,7 @@ mod tests {
             &["exec", "--cwd"],
             &["exec", "--cwd", "/w/a", "--cwd", "/w/b", "--", "sh"],
             &["exec", "--cwd", "/w/web", "--environment"],
+            &["exec", "--cwd", "/w/web", "--work"],
             &["exec", "--environment", "/e/a", "--environment", "/e/b", "--cwd", "/w/web", "--", "sh"],
             &["exec", "--login", "--cwd", "/w/web", "--", "sh"],
             &["run", "--cwd", "/w/web", "--", "sh"],

@@ -211,7 +211,7 @@ fn the_host_starts_for_its_koyo_with_only_the_environment_it_needs_in_its_folder
         Path::new("/data/agents/machine.json")
     );
     let koyo = Path::new("/Applications/Koyo.app/Contents/MacOS/koyo");
-    let command = client::host_command(Path::new("/app/koyo-agent-host"), koyo, &dir);
+    let command = client::host_command(Path::new("/app/koyo-agent-host"), koyo, &[], &dir);
     assert_eq!(command.get_current_dir(), Some(Path::new("/data/agents")));
     let args: Vec<_> = command.get_args().collect();
     assert_eq!(args, ["--koyo", "/Applications/Koyo.app/Contents/MacOS/koyo"]);

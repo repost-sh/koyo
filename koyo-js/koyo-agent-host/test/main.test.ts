@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { afterEach, expect, test } from "bun:test";
@@ -113,6 +113,32 @@ test("runs in its Claude folder as a host, across its gateway's stop and start, 
   expect(await said).toContain(`Claude's folder is ${copy}.`);
   expect(await said).toContain("Stopping: the main machine this device follows changed.");
 });
+
+test("takes its containers' Incus and folders from its command line, a server's otherwise",
+  async () => {
+    const root = scratch();
+    const work = join(root, "work");
+    const koyo = "/Applications/Koyo.app/Contents/MacOS/koyo";
+    const site = ["--incus", join(root, "incus.sock"), "--work", work, "--home", join(root, "h")];
+    const command = [process.execPath, MAIN, "--dir", root, "--koyo", koyo, "--foreground"];
+    const host = Bun.spawn([...command, ...site], {
+      cwd: root,
+      env: { ...process.env, KOYO_AGENT_PROVIDER: "fake" },
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    expect(await firstLine(host.stdout)).toBe("ready");
+
+    const client = await LineClient.connect(folder(root).socket);
+    await client.hello();
+    const cwd = join(work, "web", "repo");
+    mkdirSync(cwd, { recursive: true });
+    client.request(1, "threads.create", { ...CREATE, cwd, provider: null });
+    createdThread(await client.next());
+    expect(existsSync(join(folder(root).containers, "web.sock"))).toBe(true);
+    client.request(2, "shutdown", {});
+    expect(await host.exited).toBe(0);
+  });
 
 test("refuses a command line without its folder or its Koyo", async () => {
   for (const given of [[], ["--dir", scratch()]]) {

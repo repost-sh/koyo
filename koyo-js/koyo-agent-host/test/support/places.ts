@@ -1,4 +1,4 @@
-import { CONTAINER_HOME, Places, WORK } from "../../src/place/place";
+import { CONTAINER_HOME, INCUS, Places, WORK } from "../../src/place/place";
 
 /**
  * The places of a host whose folders are all this machine's, as every test's are: none is under
@@ -6,6 +6,7 @@ import { CONTAINER_HOME, Places, WORK } from "../../src/place/place";
  */
 export const PLACES = new Places({
   koyo: "/koyo-is-not-run-here",
+  incus: INCUS,
   work: WORK,
   home: CONTAINER_HOME,
   data: "/koyo-is-not-run-here",

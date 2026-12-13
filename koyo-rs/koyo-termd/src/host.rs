@@ -120,7 +120,7 @@ impl Host {
     }
 
     /// The argv that runs `program` at `place` in `cwd`, empty for the login shell, and the chat
-    /// it runs. A line runs in the user's login shell here, and in the base's bash in a
+    /// it runs, told where the daemon's containers are, which it may start the chat's CLI in. A line runs in the user's login shell here, and in the base's bash in a
     /// container, whose helper starts it in a login shell already.
     pub fn command(
         &self,
@@ -143,7 +143,8 @@ impl Host {
                 (argv, None)
             }
             Program::Chat(chat) => {
-                let command = chat.command(&self.koyo, &self.data_dir, cwd);
+                let mut command = chat.command(&self.koyo, &self.data_dir, cwd);
+                command.extend(self.places.site().words());
                 (command, Some(chat))
             }
         }
@@ -280,7 +281,8 @@ pub(crate) mod tests {
         assert_eq!(free_name("zsh", &taken(&["zsh-2"])), "zsh");
     }
 
-    /// A worktree's container's shell is the base's bash, whatever the server's own is.
+    /// A worktree's container's shell is the base's bash, whatever the server's own is, and a
+    /// chat's CLI is told where the daemon's containers are.
     #[test]
     fn the_host_builds_each_program_from_what_is_its_own() {
         let host = host("/usr/bin/zsh");
@@ -319,7 +321,13 @@ pub(crate) mod tests {
                 "--data-dir",
                 "/data",
                 "--cwd",
-                "/work/web/src"
+                "/work/web/src",
+                "--incus",
+                "/work/incus.sock",
+                "--work",
+                "/work",
+                "--home",
+                "/home/koyo"
             ]
         );
         assert_eq!(of, Some(chat));

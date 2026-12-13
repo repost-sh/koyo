@@ -4,7 +4,7 @@ import { run } from "./daemon/daemon";
 import { folder } from "./daemon/folder";
 import { errorMessage, levelNamed, log, setLevel } from "./log";
 import { claudeHome } from "./place/here";
-import { CONTAINER_HOME, Places, WORK } from "./place/place";
+import { CONTAINER_HOME, INCUS, Places, WORK } from "./place/place";
 import { AntigravityProvider } from "./providers/antigravity/provider";
 import { ClaudeProvider } from "./providers/claude/provider";
 import { answer, FakeProvider } from "./providers/fake";
@@ -16,12 +16,17 @@ import { stampOf } from "./providers/shared/files";
 import { readAsHost, readGiven } from "./providers/shared/given";
 import { koyoHarnesses } from "./providers/shared/harnesses";
 
-const USAGE = "usage: koyo-agent-host --dir <folder> --koyo <program> [--foreground] [--service]";
+const USAGE = "usage: koyo-agent-host --dir <folder> --koyo <program> [--foreground] [--service] "
+  + "[--incus <socket>] [--work <folder>] [--home <folder>]";
 
 interface Args {
   readonly dir: string;
   /** Koyo's own program on this machine, which whoever starts the host names. */
   readonly koyo: string;
+  /** Where the machine's containers are, a server's for each left out (`PlacesOptions`). */
+  readonly incus: string;
+  readonly work: string;
+  readonly home: string;
   readonly foreground: boolean;
   /** Started by a service manager, which keeps it running: no exit for being idle. */
   readonly service: boolean;
@@ -36,12 +41,17 @@ function args(): Args | undefined {
         koyo: { type: "string" },
         foreground: { type: "boolean" },
         service: { type: "boolean" },
+        incus: { type: "string", default: INCUS },
+        work: { type: "string", default: WORK },
+        home: { type: "string", default: CONTAINER_HOME },
       },
     });
-    const { dir, koyo, foreground, service } = values;
-    return dir === undefined || koyo === undefined
-      ? undefined
-      : { dir, koyo, foreground: foreground === true, service: service === true };
+    const { dir, koyo, foreground, service, incus, work, home } = values;
+    if (dir === undefined || koyo === undefined) {
+      return undefined;
+    }
+    return { dir, koyo, foreground: foreground === true, service: service === true, incus, work,
+      home };
   } catch (error) {
     log.error(errorMessage(error));
     return undefined;
@@ -81,8 +91,9 @@ const harnesses = koyoHarnesses(given.koyo, dir.data, {
 });
 const places = new Places({
   koyo: given.koyo,
-  work: WORK,
-  home: CONTAINER_HOME,
+  incus: given.incus,
+  work: given.work,
+  home: given.home,
   data: dir.data,
   folder: dir.root,
   given: givenNow,

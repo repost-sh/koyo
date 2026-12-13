@@ -77,6 +77,13 @@ fn server(name: &str) -> Server {
     }
 }
 
+/// The words that tell a program where `server`'s containers are: its stand-in and its layout.
+fn site(server: &Server) -> Vec<String> {
+    let incus = server.standin.socket.to_string_lossy().into_owned();
+    let (work, home) = (server.layout.work.clone(), server.layout.home.clone());
+    ["--incus".to_owned(), incus, "--work".to_owned(), work, "--home".to_owned(), home].to_vec()
+}
+
 /// How `koyo` was started here: its words, the file of its program's environment it is named
 /// written `<given>`; its folder; its own environment; and what that file holds.
 #[derive(Debug)]
@@ -187,12 +194,16 @@ fn a_containers_shell_and_chat_start_here_with_koyos_environment_alone() {
         repo_main: PathBuf::from(&server.checkout),
         branch: None,
     };
-    let helper = ["container", "exec", "--terminal", "--environment", "<given>", "--cwd", &cwd, "--"];
+    let site = site(&server);
+    let site: Vec<&str> = site.iter().map(String::as_str).collect();
+    let told = ["--terminal", "--environment", "<given>", "--cwd", &cwd, "--"];
+    let helper = [&["container", "exec"][..], &site, &told].concat();
     let (id, data) = (chat.id.as_str(), server.data.as_str());
     let cli_chat = ["cli-chat", "run", "claude", id, "--data-dir", data, "--cwd", cwd.as_str()];
+    let cli_chat = [&cli_chat[..], &site].concat();
     let cases: [(&[String], Option<&CliChat>, Vec<&str>); 2] = [
         (&[], None, [&helper[..], &["/bin/bash"]].concat()),
-        (&chats, Some(&chat), cli_chat.to_vec()),
+        (&chats, Some(&chat), cli_chat),
     ];
     for (command, of, argv) in cases {
         let start = Start {
@@ -238,7 +249,10 @@ fn the_container_says_whether_its_bash_takes_ghosttys_script() {
     fs::write(&script, "").unwrap();
     let command = [bash.clone()];
     let checkout = server.checkout.as_str();
-    let helper = ["container", "exec", "--terminal", "--environment", "<given>", "--cwd", checkout, "--"];
+    let site = site(&server);
+    let site: Vec<&str> = site.iter().map(String::as_str).collect();
+    let told = ["--terminal", "--environment", "<given>", "--cwd", checkout, "--"];
+    let helper = [&["container", "exec"][..], &site, &told].concat();
 
     let injected = started(&start(&server, &handle, &command), &server.host);
     assert_eq!(injected.argv, [&helper[..], &[bash.as_str(), "--posix"]].concat());

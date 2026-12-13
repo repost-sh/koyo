@@ -1,8 +1,10 @@
 //! `koyo container exec` (`docs/cloud.md` 3.3 and 5), which runs a program in the worktree
 //! container its folder names from a process here, as ssh would: what a terminal here runs for a
 //! folder in a container, which `koyo` answers. Its words, and the command that runs it:
-//! `koyo container exec [--terminal] [--plain] [--environment <file>] --cwd <folder> -- <program>
-//! [<arg>...]`.
+//! `koyo container exec [--incus <socket>] [--work <folder>] [--home <folder>] [--terminal]
+//! [--plain] [--environment <file>] --cwd <folder> -- <program> [<arg>...]`, the first three where
+//! its containers are ([`Site`]), a server's for each left out, which whoever starts it passes
+//! on as its own.
 //!
 //! The program's environment is never the command's own: the command runs on this machine, and
 //! what its environment holds acts on it before it reads a word (a dynamic loader's variables
@@ -18,6 +20,8 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 use koyo_incus::Config;
+
+use crate::Site;
 
 /// The subcommand of `koyo` that runs a program in a container, and its words.
 pub const SUBCOMMAND: &str = "container";
@@ -38,11 +42,12 @@ pub const END: &str = "--";
 /// What a file of a program's environment may be read by: Koyo's user alone.
 const MODE: u32 = 0o600;
 
-/// What runs `program`, its argv, from a login shell in the folder `cwd`, in the container `cwd`
-/// is in: `koyo`, at `koyo`, asked to, with a terminal of its own when `terminal`, its
-/// environment the one `given` holds, none without.
+/// What runs `program`, its argv, from a login shell in the folder `cwd`, in the container of
+/// `site` that `cwd` is in: `koyo`, at `koyo`, asked to, with a terminal of its own when
+/// `terminal`, its environment the one `given` holds, none without.
 pub fn command(
     koyo: &Path,
+    site: &Site,
     cwd: &Path,
     terminal: bool,
     given: Option<&Given>,
@@ -50,6 +55,7 @@ pub fn command(
 ) -> Vec<String> {
     let koyo = koyo.to_string_lossy().into_owned();
     let mut argv = vec![koyo, SUBCOMMAND.to_owned(), EXEC.to_owned()];
+    argv.extend(site.words());
     if terminal {
         argv.push(TERMINAL.to_owned());
     }

@@ -29,7 +29,7 @@ pub mod testing;
 mod websocket;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub use error::{Cause, IncusError};
 pub use events::{Events, Lifecycle};
@@ -65,5 +65,10 @@ impl Client {
             socket: socket.into(),
             project: project.into(),
         }
+    }
+
+    /// The socket it reaches Incus on.
+    pub fn socket(&self) -> &Path {
+        &self.socket
     }
 }

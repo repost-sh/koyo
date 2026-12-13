@@ -306,7 +306,7 @@ pub(crate) mod tests {
     fn host() -> Host {
         let login = "printf 'PATH=/usr/bin:/bin:/login/bin\\0HOME=/home/me\\0CARGO_PKG_NAME=x\\0'";
         let shell = crate::host::tests::stub_shell("login", login);
-        let places = koyo_place::Places::server();
+        let places = koyo_place::Site::server().places();
         Host::new("0", "/koyo".into(), ("/data".into(), "/data/term".into()), shell, places)
     }
 

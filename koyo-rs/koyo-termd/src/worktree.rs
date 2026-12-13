@@ -275,7 +275,7 @@ pub(crate) mod tests {
     #[test]
     fn discovers_a_linked_worktree_and_its_main() {
         let root = fake_repo("discover");
-        let places = Places::server();
+        let places = koyo_place::Site::server().places();
         let feat = discover(&places, &root.join("feat/crates")).unwrap();
         assert_eq!(feat.path, root.join("feat"));
         assert_eq!(feat.repo_main, root.join("main"));
@@ -331,7 +331,7 @@ pub(crate) mod tests {
     #[test]
     fn lists_a_projects_worktrees_and_resolves_selectors() {
         let root = fake_repo("resolve");
-        let places = Places::server();
+        let places = koyo_place::Site::server().places();
         let listed = project_worktrees(&places, &root.join("main"));
         assert_eq!(listed.len(), 2);
         let cwd = root.join("feat/crates");

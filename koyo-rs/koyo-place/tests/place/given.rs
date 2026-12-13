@@ -6,7 +6,7 @@ use std::io;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
-use koyo_place::Config;
+use koyo_place::{Config, HOME, INCUS, Layout, Site, WORK};
 use koyo_place::container_exec::{
     CWD, END, ENVIRONMENT, EXEC, Given, SUBCOMMAND, TERMINAL, command, take,
 };
@@ -61,9 +61,18 @@ fn the_command_names_the_file_and_nothing_of_what_it_holds() {
     let given = Given::write(&folder, &Config::from([secret])).unwrap();
     let path = given.path().to_string_lossy().into_owned();
     let program = ["sh".to_owned()];
-    let argv = command(Path::new("/k/koyo"), Path::new("/w/web"), true, Some(&given), program);
-    let expected =
-        ["/k/koyo", SUBCOMMAND, EXEC, TERMINAL, ENVIRONMENT, &path, CWD, "/w/web", END, "sh"];
+    let site = Site {
+        incus: "/i/incus.sock".into(),
+        layout: Layout {
+            work: "/w".to_owned(),
+            home: "/h".to_owned(),
+        },
+    };
+    let argv = command(Path::new("/k/koyo"), &site, Path::new("/w/web"), true, Some(&given), program);
+    let expected = [
+        "/k/koyo", SUBCOMMAND, EXEC, INCUS, "/i/incus.sock", WORK, "/w", HOME, "/h", TERMINAL,
+        ENVIRONMENT, &path, CWD, "/w/web", END, "sh",
+    ];
     assert_eq!(argv, expected);
     assert!(!argv.iter().any(|word| word.contains("sk-ant")));
 }

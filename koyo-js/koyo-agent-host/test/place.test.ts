@@ -21,7 +21,7 @@ import { cliChat, cliOf, KOYO, koyoSettings, ready } from "./support/cli";
 import { harnessGiven } from "./support/harness";
 import { PLACES } from "./support/places";
 import { removeScratch, scratch } from "./support/scratch";
-import { checkout, type Server, server } from "./support/server";
+import { checkout, type Server, server, siteOf } from "./support/server";
 import { until } from "./support/wait";
 
 const TOKEN = "sk-ant-oat01-the-account-in-use";
@@ -115,7 +115,8 @@ describe("a chat in a container", () => {
 
     const [run, ...more] = on.runs();
     expect(more).toHaveLength(0);
-    const helper = ["container", "exec", "--environment", "<given>", "--cwd", cwd, "--"];
+    const helper = ["container", "exec", ...siteOf(on), "--environment", "<given>", "--cwd", cwd,
+      "--"];
     expect(run?.argv).toStrictEqual([...helper, executable, ...args]);
     expect(run?.given).toStrictEqual(env);
     expect(Object.values(run?.env ?? {})).not.toContain(TOKEN);
@@ -131,7 +132,8 @@ describe("a chat in a container", () => {
     const transport = openTransport(launch, on.places.of(cwd), cwd, "Gemini CLI");
     expect((await transport.exited).code).toBe(0);
     const [run] = on.runs();
-    const helper = ["container", "exec", "--environment", "<given>", "--cwd", cwd, "--"];
+    const helper = ["container", "exec", ...siteOf(on), "--environment", "<given>", "--cwd", cwd,
+      "--"];
     expect(run?.argv).toStrictEqual([...helper, executable, "--acp"]);
     expect(run?.given).toStrictEqual({ GEMINI_API_KEY: TOKEN });
     expect(run?.env).not.toHaveProperty("GEMINI_API_KEY");
@@ -275,8 +277,8 @@ test("going back checks a container checkout's files through its place, to the m
     });
     const asked = on.runs().map(({ argv }) => argv);
     expect(asked).toHaveLength(1);
-    expect(asked[0]?.slice(0, 7)).toStrictEqual(
-      ["container", "exec", "--plain", "--cwd", cwd, "--", "/bin/sh"],
+    expect(asked[0]?.slice(0, 13)).toStrictEqual(
+      ["container", "exec", ...siteOf(on), "--plain", "--cwd", cwd, "--", "/bin/sh"],
     );
     expect(asked[0]?.slice(-3)).toStrictEqual(["a.txt", "b.txt", "gone.txt"]);
   });

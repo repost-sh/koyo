@@ -2,9 +2,11 @@
 //! and serves the app, the MCP relay and later a mobile client over its socket.
 //! See `docs/terminals.md` section 5.
 //!
-//! Run as `koyo-termd [--dir <folder>] [--foreground]`, or as `koyo termd ...` from the
-//! app's own executable, which is how the app starts it: the folder defaults to the app's
-//! data folder (`KOYO_DATA_DIR`) plus `term`; `--foreground` logs to stderr, not the file.
+//! Run as `koyo-termd [--dir <folder>] [--foreground] [--incus <socket>] [--work <folder>]
+//! [--home <folder>]`, or as `koyo termd ...` from the app's own executable, which is how the app
+//! starts it: the folder defaults to the app's data folder (`KOYO_DATA_DIR`) plus `term`;
+//! `--foreground` logs to stderr, not the file; the last three say where the machine's
+//! containers are, a server's for each left out (`koyo_place::Site`).
 
 mod claim;
 mod connection;
@@ -29,7 +31,7 @@ use std::process::ExitCode;
 pub use plain::skip_escape;
 
 use koyo_daemon::service::Readiness;
-use koyo_place::Places;
+use koyo_place::Site;
 use koyo_term_control::TermDir;
 
 use crate::host::Host;
@@ -47,15 +49,21 @@ pub fn main(
     let mut args = args.into_iter();
     let mut dir = None;
     let mut foreground = false;
+    let mut site = Site::server();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--dir" => dir = args.next().map(TermDir::at),
             "--foreground" => foreground = true,
-            other => {
-                return fail(&format!(
-                    "unknown argument {other}; usage: koyo-termd [--dir <folder>] [--foreground]"
-                ));
-            }
+            other => match site.take(other, &mut args) {
+                Ok(true) => {}
+                Ok(false) => {
+                    return fail(&format!(
+                        "unknown argument {other}; usage: koyo-termd [--dir <folder>] \
+                         [--foreground] [--incus <socket>] [--work <folder>] [--home <folder>]"
+                    ));
+                }
+                Err(message) => return fail(&message),
+            },
         }
     }
     let Some(dir) = dir.or_else(TermDir::from_env) else {
@@ -68,7 +76,7 @@ pub fn main(
         return fail("no shell: SHELL is unset and the user database has none");
     };
     let folders = (data_dir, dir.root().to_path_buf());
-    let host = Host::new(release, koyo, folders, shell, Places::server());
+    let host = Host::new(release, koyo, folders, shell, site.places());
     if std::env::var_os("GHOSTTY_VT_CACHE_DIR").is_none() {
         // SAFETY: called before the daemon starts any thread, as documented above.
         unsafe { std::env::set_var("GHOSTTY_VT_CACHE_DIR", dir.root().join("cache")) };

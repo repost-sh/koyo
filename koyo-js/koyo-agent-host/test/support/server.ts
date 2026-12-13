@@ -25,6 +25,8 @@ export interface Run {
  */
 export interface Server {
   readonly places: Places;
+  /** The socket of the server's Incus, which `koyo container exec` is told. */
+  readonly incus: string;
   /** The folder of the server's worktrees, a folder each container. */
   readonly work: string;
   /** The home folder of every container's user. */
@@ -51,6 +53,7 @@ shift 2
 while :; do
   case "$1" in
     --terminal|--plain) shift ;;
+    --incus|--work|--home) shift 2 ;;
     --environment) cp "$2" "$log/$stamp.given" && rm -f "$2" || exit 125; shift 2 ;;
     --cwd) cwd=$2; shift 2 ;;
     --) shift; break ;;
@@ -109,12 +112,14 @@ export function server(given: () => Given): Server {
   const [log, bin, work, home, data, folder] = [made("log"), made("bin"), made("work"),
     made("home"), made("data"), made("agents")];
   const claudeHome = join(home, ".claude");
+  const incus = join(root, "incus.sock");
   const koyo = join(root, "koyo");
   script(koyo, KOYO.replace("LOG", log).replace("BIN", bin));
   script(join(bin, "stat"), STAT);
   script(join(bin, "dd"), DD);
   return {
-    places: new Places({ koyo, work, home, data, folder, given }),
+    places: new Places({ koyo, incus, work, home, data, folder, given }),
+    incus,
     work,
     home,
     claudeHome,
@@ -122,6 +127,11 @@ export function server(given: () => Given): Server {
     folder,
     runs: () => runsIn(log),
   };
+}
+
+/** The words that tell `koyo container exec` where `on`'s containers are. */
+export function siteOf(on: Server): string[] {
+  return ["--incus", on.incus, "--work", on.work, "--home", on.home];
 }
 
 /** The folder `repo` of container `name`, made. */
