@@ -40,7 +40,7 @@ pub struct Rpc {
 /// The server of `service` on the process's gRPC runtime, serving now as every daemon's does
 /// (`koyo_rpc::serve::Server`). Who calls changes nothing it does, so every connection is served
 /// by the same routes.
-pub fn server(service: &Arc<Service>) -> io::Result<Server> {
+pub fn server(service: &Arc<Service>) -> io::Result<Server<Origin>> {
     let served = WorkspaceServiceServer::new(Rpc {
         service: Arc::clone(service),
     });

@@ -33,7 +33,7 @@ type Answers<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send>>;
 /// A client of a server set as every daemon's is, serving `service` if it's given, else none of
 /// the workspace service; the server's end of their connection, which hangs up when shut; and
 /// what the server is handed connections through, which it serves while it's kept.
-fn served(service: Option<StandIn>) -> (Client, UnixStream, Accepted) {
+fn served(service: Option<StandIn>) -> (Client, UnixStream, Accepted<Origin>) {
     let (client, server) = UnixStream::pair().unwrap();
     let held = server.try_clone().unwrap();
     let accepted = koyo_rpc::serve::standing(move |_: &Origin| match &service {

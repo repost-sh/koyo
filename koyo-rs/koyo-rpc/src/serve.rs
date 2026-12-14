@@ -3,9 +3,12 @@
 //! ([`Accepted::hand`]), or has every connection a listener takes handed so
 //! ([`Accepted::hand_every`]). The server serves each connection with services made for the
 //! listener it came on ([`serve`]), so a service holds who its calls are from as it's made, and
-//! never looks it up ([`crate::Caller::of`]). A daemon holds its server as a [`Server`], which it
-//! stops as it stops; a test's stand-in is handed a connection as one a listener took
-//! ([`Accepted::connect`]).
+//! never looks it up ([`crate::Caller::of`]). Which listeners there are is each server's own: a
+//! daemon's are its socket, the gateway's and a container's door ([`Origin`]); the app's include
+//! pipes it dialed itself, each for whoever asked for it. A connection is handed as a pipe, so
+//! one whose first bytes its holder read already is served from them on. A daemon holds its
+//! server as a [`Server`], which it stops as it stops; a test's stand-in is handed a connection
+//! as one a listener took ([`Accepted::connect`]).
 
 use std::future::Future;
 use std::io;
@@ -16,11 +19,11 @@ use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use hyper_util::server::conn::auto::Builder;
 use hyper_util::server::graceful::GracefulShutdown;
 use hyper_util::service::TowerToHyperService;
-use tokio::net::UnixStream;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tonic::service::Routes;
 
+use crate::channel::{Pipe, PipeIo};
 use crate::runtime::runtime;
 
 /// How often an idle connection is pinged, and how long the ping's answer may take before the
@@ -30,7 +33,7 @@ pub const KEEPALIVE_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a stopping daemon waits for its connections to end once their calls are done.
 pub const ENDS_WITHIN: Duration = Duration::from_secs(2);
 
-/// Which of a service's listeners a connection came on.
+/// Which of a daemon's listeners a connection came on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Origin {
     /// The service's own socket, which only this machine's user reaches.
@@ -41,35 +44,44 @@ pub enum Origin {
     Door(String),
 }
 
-/// A connection the daemon took, and the listener it came on.
-struct Conn {
-    io: UnixStream,
-    origin: Origin,
+/// A connection the server was handed, and the listener it came on, of the server's own
+/// listeners `O`.
+struct Conn<O> {
+    io: PipeIo,
+    origin: O,
 }
 
 /// The daemon's half: what its accept loops hand connections to.
-#[derive(Clone, Debug)]
-pub struct Accepted {
-    tx: mpsc::UnboundedSender<Conn>,
+#[derive(Debug)]
+pub struct Accepted<O> {
+    tx: mpsc::UnboundedSender<Conn<O>>,
+}
+
+impl<O> Clone for Accepted<O> {
+    fn clone(&self) -> Self {
+        Accepted {
+            tx: self.tx.clone(),
+        }
+    }
 }
 
 /// The server's half: the connections handed over, in turn.
-pub struct Incoming {
-    conns: mpsc::UnboundedReceiver<Conn>,
+pub struct Incoming<O> {
+    conns: mpsc::UnboundedReceiver<Conn<O>>,
 }
 
-/// A pair through which a daemon's accept loops reach its server.
-pub fn accepted() -> (Accepted, Incoming) {
+/// A pair through which a daemon's accept loops reach its server, whose listeners are `O`.
+pub fn accepted<O>() -> (Accepted<O>, Incoming<O>) {
     let (tx, conns) = mpsc::unbounded_channel();
     (Accepted { tx }, Incoming { conns })
 }
 
-impl Accepted {
-    /// Hands `stream`, which came on the listener `origin` names, to the server.
-    pub fn hand(&self, stream: std::os::unix::net::UnixStream, origin: Origin) -> io::Result<()> {
-        stream.set_nonblocking(true)?;
+impl<O> Accepted<O> {
+    /// Hands `pipe`, which came on the listener `origin` names, to the server, which serves it
+    /// from what was read of it already on.
+    pub fn hand(&self, pipe: impl Into<Pipe>, origin: O) -> io::Result<()> {
         let _entered = runtime()?.enter();
-        let io = UnixStream::from_std(stream)?;
+        let io = pipe.into().on_runtime()?;
         self.tx
             .send(Conn { io, origin })
             .map_err(|_gone| io::Error::new(io::ErrorKind::BrokenPipe, "the server stopped"))
@@ -77,7 +89,7 @@ impl Accepted {
 
     /// A connection to the server, as one the listener `origin` names took: the other end of
     /// what's handed over, as a test's stand-in is reached.
-    pub fn connect(&self, origin: Origin) -> io::Result<std::os::unix::net::UnixStream> {
+    pub fn connect(&self, origin: O) -> io::Result<std::os::unix::net::UnixStream> {
         let (ours, theirs) = std::os::unix::net::UnixStream::pair()?;
         self.hand(theirs, origin)?;
         Ok(ours)
@@ -86,11 +98,10 @@ impl Accepted {
     /// Hands every connection `listener` takes to the server, as having come on the listener
     /// `origin` names, until the listener fails or the server stopped: what ended it. It
     /// blocks all along, on the thread it's called on.
-    pub fn hand_every(
-        &self,
-        listener: &std::os::unix::net::UnixListener,
-        origin: &Origin,
-    ) -> io::Error {
+    pub fn hand_every(&self, listener: &std::os::unix::net::UnixListener, origin: &O) -> io::Error
+    where
+        O: Clone,
+    {
         loop {
             let handed = listener
                 .accept()
@@ -110,9 +121,9 @@ impl Accepted {
 /// ([`KEEPALIVE`]), so a peer gone is seen without a beat of Koyo's own, and as many calls and
 /// streams at once as its client makes: a client holds a stream for each terminal it shows and
 /// each thing it follows, on its one connection.
-pub async fn serve(
-    incoming: Incoming,
-    routes: impl Fn(&Origin) -> Routes,
+pub async fn serve<O>(
+    incoming: Incoming<O>,
+    routes: impl Fn(&O) -> Routes,
     stop: impl Future<Output = ()>,
 ) {
     let (_reporter, health) = tonic_health::server::health_reporter();
@@ -152,7 +163,9 @@ pub async fn serve(
 /// A server of what `routes` makes for each connection, as [`serve`] serves it, serving on the
 /// process's gRPC runtime for as long as the process lasts, as a test's stand-in serves: what
 /// it's handed connections through.
-pub fn standing(routes: impl Fn(&Origin) -> Routes + Send + 'static) -> io::Result<Accepted> {
+pub fn standing<O: Send + 'static>(
+    routes: impl Fn(&O) -> Routes + Send + 'static,
+) -> io::Result<Accepted<O>> {
     let (accepted, incoming) = accepted();
     runtime()?.spawn(serve(incoming, routes, std::future::pending()));
     Ok(accepted)
@@ -161,15 +174,15 @@ pub fn standing(routes: impl Fn(&Origin) -> Routes + Send + 'static) -> io::Resu
 /// A daemon's server, serving on the process's gRPC runtime what its accept loops hand it
 /// ([`Server::accepted`]) until it's stopped, or dropped.
 #[derive(Debug)]
-pub struct Server {
-    accepted: Accepted,
+pub struct Server<O> {
+    accepted: Accepted<O>,
     stop: oneshot::Sender<()>,
     serving: JoinHandle<()>,
 }
 
-impl Server {
+impl<O: Send + 'static> Server<O> {
     /// A server of what `routes` makes for each connection, as [`serve`] serves it, serving now.
-    pub fn start(routes: impl Fn(&Origin) -> Routes + Send + 'static) -> io::Result<Server> {
+    pub fn start(routes: impl Fn(&O) -> Routes + Send + 'static) -> io::Result<Server<O>> {
         let (accepted, incoming) = accepted();
         let (stop, stopped) = oneshot::channel::<()>();
         let stopping = async {
@@ -184,7 +197,7 @@ impl Server {
     }
 
     /// What its accept loops hand connections to.
-    pub fn accepted(&self) -> &Accepted {
+    pub fn accepted(&self) -> &Accepted<O> {
         &self.accepted
     }
 

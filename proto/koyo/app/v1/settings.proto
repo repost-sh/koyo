@@ -1,0 +1,198 @@
+syntax = "proto3";
+
+package koyo.app.v1;
+
+import "koyo/term/v1/term.proto";
+import "koyo/workspace/v1/records.proto";
+
+// The settings a client may read and change, and how terminals look in Koyo's theme. The list is
+// closed on purpose: the projects (`ProjectsService` changes them), the control policy (the
+// person's alone) and themes' gradients are never read or written here.
+service SettingsService {
+  // The settings.
+  rpc GetSettings(GetSettingsRequest) returns (GetSettingsResponse);
+  // The settings now, as `GetSettings` answers them, then again each time they change, until the
+  // client lets go or its session ends.
+  rpc FollowSettings(FollowSettingsRequest) returns (stream FollowSettingsResponse);
+  // Changes the settings named; the rest stay as they are. Answers them all after.
+  rpc SetSettings(SetSettingsRequest) returns (SetSettingsResponse);
+  // How terminals look in Koyo's theme now, in the dark appearance and in the light, then again
+  // each time the theme changes, until the client lets go or its session ends.
+  rpc FollowLook(FollowLookRequest) returns (stream FollowLookResponse);
+}
+
+// The settings a client may read and change.
+message Settings {
+  // Light or dark.
+  Appearance appearance = 1;
+  // Where every tab is.
+  TabBar tab_bar = 2;
+  // Where the address of the page shown is, with back, forward and reload.
+  AddressBar address_bar = 3;
+  // Whose the unpinned pages are, the pages after the pinned ones that are no worktree's.
+  LoosePages loose_pages = 4;
+  // Whether the sidebar is open when Koyo starts.
+  bool sidebar_open_on_launch = 5;
+  // Where new worktrees go, a folder per project; empty for `~/koyo/workspaces`.
+  string worktrees_dir = 6;
+  // What new branches are named under.
+  koyo.workspace.v1.Prefix branch_prefix = 7;
+  // The sidebar's width, in points.
+  double sidebar_width = 8;
+  // Where a page's DevTools open, and the room they take docked.
+  Devtools devtools = 9;
+}
+
+// Light or dark.
+enum Appearance {
+  // Not said: as the system is.
+  APPEARANCE_UNSPECIFIED = 0;
+  // As the system is.
+  APPEARANCE_SYSTEM = 1;
+  // Light.
+  APPEARANCE_LIGHT = 2;
+  // Dark.
+  APPEARANCE_DARK = 3;
+}
+
+// Where every tab is.
+enum TabBar {
+  // Not said: across the top rail.
+  TAB_BAR_UNSPECIFIED = 0;
+  // Across the top rail.
+  TAB_BAR_TOP_RAIL = 1;
+  // Down the sidebar.
+  TAB_BAR_SIDEBAR = 2;
+}
+
+// Where the address bar is.
+enum AddressBar {
+  // Not said: in each page's own toolbar.
+  ADDRESS_BAR_UNSPECIFIED = 0;
+  // In each page's own toolbar.
+  ADDRESS_BAR_PAGE = 1;
+  // In a field at the top of the sidebar.
+  ADDRESS_BAR_SIDEBAR = 2;
+}
+
+// Whose the unpinned pages are.
+enum LoosePages {
+  // Not said: each space's own.
+  LOOSE_PAGES_UNSPECIFIED = 0;
+  // Each space lists its own.
+  LOOSE_PAGES_PER_SPACE = 1;
+  // Every space lists them all.
+  LOOSE_PAGES_SHARED = 2;
+}
+
+// Where a page's DevTools open, and the room they take docked.
+message Devtools {
+  // Where they open.
+  DevtoolsDock dock = 1;
+  // Their height at the bottom of a page, in points.
+  double height = 2;
+  // Their width at a side of a page, in points.
+  double width = 3;
+}
+
+// Where a page's DevTools open.
+enum DevtoolsDock {
+  // Not said: at the bottom.
+  DEVTOOLS_DOCK_UNSPECIFIED = 0;
+  // At the bottom of the page.
+  DEVTOOLS_DOCK_BOTTOM = 1;
+  // At the page's left.
+  DEVTOOLS_DOCK_LEFT = 2;
+  // At the page's right.
+  DEVTOOLS_DOCK_RIGHT = 3;
+  // In a pane of their own.
+  DEVTOOLS_DOCK_DETACHED = 4;
+}
+
+// Read the settings.
+message GetSettingsRequest {}
+
+// The settings.
+message GetSettingsResponse {
+  // The settings.
+  Settings settings = 1;
+}
+
+// Follow the settings.
+message FollowSettingsRequest {}
+
+// The settings, now or as they changed.
+message FollowSettingsResponse {
+  // The settings.
+  Settings settings = 1;
+}
+
+// The settings to change; what isn't named stays as it is.
+message SetSettingsRequest {
+  // Light or dark.
+  optional Appearance appearance = 1;
+  // Where every tab is.
+  optional TabBar tab_bar = 2;
+  // Where the address bar is.
+  optional AddressBar address_bar = 3;
+  // Whose the unpinned pages are.
+  optional LoosePages loose_pages = 4;
+  // Whether the sidebar is open when Koyo starts.
+  optional bool sidebar_open_on_launch = 5;
+  // Where new worktrees go.
+  WorktreesDir worktrees_dir = 6;
+  // What new branches are named under.
+  koyo.workspace.v1.Prefix branch_prefix = 7;
+  // The sidebar's width, in points; kept within its limits.
+  optional double sidebar_width = 8;
+  // Where a page's DevTools open, and the room they take.
+  DevtoolsChange devtools = 9;
+}
+
+// Where new worktrees go.
+message WorktreesDir {
+  // Which.
+  oneof at {
+    // This folder, an absolute path.
+    string path = 1;
+    // `~/koyo/workspaces`.
+    DefaultWorktreesDir default = 2;
+  }
+}
+
+// The folder new worktrees go in when none is set: `~/koyo/workspaces`.
+message DefaultWorktreesDir {}
+
+// A change to where a page's DevTools open; what isn't named stays as it is.
+message DevtoolsChange {
+  // Where they open.
+  optional DevtoolsDock dock = 1;
+  // Their height at the bottom of a page, in points.
+  optional double height = 2;
+  // Their width at a side of a page, in points.
+  optional double width = 3;
+}
+
+// The settings after the change.
+message SetSettingsResponse {
+  // The settings.
+  Settings settings = 1;
+}
+
+// Follow how terminals look.
+message FollowLookRequest {}
+
+// How terminals look, now or as the theme changed.
+message FollowLookResponse {
+  // The look.
+  Look look = 1;
+}
+
+// How terminals look in Koyo's theme, in each appearance: what a terminal daemon is told as its
+// theme.
+message Look {
+  // In the dark appearance.
+  koyo.term.v1.Theme dark = 1;
+  // In the light appearance.
+  koyo.term.v1.Theme light = 2;
+}

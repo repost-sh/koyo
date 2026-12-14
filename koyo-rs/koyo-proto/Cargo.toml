@@ -8,6 +8,8 @@ description = "Koyo's wire as Rust: the messages, clients and services generated
 
 [dependencies]
 prost = "0.14"
+# google.protobuf.Value, which a page's script answers in.
+prost-types = "0.14"
 tonic = { version = "0.14", default-features = false, features = ["codegen", "transport"] }
 tonic-prost = "0.14"
 

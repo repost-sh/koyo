@@ -1,0 +1,553 @@
+syntax = "proto3";
+
+package koyo.app.v1;
+
+import "koyo/app/v1/records.proto";
+
+// The iPhone and iPad simulators Koyo keeps, and devices connected by cable, each live in a tab:
+// opening them, looking at them, and driving them as a finger would. Places on a device are in
+// its picture's points, from its top left; an element is named by its ref from the last
+// `SnapshotDevice`. While the person uses a device, acts are refused
+// `ERROR_CODE_PERSON_HAS_CONTROL`, and come back a few seconds after they stop.
+service DeviceService {
+  // Every device Koyo can show: its own simulators, then devices connected by cable.
+  rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse);
+  // Starts a simulator, or makes a new one, and opens its tab. A first boot takes about a
+  // minute: until the device stands ready, call again to see where the start is.
+  rpc OpenDevice(OpenDeviceRequest) returns (OpenDeviceResponse);
+  // Shuts a simulator down and closes its tab.
+  rpc CloseDevice(CloseDeviceRequest) returns (CloseDeviceResponse);
+  // A PNG of a device's picture.
+  rpc ScreenshotDevice(ScreenshotDeviceRequest) returns (ScreenshotDeviceResponse);
+  // What is on a device's screen as text, each piece one can act on marked with a ref and where
+  // a touch lands on it.
+  rpc SnapshotDevice(SnapshotDeviceRequest) returns (SnapshotDeviceResponse);
+  // Waits until nothing on a device's screen changes for a while.
+  rpc WaitForDevice(WaitForDeviceRequest) returns (WaitForDeviceResponse);
+  // A tap, a double tap or a long press, with up to five fingers.
+  rpc TapDevice(TapDeviceRequest) returns (TapDeviceResponse);
+  // A finger, or several, from one place to another.
+  rpc SwipeDevice(SwipeDeviceRequest) returns (SwipeDeviceResponse);
+  // Content moved by a finger that rests before it lifts, so it doesn't glide on.
+  rpc ScrollDevice(ScrollDeviceRequest) returns (ScrollDeviceResponse);
+  // Two fingers spreading, closing or turning.
+  rpc PinchDevice(PinchDeviceRequest) returns (PinchDeviceResponse);
+  // Types text into what has the keyboard.
+  rpc TypeOnDevice(TypeOnDeviceRequest) returns (TypeOnDeviceResponse);
+  // Presses a key combination.
+  rpc PressDeviceKeys(PressDeviceKeysRequest) returns (PressDeviceKeysResponse);
+  // Presses a button, or makes one of the system's gestures by name.
+  rpc PressDeviceButton(PressDeviceButtonRequest) returns (PressDeviceButtonResponse);
+  // Turns a simulator.
+  rpc RotateDevice(RotateDeviceRequest) returns (RotateDeviceResponse);
+  // The apps installed on a device.
+  rpc ListDeviceApps(ListDeviceAppsRequest) returns (ListDeviceAppsResponse);
+  // Installs an app built for the simulator.
+  rpc InstallDeviceApp(InstallDeviceAppRequest) returns (InstallDeviceAppResponse);
+  // Launches an app, or brings it to the front afresh.
+  rpc LaunchDeviceApp(LaunchDeviceAppRequest) returns (LaunchDeviceAppResponse);
+  // Stops an app.
+  rpc TerminateDeviceApp(TerminateDeviceAppRequest) returns (TerminateDeviceAppResponse);
+  // Opens a link in whatever opens it: a web address in Safari, an app's own scheme in that app.
+  rpc OpenUrlOnDevice(OpenUrlOnDeviceRequest) returns (OpenUrlOnDeviceResponse);
+}
+
+// Which device a call means; not said, the one the caller acted on last, else the shown tab's,
+// else the only one open.
+message DeviceTarget {
+  // Which.
+  oneof which {
+    // A device, by its id from `ListDevices`.
+    string device = 1;
+    // A device, by its tab's pane.
+    uint64 pane = 2;
+  }
+}
+
+// A device Koyo can show.
+message Device {
+  // Its id: a simulator's UDID.
+  string id = 1;
+  // Its name, as the person sees it.
+  string name = 2;
+  // What it is.
+  DeviceKind kind = 3;
+  // Its system, as `iOS 27.2`.
+  string system = 4;
+  // How it stands.
+  DeviceState state = 5;
+  // What the person must put right first; empty when nothing is missing.
+  string missing = 6;
+  // Its tab's pane while it's open; 0 when it isn't.
+  uint64 pane = 7;
+  // Who drives it now; not said when nobody does.
+  Controller controller = 8;
+  // Its picture's size, once it runs.
+  DeviceScreen screen = 9;
+  // A simulator's device set, so `xcrun simctl --set <set>` reaches it by its UDID; empty for a
+  // device by cable.
+  string set = 10;
+}
+
+// What a device is.
+enum DeviceKind {
+  // Not said.
+  DEVICE_KIND_UNSPECIFIED = 0;
+  // A simulator, one of Koyo's own.
+  DEVICE_KIND_SIMULATOR = 1;
+  // A real iPhone or iPad, connected by cable.
+  DEVICE_KIND_CONNECTED = 2;
+}
+
+// How a device stands.
+enum DeviceState {
+  // Not said.
+  DEVICE_STATE_UNSPECIFIED = 0;
+  // Not running.
+  DEVICE_STATE_OFF = 1;
+  // Starting.
+  DEVICE_STATE_STARTING = 2;
+  // Ready for acts.
+  DEVICE_STATE_READY = 3;
+  // Locked.
+  DEVICE_STATE_LOCKED = 4;
+  // No longer there.
+  DEVICE_STATE_GONE = 5;
+  // Only the person can go on; `missing` says why.
+  DEVICE_STATE_NEEDS_PERSON = 6;
+  // Its start failed; `missing` says why.
+  DEVICE_STATE_FAILED = 7;
+}
+
+// A device's picture's size: what places on it are given in.
+message DeviceScreen {
+  // Its width, in points.
+  double width = 1;
+  // Its height, in points.
+  double height = 2;
+  // Pixels a point on the device: 3 for an iPhone 17 Pro, 2 for an iPad.
+  double scale = 3;
+  // Which way it faces.
+  Facing facing = 4;
+}
+
+// Which way a device faces.
+enum Facing {
+  // Not said.
+  FACING_UNSPECIFIED = 0;
+  // Upright.
+  FACING_PORTRAIT = 1;
+  // Upside down.
+  FACING_PORTRAIT_UPSIDE_DOWN = 2;
+  // On its side, turned to the left.
+  FACING_LANDSCAPE_LEFT = 3;
+  // On its side, turned to the right.
+  FACING_LANDSCAPE_RIGHT = 4;
+}
+
+// What an act did, on this device.
+message DeviceDone {
+  // The device's id.
+  string device = 1;
+  // Its name.
+  string name = 2;
+}
+
+// What an act did to a device's screen, looked at rather than assumed.
+message DeviceActed {
+  // The device's name.
+  string name = 1;
+  // How much of the screen changed.
+  Change change = 2;
+  // The box round what changed, in points; not said when nothing did.
+  Region region = 3;
+  // Whether the screen had stood still before the answer.
+  bool still = 4;
+  // How long the act and its settling took, in milliseconds.
+  uint64 took_ms = 5;
+  // What it did, in a line, as the activity log says it.
+  string did = 6;
+}
+
+// How much of a screen changed.
+enum Change {
+  // Not said.
+  CHANGE_UNSPECIFIED = 0;
+  // Nothing did: look again before assuming the act worked.
+  CHANGE_NONE = 1;
+  // A small part: a switch, a cursor; on a real device possibly the stream's own noise.
+  CHANGE_SMALL = 2;
+  // More than that.
+  CHANGE_LARGE = 3;
+}
+
+// List the devices.
+message ListDevicesRequest {}
+
+// The devices.
+message ListDevicesResponse {
+  // Koyo's own simulators, then devices connected by cable.
+  repeated Device devices = 1;
+}
+
+// Open a device.
+message OpenDeviceRequest {
+  // Which; not said, the simulator opened last, else a new iPhone.
+  oneof which {
+    // A device, by its id from `ListDevices`.
+    string device = 1;
+    // A new simulator of this model: `iPhone 17 Pro`, `iPad Pro 13-inch (M5)` and the like.
+    string model = 2;
+  }
+}
+
+// The device opened.
+message OpenDeviceResponse {
+  // Its id.
+  string device = 1;
+  // Its name.
+  string name = 2;
+  // Its tab's pane.
+  uint64 pane = 3;
+  // Whether it stands ready for acts.
+  bool ready = 4;
+  // Where its start is while it isn't ready.
+  StartStep step = 5;
+  // Its picture's size, once it's ready.
+  DeviceScreen screen = 6;
+}
+
+// Where a device's start is.
+enum StartStep {
+  // Not said.
+  START_STEP_UNSPECIFIED = 0;
+  // Booting.
+  START_STEP_BOOTING = 1;
+  // Booting for the first time, which takes about a minute.
+  START_STEP_FIRST_BOOT = 2;
+  // Getting its picture.
+  START_STEP_PICTURE = 3;
+  // Getting its input ready.
+  START_STEP_INPUT = 4;
+}
+
+// Close a device.
+message CloseDeviceRequest {
+  // Which.
+  DeviceTarget target = 1;
+}
+
+// The device closed.
+message CloseDeviceResponse {
+  // On which.
+  DeviceDone done = 1;
+}
+
+// Take an image of a device.
+message ScreenshotDeviceRequest {
+  // Which.
+  DeviceTarget target = 1;
+  // Pixels a point, up to 3; 0 for 1.
+  uint32 scale = 2;
+}
+
+// An image of a device's picture.
+message ScreenshotDeviceResponse {
+  // The PNG.
+  bytes png = 1;
+  // The device's name.
+  string name = 2;
+  // The picture's width, in points.
+  double width = 3;
+  // The picture's height, in points.
+  double height = 4;
+  // Pixels a point.
+  uint32 scale = 5;
+}
+
+// Read a device's screen.
+message SnapshotDeviceRequest {
+  // Which.
+  DeviceTarget target = 1;
+  // What to read it from.
+  SnapshotSource source = 2;
+}
+
+// What a snapshot reads a screen from.
+enum SnapshotSource {
+  // Not said: the app's own elements where the device has them, else the picture's text.
+  SNAPSHOT_SOURCE_UNSPECIFIED = 0;
+  // The app's own elements, where the device has them; else the picture's text.
+  SNAPSHOT_SOURCE_ACCESSIBILITY = 1;
+  // The words read off the picture, with their boxes.
+  SNAPSHOT_SOURCE_TEXT = 2;
+}
+
+// A device's screen as text.
+message SnapshotDeviceResponse {
+  // One line an element, indented as they nest, or a piece of text, each with its `[ref=eN]`
+  // and `@x,y`, where a touch lands on it.
+  string tree = 1;
+  // What it was read from.
+  SnapshotSource source = 2;
+  // How many pieces have refs.
+  uint32 elements = 3;
+  // Whether it was cut short.
+  bool truncated = 4;
+}
+
+// Wait for a device's screen to go still.
+message WaitForDeviceRequest {
+  // Which.
+  DeviceTarget target = 1;
+  // How long nothing may change, in milliseconds, up to 10000; 0 for 500.
+  uint64 quiet_ms = 2;
+  // How long to wait at most, in milliseconds, up to 60000; 0 for 10000.
+  uint64 timeout_ms = 3;
+}
+
+// Whether the screen went still in time.
+message WaitForDeviceResponse {
+  // Whether nothing changed for `quiet_ms` before the time ran out.
+  bool still = 1;
+  // How long the wait took, in milliseconds.
+  uint64 took_ms = 2;
+}
+
+// Tap.
+message TapDeviceRequest {
+  // Which.
+  DeviceTarget target = 1;
+  // Where.
+  Spot at = 2;
+  // Taps in a row, 2 for a double tap, up to 3; 0 for 1.
+  uint32 count = 3;
+  // How long each touch is held, in milliseconds, 500 or more a long press; 0 for a tap.
+  uint64 hold_ms = 4;
+  // Fingers side by side, up to 5; 0 for 1.
+  uint32 fingers = 5;
+}
+
+// What the tap did.
+message TapDeviceResponse {
+  // To the screen.
+  DeviceActed acted = 1;
+}
+
+// Swipe.
+message SwipeDeviceRequest {
+  // Which.
+  DeviceTarget target = 1;
+  // Where it begins.
+  Spot from = 2;
+  // Where it ends.
+  Point to = 3;
+  // How long it takes, in milliseconds, a fast one (100 to 150) a flick; 0 for 300.
+  uint64 duration_ms = 4;
+  // Fingers moving together, up to 5; 0 for 1.
+  uint32 fingers = 5;
+}
+
+// What the swipe did.
+message SwipeDeviceResponse {
+  // To the screen.
+  DeviceActed acted = 1;
+}
+
+// Scroll.
+message ScrollDeviceRequest {
+  // Which.
+  DeviceTarget target = 1;
+  // Inside what scrolls; not said, the picture's middle.
+  Spot at = 2;
+  // How far the content moves across, in points: negative to the left.
+  double dx = 3;
+  // How far it moves down, in points: negative moves it up, to see what's below.
+  double dy = 4;
+}
+
+// What the scroll did.
+message ScrollDeviceResponse {
+  // To the screen.
+  DeviceActed acted = 1;
+}
+
+// Pinch.
+message PinchDeviceRequest {
+  // Which.
+  DeviceTarget target = 1;
+  // The middle to pinch about; not said, the picture's middle.
+  Spot at = 2;
+  // How far apart the two fingers end, as a share of how far apart they begin: 2 zooms in, 0.5
+  // out; 0 for 1.
+  double scale = 3;
+  // How far they turn, in degrees clockwise.
+  double degrees = 4;
+  // How long it takes, in milliseconds; 0 for 500.
+  uint64 duration_ms = 5;
+}
+
+// What the pinch did.
+message PinchDeviceResponse {
+  // To the screen.
+  DeviceActed acted = 1;
+}
+
+// Type.
+message TypeOnDeviceRequest {
+  // Which.
+  DeviceTarget target = 1;
+  // The text, at most 2000 characters, ASCII.
+  string text = 2;
+  // An element to tap first, to put the keyboard there, by its ref; empty for what has the
+  // keyboard.
+  string into = 3;
+}
+
+// What the typing did.
+message TypeOnDeviceResponse {
+  // To the screen.
+  DeviceActed acted = 1;
+}
+
+// Press keys.
+message PressDeviceKeysRequest {
+  // Which.
+  DeviceTarget target = 1;
+  // A combination, as `cmd+space`, `escape`, `shift+tab`, `return`, `cmd+a`.
+  string combo = 2;
+}
+
+// What the keys did.
+message PressDeviceKeysResponse {
+  // To the screen.
+  DeviceActed acted = 1;
+}
+
+// Press a button.
+message PressDeviceButtonRequest {
+  // Which device.
+  DeviceTarget target = 1;
+  // The button, or the gesture.
+  DeviceButton button = 2;
+}
+
+// A button of a device, or a system gesture by name.
+enum DeviceButton {
+  // Not said.
+  DEVICE_BUTTON_UNSPECIFIED = 0;
+  // Home.
+  DEVICE_BUTTON_HOME = 1;
+  // The side button, which locks it.
+  DEVICE_BUTTON_LOCK = 2;
+  // Volume up.
+  DEVICE_BUTTON_VOLUME_UP = 3;
+  // Volume down.
+  DEVICE_BUTTON_VOLUME_DOWN = 4;
+  // The app switcher.
+  DEVICE_BUTTON_APP_SWITCHER = 5;
+  // Control Center.
+  DEVICE_BUTTON_CONTROL_CENTER = 6;
+  // Notification Center.
+  DEVICE_BUTTON_NOTIFICATION_CENTER = 7;
+}
+
+// What the button did.
+message PressDeviceButtonResponse {
+  // To the screen.
+  DeviceActed acted = 1;
+}
+
+// Turn a simulator.
+message RotateDeviceRequest {
+  // Which.
+  DeviceTarget target = 1;
+  // Which way it ends up facing.
+  Facing to = 2;
+}
+
+// What turning did.
+message RotateDeviceResponse {
+  // To the screen.
+  DeviceActed acted = 1;
+}
+
+// List a device's apps.
+message ListDeviceAppsRequest {
+  // Which.
+  DeviceTarget target = 1;
+}
+
+// A device's apps.
+message ListDeviceAppsResponse {
+  // The device's name.
+  string name = 1;
+  // Its apps, by name.
+  repeated DeviceApp apps = 2;
+}
+
+// An app on a device.
+message DeviceApp {
+  // Its name, as its icon says.
+  string name = 1;
+  // Its bundle id, which `LaunchDeviceApp` and `TerminateDeviceApp` take.
+  string bundle = 2;
+}
+
+// Install an app.
+message InstallDeviceAppRequest {
+  // Which device.
+  DeviceTarget target = 1;
+  // The `.app` built for the simulator, by its absolute path on this Mac.
+  string path = 2;
+}
+
+// The app installed.
+message InstallDeviceAppResponse {
+  // On which device.
+  DeviceDone done = 1;
+}
+
+// Launch an app.
+message LaunchDeviceAppRequest {
+  // Which device.
+  DeviceTarget target = 1;
+  // Its bundle id: `com.apple.Preferences` is Settings.
+  string bundle = 2;
+  // Arguments it's launched with.
+  repeated string arguments = 3;
+}
+
+// The app launched.
+message LaunchDeviceAppResponse {
+  // On which device.
+  DeviceDone done = 1;
+}
+
+// Stop an app.
+message TerminateDeviceAppRequest {
+  // Which device.
+  DeviceTarget target = 1;
+  // Its bundle id.
+  string bundle = 2;
+}
+
+// The app stopped.
+message TerminateDeviceAppResponse {
+  // On which device.
+  DeviceDone done = 1;
+}
+
+// Open a link.
+message OpenUrlOnDeviceRequest {
+  // Which device.
+  DeviceTarget target = 1;
+  // The link.
+  string url = 2;
+}
+
+// The link opened.
+message OpenUrlOnDeviceResponse {
+  // On which device.
+  DeviceDone done = 1;
+}

@@ -1,0 +1,212 @@
+syntax = "proto3";
+
+package koyo.app.v1;
+
+import "koyo/workspace/v1/records.proto";
+
+// The projects in Koyo's sidebar and their worktrees. A project is named by its main checkout's
+// path, or by its name when no other project has it; a worktree by its checkout path, its branch
+// name, or `current` for the caller's own.
+service ProjectsService {
+  // The projects in sidebar order, each with its worktrees, the main checkout first.
+  rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);
+  // The projects now, as `ListProjects` answers them, then again each time they change, until the
+  // client lets go or its session ends.
+  rpc FollowProjects(FollowProjectsRequest) returns (stream FollowProjectsResponse);
+  // Adds a git repository to the sidebar: its main checkout, whichever folder of it is named.
+  rpc AddProject(AddProjectRequest) returns (AddProjectResponse);
+  // Shows a project in the window, at the worktree it showed last.
+  rpc SelectProject(SelectProjectRequest) returns (SelectProjectResponse);
+  // Takes a project out of the sidebar. Its files are untouched.
+  rpc RemoveProject(RemoveProjectRequest) returns (RemoveProjectResponse);
+  // Moves a project to another place in the sidebar.
+  rpc MoveProject(MoveProjectRequest) returns (MoveProjectResponse);
+  // The branches a new worktree of a project can start from, and how new worktrees are named.
+  rpc ListBranches(ListBranchesRequest) returns (ListBranchesResponse);
+  // Makes a new worktree, as the New Worktree dialog does: a new branch under the person's
+  // prefix, or a branch there is.
+  rpc CreateWorktree(CreateWorktreeRequest) returns (CreateWorktreeResponse);
+  // Shows a worktree in the window.
+  rpc SelectWorktree(SelectWorktreeRequest) returns (SelectWorktreeResponse);
+  // Deletes a worktree's checkout from the disk, its branch with it when it's merged, once the
+  // person confirms it in the window. Never the main checkout.
+  rpc DeleteWorktree(DeleteWorktreeRequest) returns (DeleteWorktreeResponse);
+}
+
+// A project in the sidebar.
+message Project {
+  // Its main checkout's path.
+  string path = 1;
+  // Its name, as the sidebar shows it.
+  string name = 2;
+  // Whether the window shows it.
+  bool selected = 3;
+  // Why it can't be read; empty when it can.
+  string error = 4;
+  // Its worktrees, the main checkout first.
+  repeated Worktree worktrees = 5;
+}
+
+// A worktree of a project.
+message Worktree {
+  // Its checkout's path.
+  string path = 1;
+  // What it has checked out.
+  koyo.workspace.v1.Head head = 2;
+  // Whether it's the project's main checkout.
+  bool main = 3;
+  // Whether the window shows it.
+  bool selected = 4;
+  // How many tabs it has open.
+  uint32 tabs = 5;
+  // How many terminals it has.
+  uint32 terminals = 6;
+}
+
+// List the projects.
+message ListProjectsRequest {}
+
+// The projects.
+message ListProjectsResponse {
+  // In sidebar order.
+  repeated Project projects = 1;
+}
+
+// Follow the projects.
+message FollowProjectsRequest {}
+
+// The projects, now or as they changed.
+message FollowProjectsResponse {
+  // In sidebar order.
+  repeated Project projects = 1;
+}
+
+// Add a repository.
+message AddProjectRequest {
+  // An absolute path to a git repository, or to a folder inside one.
+  string path = 1;
+  // Whether to show it, switching the window to it; when not said, the person's choice in
+  // Settings → MCP server decides.
+  optional bool select = 2;
+}
+
+// The project added.
+message AddProjectResponse {
+  // The project.
+  Project project = 1;
+}
+
+// Show a project.
+message SelectProjectRequest {
+  // The project.
+  string project = 1;
+}
+
+// The project shown.
+message SelectProjectResponse {
+  // The project.
+  Project project = 1;
+}
+
+// Take a project out of the sidebar.
+message RemoveProjectRequest {
+  // The project.
+  string project = 1;
+}
+
+// The project taken out.
+message RemoveProjectResponse {
+  // Its main checkout's path.
+  string path = 1;
+}
+
+// Move a project in the sidebar.
+message MoveProjectRequest {
+  // The project.
+  string project = 1;
+  // Its place after the move, from 0; past the end means last.
+  uint32 to = 2;
+}
+
+// The sidebar's order after the move.
+message MoveProjectResponse {
+  // The projects' main checkouts, in sidebar order.
+  repeated string projects = 1;
+}
+
+// List the branches a new worktree can start from.
+message ListBranchesRequest {
+  // The project; when empty, the caller's, else the selected one.
+  string project = 1;
+}
+
+// The branches, and how new worktrees are named.
+message ListBranchesResponse {
+  // Local branches, then remote ones.
+  repeated koyo.workspace.v1.Ref branches = 1;
+  // The branch the main checkout has checked out; empty when its head is detached.
+  string current = 2;
+  // The branch new worktrees start from unless told otherwise.
+  string default_base = 3;
+  // What new branches are named under, as the person's prefix comes out for this project;
+  // empty for none.
+  string prefix = 4;
+  // The folder new worktrees of this project go in.
+  string worktrees_dir = 5;
+}
+
+// Make a worktree.
+message CreateWorktreeRequest {
+  // The project; when empty, the caller's, else the selected one.
+  string project = 1;
+  // Its name, as the New Worktree dialog takes it: its branch is `<prefix>/<slug>` and its
+  // folder the slug, in the project's worktrees folder.
+  string name = 2;
+  // The branch to start from; when empty, the project's default base.
+  string base = 3;
+  // Work on `base` itself instead of a new branch.
+  bool existing = 4;
+  // Whether to show it, switching the window to it; when not said, the person's choice in
+  // Settings → MCP server decides.
+  optional bool select = 5;
+}
+
+// The worktree made.
+message CreateWorktreeResponse {
+  // Its checkout's path.
+  string path = 1;
+  // Its branch.
+  string branch = 2;
+}
+
+// Show a worktree.
+message SelectWorktreeRequest {
+  // The worktree: a branch name must be unique across projects, or within `project`.
+  string worktree = 1;
+  // The project a branch name is looked up in; empty for every project.
+  string project = 2;
+}
+
+// The worktree the window shows now.
+message SelectWorktreeResponse {
+  // Its project's main checkout.
+  string project = 1;
+  // The worktree.
+  Worktree worktree = 2;
+}
+
+// Delete a worktree.
+message DeleteWorktreeRequest {
+  // The worktree.
+  string worktree = 1;
+  // Delete it even with uncommitted changes, or with a branch that isn't merged.
+  bool force = 2;
+}
+
+// The worktree deleted.
+message DeleteWorktreeResponse {
+  // Its checkout's path.
+  string path = 1;
+  // The branch it had checked out; empty when its head was detached.
+  string branch = 2;
+}

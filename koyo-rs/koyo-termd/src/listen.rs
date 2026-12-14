@@ -103,7 +103,7 @@ pub fn run(
 
 /// Takes `stream`, a connection `contained.sock` took, on a thread of its own, where the agent
 /// host's line is read before it's handed to the server.
-fn hold(daemon: &Arc<Daemon>, accepted: &Accepted, stream: std::os::unix::net::UnixStream) {
+fn hold(daemon: &Arc<Daemon>, accepted: &Accepted<Origin>, stream: std::os::unix::net::UnixStream) {
     let (daemon, accepted) = (Arc::clone(daemon), accepted.clone());
     if let Err(error) = spawn("termd-contained-line", move || {
         contained::accept(&daemon, &accepted, stream);

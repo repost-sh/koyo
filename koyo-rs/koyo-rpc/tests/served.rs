@@ -4,10 +4,12 @@
 
 use std::convert::Infallible;
 use std::future::{Ready, ready};
+use std::io::Read as _;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::task::{Context, Poll};
 
+use koyo_rpc::channel::Pipe;
 use koyo_rpc::serve::{self, Origin, accepted};
 use koyo_rpc::{CALLER_HEADER, Caller, channel};
 use tonic::codegen::http::uri::PathAndQuery;
@@ -58,6 +60,53 @@ impl UnaryService<()> for Named {
         let caller = Caller::of(&self.0, request.metadata());
         ready(caller.map(|caller| tonic::Response::new(format!("{caller:?}"))))
     }
+}
+
+/// A service that answers what its server says of the listener its connection came on, for a
+/// server whose listeners are its own.
+#[derive(Clone)]
+struct Label(String);
+
+impl NamedService for Label {
+    const NAME: &'static str = "koyo.test.Who";
+}
+
+impl tower::Service<http::Request<tonic::body::Body>> for Label {
+    type Response = http::Response<tonic::body::Body>;
+    type Error = Infallible;
+    type Future = BoxFuture<Self::Response, Infallible>;
+
+    fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, request: http::Request<tonic::body::Body>) -> Self::Future {
+        let said = Said(self.0.clone());
+        Box::pin(async move {
+            let mut grpc = tonic::server::Grpc::new(ProstCodec::<String, ()>::default());
+            Ok(grpc.unary(said, request).await)
+        })
+    }
+}
+
+/// Answers a call with what its server said of its listener.
+struct Said(String);
+
+impl UnaryService<()> for Said {
+    type Response = String;
+    type Future = Ready<Result<tonic::Response<String>, tonic::Status>>;
+
+    fn call(&mut self, _: tonic::Request<()>) -> Self::Future {
+        ready(Ok(tonic::Response::new(self.0.clone())))
+    }
+}
+
+/// The listeners of a server of the tests' own: its socket, and pipes it dialed, each for
+/// someone.
+#[derive(Clone, Debug)]
+enum Listener {
+    Socket,
+    Dialed(String),
 }
 
 /// Who the service at the other end of `pipe` says a call naming `header` is from.
@@ -160,4 +209,33 @@ fn a_refusal_carries_its_detail() {
         koyo_rpc::detail::of::<prost_types::Duration>(&tonic::Status::internal("bare")),
         None
     );
+}
+
+#[test]
+fn a_server_of_its_own_listeners_serves_a_pipe_whose_first_bytes_were_read_already() {
+    let runtime = koyo_rpc::runtime().unwrap();
+    let (accepted, incoming) = accepted::<Listener>();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let routes = |listener: &Listener| match listener {
+        Listener::Socket => Routes::new(Label("socket".into())),
+        Listener::Dialed(whom) => Routes::new(Label(format!("dialed for {whom}"))),
+    };
+    let server = runtime.spawn(serve::serve(incoming, routes, async {
+        let _ = stopped.await;
+    }));
+    let (ours, mut theirs) = UnixStream::pair().unwrap();
+    let asking = runtime.spawn(who(ours, None));
+    let mut preface = [0; 24];
+    theirs.read_exact(&mut preface).unwrap();
+    assert_eq!(&preface, b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
+    let dialed = Pipe::from(theirs).with_read(preface.to_vec());
+    accepted.hand(dialed, Listener::Dialed("chat-7".into())).unwrap();
+    let (socket, other) = UnixStream::pair().unwrap();
+    accepted.hand(other, Listener::Socket).unwrap();
+    runtime.block_on(async {
+        assert_eq!(asking.await.unwrap().unwrap(), "dialed for chat-7");
+        assert_eq!(who(socket, None).await.unwrap(), "socket");
+    });
+    stop.send(()).unwrap();
+    runtime.block_on(server).unwrap();
 }

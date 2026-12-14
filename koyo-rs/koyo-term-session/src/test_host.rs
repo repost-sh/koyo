@@ -40,9 +40,9 @@ pub const RELEASE: &str = "9.9.0";
 pub struct Host {
     state: Arc<State>,
     /// What hands the server each connection made.
-    accepted: Accepted,
+    accepted: Accepted<Origin>,
     /// The connections handed, until the first connection starts the server on them.
-    incoming: Arc<Mutex<Option<Incoming>>>,
+    incoming: Arc<Mutex<Option<Incoming<Origin>>>>,
 }
 
 /// What the host keeps, which its service answers from.

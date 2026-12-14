@@ -99,7 +99,7 @@ pub fn listen(dir: &TermDir) -> io::Result<UnixListener> {
 /// Takes a connection to `contained.sock`, on its own thread: the agent host's line names the
 /// worktree its client is held to, and the connection is handed to the server as the door of
 /// that worktree's container. A line that names no container's worktree ends the connection.
-pub fn accept(daemon: &Arc<Daemon>, accepted: &Accepted, mut stream: UnixStream) {
+pub fn accept(daemon: &Arc<Daemon>, accepted: &Accepted<Origin>, mut stream: UnixStream) {
     let line = match read_line(&mut stream) {
         Ok(line) => line,
         Err(error) => {

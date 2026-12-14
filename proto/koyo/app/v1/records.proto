@@ -1,0 +1,289 @@
+syntax = "proto3";
+
+package koyo.app.v1;
+
+// What a caller may do: each call needs one of these in the grant its session was welcomed with.
+enum Scope {
+  // Not said: refused.
+  SCOPE_UNSPECIFIED = 0;
+  // Lists, reads, status, screenshots and follows.
+  SCOPE_READ = 1;
+  // Selecting projects and worktrees; opening, selecting, moving and closing tabs; splitting,
+  // focusing and resizing panes; panels, Settings pages, opening files.
+  SCOPE_NAVIGATE = 2;
+  // Adding, removing and reordering projects, creating worktrees, starting chats and telling
+  // them something.
+  SCOPE_MANAGE = 3;
+  // Driving pages: navigating, evaluating, clicking, typing, keys, scrolling, claiming.
+  SCOPE_BROWSER = 4;
+  // Driving apps on the agent desktop: opening, clicking, typing, keys, scrolling, closing.
+  SCOPE_DESKTOP = 5;
+  // Driving iPhone and iPad simulators and devices: opening, touching, typing, keys, buttons,
+  // turning, installing and launching apps, closing.
+  SCOPE_DEVICES = 6;
+  // Changing the settings `SetSettings` reaches.
+  SCOPE_SETTINGS = 7;
+  // Deleting worktrees and closing tabs that stop chats at work; the person confirms each such
+  // call in the window.
+  SCOPE_DESTRUCTIVE = 8;
+}
+
+// Why a call was refused: the detail its status carries.
+message Failure {
+  // The reason.
+  ErrorCode code = 1;
+  // Whether the same call may succeed later without a change by the caller.
+  bool retryable = 2;
+  // What the code alone doesn't say.
+  oneof details {
+    // What the request could mean, or what there is to choose from.
+    Strings candidates = 3;
+    // The scope the caller's grant lacks.
+    Scope scope = 4;
+    // The titles of the chats at work a close would stop.
+    Strings chats = 5;
+    // What deleting a worktree would lose.
+    Loss loss = 6;
+    // The question a page waits on, which what was asked waits behind.
+    PageDialog dialog = 7;
+  }
+}
+
+// Words.
+message Strings {
+  // The words.
+  repeated string values = 1;
+}
+
+// What deleting a worktree would lose.
+message Loss {
+  // Files with uncommitted changes, untracked files included.
+  repeated string changes = 1;
+  // How many of its branch's commits are on no other branch.
+  uint32 unmerged = 2;
+}
+
+// The reasons the app refuses a call.
+enum ErrorCode {
+  // Not said: refused.
+  ERROR_CODE_UNSPECIFIED = 0;
+  // The request is malformed or out of range.
+  ERROR_CODE_INVALID_INPUT = 1;
+  // What the request names doesn't exist; `candidates` may list what does.
+  ERROR_CODE_NOT_FOUND = 2;
+  // The request names more than one thing; `candidates` lists them.
+  ERROR_CODE_AMBIGUOUS = 3;
+  // The caller wasn't granted the scope the call needs, which `scope` names.
+  ERROR_CODE_SCOPE_DENIED = 4;
+  // The person refused the call or the client, or didn't answer in time.
+  ERROR_CODE_USER_DECLINED = 5;
+  // The request id was used before with another request, or a confirmation of this client's
+  // already waits for the person.
+  ERROR_CODE_REQUEST_CONFLICT = 6;
+  // External control is off in Settings → MCP server.
+  ERROR_CODE_CONTROL_DISABLED = 7;
+  // A chat is at work, which the close would stop; `chats` lists them.
+  ERROR_CODE_CHAT_AT_WORK = 8;
+  // The person took the page, the terminal, the agent desktop or the device: leave it and use
+  // another.
+  ERROR_CODE_PERSON_HAS_CONTROL = 9;
+  // Acting needs control, which someone else holds.
+  ERROR_CODE_CONTROL_REQUIRED = 10;
+  // The page is the person's own, and they haven't let this client use it: `ClaimPage` asks them.
+  ERROR_CODE_CONSENT_REQUIRED = 11;
+  // A page, a device or the person didn't answer in time.
+  ERROR_CODE_TIMEOUT = 12;
+  // The browser engine isn't running yet, or stopped.
+  ERROR_CODE_BROWSER_UNAVAILABLE = 13;
+  // The agent desktop is off, still starting, or its host lacks a grant; the message says which.
+  ERROR_CODE_DESKTOP_UNAVAILABLE = 14;
+  // A device is starting, reconnecting or not running; the message says which and what to do.
+  ERROR_CODE_DEVICE_UNAVAILABLE = 15;
+  // Only the person can go on: the device is locked, not trusted, has Developer Mode off, runs
+  // a system too old, needs Xcode, or the person is being asked to lend it.
+  ERROR_CODE_DEVICE_NEEDS_PERSON = 16;
+  // A git command failed; the message carries what git said.
+  ERROR_CODE_GIT_FAILED = 17;
+  // Anything else; the message says what broke.
+  ERROR_CODE_INTERNAL = 18;
+  // The terminal named doesn't exist.
+  ERROR_CODE_TERMINAL_NOT_FOUND = 19;
+  // The terminal daemon doesn't do this.
+  ERROR_CODE_UNSUPPORTED = 20;
+}
+
+// Where a pane is: its worktree, its tab and itself.
+message PanePlace {
+  // The pane.
+  uint64 pane = 1;
+  // Its tab's place among the worktree's tabs, from 0.
+  uint32 tab = 2;
+  // The worktree's checkout path.
+  string worktree = 3;
+}
+
+// What a pane shows.
+enum PaneKind {
+  // Not said.
+  PANE_KIND_UNSPECIFIED = 0;
+  // A terminal the daemon runs.
+  PANE_KIND_TERMINAL = 1;
+  // A browser page.
+  PANE_KIND_BROWSER = 2;
+  // The worktree's Editor, VS Code's workbench: one on each worktree.
+  PANE_KIND_EDITOR = 3;
+  // A picture, a drawing or a PDF, shown as what it is; opened as the Editor's file.
+  PANE_KIND_VIEWER = 4;
+  // A chat.
+  PANE_KIND_CHAT = 5;
+  // The agent desktop: one, shown live.
+  PANE_KIND_DESKTOP = 6;
+  // A device: an iPhone or iPad simulator, or one by cable, live; opened as the picker.
+  PANE_KIND_DEVICE = 7;
+  // A new tab not yet anything: the launcher, until what's picked in it takes its place.
+  PANE_KIND_LAUNCHER = 8;
+}
+
+// A point, in the points of what it's on: a page's CSS pixels, the agent desktop's points, a
+// device's picture's points.
+message Point {
+  // Its distance from the left edge.
+  double x = 1;
+  // Its distance from the top edge.
+  double y = 2;
+}
+
+// Where an act lands: an element of the last snapshot, or a point.
+message Spot {
+  // Which.
+  oneof at {
+    // An element, by its ref from the last snapshot.
+    string element = 1;
+    // A point.
+    Point point = 2;
+  }
+}
+
+// A box, in the points of what it's on.
+message Region {
+  // Its left edge.
+  double x = 1;
+  // Its top edge.
+  double y = 2;
+  // Its width.
+  double width = 3;
+  // Its height.
+  double height = 4;
+}
+
+// A mouse button.
+enum MouseButton {
+  // Not said: the left one.
+  MOUSE_BUTTON_UNSPECIFIED = 0;
+  // The left button.
+  MOUSE_BUTTON_LEFT = 1;
+  // The middle button.
+  MOUSE_BUTTON_MIDDLE = 2;
+  // The right button.
+  MOUSE_BUTTON_RIGHT = 3;
+}
+
+// Who drives something now: a page, a page's size, a device.
+message Controller {
+  // Who.
+  oneof who {
+    // An agent, by its name.
+    string agent = 1;
+    // The person.
+    Person person = 2;
+  }
+}
+
+// The person at the Mac.
+message Person {}
+
+// The size a page is laid out at.
+message PageSize {
+  // Which.
+  oneof size {
+    // The pane's: the page fills it, as the person's own pages do.
+    Fill fill = 1;
+    // A device's.
+    DeviceName device = 2;
+    // A size of its own.
+    FreeSize free = 3;
+  }
+}
+
+// A page filling its pane.
+message Fill {}
+
+// A width and a height in CSS pixels, each from 50.
+message FreeSize {
+  // The width; when 0, the person's default's.
+  uint32 width = 1;
+  // The height; when 0, the person's default's.
+  uint32 height = 2;
+}
+
+// A device whose size a page can be laid out at.
+enum DeviceName {
+  // Not said.
+  DEVICE_NAME_UNSPECIFIED = 0;
+  // An iPhone SE.
+  DEVICE_NAME_IPHONE_SE = 1;
+  // An iPhone 15.
+  DEVICE_NAME_IPHONE_15 = 2;
+  // An iPhone 15 Pro Max.
+  DEVICE_NAME_IPHONE_15_PRO_MAX = 3;
+  // A Pixel 8.
+  DEVICE_NAME_PIXEL_8 = 4;
+  // A Galaxy S24.
+  DEVICE_NAME_GALAXY_S24 = 5;
+  // An iPad mini.
+  DEVICE_NAME_IPAD_MINI = 6;
+  // An 11-inch iPad Pro.
+  DEVICE_NAME_IPAD_PRO_11 = 7;
+}
+
+// Which way up a page is.
+enum Orientation {
+  // Not said: as its size has it.
+  ORIENTATION_UNSPECIFIED = 0;
+  // Taller than wide.
+  ORIENTATION_PORTRAIT = 1;
+  // Wider than tall.
+  ORIENTATION_LANDSCAPE = 2;
+}
+
+// A question a page waits on.
+message PageDialog {
+  // What it is.
+  DialogKind kind = 1;
+  // What the page says; for a sign-in, the site asking; for a permission, what it asks for.
+  string message = 2;
+  // The text a prompt's field starts with.
+  string default_text = 3;
+}
+
+// What a page asks.
+enum DialogKind {
+  // Not said.
+  DIALOG_KIND_UNSPECIFIED = 0;
+  // An alert, which holds the page until it's answered.
+  DIALOG_KIND_ALERT = 1;
+  // A confirm, which holds the page until it's answered.
+  DIALOG_KIND_CONFIRM = 2;
+  // A prompt, which holds the page until it's answered.
+  DIALOG_KIND_PROMPT = 3;
+  // The page has unsaved changes and asks before it's left; it holds the page until answered.
+  DIALOG_KIND_LEAVE = 4;
+  // A site asks for a sign-in.
+  DIALOG_KIND_SIGN_IN = 5;
+  // A site asks for a permission.
+  DIALOG_KIND_PERMISSION = 6;
+  // A site asks for a client certificate.
+  DIALOG_KIND_CERTIFICATE = 7;
+  // A file chooser, which `UploadToPage` answers.
+  DIALOG_KIND_FILE_CHOOSER = 8;
+}

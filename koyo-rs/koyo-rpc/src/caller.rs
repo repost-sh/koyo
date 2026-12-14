@@ -34,7 +34,32 @@ impl Caller {
         match origin {
             Origin::Here => Ok(Caller::Here),
             Origin::Door(container) => Ok(Caller::Container(container.clone())),
-            Origin::Forwarded => forwarded(metadata),
+            Origin::Forwarded => Caller::forwarded(metadata),
+        }
+    }
+
+    /// The caller a call passed on by the gateway names in [`CALLER_HEADER`], which it must: how
+    /// a server reads the caller of a call on its forwarded socket, whatever its listeners are.
+    ///
+    /// # Errors
+    /// `UNAUTHENTICATED` when the call names no device or container.
+    pub fn forwarded(metadata: &MetadataMap) -> Result<Caller, Status> {
+        let named = metadata
+            .get(CALLER_HEADER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|text| text.split_once(' '));
+        match named {
+            Some(("device", device))
+                if !device.is_empty() && device.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
+            {
+                Ok(Caller::Device(device.to_owned()))
+            }
+            Some(("container", container)) if is_name(container) => {
+                Ok(Caller::Container(container.to_owned()))
+            }
+            _ => Err(Status::unauthenticated(format!(
+                "a call passed on by the gateway must name its caller in {CALLER_HEADER}"
+            ))),
         }
     }
 
@@ -45,27 +70,6 @@ impl Caller {
             Caller::Device(device) => Some(format!("device {device}")),
             Caller::Container(container) => Some(format!("container {container}")),
         }
-    }
-}
-
-/// The caller a forwarded call names, which it must.
-fn forwarded(metadata: &MetadataMap) -> Result<Caller, Status> {
-    let named = metadata
-        .get(CALLER_HEADER)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|text| text.split_once(' '));
-    match named {
-        Some(("device", device))
-            if !device.is_empty() && device.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
-        {
-            Ok(Caller::Device(device.to_owned()))
-        }
-        Some(("container", container)) if is_name(container) => {
-            Ok(Caller::Container(container.to_owned()))
-        }
-        _ => Err(Status::unauthenticated(format!(
-            "a call passed on by the gateway must name its caller in {CALLER_HEADER}"
-        ))),
     }
 }
 

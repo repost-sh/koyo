@@ -1,0 +1,681 @@
+syntax = "proto3";
+
+package koyo.app.v1;
+
+import "google/protobuf/struct.proto";
+import "koyo/app/v1/records.proto";
+
+// The window's browser pages: reading them, driving them as a person would, sizing them, and
+// leasing them. A page is named by its browser pane's id; 0 means the page the caller acted on
+// last, else the shown tab's. A page the person drives is theirs until they give it back, and
+// one of the person's own pages needs their consent, which `ClaimPage` asks for.
+service BrowserService {
+  // Every browser page of every worktree, then the person's own pages: the pinned, then every
+  // space's loose pages.
+  rpc ListPages(ListPagesRequest) returns (ListPagesResponse);
+  // Takes a page to an address.
+  rpc NavigatePage(NavigatePageRequest) returns (NavigatePageResponse);
+  // Takes a page back or forward in its history, or reloads it.
+  rpc NavigatePageHistory(NavigatePageHistoryRequest) returns (NavigatePageHistoryResponse);
+  // A page's content: its visible text, Markdown or HTML.
+  rpc ReadPage(ReadPageRequest) returns (ReadPageResponse);
+  // A page's accessibility tree, each element one can act on marked with a ref the other calls
+  // take.
+  rpc SnapshotPage(SnapshotPageRequest) returns (SnapshotPageResponse);
+  // An image of a page, as its pane shows it or whole.
+  rpc ScreenshotPage(ScreenshotPageRequest) returns (ScreenshotPageResponse);
+  // Evaluates JavaScript in a page.
+  rpc EvaluateInPage(EvaluateInPageRequest) returns (EvaluateInPageResponse);
+  // Clicks an element of a page, or a point of it.
+  rpc ClickInPage(ClickInPageRequest) returns (ClickInPageResponse);
+  // Types text into a field of a page.
+  rpc TypeInPage(TypeInPageRequest) returns (TypeInPageResponse);
+  // Presses a key in a page.
+  rpc PressKeyInPage(PressKeyInPageRequest) returns (PressKeyInPageResponse);
+  // Scrolls a page by an amount, or an element of it into view.
+  rpc ScrollPage(ScrollPageRequest) returns (ScrollPageResponse);
+  // Waits until a page loads or shows something.
+  rpc WaitForPage(WaitForPageRequest) returns (WaitForPageResponse);
+  // Lays a page out at a size or a device's, as responsive mode does, or fills its pane again.
+  rpc SetPageViewport(SetPageViewportRequest) returns (SetPageViewportResponse);
+  // Answers the question a page waits on.
+  rpc AnswerPageDialog(AnswerPageDialogRequest) returns (AnswerPageDialogResponse);
+  // A page's console messages, oldest first.
+  rpc ReadPageConsole(ReadPageConsoleRequest) returns (ReadPageConsoleResponse);
+  // The requests a page made, oldest first.
+  rpc ReadPageNetwork(ReadPageNetworkRequest) returns (ReadPageNetworkResponse);
+  // Gives a page's file input, or the file chooser it shows, files of the caller's worktree.
+  rpc UploadToPage(UploadToPageRequest) returns (UploadToPageResponse);
+  // Takes a page's lease, so no other agent acts on it; on one of the person's own pages, asks
+  // them first.
+  rpc ClaimPage(ClaimPageRequest) returns (ClaimPageResponse);
+  // Gives a page's lease up.
+  rpc ReleasePage(ReleasePageRequest) returns (ReleasePageResponse);
+  // Asks the person for a copy of one of their own pages in a tab of the caller's worktree, signed
+  // in as theirs is.
+  rpc DuplicatePage(DuplicatePageRequest) returns (DuplicatePageResponse);
+}
+
+// A browser page of the window.
+message Page {
+  // Its browser pane.
+  uint64 pane = 1;
+  // Its address.
+  string url = 2;
+  // Its title.
+  string title = 3;
+  // Whether it's still loading.
+  bool loading = 4;
+  // Whether the browser engine has it open, which acting on it needs: a tab brought back at
+  // launch, or one never shown, has none until it's shown.
+  bool open = 5;
+  // Whether the engine has it on screen: drawn in the window, or acted on by an agent in the last
+  // 90 seconds. Out of sight its timers slow down.
+  bool on_screen = 6;
+  // Whose page it is.
+  oneof whose {
+    // A worktree's, by its checkout path: a page in one of its tabs.
+    string worktree = 7;
+    // The person's own.
+    PersonsPage persons = 8;
+  }
+  // Who holds its lease; not said while it's free.
+  Controller controller = 9;
+  // The size and device it's laid out at.
+  Viewport viewport = 10;
+  // The first question it waits on; not said when none.
+  PageDialog dialog = 11;
+}
+
+// One of the person's own pages.
+message PersonsPage {
+  // Where it is.
+  PagePlace place = 1;
+  // Whether the person lets the caller use it, for as long as the caller's lease of it lasts.
+  bool consented = 2;
+}
+
+// Where one of the person's own pages is.
+enum PagePlace {
+  // Not said.
+  PAGE_PLACE_UNSPECIFIED = 0;
+  // Pinned at the sidebar's head.
+  PAGE_PLACE_PINNED = 1;
+  // Open in one of the person's spaces, and no project's.
+  PAGE_PLACE_LOOSE = 2;
+}
+
+// The size and device a page is laid out at, and how large it shows.
+message Viewport {
+  // The size it's laid out at.
+  PageSize size = 1;
+  // Which way up it is.
+  Orientation orientation = 2;
+  // Its width, in CSS pixels.
+  uint32 width = 3;
+  // Its height, in CSS pixels.
+  uint32 height = 4;
+  // Device pixels per CSS pixel: the page's `devicePixelRatio`.
+  double scale = 5;
+  // Whether it's laid out as on a phone: `<meta viewport>`, overlay scrollbars.
+  bool mobile = 6;
+  // Whether it has touch, the mouse sending touch events.
+  bool touch = 7;
+  // The user agent it's given; empty for the engine's own.
+  string user_agent = 8;
+  // How large it shows in its pane.
+  Zoom zoom = 9;
+  // How large it shows now, in percent of its true size.
+  uint32 shown_percent = 10;
+  // Who set its size; not said while it fills its pane.
+  Controller set_by = 11;
+}
+
+// How large a page shows in its pane.
+message Zoom {
+  // Which.
+  oneof zoom {
+    // As large as fits, at most its true size.
+    Fit fit = 1;
+    // This percent of its true size: 50, 75 or 100.
+    uint32 percent = 2;
+  }
+}
+
+// As large as fits.
+message Fit {}
+
+// A page as an act leaves it.
+message ActedPage {
+  // Its browser pane.
+  uint64 pane = 1;
+  // Its address.
+  string url = 2;
+  // Its title.
+  string title = 3;
+  // The question it waits on now, a file chooser an act opened, say; not said when none.
+  PageDialog dialog = 4;
+}
+
+// List the pages.
+message ListPagesRequest {}
+
+// The pages.
+message ListPagesResponse {
+  // Every worktree's, then the person's own.
+  repeated Page pages = 1;
+}
+
+// Take a page to an address.
+message NavigatePageRequest {
+  // The page.
+  uint64 pane = 1;
+  // The address.
+  string url = 2;
+  // When to answer.
+  WaitUntil wait = 3;
+  // How long to wait for the load, in milliseconds, up to 60000; 0 for 30000.
+  uint64 timeout_ms = 4;
+}
+
+// When a navigation answers.
+enum WaitUntil {
+  // Not said: once the page loaded.
+  WAIT_UNTIL_UNSPECIFIED = 0;
+  // Once the page loaded.
+  WAIT_UNTIL_LOAD = 1;
+  // As soon as the navigation starts.
+  WAIT_UNTIL_START = 2;
+}
+
+// The page after the navigation.
+message NavigatePageResponse {
+  // The page.
+  ActedPage page = 1;
+  // Whether it finished loading in time; false too when the call didn't wait for it.
+  bool loaded = 2;
+}
+
+// Move through a page's history.
+message NavigatePageHistoryRequest {
+  // The page.
+  uint64 pane = 1;
+  // Where to.
+  HistoryStep step = 2;
+}
+
+// A move through a page's history.
+enum HistoryStep {
+  // Not said.
+  HISTORY_STEP_UNSPECIFIED = 0;
+  // Back.
+  HISTORY_STEP_BACK = 1;
+  // Forward.
+  HISTORY_STEP_FORWARD = 2;
+  // The same page again.
+  HISTORY_STEP_RELOAD = 3;
+}
+
+// The page after the move.
+message NavigatePageHistoryResponse {
+  // The page.
+  ActedPage page = 1;
+  // Whether it finished loading in time.
+  bool loaded = 2;
+}
+
+// Read a page.
+message ReadPageRequest {
+  // The page.
+  uint64 pane = 1;
+  // How to give it.
+  ReadFormat format = 2;
+  // Only the content of the element this CSS selector matches; empty for the whole page.
+  string selector = 3;
+  // At most this many characters, the rest cut; 0 for all of it.
+  uint32 limit = 4;
+}
+
+// How a page's content is given.
+enum ReadFormat {
+  // Not said: its visible text.
+  READ_FORMAT_UNSPECIFIED = 0;
+  // Its visible text.
+  READ_FORMAT_TEXT = 1;
+  // Its content as Markdown.
+  READ_FORMAT_MARKDOWN = 2;
+  // Its HTML.
+  READ_FORMAT_HTML = 3;
+}
+
+// A page's content.
+message ReadPageResponse {
+  // Its browser pane.
+  uint64 pane = 1;
+  // Its address.
+  string url = 2;
+  // Its title.
+  string title = 3;
+  // The content, in the format asked.
+  string content = 4;
+  // Whether `limit` cut it.
+  bool truncated = 5;
+}
+
+// Read a page's accessibility tree.
+message SnapshotPageRequest {
+  // The page.
+  uint64 pane = 1;
+  // Only elements one can click, type in or otherwise use.
+  bool interactive = 2;
+}
+
+// A page's accessibility tree.
+message SnapshotPageResponse {
+  // Its browser pane.
+  uint64 pane = 1;
+  // Its address.
+  string url = 2;
+  // Its title.
+  string title = 3;
+  // The tree as indented text, each element one can act on marked `[ref=eN]`.
+  string tree = 4;
+}
+
+// Take an image of a page.
+message ScreenshotPageRequest {
+  // The page.
+  uint64 pane = 1;
+  // The whole page, beyond what its pane shows.
+  bool full_page = 2;
+  // The image's format.
+  ImageFormat format = 3;
+}
+
+// An image's format.
+enum ImageFormat {
+  // Not said: PNG.
+  IMAGE_FORMAT_UNSPECIFIED = 0;
+  // PNG.
+  IMAGE_FORMAT_PNG = 1;
+  // JPEG.
+  IMAGE_FORMAT_JPEG = 2;
+}
+
+// An image of a page.
+message ScreenshotPageResponse {
+  // Its browser pane.
+  uint64 pane = 1;
+  // Its address.
+  string url = 2;
+  // The image's format.
+  ImageFormat format = 3;
+  // The image.
+  bytes data = 4;
+}
+
+// Evaluate JavaScript in a page.
+message EvaluateInPageRequest {
+  // The page.
+  uint64 pane = 1;
+  // A JavaScript expression.
+  string expression = 2;
+  // Wait for the promise the expression gives, and answer what it resolves to.
+  bool await_promise = 3;
+}
+
+// What the script gave.
+message EvaluateInPageResponse {
+  // Its value as JSON holds it; null for what JSON can't hold.
+  google.protobuf.Value value = 1;
+}
+
+// Click in a page.
+message ClickInPageRequest {
+  // The page.
+  uint64 pane = 1;
+  // Where.
+  oneof at {
+    // An element, by its ref from `SnapshotPage`.
+    string element = 2;
+    // The element a CSS selector matches.
+    string selector = 3;
+    // A point of the page, in CSS pixels.
+    Point point = 4;
+  }
+  // The button.
+  MouseButton button = 5;
+  // Clicks in a row: 2 for a double click; 0 for 1.
+  uint32 count = 6;
+}
+
+// The page after the click.
+message ClickInPageResponse {
+  // The page.
+  ActedPage page = 1;
+}
+
+// Type into a page.
+message TypeInPageRequest {
+  // The page.
+  uint64 pane = 1;
+  // The field; not said, the focused element.
+  oneof into {
+    // A field, by its ref from `SnapshotPage`.
+    string element = 2;
+    // The field a CSS selector matches.
+    string selector = 3;
+  }
+  // The text.
+  string text = 4;
+  // Empty the field first.
+  bool clear = 5;
+  // Press Enter after typing.
+  bool submit = 6;
+}
+
+// The page after the typing.
+message TypeInPageResponse {
+  // The page.
+  ActedPage page = 1;
+}
+
+// Press a key in a page.
+message PressKeyInPageRequest {
+  // The page.
+  uint64 pane = 1;
+  // A key, with modifiers joined by `+`: `Enter`, `Tab`, `Escape`, `ArrowDown`, `Meta+A`.
+  string key = 2;
+}
+
+// The page after the key.
+message PressKeyInPageResponse {
+  // The page.
+  ActedPage page = 1;
+}
+
+// Scroll a page.
+message ScrollPageRequest {
+  // The page.
+  uint64 pane = 1;
+  // How.
+  oneof to {
+    // By this much.
+    Offset by = 2;
+    // Until an element, by its ref from `SnapshotPage`, is in view.
+    string element = 3;
+    // Until the element a CSS selector matches is in view.
+    string selector = 4;
+  }
+}
+
+// How far to scroll, in CSS pixels.
+message Offset {
+  // To the right; negative scrolls left.
+  double dx = 1;
+  // Down; negative scrolls up.
+  double dy = 2;
+}
+
+// The page after the scroll.
+message ScrollPageResponse {
+  // The page.
+  ActedPage page = 1;
+}
+
+// Wait for a page.
+message WaitForPageRequest {
+  // The page.
+  uint64 pane = 1;
+  // What to wait for.
+  oneof until {
+    // The page finished loading.
+    PageLoad load = 2;
+    // An element matching this CSS selector exists.
+    string selector = 3;
+    // The page's text contains this.
+    string text = 4;
+    // The page's address contains this.
+    string url = 5;
+  }
+  // How long to wait, in milliseconds, up to 60000; 0 for 30000.
+  uint64 timeout_ms = 6;
+}
+
+// A page done loading.
+message PageLoad {}
+
+// Whether what was waited for came in time.
+message WaitForPageResponse {
+  // Whether it held before the time ran out.
+  bool met = 1;
+  // How long the wait took, in milliseconds.
+  uint64 took_ms = 2;
+}
+
+// Lay a page out at another size. What isn't named stays as it is.
+message SetPageViewportRequest {
+  // The page.
+  uint64 pane = 1;
+  // The size to lay it out at.
+  PageSize size = 2;
+  // Which way up to turn it.
+  Orientation orientation = 3;
+  // How large it shows in its pane.
+  Zoom zoom = 4;
+  // Device pixels per CSS pixel for a size of its own, 0.5 to 5.
+  optional double scale = 5;
+  // Lay a size of its own out as a phone does.
+  optional bool mobile = 6;
+  // Give a size of its own touch.
+  optional bool touch = 7;
+  // A user agent for a size of its own; empty for the engine's own.
+  optional string user_agent = 8;
+  // Answer an image of the page at its new size too.
+  bool screenshot = 9;
+}
+
+// The page's viewport after the change.
+message SetPageViewportResponse {
+  // The viewport.
+  Viewport viewport = 1;
+  // Whether the page reported the new size and showed a frame of it within 5 seconds.
+  bool settled = 2;
+  // With `screenshot`, a PNG of the page; empty without.
+  bytes png = 3;
+}
+
+// Answer a page's question.
+message AnswerPageDialogRequest {
+  // The page.
+  uint64 pane = 1;
+  // The answer.
+  DialogAnswer answer = 2;
+  // A prompt's answer, with `DIALOG_ANSWER_ACCEPT`; not said, the text its field starts with.
+  optional string text = 3;
+}
+
+// How to answer a page's question.
+enum DialogAnswer {
+  // Not said.
+  DIALOG_ANSWER_UNSPECIFIED = 0;
+  // OK, or leave the page.
+  DIALOG_ANSWER_ACCEPT = 1;
+  // Cancel, or stay on the page.
+  DIALOG_ANSWER_DISMISS = 2;
+}
+
+// The page after the answer.
+message AnswerPageDialogResponse {
+  // The page.
+  ActedPage page = 1;
+}
+
+// Read a page's console.
+message ReadPageConsoleRequest {
+  // The page.
+  uint64 pane = 1;
+  // Let go of what this call answers, so the next says only what came since.
+  bool clear = 2;
+}
+
+// A page's console.
+message ReadPageConsoleResponse {
+  // Its browser pane.
+  uint64 pane = 1;
+  // Its address now.
+  string url = 2;
+  // Oldest first.
+  repeated ConsoleMessage messages = 3;
+  // How many older messages were let go, past the 500 kept.
+  uint64 dropped = 4;
+}
+
+// A message of a page's console.
+message ConsoleMessage {
+  // How much it matters.
+  ConsoleLevel level = 1;
+  // `console` for the page's own `console.log` and the rest, `exception` for an error nothing
+  // caught, else what the engine says.
+  string source = 2;
+  // What it says.
+  string text = 3;
+  // The script or page it came from; empty when not known.
+  string url = 4;
+  // Its line there, from 1; 0 when not known.
+  uint32 line = 5;
+  // When, in milliseconds since the epoch.
+  uint64 at_ms = 6;
+}
+
+// How much a console message matters.
+enum ConsoleLevel {
+  // Not said: a log.
+  CONSOLE_LEVEL_UNSPECIFIED = 0;
+  // Debug.
+  CONSOLE_LEVEL_DEBUG = 1;
+  // Log.
+  CONSOLE_LEVEL_LOG = 2;
+  // Info.
+  CONSOLE_LEVEL_INFO = 3;
+  // Warning.
+  CONSOLE_LEVEL_WARNING = 4;
+  // Error.
+  CONSOLE_LEVEL_ERROR = 5;
+}
+
+// Read the requests a page made.
+message ReadPageNetworkRequest {
+  // The page.
+  uint64 pane = 1;
+  // Let go of what this call answers, so the next says only what came since.
+  bool clear = 2;
+}
+
+// The requests a page made.
+message ReadPageNetworkResponse {
+  // Its browser pane.
+  uint64 pane = 1;
+  // Its address now.
+  string url = 2;
+  // Oldest first.
+  repeated NetworkRequest requests = 3;
+  // How many older requests were let go, past the 500 kept.
+  uint64 dropped = 4;
+}
+
+// A request a page made.
+message NetworkRequest {
+  // The engine's id for it; a redirect keeps it, each hop listed.
+  string id = 1;
+  // `GET`, `POST` and the others.
+  string method = 2;
+  // Its address.
+  string url = 3;
+  // What it loads, as the engine says: `Document`, `Script`, `XHR`, `Fetch`, `Image` and others;
+  // empty when not said.
+  string resource_type = 4;
+  // The response's HTTP status; 0 until it came.
+  uint32 status = 5;
+  // The response's MIME type; empty until it came.
+  string mime_type = 6;
+  // Why it failed, as the engine says; empty when it didn't.
+  string failed = 7;
+  // Whether it's over: loaded, failed or redirected.
+  bool finished = 8;
+  // When it was sent, in milliseconds since the epoch.
+  uint64 sent_at_ms = 9;
+}
+
+// Give a page files.
+message UploadToPageRequest {
+  // The page.
+  uint64 pane = 1;
+  // The files, in the caller's worktree: absolute, or relative to its checkout. For a chooser
+  // that asks for a folder, the one folder.
+  repeated string paths = 2;
+  // The file input; not said, the file chooser the page shows.
+  oneof input {
+    // An `<input type=file>`, by its ref from `SnapshotPage`.
+    string element = 3;
+    // The input a CSS selector matches.
+    string selector = 4;
+  }
+}
+
+// The page after the upload.
+message UploadToPageResponse {
+  // The page.
+  ActedPage page = 1;
+}
+
+// Take a page's lease.
+message ClaimPageRequest {
+  // The page; never, by 0, one of the person's own, which is claimed only by its pane.
+  uint64 pane = 1;
+  // Take it from another agent. Never takes it from the person.
+  bool takeover = 2;
+  // Why, shown to whoever loses the page, and on the person's own page in the question they're
+  // asked, as the caller's own words; empty for none.
+  string reason = 3;
+}
+
+// The page's lease after the claim.
+message ClaimPageResponse {
+  // The lease.
+  Lease lease = 1;
+}
+
+// Give a page's lease up.
+message ReleasePageRequest {
+  // The page.
+  uint64 pane = 1;
+}
+
+// The page's lease after the release.
+message ReleasePageResponse {
+  // The lease.
+  Lease lease = 1;
+}
+
+// Who holds a page's lease after a claim or a release.
+message Lease {
+  // The page's browser pane.
+  uint64 pane = 1;
+  // Whether the caller holds it now.
+  bool held = 2;
+}
+
+// Ask for a copy of one of the person's own pages.
+message DuplicatePageRequest {
+  // The person's page, by its browser pane.
+  uint64 pane = 1;
+  // Why, shown in the person's question as the caller's own words; empty for none.
+  string reason = 2;
+}
+
+// The copy, in a tab of the caller's worktree.
+message DuplicatePageResponse {
+  // Its pane.
+  PanePlace place = 1;
+}

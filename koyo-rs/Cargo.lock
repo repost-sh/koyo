@@ -5915,6 +5915,7 @@ name = "koyo-proto"
 version = "0.1.0"
 dependencies = [
  "prost",
+ "prost-types",
  "protox",
  "tonic",
  "tonic-prost",

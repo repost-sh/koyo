@@ -108,7 +108,7 @@ fn server(name: &str) -> Server {
 /// A daemon of this process served as its listeners serve it: each connection handed to its gRPC
 /// server tagged with the socket it would have come on. The server ends as this is dropped.
 pub(crate) struct Served {
-    accepted: Accepted,
+    accepted: Accepted<Origin>,
     _serving: oneshot::Sender<()>,
 }
 

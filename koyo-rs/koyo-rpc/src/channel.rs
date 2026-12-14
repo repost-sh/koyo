@@ -43,8 +43,8 @@ impl Pipe {
         self
     }
 
-    /// The pipe on the runtime it's made on, which says it ended through `ended`.
-    fn on_runtime(self, ended: watch::Sender<bool>) -> io::Result<PipeIo> {
+    /// The pipe on the runtime it's made on.
+    pub(crate) fn on_runtime(self) -> io::Result<PipeIo> {
         let stream = match self.stream {
             Joined::Unix(stream) => {
                 stream.set_nonblocking(true)?;
@@ -60,7 +60,6 @@ impl Pipe {
             stream,
             read: self.read,
             at: 0,
-            ended,
         })
     }
 }
@@ -83,14 +82,11 @@ impl From<std::net::TcpStream> for Pipe {
     }
 }
 
-/// A pipe as the channel reads and writes it. Once it reaches its end or fails, or the channel
-/// lets go of it, its connection ended, which `ended` says: set at the end, and closed as the
-/// pipe is dropped.
-struct PipeIo {
+/// A pipe as a channel or a server reads and writes it, what was read of it already first.
+pub(crate) struct PipeIo {
     stream: Joined<tokio::net::UnixStream, tokio::net::TcpStream>,
     read: Vec<u8>,
     at: usize,
-    ended: watch::Sender<bool>,
 }
 
 impl AsyncRead for PipeIo {
@@ -107,20 +103,10 @@ impl AsyncRead for PipeIo {
             pipe.at += n;
             return Poll::Ready(Ok(()));
         }
-        let (room, filled) = (buf.remaining(), buf.filled().len());
-        let polled = match &mut pipe.stream {
+        match &mut pipe.stream {
             Joined::Unix(stream) => Pin::new(stream).poll_read(cx, buf),
             Joined::Tcp(stream) => Pin::new(stream).poll_read(cx, buf),
-        };
-        let at_end = match &polled {
-            Poll::Ready(Ok(())) => room > 0 && buf.filled().len() == filled,
-            Poll::Ready(Err(_)) => true,
-            Poll::Pending => false,
-        };
-        if at_end {
-            pipe.ended.send_replace(true);
         }
-        polled
     }
 }
 
@@ -148,6 +134,52 @@ impl AsyncWrite for PipeIo {
             Joined::Unix(stream) => Pin::new(stream).poll_shutdown(cx),
             Joined::Tcp(stream) => Pin::new(stream).poll_shutdown(cx),
         }
+    }
+}
+
+/// A channel's pipe, which says when its connection ended: once a read reaches its end or fails
+/// it sets `ended`, and as the channel lets go of the pipe, `ended` closes.
+struct Watched {
+    pipe: PipeIo,
+    ended: watch::Sender<bool>,
+}
+
+impl AsyncRead for Watched {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let watched = self.get_mut();
+        let (room, filled) = (buf.remaining(), buf.filled().len());
+        let polled = Pin::new(&mut watched.pipe).poll_read(cx, buf);
+        let at_end = match &polled {
+            Poll::Ready(Ok(())) => room > 0 && buf.filled().len() == filled,
+            Poll::Ready(Err(_)) => true,
+            Poll::Pending => false,
+        };
+        if at_end {
+            watched.ended.send_replace(true);
+        }
+        polled
+    }
+}
+
+impl AsyncWrite for Watched {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.get_mut().pipe).poll_write(cx, buf)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().pipe).poll_flush(cx)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().pipe).poll_shutdown(cx)
     }
 }
 
@@ -193,7 +225,11 @@ pub async fn on(pipe: impl Into<Pipe>) -> Result<(Channel, Ended), Error> {
                 let (pipe, ending) = pipe.ok_or_else(|| {
                     io::Error::new(io::ErrorKind::NotConnected, "the pipe's one connection ended")
                 })?;
-                Ok::<_, io::Error>(TokioIo::new(pipe.on_runtime(ending)?))
+                let pipe = pipe.on_runtime()?;
+                Ok::<_, io::Error>(TokioIo::new(Watched {
+                    pipe,
+                    ended: ending,
+                }))
             }
         }))
         .await?;

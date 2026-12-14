@@ -1,0 +1,406 @@
+syntax = "proto3";
+
+package koyo.app.v1;
+
+import "koyo/app/v1/records.proto";
+
+// The app's control, the session every call is made in, and Koyo's window: its status, its
+// panels, the Settings page shown, what clients did, and the accounts Koyo knows. A refusal
+// carries a `Failure` among its status's details; a call the app lacks is `UNIMPLEMENTED`.
+service AppService {
+  // Opens a session: `Welcome` first, once the caller is admitted, which may wait up to two
+  // minutes on the person allowing a client they haven't; then nothing more until the session
+  // ends. Every other call names its session in the `koyo-session` metadata, and a changing call
+  // may name a `koyo-request-id`, which makes a repeat answer as the first did instead of acting
+  // again. The session lasts as long as the client keeps this stream: when it ends, the consents
+  // the person gave it for their pages end, and its follows with it. A session the app stops
+  // admitting, as external control turned off does, ends with a status carrying a `Failure`.
+  rpc OpenSession(OpenSessionRequest) returns (stream OpenSessionResponse);
+  // What Koyo's window shows: whether it's open, focused and on screen, its route, its panels,
+  // what's selected, the MCP server's address and the data folder.
+  rpc GetAppStatus(GetAppStatusRequest) returns (GetAppStatusResponse);
+  // The window's status now, as `GetAppStatus` answers it, then again each time it changes, until
+  // the client lets go or its session ends.
+  rpc FollowAppStatus(FollowAppStatusRequest) returns (stream FollowAppStatusResponse);
+  // Brings Koyo's window forward, opening it when it's closed.
+  rpc FocusApp(FocusAppRequest) returns (FocusAppResponse);
+  // Opens or closes the sidebar, the bottom panel and the selected worktree's Environment panel.
+  rpc SetLayout(SetLayoutRequest) returns (SetLayoutResponse);
+  // Shows Settings in the window, on a page. It only shows them: `SetSettings` changes them.
+  rpc OpenSettings(OpenSettingsRequest) returns (OpenSettingsResponse);
+  // Leaves Settings for the workspace.
+  rpc CloseSettings(CloseSettingsRequest) returns (CloseSettingsResponse);
+  // What clients did in Koyo lately, newest first: every changing call, refused or not, with what
+  // it did or why it failed, and every time the person was asked to allow a client or confirm a
+  // destructive call, with their answer. The app keeps the latest 200 while it runs; reads aren't
+  // kept.
+  rpc ListActivity(ListActivityRequest) returns (ListActivityResponse);
+  // The Claude accounts Koyo shows (Settings → Accounts), and each one's usage as a chat last
+  // reported it. Switching, adding and removing accounts are the person's.
+  rpc ListClaudeAccounts(ListClaudeAccountsRequest) returns (ListClaudeAccountsResponse);
+  // The Google Antigravity profiles Koyo shows (Settings → Accounts), and each one's quota as
+  // last read. Switching and adding them are the person's.
+  rpc ListGoogleAccounts(ListGoogleAccountsRequest) returns (ListGoogleAccountsResponse);
+}
+
+// Who opens a session, as the client says: the app checks that a chat or a terminal it names
+// exists, not that the caller runs there. A session on a chat's window pipe is the chat's, as
+// its host named it, whatever this says.
+message OpenSessionRequest {
+  // Who calls.
+  ClientInfo client = 1;
+  // The Koyo terminal the caller runs in, by its handle; empty when none.
+  string terminal = 2;
+  // The Koyo chat whose agent calls, by its id; empty when none.
+  string chat = 3;
+  // The caller's worktree, by its checkout path; empty when it didn't say.
+  string worktree = 4;
+  // The caller's working folder; empty when it didn't say.
+  string cwd = 5;
+  // The caller's process.
+  uint32 pid = 6;
+}
+
+// A client, as it names itself.
+message ClientInfo {
+  // Its name: an MCP client's, or `koyo app`.
+  string name = 1;
+  // Its version.
+  string version = 2;
+}
+
+// One message of a session's stream.
+message OpenSessionResponse {
+  // What it carries.
+  oneof kind {
+    // The first message: the session made.
+    Welcome welcome = 1;
+  }
+}
+
+// A session made.
+message Welcome {
+  // The session's id, which every other call names in `koyo-session`.
+  string session = 1;
+  // What the caller may do.
+  repeated Scope grant = 2;
+}
+
+// Read the window's status.
+message GetAppStatusRequest {}
+
+// The window's status.
+message GetAppStatusResponse {
+  // The status.
+  AppStatus status = 1;
+}
+
+// Follow the window's status.
+message FollowAppStatusRequest {}
+
+// The window's status, now or as it changed.
+message FollowAppStatusResponse {
+  // The status.
+  AppStatus status = 1;
+}
+
+// What Koyo and its window are doing.
+message AppStatus {
+  // Koyo's version.
+  string version = 1;
+  // Whether the window is open.
+  bool window_open = 2;
+  // Whether the window has the system's focus.
+  bool focused = 3;
+  // Whether the window is on screen: not minimized, on another desktop or wholly covered. While
+  // it isn't, it draws nothing, and pages and terminals in it may lag.
+  bool on_screen = 4;
+  // What the window shows.
+  Route route = 5;
+  // Which of its panels are open.
+  Panels panels = 6;
+  // What's selected.
+  Selected selected = 7;
+  // The MCP server's HTTP endpoint.
+  McpServer mcp = 8;
+  // The app's data folder.
+  string data_dir = 9;
+}
+
+// What the window shows.
+message Route {
+  // Which.
+  oneof shows {
+    // The workspace: the selected worktree.
+    Workspace workspace = 1;
+    // Settings, on this page.
+    SettingsPage settings = 2;
+  }
+}
+
+// The window showing the workspace.
+message Workspace {}
+
+// Which of the window's panels are open.
+message Panels {
+  // Whether the sidebar is open.
+  bool sidebar = 1;
+  // Whether the bottom panel is open.
+  bool bottom_panel = 2;
+  // Whether the selected worktree's Environment panel is open.
+  bool environment_panel = 3;
+}
+
+// What the window has selected.
+message Selected {
+  // The selected project's main checkout; empty when none is.
+  string project = 1;
+  // The selected worktree's checkout; empty when none is.
+  string worktree = 2;
+  // The pane the person is in: the one with the keyboard, or that had it last; 0 when none.
+  uint64 pane = 3;
+}
+
+// The MCP server's HTTP endpoint.
+message McpServer {
+  // Whether it's on (Settings → MCP server).
+  bool http = 1;
+  // Its address while it's on; empty while it's off.
+  string url = 2;
+}
+
+// Bring the window forward.
+message FocusAppRequest {}
+
+// The window brought forward.
+message FocusAppResponse {
+  // The window's status after.
+  AppStatus status = 1;
+}
+
+// Open or close the window's panels. A panel not named stays as it is.
+message SetLayoutRequest {
+  // Open (true) or close (false) the sidebar.
+  optional bool sidebar = 1;
+  // Open (true) or close (false) the bottom panel.
+  optional bool bottom_panel = 2;
+  // Open (true) or close (false) the selected worktree's Environment panel, which a worktree in
+  // Cloud setting its project's environment up has, each its own.
+  optional bool environment_panel = 3;
+}
+
+// The panels after the change.
+message SetLayoutResponse {
+  // Which are open.
+  Panels panels = 1;
+}
+
+// Show Settings.
+message OpenSettingsRequest {
+  // The page; when not said, the one shown last, else the general one.
+  SettingsPage page = 1;
+}
+
+// A page of Settings.
+enum SettingsPage {
+  // Not said.
+  SETTINGS_PAGE_UNSPECIFIED = 0;
+  // General.
+  SETTINGS_PAGE_GENERAL = 1;
+  // Chat.
+  SETTINGS_PAGE_CHAT = 2;
+  // Accounts.
+  SETTINGS_PAGE_ACCOUNTS = 3;
+  // Appearance.
+  SETTINGS_PAGE_APPEARANCE = 4;
+  // Browser.
+  SETTINGS_PAGE_BROWSER = 5;
+  // Keyboard.
+  SETTINGS_PAGE_KEYBOARD = 6;
+  // MCP server.
+  SETTINGS_PAGE_MCP = 7;
+  // Agent desktop.
+  SETTINGS_PAGE_AGENT_DESKTOP = 8;
+  // Devices.
+  SETTINGS_PAGE_DEVICES = 9;
+  // About.
+  SETTINGS_PAGE_ABOUT = 10;
+}
+
+// Settings shown.
+message OpenSettingsResponse {
+  // The window's status after.
+  AppStatus status = 1;
+}
+
+// Leave Settings.
+message CloseSettingsRequest {}
+
+// Settings left.
+message CloseSettingsResponse {
+  // The window's status after.
+  AppStatus status = 1;
+}
+
+// Read what clients did lately.
+message ListActivityRequest {
+  // At most this many entries, newest first, up to 200; when 0, 50.
+  uint32 limit = 1;
+}
+
+// What clients did lately.
+message ListActivityResponse {
+  // The entries, newest first.
+  repeated ActivityEntry entries = 1;
+  // Whether only the caller's own entries are listed: a client outside Koyo lists its own, an
+  // agent in a Koyo terminal or chat every client's.
+  bool only_yours = 2;
+}
+
+// One entry of what clients did.
+message ActivityEntry {
+  // When, in milliseconds since the epoch.
+  uint64 at_ms = 1;
+  // Who.
+  Caller caller = 2;
+  // What happened.
+  oneof kind {
+    // A changing call, whether it succeeded, failed or was refused.
+    ActivityCall call = 3;
+    // The person was asked to allow the client to control Koyo.
+    Approval approval = 4;
+    // The person was asked to confirm a destructive call.
+    Confirmation confirmation = 5;
+  }
+}
+
+// Who made a call, as the app knows them.
+message Caller {
+  // Who.
+  oneof who {
+    // A client outside Koyo, by the name its session gave.
+    string client = 1;
+    // An agent in a Koyo terminal, by the terminal's handle.
+    string terminal = 2;
+    // A chat's agent, by the chat's id.
+    string chat = 3;
+  }
+}
+
+// A changing call.
+message ActivityCall {
+  // The operation called, by its tool name.
+  string operation = 1;
+  // How it ended.
+  oneof outcome {
+    // It succeeded: what it did, in a line.
+    string summary = 2;
+    // It failed or was refused: why.
+    ActivityError error = 3;
+  }
+}
+
+// Why a call failed or was refused.
+message ActivityError {
+  // The reason, as the call was answered.
+  ErrorCode code = 1;
+  // What the call was told.
+  string message = 2;
+}
+
+// The person asked to allow a client.
+message Approval {
+  // What they answered.
+  Decision decision = 1;
+}
+
+// The person asked to confirm a destructive call.
+message Confirmation {
+  // The operation they were asked to confirm, by its tool name.
+  string operation = 1;
+  // What they were asked.
+  string question = 2;
+  // What they answered.
+  Decision decision = 3;
+}
+
+// What the person answered when asked.
+enum Decision {
+  // Not said.
+  DECISION_UNSPECIFIED = 0;
+  // Allowed the client, or confirmed the call.
+  DECISION_ALLOWED = 1;
+  // Denied the client, or cancelled the call.
+  DECISION_DENIED = 2;
+  // Didn't answer in time, which counts as denied.
+  DECISION_TIMED_OUT = 3;
+}
+
+// Read the Claude accounts.
+message ListClaudeAccountsRequest {}
+
+// The Claude accounts Koyo shows.
+message ListClaudeAccountsResponse {
+  // The accounts.
+  repeated ClaudeAccount accounts = 1;
+}
+
+// A Claude account Koyo shows.
+message ClaudeAccount {
+  // Its email.
+  string email = 1;
+  // Whether it's the account in use, which every device's chats and terminals run as.
+  bool in_use = 2;
+  // An estimate of when its token runs out, in milliseconds since the epoch: a year after it was
+  // added, as Koyo can't read a token's real expiry; 0 when Koyo can't tell.
+  uint64 token_expires_at_ms = 3;
+  // Its usage: the 7 days first, then the 5 hours when reported, then each model's own weekly
+  // limit, as last read.
+  repeated UsageWindow windows = 4;
+  // When its usage was last read, in milliseconds since the epoch; 0 when never.
+  uint64 read_at_ms = 5;
+}
+
+// One window of an account's usage.
+message UsageWindow {
+  // Which: "7 days", "5 hours", or the model whose own weekly limit it is.
+  string name = 1;
+  // Percent used; not said when the reading didn't say.
+  optional double percent = 2;
+  // When it resets, in milliseconds since the epoch; 0 when not known, as for a Claude window
+  // whose reset has passed, which starts again only with the next message.
+  uint64 resets_at_ms = 3;
+  // Whether it's used faster than its time passes.
+  bool ahead_of_pace = 4;
+}
+
+// Read the Google Antigravity profiles.
+message ListGoogleAccountsRequest {}
+
+// The Google Antigravity profiles Koyo keeps, and what's known of their quota.
+message ListGoogleAccountsResponse {
+  // Whether Koyo's passive quota tracking through `agy`'s status line is on.
+  bool tracking = 1;
+  // The profiles.
+  repeated GoogleAccount accounts = 2;
+  // Why quota windows may be empty; empty when there's nothing to explain.
+  string note = 3;
+}
+
+// A Google Antigravity profile Koyo keeps.
+message GoogleAccount {
+  // The profile's id: `system` for the one in `~/.gemini`, else an isolated profile's.
+  string id = 1;
+  // Its email when known, else the profile's own label.
+  string label = 2;
+  // Its email; empty when not known.
+  string email = 3;
+  // Its subscription tier as `agy` reports it; empty when not known.
+  string plan = 4;
+  // Whether it's the profile Antigravity chats run as.
+  bool active = 5;
+  // Its quota windows, as last read.
+  repeated UsageWindow windows = 6;
+  // When its quota was last read, in milliseconds since the epoch; 0 when never.
+  uint64 read_at_ms = 7;
+}

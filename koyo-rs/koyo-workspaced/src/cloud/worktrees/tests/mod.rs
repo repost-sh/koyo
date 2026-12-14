@@ -113,7 +113,7 @@ struct Server {
     data: PathBuf,
     service: Arc<Service>,
     /// What the service's server is handed each connection to it.
-    served: koyo_rpc::serve::Server,
+    served: koyo_rpc::serve::Server<koyo_rpc::Origin>,
     client: Workspace,
     /// The environment followed last (`Server::follow_environment`), and its follow.
     environment: Mutex<Option<(Receiver<Environment>, Following)>>,

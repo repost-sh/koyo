@@ -1,0 +1,294 @@
+syntax = "proto3";
+
+package koyo.app.v1;
+
+import "koyo/app/v1/records.proto";
+
+// The agent desktop, a desktop of the agents' own on the person's Mac that one Koyo tab shows:
+// opening apps on it, looking at it, and driving it as a person would. Places on it are in its
+// points, from its top left; an element is named by its ref from the last `SnapshotDesktop`, and
+// a window by its id from `ListDesktopWindows`. While the person uses the agent desktop, acts
+// are refused `ERROR_CODE_PERSON_HAS_CONTROL`, and come back a few seconds after they stop.
+service DesktopService {
+  // Opens an app of the agents' own on the agent desktop, or lends the person's own running one,
+  // on their word.
+  rpc OpenDesktopApp(OpenDesktopAppRequest) returns (OpenDesktopAppResponse);
+  // The windows on the agent desktop, front to back.
+  rpc ListDesktopWindows(ListDesktopWindowsRequest) returns (ListDesktopWindowsResponse);
+  // A PNG of the agent desktop, or of one of its windows.
+  rpc ScreenshotDesktop(ScreenshotDesktopRequest) returns (ScreenshotDesktopResponse);
+  // The agent desktop's accessibility tree, each element one can act on marked with a ref and
+  // where it is.
+  rpc SnapshotDesktop(SnapshotDesktopRequest) returns (SnapshotDesktopResponse);
+  // Clicks an element or a point.
+  rpc ClickOnDesktop(ClickOnDesktopRequest) returns (ClickOnDesktopResponse);
+  // Moves the pointer over an element or a point.
+  rpc MoveDesktopPointer(MoveDesktopPointerRequest) returns (MoveDesktopPointerResponse);
+  // Presses at one place, moves to another and lets go.
+  rpc DragOnDesktop(DragOnDesktopRequest) returns (DragOnDesktopResponse);
+  // Scrolls at an element or a point.
+  rpc ScrollOnDesktop(ScrollOnDesktopRequest) returns (ScrollOnDesktopResponse);
+  // Types text as keys, or sets a field's whole value.
+  rpc TypeOnDesktop(TypeOnDesktopRequest) returns (TypeOnDesktopResponse);
+  // Presses a key or a shortcut.
+  rpc PressDesktopKeys(PressDesktopKeysRequest) returns (PressDesktopKeysResponse);
+  // Brings a window to the front; it has the keys from then on.
+  rpc FocusDesktopWindow(FocusDesktopWindowRequest) returns (FocusDesktopWindowResponse);
+  // Shows the agent desktop on the person's screen, on their word.
+  rpc TakeDesktopFocus(TakeDesktopFocusRequest) returns (TakeDesktopFocusResponse);
+  // Shows the person's own desktop on their screen again.
+  rpc ReturnDesktopFocus(ReturnDesktopFocusRequest) returns (ReturnDesktopFocusResponse);
+  // Waits until nothing on the agent desktop changes for a while.
+  rpc WaitForDesktop(WaitForDesktopRequest) returns (WaitForDesktopResponse);
+  // Closes a window, or quits an app the agents opened; gives one of the person's back as it is.
+  rpc CloseOnDesktop(CloseOnDesktopRequest) returns (CloseOnDesktopResponse);
+}
+
+// A window on the agent desktop.
+message DesktopWindow {
+  // Its id.
+  uint32 id = 1;
+  // Its app's process.
+  int32 pid = 2;
+  // Its app's name.
+  string app = 3;
+  // Its title; empty when it has none.
+  string title = 4;
+  // Its frame, in desktop points.
+  Region frame = 5;
+}
+
+// Open an app.
+message OpenDesktopAppRequest {
+  // The app: its name as in Applications, its bundle id, or its path.
+  string app = 1;
+  // A file's path or an address for the app to open; empty for none.
+  string file = 2;
+  // Arguments the app starts with.
+  repeated string args = 3;
+  // Lend the person's own running instance of the app, with what they have open in it, instead
+  // of starting one of the agents' own.
+  bool persons_own = 4;
+  // The exact text of the person's message agreeing to it: only after a refusal asked for it,
+  // and only their words; empty for none.
+  string consent = 5;
+}
+
+// The app opened.
+message OpenDesktopAppResponse {
+  // Its name.
+  string app = 1;
+  // Its process, which `CloseOnDesktop` takes.
+  int32 pid = 2;
+  // Its windows so far, front to back.
+  repeated DesktopWindow windows = 3;
+  // Whether it's the person's own, lent: `CloseOnDesktop` gives it back to them as it is.
+  bool lent = 4;
+}
+
+// List the windows.
+message ListDesktopWindowsRequest {}
+
+// The windows.
+message ListDesktopWindowsResponse {
+  // Front to back.
+  repeated DesktopWindow windows = 1;
+}
+
+// Take an image of the agent desktop.
+message ScreenshotDesktopRequest {
+  // A window; 0 for the whole desktop.
+  uint32 window = 1;
+  // Pixels a point, 1 or 2; 0 for 1.
+  uint32 scale = 2;
+}
+
+// An image of the agent desktop.
+message ScreenshotDesktopResponse {
+  // The PNG.
+  bytes png = 1;
+  // Where it is on the desktop, in points: add its corner to a point of the picture to get the
+  // desktop's.
+  Region region = 2;
+  // Pixels a point.
+  uint32 scale = 3;
+}
+
+// Read the accessibility tree.
+message SnapshotDesktopRequest {
+  // A window; 0 for every window.
+  uint32 window = 1;
+  // Only elements one can click, type in or otherwise use.
+  bool interactive = 2;
+  // The apps' menu bars too, every item of them.
+  bool menus = 3;
+}
+
+// The accessibility tree.
+message SnapshotDesktopResponse {
+  // As indented text, one line an element: its role and name, and on what one can act on,
+  // `[ref=eN]` and `@x,y`.
+  string tree = 1;
+  // How many elements it holds.
+  uint32 elements = 2;
+  // Whether it was cut short.
+  bool truncated = 3;
+}
+
+// Click.
+message ClickOnDesktopRequest {
+  // Where.
+  Spot at = 1;
+  // The window meant, raised first when another covers the place; 0 for whichever is there.
+  uint32 window = 2;
+  // The button.
+  MouseButton button = 3;
+  // Clicks in a row: 2 for a double click, 3 for a triple; 0 for 1.
+  uint32 count = 4;
+  // Modifiers held through it.
+  repeated Modifier modifiers = 5;
+}
+
+// A modifier key held through a click.
+enum Modifier {
+  // Not said.
+  MODIFIER_UNSPECIFIED = 0;
+  // Command.
+  MODIFIER_COMMAND = 1;
+  // Shift.
+  MODIFIER_SHIFT = 2;
+  // Option.
+  MODIFIER_OPTION = 3;
+  // Control.
+  MODIFIER_CONTROL = 4;
+}
+
+// Clicked.
+message ClickOnDesktopResponse {}
+
+// Move the pointer.
+message MoveDesktopPointerRequest {
+  // Where to.
+  Spot to = 1;
+  // The window meant, raised first when another covers the place; 0 for whichever is there.
+  uint32 window = 2;
+}
+
+// Moved.
+message MoveDesktopPointerResponse {}
+
+// Drag.
+message DragOnDesktopRequest {
+  // Where it starts.
+  Spot from = 1;
+  // Where it ends.
+  Spot to = 2;
+  // The window meant, raised first when another covers the start; 0 for whichever is there.
+  uint32 window = 3;
+}
+
+// Dragged.
+message DragOnDesktopResponse {}
+
+// Scroll.
+message ScrollOnDesktopRequest {
+  // Where.
+  Spot at = 1;
+  // The window meant, raised first when another covers the place; 0 for whichever is there.
+  uint32 window = 2;
+  // Points to scroll across: positive brings what's further right into view.
+  double dx = 3;
+  // Points to scroll down: positive brings what's further down into view.
+  double dy = 4;
+}
+
+// Scrolled.
+message ScrollOnDesktopResponse {}
+
+// Type.
+message TypeOnDesktopRequest {
+  // The text: `\n` presses Return, `\t` Tab.
+  string text = 1;
+  // Where it goes; not said, as keys to the window that has them.
+  oneof into {
+    // As keys into a field, by its ref, focused first.
+    string element = 2;
+    // As the whole value of a field, by its ref, set through accessibility with no keys.
+    string value_of = 3;
+  }
+}
+
+// Typed.
+message TypeOnDesktopResponse {}
+
+// Press keys.
+message PressDesktopKeysRequest {
+  // A key with modifiers joined by `+`: `return`, `escape`, `cmd+s`, `shift+cmd+[`.
+  string keys = 1;
+  // The window to send them to, which has the keys from then on; 0 for the one that has them.
+  uint32 window = 2;
+}
+
+// What pressing the keys did.
+message PressDesktopKeysResponse {
+  // What a copy or a cut put on the clipboard, which is the person's again right after; empty
+  // for other keys.
+  string copied = 1;
+}
+
+// Bring a window forward.
+message FocusDesktopWindowRequest {
+  // The window.
+  uint32 window = 1;
+}
+
+// Brought forward.
+message FocusDesktopWindowResponse {}
+
+// Show the agent desktop on the person's screen.
+message TakeDesktopFocusRequest {
+  // The window to have in front; 0 for the frontmost.
+  uint32 window = 1;
+  // The exact text of the person's message agreeing to it: only after a refusal asked for it,
+  // and only their words; empty for none.
+  string consent = 2;
+}
+
+// Shown.
+message TakeDesktopFocusResponse {}
+
+// Show the person's own desktop again.
+message ReturnDesktopFocusRequest {}
+
+// Shown.
+message ReturnDesktopFocusResponse {}
+
+// Wait for the agent desktop to go still.
+message WaitForDesktopRequest {
+  // How long nothing may change, in milliseconds, up to 10000; 0 for 500.
+  uint64 quiet_ms = 1;
+  // How long to wait at most, in milliseconds, up to 60000; 0 for 10000.
+  uint64 timeout_ms = 2;
+}
+
+// Whether it went still in time.
+message WaitForDesktopResponse {
+  // Whether nothing changed for `quiet_ms` before the time ran out.
+  bool still = 1;
+  // How long the wait took, in milliseconds.
+  uint64 took_ms = 2;
+}
+
+// Close a window or an app.
+message CloseOnDesktopRequest {
+  // What.
+  oneof what {
+    // A window, by its id.
+    uint32 window = 1;
+    // An app, by its process from `OpenDesktopApp`.
+    int32 pid = 2;
+  }
+}
+
+// Closed.
+message CloseOnDesktopResponse {}

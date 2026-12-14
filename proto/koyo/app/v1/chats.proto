@@ -1,0 +1,312 @@
+syntax = "proto3";
+
+package koyo.app.v1;
+
+import "koyo/app/v1/records.proto";
+
+// Koyo's chats: listing them and reading what was said, starting one, telling one something,
+// changing what one runs with, and stopping what one runs. A chat is named by its id, which
+// `ListChats` gives; a worktree by its checkout path, its branch name, or `current` for the
+// caller's own, and empty, it's the caller's, else the selected one.
+service ChatsService {
+  // A worktree's chats, or every worktree's, latest first, and how each is doing.
+  rpc ListChats(ListChatsRequest) returns (ListChatsResponse);
+  // What a worktree's chats can run with: the models, the modes, and what a new chat gets.
+  rpc GetChatChoices(GetChatChoicesRequest) returns (GetChatChoicesResponse);
+  // What a person and the agent said in a chat's latest turns, oldest first, without the agent's
+  // work between its words; whether a tab shows the chat or not.
+  rpc ReadChat(ReadChatRequest) returns (ReadChatResponse);
+  // Shows a chat in its tab, opening one when none shows it.
+  rpc OpenChat(OpenChatRequest) returns (OpenChatResponse);
+  // Starts a chat in a new tab, telling it something first.
+  rpc CreateChat(CreateChatRequest) returns (CreateChatResponse);
+  // Says something to a chat's agent.
+  rpc SendToChat(SendToChatRequest) returns (SendToChatResponse);
+  // Changes what a chat runs with, as its composer's chips do; what isn't named stays as it is.
+  rpc ConfigureChat(ConfigureChatRequest) returns (ConfigureChatResponse);
+  // Asks what a chat runs to stop.
+  rpc StopChat(StopChatRequest) returns (StopChatResponse);
+}
+
+// A chat.
+message Chat {
+  // Its id.
+  string id = 1;
+  // What it's called.
+  string title = 2;
+  // Which provider runs it: `claude`, `antigravity`, `gemini`; empty when not known.
+  string provider = 3;
+  // The worktree it works in, by its checkout path.
+  string worktree = 4;
+  // How it's doing.
+  ChatStatus status = 5;
+  // What it waits on a person for.
+  ChatNeeds needs = 6;
+  // How many messages wait their turn.
+  uint64 queued = 7;
+  // Whether it has something a person hasn't seen.
+  bool unread = 8;
+  // Whether a tab shows it.
+  bool open = 9;
+  // When it last changed, in milliseconds since the epoch.
+  uint64 updated_at_ms = 10;
+  // What it runs with, as its composer shows it.
+  RunsWith runs_with = 11;
+}
+
+// How a chat is doing.
+enum ChatStatus {
+  // Not said: nothing's running.
+  CHAT_STATUS_UNSPECIFIED = 0;
+  // Nothing's running.
+  CHAT_STATUS_IDLE = 1;
+  // The agent is at work.
+  CHAT_STATUS_WORKING = 2;
+  // Its latest run failed.
+  CHAT_STATUS_FAILED = 3;
+}
+
+// What a chat waits on a person for.
+enum ChatNeeds {
+  // Not said: nothing.
+  CHAT_NEEDS_UNSPECIFIED = 0;
+  // To allow something the agent wants to do.
+  CHAT_NEEDS_APPROVAL = 1;
+  // To answer what the agent asked.
+  CHAT_NEEDS_QUESTION = 2;
+  // To accept the agent's plan.
+  CHAT_NEEDS_PLAN = 3;
+}
+
+// What a chat runs with, as its composer shows it. What the chat didn't choose is what the
+// person's settings and the agent's own choose for it.
+message RunsWith {
+  // The model's id, as `GetChatChoices` lists it or the agent's own settings name it; empty
+  // while Koyo can't tell.
+  string model = 1;
+  // What the model goes by, as the composer says it; empty for a model Koyo doesn't list.
+  string model_name = 2;
+  // How hard the agent works; not said on a model with no efforts to choose, or while Koyo
+  // can't tell.
+  ChatEffort effort = 3;
+  // How much the agent may do without asking; not said while Koyo can't tell.
+  ChatMode mode = 4;
+  // Whether the model runs in its fast mode.
+  bool fast = 5;
+  // Whether the agent plans first, and asks a person to accept the plan before it acts.
+  bool plan = 6;
+}
+
+// How hard an agent works.
+enum ChatEffort {
+  // Not said.
+  CHAT_EFFORT_UNSPECIFIED = 0;
+  // The least.
+  CHAT_EFFORT_LOW = 1;
+  // Less than most.
+  CHAT_EFFORT_MEDIUM = 2;
+  // Hard.
+  CHAT_EFFORT_HIGH = 3;
+  // Extra high.
+  CHAT_EFFORT_XHIGH = 4;
+  // The most.
+  CHAT_EFFORT_MAX = 5;
+}
+
+// How much an agent may do without asking.
+enum ChatMode {
+  // Not said.
+  CHAT_MODE_UNSPECIFIED = 0;
+  // It asks before it changes anything.
+  CHAT_MODE_ASK = 1;
+  // It changes files without asking, and asks before anything else.
+  CHAT_MODE_ACCEPT_EDITS = 2;
+  // It goes ahead where a classifier judges it safe, and asks otherwise; only on a model that
+  // can.
+  CHAT_MODE_AUTO = 3;
+  // It does anything without asking.
+  CHAT_MODE_FULL_ACCESS = 4;
+}
+
+// List chats.
+message ListChatsRequest {
+  // The worktree.
+  string worktree = 1;
+  // Every worktree's chats instead of one's.
+  bool all = 2;
+}
+
+// The chats.
+message ListChatsResponse {
+  // Latest first.
+  repeated Chat chats = 1;
+}
+
+// Read what chats can run with.
+message GetChatChoicesRequest {
+  // The worktree.
+  string worktree = 1;
+  // Whose models: `claude`, `antigravity`, `gemini`; empty for the default provider in
+  // Settings.
+  string provider = 2;
+}
+
+// What a worktree's chats can run with.
+message GetChatChoicesResponse {
+  // The models, in the order the agent lists them; none while the agent isn't ready.
+  repeated ModelChoice models = 1;
+  // The modes, from the one that asks the most; `CHAT_MODE_AUTO` only on a model that can.
+  repeated ChatMode modes = 2;
+  // What a chat `CreateChat` starts runs with, for what the call doesn't say.
+  RunsWith defaults = 3;
+}
+
+// A model a chat can run on.
+message ModelChoice {
+  // Its id, which `CreateChat` and `ConfigureChat` take.
+  string id = 1;
+  // What it goes by, as the composer says it once it's chosen.
+  string name = 2;
+  // What its row in the composer's menu says, where that's more than its name; empty when it
+  // isn't.
+  string row = 3;
+  // The efforts it can run at, from the least; none when it has none to choose.
+  repeated ChatEffort efforts = 4;
+  // Whether it has a fast mode.
+  bool fast = 5;
+  // Whether it can run in `CHAT_MODE_AUTO`.
+  bool auto = 6;
+}
+
+// Read a chat.
+message ReadChatRequest {
+  // The chat.
+  string chat = 1;
+  // How many of its latest turns to read, from 1; 0 for 5.
+  uint32 turns = 2;
+}
+
+// What was said in a chat.
+message ReadChatResponse {
+  // How it's doing: what the agent is writing may not all be here while it's working.
+  ChatStatus status = 1;
+  // What was said, oldest first.
+  repeated ChatMessage messages = 2;
+}
+
+// Something said in a chat.
+message ChatMessage {
+  // Who said it.
+  ChatRole role = 1;
+  // What they said.
+  string text = 2;
+}
+
+// Who said something in a chat.
+enum ChatRole {
+  // Not said.
+  CHAT_ROLE_UNSPECIFIED = 0;
+  // A person, or a caller like this one.
+  CHAT_ROLE_USER = 1;
+  // The agent.
+  CHAT_ROLE_ASSISTANT = 2;
+}
+
+// Show a chat.
+message OpenChatRequest {
+  // The chat.
+  string chat = 1;
+}
+
+// The chat shown.
+message OpenChatResponse {
+  // Its pane.
+  PanePlace place = 1;
+}
+
+// Start a chat.
+message CreateChatRequest {
+  // The worktree it works in.
+  string worktree = 1;
+  // What to say to the agent first.
+  string text = 2;
+  // Which provider runs it: `claude`, `antigravity`, `gemini`; empty for the default provider in
+  // Settings.
+  string provider = 3;
+  // The model to run on, by its id or its name as `GetChatChoices` lists them; empty for the one
+  // the agent's own settings choose.
+  string model = 4;
+  // How hard the agent works, one of the model's efforts; not said, Koyo's setting for new
+  // chats, as near as the model runs.
+  ChatEffort effort = 5;
+  // How much the agent may do without asking; not said, Koyo's setting for new chats. An agent
+  // in a Koyo chat can't start one that may do more than it may.
+  ChatMode mode = 6;
+  // Run the model in its fast mode, if it has one.
+  bool fast = 7;
+  // Have the agent plan first, and ask a person to accept the plan before it acts.
+  bool plan = 8;
+  // Whether to show the chat's tab, switching the window to its worktree; when not said, the
+  // person's choice in Settings → MCP server decides.
+  optional bool select = 9;
+}
+
+// The chat started.
+message CreateChatResponse {
+  // Its id.
+  string chat = 1;
+  // The tab that shows it.
+  PanePlace place = 2;
+  // What it runs with, as its composer shows it.
+  RunsWith runs_with = 3;
+}
+
+// Say something to a chat.
+message SendToChatRequest {
+  // The chat.
+  string chat = 1;
+  // What to say to the agent.
+  string text = 2;
+  // Wait for the turn that's running to end, rather than join it.
+  bool queue = 3;
+}
+
+// What was said.
+message SendToChatResponse {
+  // The turn it's part of.
+  string turn = 1;
+}
+
+// Change what a chat runs with; what isn't named stays as it is.
+message ConfigureChatRequest {
+  // The chat.
+  string chat = 1;
+  // The model to run on, by its id or its name as `GetChatChoices` lists them. The chat keeps
+  // only what the model can do: an effort it lacks goes to its nearest, a fast mode it lacks
+  // goes.
+  optional string model = 2;
+  // How hard the agent works, one of its model's efforts.
+  optional ChatEffort effort = 3;
+  // How much the agent may do without asking. An agent in a Koyo chat can't let one do more
+  // than it may.
+  optional ChatMode mode = 4;
+  // Run the model in its fast mode, if it has one, or not.
+  optional bool fast = 5;
+  // Have the agent plan first, or not.
+  optional bool plan = 6;
+}
+
+// What the chat runs with now.
+message ConfigureChatResponse {
+  // As its composer shows it.
+  RunsWith runs_with = 1;
+}
+
+// Stop what a chat runs.
+message StopChatRequest {
+  // The chat.
+  string chat = 1;
+}
+
+// The chat told to stop.
+message StopChatResponse {}
