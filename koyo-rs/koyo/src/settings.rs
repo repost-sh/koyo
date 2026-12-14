@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use gpui_kit::{App, Context, Global, Subscription, Task, Window};
+use koyo_agent::verbosity::Verbosity;
 use serde::{Deserialize, Serialize};
 
 mod accounts;
@@ -47,7 +48,9 @@ pub use chat_provider::{
     SetDefaultChatProvider, antigravity_auth_label, antigravity_auth_menu, provider_path,
     provider_path_mut,
 };
-pub use chat_verbosity::{Preset, SetChatVerbosity, Shows, Step, Verbosity};
+pub use chat_verbosity::{
+    SetChatVerbosity, chat_verbosity_menu, chat_verbosity_step_menu, chat_verbosity_turns_menu,
+};
 pub use chat_width::{ChatWidth, SetChatWidth};
 pub use devices::MOST_SIMULATORS_AT_ONCE;
 #[cfg(any(test, feature = "visual-check"))]

@@ -22,10 +22,11 @@ use gpui_kit::{Entity, Modifiers, ScrollDelta, ScrollEvent, point, px};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::{ClientKind, HelloParams};
 use koyo_agent::protocol::model::{Prompt, Status};
+use koyo_agent::verbosity::Preset;
 
 use crate::chat::view::ChatView;
-use crate::settings::{self, Preset};
 use crate::navigation::SettingsPage;
+use crate::settings;
 use crate::shell::Shell;
 use crate::theme::{UseDarkTheme, UseLightTheme};
 use crate::visual::{Drawn, Result, checkout, prompt};

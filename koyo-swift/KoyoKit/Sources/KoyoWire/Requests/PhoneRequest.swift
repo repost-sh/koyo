@@ -20,6 +20,9 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     case closeThread(host: DeviceKey, thread: String)
     case send(host: DeviceKey, thread: String, text: String, files: [FileToSend])
     case stop(host: DeviceKey, thread: String)
+    /// Lays every chat out at the Mac's verbosity `preset` from now on: each open one comes
+    /// again as it shows then.
+    case chatVerbosity(preset: VerbosityPreset)
     case respond(host: DeviceKey, respond: Respond)
     case terminals(host: DeviceKey, worktree: String?)
     case openTerminal(host: DeviceKey, worktree: String)
@@ -83,6 +86,7 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
         case updateThread = "update_thread"
         case leaveThread = "leave_thread"
         case closeThread = "close_thread"
+        case chatVerbosity = "chat_verbosity"
         case openTerminal = "open_terminal"
         case branches, servers, preview
         case offeredFiles = "offered_files"

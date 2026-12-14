@@ -1,8 +1,9 @@
 import KoyoWire
 import SwiftUI
 
-/// What an edit changed, hunk by hunk, in a mono face on a dark card: added lines green, removed
-/// lines red, the rest quiet; long hunks scroll sideways.
+/// What an edit changed, hunk by hunk, in a mono face on the wash code is shown on, as the Mac
+/// boxes a diff (`chat/output.rs`): added lines green, removed lines red, the rest quiet; long
+/// hunks scroll sideways.
 struct DiffView: View {
     let hunks: [ItemBody.Hunk]
 
@@ -26,7 +27,7 @@ struct DiffView: View {
             .padding(10)
         }
         .scrollIndicators(.hidden)
-        .codeCard(cornerRadius: 10)
+        .background(Primer.wash, in: .rect(cornerRadius: 8, style: .continuous))
     }
 }
 

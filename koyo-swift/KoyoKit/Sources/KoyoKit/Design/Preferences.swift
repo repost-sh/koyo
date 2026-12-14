@@ -1,3 +1,4 @@
+import KoyoWire
 import SwiftUI
 
 /// A setting kept on this phone: the name it's kept by, and what it is until it's set.
@@ -16,6 +17,9 @@ enum Preferences {
     static let haptics = Preference(key: "keyHaptics", initial: true)
     /// The key bar's middle keys a person keeps, in their order (`KeyBarKeys`).
     static let keys = Preference(key: "keyBarKeys", initial: KeyBarKeys.all.stored)
+    /// How much of what an agent did along the way a chat shows, by the name of the Mac's
+    /// verbosity (`VerbosityPreset`).
+    static let chatVerbosity = Preference(key: "chatVerbosity", initial: VerbosityPreset.normal)
     /// Whether the person said they have Tailscale, which the first screen asks.
     static let tailscaleAcknowledged = Preference(key: "tailscaleAcknowledged", initial: false)
 }
@@ -33,6 +37,11 @@ extension AppStorage {
 
     /// The value of `preference`, its initial one until it's set.
     init(_ preference: Preference<String>) where Value == String {
+        self.init(wrappedValue: preference.initial, preference.key)
+    }
+
+    /// The value of `preference`, one of a set kept by its name, its initial one until it's set.
+    init(_ preference: Preference<Value>) where Value: RawRepresentable, Value.RawValue == String {
         self.init(wrappedValue: preference.initial, preference.key)
     }
 }

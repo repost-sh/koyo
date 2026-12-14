@@ -43,6 +43,7 @@ struct WireTests {
                     ]
                 ),
                 .stop(host: host, thread: "thread-1"),
+                .chatVerbosity(preset: .quiet),
                 respond(.approval(.allowSession, message: nil)),
                 respond(.approval(.deny, message: "Not that one")),
                 respond(.question(answers: ["q1": ["Yes"]])),
@@ -292,15 +293,62 @@ struct WireTests {
             return
         }
         #expect(text == "You said: Is it on?")
-        let folds = worked.rows.filter { if case .fold = $0.kind { true } else { false } }
-        let fold = try #require(folds.first)
-        #expect(folds.count == 1)
-        #expect(fold.words.line?.hasPrefix("Worked") == true)
-        #expect(fold.words.lines.contains("Read src/lines.rs"))
         #expect(said.rows.allSatisfy { $0.words.line == nil && $0.words.lines.isEmpty })
         #expect(worked.items.contains { if case .tool = $0.body { true } else { false } })
         #expect(worked.items.contains { if case .todos = $0.body { true } else { false } })
         #expect(!worked.isWorking)
+    }
+
+    /// At the Mac's default verbosity, Normal, a settled turn's work stays out in the open: what
+    /// shows only its line goes together in a row, and an edit, a command and the to-dos each
+    /// have a row of their own, showing their diff, the last lines of what it printed, the list.
+    @Test func aChatsWorkShowsAsTheVerbosityChose() throws {
+        guard
+            case .thread(_, let worked) = try Fixtures.decode(
+                Update.self,
+                "update-thread-work.json"
+            )
+        else {
+            Issue.record("a chat's update didn't read")
+            return
+        }
+        #expect(!worked.rows.contains { if case .fold = $0.kind { true } else { false } })
+        let shown = worked.rows.flatMap { row in
+            row.work.map { (worked.items[$0.item], $0.shows, row.work.count) }
+        }
+        let family = { (item: Item) -> String? in
+            if case .tool(let tool) = item.body { tool.family } else { nil }
+        }
+        let edits = shown.filter { family($0.0) == "edit" }
+        #expect(!edits.isEmpty)
+        #expect(edits.allSatisfy { $0.1 == .all && $0.2 == 1 })
+        #expect(shown.filter { family($0.0) == "command" }.map(\.1) == [.preview])
+        #expect(shown.filter { family($0.0) == "read" }.map(\.1) == [.line])
+        for row in worked.rows where row.work.count > 1 {
+            #expect(row.words.lines.count == row.work.count)
+        }
+    }
+
+    /// At Quiet, the same turn's work folds into one line, opening on a line for each of its
+    /// steps, each showing its line alone.
+    @Test func aQuietChatFoldsATurnsWork() throws {
+        guard
+            case .thread(_, let quiet) = try Fixtures.decode(
+                Update.self,
+                "update-thread-quiet.json"
+            )
+        else {
+            Issue.record("a chat's update didn't read")
+            return
+        }
+        let folds = quiet.rows.filter { if case .fold = $0.kind { true } else { false } }
+        let fold = try #require(folds.first)
+        #expect(folds.count == 1)
+        #expect(fold.words.line?.hasPrefix("Worked") == true)
+        #expect(fold.words.lines.contains("Read src/lines.rs"))
+        #expect(fold.words.lines.count == fold.work.count)
+        #expect(fold.work.allSatisfy { $0.shows == .line })
+        #expect(!quiet.rows.contains { if case .work = $0.kind { true } else { false } })
     }
 
     @Test func thePoolsProjectsReadEachWorktreeWithItsHost() throws {

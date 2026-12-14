@@ -18,7 +18,9 @@ struct OverviewCard: View {
     /// Where the space is, 0 the tab's page and 1 the overview.
     let progress: CGFloat
     /// The tab, whose card draws its live page.
-    let tab: TerminalTab?
+    let tab: SpaceTab?
+    /// The system's appearance, which a chat's page is drawn in.
+    let scheme: ColorScheme
     /// The header's bottom and the room the screen keeps at its bottom edge, and what the tab's
     /// page keeps clear at its bottom.
     let insets: EdgeInsets
@@ -84,22 +86,32 @@ struct OverviewCard: View {
     }
 
     /// What it shows at the zoom, in `frame`: the tab's live page, drawn at the page's size and
-    /// scaled into the card, from its top on the page to the grid's crop in the overview, its `+`
-    /// kept at the card's bottom and fading as it shrinks; or another session's picture at the
-    /// grid's scale, from the grid's crop.
+    /// scaled into the card, from its top on the page to the grid's crop in the overview, a
+    /// terminal's `+` kept at the card's bottom and fading as it shrinks, a chat's in the
+    /// system's appearance; or another session's picture at the grid's scale, from the grid's
+    /// crop.
     @ViewBuilder
     private func content(frame: CGRect) -> some View {
-        if ringed, let tab, let zoom, case .terminal = session {
+        if ringed, let tab, let zoom {
             let shrink = frame.width / zoom.page.width
             let crop = zoom.crop(progress)
-            TerminalPage(
-                tab: tab,
-                title: session.title,
-                worktree: Directory(phone).place(of: session.id)?.place.worktree,
-                insets: EdgeInsets(top: insets.top, leading: 0, bottom: pageBottom, trailing: 0),
-                lift: max(0, zoom.page.height - crop - frame.height / shrink),
-                strip: Zoom.strip(at: progress)
-            )
+            let page = EdgeInsets(top: insets.top, leading: 0, bottom: pageBottom, trailing: 0)
+            Group {
+                switch tab {
+                case .terminal(let terminal):
+                    TerminalPage(
+                        tab: terminal,
+                        title: session.title,
+                        worktree: Directory(phone).place(of: session.id)?.place.worktree,
+                        insets: page,
+                        lift: max(0, zoom.page.height - crop - frame.height / shrink),
+                        strip: Zoom.strip(at: progress)
+                    )
+                case .chat(let chat):
+                    ChatPage(tab: chat, insets: page)
+                        .environment(\.colorScheme, scheme)
+                }
+            }
             .frame(width: zoom.page.width, height: zoom.page.height)
             .offset(y: -crop)
             .scaleEffect(shrink, anchor: .topLeading)

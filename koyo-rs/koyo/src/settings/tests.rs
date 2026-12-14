@@ -2,6 +2,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::{AppContext as _, TestAppContext, point, px, size};
+use koyo_agent::verbosity::{Preset, Shows, Step};
 
 use super::file;
 use super::migration::migrate;

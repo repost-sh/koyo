@@ -12,14 +12,13 @@ use koyo_agent::protocol::model::{
     UserMessage,
 };
 use koyo_agent::timeline::RowId;
+use koyo_agent::verbosity::{Preset, Shows, Step, Verbosity};
 
 use super::super::thread::ChatThread;
 use super::super::timeline::{OpenSubagent, Timeline};
 use super::super::view::ChatView;
 use super::{AT, answer, appended, chats_of, run, snapshot, summary, text_of};
-use crate::settings::{
-    self, CHAT_SIZES, LARGEST_CHAT_SIZE, Preset, Settings, Shows, Step, Verbosity,
-};
+use crate::settings::{self, CHAT_SIZES, LARGEST_CHAT_SIZE, Settings};
 use crate::shell::Shell;
 use crate::test_support::{draw, repo, select, shell_with};
 

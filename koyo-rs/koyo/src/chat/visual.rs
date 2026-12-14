@@ -38,11 +38,12 @@ mod providers;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{Action, point};
+use koyo_agent::verbosity::Preset;
 
 use crate::gradient::{DotKind, GradientTheme, Harmony};
 use crate::modal;
 use crate::quitting::{Quit, QuitDialog};
-use crate::settings::{self, Preset};
+use crate::settings;
 use crate::navigation::SettingsPage;
 use crate::shell::Shell;
 use crate::theme::{UseDarkTheme, UseLightTheme};

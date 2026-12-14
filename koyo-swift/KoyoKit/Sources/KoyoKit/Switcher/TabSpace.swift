@@ -2,34 +2,28 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// A terminal's page and the overview of its host's tabs as one space at two zooms (`Zoom`): the
-/// tab's page is its card seen up close, and a pinch only changes the zoom, the whole grid scaling
-/// about the tab's card with its neighbours around it, the page's own live drawing shrinking into
-/// the card with nothing swapped. Pinched shut past its threshold, or from the home's eye, it
-/// settles on the overview: a page of cards two by two for each of the host's worktrees with
-/// sessions open, the tab ringed white, the host, the worktree's name and a dot a page at the
-/// bottom. A card pinched open or touched, or `✕`, settles on that tab's page; a chat's opens its
-/// screen. Less than the threshold springs back, and a pinch past either end gives, less and less,
-/// then springs back, carrying on as fast as the fingers went. The space is the whole screen: the
+/// A session's page and the overview of its host's tabs as one space at two zooms (`Zoom`): the
+/// tab's page, a terminal's or a chat's, is its card seen up close, and a pinch only changes the
+/// zoom, the whole grid scaling about the tab's card with its neighbours around it, the page's own
+/// live drawing shrinking into the card with nothing swapped. Pinched shut past its threshold, or
+/// from the home's eye, it settles on the overview: a page of cards two by two for each of the
+/// host's worktrees with sessions open, the tab ringed white, the host, the worktree's name and a
+/// dot a page at the bottom. A card pinched open or touched, or `✕`, settles on that tab's page.
+/// Less than the threshold springs back, and a pinch past either end gives, less and less, then
+/// springs back, carrying on as fast as the fingers went. The space is the whole screen: the
 /// header is shared, floats over it and never moves, only `<` turning into `✕` while the space
 /// isn't at rest on the page; the overview's bottom and its black canvas come as a pinch closes
 /// and go as one opens, at once, not with the zoom. The overview is drawn in the dark appearance
-/// whatever the system's, as its header is and Rex's overview is; a page reads light or dark on
-/// its terminal's ground.
+/// whatever the system's, as its header is and Rex's overview is; a terminal's page reads light
+/// or dark on its terminal's ground, a chat's in the system's appearance, its words going under
+/// the header's soft edge.
 struct TabSpace: View {
-    enum Entry: Hashable {
-        /// A terminal's page, up close.
-        case page(DeviceKey, TerminalRecord)
-        /// The overview, ringed on the last tab used.
-        case overview
-    }
-
     let phone: Phone
     @State private var progress: CGFloat
     /// Where a pinch in flight began.
     @State private var pinchStart: CGFloat?
     @State private var focus: SessionID?
-    @State private var tab: TerminalTab?
+    @State private var tab: SpaceTab?
     @State private var picked: DeviceKey?
     /// The worktree page the space stands on, by its id: the tab's up close, any swiped to while
     /// zoomed out.
@@ -53,6 +47,8 @@ struct TabSpace: View {
     @State private var closing: Session?
     @State private var failure: PhoneFailure?
     @Environment(Navigator.self) private var navigator
+    /// The system's appearance, which a chat's page is drawn in.
+    @Environment(\.colorScheme) private var scheme
 
     /// Which way a drag of the overview goes, as it set out: up and down the page, from how far
     /// it was dragged up, or across, which the pages' own scrolling takes.
@@ -63,23 +59,18 @@ struct TabSpace: View {
 
     init(phone: Phone, entry: Entry) {
         self.phone = phone
-        switch entry {
-        case .page(let host, let record):
-            let focus = SessionID.terminal(TerminalKey(host: host, terminal: record.handle))
-            _progress = State(initialValue: 0)
-            _heading = State(initialValue: 0)
-            _closeShown = State(initialValue: false)
-            _focus = State(initialValue: focus)
-            _tab = State(initialValue: TerminalTab(phone: phone, host: host, record: record))
-            _position = State(
-                initialValue: ScrollPosition(page: Directory(phone).place(of: focus)?.place)
+        let taken = SpaceTab.taken(at: entry, phone: phone)
+        let at: CGFloat = taken == nil ? 1 : 0
+        _progress = State(initialValue: at)
+        _heading = State(initialValue: at)
+        _closeShown = State(initialValue: taken == nil)
+        _focus = State(initialValue: taken?.focus)
+        _tab = State(initialValue: taken?.tab)
+        _position = State(
+            initialValue: ScrollPosition(
+                page: taken.flatMap { Directory(phone).place(of: $0.focus)?.place }
             )
-        case .overview:
-            _progress = State(initialValue: 1)
-            _heading = State(initialValue: 1)
-            _closeShown = State(initialValue: true)
-            _position = State(initialValue: ScrollPosition(page: nil))
-        }
+        )
     }
 
     var body: some View {
@@ -88,6 +79,7 @@ struct TabSpace: View {
         let host = directory.shown(picked: picked, current: found?.host.id)
         let places = host?.places ?? []
         let shown = host?.page(position.viewID(type: String.self), current: found?.place.id)
+        let underHeader = heading == 0 && tab?.scrollsUnderHeader == true
         GeometryReader { screen in
             GeometryReader { safe in
                 GeometryReader { space in
@@ -105,7 +97,8 @@ struct TabSpace: View {
                     .scrollPosition($position)
                     .scrollDisabled(progress < 1)
                     .scrollIndicators(.hidden)
-                    .scrollEdgeEffectHidden(true, for: .all)
+                    .scrollEdgeEffectHidden(true, for: underHeader ? [.bottom, .horizontal] : .all)
+                    .scrollEdgeEffectStyle(.soft, for: .top)
                     .overlay {
                         if places.isEmpty, progress == 1 {
                             Text(Words.noSessions).foregroundStyle(Palette.muted)
@@ -154,7 +147,9 @@ struct TabSpace: View {
         .background {
             ZStack {
                 Palette.switcher
-                (tab?.background.color ?? Palette.canvas).opacity(1 - heading)
+                (tab?.ground ?? Palette.canvas)
+                    .opacity(1 - heading)
+                    .environment(\.colorScheme, tab?.isDark(in: scheme) == false ? .light : .dark)
             }
             .animation(heading == 1 ? Zoom.coming : Zoom.going, value: heading)
             .environment(\.colorScheme, .dark)
@@ -163,9 +158,9 @@ struct TabSpace: View {
         .simultaneousGesture(pinching)
         .accessibilityAction(named: Words.allSessions) { settle(at: 1) }
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+        .toolbarBackgroundVisibility(underHeader ? .automatic : .hidden, for: .navigationBar)
         .toolbarColorScheme(
-            progress < 0.5 && tab?.background.isDark == false ? .light : .dark,
+            progress < 0.5 && tab?.isDark(in: scheme) == false ? .light : .dark,
             for: .navigationBar
         )
         .navigationBarBackButtonHidden(closeShown)
@@ -180,7 +175,8 @@ struct TabSpace: View {
                 settle: { settle(at: $0) },
                 choose: choose,
                 make: make,
-                closeTab: closeFocus
+                closeTab: closeFocus,
+                stop: tab?.stop
             )
         }
         .confirmation(
@@ -189,12 +185,12 @@ struct TabSpace: View {
             answer: Words.close,
             answerID: "confirm-close"
         ) { session in
-            Task { failure = await phone.perform(session.closeRequest) }
+            closeNow(session)
         }
         .joinSheet(isPresented: $adding)
         .onAppear { appeared(directory) }
-        .onDisappear { tab?.session.detach() }
-        .onChange(of: tab?.session.ended == true) { _, ended in
+        .onDisappear { tab?.letGo() }
+        .onChange(of: tab?.ended == true) { _, ended in
             if ended { tabEnded() }
         }
     }
@@ -218,6 +214,7 @@ struct TabSpace: View {
                     zoom: zoom,
                     progress: progress,
                     tab: tab,
+                    scheme: scheme,
                     insets: insets,
                     pageBottom: pageBottom,
                     viewport: viewport,
@@ -296,7 +293,7 @@ struct TabSpace: View {
                     if progress < 0.5 {
                         showClose(true)
                         heading = 1
-                        tab?.input.putAway()
+                        tab?.putAway()
                         reveal()
                     } else {
                         heading = 0
@@ -365,7 +362,7 @@ struct TabSpace: View {
         if target == 1 {
             showClose(true)
             if progress < 0.5 {
-                tab?.input.putAway()
+                tab?.putAway()
                 reveal()
             }
         }
@@ -376,12 +373,7 @@ struct TabSpace: View {
         } completion: {
             guard progress == 0 else { return }
             showClose(false)
-            let shown = focused?.session
-            if let shown, shown.kind == .chat {
-                navigator.open(shown.route)
-            } else {
-                tab?.input.bringBack()
-            }
+            tab?.bringBack()
         }
     }
 
@@ -399,33 +391,30 @@ struct TabSpace: View {
     }
 
     /// Switches to the worktree `place` from the header's list: its first session becomes the tab
-    /// where the space stands, a terminal's page or its card; a chat's screen opens.
+    /// where the space stands, its page or its card.
     private func choose(_ place: Directory.Place) {
         guard let session = place.sessions.first, session.id != focus else { return }
-        switch session {
-        case .terminal:
-            take(session)
-            if progress == 0 { tab?.input.bringBack() }
-        case .chat:
-            navigator.open(session.route)
-        }
+        take(session)
+        if progress == 0 { tab?.bringBack() }
     }
 
-    /// Makes `session` the tab, the space standing on its worktree's page: a terminal's page is
-    /// attached live, starting on the last screen it showed here, and the one before is let go.
+    /// Makes `session` the tab, the space standing on its worktree's page, and lets the one
+    /// before go: a terminal's page is attached live, starting on the last screen it showed
+    /// here; a chat's is followed.
     private func take(_ session: Session) {
         guard session.id != focus else { return }
         focus = session.id
         stand(on: Directory(phone).place(of: session.id)?.place)
         navigator.showing(session.id)
-        tab?.session.detach()
-        guard case .terminal(let host, let terminal) = session else {
-            tab = nil
-            return
+        tab?.letGo()
+        switch session {
+        case .terminal(let host, let terminal):
+            let taken = TerminalTab(phone: phone, host: host, record: terminal.record)
+            if progress > 0 { taken.input.putAway() }
+            tab = .terminal(taken)
+        case .chat(let host, let thread):
+            tab = .chat(ChatTab(phone: phone, host: host, thread: thread.id, made: false))
         }
-        let taken = TerminalTab(phone: phone, host: host, record: terminal.record)
-        if progress > 0 { taken.input.putAway() }
-        tab = taken
     }
 
     /// The tab was closed on its host, by any device: its page goes home, or the overview stays
@@ -467,8 +456,8 @@ struct TabSpace: View {
 
     /// Closes the tab: a terminal asks first where the Mac asks, as its page does.
     private func closeFocus(_ session: Session) {
-        if let tab, case .terminal = session {
-            Task { await tab.askToClose() }
+        if case .terminal(let terminal) = tab, case .terminal = session {
+            Task { await terminal.askToClose() }
         } else {
             close(session)
         }
@@ -478,6 +467,16 @@ struct TabSpace: View {
     private func close(_ session: Session) {
         if session.askBeforeClosing != nil {
             closing = session
+        } else {
+            closeNow(session)
+        }
+    }
+
+    /// Closes `session` on every device: the tab's chat through its tab, whose page goes once
+    /// the host has it closed, as a terminal's goes once its host says it ended.
+    private func closeNow(_ session: Session) {
+        if case .chat(let chat) = tab, session.id == focus {
+            Task { await chat.close() }
         } else {
             Task { failure = await phone.perform(session.closeRequest) }
         }

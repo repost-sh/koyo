@@ -23,6 +23,7 @@ use koyo_agent::protocol::model::{Attachment, Item, ItemBody, Run, UserMessage};
 use koyo_agent::protocol::requests::{Request, RequestPayload};
 use koyo_agent::replica::Replica;
 use koyo_agent::timeline::{Row, RowId, RowKind};
+use koyo_agent::verbosity::{Shows, Verbosity, chosen};
 use koyo_agent::words::{answer_meta, duration, fold_line, live_line, plan_parts};
 
 use super::output::PatchColours;
@@ -34,7 +35,7 @@ use super::work;
 use super::{asks, subagents};
 use super::links::{ChatFolders, FileLinks};
 use crate::pane::tab_button;
-use crate::settings::{ChatWidth, Shows, Verbosity};
+use crate::settings::ChatWidth;
 use crate::shell::{cut_to_fit, icon};
 use crate::theme::Palette;
 
@@ -188,11 +189,11 @@ impl Drawing {
     /// How much of the item of work that goes by `id` shows: what's chosen for its kind, unless a
     /// person clicked it, which takes it from there to all of it, or from all of it to its line.
     pub(super) fn shows(&self, item: &Item, id: &RowId) -> Shows {
-        let chosen = work::chosen(item, self.verbosity);
+        let settled = chosen(item, self.verbosity);
         if !self.open.contains(id) {
-            return chosen;
+            return settled;
         }
-        match chosen {
+        match settled {
             Shows::All => Shows::Line,
             Shows::Line | Shows::Preview => Shows::All,
         }

@@ -34,6 +34,15 @@ public final class Phone {
     /// The device that joined the phone says now, if any.
     package var arrival: Device? { arrivals.first }
 
+    /// How much of what an agent did along the way each chat shows, the Mac's verbosity of
+    /// that name: told the core as it starts, and again each time it's set.
+    @ObservationIgnored package var verbosity = VerbosityPreset.normal {
+        didSet {
+            guard verbosity != oldValue else { return }
+            tellVerbosity()
+        }
+    }
+
     @ObservationIgnored private var core: PhoneCore?
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let name: String
@@ -73,6 +82,7 @@ public final class Phone {
                 self?.take(delivery)
             }
             failure = nil
+            tellVerbosity()
         } catch {
             failure = String(describing: error)
         }
@@ -170,6 +180,7 @@ public final class Phone {
 
     private nonisolated static let draftsFile = "drafts.json"
     private nonisolated static let log = Diagnostics.logger("drafts")
+    private static let chatsLog = Diagnostics.logger("chats")
 
     /// The drafts kept in `folder`; none when none were.
     private static func drafts(in folder: URL) -> [String: Draft] {
@@ -182,6 +193,20 @@ public final class Phone {
                 "couldn't read the drafts kept: \(String(describing: error), privacy: .public)"
             )
             return [:]
+        }
+    }
+
+    /// Tells the core how much of what an agent did each chat shows: it lays out each chat open
+    /// again. A core that didn't start is told as it starts.
+    private func tellVerbosity() {
+        guard core != nil else { return }
+        let preset = verbosity
+        Task {
+            if case .failure(let failed)? = await ask(.chatVerbosity(preset: preset)) {
+                Self.chatsLog.warning(
+                    "how much of a chat shows: \(failed.says, privacy: .public)"
+                )
+            }
         }
     }
 

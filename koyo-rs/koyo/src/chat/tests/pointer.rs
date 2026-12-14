@@ -7,10 +7,10 @@ use gpui_kit::{
     AppContext as _, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px,
 };
 use koyo_agent::protocol::model::{ItemBody, Tool, ToolFamily};
+use koyo_agent::verbosity::Shows;
 
 use super::drawing::{settled, settled_with, shell_with_chat, shows_of};
 use crate::model::PaneKind;
-use crate::settings::Shows;
 use crate::test_support::{draw, tabs};
 
 /// A step's words and what it printed can be dragged over and copied, as in a terminal; a click on

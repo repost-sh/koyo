@@ -20,6 +20,7 @@ use koyo_agent::protocol::methods::{Catalog, ProviderCapabilities, ProviderStatu
 use koyo_agent::protocol::model::{Hunk, ItemBody, ItemStatus};
 use koyo_agent::replica::Replica;
 use koyo_agent::timeline::{Row, RowId, WorkFold, changed, rows};
+use koyo_agent::verbosity::{Verbosity, stands_alone};
 
 pub(super) use self::derive::can_go_back;
 use self::derive::{prompts, running_item, said};
@@ -31,9 +32,9 @@ use super::queued::QueuedEdit;
 use super::rows::Drawing;
 use super::thread::ChatThread;
 use super::view::ChatViewEvent;
-use super::work::{patch_of, stands_alone};
+use super::work::patch_of;
 use crate::beat;
-use crate::settings::{self, ChatWidth, Verbosity};
+use crate::settings::{self, ChatWidth};
 use crate::theme;
 use crate::theme::fonts::at_chat_size;
 

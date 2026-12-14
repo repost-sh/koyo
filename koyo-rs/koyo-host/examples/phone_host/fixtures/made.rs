@@ -9,6 +9,7 @@ use koyo_agent::protocol::ids::{RequestId, ThreadId};
 use koyo_agent::protocol::methods::{RespondParams, UpdateParams};
 use koyo_agent::protocol::model::{Effort, Mode};
 use koyo_agent::protocol::requests::{Decision, PlanDecision, Response};
+use koyo_agent::verbosity::Preset;
 use koyo_gateway_control::{AskRefused, Behind, DeviceId, Refusal, Service};
 use koyo_phone::{
     Act, Device, DeviceState, FileToSend, NewWorktree, On, PhoneError, Request, ServiceState,
@@ -88,6 +89,9 @@ pub fn requests() -> Vec<Request> {
         Request::Stop {
             host,
             thread: thread.clone(),
+        },
+        Request::ChatVerbosity {
+            preset: Preset::Quiet,
         },
     ];
     requests.extend(responses(&thread));

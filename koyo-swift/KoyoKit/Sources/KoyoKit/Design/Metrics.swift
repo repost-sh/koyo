@@ -127,6 +127,19 @@ enum Metrics {
         static let bubbleInset: CGFloat = 56
         /// How round a card of work, of files or of subagents is, and a failure's.
         static let cardCorners: CGFloat = 14
+        /// A step of work's line, smaller than the chat's words as the Mac's is, its mark, and
+        /// the room the mark takes, which what the step gave back is indented by.
+        static let work = Font.subheadline
+        static let workMark = Font.system(size: 13)
+        static let workMarkWidth: CGFloat = 16
+        static let workIndent: CGFloat = 24
+        /// The tallest what a tool printed gets before it scrolls.
+        static let outputHeight: CGFloat = 240
+        /// How many lines of a message show until it's opened.
+        static let collapsedLines: CGFloat = 8
+        /// The round button that takes a chat back to its end, and its room over the composer.
+        static let toEnd: CGFloat = 38
+        static let toEndGap: CGFloat = 10
     }
 
     /// The home's hosts, worktrees and rows.

@@ -9,6 +9,9 @@ import UIKit
 enum Palette {
     /// What a screen is drawn on.
     static let canvas = Color(dark: 0x0A0D12, light: .systemGroupedBackground)
+    /// What a chat is drawn on: the canvas in the dark, and white in the light, as GitHub's
+    /// markdown, which the chat sets its answers as, is drawn on.
+    static let chat = Color(dark: 0x0A0D12, light: .systemBackground)
     /// What the switcher's cards stand on.
     static let switcher = Color(dark: 0x000000, light: .systemGroupedBackground)
     /// The switcher's card of a terminal, in either appearance, as a terminal's screen is dark:

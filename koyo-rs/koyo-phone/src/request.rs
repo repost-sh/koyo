@@ -5,10 +5,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use koyo_agent_wire::protocol::ids::ThreadId;
-use koyo_agent_wire::protocol::methods::{
-    Catalog, CreateParams, RequestsRespond, RespondParams, ThreadsCreate, UpdateParams,
-};
+use koyo_agent_wire::protocol::methods::{Catalog, RequestsRespond, RespondParams, UpdateParams};
 use koyo_agent_wire::protocol::model::{Thread, ThreadSummary};
+use koyo_agent_wire::verbosity::Preset;
 use koyo_gateway_wire::{DeviceId, JoinCode};
 use koyo_term_api::{Handle, TerminalRecord, TerminalSummary};
 use koyo_workspace_api::new_worktree::Preview;
@@ -71,6 +70,10 @@ pub enum Request {
     },
     /// Stops `thread`'s turn on `host`.
     Stop { host: DeviceId, thread: ThreadId },
+    /// Lays every thread out at the Mac's verbosity called `preset` from now on: how much of
+    /// what an agent did along the way shows. Each thread open is handed on again as it shows
+    /// then, `Update::Thread`; until it's asked, the Mac's own default.
+    ChatVerbosity { preset: Preset },
     /// Answers what an agent on `host` asks.
     Respond {
         host: DeviceId,
@@ -175,19 +178,7 @@ pub fn handle(
         Request::Projects { host } => lists::projects(shared, host).map(|()| Answer::Done),
         Request::Threads { host } => lists::threads(shared, host).map(Answer::Threads),
         Request::CreateThread { host, cwd } => {
-            let services = shared.services(host)?;
-            let params = CreateParams {
-                cwd,
-                provider: None,
-                model: None,
-                effort: None,
-                fast: false,
-                permission: None,
-                plan: false,
-                brief: None,
-            };
-            let thread = shared.answer(host, services.chats.request::<ThreadsCreate>(&params))?;
-            Ok(Answer::Thread(Box::new(thread)))
+            chats::create(shared, host, cwd).map(|thread| Answer::Thread(Box::new(thread)))
         }
         Request::OpenThread { host, thread } => {
             chats::open(shared, host, thread).map(|view| Answer::Opened(Box::new(view)))
@@ -214,6 +205,10 @@ pub fn handle(
             files,
         } => chats::send(shared, host, thread, text, &files).map(|()| Answer::Done),
         Request::Stop { host, thread } => chats::stop(shared, host, thread).map(|()| Answer::Done),
+        Request::ChatVerbosity { preset } => {
+            chats::verbosity(shared, preset);
+            Ok(Answer::Done)
+        }
         Request::Respond { host, respond } => {
             let services = shared.services(host)?;
             let answered = services.chats.request::<RequestsRespond>(&respond);

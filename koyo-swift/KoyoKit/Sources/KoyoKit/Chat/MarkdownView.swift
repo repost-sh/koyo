@@ -1,64 +1,159 @@
 import SwiftUI
 
-/// An agent's markdown, typeset: headings larger and bold, lists with their bullets or numbers
-/// and depth, quotes behind a bar, inline code in a mono face on a faint ground, and blocks of
-/// code in a mono face on a dark card that scrolls sideways.
+/// An agent's markdown, typeset as GitHub sets it (`Primer`), at a size that follows Dynamic
+/// Type: headings in steps down from twice the text's size, the two largest over a line; lists
+/// with their bullets, numbers or task boxes and their depth; quotes quieter behind a bar; code
+/// inline in a mono face on a faint wash, and in blocks on a rounded wash that scrolls sideways;
+/// tables with a bold head, their cells lined and every other row washed, scrolling sideways;
+/// links in GitHub's blue, a picture as a link to it, and rules. Its words can be selected.
+/// It `fills` the width it's given, as an answer does, or takes as little as its words need, as
+/// a message's bubble does.
 struct MarkdownView: View {
     let text: String
+    var fills = true
+    @ScaledMetric(relativeTo: .body) private var em: CGFloat = 16
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(MarkdownBlock.blocks(of: text).enumerated()), id: \.offset) { _, block in
+        MarkdownBlocks(blocks: MarkdownBlock.blocks(of: text), em: em, quoted: false)
+            .textSelection(.enabled)
+            .tint(Primer.accent)
+            .frame(maxWidth: fills ? .infinity : nil, alignment: .leading)
+    }
+}
+
+/// `blocks` one under the other, with the room Primer leaves between them, in words `em` big:
+/// `quoted`, in a quote's quieter words.
+struct MarkdownBlocks: View {
+    let blocks: [MarkdownBlock]
+    let em: CGFloat
+    let quoted: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { at, block in
                 view(of: block)
+                    .padding(.top, at == 0 ? 0 : Self.room(over: block, after: blocks[at - 1]))
             }
         }
-        .textSelection(.enabled)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(quoted ? Primer.muted : Primer.text)
+    }
+
+    /// The room over `block` after `before`, as Primer's margins leave it: little between the
+    /// items of a list, more over a heading or a rule and under a rule, and a block's own
+    /// otherwise, as over a list that starts after another.
+    static func room(over block: MarkdownBlock, after before: MarkdownBlock) -> CGFloat {
+        switch (before, block) {
+        case (.item, .item(_, _, false, _)): Primer.itemRoom
+        case (_, .heading), (_, .rule), (.rule, _): Primer.headingRoom
+        default: Primer.blockRoom
+        }
     }
 
     @ViewBuilder
     private func view(of block: MarkdownBlock) -> some View {
         switch block {
         case .paragraph(let words):
-            Text(styled(words))
+            paragraph(words)
         case .heading(let level, let words):
-            Text(styled(words))
-                .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
-                .padding(.top, 4)
-        case .item(let ordinal, let depth, let words):
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(ordinal.map { "\($0)." } ?? "•")
-                    .foregroundStyle(Palette.muted)
-                    .monospacedDigit()
-                Text(styled(words))
-            }
-            .padding(.leading, CGFloat(depth - 1) * 18)
-        case .quote(let words):
-            Text(styled(words))
-                .foregroundStyle(Palette.muted)
-                .padding(.leading, 12)
+            heading(level, words)
+        case .item(let mark, let depth, _, let words):
+            item(mark, depth: depth, words)
+        case .quote(let inner):
+            AnyView(MarkdownBlocks(blocks: inner, em: em, quoted: true))
+                .padding(.leading, em * 1.25)
+                .padding(.trailing, em)
                 .overlay(alignment: .leading) {
-                    Capsule().fill(Palette.hairline).frame(width: 3)
+                    Rectangle().fill(Primer.line).frame(width: em * 0.25)
                 }
         case .code(_, let code):
             ScrollView(.horizontal) {
                 Text(code)
-                    .font(.callout.monospaced())
-                    .padding(12)
+                    .font(.system(size: em * Primer.code, design: .monospaced))
+                    .lineSpacing(em * Primer.code * 0.25)
+                    .foregroundStyle(Primer.text)
+                    .padding(Primer.codePadding)
             }
             .scrollIndicators(.hidden)
-            .codeCard(cornerRadius: 12, edged: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Primer.wash, in: .rect(cornerRadius: Primer.corners, style: .continuous))
+        case .table(let table):
+            MarkdownTableView(table: table, em: em, styled: styled)
         case .rule:
-            Rectangle().fill(Palette.hairline).frame(height: 1)
+            Rectangle().fill(Primer.line).frame(height: em * 0.25)
         }
     }
 
-    /// `words` with its inline code set in a mono face on a faint ground.
-    private func styled(_ words: AttributedString) -> AttributedString {
+    /// A paragraph's words, at the text's size, its lines as far apart as Primer's.
+    private func paragraph(_ words: AttributedString) -> some View {
+        Text(styled(words))
+            .font(.system(size: em))
+            .lineSpacing(em * Primer.leading)
+    }
+
+    /// A heading at `level`: bold and in steps down from twice the text's size, the smallest
+    /// quieter, the two largest over a faint line.
+    private func heading(_ level: Int, _ words: AttributedString) -> some View {
+        Text(styled(words))
+            .font(.system(size: em * Primer.size(ofHeading: level), weight: .semibold))
+            .foregroundStyle(level >= 6 || quoted ? Primer.muted : Primer.text)
+            .padding(.bottom, level <= 2 ? em * Primer.size(ofHeading: level) * 0.3 : 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .bottom) {
+                if level <= 2 {
+                    Rectangle().fill(Primer.faintLine).frame(height: 1)
+                }
+            }
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// An item of a list, `depth` lists in: its mark in the room the list leaves on the leading
+    /// side, twice the text's size, then its words.
+    private func item(_ mark: MarkdownMark?, depth: Int, _ words: AttributedString) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Group {
+                switch mark {
+                case .bullet:
+                    Text(Self.bullets[(depth - 1) % Self.bullets.count])
+                case .number(let ordinal):
+                    Text("\(ordinal).").monospacedDigit()
+                case .task(let done):
+                    Image(systemName: done ? "checkmark.square.fill" : "square")
+                        .foregroundStyle(done ? Primer.accent : Primer.muted)
+                        .accessibilityLabel(done ? Words.done : Words.notDone)
+                case nil:
+                    Text(verbatim: "")
+                }
+            }
+            .font(.system(size: em))
+            .padding(.trailing, em * 0.4)
+            .frame(width: em * 2, alignment: .trailing)
+            paragraph(words)
+        }
+        .padding(.leading, CGFloat(depth - 1) * em * 2)
+    }
+
+    /// The bullets of a list, by its depth, as a browser draws them: a disc, a circle, a square.
+    private static let bullets = ["•", "◦", "▪"]
+
+    /// `words` with its inline code in a mono face on a faint wash, struck words struck, links
+    /// and pictures in GitHub's blue, a picture a link to it.
+    func styled(_ words: AttributedString) -> AttributedString {
         var styled = words
-        for run in styled.runs where run.inlinePresentationIntent?.contains(.code) == true {
-            styled[run.range].font = .callout.monospaced()
-            styled[run.range].backgroundColor = Palette.hairline.opacity(0.45)
+        for run in words.runs {
+            let inline = run.inlinePresentationIntent ?? []
+            if inline.contains(.code) {
+                styled[run.range].font = .system(size: em * Primer.code, design: .monospaced)
+                styled[run.range].backgroundColor = Primer.codeWash
+            }
+            if inline.contains(.strikethrough) {
+                styled[run.range].strikethroughStyle = .single
+            }
+            if let picture = run.imageURL {
+                styled[run.range].link = picture
+            }
+            if run.link != nil || run.imageURL != nil {
+                styled[run.range].foregroundColor = Primer.accent
+            }
         }
         return styled
     }

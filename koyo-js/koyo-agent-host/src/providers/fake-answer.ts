@@ -3,6 +3,7 @@ import { PROGRESS_SERVER, PROGRESS_TOOL } from "../progress/prompt";
 import { planLabel } from "../progress/tool";
 import type { FakeSession } from "./fake";
 import { carry, loadOf } from "./fake-load";
+import { MARKDOWN, SHOW_MARKDOWN, THINKING_MS, THOUGHT } from "./fake-markdown";
 import type { ItemBody, TurnInput } from "./provider";
 
 /**
@@ -218,6 +219,12 @@ export function answer(session: FakeSession, turn: TurnInput): void {
     });
     return;
   }
+  if (turn.text.startsWith(SHOW_MARKDOWN)) {
+    shownMarkdown(session, count).then(() => {}, (error: unknown) => {
+      log.warn("The fake's markdown stopped", error);
+    });
+    return;
+  }
   if (turn.text.startsWith(SHOW_WORK)) {
     work(session, count);
   }
@@ -247,6 +254,17 @@ function koyoToolsShown(session: FakeSession): string {
     env: { KOYO_CHAT: spec.threadId },
   });
   return JSON.stringify({ command, args, cwd, env });
+}
+
+/** Thinks for a few seconds, does the work, then answers in markdown and ends the turn. */
+async function shownMarkdown(session: FakeSession, turn: number): Promise<void> {
+  const key = `thinking-${String(turn)}`;
+  const thought: ItemBody = { kind: "reasoning", payload: { text: THOUGHT } };
+  session.report({ type: "item.started", key, item: thought });
+  await Bun.sleep(THINKING_MS);
+  session.report({ type: "item.updated", key, item: thought, status: "completed" });
+  work(session, turn);
+  told(session, turn, MARKDOWN);
 }
 
 /** Answers with `text`, whole, as the turn's one completed answer, and ends the turn. */

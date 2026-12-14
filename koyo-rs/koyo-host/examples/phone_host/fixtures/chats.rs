@@ -1,12 +1,14 @@
 //! A chat through the phone (`phone_host fixtures`): made, listed, opened, set to a model, an
-//! effort and a mode its agent offers, said something to and shown work, then stopped and
-//! closed.
+//! effort and a mode its agent offers, said something to and shown work, its work laid out
+//! quietly, then stopped and closed.
 
 use std::path::Path;
 
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::UpdateParams;
 use koyo_agent::protocol::model::Mode;
+use koyo_agent::timeline::RowKind;
+use koyo_agent::verbosity::Preset;
 use koyo_gateway_control::DeviceId;
 use koyo_phone::ffi::outcome;
 use koyo_phone::{Answer, Request, Update};
@@ -15,7 +17,7 @@ use super::{Recorder, put};
 use crate::host::Failed;
 
 /// A chat made, listed, opened, set to a model, an effort and a mode its agent offers, said
-/// something to and shown work, then stopped and closed.
+/// something to and shown work, its work laid out quietly, then stopped and closed.
 pub fn capture(phone: &Recorder, out: &Path, host: DeviceId, project: &Path) -> Result<(), Failed> {
     let cwd = project.display().to_string();
     let made = phone.ask(Request::CreateThread {
@@ -68,6 +70,7 @@ pub fn capture(phone: &Recorder, out: &Path, host: DeviceId, project: &Path) -> 
         })?;
         put(out, name, serde_json::to_vec(&answered)?)?;
     }
+    quiet(phone, out, &thread)?;
     let stop = Request::Stop {
         host,
         thread: thread.clone(),
@@ -102,6 +105,26 @@ pub fn capture(phone: &Recorder, out: &Path, host: DeviceId, project: &Path) -> 
         .then(|| update.clone())
     })?;
     put(out, "update-threads.json", serde_json::to_vec(&followed)?)
+}
+
+/// `thread`, open with its work shown, laid out again at the Mac's Quiet verbosity, which
+/// folds a settled turn's work behind one line; then back at the default.
+fn quiet(phone: &Recorder, out: &Path, thread: &ThreadId) -> Result<(), Failed> {
+    let laid_out = |preset| Request::ChatVerbosity { preset };
+    phone.ask(laid_out(Preset::Quiet))?;
+    let folded = phone.until("the chat laid out again", |update| match update {
+        Update::Thread { thread: view, .. }
+            if view.id == *thread
+                && (view.rows.iter())
+                    .any(|shown| matches!(shown.row.kind, RowKind::Fold { .. })) =>
+        {
+            Some(update.clone())
+        }
+        _ => None,
+    })?;
+    put(out, "update-thread-quiet.json", serde_json::to_vec(&folded)?)?;
+    phone.ask(laid_out(Preset::Normal))?;
+    Ok(())
 }
 
 /// `thread` on `host`, working in `cwd`, set as the composer's chips set it, from what its

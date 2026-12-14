@@ -15,43 +15,16 @@ use koyo_agent::protocol::model::{
 };
 use koyo_agent::replica::Replica;
 use koyo_agent::timeline::RowId;
+use koyo_agent::verbosity::Shows;
 use koyo_agent::words::{THOUGHT, work_line, work_summary};
 
 use super::output::{block, counts, diff, patch_counts};
 use super::rows::{Drawing, chevron, disclosure, word_button};
-use crate::settings::{Shows, Step, Verbosity};
 use crate::shell::{cut_to_fit, icon};
 use crate::theme::Palette;
 
 /// How many lines of what a tool gave back show of it until it's opened.
 const PREVIEW_LINES: usize = 4;
-
-/// The kind of step an item of work is, for how much of it shows.
-pub(super) fn step_of(item: &Item) -> Option<Step> {
-    match &item.body {
-        ItemBody::Tool(tool) => Some(match tool.family {
-            ToolFamily::Edit => Step::Changes,
-            ToolFamily::Command => Step::Commands,
-            ToolFamily::Todo => Step::Todos,
-            _ => Step::Results,
-        }),
-        ItemBody::Reasoning(_) => Some(Step::Thinking),
-        ItemBody::Todos(_) => Some(Step::Todos),
-        _ => None,
-    }
-}
-
-/// How much of an item of work shows until a person opens or closes it: what's chosen for its
-/// kind, or its line if it's of none.
-pub(super) fn chosen(item: &Item, verbosity: Verbosity) -> Shows {
-    step_of(item).map_or(Shows::Line, |step| verbosity.shows(step))
-}
-
-/// Whether an item of work has a row of its own: it's of a kind that shows more than its line,
-/// which reads in the order it came rather than behind a summary of the work beside it.
-pub(super) fn stands_alone(item: &Item, verbosity: Verbosity) -> bool {
-    chosen(item, verbosity) != Shows::Line
-}
 
 /// The work at `items`: its one line, or a summary that opens on one line for each.
 pub(super) fn group(

@@ -6,13 +6,14 @@ use koyo_agent_wire::protocol::ids::ThreadId;
 use koyo_agent_wire::protocol::model::{Beside, Item, Run, Thread, ThreadSummary};
 use koyo_agent_wire::protocol::requests::Request;
 use koyo_agent_wire::replica::Replica;
-use koyo_agent_wire::timeline::{self, Row, WorkFold};
+use koyo_agent_wire::timeline::{self, Row, RowKind, WorkFold};
+use koyo_agent_wire::verbosity::{Shows, Verbosity, chosen, stands_alone};
 use koyo_gateway_wire::DeviceId;
 use koyo_term_api::{Handle, TerminalSummary};
 use serde::{Deserialize, Serialize};
 
 use crate::projects::Project;
-use crate::said::{Words, said};
+use crate::said::{Words, folded_work, said};
 use crate::state::State;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -73,22 +74,40 @@ pub struct ThreadView {
     pub rows: Vec<Shown>,
 }
 
-/// A row of an open thread, and what it says as the Mac's timeline says it.
+/// A row of an open thread, what it says as the Mac's timeline says it, and the items of work
+/// it shows, each with how much of it shows until a person opens it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Shown {
     #[serde(flatten)]
     pub row: Row,
     pub words: Words,
+    pub work: Vec<WorkShown>,
+}
+
+/// An item of work a row shows, by its place in the thread's items: of a row of work, each it
+/// groups; of a settled run's fold, each its lines are of, in their order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkShown {
+    pub item: usize,
+    pub shows: Shows,
 }
 
 impl ThreadView {
-    /// `replica` as it is now, each settled run's work folded behind its line, and an item of
-    /// work alone in a row only when it shows more than its line, as the app has it.
-    pub fn of(replica: &Replica) -> ThreadView {
-        let opened = timeline::rows(replica, |_| WorkFold::Open, |_| false);
-        let rows = (timeline::rows(replica, |_| WorkFold::Closed, |_| false).into_iter())
+    /// `replica` as it is now, laid out as the Mac lays it out at `verbosity`: a settled run's
+    /// work folded behind its line when it folds turns, and an item of work alone in a row when
+    /// it shows more than its line.
+    pub fn of(replica: &Replica, verbosity: Verbosity) -> ThreadView {
+        let alone = |item: &Item| stands_alone(item, verbosity);
+        let fold = if verbosity.fold_turns {
+            WorkFold::Closed
+        } else {
+            WorkFold::None
+        };
+        let opened = timeline::rows(replica, |_| WorkFold::Open, alone);
+        let rows = (timeline::rows(replica, |_| fold, alone).into_iter())
             .map(|row| Shown {
                 words: said(&row, replica, &opened),
+                work: work_shown(&row, replica, &opened, verbosity),
                 row,
             })
             .collect();
@@ -102,4 +121,28 @@ impl ThreadView {
             rows,
         }
     }
+}
+
+/// The items of work `row` of `replica` shows, `opened` the replica's rows with every run's work
+/// out in the open, where a folded run's work is laid out; each with how much of it shows at
+/// `verbosity`.
+fn work_shown(
+    row: &Row,
+    replica: &Replica,
+    opened: &[Row],
+    verbosity: Verbosity,
+) -> Vec<WorkShown> {
+    let items: Vec<usize> = match &row.kind {
+        RowKind::Work { items } => items.clone(),
+        RowKind::Fold { run } => (replica.runs.get(*run))
+            .map(|folded| folded_work(folded, replica, opened))
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    (items.into_iter())
+        .filter_map(|item| {
+            let shows = chosen(replica.items.get(item)?, verbosity);
+            Some(WorkShown { item, shows })
+        })
+        .collect()
 }

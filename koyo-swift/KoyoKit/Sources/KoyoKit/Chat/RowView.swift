@@ -5,8 +5,10 @@ import SwiftUI
 /// One row of a chat's timeline, drawn as the Mac's timeline draws it (`chat/rows.rs`), from what
 /// the row names in its thread and the words the core sends with it, which are the Mac's
 /// (`koyo_agent_wire::words`): the person's messages in bubbles on the trailing side, the agent's
-/// answers typeset from their markdown, work folded into compact cards of a line each, the files
-/// a run changed and what an agent asks on cards of their own, and the rest as quiet lines.
+/// answers typeset from their markdown, its work as quiet lines marked by their kind, each
+/// showing as much of what it gave back as the verbosity chose and opening on a touch, what a
+/// live run works on under a glow, the files a run changed and what an agent asks on cards of
+/// their own, and the rest as quiet lines.
 struct RowView: View {
     let row: Row
     let view: ThreadView
@@ -22,13 +24,8 @@ struct RowView: View {
             if case .assistantText(let text) = view.items[item].body {
                 MarkdownView(text: text)
             }
-        case .work(let items):
-            WorkCard(
-                line: words.line,
-                steps: zip(items, words.lines).map { item, line in
-                    WorkCard.Step(id: view.items[item].id, line: line, item: view.items[item])
-                }
-            )
+        case .work:
+            WorkGroup(line: words.line, steps: steps, folded: false)
         case .subagents(let items):
             SubagentsCard(
                 agents: zip(items, words.lines).compactMap { item, line in
@@ -39,19 +36,10 @@ struct RowView: View {
                     }
                 }
             )
-        case .live:
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                ProgressView().controlSize(.small)
-                Text(words.line ?? "").foregroundStyle(Palette.muted)
-            }
-            .font(.callout)
-        case .fold(let run):
-            WorkCard(
-                line: words.line,
-                steps: words.lines.enumerated().map { at, line in
-                    WorkCard.Step(id: "\(view.runs[run].id)-\(at)", line: line, item: nil)
-                }
-            )
+        case .live(let item):
+            LiveLine(line: words.line ?? "", working: item.map { view.items[$0].id })
+        case .fold:
+            WorkGroup(line: words.line, steps: steps, folded: true)
         case .request(_, let request, let asking):
             RequestCard(
                 request: view.requests[request],
@@ -95,6 +83,15 @@ struct RowView: View {
                 }
                 .padding(.leading, Metrics.Chat.bubbleInset)
                 .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    /// The steps of work the row shows, each with its line: a row of one step says it in its
+    /// line, a row of several and a fold in a line for each.
+    private var steps: [WorkGroup.Step] {
+        let lines = words.lines.isEmpty ? [words.line ?? ""] : words.lines
+        return zip(row.work, lines).map { shown, line in
+            WorkGroup.Step(item: view.items[shown.item], line: line, shows: shown.shows)
         }
     }
 

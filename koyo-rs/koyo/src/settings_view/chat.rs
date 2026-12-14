@@ -7,6 +7,7 @@ use gpui_kit::{App, ParentElement as _, SharedString, Styled as _, div};
 use koyo_agent::protocol::model::Effort;
 use koyo_agent::words::effort_label;
 use koyo_agent::harness::Harness;
+use koyo_agent::verbosity::Step;
 
 use super::chat_agents;
 use super::components::{MenuButton, SettingRow, SettingsSection};
@@ -15,7 +16,10 @@ use super::native_slider::NativeSlider;
 use super::native_switch::NativeSwitch;
 use super::ticked_slider::nearest;
 use crate::providers;
-use crate::settings::{self, Step, chat_mode_label, chat_mode_menu};
+use crate::settings::{
+    self, chat_mode_label, chat_mode_menu, chat_verbosity_menu, chat_verbosity_step_menu,
+    chat_verbosity_turns_menu,
+};
 use crate::theme;
 
 /// The stops of the effort slider, one for each of [`Effort::ALL`].
@@ -128,14 +132,14 @@ fn verbosity(cx: &App) -> SettingsSection {
              said always shows, and a click opens or closes any step.",
         )
         .control(MenuButton::new("chat-verbosity", verbosity.label(), |cx| {
-            settings::get(cx).chat_verbosity.menu()
+            chat_verbosity_menu(settings::get(cx).chat_verbosity)
         }));
     let turns = SettingRow::new("Finished turns")
         .description("Whether a turn's work folds into one line once it's done.")
         .control(MenuButton::new(
             "chat-verbosity-turns",
             verbosity.turns_label(),
-            |cx| settings::get(cx).chat_verbosity.turns_menu(),
+            |cx| chat_verbosity_turns_menu(settings::get(cx).chat_verbosity),
         ));
     let steps = Step::ALL.into_iter().map(|step| {
         let id = SharedString::from(format!("chat-verbosity-{step:?}"));
@@ -144,7 +148,7 @@ fn verbosity(cx: &App) -> SettingsSection {
             .control(MenuButton::new(
                 id,
                 step.says(verbosity.shows(step)),
-                move |cx| settings::get(cx).chat_verbosity.step_menu(step),
+                move |cx| chat_verbosity_step_menu(settings::get(cx).chat_verbosity, step),
             ))
     });
     SettingsSection::new("Verbosity")

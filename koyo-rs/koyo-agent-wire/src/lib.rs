@@ -11,5 +11,6 @@ pub mod harness;
 pub mod protocol;
 pub mod replica;
 pub mod timeline;
+pub mod verbosity;
 pub mod words;
 pub mod work;

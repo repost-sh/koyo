@@ -5,7 +5,7 @@
 //! work opened; a request settled, a compaction, a notice, a failure, a stop and the files a run
 //! changed what became of them.
 
-use koyo_agent_wire::protocol::model::{Item, ItemBody};
+use koyo_agent_wire::protocol::model::{Item, ItemBody, Run};
 use koyo_agent_wire::protocol::requests::{RequestPayload, RequestStatus};
 use koyo_agent_wire::replica::Replica;
 use koyo_agent_wire::timeline::{Row, RowKind};
@@ -66,14 +66,8 @@ pub fn said(row: &Row, replica: &Replica, opened: &[Row]) -> Words {
         }
         RowKind::Fold { run: at } => run(at).map_or_else(Words::default, |folded| Words {
             line: Some(fold_line(folded, &replica.requests)),
-            lines: (opened.iter())
-                .filter_map(|row| match &row.kind {
-                    RowKind::Work { items } => Some(items),
-                    _ => None,
-                })
-                .flatten()
+            lines: (folded_work(folded, replica, opened).iter())
                 .filter_map(item)
-                .filter(|work| work.run_id == folded.id)
                 .map(|work| work_line(work, cwd))
                 .collect(),
         }),
@@ -119,4 +113,18 @@ pub fn said(row: &Row, replica: &Replica, opened: &[Row]) -> Words {
             run(at).map_or_else(Words::default, |run| Words::line(files_line(&run.files)))
         }
     }
+}
+
+/// The places in `replica`'s items of the work `folded`'s fold shows, in their order: what its
+/// rows show in `opened`, the replica's rows with every run's work out in the open.
+pub fn folded_work(folded: &Run, replica: &Replica, opened: &[Row]) -> Vec<usize> {
+    (opened.iter())
+        .filter_map(|row| match &row.kind {
+            RowKind::Work { items } => Some(items),
+            _ => None,
+        })
+        .flatten()
+        .copied()
+        .filter(|at| (replica.items.get(*at)).is_some_and(|work| work.run_id == folded.id))
+        .collect()
 }

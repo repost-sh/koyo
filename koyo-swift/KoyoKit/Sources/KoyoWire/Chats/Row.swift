@@ -82,6 +82,24 @@ package struct RowWords: Decodable, Hashable, Sendable {
     package let lines: [String]
 }
 
+/// How much of a step of work shows until a person opens or closes it
+/// (`koyo_agent_wire::verbosity::Shows`).
+package enum Shows: String, Decodable, Hashable, Sendable {
+    /// What it did, on one line that opens on what it gave back.
+    case line = "Line"
+    /// That line, and a few lines of what it gave back that open on the rest.
+    case preview = "Preview"
+    /// All it gave back.
+    case all = "All"
+}
+
+/// An item of work a row shows, by its place in the thread's items, and how much of it shows
+/// until a person opens it, as the verbosity the phone chose has it.
+package struct WorkShown: Decodable, Hashable, Sendable {
+    package let item: Int
+    package let shows: Shows
+}
+
 /// A row of a chat's timeline, as the core lays it out (`docs/chat.md` 5.3), with its words.
 package struct Row: Decodable, Hashable, Sendable, Identifiable {
     package let id: RowID
@@ -89,4 +107,7 @@ package struct Row: Decodable, Hashable, Sendable, Identifiable {
     package let seq: Int
     package let kind: RowKind
     package let words: RowWords
+    /// The items of work it shows: of a row of work, each it groups; of a settled run's fold,
+    /// each its lines are of, in their order. None for the other rows.
+    package let work: [WorkShown]
 }

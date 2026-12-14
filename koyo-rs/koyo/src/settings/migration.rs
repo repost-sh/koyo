@@ -1,9 +1,10 @@
 //! Bringing a settings file written by an older build to what the app has now: keys it no
 //! longer has are dropped, and the values of a few are read as what they meant.
 
+use koyo_agent::verbosity::Preset;
 use serde_json::{Map, Value};
 
-use super::{CHAT_SIZES, Preset};
+use super::CHAT_SIZES;
 
 /// The sizes a chat's text could be, under `fonts.chat_size`, before they came down a notch.
 const OLD_CHAT_SIZES: [f64; 7] = [13., 14., 15., 16., 18., 20., 22.];

@@ -52,9 +52,9 @@ struct HomeView: View {
                 Group {
                     switch route {
                     case .chat(let host, let chat):
-                        ChatView(phone: phone, host: host, chat: chat)
+                        TabSpace(phone: phone, entry: .chat(host, chat))
                     case .terminal(let host, let record):
-                        TabSpace(phone: phone, entry: .page(host, record))
+                        TabSpace(phone: phone, entry: .terminal(host, record))
                     case .overview:
                         TabSpace(phone: phone, entry: .overview)
                     }

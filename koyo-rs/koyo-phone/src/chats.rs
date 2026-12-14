@@ -1,8 +1,9 @@
 //! A host's chats as the phone shows them (`docs/chat.md` 5): its threads, and each thread the
 //! app opened, kept as the host last told it (`Replica`) and handed on with its rows each time
-//! it changes. A message goes with its files, each sent up in pieces as it is sent
-//! (`docs/remote.md` 6.4). When the connection to a host ends, each thread open there is
-//! opened again from where it was, which connects again.
+//! it changes, laid out at the verbosity the app chose, and again each time it chooses another.
+//! A message goes with its files, each sent up in pieces as it is sent (`docs/remote.md` 6.4).
+//! When the connection to a host ends, each thread open there is opened again from where it
+//! was, which connects again.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -14,12 +15,13 @@ use koyo_agent_wire::agent_client::Notice;
 use koyo_agent_wire::protocol::events::Event;
 use koyo_agent_wire::protocol::ids::{MessageId, ThreadId};
 use koyo_agent_wire::protocol::methods::{
-    Catalog, CatalogParams, Delivery, GetCatalog, OpenParams, SendParams, StopParams, TabParams,
-    ThreadParams, ThreadsClose, ThreadsOpen, ThreadsTab, ThreadsUpdate, TurnsSend, TurnsStop,
-    UpdateParams,
+    Catalog, CatalogParams, CreateParams, Delivery, GetCatalog, OpenParams, SendParams, StopParams,
+    TabParams, ThreadParams, ThreadsClose, ThreadsCreate, ThreadsOpen, ThreadsTab, ThreadsUpdate,
+    TurnsSend, TurnsStop, UpdateParams,
 };
 use koyo_agent_wire::protocol::model::{Prompt, Thread};
 use koyo_agent_wire::replica::Replica;
+use koyo_agent_wire::verbosity::{Preset, Verbosity};
 use koyo_gateway_wire::DeviceId;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -38,17 +40,54 @@ pub struct FileToSend {
     pub mime: String,
 }
 
-/// The threads open, by host.
+/// The threads open, by host, and how much of their work shows.
 #[derive(Default)]
 pub struct Open {
-    threads: Mutex<HashMap<(DeviceId, ThreadId), Replica>>,
+    held: Mutex<Held>,
+}
+
+/// What `Open` holds under its one lock, so a thread is laid out and handed on at the verbosity
+/// of the moment, in the order the two change.
+#[derive(Default)]
+struct Held {
+    threads: HashMap<(DeviceId, ThreadId), Replica>,
+    verbosity: Verbosity,
 }
 
 impl Open {
     /// Forgets the threads open on `host`.
     pub fn forget(&self, host: &DeviceId) {
-        self.threads.lock().retain(|(on, _), _| on != host);
+        self.held.lock().threads.retain(|(on, _), _| on != host);
     }
+}
+
+/// Lays every thread out at `preset` from now on, as the Mac does at the verbosity of that name,
+/// and hands each thread open here on as it shows then.
+pub fn verbosity(shared: &Shared, preset: Preset) {
+    let mut held = shared.chats_open.held.lock();
+    held.verbosity = preset.verbosity();
+    for ((host, _), replica) in &held.threads {
+        shared.feed.update(Update::Thread {
+            host: *host,
+            thread: Box::new(ThreadView::of(replica, held.verbosity)),
+        });
+    }
+}
+
+/// A new thread on `host`, working in `cwd`, set as the agent's settings choose.
+pub fn create(shared: &Arc<Shared>, host: DeviceId, cwd: String) -> Result<Thread, PhoneError> {
+    let services = shared.services(host)?;
+    let params = CreateParams {
+        cwd,
+        provider: None,
+        model: None,
+        effort: None,
+        fast: false,
+        permission: None,
+        plan: false,
+        brief: None,
+    };
+    shared.answer(host, services.chats.request::<ThreadsCreate>(&params))
 }
 
 /// Opens `thread` on `host`: as it is now, and from then on each time it changes.
@@ -64,12 +103,9 @@ pub fn open(
     };
     let snapshot = shared.answer(host, services.chats.request::<ThreadsOpen>(&params))?;
     let replica = Replica::new(snapshot);
-    let view = ThreadView::of(&replica);
-    shared
-        .chats_open
-        .threads
-        .lock()
-        .insert((host, thread), replica);
+    let mut held = shared.chats_open.held.lock();
+    let view = ThreadView::of(&replica, held.verbosity);
+    held.threads.insert((host, thread), replica);
     Ok(view)
 }
 
@@ -104,10 +140,8 @@ pub fn update(
 
 /// Stops following `thread` on `host`: it changes no more here.
 pub fn leave(shared: &Arc<Shared>, host: DeviceId, thread: ThreadId) -> Result<(), PhoneError> {
-    shared
-        .chats_open
+    (shared.chats_open.held.lock())
         .threads
-        .lock()
         .remove(&(host, thread.clone()));
     let services = shared.services(host)?;
     let params = ThreadParams { thread_id: thread };
@@ -208,30 +242,28 @@ pub fn follow(
 
 /// Takes in an event of `host`'s for a thread open here, and hands the thread on as it is now.
 fn heard(shared: &Shared, host: DeviceId, event: Event) {
-    let changed = {
-        let mut threads = shared.chats_open.threads.lock();
-        let replica = match &event {
-            Event::ThreadChanged(changed) => threads.get_mut(&(host, changed.thread_id.clone())),
-            Event::ItemAppended(appended) => threads.get_mut(&(host, appended.thread_id.clone())),
-            _ => None,
-        };
-        let Some(replica) = replica else {
-            return;
-        };
-        match event {
-            Event::ThreadChanged(changed) => replica.apply(*changed),
-            Event::ItemAppended(appended) => {
-                if !replica.append(&appended) {
-                    return;
-                }
-            }
-            _ => return,
-        }
-        ThreadView::of(replica)
+    let mut held = shared.chats_open.held.lock();
+    let Held { threads, verbosity } = &mut *held;
+    let replica = match &event {
+        Event::ThreadChanged(changed) => threads.get_mut(&(host, changed.thread_id.clone())),
+        Event::ItemAppended(appended) => threads.get_mut(&(host, appended.thread_id.clone())),
+        _ => None,
     };
+    let Some(replica) = replica else {
+        return;
+    };
+    match event {
+        Event::ThreadChanged(changed) => replica.apply(*changed),
+        Event::ItemAppended(appended) => {
+            if !replica.append(&appended) {
+                return;
+            }
+        }
+        _ => return,
+    }
     shared.feed.update(Update::Thread {
         host,
-        thread: Box::new(changed),
+        thread: Box::new(ThreadView::of(replica, *verbosity)),
     });
 }
 
@@ -239,7 +271,7 @@ fn heard(shared: &Shared, host: DeviceId, event: Event) {
 /// host's control connection is back: the request connects again, and the host sends what came
 /// since.
 pub fn reopen(shared: &Arc<Shared>, host: DeviceId) {
-    let open: Vec<(ThreadId, u64)> = (shared.chats_open.threads.lock().iter())
+    let open: Vec<(ThreadId, u64)> = (shared.chats_open.held.lock().threads.iter())
         .filter(|((on, _), _)| *on == host)
         .map(|((_, thread), replica)| (thread.clone(), replica.seq()))
         .collect();
@@ -258,17 +290,15 @@ pub fn reopen(shared: &Arc<Shared>, host: DeviceId) {
         else {
             continue;
         };
-        let view = {
-            let mut threads = shared.chats_open.threads.lock();
-            let Some(replica) = threads.get_mut(&(host, thread)) else {
-                continue;
-            };
-            replica.catch_up(snapshot);
-            ThreadView::of(replica)
+        let mut held = shared.chats_open.held.lock();
+        let verbosity = held.verbosity;
+        let Some(replica) = held.threads.get_mut(&(host, thread)) else {
+            continue;
         };
+        replica.catch_up(snapshot);
         shared.feed.update(Update::Thread {
             host,
-            thread: Box::new(view),
+            thread: Box::new(ThreadView::of(replica, verbosity)),
         });
     }
 }
