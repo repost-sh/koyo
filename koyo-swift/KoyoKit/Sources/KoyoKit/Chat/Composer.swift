@@ -7,7 +7,6 @@ import SwiftUI
 /// conversation is, then the button that sends, queues while a turn works, or stops the turn
 /// when there's nothing to send.
 struct Composer: View {
-    let phone: Phone
     let session: ChatSession
     /// The agent the chat runs; nil until it opens.
     let provider: Provider?
@@ -15,6 +14,7 @@ struct Composer: View {
     let typing: Bool
     /// Whether what's written may be sent: not while the host isn't connected.
     let sends: Bool
+    @Environment(Phone.self) private var phone
     @FocusState private var focused: Bool
     @State private var draft = ""
     @State private var picked: [PhotosPickerItem] = []

@@ -4,13 +4,13 @@ import SwiftUI
 /// host is being reconnected to, or can't be reached once a call to it failed; then its grid, in
 /// the font size Settings gives.
 struct PaneView: View {
-    let phone: Phone
     let session: TerminalSession
     let input: TerminalInput
     let name: String
     let fontSize: Double
     let failed: (PhoneFailure?) -> Void
     @State private var linked = true
+    @Environment(Phone.self) private var phone
 
     var body: some View {
         VStack(spacing: 0) {

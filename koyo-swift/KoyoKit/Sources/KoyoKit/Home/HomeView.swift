@@ -8,7 +8,6 @@ import SwiftUI
 /// it listed last, its header saying how it stands.
 struct HomeView: View {
     let phone: Phone
-    let scanner: any CodeScanner
     @State private var navigator: Navigator
     @State private var query = ""
     @State private var searching = false
@@ -19,9 +18,8 @@ struct HomeView: View {
     @State private var branchKept: String?
     @Environment(\.scenePhase) private var scenePhase
 
-    init(phone: Phone, scanner: any CodeScanner) {
+    init(phone: Phone) {
         self.phone = phone
-        self.scanner = scanner
         _navigator = State(initialValue: Navigator(phone: phone))
     }
 
@@ -54,9 +52,9 @@ struct HomeView: View {
                     case .chat(let host, let chat):
                         ChatView(phone: phone, host: host, chat: chat)
                     case .terminal(let host, let record):
-                        TabSpace(phone: phone, scanner: scanner, entry: .page(host, record))
+                        TabSpace(phone: phone, entry: .page(host, record))
                     case .overview:
-                        TabSpace(phone: phone, scanner: scanner, entry: .overview)
+                        TabSpace(phone: phone, entry: .overview)
                     }
                 }
                 .id(route)
@@ -95,7 +93,7 @@ struct HomeView: View {
             }
         }
         .sheet(isPresented: $navigator.settings) {
-            SettingsView(phone: phone, scanner: scanner)
+            SettingsView()
         }
     }
 

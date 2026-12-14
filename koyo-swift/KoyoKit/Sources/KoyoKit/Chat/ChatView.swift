@@ -59,7 +59,6 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Composer(
-                phone: phone,
                 session: session,
                 provider: session.view?.thread.provider,
                 typing: chat.made,

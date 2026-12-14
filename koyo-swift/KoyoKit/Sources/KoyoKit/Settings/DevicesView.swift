@@ -5,8 +5,7 @@ import SwiftUI
 /// join its pool, as the Mac's does. Removing this phone takes it back to the join screen, with a
 /// host to tell or none.
 struct DevicesView: View {
-    let phone: Phone
-    let scanner: any CodeScanner
+    @Environment(Phone.self) private var phone
     @State private var removing: Device?
     @State private var failure: PhoneFailure?
     @State private var joining = false
@@ -40,7 +39,7 @@ struct DevicesView: View {
                     .accessibilityIdentifier("join")
             }
         }
-        .joinSheet(isPresented: $joining, phone: phone, scanner: scanner)
+        .joinSheet(isPresented: $joining)
         .confirmation(
             about: $removing,
             asked: { Words.remove($0, among: phone.devices) },

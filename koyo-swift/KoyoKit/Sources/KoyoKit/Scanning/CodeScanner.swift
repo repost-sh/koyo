@@ -11,3 +11,8 @@ public protocol CodeScanner {
     /// The view that scans, calling `found` with each code it reads, as often as it reads one.
     func view(found: @escaping CodeFound) -> AnyView
 }
+
+extension EnvironmentValues {
+    /// What reads a host's code for the join screen: the camera, unless the app says another.
+    @Entry var codeScanner: any CodeScanner = CameraScanner()
+}

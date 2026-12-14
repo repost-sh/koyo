@@ -5,7 +5,6 @@ import SwiftUI
 /// none; and its caption under it, at the grid's scale. Zoomed out, it opens its session at a
 /// touch, and held, it offers to close it.
 struct OverviewCard: View {
-    let phone: Phone
     let session: Session
     /// Whether it's the tab's card, which the ring is around.
     let ringed: Bool
@@ -26,6 +25,7 @@ struct OverviewCard: View {
     let viewport: CGSize
     let open: () -> Void
     let close: () -> Void
+    @Environment(Phone.self) private var phone
 
     var body: some View {
         let scale = zoom?.scale(progress) ?? 1
@@ -91,7 +91,6 @@ struct OverviewCard: View {
             let shrink = frame.width / zoom.page.width
             let crop = zoom.crop(progress)
             TerminalPage(
-                phone: phone,
                 tab: tab,
                 title: session.title,
                 worktree: Directory(phone).place(of: session.id)?.place.worktree,

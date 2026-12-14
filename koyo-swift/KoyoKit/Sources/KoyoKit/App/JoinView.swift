@@ -4,9 +4,9 @@ import SwiftUI
 /// again only after another was scanned, so one held in view doesn't spend its tries. Once a
 /// code joined, `joined` is called: from inside a pool, it closes the screen.
 struct JoinView: View {
-    let phone: Phone
-    let scanner: any CodeScanner
     var joined: () -> Void = {}
+    @Environment(Phone.self) private var phone
+    @Environment(\.codeScanner) private var scanner
     @State private var tried: String?
     @State private var joining = false
     @State private var message: JoinMessage?

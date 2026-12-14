@@ -23,7 +23,6 @@ struct TabSpace: View {
     }
 
     let phone: Phone
-    let scanner: any CodeScanner
     @State private var progress: CGFloat
     /// Where a pinch in flight began.
     @State private var pinchStart: CGFloat?
@@ -60,9 +59,8 @@ struct TabSpace: View {
         case across
     }
 
-    init(phone: Phone, scanner: any CodeScanner, entry: Entry) {
+    init(phone: Phone, entry: Entry) {
         self.phone = phone
-        self.scanner = scanner
         switch entry {
         case .page(let host, let record):
             let focus = SessionID.terminal(TerminalKey(host: host, terminal: record.handle))
@@ -191,7 +189,7 @@ struct TabSpace: View {
         ) { session in
             Task { failure = await phone.perform(session.closeRequest) }
         }
-        .joinSheet(isPresented: $adding, phone: phone, scanner: scanner)
+        .joinSheet(isPresented: $adding)
         .onAppear { appeared(directory) }
         .onDisappear { tab?.session.detach() }
     }
@@ -208,7 +206,6 @@ struct TabSpace: View {
             Color.clear
             ForEach(Array(place.sessions.enumerated()), id: \.element.id) { at, session in
                 OverviewCard(
-                    phone: phone,
                     session: session,
                     ringed: session.id == focus,
                     picture: grid.picture(at: at),

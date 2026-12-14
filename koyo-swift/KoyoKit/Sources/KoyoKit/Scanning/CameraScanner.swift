@@ -3,9 +3,11 @@ import SwiftUI
 
 /// The camera, reading QR codes, as AVFoundation does. The system asks for the camera the
 /// first time, with the sentence the app's Info.plist gives.
-public struct CameraScanner: CodeScanner {
+public struct CameraScanner: Sendable {
     public init() {}
+}
 
+extension CameraScanner: CodeScanner {
     public func view(found: @escaping CodeFound) -> AnyView {
         AnyView(CameraView(found: found).accessibilityLabel(Words.camera))
     }

@@ -8,7 +8,6 @@ import SwiftUI
 /// the bottom, which the page's card, as it shrinks, keeps at its own bottom, `lift` higher, and
 /// fades (`strip`). Its chrome reads light or dark on its background.
 struct TerminalPage: View {
-    let phone: Phone
     let tab: TerminalTab
     let title: String
     let worktree: Worktree?
@@ -19,11 +18,11 @@ struct TerminalPage: View {
     @AppStorage(Preferences.haptics) private var haptics: Bool
     @AppStorage(Preferences.keys) private var keys: String
     @Environment(Navigator.self) private var navigator
+    @Environment(Phone.self) private var phone
 
     var body: some View {
         @Bindable var tab = tab
         PaneView(
-            phone: phone,
             session: tab.session,
             input: tab.input,
             name: title,
