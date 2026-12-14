@@ -3,8 +3,9 @@
 //! passes the phone's calls, holding the layout of one worktree, two tabs, the first split
 //! between a terminal and a chat at work, the second a terminal, which the phone's pane
 //! operations change as the Mac's would: a split puts the new pane beside the one split, a close
-//! takes a pane or a tab out and keeps it to bring back, a move reorders the tabs. Every change
-//! is sent to the layout's followers, as the Mac sends one. It says what new branches go under,
+//! takes a pane or a tab out and keeps it to bring back, a move reorders the tabs; and which the
+//! person at the Mac changes too, splitting a pane or showing a terminal in a tab of its own.
+//! Every change is sent to the layout's followers, as the Mac sends one. It says what new branches go under,
 //! `me`, and how its terminals look, a tinted pair for each appearance; and it tells its caller
 //! each call it answered, a follow's reads among them, with who made it.
 
@@ -117,6 +118,14 @@ impl MacApp {
         }
     }
 
+    /// Shows the terminal `handle` in a tab of its own on the Mac, the first, as the person at
+    /// the Mac opens a terminal another device made: the layout's followers are sent it.
+    pub fn show_first(&self, handle: &str) {
+        let mut panes = self.layout.lock().unwrap_or_else(PoisonError::into_inner);
+        panes.open_first(handle);
+        drop(panes);
+        self.app.push::<TabList>();
+    }
 }
 
 impl Panes {
@@ -298,6 +307,30 @@ impl Panes {
             .map(|info| info.pane);
         self.tabs = tabs;
         self.placed(back.unwrap_or(1))
+    }
+
+    /// Opens a tab of one pane showing the terminal `handle` before the others.
+    fn open_first(&mut self, handle: &str) {
+        let pane = self.next_pane;
+        self.next_pane += 1;
+        let tab = TabInfo {
+            index: 0,
+            selected: false,
+            layout: PaneTree::Pane { pane },
+            panes: vec![PaneInfo {
+                pane,
+                kind: PaneKind::Terminal,
+                title: "zsh".to_owned(),
+                url: None,
+                file: None,
+                terminal: Some(handle.to_owned()),
+                chat: None,
+                focused: false,
+            }],
+            current: pane,
+        };
+        self.tabs.insert(0, tab);
+        self.renumber();
     }
 
     /// Moves the tab of `pane` to the place `to`.

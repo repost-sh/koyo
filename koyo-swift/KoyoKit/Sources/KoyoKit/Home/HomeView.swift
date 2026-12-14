@@ -7,7 +7,8 @@ import SwiftUI
 /// (`HomeBar`): Settings on the left; search and the filter, then the overview, on the right. Every connected
 /// host's projects, chats and terminals are followed while the app is in front, asked for again
 /// as a host's state changes and as the app comes back; a host that can't be reached keeps what
-/// it listed last, its header saying how it stands.
+/// it listed last, its header saying how it stands. The layout of each worktree with sessions
+/// open is followed from the Mac where its project lives (`LayoutFollowing`).
 struct HomeView: View {
     let phone: Phone
     @State private var navigator: Navigator
@@ -84,6 +85,7 @@ struct HomeView: View {
                 failures[host.key] = await follow(host.key)
             }
         }
+        .followingLayouts(of: phone)
         .sheet(isPresented: $navigator.settings) {
             SettingsView()
         }

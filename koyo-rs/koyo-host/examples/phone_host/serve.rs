@@ -24,6 +24,8 @@
 //!   agent answers, answering `said` once the host has it.
 //! - `mac-split`: the Mac splits the first pane of its first tab, a terminal below it, as the
 //!   person at the Mac does; answered `split`.
+//! - `mac-tab <handle>`: the Mac shows the terminal `handle` in a tab of its own, its first, as
+//!   the person at the Mac opens a terminal another device made; answered `shown`.
 //! - `mac-heard <operation>`: what the Mac's app was asked last of `operation` (`pane_split`,
 //!   `pane_close`, `tab_reopen`, `tab_move`), within a few seconds, as JSON, and by whom.
 //!
@@ -179,6 +181,10 @@ impl Served {
             None if command == "mac-split" => {
                 self.mac.split_here();
                 Ok("split".to_owned())
+            }
+            Some(("mac-tab", handle)) => {
+                self.mac.show_first(handle);
+                Ok("shown".to_owned())
             }
             Some(("mac-heard", operation)) => {
                 let call = (self.mac.answered(operation, HEARD_WITHIN))

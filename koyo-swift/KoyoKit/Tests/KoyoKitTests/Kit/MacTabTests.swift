@@ -1,0 +1,112 @@
+import CoreGraphics
+import Testing
+
+@testable import KoyoKit
+@testable import KoyoPhone
+@testable import KoyoWire
+
+/// A tab of a Mac's layout as the phone moves through it, from the layouts `phone_host fixtures`
+/// captured of a Mac's app through its gateway: found by a session it shows, its panes in its
+/// tree's order and drawn to scale, and found again once that session's pane left it; and the
+/// pane the phone shows of it, the phone's own, never the one the person at the Mac is in.
+struct MacTabTests {
+    private func followed(_ name: String) throws -> (key: LayoutKey, layout: MacLayout) {
+        guard
+            case .layout(let host, let worktree, let layout?) = try Fixtures.decode(
+                Update.self,
+                name
+            )
+        else {
+            throw Unread(name: name)
+        }
+        return (LayoutKey(host: host, worktree: worktree), layout)
+    }
+
+    private struct Unread: Error {
+        let name: String
+    }
+
+    private func tab(showing session: SessionID, in name: String) throws -> MacTab? {
+        let (key, layout) = try followed(name)
+        return MacTab(showing: session, in: layout, key: key)
+    }
+
+    private func terminal(_ handle: String, in name: String) throws -> SessionID {
+        .terminal(TerminalKey(host: try followed(name).key.host, terminal: handle))
+    }
+
+    @Test func aTabIsFoundByASessionItShowsWithItsPanesInOrderAndToScale() throws {
+        let host = try followed("update-layout.json").key.host
+        let chat = try #require(
+            try tab(
+                showing: .chat(ChatKey(host: host, thread: "thread-1")),
+                in: "update-layout.json"
+            )
+        )
+        #expect(chat.place == 0 && chat.count == 2)
+        #expect(chat.panes.map(\.pane) == [1, 2] && chat.opened == 2)
+        let widths = chat.layout.frames(in: CGRect(x: 0, y: 0, width: 100, height: 50))
+            .map(\.frame.width)
+        #expect(zip(widths, [60.0, 40.0]).allSatisfy { abs($0 - $1) < 0.001 })
+        let alone = try #require(
+            try tab(showing: terminal("term_2", in: "update-layout.json"), in: "update-layout.json")
+        )
+        #expect(alone.place == 1 && alone.panes.map(\.pane) == [3])
+        #expect(
+            try tab(showing: terminal("term_9", in: "update-layout.json"), in: "update-layout.json")
+                == nil
+        )
+        let split = try #require(
+            try tab(
+                showing: terminal("term_1", in: "update-layout-split.json"),
+                in: "update-layout-split.json"
+            )
+        )
+        #expect(
+            split.panes.count == 3 && split.panes.first?.pane == 1 && split.panes.last?.pane == 2
+        )
+    }
+
+    @Test func thePaneShownIsTheOneOfTheTabShownLastElseTheSessionsOwn() throws {
+        let (key, _) = try followed("update-layout.json")
+        let opened = try #require(
+            try tab(
+                showing: .chat(ChatKey(host: key.host, thread: "thread-1")),
+                in: "update-layout.json"
+            )
+        )
+        var shown = ShownPanes()
+        #expect(shown.shown(in: opened) == 2, "the Mac's current pane, 1, was shown")
+        shown.show(3, of: key)
+        #expect(shown.shown(in: opened) == 2, "a pane of another tab was shown")
+        shown.show(1, of: key)
+        #expect(shown.shown(in: opened) == 1)
+        let split = try #require(
+            try tab(
+                showing: terminal("term_1", in: "update-layout-split.json"),
+                in: "update-layout-split.json"
+            )
+        )
+        let new = try #require(split.panes.dropFirst().first?.pane)
+        shown.show(new, of: key)
+        #expect(shown.shown(in: split) == new)
+        #expect(shown.shown(in: opened) == 1, "a pane gone from the tab is still shown")
+    }
+
+    @Test func aTabIsFollowedOnceThePaneItWasFoundByLeftIt() throws {
+        let (key, split) = try followed("update-layout-split.json")
+        let (_, closed) = try followed("update-layout.json")
+        let new = try #require(split.tabs.first?.panes.first { ![1, 2].contains($0.pane) })
+        let handle = try #require(new.terminal)
+        let left = try #require(
+            MacTab(
+                showing: .terminal(TerminalKey(host: key.host, terminal: handle)),
+                in: split,
+                key: key
+            )
+        )
+        let following = try #require(MacTab(following: left, in: closed))
+        #expect(following.panes.map(\.pane) == [1, 2])
+        #expect(following.opened == 2, "the pane after the one that left isn't shown in its place")
+    }
+}

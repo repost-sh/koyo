@@ -2,7 +2,8 @@
 //! app a stand-in on the host's control folder (`mac`): the phone follows a worktree's tabs, the
 //! state now and then the Mac's own change; splits a pane with a terminal it opened on the host's
 //! daemon, closes a pane, refused first for a chat at work, brings it back, and moves a tab,
-//! each call heard by the app from the phone's own key. With the app gone the worktree's
+//! each call heard by the app from the phone's own key; and sees the terminal it opened in a tab
+//! of its own once the Mac shows it so. With the app gone the worktree's
 //! sessions stand alone while the host's other services answer, and the layout comes back with
 //! the app; a server offers no app at all. A Mac's branch prefix and look are followed too.
 
@@ -186,6 +187,14 @@ fn the_phone_follows_a_macs_layout_and_changes_it_there() {
         layout.is_some_and(|layout| layout.tabs[0].panes.iter().any(|pane| pane.pane == 3))
     };
     layout_where(&phone, followed, "the tab moved", first_is_three);
+
+    mac.show_first(&terminal.handle.0);
+    let shown_first = |layout: Option<&Layout>| {
+        layout.is_some_and(|layout| {
+            layout.tabs[0].panes[0].terminal == Some(terminal.handle.0.clone())
+        })
+    };
+    layout_where(&phone, followed, "the Mac's new tab", shown_first);
 }
 
 #[test]

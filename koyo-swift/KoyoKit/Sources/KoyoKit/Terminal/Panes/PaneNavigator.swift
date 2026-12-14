@@ -1,19 +1,32 @@
 import SwiftUI
 
 /// A tab's panes one at a time, full screen, as the tab's layout orders them: swiped left and
-/// right a page at a time; under them, while there's more than one, the pane strip, a glyph for
-/// each that jumps to it and a `+` that splits the pane showing; and on every change the layout's
-/// map at the top right, which fades after a second.
-struct PaneNavigator<Pane: Hashable, Content: View>: View {
+/// right a page at a time, the pane strip (`PaneStrip`) jumping to one; and on every change the
+/// layout's map at the top right, which fades after a second.
+struct PaneNavigator<Pane: Hashable & Sendable, Content: View>: View {
     let layout: PaneLayout<Pane>
     @Binding var current: Pane
-    let split: () -> Void
     @ViewBuilder let content: (Pane) -> Content
+    /// The pane the pages stand on: the one shown, there again each time their room changes, as
+    /// when they first take it; then each swiped to, and each the strip, a split or an Undo
+    /// shows.
+    @State private var position: ScrollPosition
     @State private var mapped = false
     @State private var fading: Task<Void, Never>?
 
     /// How long the map stays after a change.
     private static var shown: Duration { .seconds(1) }
+
+    init(
+        layout: PaneLayout<Pane>,
+        current: Binding<Pane>,
+        @ViewBuilder content: @escaping (Pane) -> Content
+    ) {
+        self.layout = layout
+        _current = current
+        self.content = content
+        _position = State(initialValue: ScrollPosition(id: current.wrappedValue))
+    }
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -26,23 +39,27 @@ struct PaneNavigator<Pane: Hashable, Content: View>: View {
             .scrollTargetLayout()
         }
         .scrollTargetBehavior(.paging)
-        .scrollPosition(id: Binding(get: { current }, set: { if let pane = $0 { current = pane } }))
+        .scrollPosition($position)
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .onScrollGeometryChange(for: CGSize.self, of: \.containerSize) { _, _ in
+            position.scrollTo(id: current)
+        }
         .overlay(alignment: .topTrailing) {
             if mapped {
                 LayoutMap(layout: layout, current: current)
+                    .padding(.top, 8)
                     .padding(.trailing, 12)
                     .transition(.opacity)
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if layout.panes.count > 1 {
-                PaneStrip(panes: layout.panes, current: $current, split: split)
-                    .padding(.bottom, 6)
-            }
+        .onChange(of: position.viewID(type: Pane.self)) { _, swiped in
+            if let swiped, swiped != current { current = swiped }
         }
-        .onChange(of: current) {
+        .onChange(of: current) { _, shown in
+            if position.viewID(type: Pane.self) != shown {
+                withAnimation { position.scrollTo(id: shown) }
+            }
             withAnimation(.easeOut(duration: 0.15)) { mapped = true }
             fading?.cancel()
             fading = Task {
@@ -51,48 +68,6 @@ struct PaneNavigator<Pane: Hashable, Content: View>: View {
                 withAnimation(.easeIn(duration: 0.3)) { mapped = false }
             }
         }
-    }
-}
-
-/// The pane strip: a glass capsule of a terminal's glyph for each pane, the one showing on a
-/// lighter pill, each jumping to its pane; and beside it a glass `+` that splits the pane
-/// showing.
-struct PaneStrip<Pane: Hashable>: View {
-    let panes: [Pane]
-    @Binding var current: Pane
-    let split: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 2) {
-                ForEach(Array(panes.enumerated()), id: \.element) { at, pane in
-                    Button {
-                        current = pane
-                    } label: {
-                        Text(">_")
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .frame(width: 30, height: 24)
-                            .background {
-                                if pane == current {
-                                    Capsule().fill(.white.opacity(0.22))
-                                }
-                            }
-                    }
-                    .accessibilityLabel(Words.pane(at + 1, of: panes.count))
-                    .accessibilityAddTraits(pane == current ? .isSelected : [])
-                }
-            }
-            .padding(3)
-            .glassCapsule()
-            Button(action: split) {
-                Image(systemName: "plus")
-                    .font(.footnote.weight(.semibold))
-                    .glassCircle(side: 30)
-            }
-            .accessibilityLabel(Words.splitPane)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.primary)
     }
 }
 

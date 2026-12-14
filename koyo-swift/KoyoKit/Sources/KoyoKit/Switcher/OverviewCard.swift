@@ -29,6 +29,8 @@ struct OverviewCard: View {
     let viewport: CGSize
     let open: () -> Void
     let close: () -> Void
+    /// Makes another session the tab, as the tab's page settles on a pane of it.
+    let take: (Session) -> Void
     @Environment(Phone.self) private var phone
 
     var body: some View {
@@ -105,7 +107,8 @@ struct OverviewCard: View {
                         worktree: Directory(phone).place(of: session.id)?.place.worktree,
                         insets: page,
                         lift: max(0, zoom.page.height - crop - frame.height / shrink),
-                        strip: Zoom.strip(at: progress)
+                        strip: Zoom.strip(at: progress),
+                        show: take
                     )
                 case .chat(let chat):
                     ChatPage(tab: chat, insets: page)

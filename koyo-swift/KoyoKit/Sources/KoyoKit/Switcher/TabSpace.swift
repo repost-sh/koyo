@@ -215,7 +215,8 @@ struct TabSpace: View {
                         pageBottom: pageBottom,
                         viewport: viewport,
                         open: { open(session) },
-                        close: { close(session) }
+                        close: { close(session) },
+                        take: { take($0) }
                     )
                 }
             }

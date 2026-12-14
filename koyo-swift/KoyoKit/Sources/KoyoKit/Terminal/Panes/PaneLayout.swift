@@ -64,3 +64,7 @@ indirect enum PaneLayout<Pane: Hashable>: Hashable {
         after(closed) ?? before(closed)
     }
 }
+
+extension PaneLayout: Sendable where Pane: Sendable {}
+
+extension PaneLayout.Part: Sendable where Pane: Sendable {}

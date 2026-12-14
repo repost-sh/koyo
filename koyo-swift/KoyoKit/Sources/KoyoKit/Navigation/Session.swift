@@ -20,6 +20,14 @@ enum SessionKind: Hashable, Sendable {
 package enum SessionID: Hashable, Sendable {
     case chat(ChatKey)
     case terminal(TerminalKey)
+
+    /// The host it's open on.
+    var host: DeviceKey {
+        switch self {
+        case .chat(let key): key.host
+        case .terminal(let key): key.host
+        }
+    }
 }
 
 /// A chat or a terminal open on a host, as its host's list says it: what every device shares

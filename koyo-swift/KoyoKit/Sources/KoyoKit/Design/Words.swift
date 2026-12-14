@@ -68,11 +68,46 @@ enum Words {
     static let splitPane = "Split Pane"
     static let closePane = "Close Pane"
     static let paneClosed = "Pane Closed"
+    static let tabClosed = "Tab Closed"
     static let undo = "Undo"
+    /// A tab of a Mac's layout moved a place along its worktree's tabs, and closing a session
+    /// on every device, as against closing the pane or the tab that shows it.
+    static let moveTab = "Move Tab"
+    static let moveLeft = "Move Left"
+    static let moveRight = "Move Right"
+    static let closeSession = "Close Session"
+    static let openChat = "Open Chat"
+    /// What a pane the phone doesn't draw says under its title.
+    static let shownOnTheMac = "Shown on the Mac"
 
     /// Which pane of how many a glyph of the pane strip is.
     static func pane(_ pane: Int, of count: Int) -> String {
         "Pane \(pane) of \(count)"
+    }
+
+    /// What a pane of a Mac's layout shows, as a split's menu and a pane's card name it.
+    static func paneKind(_ kind: PaneKind) -> String {
+        switch kind {
+        case .terminal: "Terminal"
+        case .chat: "Chat"
+        case .browser: "Browser"
+        case .editor: "Editor"
+        case .viewer: "Viewer"
+        case .desktop: "Desktop"
+        case .device: "Device"
+        case .launcher: "Launcher"
+        }
+    }
+
+    /// The question before closing what holds chats at work, `chats` by their titles, as the Mac
+    /// asks before closing a working chat (`shell/closing.rs`).
+    static func closeChatsAtWork(_ chats: [String]) -> Confirmation {
+        guard chats.count > 1 else { return closeWorkingChat(chatTitle(chats.first ?? "")) }
+        return Confirmation(
+            question: "Close \(chats.count) chats?",
+            detail:
+                "\(chats.map(chatTitle).joined(separator: ", ")) are working. Closing stops them."
+        )
     }
     /// New Worktree and Delete Worktree, as the Mac's menus and dialogs say them.
     static let newWorktree = "New Worktree"

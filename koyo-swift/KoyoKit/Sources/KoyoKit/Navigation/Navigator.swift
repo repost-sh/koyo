@@ -3,9 +3,10 @@ import KoyoWire
 import Observation
 
 /// Where the app is over the home: the session's screen it shows, or the overview, if any; the
-/// session shown last, which the overview rings; and whether Settings shows. A session opened
-/// from another's screen takes its place, as choosing another tab does, so screens of sessions
-/// never stack. New chats and terminals are made here, then opened.
+/// session shown last, which the overview rings; the pane shown of each tab of the Macs' layouts
+/// (`panes`); and whether Settings shows. A session opened from another's screen takes its place,
+/// as choosing another tab does, so screens of sessions never stack. New chats and terminals are
+/// made here, then opened.
 @MainActor
 @Observable
 final class Navigator {
@@ -13,6 +14,8 @@ final class Navigator {
     var path: [Route] = []
     /// The session shown last.
     private(set) var current: SessionID?
+    /// What the phone does to the Macs' layouts, and the pane it shows of each of their tabs.
+    let panes: PaneKeeper
     /// Whether Settings shows, over everything.
     var settings = false
     /// New Worktree or Delete Worktree, over the home.
@@ -25,6 +28,7 @@ final class Navigator {
 
     init(phone: Phone) {
         self.phone = phone
+        panes = PaneKeeper(phone: phone)
     }
 
     /// Shows `route`'s session, or the overview, in place of what's showing.

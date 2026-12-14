@@ -11,7 +11,8 @@ import XCTest
 /// two verbosities, and pinched into the overview and back, terminals made, dragged back through
 /// their output and pinched to the overview, typed into from the keyboard and the key bar across
 /// a lost connection and the app put away, found in the switcher, and closed here and elsewhere,
-/// a worktree made from the host's menu with a chat opened in it, its page beside main's in the
+/// a terminal the Mac shows in a tab worked as that tab's panes, split, swiped, closed and
+/// brought back, the tab moved and closed, a worktree made from the host's menu with a chat opened in it, its page beside main's in the
 /// overview, main's taller than the screen, scrolled and swiped across from every kind of card,
 /// a chat's card showing what's said in it elsewhere as it's said, then deleted from the home,
 /// the host's gateway stopped and started again, its header saying so, Your devices in Settings,
@@ -47,6 +48,7 @@ final class JourneyTests: XCTestCase {
         try chats(look)
         try readsAChat(look)
         try terminals(look)
+        try panes(look)
         try worktrees(look)
 
         try reconnects()
