@@ -3,8 +3,8 @@ use std::path::PathBuf;
 
 pub const USAGE: &str = "koyo-hygiene [--fix] [PATHS] | --prune | --stats
 
-Holds Koyo's source to four rules. Rust (.rs) and TypeScript (.ts, .tsx) have no plain
-comments. No import between the koyo crate's top-level modules closes a new cycle:
+Holds Koyo's source to four rules. Rust (.rs), TypeScript (.ts, .tsx) and Swift (.swift) have
+no plain comments. No import between the koyo crate's top-level modules closes a new cycle:
 koyo-rs/module-edges.txt lists the edges on a cycle today, and only shrinks. The shipped builds
 of the koyo crate, the browser host and koyo-host read files, probe paths, start and wait on
 processes, and wait on an executor or a park only where a `Blocking` is in scope: in a function
@@ -16,10 +16,11 @@ that still make such calls outside one, with how many each makes, and only shrin
 person may read has an ellipsis, U+2026 or three dots: the strings of each workspace crate's
 build, tests left out, of the agent host's src and of the phone app's source, and the words of
 the scripts a build carries by include_str!, but for a log line and another program's argument.
-With no argument it checks all four, the comments in the koyo-rs/koyo, koyo-rs/koyo-* and
-koyo-js files git lists.
+With no argument it checks all four, the comments in the koyo-rs/koyo, koyo-rs/koyo-*, koyo-js
+and koyo-swift files git lists.
 A PATH is one file, or a folder searched for those files, whose comments alone are checked.
---fix deletes every plain comment it can prove is only a comment; // SAFETY: comments stay.
+--fix deletes every plain comment it can prove is only a comment; // SAFETY: comments stay, and
+the // swift-tools-version: line a Swift package's manifest starts with.
 --prune takes the edges no longer on a cycle off koyo-rs/module-edges.txt, and lowers each
 count on the blocking lists to what its file holds, taking off the files that hold none.
 --stats prints the import graph's size, its largest cycle, and the edges on a cycle with the

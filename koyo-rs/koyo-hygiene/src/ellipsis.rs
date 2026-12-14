@@ -107,7 +107,7 @@ fn agent_host(source: &Source) -> Option<Text> {
     match source.language {
         Language::TypeScript => Some(Text::TypeScript),
         Language::Tsx => Some(Text::Tsx),
-        Language::Rust => None,
+        Language::Rust | Language::Swift => None,
     }
 }
 

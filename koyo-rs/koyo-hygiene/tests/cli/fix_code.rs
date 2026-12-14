@@ -223,6 +223,30 @@ const TYPESCRIPT: &[FixCase] = &[
     },
 ];
 
+const SWIFT: &[FixCase] = &[
+    FixCase {
+        name: "whole-line-and-trailing-comments",
+        file: "Case.swift",
+        before: "// a\nstruct S {\n    let a = 1 // b\n}\n",
+        after: "struct S {\n    let a = 1\n}\n",
+        deleted: 2,
+    },
+    FixCase {
+        name: "doc-comments-stay",
+        file: "Case.swift",
+        before: "/// A line.\n/* a */\nlet a = 1\n",
+        after: "/// A line.\nlet a = 1\n",
+        deleted: 1,
+    },
+    FixCase {
+        name: "a-manifests-tools-version-stays",
+        file: "Package.swift",
+        before: "// swift-tools-version: 6.2\nimport PackageDescription\n// a\nlet b = 1\n",
+        after: "// swift-tools-version: 6.2\nimport PackageDescription\nlet b = 1\n",
+        deleted: 1,
+    },
+];
+
 #[test]
 fn rust_comments_are_deleted_and_nothing_else() {
     assert_fix_cases("fix-rust", RUST);
@@ -231,4 +255,9 @@ fn rust_comments_are_deleted_and_nothing_else() {
 #[test]
 fn typescript_comments_are_deleted_and_nothing_else() {
     assert_fix_cases("fix-ts", TYPESCRIPT);
+}
+
+#[test]
+fn swift_comments_are_deleted_and_nothing_else() {
+    assert_fix_cases("fix-swift", SWIFT);
 }

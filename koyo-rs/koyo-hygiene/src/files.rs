@@ -8,7 +8,7 @@ use crate::failure::Failure;
 use crate::language::Language;
 
 /// Where Koyo's source is, as git's pathspecs.
-pub const SOURCES: [&str; 3] = ["koyo-rs/koyo", "koyo-rs/koyo-*", "koyo-js"];
+pub const SOURCES: [&str; 4] = ["koyo-rs/koyo", "koyo-rs/koyo-*", "koyo-js", "koyo-swift"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Presence {
@@ -69,7 +69,7 @@ pub fn named(paths: &[PathBuf]) -> Result<Vec<Source>, Failure> {
         } else {
             return Err(Failure::new(
                 path.display(),
-                "not a Rust (.rs) or TypeScript (.ts, .tsx) file",
+                "not a Rust (.rs), TypeScript (.ts, .tsx) or Swift (.swift) file",
             ));
         }
     }

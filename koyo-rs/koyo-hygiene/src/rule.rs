@@ -11,6 +11,7 @@ pub static COMMENT: Rule = Rule {
   a condition that must hold     a type that cannot hold the wrong value, or a test named for it
   why a lint is silenced         #[expect(the_lint, reason = \"why\")]
   why an unsafe block is sound   // SAFETY: why, directly above the unsafe, the one comment allowed
+A Swift package's manifest keeps the // swift-tools-version: line it starts with.
 To delete them all: script/cargo run -q -p koyo-hygiene -- --fix",
 };
 

@@ -26,7 +26,8 @@ fn opens_plain_comment(language: Language, bytes: &[u8], slashes: Range<usize>) 
     match (slashes.len(), next) {
         (1, Some(b'*')) => !opens_doc_block(language, &bytes[slashes.end + 1..]),
         (1, _) => false,
-        (2, Some(b'!')) | (3, _) if language == Language::Rust && !after_star => false,
+        (2, Some(b'!')) if language == Language::Rust && !after_star => false,
+        (3, _) if matches!(language, Language::Rust | Language::Swift) && !after_star => false,
         _ => true,
     }
 }

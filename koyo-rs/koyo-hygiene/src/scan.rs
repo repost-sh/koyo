@@ -40,7 +40,7 @@ fn comments_of(language: Language, tree: &Tree, source: &str) -> Vec<Comment> {
             plain.push(node);
             false
         }
-        Role::DocComment => false,
+        Role::DocComment | Role::ToolsVersion => false,
         Role::Code => {
             if language == Language::Rust && node.kind() == "unsafe" {
                 unsafe_keywords.push(node.start_byte());
