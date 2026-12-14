@@ -67,6 +67,12 @@ class TerminalCanvas: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
+    /// The font size `pointSize`, a size Settings gives, comes to once Dynamic Type scales it, as
+    /// every terminal's view draws it.
+    static func scaled(_ pointSize: CGFloat) -> CGFloat {
+        UIFontMetrics(forTextStyle: .body).scaledValue(for: pointSize)
+    }
+
     /// Draws `frame` at the next display refresh.
     func show(_ frame: TerminalFrame?) {
         shown = frame

@@ -82,7 +82,7 @@ struct HomeView: View {
         }
         .alert(
             Words.branchStayed,
-            isPresented: Binding(get: { branchKept != nil }, set: { if !$0 { branchKept = nil } })
+            isPresented: Binding(isPresent: $branchKept)
         ) {
         } message: {
             Text(branchKept ?? "")

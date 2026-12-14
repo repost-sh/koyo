@@ -10,7 +10,7 @@ struct CardPreview: View {
     let screen: TerminalFrame?
     let page: CGSize
     let top: CGFloat
-    @AppStorage(Preferences.fontSize) private var fontSize = Preferences.defaultFontSize
+    @AppStorage(Preferences.fontSize) private var fontSize: Double
 
     var body: some View {
         Group {

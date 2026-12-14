@@ -132,11 +132,8 @@ struct TabSpace: View {
                         }
                     }
                     .overlay(alignment: .top) {
-                        if let failure, let device = host?.device {
-                            Text(Words.failed(failure, host: device))
-                                .banner()
-                                .padding(.top, insets.top)
-                        }
+                        FailureBanner(failure: failure, host: host?.device)
+                            .padding(.top, insets.top)
                     }
                     .onAppear {
                         viewport = space.size
@@ -175,21 +172,15 @@ struct TabSpace: View {
         )
         .navigationBarBackButtonHidden(closeShown)
         .toolbar { header(found: found) }
-        .confirmationDialog(
-            closing?.askBeforeClosing?.question ?? "",
-            isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
-            titleVisibility: .visible,
-            presenting: closing
+        .confirmation(
+            about: $closing,
+            asked: \.askBeforeClosing,
+            answer: Words.close,
+            answerID: "confirm-close"
         ) { session in
-            Button(Words.close, role: .destructive) {
-                Task { failure = await phone.perform(session.closeRequest) }
-            }
-        } message: { session in
-            Text(session.askBeforeClosing?.detail ?? "")
+            Task { failure = await phone.perform(session.closeRequest) }
         }
-        .sheet(isPresented: $adding) {
-            JoinView(phone: phone, scanner: scanner) { adding = false }
-        }
+        .joinSheet(isPresented: $adding, phone: phone, scanner: scanner)
         .onAppear { appeared(directory) }
         .onDisappear { tab?.session.detach() }
     }
@@ -422,9 +413,7 @@ struct TabSpace: View {
                     }
                 }
             }
-            Section {
-                Button(Words.settings, systemImage: "gear") { navigator.settings = true }
-            }
+            SettingsMenuSection()
         }
     }
 
@@ -494,16 +483,22 @@ struct TabSpace: View {
             }
     }
 
+    /// The tab's session as the pool lists it now, with its host and its worktree; nil while
+    /// there's no tab, or the pool lists it nowhere.
+    private var focused: (host: Directory.Host, place: Directory.Place, session: Session)? {
+        focus.flatMap(Directory(phone).place(of:))
+    }
+
     /// The zoom about the tab's card on the page it's on.
     private func currentZoom() -> Zoom? {
-        guard let found = focus.flatMap(Directory(phone).place(of:)) else { return nil }
-        return zoom(of: found.place, in: viewport)
+        guard let focused else { return nil }
+        return zoom(of: focused.place, in: viewport)
     }
 
     /// Scrolls the tab's page of cards, while it's up close, so its card stands clear of the
     /// overview's bottom once zoomed out; up close, the page fills the view wherever the cards are.
     private func reveal() {
-        guard let found = focus.flatMap(Directory(phone).place(of:)),
+        guard let found = focused,
             let at = found.place.sessions.firstIndex(where: { $0.id == focus })
         else { return }
         let grid = overviewGrid(width: viewport.width)
@@ -542,7 +537,7 @@ struct TabSpace: View {
     /// tab open, as once it was closed from its card, there's no page to settle on, and the home
     /// shows.
     private func settle(at target: CGFloat, speed: CGFloat = 0) {
-        guard focus.flatMap(Directory(phone).place(of:)) != nil || target == 1 else {
+        guard focused != nil || target == 1 else {
             navigator.home()
             return
         }
@@ -560,7 +555,7 @@ struct TabSpace: View {
         } completion: {
             guard progress == 0 else { return }
             showClose(false)
-            let shown = focus.flatMap(Directory(phone).place(of:))?.session
+            let shown = focused?.session
             if let shown, shown.kind == .chat {
                 navigator.open(shown.route)
             } else {

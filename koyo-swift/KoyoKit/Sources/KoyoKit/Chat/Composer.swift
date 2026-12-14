@@ -33,15 +33,12 @@ struct Composer: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
                         ForEach(attached, id: \.path) { file in
-                            Label(
-                                file.name,
-                                systemImage: file.mime.hasPrefix("image/") ? "photo" : "doc"
-                            )
-                            .font(.caption)
-                            .fixedSize()
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .glassEffect(.regular, in: .capsule)
+                            Label(file.name, systemImage: file.symbol)
+                                .font(.caption)
+                                .fixedSize()
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .glassEffect(.regular, in: .capsule)
                         }
                     }
                 }

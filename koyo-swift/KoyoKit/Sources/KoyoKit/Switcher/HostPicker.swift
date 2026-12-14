@@ -32,7 +32,7 @@ struct HostPicker: View {
             .padding(.leading, Metrics.Overview.pillLeading)
             .padding(.trailing, Metrics.Overview.pillTrailing)
             .frame(height: Metrics.Overview.pillHeight)
-            .glassEffect(.regular.interactive(), in: .capsule)
+            .glassCapsule(interactive: true)
             .background(Palette.switcher, in: .capsule)
         }
         .buttonStyle(.plain)
@@ -46,24 +46,11 @@ struct HostPicker: View {
                         picking = false
                         pick(host)
                     } label: {
-                        HStack(spacing: Metrics.Overview.popoverGap) {
-                            Image(systemName: host.glyph)
-                                .font(Metrics.Overview.popoverGlyph)
-                                .frame(
-                                    width: Metrics.Overview.popoverGlyphWidth,
-                                    alignment: .leading
-                                )
-                                .accessibilityHidden(true)
-                            FittedTitle(title: host.name)
-                            Spacer(minLength: 12)
-                            if host.key == shown.key {
-                                Image(systemName: "checkmark")
-                                    .font(Metrics.Overview.popoverCheck)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .frame(height: Metrics.Overview.popoverRow)
-                        .contentShape(.rect)
+                        PopoverRow(
+                            glyph: PopoverGlyph(symbol: host.glyph),
+                            title: FittedTitle(title: host.name),
+                            picked: host.key == shown.key
+                        )
                     }
                     .accessibilityAddTraits(host.key == shown.key ? .isSelected : [])
                 }
@@ -73,23 +60,11 @@ struct HostPicker: View {
                     picking = false
                     add()
                 } label: {
-                    HStack(spacing: Metrics.Overview.popoverGap) {
-                        AddHostGlyph()
-                            .frame(width: Metrics.Overview.popoverGlyphWidth, alignment: .leading)
-                        Text(Words.addHost)
-                        Spacer(minLength: 0)
-                    }
-                    .frame(height: Metrics.Overview.popoverRow)
-                    .contentShape(.rect)
+                    PopoverRow(glyph: AddHostGlyph(), title: Text(Words.addHost))
                 }
                 .accessibilityIdentifier("add-host")
             }
-            .font(Metrics.Overview.popoverFont)
-            .buttonStyle(.plain)
-            .padding(.leading, Metrics.Overview.popoverLeading)
-            .padding(.trailing, Metrics.Overview.popoverTrailing)
-            .padding(.vertical, 8)
-            .frame(width: Metrics.Overview.popoverWidth)
+            .popoverList()
             .presentationCompactAdaptation(.popover)
         }
     }

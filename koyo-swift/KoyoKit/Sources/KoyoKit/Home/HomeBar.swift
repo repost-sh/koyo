@@ -76,7 +76,7 @@ struct HomeBar: View {
                 .accessibilityLabel(Words.filter)
                 .accessibilityIdentifier("filter")
             }
-            .glassEffect(.regular.interactive(), in: .capsule)
+            .glassCapsule(interactive: true)
             Button {
                 navigator.open(.overview)
             } label: {
@@ -104,7 +104,7 @@ struct HomeBar: View {
             }
             .padding(.horizontal, 16)
             .frame(height: Metrics.Home.barButton)
-            .glassEffect(.regular.interactive(), in: .capsule)
+            .glassCapsule(interactive: true)
             Button {
                 query = ""
                 searching = false

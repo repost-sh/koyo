@@ -40,7 +40,7 @@ struct DPad: View {
         .accessibilityIdentifier("key-arrows")
         .accessibilityActions {
             ForEach(Arrow.allCases, id: \.self) { arrow in
-                Button(arrow.accessibilityLabel) { input.tap(arrow) }
+                Button(Words.arrow(arrow)) { input.tap(arrow) }
             }
         }
     }

@@ -7,8 +7,8 @@ struct SettingsView: View {
     let phone: Phone
     let scanner: any CodeScanner
     @State private var adding = false
-    @AppStorage(Preferences.fontSize) private var fontSize = Preferences.defaultFontSize
-    @AppStorage(Preferences.haptics) private var haptics = true
+    @AppStorage(Preferences.fontSize) private var fontSize: Double
+    @AppStorage(Preferences.haptics) private var haptics: Bool
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -69,9 +69,7 @@ struct SettingsView: View {
                         .accessibilityIdentifier("close-settings")
                 }
             }
-            .sheet(isPresented: $adding) {
-                JoinView(phone: phone, scanner: scanner) { adding = false }
-            }
+            .joinSheet(isPresented: $adding, phone: phone, scanner: scanner)
         }
     }
 }

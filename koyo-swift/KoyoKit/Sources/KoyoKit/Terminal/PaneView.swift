@@ -15,9 +15,7 @@ struct PaneView: View {
     var body: some View {
         VStack(spacing: 0) {
             if !linked {
-                Standing(words: unlinked, working: calling)
-                    .font(.callout)
-                    .banner()
+                HostLine(words: hostLine.words, calling: hostLine.calling)
                     .accessibilityIdentifier("terminal-link")
             }
             TerminalPane(
@@ -33,18 +31,11 @@ struct PaneView: View {
         .onAppear { session.linkChanged = { linked = $0 } }
     }
 
-    /// What the line above the grid says while the connection is down: the phone's words for
-    /// its host being called again, or for its host out of reach once a call failed or set up
-    /// again.
-    private var unlinked: String {
-        guard let host = phone.device(session.key.host), !calling else { return Words.reconnecting }
-        return Words.unreached(host)
-    }
-
-    /// Whether the phone is still calling the host, so the line says so beside a spinner.
-    private var calling: Bool {
-        guard let host = phone.device(session.key.host) else { return true }
-        return host.state != .offline && host.state != .setUpAgain
+    /// What the line above the grid says while the connection is down: what the line over a
+    /// chat says of its host, and while that has nothing to say, as the pool lists the host
+    /// connected or not at all, that it's being called again.
+    private var hostLine: (words: String, calling: Bool) {
+        phone.device(session.key.host).flatMap(Words.hostLine) ?? (Words.reconnecting, true)
     }
 }
 

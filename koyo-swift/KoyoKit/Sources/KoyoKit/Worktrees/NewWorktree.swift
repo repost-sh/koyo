@@ -153,9 +153,7 @@ struct NewWorktreeSheet: View {
             .navigationSubtitle(Words.inProject(ask.project.name))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(Words.cancel, systemImage: "xmark") { dismiss() }
-                }
+                SheetCancel { dismiss() }
                 ToolbarItem(placement: .confirmationAction) {
                     if ask.creating {
                         ProgressView()

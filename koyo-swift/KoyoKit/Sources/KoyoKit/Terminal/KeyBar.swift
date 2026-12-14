@@ -106,7 +106,7 @@ private struct MiddleKeys: View {
                             width: Metrics.Keys.middle
                         )
                     }
-                    .accessibilityLabel(key.accessibilityLabel)
+                    .accessibilityLabel(Words.key(key))
                     .accessibilityAddTraits(held(key) ? .isSelected : [])
                     .accessibilityIdentifier("key-\(key.rawValue)")
                 }

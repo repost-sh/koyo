@@ -159,9 +159,7 @@ struct DeleteWorktreeSheet: View {
             .navigationTitle(Words.deleteFolder(ask.folder))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(Words.cancel, systemImage: "xmark") { dismiss() }
-                }
+                SheetCancel { dismiss() }
                 ToolbarItem(placement: .destructiveAction) {
                     if ask.busy {
                         ProgressView()

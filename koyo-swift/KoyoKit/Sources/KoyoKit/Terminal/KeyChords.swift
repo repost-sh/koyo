@@ -120,23 +120,6 @@ enum AccessoryKey: String, CaseIterable, Hashable, Sendable {
         }
     }
 
-    var accessibilityLabel: String {
-        switch self {
-        case .esc: "Escape"
-        case .ctrl: "Control"
-        case .alt: "Option"
-        case .shift: "Shift"
-        case .right: "Right Arrow"
-        case .tab: "Tab"
-        case .tilde: "Tilde"
-        case .pipe: "Vertical Bar"
-        case .slash: "Slash"
-        case .dash: "Hyphen"
-        case .backspace: "Delete"
-        case .paste: "Paste"
-        }
-    }
-
     /// The modifier it holds for the next key, for the three that hold one.
     var holds: HeldModifiers? {
         switch self {
@@ -174,15 +157,6 @@ enum Arrow: String, CaseIterable, Hashable, Sendable {
         case .down: .named(.down)
         case .left: .named(.left)
         case .right: .named(.right)
-        }
-    }
-
-    var accessibilityLabel: String {
-        switch self {
-        case .up: "Up Arrow"
-        case .down: "Down Arrow"
-        case .left: "Left Arrow"
-        case .right: "Right Arrow"
         }
     }
 

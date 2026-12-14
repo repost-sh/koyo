@@ -130,12 +130,7 @@ struct MarkdownView: View {
                     .padding(12)
             }
             .scrollIndicators(.hidden)
-            .background(Palette.terminalCard, in: .rect(cornerRadius: 12, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Palette.hairline.opacity(0.6), lineWidth: 0.5)
-            }
-            .environment(\.colorScheme, .dark)
+            .codeCard(cornerRadius: 12, edged: true)
         case .rule:
             Rectangle().fill(Palette.hairline).frame(height: 1)
         }

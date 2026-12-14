@@ -22,8 +22,7 @@ struct FrameThumbnail: UIViewRepresentable {
 
 final class ThumbnailView: TerminalCanvas {
     init(frame: TerminalFrame, pointSize: Double) {
-        let size = UIFontMetrics(forTextStyle: .body).scaledValue(for: pointSize)
-        super.init(pointSize: size, fit: .width)
+        super.init(pointSize: Self.scaled(pointSize), fit: .width)
         isUserInteractionEnabled = false
         show(frame)
     }

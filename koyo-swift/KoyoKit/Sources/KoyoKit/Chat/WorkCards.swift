@@ -60,7 +60,7 @@ struct WorkCard: View {
         .foregroundStyle(Palette.muted)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .card(cornerRadius: 14)
+        .card(cornerRadius: Metrics.Chat.cardCorners)
     }
 
     /// The mark of a step of `item`'s kind, as the Mac marks a tool's family (`tool_icon`).
@@ -127,8 +127,7 @@ struct DiffView: View {
             .padding(10)
         }
         .scrollIndicators(.hidden)
-        .background(Palette.terminalCard, in: .rect(cornerRadius: 10, style: .continuous))
-        .environment(\.colorScheme, .dark)
+        .codeCard(cornerRadius: 10)
     }
 }
 
@@ -175,7 +174,7 @@ struct FilesCard: View {
         }
         .font(.callout)
         .padding(12)
-        .card(cornerRadius: 14)
+        .card(cornerRadius: Metrics.Chat.cardCorners)
     }
 }
 
@@ -205,6 +204,6 @@ struct SubagentsCard: View {
         .font(.callout)
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card(cornerRadius: 14)
+        .card(cornerRadius: Metrics.Chat.cardCorners)
     }
 }

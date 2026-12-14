@@ -8,7 +8,7 @@ import SwiftUI
 public struct RootView: View {
     @State private var phone: Phone
     private let scanner: any CodeScanner
-    @AppStorage("tailscaleAcknowledged") private var tailscaleAcknowledged = false
+    @AppStorage(Preferences.tailscaleAcknowledged) private var tailscaleAcknowledged: Bool
 
     public init(phone: Phone, scanner: any CodeScanner) {
         _phone = State(initialValue: phone)

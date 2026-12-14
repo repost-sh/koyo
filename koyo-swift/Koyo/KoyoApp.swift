@@ -46,7 +46,7 @@ private final class GivenCodeScanner: CodeScanner {
         self.code = code
     }
 
-    func view(found: @escaping @MainActor @Sendable (String) -> Void) -> AnyView {
+    func view(found: @escaping CodeFound) -> AnyView {
         AnyView(
             Color.black.task { [self] in
                 if let code {

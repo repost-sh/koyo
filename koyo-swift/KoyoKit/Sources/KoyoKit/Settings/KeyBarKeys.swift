@@ -50,7 +50,7 @@ struct KeyBarKeys: Equatable {
 /// The key bar's middle keys in Settings: those shown, in their order, which a person drags to
 /// order and puts away, then those put away, which a touch brings back at the end.
 struct KeyBarSettings: View {
-    @AppStorage(Preferences.keys) private var stored = KeyBarKeys.all.stored
+    @AppStorage(Preferences.keys) private var stored: String
 
     var body: some View {
         let keys = KeyBarKeys(stored: stored)
@@ -107,7 +107,7 @@ private struct KeyRow: View {
             }
             .frame(width: 28)
             .accessibilityHidden(true)
-            Text(key.accessibilityLabel)
+            Text(Words.key(key))
         }
         .foregroundStyle(.primary)
     }

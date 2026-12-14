@@ -1,13 +1,16 @@
 @preconcurrency import AVFoundation
 import SwiftUI
 
+/// What a scanner does with each code it reads, on the main thread.
+public typealias CodeFound = @MainActor @Sendable (String) -> Void
+
 /// What reads a host's code for the join screen: the camera on a phone; in a test, or a debug
 /// build told one at launch, a stand-in that yields a code it was given. Scanning is the
 /// phone's only way in (`docs/remote.md` 10.3), so there is no other.
 @MainActor
 public protocol CodeScanner {
     /// The view that scans, calling `found` with each code it reads, as often as it reads one.
-    func view(found: @escaping @MainActor @Sendable (String) -> Void) -> AnyView
+    func view(found: @escaping CodeFound) -> AnyView
 }
 
 /// The camera, reading QR codes, as AVFoundation does. The system asks for the camera the
@@ -15,13 +18,13 @@ public protocol CodeScanner {
 public struct CameraScanner: CodeScanner {
     public init() {}
 
-    public func view(found: @escaping @MainActor @Sendable (String) -> Void) -> AnyView {
-        AnyView(CameraView(found: found).accessibilityLabel("Camera"))
+    public func view(found: @escaping CodeFound) -> AnyView {
+        AnyView(CameraView(found: found).accessibilityLabel(Words.camera))
     }
 }
 
 private struct CameraView: UIViewRepresentable {
-    let found: @MainActor @Sendable (String) -> Void
+    let found: CodeFound
 
     func makeUIView(context: Context) -> CameraPreview {
         CameraPreview(found: found)
@@ -43,7 +46,7 @@ final class CameraPreview: UIView {
     private let reader: CodeReader
     private let queue = DispatchQueue(label: "\(Diagnostics.subsystem).camera")
 
-    init(found: @escaping @MainActor @Sendable (String) -> Void) {
+    init(found: @escaping CodeFound) {
         reader = CodeReader(found: found)
         super.init(frame: .zero)
         backgroundColor = .black
@@ -79,9 +82,9 @@ final class CameraPreview: UIView {
 
 /// Hands each QR code the camera reads to the join screen, on the main queue.
 private final class CodeReader: NSObject, AVCaptureMetadataOutputObjectsDelegate, Sendable {
-    private let found: @MainActor @Sendable (String) -> Void
+    private let found: CodeFound
 
-    init(found: @escaping @MainActor @Sendable (String) -> Void) {
+    init(found: @escaping CodeFound) {
         self.found = found
     }
 

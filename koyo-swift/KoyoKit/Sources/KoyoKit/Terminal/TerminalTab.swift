@@ -65,9 +65,9 @@ struct TerminalPage: View {
     let insets: EdgeInsets
     var lift: CGFloat = 0
     var strip: Double = 1
-    @AppStorage(Preferences.fontSize) private var fontSize = Preferences.defaultFontSize
-    @AppStorage(Preferences.haptics) private var haptics = true
-    @AppStorage(Preferences.keys) private var keys = KeyBarKeys.all.stored
+    @AppStorage(Preferences.fontSize) private var fontSize: Double
+    @AppStorage(Preferences.haptics) private var haptics: Bool
+    @AppStorage(Preferences.keys) private var keys: String
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
@@ -80,10 +80,7 @@ struct TerminalPage: View {
             fontSize: fontSize
         ) { tab.failure = $0 }
         .overlay(alignment: .top) {
-            if let failure = tab.failure, let host = phone.device(tab.session.key.host) {
-                Text(Words.failed(failure, host: host))
-                    .banner()
-            }
+            FailureBanner(failure: tab.failure, host: phone.device(tab.session.key.host))
         }
         .padding(.top, insets.top)
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -111,16 +108,13 @@ struct TerminalPage: View {
         .sheet(isPresented: $tab.composing) {
             ComposeSheet(input: tab.input)
         }
-        .confirmationDialog(
-            tab.busy.map { Words.closeBusyTerminal($0.name, doing: $0.doing).question } ?? "",
-            isPresented: Binding(get: { tab.busy != nil }, set: { if !$0 { tab.busy = nil } }),
-            titleVisibility: .visible,
-            presenting: tab.busy
+        .confirmation(
+            about: $tab.busy,
+            asked: Words.closeBusyTerminal,
+            answer: Words.close,
+            answerID: "confirm-close"
         ) { _ in
-            Button(Words.close, role: .destructive) { Task { await tab.session.close() } }
-                .accessibilityIdentifier("confirm-close")
-        } message: { busy in
-            Text(Words.closeBusyTerminal(busy.name, doing: busy.doing).detail)
+            Task { await tab.session.close() }
         }
         .onAppear { tab.input.haptics = haptics }
         .onChange(of: haptics) { _, haptics in tab.input.haptics = haptics }
@@ -138,7 +132,7 @@ struct TerminalPage: View {
             Image(systemName: "plus")
                 .font(Metrics.Keys.plusGlyph)
                 .frame(width: Metrics.Keys.plus.width, height: Metrics.Keys.plus.height)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .glassCapsule(interactive: true)
         } primaryAction: {
             guard let worktree else { return }
             Task { tab.failure = await navigator.makeTerminal(in: worktree) }

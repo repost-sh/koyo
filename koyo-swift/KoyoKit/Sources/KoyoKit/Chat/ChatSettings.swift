@@ -4,16 +4,6 @@ import Foundation
 public enum Effort: String, Codable, CaseIterable, Hashable, Sendable {
     case low, medium, high, xhigh, max
 
-    /// What the Mac calls it (`effort_label`).
-    var label: String {
-        switch self {
-        case .low: "Low"
-        case .medium: "Medium"
-        case .high: "High"
-        case .xhigh: "Extra high"
-        case .max: "Max"
-        }
-    }
 }
 
 /// What an agent may do without asking (`koyo_agent_wire::Mode`), from what asks the most.
@@ -22,16 +12,6 @@ public enum PermissionMode: String, Codable, CaseIterable, Hashable, Sendable {
     case acceptEdits = "accept_edits"
     case auto
     case fullAccess = "full_access"
-
-    /// What the Mac calls it (`mode_label`).
-    var label: String {
-        switch self {
-        case .ask: "Ask"
-        case .acceptEdits: "Accept edits"
-        case .auto: "Auto"
-        case .fullAccess: "Full access"
-        }
-    }
 
     /// The mark the Mac's chip shows for it (`mode_mark`).
     var symbol: String {

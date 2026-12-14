@@ -40,8 +40,7 @@ final class TerminalView: TerminalCanvas, UIKeyInput {
     required init?(coder: NSCoder) { nil }
 
     private static func font(_ pointSize: CGFloat) -> UIFont {
-        let size = UIFontMetrics(forTextStyle: .body).scaledValue(for: pointSize)
-        return UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        UIFont.monospacedSystemFont(ofSize: scaled(pointSize), weight: .regular)
     }
 
     /// Draws with the font `pointSize` before Dynamic Type scales it.

@@ -93,24 +93,11 @@ struct WorktreeSwitcher: View {
                     Button {
                         choose(place)
                     } label: {
-                        HStack(spacing: Metrics.Overview.popoverGap) {
-                            Image(systemName: "arrow.triangle.branch")
-                                .font(Metrics.Overview.popoverGlyph)
-                                .frame(
-                                    width: Metrics.Overview.popoverGlyphWidth,
-                                    alignment: .leading
-                                )
-                                .accessibilityHidden(true)
-                            FittedTitle(title: place.name)
-                            Spacer(minLength: 12)
-                            if place.id == current {
-                                Image(systemName: "checkmark")
-                                    .font(Metrics.Overview.popoverCheck)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .frame(height: Metrics.Overview.popoverRow)
-                        .contentShape(.rect)
+                        PopoverRow(
+                            glyph: PopoverGlyph(symbol: "arrow.triangle.branch"),
+                            title: FittedTitle(title: place.name),
+                            picked: place.id == current
+                        )
                     }
                     .accessibilityAddTraits(place.id == current ? .isSelected : [])
                     .accessibilityIdentifier("worktree-\(project.name)-\(place.name)")
@@ -119,25 +106,14 @@ struct WorktreeSwitcher: View {
             Divider()
                 .padding(.vertical, Metrics.Overview.popoverDivider)
             Button(action: overview) {
-                HStack(spacing: Metrics.Overview.popoverGap) {
-                    Image(systemName: "square.grid.2x2")
-                        .font(Metrics.Overview.popoverGlyph)
-                        .frame(width: Metrics.Overview.popoverGlyphWidth, alignment: .leading)
-                        .accessibilityHidden(true)
-                    Text(Words.allSessions)
-                    Spacer(minLength: 0)
-                }
-                .frame(height: Metrics.Overview.popoverRow)
-                .contentShape(.rect)
+                PopoverRow(
+                    glyph: PopoverGlyph(symbol: "square.grid.2x2"),
+                    title: Text(Words.allSessions)
+                )
             }
             .accessibilityIdentifier("all-sessions")
         }
-        .font(Metrics.Overview.popoverFont)
-        .buttonStyle(.plain)
-        .padding(.leading, Metrics.Overview.popoverLeading)
-        .padding(.trailing, Metrics.Overview.popoverTrailing)
-        .padding(.vertical, 8)
-        .frame(width: Metrics.Overview.popoverWidth)
+        .popoverList()
     }
 }
 
@@ -156,11 +132,42 @@ struct SessionToolbar<Header: View, Actions: View>: ToolbarContent {
                 .padding(.leading, Metrics.Page.headerNudge)
         }
         .sharedBackgroundVisibility(.hidden)
+        SessionMenu(actions: actions)
+    }
+}
+
+/// A sheet's Cancel, in its toolbar's place for it, which `cancel` does.
+struct SheetCancel: ToolbarContent {
+    let cancel: () -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button(Words.cancel, systemImage: "xmark", action: cancel)
+        }
+    }
+}
+
+/// A session's menu, `actions`, behind a round glass button on the right of its screen's top.
+struct SessionMenu<Actions: View>: ToolbarContent {
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Menu(content: actions) {
                 Label(Words.more, systemImage: "ellipsis")
             }
             .accessibilityIdentifier("session-menu")
+        }
+    }
+}
+
+/// The last section of a session's menu: Settings, over everything.
+struct SettingsMenuSection: View {
+    @Environment(Navigator.self) private var navigator
+
+    var body: some View {
+        Section {
+            Button(Words.settings, systemImage: "gear") { navigator.settings = true }
         }
     }
 }

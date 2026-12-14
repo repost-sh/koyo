@@ -31,22 +31,18 @@ struct RequestCard: View {
                         .font(.callout.monospaced())
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            Palette.terminalCard,
-                            in: .rect(cornerRadius: 10, style: .continuous)
-                        )
-                        .environment(\.colorScheme, .dark)
+                        .codeCard(cornerRadius: 10)
                 }
                 if let reason = approval.reason {
                     Text(reason).foregroundStyle(.secondary)
                 }
                 if answering {
                     HStack {
-                        answer("Allow", .approval(.allow, message: nil), prominent: true)
+                        answer(Words.allow, .approval(.allow, message: nil), prominent: true)
                         if let session = approval.allowSession {
                             answer(session.label, .approval(.allowSession, message: nil))
                         }
-                        answer("Deny", .approval(.deny, message: nil))
+                        answer(Words.deny, .approval(.deny, message: nil))
                     }
                 }
             case .question(let questions):
@@ -62,7 +58,7 @@ struct RequestCard: View {
                     }
                 }
                 if answering, questions.count > 1 || questions.contains(where: \.multiSelect) {
-                    answer("Send", .question(answers: answers), prominent: true)
+                    answer(Words.send, .question(answers: answers), prominent: true)
                         .disabled(chosen.values.allSatisfy(\.isEmpty))
                 }
             case .plan(let markdown):
@@ -72,8 +68,8 @@ struct RequestCard: View {
                 }
                 if answering {
                     HStack {
-                        answer("Implement", .plan(.implement), prominent: true)
-                        answer("Dismiss", .plan(.dismiss))
+                        answer(Words.implement, .plan(.implement), prominent: true)
+                        answer(Words.dismiss, .plan(.dismiss))
                     }
                 }
             case .unknown:

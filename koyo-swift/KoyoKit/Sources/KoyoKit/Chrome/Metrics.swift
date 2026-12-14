@@ -116,6 +116,19 @@ enum Metrics {
         static let plusGlyph = Font.system(size: 14, weight: .semibold)
     }
 
+    /// A chat's timeline: the person's messages, in bubbles on the trailing side, and the cards of
+    /// what a run did.
+    enum Chat {
+        /// Around a message's words in its bubble.
+        static let bubble = EdgeInsets(top: 9, leading: 14, bottom: 9, trailing: 14)
+        /// How round a message's bubble is.
+        static let bubbleCorners: CGFloat = 18
+        /// The room a bubble leaves on the leading side, so it never runs the full width.
+        static let bubbleInset: CGFloat = 56
+        /// How round a card of work, of files or of subagents is, and a failure's.
+        static let cardCorners: CGFloat = 14
+    }
+
     /// The home's hosts, worktrees and rows.
     enum Home {
         static let hostName = Font.system(size: 18, weight: .semibold)

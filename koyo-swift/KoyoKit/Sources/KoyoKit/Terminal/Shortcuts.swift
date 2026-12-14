@@ -8,11 +8,11 @@ struct Shortcut: Hashable, Sendable {
     let keys: String
 
     static let all = [
-        Shortcut(title: "Interrupt", chord: "ctrl+c", keys: "Control-C"),
-        Shortcut(title: "End of Input", chord: "ctrl+d", keys: "Control-D"),
-        Shortcut(title: "Suspend", chord: "ctrl+z", keys: "Control-Z"),
-        Shortcut(title: "Clear Screen", chord: "ctrl+l", keys: "Control-L"),
-        Shortcut(title: "Search History", chord: "ctrl+r", keys: "Control-R"),
+        Shortcut(title: Words.interrupt, chord: "ctrl+c", keys: Words.control("C")),
+        Shortcut(title: Words.endOfInput, chord: "ctrl+d", keys: Words.control("D")),
+        Shortcut(title: Words.suspend, chord: "ctrl+z", keys: Words.control("Z")),
+        Shortcut(title: Words.clearScreen, chord: "ctrl+l", keys: Words.control("L")),
+        Shortcut(title: Words.searchHistory, chord: "ctrl+r", keys: Words.control("R")),
     ]
 }
 
@@ -52,9 +52,7 @@ struct ComposeSheet: View {
                 .navigationTitle(Words.compose)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(Words.cancel, systemImage: "xmark") { dismiss() }
-                    }
+                    SheetCancel { dismiss() }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(Words.send, systemImage: "arrow.up") {
                             input.paste(text)

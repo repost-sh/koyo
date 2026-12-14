@@ -10,9 +10,21 @@ extension View {
     }
 
     /// Drawn on a glass capsule floating over what's under it, as a group of the key bar's keys
-    /// is.
-    func glassCapsule() -> some View {
-        glassEffect(.regular, in: .capsule)
+    /// is; `interactive`, it answers a touch as glass does, as a capsule that is a button does.
+    func glassCapsule(interactive: Bool = false) -> some View {
+        glassEffect(interactive ? .regular.interactive() : .regular, in: .capsule)
+    }
+
+    /// Drawn on the dark card code is shown on, whatever the appearance, `edged` with a hairline.
+    func codeCard(cornerRadius: CGFloat, edged: Bool = false) -> some View {
+        background(Palette.terminalCard, in: .rect(cornerRadius: cornerRadius, style: .continuous))
+            .overlay {
+                if edged {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(Palette.hairline.opacity(0.6), lineWidth: 0.5)
+                }
+            }
+            .environment(\.colorScheme, .dark)
     }
 
     /// Drawn on a card raised over the canvas, with a hairline around it.

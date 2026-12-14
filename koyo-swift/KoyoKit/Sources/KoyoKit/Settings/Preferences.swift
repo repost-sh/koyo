@@ -1,13 +1,38 @@
-import Foundation
+import SwiftUI
 
-/// What a person sets in Settings, kept on this phone, by the names the screens read them with.
+/// A setting kept on this phone: the name it's kept by, and what it is until it's set.
+struct Preference<Value: Sendable>: Sendable {
+    let key: String
+    let initial: Value
+}
+
+/// What a person sets in Settings, and what the phone keeps of what they said, kept on this phone
+/// by the names the screens read them with.
 enum Preferences {
     /// The terminal's font size, in points before Dynamic Type scales it.
-    static let fontSize = "terminalFontSize"
-    static let defaultFontSize = 13.0
+    static let fontSize = Preference(key: "terminalFontSize", initial: 13.0)
     static let fontSizes = 9.0...24.0
     /// Whether each key of the key bar is felt.
-    static let haptics = "keyHaptics"
+    static let haptics = Preference(key: "keyHaptics", initial: true)
     /// The key bar's middle keys a person keeps, in their order (`KeyBarKeys`).
-    static let keys = "keyBarKeys"
+    static let keys = Preference(key: "keyBarKeys", initial: KeyBarKeys.all.stored)
+    /// Whether the person said they have Tailscale, which the first screen asks.
+    static let tailscaleAcknowledged = Preference(key: "tailscaleAcknowledged", initial: false)
+}
+
+extension AppStorage {
+    /// The value of `preference`, its initial one until it's set.
+    init(_ preference: Preference<Bool>) where Value == Bool {
+        self.init(wrappedValue: preference.initial, preference.key)
+    }
+
+    /// The value of `preference`, its initial one until it's set.
+    init(_ preference: Preference<Double>) where Value == Double {
+        self.init(wrappedValue: preference.initial, preference.key)
+    }
+
+    /// The value of `preference`, its initial one until it's set.
+    init(_ preference: Preference<String>) where Value == String {
+        self.init(wrappedValue: preference.initial, preference.key)
+    }
 }

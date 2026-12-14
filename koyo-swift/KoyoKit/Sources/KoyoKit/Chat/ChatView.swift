@@ -12,7 +12,8 @@ struct ChatView: View {
     let phone: Phone
     let chat: ChatRef
     @State private var session: ChatSession
-    @State private var asking = false
+    /// The chat while the question before closing it is asked.
+    @State private var closing: ChatRef?
     @State private var closed = false
     @Environment(\.dismiss) private var dismiss
     @Environment(Navigator.self) private var navigator
@@ -23,16 +24,10 @@ struct ChatView: View {
         _session = State(initialValue: ChatSession(phone: phone, host: host, thread: chat.id))
     }
 
-    /// What the line over the chat says while its host isn't connected: the phone's words for
-    /// its host being called again, out of reach once a call failed, or set up again; nil while
-    /// it's connected.
-    private var unlinked: String? {
-        guard let host = phone.device(session.key.host) else { return nil }
-        switch host.state {
-        case .connected, .thisDevice, .notAHost: return nil
-        case .offline, .setUpAgain: return Words.unreached(host)
-        case .reconnecting, .behind: return Words.beside(host)
-        }
+    /// What the line over the chat says while its host isn't connected; nil while it's
+    /// connected, or the pool doesn't list it.
+    private var hostLine: (words: String, calling: Bool)? {
+        phone.device(session.key.host).flatMap(Words.hostLine)
     }
 
     private var title: String {
@@ -57,14 +52,9 @@ struct ChatView: View {
         .scrollEdgeEffectHidden(true, for: [.top, .bottom])
         .background(Palette.canvas)
         .safeAreaInset(edge: .top) {
-            if let unlinked {
-                Standing(
-                    words: unlinked,
-                    working: phone.device(session.key.host)?.state == .reconnecting
-                )
-                .font(.callout)
-                .banner()
-                .accessibilityIdentifier("chat-link")
+            if let hostLine {
+                HostLine(words: hostLine.words, calling: hostLine.calling)
+                    .accessibilityIdentifier("chat-link")
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -73,54 +63,42 @@ struct ChatView: View {
                 session: session,
                 provider: session.view?.thread.provider,
                 typing: chat.made,
-                sends: unlinked == nil
+                sends: hostLine == nil
             )
         }
         .overlay(alignment: .top) {
-            if let failure = session.failure, let host = phone.device(session.key.host) {
-                Text(Words.failed(failure, host: host))
-                    .banner()
-            }
+            FailureBanner(failure: session.failure, host: phone.device(session.key.host))
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Section {
-                        Button(Words.makeChat, systemImage: "plus") {
-                            newChat(in: place?.place.worktree)
-                        }
-                        .disabled(place == nil)
+            SessionMenu {
+                Section {
+                    Button(Words.makeChat, systemImage: "plus") {
+                        newChat(in: place?.place.worktree)
                     }
-                    Section {
-                        if session.view?.isWorking == true {
-                            Button(Words.stop, systemImage: "stop") {
-                                Task { await session.stop() }
-                            }
-                        }
-                        Button(Words.closeChat, systemImage: "xmark") {
-                            if session.view?.isWorking == true { asking = true } else { close() }
-                        }
-                    }
-                    Section {
-                        Button(Words.settings, systemImage: "gear") { navigator.settings = true }
-                    }
-                } label: {
-                    Label(Words.more, systemImage: "ellipsis")
+                    .disabled(place == nil)
                 }
-                .accessibilityIdentifier("session-menu")
+                Section {
+                    if session.view?.isWorking == true {
+                        Button(Words.stop, systemImage: "stop") {
+                            Task { await session.stop() }
+                        }
+                    }
+                    Button(Words.closeChat, systemImage: "xmark") {
+                        if session.view?.isWorking == true { closing = chat } else { close() }
+                    }
+                }
+                SettingsMenuSection()
             }
         }
-        .confirmationDialog(
-            Words.closeWorkingChat(title).question,
-            isPresented: $asking,
-            titleVisibility: .visible
-        ) {
-            Button(Words.close, role: .destructive) { close() }
-        } message: {
-            Text(Words.closeWorkingChat(title).detail)
-        }
+        .confirmation(
+            about: $closing,
+            asked: { _ in Words.closeWorkingChat(title) },
+            answer: Words.close,
+            answerID: "confirm-close",
+            act: { _ in close() }
+        )
         .task { await session.open() }
         .onAppear { navigator.showing(.chat(session.key)) }
         .onChange(of: session.view?.thread.tabOpen) { _, open in

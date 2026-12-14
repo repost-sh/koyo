@@ -189,17 +189,31 @@ enum Words {
     }
 
     /// The Mac's question before closing a chat that's working (`shell/closing.rs`).
-    static func closeWorkingChat(_ title: String) -> (question: String, detail: String) {
-        ("Close \(title)?", "It's working. Closing stops it.")
+    static func closeWorkingChat(_ title: String) -> Confirmation {
+        Confirmation(question: "Close \(title)?", detail: "It's working. Closing stops it.")
     }
 
     /// The Mac's question before closing a terminal whose program is busy
     /// (`terminals/stop.rs`): its name, and what the program is doing.
-    static func closeBusyTerminal(
-        _ name: String,
-        doing: String
-    ) -> (question: String, detail: String) {
-        ("Close \(name)?", "\(name): \(doing). Closing ends what's running.")
+    static func closeBusyTerminal(_ terminal: TerminalRecord) -> Confirmation {
+        Confirmation(
+            question: "Close \(terminal.name)?",
+            detail: "\(terminal.name): \(doing(terminal)). Closing ends what's running."
+        )
+    }
+
+    /// What `terminal`'s program is doing, as the Mac's question says it: the daemon's word for
+    /// its status (`Status::words`), then why it stands so.
+    static func doing(_ terminal: TerminalRecord) -> String {
+        let words =
+            switch terminal.status {
+            case .running: "running"
+            case .idle: "idle"
+            case .needsInput: "needs input"
+            case .exited: "exited"
+            case .unknown, .other: "starting"
+            }
+        return terminal.statusReason.isEmpty ? words : "\(words), \(terminal.statusReason)"
     }
 
     static func cantReach(_ what: String) -> String {
@@ -233,8 +247,12 @@ enum Words {
         "Needs Koyo \(release) or later"
     }
 
-    static func removeDevice(_ name: String) -> String {
-        "Remove \(name) from your devices?"
+    /// The question before removing `device` from the pool `devices` lists.
+    static func remove(_ device: Device, among devices: [Device]) -> Confirmation {
+        Confirmation(
+            question: "Remove \(device.name) from your devices?",
+            detail: removing(device, among: devices)
+        )
     }
 
     /// What a host says beside its name: how it stands, and nothing when it's connected.
@@ -256,6 +274,20 @@ enum Words {
         case .behind(.thatDevice(let needs)), .behind(.thisDevice(let needs)): self.needs(needs)
         case .setUpAgain: setUpAgain
         case .notAHost: nil
+        }
+    }
+
+    /// What the line over a session says of `host` while it isn't connected, and whether the
+    /// phone is calling it again, which a spinner beside the words says; nil while it's
+    /// connected. Out of reach once a call failed, or set up again; a side needing a newer Koyo;
+    /// or being called again.
+    static func hostLine(_ host: Device) -> (words: String, calling: Bool)? {
+        switch host.state {
+        case .connected, .thisDevice, .notAHost: nil
+        case .offline, .setUpAgain: (unreached(host), false)
+        case .behind(.thatDevice(let needs)), .behind(.thisDevice(let needs)):
+            (self.needs(needs), false)
+        case .reconnecting: (reconnecting, true)
         }
     }
 
@@ -285,6 +317,76 @@ enum Words {
     /// What every device says once of `device`, which joined (10.1).
     static func joined(_ device: Device) -> String {
         "\(device.name) joined your devices."
+    }
+
+    /// What a key of the key bar's middle capsule is called aloud, and in Settings.
+    static func key(_ key: AccessoryKey) -> String {
+        switch key {
+        case .esc: "Escape"
+        case .ctrl: "Control"
+        case .alt: "Option"
+        case .shift: "Shift"
+        case .right: arrow(.right)
+        case .tab: "Tab"
+        case .tilde: "Tilde"
+        case .pipe: "Vertical Bar"
+        case .slash: "Slash"
+        case .dash: "Hyphen"
+        case .backspace: "Delete"
+        case .paste: "Paste"
+        }
+    }
+
+    /// What an arrow of the key bar's D-pad is called aloud.
+    static func arrow(_ arrow: Arrow) -> String {
+        switch arrow {
+        case .up: "Up Arrow"
+        case .down: "Down Arrow"
+        case .left: "Left Arrow"
+        case .right: "Right Arrow"
+        }
+    }
+
+    /// The Command key's shortcuts, as the shell reads them, and the keys a person would press.
+    static let interrupt = "Interrupt"
+    static let endOfInput = "End of Input"
+    static let suspend = "Suspend"
+    static let clearScreen = "Clear Screen"
+    static let searchHistory = "Search History"
+
+    /// Control held with `key`, as a shortcut's keys say it.
+    static func control(_ key: String) -> String {
+        "Control-\(key)"
+    }
+
+    /// The answers to what an agent asks, as the Mac's buttons say them.
+    static let allow = "Allow"
+    static let deny = "Deny"
+    static let implement = "Implement"
+    static let dismiss = "Dismiss"
+
+    /// What the camera says aloud on the join screen.
+    static let camera = "Camera"
+
+    /// What the Mac calls how hard a model thinks (`effort_label`).
+    static func effort(_ effort: Effort) -> String {
+        switch effort {
+        case .low: "Low"
+        case .medium: "Medium"
+        case .high: "High"
+        case .xhigh: "Extra high"
+        case .max: "Max"
+        }
+    }
+
+    /// What the Mac calls what an agent may do without asking (`mode_label`).
+    static func mode(_ mode: PermissionMode) -> String {
+        switch mode {
+        case .ask: "Ask"
+        case .acceptEdits: "Accept edits"
+        case .auto: "Auto"
+        case .fullAccess: "Full access"
+        }
     }
 }
 

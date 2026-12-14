@@ -78,7 +78,7 @@ struct RowView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
                     Palette.failed.opacity(0.12),
-                    in: .rect(cornerRadius: 14, style: .continuous)
+                    in: .rect(cornerRadius: Metrics.Chat.cardCorners, style: .continuous)
                 )
         case .stopped:
             said(words.line, systemImage: "stop.circle")
@@ -86,13 +86,12 @@ struct RowView: View {
             FilesCard(line: words.line, files: view.runs[run].files)
         case .queued(let run):
             Text(view.runs[run].prompt.text)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
+                .padding(Metrics.Chat.bubble)
                 .overlay {
-                    RoundedRectangle(cornerRadius: UserMessage.radius, style: .continuous)
+                    RoundedRectangle(cornerRadius: Metrics.Chat.bubbleCorners, style: .continuous)
                         .strokeBorder(Palette.muted, style: StrokeStyle(lineWidth: 1, dash: [4]))
                 }
-                .padding(.leading, UserMessage.inset)
+                .padding(.leading, Metrics.Chat.bubbleInset)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
@@ -130,31 +129,25 @@ func markdown(_ text: String) -> AttributedString {
 struct UserMessage: View {
     let item: Item
 
-    /// How round a message's bubble is.
-    static let radius: CGFloat = 18
-    /// The room a bubble leaves on the leading side, so it never runs the full width.
-    static let inset: CGFloat = 56
-
     var body: some View {
         if case .userMessage(let text, let attachments) = item.body {
             VStack(alignment: .trailing, spacing: 6) {
                 ForEach(attachments, id: \.self) { attachment in
-                    Label(
-                        attachment.name,
-                        systemImage: attachment.mime.hasPrefix("image/") ? "photo" : "paperclip"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(Palette.muted)
+                    Label(attachment.name, systemImage: attachment.symbol)
+                        .font(.caption)
+                        .foregroundStyle(Palette.muted)
                 }
                 if !text.isEmpty {
                     Text(markdown(text))
                         .textSelection(.enabled)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(Palette.bubble, in: .rect(cornerRadius: Self.radius, style: .continuous))
-            .padding(.leading, Self.inset)
+            .padding(Metrics.Chat.bubble)
+            .background(
+                Palette.bubble,
+                in: .rect(cornerRadius: Metrics.Chat.bubbleCorners, style: .continuous)
+            )
+            .padding(.leading, Metrics.Chat.bubbleInset)
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }

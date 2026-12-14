@@ -40,22 +40,14 @@ struct DevicesView: View {
                     .accessibilityIdentifier("join")
             }
         }
-        .sheet(isPresented: $joining) {
-            JoinView(phone: phone, scanner: scanner) { joining = false }
-        }
-        .confirmationDialog(
-            removing.map { Words.removeDevice($0.name) } ?? "",
-            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-            titleVisibility: .visible,
-            presenting: removing
-        ) { device in
-            Button(Words.remove, role: .destructive) { remove(device) }
-                .accessibilityIdentifier("confirm-remove")
-        } message: { device in
-            if let untold = Words.removing(device, among: phone.devices) {
-                Text(untold)
-            }
-        }
+        .joinSheet(isPresented: $joining, phone: phone, scanner: scanner)
+        .confirmation(
+            about: $removing,
+            asked: { Words.remove($0, among: phone.devices) },
+            answer: Words.remove,
+            answerID: "confirm-remove",
+            act: remove
+        )
     }
 
     private func remove(_ device: Device) {

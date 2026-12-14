@@ -26,13 +26,13 @@ struct ChatControls: View {
                 Menu {
                     Picker(Words.effort, selection: chosen(\.effort)) {
                         ForEach(efforts, id: \.self) { effort in
-                            Text(effort.label).tag(Optional(effort))
+                            Text(Words.effort(effort)).tag(Optional(effort))
                         }
                     }
                 } label: {
                     Chip(
                         symbol: "gauge.with.dots.needle.50percent",
-                        label: settings.effort?.label ?? Words.effort
+                        label: settings.effort.map(Words.effort) ?? Words.effort
                     )
                 }
                 .accessibilityIdentifier("chat-effort")
@@ -41,11 +41,11 @@ struct ChatControls: View {
                 Menu {
                     Picker(Words.permission, selection: chosen(\.permission)) {
                         ForEach(settings.modes(in: catalog), id: \.self) { mode in
-                            Label(mode.label, systemImage: mode.symbol).tag(Optional(mode))
+                            Label(Words.mode(mode), systemImage: mode.symbol).tag(Optional(mode))
                         }
                     }
                 } label: {
-                    Chip(symbol: mode.symbol, label: mode.label)
+                    Chip(symbol: mode.symbol, label: Words.mode(mode))
                 }
                 .accessibilityHint(Words.permission)
                 .accessibilityIdentifier("chat-permission")
@@ -90,6 +90,6 @@ private struct Chip: View {
             .fixedSize()
             .padding(.horizontal, 10)
             .frame(height: 30)
-            .glassEffect(.regular.interactive(), in: .capsule)
+            .glassCapsule(interactive: true)
     }
 }

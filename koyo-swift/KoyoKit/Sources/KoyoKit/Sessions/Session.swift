@@ -122,13 +122,13 @@ public enum Session: Hashable, Identifiable, Sendable {
 extension Session {
     /// What's asked before closing it, as the Mac asks: of a terminal whose program is busy, of
     /// a chat that's working; nil when it closes without asking.
-    var askBeforeClosing: (question: String, detail: String)? {
+    var askBeforeClosing: Confirmation? {
         switch self {
         case .chat(_, let thread):
             thread.status == .working ? Words.closeWorkingChat(title) : nil
         case .terminal(_, let terminal):
             terminal.record.busy
-                ? Words.closeBusyTerminal(terminal.record.name, doing: terminal.record.doing) : nil
+                ? Words.closeBusyTerminal(terminal.record) : nil
         }
     }
 }
