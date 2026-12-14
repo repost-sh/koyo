@@ -16,8 +16,9 @@ struct Composer: View {
     let typing: Bool
     /// Whether what's written may be sent: not while the host isn't connected.
     let sends: Bool
+    /// Whether the keyboard is the prompt's, which the chat it floats over lets go of on a touch.
+    let focused: FocusState<Bool>.Binding
     @Environment(Phone.self) private var phone
-    @FocusState private var focused: Bool
     @State private var draft = ""
     @State private var picked: [PhotosPickerItem] = []
     @State private var attached: [FileToSend] = []
@@ -48,7 +49,7 @@ struct Composer: View {
             }
             TextField(Words.ask(provider), text: $draft, axis: .vertical)
                 .lineLimit(1...8)
-                .focused($focused)
+                .focused(focused)
                 .padding(.horizontal, 6)
                 .accessibilityIdentifier("composer")
             HStack(spacing: 10) {
@@ -101,7 +102,7 @@ struct Composer: View {
                 draft = kept.text
                 attached = kept.photos
             }
-            if typing { focused = true }
+            if typing { focused.wrappedValue = true }
         }
         .onChange(of: Draft(text: draft, photos: attached)) { _, written in
             phone.keep(written, for: session.key)

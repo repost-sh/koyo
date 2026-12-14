@@ -3,9 +3,10 @@ import KoyoWire
 import SwiftUI
 
 /// A chat on a host (`docs/chat.md` 5): its timeline as the core lays it out, newest at the
-/// bottom, scrolling under the screen's floating glass alone, back on the left and the chat's
-/// menu on the right, with no title and no bar; and over its bottom edge the composer, which
-/// sends text, photos and files, stops a turn, and answers what the agent asks in its rows.
+/// bottom, scrolling under the screen's floating glass and the system's blur at its top and
+/// bottom edges, back on the left and the chat's menu on the right, with no title and no bar;
+/// and over its bottom edge the composer, which sends text, photos and files, stops a turn, and
+/// answers what the agent asks in its rows.
 /// Followed while it shows. Close Chat closes it on every device, asking first, as the Mac does,
 /// when it's working; closed on any other device, the screen leaves by itself, as the Mac's tab
 /// closes, and what's written in its composer is kept, as the Mac keeps a draft. While its host
@@ -19,6 +20,8 @@ struct ChatView: View {
     @State private var closed = false
     @Environment(\.dismiss) private var dismiss
     @Environment(Navigator.self) private var navigator
+    /// Whether the prompt has the keyboard: a touch on the chat, or a drag down it, lets it go.
+    @FocusState private var typing: Bool
 
     init(phone: Phone, host: DeviceKey, chat: ChatRef) {
         self.phone = phone
@@ -51,27 +54,29 @@ struct ChatView: View {
             .padding(.vertical, 12)
         }
         .defaultScrollAnchor(.bottom)
-        .scrollEdgeEffectHidden(true, for: [.top, .bottom])
+        .scrollDismissesKeyboard(.interactively)
+        .simultaneousGesture(TapGesture().onEnded { typing = false })
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
         .background(Palette.canvas)
-        .safeAreaInset(edge: .top) {
+        .safeAreaBar(edge: .top) {
             if let hostLine {
                 HostLine(words: hostLine.words, calling: hostLine.calling)
                     .accessibilityIdentifier("chat-link")
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             Composer(
                 session: session,
                 provider: session.view?.thread.provider,
                 typing: chat.made,
-                sends: hostLine == nil
+                sends: hostLine == nil,
+                focused: $typing
             )
         }
         .overlay(alignment: .top) {
             FailureBanner(failure: session.failure, host: phone.device(session.key.host))
         }
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .toolbar {
             SessionMenu {
                 Section {

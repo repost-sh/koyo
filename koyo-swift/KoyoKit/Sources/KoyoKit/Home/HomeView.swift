@@ -42,10 +42,10 @@ struct HomeView: View {
                 .padding(.top, Metrics.Home.top)
                 .padding(.bottom, 24)
             }
-            .scrollEdgeEffectHidden(true, for: .all)
+            .scrollEdgeEffectStyle(.soft, for: .bottom)
             .background(Palette.canvas)
             .toolbarVisibility(.hidden, for: .navigationBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .safeAreaBar(edge: .bottom, spacing: 0) {
                 HomeBar(query: $query, searching: $searching, shown: $shown)
             }
             .navigationDestination(for: Route.self) { route in
