@@ -126,7 +126,9 @@ fn stopping_waits_for_a_daemon_that_no_longer_listens_to_let_go_of_its_folder() 
     let root = scratch("stop-finishing");
     let dir = DaemonDir::new(root.join("data").join("workspace"), "workspace");
     let manager = Fake::new(root.join("jobs"), root.join("loaded"), true);
-    let finishing = claim(&dir, "koyo-workspaced", (1, "")).unwrap().close();
+    fs::create_dir_all(dir.root()).unwrap();
+    let finishing = fs::File::create(dir.lock()).unwrap();
+    finishing.lock().unwrap();
     let ends = std::thread::spawn(move || {
         std::thread::park_timeout(Duration::from_millis(300));
         drop(finishing);
