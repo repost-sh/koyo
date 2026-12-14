@@ -30,6 +30,13 @@ mod sheet;
 const ENTITLEMENT: &str = "com.apple.developer.web-browser.public-key-credential";
 
 /// Whether this app is signed with [`ENTITLEMENT`], read once off its own task's signature.
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        reason = "tests start a host process of their own, which they say whether to entitle"
+    )
+)]
 pub fn entitled() -> bool {
     static ENTITLED: OnceLock<bool> = OnceLock::new();
     *ENTITLED.get_or_init(|| {

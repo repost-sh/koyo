@@ -13,6 +13,7 @@ use std::io;
 use std::rc::Rc;
 
 use gpui_kit::{AnyWindowHandle, App, AsyncApp, Bounds, ElementId, Entity, Pixels, Window};
+use koyo_browser_host::embedded::Loaded;
 use koyo_browser_ipc::PaneId;
 use koyo_browser_ipc::client::{Connection, Embedded, Launch, Sink};
 use objc2::MainThreadMarker;
@@ -43,16 +44,35 @@ fn say_when_forked() {
     });
 }
 
-/// Starts the browser host in Koyo's own process, on the engine whose host `launch` names, and
-/// completes the handshake; from then on events go to `sink`. The handshake waits for the host,
-/// which starts on the main thread: call this off it.
-pub fn start(launch: &Launch, sink: impl Sink) -> io::Result<Connection> {
+/// How the host starts in Koyo's process: as `launch` says, on the engine loaded as Koyo started.
+pub struct Hosting {
+    launch: Launch,
+    engine: Loaded,
+}
+
+/// How to start the host in Koyo's process, or why it can't be: no engine was loaded as Koyo
+/// started (`engine::load`), or Koyo has nowhere to keep profiles.
+pub fn launch(cx: &App) -> Result<Hosting, String> {
+    let engine = super::engine::loaded(cx)?;
+    let profiles =
+        super::engine::profiles().ok_or("There is no data folder to keep browsing profiles in.")?;
+    let launch = Launch {
+        executable: engine.host(),
+        profiles,
+        passkeys: super::passkeys::entitled(),
+    };
+    Ok(Hosting { launch, engine })
+}
+
+/// Starts the browser host in Koyo's own process, as `hosting` says, and completes the handshake;
+/// from then on events go to `sink`. The handshake waits for the host, which starts on the main
+/// thread: call this off it.
+pub fn start(hosting: &Hosting, sink: impl Sink) -> io::Result<Connection> {
     #[cfg(debug_assertions)]
     say_when_forked();
-    let engine = (launch.executable.ancestors().nth(3))
-        .ok_or_else(|| io::Error::other("the browser engine isn't in an app of its own"))?
-        .to_path_buf();
+    let Hosting { launch, engine } = hosting;
     let profiles = launch.profiles.clone();
+    let engine = engine.clone();
     let data_folder = super::engine::data_folder(&profiles);
     let embedded = Embedded {
         start: Box::new(move |stream, token, clock| {

@@ -1,14 +1,15 @@
 //! The host inside Koyo's own process (`docs/native-pages.md`).
 //!
 //! An `NSView` can't be shown in another process's window, so the browser process is the
-//! app. The app hands [`start`] the host's end of their socket, and the host runs on the
-//! app's main thread from then on: CEF is loaded from
-//! the engine the app carries and started there, its work run from `AppKit`'s run loop
-//! (`pump`), and `NSApp` given what Chromium asks of it (`nsapp`). The helpers are still the
-//! engine's, running this crate's binary. Everything else is the host as it is in a process of
-//! its own, the app talking to it over the same protocol.
+//! app. CEF's framework is loaded from the engine the app carries as the app starts, before any
+//! other thread runs ([`load`]), and the host starts on what was loaded ([`Loaded`]): the app
+//! hands [`start`] it and the host's end of their socket, and the host runs on the app's main
+//! thread from then on: CEF is started there, its work run from `AppKit`'s run loop (`pump`), and
+//! `NSApp` given what Chromium asks of it (`nsapp`). The helpers are still the engine's, running
+//! this crate's binary. Everything else is the host as it is in a process of its own, the app
+//! talking to it over the same protocol.
 //!
-//! CEF starts once in a process: a second [`start`] is refused, and when the host stops
+//! CEF loads and starts once in a process: a second [`start`] is refused, and when the host stops
 //! ([`finish`]) the app is quitting.
 
 use std::os::unix::net::UnixStream;
@@ -37,9 +38,26 @@ pub struct Start {
     pub profiles: PathBuf,
     /// Whose data folder `profiles` is in.
     pub data_folder: DataFolder,
-    /// The engine's `Koyo Browser Host.app`, which carries CEF and its helpers. The app has
-    /// to run from a bundle that holds it, or the helpers don't start.
-    pub engine: PathBuf,
+    /// CEF's framework, loaded from the engine as the app started.
+    pub engine: Loaded,
+}
+
+/// CEF's framework, loaded into this process from an engine, `Koyo Browser Host.app`, which
+/// carries it and its helpers ([`load`]): what the host starts on.
+#[derive(Clone, Debug)]
+pub struct Loaded(PathBuf);
+
+impl Loaded {
+    /// The engine's bundle. The app has to run from a bundle that holds it, or the helpers don't
+    /// start.
+    pub fn engine(&self) -> &Path {
+        &self.0
+    }
+
+    /// The host's executable in the engine.
+    pub fn host(&self) -> PathBuf {
+        self.0.join("Contents/MacOS/Koyo Browser Host")
+    }
 }
 
 /// Whose data folder the engine's root is in, which decides the key Chromium keeps its
@@ -54,11 +72,31 @@ pub enum DataFolder {
 
 /// The engine the host runs from, and whose data folder its root is in, once it was started in
 /// the app's process: set once, as CEF starts once in a process.
-static ENGINE: OnceLock<(PathBuf, DataFolder)> = OnceLock::new();
+static ENGINE: OnceLock<(Loaded, DataFolder)> = OnceLock::new();
+
+/// Loads CEF's framework from `engine` into this process, for the process's life: what the host
+/// starts on later ([`start`]), or why it couldn't be loaded.
+///
+/// # Safety
+///
+/// No other thread may be running, nor may one have been: Chromium's allocator takes over the
+/// process's `malloc` as its framework loads, which holds only while no other thread allocates.
+/// Call it once, first thing in `main`, as Chrome and CEF's own apps load it.
+pub unsafe fn load(engine: PathBuf) -> Result<Loaded, String> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let binary = framework(&engine).join("Chromium Embedded Framework");
+    let name = std::ffi::CString::new(binary.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
+    // SAFETY: a path to the framework's binary, zero-terminated, alive through the call, loaded
+    // while no other thread runs, as the caller promises.
+    if unsafe { cef::load_library(Some(&*name.as_ptr().cast())) } != 1 {
+        return Err(format!("cannot load {}", binary.display()));
+    }
+    Ok(Loaded(engine))
+}
 
 /// The engine's bundle, when the host runs in the app's process.
 pub(crate) fn engine() -> Option<&'static Path> {
-    ENGINE.get().map(|(engine, _)| engine.as_path())
+    ENGINE.get().map(|(loaded, _)| loaded.engine())
 }
 
 /// Whose data folder the engine's root is in: in the app's process, the one the app said; in
@@ -68,10 +106,10 @@ pub(crate) fn data_folder() -> DataFolder {
     ENGINE.get().map_or(DataFolder::Other, |(_, data_folder)| *data_folder)
 }
 
-/// Starts the host in this process, the app's hello already on the socket: on a thread of the
-/// host's own the hello is read, CEF loaded and the profiles' folder readied, then on the main
-/// thread, from the run loop, CEF starts and the host says so on the socket as a host process
-/// would. A start that fails says why there too.
+/// Starts the host in this process on the framework it loaded, the app's hello already on the
+/// socket: on a thread of the host's own the hello is read, the framework checked and the
+/// profiles' folder readied, then on the main thread, from the run loop, CEF starts and the host
+/// says so on the socket as a host process would. A start that fails says why there too.
 pub fn start(start: Start) {
     let started = blocking::thread("browser-engine-start", move |may| begin(may, start));
     if let Err(error) = started {
@@ -184,19 +222,6 @@ fn forget_sessions(_: Blocking<'_>, root: &Path) {
             let _ = std::fs::write(&preferences, text);
         }
     }
-}
-
-/// Loads CEF's framework from the engine, where it stays for the process's life.
-pub(crate) fn load(engine: &Path) -> Result<(), String> {
-    use std::os::unix::ffi::OsStrExt as _;
-    let binary = framework(engine).join("Chromium Embedded Framework");
-    let name =
-        std::ffi::CString::new(binary.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
-    // SAFETY: a path to the framework's binary, zero-terminated, alive through the call.
-    if unsafe { cef::load_library(Some(&*name.as_ptr().cast())) } != 1 {
-        return Err(format!("cannot load {}", binary.display()));
-    }
-    Ok(())
 }
 
 /// The engine's framework folder.

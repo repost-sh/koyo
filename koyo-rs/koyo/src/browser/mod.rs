@@ -26,7 +26,7 @@ mod dialog;
 mod dock;
 mod downloads;
 pub(crate) mod editor;
-mod engine;
+pub(crate) mod engine;
 mod extensions;
 mod favicon;
 mod find;

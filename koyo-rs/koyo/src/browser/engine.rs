@@ -15,26 +15,68 @@
 
 use std::path::{Path, PathBuf};
 
-use koyo_browser_host::embedded::DataFolder;
-use koyo_browser_ipc::client::Launch;
+use gpui_kit::{App, Global};
+use koyo_browser_host::embedded::{DataFolder, Loaded};
 
+use crate::blocking::Blocking;
 use crate::settings;
 
 /// Why a page can't be shown by a Koyo that isn't run from its bundle.
 const UNBUNDLED: &str = "Pages need Koyo run from its bundle, which holds the browser engine: \
                          script/dev-bundle makes one of the debug build.";
 
-/// The host a packaged app carries beside `executable`: the host app in the bundle's
-/// `Contents/Frameworks`, built with the app, so it needs no manifest.
-fn host_beside(executable: &Path) -> Option<PathBuf> {
-    let host = executable
-        .parent()?
-        .parent()?
-        .join("Frameworks/Koyo Browser Host.app/Contents/MacOS/Koyo Browser Host");
-    host.is_file().then_some(host)
+/// The browser engine loaded into Koyo's process as Koyo started ([`load`]), or why there's none:
+/// what the host starts on.
+pub struct LoadedEngine(Result<Loaded, String>);
+
+impl Global for LoadedEngine {}
+
+/// Loads the framework of the browser engine Koyo's bundle carries into Koyo's process
+/// (`koyo_browser_host::embedded::load`): what the host starts on later, or why there's none.
+///
+/// # Safety
+///
+/// As `koyo_browser_host::embedded::load`: no other thread may be running, nor may one have been.
+pub unsafe fn load(may: Blocking<'_>) -> LoadedEngine {
+    let engine = std::env::current_exe().map_or(Err(UNBUNDLED), |exe| engine_beside(&exe, may));
+    let engine = engine.map_err(str::to_owned);
+    // SAFETY: no other thread runs, as the caller promises.
+    LoadedEngine(engine.and_then(|engine| unsafe { koyo_browser_host::embedded::load(engine) }))
+}
+
+/// The engine loaded into this app's process as it started, or why there's none: an app other
+/// than Koyo's own, as a visual check runs, loads none.
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        reason = "tests start a host process of their own, on no engine loaded in theirs"
+    )
+)]
+pub fn loaded(cx: &App) -> Result<Loaded, String> {
+    let loaded = cx
+        .try_global::<LoadedEngine>()
+        .map(|LoadedEngine(loaded)| loaded.clone());
+    loaded.unwrap_or_else(|| Err(UNBUNDLED.to_owned()))
+}
+
+/// The engine a packaged app carries beside `executable`: the host app in the bundle's
+/// `Contents/Frameworks`, CEF inside, built with the app, so it needs no manifest. With none
+/// there, Koyo isn't run from its bundle.
+fn engine_beside(executable: &Path, _: Blocking<'_>) -> Result<PathBuf, &'static str> {
+    let contents = executable.parent().and_then(Path::parent);
+    let engine = contents.map(|contents| contents.join("Frameworks/Koyo Browser Host.app"));
+    engine.filter(|engine| engine.is_dir()).ok_or(UNBUNDLED)
 }
 
 /// The folder of the browsing profiles (cookies, storage, caches): the engine's root.
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        reason = "tests keep their pages' profiles in a folder of their own, the one `TestLaunch` names"
+    )
+)]
 pub fn profiles() -> Option<PathBuf> {
     settings::data_dir().map(|data| profiles_in(&data))
 }
@@ -62,20 +104,6 @@ fn data_folder_given(profiles: &Path, own: Option<&Path>) -> DataFolder {
     } else {
         DataFolder::Other
     }
-}
-
-/// How to start the host, or why it can't be: Koyo isn't run from its bundle, or has nowhere
-/// to keep profiles.
-pub fn launch() -> Result<Launch, String> {
-    let executable = (std::env::current_exe().ok())
-        .and_then(|exe| host_beside(&exe))
-        .ok_or(UNBUNDLED)?;
-    let profiles = profiles().ok_or("There is no data folder to keep browsing profiles in.")?;
-    Ok(Launch {
-        executable,
-        profiles,
-        passkeys: super::passkeys::entitled(),
-    })
 }
 
 /// The engines `script/browser-engine` packaged in the checkout, which tests run a host
@@ -179,18 +207,13 @@ mod tests {
     }
 
     #[test]
-    fn a_koyo_not_run_from_its_bundle_says_pages_need_it() {
-        assert_eq!(launch().err().as_deref(), Some(UNBUNDLED));
-    }
-
-    #[test]
-    fn a_bundled_app_carries_its_host_in_its_frameworks() {
+    fn a_bundled_app_carries_its_engine_in_its_frameworks_and_one_that_isnt_says_pages_need_it() {
         let root = scratch("browser-engine-bundle");
         let exe = root.join("Koyo.app/Contents/MacOS/Koyo");
-        assert_eq!(host_beside(&exe), None);
-        let host = "Koyo.app/Contents/Frameworks/Koyo Browser Host.app/Contents/MacOS/\
-                    Koyo Browser Host";
-        write(&root, host, b"");
-        assert_eq!(host_beside(&exe), Some(root.join(host)));
+        let beside = |exe: &Path| crate::blocking::in_test(|may| engine_beside(exe, may));
+        assert_eq!(beside(&exe), Err(UNBUNDLED));
+        let engine = "Koyo.app/Contents/Frameworks/Koyo Browser Host.app";
+        write(&root, &format!("{engine}/Contents/Info.plist"), b"");
+        assert_eq!(beside(&exe), Ok(root.join(engine)));
     }
 }

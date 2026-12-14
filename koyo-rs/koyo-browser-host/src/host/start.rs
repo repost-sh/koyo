@@ -199,8 +199,8 @@ impl Steps {
 }
 
 /// What of the host's start in the app's process is done off the main thread (`embedded.rs`):
-/// the hello heard, CEF loaded from the engine, the root cache readied; and since when it
-/// waits for the main thread.
+/// the hello heard, the CEF loaded as the app started checked, the root cache readied; and since
+/// when it waits for the main thread.
 pub(crate) struct Readied {
     reader: UnixStream,
     clock: ipc::client::StartClock,
@@ -211,8 +211,8 @@ pub(crate) struct Readied {
 
 /// Starts the host in the app's own process up to what the main thread must do, on the thread
 /// `embedded::start` runs on, which took `cleared` to clear the old profiles: the same hello as
-/// a host process's, then CEF loaded from the engine and its root cache readied. What goes
-/// wrong once the app is heard is said on the socket, as a host process would say it.
+/// a host process's, then the CEF loaded as the app started checked and its root cache readied.
+/// What goes wrong once the app is heard is said on the socket, as a host process would say it.
 pub(crate) fn ready_embedded(
     may: Blocking<'_>,
     start: crate::embedded::Start,
@@ -229,10 +229,9 @@ pub(crate) fn ready_embedded(
     let mut steps = Steps(vec![("clear", cleared)]);
     let reader = steps.time("hello", || connect(may, stream, &token))?;
     let readied = (|| {
-        steps.time("load", || {
-            crate::embedded::load(&engine)?;
+        steps.time("check", || {
             crate::framework::check()?;
-            crate::framework::read(may, &crate::embedded::framework(&engine));
+            crate::framework::read(may, &crate::embedded::framework(engine.engine()));
             crate::framework::has_needed()
         })?;
         steps.time("root", || root(may, &profiles))

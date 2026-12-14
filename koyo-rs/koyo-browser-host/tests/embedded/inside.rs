@@ -1,6 +1,7 @@
-//! A test, run inside its app: `NSApp` runs the main thread's loop while another thread
-//! starts the engine in this process, as Koyo starts it (`koyo/src/browser/native`), opens a
-//! page, has it do what the test is of, and stops the engine as Koyo does as it quits.
+//! A test, run inside its app: the engine's framework is loaded first, on the main thread, then
+//! `NSApp` runs the main thread's loop while another thread starts the engine in this process,
+//! as Koyo loads and starts it (`koyo/src/browser/native`), opens a page, has it do what the test
+//! is of, and stops the engine as Koyo does as it quits.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -157,6 +158,15 @@ pub fn run(scratch: &Path, test: &str) -> ExitCode {
         eprintln!("no engine test {test}");
         return ExitCode::FAILURE;
     };
+    // SAFETY: the test's app is the process, which has run no thread but this one yet.
+    let loaded = engine().and_then(|engine| unsafe { embedded::load(engine) });
+    let loaded = match loaded {
+        Ok(loaded) => loaded,
+        Err(why) => {
+            eprintln!("{why}");
+            return ExitCode::FAILURE;
+        }
+    };
     // SAFETY: `sharedApplication` makes `NSApp` of the class it's sent to, on the main thread.
     let app: Retained<NSApplication> =
         unsafe { msg_send![TestApplication::class(), sharedApplication] };
@@ -166,7 +176,7 @@ pub fn run(scratch: &Path, test: &str) -> ExitCode {
     let driving = std::thread::Builder::new()
         .name("engine-test".into())
         .spawn(move || {
-            let _ = told.send(drive(&scratch, data_folder, step));
+            let _ = told.send(drive(&scratch, (loaded, data_folder), step));
             quit();
         });
     if let Err(error) = driving {
@@ -194,12 +204,15 @@ pub fn engine() -> Result<PathBuf, String> {
     Ok(contents.join("Frameworks/Koyo Browser Host.app"))
 }
 
-/// Starts the engine in this process on a root in `data_folder`, has its page do `step`, and
-/// stops it.
-fn drive(scratch: &Path, data_folder: DataFolder, step: Step) -> Result<(), String> {
-    let engine = engine()?;
+/// Starts the engine `loaded` in this process on a root in `data_folder`, has its page do `step`,
+/// and stops it.
+fn drive(
+    scratch: &Path,
+    (loaded, data_folder): (embedded::Loaded, DataFolder),
+    step: Step,
+) -> Result<(), String> {
     let launch = Launch {
-        executable: engine.join("Contents/MacOS/Koyo Browser Host"),
+        executable: loaded.host(),
         profiles: scratch.join("profiles"),
         passkeys: false,
     };
@@ -214,7 +227,7 @@ fn drive(scratch: &Path, data_folder: DataFolder, step: Step) -> Result<(), Stri
                 clock,
                 profiles,
                 data_folder,
-                engine,
+                engine: loaded,
             });
         }),
         finish: Box::new(embedded::finish),

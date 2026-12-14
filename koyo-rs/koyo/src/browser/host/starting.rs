@@ -24,7 +24,7 @@ impl Browsers {
             None => Err("this test starts no browser engine".to_owned()),
         };
         #[cfg(not(test))]
-        let launch = crate::browser::engine::launch();
+        let launch = crate::browser::native::launch(cx);
         let launch = match launch {
             Ok(launch) => launch,
             Err(why) => {

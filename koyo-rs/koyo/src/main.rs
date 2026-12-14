@@ -433,6 +433,11 @@ fn main() -> ExitCode {
     if let Some(code) = visual::run_named() {
         return code;
     }
+    let engine = blocking::at_launch("the browser engine's load", |may| {
+        // SAFETY: no other thread has run yet: what ran before starts none, and the first,
+        // the main thread's watch, starts below.
+        unsafe { browser::engine::load(may) }
+    });
     #[cfg(target_os = "macos")]
     stall::watch_main();
     let app = gpui_kit::application()
@@ -448,14 +453,16 @@ fn main() -> ExitCode {
     });
     let (handed, links) = links::handed();
     app.on_open_urls(move |urls| handed.take(urls));
-    app.run(move |cx| launch(links, cx));
+    app.run(move |cx| launch(links, engine, cx));
     ExitCode::SUCCESS
 }
 
-/// What the app does once it runs: it sets itself up and opens its window, reading what it
-/// kept on the main thread, timed (`blocking::at_launch`), and then opens the links macOS
-/// handed it, the one it was started for among them.
-fn launch(links: links::Links, cx: &mut App) {
+/// What the app does once it runs: it keeps the browser engine loaded as it started for the host
+/// to start on, sets itself up and opens its window, reading what it kept on the main thread,
+/// timed (`blocking::at_launch`), and then opens the links macOS handed it, the one it was started
+/// for among them.
+fn launch(links: links::Links, engine: browser::engine::LoadedEngine, cx: &mut App) {
+    cx.set_global(engine);
     let has_editor = blocking::at_launch("the launch", |may| {
         let naming = init(cx, may);
         cx.on_action(|_: &updates::CheckForUpdates, cx| cx.defer(check_for_updates));
