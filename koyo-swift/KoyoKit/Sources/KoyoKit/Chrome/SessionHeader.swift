@@ -164,13 +164,3 @@ struct SessionToolbar<Header: View, Actions: View>: ToolbarContent {
         }
     }
 }
-
-extension Session {
-    /// The symbol a menu names it with.
-    var symbol: String {
-        switch self {
-        case .chat: "bubble.left"
-        case .terminal: "apple.terminal"
-        }
-    }
-}

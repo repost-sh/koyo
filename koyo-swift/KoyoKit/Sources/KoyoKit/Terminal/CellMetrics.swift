@@ -73,11 +73,25 @@ struct CellMetrics: Equatable {
         )
     }
 
-    /// How much a grid of `cols` is scaled to be drawn in a view `width` wide: when another
-    /// device leads the size, its grid fills the view's width, larger or smaller; when this
-    /// phone leads, the grid is its own and drawn as it is.
-    func scale(cols: Int, leadsElsewhere: Bool, viewWidth: CGFloat) -> CGFloat {
-        guard leadsElsewhere, cols > 0 else { return 1 }
-        return viewWidth / (CGFloat(cols) * width)
+    /// The font size, in steps of a quarter point and at least 4, whose cells fit `cols` columns
+    /// in `width`, from the font `pointSize` points at `scale` device pixels a point: what a grid
+    /// another device leads is drawn in, so its glyphs are rasterised for the size they show at.
+    static func pointSize(
+        fitting cols: Int,
+        in width: CGFloat,
+        from pointSize: CGFloat,
+        scale: CGFloat
+    )
+        -> CGFloat
+    {
+        let cell = { (size: CGFloat) in
+            CellMetrics(font: .monospacedSystemFont(ofSize: size, weight: .regular), scale: scale)
+                .width
+        }
+        var size = (pointSize * width / (CGFloat(cols) * cell(pointSize)) * 4).rounded(.down) / 4
+        while size > 4, CGFloat(cols) * cell(size) > width {
+            size -= 0.25
+        }
+        return max(4, size)
     }
 }

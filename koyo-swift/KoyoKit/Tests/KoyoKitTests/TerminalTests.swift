@@ -20,10 +20,20 @@ struct TerminalTests {
         #expect((grid.cols, grid.rows) == (1, 1))
     }
 
-    @Test func aGridLedElsewhereFillsTheViewsWidthAndOurOwnIsDrawnAsItIs() {
-        #expect(cell.scale(cols: 100, leadsElsewhere: true, viewWidth: 400) == 0.5)
-        #expect(cell.scale(cols: 25, leadsElsewhere: true, viewWidth: 400) == 2)
-        #expect(cell.scale(cols: 100, leadsElsewhere: false, viewWidth: 400) == 1)
+    @Test func aGridLedElsewhereIsDrawnInAQuarterPointSizeWhoseCellsFitTheViewsWidth() {
+        let width: CGFloat = 393
+        let cell = { (size: CGFloat) in
+            CellMetrics(font: .monospacedSystemFont(ofSize: size, weight: .regular), scale: 3).width
+        }
+        let sizes = [40, 100, 160].map { cols in
+            (cols, CellMetrics.pointSize(fitting: cols, in: width, from: 13, scale: 3))
+        }
+        for (cols, size) in sizes {
+            #expect((size * 4).rounded() == size * 4)
+            #expect(CGFloat(cols) * cell(size) <= width)
+        }
+        #expect(sizes.map(\.1) == sizes.map(\.1).sorted(by: >))
+        #expect(CellMetrics.pointSize(fitting: 1000, in: width, from: 13, scale: 3) == 4)
     }
 
     @Test func aCellIsAsTallAsTheMacsForTheSameFontWithNoLeading() {

@@ -186,8 +186,8 @@ class TerminalCanvas: UIView {
     }
 
     /// The font size `frame`'s grid is drawn in: the view's own, or for a grid another device
-    /// leads drawn as the view's own, the size whose cells fit its columns in the view's width,
-    /// in steps of a quarter point, so its glyphs are rasterised for the size they show at.
+    /// leads drawn as the view's own, the size whose cells fit its columns in the view's width
+    /// (`CellMetrics.pointSize(fitting:in:from:scale:)`), kept while they and the width stay.
     private func fontSize(for frame: TerminalFrame) -> CGFloat {
         guard fit == .own, frame.flags.contains(.leadsElsewhere), frame.cols > 0 else {
             return pointSize
@@ -197,18 +197,12 @@ class TerminalCanvas: UIView {
         {
             return fitted.fitted
         }
-        let screen = traitCollection.displayScale
-        let cell = { (size: CGFloat) in
-            CellMetrics(font: .monospacedSystemFont(ofSize: size, weight: .regular), scale: screen)
-                .width
-        }
-        var size =
-            (pointSize * bounds.width / (CGFloat(frame.cols) * cell(pointSize)) * 4).rounded(.down)
-            / 4
-        while size > 4, CGFloat(frame.cols) * cell(size) > bounds.width {
-            size -= 0.25
-        }
-        size = max(4, size)
+        let size = CellMetrics.pointSize(
+            fitting: frame.cols,
+            in: bounds.width,
+            from: pointSize,
+            scale: traitCollection.displayScale
+        )
         fitted = (frame.cols, bounds.width, pointSize, size)
         return size
     }

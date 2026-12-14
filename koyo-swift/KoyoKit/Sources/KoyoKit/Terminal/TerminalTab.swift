@@ -132,7 +132,7 @@ struct TerminalPage: View {
     /// sessions it can make there.
     private var more: some View {
         Menu {
-            Button(Words.makeChat, systemImage: "bubble.left") {
+            Button(Words.makeChat, systemImage: SessionKind.chat.symbol) {
                 guard let worktree else { return }
                 Task { tab.failure = await navigator.makeChat(in: worktree) }
             }

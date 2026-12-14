@@ -408,7 +408,7 @@ struct TabSpace: View {
                 Button(Words.newTab, systemImage: "plus") {
                     make(.terminal, in: found?.place.worktree)
                 }
-                Button(Words.makeChat, systemImage: "bubble.left") {
+                Button(Words.makeChat, systemImage: SessionKind.chat.symbol) {
                     make(.chat, in: found?.place.worktree)
                 }
             }
@@ -683,10 +683,8 @@ struct TabSpace: View {
         }
     }
 
-    private enum Kind { case terminal, chat }
-
     /// A new session of `kind` in `worktree`, opened.
-    private func make(_ kind: Kind, in worktree: Worktree?) {
+    private func make(_ kind: SessionKind, in worktree: Worktree?) {
         guard let worktree else { return }
         Task {
             failure =

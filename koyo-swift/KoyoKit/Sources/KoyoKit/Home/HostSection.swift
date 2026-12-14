@@ -135,10 +135,10 @@ struct WorktreeSection: View {
                     .font(Metrics.Home.worktree)
                 Spacer()
                 Menu {
-                    Button(Words.makeTerminal, systemImage: "apple.terminal") {
+                    Button(Words.makeTerminal, systemImage: SessionKind.terminal.symbol) {
                         Task { made(await navigator.makeTerminal(in: place.worktree)) }
                     }
-                    Button(Words.makeChat, systemImage: "bubble.left") {
+                    Button(Words.makeChat, systemImage: SessionKind.chat.symbol) {
                         Task { made(await navigator.makeChat(in: place.worktree)) }
                     }
                     if let project, let checkout = project.base(near: place.worktree.host) {

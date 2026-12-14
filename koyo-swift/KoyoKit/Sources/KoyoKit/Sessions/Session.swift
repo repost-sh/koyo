@@ -1,5 +1,19 @@
 import Foundation
 
+/// What a session is: a chat or a terminal.
+enum SessionKind: Hashable, Sendable {
+    case chat
+    case terminal
+
+    /// The symbol a menu names it with.
+    var symbol: String {
+        switch self {
+        case .chat: "bubble.left"
+        case .terminal: "apple.terminal"
+        }
+    }
+}
+
 /// Which session: a chat or a terminal on its host.
 public enum SessionID: Hashable, Sendable {
     case chat(ChatKey)
