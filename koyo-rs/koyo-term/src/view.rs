@@ -25,7 +25,7 @@ use crate::fit::{Fitting, Scale};
 use crate::glyphs::{Glyphs, Look};
 use crate::links::{LinkTarget, Links};
 use koyo_term_session::client::TermClient;
-use koyo_term_session::vt::{Command, Vt};
+use koyo_term_session::vt::{Colors, Command, Vt};
 
 mod link;
 mod notice;
@@ -331,11 +331,16 @@ impl TerminalView {
             return;
         }
         self.look = Rc::new(look);
-        self.send(Command::Colors {
+        self.send(Command::Colors(self.colors()));
+        cx.notify();
+    }
+
+    /// The terminal's default colours, as its look has them.
+    fn colors(&self) -> Colors {
+        Colors {
             foreground: self.look.foreground,
             background: self.look.background,
-        });
-        cx.notify();
+        }
     }
 
     pub fn set_option_as_alt(&mut self, option: OptionAsAlt) {

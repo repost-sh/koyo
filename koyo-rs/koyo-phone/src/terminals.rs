@@ -25,7 +25,7 @@ use koyo_term_api::{
     Selector, Size, TerminalRecord, TerminalSummary, clamp_pin_cells,
 };
 use koyo_term_engine::{Frame, KeyAction, Rgb, chord};
-use koyo_term_session::{Command, OwnedKey, Update as VtUpdate, Vt};
+use koyo_term_session::{Colors, Command, OwnedKey, Update as VtUpdate, Vt};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
@@ -172,13 +172,13 @@ fn attach(
         .attach(terminal, grid, AttachMode::Control, None);
     let attachment = shared.answer(host, attaching)?;
     let (updates, received) = unbounded();
-    let vt = Vt::start(terminal.as_str(), attachment.typist, attachment.stream, updates)
-        .map_err(|error| PhoneError::Failed(error.to_string()))?;
     let base = koyo_term_look::DARK;
-    vt.send(Command::Colors {
+    let colors = Colors {
         foreground: Rgb::from(base.foreground),
         background: Rgb::from(base.background),
-    });
+    };
+    let vt = Vt::start(terminal.as_str(), attachment.typist, attachment.stream, colors, updates)
+        .map_err(|error| PhoneError::Failed(error.to_string()))?;
     let attached = Arc::new(Attached {
         vt,
         view: Mutex::new(attachment.view),

@@ -10,7 +10,9 @@ use futures::channel::mpsc::UnboundedReceiver;
 use koyo_term_api::client::{Frame, Output, Typist};
 use koyo_term_api::{AttachMode, Handle, Size};
 
-use super::{Command, Update, Vt};
+use koyo_term_engine::Rgb;
+
+use super::{Colors, Command, Update, Vt};
 use crate::client::{Feed, Stream, TermClient};
 use crate::test_host::Host;
 
@@ -42,6 +44,12 @@ fn fed(host: &Host) -> (Arc<TermClient>, Typist, Program, Feed) {
     };
     (client, attached.typist, Program { frames, session }, feed)
 }
+
+/// The colours a test's terminal is drawn in, none the engine's own.
+const COLORS: Colors = Colors {
+    foreground: Rgb { r: 1, g: 2, b: 3 },
+    background: Rgb { r: 26, g: 27, b: 28 },
+};
 
 fn output(offset: u64, text: &'static str) -> Frame {
     Frame::Output(Output {
@@ -86,13 +94,26 @@ fn settled(vt: &Vt) {
     replied.recv_timeout(PATIENCE).unwrap();
 }
 
+/// The first frame is drawn in the colours the thread started with, before any word about them.
+#[test]
+fn the_first_frame_is_drawn_in_the_colours_the_thread_started_with() {
+    let (said, mut updates) = futures::channel::mpsc::unbounded();
+    let (_client, typist, program, feed) = fed(&Host::new("").0);
+    let vt = Vt::start("test", typist, feed, COLORS, said).unwrap();
+
+    program.frames.send(output(0, "first")).unwrap();
+    assert!(framed(&mut updates, PATIENCE), "a frame of what came");
+    let frame = vt.take_frame().unwrap();
+    assert_eq!((frame.foreground, frame.background), (COLORS.foreground, COLORS.background));
+}
+
 /// Out of sight, the engine takes the program's output in and no frame is made of it; seen
 /// again, a frame with all of it goes out at once.
 #[test]
 fn out_of_sight_output_is_taken_in_and_framed_once_it_is_seen_again() {
     let (said, mut updates) = futures::channel::mpsc::unbounded();
     let (_client, typist, program, feed) = fed(&Host::new("").0);
-    let vt = Vt::start("test", typist, feed, said).unwrap();
+    let vt = Vt::start("test", typist, feed, COLORS, said).unwrap();
 
     program.frames.send(output(0, "first")).unwrap();
     assert!(framed(&mut updates, PATIENCE), "a frame of what came in sight");
@@ -121,7 +142,7 @@ fn out_of_sight_output_is_taken_in_and_framed_once_it_is_seen_again() {
 fn attached_again_the_engine_carries_on_from_where_it_was() {
     let (said, mut updates) = futures::channel::mpsc::unbounded();
     let (_client, typist, program, feed) = fed(&Host::new("").0);
-    let vt = Vt::start("test", typist, feed, said).unwrap();
+    let vt = Vt::start("test", typist, feed, COLORS, said).unwrap();
     assert_eq!(vt.offset(), None, "nothing came yet");
 
     program.frames.send(output(0, "first")).unwrap();
@@ -168,7 +189,7 @@ fn the_views_size_goes_on_its_stream() {
     let sizes = host.sizes();
     let (said, _updates) = futures::channel::mpsc::unbounded();
     let (_client, typist, _program, feed) = fed(&host);
-    let vt = Vt::start("test", typist, feed, said).unwrap();
+    let vt = Vt::start("test", typist, feed, COLORS, said).unwrap();
 
     vt.send(Command::Resize(Size::cells(100, 30)));
     assert_eq!(sizes.recv_timeout(PATIENCE), Ok(Size::cells(100, 30)));

@@ -212,6 +212,7 @@ impl TerminalView {
                     typist: attachment.typist,
                     stream: attachment.stream,
                 });
+                vt.send(Command::Colors(self.colors()));
                 vt
             }
             None => match self.start_vt(attachment, cx) {
@@ -224,10 +225,6 @@ impl TerminalView {
                 }
             },
         };
-        vt.send(Command::Colors {
-            foreground: self.look.foreground,
-            background: self.look.background,
-        });
         vt.send(Command::OptionAsAlt(self.option_as_alt));
         vt.send(Command::Seen(self.seen));
         self.link = Link::Attached { vt, view };
@@ -241,7 +238,13 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) -> std::io::Result<Vt> {
         let (updates, mut received) = futures::channel::mpsc::unbounded();
-        let vt = Vt::start(&self.name, attachment.typist, attachment.stream, updates)?;
+        let vt = Vt::start(
+            &self.name,
+            attachment.typist,
+            attachment.stream,
+            self.colors(),
+            updates,
+        )?;
         self.updates = Some(cx.spawn(async move |this, cx| {
             while let Some(update) = received.next().await {
                 if this

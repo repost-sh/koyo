@@ -1,11 +1,13 @@
 //! A host's terminal through the phone (`docs/terminals.md` 10, D13): opened with the host's
 //! shell, attached with the phone's grid, typed into, read back from its packed screens, and
 //! resized; a second phone attached to it shows it at the first one's size, flagged as led
-//! elsewhere, until it types; and closed on one phone, it's let go on the other.
+//! elsewhere, on the terminal's own ground from its first screen, until it types; and closed on
+//! one phone, it's let go on the other.
 
 use std::cell::Cell;
 
 use koyo_gateway_control::{DeviceId, Service};
+use koyo_phone::ffi::koyo_phone_colors;
 use koyo_phone::packed::{LEADS_ELSEWHERE, Unpacked};
 use koyo_phone::{Act, Answer, PhoneError, Request, ServiceState, Update};
 use koyo_term_control::{Handle, Size};
@@ -112,6 +114,11 @@ fn a_phone_types_into_a_hosts_terminal_reads_it_and_leads_its_size_once_it_types
         (seen.cols, seen.rows, led_elsewhere(&seen)),
         (60, 20, true),
         "attaching took the size before typing"
+    );
+    assert_eq!(
+        seen.background,
+        koyo_phone_colors().dark.background,
+        "the first screen after attaching isn't on the terminal's ground"
     );
     second.act(
         host,

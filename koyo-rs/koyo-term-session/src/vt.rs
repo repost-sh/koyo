@@ -60,10 +60,8 @@ pub enum Command {
     /// view's stream from here, in order with what's typed around it.
     Resize(Size),
     Focus(bool),
-    Colors {
-        foreground: Rgb,
-        background: Rgb,
-    },
+    /// The terminal's default colours from now on, as the view's look changed.
+    Colors(Colors),
     OptionAsAlt(OptionAsAlt),
     /// Whether a person can see the view. Out of sight, the engine takes the output in as ever
     /// and no frame is made of it; seen again, one goes out at once.
@@ -85,6 +83,13 @@ pub enum Update {
     Disconnected,
 }
 
+/// A terminal's default colours: what the program's text and the cells it leaves are drawn in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Colors {
+    pub foreground: Rgb,
+    pub background: Rgb,
+}
+
 /// The view's side of its VT thread.
 pub struct Vt {
     commands: Sender<Command>,
@@ -102,11 +107,12 @@ struct Slot {
 
 impl Vt {
     /// Starts the thread for the terminal attached, typed into through `typist`, its stream
-    /// `stream`.
+    /// `stream`, drawn in `colors` from its first frame.
     pub fn start(
         name: &str,
         typist: Typist,
         stream: Feed,
+        colors: Colors,
         updates: UnboundedSender<Update>,
     ) -> std::io::Result<Vt> {
         let (commands, received) = crossbeam_channel::unbounded();
@@ -130,7 +136,7 @@ impl Vt {
                     seen: true,
                     last_publish: None,
                     hold_until: None,
-                    colors: None,
+                    colors,
                     option_as_alt: OptionAsAlt::default(),
                     updates,
                     slot: for_thread,
@@ -172,7 +178,7 @@ struct Thread {
     last_publish: Option<Instant>,
     /// Synchronized output holds frames back until then.
     hold_until: Option<Instant>,
-    colors: Option<(Rgb, Rgb)>,
+    colors: Colors,
     option_as_alt: OptionAsAlt,
     updates: UnboundedSender<Update>,
     slot: Arc<Slot>,
@@ -269,8 +275,8 @@ impl Thread {
     }
 
     fn apply_colors(&mut self) {
-        if let (Some(engine), Some((foreground, background))) = (&mut self.engine, self.colors)
-            && let Err(error) = engine.set_default_colors(foreground, background)
+        if let Some(engine) = &mut self.engine
+            && let Err(error) = engine.set_default_colors(self.colors.foreground, self.colors.background)
         {
             log::warn!("couldn't set the terminal's colours: {error}");
         }
@@ -278,11 +284,8 @@ impl Thread {
 
     fn command(&mut self, command: Command) {
         match command {
-            Command::Colors {
-                foreground,
-                background,
-            } => {
-                self.colors = Some((foreground, background));
+            Command::Colors(colors) => {
+                self.colors = colors;
                 self.apply_colors();
                 self.dirty = true;
             }
@@ -367,7 +370,7 @@ fn drive(
             Vec::new()
         }
         Command::Focus(focused) => engine.encode_focus(focused)?,
-        Command::Colors { .. }
+        Command::Colors(_)
         | Command::OptionAsAlt(_)
         | Command::Seen(_)
         | Command::Copy(_)

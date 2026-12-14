@@ -13,4 +13,4 @@ pub mod vt;
 
 pub use client::{Attachment, Connect, Connector, Feed, Notice, Presence, Stream, TermClient};
 pub use keys::OwnedKey;
-pub use vt::{Command, Update, Vt};
+pub use vt::{Colors, Command, Update, Vt};
