@@ -96,7 +96,7 @@ fn a_phone_types_into_a_hosts_terminal_reads_it_and_leads_its_size_once_it_types
         },
     );
     let screen = first.screen(&terminal, "the marker echoed", |screen| {
-        screen.text().lines().any(|line| line.trim_end() == marker)
+        shows(screen, marker)
     });
     assert_eq!((screen.cols, screen.rows), (80, 24));
     assert!(!led_elsewhere(&screen));
@@ -222,10 +222,7 @@ fn a_terminal_whose_connection_ends_says_so_and_takes_no_keys_until_attached_aga
         },
     );
     phone.screen(&terminal, "the first marker", |screen| {
-        screen
-            .text()
-            .lines()
-            .any(|line| line.trim_end() == "before-the-cut")
+        shows(screen, "before-the-cut")
     });
     let link = |up: bool, service: ServiceState| {
         let terminal = terminal.clone();
@@ -276,16 +273,8 @@ fn a_terminal_whose_connection_ends_says_so_and_takes_no_keys_until_attached_aga
         },
     );
     let screen = phone.screen(&terminal, "what's typed once attached again", |screen| {
-        screen
-            .text()
-            .lines()
-            .any(|line| line.trim_end() == "found-42")
+        shows(screen, "found-42")
     });
-    assert!(
-        !screen
-            .text()
-            .lines()
-            .any(|line| line.trim_end() == "lost-42")
-    );
+    assert!(!shows(&screen, "lost-42"));
     assert!(screen.text().contains("before-the-cut"));
 }

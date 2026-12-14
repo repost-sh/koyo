@@ -123,13 +123,12 @@ impl TerminalView {
         }
     }
 
-    /// Sends `text` as a paste, which the daemon brackets when the program asked for it.
+    /// Sends `text` as a paste, which the daemon brackets when the program asked for it, at the
+    /// bottom of the screen with nothing selected, as the VT thread takes a paste.
     pub fn paste_text(&mut self, text: String) {
         if !self.is_attached() || text.is_empty() {
             return;
         }
-        self.send(Command::Scroll(Scroll::Bottom));
-        self.send(Command::ClearSelection);
         self.send(Command::Paste(text));
     }
 

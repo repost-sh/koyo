@@ -9,10 +9,9 @@ use gpui_kit::{
     AnyElement, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled, div, px,
 };
+use koyo_agent::details::{self, Preview, call, opens, patch_of, printed};
 use koyo_agent::protocol::ids::ItemId;
-use koyo_agent::protocol::model::{
-    Hunk, Item, ItemBody, ItemStatus, Todo, TodoStatus, Tool, ToolFamily,
-};
+use koyo_agent::protocol::model::{Item, ItemBody, ItemStatus, Todo, TodoStatus, Tool, ToolFamily};
 use koyo_agent::replica::Replica;
 use koyo_agent::timeline::RowId;
 use koyo_agent::verbosity::Shows;
@@ -22,9 +21,6 @@ use super::output::{block, counts, diff, patch_counts};
 use super::rows::{Drawing, chevron, disclosure, word_button};
 use crate::shell::{cut_to_fit, icon};
 use crate::theme::Palette;
-
-/// How many lines of what a tool gave back show of it until it's opened.
-const PREVIEW_LINES: usize = 4;
 
 /// The work at `items`: its one line, or a summary that opens on one line for each.
 pub(super) fn group(
@@ -82,7 +78,7 @@ fn summary(drawing: &Drawing, lines: &[&Item], id: &RowId, index: usize) -> Div 
 fn line(drawing: &Drawing, item: &Item, index: usize) -> Div {
     let p = drawing.p;
     let id = RowId::Item(item.id.clone());
-    let opens_up = has_details(item);
+    let opens_up = opens(item);
     let shows = drawing.shows(item, &id);
     let open = opens_up && shows != Shows::Line;
     let opens = drawing.opens(id, index);
@@ -165,26 +161,6 @@ pub(super) fn tool_mark(family: ToolFamily) -> IconName {
     }
 }
 
-/// A change it made, if it made one.
-pub(super) fn patch_of(tool: &Tool) -> Option<&[Hunk]> {
-    tool.patch.as_deref().filter(|patch| !patch.is_empty())
-}
-
-fn has_details(item: &Item) -> bool {
-    match &item.body {
-        ItemBody::Tool(tool) => {
-            let said = tool
-                .output
-                .as_deref()
-                .is_some_and(|output| !output.trim().is_empty());
-            said || patch_of(tool).is_some() || tool.family == ToolFamily::Mcp
-        }
-        ItemBody::Reasoning(text) => !text.text.trim().is_empty(),
-        ItemBody::Todos(_) => true,
-        _ => false,
-    }
-}
-
 fn details(drawing: &Drawing, item: &Item, shows: Shows, index: usize) -> Option<AnyElement> {
     let p = drawing.p;
     let inner = match &item.body {
@@ -211,13 +187,11 @@ fn details(drawing: &Drawing, item: &Item, shows: Shows, index: usize) -> Option
 fn tool_details(drawing: &Drawing, id: &ItemId, tool: &Tool, shows: Shows, index: usize) -> Div {
     let p = drawing.p;
     let all = shows == Shows::All;
-    let input = (all && tool.family == ToolFamily::Mcp)
-        .then(|| serde_json::to_string_pretty(&tool.input).ok())
-        .flatten();
+    let input = all.then(|| call(tool)).flatten();
     let patch = patch_of(tool);
-    let output =
-        (tool.output.as_deref()).filter(|output| patch.is_none() && !output.trim().is_empty());
+    let output = printed(tool);
     let colours = drawing.colours.get(id).map(AsRef::as_ref);
+    let preview = (!all).then(|| details::preview(tool)).flatten();
     let last = tool.family == ToolFamily::Command;
     div()
         .flex()
@@ -225,12 +199,9 @@ fn tool_details(drawing: &Drawing, id: &ItemId, tool: &Tool, shows: Shows, index
         .gap_1()
         .children(input.map(|input| block(format!("input-{id}"), &input, p)))
         .children(patch.map(|patch| diff(id, patch, colours, p)))
-        .children(output.map(|output| {
-            if all {
-                block(format!("output-{id}"), output, p).into_any_element()
-            } else {
-                preview(drawing, id, output, last, index).into_any_element()
-            }
+        .children(output.map(|output| match preview {
+            Some(preview) => cut(drawing, id, preview, last, index).into_any_element(),
+            None => block(format!("output-{id}"), output, p).into_any_element(),
         }))
         .when_some(tool.exit_code.filter(|code| *code != 0), |row, code| {
             row.child(
@@ -242,29 +213,12 @@ fn tool_details(drawing: &Drawing, id: &ItemId, tool: &Tool, shows: Shows, index
         })
 }
 
-/// A few lines of what a tool gave back, and a line that says how many more there are and opens
-/// all of it: a command's last lines, as they say how it went, or any other tool's first.
-fn preview(drawing: &Drawing, id: &ItemId, output: &str, last: bool, index: usize) -> Div {
+/// The few lines of what a tool gave back that `preview` keeps, and its words that open all of
+/// it: over a command's last lines, as they say how it went, or under any other tool's first.
+fn cut(drawing: &Drawing, id: &ItemId, preview: Preview, last: bool, index: usize) -> Div {
     let p = drawing.p;
-    let output = output.trim_end();
-    let hidden = output.lines().count().saturating_sub(PREVIEW_LINES);
-    let boxed = |text: &str| block(format!("output-{id}"), text, p);
-    if hidden <= 1 {
-        return div().child(boxed(output));
-    }
-    let kept = if last {
-        let breaks = output.rmatch_indices('\n').nth(PREVIEW_LINES - 1);
-        breaks.map_or(output, |(at, _)| &output[at + 1..])
-    } else {
-        let breaks = output.match_indices('\n').nth(PREVIEW_LINES - 1);
-        breaks.map_or(output, |(at, _)| &output[..at])
-    };
-    let more = word_button(
-        SharedString::from(format!("more-{id}")),
-        format!("{hidden} more lines"),
-        p,
-    )
-    .on_click(drawing.opens(RowId::Item(id.clone()), index));
+    let more = word_button(SharedString::from(format!("more-{id}")), preview.more, p)
+        .on_click(drawing.opens(RowId::Item(id.clone()), index));
     let (above, below) = if last {
         (Some(more), None)
     } else {
@@ -275,7 +229,7 @@ fn preview(drawing: &Drawing, id: &ItemId, output: &str, last: bool, index: usiz
         .flex_col()
         .gap_1()
         .children(above)
-        .child(boxed(kept))
+        .child(block(format!("output-{id}"), &preview.kept, p))
         .children(below)
 }
 

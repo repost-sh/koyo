@@ -65,10 +65,9 @@ struct Composer: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Words.attach)
-                if let thread = session.view?.thread, let catalog = session.catalog {
-                    ChatControls(catalog: catalog, settings: ChatSettings(thread)) { chosen in
-                        let change = ChatSettings(thread).changes(to: chosen, of: thread.id)
-                        Task { await session.change(change) }
+                if let settings = session.settings, let catalog = session.catalog {
+                    ChatControls(catalog: catalog, settings: settings) { chosen in
+                        Task { await session.change(to: chosen) }
                     }
                 }
                 Spacer()

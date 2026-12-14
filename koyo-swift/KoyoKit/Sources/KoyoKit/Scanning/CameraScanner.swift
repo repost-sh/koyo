@@ -6,21 +6,16 @@ import SwiftUI
 typealias CodeFound = @MainActor @Sendable (String) -> Void
 
 /// The camera, reading QR codes, as AVFoundation does, calling `found` with each code it reads,
-/// as often as it reads one. The system asks for the camera the first time, with the sentence
-/// the app's Info.plist gives.
-struct CameraScanner: View {
-    let found: CodeFound
-
-    var body: some View {
-        CameraView(found: found).accessibilityLabel(Words.camera)
-    }
-}
-
-private struct CameraView: UIViewRepresentable {
+/// as often as it reads one, and saying it's the camera aloud. The system asks for the camera
+/// the first time, with the sentence the app's Info.plist gives.
+struct CameraScanner: UIViewRepresentable {
     let found: CodeFound
 
     func makeUIView(context: Context) -> CameraPreview {
-        CameraPreview(found: found)
+        let preview = CameraPreview(found: found)
+        preview.isAccessibilityElement = true
+        preview.accessibilityLabel = Words.camera
+        return preview
     }
 
     func updateUIView(_ view: CameraPreview, context: Context) {}

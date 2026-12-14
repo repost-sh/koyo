@@ -212,7 +212,6 @@ struct WorktreesTests {
                 provider: .claude,
                 status: .idle,
                 unread: false,
-                said: nil,
                 tabOpen: open
             )
         }

@@ -11,7 +11,7 @@ indirect enum MarkdownBlock: Hashable {
     /// stands as far from what's before it as a paragraph does.
     case item(MarkdownMark?, depth: Int, starts: Bool, AttributedString)
     case quote([MarkdownBlock])
-    case code(language: String?, String)
+    case code(String)
     case table(MarkdownTable)
     case rule
 
@@ -82,11 +82,8 @@ indirect enum MarkdownBlock: Hashable {
         )
         for intent in inner {
             switch intent.kind {
-            case .codeBlock(let language):
-                return .code(
-                    language: language,
-                    String(words.characters).trimmingCharacters(in: .newlines)
-                )
+            case .codeBlock:
+                return .code(String(words.characters).trimmingCharacters(in: .newlines))
             case .header(let level):
                 return .heading(level: level, words)
             case .thematicBreak:

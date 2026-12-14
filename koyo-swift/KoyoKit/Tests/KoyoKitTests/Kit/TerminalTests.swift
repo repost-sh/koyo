@@ -68,15 +68,6 @@ struct TerminalTests {
         #expect((past.col, past.row) == (79, 0))
     }
 
-    @Test func aFlickGlidesOnHalfItsSpeedAsAScrollViewDoesAndAFingerLetGoStillDoesnt() {
-        let flick = Glide(speed: -2000)
-        #expect(flick.distance(after: 0) == 0)
-        #expect(abs(flick.distance(after: 10) + 1000) < 2)
-        #expect(!flick.isOver(after: 0.5))
-        #expect(flick.isOver(after: 5))
-        #expect(Glide(speed: 1).isOver(after: 0))
-    }
-
     @Test func theKeyBarsKeysAskTheCoreForKeysAndText() {
         let asked = AccessoryKey.allCases.compactMap { key in
             key.press.map { (key, $0.act(held: [])) }

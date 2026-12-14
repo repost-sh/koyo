@@ -3,8 +3,9 @@ import KoyoWire
 import Observation
 import os
 
-/// A chat open on a host, for as long as its screen shows it: opened as it is now, then shown
-/// again each time the core says it changed, until the screen closes it.
+/// A chat on a host, one for every screen that shows it (`Phone.chat`): open on the host while
+/// any of them follows it, as it is then and again each time the core says it changed, and let
+/// go once the last stops.
 @MainActor
 @Observable
 package final class ChatSession {
@@ -17,32 +18,42 @@ package final class ChatSession {
     package var failure: PhoneFailure?
 
     @ObservationIgnored private let phone: Phone
+    /// How many screens follow it now.
+    @ObservationIgnored private var followers = 0
 
-    package init(phone: Phone, host: DeviceKey, thread: String) {
+    init(phone: Phone, key: ChatKey) {
         self.phone = phone
-        key = ChatKey(host: host, thread: thread)
+        self.key = key
     }
 
+    /// Shows `view`, the chat as it changed, while a screen follows it.
     func show(_ view: ThreadView) {
+        guard followers > 0 else { return }
         self.view = view
     }
 
-    /// Opens the chat: as it is now, and from then on as it changes. Its changes come here from
-    /// now on: SwiftUI may make a screen's session more than once and keep only the first,
-    /// which is the one that opens.
+    /// A screen follows the chat: the first opens it, as it is now and from then on as it
+    /// changes.
     package func open() async {
-        phone.register(self)
+        followers += 1
+        guard followers == 1 else { return }
         await ask(.openThread(host: key.host, thread: key.thread)) { answer in
             if case .opened(let view) = answer { self.view = view }
         }
-        if let thread = view?.thread {
-            await offered(to: thread)
-        }
     }
 
-    /// Asks what `thread`'s agent offers it. Not knowing leaves its chips unshown, which no one
-    /// needs telling, as on the Mac.
-    private func offered(to thread: ChatThread) async {
+    /// A screen stops following the chat: once none does, it changes no more on this phone, and
+    /// stays as it is everywhere else.
+    package func leave() async {
+        followers -= 1
+        guard followers == 0 else { return }
+        await ask(.leaveThread(host: key.host, thread: key.thread))
+    }
+
+    /// Asks what its agent offers it, once it's open, for its composer's chips. Not knowing
+    /// leaves them unshown, which no one needs telling, as on the Mac.
+    package func offer() async {
+        guard let thread = view?.thread else { return }
         let asked = PhoneRequest.catalog(
             host: key.host,
             cwd: thread.cwd,
@@ -58,15 +69,17 @@ package final class ChatSession {
         }
     }
 
-    /// Sets the chat to what `change` says; it shows changed once the host says it is.
-    package func change(_ change: ThreadChange) async {
-        await ask(.updateThread(host: key.host, params: change))
+    /// What the chat is set to, as the core last said; nil until it opens.
+    package var settings: ChatSettings? {
+        view.map { ChatSettings($0.thread) }
     }
 
-    /// Stops following it here: it changes no more on this phone, and stays as it is
-    /// everywhere else.
-    package func leave() async {
-        await ask(.leaveThread(host: key.host, thread: key.thread))
+    /// Sets the chat to `chosen`, telling the host only what changes; it shows changed once the
+    /// host says it is.
+    package func change(to chosen: ChatSettings) async {
+        guard let thread = view?.thread else { return }
+        let change = ChatSettings(thread).changes(to: chosen, of: thread.id)
+        await ask(.updateThread(host: key.host, params: change))
     }
 
     /// Closes it on every device, which stops it (D13); true once the host has.

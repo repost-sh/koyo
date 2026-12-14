@@ -64,7 +64,7 @@ struct RequestCard: View {
                         .disabled(chosen.values.allSatisfy(\.isEmpty))
                 }
             case .plan(let markdown):
-                MarkdownView(text: markdown)
+                MarkdownView(text: markdown).equatable()
                 if let outcome = words.line {
                     Text(outcome).foregroundStyle(.secondary)
                 }

@@ -15,6 +15,7 @@ use gpui_kit::{
     App, AppContext as _, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, IntoElement,
     Pixels, Render, StyleRefinement, Styled as _, Subscription, Task, Window,
 };
+use koyo_agent::details::patch_of;
 use koyo_agent::protocol::ids::{ItemId, RunId, ThreadId};
 use koyo_agent::protocol::methods::{Catalog, ProviderCapabilities, ProviderStatus};
 use koyo_agent::protocol::model::{Hunk, ItemBody, ItemStatus};
@@ -32,7 +33,6 @@ use super::queued::QueuedEdit;
 use super::rows::Drawing;
 use super::thread::ChatThread;
 use super::view::ChatViewEvent;
-use super::work::patch_of;
 use crate::beat;
 use crate::settings::{self, ChatWidth};
 use crate::theme;

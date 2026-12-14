@@ -225,7 +225,6 @@ struct DirectoryTests {
             provider: .claude,
             status: .idle,
             unread: unread,
-            said: nil,
             tabOpen: open
         )
     }

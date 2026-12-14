@@ -22,7 +22,7 @@ struct RowView: View {
             UserMessage(item: view.items[item])
         case .answer(let item, _, _):
             if case .assistantText(let text) = view.items[item].body {
-                MarkdownView(text: text)
+                MarkdownView(text: text).equatable()
             }
         case .work:
             WorkGroup(line: words.line, steps: steps, folded: false)
@@ -86,13 +86,9 @@ struct RowView: View {
         }
     }
 
-    /// The steps of work the row shows, each with its line: a row of one step says it in its
-    /// line, a row of several and a fold in a line for each.
+    /// The steps of work the row shows, as the core shows each.
     private var steps: [WorkGroup.Step] {
-        let lines = words.lines.isEmpty ? [words.line ?? ""] : words.lines
-        return zip(row.work, lines).map { shown, line in
-            WorkGroup.Step(item: view.items[shown.item], line: line, shows: shown.shows)
-        }
+        row.work.map { WorkGroup.Step(item: view.items[$0.item], shown: $0) }
     }
 
     /// A line of the row's own, quiet.

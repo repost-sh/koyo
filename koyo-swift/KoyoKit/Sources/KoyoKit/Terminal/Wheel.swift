@@ -1,9 +1,9 @@
 import UIKit
 
-/// The wheel a finger dragging up and down a terminal turns, as the Mac turns a terminal's
-/// (`koyo-term`'s `scroll_wheel`): over the cell the drag set out from, a row for each cell's
-/// height the finger goes, down turning it up into the history, and what falls short of a row
-/// kept for the next move.
+/// The wheel a finger dragging up and down a terminal turns, and the glide after it, as the Mac
+/// turns a terminal's (`koyo-term`'s `scroll_wheel`): over the cell the drag set out from, a row
+/// for each cell's height the finger goes, down turning it up into the history, and what falls
+/// short of a row kept for the next move.
 struct Wheel {
     /// The cell the drag set out from, which the wheel turns over.
     let col: Int
@@ -26,30 +26,5 @@ struct Wheel {
         let rows = (rest / height).rounded(.towardZero)
         rest -= rows * height
         return Int(rows)
-    }
-}
-
-/// How a flick glides on once the finger lets go, as a scroll view's does: from the speed it let
-/// go at, slowing at the normal deceleration rate each millisecond, until what's left of it is
-/// under a point.
-struct Glide {
-    /// Points a second, down being positive, as the finger let go.
-    let speed: CGFloat
-
-    private static let rate = UIScrollView.DecelerationRate.normal.rawValue
-
-    /// How far it has gone `time` seconds after the finger let go.
-    func distance(after time: TimeInterval) -> CGFloat {
-        left(after: 0) - left(after: time)
-    }
-
-    /// Whether it has stopped `time` seconds after the finger let go.
-    func isOver(after time: TimeInterval) -> Bool {
-        abs(left(after: time)) < 1
-    }
-
-    /// How far it has yet to go `time` seconds after the finger let go.
-    private func left(after time: TimeInterval) -> CGFloat {
-        speed * pow(Self.rate, CGFloat(time) * 1000) / (1000 * -log(Self.rate))
     }
 }

@@ -376,6 +376,11 @@ fn from_checkout(text: &str, cwd: &str) -> String {
 /// What a thought is called, where what it said isn't shown.
 pub const THOUGHT: &str = "Thought";
 
+/// What opens the `hidden` lines of what a tool printed that a preview leaves out.
+pub fn more_lines(hidden: usize) -> String {
+    format!("{hidden} more lines")
+}
+
 /// What the line of an item of work says.
 pub fn work_line(item: &Item, cwd: &str) -> String {
     match &item.body {

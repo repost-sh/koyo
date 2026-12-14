@@ -7,10 +7,13 @@ import XCTest
 /// refuses, joining with a code of the host's typed as a person types it, another
 /// device joining and said once, the home following chats and terminals made and closed
 /// elsewhere under their host and worktree, chats made from the host's menu, answered, kept and
-/// closed here and elsewhere, terminals made, dragged back through their output and pinched to the
-/// overview, typed into from the keyboard and the key bar across a lost connection and the app put
-/// away, found in the switcher, and closed here and elsewhere,
-/// a worktree made from the host's menu with a chat opened in it, then deleted from the home,
+/// closed here and elsewhere, a chat read as its agent thinks, works and answers in markdown, at
+/// two verbosities, and pinched into the overview and back, terminals made, dragged back through
+/// their output and pinched to the overview, typed into from the keyboard and the key bar across
+/// a lost connection and the app put away, found in the switcher, and closed here and elsewhere,
+/// a worktree made from the host's menu with a chat opened in it, its page beside main's in the
+/// overview, main's taller than the screen, scrolled and swiped across from every kind of card,
+/// a chat's card showing what's said in it elsewhere as it's said, then deleted from the home,
 /// the host's gateway stopped and started again, its header saying so, Your devices in Settings,
 /// and this phone removed by the host and by itself, each bringing back the join screen; then the
 /// host set up again under a new key, said so on its header, and joined again from Your devices
@@ -42,6 +45,7 @@ final class JourneyTests: XCTestCase {
 
         try follows()
         try chats(look)
+        try readsAChat(look)
         try terminals(look)
         try worktrees(look)
 

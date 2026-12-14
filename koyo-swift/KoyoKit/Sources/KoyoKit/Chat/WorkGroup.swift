@@ -8,7 +8,7 @@ import SwiftUI
 struct WorkGroup: View {
     /// What the group says, all in one.
     let line: String?
-    /// Each step, with its line and how much of it shows.
+    /// Each step, as the core shows it.
     let steps: [Step]
     /// Whether it's a settled turn's fold, which opens on its steps under it, not along a line.
     let folded: Bool
@@ -16,29 +16,36 @@ struct WorkGroup: View {
 
     struct Step: Identifiable {
         let item: Item
-        let line: String
-        let shows: Shows
+        let shown: WorkShown
 
         var id: String { item.id }
     }
 
     var body: some View {
         if !folded, steps.count == 1, let only = steps.first {
-            WorkLine(item: only.item, line: only.line, shows: only.shows)
+            WorkLine(item: only.item, shown: only.shown)
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                Button {
-                    withAnimation(.snappy) { open.toggle() }
-                } label: {
-                    summary
+                WorkHead(
+                    open: open,
+                    opens: true,
+                    spacing: 4,
+                    id: folded ? "chat-fold" : "chat-work",
+                    turn: { open.toggle() }
+                ) {
+                    FittedTitle(title: line ?? "", titleStyle: AnyShapeStyle(Palette.muted))
+                    if steps.contains(where: { $0.item.status == .failed }) {
+                        Image(systemName: "xmark.circle")
+                            .font(.caption)
+                            .foregroundStyle(Palette.failed)
+                            .accessibilityLabel(Words.failedStep)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(open ? .isSelected : [])
-                .accessibilityIdentifier(folded ? "chat-fold" : "chat-work")
+                .foregroundStyle(Palette.muted)
                 if open {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(steps) { step in
-                            WorkLine(item: step.item, line: step.line, shows: step.shows)
+                            WorkLine(item: step.item, shown: step.shown)
                         }
                     }
                     .padding(.leading, folded ? 0 : 12)
@@ -50,24 +57,5 @@ struct WorkGroup: View {
                 }
             }
         }
-    }
-
-    /// The line the steps are behind, and an arrow that says whether they show.
-    private var summary: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            FittedTitle(title: line ?? "", titleStyle: AnyShapeStyle(Palette.muted))
-            if steps.contains(where: { $0.item.status == .failed }) {
-                Image(systemName: "xmark.circle")
-                    .font(.caption)
-                    .foregroundStyle(Palette.failed)
-                    .accessibilityLabel(Words.failedStep)
-            }
-            Image(systemName: open ? "chevron.down" : "chevron.right")
-                .font(.caption2.weight(.semibold))
-                .accessibilityHidden(true)
-        }
-        .font(Metrics.Chat.work)
-        .foregroundStyle(Palette.muted)
-        .contentShape(.rect)
     }
 }

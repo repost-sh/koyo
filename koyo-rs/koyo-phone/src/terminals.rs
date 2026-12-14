@@ -26,7 +26,7 @@ use koyo_term_api::{
     Selector, Size, TerminalRecord, TerminalSummary, clamp_pin_cells,
 };
 use koyo_term_engine::{
-    Frame, Geometry, GridPoint, KeyAction, Mods, MouseAction, MouseInput, Rgb, Scroll, chord,
+    Frame, Geometry, GridPoint, KeyAction, Mods, MouseAction, MouseInput, Rgb, chord,
 };
 use koyo_term_session::{Colors, Command, OwnedKey, Update as VtUpdate, Vt};
 use parking_lot::Mutex;
@@ -52,7 +52,7 @@ pub enum Act {
     /// `ctrl+c`, `alt+b`.
     Key { key: String },
     /// Pastes `text`, which the daemon brackets as the program asked, at the bottom of its
-    /// screen, scrolled back there first as the Mac's paste is.
+    /// screen, as the Mac's paste is.
     Paste { text: String },
     /// Turns the wheel `rows` rows, negative being up, over the cell at `col` and `row` of the
     /// grid drawn, as the Mac's wheel turns over a terminal: a program that tracks the mouse is
@@ -78,7 +78,7 @@ pub fn act(
         Act::Attach { grid } => attach(shared, host, terminal, within(grid)),
         Act::Type { text } => input(shared, host, terminal, Command::Text(text)),
         Act::Key { key: written } => input(shared, host, terminal, key(&written)?),
-        Act::Paste { text } => paste(shared, host, terminal, text),
+        Act::Paste { text } => input(shared, host, terminal, Command::Paste(text)),
         Act::Wheel { rows, col, row } => {
             wheel(shared, host, terminal, rows, GridPoint { col, row })
         }
@@ -227,7 +227,7 @@ fn taking(shared: &Shared, host: DeviceId, terminal: &Handle) -> Result<Arc<Atta
     Ok(attached)
 }
 
-/// Hands `command` to `terminal`'s VT thread: text or a key.
+/// Hands `command` to `terminal`'s VT thread: text, a key or a paste.
 fn input(
     shared: &Shared,
     host: DeviceId,
@@ -235,20 +235,6 @@ fn input(
     command: Command,
 ) -> Result<(), PhoneError> {
     taking(shared, host, terminal)?.vt.send(command);
-    Ok(())
-}
-
-/// Pastes `text` into `terminal` at the bottom of its screen, scrolled back there first, as the
-/// Mac's paste is.
-fn paste(
-    shared: &Shared,
-    host: DeviceId,
-    terminal: &Handle,
-    text: String,
-) -> Result<(), PhoneError> {
-    let attached = taking(shared, host, terminal)?;
-    attached.vt.send(Command::Scroll(Scroll::Bottom));
-    attached.vt.send(Command::Paste(text));
     Ok(())
 }
 

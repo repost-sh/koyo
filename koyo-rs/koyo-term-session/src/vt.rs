@@ -53,8 +53,9 @@ pub enum Command {
     ClearSelection,
     /// The selected text, sent back on the channel.
     Copy(Sender<Option<String>>),
-    /// Text pasted, which the daemon brackets as the program asked. It goes from here so it
-    /// reaches the program in order with the keys around it.
+    /// Text pasted, which the daemon brackets as the program asked, at the bottom of the screen
+    /// with nothing selected, as what's typed goes. It goes from here so it reaches the program
+    /// in order with the keys around it.
     Paste(String),
     /// The view's new size, which sizes the terminal while the view leads. It goes on the
     /// view's stream from here, in order with what's typed around it.
@@ -292,6 +293,12 @@ impl Thread {
             Command::OptionAsAlt(option) => self.option_as_alt = option,
             Command::Seen(seen) => self.seen = seen,
             Command::Paste(text) => {
+                if let Some(engine) = &mut self.engine {
+                    if let Err(error) = to_bottom(engine) {
+                        log::warn!("couldn't clear the selection: {error}");
+                    }
+                    self.dirty = true;
+                }
                 if let Err(error) = self.typist.paste(&text) {
                     log::warn!("couldn't paste: {error}");
                 }
@@ -340,14 +347,12 @@ fn drive(
         Command::Key(key) => {
             let bytes = engine.encode_key(&key.as_input(), option_as_alt)?;
             if !bytes.is_empty() && key.action != KeyAction::Release {
-                engine.scroll(Scroll::Bottom);
-                engine.clear_selection()?;
+                to_bottom(engine)?;
             }
             bytes
         }
         Command::Text(text) => {
-            engine.scroll(Scroll::Bottom);
-            engine.clear_selection()?;
+            to_bottom(engine)?;
             text.into_bytes()
         }
         Command::Mouse(input, geometry) => engine.encode_mouse(&input, geometry)?,
@@ -379,6 +384,12 @@ fn drive(
         | Command::Reattach { .. } => Vec::new(),
     };
     Ok(bytes)
+}
+
+/// Back to the bottom of the screen with nothing selected, as a key, text or a paste goes there.
+fn to_bottom(engine: &mut Engine) -> koyo_term_engine::Result<()> {
+    engine.scroll(Scroll::Bottom);
+    engine.clear_selection()
 }
 
 /// The wheel: reported to a program that tracks the mouse, arrow keys to a full-screen one

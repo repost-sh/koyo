@@ -2,18 +2,6 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-extension TabSpace {
-    /// Where the space opens.
-    enum Entry: Hashable {
-        /// A terminal's page, up close.
-        case terminal(DeviceKey, TerminalRecord)
-        /// A chat's page, up close.
-        case chat(DeviceKey, ChatRef)
-        /// The overview, ringed on the last tab used.
-        case overview
-    }
-}
-
 /// The tab the zoom space stands on (`TabSpace`): a terminal's or a chat's, whose page its card
 /// draws live.
 @MainActor
@@ -21,12 +9,10 @@ enum SpaceTab {
     case terminal(TerminalTab)
     case chat(ChatTab)
 
-    /// The session the space opens up close at `entry`, and its tab; nil for the overview.
-    static func taken(
-        at entry: TabSpace.Entry,
-        phone: Phone
-    ) -> (focus: SessionID, tab: SpaceTab)? {
-        switch entry {
+    /// The session `route` leads to, and its tab, which follows it on `phone`; nil for the
+    /// overview.
+    static func opening(_ route: Route, phone: Phone) -> (focus: SessionID, tab: SpaceTab)? {
+        switch route {
         case .terminal(let host, let record):
             (
                 .terminal(TerminalKey(host: host, terminal: record.handle)),
@@ -93,12 +79,18 @@ enum SpaceTab {
         if case .terminal(let tab) = self { tab.input.bringBack() }
     }
 
-    /// Lets it go, as another tab is taken or the space closes: a terminal's session detaches,
-    /// a chat stops being followed here.
-    func letGo() {
+    /// Closes it on every device, which stops what runs in it: its page goes once its host has
+    /// it closed.
+    func close() async {
         switch self {
-        case .terminal(let tab): tab.session.detach()
-        case .chat(let tab): tab.leave()
+        case .terminal(let tab): await tab.session.close()
+        case .chat(let tab): await tab.close()
         }
+    }
+
+    /// Lets it go, as another tab is taken or the space closes: a terminal's session detaches;
+    /// a chat's page lets its chat go as the page goes.
+    func letGo() {
+        if case .terminal(let tab) = self { tab.session.detach() }
     }
 }

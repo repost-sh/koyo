@@ -36,10 +36,7 @@ struct WordsTests {
         #expect(JoinMessage(failures[2]).text == "That code didn't work.")
         let other = try #require(failures.first { $0.error == .badProof })
         #expect(JoinMessage(other) == .codeRefused)
-        #expect(
-            JoinMessage(typed: failures[0]).text
-                == "That isn't a code. Type the address and the eight digits Add Device shows."
-        )
+        #expect(JoinMessage(typed: failures[0]) == .notACode)
         #expect(JoinMessage(typed: failures[1]) == JoinMessage(failures[1]))
         #expect(JoinMessage(typed: failures[2]) == .codeRefused)
         #expect(

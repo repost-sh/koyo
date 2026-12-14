@@ -7,11 +7,21 @@ import SwiftUI
 /// tables with a bold head, their cells lined and every other row washed, scrolling sideways;
 /// links in GitHub's blue, a picture as a link to it, and rules. Its words can be selected.
 /// It `fills` the width it's given, as an answer does, or takes as little as its words need, as
-/// a message's bubble does.
-struct MarkdownView: View {
+/// a message's bubble does. It's the same view while its text is, so a chat's rows drawn again
+/// as one of them streams don't read the others' markdown again (`equatable()`).
+struct MarkdownView: View, Equatable {
     let text: String
-    var fills = true
+    let fills: Bool
     @ScaledMetric(relativeTo: .body) private var em: CGFloat = 16
+
+    init(text: String, fills: Bool = true) {
+        self.text = text
+        self.fills = fills
+    }
+
+    nonisolated static func == (lhs: MarkdownView, rhs: MarkdownView) -> Bool {
+        lhs.text == rhs.text && lhs.fills == rhs.fills
+    }
 
     var body: some View {
         MarkdownBlocks(blocks: MarkdownBlock.blocks(of: text), em: em, quoted: false)
@@ -65,7 +75,7 @@ struct MarkdownBlocks: View {
                 .overlay(alignment: .leading) {
                     Rectangle().fill(Primer.line).frame(width: em * 0.25)
                 }
-        case .code(_, let code):
+        case .code(let code):
             ScrollView(.horizontal) {
                 Text(code)
                     .font(.system(size: em * Primer.code, design: .monospaced))

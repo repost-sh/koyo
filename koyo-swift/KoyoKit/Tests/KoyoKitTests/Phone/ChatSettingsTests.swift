@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import KoyoKit
+@testable import KoyoPhone
 @testable import KoyoWire
 
 /// What the composer's chips offer, show and change, as the Mac's footer reads them: a chat's

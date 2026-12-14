@@ -2,12 +2,14 @@ import KoyoWire
 import SwiftUI
 
 /// What an item of work gave back, under its line, as the Mac shows it (`chat/work.rs`): a
-/// thought's words in italics; a tool's diff, or what it printed, all of it or a few lines with
-/// a word that opens the rest, `more`; how a command that failed ended; a list of to-dos, each
-/// marked by how far it got.
+/// thought's words in italics; what an MCP tool was given, once all of it shows; a tool's diff,
+/// or what it printed, all of it or the few lines the core keeps of it, `shown`, with the words
+/// that open the rest, `more`; how a command that failed ended; a list of to-dos, each marked by
+/// how far it got. `showing` is how much of it shows.
 struct WorkDetails: View {
     let item: Item
-    let shows: Shows
+    let shown: WorkShown
+    let showing: Shows
     let more: () -> Void
 
     var body: some View {
@@ -20,6 +22,9 @@ struct WorkDetails: View {
                 .textSelection(.enabled)
         case .tool(let tool):
             VStack(alignment: .leading, spacing: 4) {
+                if showing == .all, let call = shown.call {
+                    OutputBlock(text: call)
+                }
                 if let patch = tool.patch, !patch.isEmpty {
                     DiffView(hunks: patch)
                 } else if let output = tool.output,
@@ -45,12 +50,13 @@ struct WorkDetails: View {
         }
     }
 
-    /// What a tool printed: all of it, or a few lines and a word that opens the rest, above
-    /// them for a command, whose last lines show, and under them for any other tool's first.
+    /// What a tool printed: all of it, or the few lines kept of it and the words that open the
+    /// rest, above them for a command, whose last lines show, and under them for any other
+    /// tool's first.
     @ViewBuilder
     private func printed(_ output: String, last: Bool) -> some View {
-        if shows == .preview, let preview = OutputPreview(output, last: last) {
-            let opens = Button(Words.moreLines(preview.hidden), action: more)
+        if showing == .preview, let preview = shown.preview {
+            let opens = Button(preview.more, action: more)
                 .font(.caption)
                 .foregroundStyle(Palette.muted)
                 .buttonStyle(.plain)
@@ -60,27 +66,6 @@ struct WorkDetails: View {
         } else {
             OutputBlock(text: output)
         }
-    }
-}
-
-/// A few lines of what a tool gave back, as the Mac shows them until it's opened: a command's
-/// last, which say how it went, or any other tool's first; and how many lines that leaves out.
-struct OutputPreview: Equatable {
-    let kept: String
-    let hidden: Int
-
-    /// How many lines show.
-    static let lines = 4
-
-    /// The lines of `output` that show, its `last` ones or its first; nil when all of it shows,
-    /// as it does when no more than one line would be left out.
-    init?(_ output: String, last: Bool) {
-        var trimmed = output
-        while trimmed.last?.isWhitespace == true { trimmed.removeLast() }
-        let lines = trimmed.split(separator: "\n", omittingEmptySubsequences: false)
-        hidden = lines.count - Self.lines
-        guard hidden > 1 else { return nil }
-        kept = (last ? lines.suffix(Self.lines) : lines.prefix(Self.lines)).joined(separator: "\n")
     }
 }
 

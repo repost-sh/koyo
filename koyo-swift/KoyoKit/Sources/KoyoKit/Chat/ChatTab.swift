@@ -2,8 +2,8 @@ import KoyoPhone
 import KoyoWire
 import Observation
 
-/// A chat shown as a tab of the zoom space (`TabSpace`), open on its host: its session, followed
-/// while its page shows; whether its composer has the keyboard, which the space puts away as it
+/// A chat shown as a tab of the zoom space (`TabSpace`), open on its host: its session, which its
+/// page follows while it shows; whether its composer has the keyboard, which the space puts away as it
 /// zooms out; whether this phone just made it, which opens it ready to type; and whether it
 /// ended, closed here or on any other device.
 @MainActor
@@ -17,7 +17,7 @@ final class ChatTab {
     private var closed = false
 
     init(phone: Phone, host: DeviceKey, thread: String, made: Bool) {
-        session = ChatSession(phone: phone, host: host, thread: thread)
+        session = phone.chat(ChatKey(host: host, thread: thread))
         self.made = made
     }
 
@@ -31,11 +31,5 @@ final class ChatTab {
     /// Closes it on every device, which stops it (D13).
     func close() async {
         if await session.close() { closed = true }
-    }
-
-    /// Stops following it here, as another tab is taken or the space closes: it stays as it is
-    /// everywhere.
-    func leave() {
-        Task { await session.leave() }
     }
 }

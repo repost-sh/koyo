@@ -28,10 +28,12 @@ struct TabSpace: View {
     /// The worktree page the space stands on, by its id: the tab's up close, any swiped to while
     /// zoomed out.
     @State private var position: ScrollPosition
-    /// How far each worktree's page of cards is dragged up.
+    /// Where each worktree's page of cards is scrolled to, which the space scrolls it to as it
+    /// zooms out, so the tab's card stands clear of the overview's bottom.
+    @State private var scrolls: [String: ScrollPosition] = [:]
+    /// How far each worktree's page of cards is scrolled up, as it scrolls, which the zoom goes
+    /// about.
     @State private var offsets: [String: CGFloat] = [:]
-    /// A drag of the overview in flight, up and down its page or across to another.
-    @State private var dragging: Dragging?
     @State private var viewport = CGSize.zero
     /// The header's bottom and the room the screen keeps at its bottom edge, whether the
     /// keyboard is up or not; and what the page keeps clear at its bottom: that room, or the
@@ -50,16 +52,11 @@ struct TabSpace: View {
     /// The system's appearance, which a chat's page is drawn in.
     @Environment(\.colorScheme) private var scheme
 
-    /// Which way a drag of the overview goes, as it set out: up and down the page, from how far
-    /// it was dragged up, or across, which the pages' own scrolling takes.
-    private enum Dragging {
-        case page(from: CGFloat)
-        case across
-    }
-
-    init(phone: Phone, entry: Entry) {
+    /// The space opening up close on `route`'s session, or on the overview, ringed on the last
+    /// tab used.
+    init(phone: Phone, route: Route) {
         self.phone = phone
-        let taken = SpaceTab.taken(at: entry, phone: phone)
+        let taken = SpaceTab.opening(route, phone: phone)
         let at: CGFloat = taken == nil ? 1 : 0
         _progress = State(initialValue: at)
         _heading = State(initialValue: at)
@@ -79,7 +76,6 @@ struct TabSpace: View {
         let host = directory.shown(picked: picked, current: found?.host.id)
         let places = host?.places ?? []
         let shown = host?.page(position.viewID(type: String.self), current: found?.place.id)
-        let underHeader = heading == 0 && tab?.scrollsUnderHeader == true
         GeometryReader { screen in
             GeometryReader { safe in
                 GeometryReader { space in
@@ -196,57 +192,56 @@ struct TabSpace: View {
     }
 
     /// A worktree's page of cards at the zoom: about the tab's card when it's on this page, else
-    /// at the grid's own size; cut to the view. Zoomed out, a page taller than the view is
-    /// dragged up and down, while a drag across goes on to the pages' scrolling.
+    /// at the grid's own size; cut to the view. Zoomed out, a page taller than the view scrolls
+    /// up and down, a scroll view in the pages' own, which takes a drag across.
     private func canvas(_ place: Directory.Place, size: CGSize) -> some View {
         let grid = overviewGrid(width: size.width)
         let zoom = zoom(of: place, in: size)
-        let offset = offsets[place.id] ?? 0
-        let room = grid.room(for: place.sessions.count, in: size.height)
-        return ZStack(alignment: .topLeading) {
-            Color.clear
-            ForEach(Array(place.sessions.enumerated()), id: \.element.id) { at, session in
-                OverviewCard(
-                    session: session,
-                    ringed: session.id == focus,
-                    picture: grid.picture(at: at),
-                    grid: grid,
-                    zoom: zoom,
-                    progress: progress,
-                    tab: tab,
-                    scheme: scheme,
-                    insets: insets,
-                    pageBottom: pageBottom,
-                    viewport: viewport,
-                    open: { open(session) },
-                    close: { close(session) }
-                )
-            }
-            .offset(y: -offset)
-        }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .contentShape(.rect)
-        .clipped()
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 8)
-                .onChanged { drag in
-                    let along =
-                        dragging
-                        ?? (abs(drag.translation.height) > abs(drag.translation.width)
-                            ? .page(from: offset) : .across)
-                    dragging = along
-                    guard case .page(let from) = along else { return }
-                    offsets[place.id] = (from - drag.translation.height).clamped(to: 0...room)
+        let tall = max(size.height, grid.height(of: place.sessions.count))
+        return ScrollView(.vertical) {
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                ForEach(Array(place.sessions.enumerated()), id: \.element.id) { at, session in
+                    OverviewCard(
+                        session: session,
+                        ringed: session.id == focus,
+                        picture: grid.picture(at: at),
+                        grid: grid,
+                        zoom: zoom,
+                        progress: progress,
+                        tab: tab,
+                        scheme: scheme,
+                        insets: insets,
+                        pageBottom: pageBottom,
+                        viewport: viewport,
+                        open: { open(session) },
+                        close: { close(session) }
+                    )
                 }
-                .onEnded { drag in
-                    defer { dragging = nil }
-                    guard case .page(let from)? = dragging else { return }
-                    let flung = from - drag.predictedEndTranslation.height
-                    withAnimation(Zoom.settling()) {
-                        offsets[place.id] = flung.clamped(to: 0...room)
-                    }
-                },
-            isEnabled: progress == 1 && room > 0
+            }
+            .frame(width: size.width, height: tall, alignment: .topLeading)
+        }
+        .scrollPosition(scroll(of: place))
+        .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) { _, now in
+            offsets[place.id] = now
+        }
+        .scrollDisabled(progress < 1)
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+        .scrollEdgeEffectHidden(true, for: underHeader ? [.bottom, .horizontal] : .all)
+        .scrollEdgeEffectStyle(.soft, for: .top)
+    }
+
+    /// Whether the tab's page, at rest up close, scrolls under the header, a chat's does.
+    private var underHeader: Bool {
+        heading == 0 && tab?.scrollsUnderHeader == true
+    }
+
+    /// Where `place`'s page of cards is scrolled to.
+    private func scroll(of place: Directory.Place) -> Binding<ScrollPosition> {
+        Binding(
+            get: { scrolls[place.id] ?? ScrollPosition(y: 0) },
+            set: { scrolls[place.id] = $0 }
         )
     }
 
@@ -330,8 +325,10 @@ struct TabSpace: View {
         guard let found = focused,
             let at = found.place.sessions.firstIndex(where: { $0.id == focus })
         else { return }
-        offsets[found.place.id] = overviewGrid(width: viewport.width)
+        let offset = overviewGrid(width: viewport.width)
             .offset(revealing: at, of: found.place.sessions.count, in: viewport.height)
+        offsets[found.place.id] = offset
+        scrolls[found.place.id] = ScrollPosition(y: offset)
     }
 
     /// Makes the card under `location`, on the page showing, the tab, as a pinch opens on it.
@@ -407,14 +404,9 @@ struct TabSpace: View {
         stand(on: Directory(phone).place(of: session.id)?.place)
         navigator.showing(session.id)
         tab?.letGo()
-        switch session {
-        case .terminal(let host, let terminal):
-            let taken = TerminalTab(phone: phone, host: host, record: terminal.record)
-            if progress > 0 { taken.input.putAway() }
-            tab = .terminal(taken)
-        case .chat(let host, let thread):
-            tab = .chat(ChatTab(phone: phone, host: host, thread: thread.id, made: false))
-        }
+        let taken = SpaceTab.opening(session.route, phone: phone)?.tab
+        if progress > 0 { taken?.putAway() }
+        tab = taken
     }
 
     /// The tab was closed on its host, by any device: its page goes home, or the overview stays
@@ -472,11 +464,11 @@ struct TabSpace: View {
         }
     }
 
-    /// Closes `session` on every device: the tab's chat through its tab, whose page goes once
-    /// the host has it closed, as a terminal's goes once its host says it ended.
+    /// Closes `session` on every device: the tab through its own, whose page goes once the host
+    /// has it closed; another as its card says it.
     private func closeNow(_ session: Session) {
-        if case .chat(let chat) = tab, session.id == focus {
-            Task { await chat.close() }
+        if session.id == focus, let tab {
+            Task { await tab.close() }
         } else {
             Task { failure = await phone.perform(session.closeRequest) }
         }

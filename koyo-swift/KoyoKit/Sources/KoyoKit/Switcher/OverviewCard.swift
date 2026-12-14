@@ -89,7 +89,7 @@ struct OverviewCard: View {
     /// scaled into the card, from its top on the page to the grid's crop in the overview, a
     /// terminal's `+` kept at the card's bottom and fading as it shrinks, a chat's in the
     /// system's appearance; or another session's picture at the grid's scale, from the grid's
-    /// crop.
+    /// crop, a chat's following it while the overview shows.
     @ViewBuilder
     private func content(frame: CGRect) -> some View {
         if ringed, let tab, let zoom {
@@ -119,13 +119,19 @@ struct OverviewCard: View {
             .allowsHitTesting(progress == 0)
         } else {
             let page = zoom?.page.size ?? viewport
-            CardPreview(session: session, screen: screen, page: page, top: insets.top)
-                .offset(
-                    y: -OverviewGrid(width: page.width, top: insets.top, bottom: insets.bottom).crop
-                )
-                .scaleEffect(page.width > 0 ? frame.width / page.width : 1, anchor: .topLeading)
-                .frame(width: frame.width, height: frame.height, alignment: .topLeading)
-                .accessibilityHidden(true)
+            let crop = OverviewGrid(width: page.width, top: insets.top, bottom: insets.bottom).crop
+            CardPreview(
+                session: session,
+                screen: screen,
+                page: page,
+                top: insets.top,
+                seen: crop + page.width / Metrics.Overview.aspect,
+                live: progress > 0,
+                scheme: scheme
+            )
+            .offset(y: -crop)
+            .scaleEffect(page.width > 0 ? frame.width / page.width : 1, anchor: .topLeading)
+            .frame(width: frame.width, height: frame.height, alignment: .topLeading)
         }
     }
 

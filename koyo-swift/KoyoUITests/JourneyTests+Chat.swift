@@ -5,11 +5,12 @@ extension JourneyTests {
     /// A chat asked for the fake agent's markdown: the message sent in sight and its thinking
     /// seen under the glow, then its work and its answer, the answer's end in sight without a
     /// scroll and its headings, list, code and table set as GitHub sets them; the keyboard let go
-    /// with a touch on the chat; scrolled back, the button that takes it to its end shown, the
-    /// thought opened on a touch, and the button touched, the end in sight again; the chat made
-    /// Quiet in Settings, its turn's work folding into one line and what a command printed going;
-    /// then pinched into the overview, its card ringed among the others, and opened again; and
-    /// closed, the home showing.
+    /// with a touch on the chat; scrolled back, the button that takes it to its end shown and
+    /// staying, scrolled to its end by hand gone, and back again; the thought opened on a touch,
+    /// and the button touched, the end in sight again and the button gone;
+    /// the chat made Quiet in Settings, its turn's work folding into one line and what a command
+    /// printed going; then pinched into the overview, its card ringed among the others, and
+    /// opened again; and closed, the home showing.
     func readsAChat(_ look: String) throws {
         try make("New Chat")
         let composer = app.textFields[Shown.composer]
@@ -44,7 +45,17 @@ extension JourneyTests {
             toEnd.waitForExistence(timeout: wait),
             "the chat scrolled back offers no way to its end"
         )
+        try expect(steady: toEnd, "the button to the chat's end")
         try shoot("07-chat-read-markdown")
+        for _ in 0..<12 where toEnd.exists {
+            timeline.swipeUp()
+        }
+        XCTAssertTrue(
+            toEnd.waitForNonExistence(timeout: wait),
+            "the chat scrolled to its end by hand still offers it"
+        )
+        try reveal(said("What changed"), in: timeline)
+        XCTAssertTrue(toEnd.waitForExistence(timeout: wait))
 
         let work = app.buttons["chat-work"].firstMatch
         try reveal(work, in: timeline)
@@ -128,6 +139,21 @@ extension JourneyTests {
             timeout: wait
         )
         XCTAssertEqual(waited, .completed, "\(what) isn't in sight")
+    }
+
+    /// Checks that `element`, which `what` names, stays for two seconds and still answers a
+    /// touch's question, as it doesn't while the page lays itself out again and again.
+    func expect(steady element: XCUIElement, _ what: String) throws {
+        let gone = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: element
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [gone], timeout: 2),
+            .timedOut,
+            "\(what) came and went"
+        )
+        XCTAssertTrue(element.isHittable, "\(what) doesn't answer")
     }
 
     /// Scrolls `timeline` back until `element` shows, up to the chat's start.

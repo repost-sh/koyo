@@ -3,7 +3,7 @@
 
 use std::fmt;
 use std::io;
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
@@ -161,10 +161,7 @@ fn written_code(text: &str) -> Option<JoinCode> {
 
 /// `100.101.102.103:7000`, or `100.101.102.103` at [`DEFAULT_PORT`].
 fn socket_address(text: &str) -> Option<SocketAddr> {
-    match text.parse::<SocketAddr>() {
-        Ok(address) => Some(address),
-        Err(_) => Some(SocketAddr::new(text.parse::<IpAddr>().ok()?, DEFAULT_PORT)),
-    }
+    (text.parse().ok()).or_else(|| Some(SocketAddr::new(text.parse().ok()?, DEFAULT_PORT)))
 }
 
 #[cfg(test)]

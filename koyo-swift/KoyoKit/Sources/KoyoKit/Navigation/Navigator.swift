@@ -96,7 +96,7 @@ final class Navigator {
     func makeChat(in worktree: Worktree) async -> PhoneFailure? {
         await phone.perform(.createThread(host: worktree.host, cwd: worktree.path)) { answer in
             guard case .thread(let made) = answer else { return }
-            open(.chat(worktree.host, ChatRef(id: made.id, title: made.title, made: true)))
+            open(.chat(worktree.host, ChatRef(id: made.id, made: true)))
         }
     }
 }

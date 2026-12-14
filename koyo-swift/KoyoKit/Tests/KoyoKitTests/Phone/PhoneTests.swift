@@ -52,18 +52,20 @@ struct PhoneTests {
         #expect(phone.project(shown.key) == shown)
     }
 
-    @Test func anOpenChatIsShownEachChangeAndOneNotOpenedIsNot() async throws {
+    @Test func aChatIsOneSessionWhereverItShowsShownEachChangeOnceFollowed() async throws {
         let update = try Fixtures.decode(Update.self, "update-thread-said.json")
         guard case .thread(let host, let view) = update else {
             Issue.record("not a thread update")
             return
         }
-        let open = ChatSession(phone: phone, host: host, thread: view.id)
-        let made = ChatSession(phone: phone, host: host, thread: view.id)
-        await open.open()
+        let key = ChatKey(host: host, thread: view.id)
+        let chat = phone.chat(key)
+        #expect(phone.chat(key) === chat)
         phone.take(.update(update))
-        #expect(open.view == view)
-        #expect(made.view == nil)
+        #expect(chat.view == nil)
+        await chat.open()
+        phone.take(.update(update))
+        #expect(chat.view == view)
     }
 
     @Test func aTerminalsScreensGoToTheSessionItsViewLaidOut() throws {

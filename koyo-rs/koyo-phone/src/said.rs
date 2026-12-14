@@ -1,22 +1,23 @@
 //! What each row of an open thread says (`docs/chat.md` 5.3), in the words the Mac's timeline
 //! says it with (`koyo_agent_wire::words`), for the app to show beside what the row's items hold:
-//! a row of work its line, or its summary and a line for each item; a settled run's work the line
-//! it's folded behind and the lines of the work under it, laid out as the timeline lays out that
-//! work opened; a request settled, a compaction, a notice, a failure, a stop and the files a run
-//! changed what became of them.
+//! a row of several items of work their summary, each item's own line going with it
+//! (`WorkShown`); a settled run's work the line it's folded behind; what each subagent is at; a
+//! request settled, a compaction, a notice, a failure, a stop and the files a run changed what
+//! became of them.
 
-use koyo_agent_wire::protocol::model::{Item, ItemBody, Run};
+use koyo_agent_wire::protocol::model::ItemBody;
 use koyo_agent_wire::protocol::requests::{RequestPayload, RequestStatus};
 use koyo_agent_wire::replica::Replica;
 use koyo_agent_wire::timeline::{Row, RowKind};
 use koyo_agent_wire::words::{
     UNKNOWN_ITEM, UNKNOWN_REQUEST, approval_line, compaction_line, failure_line, files_line,
-    fold_line, live_line, plan_outcome, question_lines, stopped_line, subagent_detail, work_line,
+    fold_line, live_line, plan_outcome, question_lines, stopped_line, subagent_detail,
     work_summary,
 };
 use serde::{Deserialize, Serialize};
 
-/// What a row says: its line, and a line for each of the items it groups, in their order.
+/// What a row says: its line, and a line for each of the subagents it lists or the questions it
+/// asked, in their order.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Words {
     pub line: Option<String>,
@@ -32,24 +33,17 @@ impl Words {
     }
 }
 
-/// What `row` of `replica` says, `opened` the replica's rows with every run's work out in the
-/// open, where a folded run's work is laid out.
-pub fn said(row: &Row, replica: &Replica, opened: &[Row]) -> Words {
+/// What `row` of `replica` says.
+pub fn said(row: &Row, replica: &Replica) -> Words {
     let cwd = replica.thread.cwd.as_str();
     let item = |at: &usize| replica.items.get(*at);
     let run = |at: &usize| replica.runs.get(*at);
     match &row.kind {
         RowKind::User { .. } | RowKind::Answer { .. } | RowKind::Queued { .. } => Words::default(),
-        RowKind::Work { items } => {
-            let work: Vec<&Item> = items.iter().filter_map(item).collect();
-            match work.as_slice() {
-                [only] => Words::line(work_line(only, cwd)),
-                several => Words {
-                    line: Some(work_summary(several.iter().copied())),
-                    lines: several.iter().map(|item| work_line(item, cwd)).collect(),
-                },
-            }
-        }
+        RowKind::Work { items } => match items.as_slice() {
+            [_] => Words::default(),
+            several => Words::line(work_summary(several.iter().filter_map(item))),
+        },
         RowKind::Subagents { items } => Words {
             line: None,
             lines: (items.iter().filter_map(item))
@@ -64,12 +58,8 @@ pub fn said(row: &Row, replica: &Replica, opened: &[Row]) -> Words {
         RowKind::Live { item: working_on } => {
             Words::line(live_line(working_on.as_ref().and_then(item), cwd))
         }
-        RowKind::Fold { run: at } => run(at).map_or_else(Words::default, |folded| Words {
-            line: Some(fold_line(folded, &replica.requests)),
-            lines: (folded_work(folded, replica, opened).iter())
-                .filter_map(item)
-                .map(|work| work_line(work, cwd))
-                .collect(),
+        RowKind::Fold { run: at } => run(at).map_or_else(Words::default, |folded| {
+            Words::line(fold_line(folded, &replica.requests))
         }),
         RowKind::Request { request, .. } => {
             replica
@@ -113,18 +103,4 @@ pub fn said(row: &Row, replica: &Replica, opened: &[Row]) -> Words {
             run(at).map_or_else(Words::default, |run| Words::line(files_line(&run.files)))
         }
     }
-}
-
-/// The places in `replica`'s items of the work `folded`'s fold shows, in their order: what its
-/// rows show in `opened`, the replica's rows with every run's work out in the open.
-pub fn folded_work(folded: &Run, replica: &Replica, opened: &[Row]) -> Vec<usize> {
-    (opened.iter())
-        .filter_map(|row| match &row.kind {
-            RowKind::Work { items } => Some(items),
-            _ => None,
-        })
-        .flatten()
-        .copied()
-        .filter(|at| (replica.items.get(*at)).is_some_and(|work| work.run_id == folded.id))
-        .collect()
 }

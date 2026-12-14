@@ -101,7 +101,7 @@ package enum Session: Hashable, Identifiable, Sendable {
     var route: Route {
         switch self {
         case .chat(let host, let thread):
-            .chat(host, ChatRef(id: thread.id, title: thread.title, made: false))
+            .chat(host, ChatRef(id: thread.id, made: false))
         case .terminal(let host, let terminal): .terminal(host, terminal.record)
         }
     }

@@ -3,13 +3,15 @@ import KoyoWire
 import SwiftUI
 
 /// Settings, over everything, from the home's gear and every session's menu: the pool's hosts,
-/// Add Host, which takes a host's code as the join screen does, and Your devices; the terminal's
-/// font size; and the key bar's feel and keys. What's set here is this phone's own.
+/// Add Host, which takes a host's code as the join screen does, and Your devices; how much of an
+/// agent's work a chat shows, the Mac's verbosity; the terminal's font size; and the key bar's
+/// feel and keys. What's set here is this phone's own.
 struct SettingsView: View {
     @Environment(Phone.self) private var phone
     @State private var adding = false
     @AppStorage(Preferences.fontSize) private var fontSize: Double
     @AppStorage(Preferences.haptics) private var haptics: Bool
+    @AppStorage(Preferences.chatVerbosity) private var verbosity: VerbosityPreset
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -47,6 +49,18 @@ struct SettingsView: View {
                         Label(Words.devices, systemImage: "laptopcomputer.and.iphone")
                     }
                     .accessibilityIdentifier("devices")
+                }
+                Section {
+                    Picker(Words.verbosity, selection: $verbosity) {
+                        ForEach(VerbosityPreset.allCases, id: \.self) { preset in
+                            Text(preset.rawValue).tag(preset)
+                        }
+                    }
+                    .accessibilityIdentifier("chat-verbosity")
+                } header: {
+                    Text(Words.chat)
+                } footer: {
+                    Text(Words.verbosityAbout)
                 }
                 Section(Words.terminal) {
                     Stepper(value: $fontSize, in: Preferences.fontSizes, step: 1) {

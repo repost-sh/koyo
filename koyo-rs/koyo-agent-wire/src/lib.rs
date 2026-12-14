@@ -7,6 +7,7 @@
 pub mod agent_client;
 pub mod attachments;
 pub mod client;
+pub mod details;
 pub mod harness;
 pub mod protocol;
 pub mod replica;

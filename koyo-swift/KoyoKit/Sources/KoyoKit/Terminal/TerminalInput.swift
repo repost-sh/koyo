@@ -65,11 +65,6 @@ final class TerminalInput {
         if wasUp { pane?.becomeFirstResponder() }
     }
 
-    /// The soft keyboard put away, as a drag up or down a pane puts it.
-    func dismissKeyboard() {
-        pane?.resignFirstResponder()
-    }
-
     /// The soft keyboard put away, or brought back for the pane taking keys.
     func toggleKeyboard() {
         guard let pane else { return }

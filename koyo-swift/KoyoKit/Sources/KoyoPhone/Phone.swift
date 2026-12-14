@@ -226,8 +226,13 @@ public final class Phone {
         }
     }
 
-    func register(_ session: ChatSession) {
-        chats[session.key] = Weak(session)
+    /// The chat `key` on its host, the one session every screen showing it shares, for as long
+    /// as one holds it.
+    package func chat(_ key: ChatKey) -> ChatSession {
+        if let held = chats[key]?.value { return held }
+        let made = ChatSession(phone: self, key: key)
+        chats[key] = Weak(made)
+        return made
     }
 
     func register(_ session: TerminalSession) {

@@ -75,8 +75,8 @@ extension RowKind: Decodable {
     }
 }
 
-/// What a row says, as the Mac's timeline says it: its line, and a line for each item it
-/// groups, in their order.
+/// What a row says, as the Mac's timeline says it: its line, and a line for each subagent it
+/// lists or question it asked, in their order.
 package struct RowWords: Decodable, Hashable, Sendable {
     package let line: String?
     package let lines: [String]
@@ -93,11 +93,26 @@ package enum Shows: String, Decodable, Hashable, Sendable {
     case all = "All"
 }
 
-/// An item of work a row shows, by its place in the thread's items, and how much of it shows
-/// until a person opens it, as the verbosity the phone chose has it.
+/// An item of work a row shows, by its place in the thread's items, as the Mac's timeline shows
+/// it (`koyo_agent_wire::details`): how much of it shows until a person opens it, as the
+/// verbosity the phone chose has it, and its line.
 package struct WorkShown: Decodable, Hashable, Sendable {
     package let item: Int
     package let shows: Shows
+    package let line: String
+    /// Whether it has anything to show under its line, which a touch opens.
+    package let opens: Bool
+    /// What an MCP tool was given, laid out to be read, which shows once all of it does.
+    package let call: String?
+    /// The few lines of what it printed that show until it's opened, when those leave some out.
+    package let preview: OutputPreview?
+}
+
+/// A few lines of what a tool printed, as they show until it's opened: a command's last, which
+/// say how it went, or any other tool's first; and the words that open the rest.
+package struct OutputPreview: Decodable, Hashable, Sendable {
+    package let kept: String
+    package let more: String
 }
 
 /// A row of a chat's timeline, as the core lays it out (`docs/chat.md` 5.3), with its words.

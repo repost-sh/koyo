@@ -57,8 +57,11 @@ enum Primer {
         dark: UInt32,
         alpha: (light: UInt32, dark: UInt32) = (0xFF, 0xFF)
     ) -> Color {
-        let lit = UIColor(rgb: light).withAlphaComponent(CGFloat(alpha.light) / 255)
-        let shade = UIColor(rgb: dark).withAlphaComponent(CGFloat(alpha.dark) / 255)
-        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? shade : lit })
+        Color(
+            uiColor: UIColor(
+                dark: UIColor(rgb: dark).withAlphaComponent(CGFloat(alpha.dark) / 255),
+                light: UIColor(rgb: light).withAlphaComponent(CGFloat(alpha.light) / 255)
+            )
+        )
     }
 }

@@ -19,6 +19,8 @@
 //!   in the host's project, as another of the person's devices would, answering its id.
 //! - `close-terminal <handle>`, `close-chat <thread>`: the phone that joined last closes the
 //!   terminal or the chat on every device.
+//! - `say-chat <thread> <text>`: the phone that joined last says `text` in the chat, which its
+//!   agent answers, answering `said` once the host has it.
 //!
 //! Each is answered on a line, `failed: <why>` when it failed, and the connection closed.
 
@@ -150,6 +152,16 @@ impl Served {
                 host: self.host.device()?,
                 thread: ThreadId(thread.to_owned()),
             }),
+            Some(("say-chat", said)) => {
+                let (thread, text) = said.split_once(' ').ok_or("say-chat <thread> <text>")?;
+                self.as_another(Request::Send {
+                    host: self.host.device()?,
+                    thread: ThreadId(thread.to_owned()),
+                    text: text.to_owned(),
+                    files: Vec::new(),
+                })
+                .map(|_| "said".to_owned())
+            }
             _ => Err(format!("no command {command:?}").into()),
         }
     }

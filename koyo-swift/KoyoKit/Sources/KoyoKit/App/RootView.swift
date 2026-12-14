@@ -7,10 +7,12 @@ import SwiftUI
 /// **Join…** opens the same join screen. A phone out of the pool waits while it starts again
 /// under a new key, then comes back to the join screen: a key out of the pool joins nothing, so
 /// no code is taken until the new one is. Every screen under it finds `phone` in its
-/// environment.
+/// environment. How much of an agent's work a chat shows, as Settings has it, is told the phone
+/// as it starts and each time it changes.
 public struct RootView: View {
     private let phone: Phone
     @AppStorage(Preferences.tailscaleAcknowledged) private var tailscaleAcknowledged: Bool
+    @AppStorage(Preferences.chatVerbosity) private var verbosity: VerbosityPreset
 
     public init(phone: Phone) {
         self.phone = phone
@@ -47,6 +49,9 @@ public struct RootView: View {
             }
         }
         .environment(phone)
+        .onChange(of: verbosity, initial: true) { _, chosen in
+            phone.verbosity = chosen
+        }
         .task { if phone.state == nil, phone.failure == nil { phone.start() } }
     }
 }

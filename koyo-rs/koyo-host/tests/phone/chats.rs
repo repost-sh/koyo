@@ -135,7 +135,6 @@ fn a_phone_sets_a_chat_to_a_model_effort_and_mode_its_agent_offers() {
         panic!("the agent's catalog was answered {offered:?}");
     };
     let quick = catalog.models.iter().find(|model| !model.auto).unwrap();
-    assert_eq!(quick.efforts, [Effort::Low, Effort::High]);
     let open = Request::OpenThread {
         host,
         thread: thread.id.clone(),

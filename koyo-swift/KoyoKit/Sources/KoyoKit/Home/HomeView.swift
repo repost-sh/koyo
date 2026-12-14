@@ -49,17 +49,7 @@ struct HomeView: View {
                 HomeBar(query: $query, searching: $searching, shown: $shown)
             }
             .navigationDestination(for: Route.self) { route in
-                Group {
-                    switch route {
-                    case .chat(let host, let chat):
-                        TabSpace(phone: phone, entry: .chat(host, chat))
-                    case .terminal(let host, let record):
-                        TabSpace(phone: phone, entry: .terminal(host, record))
-                    case .overview:
-                        TabSpace(phone: phone, entry: .overview)
-                    }
-                }
-                .id(route)
+                TabSpace(phone: phone, route: route).id(route)
             }
         }
         .onChange(of: phone.projects) { _, projects in

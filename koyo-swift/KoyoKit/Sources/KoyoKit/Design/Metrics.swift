@@ -140,6 +140,9 @@ enum Metrics {
         /// The round button that takes a chat back to its end, and its room over the composer.
         static let toEnd: CGFloat = 38
         static let toEndGap: CGFloat = 10
+        /// How far from a chat's end its timeline may stop and still count as at it: as far as
+        /// that button and its room reach over the timeline.
+        static let toEndReach: CGFloat = toEnd + toEndGap
     }
 
     /// The home's hosts, worktrees and rows.

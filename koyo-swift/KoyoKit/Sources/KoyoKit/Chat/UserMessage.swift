@@ -25,6 +25,7 @@ struct UserMessage: View {
                 }
                 if !text.isEmpty {
                     MarkdownView(text: text, fills: false)
+                        .equatable()
                         .fixedSize(horizontal: false, vertical: true)
                         .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
                         .frame(maxHeight: long && !open ? cut : nil, alignment: .top)

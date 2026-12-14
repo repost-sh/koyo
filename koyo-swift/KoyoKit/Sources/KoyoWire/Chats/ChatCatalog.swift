@@ -5,7 +5,18 @@ package enum Effort: String, Codable, CaseIterable, Comparable, Hashable, Sendab
     case low, medium, high, xhigh, max
 
     package static func < (lhs: Effort, rhs: Effort) -> Bool {
-        allCases.firstIndex(of: lhs) ?? 0 < allCases.firstIndex(of: rhs) ?? 0
+        lhs.rank < rhs.rank
+    }
+
+    /// Its place, from the least.
+    private var rank: Int {
+        switch self {
+        case .low: 0
+        case .medium: 1
+        case .high: 2
+        case .xhigh: 3
+        case .max: 4
+        }
     }
 }
 
@@ -36,7 +47,7 @@ package struct ChatModel: Decodable, Hashable, Sendable {
     package let label: String
     /// The id of what it runs, where its own id is another name for it.
     package let runs: String?
-    /// The efforts it thinks at; none when it has no choice of effort.
+    /// The efforts it thinks at, from the least; none when it has no choice of effort.
     package let efforts: [Effort]
     /// Whether it can go Fast.
     package let fast: Bool
@@ -62,7 +73,7 @@ package struct ChatModel: Decodable, Hashable, Sendable {
     /// one if it has it, or else the nearest below, or else the least it has; nil if it has no
     /// efforts to choose.
     package func fitted(_ wanted: Effort) -> Effort? {
-        efforts.filter { $0 <= wanted }.max() ?? efforts.min()
+        efforts.last { $0 <= wanted } ?? efforts.first
     }
 }
 

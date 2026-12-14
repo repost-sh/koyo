@@ -220,32 +220,41 @@ extension JourneyTests {
     }
 
     /// The terminal's output printed past its screen, then a finger dragging the screen down,
-    /// slowly and held still before it lets go, so it doesn't glide: the keyboard goes away as the
-    /// drag sets out, and the screen scrolls back through its history, the last line printed going
-    /// out of view below though the keyboard left the screen taller. Touched, it has the keyboard
-    /// again; typed into, it's back at the bottom, what's typed showing. Pinched shut, it zooms out
-    /// to the overview, and its card opens it again.
+    /// slowly and held still before it lets go, so it doesn't glide: the screen scrolls back
+    /// through its history, the keyboard staying up, as the drag stops short of it; then a drag
+    /// down into the keyboard takes the keyboard with it, the last line printed staying out of
+    /// view below though the keyboard left the screen taller. Touched, it has the keyboard again;
+    /// typed into, it's back at the bottom, what's typed showing. Pinched shut, it zooms out to
+    /// the overview, and its card opens it again.
     func scrollsBack(_ screen: XCUIElement, _ look: String) throws {
         let last = "scroll-200-\(look)"
         screen.typeText("seq -f 'scroll-%g-\(look)' 200\n")
         try expect(screen, shows: last)
         try shoot("08-terminal-printed")
-        screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(
-            forDuration: 0.1,
-            thenDragTo: screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)),
-            withVelocity: .slow,
-            thenHoldForDuration: 0.5
-        )
-        XCTAssertTrue(
-            app.keyboards.firstMatch.waitForNonExistence(timeout: wait),
-            "a drag didn't put the keyboard away"
-        )
         let back = NSPredicate { element, _ in
             let lines = ((element as? any XCUIElementAttributes)?.value as? String ?? "")
                 .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
             return lines.contains { $0.hasPrefix("scroll-") && $0.hasSuffix("-\(look)") }
                 && !lines.contains(last)
         }
+        screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(
+            forDuration: 0.1,
+            thenDragTo: screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)),
+            withVelocity: .slow,
+            thenHoldForDuration: 0.5
+        )
+        wait(for: [expectation(for: back, evaluatedWith: screen)], timeout: wait)
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "a drag short of the keyboard put it away")
+        screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+            forDuration: 0.1,
+            thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)),
+            withVelocity: .slow,
+            thenHoldForDuration: 0.5
+        )
+        XCTAssertTrue(
+            app.keyboards.firstMatch.waitForNonExistence(timeout: wait),
+            "a drag down into the keyboard didn't take it away"
+        )
         wait(for: [expectation(for: back, evaluatedWith: screen)], timeout: wait)
         try shoot("08-terminal-scrolled-back")
         screen.tap()

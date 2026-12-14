@@ -7,30 +7,27 @@ import UIKit
 /// larger text size, another font size in Settings), and sends what's typed through `input`:
 /// the soft keyboard through `UIKeyInput`, a hardware keyboard's other keys through presses.
 /// Touched, it takes the keys and the keyboard; shown taking them, it takes the keyboard. A finger
-/// dragging it up and down puts the keyboard away, turns its wheel (`Wheel`), and let go, glides
-/// on as a scroll view does (`Glide`), until it's touched again or something is typed into it; a
+/// dragging it up and down drags a scroll view of nothing over it, whose every move turns its
+/// wheel (`Wheel`): let go, it glides on as any scroll view does, until it's touched again or
+/// something is typed into it, and a drag down into the keyboard takes the keyboard with it. A
 /// drag across, or of two fingers, goes on to what pages and pinches. Its frames are drawn on the
 /// GPU (`TerminalCanvas`); when another device leads the size, its grid is drawn in the font size
 /// that fits it to the view's width.
-final class TerminalView: TerminalCanvas, UIKeyInput, UIGestureRecognizerDelegate {
+final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate {
     let session: TerminalSession
     private let input: TerminalInput
     private var metrics: CellMetrics
     /// The font's size before Dynamic Type scales it.
     private var basePointSize: CGFloat
-    private let drag = UIPanGestureRecognizer()
+    /// What a finger drags up and down: a scroll view of nothing, farther than any drag goes.
+    private let scroller = UIScrollView()
+    /// Where the scroller was last, which its next move turns the wheel from.
+    private var scrolled: CGFloat = 0
     /// The wheel the drag under way or the glide after it turns.
     private var wheel: Wheel?
-    private var gliding: Gliding?
 
-    /// The glide after a flick: from when the finger let go, how far it has gone, and the display
-    /// link that steps it.
-    private struct Gliding {
-        let glide: Glide
-        let start: CFTimeInterval
-        var gone: CGFloat = 0
-        let link: CADisplayLink
-    }
+    /// How far the scroller goes, in points, from its middle, where it rests, to each end.
+    private static let reach: CGFloat = 500_000
 
     init(session: TerminalSession, input: TerminalInput, name: String, pointSize: CGFloat) {
         self.session = session
@@ -44,10 +41,15 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIGestureRecognizerDelegat
         accessibilityLabel = name
         accessibilityTraits = [.allowsDirectInteraction, .updatesFrequently]
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
-        drag.addTarget(self, action: #selector(dragged))
-        drag.maximumNumberOfTouches = 1
-        drag.delegate = self
-        addGestureRecognizer(drag)
+        scroller.delegate = self
+        scroller.showsVerticalScrollIndicator = false
+        scroller.showsHorizontalScrollIndicator = false
+        scroller.bounces = false
+        scroller.scrollsToTop = false
+        scroller.contentInsetAdjustmentBehavior = .never
+        scroller.keyboardDismissMode = .interactive
+        scroller.panGestureRecognizer.maximumNumberOfTouches = 1
+        addSubview(scroller)
         session.shown = { [weak self] _ in self?.showSession() }
         showSession()
         input.shows(self)
@@ -86,6 +88,9 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIGestureRecognizerDelegat
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        scroller.frame = bounds
+        scroller.contentSize = CGSize(width: bounds.width, height: bounds.height + 2 * Self.reach)
+        if !scroller.isTracking, !scroller.isDecelerating { rest() }
         guard bounds.width > 0, bounds.height > 0 else { return }
         session.layOut(metrics.grid(fitting: bounds.size, scale: traitCollection.displayScale))
     }
@@ -109,83 +114,50 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIGestureRecognizerDelegat
         session.input(act)
     }
 
-    /// A drag turns the wheel only up and down, a drag across going on to what pages across; which
-    /// way it goes is how the finger moves as it sets out, since UIKit counts its translation from
-    /// there. Every other gesture is the view's as ever.
-    override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-        guard recognizer === drag else { return super.gestureRecognizerShouldBegin(recognizer) }
-        let speed = drag.velocity(in: self)
-        return abs(speed.y) > abs(speed.x)
-    }
-
-    /// A touch stops a glide, as it stops a scroll view's.
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        settle()
-        super.touchesBegan(touches, with: event)
-    }
-
-    /// The drag: setting out, the keyboard put away and the wheel over the cell it set out from,
-    /// the way it went to begin with left out as a scroll view leaves it out; each move turning
-    /// it; let go, gliding on.
-    @objc private func dragged() {
-        switch drag.state {
-        case .began:
-            settle()
-            input.dismissKeyboard()
-            let moved = drag.translation(in: self)
-            let from = drag.location(in: self)
-            let start = CGPoint(x: from.x - moved.x, y: from.y - moved.y)
-            wheel = session.frame.flatMap { frame in
-                cell.map { Wheel(over: start, cell: $0, cols: frame.cols, rows: frame.rows) }
-            }
-            drag.setTranslation(.zero, in: self)
-        case .changed:
-            turn(drag.translation(in: self).y)
-            drag.setTranslation(.zero, in: self)
-        case .ended:
-            turn(drag.translation(in: self).y)
-            glide(Glide(speed: drag.velocity(in: self).y))
-        default:
-            wheel = nil
+    /// A drag setting out: the wheel over the cell it set out from, the way it went to begin with
+    /// left out, as the scroller leaves it out.
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        let drag = scrollView.panGestureRecognizer
+        let moved = drag.translation(in: self)
+        let from = drag.location(in: self)
+        let start = CGPoint(x: from.x - moved.x, y: from.y - moved.y)
+        wheel = session.frame.flatMap { frame in
+            cell.map { Wheel(over: start, cell: $0, cols: frame.cols, rows: frame.rows) }
         }
     }
 
-    /// Turns the wheel as far as the finger went `points` down, and tells the terminal the whole
-    /// rows that came to.
-    private func turn(_ points: CGFloat) {
+    /// The scroller moved, dragged or gliding: the wheel turned as far, the finger going down
+    /// as the scroller goes up, and the terminal told the whole rows that came to.
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        let now = scrollView.contentOffset.y
+        let points = scrolled - now
+        scrolled = now
         guard var wheel else { return }
         let rows = wheel.turn(points)
         self.wheel = wheel
         if rows != 0 { session.input(.wheel(rows: rows, col: wheel.col, row: wheel.row)) }
     }
 
-    /// Glides on as `glide` goes, a step each display refresh, unless it's over as it starts.
-    private func glide(_ glide: Glide) {
-        guard !glide.isOver(after: 0) else { return }
-        let link = CADisplayLink(
-            target: LinkTarget { [weak self] in self?.glided() },
-            selector: #selector(LinkTarget.step)
-        )
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
-        link.add(to: .main, forMode: .common)
-        gliding = Gliding(glide: glide, start: CACurrentMediaTime(), link: link)
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { rest() }
     }
 
-    /// A display refresh into the glide: the wheel turned as far as it went since the last.
-    private func glided() {
-        guard var gliding else { return }
-        let time = CACurrentMediaTime() - gliding.start
-        let gone = gliding.glide.distance(after: time)
-        turn(gone - gliding.gone)
-        gliding.gone = gone
-        self.gliding = gliding
-        if gliding.glide.isOver(after: time) { settle() }
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        rest()
     }
 
     /// Stops the glide, if one is under way.
     private func settle() {
-        gliding?.link.invalidate()
-        gliding = nil
+        guard scroller.isDecelerating else { return }
+        scroller.setContentOffset(scroller.contentOffset, animated: false)
+        rest()
+    }
+
+    /// At rest: the wheel let go, and the scroller back in its middle, turning nothing.
+    private func rest() {
+        wheel = nil
+        scrolled = Self.reach
+        scroller.contentOffset = CGPoint(x: 0, y: Self.reach)
     }
 
     override var canBecomeFirstResponder: Bool { true }

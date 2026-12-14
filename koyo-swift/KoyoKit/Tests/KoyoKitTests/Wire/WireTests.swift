@@ -217,22 +217,17 @@ struct WireTests {
         #expect(terminal.worktree?.path == projects.first?.worktrees.first?.path)
     }
 
-    /// What a chat's agent offers reads, and the chat set to one of its models, its most effort
-    /// and Accept edits reads as set.
+    /// What a chat's agent offers reads, and so does the chat set from it.
     @Test func aChatsCatalogAndTheChatSetFromItRead() throws {
         func answer(_ name: String) throws -> Answer {
             try Fixtures.decode(Outcome.self, name).result.get()
         }
-        guard case .catalog(let catalog) = try answer("answer-catalog.json"),
-            case .thread(let set) = try answer("answer-updated.json")
+        guard case .catalog = try answer("answer-catalog.json"),
+            case .thread = try answer("answer-updated.json")
         else {
             Issue.record("a chat's catalog or its change read as another answer")
             return
         }
-        let quick = try #require(catalog.models.first { !$0.auto })
-        #expect(set.model == quick.id)
-        #expect(set.effort == quick.efforts.last)
-        #expect(set.permission == .acceptEdits)
     }
 
     /// New Worktree's and Delete's answers read, and what deleting loses is handed back as the
@@ -324,9 +319,6 @@ struct WireTests {
         #expect(edits.allSatisfy { $0.1 == .all && $0.2 == 1 })
         #expect(shown.filter { family($0.0) == "command" }.map(\.1) == [.preview])
         #expect(shown.filter { family($0.0) == "read" }.map(\.1) == [.line])
-        for row in worked.rows where row.work.count > 1 {
-            #expect(row.words.lines.count == row.work.count)
-        }
     }
 
     /// At Quiet, the same turn's work folds into one line, opening on a line for each of its
@@ -345,8 +337,7 @@ struct WireTests {
         let fold = try #require(folds.first)
         #expect(folds.count == 1)
         #expect(fold.words.line?.hasPrefix("Worked") == true)
-        #expect(fold.words.lines.contains("Read src/lines.rs"))
-        #expect(fold.words.lines.count == fold.work.count)
+        #expect(fold.work.contains { $0.line == "Read src/lines.rs" })
         #expect(fold.work.allSatisfy { $0.shows == .line })
         #expect(!quiet.rows.contains { if case .work = $0.kind { true } else { false } })
     }

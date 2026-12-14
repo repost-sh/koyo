@@ -8,18 +8,15 @@ package enum Provider: Hashable, Sendable, Decodable {
     /// One this build doesn't know by name, which a newer host may run.
     case other(String)
 
+    /// The ones this build knows by name.
+    private static let known: [Provider] = [.claude, .gemini, .antigravity]
+
     package init(from decoder: any Decoder) throws {
         let name = try decoder.singleValueContainer().decode(String.self)
-        self =
-            switch name {
-            case "claude": .claude
-            case "gemini": .gemini
-            case "antigravity": .antigravity
-            default: .other(name)
-            }
+        self = Self.known.first { $0.id == name } ?? .other(name)
     }
 
-    /// What the host calls it, as a request names it.
+    /// What the host calls it, as a request names it and the host's lists say it.
     package var id: String {
         switch self {
         case .claude: "claude"
@@ -45,8 +42,6 @@ package struct ThreadSummary: Decodable, Hashable, Sendable, Identifiable {
     package let status: ChatStatus
     /// Whether a turn ended since a person last looked at it.
     package let unread: Bool
-    /// What was said in it last, which its card in the switcher shows; nil before anything was.
-    package let said: String?
     /// Whether a tab shows it: the chats open on every device (D13).
     package let tabOpen: Bool
 }

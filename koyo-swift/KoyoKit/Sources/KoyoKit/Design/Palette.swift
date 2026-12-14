@@ -68,7 +68,11 @@ extension UIColor {
 
     /// `dark`, an RGB written as hex, in the dark appearance, and `light` in the light one.
     convenience init(dark: UInt32, light: UIColor) {
-        let shade = UIColor(rgb: dark)
-        self.init { traits in traits.userInterfaceStyle == .dark ? shade : light }
+        self.init(dark: UIColor(rgb: dark), light: light)
+    }
+
+    /// `dark` in the dark appearance, and `light` in the light one.
+    convenience init(dark: UIColor, light: UIColor) {
+        self.init { traits in traits.userInterfaceStyle == .dark ? dark : light }
     }
 }

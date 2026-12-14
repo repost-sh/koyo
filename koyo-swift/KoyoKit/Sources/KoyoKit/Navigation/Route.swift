@@ -1,11 +1,10 @@
 import Foundation
 import KoyoWire
 
-/// A chat a screen leads to: its id and title, and whether this phone just made it, which opens
-/// it ready to type.
+/// A chat a screen leads to: its id, and whether this phone just made it, which opens it ready
+/// to type.
 struct ChatRef: Hashable {
     let id: String
-    let title: String
     let made: Bool
 }
 

@@ -53,7 +53,7 @@ struct MarkdownTests {
                 "[x] Keep it",
                 "[ ] Note it",
                 "> p A newline ends a line. | • it starts none",
-                "code rust pub fn lines() {}",
+                "code pub fn lines() {}",
                 "---",
                 "p After the rule.",
             ]
@@ -98,6 +98,7 @@ struct MarkdownTests {
         )
     }
 
+    @MainActor
     @Test func aPictureIsALinkToItself() throws {
         let blocks = MarkdownBlock.blocks(of: "See ![the run](https://example.com/run.png) here.")
         guard case .paragraph(let words) = try #require(blocks.first) else {
@@ -117,7 +118,7 @@ struct MarkdownTests {
         case .item(let mark, let depth, _, let words):
             String(repeating: "  ", count: depth - 1) + marked(mark) + plain(words)
         case .quote(let inner): "> " + inner.map(shape).joined(separator: " | ")
-        case .code(let language, let code): "code \(language ?? "") \(code)"
+        case .code(let code): "code \(code)"
         case .table: "table"
         case .rule: "---"
         }

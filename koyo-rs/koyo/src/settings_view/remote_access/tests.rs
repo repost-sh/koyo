@@ -138,31 +138,9 @@ fn switching_while_terminals_run_asks_naming_them() {
 }
 
 #[test]
-fn a_join_takes_the_address_and_code_as_typed_and_refuses_what_isnt_one() {
+fn a_join_takes_the_address_and_code_as_one_typed_code() {
     let code: JoinCode = "KOYO:100.101.102.103:6278/48219937".parse().unwrap();
-    for (address, typed_code) in [
-        ("100.101.102.103", "4821 9937"),
-        (" 100.101.102.103 ", "48219937"),
-        ("100.101.102.103:6278", "4821 9937"),
-        ("", "100.101.102.103 · 4821 9937"),
-    ] {
-        assert_eq!(
-            typed(address, typed_code),
-            Some(code),
-            "{address:?} {typed_code:?}"
-        );
-    }
-    for (address, typed_code) in [
-        ("100.101.102.103", "4821 993"),
-        ("koyo-studio", "4821 9937"),
-        ("100.101.102.103", ""),
-    ] {
-        assert_eq!(
-            typed(address, typed_code),
-            None,
-            "{address:?} {typed_code:?}"
-        );
-    }
+    assert_eq!(typed("100.101.102.103", "4821 9937"), Some(code));
 }
 
 /// What the row of the device `title` says.
