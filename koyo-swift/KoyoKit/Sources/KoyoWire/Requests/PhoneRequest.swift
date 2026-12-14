@@ -9,6 +9,11 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     case threads(host: DeviceKey)
     case createThread(host: DeviceKey, cwd: String)
     case openThread(host: DeviceKey, thread: String)
+    /// What the agent `provider` on `host` offers a chat working in `cwd`: its models, the
+    /// efforts each thinks at, and what a chat that names none runs on and in.
+    case catalog(host: DeviceKey, cwd: String, provider: String)
+    /// Sets a chat on `host` to what `params` changes.
+    case updateThread(host: DeviceKey, params: ThreadChange)
     /// Stops following a chat here; it stays as it is everywhere.
     case leaveThread(host: DeviceKey, thread: String)
     /// Closes a chat on every device, which stops it (D13).
@@ -74,6 +79,8 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
         case join, remove, projects, threads, send, stop, respond, terminals, terminal
         case createThread = "create_thread"
         case openThread = "open_thread"
+        case catalog
+        case updateThread = "update_thread"
         case leaveThread = "leave_thread"
         case closeThread = "close_thread"
         case openTerminal = "open_terminal"

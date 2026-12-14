@@ -1,5 +1,5 @@
 import type { Places } from "../place/place";
-import type { Catalog } from "../protocol/methods";
+import type { Catalog, Model } from "../protocol/methods";
 import type { Mode, ProviderId, RequestPayload, Response } from "../protocol/model";
 import { type CliChat, type ProviderCli, refused } from "./cli";
 import { FAKE_CLI, fakeLaunch, fakeReport } from "./fake-cli";
@@ -22,6 +22,31 @@ import {
   type SessionSpec,
   type TurnInput,
 } from "./provider";
+
+/**
+ * The models it offers, as a provider's catalog lists them: one that thinks at every effort and
+ * runs in Auto, and one that thinks at two and can't.
+ */
+const FAKE_MODELS: readonly Model[] = [
+  {
+    id: "fake-deep",
+    name: "Fake Deep",
+    label: "Fake Deep",
+    runs: null,
+    efforts: ["low", "medium", "high", "xhigh", "max"],
+    fast: false,
+    auto: true,
+  },
+  {
+    id: "fake-quick",
+    name: "Fake Quick",
+    label: "Fake Quick",
+    runs: null,
+    efforts: ["low", "high"],
+    fast: false,
+    auto: false,
+  },
+];
 
 /** What a session does as a turn starts, beside recording it. */
 type OnStart = (session: FakeSession, turn: TurnInput) => void;
@@ -120,7 +145,7 @@ export class FakeProvider implements Provider, ChatView {
 
   async catalog(_cwd: string): Promise<Catalog> {
     return await Promise.resolve({
-      models: [],
+      models: [...FAKE_MODELS],
       commands: [],
       defaultMode: this.settingsMode,
       defaultModel: this.settingsModel,

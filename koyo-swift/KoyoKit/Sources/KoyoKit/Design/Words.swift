@@ -124,8 +124,6 @@ enum Words {
     static let photos = "Photos"
     static let model = "Model"
     static let effort = "Effort"
-    static let plan = "Plan"
-    static let planFirst = "Plan first"
     static let permission = "What the agent may do without asking"
     static let files = "Files"
 

@@ -18,6 +18,16 @@ package enum Provider: Hashable, Sendable, Decodable {
             default: .other(name)
             }
     }
+
+    /// What the host calls it, as a request names it.
+    package var id: String {
+        switch self {
+        case .claude: "claude"
+        case .gemini: "gemini"
+        case .antigravity: "antigravity"
+        case .other(let name): name
+        }
+    }
 }
 
 /// Whether a chat is idle, working, or failed, as a list shows it.
@@ -52,10 +62,10 @@ package struct ChatThread: Decodable, Hashable, Sendable {
     package let model: String?
     /// How hard it thinks; nil for its model's own.
     package let effort: Effort?
+    /// Whether it goes Fast, on a model that can.
+    package let fast: Bool
     /// What it may do without asking; nil for what its agent's settings say.
     package let permission: PermissionMode?
-    /// Whether it plans first.
-    package let plan: Bool
     /// Whether a tab shows it: false once it's closed, on any device (D13).
     package let tabOpen: Bool
 }

@@ -31,6 +31,7 @@ struct WireTests {
                 .threads(host: host),
                 .createThread(host: host, cwd: project),
                 .openThread(host: host, thread: "thread-1"),
+            ] + composerRequests(in: project) + [
                 .leaveThread(host: host, thread: "thread-1"),
                 .closeThread(host: host, thread: "thread-1"),
                 .send(
@@ -107,6 +108,22 @@ struct WireTests {
             let mine = try JSONSerialization.jsonObject(with: JSONEncoder.wire.encode(request))
             #expect((mine as? NSObject) == written, "\(request) is written otherwise")
         }
+    }
+
+    /// What a chat's composer asks, in `project`: what its agent offers, then the chat set to a
+    /// model with its effort back to its agent's and Accept edits, then to Extra high alone.
+    private func composerRequests(in project: String) -> [PhoneRequest] {
+        var set = ThreadChange(thread: "thread-1")
+        set.model = .some("claude-opus-5-5")
+        set.effort = .some(nil)
+        set.permission = .some(.acceptEdits)
+        var harder = ThreadChange(thread: "thread-1")
+        harder.effort = .some(.xhigh)
+        return [
+            .catalog(host: host, cwd: project, provider: "claude"),
+            .updateThread(host: host, params: set),
+            .updateThread(host: host, params: harder),
+        ]
     }
 
     @Test func theStatesThePhoneGoesThroughRead() throws {
@@ -197,6 +214,24 @@ struct WireTests {
         #expect(opened.id == thread.id && opened.rows.isEmpty)
         #expect(terminals.map(\.record.handle) == [terminal.handle])
         #expect(terminal.worktree?.path == projects.first?.worktrees.first?.path)
+    }
+
+    /// What a chat's agent offers reads, and the chat set to one of its models, its most effort
+    /// and Accept edits reads as set.
+    @Test func aChatsCatalogAndTheChatSetFromItRead() throws {
+        func answer(_ name: String) throws -> Answer {
+            try Fixtures.decode(Outcome.self, name).result.get()
+        }
+        guard case .catalog(let catalog) = try answer("answer-catalog.json"),
+            case .thread(let set) = try answer("answer-updated.json")
+        else {
+            Issue.record("a chat's catalog or its change read as another answer")
+            return
+        }
+        let quick = try #require(catalog.models.first { !$0.auto })
+        #expect(set.model == quick.id)
+        #expect(set.effort == quick.efforts.last)
+        #expect(set.permission == .acceptEdits)
     }
 
     /// New Worktree's and Delete's answers read, and what deleting loses is handed back as the

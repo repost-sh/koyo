@@ -14,10 +14,11 @@ use koyo_agent_wire::agent_client::Notice;
 use koyo_agent_wire::protocol::events::Event;
 use koyo_agent_wire::protocol::ids::{MessageId, ThreadId};
 use koyo_agent_wire::protocol::methods::{
-    Delivery, OpenParams, SendParams, StopParams, TabParams, ThreadParams, ThreadsClose,
-    ThreadsOpen, ThreadsTab, TurnsSend, TurnsStop,
+    Catalog, CatalogParams, Delivery, GetCatalog, OpenParams, SendParams, StopParams, TabParams,
+    ThreadParams, ThreadsClose, ThreadsOpen, ThreadsTab, ThreadsUpdate, TurnsSend, TurnsStop,
+    UpdateParams,
 };
-use koyo_agent_wire::protocol::model::Prompt;
+use koyo_agent_wire::protocol::model::{Prompt, Thread};
 use koyo_agent_wire::replica::Replica;
 use koyo_gateway_wire::DeviceId;
 use parking_lot::Mutex;
@@ -70,6 +71,35 @@ pub fn open(
         .lock()
         .insert((host, thread), replica);
     Ok(view)
+}
+
+/// What the agent `provider` on `host`, its first when `None`, offers a chat working in `cwd`:
+/// its models and their efforts, and what a chat that names none runs on and in. Its commands
+/// aren't asked for, so the agent isn't started in `cwd` to say them.
+pub fn catalog(
+    shared: &Arc<Shared>,
+    host: DeviceId,
+    cwd: String,
+    provider: Option<String>,
+) -> Result<Catalog, PhoneError> {
+    let services = shared.services(host)?;
+    let params = CatalogParams {
+        provider,
+        cwd,
+        commands: Some(false),
+    };
+    shared.answer(host, services.chats.request::<GetCatalog>(&params))
+}
+
+/// Sets a thread on `host` to what `params` says, and answers it as it is then; a thread open
+/// here is handed on changed as the host tells it.
+pub fn update(
+    shared: &Arc<Shared>,
+    host: DeviceId,
+    params: &UpdateParams,
+) -> Result<Thread, PhoneError> {
+    let services = shared.services(host)?;
+    shared.answer(host, services.chats.request::<ThreadsUpdate>(params))
 }
 
 /// Stops following `thread` on `host`: it changes no more here.

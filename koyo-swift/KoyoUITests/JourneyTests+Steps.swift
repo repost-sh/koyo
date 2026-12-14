@@ -5,6 +5,10 @@ import XCTest
 enum Shown {
     static let hostMenu = "host-menu-koyo-macbook"
     static let composer = "composer"
+    /// The composer's chips for what a chat is set to.
+    static let chatModel = "chat-model"
+    static let chatEffort = "chat-effort"
+    static let chatPermission = "chat-permission"
     static let notice = "notice"
     static let joinMessage = "join-message"
     static let confirmRemove = "confirm-remove"
@@ -62,6 +66,16 @@ extension JourneyTests {
             .completed,
             "\(element) didn't become \(enabled ? "enabled" : "disabled")"
         )
+    }
+
+    /// Waits until `element` says `label`.
+    func expect(_ element: XCUIElement, says label: String) throws {
+        let saying = NSPredicate(format: "label == %@", label)
+        let waited = XCTWaiter.wait(
+            for: [XCTNSPredicateExpectation(predicate: saying, object: element)],
+            timeout: wait
+        )
+        XCTAssertEqual(waited, .completed, "\(element) didn't come to say \(label)")
     }
 
     /// Waits until the terminal shows a line that is `line` alone, the output and not the

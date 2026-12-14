@@ -31,9 +31,10 @@ extension JourneyTests {
         )
     }
 
-    /// A chat made, ready to type, said something to, answered, and closed from here. Another
-    /// made and written in without sending, left, opened again with what was written kept, and
-    /// closed on another device: its screen leaves by itself.
+    /// A chat made, ready to type, set to another of its agent's models and an effort that
+    /// model has, said something to, answered, and closed from here. Another made and written in
+    /// without sending, left, opened again with what was written kept, and closed on another
+    /// device: its screen leaves by itself.
     func chats(_ look: String) throws {
         XCTAssertTrue(app.staticTexts["No sessions"].waitForExistence(timeout: wait))
         try make("New Chat")
@@ -43,6 +44,7 @@ extension JourneyTests {
             app.keyboards.firstMatch.waitForExistence(timeout: wait),
             "a new chat isn't ready to type"
         )
+        try sets()
         let said = "Is it on, \(look)?"
         composer.typeText(said)
         app.buttons["Send"].tap()
@@ -78,6 +80,28 @@ extension JourneyTests {
             listed.waitForNonExistence(timeout: wait),
             "the chat closed elsewhere is still listed"
         )
+    }
+
+    /// The new chat on the model of its agent's that can't run in Auto, its effort chip then
+    /// offering only that model's efforts, and set to the most of them. Each chip says it once
+    /// the host has the chat set so.
+    func sets() throws {
+        let model = app.buttons[Shown.chatModel]
+        XCTAssertTrue(model.waitForExistence(timeout: wait), "the composer offers no model")
+        XCTAssertEqual(model.label, "Fake Deep", "the chat isn't on its agent's first model")
+        try shoot("07-chat-composer")
+        model.tap()
+        app.buttons["Fake Quick"].tap()
+        try expect(model, says: "Fake Quick")
+        let effort = app.buttons[Shown.chatEffort]
+        effort.tap()
+        XCTAssertTrue(app.buttons["High"].waitForExistence(timeout: wait))
+        XCTAssertFalse(app.buttons["Medium"].exists, "an effort the model hasn't is offered")
+        try shoot("07-chat-efforts")
+        app.buttons["High"].tap()
+        try expect(effort, says: "High")
+        XCTAssertEqual(app.buttons[Shown.chatPermission].label, "Ask")
+        try shoot("07-chat-set")
     }
 
     /// A terminal made and attached, `echo` typed and its output on the screen; output printed

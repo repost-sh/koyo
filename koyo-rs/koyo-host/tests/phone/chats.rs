@@ -1,11 +1,12 @@
 //! A host's chats through the phone (`docs/chat.md` 5): a thread made, opened and followed
 //! row by row as the agent answers, a message sent with a file larger than two of the pieces it
-//! goes up in (`docs/remote.md` 6.4), and a chat closed on one phone told to another that has it
-//! open (D13).
+//! goes up in (`docs/remote.md` 6.4), a chat set to a model, an effort and a mode its agent
+//! offers, and a chat closed on one phone told to another that has it open (D13).
 
 use std::path::{Path, PathBuf};
 
-use koyo_agent::protocol::model::{ItemBody, UserMessage};
+use koyo_agent::protocol::methods::UpdateParams;
+use koyo_agent::protocol::model::{Effort, ItemBody, Mode, UserMessage};
 use koyo_agent::protocol::wire::ATTACHMENT_PIECE_BYTES;
 use koyo_phone::{Answer, FileToSend, Request, ThreadView, Update};
 
@@ -108,6 +109,62 @@ fn a_phone_chats_with_a_hosts_agent_and_sends_a_large_file() {
     let on_host = kept(&alpha.data(), &attachment.file)
         .unwrap_or_else(|| panic!("the host keeps no {}", attachment.file));
     assert_eq!(std::fs::read(on_host).unwrap(), std::fs::read(big).unwrap());
+}
+
+#[test]
+fn a_phone_sets_a_chat_to_a_model_effort_and_mode_its_agent_offers() {
+    let alpha = started("alpha");
+    let phone = TestPhone::new();
+    phone.join(&alpha);
+    let host = alpha.device().unwrap();
+    let cwd = alpha.root().display().to_string();
+    let made = phone.phone().request(Request::CreateThread {
+        host,
+        cwd: cwd.clone(),
+    });
+    let Ok(Answer::Thread(thread)) = made else {
+        panic!("a new thread was answered {made:?}");
+    };
+    let asked = Request::Catalog {
+        host,
+        cwd,
+        provider: Some(thread.provider.clone()),
+    };
+    let offered = phone.phone().request(asked);
+    let Ok(Answer::Catalog(catalog)) = offered else {
+        panic!("the agent's catalog was answered {offered:?}");
+    };
+    let quick = catalog.models.iter().find(|model| !model.auto).unwrap();
+    assert_eq!(quick.efforts, [Effort::Low, Effort::High]);
+    let open = Request::OpenThread {
+        host,
+        thread: thread.id.clone(),
+    };
+    phone.phone().request(open).unwrap();
+
+    let params = UpdateParams {
+        model: Some(Some(quick.id.clone())),
+        effort: Some(Some(Effort::High)),
+        permission: Some(Some(Mode::FullAccess)),
+        ..UpdateParams::of(thread.id.clone())
+    };
+    let set = phone
+        .phone()
+        .request(Request::UpdateThread { host, params });
+    let Ok(Answer::Thread(set)) = set else {
+        panic!("setting the chat was answered {set:?}");
+    };
+    let chosen = (Some(quick.id.clone()), Some(Effort::High), Some(Mode::FullAccess));
+    assert_eq!((set.model, set.effort, set.permission), chosen);
+    phone.until("the open chat handed on as it was set", |update| match update {
+        Update::Thread { thread: view, .. }
+            if (view.thread.model.clone(), view.thread.effort, view.thread.permission)
+                == chosen =>
+        {
+            Some(())
+        }
+        _ => None,
+    });
 }
 
 #[test]

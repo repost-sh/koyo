@@ -5,9 +5,9 @@ import SwiftUI
 
 /// What the person writes, in one glass shape floating over the chat's bottom edge, which grows
 /// with what's written: the photos and files attached, the text, and under it the Mac's footer
-/// as far as this phone can work it (`chat/composer/footer.rs`): attach, then how full the
-/// conversation is, then the button that sends, queues while a turn works, or stops the turn
-/// when there's nothing to send.
+/// as far as this phone can work it (`chat/composer/footer.rs`): attach, then what the chat is
+/// set to once its agent says what it offers, then how full the conversation is, then the button
+/// that sends, queues while a turn works, or stops the turn when there's nothing to send.
 struct Composer: View {
     let session: ChatSession
     /// The agent the chat runs; nil until it opens.
@@ -64,6 +64,12 @@ struct Composer: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Words.attach)
+                if let thread = session.view?.thread, let catalog = session.catalog {
+                    ChatControls(catalog: catalog, settings: ChatSettings(thread)) { chosen in
+                        let change = ChatSettings(thread).changes(to: chosen, of: thread.id)
+                        Task { await session.change(change) }
+                    }
+                }
                 Spacer()
                 if let context = session.view?.context {
                     ContextRing(held: context.held, room: context.room)

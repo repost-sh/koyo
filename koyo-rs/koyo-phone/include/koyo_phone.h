@@ -85,6 +85,25 @@
  *     go and couldn't, or null; the projects list shows the project without it as the host
  *     follows it.
  *
+ * A chat's composer, as the Mac's sets a chat: its model, how hard it thinks and what its agent
+ * may do without asking. A thread, as {"thread": {...}} answers it, says what it's set to in
+ * "model", "effort", "fast", "permission" and "plan", null for what the agent's settings choose.
+ *   {"catalog": {"host", "cwd", "provider"}} answers {"catalog": {"models", "commands",
+ *     "defaultMode", "defaultModel"}}: what the agent "provider" (a thread's "provider"; left out
+ *     for the host's first) offers a chat working in "cwd". Each model is {"id", "name",
+ *     "label", "runs", "efforts", "fast", "auto"}: its row's words in "name", its chip's in
+ *     "label", the id of what it runs where its own is another name for it, the efforts it
+ *     thinks at from the least ("low", "medium", "high", "xhigh", "max"; none when it has no
+ *     choice of effort), whether it can go Fast, and whether it can run in Auto. "defaultModel"
+ *     and "defaultMode" ("ask", "accept_edits", "auto", "full_access") are what a chat that
+ *     names none runs on and in, from the agent's own settings, or null: then the first model
+ *     runs, and the agent asks. "commands" isn't asked for, and lists what's known of them.
+ *   {"update_thread": {"host", "params": {"threadId", "model", "effort", "fast", "permission",
+ *     "plan"}}} sets the thread "threadId" to what "params" says: a field left out stays as it
+ *     is, and null goes back to what the agent's settings choose. It answers {"thread": {...}},
+ *     the thread as it is then; a thread open here comes as {"thread": ...} updates too, changed,
+ *     and its agent takes the change before its next turn.
+ *
  * The callback runs on the phone's feed thread, one thread for the phone's whole life, one
  * call at a time and in order. It may call koyo_phone_request from there, which is safe but
  * holds back every update until it returns, as a request waits on the network; and it may call

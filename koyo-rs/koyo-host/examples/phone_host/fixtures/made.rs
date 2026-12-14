@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use koyo_agent::protocol::ids::{RequestId, ThreadId};
-use koyo_agent::protocol::methods::RespondParams;
+use koyo_agent::protocol::methods::{RespondParams, UpdateParams};
+use koyo_agent::protocol::model::{Effort, Mode};
 use koyo_agent::protocol::requests::{Decision, PlanDecision, Response};
 use koyo_gateway_control::{AskRefused, Behind, DeviceId, Refusal, Service};
 use koyo_phone::{
@@ -44,6 +45,27 @@ pub fn requests() -> Vec<Request> {
         Request::OpenThread {
             host,
             thread: thread.clone(),
+        },
+        Request::Catalog {
+            host,
+            cwd: "/Users/me/koyo".to_owned(),
+            provider: Some("claude".to_owned()),
+        },
+        Request::UpdateThread {
+            host,
+            params: UpdateParams {
+                model: Some(Some("claude-opus-5-5".to_owned())),
+                effort: Some(None),
+                permission: Some(Some(Mode::AcceptEdits)),
+                ..UpdateParams::of(thread.clone())
+            },
+        },
+        Request::UpdateThread {
+            host,
+            params: UpdateParams {
+                effort: Some(Some(Effort::Xhigh)),
+                ..UpdateParams::of(thread.clone())
+            },
         },
         Request::LeaveThread {
             host,

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use koyo_agent_wire::protocol::ids::ThreadId;
 use koyo_agent_wire::protocol::methods::{
-    CreateParams, RequestsRespond, RespondParams, ThreadsCreate,
+    Catalog, CreateParams, RequestsRespond, RespondParams, ThreadsCreate, UpdateParams,
 };
 use koyo_agent_wire::protocol::model::{Thread, ThreadSummary};
 use koyo_gateway_wire::{DeviceId, JoinCode};
@@ -44,6 +44,18 @@ pub enum Request {
     CreateThread { host: DeviceId, cwd: String },
     /// `thread` on `host` as it is now, and each time it changes, `Update::Thread`.
     OpenThread { host: DeviceId, thread: ThreadId },
+    /// What the agent `provider` on `host`, the host's first when `None`, offers a chat working
+    /// in `cwd`, as the composer's chips offer it: its models, the efforts each thinks at, and
+    /// the model and mode a chat that names none runs on and in.
+    Catalog {
+        host: DeviceId,
+        cwd: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provider: Option<String>,
+    },
+    /// Sets a thread on `host` to what `params` says, as the composer's chips do: what's left
+    /// out stays as it is, and `null` goes back to what the agent's settings choose.
+    UpdateThread { host: DeviceId, params: UpdateParams },
     /// Stops following `thread` on `host` here: it changes no more on this phone, and stays as
     /// it is everywhere.
     LeaveThread { host: DeviceId, thread: ThreadId },
@@ -133,6 +145,7 @@ pub enum Answer {
     Threads(Vec<ThreadSummary>),
     Thread(Box<Thread>),
     Opened(Box<ThreadView>),
+    Catalog(Box<Catalog>),
     Terminals(Vec<TerminalSummary>),
     Terminal(Box<TerminalRecord>),
     Branches(Box<Bases>),
@@ -178,6 +191,15 @@ pub fn handle(
         }
         Request::OpenThread { host, thread } => {
             chats::open(shared, host, thread).map(|view| Answer::Opened(Box::new(view)))
+        }
+        Request::Catalog {
+            host,
+            cwd,
+            provider,
+        } => chats::catalog(shared, host, cwd, provider)
+            .map(|catalog| Answer::Catalog(Box::new(catalog))),
+        Request::UpdateThread { host, params } => {
+            chats::update(shared, host, &params).map(|thread| Answer::Thread(Box::new(thread)))
         }
         Request::LeaveThread { host, thread } => {
             chats::leave(shared, host, thread).map(|()| Answer::Done)

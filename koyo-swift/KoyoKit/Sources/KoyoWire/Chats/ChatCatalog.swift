@@ -1,9 +1,12 @@
 import Foundation
 
 /// How hard a model thinks (`koyo_agent_wire::Effort`), from the least.
-package enum Effort: String, Codable, CaseIterable, Hashable, Sendable {
+package enum Effort: String, Codable, CaseIterable, Comparable, Hashable, Sendable {
     case low, medium, high, xhigh, max
 
+    package static func < (lhs: Effort, rhs: Effort) -> Bool {
+        allCases.firstIndex(of: lhs) ?? 0 < allCases.firstIndex(of: rhs) ?? 0
+    }
 }
 
 /// What an agent may do without asking (`koyo_agent_wire::Mode`), from what asks the most.
@@ -31,8 +34,12 @@ package struct ChatModel: Decodable, Hashable, Sendable {
     package let name: String
     /// What it goes by once it's chosen.
     package let label: String
+    /// The id of what it runs, where its own id is another name for it.
+    package let runs: String?
     /// The efforts it thinks at; none when it has no choice of effort.
     package let efforts: [Effort]
+    /// Whether it can go Fast.
+    package let fast: Bool
     /// Whether it can run in Auto.
     package let auto: Bool
 
@@ -43,6 +50,19 @@ package struct ChatModel: Decodable, Hashable, Sendable {
             label.split(separator: " (", maxSplits: 1, omittingEmptySubsequences: false).first
                 ?? Substring(label)
         )
+    }
+
+    /// What its row in the model menu says, as the Mac says it (`row_name`): its name, and what
+    /// it runs if that isn't in its name.
+    package var rowName: String {
+        name.contains(shortName) ? name : "\(name) · \(shortName)"
+    }
+
+    /// The effort it runs at when asked for `wanted`, as the Mac fits it (`Model::fitted`): that
+    /// one if it has it, or else the nearest below, or else the least it has; nil if it has no
+    /// efforts to choose.
+    package func fitted(_ wanted: Effort) -> Effort? {
+        efforts.filter { $0 <= wanted }.max() ?? efforts.min()
     }
 }
 
@@ -57,6 +77,25 @@ package struct ChatCatalog: Decodable, Hashable, Sendable {
     /// none, the one the agent's settings run, or else the first.
     package func model(_ id: String?) -> ChatModel? {
         guard let id = id ?? defaultModel else { return models.first }
-        return models.first { $0.id == id }
+        return listed(id)
+    }
+
+    /// The id of the model a chat that chose `id` runs on, listed or not (`Catalog::model_id`):
+    /// what `model` finds, or else what the chat or the agent's settings name.
+    package func modelID(_ id: String?) -> String? {
+        model(id)?.id ?? id ?? defaultModel
+    }
+
+    /// The model that goes by `id` (`listed`): its own, or that of what it runs; and failing
+    /// both, that of what it runs with more context, as `claude-opus-5-5[1m]` is the CLI's word
+    /// for one.
+    private func listed(_ id: String) -> ChatModel? {
+        func goesBy(_ id: String) -> ChatModel? {
+            models.first { $0.id == id } ?? models.first { $0.runs == id }
+        }
+        guard let found = goesBy(id) else {
+            return id.firstIndex(of: "[").flatMap { goesBy(String(id[..<$0])) }
+        }
+        return found
     }
 }

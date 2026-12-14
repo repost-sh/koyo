@@ -1,8 +1,12 @@
-//! A chat through the phone (`phone_host fixtures`): made, listed, opened, said something to and
-//! shown work, then stopped and closed.
+//! A chat through the phone (`phone_host fixtures`): made, listed, opened, set to a model, an
+//! effort and a mode its agent offers, said something to and shown work, then stopped and
+//! closed.
 
 use std::path::Path;
 
+use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::protocol::methods::UpdateParams;
+use koyo_agent::protocol::model::Mode;
 use koyo_gateway_control::DeviceId;
 use koyo_phone::ffi::outcome;
 use koyo_phone::{Answer, Request, Update};
@@ -10,15 +14,19 @@ use koyo_phone::{Answer, Request, Update};
 use super::{Recorder, put};
 use crate::host::Failed;
 
-/// A chat made, listed, opened, said something to and shown work, then stopped and closed.
+/// A chat made, listed, opened, set to a model, an effort and a mode its agent offers, said
+/// something to and shown work, then stopped and closed.
 pub fn capture(phone: &Recorder, out: &Path, host: DeviceId, project: &Path) -> Result<(), Failed> {
     let cwd = project.display().to_string();
-    let made = phone.ask(Request::CreateThread { host, cwd });
+    let made = phone.ask(Request::CreateThread {
+        host,
+        cwd: cwd.clone(),
+    });
     put(out, "answer-thread.json", outcome(&made).into_bytes())?;
     let Ok(Answer::Thread(thread)) = made else {
         return Err(format!("a new chat was answered {made:?}").into());
     };
-    let thread = thread.id;
+    let (thread, provider) = (thread.id, thread.provider);
     put(
         out,
         "answer-threads.json",
@@ -33,6 +41,7 @@ pub fn capture(phone: &Recorder, out: &Path, host: DeviceId, project: &Path) -> 
         "answer-opened.json",
         outcome(&phone.ask(open)).into_bytes(),
     )?;
+    set(phone, out, (host, &thread), cwd, provider)?;
     for (text, name) in [
         ("Is it on?", "update-thread-said.json"),
         ("Show your work, please", "update-thread-work.json"),
@@ -93,4 +102,37 @@ pub fn capture(phone: &Recorder, out: &Path, host: DeviceId, project: &Path) -> 
         .then(|| update.clone())
     })?;
     put(out, "update-threads.json", serde_json::to_vec(&followed)?)
+}
+
+/// `thread` on `host`, working in `cwd`, set as the composer's chips set it, from what its
+/// agent, `provider`, offers: the model that can't run in Auto, the most effort it has, and
+/// Accept edits.
+fn set(
+    phone: &Recorder,
+    out: &Path,
+    (host, thread): (DeviceId, &ThreadId),
+    cwd: String,
+    provider: String,
+) -> Result<(), Failed> {
+    let asked = Request::Catalog {
+        host,
+        cwd,
+        provider: Some(provider),
+    };
+    let offered = phone.ask(asked);
+    put(out, "answer-catalog.json", outcome(&offered).into_bytes())?;
+    let Ok(Answer::Catalog(catalog)) = offered else {
+        return Err(format!("the agent's catalog was answered {offered:?}").into());
+    };
+    let quick = (catalog.models.iter())
+        .find(|model| !model.auto)
+        .ok_or("the agent offers no model that can't run in Auto")?;
+    let params = UpdateParams {
+        model: Some(Some(quick.id.clone())),
+        effort: Some(quick.efforts.last().copied()),
+        permission: Some(Some(Mode::AcceptEdits)),
+        ..UpdateParams::of(thread.clone())
+    };
+    let changed = phone.ask(Request::UpdateThread { host, params });
+    put(out, "answer-updated.json", outcome(&changed).into_bytes())
 }
