@@ -15,8 +15,7 @@ struct Wheel {
     /// The wheel over the cell under `point`, of a grid `cols` by `rows` drawn in cells `cell`
     /// from the view's top left.
     init(over point: CGPoint, cell: CellMetrics, cols: Int, rows: Int) {
-        col = Int(point.x / cell.width).clamped(to: 0...max(0, cols - 1))
-        row = Int(point.y / cell.height).clamped(to: 0...max(0, rows - 1))
+        (col, row) = cell.cell(under: point, cols: cols, rows: rows)
         height = cell.height
     }
 

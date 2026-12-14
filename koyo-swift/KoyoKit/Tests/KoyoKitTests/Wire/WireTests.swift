@@ -110,7 +110,7 @@ struct WireTests {
     private var terminalActs: [TerminalAct] {
         let grid = Grid(cols: 80, rows: 24, cellWidthPx: 9, cellHeightPx: 18)
         return [
-            .attach(grid), .type("ls\n"), .key("ctrl+c"), .paste("pasted"),
+            .attach(grid), .type("ls\n"), .key("ctrl+c"), .paste("pasted"), .click(col: 1, row: 2),
             .wheel(rows: -3, col: 4, row: 10), .resize(grid),
             .colors(TerminalColors(foreground: 0xffffff, background: 0x1c1a2b)), .detach, .close,
         ]

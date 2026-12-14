@@ -9,7 +9,8 @@
 //! the host, by any device, is let go, and the app told (`Update::TerminalClosed`). From the
 //! moment its stream ends until it's attached again it takes no keys, and the app is told both
 //! (`Update::TerminalLink`). The app turns its wheel as the Mac's wheel turns over a terminal,
-//! through the VT thread's own (`Command::Wheel`).
+//! through the VT thread's own (`Command::Wheel`), and clicks a cell as the Mac's click does
+//! (`Command::Mouse`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -26,9 +27,7 @@ use koyo_term_api::{
     AttachMode, ClientError, ErrorCode, EventKind, Handle, Naming, OpenRequest, Place, Program,
     Selector, Size, TerminalRecord, TerminalSummary, clamp_pin_cells,
 };
-use koyo_term_engine::{
-    Frame, Geometry, GridPoint, KeyAction, Mods, MouseAction, MouseInput, Rgb, chord,
-};
+use koyo_term_engine::{Frame, GridPoint, KeyAction, Rgb, chord};
 use koyo_term_session::{Colors, Command, OwnedKey, Update as VtUpdate, Vt};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -37,6 +36,7 @@ use crate::error::PhoneError;
 use crate::packed;
 use crate::shared::Shared;
 use crate::update::Update;
+use pointer::{click, wheel};
 
 /// The longest the phone waits between tries to attach a terminal again, in heartbeats.
 const LONGEST_WAIT: u32 = 12;
@@ -60,6 +60,10 @@ pub enum Act {
     /// told of it at that cell, a full-screen one that doesn't is sent arrow keys, and otherwise
     /// the screen scrolls through the history, back to the bottom once something is typed.
     Wheel { rows: i32, col: u16, row: u16 },
+    /// Clicks the cell at `col` and `row` of the grid drawn, as a tap on a program that tracks
+    /// the mouse does: it's told of the left button pressed and let go there, as it asked to be,
+    /// as the Mac's click tells it. A program that doesn't track the mouse is told nothing.
+    Click { col: u16, row: u16 },
     /// Shows it in `grid` from now on, as the phone turns or its keyboard comes and goes.
     Resize { grid: Size },
     /// Draws its text and ground in `colors` from now on, where its program sets none: the pair
@@ -86,6 +90,7 @@ pub fn act(
         Act::Wheel { rows, col, row } => {
             wheel(shared, host, terminal, rows, GridPoint { col, row })
         }
+        Act::Click { col, row } => click(shared, host, terminal, GridPoint { col, row }),
         Act::Resize { grid } => resize(shared, host, terminal, within(grid)),
         Act::Colors { colors } => {
             let (foreground, background) = (rgb(colors.foreground), rgb(colors.background));
@@ -252,47 +257,6 @@ fn input(
 ) -> Result<(), PhoneError> {
     taking(shared, host, terminal)?.vt.send(command);
     Ok(())
-}
-
-/// Turns `terminal`'s wheel `rows` rows over `cell` of the grid drawn, its last frame's, or
-/// before its first the phone's own: the VT thread turns it as it turns the Mac's.
-fn wheel(
-    shared: &Shared,
-    host: DeviceId,
-    terminal: &Handle,
-    rows: i32,
-    cell: GridPoint,
-) -> Result<(), PhoneError> {
-    let attached = taking(shared, host, terminal)?;
-    let grid = *attached.grid.lock();
-    let drawn = (attached.last.lock().as_ref()).map_or((grid.cols, grid.rows), |frame| {
-        (frame.cols, frame.row_count())
-    });
-    let (at, geometry) = pointer(cell, drawn, grid);
-    attached.vt.send(Command::Wheel { rows, at, geometry });
-    Ok(())
-}
-
-/// The pointer over the middle of `cell` of a grid `drawn` columns by rows, each cell as many
-/// pixels as one of the phone's `grid`, and that grid's size, as the mouse encoder reads them.
-fn pointer(cell: GridPoint, drawn: (u16, u16), grid: Size) -> (MouseInput, Geometry) {
-    let (width, height) = (grid.cell_width_px, grid.cell_height_px);
-    let middle = |index: u16, side: u32| (f32::from(index) + 0.5) * side as f32;
-    let at = MouseInput {
-        action: MouseAction::Press,
-        button: None,
-        mods: Mods::empty(),
-        x: middle(cell.col, width),
-        y: middle(cell.row, height),
-        any_button_pressed: false,
-    };
-    let geometry = Geometry {
-        width: u32::from(drawn.0) * width,
-        height: u32::from(drawn.1) * height,
-        cell_width: width,
-        cell_height: height,
-    };
-    (at, geometry)
 }
 
 /// The key `written` names, with the modifiers held for it: `esc`, `tab`, `up`, `ctrl+c`,
@@ -482,5 +446,6 @@ fn ended(shared: &Shared, host: DeviceId, terminal: &Handle, attached: &Attached
     });
 }
 
+mod pointer;
 #[cfg(test)]
 mod tests;

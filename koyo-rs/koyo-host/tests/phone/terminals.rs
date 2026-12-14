@@ -1,7 +1,8 @@
 //! A host's terminal through the phone (`docs/terminals.md` 10, D13): opened with the host's
 //! shell, attached with the phone's grid, typed into, read back from its packed screens, and
 //! resized; its wheel turned back through its output, which a paste or what's typed brings back
-//! to the bottom; a second phone attached to it shows it at the first one's size, flagged as led
+//! to the bottom; a tap on a program that tracks the mouse told to it as a click at its cell; a
+//! second phone attached to it shows it at the first one's size, flagged as led
 //! elsewhere, on the terminal's own ground from its first screen, until it types; and closed on
 //! one phone, it's let go on the other.
 
@@ -9,7 +10,7 @@ use std::cell::Cell;
 
 use koyo_gateway_control::{DeviceId, Service};
 use koyo_phone::ffi::koyo_phone_colors;
-use koyo_phone::packed::{LEADS_ELSEWHERE, Unpacked};
+use koyo_phone::packed::{LEADS_ELSEWHERE, MOUSE_TRACKING, Unpacked};
 use koyo_phone::{Act, Answer, PhoneError, Request, ServiceState, Update};
 use koyo_term_control::{Handle, Size};
 
@@ -181,6 +182,34 @@ fn a_phone_turns_a_terminals_wheel_back_through_its_output_and_a_paste_or_typing
     phone.act(host, &terminal, typed(" "));
     phone.screen(&terminal, "the bottom again once typed into", |screen| {
         shows(screen, "line-100")
+    });
+}
+
+#[test]
+fn a_phones_tap_on_a_program_tracking_the_mouse_is_a_click_at_its_cell() {
+    let alpha = started("alpha");
+    let phone = TestPhone::new();
+    let (host, terminal) = phone.opened(&alpha);
+    phone.act(
+        host,
+        &terminal,
+        Act::Type {
+            text: "printf '\\033[?1000h\\033[?1006h'; cat -v\n".to_owned(),
+        },
+    );
+    phone.screen(&terminal, "the program tracking the mouse", |screen| {
+        screen.flags & MOUSE_TRACKING != 0
+    });
+    phone.act(host, &terminal, Act::Click { col: 5, row: 3 });
+    phone.act(
+        host,
+        &terminal,
+        Act::Key {
+            key: "enter".to_owned(),
+        },
+    );
+    phone.screen(&terminal, "the click read at the cell tapped", |screen| {
+        shows(screen, "^[[<0;6;4M^[[<0;6;4m")
     });
 }
 

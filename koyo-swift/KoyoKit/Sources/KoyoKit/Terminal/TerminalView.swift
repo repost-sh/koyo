@@ -6,13 +6,14 @@ import UIKit
 /// the session the grid its size holds on every layout (a turn, the keyboard coming or going, a
 /// larger text size, another font size in Settings), and sends what's typed through `input`:
 /// the soft keyboard through `UIKeyInput`, a hardware keyboard's other keys through presses.
-/// Touched, it takes the keys and the keyboard; shown taking them, it takes the keyboard. A finger
-/// dragging it up and down drags a scroll view of nothing over it, whose every move turns its
-/// wheel (`Wheel`): let go, it glides on as any scroll view does, until it's touched again or
-/// something is typed into it, and a drag down into the keyboard takes the keyboard with it. A
-/// drag across, or of two fingers, goes on to what pages and pinches. Its frames are drawn on the
-/// GPU (`TerminalCanvas`); when another device leads the size, its grid is drawn in the font size
-/// that fits it to the view's width.
+/// Touched, it takes the keys and the keyboard, unless its program tracks the mouse, which is told
+/// of the touch as a click at its cell, as of the Mac's click; shown taking them, it takes the
+/// keyboard. A finger dragging it up and down drags a scroll view of nothing over it, whose every
+/// move turns its wheel (`Wheel`): let go, it glides on as any scroll view does, until it's
+/// touched again or something is typed into it, and a drag down into the keyboard takes the
+/// keyboard with it. A drag across, or of two fingers, goes on to what pages and pinches. Its
+/// frames are drawn on the GPU (`TerminalCanvas`); when another device leads the size, its grid
+/// is drawn in the font size that fits it to the view's width.
 final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate {
     let session: TerminalSession
     private let input: TerminalInput
@@ -40,7 +41,7 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate {
         accessibilityIdentifier = "terminal"
         accessibilityLabel = name
         accessibilityTraits = [.allowsDirectInteraction, .updatesFrequently]
-        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
         scroller.delegate = self
         scroller.showsVerticalScrollIndicator = false
         scroller.showsHorizontalScrollIndicator = false
@@ -109,8 +110,14 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate {
         if window != nil, input.takesKeyboard(session.key) { becomeFirstResponder() }
     }
 
-    @objc private func tapped() {
-        input.focus(on: self)
+    /// A tap: to a program that tracks the mouse, a click at the cell under it, the keyboard left
+    /// as it is, as the Mac's click goes to one; else it takes the keys and the keyboard.
+    @objc private func tapped(_ tap: UITapGestureRecognizer) {
+        guard let frame = session.frame, frame.flags.contains(.mouseTracking), let cell else {
+            return input.focus(on: self)
+        }
+        let at = cell.cell(under: tap.location(in: self), cols: frame.cols, rows: frame.rows)
+        type(.click(col: at.col, row: at.row))
     }
 
     /// `act`, typed into it: any glide stops, so what's typed shows at the bottom it brings the

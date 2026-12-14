@@ -37,6 +37,15 @@ struct CellMetrics: Equatable {
         thicknessPx = max(1, Int((width / 8).rounded()))
     }
 
+    /// The cell under `point` of a grid `cols` by `rows` drawn in these cells from its top left:
+    /// its column and row, the nearest of the grid's for a point past its edge.
+    func cell(under point: CGPoint, cols: Int, rows: Int) -> (col: Int, row: Int) {
+        (
+            Int(point.x / width).clamped(to: 0...max(0, cols - 1)),
+            Int(point.y / height).clamped(to: 0...max(0, rows - 1))
+        )
+    }
+
     /// The cell of `font` at `scale` device pixels a point.
     init(font: UIFont, scale: CGFloat) {
         let ctFont = font as CTFont

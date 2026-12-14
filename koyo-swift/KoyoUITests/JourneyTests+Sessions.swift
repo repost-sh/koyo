@@ -106,8 +106,8 @@ extension JourneyTests {
 
     /// A terminal made and attached, `echo` typed and its output on the screen; output printed
     /// past its screen, dragged back through, typed into, back at the bottom, and pinched to the
-    /// overview and opened again; Control held on
-    /// the key bar and `u` typed, which clears what was typed; its host's gateway stopped, the
+    /// overview and opened again; Control held on the key bar and `u` typed, which clears what was
+    /// typed; a button of a program that tracks the mouse tapped; its host's gateway stopped, the
     /// screen saying so and what's typed meanwhile going nowhere, then back; again once the app
     /// was put away and brought back; found ringed in the switcher; then closed here once the
     /// Mac's question is answered. Another made, then closed on another device: its screen leaves
@@ -138,15 +138,7 @@ extension JourneyTests {
         )
         XCTAssertFalse(app.buttons["key-ctrl"].exists, "the key bar stayed without the keyboard")
         try shoot("08-terminal-keyboard-away")
-        screen.tap()
-        XCTAssertTrue(
-            app.keyboards.firstMatch.waitForExistence(timeout: wait),
-            "the keyboard didn't come back"
-        )
-        XCTAssertTrue(
-            app.buttons["key-ctrl"].waitForExistence(timeout: wait),
-            "the key bar didn't come back"
-        )
+        try taps(screen)
 
         let link = app.staticTexts["terminal-link"]
         XCTAssertEqual(try ask("stop"), "stopping")
@@ -276,6 +268,34 @@ extension JourneyTests {
         XCTAssertTrue(
             app.keyboards.firstMatch.waitForExistence(timeout: wait),
             "the keyboard didn't come back"
+        )
+    }
+
+    /// The screen tapped, its keyboard away: the keyboard and the key bar come back. Then a
+    /// program that tracks the mouse, showing a button at the top left of its screen and waiting
+    /// for a click: tapped there, it's told of a click on the button, and the keyboard stays up.
+    func taps(_ screen: XCUIElement) throws {
+        screen.tap()
+        XCTAssertTrue(
+            app.keyboards.firstMatch.waitForExistence(timeout: wait),
+            "the keyboard didn't come back"
+        )
+        XCTAssertTrue(
+            app.buttons["key-ctrl"].waitForExistence(timeout: wait),
+            "the key bar didn't come back"
+        )
+        let button =
+            "stty -icanon -echo min 1; printf \"\\033[?1000h\\033[?1006h[ OK ]\"; s=; "
+            + "while c=$(dd bs=1 count=1 2>/dev/null); do s=$s$c; [ \"$c\" = m ] && break; done; "
+            + "stty sane; printf \"\\033[?1000l\\033[?1006l\\n\"; "
+            + "case $s in *\"<0;\"[1-6]\";1M\"*) echo clicked-$((40+2));; *) echo missed;; esac"
+        screen.typeText("clear; sh -c '\(button)'\n")
+        try expect(screen, shows: "[ OK ]")
+        screen.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 12, dy: 6)).tap()
+        try expect(screen, shows: "clicked-42")
+        XCTAssertTrue(
+            app.keyboards.firstMatch.exists,
+            "a click on the program put the keyboard away"
         )
     }
 }

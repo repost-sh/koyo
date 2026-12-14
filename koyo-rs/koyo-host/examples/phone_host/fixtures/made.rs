@@ -284,6 +284,7 @@ fn acts() -> Vec<Request> {
         Act::Paste {
             text: "pasted".to_owned(),
         },
+        Act::Click { col: 1, row: 2 },
         Act::Wheel {
             rows: -3,
             col: 4,
