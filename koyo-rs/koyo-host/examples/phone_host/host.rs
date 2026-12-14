@@ -1,8 +1,9 @@
 //! A host in a scratch folder, which `tests/phone` starts too: its data folder, the terminal
 //! daemon, the agent host on its fake provider, the workspace service, told an Incus socket in
 //! the folder where none listens, so it never prepares this machine's Incus, and the gateway on
-//! loopback on a port the system picks. Its daemons are stopped and its folder removed when it's
-//! dropped.
+//! loopback on a port the system picks, passing the pool's devices' calls to the app's control
+//! folder on a Mac, where the Mac's app runs once it's started (`mac`), and to none on a server.
+//! Its daemons are stopped and its folder removed when it's dropped.
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -11,7 +12,7 @@ use std::time::Duration;
 
 use koyo_daemon::DaemonDir;
 use koyo_gateway_control::{Client, DeviceId, GatewayDir, JoinCode, Listening};
-use koyo_host::daemons::All;
+use koyo_host::daemons::{All, Machine};
 use koyo_place::Site;
 
 #[path = "../../tests/support/login.rs"]
@@ -30,17 +31,17 @@ pub struct Host {
 }
 
 impl Host {
-    /// A host called `name` in `root`, emptied first, whose gateway beats every `heartbeat`, with
-    /// all four daemons running, run by `program` (koyo-host) and `agent_host`
+    /// A host called `name` in `root`, emptied first, a `machine`, whose gateway beats every
+    /// `heartbeat`, with all four daemons running, run by `program` (koyo-host) and `agent_host`
     /// (`script/agent-host`'s).
     pub fn start(
         root: &Path,
         name: &str,
-        program: &Path,
-        agent_host: &Path,
+        (program, agent_host): (&Path, &Path),
         heartbeat: Duration,
+        machine: Machine,
     ) -> Result<Host, Failed> {
-        let host = Host::new(root, name, program, agent_host, heartbeat)?;
+        let host = Host::new(root, name, (program, agent_host), heartbeat, machine)?;
         host.start_workspace()?;
         host.start_gateway(0)?;
         Ok(host)
@@ -51,9 +52,9 @@ impl Host {
     pub fn new(
         root: &Path,
         name: &str,
-        program: &Path,
-        agent_host: &Path,
+        (program, agent_host): (&Path, &Path),
         heartbeat: Duration,
+        machine: Machine,
     ) -> Result<Host, Failed> {
         if root.exists() {
             std::fs::remove_dir_all(root)?;
@@ -64,7 +65,7 @@ impl Host {
             incus: root.join("incus.sock"),
             ..Site::server()
         };
-        let daemons = All::run_by(&root.join("d"), program, agent_host, &site)?;
+        let daemons = All::run_by(&root.join("d"), program, agent_host, &site, machine)?;
         let host = Host {
             root,
             name: name.to_owned(),

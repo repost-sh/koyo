@@ -46,7 +46,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::Receiver;
 use koyo_daemon::DaemonDir;
 use koyo_gateway_control::{DeviceId, GatewayDir};
-use koyo_host::daemons::All;
+use koyo_host::daemons::{All, Machine};
 use koyo_place::Site;
 use koyo_workspace_control::words::{Named, Naming};
 use koyo_workspace_control::{
@@ -107,7 +107,8 @@ impl Host {
             ..Site::server()
         };
         let daemons =
-            All::run_by(&root.join("d"), Path::new(PROGRAM), &agents::program(), &site).unwrap();
+            All::run_by(&root.join("d"), Path::new(PROGRAM), &agents::program(), &site, Machine::THIS)
+                .unwrap();
         let socket = daemons.workspace().dir().socket();
         let session = Session::over(move || koyo_daemon::connect(&socket), RELEASE);
         let agents = if agents_behind {

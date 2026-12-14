@@ -1,41 +1,52 @@
 //! What a client follows: a read whose answer the app sends as the follow starts, then again
-//! each time it differs from the last it sent ([`Follow`], which `app_status`, `project_list`,
-//! `tab_list` and `settings_get` are). A [`Following`] keeps the latest state the app sent, and
-//! tells its caller each time another came, until the caller lets go of it, or the app or the
-//! connection ends its stream.
+//! each time it differs from the last it sent (`app_status`, `project_list`, `tab_list` and
+//! `settings_get`), or how terminals look in the theme ([`FollowLook`]): each a [`Follow`]. A
+//! [`Following`] keeps the latest state the app sent, and tells its caller each time another
+//! came, until the caller lets go of it, or the app or the connection ends its stream, which it
+//! says too.
 
 use std::future::Future;
 
 use koyo_proto::app::v1 as pb;
 use koyo_rpc::call::{Invalid, within};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 use tonic::{Request, Response, Status, Streaming};
 
-use super::{CALL_TIMEOUT, Client, Clients, Rpc, runtime};
+use super::{CALL_TIMEOUT, Client, Clients, runtime};
 use crate::convert::refused;
 use crate::ops::app::AppStatus;
 use crate::ops::project::ProjectList;
 use crate::ops::settings::SettingsGet;
+use crate::ops::shared::NoInput;
 use crate::ops::tab::TabList;
-use crate::{CallError, ControlError};
+use crate::session::Look;
+use crate::{CallError, ControlError, Operation};
 
-/// A read a client may follow as well as call: its follow's request carries the read's input,
-/// and each message of its stream the read's output.
-pub trait Follow: Rpc + 'static {
+/// What a client may follow: its follow's request carries what's asked, and each message of its
+/// stream a state.
+pub trait Follow: 'static {
+    /// What's followed, as a stand-in and a test name it: the read's tool name, or `look`.
+    const FOLLOWS: &'static str;
+    /// What a follow asks.
+    type Asked: Serialize + DeserializeOwned + Send + 'static;
+    /// Each state it's sent.
+    type State: Clone + Serialize + DeserializeOwned + Send + Sync + 'static;
     /// The follow's request.
     type FollowRequest: prost::Message + Default + Send + 'static;
     /// Each message of the follow's stream.
     type FollowResponse: prost::Message + Default + Send + 'static;
 
-    /// `input` as the follow's request, or why the wire can't carry it.
-    fn follow_request(input: Self::Input) -> Result<Self::FollowRequest, Invalid>;
-    /// The input `request` carries.
-    fn follow_input(request: Self::FollowRequest) -> Result<Self::Input, Invalid>;
-    /// `output` as a message of the follow.
-    fn follow_response(output: Self::Output) -> Self::FollowResponse;
-    /// The output `response` carries.
-    fn follow_output(response: Self::FollowResponse) -> Result<Self::Output, Invalid>;
+    /// `asked` as the follow's request, or why the wire can't carry it.
+    fn follow_request(asked: Self::Asked) -> Result<Self::FollowRequest, Invalid>;
+    /// What `request` asks.
+    fn follow_input(request: Self::FollowRequest) -> Result<Self::Asked, Invalid>;
+    /// `state` as a message of the follow.
+    fn follow_response(state: Self::State) -> Self::FollowResponse;
+    /// The state `response` carries.
+    fn follow_output(response: Self::FollowResponse) -> Result<Self::State, Invalid>;
     /// Opens the follow's stream on `clients`.
     fn open(
         clients: Clients,
@@ -44,27 +55,30 @@ pub trait Follow: Rpc + 'static {
 }
 
 /// Each read that may be followed, by its service's field of [`Clients`], its follow's method
-/// and that RPC's messages.
+/// and that RPC's messages: what it asks is the read's input, and each state its output.
 macro_rules! follows {
     ($($op:ty => $field:ident $method:ident($request:ident, $response:ident);)+) => {
         $(
             impl Follow for $op {
+                const FOLLOWS: &'static str = <$op as Operation>::NAME;
+                type Asked = <$op as Operation>::Input;
+                type State = <$op as Operation>::Output;
                 type FollowRequest = pb::$request;
                 type FollowResponse = pb::$response;
 
-                fn follow_request(input: Self::Input) -> Result<pb::$request, Invalid> {
-                    koyo_rpc::call::converted(input)
+                fn follow_request(asked: Self::Asked) -> Result<pb::$request, Invalid> {
+                    koyo_rpc::call::converted(asked)
                 }
 
-                fn follow_input(request: pb::$request) -> Result<Self::Input, Invalid> {
+                fn follow_input(request: pb::$request) -> Result<Self::Asked, Invalid> {
                     request.try_into()
                 }
 
-                fn follow_response(output: Self::Output) -> pb::$response {
-                    output.into()
+                fn follow_response(state: Self::State) -> pb::$response {
+                    state.into()
                 }
 
-                fn follow_output(response: pb::$response) -> Result<Self::Output, Invalid> {
+                fn follow_output(response: pb::$response) -> Result<Self::State, Invalid> {
                     response.try_into()
                 }
 
@@ -86,18 +100,66 @@ follows! {
     SettingsGet => settings follow_settings(FollowSettingsRequest, FollowSettingsResponse);
 }
 
+/// How terminals look in the theme, dark and light, as the Mac draws them: no read's, so
+/// followed only.
+#[derive(Debug)]
+pub struct FollowLook;
+
+impl Follow for FollowLook {
+    const FOLLOWS: &'static str = "look";
+    type Asked = NoInput;
+    type State = Look;
+    type FollowRequest = pb::FollowLookRequest;
+    type FollowResponse = pb::FollowLookResponse;
+
+    fn follow_request(NoInput {}: NoInput) -> Result<pb::FollowLookRequest, Invalid> {
+        Ok(pb::FollowLookRequest {})
+    }
+
+    fn follow_input(pb::FollowLookRequest {}: pb::FollowLookRequest) -> Result<NoInput, Invalid> {
+        Ok(NoInput {})
+    }
+
+    fn follow_response(state: Look) -> pb::FollowLookResponse {
+        state.into()
+    }
+
+    fn follow_output(response: pb::FollowLookResponse) -> Result<Look, Invalid> {
+        response.try_into()
+    }
+
+    async fn open(
+        mut clients: Clients,
+        request: Request<pb::FollowLookRequest>,
+    ) -> Result<Response<Streaming<pb::FollowLookResponse>>, Status> {
+        clients.settings.follow_look(request).await
+    }
+}
+
 /// A follow under way: the latest state the app sent, while its stream lasts. Dropping it lets
 /// go, and the app stops sending.
 #[derive(Debug)]
 pub struct Following<F: Follow> {
-    latest: watch::Receiver<Option<F::Output>>,
+    latest: watch::Receiver<Option<F::State>>,
     hearing: AbortHandle,
 }
 
 impl<F: Follow> Following<F> {
     /// The latest state the app sent; none once the stream ended.
-    pub fn latest(&self) -> Option<F::Output> {
+    pub fn latest(&self) -> Option<F::State> {
         self.latest.borrow().clone()
+    }
+
+    /// Comes once the stream ended: the app or the connection ended it, or it was let go.
+    pub fn ended(&self) -> impl Future<Output = ()> + Send + 'static {
+        let mut latest = self.latest.clone();
+        async move {
+            while latest.borrow_and_update().is_some() {
+                if latest.changed().await.is_err() {
+                    return;
+                }
+            }
+        }
     }
 }
 
@@ -108,7 +170,7 @@ impl<F: Follow> Drop for Following<F> {
 }
 
 impl Client {
-    /// Follows `F`, asked as `input`: answered once the app sent the state now, then each state
+    /// Follows `F`, asked `asked`: answered once the app sent the state now, then each state
     /// after it is kept as the latest, and `changed` is told, on the runtime.
     ///
     /// # Errors
@@ -116,11 +178,11 @@ impl Client {
     /// the connection's end.
     pub fn follow<F: Follow>(
         &self,
-        input: F::Input,
+        asked: F::Asked,
         changed: impl Fn() + Send + 'static,
     ) -> Result<Following<F>, CallError> {
         let request =
-            F::follow_request(input).map_err(|Invalid(why)| ControlError::invalid_input(why))?;
+            F::follow_request(asked).map_err(|Invalid(why)| ControlError::invalid_input(why))?;
         let clients = self.clients.clone();
         let opening = async move {
             let mut stream = F::open(clients, Request::new(request)).await?.into_inner();
@@ -146,7 +208,7 @@ impl Client {
 /// there's none.
 async fn hear<F: Follow>(
     mut stream: Streaming<F::FollowResponse>,
-    told: watch::Sender<Option<F::Output>>,
+    told: watch::Sender<Option<F::State>>,
     changed: impl Fn() + Send,
 ) {
     while let Ok(Some(message)) = stream.message().await {

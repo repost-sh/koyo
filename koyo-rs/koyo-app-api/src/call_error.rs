@@ -1,7 +1,8 @@
-//! Why a call of the app failed, as its client has it: the app refused it, or no app answered to
-//! be asked. Only a client finds the second; the app never says it, so it's no code of the app's
-//! refusals ([`ErrorCode`]) and never goes on the wire. Both read alike in a tool's result and on
-//! the command line: `{ code, message, retryable, details? }`.
+//! Why a call of the app failed, as its client has it: the app refused it, no app answered to be
+//! asked, or the app that answered is another build, which lacks the call. Only a client finds
+//! the last two; the app never says them, so they're no code of the app's refusals
+//! ([`ErrorCode`]) and never go on the wire. All read alike in a tool's result and on the command
+//! line: `{ code, message, retryable, details? }`, another build's as `unsupported`.
 
 use std::fmt;
 
@@ -22,16 +23,31 @@ pub enum CallError {
         /// A sentence for whoever reads the tool result.
         message: String,
     },
+    /// The Koyo that answered is another build, which lacks the call (it answered
+    /// `UNIMPLEMENTED`): one side is behind the other, and is updated.
+    OtherBuild,
 }
 
 /// The code `AppNotRunning` goes by in a tool's result.
 pub const APP_NOT_RUNNING: &str = "app_not_running";
+
+/// What `OtherBuild` says.
+const OTHER_BUILD: &str =
+    "The Koyo that runs is another build, which can't do this; update it or start this one.";
 
 impl CallError {
     /// Nothing answers on the control socket.
     pub fn app_not_running() -> CallError {
         CallError::AppNotRunning {
             message: "Koyo isn't running for this data folder. Open the app (or call app_launch) and try again.".to_owned(),
+        }
+    }
+
+    /// The app couldn't be reached for `why`: a pipe to it that couldn't open, as when another
+    /// machine's gateway said it runs no app.
+    pub fn unreached(why: &impl fmt::Display) -> CallError {
+        CallError::AppNotRunning {
+            message: format!("Koyo's app couldn't be reached: {why}."),
         }
     }
 
@@ -49,6 +65,7 @@ impl CallError {
         match self {
             CallError::Refused(error) => error.code.id(),
             CallError::AppNotRunning { .. } => APP_NOT_RUNNING,
+            CallError::OtherBuild => ErrorCode::Unsupported.id(),
         }
     }
 
@@ -56,7 +73,7 @@ impl CallError {
     pub fn refusal(&self) -> Option<ErrorCode> {
         match self {
             CallError::Refused(error) => Some(error.code),
-            CallError::AppNotRunning { .. } => None,
+            CallError::AppNotRunning { .. } | CallError::OtherBuild => None,
         }
     }
 
@@ -65,6 +82,7 @@ impl CallError {
         match self {
             CallError::Refused(error) => &error.message,
             CallError::AppNotRunning { message } => message,
+            CallError::OtherBuild => OTHER_BUILD,
         }
     }
 
@@ -73,6 +91,7 @@ impl CallError {
         match self {
             CallError::Refused(error) => error.retryable,
             CallError::AppNotRunning { .. } => true,
+            CallError::OtherBuild => false,
         }
     }
 
@@ -80,9 +99,11 @@ impl CallError {
     pub fn value(&self) -> Value {
         match self {
             CallError::Refused(error) => json!(error),
-            CallError::AppNotRunning { message } => {
-                json!({ "code": APP_NOT_RUNNING, "message": message, "retryable": true })
-            }
+            CallError::AppNotRunning { .. } | CallError::OtherBuild => json!({
+                "code": self.code(),
+                "message": self.message(),
+                "retryable": self.retryable(),
+            }),
         }
     }
 

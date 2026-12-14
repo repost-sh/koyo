@@ -1,6 +1,6 @@
 //! App control as its server serves it: a client on a connection opens a session, which the UI
 //! thread welcomes, and calls in it; a call naming no session is refused before anything is
-//! asked; a follow is told the state now, then each change; a session let go ends what it
+//! asked; a session through the gateway is the device it names, and none other is taken there; a follow is told the state now, then each change; a session let go ends what it
 //! followed. The test thread answers what the server hands the UI thread, as the app's loop
 //! would, while a thread of the client's own makes the calls.
 
@@ -19,8 +19,9 @@ use koyo_app_api::ops::tab::{TabList, TabListInput};
 use koyo_app_api::rpc::Client;
 use koyo_app_api::{ClientInfo, ErrorCode, Introduction, Scope};
 use koyo_proto::app::v1 as pb;
+use koyo_proto::app::v1::app_service_client::AppServiceClient;
 use koyo_proto::app::v1::tabs_service_client::TabsServiceClient;
-use koyo_rpc::Accepted;
+use koyo_rpc::{Accepted, CALLER_HEADER};
 use koyo_term_control::Status;
 use serde_json::json;
 
@@ -157,4 +158,58 @@ fn a_follow_is_told_the_state_now_then_each_change_and_ends_with_its_session(
     let ended = block_on(rig.requests.next()).expect("the session says it ended");
     cx.update(|cx| handle(ended, cx));
     assert_eq!(cx.update(|cx| Control::get_mut(cx).hub.followers()), 0);
+}
+
+/// Opens a session through `pipe` as the gateway passes one on, naming `caller` in
+/// `koyo-caller`, or naming none: the grant it's welcomed with, or the refusal's code.
+fn open_passed_on(
+    pipe: std::os::unix::net::UnixStream,
+    caller: Option<&'static str>,
+) -> Result<Vec<Scope>, tonic::Code> {
+    let runtime = koyo_rpc::runtime().unwrap();
+    runtime.block_on(async move {
+        let (channel, _ended) = koyo_rpc::channel::on(pipe).await.unwrap();
+        let introduction = Introduction::new(ClientInfo {
+            name: "iPhone".into(),
+            version: "test".into(),
+        });
+        let mut request = tonic::Request::new(pb::OpenSessionRequest::from(introduction));
+        if let Some(caller) = caller {
+            request.metadata_mut().insert(CALLER_HEADER, caller.parse().unwrap());
+        }
+        let opened = AppServiceClient::new(channel).open_session(request).await;
+        let mut stream = opened.map_err(|refused| refused.code())?.into_inner();
+        let first = stream.message().await.map_err(|refused| refused.code())?;
+        let Some(pb::open_session_response::Kind::Welcome(welcome)) = first.unwrap().kind else {
+            panic!("no welcome");
+        };
+        Ok(koyo_app_api::Welcome::try_from(welcome).unwrap().grant)
+    })
+}
+
+#[gpui_kit::test]
+fn a_session_through_the_gateway_is_the_device_it_names_and_no_other_caller(
+    cx: &mut TestAppContext,
+) {
+    let root = repo("control-served-gateway", &[("README.md", "hi\n")]);
+    let mut rig = controlled("control-served-gateway", &[&root], cx);
+    let server = server(cx);
+    let refused = [
+        (None, tonic::Code::Unauthenticated),
+        (Some("container cl-node-a1"), tonic::Code::PermissionDenied),
+    ];
+    for (named, code) in refused {
+        let pipe = server.connect(Reached::Gateway).unwrap();
+        assert_eq!(open_passed_on(pipe, named), Err(code), "{named:?}");
+    }
+    assert!(rig.requests.try_recv().is_err(), "the UI thread was asked nothing");
+
+    let pipe = server.connect(Reached::Gateway).unwrap();
+    let (done, mut finished) = oneshot::channel::<()>();
+    let opening = std::thread::spawn(move || {
+        let _done = done;
+        open_passed_on(pipe, Some("device 00ff"))
+    });
+    answer_next(&mut rig, &mut finished, cx);
+    assert_eq!(opening.join().unwrap(), Ok(Scope::DEVICE.to_vec()));
 }

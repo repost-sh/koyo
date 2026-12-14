@@ -8,7 +8,8 @@
 //! running as a job alike ([`Daemon::job`]). A job has nothing of the environment of whoever
 //! registers it, so it's told its data folder, which the daemon and what it runs find it by.
 //! The four remote access keeps running are [`All`]. The gateway runs either way: a client starts
-//! it on no network, and its job, remote access on, keeps it on Tailscale.
+//! it on no network, and its job, remote access on, keeps it on Tailscale. On a Mac it passes the
+//! pool's devices' calls to the app's control folder too, which a server hasn't ([`Machine`]).
 
 use std::ffi::OsStr;
 use std::io;
@@ -17,6 +18,7 @@ use std::path::{Path, PathBuf};
 use koyo_agent::client::{self, ClientError, Connected};
 use koyo_agent::own::OwnHost;
 use koyo_agent::protocol::methods::HelloParams;
+use koyo_app_api::rpc::control_folder;
 use koyo_daemon::DaemonDir;
 #[cfg(target_os = "linux")]
 use koyo_daemon::service::{Manager, Standing};
@@ -56,6 +58,24 @@ const INCUS: &str = "--incus";
 /// remote access is off while no job keeps it. Its job says nothing of the network, and has it on
 /// Tailscale, the gateway's own default.
 const ON_NO_NETWORK: [&str; 2] = ["--network", "none"];
+
+/// The kind of machine a data folder's daemons run on, which says whether Koyo's app runs there:
+/// a Mac's does, and its gateway passes the pool's devices' calls to the app's forwarded socket,
+/// whether or not the app runs now; a server runs none, and its gateway offers no app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Machine {
+    Mac,
+    Server,
+}
+
+impl Machine {
+    /// This build's: a Mac on macOS, a server on Linux.
+    pub const THIS: Machine = if cfg!(target_os = "macos") {
+        Machine::Mac
+    } else {
+        Machine::Server
+    };
+}
 
 /// A daemon of a data folder: where it keeps its files, and the command that runs it there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,10 +121,11 @@ impl Daemon {
     }
 
     /// The gateway of the data folder `data`, `koyo gateway`, told the sockets of the services
-    /// it forwards to, the other three daemons of its data folder: on no network as a client
-    /// starts it, on Tailscale as its job runs it.
+    /// it forwards to, the other three daemons of its data folder and, on this machine if it's a
+    /// Mac, the app's forwarded socket: on no network as a client starts it, on Tailscale as its
+    /// job runs it.
     pub fn gateway(data: &Path) -> io::Result<Daemon> {
-        Daemon::gateway_of(data, &program()?)
+        Daemon::gateway_of(data, &program()?, Machine::THIS)
     }
 
     /// The terminal daemon of the data folder `data` that Koyo's program `koyo` runs, told where
@@ -139,16 +160,19 @@ impl Daemon {
         })
     }
 
-    fn gateway_of(data: &Path, koyo: &Path) -> io::Result<Daemon> {
+    /// The gateway of the data folder `data` that Koyo's program `koyo` runs on `machine`.
+    fn gateway_of(data: &Path, koyo: &Path, machine: Machine) -> io::Result<Daemon> {
         let dir = GatewayDir::at(data.join(GATEWAY_FOLDER)).daemon();
-        let services = [
-            (Service::Terminals, terminal_dir(data)),
-            (Service::Chats, koyo_daemon::agent_host::dir(data)),
-            (Service::Workspace, workspace_dir(data)),
+        let mut services = vec![
+            (Service::Terminals, terminal_dir(data).socket()),
+            (Service::Chats, koyo_daemon::agent_host::dir(data).socket()),
+            (Service::Workspace, workspace_dir(data).socket()),
         ];
+        if machine == Machine::Mac {
+            services.push((Service::App, control_folder(data).forwarded()));
+        }
         let mut arguments = Vec::new();
-        for (service, dir) in services {
-            let socket = dir.socket();
+        for (service, socket) in services {
             arguments.push(FORWARDED.to_owned());
             arguments.push(format!("{}={}", service.name(), text(socket.as_os_str())?));
         }
@@ -327,19 +351,26 @@ impl All {
 
     /// This install's, of the data folder `data`, on this machine's Incus and a server's layout.
     fn of(data: &Path, may: Blocking<'_>) -> io::Result<All> {
-        All::run_by(data, &program()?, &agent_host_program(may)?, &Site::server())
+        let site = Site::server();
+        All::run_by(data, &program()?, &agent_host_program(may)?, &site, Machine::THIS)
     }
 
     /// Those of the data folder `data` that Koyo's program `koyo` and the agent host's program
-    /// `agent_host` run, on the containers of `site`, whose Incus the workspace service
-    /// prepares.
-    pub fn run_by(data: &Path, koyo: &Path, agent_host: &Path, site: &Site) -> io::Result<All> {
+    /// `agent_host` run on `machine`, on the containers of `site`, whose Incus the workspace
+    /// service prepares.
+    pub fn run_by(
+        data: &Path,
+        koyo: &Path,
+        agent_host: &Path,
+        site: &Site,
+        machine: Machine,
+    ) -> io::Result<All> {
         Ok(All {
             data: data.to_owned(),
             terminal: Daemon::terminal_of(data, koyo, site)?,
             agent_host: AgentHost::of(data, agent_host, koyo, site)?,
             workspace: Daemon::workspace_of(data, koyo, site)?,
-            gateway: Daemon::gateway_of(data, koyo)?,
+            gateway: Daemon::gateway_of(data, koyo, machine)?,
         })
     }
 

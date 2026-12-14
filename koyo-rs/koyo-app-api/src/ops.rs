@@ -3,7 +3,7 @@
 //! is its description in the schema agents read.
 //!
 //! Selectors are strings, as section 3 defines them: a `project` is its main checkout's path
-//! or its name when unique; a `worktree` is a checkout path, a branch name, or `current`;
+//! or its name when unique; a `worktree` is a checkout path, its id, a branch name, or `current`;
 //! a `pane` is the id `tab_list` lists.
 
 pub mod accounts;

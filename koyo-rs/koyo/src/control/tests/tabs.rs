@@ -406,3 +406,21 @@ fn a_chat_an_agent_opens_runs_where_the_persons_provider_has_its_chats_run(
     let listed = call(&agent, "tab_list", json!({}), cx).unwrap();
     assert_eq!(shown_tabs(&listed), ["chat", "[chat|chat]"]);
 }
+
+/// A worktree named by its id, as a device of the pool names one on any host, lists the tabs
+/// its checkout's path lists.
+#[gpui_kit::test]
+fn a_worktree_named_by_its_id_lists_the_tabs_its_path_does(cx: &mut TestAppContext) {
+    let root = repo("control-tabs-id", &[("README.md", "hi\n")]);
+    let rig = controlled("control-tabs-id", &[&root], cx);
+    select(&rig.shell, &root, cx);
+    let agent = terminal("term_1");
+    call(&agent, "tab_open", json!({ "kind": "chat" }), cx).unwrap();
+    let id = read_shell(&rig, cx, |shell, _| {
+        shell.workspace.branch().unwrap().id.0.clone()
+    });
+    let by_path = call(&agent, "tab_list", json!({ "worktree": root }), cx).unwrap();
+    let by_id = call(&agent, "tab_list", json!({ "worktree": id }), cx).unwrap();
+    assert_eq!(by_id, by_path);
+    assert_eq!(by_id["worktrees"][0]["tabs"].as_array().map(Vec::len), Some(1));
+}

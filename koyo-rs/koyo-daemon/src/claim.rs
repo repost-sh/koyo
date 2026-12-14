@@ -9,6 +9,7 @@ use std::io::{self, ErrorKind, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::io::AsRawFd as _;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
 
 use crate::DaemonDir;
 
@@ -25,6 +26,13 @@ pub struct Closed {
 }
 
 impl Claimed {
+    /// Listens on `dir`'s forwarded socket too, the folder this claim holds: the socket the
+    /// gateway passes calls from other devices to, made the user's alone (0600). A socket left by
+    /// a daemon gone is replaced, as the daemon's own is.
+    pub fn listen_forwarded(&self, dir: &DaemonDir) -> io::Result<UnixListener> {
+        listen(&dir.forwarded())
+    }
+
     /// Stops listening: a client that connects from now on is refused at once rather than left
     /// waiting on a daemon that will never take it. The lock stays the daemon's.
     pub fn close(self) -> Closed {
@@ -68,7 +76,7 @@ pub fn claim(dir: &DaemonDir, daemon: &str, (number, about): (u32, &str)) -> io:
         Err(TryLockError::Error(error)) => return Err(error),
     }
     fs::write(dir.version(), format!("daemon {number}\n{about}"))?;
-    let listener = listen(dir)?;
+    let listener = listen(&dir.socket())?;
     lock.set_len(0)?;
     write!(lock, "{}", std::process::id())?;
     Ok(Claimed {
@@ -102,23 +110,22 @@ pub fn listening(dir: &DaemonDir) -> bool {
     crate::connect(&dir.socket()).is_ok()
 }
 
-fn listen(dir: &DaemonDir) -> io::Result<UnixListener> {
-    let path = dir.socket();
-    let listener = match crate::bind(&path) {
+fn listen(path: &Path) -> io::Result<UnixListener> {
+    let listener = match crate::bind(path) {
         Ok(listener) => listener,
         Err(error) if error.kind() == ErrorKind::AddrInUse => {
-            if crate::connect(&path).is_ok() {
+            if crate::connect(path).is_ok() {
                 return Err(io::Error::new(
                     ErrorKind::AddrInUse,
                     format!("{} is in use without its lock held", path.display()),
                 ));
             }
-            fs::remove_file(&path)?;
-            crate::bind(&path)?
+            fs::remove_file(path)?;
+            crate::bind(path)?
         }
         Err(error) => return Err(error),
     };
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
     Ok(listener)
 }
 
@@ -164,13 +171,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_folder_is_claimed_once_its_build_written_and_its_connections_are_this_user() {
+    fn a_folder_is_claimed_once_its_build_written_its_sockets_the_users_and_its_connections_this_users() {
         let root = std::env::temp_dir().join(format!("koyo-claim-test-{}", std::process::id()));
         let dir = DaemonDir::new(&root, "probe");
         let claimed = claim(&dir, "probe daemon", (7, "release 1.0\n")).unwrap();
+        let forwarded = claimed.listen_forwarded(&dir).unwrap();
         let build = fs::read_to_string(dir.version()).unwrap();
         let mode = fs::metadata(dir.root()).unwrap().permissions().mode() & 0o777;
         let socket_mode = fs::metadata(dir.socket()).unwrap().permissions().mode() & 0o777;
+        let forwarded_mode = fs::metadata(dir.forwarded()).unwrap().permissions().mode() & 0o777;
         let pid = fs::read_to_string(dir.lock()).unwrap();
         let again = (claim(&dir, "probe daemon", (8, "")).err()).map(|error| error.to_string());
         let read = (running_daemon(&dir), other_build(&dir, 7), other_build(&dir, 8));
@@ -178,9 +187,9 @@ mod tests {
         let client = crate::connect(&dir.socket()).unwrap();
         let (served, _) = claimed.listener.accept().unwrap();
         let same = same_user(&served);
-        drop((client, served, claimed));
+        drop((client, served, forwarded, claimed));
         let _ = fs::remove_dir_all(&root);
-        assert_eq!((mode, socket_mode), (0o700, 0o600));
+        assert_eq!((mode, socket_mode, forwarded_mode), (0o700, 0o600, 0o600));
         assert_eq!(pid, std::process::id().to_string());
         let written = "daemon 7\nrelease 1.0\n";
         assert_eq!((build.as_str(), kept.as_str()), (written, written));

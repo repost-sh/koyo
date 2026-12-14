@@ -28,7 +28,7 @@ use super::{
     Caller, Hello, Request, Rig, call, controlled, handle, read_shell, slot, taken, terminal,
 };
 use crate::chat::{Chats, Connection as Reached};
-use crate::control::caller::Piped;
+use crate::control::caller::{Came, Piped};
 use crate::hosts;
 use crate::place::{HostId, Seat};
 use crate::projects::WorktreeRead;
@@ -121,7 +121,7 @@ fn piped(seat: &Seat, chat: &str, cx: &mut TestAppContext) -> Result<Caller, Con
     let introduction = container_introduction();
     let opening = Request::Open(Box::new(Hello {
         introduction,
-        piped: Some(piped),
+        came: Came::Piped(piped),
         reply,
     }));
     cx.update(|cx| handle(opening, cx));

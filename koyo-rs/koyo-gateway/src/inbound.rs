@@ -1,7 +1,7 @@
 //! Taking calls (`docs/remote.md` 5.2, 5.3): the listener on the network's place, which drops a
 //! caller the network doesn't hear, and the host's half of the hello, after which a control
-//! connection runs (`links`), a service connection is forwarded (`forward`), or a contents
-//! connection is served (`contents`). A first frame that asks to update is taken before the wire
+//! connection runs (`links`), a service connection is forwarded (`forward`), the app's calls are
+//! passed on (`proxy`), or a contents connection is served (`contents`). A first frame that asks to update is taken before the wire
 //! number is checked (`updating`).
 //!
 //! A caller in its hello has proven nothing yet, so what it can take is bounded: the whole hello
@@ -23,12 +23,12 @@ use koyo_gateway_control::dial::{HELLO_CALLERS, HELLO_WAIT};
 use koyo_gateway_control::framing::{self, Deadline, FrameError};
 use koyo_gateway_control::update::First;
 use koyo_gateway_control::{
-    Challenge, DeviceId, Greeting, Hello, HelloBack, Intent, Label, Proof, Refusal, Side,
+    Challenge, DeviceId, Greeting, Hello, HelloBack, Intent, Label, Proof, Refusal, Service, Side,
     Signer as _, Transcript, Verdict, WIRE,
 };
 
 use crate::gateway::Gateway;
-use crate::{contents, forward};
+use crate::{contents, forward, proxy};
 use crate::links::{self, Opened};
 use crate::updating;
 
@@ -328,7 +328,12 @@ fn answer(gateway: &Arc<Gateway>, stream: &TcpStream, place: InHello) -> Result<
                 drop(place);
                 stream.set_read_timeout(None)?;
                 stream.set_write_timeout(None)?;
-                forward::pipe(gateway, hello.key, stream, &local);
+                match service {
+                    Service::App => proxy::serve(gateway, hello.key, stream, &local),
+                    Service::Terminals | Service::Chats | Service::Workspace => {
+                        forward::pipe(gateway, hello.key, stream, &local);
+                    }
+                }
             }
             Err(refusal) => framing::write(&mut hello_wait, &Verdict::Refused(refusal))?,
         },

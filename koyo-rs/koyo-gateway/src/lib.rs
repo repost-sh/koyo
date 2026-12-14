@@ -2,7 +2,8 @@
 //! device's key and this host's copy of the pool, listens on Tailscale's interface alone,
 //! admits the pool's members and devices presenting a code it showed, keeps a control
 //! connection to every host of the pool it can reach, and forwards service connections to the
-//! daemons' sockets, knowing nothing of their protocols. Its local socket is how this user's
+//! daemons' sockets, knowing nothing of their protocols, but for the Mac's app, whose calls it
+//! passes on one by one, each naming the device it came from (`proxy`). Its local socket is how this user's
 //! processes work it, follow its state and reach other hosts' services
 //! (`koyo_gateway_control::protocol`). On a Mac, asked to, it holds off idle sleep while plugged
 //! in (`awake`). Asked by a member, whatever wire number either speaks, it updates this host with
@@ -45,6 +46,7 @@ mod links;
 mod local;
 mod net;
 mod outbound;
+mod proxy;
 mod readings;
 mod record_files;
 mod run;

@@ -19,6 +19,15 @@ package enum Update: Decodable, Hashable, Sendable {
     case terminalLink(host: DeviceKey, terminal: String, attached: Bool)
     /// An attached terminal was closed on its host, by any device (D13).
     case terminalClosed(host: DeviceKey, terminal: String)
+    /// The layout of the worktree `worktree`, by its id, current on `host`, followed since it
+    /// was asked for, as it is now: the Mac's tabs, or nil while it has none (no Mac holds its
+    /// project, or that Mac's app can't be reached), when its sessions stand alone.
+    case layout(host: DeviceKey, worktree: String, layout: MacLayout?)
+    /// What new branches go under on the Mac `host`, as it is now: nil while its app can't be
+    /// reached, when New Worktree takes the default.
+    case settings(host: DeviceKey, branchPrefix: BranchPrefix?)
+    /// How terminals look on the Mac `host`, as it is now: nil while its app can't be reached.
+    case look(host: DeviceKey, look: TerminalLook?)
 
     private struct Thread: Decodable {
         let host: DeviceKey
@@ -40,6 +49,24 @@ package enum Update: Decodable, Hashable, Sendable {
     private struct Closed: Decodable {
         let host: DeviceKey
         let terminal: String
+    }
+    private struct Layout: Decodable {
+        let host: DeviceKey
+        let worktree: String
+        let layout: MacLayout?
+    }
+    private struct Settings: Decodable {
+        let host: DeviceKey
+        let branchPrefix: BranchPrefix?
+
+        private enum CodingKeys: String, CodingKey {
+            case host
+            case branchPrefix = "branch_prefix"
+        }
+    }
+    private struct Look: Decodable {
+        let host: DeviceKey
+        let look: TerminalLook?
     }
 
     package init(from decoder: any Decoder) throws {
@@ -66,6 +93,15 @@ package enum Update: Decodable, Hashable, Sendable {
         case "terminal_closed":
             let fields = try tagged.value(Closed.self)
             self = .terminalClosed(host: fields.host, terminal: fields.terminal)
+        case "layout":
+            let fields = try tagged.value(Layout.self)
+            self = .layout(host: fields.host, worktree: fields.worktree, layout: fields.layout)
+        case "settings":
+            let fields = try tagged.value(Settings.self)
+            self = .settings(host: fields.host, branchPrefix: fields.branchPrefix)
+        case "look":
+            let fields = try tagged.value(Look.self)
+            self = .look(host: fields.host, look: fields.look)
         default: throw tagged.unknown("update")
         }
     }

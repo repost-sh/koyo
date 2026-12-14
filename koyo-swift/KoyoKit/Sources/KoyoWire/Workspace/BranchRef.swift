@@ -54,13 +54,29 @@ package enum BranchRef: Codable, Hashable, Sendable {
 
 /// What the person's new branches go under (`koyo_workspace_api::Prefix`): the GitHub username
 /// the host knows, their own, or nothing.
-package enum BranchPrefix: Encodable, Hashable, Sendable {
+package enum BranchPrefix: Codable, Hashable, Sendable {
     case githubUser
     case custom(String)
     case none
 
     private enum CodingKeys: String, CodingKey {
         case kind, prefix
+    }
+
+    /// As a Mac's settings say it (`Update.settings`).
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .kind) {
+        case "githubUser": self = .githubUser
+        case "custom": self = .custom(try container.decode(String.self, forKey: .prefix))
+        case "none": self = .none
+        case let other:
+            throw DecodingError.dataCorruptedError(
+                forKey: .kind,
+                in: container,
+                debugDescription: "no branch prefix is \(other)"
+            )
+        }
     }
 
     package func encode(to encoder: any Encoder) throws {

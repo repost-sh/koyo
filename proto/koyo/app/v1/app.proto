@@ -286,6 +286,8 @@ message Caller {
     string terminal = 2;
     // A chat's agent, by the chat's id.
     string chat = 3;
+    // The person, on a device of the pool whose key the gateway proved, by the key in hex.
+    string device = 4;
   }
 }
 

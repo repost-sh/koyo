@@ -8,7 +8,7 @@ use std::time::Duration;
 use koyo_gateway_control::{GatewayDir, HEARTBEAT, Name, Release, Service};
 
 pub const USAGE: &str = "usage: koyo-gateway [--dir <folder>] [--name <name>] \
-[--network tailscale|loopback|none] [--service terminals|chats|workspace=<socket>, once each] \
+[--network tailscale|loopback|none] [--service terminals|chats|workspace|app=<socket>, once each] \
 [--heartbeat <milliseconds>] [--foreground]";
 
 /// Where the gateway listens, which callers it hears and which hosts it calls (`net`).

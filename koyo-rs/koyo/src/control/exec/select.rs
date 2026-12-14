@@ -1,7 +1,7 @@
 //! What a selector picks (`docs/app-control.md` 3): a project by the path it's listed by, its
 //! main checkout's on the host that acts for it (`info::project_path`), or its name when no
-//! other project has it; a worktree by its checkout's path, its branch when that's unique, or
-//! `current`, the caller's; left out, the caller's worktree, else the one selected in the
+//! other project has it; a worktree by its checkout's path, its id, which it keeps on whatever
+//! host it's on, its branch when that's unique, or `current`, the caller's; left out, the caller's worktree, else the one selected in the
 //! window; and a pane by its id, a worktree's. A worktree's path names a folder on the caller's
 //! host first, as the caller's own worktree does.
 
@@ -104,8 +104,8 @@ pub(crate) fn worktree(
 }
 
 /// The worktree `selector` names among `units`, for a caller on `host`: by its checkout's path;
-/// else by the branch it has checked out; else by the name it was made with, as its folder is
-/// named after it.
+/// else by its id, as a device of the pool names a worktree on any host; else by the branch it
+/// has checked out; else by the name it was made with, as its folder is named after it.
 fn by_selector(
     units: &[(usize, usize, &BranchUnit)],
     selector: &str,
@@ -113,6 +113,9 @@ fn by_selector(
 ) -> Result<(usize, usize), ControlError> {
     if let Some(found) = at_path(units, Path::new(selector), host) {
         return Ok(found);
+    }
+    if let Some((at, branch, _)) = units.iter().find(|(_, _, unit)| unit.id.0 == selector) {
+        return Ok((*at, *branch));
     }
     let by_branch = |unit: &BranchUnit| matches!(&unit.worktree.head, Head::Branch(branch) if branch == selector);
     let slug = koyo_worktree_names::slugify(selector);

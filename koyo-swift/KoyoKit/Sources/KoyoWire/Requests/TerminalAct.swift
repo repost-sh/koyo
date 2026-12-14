@@ -34,6 +34,9 @@ package enum TerminalAct: Encodable, Hashable, Sendable {
     /// and `row` of the grid drawn, as the Mac's wheel turns over a terminal.
     case wheel(rows: Int, col: Int, row: Int)
     case resize(Grid)
+    /// Its text and ground where its program sets none, from now on: the pair of a Mac's look
+    /// for the phone's appearance.
+    case colors(TerminalColors)
     case detach
     case close
 
@@ -46,6 +49,7 @@ package enum TerminalAct: Encodable, Hashable, Sendable {
         case .wheel(let rows, let col, let row):
             try encoder.variant("wheel", ["rows": rows, "col": col, "row": row])
         case .resize(let grid): try encoder.variant("resize", ["grid": grid])
+        case .colors(let colors): try encoder.variant("colors", ["colors": colors])
         case .detach: try encoder.variant("detach")
         case .close: try encoder.variant("close")
         }

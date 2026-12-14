@@ -200,12 +200,13 @@ fn an_update_writes_again_the_jobs_another_release_wrote_and_leaves_the_rest() {
     use koyo_daemon::service::fake::Fake;
     use koyo_gateway_control::update::Daemon as Kept;
 
-    use crate::daemons::All;
+    use crate::daemons::{All, Machine};
 
     let root = scratch("rewrite-stale");
     let koyo = Path::new("/opt/koyo/current/koyo");
     let host = Path::new("/opt/koyo/current/koyo-agent-host");
-    let all = All::run_by(&root.join("d"), koyo, host, &koyo_place::Site::server()).unwrap();
+    let site = koyo_place::Site::server();
+    let all = All::run_by(&root.join("d"), koyo, host, &site, Machine::THIS).unwrap();
     let manager = Fake::new(root.join("jobs"), root.join("loaded"), false);
     let terminal = all.job(Kept::Terminals).unwrap();
     let workspace = all.job(Kept::Workspace).unwrap();

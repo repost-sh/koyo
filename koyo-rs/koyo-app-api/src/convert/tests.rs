@@ -21,7 +21,7 @@ use crate::ops::device::DeviceTapInput;
 use crate::ops::settings::{BranchPrefix, SettingsSetInput};
 use crate::ops::shared::{Axis, Controller, Head, OpenKind, PaneSpec, PaneTree};
 use crate::ops::tab::{TabListOutput, WorktreeTabs};
-use crate::{CallError, ControlError, Details, ErrorCode, Scope};
+use crate::{CallError, ControlError, Details, ErrorCode, Look, Scope, TerminalColors};
 
 /// A record or an answer through the wire and back.
 fn round<D, P>(value: D) -> D
@@ -124,9 +124,22 @@ fn shapes_of_their_own_come_back_as_they_went() {
     confirmed.decision = Some(ActivityDecision::TimedOut);
     let mut allowed = entry(ActivityKind::Approval);
     allowed.decision = Some(ActivityDecision::Allowed);
-    for entry in [call, confirmed, allowed] {
+    let mut on_a_phone = entry(ActivityKind::Call);
+    on_a_phone.client = Caller::Device("00ff".into());
+    for entry in [call, confirmed, allowed, on_a_phone] {
         assert_eq!(round::<_, pb::ActivityEntry>(entry.clone()), entry);
     }
+    let look = Look {
+        dark: TerminalColors {
+            foreground: 0xffffff,
+            background: 0x1a1a2e,
+        },
+        light: TerminalColors {
+            foreground: 0x111111,
+            background: 0xf4f0ff,
+        },
+    };
+    assert_eq!(round::<_, pb::FollowLookResponse>(look), look);
 }
 
 #[test]
@@ -309,7 +322,7 @@ fn a_refusal_comes_back_with_its_code_its_advice_and_its_details() {
 #[test]
 fn a_bare_status_is_the_calls_end() {
     let behind = refused(&Status::unimplemented("no such method"));
-    assert_eq!(behind.refusal(), Some(ErrorCode::Unsupported));
+    assert_eq!((behind.clone(), behind.code()), (CallError::OtherBuild, "unsupported"));
     let gone = refused(&Status::unavailable("connection closed"));
     assert_eq!((gone.code(), gone.retryable()), ("app_not_running", true));
     let late = refused(&Status::deadline_exceeded("too slow"));

@@ -5,7 +5,8 @@ import os
 
 /// The phone as its screens see it (`docs/remote.md` 11): the core started with the key the
 /// Keychain keeps, its state as the core last said, the pool's projects as one list, each host's
-/// chats and terminals followed, and where each open chat's and attached terminal's updates go.
+/// chats and terminals followed, each worktree's layout and each Mac's branch prefix and look
+/// followed, and where each open chat's and attached terminal's updates go.
 /// Out of the pool, removed or having left, it forgets its key and its folder and starts again
 /// under a new key, alone, so it can join anew.
 @MainActor
@@ -27,6 +28,15 @@ public final class Phone {
     /// card draws: kept as the terminal goes on, and forgotten as it closes or leaves its
     /// host's list.
     package private(set) var screens: [TerminalKey: TerminalFrame] = [:]
+    /// Each worktree's layout followed, as the core last said: the Mac's tabs; none while it has
+    /// none, when the worktree's sessions stand alone.
+    package private(set) var layouts: [LayoutKey: MacLayout] = [:]
+    /// What new branches go under on each Mac followed, as the core last said; none while its
+    /// app can't be reached, when New Worktree takes the default.
+    package private(set) var branchPrefixes: [DeviceKey: BranchPrefix] = [:]
+    /// How each Mac followed draws terminals, as the core last said; none while its app can't
+    /// be reached.
+    package private(set) var looks: [DeviceKey: TerminalLook] = [:]
     /// The devices that joined (10.1), which the phone says once each while it's open, one at a
     /// time, each for a few seconds. The first is said now; the others wait their turn.
     private(set) var arrivals: [Device] = []
@@ -263,6 +273,12 @@ public final class Phone {
             let key = TerminalKey(host: host, terminal: terminal)
             screens[key] = nil
             terminals[key]?.value?.end()
+        case .update(.layout(let host, let worktree, let layout)):
+            layouts[LayoutKey(host: host, worktree: worktree)] = layout
+        case .update(.settings(let host, let prefix)):
+            branchPrefixes[host] = prefix
+        case .update(.look(let host, let look)):
+            looks[host] = look
         case .frames(let frames):
             for frame in frames {
                 screens[frame.key] = frame

@@ -8,6 +8,7 @@ use koyo_agent_wire::protocol::ids::ThreadId;
 use koyo_agent_wire::protocol::methods::{Catalog, RequestsRespond, RespondParams, UpdateParams};
 use koyo_agent_wire::protocol::model::{Thread, ThreadSummary};
 use koyo_agent_wire::verbosity::Preset;
+use koyo_app_api::ops::shared::{Closed, PanePlace};
 use koyo_gateway_wire::{DeviceId, JoinCode};
 use koyo_term_api::{Handle, TerminalRecord, TerminalSummary};
 use koyo_workspace_api::new_worktree::Preview;
@@ -18,6 +19,8 @@ use crate::chats::{self, FileToSend};
 use crate::deleting::{self, Deleting};
 use crate::error::PhoneError;
 use crate::lists;
+use crate::macs;
+use crate::panes::{self, PaneAct};
 use crate::projects::Worktree;
 use crate::shared::Shared;
 use crate::terminals::{self, Act};
@@ -139,6 +142,25 @@ pub enum Request {
         loss: Loss,
         delete_branch: bool,
     },
+    /// Follows the layout of the worktree `worktree`, by its id, current on `host`, as the pool's
+    /// list has it: its tabs as the app of the Mac where its project lives lays them out (`host`
+    /// on a Mac; for a worktree on a server, the Mac that holds its project), `Update::Layout`
+    /// now and each time it changes, and with none while it has none, until `LeaveLayout`.
+    /// Answered done.
+    Layout { host: DeviceId, worktree: WorktreeId },
+    /// Lets go of the layout of the worktree `worktree` on `host`, as its sessions leave the
+    /// screen.
+    LeaveLayout { host: DeviceId, worktree: WorktreeId },
+    /// Does `act` to the layout of the Mac `host`, a layout's `mac`, as the phone's person does:
+    /// the Mac's window stays where it is, and the Mac asks no one.
+    Pane { host: DeviceId, act: PaneAct },
+    /// Follows what new branches go under on the Mac `host`, as its settings say:
+    /// `Update::Settings` now and each time it changes, with none while its app can't be reached.
+    /// Answered done.
+    Settings { host: DeviceId },
+    /// Follows how terminals look on the Mac `host`, in either appearance: `Update::Look` now and
+    /// each time its theme changes, with none while its app can't be reached. Answered done.
+    Look { host: DeviceId },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -161,6 +183,11 @@ pub enum Answer {
     /// The worktree is gone; its branch stayed, for this reason, when it was to go and
     /// couldn't.
     Deleted { branch_kept: Option<String> },
+    /// Where a pane of a Mac's layout is after a split, a reopen or a move.
+    Pane(PanePlace),
+    /// What a close of a pane or a tab of a Mac's layout took, which `PaneAct::Reopen` brings
+    /// back.
+    Closed(Closed),
 }
 
 /// Does what `request` asks, blocking until it's done.
@@ -258,5 +285,13 @@ pub fn handle(
             delete_branch,
         } => deleting::delete(shared, (host, &project), &worktree, loss, delete_branch)
             .map(|branch_kept| Answer::Deleted { branch_kept }),
+        Request::Layout { host, worktree } => macs::layout(shared, host, worktree).map(|()| Answer::Done),
+        Request::LeaveLayout { host, worktree } => {
+            macs::leave_layout(shared, host, worktree);
+            Ok(Answer::Done)
+        }
+        Request::Pane { host, act } => panes::act(shared, host, act),
+        Request::Settings { host } => macs::settings(shared, host).map(|()| Answer::Done),
+        Request::Look { host } => macs::look(shared, host).map(|()| Answer::Done),
     }
 }

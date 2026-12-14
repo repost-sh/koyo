@@ -38,11 +38,7 @@ pub fn refused(status: &Status) -> CallError {
         return CallError::connection_lost();
     }
     match status.code() {
-        Code::Unimplemented => ControlError::new(
-            ErrorCode::Unsupported,
-            "The Koyo that runs is another build, which can't do this; update it or start this one.",
-        )
-        .into(),
+        Code::Unimplemented => CallError::OtherBuild,
         Code::Unavailable | Code::Cancelled => CallError::connection_lost(),
         Code::InvalidArgument => ControlError::invalid_input(status.message()).into(),
         _ => ControlError::internal(status.message()).into(),

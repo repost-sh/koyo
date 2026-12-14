@@ -15,6 +15,9 @@ mod chats;
 mod ffi;
 #[path = "../../examples/phone_host/host.rs"]
 mod host;
+mod layouts;
+#[path = "../../examples/phone_host/mac.rs"]
+mod mac;
 mod projects;
 #[path = "../support/scratch.rs"]
 mod scratch;
@@ -29,6 +32,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use koyo_gateway_control::{DeviceId, Service};
+use koyo_host::daemons::Machine;
 use koyo_phone::packed::{Unpacked, unpack};
 use koyo_phone::{Config, Phone, ServiceState, State, Update};
 
@@ -62,16 +66,16 @@ fn stands(state: &State, host: DeviceId, service: Service) -> Option<ServiceStat
     device.services.get(&service).cloned()
 }
 
-/// The host called `name`, in a folder of its own, with all four daemons running.
+/// The Mac called `name`, in a folder of its own, with all four daemons running: its gateway
+/// passes the phone's calls to its app, which runs once a test starts it (`mac`).
 fn started(name: &str) -> Host {
-    Host::start(
-        &scratch(name),
-        name,
-        Path::new(PROGRAM),
-        &agent_host(),
-        HEARTBEAT,
-    )
-    .unwrap()
+    started_as(name, Machine::Mac)
+}
+
+/// The host called `name`, a `machine`, in a folder of its own, with all four daemons running.
+fn started_as(name: &str, machine: Machine) -> Host {
+    let programs = (Path::new(PROGRAM), agent_host());
+    Host::start(&scratch(name), name, (programs.0, &programs.1), HEARTBEAT, machine).unwrap()
 }
 
 /// koyo-phone's phone, its folder under the checkout, removed when dropped, and what it hands

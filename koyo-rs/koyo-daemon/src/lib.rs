@@ -66,6 +66,13 @@ impl DaemonDir {
         self.root.join(format!("{}.sock", self.name))
     }
 
+    /// The socket the gateway passes calls from other devices to, each naming its caller, beside
+    /// the daemon's own: mode 0600 and trusted only while `lock` is held, as that one is
+    /// ([`Claimed::listen_forwarded`]).
+    pub fn forwarded(&self) -> PathBuf {
+        self.root.join(format!("{}.forwarded.sock", self.name))
+    }
+
     /// The daemon's single-instance lock, holding its pid.
     pub fn lock(&self) -> PathBuf {
         self.root.join(format!("{}.lock", self.name))

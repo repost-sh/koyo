@@ -1,5 +1,6 @@
 //! What the phone hands the app as it changes: its state (`state`), the pool's projects and a
-//! host's lists followed, an open thread as it is now, and an attached terminal's screen. Plain
+//! host's lists followed, an open thread as it is now, an attached terminal's screen, and what's
+//! followed of the pool's Macs: a worktree's layout, a Mac's branch prefix and its look. Plain
 //! data that serializes, so it crosses a C boundary as JSON, a screen as its packed bytes.
 
 use koyo_agent_wire::details::{self, Preview, call, opens};
@@ -10,10 +11,13 @@ use koyo_agent_wire::replica::Replica;
 use koyo_agent_wire::timeline::{self, Row, RowKind, WorkFold};
 use koyo_agent_wire::verbosity::{Shows, Verbosity, chosen, stands_alone};
 use koyo_agent_wire::words::work_line;
+use koyo_app_api::Look;
 use koyo_gateway_wire::DeviceId;
 use koyo_term_api::{Handle, TerminalSummary};
+use koyo_workspace_api::{Prefix, WorktreeId};
 use serde::{Deserialize, Serialize};
 
+use crate::macs::Layout;
 use crate::projects::Project;
 use crate::said::{Words, said};
 use crate::state::State;
@@ -61,6 +65,23 @@ pub enum Update {
         terminal: Handle,
         packed: Vec<u8>,
     },
+    /// The layout of the worktree `worktree` current on `host`, followed since
+    /// `Request::Layout`, as it is now: the Mac's tabs, or none while it has none (no Mac holds
+    /// its project, or that Mac's app can't be reached), when its sessions stand alone.
+    Layout {
+        host: DeviceId,
+        worktree: WorktreeId,
+        layout: Option<Layout>,
+    },
+    /// What new branches go under on the Mac `host`, followed since `Request::Settings`, as it
+    /// is now: none while its app can't be reached, when New Worktree takes the default.
+    Settings {
+        host: DeviceId,
+        branch_prefix: Option<Prefix>,
+    },
+    /// How terminals look on the Mac `host`, followed since `Request::Look`, as it is now: none
+    /// while its app can't be reached.
+    Look { host: DeviceId, look: Option<Look> },
 }
 
 /// An open thread as the phone shows it: what it holds, and its rows (`docs/chat.md` 5.3), which

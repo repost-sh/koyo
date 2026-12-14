@@ -21,7 +21,10 @@
 //! when it changes. A service of another protocol stands behind while the host's others work.
 //! Through a host's workspace service it makes a worktree of a project there or in Cloud, as the
 //! Mac's New Worktree does (`worktrees`), and deletes one, as its Delete does (`deleting`), each
-//! in the Mac's own words.
+//! in the Mac's own words. Through a Mac's app it follows a worktree's layout, the Mac's tabs and
+//! their panes, and the Mac's branch prefix and look (`macs`), and splits, closes, brings back
+//! and moves panes and tabs there (`panes`), as the person on the phone does; with no Mac's app
+//! to reach, a worktree's sessions stand alone.
 //!
 //! What it hands the app, [`Update`], what the app asks, [`Request`], and what it answers,
 //! [`Answer`] or [`PhoneError`], are plain data that serialize; the C boundary the app links,
@@ -37,7 +40,9 @@ mod feed;
 pub mod ffi;
 mod links;
 mod lists;
+mod macs;
 pub mod packed;
+mod panes;
 mod phone;
 mod projects;
 mod request;
@@ -53,6 +58,8 @@ mod worktrees;
 pub use chats::FileToSend;
 pub use deleting::{BranchNote, Deleting, Said};
 pub use error::PhoneError;
+pub use macs::Layout;
+pub use panes::{PaneAct, PaneWith};
 pub use phone::{Config, Phone};
 pub use projects::{Project, Worktree};
 pub use request::{Answer, Request};

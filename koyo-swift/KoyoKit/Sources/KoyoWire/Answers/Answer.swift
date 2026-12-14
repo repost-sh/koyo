@@ -20,6 +20,10 @@ package enum Answer: Decodable, Hashable, Sendable {
     case inspected(Deleting)
     /// The worktree is gone; its branch stayed, for this reason, when it was to go and couldn't.
     case deleted(branchKept: String?)
+    /// Where a pane of a Mac's layout is after a split, a reopen or a move.
+    case pane(PanePlace)
+    /// What a close of a pane or a tab of a Mac's layout took, which `reopen` brings back.
+    case closed(PaneClosed)
 
     private struct Deleted: Decodable {
         let branchKept: String?
@@ -46,6 +50,8 @@ package enum Answer: Decodable, Hashable, Sendable {
         case "created": self = .created(try tagged.value())
         case "inspected": self = .inspected(try tagged.value())
         case "deleted": self = .deleted(branchKept: try tagged.value(Deleted.self).branchKept)
+        case "pane": self = .pane(try tagged.value())
+        case "closed": self = .closed(try tagged.value())
         default: throw tagged.unknown("answer")
         }
     }

@@ -251,6 +251,7 @@ impl From<Caller> for pb::Caller {
                 Caller::Client(name) => pb::caller::Who::Client(name),
                 Caller::Terminal(handle) => pb::caller::Who::Terminal(handle),
                 Caller::Chat(id) => pb::caller::Who::Chat(id),
+                Caller::Device(key) => pb::caller::Who::Device(key),
             }),
         }
     }
@@ -264,6 +265,7 @@ impl TryFrom<pb::Caller> for Caller {
             pb::caller::Who::Client(name) => Caller::Client(name),
             pb::caller::Who::Terminal(handle) => Caller::Terminal(handle),
             pb::caller::Who::Chat(id) => Caller::Chat(id),
+            pb::caller::Who::Device(key) => Caller::Device(key),
         })
     }
 }

@@ -6,7 +6,8 @@ import "koyo/app/v1/records.proto";
 
 // A worktree's tabs and their panes: listing and following them, opening, selecting, moving and
 // closing tabs, splitting, focusing, resizing and closing panes, and bringing closed ones back.
-// A worktree is named by its checkout path, its branch name, or `current` for the caller's own;
+// A worktree is named by its checkout path, its id (which it keeps on whatever host it's on, as a
+// device of the pool names a worktree), its branch name, or `current` for the caller's own;
 // empty, it's the caller's, else the selected one. A pane is named by its id, which `ListTabs`
 // gives.
 service TabsService {

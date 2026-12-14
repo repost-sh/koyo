@@ -42,7 +42,7 @@ use koyo_daemon::service;
 use koyo_daemon::service::fake::{Fake, Runs};
 use koyo_gateway_control::{Client, DeviceId, Listening, Member, OwnGateway};
 use koyo_host::blocking::Blocking;
-use koyo_host::daemons::All;
+use koyo_host::daemons::{All, Machine};
 use koyo_place::Site;
 use koyo_host::remote::{self, Done, Remote};
 
@@ -227,7 +227,8 @@ fn parts(root: &Path, name: &str) -> (All, Fake) {
         incus: root.join("incus.sock"),
         ..Site::server()
     };
-    let daemons = All::run_by(&root.join("d"), Path::new(PROGRAM), &agent_host, &site).unwrap();
+    let daemons =
+        All::run_by(&root.join("d"), Path::new(PROGRAM), &agent_host, &site, Machine::THIS).unwrap();
     let gateway = [
         "gateway",
         "--network",

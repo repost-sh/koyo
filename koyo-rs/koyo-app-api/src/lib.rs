@@ -3,13 +3,14 @@
 //! and the registry that makes [`Command`] and the [`catalog`] from it, the [`Scope`]s a caller
 //! is granted, the closed set of the app's refusals ([`ControlError`]) and a client's failures
 //! ([`CallError`]), every operation's typed input and output under [`ops`], their messages of
-//! `koyo.app.v1` ([`convert`]), the client of the app's control folder ([`rpc`]), and
-//! `koyo app` ([`cli`]).
+//! `koyo.app.v1` ([`convert`]), its client ([`rpc`]), and, where the app runs (the `folder`
+//! feature), the app's control folder and `koyo app` (`cli`).
 //!
 //! Adding an operation is its types in `ops/<domain>.rs`, its messages in `proto/koyo/app/v1`
 //! and `convert`, and one line in the registry (`command.rs`).
 
 mod call_error;
+#[cfg(feature = "folder")]
 pub mod cli;
 mod command;
 pub mod convert;
@@ -24,6 +25,7 @@ pub mod session;
 pub mod stand_in;
 
 pub use call_error::{APP_NOT_RUNNING, CallError};
+#[cfg(feature = "folder")]
 pub use cli::cli_main;
 pub use command::{Command, Family, Keeps, PerOperation, Registered, Visit, catalog, info, infos};
 pub use error::{ControlError, Details, ErrorCode};

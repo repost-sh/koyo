@@ -1,7 +1,8 @@
 //! App control: the app's side of `koyo.app.v1`. Its server serves the data folder's control
-//! socket while the app runs and the folder is the app's, and the window pipes it dials for
-//! chats on other hosts (`serve`), and hands each session, call and follow to the UI thread on
-//! one channel (`rpc`). There the
+//! socket while the app runs and the folder is the app's, its forwarded socket, where the
+//! gateway passes the calls of the pool's devices, and the window pipes it dials for chats on
+//! other hosts (`serve`), and hands each session, call and follow to the UI thread on one
+//! channel (`rpc`). There the
 //! pipeline checks the caller and its grant, replays or records the call's receipt, asks the
 //! person to confirm a destructive call, runs the executor on the window's shell, logs the call
 //! and answers. The MCP server over HTTP reaches the same server in-process. The state lives in
@@ -89,11 +90,12 @@ pub(crate) enum Request {
     Ended { session: u64 },
 }
 
-/// A client opening a session: who it says it is, on a window pipe its chat and worktree, and
-/// where it's answered.
+/// A client opening a session: who it says it is, how it reached the app (on a window pipe its
+/// chat and worktree, on the forwarded socket the device the gateway named), and where it's
+/// answered.
 pub(crate) struct Hello {
     pub introduction: Introduction,
-    pub piped: Option<caller::Piped>,
+    pub came: caller::Came,
     pub reply: Answer<Welcome>,
 }
 
@@ -273,10 +275,10 @@ pub(crate) fn handle(request: Request, cx: &mut App) {
         Request::Open(hello) => {
             let Hello {
                 introduction,
-                piped,
+                came,
                 reply,
             } = *hello;
-            auth::hello(&introduction, piped.as_ref(), reply, cx);
+            auth::hello(&introduction, came, reply, cx);
         }
         Request::Call(call) => call.call(cx),
         Request::Follow(follow) => follow.start(cx),

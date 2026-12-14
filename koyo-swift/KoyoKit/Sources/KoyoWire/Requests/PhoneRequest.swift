@@ -64,6 +64,18 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
         loss: Loss,
         deleteBranch: Bool
     )
+    /// Follows the layout of the worktree `worktree`, by its id, current on `host`, as the
+    /// projects list has it: the Mac's tabs, as updates, until `leaveLayout`.
+    case layout(host: DeviceKey, worktree: String)
+    /// Lets go of the layout of the worktree `worktree` on `host`.
+    case leaveLayout(host: DeviceKey, worktree: String)
+    /// Does `act` to the layout of the Mac `host`, a layout's `mac`: the Mac's window stays where
+    /// it is, and the Mac asks no one.
+    case pane(host: DeviceKey, act: PaneAct)
+    /// Follows what new branches go under on the Mac `host`, as updates.
+    case settings(host: DeviceKey)
+    /// Follows how terminals look on the Mac `host`, as updates.
+    case look(host: DeviceKey)
 
     /// The answer to `requestId`, what the agent working in `threadId` asks (`RespondParams`).
     package struct Respond: Encodable, Hashable, Sendable {
@@ -93,6 +105,9 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
         case createWorktree = "create_worktree"
         case inspectWorktree = "inspect_worktree"
         case deleteWorktree = "delete_worktree"
+        case layout
+        case leaveLayout = "leave_layout"
+        case pane, settings, look
     }
 
     enum CreateWorktreeCodingKeys: String, CodingKey {

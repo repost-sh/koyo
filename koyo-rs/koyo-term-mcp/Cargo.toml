@@ -11,7 +11,7 @@ path = "src/lib.rs"
 
 [dependencies]
 # The app's operations, its control socket and the client the relay forwards app calls with.
-koyo-app-api = { path = "../koyo-app-api" }
+koyo-app-api = { path = "../koyo-app-api", features = ["folder"] }
 koyo-term-control = { path = "../koyo-term-control" }
 # The pipe a session with the daemon is opened through: its socket here, or a container's door.
 koyo-rpc = { path = "../koyo-rpc" }

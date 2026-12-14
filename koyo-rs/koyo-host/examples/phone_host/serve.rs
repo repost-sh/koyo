@@ -1,6 +1,7 @@
-//! A host for the app's UI tests to join and work (`phone_host serve`), driven over a control
-//! line on loopback, a command a connection: the UI tests, running in the Simulator, reach it
-//! there as they reach the host's gateway. It prints the line's address first, then runs until
+//! A host for the app's UI tests to join and work (`phone_host serve`), a Mac whose app lays out
+//! its project's main checkout in two tabs (`mac`), driven over a control line on loopback, a
+//! command a connection: the UI tests, running in the Simulator, reach it there as they reach
+//! the host's gateway. It prints the line's address first, then runs until
 //! its standard input closes, and stops its daemons.
 //!
 //! - `code`: a new code to join the host with, written as the Mac shows it, for a test to type.
@@ -21,6 +22,10 @@
 //!   terminal or the chat on every device.
 //! - `say-chat <thread> <text>`: the phone that joined last says `text` in the chat, which its
 //!   agent answers, answering `said` once the host has it.
+//! - `mac-split`: the Mac splits the first pane of its first tab, a terminal below it, as the
+//!   person at the Mac does; answered `split`.
+//! - `mac-heard <operation>`: what the Mac's app was asked last of `operation` (`pane_split`,
+//!   `pane_close`, `tab_reopen`, `tab_move`), within a few seconds, as JSON, and by whom.
 //!
 //! Each is answered on a line, `failed: <why>` when it failed, and the connection closed.
 
@@ -31,13 +36,17 @@ use std::time::Duration;
 
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_gateway_control::{Client, HEARTBEAT};
+use koyo_host::daemons::Machine;
 use koyo_phone::{Act, Answer, Config, Phone, Request};
 use koyo_term_control::Handle;
 
 use crate::host::{Failed, Host, RELEASE};
+use crate::mac::MacApp;
 
 /// How long a code is good for: a whole run of the app's UI tests.
 const CODE_LIFETIME: Duration = Duration::from_mins(30);
+/// How long `mac-heard` waits for the Mac to be asked what it names.
+const HEARD_WITHIN: Duration = Duration::from_secs(5);
 
 /// What the control line keeps between commands.
 struct Served {
@@ -48,19 +57,24 @@ struct Served {
     joined: Vec<Phone>,
     /// The project the host has, where another device makes a chat or a terminal.
     project: PathBuf,
+    /// The Mac's app, which lays the project's main checkout out.
+    mac: MacApp,
 }
 
 /// Runs a host with a project, answers the control line, and stops it all once standard input
 /// closes.
 pub fn serve(folder: &Path, program: &Path, agent_host: &Path) -> Result<(), Failed> {
-    let host = Host::start(folder, "koyo-macbook", program, agent_host, HEARTBEAT)?;
+    let programs = (program, agent_host);
+    let host = Host::start(folder, "koyo-macbook", programs, HEARTBEAT, Machine::Mac)?;
     let project = host.project("koyo")?;
     let port = host.port()?;
+    let mac = MacApp::start(&host.data(), &project)?;
     let mut served = Served {
         host,
         port,
         joined: Vec::new(),
         project,
+        mac,
     };
     let control = TcpListener::bind("127.0.0.1:0")?;
     let address = control.local_addr()?;
@@ -161,6 +175,16 @@ impl Served {
                     files: Vec::new(),
                 })
                 .map(|_| "said".to_owned())
+            }
+            None if command == "mac-split" => {
+                self.mac.split_here();
+                Ok("split".to_owned())
+            }
+            Some(("mac-heard", operation)) => {
+                let call = (self.mac.answered(operation, HEARD_WITHIN))
+                    .ok_or_else(|| format!("the Mac wasn't asked {operation}"))?;
+                let caller = format!("{:?}", call.caller);
+                Ok(serde_json::json!({ "input": call.input, "caller": caller }).to_string())
             }
             _ => Err(format!("no command {command:?}").into()),
         }

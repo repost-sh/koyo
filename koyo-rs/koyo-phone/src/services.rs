@@ -1,7 +1,9 @@
 //! A host's services as the phone reaches them (`docs/remote.md` 5.3, 11): for each host it
-//! asks something of, the workspace service's client and the agent host's, made on first use
-//! over service connections the phone opens itself, and how each service stands from here. A
-//! service of another protocol stands behind while the host's other services work (5.5).
+//! asks something of, the workspace service's client, the agent host's, the terminal daemon's
+//! and a session with its app, a Mac's, made on first use over service connections the phone
+//! opens itself, and how each service stands from here. A service of another protocol stands
+//! behind while the host's other services work (5.5); a host whose gateway offers no app, a
+//! server, or whose app doesn't run, has its app offline.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -13,7 +15,9 @@ use futures::executor::block_on_stream;
 use koyo_agent_wire::agent_client::AgentClient;
 use koyo_agent_wire::client::{self as agent, Client as AgentConnection};
 use koyo_agent_wire::protocol::methods::{ClientKind, HelloParams};
-use koyo_frame::Behind;
+use koyo_app_api::rpc::{Client as AppClient, Session as AppSession};
+use koyo_app_api::{CallError, ClientInfo, Introduction};
+use koyo_frame::{Behind, Side};
 use koyo_gateway_wire::{DeviceId, Intent, Service};
 use koyo_term_api as terminals;
 use koyo_term_session::TermClient;
@@ -101,6 +105,8 @@ pub struct Services {
     pub workspace: workspace::Session,
     pub chats: Arc<AgentClient>,
     pub terminals: Arc<TermClient>,
+    /// Its app, a Mac's: the person on this phone, as the Mac's gateway names it.
+    pub app: AppSession,
 }
 
 /// The hosts' clients made so far, and how their services stand.
@@ -156,10 +162,20 @@ impl Shared {
             move || connect(&reaching, host, Service::Terminals),
             &self.config.release.to_string(),
         );
+        let reaching = weak.clone();
+        let introduction = Introduction::new(ClientInfo {
+            name: self.config.name.to_string(),
+            version: self.config.release.to_string(),
+        });
+        let app = AppSession::over(
+            move || connect(&reaching, host, Service::App),
+            introduction,
+        );
         let services = Arc::new(Services {
             workspace,
             chats,
             terminals,
+            app,
         });
         let mut made = self.reached.made.lock();
         let kept = Arc::clone(made.entry(host).or_insert(services));
@@ -175,6 +191,34 @@ impl Shared {
     pub fn workspace(self: &Arc<Self>, host: DeviceId) -> Result<workspace::Client, PhoneError> {
         let services = self.services(host)?;
         self.answer(host, services.workspace.client())
+    }
+
+    /// The client of `host`'s app on the connection now, connected and its session opened now if
+    /// none is open, as how the app stands is noted.
+    pub fn app(self: &Arc<Self>, host: DeviceId) -> Result<Arc<AppClient>, PhoneError> {
+        let services = self.services(host)?;
+        self.on_app(host, services.app.client())
+    }
+
+    /// Notes what a call to `host`'s app found of it, and gives its answer: the app's refusal as
+    /// it said it; the app out of reach, or of another build, as the service's failure.
+    pub fn on_app<T>(&self, host: DeviceId, answer: Result<T, CallError>) -> Result<T, PhoneError> {
+        let state = match &answer {
+            Ok(_) | Err(CallError::Refused(_)) => ServiceState::Online,
+            Err(CallError::AppNotRunning { .. }) => ServiceState::Offline,
+            Err(CallError::OtherBuild) => ServiceState::Behind(Behind {
+                side: Side::Host,
+                needs: self.config.release.to_string(),
+            }),
+        };
+        self.stands(host, Service::App, state);
+        answer.map_err(|error| match error {
+            CallError::Refused(refused) => PhoneError::App(refused),
+            CallError::AppNotRunning { .. } | CallError::OtherBuild => PhoneError::Service {
+                service: Service::App,
+                detail: error.message().to_owned(),
+            },
+        })
     }
 
     /// What asking `host`'s `service` found of it.

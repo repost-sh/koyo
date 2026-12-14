@@ -7,10 +7,14 @@ use koyo_app_api::{ControlError, ErrorCode, Operation, Scope, scopes};
 use super::Caller;
 use crate::settings;
 
-/// What `caller` may do now: an agent in a Koyo terminal what such agents may, and a chat's
-/// as long as Koyo tools are on; an external client what the person allowed it, as long as
-/// external control is on.
+/// What `caller` may do now: the person on a device of the pool what a device may, which the
+/// gateway admits it for as long as it's in the pool; an agent in a Koyo terminal what such
+/// agents may, and a chat's as long as Koyo tools are on; an external client what the person
+/// allowed it, as long as external control is on.
 pub(crate) fn grant(caller: &Caller, cx: &App) -> Result<Vec<Scope>, ControlError> {
+    if caller.device.is_some() {
+        return Ok(Scope::DEVICE.to_vec());
+    }
     if caller.of_a_chat() && !settings::get(cx).koyo_tools {
         return Err(ControlError::new(
             ErrorCode::ControlDisabled,

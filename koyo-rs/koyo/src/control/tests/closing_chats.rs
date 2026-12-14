@@ -1,6 +1,7 @@
 //! A chat's tab closing, as the host hears of it against a stand-in: a chat no pane shows any
 //! more is stopped by `threads.tab`, a person closing a chat at work is asked first, an agent
-//! is refused unless it discards, and a window closing tells the host nothing.
+//! is refused unless it discards, the person on a device of the pool, who asked themself there,
+//! is asked nothing, and a window closing tells the host nothing.
 
 use std::path::PathBuf;
 
@@ -13,7 +14,9 @@ use serde_json::json;
 
 use super::chats::{hears, summary};
 use super::host::{Heard, stand_in};
-use super::{Rig, allow, call, controlled, external, op, read_shell, send, taken, terminal};
+use super::{
+    Rig, allow, call, controlled, device, external, hello, op, read_shell, send, taken, terminal,
+};
 use crate::chat::{ChatTabs, Chats};
 use crate::place::{HostId, Seat};
 use crate::test_support::{close_shown, repo, select};
@@ -196,6 +199,24 @@ fn an_agent_closing_a_working_chat_is_refused_unless_it_discards(cx: &mut TestAp
     cx.run_until_parked();
     let closed = taken(&closing).unwrap().unwrap();
     assert!(closed["reopen"].is_u64(), "{closed}");
+    assert!(!shows(&rig, &told.id, cx));
+    assert_eq!(told.tabs(cx)[1], ("one".to_owned(), false));
+}
+
+#[gpui_kit::test]
+fn the_person_on_a_device_closing_a_working_chat_is_asked_nothing_in_the_window(
+    cx: &mut TestAppContext,
+) {
+    let (rig, told) = chat_one("chat-tab-device", false, cx);
+    let pane = show(&rig, &told.id, cx);
+    let phone = device("00ff");
+    assert_eq!(hello(&phone, cx).unwrap().grant, Scope::DEVICE.to_vec());
+
+    let refused = call(&phone, "pane_close", json!({ "pane": pane }), cx).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::ChatAtWork, "the phone asks its person first");
+    let closed = call(&phone, "pane_close", json!({ "pane": pane, "discard": true }), cx);
+    assert!(!cx.has_pending_prompt(), "the window asks nothing");
+    assert!(closed.unwrap()["reopen"].is_u64());
     assert!(!shows(&rig, &told.id, cx));
     assert_eq!(told.tabs(cx)[1], ("one".to_owned(), false));
 }

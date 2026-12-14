@@ -26,6 +26,7 @@ use crate::error::PhoneError;
 use crate::feed::Feed;
 use crate::links::{self, Link, Links};
 use crate::lists::{self, Lists};
+use crate::macs::Macs;
 use crate::phone::Config;
 use crate::saved;
 use crate::services::Hosts;
@@ -47,6 +48,8 @@ pub struct Shared {
     pub terminals_open: Terminals,
     /// What's followed of each host's lists.
     pub lists: Lists,
+    /// What's followed of the pool's Macs.
+    pub macs: Macs,
     pub feed: Feed,
     stopped: AtomicBool,
     /// Never sent on: it disconnects once the phone is dropped, which ends every wait on it.
@@ -97,6 +100,7 @@ impl Shared {
             chats_open: chats::Open::default(),
             terminals_open: Terminals::default(),
             lists: Lists::default(),
+            macs: Macs::default(),
             feed: Feed::default(),
             stopped: AtomicBool::new(false),
             stop,
@@ -191,6 +195,13 @@ impl Shared {
                 .pool
                 .member(&device)
                 .is_some_and(|entry| entry.address().is_some())
+    }
+
+    /// Whether `device` is a Mac, whose app holds layouts: a member that says it runs macOS.
+    pub fn is_mac(&self, device: DeviceId) -> bool {
+        let held = self.held.lock();
+        let entry = held.pool.member(&device);
+        entry.is_some_and(|entry| entry.system() == Some(System::MacOs))
     }
 
     /// The pool's Linux servers, which Cloud makes worktrees on: each member that says it runs

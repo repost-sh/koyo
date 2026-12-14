@@ -6,7 +6,8 @@
  * it came with, and a callback. From then on it keeps a control connection to every host of
  * the pool it can reach, and hands the callback each update: its state, the pool's projects as
  * one list with the worktrees of each, a host's threads and terminals, an open thread, a
- * terminal's screen. Whatever the app asks goes through one function, as JSON, and is answered
+ * terminal's screen, and what it follows of the pool's Macs: a worktree's layout, a Mac's
+ * branch prefix and its look. Whatever the app asks goes through one function, as JSON, and is answered
  * as JSON.
  *
  * Requests, answers and updates are koyo-phone's Request, Answer, PhoneError and Update,
@@ -104,6 +105,53 @@
  *     the thread as it is then; a thread open here comes as {"thread": ...} updates too, changed,
  *     and its agent takes the change before its next turn.
  *
+ * A Mac's layout, through its app (a device's "app" service): the tabs of a worktree as the Mac
+ * lays them out, which the phone shows one pane at a time, and changes as the Mac's own operations
+ * do. What the phone shows is its own: nothing tells the Mac which pane it shows, or moves the
+ * Mac's focus or what its window shows, and the Mac asks no one before what the phone asks; the
+ * phone asks its person.
+ *   {"layout": {"host", "worktree"}} follows the layout of the worktree "worktree", by its "id",
+ *     current on "host", as the projects list has it: the app of the Mac where its project lives
+ *     lays it out, "host" itself on a Mac, else, for a worktree on a server, the first Mac that
+ *     holds its project (its projects list followed). It answers "done", and comes as
+ *     {"layout": {"host", "worktree", "layout"}} now and each time it changes, until
+ *     {"leave_layout": {"host", "worktree"}}. "layout" is {"mac", "tabs"}, the Mac whose app holds
+ *     it and its tabs in order, or null while it has none: no Mac holds the project, or the
+ *     Mac's app can't be reached (the device's "app" service says how it stands), when the
+ *     worktree's sessions stand alone; it's followed again until it comes back. Each tab is
+ *     {"index", "selected", "layout", "panes", "current"}: its pane tree, a split {"axis": "row"
+ *     or "column", "ratio", the share "first" takes, "first", "second"}, "first" left of or
+ *     above "second", or a pane {"pane": <id>}; its panes in layout order, each {"pane", "kind",
+ *     "title", "url", "file", "terminal", "chat", "focused"}, "kind" one of "terminal",
+ *     "browser", "editor", "viewer", "chat", "desktop", "device", "launcher", a page by its
+ *     "url", a viewer by its "file", a terminal by its handle in "terminal", a chat by its
+ *     thread's id in "chat" once it has one (a chat in its provider's own CLI has its terminal
+ *     too), each left out where it holds none; and "current", the pane the person at the Mac is
+ *     in, which the phone doesn't follow.
+ *   {"pane": {"host", "act"}} does "act" to the layout of the Mac "host" (a layout's "mac"):
+ *     {"split": {"pane", "edge", "with"}} splits "pane" at "edge", "left", "right", "top" or
+ *     "bottom", the new pane showing "with", {"terminal": "<handle>"} or {"chat": "<thread id>"},
+ *     one the phone opened or made already on the worktree's host, answered {"pane": {"pane",
+ *     "tab", "worktree"}}, where the new pane is, the layout coming with it;
+ *     {"close": {"pane", "discard"}} and {"close_tab": {"pane", "discard"}} close the pane, or
+ *     its tab, answered {"closed": {"reopen"}}, the number {"reopen": {"closed"}} takes to bring
+ *     it back where it was, answered as a split is; and {"move_tab": {"pane", "to"}} moves the
+ *     tab of "pane" to the place "to", from 0, answered as a split is. A close that would stop a
+ *     chat at work is refused as {"app": {"code": "chat_at_work", "message", "retryable",
+ *     "details": {"chats": [<their titles>]}}} unless "discard" is true, once the phone's person
+ *     said so. {"app": ...} is any refusal of a Mac's app, as it says it.
+ *   {"settings": {"host"}} follows what new branches go under on the Mac "host", answering
+ *     "done": {"settings": {"host", "branch_prefix"}} now and each time it changes, the prefix as
+ *     "branches" takes it, or null while its app can't be reached, when New Worktree takes the
+ *     default.
+ *   {"look": {"host"}} follows how terminals look on the Mac "host", answering "done":
+ *     {"look": {"host", "look"}} now and each time its theme changes, "look" {"dark", "light"},
+ *     each {"foreground", "background"}, 0xRRGGBB as a number, what the Mac draws a terminal's
+ *     text and ground in, in that appearance, tinted as its theme tints it; or null while its app
+ *     can't be reached. An attached terminal takes the pair for the phone's appearance with
+ *     {"terminal": {"host", "terminal", "act": {"colors": {"colors": {"foreground",
+ *     "background"}}}}}, as its text and ground where its program sets none.
+ *
  * The callback runs on the phone's feed thread, one thread for the phone's whole life, one
  * call at a time and in order. It may call koyo_phone_request from there, which is safe but
  * holds back every update until it returns, as a request waits on the network; and it may call
@@ -125,7 +173,8 @@ typedef struct KoyoPhone KoyoPhone;
 
 /* An update as JSON, UTF-8, not zero-terminated: an Update other than a frame,
  * {"state": {...}}, {"projects": [...]}, {"threads": {...}}, {"terminals": {...}},
- * {"thread": {...}}, {"terminal_link": {...}}, {"terminal_closed": {...}}. */
+ * {"thread": {...}}, {"terminal_link": {...}}, {"terminal_closed": {...}}, {"layout": {...}},
+ * {"settings": {...}}, {"look": {...}}. */
 #define KOYO_PHONE_UPDATE_JSON 1
 
 /*

@@ -1,6 +1,6 @@
-//! The stand-in's services: `koyo.app.v1`'s eight, from the registry, sized as the app's are.
-//! An operation's RPC is answered as the test says; the session's and the follows' are the
-//! stand-in's own, and it follows no look.
+//! The stand-in's services: `koyo.app.v1`'s eight, from the registry, sized as the app's are,
+//! made for the socket each connection came on. An operation's RPC is answered as the test
+//! says; the session's and the follows' are the stand-in's own.
 
 use std::pin::Pin;
 use std::sync::Arc;
@@ -9,6 +9,7 @@ use std::sync::atomic::Ordering;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use futures::{Stream, StreamExt as _};
 use koyo_proto::app::v1 as pb;
+use koyo_rpc::{Caller, Origin};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -21,23 +22,32 @@ use crate::ops::app::AppStatus;
 use crate::ops::project::ProjectList;
 use crate::ops::settings::SettingsGet;
 use crate::ops::tab::TabList;
-use crate::rpc::{Follow, MAX_ANSWER, MAX_CALL, Rpc, request_id, session_named};
+use crate::rpc::{Follow, FollowLook, MAX_ANSWER, MAX_CALL, Rpc, request_id, session_named};
 use crate::{Introduction, Welcome};
 
 /// A server stream's messages.
 type Messages<M> = Pin<Box<dyn Stream<Item = Result<M, Status>> + Send>>;
 
-/// What the stand-in serves on each connection.
+/// What the stand-in serves on a connection: what its services share, and the socket the
+/// connection came on.
 #[derive(Clone)]
-pub(super) struct Served(pub(super) Arc<Shared>);
+pub(super) struct Served {
+    shared: Arc<Shared>,
+    origin: Origin,
+}
 
 /// The services, each an operation's RPC answered by [`Served::call`], with what's their own.
 macro_rules! stood_in {
     ([$({ $($own:tt)* })+] $($field:ident $server:ident::{$service:ident, $make:ident} {
         $($variant:ident => $op:ty, $method:ident($request:ident, $response:ident),)+
     })+) => {
-        /// Every service of `koyo.app.v1`, served by the stand-in.
-        pub(super) fn routes(served: &Served) -> Routes {
+        /// Every service of `koyo.app.v1`, served by the stand-in on a connection that came on
+        /// the socket `origin` names.
+        pub(super) fn routes(shared: &Arc<Shared>, origin: &Origin) -> Routes {
+            let served = Served {
+                shared: Arc::clone(shared),
+                origin: origin.clone(),
+            };
             Routes::default()
                 $(.add_service(
                     pb::$server::$make::new(served.clone())
@@ -120,19 +130,21 @@ crate::with_operations!(stood_in, [
 
         async fn follow_look(
             &self,
-            _: Request<pb::FollowLookRequest>,
+            request: Request<pb::FollowLookRequest>,
         ) -> Result<Response<Self::FollowLookStream>, Status> {
-            Err(Status::unimplemented("the stand-in follows no look"))
+            self.follow::<FollowLook>(request).await
         }
     }
 ]);
 
 impl Served {
-    /// Whether `request` names a session the stand-in opened: the app refuses one that doesn't.
-    fn session<T>(&self, request: &Request<T>) -> Result<(), Status> {
+    /// Who made `request`, a call that names a session the stand-in opened: the app refuses one
+    /// that doesn't, and one passed on by the gateway that names no caller.
+    fn session<T>(&self, request: &Request<T>) -> Result<Caller, Status> {
+        let caller = Caller::of(&self.origin, request.metadata())?;
         let named = session_named(request);
-        if named.is_some_and(|id| self.0.sessions.lock().iter().any(|open| open == id)) {
-            Ok(())
+        if named.is_some_and(|id| self.shared.sessions.lock().iter().any(|open| open == id)) {
+            Ok(caller)
         } else {
             Err(Status::unauthenticated(
                 "no session of the stand-in's is named",
@@ -145,13 +157,14 @@ impl Served {
         &self,
         request: Request<pb::OpenSessionRequest>,
     ) -> Result<Response<Messages<pb::OpenSessionResponse>>, Status> {
+        Caller::of(&self.origin, request.metadata())?;
         let introduction = Introduction::try_from(request.into_inner())?;
-        let _ = self.0.told.send(Heard::Open(introduction));
-        let session = (self.0.next_session.fetch_add(1, Ordering::Relaxed)).to_string();
-        self.0.sessions.lock().push(session.clone());
+        let _ = self.shared.told.send(Heard::Open(introduction));
+        let session = (self.shared.next_session.fetch_add(1, Ordering::Relaxed)).to_string();
+        self.shared.sessions.lock().push(session.clone());
         let welcome = Welcome {
             session,
-            grant: self.0.grant.clone(),
+            grant: self.shared.grant.clone(),
         };
         let first = pb::OpenSessionResponse {
             kind: Some(pb::open_session_response::Kind::Welcome(welcome.into())),
@@ -163,42 +176,43 @@ impl Served {
 
     /// A call of `Op`, answered as the test says.
     async fn call<Op: Rpc>(&self, request: Request<Op::Request>) -> Result<Response<Op::Response>, Status> {
-        self.session(&request)?;
+        let caller = self.session(&request)?;
         let request_id = request_id(&request)?.map(|id| id.as_str().to_owned());
         let call = Call {
             operation: Op::NAME,
             input: json(&Op::input(request.into_inner())?)?,
             request_id,
+            caller,
         };
-        let _ = self.0.told.send(Heard::Call(call.clone()));
-        let answer = Arc::clone(&self.0.answer);
+        let _ = self.shared.told.send(Heard::Call(call.clone()));
+        let answer = Arc::clone(&self.shared.answer);
         let output = tokio::task::spawn_blocking(move || read::<Op::Output>(&answer, &call))
             .await
             .map_err(|error| Status::internal(format!("the stand-in's answer: {error}")))??;
         Ok(Response::new(Op::response(output)))
     }
 
-    /// A follow of `Op`: its state now, read as a call of it would be, then each the test has
-    /// it send ([`super::StandIn::push`]).
-    async fn follow<Op: Follow>(
+    /// A follow of `F`: its state now, read as a call of what it follows would be, then each the
+    /// test has it send ([`super::StandIn::push`]).
+    async fn follow<F: Follow>(
         &self,
-        request: Request<Op::FollowRequest>,
-    ) -> Result<Response<Messages<Op::FollowResponse>>, Status> {
-        self.session(&request)?;
-        let input = json(&Op::follow_input(request.into_inner())?)?;
+        request: Request<F::FollowRequest>,
+    ) -> Result<Response<Messages<F::FollowResponse>>, Status> {
+        let caller = self.session(&request)?;
+        let input = json(&F::follow_input(request.into_inner())?)?;
         let (sender, states) = unbounded();
-        let mut next = state::<Op>(sender, input);
-        let answer = Arc::clone(&self.0.answer);
+        let mut next = state::<F>(sender, input, caller);
+        let answer = Arc::clone(&self.shared.answer);
         let next = tokio::task::spawn_blocking(move || next(&answer).then_some(next))
             .await
             .map_err(|error| Status::internal(format!("the stand-in's state: {error}")))?;
         if let Some(next) = next {
-            self.0.follows.lock().push(Following {
-                operation: Op::NAME,
+            self.shared.follows.lock().push(Following {
+                operation: F::FOLLOWS,
                 next: Box::new(next),
             });
         }
-        let _ = self.0.told.send(Heard::Follow(Op::NAME));
+        let _ = self.shared.told.send(Heard::Follow(F::FOLLOWS));
         let states: Messages<_> = Box::pin(states);
         Ok(Response::new(states))
     }
@@ -220,19 +234,21 @@ fn read<T: DeserializeOwned>(answer: &Answer, call: &Call) -> Result<T, Status> 
     })
 }
 
-/// What reads a follow's next state, the answer of `Op` asked `input`, and sends it on
-/// `sender`, answering whether the follow still takes them.
-fn state<Op: Follow>(
-    sender: UnboundedSender<Result<Op::FollowResponse, Status>>,
+/// What reads a follow's next state, the answer of what `F` follows asked `input` by `caller`,
+/// and sends it on `sender`, answering whether the follow still takes them.
+fn state<F: Follow>(
+    sender: UnboundedSender<Result<F::FollowResponse, Status>>,
     input: Value,
+    caller: Caller,
 ) -> impl FnMut(&Answer) -> bool + Send + 'static {
     move |answer| {
         let call = Call {
-            operation: Op::NAME,
+            operation: F::FOLLOWS,
             input: input.clone(),
             request_id: None,
+            caller: caller.clone(),
         };
-        let state = read::<Op::Output>(answer, &call).map(Op::follow_response);
+        let state = read::<F::State>(answer, &call).map(F::follow_response);
         sender.unbounded_send(state).is_ok()
     }
 }

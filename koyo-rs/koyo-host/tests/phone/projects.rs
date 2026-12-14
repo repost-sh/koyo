@@ -7,6 +7,7 @@ use std::path::Path;
 
 use koyo_frame::{Behind, Side};
 use koyo_gateway_control::Service;
+use koyo_host::daemons::Machine;
 use koyo_phone::{Answer, PhoneError, Request, ServiceState, Update};
 use koyo_rpc::Origin;
 use tonic::service::Routes;
@@ -27,7 +28,9 @@ fn behind_at(socket: &Path) {
 #[test]
 fn a_workspace_that_lacks_the_phones_calls_stands_behind_while_the_chats_work() {
     let program = Path::new(PROGRAM);
-    let beta = Host::new(&scratch("beta"), "beta", program, &agent_host(), HEARTBEAT).unwrap();
+    let agents = agent_host();
+    let programs = (program, agents.as_path());
+    let beta = Host::new(&scratch("beta"), "beta", programs, HEARTBEAT, Machine::Mac).unwrap();
     behind_at(&beta.workspace_socket());
     beta.start_gateway(0).unwrap();
 

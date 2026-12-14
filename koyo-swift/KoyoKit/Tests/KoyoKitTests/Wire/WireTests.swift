@@ -10,7 +10,6 @@ struct WireTests {
 
     @Test func everyRequestIsWrittenAsTheCoreWritesIt() throws {
         let project = "/Users/me/koyo"
-        let grid = Grid(cols: 80, rows: 24, cellWidthPx: 9, cellHeightPx: 18)
         let respond = { (response: AgentResponse) in
             PhoneRequest.respond(
                 host: host,
@@ -19,10 +18,6 @@ struct WireTests {
         }
         let start = WorktreeStart.newBranch(base: .local("main"), prefix: "me")
         let key = Project.Key.remote("github.com/me/koyo")
-        let acts: [TerminalAct] = [
-            .attach(grid), .type("ls\n"), .key("ctrl+c"), .paste("pasted"),
-            .wheel(rows: -3, col: 4, row: 10), .resize(grid), .detach, .close,
-        ]
         let ours: [PhoneRequest] =
             [
                 .join(code: "KOYO:100.101.102.103:6278/48219937"),
@@ -51,7 +46,7 @@ struct WireTests {
                 .terminals(host: host, worktree: project),
                 .terminals(host: host, worktree: nil),
                 .openTerminal(host: host, worktree: project),
-            ] + acts.map { .terminal(host: host, terminal: "term_1", act: $0) } + [
+            ] + terminalActs.map { .terminal(host: host, terminal: "term_1", act: $0) } + [
                 .branches(host: host, project: project, prefix: .githubUser),
                 .branches(host: host, project: project, prefix: .custom("me")),
                 .servers(host: host),
@@ -102,13 +97,40 @@ struct WireTests {
                     ),
                     deleteBranch: true
                 ),
-            ]
+            ] + layoutRequests()
         let theirs = try #require(try Fixtures.json("requests.json") as? [NSObject])
         #expect(ours.count == theirs.count)
         for (request, written) in zip(ours, theirs) {
             let mine = try JSONSerialization.jsonObject(with: JSONEncoder.wire.encode(request))
             #expect((mine as? NSObject) == written, "\(request) is written otherwise")
         }
+    }
+
+    /// What the phone does to an attached terminal.
+    private var terminalActs: [TerminalAct] {
+        let grid = Grid(cols: 80, rows: 24, cellWidthPx: 9, cellHeightPx: 18)
+        return [
+            .attach(grid), .type("ls\n"), .key("ctrl+c"), .paste("pasted"),
+            .wheel(rows: -3, col: 4, row: 10), .resize(grid),
+            .colors(TerminalColors(foreground: 0xffffff, background: 0x1c1a2b)), .detach, .close,
+        ]
+    }
+
+    /// What the phone asks of a Mac's layout, settings and look.
+    private func layoutRequests() -> [PhoneRequest] {
+        let worktree = "0193b6a2-7c41-7d55-9f30-2a8c4e1d0b77"
+        return [
+            .layout(host: host, worktree: worktree),
+            .leaveLayout(host: host, worktree: worktree),
+            .pane(host: host, act: .split(pane: 4, edge: .right, with: .terminal("term_1"))),
+            .pane(host: host, act: .split(pane: 4, edge: .right, with: .chat("thread-1"))),
+            .pane(host: host, act: .close(pane: 4, discard: true)),
+            .pane(host: host, act: .closeTab(pane: 4, discard: false)),
+            .pane(host: host, act: .reopen(closed: 12)),
+            .pane(host: host, act: .moveTab(pane: 4, to: 0)),
+            .settings(host: host),
+            .look(host: host),
+        ]
     }
 
     /// What a chat's composer asks, in `project`: what its agent offers, then the chat set to a
@@ -179,6 +201,7 @@ struct WireTests {
         #expect(
             devices[1].services == [
                 .terminals: .online, .chats: .offline, .workspace: .behind(needs: "1.9.0"),
+                .app: .offline,
             ]
         )
     }
@@ -394,6 +417,11 @@ struct WireTests {
         #expect(errors.contains(.notAttached("term_not_attached")))
         #expect(errors.contains(.noKey("no-such-key")))
         #expect(errors.contains(.noAnswer))
+        #expect(errors.contains(.noMac(host)))
+        #expect(errors.contains { if case .service(.app, _) = $0 { true } else { false } })
+        let refused = errors.compactMap { if case .app(let refusal) = $0 { refusal } else { nil } }
+        #expect(refused.map(\.code) == ["chat_at_work"])
+        #expect(refused.first?.chats == ["Fix the login"])
         #expect(
             errors.contains(
                 .service(

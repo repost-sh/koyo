@@ -86,3 +86,23 @@ impl From<Look> for pb::FollowLookResponse {
         }
     }
 }
+
+/// The colours of `theme`, a look's for one appearance.
+fn colors(theme: term::Theme) -> TerminalColors {
+    TerminalColors {
+        foreground: theme.foreground,
+        background: theme.background,
+    }
+}
+
+impl TryFrom<pb::FollowLookResponse> for Look {
+    type Error = Invalid;
+
+    fn try_from(value: pb::FollowLookResponse) -> Result<Self, Invalid> {
+        let look = required(value.look, "the look")?;
+        Ok(Look {
+            dark: colors(required(look.dark, "the dark appearance's look")?),
+            light: colors(required(look.light, "the light appearance's look")?),
+        })
+    }
+}

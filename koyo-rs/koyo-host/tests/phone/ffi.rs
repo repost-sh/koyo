@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use koyo_gateway_control::HEARTBEAT as WIRE_HEARTBEAT;
+use koyo_host::daemons::Machine;
 use koyo_phone::ffi::{
     UPDATE_JSON, koyo_phone_free, koyo_phone_request, koyo_phone_start, koyo_phone_stop,
 };
@@ -69,9 +70,9 @@ fn the_c_boundary_starts_a_phone_joins_a_host_lists_its_devices_and_stops() {
     let alpha = Host::start(
         &scratch("alpha"),
         "alpha",
-        program,
-        &agent_host(),
+        (program, &agent_host()),
         WIRE_HEARTBEAT,
+        Machine::Mac,
     );
     let alpha = alpha.unwrap();
     let root = Scratch(scratch("ffi"));

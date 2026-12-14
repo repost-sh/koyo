@@ -1,7 +1,7 @@
 //! What every call goes through, on the UI thread: the gate, the receipt of a changing call
-//! with a request id, the person's confirmation of a destructive call, the executor, the
-//! activity log, and the answer. A call is of one operation, typed through: its input, its
-//! output and its receipt are that operation's own.
+//! with a request id, the person's confirmation of a destructive call (but the person's own on a
+//! device, who was asked there), the executor, the activity log, and the answer. A call is of
+//! one operation, typed through: its input, its output and its receipt are that operation's own.
 
 use gpui_kit::{App, AsyncApp, Task};
 use koyo_app_api::{ControlError, Operation, RequestId};
@@ -56,7 +56,10 @@ pub(crate) fn call<Op: Run>(pending: Pending<Op>, cx: &mut App) {
             Lookup::Conflict(error) => return pending.refuse(None, error, cx),
         }
     }
-    match Op::confirmation(&pending.caller, &pending.input, cx) {
+    let asked = (pending.caller.confirms_in_window())
+        .then(|| Op::confirmation(&pending.caller, &pending.input, cx))
+        .flatten();
+    match asked {
         Some(questioning) => confirm_then_run(pending, questioning, receipt, cx),
         None => run(pending, receipt, cx),
     }

@@ -29,7 +29,7 @@ use crate::lists;
 use crate::shared::Shared;
 
 /// The longest a keeper waits between calls to a host it can't reach, in heartbeats.
-const LONGEST_WAIT: u32 = 12;
+pub const LONGEST_WAIT: u32 = 12;
 
 /// A control connection that is up.
 pub struct Link {

@@ -25,7 +25,7 @@ use crate::projects::Held;
 use crate::services::Services;
 use crate::shared::Shared;
 use crate::update::Update;
-use crate::{chats, terminals};
+use crate::{chats, macs, terminals};
 
 /// What's followed of each host.
 #[derive(Default)]
@@ -125,6 +125,12 @@ pub fn worktree(
     id: &WorktreeId,
 ) -> Option<workspace::Worktree> {
     shared.lists.projects.lock().worktree(host, project, id).cloned()
+}
+
+/// The hosts that hold the project of the worktree `id` among their projects, in the order of
+/// their keys, as the hosts followed listed them.
+pub fn holders(shared: &Shared, id: &WorktreeId) -> Vec<DeviceId> {
+    shared.lists.projects.lock().holders(id)
 }
 
 /// A project of `host`'s has other worktrees now, as `followed` says: the list is handed on.
@@ -254,6 +260,7 @@ pub fn resume(shared: &Arc<Shared>, host: DeviceId) {
             rewatch_threads(&resuming, host);
             relist_terminals(&resuming, host);
             chats::reopen(&resuming, host);
+            macs::resume(&resuming);
         });
     if let Err(error) = spawned {
         log::warn!("couldn't follow {host} again: {error}");

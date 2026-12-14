@@ -19,6 +19,7 @@ use std::sync::{Arc, Weak};
 use crossbeam_channel::{RecvTimeoutError, Sender, bounded, never};
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use futures::executor::block_on_stream;
+use koyo_app_api::TerminalColors;
 use koyo_gateway_wire::DeviceId;
 use koyo_term_api::client::REQUEST_TIMEOUT;
 use koyo_term_api::{
@@ -61,6 +62,9 @@ pub enum Act {
     Wheel { rows: i32, col: u16, row: u16 },
     /// Shows it in `grid` from now on, as the phone turns or its keyboard comes and goes.
     Resize { grid: Size },
+    /// Draws its text and ground in `colors` from now on, where its program sets none: the pair
+    /// of a Mac's look for the phone's appearance (`Update::Look`), tinted as the Mac draws it.
+    Colors { colors: TerminalColors },
     /// Lets it go; it runs on.
     Detach,
     /// Ends its process and forgets it, whatever runs in it.
@@ -83,9 +87,21 @@ pub fn act(
             wheel(shared, host, terminal, rows, GridPoint { col, row })
         }
         Act::Resize { grid } => resize(shared, host, terminal, within(grid)),
+        Act::Colors { colors } => {
+            let (foreground, background) = (rgb(colors.foreground), rgb(colors.background));
+            let attached = shared.terminals_open.get(host, terminal)?;
+            attached.vt.send(Command::Colors(Colors { foreground, background }));
+            Ok(())
+        }
         Act::Detach => detach(shared, host, terminal),
         Act::Close => close(shared, host, terminal),
     }
+}
+
+/// `color`, 0xRRGGBB.
+fn rgb(color: u32) -> Rgb {
+    let [_, red, green, blue] = color.to_be_bytes();
+    Rgb::from([red, green, blue])
 }
 
 /// The phone's `grid`, each side within `PIN_CELLS`, which the daemon holds every size to: a

@@ -206,6 +206,7 @@ async fn an_app_call_is_forwarded_with_its_request_id() {
         operation: "tab_open",
         input: json!({ "kind": "browser" }),
         request_id: None,
+        caller: koyo_rpc::Caller::Here,
     };
     assert_eq!(app.next(), Heard::Call(forwarded));
 }

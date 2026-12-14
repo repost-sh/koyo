@@ -29,6 +29,9 @@ koyo-workspaced = { path = "../koyo-workspaced" }
 koyo-workspace-control = { path = "../koyo-workspace-control" }
 koyo-gateway = { path = "../koyo-gateway" }
 koyo-gateway-control = { path = "../koyo-gateway-control" }
+# The app's control folder, whose forwarded socket a Mac's gateway passes the pool's devices'
+# calls to.
+koyo-app-api = { path = "../koyo-app-api", features = ["folder"] }
 # The agent host's client, which a CLI chat asks what to start and tells what its CLI did.
 koyo-agent = { path = "../koyo-agent" }
 serde_json = "1"
@@ -49,6 +52,9 @@ sha2 = "0.10"
 base64 = "0.22"
 
 [dev-dependencies]
+# The Mac's app the phone tests reach through the gateway, and the phone host's: a stand-in
+# serving `koyo.app.v1` on a host's control folder.
+koyo-app-api = { path = "../koyo-app-api", features = ["stand-in"] }
 # The pool's records of Claude's accounts, which the remote tests write as the window does.
 koyo-accounts = { path = "../koyo-accounts" }
 # The fake service manager the tests keep the daemons' jobs with.

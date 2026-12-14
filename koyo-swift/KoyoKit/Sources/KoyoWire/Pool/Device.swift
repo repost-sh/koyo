@@ -3,6 +3,9 @@ import Foundation
 /// A host's service, as the gateway names it.
 package enum Service: String, Codable, CodingKeyRepresentable, Hashable, Sendable, CaseIterable {
     case terminals, chats, workspace
+    /// A Mac's app, whose layouts, settings and look the phone follows: offline on a server, and
+    /// on a Mac whose app doesn't run.
+    case app
 }
 
 /// Which side of a call speaks the older wire, and the release the side behind needs.

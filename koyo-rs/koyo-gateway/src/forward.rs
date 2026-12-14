@@ -20,15 +20,15 @@ use crate::gateway::Gateway;
 /// The bytes one read copies at most.
 const CHUNK: usize = 64 * 1024;
 
-/// A forward's two ends, or a contents connection's one (`contents`), held to close it from
-/// outside.
+/// A forward's two ends, or the app's calls passed on (`proxy`), or a contents connection's one
+/// (`contents`), held to close it from outside.
 pub struct Ends {
     wire: TcpStream,
     local: Option<UnixStream>,
 }
 
 impl Ends {
-    fn of(wire: &TcpStream, local: &UnixStream) -> io::Result<Ends> {
+    pub fn of(wire: &TcpStream, local: &UnixStream) -> io::Result<Ends> {
         Ok(Ends {
             wire: wire.try_clone()?,
             local: Some(local.try_clone()?),
@@ -43,7 +43,8 @@ impl Ends {
         })
     }
 
-    fn close(&self) {
+    /// Closes both ends, each way.
+    pub fn close(&self) {
         let _ = self.wire.shutdown(Shutdown::Both);
         if let Some(local) = &self.local {
             let _ = local.shutdown(Shutdown::Both);

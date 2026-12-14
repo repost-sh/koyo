@@ -1,5 +1,6 @@
 //! What the phone's core says, captured for the app's unit tests (`phone_host fixtures`): a
-//! phone of the core's own joins a host and works its projects, chats and terminals, and each
+//! phone of the core's own joins a host and works its projects, chats, terminals and its Mac's
+//! layout, and each
 //! answer, error and update it gives is kept as the C boundary carries it, JSON as serde writes
 //! it, and each terminal screen as the frames packed since the terminal was attached, beside the
 //! core's own reading of them (`packed::unpack`).
@@ -20,6 +21,7 @@ use koyo_term_control::Handle;
 use crate::host::{Failed, Host};
 
 mod chats;
+mod layouts;
 mod lost;
 mod made;
 mod projects;
@@ -137,8 +139,8 @@ fn put(out: &Path, name: &str, json: Vec<u8>) -> Result<(), Failed> {
 }
 
 /// Captures it all in `out`: joining, the host's projects and worktrees, a worktree made and
-/// deleted, a chat, a terminal,
-/// the errors a phone meets, the host lost and found again, and this phone's removal.
+/// deleted, a chat, a terminal, the Mac's layout, settings and look, the errors a phone meets,
+/// the host lost and found again, and this phone's removal.
 pub fn capture(host: &Host, out: &Path) -> Result<(), Failed> {
     std::fs::create_dir_all(out)?;
     let project = host.project("koyo")?;
@@ -174,6 +176,11 @@ pub fn capture(host: &Host, out: &Path) -> Result<(), Failed> {
     worktrees::capture(host, &phone, out, device, (&project, listed))?;
     chats::capture(&phone, out, device, &project)?;
     terminals::capture(host, &phone, out, device, &project)?;
+    let checkout = (listed.worktrees.iter())
+        .find(|worktree| worktree.checkout.path == project)
+        .map(|worktree| worktree.checkout.id.clone())
+        .ok_or("the pool's list hasn't the project's main checkout")?;
+    errors.extend(layouts::capture(host, &phone, out, device, (&project, &checkout))?);
     errors.extend(live_errors(&phone, device));
     errors.extend(made::errors()?.into_iter().map(Err));
     let errors: Vec<String> = errors.iter().map(outcome).collect();

@@ -42,6 +42,7 @@ use koyo_app_api::{ClientInfo, Command, ControlError, Introduction, RequestId, S
 use serde::Serialize;
 use serde_json::Value;
 
+use super::caller::Came;
 use super::exec::Run;
 use super::pipeline::Pending;
 use super::{
@@ -132,7 +133,17 @@ fn external(name: &str) -> Caller {
         cwd: None,
         host: HostId::This,
         session: 0,
+        device: None,
     })
+}
+
+/// The person on the device of the pool whose key is `key`, in hex, in a session of its own.
+fn device(key: &str) -> Caller {
+    let caller = Caller {
+        device: Some(key.into()),
+        ..external("iPhone")
+    };
+    connected(caller)
 }
 
 /// `caller` in the session its name gives it: the same for the same name, as a client's is
@@ -180,9 +191,10 @@ pub(crate) fn taken<T>(slot: &Slot<T>) -> Option<Result<T, ControlError>> {
 fn send_hello(caller: &Caller, cx: &mut TestAppContext) -> Slot<Welcome> {
     let (answered, reply) = slot();
     let introduction = introduction_of(caller);
+    let came = caller.device.clone().map_or(Came::Here, Came::Device);
     let opening = Request::Open(Box::new(Hello {
         introduction,
-        piped: None,
+        came,
         reply,
     }));
     cx.update(|cx| handle(opening, cx));

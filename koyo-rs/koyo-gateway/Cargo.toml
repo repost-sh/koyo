@@ -25,6 +25,13 @@ koyo-gateway-control = { path = "../koyo-gateway-control" }
 koyo-accounts = { path = "../koyo-accounts" }
 # The daemon's events, and a link's writer shared with the heartbeat.
 crossbeam-channel = "0.5"
+# The app's calls passed on (`proxy`): HTTP/2 served to the device and spoken to the app, on the
+# runtime gRPC runs on beside the gateway's threads, the device named as a daemon reads its
+# caller; the versions koyo-rpc builds.
+hyper = { version = "1", features = ["client", "server", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+koyo-rpc = { path = "../koyo-rpc" }
+tokio = { version = "1", features = ["net", "macros"] }
 # The system's interfaces, routing socket and netlink, and the daemon's signals.
 libc = "0.2"
 log = "0.4"
@@ -42,6 +49,11 @@ socket2 = { version = "0.6", features = ["all"] }
 [dev-dependencies]
 # The phone the tests join, remove and reach hosts with: the iPhone app's own core.
 koyo-phone = { path = "../koyo-phone" }
+# The app the tests pass calls to: a stand-in serving `koyo.app.v1` on a control folder, and the
+# generated client a test calls it with as a device that names a caller of its own.
+koyo-app-api = { path = "../koyo-app-api", features = ["stand-in"] }
+koyo-proto = { path = "../koyo-proto" }
+tonic = { version = "0.14", default-features = false, features = ["codegen"] }
 
 [lints]
 workspace = true

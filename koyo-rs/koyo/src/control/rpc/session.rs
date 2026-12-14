@@ -1,6 +1,8 @@
 //! A session: opened by `OpenSession`, which the UI thread answers as it answers who calls
 //! (`auth`): a welcome with the caller's grant and its session's number, after asking the person
-//! when the client is one they haven't allowed, or why not. The session then lasts as long as
+//! when the client is one they haven't allowed, or why not. On the forwarded socket the caller is
+//! the device the gateway names, and a call that names none, or names a container, is refused
+//! here. The session then lasts as long as
 //! its stream: as the client lets go of it, or its connection ends, the session is forgotten
 //! here, and its welcome's ending tells the UI thread, which ends its follows and the consents
 //! given it.
@@ -14,6 +16,7 @@ use koyo_app_api::Introduction;
 use koyo_proto::app::v1 as pb;
 use tonic::{Request, Response, Status};
 
+use super::super::caller::Came;
 use super::super::{Ending, Hello, Request as Asked, Welcome};
 use super::{Answer, Reached, Served, Sessions};
 
@@ -51,11 +54,19 @@ impl Drop for End {
 impl Served {
     /// Opens a session for who `request` says calls, as the UI thread welcomes it.
     pub(super) async fn open(&self, request: Request<pb::OpenSessionRequest>) -> Answer<Session> {
-        let introduction = Introduction::try_from(request.into_inner())?;
-        let piped = match &self.reached {
-            Reached::Socket => None,
-            Reached::Window(piped) => Some(piped.clone()),
+        let came = match &self.reached {
+            Reached::Socket => Came::Here,
+            Reached::Window(piped) => Came::Piped(piped.clone()),
+            Reached::Gateway => match koyo_rpc::Caller::forwarded(request.metadata())? {
+                koyo_rpc::Caller::Device(key) => Came::Device(key),
+                koyo_rpc::Caller::Here | koyo_rpc::Caller::Container(_) => {
+                    return Err(Status::permission_denied(
+                        "Koyo takes the calls the gateway passes on from the pool's devices alone; a Cloud chat's agent calls through its window pipe.",
+                    ));
+                }
+            },
         };
+        let introduction = Introduction::try_from(request.into_inner())?;
         let Welcome {
             caller,
             grant,
@@ -64,7 +75,7 @@ impl Served {
             .ask_for(|reply| {
                 Asked::Open(Box::new(Hello {
                     introduction,
-                    piped,
+                    came,
                     reply,
                 }))
             })

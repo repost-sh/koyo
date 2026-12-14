@@ -32,6 +32,10 @@ pub(crate) enum Reached {
     /// A window pipe the app dialed for a chat on another host: a session is that chat, as its
     /// host named it.
     Window(Piped),
+    /// The app's forwarded socket, which only the gateway reaches, passing on the calls of one
+    /// device of the pool on each connection: a session is the person on the device the gateway
+    /// names in `koyo-caller`.
+    Gateway,
 }
 
 /// One connection's services: how it reached the app, the channel to the UI thread, and the

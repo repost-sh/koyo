@@ -12,8 +12,9 @@
 //! keeps: so the side that is behind is always told which release it needs.
 //!
 //! After the verdict, a control connection carries [`ControlMessage`]s both ways; a service
-//! connection carries the service's own bytes, which the gateway doesn't read; a contents
-//! connection carries the contents the caller wants (`contents`).
+//! connection carries the service's own bytes, which the gateway doesn't read, but for the
+//! app's, which carries HTTP/2 whose calls the gateway passes on one by one, each naming the
+//! caller; a contents connection carries the contents the caller wants (`contents`).
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -112,16 +113,26 @@ pub enum Service {
     Chats,
     /// The workspace service (`docs/remote.md` 7.2).
     Workspace,
+    /// The Mac's app, `koyo.app.v1`: its layouts, panes and settings, as a device of the pool
+    /// changes and follows them. Its calls are passed on one by one, each naming the device it
+    /// came from, rather than as bytes the gateway doesn't read.
+    App,
 }
 
 impl Service {
-    pub const ALL: [Service; 3] = [Service::Terminals, Service::Chats, Service::Workspace];
+    pub const ALL: [Service; 4] = [
+        Service::Terminals,
+        Service::Chats,
+        Service::Workspace,
+        Service::App,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Service::Terminals => "terminals",
             Service::Chats => "chats",
             Service::Workspace => "workspace",
+            Service::App => "app",
         }
     }
 }
@@ -140,7 +151,7 @@ impl FromStr for Service {
             .into_iter()
             .find(|service| service.name() == name)
             .ok_or_else(|| {
-                format!("no service {name}; the services are terminals, chats, workspace")
+                format!("no service {name}; the services are terminals, chats, workspace, app")
             })
     }
 }

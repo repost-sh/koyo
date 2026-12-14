@@ -35,7 +35,7 @@ fn job(dir: &DaemonDir, program: &str, arguments: &[&str]) -> Job {
 
 #[test]
 fn the_gateway_forwards_to_the_sockets_of_the_other_three_on_no_network_as_a_client_starts_it() {
-    let daemon = Daemon::gateway_of(Path::new(DATA), Path::new(KOYO)).unwrap();
+    let daemon = Daemon::gateway_of(Path::new(DATA), Path::new(KOYO), Machine::Server).unwrap();
     let dir = DaemonDir::new("/data/koyo/gateway", "gateway");
     let arguments = [
         "gateway",
@@ -50,6 +50,16 @@ fn the_gateway_forwards_to_the_sockets_of_the_other_three_on_no_network_as_a_cli
     let started = [&arguments[..], &["--network", "none"]].concat();
     assert_eq!(daemon.command(), command(&started));
     assert_eq!(daemon.job().unwrap(), job(&dir, KOYO, &arguments));
+}
+
+#[test]
+fn a_macs_gateway_passes_the_devices_calls_to_the_apps_forwarded_socket_too() {
+    let mac = Daemon::gateway_of(Path::new(DATA), Path::new(KOYO), Machine::Mac).unwrap();
+    let server = Daemon::gateway_of(Path::new(DATA), Path::new(KOYO), Machine::Server).unwrap();
+    let app = ["--service", "app=/data/koyo/control/koyo-control.forwarded.sock"].map(str::to_owned);
+    let words = server.command().args;
+    let (told, started) = words.split_at(words.len() - 2);
+    assert_eq!(mac.command().args, [told, &app, started].concat());
 }
 
 #[test]

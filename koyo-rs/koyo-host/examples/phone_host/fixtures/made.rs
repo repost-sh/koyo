@@ -11,9 +11,11 @@ use koyo_agent::protocol::model::{Effort, Mode};
 use koyo_agent::protocol::requests::{Decision, PlanDecision, Response};
 use koyo_agent::verbosity::Preset;
 use koyo_gateway_control::{AskRefused, Behind, DeviceId, Refusal, Service};
+use koyo_app_api::TerminalColors;
+use koyo_app_api::ops::shared::Edge;
 use koyo_phone::{
-    Act, Device, DeviceState, FileToSend, NewWorktree, On, PhoneError, Request, ServiceState,
-    State, Update,
+    Act, Device, DeviceState, FileToSend, NewWorktree, On, PaneAct, PaneWith, PhoneError,
+    Request, ServiceState, State, Update,
 };
 use koyo_workspace_control::{Head, Key, Loss, Prefix, Ref, Start, WorktreeId};
 use koyo_term_control::{Handle, Size};
@@ -111,6 +113,42 @@ pub fn requests() -> Vec<Request> {
     ]);
     requests.extend(acts());
     requests.extend(worktrees(&project));
+    requests.extend(layouts(&thread));
+    requests
+}
+
+/// One of each request of a Mac's layout, settings and look.
+fn layouts(thread: &ThreadId) -> Vec<Request> {
+    let host = host();
+    let worktree = WorktreeId("0193b6a2-7c41-7d55-9f30-2a8c4e1d0b77".to_owned());
+    let split = |with| PaneAct::Split {
+        pane: 4,
+        edge: Edge::Right,
+        with,
+    };
+    let acts = [
+        split(PaneWith::Terminal(Handle("term_1".to_owned()))),
+        split(PaneWith::Chat(thread.clone())),
+        PaneAct::Close {
+            pane: 4,
+            discard: true,
+        },
+        PaneAct::CloseTab {
+            pane: 4,
+            discard: false,
+        },
+        PaneAct::Reopen { closed: 12 },
+        PaneAct::MoveTab { pane: 4, to: 0 },
+    ];
+    let mut requests = vec![
+        Request::Layout {
+            host,
+            worktree: worktree.clone(),
+        },
+        Request::LeaveLayout { host, worktree },
+    ];
+    requests.extend(acts.into_iter().map(|act| Request::Pane { host, act }));
+    requests.extend([Request::Settings { host }, Request::Look { host }]);
     requests
 }
 
@@ -252,6 +290,12 @@ fn acts() -> Vec<Request> {
             row: 10,
         },
         Act::Resize { grid },
+        Act::Colors {
+            colors: TerminalColors {
+                foreground: 0xffffff,
+                background: 0x1c1a2b,
+            },
+        },
         Act::Detach,
         Act::Close,
     ];
@@ -296,6 +340,11 @@ pub fn errors() -> Result<Vec<PhoneError>, Failed> {
         },
         PhoneError::Request("expected value".to_owned()),
         PhoneError::Failed("couldn't start a thread".to_owned()),
+        PhoneError::NoMac(host()),
+        PhoneError::Service {
+            service: Service::App,
+            detail: "Koyo's app couldn't be reached: app isn't running on that host.".to_owned(),
+        },
     ])
 }
 
@@ -327,6 +376,7 @@ pub fn every_state() -> Result<Update, Failed> {
                 needs: "1.9.0".to_owned(),
             }),
         ),
+        (Service::App, ServiceState::Offline),
     ]);
     let devices = vec![
         device(1, "iPhone", None, DeviceState::ThisDevice)?,

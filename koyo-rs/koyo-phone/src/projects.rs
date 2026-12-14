@@ -198,6 +198,21 @@ impl Held {
         listed.listed.iter().find(|worktree| worktree.id == *id)
     }
 
+    /// The hosts that hold the project of the worktree `id` among their projects, its main
+    /// checkout there, in the order of their keys: none when the list as last given has no such
+    /// worktree.
+    pub fn holders(&self, id: &workspace::WorktreeId) -> Vec<DeviceId> {
+        let project = (self.shown.iter())
+            .find(|project| project.worktrees.iter().any(|worktree| worktree.checkout.id == *id));
+        let Some(key) = project.map(|project| &project.key) else {
+            return Vec::new();
+        };
+        (self.hosts.iter())
+            .filter(|(_, listed)| listed.projects.iter().any(|project| project.key == *key))
+            .map(|(host, _)| *host)
+            .collect()
+    }
+
     /// Forgets what `host` listed: it was removed, and its worktrees leave the list. Whether its
     /// projects were followed.
     pub fn forget(&mut self, host: &DeviceId) -> bool {

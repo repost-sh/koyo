@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "The phone's core (docs/remote.md 11): its key, joining with a code, a control connection to every host of the pool, the pool's devices and their states, removing one, the pool's projects as one list, and each host's chats and terminals."
+description = "The phone's core (docs/remote.md 11): its key, joining with a code, a control connection to every host of the pool, the pool's devices and their states, removing one, the pool's projects as one list, each host's chats and terminals, and the layouts, settings and look of the pool's Macs."
 
 [lib]
 # An rlib for Rust and the gateway's tests, a static library for the iPhone app to link
@@ -18,6 +18,10 @@ crossbeam-channel = "0.5"
 futures = { version = "0.3", features = ["executor"] }
 # A host's chats, its projects and worktrees, over service connections the phone opens.
 koyo-agent-wire = { path = "../koyo-agent-wire" }
+# A Mac's app, `koyo.app.v1`: the layout of a worktree's tabs, the operations that change it,
+# and the Mac's settings and look, through the Mac's gateway. Without the app's control folder,
+# which a phone hasn't.
+koyo-app-api = { path = "../koyo-app-api" }
 # Which side is behind when a host's service speaks another protocol.
 koyo-frame = { path = "../koyo-frame" }
 koyo-gateway-wire = { path = "../koyo-gateway-wire" }
@@ -28,6 +32,8 @@ koyo-term-engine = { path = "../koyo-term-engine" }
 koyo-term-look = { path = "../koyo-term-look" }
 koyo-term-session = { path = "../koyo-term-session" }
 koyo-term-api = { path = "../koyo-term-api" }
+# The runtime gRPC runs on beside the phone's threads, where a follow's end is waited for.
+koyo-rpc = { path = "../koyo-rpc" }
 koyo-workspace-api = { path = "../koyo-workspace-api" }
 log = "0.4"
 parking_lot = "0.12"

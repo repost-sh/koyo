@@ -65,7 +65,8 @@ pub struct ActivityError {
 }
 
 /// Who made a call, as the log names them: a client by its name, `terminal:<handle>` for an
-/// agent in a Koyo terminal, `chat:<id>` for a chat's agent.
+/// agent in a Koyo terminal, `chat:<id>` for a chat's agent, `device:<key>` for the person on a
+/// device of the pool.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(into = "String", from = "String")]
 pub enum Caller {
@@ -75,6 +76,8 @@ pub enum Caller {
     Terminal(String),
     /// A chat's agent, by the chat's id.
     Chat(String),
+    /// The person, on a device of the pool whose key the gateway proved, by the key in hex.
+    Device(String),
 }
 
 impl From<Caller> for String {
@@ -83,6 +86,7 @@ impl From<Caller> for String {
             Caller::Client(name) => name,
             Caller::Terminal(handle) => format!("terminal:{handle}"),
             Caller::Chat(id) => format!("chat:{id}"),
+            Caller::Device(key) => format!("device:{key}"),
         }
     }
 }
@@ -93,6 +97,8 @@ impl From<String> for Caller {
             Caller::Terminal(handle.to_owned())
         } else if let Some(id) = said.strip_prefix("chat:") {
             Caller::Chat(id.to_owned())
+        } else if let Some(key) = said.strip_prefix("device:") {
+            Caller::Device(key.to_owned())
         } else {
             Caller::Client(said)
         }
@@ -106,7 +112,8 @@ pub struct ActivityEntry {
     /// When, in milliseconds since the Unix epoch.
     pub at: u64,
     /// Who: the name a client opened its session with, `terminal:<handle>` for an agent in a
-    /// Koyo terminal, or `chat:<id>` for a chat's agent.
+    /// Koyo terminal, `chat:<id>` for a chat's agent, or `device:<key>` for the person on a
+    /// device of the pool.
     #[schemars(with = "String")]
     pub client: Caller,
     /// `call`, `approval` or `confirmation`.

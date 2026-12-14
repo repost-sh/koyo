@@ -147,3 +147,16 @@ fn an_answer_older_than_what_the_host_said_since_is_not_taken_in() {
     assert!(!held.listed(mac, "/Users/me/koyo".into(), vec![main.clone()], asked));
     assert_eq!(held.list()[0].worktrees, [on(mac, &main), on(mac, &side)]);
 }
+
+#[test]
+fn a_worktrees_project_is_held_by_every_host_that_lists_it_and_by_none_for_one_unlisted() {
+    let (mac, buildbox) = hosts();
+    let mut held = Held::default();
+    let here = worktree("w-main", "/Users/me/koyo", "main", 0);
+    let there = worktree("w-fix", "/home/me/.koyo/worktrees/koyo/fix", "fix", 1);
+    answered(&mut held, buildbox, "/home/me/.koyo/repos/koyo.git", &[&there]);
+    answered(&mut held, mac, "/Users/me/koyo", &[&here]);
+    held.list();
+    assert_eq!(held.holders(&there.id), [mac, buildbox], "in the order of their keys");
+    assert!(held.holders(&WorktreeId("w-gone".to_owned())).is_empty());
+}

@@ -4,7 +4,9 @@
 //! external: refused while external control is off; welcomed with its scopes once the person
 //! has allowed it; else the person is asked in the window, once per client name however many
 //! hellos wait, for two minutes. A Deny is remembered for ten minutes. A chat on another host,
-//! whose window pipe the app served, is welcomed as a chat here is, as its host named it.
+//! whose window pipe the app served, is welcomed as a chat here is, as its host named it. The
+//! person on a device of the pool, which the gateway proved and named, is welcomed at once with
+//! what a device may do.
 
 use std::time::Duration;
 
@@ -18,7 +20,7 @@ use koyo_term_control::{ClientError, Handle, TerminalRecord};
 use super::activity::{ActivityKind, Decision};
 use super::confirm::answered;
 use super::exec::main_shell;
-use super::caller::Piped;
+use super::caller::{Came, Piped};
 use super::{Answer, Caller, Control, Welcome, gate, policy};
 use crate::settings;
 
@@ -33,19 +35,22 @@ pub(crate) struct Approval {
     waiting: Vec<(Caller, Answer<Welcome>)>,
 }
 
-/// Answers a session's opening, on the window pipe `piped` when it's one, numbering the session:
-/// a welcome with the grant, or why not.
-pub(crate) fn hello(
-    introduction: &Introduction,
-    piped: Option<&Piped>,
-    reply: Answer<Welcome>,
-    cx: &mut App,
-) {
+/// Answers a session's opening, as the caller `came`, numbering the session: a welcome with the
+/// grant, or why not.
+pub(crate) fn hello(introduction: &Introduction, came: Came, reply: Answer<Welcome>, cx: &mut App) {
     let session = Control::number(cx);
-    if let Some(piped) = piped {
-        return piped_hello(Caller::piped(introduction, piped, session), piped, reply, cx);
+    match came {
+        Came::Here => said_hello(Caller::from_introduction(introduction, session), reply, cx),
+        Came::Piped(piped) => {
+            piped_hello(Caller::piped(introduction, &piped, session), &piped, reply, cx);
+        }
+        Came::Device(key) => reply(welcomed(Caller::device(introduction, key, session), cx)),
     }
-    let caller = Caller::from_introduction(introduction, session);
+}
+
+/// Answers the opening of a session on the app's socket, its caller who it says it is: an agent
+/// in a Koyo chat or terminal once Koyo knows it, else an external client.
+fn said_hello(caller: Caller, reply: Answer<Welcome>, cx: &mut App) {
     match (caller.chat.clone(), caller.terminal.clone()) {
         (Some(id), _) => chat_hello(caller, &id, reply, cx),
         (None, Some(handle)) => terminal_hello(caller, handle, reply, cx),

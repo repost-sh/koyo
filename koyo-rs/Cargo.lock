@@ -5765,11 +5765,16 @@ name = "koyo-gateway"
 version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
+ "hyper",
+ "hyper-util",
  "koyo-accounts",
  "koyo-agent-wire",
+ "koyo-app-api",
  "koyo-daemon",
  "koyo-gateway-control",
  "koyo-phone",
+ "koyo-proto",
+ "koyo-rpc",
  "libc",
  "log",
  "notify",
@@ -5778,6 +5783,8 @@ dependencies = [
  "serde",
  "serde_json",
  "socket2",
+ "tokio",
+ "tonic",
 ]
 
 [[package]]
@@ -5823,6 +5830,7 @@ dependencies = [
  "dirs 6.0.0",
  "koyo-accounts",
  "koyo-agent",
+ "koyo-app-api",
  "koyo-daemon",
  "koyo-frame",
  "koyo-gateway",
@@ -5882,8 +5890,10 @@ dependencies = [
  "crossbeam-channel",
  "futures",
  "koyo-agent-wire",
+ "koyo-app-api",
  "koyo-frame",
  "koyo-gateway-wire",
+ "koyo-rpc",
  "koyo-term-api",
  "koyo-term-engine",
  "koyo-term-look",

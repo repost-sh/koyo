@@ -7,9 +7,14 @@ publish.workspace = true
 description = "App control's API without a UI: operations, scopes, refusals, their messages of koyo.app.v1, the client of the app's control folder, and koyo app."
 
 [features]
-# A stand-in of the app for tests, serving its wire on a control folder as the app does; the
-# relay's tests and the CLI's reach it as they reach the app.
-stand-in = ["dep:crossbeam-channel", "dep:futures", "dep:parking_lot", "tonic/router"]
+# The app's control folder on a Mac or a Linux host: the app claims it, `koyo mcp` and `koyo app`
+# reach it, and `koyo app` itself. A phone reaches the app through the Mac's gateway and has no
+# folder, so its core builds the API without it.
+folder = ["dep:koyo-daemon"]
+# A stand-in of the app for tests, serving its wire on a control folder as the app does, on its
+# socket and on its forwarded socket as the gateway reaches it; the relay's tests, the CLI's, the
+# gateway's and the phone's reach it as they reach the app.
+stand-in = ["folder", "dep:crossbeam-channel", "dep:futures", "dep:parking_lot", "tonic/router"]
 
 [dependencies]
 # A picture's bytes as an operation's JSON carries them; the version the workspace uses.
@@ -19,7 +24,7 @@ crossbeam-channel = { version = "0.5", optional = true }
 # The stand-in's streams.
 futures = { version = "0.3", optional = true }
 # The control folder, claimed and reached however deep it is.
-koyo-daemon = { path = "../koyo-daemon" }
+koyo-daemon = { path = "../koyo-daemon", optional = true }
 # The wire, `koyo.app.v1`, and how a client and the app speak it.
 koyo-proto = { path = "../koyo-proto" }
 koyo-rpc = { path = "../koyo-rpc" }
