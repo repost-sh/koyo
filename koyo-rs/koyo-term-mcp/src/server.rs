@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::sync::Arc;
 
-use koyo_app_control::{APP_LAUNCH, ClientInfo, Hints};
+use koyo_app_api::{APP_LAUNCH, ClientInfo, Hints};
 use koyo_term_control::exec::{Done, Executor};
 use koyo_term_control::{ClientKind, Connection, Hello, ProtocolError};
 use parking_lot::Mutex;
@@ -27,7 +27,7 @@ use serde_json::Value;
 
 use crate::Config;
 use crate::app::App;
-use crate::backend::Connect;
+use crate::socket::Connect;
 use crate::guide;
 use crate::launch::Launcher;
 use crate::resources::{self, JSON, Uri};
@@ -67,7 +67,7 @@ pub(crate) struct Inner {
     pub(crate) forwarding: Mutex<bool>,
 }
 
-/// How a server reaches the app: the backend `connect` makes for each session, and with a
+/// How a server reaches the app: each session as `connect` connects it, and with a
 /// `launcher` (the stdio relay) `app_launch` is listed and starts the app; without one (the
 /// app's own HTTP server, or in a container) it isn't. `lists` says which of its operations.
 pub struct AppSide {
@@ -374,17 +374,17 @@ impl ServerHandler for Server {
         Ok(())
     }
 
-    async fn unsubscribe(
+    fn unsubscribe(
         &self,
         request: UnsubscribeRequestParams,
         _context: RequestContext<RoleServer>,
-    ) -> Result<(), ErrorData> {
-        let uri = subscribable(&request.uri)?;
-        let removed = self.inner.subscribed.lock().remove(&uri).is_some();
-        if removed {
-            self.unwatch(&[uri]).await;
-        }
-        Ok(())
+    ) -> impl Future<Output = Result<(), ErrorData>> + Send + '_ {
+        let unsubscribed = subscribable(&request.uri).map(|uri| {
+            if self.inner.subscribed.lock().remove(&uri).is_some() {
+                self.unwatch(&[uri]);
+            }
+        });
+        std::future::ready(unsubscribed)
     }
 
     fn accepted_subscription_filter(

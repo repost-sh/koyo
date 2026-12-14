@@ -1,5 +1,5 @@
 //! Who may ask the person about one of their pages, and when. A client they turned down for a
-//! page, known by its name and, apart from that, by its connection, isn't let ask about that
+//! page, known by its name and, apart from that, by its session, isn't let ask about that
 //! page again for 10 minutes; anyone else waits a minute after any refusal of it; and the person
 //! is asked about a page by one client at a time.
 
@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, Global};
-use koyo_app_control::{ControlError, ErrorCode};
+use koyo_app_api::{ControlError, ErrorCode};
 
 use super::super::super::Caller;
 
@@ -16,12 +16,11 @@ pub(crate) const DECLINED_FOR: Duration = Duration::from_mins(10);
 /// How long anyone else waits to ask about a page after the person turned a request for it down.
 pub(crate) const OTHERS_WAIT: Duration = Duration::from_mins(1);
 
-/// A client as a refusal remembers it: by the name it gives, and by its connection, so a new
-/// name on the same connection is remembered too.
+/// A client as a refusal remembers it: by the name it gives, and by its session.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Asker {
     Named(String),
-    Connected(u64),
+    InSession(u64),
 }
 
 #[derive(Default)]
@@ -38,7 +37,7 @@ impl Global for Asks {}
 
 fn askers(caller: &Caller) -> impl Iterator<Item = Asker> {
     let named = Asker::Named(caller.key());
-    std::iter::once(named).chain(caller.connection.map(Asker::Connected))
+    [named, Asker::InSession(caller.session)].into_iter()
 }
 
 /// How long is left until `until`, if anything is.
@@ -109,7 +108,7 @@ pub(super) fn forget_over(now: Instant, cx: &mut App) {
     }
 }
 
-/// How many clients' refusals are kept, by name and by connection: those over are forgotten.
+/// How many clients' refusals are kept, by name and by session: those over are forgotten.
 #[cfg(test)]
 pub(crate) fn declines_kept(cx: &App) -> usize {
     cx.try_global::<Asks>().map_or(0, |asks| asks.declined.len())

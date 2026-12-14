@@ -5,7 +5,7 @@
 //! that holds it up stops waiting at once ([`super::super::host::Browsers::page_asks`]).
 
 use gpui_kit::{App, Context};
-use koyo_app_control::ops::browser::{DialogAction, DialogKind, PageDialog};
+use koyo_app_api::ops::browser::{DialogAction, DialogKind, PageDialog};
 use koyo_browser_ipc::{Answer, Dialog};
 
 use super::super::dialog::{Question, says};

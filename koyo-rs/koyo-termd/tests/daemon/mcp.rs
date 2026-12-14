@@ -108,7 +108,7 @@ fn an_agent_drives_a_shell_over_mcp() {
     runtime.block_on(async move {
         let (ours, theirs) = tokio::io::duplex(1 << 20);
         let connect =
-            koyo_term_mcp::socket_backend(Err(koyo_app_control::ControlError::app_not_running()));
+            koyo_term_mcp::on_socket(Err(koyo_app_api::CallError::app_not_running()));
         let app = AppSide {
             connect,
             launcher: None,

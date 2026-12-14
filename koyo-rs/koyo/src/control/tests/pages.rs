@@ -3,7 +3,7 @@
 //! that runs out. The tests' engine never starts, as a failed one doesn't.
 
 use gpui_kit::TestAppContext;
-use koyo_app_control::ErrorCode;
+use koyo_app_api::ErrorCode;
 use serde_json::json;
 
 use super::{call, controlled, read_shell, terminal};

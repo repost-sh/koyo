@@ -6,16 +6,16 @@
 //! for anyone, for 10 minutes.
 
 use gpui_kit::{App, AsyncApp, Context, Task, Window};
-use koyo_app_control::ops::browser::{BrowserClaimInput, BrowserDuplicateInput, Lease};
-use koyo_app_control::ops::shared::{OpenKind, PaneSpec};
-use koyo_app_control::{ControlError, Scope};
-use serde_json::Value;
+use koyo_app_api::ops::browser::{BrowserClaimInput, BrowserDuplicateInput, Lease};
+use koyo_app_api::ops::shared::{OpenKind, PaneSpec};
+use koyo_app_api::ops::shared::PanePlace;
+use koyo_app_api::{ControlError, Scope};
 
 use super::super::super::activity::{ActivityKind, Decision};
 use super::super::super::confirm::{self, Question};
 use super::super::super::{Control, gate, policy};
 use super::super::{
-    Caller, Exec, beside, info, main_shell, open, output, try_update_shell, window_closed,
+    Caller, Exec, beside, info, main_shell, open, try_update_shell, window_closed,
 };
 use super::asker::{self, REASON, TITLE, clean};
 use super::page::{acted, refused};
@@ -30,7 +30,7 @@ pub(crate) fn claim(
     caller: &Caller,
     input: &BrowserClaimInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<Lease>, ControlError> {
     let wish = (input.takeover.unwrap_or(false), input.reason.clone());
     let persons = match pages::find(caller, input.pane, cx)? {
         Found::Page(page) => {
@@ -40,12 +40,12 @@ pub(crate) fn claim(
             }))
             .map_err(refused)?;
             acted(caller, page.pane(), cx);
-            return Ok(Exec::Ready(lease(page.pane(), true)));
+            return Ok(Exec::Ready(Ok(lease(page.pane(), true))));
         }
         Found::Persons(persons) => persons,
     };
     if persons.renew(caller, wish.clone(), cx)? {
-        return Ok(Exec::Ready(lease(persons.pane, true)));
+        return Ok(Exec::Ready(Ok(lease(persons.pane, true))));
     }
     persons.may_ask(caller, wish.0, cx)?;
     let question = to_use(caller, &persons, (wish.0, wish.1.as_deref()), cx)?;
@@ -60,7 +60,7 @@ pub(crate) fn claim(
                 _ => return Err(moved(persons.pane)),
             }
             acted(&caller, persons.pane, cx);
-            lease(persons.pane, true)
+            Ok(lease(persons.pane, true))
         })
     })))
 }
@@ -71,7 +71,7 @@ pub(crate) fn release(
     caller: &Caller,
     named: Option<u64>,
     cx: &mut App,
-) -> Result<Value, ControlError> {
+) -> Result<Lease, ControlError> {
     let pane = match pages::find(caller, named, cx)? {
         Found::Page(page) => {
             let actor = caller.actor();
@@ -83,11 +83,11 @@ pub(crate) fn release(
             persons.pane
         }
     };
-    lease(pane, false)
+    Ok(lease(pane, false))
 }
 
-fn lease(pane: u64, held: bool) -> Result<Value, ControlError> {
-    output(&Lease { pane, held })
+fn lease(pane: u64, held: bool) -> Lease {
+    Lease { pane, held }
 }
 
 /// Asks the person for a copy of their page in `caller`'s worktree; allowed, opens it there as
@@ -96,7 +96,7 @@ pub(crate) fn duplicate(
     caller: &Caller,
     input: &BrowserDuplicateInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<PanePlace>, ControlError> {
     let pane = input.pane;
     let persons = match pages::find(caller, Some(pane), cx)? {
         Found::Persons(persons) => persons,
@@ -108,8 +108,8 @@ pub(crate) fn duplicate(
     };
     pages::may_ask(caller, pane, cx)?;
     if !pages::still_open(caller, cx) {
-        return Err(ControlError::invalid_input(
-            "This call has no connection of Koyo's to tie the person's answer to; call through Koyo's MCP server or control socket.",
+        return Err(ControlError::not_found(
+            "This call's session has ended, so there's nothing to tie the person's answer to.",
         ));
     }
     if !gate::grant(caller, cx)?.contains(&Scope::Navigate) {
@@ -143,7 +143,7 @@ pub(crate) fn duplicate(
                 let copy = copy(shell, &caller, at, persons.url.clone(), window, cx)?;
                 open::agents_page_made(shell, copy, cx);
                 open::open_agents_page(shell, Some(&caller), copy, window, cx);
-                output(&info::place(shell, copy)?)
+                info::place(shell, copy)
             })
         })
     })))
@@ -170,6 +170,7 @@ fn copy(
         terminal: None,
         name: None,
         command: None,
+        chat: None,
         viewport: None,
     };
     let mode = open::page_mode(caller, &spec, window, cx)?;
@@ -226,7 +227,7 @@ fn ask(
     operation: &'static str,
     cx: &mut App,
 ) -> Result<Task<Decision>, ControlError> {
-    let key = caller.key();
+    let logged = caller.logged();
     let asking = confirm::ask(caller, question, cx)?;
     pages::asking(pane, true, cx);
     let message = question.message.clone();
@@ -239,7 +240,7 @@ fn ask(
                 question: message,
                 decision,
             };
-            Control::get_mut(cx).activity.record(key, kind);
+            Control::get_mut(cx).activity.record(logged, kind);
             decision
         })
     }))

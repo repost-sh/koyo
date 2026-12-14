@@ -1,5 +1,6 @@
-//! ⌘⇧T: the tab closed last comes back where it was, a worktree's on its checkout a loose
-//! page among its space's and a pinned page in its tile, each pane making what it showed
+//! ⌘⇧T: the tab or pane closed last comes back where it was, a worktree's on its checkout, a
+//! pane in its split, a loose page among its space's and a pinned page in its tile; or the one a
+//! close's number names (`tab_reopen`); each pane making what it showed
 //! again (`Shell::make_shown`): its pages at the addresses they showed, its viewers' files as
 //! they are on disk, its Editor on the checkout's folder. And the viewers' panes the window or
 //! ⌘⇧T brought back, which open their files once their tab is shown.
@@ -9,7 +10,7 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{Context, Window};
 
 use super::Shell;
-use crate::model::{ClosedFrom, ClosedTab, Content, Loose, Pane, Spot, ViewerFile};
+use crate::model::{Back, ClosedFrom, ClosedPane, ClosedTab, Content, Loose, Pane, Spot, ViewerFile};
 
 impl Shell {
     /// Opens the tab closed last again where it was, and shows it: a worktree's tab on its
@@ -23,17 +24,27 @@ impl Shell {
         self.reopen_closed(|_| true, window, cx)
     }
 
-    /// Opens the worktree's tab closed last again, as `reopen_closed_tab` does, as `(project,
-    /// branch, tab)`: what app control's `tab_reopen` brings back. A loose or a pinned page closed
-    /// since is the person's, and stays closed for them to bring back.
-    pub(crate) fn reopen_closed_checkout_tab(
+    /// Opens the worktree's tab or pane closed last again, as `reopen_closed_tab` does, or the
+    /// one kept by `number`: what app control's `tab_reopen` brings back. The pane that came
+    /// back, a tab's first. A loose or a pinned page closed since is the person's, and stays
+    /// closed for them to bring back.
+    pub(crate) fn reopen_closed_checkout(
         &mut self,
+        number: Option<u64>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<(usize, usize, usize)> {
+    ) -> Option<u64> {
         let checkout = |from: &ClosedFrom| matches!(from, ClosedFrom::Checkout(_));
-        match self.reopen_closed(checkout, window, cx)? {
-            Spot::Checkout(project, branch, at) => Some((project, branch, at)),
+        let taken = match number {
+            Some(number) => self.workspace.take_closed_numbered(number),
+            None => self.workspace.take_closed(checkout),
+        }?;
+        let pane = match &taken {
+            Back::Tab(closed, _) => closed.tab.first().id,
+            Back::Pane(closed, _) => closed.pane.id,
+        };
+        match self.put_closed_back(taken, window, cx)? {
+            Spot::Checkout(..) => Some(pane),
             Spot::Pinned | Spot::Loose(_) => None,
         }
     }
@@ -44,7 +55,24 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Spot> {
-        let (ClosedTab { from, at, tab }, back) = self.workspace.take_closed(which)?;
+        let taken = self.workspace.take_closed(which)?;
+        self.put_closed_back(taken, window, cx)
+    }
+
+    /// Puts what a close took back where it goes, and shows it: where it went.
+    fn put_closed_back(
+        &mut self,
+        back: Back,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Spot> {
+        let (ClosedTab { from, at, tab }, back) = match back {
+            Back::Tab(closed, spot) => (closed, spot),
+            Back::Pane(ClosedPane { at, pane, taken, .. }, (project, branch)) => {
+                let place = self.workspace.restore_pane((project, branch, at), pane, &taken);
+                return Some(self.shown_back(Spot::Checkout(project, branch, place), window, cx));
+            }
+        };
         let back = match (from, back) {
             (_, Spot::Checkout(project, branch, place)) => {
                 let place = self.workspace.restore_tab((project, branch, place), tab);
@@ -66,10 +94,15 @@ impl Shell {
                 Spot::Loose(self.workspace.space_shown())
             }
         };
+        Some(self.shown_back(back, window, cx))
+    }
+
+    /// Shows what came back at `back`, the keyboard in it.
+    fn shown_back(&mut self, back: Spot, window: &mut Window, cx: &mut Context<Self>) -> Spot {
         self.make_shown(window, cx);
         self.intend(crate::keyboard::Intent::Reopen);
         self.keys_to_shown_tab(cx);
-        Some(back)
+        back
     }
 
     /// Shows the selected checkout's viewer's tab brought back with the window for the file

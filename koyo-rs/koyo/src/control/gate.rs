@@ -2,7 +2,7 @@
 //! covers every scope the call needs.
 
 use gpui_kit::App;
-use koyo_app_control::{Command, ControlError, ErrorCode, Scope};
+use koyo_app_api::{ControlError, ErrorCode, Operation, Scope, scopes};
 
 use super::Caller;
 use crate::settings;
@@ -33,11 +33,15 @@ pub(crate) fn grant(caller: &Caller, cx: &App) -> Result<Vec<Scope>, ControlErro
     }
 }
 
-/// Lets `command` through for `caller` when its grant covers every scope the call needs.
-pub(crate) fn check(caller: &Caller, command: &Command, cx: &App) -> Result<(), ControlError> {
+/// Lets a call of `Op` with `input` through for `caller` when its grant covers every scope the
+/// call needs.
+pub(crate) fn check<Op: Operation>(
+    caller: &Caller,
+    input: &Op::Input,
+    cx: &App,
+) -> Result<(), ControlError> {
     let grant = grant(caller, cx)?;
-    match command
-        .scopes()
+    match scopes::<Op>(input)
         .into_iter()
         .find(|scope| !grant.contains(scope))
     {

@@ -11,7 +11,7 @@ path = "src/lib.rs"
 
 [dependencies]
 # The app's operations, its control socket and the client the relay forwards app calls with.
-koyo-app-control = { path = "../koyo-app-control" }
+koyo-app-api = { path = "../koyo-app-api" }
 koyo-term-control = { path = "../koyo-term-control" }
 # The pipe a session with the daemon is opened through: its socket here, or a container's door.
 koyo-rpc = { path = "../koyo-rpc" }
@@ -40,6 +40,8 @@ tokio-util = "0.7"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
 
 [dev-dependencies]
+# A stand-in of the app on a control folder, which the relay reaches as it reaches the app.
+koyo-app-api = { path = "../koyo-app-api", features = ["stand-in"] }
 # A real MCP client for the end-to-end tests, over an in-memory duplex.
 rmcp = { version = "3.8", default-features = false, features = ["client", "server", "transport-io"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "io-util", "time"] }

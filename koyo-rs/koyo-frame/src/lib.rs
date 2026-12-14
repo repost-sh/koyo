@@ -2,9 +2,8 @@
 //! and a device's host, and how each link begins: a 4-byte little-endian length, then that many
 //! bytes of body, which is each link's own (JSON for the browser host's in `koyo-browser-ipc`,
 //! CBOR for the other two in `koyo-desk-wire`). The terminal daemon's frames
-//! (`koyo-term-control`) and the app's control socket (`koyo-app-control`) are other
-//! formats, and stay their own; the lines the control socket and the workspace service carry
-//! are read and written by `lines`. What every client of a daemon speaks over, however it
+//! (`koyo-term-control`) are another format, and stay their own; the lines the workspace
+//! service and the Editor's link carry are read and written by `lines`. What every client of a daemon speaks over, however it
 //! reaches the daemon, is a `Stream`, and the side behind when the two speak different
 //! protocols is a `Behind`.
 

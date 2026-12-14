@@ -1,0 +1,128 @@
+//! Closes undone, as a phone's Undo or an agent brings back what it closed: a pane closed out of
+//! its split back where it was, or beside the pane it was next to once the split changed; a
+//! tab whose last pane closed back at its place; and what the tab list says of a tab's panes, the
+//! pane the person is in and the chat a pane shows, a split showing a chat there already.
+
+use gpui_kit::TestAppContext;
+use koyo_app_api::ErrorCode;
+use serde_json::{Value, json};
+
+use super::chats::{hears, summary};
+use super::{call, controlled, terminal};
+use crate::test_support::{repo, select};
+
+/// The selected worktree's tabs, as `tab_list` lists them.
+fn tabs(listed: &Value) -> &Vec<Value> {
+    listed["worktrees"][0]["tabs"].as_array().unwrap()
+}
+
+/// A chat pane, in a tab of its own.
+fn chat_tab(cx: &mut TestAppContext) -> Value {
+    let opened = call(&terminal("term_1"), "tab_open", json!({ "kind": "chat" }), cx);
+    opened.unwrap()["pane"].clone()
+}
+
+/// A new chat pane at `edge` of `pane`.
+fn split(pane: &Value, edge: &str, cx: &mut TestAppContext) -> Value {
+    let asked = json!({ "pane": pane, "edge": edge, "kind": "chat" });
+    call(&terminal("term_1"), "pane_split", asked, cx).unwrap()["pane"].clone()
+}
+
+#[gpui_kit::test]
+fn a_pane_closed_out_of_its_split_comes_back_where_it_was(cx: &mut TestAppContext) {
+    let root = repo("control-undo-pane", &[("README.md", "hi\n")]);
+    let rig = controlled("control-undo-pane", &[&root], cx);
+    select(&rig.shell, &root, cx);
+    let agent = terminal("term_1");
+    let a = chat_tab(cx);
+    let b = split(&a, "right", cx);
+    let c = split(&b, "bottom", cx);
+    let resized = json!({ "pane": c, "ratio": 0.3 });
+    call(&agent, "pane_resize", resized, cx).unwrap();
+    let before = call(&agent, "tab_list", json!({}), cx).unwrap();
+
+    let closed = call(&agent, "pane_close", json!({ "pane": c }), cx).unwrap();
+    let reopen = closed["reopen"].clone();
+    assert!(reopen.is_u64(), "{closed}");
+    let after = call(&agent, "tab_list", json!({}), cx).unwrap();
+    let row = json!({ "axis": "row", "ratio": 0.5, "first": { "pane": a }, "second": { "pane": b } });
+    assert_eq!(tabs(&after)[0]["layout"], row);
+
+    let back = call(&agent, "tab_reopen", json!({ "closed": reopen }), cx).unwrap();
+    assert_eq!((back["pane"].clone(), back["tab"].clone()), (c, json!(0)));
+    let again = call(&agent, "tab_list", json!({}), cx).unwrap();
+    assert_eq!(tabs(&again)[0]["layout"], tabs(&before)[0]["layout"]);
+
+    let gone = call(&agent, "tab_reopen", json!({ "closed": reopen }), cx).unwrap_err();
+    assert_eq!(gone.code, ErrorCode::NotFound, "a close comes back once");
+}
+
+#[gpui_kit::test]
+fn a_pane_whose_split_changed_comes_back_beside_the_pane_it_was_next_to(
+    cx: &mut TestAppContext,
+) {
+    let root = repo("control-undo-beside", &[("README.md", "hi\n")]);
+    let rig = controlled("control-undo-beside", &[&root], cx);
+    select(&rig.shell, &root, cx);
+    let agent = terminal("term_1");
+    let a = chat_tab(cx);
+    let b = split(&a, "right", cx);
+    let c = split(&b, "bottom", cx);
+    let closed = call(&agent, "pane_close", json!({ "pane": c }), cx).unwrap();
+    let d = split(&b, "right", cx);
+
+    call(&agent, "tab_reopen", json!({ "closed": closed["reopen"] }), cx).unwrap();
+    let listed = call(&agent, "tab_list", json!({}), cx).unwrap();
+    let column = json!({ "axis": "column", "ratio": 0.5, "first": { "pane": b }, "second": { "pane": c } });
+    let beside = json!({ "axis": "row", "ratio": 0.5, "first": column, "second": { "pane": d } });
+    assert_eq!(tabs(&listed)[0]["layout"]["second"], beside);
+}
+
+#[gpui_kit::test]
+fn a_tab_whose_last_pane_closed_comes_back_at_its_place(cx: &mut TestAppContext) {
+    let root = repo("control-undo-tab", &[("README.md", "hi\n")]);
+    let rig = controlled("control-undo-tab", &[&root], cx);
+    select(&rig.shell, &root, cx);
+    let agent = terminal("term_1");
+    let first = chat_tab(cx);
+    let second = chat_tab(cx);
+    chat_tab(cx);
+
+    let closed = call(&agent, "pane_close", json!({ "pane": second }), cx).unwrap();
+    assert_eq!(tabs(&call(&agent, "tab_list", json!({}), cx).unwrap()).len(), 2);
+    let closed_first = call(&agent, "tab_close", json!({ "pane": first }), cx).unwrap();
+    assert!(closed_first["reopen"].is_u64());
+
+    let back = call(&agent, "tab_reopen", json!({ "closed": closed["reopen"] }), cx).unwrap();
+    assert_eq!(back["pane"], second);
+    let listed = call(&agent, "tab_list", json!({}), cx).unwrap();
+    assert_eq!(tabs(&listed)[back["tab"].as_u64().unwrap() as usize]["panes"][0]["pane"], second);
+    let newest = call(&agent, "tab_reopen", json!({}), cx).unwrap();
+    assert_eq!(newest["pane"], first, "without `closed`, the close made last");
+}
+
+#[gpui_kit::test]
+fn the_tab_list_says_the_pane_a_tab_is_in_and_the_chat_a_split_shows(cx: &mut TestAppContext) {
+    let root = repo("control-undo-chat", &[("README.md", "hi\n")]);
+    let rig = controlled("control-undo-chat", &[&root], cx);
+    select(&rig.shell, &root, cx);
+    hears(&rig, vec![summary("made-on-the-phone", &root, "2026-12-14T10:00:00Z")], cx);
+    let agent = terminal("term_1");
+    let a = chat_tab(cx);
+    let asked = json!({ "pane": a, "edge": "right", "kind": "chat", "chat": "made-on-the-phone" });
+    let shown = call(&agent, "pane_split", asked, cx).unwrap()["pane"].clone();
+    call(&agent, "pane_focus", json!({ "pane": shown }), cx).unwrap();
+
+    let listed = call(&agent, "tab_list", json!({}), cx).unwrap();
+    let tab = &tabs(&listed)[0];
+    assert_eq!(tab["current"], shown);
+    assert_eq!(tab["panes"][1]["chat"], json!("made-on-the-phone"));
+    assert_eq!(tab["panes"][0].get("chat"), None, "a new chat has none until it's sent");
+
+    let elsewhere = json!({ "pane": a, "edge": "left", "kind": "chat", "chat": "no-such-chat" });
+    let refused = call(&agent, "pane_split", elsewhere, cx).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::NotFound);
+    let stray = json!({ "pane": a, "edge": "left", "kind": "terminal", "chat": "made-on-the-phone" });
+    let refused = call(&agent, "pane_split", stray, cx).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::InvalidInput);
+}

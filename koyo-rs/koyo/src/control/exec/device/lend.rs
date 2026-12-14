@@ -6,7 +6,8 @@
 //! their phone is never taken unasked.
 
 use gpui_kit::{App, AsyncApp, PromptLevel};
-use koyo_app_control::ControlError;
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::activity::Caller as Logged;
 
 use crate::browser::control::Actor;
 use crate::control::activity::ActivityKind;
@@ -95,7 +96,7 @@ fn ask(agent: &Actor, udid: &str, name: &str, kind: &str, cx: &mut App) -> Resul
                 question,
                 decision,
             };
-            Control::get_mut(cx).activity.record(agent.id.clone(), kind);
+            Control::get_mut(cx).activity.record(Logged::from(agent.id.clone()), kind);
             let now = cx.background_executor().now();
             registry.update(cx, |registry, cx| {
                 registry.lends.asked(&udid);

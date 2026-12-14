@@ -1,33 +1,21 @@
-//! A window pipe served as a control connection: the connection the app dialed back to the host
-//! a chat's process asked on, joined there to that process, is served as the control socket's
-//! connections are (`listener`), its caller the chat its host named, in the worktree it named
-//! (`Caller::piped`). The chats hand it over once they've dialed it (`chat::pipes`), as they
-//! can't reach app control themselves.
-
-use std::thread;
+//! A window pipe served as a connection to app control: the connection the app dialed back to
+//! the host a chat's process asked on, joined there to that process, is served as the control
+//! socket's connections are (`serve`), its sessions the chat its host named, in the worktree it
+//! named (`Caller::piped`). The chats hand it over once they've dialed it (`chat::pipes`), as
+//! they can't reach app control themselves.
 
 use gpui_kit::App;
-use koyo_app_control::transport::Connection;
 
+use super::Control;
 use super::caller::Piped;
-use super::{Control, listener};
+use super::rpc::Reached;
 use crate::chat::Served;
 
-/// Serves `served` until either end goes, on a thread of its own as the socket's are.
+/// Serves `served` until either end goes.
 pub(crate) fn serve(served: Served, cx: &App) {
-    let requests = Control::get(cx).requests.clone();
-    let Served {
-        stream,
-        read,
-        seat,
-        chat,
-    } = served;
-    let piped = Piped { seat, chat };
-    let connection = Connection::over(stream, read);
-    let serving = thread::Builder::new()
-        .name("app-control-pipe".into())
-        .spawn(move || listener::serve(connection, Some(piped), &requests));
-    if let Err(error) = serving {
+    let Served { pipe, seat, chat } = served;
+    let reached = Reached::Window(Piped { seat, chat });
+    if let Err(error) = Control::get(cx).server.accepted().hand(pipe, reached) {
         log::error!("couldn't serve a window pipe: {error}");
     }
 }

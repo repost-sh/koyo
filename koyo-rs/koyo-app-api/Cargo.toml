@@ -1,0 +1,46 @@
+[package]
+name = "koyo-app-api"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "App control's API without a UI: operations, scopes, refusals, their messages of koyo.app.v1, the client of the app's control folder, and koyo app."
+
+[features]
+# A stand-in of the app for tests, serving its wire on a control folder as the app does; the
+# relay's tests and the CLI's reach it as they reach the app.
+stand-in = ["dep:crossbeam-channel", "dep:futures", "dep:parking_lot", "tonic/router"]
+
+[dependencies]
+# A picture's bytes as an operation's JSON carries them; the version the workspace uses.
+base64 = "0.22"
+# What the stand-in was asked, as a test reads it; the version the terminals use.
+crossbeam-channel = { version = "0.5", optional = true }
+# The stand-in's streams.
+futures = { version = "0.3", optional = true }
+# The control folder, claimed and reached however deep it is.
+koyo-daemon = { path = "../koyo-daemon" }
+# The wire, `koyo.app.v1`, and how a client and the app speak it.
+koyo-proto = { path = "../koyo-proto" }
+koyo-rpc = { path = "../koyo-rpc" }
+log = "0.4"
+parking_lot = { version = "0.12", optional = true }
+prost = "0.14"
+# What a page's script answers, as `google.protobuf.Value` carries it.
+prost-types = "0.14"
+# The operation catalog: inputs and outputs as agents see them, and the schemas the MCP lists
+# for each tool; the major version rmcp and the terminals' catalog use.
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+tonic = { version = "0.14", default-features = false, features = ["codegen", "transport", "channel"] }
+
+[dev-dependencies]
+# The stand-in, which the CLI's tests reach as it reaches the app.
+koyo-app-api = { path = ".", features = ["stand-in"] }
+# The terminals' catalog, which app tool names must not collide with.
+koyo-term-control = { path = "../koyo-term-control" }
+
+[lints]
+workspace = true

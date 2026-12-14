@@ -1,7 +1,7 @@
 //! Keys as an agent names them, `Enter`, `ArrowDown`, `Meta+A`, made into the key events
 //! the Chrome `DevTools` protocol dispatches, with the codes the person's own keys carry.
 
-use koyo_app_control::ControlError;
+use koyo_app_api::ControlError;
 use serde_json::{Value, json};
 
 use crate::browser::keys::key_codes;

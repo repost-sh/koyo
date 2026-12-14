@@ -16,7 +16,7 @@
 use std::process::ExitCode;
 use std::time::Duration;
 
-use koyo_app_control::Scope;
+use koyo_app_api::Scope;
 
 use crate::browser::control::Leased as _;
 use crate::control::ApprovedClient;

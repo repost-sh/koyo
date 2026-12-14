@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use koyo_app_control::{ControlError, ErrorCode};
+use koyo_app_api::{ControlError, Details, ErrorCode};
 
 use crate::blocking::Blocking;
 use koyo_git::Head;
@@ -54,7 +54,9 @@ pub(crate) fn project(workspace: &Workspace, selector: &str) -> Result<usize, Co
         [] => Err(ControlError::not_found(format!(
             "No project is called “{selector}” or has its main checkout there; project_list lists them."
         ))
-        .with_details(serde_json::json!({ "candidates": paths(workspace) }))),
+        .with_details(Details::Candidates {
+            candidates: paths(workspace),
+        })),
         many => Err(ControlError::ambiguous(
             format!("More than one project is called “{selector}”; name it by its path."),
             &(many.iter())

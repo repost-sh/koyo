@@ -2,9 +2,10 @@
 //! is its own, so what a call does in the caller's worktree by default lands there, and it sees
 //! and drives the whole window, Koyo's browser pages included, under the same switch, scopes and
 //! confirmations. The host asks the window for the pipe (`pipe.wanted`), the window dials it
-//! back and serves it, and the chat's hello there is welcomed as soon as the window knows the
+//! back and serves it, and the chat's session there is welcomed as soon as the window knows the
 //! chat, a chat it has just made included.
 
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -12,9 +13,9 @@ use futures::channel::oneshot;
 use gpui_kit::TestAppContext;
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::pipes::PipeParams;
-use koyo_app_control::frame::MAX_CLIENT_FRAME;
-use koyo_app_control::transport::Connection;
-use koyo_app_control::{ClientFrame, ClientInfo, ControlError, ErrorCode, Hello};
+use koyo_app_api::ops::tab::{TabList, TabOpen};
+use koyo_app_api::rpc::{Client, Rpc};
+use koyo_app_api::{CallError, ClientInfo, ControlError, ErrorCode, Introduction};
 use koyo_gateway_control::DeviceId;
 use koyo_term_control::Status;
 use koyo_workspace_control::{ContainerState, Head, Listing, Worktree};
@@ -22,8 +23,10 @@ use serde_json::{Value, json};
 
 use super::chats::summary;
 use super::host::{Heard, member_host};
-use super::socket::{answer_next, next_frame};
-use super::{Caller, Request, Rig, call, connected, controlled, handle, read_shell, slot, taken, terminal};
+use super::served::answer_next;
+use super::{
+    Caller, Hello, Request, Rig, call, controlled, handle, read_shell, slot, taken, terminal,
+};
 use crate::chat::{Chats, Connection as Reached};
 use crate::control::caller::Piped;
 use crate::hosts;
@@ -94,13 +97,13 @@ fn on_a_server(name: &str, cx: &mut TestAppContext) -> OnAServer {
     }
 }
 
-/// The hello of `koyo mcp` in a container, which says nothing the app reads of where it runs.
-fn container_hello() -> Hello {
-    Hello {
+/// Who `koyo mcp` in a container says it is, nothing of which the app reads of where it runs.
+fn container_introduction() -> Introduction {
+    Introduction {
         chat: Some("not-its-chat".into()),
         cwd: Some("/".into()),
         worktree: Some("/".into()),
-        ..Hello::new(ClientInfo {
+        ..Introduction::new(ClientInfo {
             name: "koyo mcp".into(),
             version: "test".into(),
         })
@@ -115,11 +118,16 @@ fn piped(seat: &Seat, chat: &str, cx: &mut TestAppContext) -> Result<Caller, Con
         seat: seat.clone(),
         chat: PipeParams::Chat(ThreadId(chat.into())),
     };
-    let hello = container_hello();
-    cx.update(|cx| handle(Request::Hello { hello, piped: Some(piped), reply }, cx));
+    let introduction = container_introduction();
+    let opening = Request::Open(Box::new(Hello {
+        introduction,
+        piped: Some(piped),
+        reply,
+    }));
+    cx.update(|cx| handle(opening, cx));
     cx.run_until_parked();
     let welcome = taken(&answered).expect("the hello is answered")?;
-    Ok(connected(welcome.caller))
+    Ok(welcome.caller)
 }
 
 /// The worktree pane `pane` is in, and its host.
@@ -197,40 +205,40 @@ fn with_koyo_tools_off_a_chat_on_a_server_is_refused_as_a_chat_here_is(cx: &mut 
 }
 
 /// The connection the window dialed back for a pipe, once it has.
-fn dialed_back(heard: &Heard, cx: &mut TestAppContext) -> Connection {
+fn dialed_back(heard: &Heard, cx: &mut TestAppContext) -> UnixStream {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         cx.executor().advance_clock(Duration::from_millis(20));
         cx.run_until_parked();
         if let Some(stream) = heard.served() {
-            return Connection::over(stream, Vec::new());
+            return stream;
         }
         assert!(Instant::now() < deadline, "the window didn't dial back");
         std::thread::park_timeout(Duration::from_millis(5));
     }
 }
 
-/// Has the host ask the window for pipe `pipe` of chat `chat` in `WEB`, says the chat's hello on
-/// the connection the window dials back, which is welcomed, and calls `operation` with `input`
+/// Has the host ask the window for pipe `pipe` of chat `chat` in `WEB`, opens the chat's session
+/// on the connection the window dials back, which is welcomed, and calls `Op` with `input`
 /// there: what the call is answered.
-fn through_a_pipe(
+fn through_a_pipe<Op: Rpc>(
     server: &mut OnAServer,
     (pipe, chat): (&str, &str),
-    (operation, input): (&str, Value),
+    input: Value,
     cx: &mut TestAppContext,
-) -> Value {
+) -> Result<Op::Output, CallError> {
     let params = json!({ "pipe": pipe, "chat": chat, "worktree": WEB });
     server.heard.tell(&json!({ "event": "pipe.wanted", "params": params }));
-    let (mut reader, writer) = dialed_back(&server.heard, cx).split().unwrap();
-    let (_done, mut ended) = oneshot::channel::<()>();
-    writer.write(&ClientFrame::Hello(container_hello()), MAX_CLIENT_FRAME).unwrap();
+    let stream = dialed_back(&server.heard, cx);
+    let input: Op::Input = serde_json::from_value(input).unwrap();
+    let (done, mut ended) = oneshot::channel::<()>();
+    let calling = std::thread::spawn(move || {
+        let _done = done;
+        Client::open(stream, container_introduction())?.call::<Op>(input, None)
+    });
     answer_next(&mut server.rig, &mut ended, cx);
-    let welcome = next_frame(&mut reader);
-    assert_eq!(welcome["type"], json!("welcome"), "{welcome}");
-    let asked = json!({ "type": "call", "id": 1, "operation": operation, "input": input });
-    writer.write(&asked, MAX_CLIENT_FRAME).unwrap();
     answer_next(&mut server.rig, &mut ended, cx);
-    next_frame(&mut reader)
+    calling.join().unwrap()
 }
 
 #[gpui_kit::test]
@@ -238,10 +246,10 @@ fn a_pipe_the_host_asks_for_is_dialed_back_and_its_chat_served_a_new_one_at_once
     cx: &mut TestAppContext,
 ) {
     let mut server = on_a_server("piped-dialed", cx);
-    let terminal = ("tab_open", json!({ "kind": "terminal" }));
-    let opened = through_a_pipe(&mut server, ("p-1", OWN), terminal, cx);
+    let terminal = json!({ "kind": "terminal" });
+    let opened = through_a_pipe::<TabOpen>(&mut server, ("p-1", OWN), terminal, cx).unwrap();
     assert_eq!(server.heard.of("pipe.serve"), vec![json!({ "pipe": "p-1" })]);
-    assert_eq!(opened["output"]["worktree"], json!(WEB), "{opened}");
+    assert_eq!(opened.worktree, WEB, "{opened:?}");
 
     let caller = piped(&server.seat, OWN, cx).unwrap();
     let made = super::host::until_answered(
@@ -250,7 +258,6 @@ fn a_pipe_the_host_asks_for_is_dialed_back_and_its_chat_served_a_new_one_at_once
     )
     .unwrap();
     let new = made["chat"].as_str().unwrap().to_owned();
-    let listed = ("tab_list", json!({}));
-    let listed = through_a_pipe(&mut server, ("p-2", &new), listed, cx);
-    assert_eq!(listed["type"], json!("result"), "{listed}");
+    let listed = through_a_pipe::<TabList>(&mut server, ("p-2", &new), json!({}), cx);
+    assert!(listed.is_ok(), "{listed:?}");
 }

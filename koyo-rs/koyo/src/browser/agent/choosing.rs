@@ -5,7 +5,7 @@
 //! open the next one, which Chromium does one at a time.
 
 use gpui_kit::Context;
-use koyo_app_control::ops::browser::{DialogKind, PageDialog};
+use koyo_app_api::ops::browser::{DialogKind, PageDialog};
 use koyo_browser_ipc::{Answer, FileMode};
 
 use super::super::view::BrowserView;

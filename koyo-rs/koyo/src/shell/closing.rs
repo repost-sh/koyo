@@ -7,7 +7,7 @@ use gpui_kit::{App, Context, Entity, PromptLevel, WeakEntity, Window};
 
 use super::{Shell, leaving};
 use crate::browser::{BrowserView, Dock};
-use crate::model::{ClosedFrom, ClosedTab, Pane, Spot, Tab};
+use crate::model::{ClosedFrom, ClosedPane, ClosedTab, Pane, Spot, Tab};
 
 /// What closing panes needs agreed first, and what it loses.
 pub(crate) struct ToAsk {
@@ -65,10 +65,13 @@ impl Shell {
     }
 
     /// Closes pane `id`, and its tab when it's the tab's only pane, asking first when its
-    /// terminal runs something, its chat is at work or its page asks to confirm leaving. Its terminal ends, and its chat stops.
+    /// terminal runs something, its chat is at work or its page asks to confirm leaving, keeping
+    /// it to bring back. Its terminal ends, and its chat stops.
     pub fn close_pane(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let ask = self.to_ask(self.workspace.pane(id).as_slice(), window, cx);
-        let close = move |shell: &mut Self, cx: &mut Context<Self>| shell.close_pane_now(id, cx);
+        let close = move |shell: &mut Self, cx: &mut Context<Self>| {
+            shell.close_pane_kept(id, cx);
+        };
         self.ask_then(ask, close, window, cx);
     }
 
@@ -85,14 +88,43 @@ impl Shell {
             Spot::Pinned if a_page => self.close_pinned(id, cx),
             Spot::Loose(_) if a_page => self.close_loose(id, cx),
             _ => {
-                let view = self.workspace.pane(id).and_then(|pane| pane.view().cloned());
-                if let Some(view) = view {
-                    self.let_devtools_go(view, cx);
-                }
+                self.let_pane_go(id, cx);
                 self.workspace.remove_pane(id);
             }
         }
         cx.notify();
+    }
+
+    /// Closes pane `id` as [`Shell::close_pane_now`] does, as the person or a client closes one:
+    /// a checkout's pane kept to bring back where it was, out of its split, or with its tab when
+    /// it's the tab's only pane, the tab kept. The number it's kept by.
+    pub(crate) fn close_pane_kept(&mut self, id: u64, cx: &mut Context<Self>) -> Option<u64> {
+        let located = self.workspace.locate(|pane| pane.id == id)?;
+        let Spot::Checkout(project, branch, at) = located.spot else {
+            self.close_pane_now(id, cx);
+            return None;
+        };
+        if let Some(Tab::Single(_)) = self.workspace.tab((project, branch, at)) {
+            return self.close_tab_now((project, branch, at), cx);
+        }
+        self.let_pane_go(id, cx);
+        let unit = &mut self.workspace.projects[project].branches[branch];
+        let checkout = unit.id.clone();
+        let taken = unit.tabs_mut().get_mut(at).and_then(|tab| tab.take_kept(id));
+        let kept = taken.map(|(pane, taken)| {
+            let closed = ClosedPane { checkout, at, pane, taken };
+            self.workspace.remember_closed_pane(closed, cx)
+        });
+        cx.notify();
+        kept
+    }
+
+    /// Lets go of what closing pane `id` ends with it: its page's `DevTools`.
+    fn let_pane_go(&mut self, id: u64, cx: &mut Context<Self>) {
+        let view = self.workspace.pane(id).and_then(|pane| pane.view().cloned());
+        if let Some(view) = view {
+            self.let_devtools_go(view, cx);
+        }
     }
 
     /// What Close Tab (⌘W) closes in a checkout's tab: the Environment panel while the person is
@@ -192,12 +224,15 @@ impl Shell {
     }
 
     /// Closes the tab at `at`, as `(project, branch, tab)`, without asking, and
-    /// the detached `DevTools` of its pages wherever they are, keeping it to open again.
-    pub(crate) fn close_tab_now(&mut self, at: (usize, usize, usize), cx: &mut Context<Self>) {
+    /// the detached `DevTools` of its pages wherever they are, keeping it to open again: the
+    /// number it's kept by.
+    pub(crate) fn close_tab_now(
+        &mut self,
+        at: (usize, usize, usize),
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
         let (project, branch, _) = at;
-        let Some(tab) = self.workspace.tab(at) else {
-            return;
-        };
+        let tab = self.workspace.tab(at)?;
         let panes: Vec<_> = tab
             .panes()
             .into_iter()
@@ -208,13 +243,14 @@ impl Shell {
         }
         let unit = &self.workspace.projects[project].branches[branch];
         let from = ClosedFrom::Checkout(unit.id.clone());
-        if let Some(now) = panes.iter().find_map(|(id, _)| unit.tab_with(*id))
-            && let Some(tab) = self.workspace.close_tab(project, branch, now)
-        {
+        let now = panes.iter().find_map(|(id, _)| unit.tab_with(*id));
+        let closed = now.and_then(|now| Some((now, self.workspace.close_tab(project, branch, now)?)));
+        let kept = closed.map(|(now, tab)| {
             let closed = ClosedTab { from, at: now, tab };
-            self.workspace.remember_closed(closed, cx);
-        }
+            self.workspace.remember_closed(closed, cx)
+        });
         cx.notify();
+        kept
     }
 
     /// The `DevTools` of `view`'s page, or `view`'s own when it's a page, close; detached,

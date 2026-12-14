@@ -3,14 +3,11 @@
 //! one, and a Google one has started again, its reset a period on.
 
 use gpui_kit::App;
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::accounts::{
+use koyo_app_api::ops::accounts::{
     AccountWindow, ClaudeAccount, ClaudeAccountsListOutput, GoogleAccountInfo,
     GoogleAccountsListOutput,
 };
-use serde_json::Value;
 
-use super::output;
 use crate::accounts::{self, Provider, Row};
 use crate::settings;
 
@@ -19,18 +16,18 @@ fn ms(at: f64) -> u64 {
     (at * 1000.) as u64
 }
 
-pub(crate) fn list(cx: &App) -> Result<Value, ControlError> {
+pub(crate) fn list(cx: &App) -> ClaudeAccountsListOutput {
     let now = accounts::now();
     let view = accounts::view(cx);
-    output(&ClaudeAccountsListOutput {
+    ClaudeAccountsListOutput {
         accounts: view
             .rows_for(Provider::Anthropic)
             .map(|row| account(row, now))
             .collect(),
-    })
+    }
 }
 
-pub(crate) fn list_google(cx: &App) -> Result<Value, ControlError> {
+pub(crate) fn list_google(cx: &App) -> GoogleAccountsListOutput {
     let now = accounts::now();
     let view = accounts::view(cx);
     let saved = accounts::google_accounts(cx);
@@ -63,11 +60,11 @@ pub(crate) fn list_google(cx: &App) -> Result<Value, ControlError> {
             "Google quota tracking is turned off in Settings → Accounts.".to_owned()
         }
     });
-    output(&GoogleAccountsListOutput {
+    GoogleAccountsListOutput {
         tracking_enabled,
         accounts,
         note,
-    })
+    }
 }
 
 fn windows(row: &Row, now: f64) -> Vec<AccountWindow> {

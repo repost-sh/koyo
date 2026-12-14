@@ -5475,7 +5475,7 @@ dependencies = [
  "image",
  "koyo-accounts",
  "koyo-agent",
- "koyo-app-control",
+ "koyo-app-api",
  "koyo-browser-host",
  "koyo-browser-ipc",
  "koyo-daemon",
@@ -5574,19 +5574,26 @@ dependencies = [
 ]
 
 [[package]]
-name = "koyo-app-control"
+name = "koyo-app-api"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "crossbeam-channel",
+ "futures",
+ "koyo-app-api",
  "koyo-daemon",
- "koyo-frame",
+ "koyo-proto",
+ "koyo-rpc",
  "koyo-term-control",
- "libc",
+ "log",
  "parking_lot",
+ "prost",
+ "prost-types",
  "schemars",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "tokio",
+ "tonic",
 ]
 
 [[package]]
@@ -6022,7 +6029,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "koyo-agent-wire",
- "koyo-app-control",
+ "koyo-app-api",
  "koyo-daemon",
  "koyo-proto",
  "koyo-rpc",
@@ -6065,7 +6072,7 @@ dependencies = [
  "dirs 6.0.0",
  "futures",
  "koyo-agent-wire",
- "koyo-app-control",
+ "koyo-app-api",
  "koyo-daemon",
  "koyo-gateway-control",
  "koyo-incus",

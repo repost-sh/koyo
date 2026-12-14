@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use gpui_kit::TestAppContext;
-use koyo_app_control::ErrorCode;
+use koyo_app_api::ErrorCode;
 use serde_json::{Value, json};
 
 use super::persons::{allowed, listed, reading};

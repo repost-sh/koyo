@@ -1,29 +1,31 @@
 //! What the end-to-end tests share: a real `rmcp` client over an in-memory duplex to the
-//! server, and a fake Koyo on a real control socket in the workspace's `target/tmp`. The
-//! fake app welcomes every client, answers calls as the test says, reports what it was sent,
-//! and pushes topic events to the connections following them; `door` stands in for a
-//! container's door and a terminal daemon behind it. Nothing here starts the real app or the
-//! terminal daemon. Each test file declares it as `#[cfg(test)] pub mod common;`,
-//! so the lints' leave for tests reaches it and the helpers a file leaves unused aren't dead
-//! code.
+//! server, and the app's stand-in on a real control folder in the workspace's `target/tmp`
+//! (`koyo_app_api::stand_in`), which welcomes every client, answers calls as the test says
+//! and tells what it was asked; `door` stands in for a container's door and a terminal daemon
+//! behind it. Nothing here starts the real app or the terminal daemon. Each test file declares
+//! it as `#[cfg(test)] pub mod common;`, so the lints' leave for tests reaches it and the
+//! helpers a file leaves unused aren't dead code.
 
 pub mod door;
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread::JoinHandle;
 use std::time::Duration;
 
-use crossbeam_channel::{Receiver, Sender};
-use koyo_app_control::frame::{Call, ClientFrame, MAX_CLIENT_FRAME, MAX_SERVER_FRAME, ServerFrame};
-use koyo_app_control::transport::{Connection, FrameWriter, Listener};
-use koyo_app_control::{ControlError, Endpoint, Hello, Scope as AppScope, Topic};
+use koyo_app_api::Scope as AppScope;
+use koyo_app_api::ops::app::{AppStatusOutput, McpStatus, Route, Selected};
+use koyo_app_api::ops::project::ProjectListOutput;
+use koyo_app_api::ops::settings::{
+    AddressBar, Appearance, BranchPrefix, Devtools, DevtoolsDock, LoosePages, SettingsValues, Tabs,
+};
+use koyo_app_api::ops::tab::{PersonsTabs, TabListOutput};
+use koyo_app_api::rpc::control_folder;
+use koyo_app_api::rpc::Follow;
+use koyo_app_api::stand_in::{Answer, Call, Heard, StandIn};
+use koyo_daemon::DaemonDir;
 use koyo_term_control::catalog::Scope;
 use koyo_term_control::{DaemonCommand, OwnDaemon, TermDir};
-use koyo_term_mcp::{AppSide, Config, Launcher, Lists, Reach, Server, serve, socket_backend};
-use parking_lot::Mutex;
+use koyo_term_mcp::{AppSide, Config, Launcher, Lists, Reach, Server, on_socket, serve};
 use rmcp::model::{
     CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, ClientRequest,
     Implementation, ProtocolVersion, Request, ResourceUpdatedNotificationParam,
@@ -31,10 +33,10 @@ use rmcp::model::{
 };
 use rmcp::service::{ClientServiceExt as _, NotificationContext, RoleClient, RunningService};
 use rmcp::{ClientHandler, ClientLifecycleMode};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-/// How long a test waits for something the fake app or the client should hear.
+/// How long a test waits for something the app or the client should hear.
 pub const HEARING: Duration = Duration::from_secs(20);
 
 /// The MCP client's name in `initialize`.
@@ -55,9 +57,9 @@ pub fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// The control socket in `dir`.
-pub fn endpoint(dir: &Path) -> Endpoint {
-    Endpoint::at(dir.join("app.sock"))
+/// The app's control folder when `dir` is its data folder.
+pub fn folder(dir: &Path) -> DaemonDir {
+    control_folder(dir)
 }
 
 /// The server's terminal side, on a daemon folder in `dir` and a daemon that can't start,
@@ -74,87 +76,112 @@ pub fn config(dir: &Path) -> Config {
     }
 }
 
-/// The app at `endpoint`, with `launcher` answering `app_launch`.
-pub fn app(endpoint: &Endpoint, launcher: Option<Launcher>) -> AppSide {
+/// The app whose control folder is `folder`, with `launcher` answering `app_launch`.
+pub fn app(folder: &DaemonDir, launcher: Option<Launcher>) -> AppSide {
     AppSide {
-        connect: socket_backend(Ok(endpoint.clone())),
+        connect: on_socket(Ok(folder.clone())),
         launcher,
         lists: Lists::Every,
     }
 }
 
-/// The stdio relay's server on `endpoint`, with `launcher` answering `app_launch`.
-pub fn relay(dir: &Path, endpoint: &Endpoint, launcher: Option<Launcher>) -> Server {
-    Server::new(config(dir), Some(app(endpoint, launcher)))
+/// The stdio relay's server on the app whose control folder is `folder`, with `launcher`
+/// answering `app_launch`.
+pub fn relay(dir: &Path, folder: &DaemonDir, launcher: Option<Launcher>) -> Server {
+    Server::new(config(dir), Some(app(folder, launcher)))
 }
 
-/// How the fake app answers a call.
-pub type Answer = Arc<dyn Fn(&Call) -> Result<Value, ControlError> + Send + Sync>;
-
-/// What the fake app was sent.
-#[derive(Debug, PartialEq)]
-pub enum Heard {
-    Hello(Hello),
-    Call(Call),
-    Subscribe(Vec<Topic>),
+/// What the app answers when a test says nothing else: the window's status for what answers
+/// with it, no projects and no tabs, the settings a new Koyo has, and nothing for the rest.
+///
+/// # Panics
+/// Never: the states are the app's own types.
+pub fn answers(call: &Call) -> Value {
+    match call.operation {
+        "app_status" | "app_focus" | "settings_open" | "settings_close" => {
+            serde_json::to_value(status()).unwrap()
+        }
+        "project_list" => serde_json::to_value(ProjectListOutput {
+            projects: Vec::new(),
+        })
+        .unwrap(),
+        "tab_list" => serde_json::to_value(TabListOutput {
+            worktrees: Vec::new(),
+            persons: Some(PersonsTabs::default()),
+        })
+        .unwrap(),
+        "settings_get" => serde_json::to_value(settings()).unwrap(),
+        _ => json!({}),
+    }
 }
 
-/// One welcomed connection: its writing end and the topics it follows.
-struct Peer {
-    writer: FrameWriter,
-    topics: Mutex<BTreeSet<Topic>>,
+/// The app answering every call as [`answers`] does.
+pub fn answering() -> Answer {
+    Arc::new(|call| Ok(answers(call)))
 }
 
-/// A fake Koyo listening on a control socket until stopped or dropped.
-pub struct FakeApp {
-    endpoint: Endpoint,
-    peers: Arc<Mutex<Vec<Arc<Peer>>>>,
-    stopped: Arc<AtomicBool>,
-    accepting: Option<JoinHandle<()>>,
-    heard: Receiver<Heard>,
+/// A window's status: open and in front, showing the home page, with nothing selected.
+fn status() -> AppStatusOutput {
+    AppStatusOutput {
+        version: "9.9.0".into(),
+        window_open: true,
+        focused: true,
+        on_screen: true,
+        route: Route::Workspace,
+        sidebar_open: true,
+        bottom_panel_open: false,
+        environment_panel_open: false,
+        selected: Selected::default(),
+        mcp: McpStatus {
+            http: false,
+            url: None,
+        },
+        data_dir: "/data".into(),
+    }
 }
 
-impl FakeApp {
-    /// Listens on `endpoint`, welcoming every client with the read and navigate scopes and
-    /// answering its calls with `answer`.
+/// The settings as a new Koyo has them.
+fn settings() -> SettingsValues {
+    SettingsValues {
+        appearance: Appearance::System,
+        tabs: Tabs::TopRail,
+        address_bar: AddressBar::Page,
+        loose_pages: LoosePages::PerSpace,
+        sidebar_open_on_launch: true,
+        worktrees_dir: None,
+        branch_prefix: BranchPrefix::GithubUser,
+        sidebar_width: 240.0,
+        devtools: Devtools {
+            dock: DevtoolsDock::Bottom,
+            height: 320.0,
+            width: 480.0,
+        },
+    }
+}
+
+/// The app's stand-in, as the tests drive it.
+pub struct App(StandIn);
+
+impl App {
+    /// The stand-in on `folder`, welcoming every client with the read and navigate scopes and
+    /// answering as `answer` says.
     ///
     /// # Panics
-    /// When the socket can't be bound.
-    pub fn start(endpoint: &Endpoint, answer: Answer) -> FakeApp {
-        let listener = Listener::bind(endpoint).unwrap();
-        let (tell, heard) = crossbeam_channel::unbounded();
-        let peers: Arc<Mutex<Vec<Arc<Peer>>>> = Arc::default();
-        let stopped = Arc::new(AtomicBool::new(false));
-        let accepting = {
-            let (peers, stopped) = (Arc::clone(&peers), Arc::clone(&stopped));
-            std::thread::spawn(move || {
-                while let Ok(connection) = listener.accept() {
-                    if stopped.load(Ordering::SeqCst) {
-                        break;
-                    }
-                    let (peers, tell, answer) = (Arc::clone(&peers), tell.clone(), answer.clone());
-                    std::thread::spawn(move || serve_peer(connection, &peers, &tell, &answer));
-                }
-            })
-        };
-        FakeApp {
-            endpoint: endpoint.clone(),
-            peers,
-            stopped,
-            accepting: Some(accepting),
-            heard,
-        }
+    /// When the folder can't be claimed.
+    pub fn start(folder: &DaemonDir, answer: Answer) -> App {
+        let grant = vec![AppScope::Read, AppScope::Navigate];
+        App(StandIn::start(folder, grant, answer).unwrap())
     }
 
-    /// What the app is sent next.
+    /// What the app is asked next.
     ///
     /// # Panics
     /// When nothing comes within [`HEARING`].
     pub fn next(&self) -> Heard {
-        self.heard.recv_timeout(HEARING).unwrap()
+        self.0.next_within(HEARING).unwrap()
     }
 
-    /// The next call the app is sent, after the hello when there is one.
+    /// The next call the app is asked, after the session when one opens first.
     ///
     /// # Panics
     /// When nothing comes within [`HEARING`], or something else does.
@@ -162,98 +189,40 @@ impl FakeApp {
         loop {
             match self.next() {
                 Heard::Call(call) => return call,
-                Heard::Hello(_) => {}
-                Heard::Subscribe(topics) => {
-                    panic!("expected a call, heard a subscribe to {topics:?}")
-                }
+                Heard::Open(_) => {}
+                Heard::Follow(read) => panic!("expected a call, heard a follow of {read}"),
             }
         }
     }
 
-    /// The topics of the next subscribe the app is sent, after the hello when there is one.
+    /// The read whose states the next follow the app is asked for are, after the session when
+    /// one opens first.
     ///
     /// # Panics
     /// When nothing comes within [`HEARING`], or something else does.
-    pub fn next_subscribe(&self) -> Vec<Topic> {
+    pub fn next_follow(&self) -> &'static str {
         loop {
             match self.next() {
-                Heard::Subscribe(topics) => return topics,
-                Heard::Hello(_) => {}
-                Heard::Call(call) => panic!("expected a subscribe, heard {call:?}"),
+                Heard::Follow(read) => return read,
+                Heard::Open(_) => {}
+                Heard::Call(call) => panic!("expected a follow, heard {call:?}"),
             }
         }
     }
 
-    /// Tells every connection following `topic` that it changed.
-    pub fn push(&self, topic: Topic) {
-        for peer in self.peers.lock().iter() {
-            if peer.topics.lock().contains(&topic) {
-                let _ = peer
-                    .writer
-                    .write(&ServerFrame::Event { topic }, MAX_SERVER_FRAME);
-            }
-        }
+    /// Whether the app is asked nothing more for a moment.
+    pub fn nothing_asked(&self) -> bool {
+        self.0.next_within(Duration::from_millis(300)).is_none()
     }
 
-    /// Stops listening and hangs up every connection, as a quitting app does.
+    /// Has every follow of `Op` sent its state again, as the app does when it changed.
+    pub fn push<Op: Follow>(&self) {
+        self.0.push::<Op>();
+    }
+
+    /// Stops it: it lets the folder go and ends every connection, as a quitting app does.
     pub fn stop(mut self) {
-        self.halt();
-    }
-
-    fn halt(&mut self) {
-        let Some(accepting) = self.accepting.take() else {
-            return;
-        };
-        self.stopped.store(true, Ordering::SeqCst);
-        let _ = Connection::connect(&self.endpoint);
-        accepting.join().unwrap();
-        for peer in self.peers.lock().drain(..) {
-            peer.writer.shutdown();
-        }
-    }
-}
-
-impl Drop for FakeApp {
-    fn drop(&mut self) {
-        self.halt();
-    }
-}
-
-fn serve_peer(
-    connection: Connection,
-    peers: &Mutex<Vec<Arc<Peer>>>,
-    tell: &Sender<Heard>,
-    answer: &Answer,
-) {
-    let (mut reader, writer) = connection.split().unwrap();
-    let Ok(Some(ClientFrame::Hello(hello))) = reader.read::<ClientFrame>(MAX_CLIENT_FRAME) else {
-        return;
-    };
-    let _ = tell.send(Heard::Hello(hello));
-    let grant = vec![AppScope::Read, AppScope::Navigate];
-    let welcome = ServerFrame::Welcome { grant };
-    if writer.write(&welcome, MAX_SERVER_FRAME).is_err() {
-        return;
-    }
-    let peer = Arc::new(Peer {
-        writer: writer.clone(),
-        topics: Mutex::default(),
-    });
-    peers.lock().push(Arc::clone(&peer));
-    while let Ok(Some(frame)) = reader.read::<ClientFrame>(MAX_CLIENT_FRAME) {
-        match frame {
-            ClientFrame::Call(call) => {
-                let result = answer(&call);
-                let id = call.id;
-                let _ = tell.send(Heard::Call(call));
-                let _ = writer.write(&ServerFrame::answer(id, result), MAX_SERVER_FRAME);
-            }
-            ClientFrame::Subscribe { topics } => {
-                peer.topics.lock().extend(topics.iter().copied());
-                let _ = tell.send(Heard::Subscribe(topics));
-            }
-            ClientFrame::Hello(_) => break,
-        }
+        self.0.stop();
     }
 }
 

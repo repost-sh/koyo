@@ -11,7 +11,8 @@ use std::time::Duration;
 use gpui_kit::{App, AppContext as _, AsyncApp, PromptLevel, Task};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::pipes::PipeParams;
-use koyo_app_control::{ControlError, ErrorCode, Hello, PROTOCOL_VERSION, Scope};
+use koyo_app_api::ops::activity::Caller as Logged;
+use koyo_app_api::{ControlError, ErrorCode, Introduction, Scope};
 use koyo_term_control::{ClientError, Handle, TerminalRecord};
 
 use super::activity::{ActivityKind, Decision};
@@ -32,19 +33,19 @@ pub(crate) struct Approval {
     waiting: Vec<(Caller, Answer<Welcome>)>,
 }
 
-/// Answers a hello, on the window pipe `piped` when it's one: a welcome with the grant, or why
-/// not.
-pub(crate) fn hello(hello: &Hello, piped: Option<&Piped>, reply: Answer<Welcome>, cx: &mut App) {
-    if hello.protocol != PROTOCOL_VERSION {
-        return reply(Err(ControlError::invalid_input(format!(
-            "This client speaks control protocol {}, Koyo {PROTOCOL_VERSION}; use the koyo executable of the running app.",
-            hello.protocol
-        ))));
-    }
+/// Answers a session's opening, on the window pipe `piped` when it's one, numbering the session:
+/// a welcome with the grant, or why not.
+pub(crate) fn hello(
+    introduction: &Introduction,
+    piped: Option<&Piped>,
+    reply: Answer<Welcome>,
+    cx: &mut App,
+) {
+    let session = Control::number(cx);
     if let Some(piped) = piped {
-        return piped_hello(Caller::piped(hello, piped), piped, reply, cx);
+        return piped_hello(Caller::piped(introduction, piped, session), piped, reply, cx);
     }
-    let caller = Caller::from_hello(hello);
+    let caller = Caller::from_introduction(introduction, session);
     match (caller.chat.clone(), caller.terminal.clone()) {
         (Some(id), _) => chat_hello(caller, &id, reply, cx),
         (None, Some(handle)) => terminal_hello(caller, handle, reply, cx),
@@ -56,17 +57,16 @@ pub(crate) fn hello(hello: &Hello, piped: Option<&Piped>, reply: Answer<Welcome>
 /// on the caller's host. Before the window has heard that host's chats, a chat it doesn't know
 /// may yet be one, so it may say hello again.
 fn chat_hello(caller: Caller, id: &str, reply: Answer<Welcome>, cx: &mut App) {
-    let host = caller.host;
-    let welcome = match welcomed(caller, cx) {
-        Ok(welcome) => welcome,
+    let grant = match gate::grant(&caller, cx) {
+        Ok(grant) => grant,
         Err(refused) => return reply(Err(refused)),
     };
     let known = main_shell(cx).and_then(|(_, shell)| {
-        let chats = shell.read(cx).chats_on(&host)?;
+        let chats = shell.read(cx).chats_on(&caller.host)?;
         chats.read(cx).knows(&ThreadId(id.to_owned()))
     });
     reply(match known {
-        Some(true) => Ok(welcome),
+        Some(true) => Ok(Control::welcome(caller, grant, cx)),
         Some(false) => Err(ControlError::not_found(format!("Koyo has no chat {id}."))),
         None => Err(ControlError::not_found(
             "Koyo's window hasn't heard its chats from the agent host yet; try again in a moment.",
@@ -102,8 +102,9 @@ fn piped_hello(caller: Caller, piped: &Piped, reply: Answer<Welcome>, cx: &mut A
 
 /// The welcome of `caller`, an agent in a terminal or a chat Koyo knows: what the gate grants
 /// it now.
-fn welcomed(caller: Caller, cx: &App) -> Result<Welcome, ControlError> {
-    gate::grant(&caller, cx).map(|grant| Welcome { caller, grant })
+fn welcomed(caller: Caller, cx: &mut App) -> Result<Welcome, ControlError> {
+    let grant = gate::grant(&caller, cx)?;
+    Ok(Control::welcome(caller, grant, cx))
 }
 
 /// Welcomes an agent in Koyo terminal `handle` with what the gate grants it, once the daemon
@@ -111,7 +112,7 @@ fn welcomed(caller: Caller, cx: &App) -> Result<Welcome, ControlError> {
 /// (`terminals/watch.rs`). The daemon's word also says whether the terminal draws a chat's
 /// CLI, which makes its agent that chat's for as long as it calls.
 fn terminal_hello(caller: Caller, handle: String, reply: Answer<Welcome>, cx: &mut App) {
-    let welcomed = |draws_chat: bool, caller: Caller, cx: &App| {
+    let welcomed = |draws_chat: bool, caller: Caller, cx: &mut App| {
         let caller = Caller {
             in_cli_chat: draws_chat,
             ..caller
@@ -191,7 +192,7 @@ fn external_hello(caller: Caller, reply: Answer<Welcome>, cx: &mut App) {
     if let Some(client) = policy.client(&name) {
         let grant = client.scopes.clone();
         policy::touch(&name, cx);
-        return reply(Ok(Welcome { caller, grant }));
+        return reply(Ok(Control::welcome(caller, grant, cx)));
     }
     let control = Control::get_mut(cx);
     if control.denied.contains_key(&name) {
@@ -279,7 +280,7 @@ fn decide(name: &str, number: u64, decision: Decision, cx: &mut App) {
     };
     control
         .activity
-        .record(name.to_owned(), ActivityKind::Approval(decision));
+        .record(Logged::Client(name.to_owned()), ActivityKind::Approval(decision));
     let refusal = match decision {
         Decision::Allowed => {
             policy::approve(name, cx);
@@ -289,10 +290,7 @@ fn decide(name: &str, number: u64, decision: Decision, cx: &mut App) {
                 |client| client.scopes.clone(),
             );
             for (caller, reply) in approval.waiting {
-                reply(Ok(Welcome {
-                    caller,
-                    grant: grant.clone(),
-                }));
+                reply(Ok(Control::welcome(caller, grant.clone(), cx)));
             }
             return;
         }

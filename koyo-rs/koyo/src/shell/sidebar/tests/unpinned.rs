@@ -186,7 +186,7 @@ fn a_loose_page_closed_comes_back_where_it_was_with_cmd_shift_t(cx: &mut TestApp
     act(window, CloseTab, cx);
     assert_eq!(loose(&shell, cx), [page("one"), page("three")]);
     let reopened = cx.update_window(window, |_, window, cx| {
-        shell.update(cx, |shell, cx| shell.reopen_closed_checkout_tab(window, cx))
+        shell.update(cx, |shell, cx| shell.reopen_closed_checkout(None, window, cx))
     });
     assert_eq!(reopened.unwrap(), None);
     act(window, PreviousSpace, cx);

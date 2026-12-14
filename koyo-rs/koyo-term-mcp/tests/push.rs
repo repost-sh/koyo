@@ -1,42 +1,49 @@
 //! The app's resources followed end to end: a real MCP client subscribes (with
-//! `resources/subscribe`, and with `subscriptions/listen`), the fake app pushes its topic,
-//! and the client hears `notifications/resources/updated` for the resources that topic
-//! covers; after the app restarts, the server follows the topics again by itself.
+//! `resources/subscribe`, and with `subscriptions/listen`), the app's stand-in sends another
+//! state of what a resource follows, and the client hears `notifications/resources/updated` for
+//! that resource, whose read answers the state kept; after the app restarts, the server follows
+//! them again by itself.
 
 #![cfg(unix)]
 
 #[cfg(test)]
 pub mod common;
 
-use std::sync::Arc;
-
-use common::{FakeApp, HEARING, Heard, call, connect, endpoint, legacy, next, relay, scratch};
-use koyo_app_control::Topic;
-use rmcp::model::{ProtocolVersion, ServerNotification, SubscriptionFilter};
+use common::{App, HEARING, answering, call, connect, folder, legacy, next, relay, scratch};
+use koyo_app_api::ops::app::AppStatus;
+use koyo_app_api::ops::project::ProjectList;
+use koyo_app_api::ops::settings::SettingsGet;
+use koyo_app_api::ops::tab::TabList;
+use koyo_app_api::stand_in::Heard;
+use rmcp::model::{
+    ProtocolVersion, ReadResourceRequestParams, ServerNotification, SubscriptionFilter,
+};
 use serde_json::json;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_subscribed_resource_hears_its_topic() {
+async fn a_subscribed_resource_hears_its_own_changes_and_reads_what_was_sent() {
     let dir = scratch("push");
-    let endpoint = endpoint(&dir);
-    let app = FakeApp::start(&endpoint, Arc::new(|_| Ok(json!({}))));
+    let folder = folder(&dir);
+    let app = App::start(&folder, answering());
     let (session, mut updates) =
-        connect(relay(&dir, &endpoint, None), ProtocolVersion::V_2025_11_25).await;
+        connect(relay(&dir, &folder, None), ProtocolVersion::V_2025_11_25).await;
 
     legacy(&session, "koyo://projects", true).await;
-    assert_eq!(app.next_subscribe(), [Topic::Workspace]);
-
-    app.push(Topic::Workspace);
+    assert_eq!(app.next_follow(), "project_list");
+    app.push::<ProjectList>();
     assert_eq!(next(&mut updates).await, "koyo://projects");
 
     legacy(&session, "koyo://tabs", true).await;
-    app.push(Topic::Workspace);
-    let mut heard = vec![next(&mut updates).await, next(&mut updates).await];
-    heard.sort();
-    assert_eq!(heard, ["koyo://projects", "koyo://tabs"]);
+    assert_eq!(app.next_follow(), "tab_list");
+    app.push::<TabList>();
+    assert_eq!(next(&mut updates).await, "koyo://tabs");
+    let read = session.peer().read_resource(ReadResourceRequestParams::new("koyo://tabs")).await;
+    assert!(read.is_ok(), "{read:?}");
+    assert!(app.nothing_asked(), "the read answered from the state kept");
 
     legacy(&session, "koyo://projects", false).await;
-    app.push(Topic::Workspace);
+    app.push::<ProjectList>();
+    app.push::<TabList>();
     assert_eq!(next(&mut updates).await, "koyo://tabs");
     let result = call(&session, "app_status", json!({})).await;
     assert_eq!(result.is_error, Some(false), "{result:?}");
@@ -46,9 +53,9 @@ async fn a_subscribed_resource_hears_its_topic() {
 #[tokio::test(flavor = "multi_thread")]
 async fn subscriptions_listen_hears_the_topic() {
     let dir = scratch("listen");
-    let endpoint = endpoint(&dir);
-    let app = FakeApp::start(&endpoint, Arc::new(|_| Ok(json!({}))));
-    let (session, _) = connect(relay(&dir, &endpoint, None), ProtocolVersion::V_2026_07_28).await;
+    let folder = folder(&dir);
+    let app = App::start(&folder, answering());
+    let (session, _) = connect(relay(&dir, &folder, None), ProtocolVersion::V_2026_07_28).await;
 
     let filter = SubscriptionFilter::builder()
         .resource_subscriptions(["koyo://settings", "koyo://nothing"])
@@ -59,9 +66,9 @@ async fn subscriptions_listen_hears_the_topic() {
         Some(vec!["koyo://settings".to_owned()]),
         "only resources that exist are accepted"
     );
-    assert_eq!(app.next_subscribe(), [Topic::Settings]);
+    assert_eq!(app.next_follow(), "settings_get");
 
-    app.push(Topic::Settings);
+    app.push::<SettingsGet>();
     let notification = tokio::time::timeout(HEARING, listening.next())
         .await
         .unwrap()
@@ -76,23 +83,23 @@ async fn subscriptions_listen_hears_the_topic() {
 #[tokio::test(flavor = "multi_thread")]
 async fn subscriptions_follow_the_app_again_after_it_restarts() {
     let dir = scratch("restart");
-    let endpoint = endpoint(&dir);
-    let first = FakeApp::start(&endpoint, Arc::new(|_| Ok(json!({}))));
+    let folder = folder(&dir);
+    let first = App::start(&folder, answering());
     let (session, mut updates) =
-        connect(relay(&dir, &endpoint, None), ProtocolVersion::V_2025_11_25).await;
+        connect(relay(&dir, &folder, None), ProtocolVersion::V_2025_11_25).await;
     legacy(&session, "koyo://app", true).await;
-    assert_eq!(first.next_subscribe(), [Topic::App]);
+    assert_eq!(first.next_follow(), "app_status");
 
     first.stop();
-    let second = FakeApp::start(&endpoint, Arc::new(|_| Ok(json!({}))));
-    let Heard::Hello(hello) = second.next() else {
+    let second = App::start(&folder, answering());
+    let Heard::Open(introduction) = second.next() else {
         panic!("the relay connected again");
     };
-    assert_eq!(hello.client.name, common::CLIENT);
-    assert_eq!(second.next_subscribe(), [Topic::App]);
+    assert_eq!(introduction.client.name, common::CLIENT);
+    assert_eq!(second.next_follow(), "app_status");
     assert_eq!(next(&mut updates).await, "koyo://app");
 
-    second.push(Topic::App);
+    second.push::<AppStatus>();
     assert_eq!(next(&mut updates).await, "koyo://app");
     let result = call(&session, "app_status", json!({})).await;
     assert_eq!(result.is_error, Some(false), "{result:?}");

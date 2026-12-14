@@ -4,7 +4,7 @@
 //! own snapshots `frames.rs` fetches in their sessions.
 
 use gpui_kit::AsyncApp;
-use koyo_app_control::ControlError;
+use koyo_app_api::ControlError;
 use serde_json::{Value, json};
 
 use super::super::Caller;

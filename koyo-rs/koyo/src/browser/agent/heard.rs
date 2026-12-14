@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use koyo_app_control::ops::browser::{ConsoleLevel, ConsoleMessage, KEPT, NetworkRequest};
+use koyo_app_api::ops::browser::{ConsoleLevel, ConsoleMessage, KEPT, NetworkRequest};
 use serde_json::Value;
 
 /// A frame of another site, attached under the page's session or a frame's.

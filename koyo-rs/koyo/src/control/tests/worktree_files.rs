@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use gpui_kit::TestAppContext;
-use koyo_app_control::{ErrorCode, Scope};
+use koyo_app_api::{ErrorCode, Scope};
 use koyo_term_control::Status;
 use serde_json::json;
 

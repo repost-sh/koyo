@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
-use koyo_app_control::ops::browser::{DialogAction, DialogKind};
+use koyo_app_api::ops::browser::{DialogAction, DialogKind};
 use koyo_browser_ipc::{AppRequest, Dialog, HostEvent, PaneId};
 
 use crate::browser::agent::{Actor, Unanswered};

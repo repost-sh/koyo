@@ -8,7 +8,7 @@ use gpui_kit::TestAppContext;
 use koyo_agent::protocol::ids::{ThreadId, Time};
 use koyo_agent::protocol::model::{Beside, Mode, Status, ThreadSummary};
 use koyo_agent::protocol::requests::RequestKind;
-use koyo_app_control::{ErrorCode, Scope};
+use koyo_app_api::{ErrorCode, Scope};
 use serde_json::{Value, json};
 
 use super::host::{MADE, call_through_host, stand_in};

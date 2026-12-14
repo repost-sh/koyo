@@ -4,28 +4,27 @@
 use std::path::PathBuf;
 
 use gpui_kit::{App, AsyncApp};
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::project::{
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::project::{
     ProjectAddInput, ProjectListOutput, ProjectMoveInput, ProjectOrder, ProjectOutput,
     ProjectRemoveOutput,
 };
-use serde_json::Value;
 
 use super::super::{Caller, policy};
 use crate::place::Key;
 use crate::shell::Shell;
 use super::{
-    Exec, info, main_shell, output, select, try_update_shell, update_shell, window_closed,
+    Exec, info, main_shell, select, try_update_shell, update_shell, window_closed,
 };
 
 /// Every project, with its worktrees.
-pub(crate) fn list(cx: &mut App) -> Result<Value, ControlError> {
+pub(crate) fn list(cx: &mut App) -> Result<ProjectListOutput, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
     let projects = (0..shell.workspace.projects.len())
         .filter_map(|at| info::project(shell, at))
         .collect();
-    output(&ProjectListOutput { projects })
+    Ok(ProjectListOutput { projects })
 }
 
 /// Adds the repository the folder at `input`'s path is in, by its main checkout; a relative
@@ -35,7 +34,7 @@ pub(crate) fn add(
     caller: &Caller,
     input: &ProjectAddInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<ProjectOutput>, ControlError> {
     let folder = match &caller.cwd {
         Some(cwd) => cwd.join(&input.path),
         None => PathBuf::from(&input.path),
@@ -57,7 +56,7 @@ pub(crate) fn add(
 }
 
 /// Selects the project `selector` names.
-pub(crate) fn select(selector: &str, cx: &mut App) -> Result<Value, ControlError> {
+pub(crate) fn select(selector: &str, cx: &mut App) -> Result<ProjectOutput, ControlError> {
     let key = try_update_shell(cx, |shell, window, cx| {
         let at = select::project(&shell.workspace, selector)?;
         shell.workspace.show_project(at);
@@ -70,7 +69,7 @@ pub(crate) fn select(selector: &str, cx: &mut App) -> Result<Value, ControlError
 
 /// Takes the project `selector` names out of its host's projects, and so out of the sidebar;
 /// its files stay.
-pub(crate) fn remove(selector: &str, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn remove(selector: &str, cx: &mut App) -> Result<Exec<ProjectRemoveOutput>, ControlError> {
     let (path, removing) = try_update_shell(cx, |shell, _, cx| {
         let at = select::project(&shell.workspace, selector)?;
         let project = &shell.workspace.projects[at];
@@ -81,12 +80,12 @@ pub(crate) fn remove(selector: &str, cx: &mut App) -> Result<Exec, ControlError>
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
         removing.await.map_err(ControlError::internal)?;
         cx.update(|cx| update_shell(cx, Shell::follow_selection))?;
-        output(&ProjectRemoveOutput { removed: path })
+        Ok(ProjectRemoveOutput { removed: path })
     })))
 }
 
 /// Moves the project `input` names to its place `to` in the sidebar, the last when past it.
-pub(crate) fn move_to(input: &ProjectMoveInput, cx: &mut App) -> Result<Value, ControlError> {
+pub(crate) fn move_to(input: &ProjectMoveInput, cx: &mut App) -> Result<ProjectOrder, ControlError> {
     let paths = try_update_shell(cx, |shell, _, cx| {
         let from = select::project(&shell.workspace, &input.project)?;
         let workspace = &mut shell.workspace;
@@ -102,7 +101,7 @@ pub(crate) fn move_to(input: &ProjectMoveInput, cx: &mut App) -> Result<Value, C
         cx.notify();
         Ok(shell.workspace.local_paths())
     })?;
-    output(&ProjectOrder {
+    Ok(ProjectOrder {
         projects: paths
             .iter()
             .map(|path| path.display().to_string())
@@ -111,11 +110,11 @@ pub(crate) fn move_to(input: &ProjectMoveInput, cx: &mut App) -> Result<Value, C
 }
 
 /// The project known by `key`, as the project operations answer it.
-fn project_output(key: &Key, cx: &mut App) -> Result<Value, ControlError> {
+fn project_output(key: &Key, cx: &mut App) -> Result<ProjectOutput, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
     let project = (shell.workspace.project_index(key))
         .and_then(|at| info::project(shell, at))
         .ok_or_else(|| ControlError::not_found("The project isn't in the sidebar."))?;
-    output(&ProjectOutput { project })
+    Ok(ProjectOutput { project })
 }

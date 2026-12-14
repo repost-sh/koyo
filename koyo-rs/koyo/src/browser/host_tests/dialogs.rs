@@ -5,7 +5,7 @@
 use std::time::Instant;
 
 use gpui_kit::{Entity, TestAppContext, VisualTestContext};
-use koyo_app_control::ops::browser::{DialogAction, DialogKind};
+use koyo_app_api::ops::browser::{DialogAction, DialogKind};
 use koyo_browser_ipc::Dialog;
 use serde_json::json;
 

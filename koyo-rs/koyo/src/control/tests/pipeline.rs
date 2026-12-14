@@ -1,18 +1,19 @@
 //! What every call goes through: the scopes it needs, the person's confirmation of a
 //! destructive call, receipts, the activity log, and the topics followers hear of.
 
-use std::sync::{Arc, Mutex};
-
 use gpui_kit::TestAppContext;
-use koyo_app_control::{ErrorCode, Scope, Topic};
+use koyo_app_api::ops::settings::{SettingsGet, SettingsValues};
+use koyo_app_api::ops::shared::NoInput;
+use koyo_app_api::ops::tab::{TabList, TabListInput, TabListOutput};
+use koyo_app_api::{ErrorCode, Scope};
 use serde_json::json;
 
 use super::{
     CONFIRM, activity, allow, call, controlled, external, op, read_shell, send, slot, taken,
     terminal,
 };
-use crate::control::topics::BATCH;
-use crate::control::{ActivityKind, Decision, Request, handle};
+use crate::control::follows::{Asking, BATCH, Followed, Told};
+use crate::control::{ActivityKind, Caller, Decision, Request, handle};
 use crate::model::PaneKind;
 use crate::test_support::{repo, select};
 
@@ -30,20 +31,20 @@ fn a_call_needs_every_scope_it_uses(cx: &mut TestAppContext) {
         json!({ "sidebarOpenOnLaunch": false }),
         cx,
     );
-    assert_eq!(
-        refused.unwrap_err().details,
-        Some(json!({ "scope": "settings" }))
-    );
+    let settings = koyo_app_api::Details::Scope {
+        scope: Scope::Settings,
+    };
+    assert_eq!(refused.unwrap_err().details, Some(settings));
     let refused = call(
         &agent,
         "tab_close",
         json!({ "pane": chat, "discard": true }),
         cx,
     );
-    assert_eq!(
-        refused.unwrap_err().details,
-        Some(json!({ "scope": "destructive" }))
-    );
+    let destructive = koyo_app_api::Details::Scope {
+        scope: Scope::Destructive,
+    };
+    assert_eq!(refused.unwrap_err().details, Some(destructive));
     let refused = call(&agent, "worktree_delete", json!({ "worktree": "main" }), cx).unwrap_err();
     assert_eq!(refused.code, ErrorCode::ScopeDenied);
     assert!(!cx.has_pending_prompt(), "a refused call asks nobody");
@@ -99,10 +100,8 @@ fn a_destructive_call_goes_ahead_once_the_person_confirms(cx: &mut TestAppContex
     );
     cx.simulate_prompt_answer("Close");
     cx.run_until_parked();
-    assert_eq!(
-        taken(&closing).unwrap().unwrap(),
-        json!({ "closed": true })
-    );
+    let closed = taken(&closing).unwrap().unwrap();
+    assert!(closed["reopen"].is_u64(), "{closed}");
     let kinds = read_shell(&rig, cx, |shell, _| {
         let tabs = shell.workspace.branch().unwrap().tabs();
         tabs.iter().map(|tab| tab.first().kind()).collect::<Vec<_>>()
@@ -217,51 +216,50 @@ fn a_repeat_with_the_same_request_id_answers_the_first_result(cx: &mut TestAppCo
     );
 }
 
+/// Has `caller` follow `F` as `asked` asks, its slot.
+fn follow<F: Followed>(caller: &Caller, asked: F::Asked, cx: &mut TestAppContext) -> Told<F::Message> {
+    let (followed, reply) = slot();
+    let asking = Asking::<F> {
+        caller: caller.clone(),
+        asked,
+        reply,
+    };
+    cx.update(|cx| handle(Request::Follow(Box::new(asking)), cx));
+    taken(&followed).unwrap().unwrap()
+}
+
 #[gpui_kit::test]
-fn followers_hear_of_a_change_once_it_settles(cx: &mut TestAppContext) {
+fn followers_are_told_a_change_once_it_settles(cx: &mut TestAppContext) {
     let root = repo("control-topics", &[("README.md", "hi\n")]);
     let rig = controlled("control-topics", &[&root], cx);
     select(&rig.shell, &root, cx);
     let agent = terminal("term_1");
-    let heard = Arc::new(Mutex::new(Vec::new()));
-    let (subscribed, reply) = slot();
-    let sink = Box::new({
-        let heard = Arc::clone(&heard);
-        move |topic| {
-            heard.lock().unwrap().push(topic);
-            true
-        }
-    });
-    let request = Request::Subscribe {
-        connection: 7,
-        caller: agent.clone(),
-        topics: vec![Topic::Workspace, Topic::Settings],
-        sink,
-        reply,
+    let mut tabs = follow::<TabList>(&agent, TabListInput::default(), cx);
+    let mut settings = follow::<SettingsGet>(&agent, NoInput {}, cx);
+    let tabs_now = |tabs: &mut Told<_>| {
+        let told = tabs.borrow_and_update().clone().unwrap();
+        TabListOutput::try_from(told).unwrap().worktrees[0].tabs.len()
     };
-    cx.update(|cx| handle(request, cx));
-    assert!(taken(&subscribed).unwrap().is_ok());
     call(&agent, "tab_open", json!({ "kind": "chat" }), cx).unwrap();
     call(&agent, "tab_open", json!({ "kind": "chat" }), cx).unwrap();
-    assert!(heard.lock().unwrap().is_empty(), "changes gather first");
+    assert!(!tabs.has_changed().unwrap(), "changes gather first");
     cx.executor().advance_clock(BATCH);
     cx.run_until_parked();
-    assert_eq!(
-        *heard.lock().unwrap(),
-        [Topic::Workspace],
-        "two changes, one event"
-    );
+    let listed = call(&agent, "tab_list", json!({}), cx).unwrap();
+    let now = listed["worktrees"][0]["tabs"].as_array().unwrap().len();
+    assert_eq!(tabs_now(&mut tabs), now, "two changes, one state");
+    assert!(!settings.has_changed().unwrap(), "the settings didn't change");
     call(&agent, "settings_set", json!({ "sidebarOpenOnLaunch": true }), cx).unwrap();
     cx.executor().advance_clock(BATCH);
     cx.run_until_parked();
-    assert_eq!(heard.lock().unwrap().len(), 1);
+    assert!(!settings.has_changed().unwrap(), "a state only when it differs");
     call(&agent, "settings_set", json!({ "sidebarOpenOnLaunch": false }), cx).unwrap();
     cx.executor().advance_clock(BATCH);
     cx.run_until_parked();
-    assert_eq!(*heard.lock().unwrap(), [Topic::Workspace, Topic::Settings]);
-    cx.update(|cx| handle(Request::Closed { connection: 7 }, cx));
-    call(&agent, "tab_open", json!({ "kind": "chat" }), cx).unwrap();
-    cx.executor().advance_clock(BATCH);
-    cx.run_until_parked();
-    assert_eq!(heard.lock().unwrap().len(), 2);
+    let told = settings.borrow_and_update().clone().unwrap();
+    assert!(!SettingsValues::try_from(told).unwrap().sidebar_open_on_launch);
+    let session = agent.session;
+    cx.update(|cx| handle(Request::Ended { session }, cx));
+    assert!(tabs.has_changed().is_err(), "a session ended follows nothing");
+    assert!(settings.has_changed().is_err(), "a session ended follows nothing");
 }

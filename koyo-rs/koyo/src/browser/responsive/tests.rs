@@ -6,6 +6,7 @@
 
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, bounds, point, px, size};
+use koyo_app_api::ops::shared::Controller;
 use serde_json::{Value, json};
 
 use super::devices::find;
@@ -439,8 +440,8 @@ fn the_persons_change_takes_nothing_and_an_agents_needs_the_lease(cx: &mut TestA
     view.read_with(cx, |view, cx| {
         let facts = view.viewport_facts(cx);
         assert_eq!(
-            facts.set_by.as_deref(),
-            Some("claude-code:7f3a"),
+            facts.set_by,
+            Some(Controller::Agent("claude-code:7f3a".into())),
             "the agent's mark"
         );
         assert_eq!((facts.width, facts.height), (390, 852));

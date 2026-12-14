@@ -21,7 +21,7 @@ koyo-daemon = { path = "../koyo-daemon" }
 koyo-gateway-control = { path = "../koyo-gateway-control" }
 # App control: the operations agents and scripts drive the window with, the control socket and
 # `koyo app`, the CLI the app runs from its own executable.
-koyo-app-control = { path = "../koyo-app-control" }
+koyo-app-api = { path = "../koyo-app-api" }
 koyo-git = { path = "../koyo-git" }
 # The slug a person's words make, which names a worktree's folder and branch.
 koyo-worktree-names = { path = "../koyo-worktree-names" }

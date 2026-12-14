@@ -12,8 +12,7 @@ mod grants;
 mod listing;
 
 use gpui_kit::{App, Entity, WeakEntity};
-use koyo_app_control::ControlError;
-use serde_json::Value;
+use koyo_app_api::ControlError;
 
 use self::consent::Admitted;
 #[cfg(test)]
@@ -114,11 +113,11 @@ impl Page {
     /// The call's `answer`, which stands only if its page is still open and the call may still
     /// use it once it's done: else it's dropped, and any lease the call left its caller on the
     /// person's page, which no consent covers, let go.
-    pub(super) fn settle(
+    pub(super) fn settle<T>(
         &self,
-        answer: Result<Value, ControlError>,
+        answer: Result<T, ControlError>,
         cx: &mut App,
-    ) -> Result<Value, ControlError> {
+    ) -> Result<T, ControlError> {
         let view = self.view()?;
         let ended = match self.still(cx) {
             Ok(()) => return answer,

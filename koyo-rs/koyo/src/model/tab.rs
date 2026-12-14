@@ -1,6 +1,6 @@
 //! A tab's panes: one, or two side by side or one over the other, each side a pane or a
 //! split again. A tab dropped on a side of a pane splits it; a pane taken out leaves its
-//! split to the other side.
+//! split to the other side, and one closed is put back where it was ([`Taken`]).
 
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +53,42 @@ pub struct Split {
 
 /// The least share of a split's room either side keeps.
 pub const SPLIT_MIN: f32 = 0.1;
+
+/// Where a pane taken out of its split was: the split, by its path from the tab's top, each
+/// step into the second side when true; its axis; whether the pane was its first side, left
+/// or top; the share the pane had; and the panes of the other side, which took its room.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Taken {
+    path: Vec<bool>,
+    axis: SplitAxis,
+    first: bool,
+    share: f32,
+    beside: Vec<u64>,
+}
+
+impl Taken {
+    /// Whether pane `id` was on the other side of the split.
+    pub fn was_beside(&self, id: u64) -> bool {
+        self.beside.contains(&id)
+    }
+
+    /// The side of the pane next to it that the pane was on, and that pane: the other side's
+    /// first when the pane led, else its last.
+    fn neighbour(&self) -> Option<(u64, Edge)> {
+        let edge = match (self.axis, self.first) {
+            (SplitAxis::Row, true) => Edge::Left,
+            (SplitAxis::Row, false) => Edge::Right,
+            (SplitAxis::Column, true) => Edge::Top,
+            (SplitAxis::Column, false) => Edge::Bottom,
+        };
+        let pane = if self.first {
+            self.beside.first()
+        } else {
+            self.beside.last()
+        };
+        pane.map(|pane| (*pane, edge))
+    }
+}
 
 #[derive(Clone, Debug)]
 pub enum Tab {
@@ -200,29 +236,103 @@ impl Tab {
     /// Takes the pane `id` out, its split's other side taking the split's room. `None`
     /// when the tab has no such pane, or it's the tab's only one.
     pub fn take(&mut self, id: u64) -> Option<Pane> {
+        self.take_kept(id).map(|(pane, _)| pane)
+    }
+
+    /// Takes the pane `id` out as [`Tab::take`] does, with where it was, to be put back.
+    pub fn take_kept(&mut self, id: u64) -> Option<(Pane, Taken)> {
+        self.take_at(id, &mut Vec::new())
+    }
+
+    fn take_at(&mut self, id: u64, path: &mut Vec<bool>) -> Option<(Pane, Taken)> {
         let Tab::Split(split) = self else {
             return None;
         };
-        let (taken, other) = match (&split.first, &split.second) {
-            (Tab::Single(pane), other) if pane.id == id => (pane.clone(), other.clone()),
-            (other, Tab::Single(pane)) if pane.id == id => (pane.clone(), other.clone()),
+        let (pane, first) = match (&split.first, &split.second) {
+            (Tab::Single(pane), _) if pane.id == id => (pane.clone(), true),
+            (_, Tab::Single(pane)) if pane.id == id => (pane.clone(), false),
             _ => {
-                return split.first.take(id).or_else(|| split.second.take(id));
+                let second = split.second.has_pane(id);
+                path.push(second);
+                let side = if second {
+                    &mut split.second
+                } else {
+                    &mut split.first
+                };
+                return side.take_at(id, path);
             }
         };
-        *self = other;
-        Some(taken)
+        let other = if first {
+            &mut split.second
+        } else {
+            &mut split.first
+        };
+        let taken = Taken {
+            path: path.clone(),
+            axis: split.axis,
+            first,
+            share: if first { split.ratio } else { 1. - split.ratio },
+            beside: other.panes().iter().map(|pane| pane.id).collect(),
+        };
+        *self = std::mem::replace(other, Tab::Single(pane.clone()));
+        Some((pane, taken))
+    }
+
+    /// Puts `pane` back where `taken` says it was: its split as it was, when the side that took
+    /// its room is still there as it was; else at its side of the pane it was next to, when
+    /// that's in the tab. The pane, when neither is.
+    pub fn put_back(&mut self, pane: Pane, taken: &Taken) -> Option<Pane> {
+        if let Some(node) = self.node_at_mut(&taken.path)
+            && node.panes().iter().map(|pane| pane.id).eq(taken.beside.iter().copied())
+        {
+            let (here, other) = (Tab::Single(pane), node.clone());
+            let (first, second) = if taken.first {
+                (here, other)
+            } else {
+                (other, here)
+            };
+            let ratio = if taken.first {
+                taken.share
+            } else {
+                1. - taken.share
+            };
+            *node = Tab::Split(Box::new(Split {
+                axis: taken.axis,
+                first,
+                second,
+                ratio,
+            }));
+            return None;
+        }
+        match taken.neighbour() {
+            Some((next, edge)) if self.has_pane(next) => {
+                self.place(next, edge, Tab::Single(pane));
+                None
+            }
+            _ => Some(pane),
+        }
+    }
+
+    /// The tab or split at `path` from the top, each step into the second side when true.
+    fn node_at_mut(&mut self, path: &[bool]) -> Option<&mut Tab> {
+        let Some((&second, rest)) = path.split_first() else {
+            return Some(self);
+        };
+        let Tab::Split(split) = self else {
+            return None;
+        };
+        if second {
+            split.second.node_at_mut(rest)
+        } else {
+            split.first.node_at_mut(rest)
+        }
     }
 
     /// The split at `path` from the top, each step into the second side when true.
     pub fn split_at_mut(&mut self, path: &[bool]) -> Option<&mut Split> {
-        let Tab::Split(split) = self else {
-            return None;
-        };
-        match path.split_first() {
-            None => Some(split),
-            Some((&second, rest)) if second => split.second.split_at_mut(rest),
-            Some((_, rest)) => split.first.split_at_mut(rest),
+        match self.node_at_mut(path)? {
+            Tab::Split(split) => Some(split),
+            Tab::Single(_) => None,
         }
     }
 }

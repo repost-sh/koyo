@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use koyo_agent::client::stop_host;
 use koyo_daemon::agent_host;
 use koyo_agent::protocol::methods::{self as agent, HelloParams};
-use koyo_app_control::Endpoint;
+use koyo_app_api::rpc::control_folder;
 use koyo_daemon::{APP_ID, FORMER_APP_ID};
 use koyo_term_control::{ClientKind, Hello, OwnDaemon, TermDir};
 
@@ -98,9 +98,9 @@ fn move_newest(
 }
 
 /// Whether a Koyo answers on the control socket of the folder `former`, as every running Koyo
-/// serves its folder's (`control::start`).
+/// serves its folder's (`control::start`), at the path every build has served it on.
 fn older_koyo_runs(former: &Path) -> bool {
-    Endpoint::for_data_dir(former).is_ok_and(|endpoint| answers(endpoint.path()))
+    answers(&control_folder(former).socket())
 }
 
 /// Whether something listens on the socket `path`.

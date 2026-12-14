@@ -24,9 +24,10 @@ mod pipeline;
 mod piped;
 mod projects;
 mod settings;
+mod served;
 mod shown;
-mod socket;
 mod tabs;
+mod undo;
 mod viewport;
 mod worktree_files;
 mod worktrees;
@@ -37,10 +38,15 @@ use std::time::Duration;
 
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui_kit::{AnyWindowHandle, App, Entity, TestAppContext};
-use koyo_app_control::{ClientInfo, Command, ControlError, Hello, PROTOCOL_VERSION, Scope};
+use koyo_app_api::{ClientInfo, Command, ControlError, Introduction, RequestId, Scope};
+use serde::Serialize;
 use serde_json::Value;
 
-use super::{Answer, ApprovedClient, Caller, Control, Request, Timeouts, Welcome, handle};
+use super::exec::Run;
+use super::pipeline::Pending;
+use super::{
+    Answer, ApprovedClient, Caller, Control, Hello, Request, Timeouts, Welcome, handle,
+};
 use crate::place::{HostId, Seat};
 use crate::settings::BranchPrefix;
 use crate::shell::Shell;
@@ -93,7 +99,7 @@ pub(crate) fn controlled(name: &str, roots: &[&Path], cx: &mut TestAppContext) -
     }
 }
 
-/// An agent in Koyo terminal `handle`, on a connection of its own.
+/// An agent in Koyo terminal `handle`, in a session of its own.
 pub(crate) fn terminal(handle: &str) -> Caller {
     let caller = Caller {
         terminal: Some(handle.into()),
@@ -102,8 +108,8 @@ pub(crate) fn terminal(handle: &str) -> Caller {
     connected(caller)
 }
 
-/// The agent of Koyo chat `id`, as Koyo's MCP server in its session says hello, on a
-/// connection of its own.
+/// The agent of Koyo chat `id`, as Koyo's MCP server in its session says hello, in a session
+/// of its own.
 fn chat(id: &str) -> Caller {
     let caller = Caller {
         chat: Some(id.into()),
@@ -112,7 +118,7 @@ fn chat(id: &str) -> Caller {
     connected(caller)
 }
 
-/// An external client called `name`, on a connection of its own.
+/// An external client called `name`, in a session of its own.
 fn external(name: &str) -> Caller {
     connected(Caller {
         client: ClientInfo {
@@ -125,26 +131,25 @@ fn external(name: &str) -> Caller {
         worktree: None,
         cwd: None,
         host: HostId::This,
-        connection: None,
+        session: 0,
     })
 }
 
-/// `caller` on the connection its name gives it: the same for the same name, as a client's
-/// is while it stays connected, which its calls open (`send`).
+/// `caller` in the session its name gives it: the same for the same name, as a client's is
+/// while it stays connected, which its calls open (`hand`).
 fn connected(caller: Caller) -> Caller {
     use std::hash::{Hash as _, Hasher as _};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     caller.key().hash(&mut hasher);
     Caller {
-        connection: Some(hasher.finish() >> 1),
+        session: hasher.finish() >> 1,
         ..caller
     }
 }
 
-/// The hello `caller` says.
-fn hello_of(caller: &Caller) -> Hello {
-    Hello {
-        protocol: PROTOCOL_VERSION,
+/// Who `caller` says it is as it opens its session.
+fn introduction_of(caller: &Caller) -> Introduction {
+    Introduction {
         client: caller.client.clone(),
         terminal: caller.terminal.clone(),
         chat: caller.chat.clone(),
@@ -174,8 +179,13 @@ pub(crate) fn taken<T>(slot: &Slot<T>) -> Option<Result<T, ControlError>> {
 /// Says `caller`'s hello, answered or not yet.
 fn send_hello(caller: &Caller, cx: &mut TestAppContext) -> Slot<Welcome> {
     let (answered, reply) = slot();
-    let hello = hello_of(caller);
-    cx.update(|cx| handle(Request::Hello { hello, piped: None, reply }, cx));
+    let introduction = introduction_of(caller);
+    let opening = Request::Open(Box::new(Hello {
+        introduction,
+        piped: None,
+        reply,
+    }));
+    cx.update(|cx| handle(opening, cx));
     answered
 }
 
@@ -186,26 +196,57 @@ fn hello(caller: &Caller, cx: &mut TestAppContext) -> Result<Welcome, ControlErr
     taken(&answered).expect("the hello is answered")
 }
 
-/// Makes `caller`'s call of `command`, answered or not yet.
-pub(crate) fn send(
+/// Hands the UI thread `caller`'s call of `Op` with `input`, answered through `reply`, its
+/// session open as a welcomed one is.
+fn hand<Op: Run>(
     caller: &Caller,
     request_id: Option<&str>,
-    command: Command,
+    input: Op::Input,
+    reply: Answer<Op::Output>,
     cx: &mut TestAppContext,
-) -> Slot<Value> {
-    let (answered, reply) = slot();
-    if let Some(connection) = caller.connection {
-        cx.update(|cx| handle(Request::Present { connection, open: true }, cx));
-    }
-    let request = Request::Call(super::pipeline::Pending {
+) {
+    let session = caller.session;
+    cx.update(|cx| super::exec::client_joined(session, cx));
+    let pending = Pending::<Op> {
         caller: caller.clone(),
-        request_id: request_id.map(Into::into),
-        command,
+        request_id: request_id.map(|id| RequestId::parse(id).unwrap()),
+        input,
         reply,
-    });
-    cx.update(|cx| handle(request, cx));
-    answered
+    };
+    cx.update(|cx| handle(Request::Call(Box::new(pending)), cx));
 }
+
+/// `reply`, taking an output as an agent reads it, as JSON.
+fn as_json<T: Serialize + 'static>(reply: Answer<Value>) -> Answer<T> {
+    Box::new(move |result: Result<T, ControlError>| {
+        reply(result.map(|output| serde_json::to_value(output).unwrap()));
+    })
+}
+
+/// Makes `caller`'s call of the operation `command` names, as an agent's JSON gives it,
+/// answered as JSON, or not yet.
+macro_rules! sends {
+    ($($field:ident $server:ident::{$service:ident, $make:ident} {
+        $($variant:ident => $op:ty, $method:ident($request:ident, $response:ident),)+
+    })+) => {
+        pub(crate) fn send(
+            caller: &Caller,
+            request_id: Option<&str>,
+            command: Command,
+            cx: &mut TestAppContext,
+        ) -> Slot<Value> {
+            let (answered, reply) = slot();
+            match command {
+                $($(Command::$variant(input) => {
+                    hand::<$op>(caller, request_id, input, as_json(reply), cx);
+                })+)+
+            }
+            answered
+        }
+    };
+}
+
+koyo_app_api::with_operations!(sends);
 
 /// Makes `caller`'s call of `operation` with `input`, and waits for what's pending: its
 /// answer.

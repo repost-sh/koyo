@@ -5,7 +5,7 @@
 use std::process::Command as Process;
 
 use gpui_kit::TestAppContext;
-use koyo_app_control::{ErrorCode, Scope};
+use koyo_app_api::{ErrorCode, Scope};
 use serde_json::json;
 
 use koyo_gateway_control::DeviceId;
@@ -128,7 +128,10 @@ fn a_worktree_is_deleted_once_the_person_confirms(cx: &mut TestAppContext) {
         ErrorCode::InvalidInput,
         "work in it isn't lost unless forced"
     );
-    assert_eq!(refused.details.unwrap()["changes"], json!(["notes.txt"]));
+    let Some(koyo_app_api::Details::Loss { changes, .. }) = refused.details else {
+        panic!("what it would lose: {:?}", refused.details);
+    };
+    assert_eq!(changes, ["notes.txt"]);
     assert!(!cx.has_pending_prompt());
     let deleting = send(
         &client,

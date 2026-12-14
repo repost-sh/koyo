@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use futures::channel::mpsc;
-use koyo_app_control::frame::{self, FrameError};
+use koyo_frame::lines::{self as frame, FrameError};
 use koyo_browser_ipc::mach;
 
 use super::wire::{PROTOCOL, Said, Tell};

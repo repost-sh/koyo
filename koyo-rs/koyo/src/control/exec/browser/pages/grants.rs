@@ -1,17 +1,17 @@
 //! The consents the person gave for their pages while Koyo runs, in memory only, and how each
-//! ends. A grant is one client's, on the connection it asked on, for one page: the page itself,
+//! ends. A grant is one client's, in the session it asked in, for one page: the page itself,
 //! where it was, pinned at the address it had, and the lease the client took with it. It ends
 //! as the client lets the page go, the person takes it (the client's lease is then gone, and
 //! one taken later is another), 10 minutes go by without the client using it, the page closes,
-//! moves, is pinned again or pinned at another address, the client's connection closes or its
-//! chat ends, or the client may drive pages no more. A caller with no connection has none.
+//! moves, is pinned again or pinned at another address, the client's session ends or its chat
+//! does, or the client may drive pages no more.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, AsyncApp, Entity, EntityId, Global, Task, WeakEntity};
 use koyo_agent::protocol::ids::ThreadId;
-use koyo_app_control::Scope;
+use koyo_app_api::Scope;
 
 use super::super::super::super::gate;
 use super::super::super::Caller;
@@ -58,8 +58,8 @@ struct Grant {
     actor: Actor,
     /// Which of the page's leases the client took with it.
     lease: u64,
-    /// The connection it asked on.
-    connection: u64,
+    /// The session it asked in.
+    session: u64,
     /// When it lapses unless the client uses the page before.
     until: Instant,
     /// Tells it from a grant made later for the same client and page.
@@ -70,17 +70,17 @@ struct Grant {
 #[derive(Default)]
 struct Consents {
     grants: HashMap<Key, Grant>,
-    /// The connections open now.
+    /// The sessions open now.
     open: HashSet<u64>,
     next: u64,
 }
 
 impl Global for Consents {}
 
-/// The grant `key` names, `caller`'s on its connection; none for a caller with no connection.
+/// The grant `key` names, `caller`'s in its session.
 fn mine<'a>(key: &Key, caller: &Caller, cx: &'a App) -> Option<&'a Grant> {
     let grant = cx.try_global::<Consents>()?.grants.get(key)?;
-    (Some(grant.connection) == caller.connection).then_some(grant)
+    (grant.session == caller.session).then_some(grant)
 }
 
 /// Whether `grant` holds for `view`: given for that page, on the lease its holder holds now.
@@ -133,11 +133,11 @@ pub(super) fn covered_mine(
     view: &Entity<BrowserView>,
     cx: &App,
 ) -> bool {
-    (covering(pane, view, cx)).is_some_and(|grant| Some(grant.connection) == caller.connection)
+    (covering(pane, view, cx)).is_some_and(|grant| grant.session == caller.session)
 }
 
-/// Whether the lease of `view` in pane `pane` is held under a grant of another connection's of
-/// a client of `caller`'s name: another holder, to `caller`.
+/// Whether the lease of `view` in pane `pane` is held under a grant of another session's of a
+/// client of `caller`'s name: another holder, to `caller`.
 pub(super) fn covered_elsewhere(
     caller: &Caller,
     pane: u64,
@@ -145,7 +145,7 @@ pub(super) fn covered_elsewhere(
     cx: &App,
 ) -> bool {
     (covering(pane, view, cx)).is_some_and(|grant| {
-        grant.caller.key() == caller.key() && Some(grant.connection) != caller.connection
+        grant.caller.key() == caller.key() && grant.session != caller.session
     })
 }
 
@@ -157,8 +157,8 @@ pub(super) fn used(key: &Key, cx: &mut App) {
     }
 }
 
-/// The person allowed `caller`, on its connection, the page `which` names, shown in pane
-/// `pane`, on the lease `lease` it took of `view`. Nothing for a caller with no connection.
+/// The person allowed `caller`, in its session, the page `which` names, shown in pane `pane`,
+/// on the lease `lease` it took of `view`.
 pub(super) fn grant(
     caller: &Caller,
     (pane, which): (u64, Which),
@@ -166,9 +166,6 @@ pub(super) fn grant(
     lease: u64,
     cx: &mut App,
 ) {
-    let Some(connection) = caller.connection else {
-        return;
-    };
     let key = (caller.key(), pane);
     let consents = cx.default_global::<Consents>();
     consents.next += 1;
@@ -181,7 +178,7 @@ pub(super) fn grant(
         caller: caller.clone(),
         actor: caller.actor(),
         lease,
-        connection,
+        session: caller.session,
         until,
         number,
         _lapse: lapse,
@@ -224,8 +221,8 @@ fn end(key: &Key, cx: &mut App) {
     }
 }
 
-/// Ends `caller`'s consent for pane `pane`, given on its connection; another connection's under
-/// the same name stays. Whether there was one.
+/// Ends `caller`'s consent for pane `pane`, given in its session; another session's under the
+/// same name stays. Whether there was one.
 pub(super) fn end_mine(caller: &Caller, pane: u64, cx: &mut App) -> bool {
     let key = (caller.key(), pane);
     let mine = mine(&key, caller, cx).is_some();
@@ -235,7 +232,7 @@ pub(super) fn end_mine(caller: &Caller, pane: u64, cx: &mut App) -> bool {
     mine
 }
 
-/// Ends the consent for pane `pane` another connection under `caller`'s name was given, as the
+/// Ends the consent for pane `pane` another session under `caller`'s name was given, as the
 /// person gave the page to `caller` in its place.
 pub(super) fn end_elsewhere(caller: &Caller, pane: u64, cx: &mut App) {
     let key = (caller.key(), pane);
@@ -244,25 +241,22 @@ pub(super) fn end_elsewhere(caller: &Caller, pane: u64, cx: &mut App) {
     }
 }
 
-/// Whether `caller`'s connection is still open: an answer that comes after it closed grants
-/// nothing, and a caller with no connection is never there.
+/// Whether `caller`'s session is still open: an answer that comes after it ended grants nothing.
 pub(crate) fn still_open(caller: &Caller, cx: &App) -> bool {
-    caller.connection.is_some_and(|connection| {
-        (cx.try_global::<Consents>()).is_some_and(|consents| consents.open.contains(&connection))
-    })
+    (cx.try_global::<Consents>()).is_some_and(|consents| consents.open.contains(&caller.session))
 }
 
-/// A welcomed client's connection `connection` opened.
-pub(crate) fn joined(connection: u64, cx: &mut App) {
-    cx.default_global::<Consents>().open.insert(connection);
+/// A client's session `session` was welcomed.
+pub(crate) fn joined(session: u64, cx: &mut App) {
+    cx.default_global::<Consents>().open.insert(session);
 }
 
-/// Connection `connection` closed: the consents given on it end.
-pub(crate) fn left(connection: u64, cx: &mut App) {
+/// Session `session` ended: the consents given in it end.
+pub(crate) fn left(session: u64, cx: &mut App) {
     let consents = cx.default_global::<Consents>();
-    consents.open.remove(&connection);
+    consents.open.remove(&session);
     let ended: Vec<Key> = (consents.grants.iter())
-        .filter(|(_, grant)| grant.connection == connection)
+        .filter(|(_, grant)| grant.session == session)
         .map(|(key, _)| key.clone())
         .collect();
     for key in ended {

@@ -5,7 +5,7 @@
 use std::sync::mpsc::Receiver;
 
 use gpui_kit::{Entity, TestAppContext};
-use koyo_app_control::{ErrorCode, Scope};
+use koyo_app_api::{ErrorCode, Scope};
 use koyo_device_wire::{
     Act, Answer, Ask, Change, FromHost, Orientation, PixelSize, Refusal, RefusalCode, RequestId,
     Screen, Size, Source, Spot, ToHost,

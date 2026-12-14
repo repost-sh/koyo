@@ -225,6 +225,8 @@ enum SettingsPage {
   SETTINGS_PAGE_DEVICES = 9;
   // About.
   SETTINGS_PAGE_ABOUT = 10;
+  // Remote access.
+  SETTINGS_PAGE_REMOTE_ACCESS = 11;
 }
 
 // Settings shown.

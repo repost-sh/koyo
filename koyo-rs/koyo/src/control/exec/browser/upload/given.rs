@@ -25,7 +25,7 @@ use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use koyo_app_control::ControlError;
+use koyo_app_api::ControlError;
 
 use crate::blocking::Blocking;
 

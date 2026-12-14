@@ -1,16 +1,23 @@
 //! The MCP resources: the app's (`docs/app-control.md` 7), each the output of one read
-//! operation and followed by one topic, and the terminals' (`docs/terminals.md` 8.6): the
-//! worktrees, a worktree's terminals, and a terminal, its screen and its activity, read
-//! through the executor.
+//! operation, followed as the app follows that read ([`AppResource::follow`]), and the
+//! terminals' (`docs/terminals.md` 8.6): the worktrees, a worktree's terminals, and a terminal,
+//! its screen and its activity, read through the executor.
 
 use std::path::PathBuf;
 
-use koyo_app_control::{ControlError, Topic};
+use koyo_app_api::ops::app::AppStatus;
+use koyo_app_api::ops::project::ProjectList;
+use koyo_app_api::ops::settings::SettingsGet;
+use koyo_app_api::ops::shared::NoInput;
+use koyo_app_api::ops::tab::{TabList, TabListInput};
+use koyo_app_api::rpc::{Client, Follow, Following};
+use koyo_app_api::{CallError, ControlError};
 use koyo_term_control::catalog::Scope;
 use koyo_term_control::exec::Executor;
 use koyo_term_control::{ErrorCode, ProtocolError};
 use rmcp::ErrorData;
 use rmcp::model::{Resource, ResourceContents, ResourceTemplate};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 pub const JSON: &str = "application/json";
@@ -106,23 +113,29 @@ impl AppResource {
         }
     }
 
-    /// The topic whose events say it changed.
-    pub fn topic(self) -> Topic {
-        match self {
-            AppResource::App => Topic::App,
-            AppResource::Projects | AppResource::Tabs => Topic::Workspace,
-            AppResource::Settings => Topic::Settings,
-        }
+    /// It read now on `client`, as the read it shows answers.
+    pub fn read(self, client: &Client) -> Result<Value, CallError> {
+        Ok(match self {
+            AppResource::App => json_of(&client.call::<AppStatus>(NoInput {}, None)?)?,
+            AppResource::Projects => json_of(&client.call::<ProjectList>(NoInput {}, None)?)?,
+            AppResource::Tabs => json_of(&client.call::<TabList>(every_tab(), None)?)?,
+            AppResource::Settings => json_of(&client.call::<SettingsGet>(NoInput {}, None)?)?,
+        })
     }
 
-    /// The read operation it shows, and that operation's input.
-    pub fn operation(self) -> (&'static str, Value) {
-        match self {
-            AppResource::App => ("app_status", json!({})),
-            AppResource::Projects => ("project_list", json!({})),
-            AppResource::Tabs => ("tab_list", json!({ "all": true })),
-            AppResource::Settings => ("settings_get", json!({})),
-        }
+    /// It followed on `client`, as the read it shows: `changed` is told of each state after the
+    /// first.
+    pub fn follow(
+        self,
+        client: &Client,
+        changed: impl Fn() + Send + 'static,
+    ) -> Result<Box<dyn Followed>, CallError> {
+        Ok(match self {
+            AppResource::App => Box::new(client.follow::<AppStatus>(NoInput {}, changed)?),
+            AppResource::Projects => Box::new(client.follow::<ProjectList>(NoInput {}, changed)?),
+            AppResource::Tabs => Box::new(client.follow::<TabList>(every_tab(), changed)?),
+            AppResource::Settings => Box::new(client.follow::<SettingsGet>(NoInput {}, changed)?),
+        })
     }
 
     fn describe(self) -> (&'static str, &'static str) {
@@ -144,6 +157,33 @@ impl AppResource {
     }
 }
 
+/// Every worktree's tabs and the person's own pages, as `koyo://tabs` shows them.
+fn every_tab() -> TabListInput {
+    TabListInput {
+        worktree: None,
+        all: Some(true),
+    }
+}
+
+/// `value` as a resource's JSON.
+fn json_of(value: &impl Serialize) -> Result<Value, ControlError> {
+    serde_json::to_value(value).map_err(|error| {
+        ControlError::internal(format!("Koyo's answer couldn't be written as JSON: {error}"))
+    })
+}
+
+/// An app resource followed: its latest state, as the resource reads, while its follow lasts.
+pub(crate) trait Followed: Send {
+    /// Its latest state, none once its follow ended.
+    fn latest(&self) -> Option<Result<Value, ControlError>>;
+}
+
+impl<F: Follow> Followed for Following<F> {
+    fn latest(&self) -> Option<Result<Value, ControlError>> {
+        Following::latest(self).map(|state| json_of(&state))
+    }
+}
+
 /// The app's resources, for `resources/list`.
 pub fn app_resources() -> Vec<Resource> {
     (AppResource::ALL.into_iter())
@@ -157,15 +197,15 @@ pub fn app_resources() -> Vec<Resource> {
         .collect()
 }
 
-/// An app refusal as a JSON-RPC error, its structured form kept as the error's data:
+/// Why an app read failed, as a JSON-RPC error, its structured form kept as the error's data:
 /// resource reads have no `isError` result.
-pub fn app_error(error: &ControlError) -> ErrorData {
-    use koyo_app_control::ErrorCode;
-    let data = serde_json::to_value(error).ok();
-    let message = error.message.clone();
-    match error.code {
-        ErrorCode::NotFound => ErrorData::resource_not_found(message, data),
-        ErrorCode::InvalidInput | ErrorCode::Ambiguous | ErrorCode::ScopeDenied => {
+pub fn app_error(error: &CallError) -> ErrorData {
+    use koyo_app_api::ErrorCode;
+    let data = Some(error.value());
+    let message = error.message().to_owned();
+    match error.refusal() {
+        Some(ErrorCode::NotFound) => ErrorData::resource_not_found(message, data),
+        Some(ErrorCode::InvalidInput | ErrorCode::Ambiguous | ErrorCode::ScopeDenied) => {
             ErrorData::invalid_params(message, data)
         }
         _ => ErrorData::internal_error(message, data),
@@ -347,18 +387,4 @@ mod tests {
         assert_eq!(Uri::parse("file:///etc"), None);
     }
 
-    #[test]
-    fn each_topic_covers_the_app_resources_that_follow_it() {
-        for topic in Topic::ALL {
-            let covered: Vec<Uri> = (topic.resources().iter())
-                .map(|uri| Uri::parse(uri).unwrap())
-                .collect();
-            let following: Vec<Uri> = (AppResource::ALL.into_iter())
-                .filter(|resource| resource.topic() == topic)
-                .map(Uri::App)
-                .collect();
-            assert_eq!(covered, following, "{topic:?}");
-        }
-        assert_eq!(app_resources().len(), AppResource::ALL.len());
-    }
 }

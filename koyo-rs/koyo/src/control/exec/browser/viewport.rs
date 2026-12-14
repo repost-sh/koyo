@@ -5,13 +5,14 @@
 use std::time::Duration;
 
 use gpui_kit::{App, AsyncApp};
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::browser::{
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::image::PngImage;
+use koyo_app_api::ops::browser::{
     BrowserViewportInput, BrowserViewportOutput, DeviceName, ImageFormat, OpenViewport,
     Orientation, ViewportZoom,
 };
 
-use super::super::{Caller, Exec, output};
+use super::super::{Caller, Exec};
 use super::acts::capture;
 use super::page::{acted, later, refused, resolve};
 use super::pages::Page;
@@ -70,7 +71,7 @@ pub(crate) fn viewport(
     caller: &Caller,
     input: &BrowserViewportInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<BrowserViewportOutput>, ControlError> {
     let change = change(input)?;
     let page = resolve(caller, input.pane, cx)?;
     let actor = caller.actor();
@@ -94,11 +95,10 @@ pub(crate) fn viewport(
         } else {
             None
         };
-        output(&BrowserViewportOutput {
+        Ok(BrowserViewportOutput {
             viewport,
             settled,
-            mime_type: (image.as_ref()).map(|_| ImageFormat::Png.mime_type().to_owned()),
-            data: image,
+            screenshot: image.map(PngImage::new),
         })
     }))
 }

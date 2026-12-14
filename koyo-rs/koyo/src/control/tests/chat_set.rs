@@ -3,7 +3,7 @@
 
 use gpui_kit::TestAppContext;
 use koyo_agent::protocol::model::{Effort, Mode, ThreadSummary};
-use koyo_app_control::ErrorCode;
+use koyo_app_api::ErrorCode;
 use serde_json::{Value, json};
 
 use super::chats::{hears, runs_with, summary};
@@ -56,8 +56,7 @@ fn another_chat_is_set_to_what_is_asked_and_the_rest_stays(cx: &mut TestAppConte
     }
     let mut told = runs_with("opus", "Opus 5.5", Some("xhigh"), "full_access");
     told["fast"] = json!(true);
-    assert_eq!(set["runsWith"], told);
-    assert_eq!(set["chat"], json!("other"));
+    assert_eq!(set, json!({ "runsWith": told }));
 }
 
 #[gpui_kit::test]

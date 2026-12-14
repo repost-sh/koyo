@@ -105,7 +105,7 @@ fn what_only_shares_a_name_with_a_blocking_call_is_free() {
                 "\
 use std::fs;
 use std::process::ExitCode;
-use koyo_app_control::Command;
+use koyo_app_api::Command;
 fn f(fs: u8, found: &Found) -> ExitCode {
     let _ = Command::new();
     let _ = (fs, found.exists, \"std::fs::read\", Vec::<u8>::new());

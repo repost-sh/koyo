@@ -1,7 +1,7 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
-use koyo_app_control::ControlError;
+use koyo_app_api::ControlError;
 
 use super::{Budget, MOST_BYTES, folder_for_upload, forget, forget_ended, given, read_into};
 use crate::blocking;

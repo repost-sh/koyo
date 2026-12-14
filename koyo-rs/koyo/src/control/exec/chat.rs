@@ -13,17 +13,18 @@ use koyo_agent::protocol::ids::{MessageId, ThreadId};
 use koyo_agent::protocol::methods::{Catalog, Delivery, Rows, UpdateParams};
 use koyo_agent::protocol::model::{Effort, ItemBody, Mode, Prompt, Status, ThreadSummary};
 use koyo_agent::protocol::requests::RequestKind;
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::chat::{
-    ChatChanged, ChatChoicesInput, ChatCreateInput, ChatCreated, ChatInfo, ChatInput,
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::chat::{
+    ChatChanged, ChatChoicesInput, ChatCreateInput, ChatCreated, ChatInfo, ChatInput, ChatStopped,
     ChatListInput, ChatListOutput, ChatMessage, ChatNeeds, ChatReadInput, ChatReadOutput, ChatRole,
     ChatSendInput, ChatSent, ChatSetInput, ChatStatus,
 };
-use serde_json::Value;
+use koyo_app_api::ops::chat::ChatChoices;
+use koyo_app_api::ops::shared::PanePlace;
 
 use self::choices::Asked;
 use super::super::{Caller, policy};
-use super::{Exec, info, main_shell, output, select, try_update_shell, window_closed};
+use super::{Exec, info, main_shell, select, try_update_shell, window_closed};
 use crate::chat::Chats;
 use crate::chat::chosen::Settings;
 use crate::chat::start::{Unstarted, start};
@@ -43,7 +44,7 @@ pub(crate) fn list(
     caller: &Caller,
     input: &ChatListInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<ChatListOutput>, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
     let (chats, within) = if input.all == Some(true) {
@@ -76,7 +77,7 @@ pub(crate) fn list(
             let key = (summary.provider.clone(), summary.cwd.clone());
             chat_info(summary, &catalogs[&key], chat_effort)
         });
-        output(&ChatListOutput {
+        Ok(ChatListOutput {
             chats: chats.collect(),
         })
     })))
@@ -87,7 +88,7 @@ pub(crate) fn choices(
     caller: &Caller,
     input: &ChatChoicesInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<ChatChoices>, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let seat = worktree_seat(caller, shell.read(cx), input.worktree.as_deref())?;
     let provider = resolve_provider(input.provider.as_deref(), cx);
@@ -96,7 +97,7 @@ pub(crate) fn choices(
     let chat_effort = settings::get(cx).chat_effort;
     Ok(Exec::Later(cx.background_spawn(async move {
         let catalog = asking.await.map_err(|error| refused(ASK_CHOICES, &error))?;
-        output(&choices::choices(&catalog, chat_effort))
+        Ok(choices::choices(&catalog, chat_effort))
     })))
 }
 
@@ -133,7 +134,8 @@ fn chat_info(summary: &ThreadSummary, catalog: &Catalog, chat_effort: Effort) ->
         queued: summary.queued,
         unread: summary.unread,
         open: summary.tab_open,
-        updated_at: summary.updated_at.0.clone(),
+        updated_at: (chrono::DateTime::parse_from_rfc3339(&summary.updated_at.0).ok())
+            .and_then(|time| u64::try_from(time.timestamp_millis()).ok()),
     }
 }
 
@@ -146,7 +148,7 @@ fn status(status: Status) -> ChatStatus {
 }
 
 /// What was said in the latest turns of the chat `input` names.
-pub(crate) fn read(input: &ChatReadInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn read(input: &ChatReadInput, cx: &mut App) -> Result<Exec<ChatReadOutput>, ControlError> {
     let id = ThreadId(input.chat.clone());
     let (chats, summary) = known(&id, cx)?;
     let turns = input.turns.unwrap_or(TURNS_READ).clamp(1, TURNS_MOST);
@@ -155,7 +157,7 @@ pub(crate) fn read(input: &ChatReadInput, cx: &mut App) -> Result<Exec, ControlE
         let rows = rows
             .await
             .map_err(|error| refused("read the chat", &error))?;
-        output(&ChatReadOutput {
+        Ok(ChatReadOutput {
             status: status(summary.status),
             messages: messages(rows),
         })
@@ -179,7 +181,7 @@ fn messages(rows: Rows) -> Vec<ChatMessage> {
 }
 
 /// Shows the chat `input` names.
-pub(crate) fn open(input: &ChatInput, cx: &mut App) -> Result<Value, ControlError> {
+pub(crate) fn open(input: &ChatInput, cx: &mut App) -> Result<PanePlace, ControlError> {
     let id = ThreadId(input.chat.clone());
     let host = known(&id, cx)?.0.read(cx).host();
     try_update_shell(cx, |shell, _, cx| {
@@ -188,7 +190,7 @@ pub(crate) fn open(input: &ChatInput, cx: &mut App) -> Result<Value, ControlErro
                 "No chat in a checkout Koyo lists has the id `{id}`. `chat_list` lists them."
             ))
         })?;
-        output(&info::place(shell, pane)?)
+        info::place(shell, pane)
     })
 }
 
@@ -199,7 +201,7 @@ pub(crate) fn create(
     caller: &Caller,
     input: ChatCreateInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<ChatCreated>, ControlError> {
     let prompt = prompt(input.text.clone())?;
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
@@ -238,7 +240,7 @@ pub(crate) fn create(
                 if select {
                     shell.follow_selection(window, cx);
                 }
-                output(&ChatCreated {
+                Ok(ChatCreated {
                     chat: id.0.clone(),
                     place: info::place(shell, pane)?,
                     runs_with,
@@ -251,7 +253,7 @@ pub(crate) fn create(
 /// Says the text of `input` to its chat, at the effort its composer shows, as the composer has a
 /// chat take it with each message: one that chose none, or one its model can't run at, takes it
 /// first, so what shows is what runs.
-pub(crate) fn send(input: ChatSendInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn send(input: ChatSendInput, cx: &mut App) -> Result<Exec<ChatSent>, ControlError> {
     let id = ThreadId(input.chat);
     let prompt = prompt(input.text)?;
     let delivery = if input.queue == Some(true) {
@@ -281,7 +283,7 @@ pub(crate) fn send(input: ChatSendInput, cx: &mut App) -> Result<Exec, ControlEr
         let sent = sent
             .await
             .map_err(|error| refused("say that to the chat", &error))?;
-        output(&ChatSent {
+        Ok(ChatSent {
             turn: sent.run_id.0,
         })
     })))
@@ -294,7 +296,7 @@ pub(crate) fn set(
     caller: &Caller,
     input: ChatSetInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<ChatChanged>, ControlError> {
     let id = ThreadId(input.chat.clone());
     let (chats, summary) = known(&id, cx)?;
     if !Asked::of_set(&input).asks() {
@@ -317,8 +319,7 @@ pub(crate) fn set(
         let thread = changed
             .await
             .map_err(|error| refused("change the chat", &error))?;
-        output(&ChatChanged {
-            chat: input.chat,
+        Ok(ChatChanged {
             runs_with: choices::runs_with(&Settings::of(&thread), &catalog, chat_effort),
         })
     })))
@@ -351,12 +352,12 @@ fn caller_mode(
 }
 
 /// Asks what the chat `input` names is running to stop.
-pub(crate) fn stop(input: &ChatInput, cx: &mut App) -> Result<Value, ControlError> {
+pub(crate) fn stop(input: &ChatInput, cx: &mut App) -> Result<ChatStopped, ControlError> {
     let id = ThreadId(input.chat.clone());
     known(&id, cx)?
         .0
         .update(cx, |chats, cx| chats.stop(&id, cx));
-    output(input)
+    Ok(ChatStopped {})
 }
 
 /// The chats of the host chat `id` is on, whichever the window follows, and what they know of

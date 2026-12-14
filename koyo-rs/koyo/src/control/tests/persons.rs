@@ -1,12 +1,12 @@
 //! The person's own pages, pinned and loose, as the browser tools see them: listed, but used by
 //! no tool without the person's consent, never meant by a call that names no pane, and the
-//! consent one client's, on the connection it asked on, for one page, as long as its lease
+//! consent one client's, in the session it asked in, for one page, as long as its lease
 //! lasts and it may drive pages. The window tools leave them be. The tests' engine never
 //! starts, so a call the gate lets through fails `browser_unavailable` after it: what matters
 //! is that it isn't `consent_required`.
 
 use gpui_kit::TestAppContext;
-use koyo_app_control::{ControlError, ErrorCode, Scope};
+use koyo_app_api::{ControlError, ErrorCode, Scope};
 use serde_json::{Value, json};
 
 use super::{Rig, allow, call, controlled, external, op, read_shell, send, taken, terminal};
@@ -83,7 +83,7 @@ fn every_browser_tool_needs_the_persons_consent_for_their_page(cx: &mut TestAppC
         ..terminal("term_1")
     };
     let pane = persons_page(&rig, &agent, "https://mail.example/", true, cx);
-    let tools = (koyo_app_control::infos().into_iter())
+    let tools = (koyo_app_api::infos().into_iter())
         .filter(|info| info.name.starts_with("browser_"))
         .map(|info| info.name)
         .collect::<Vec<_>>();
@@ -188,7 +188,7 @@ fn a_call_naming_no_pane_never_means_the_persons_page(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn consent_is_one_clients_on_one_connection_for_one_page_while_its_lease_lasts(
+fn consent_is_one_clients_in_one_session_for_one_page_while_its_lease_lasts(
     cx: &mut TestAppContext,
 ) {
     let root = repo("control-persons-scope", &[("README.md", "hi\n")]);
@@ -226,7 +226,7 @@ fn consent_is_one_clients_on_one_connection_for_one_page_while_its_lease_lasts(
     assert_eq!(listed(&agent, pinned, cx)["dialog"]["kind"], json!("alert"));
     assert_eq!(listed(&other, pinned, cx)["dialog"], Value::Null);
     let elsewhere = Caller {
-        connection: Some(9),
+        session: 9,
         ..agent.clone()
     };
     assert_eq!(reading(&elsewhere, pinned, cx).code, ErrorCode::ConsentRequired);
@@ -279,14 +279,14 @@ fn a_client_that_may_no_longer_drive_pages_loses_its_consent(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn two_connections_of_one_name_dont_share_the_persons_consent(cx: &mut TestAppContext) {
+fn two_sessions_of_one_name_dont_share_the_persons_consent(cx: &mut TestAppContext) {
     let root = repo("control-persons-twins", &[("README.md", "hi\n")]);
     let rig = controlled("control-persons-twins", &[&root], cx);
     select(&rig.shell, &root, cx);
     let page = persons_page(&rig, &terminal("term_0"), "https://mail.example/", true, cx);
     let first = terminal("term_1");
     let second = Caller {
-        connection: Some(42),
+        session: 42,
         ..first.clone()
     };
     allowed(&first, page, cx);
@@ -324,21 +324,4 @@ fn a_refusal_on_the_persons_page_names_no_other_client(cx: &mut TestAppContext) 
     let refused = refused.unwrap_err();
     assert_eq!((refused.code, refused.message.as_str()), (ErrorCode::ControlRequired, ANOTHER));
     assert!(!cx.has_pending_prompt());
-}
-
-#[gpui_kit::test]
-fn a_call_with_no_connection_to_bind_consent_to_isnt_asked_about(cx: &mut TestAppContext) {
-    let root = repo("control-persons-nowhere", &[("README.md", "hi\n")]);
-    let rig = controlled("control-persons-nowhere", &[&root], cx);
-    select(&rig.shell, &root, cx);
-    let page = persons_page(&rig, &terminal("term_0"), "https://mail.example/", true, cx);
-    let nowhere = Caller {
-        connection: None,
-        ..terminal("term_8")
-    };
-    for name in ["browser_claim", "browser_duplicate"] {
-        let refused = call(&nowhere, name, json!({ "pane": page }), cx).unwrap_err();
-        assert_eq!(refused.code, ErrorCode::InvalidInput, "{name}: {}", refused.message);
-        assert!(!cx.has_pending_prompt());
-    }
 }

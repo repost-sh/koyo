@@ -1,20 +1,19 @@
 //! What tells subscribers a resource changed (`docs/terminals.md` 8.6, `docs/app-control.md`
 //! 7): the daemon's events for the terminals and their activity, gathered for 100 ms and
-//! said once each; the screens watched, looked at four times a second; and the app's topic
-//! events, which the app gathers itself, for the app's resources.
+//! said once each; the screens watched, looked at four times a second; and the states the app
+//! sends of its resources followed, which the app gathers itself.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError};
-use koyo_app_control::Topic;
 use koyo_term_control::exec::Executor;
 use koyo_term_control::{Event, EventKind, Handle, LogKind};
 use parking_lot::Mutex;
 use tokio::sync::broadcast;
 
-use crate::resources::Uri;
+use crate::resources::{AppResource, Uri};
 
 /// How long changes gather before they're said.
 const GATHER: Duration = Duration::from_millis(100);
@@ -86,20 +85,19 @@ impl Watch {
         }
     }
 
-    /// The app topics the watched resources need followed.
-    pub fn app_topics(&self) -> BTreeSet<Topic> {
+    /// The app's resources watched, which are followed on the app.
+    pub fn app_resources(&self) -> BTreeSet<AppResource> {
         (self.watched.lock().keys())
             .filter_map(|uri| match uri {
-                Uri::App(resource) => Some(resource.topic()),
+                Uri::App(resource) => Some(*resource),
                 _ => None,
             })
             .collect()
     }
 
-    /// The app said `topic` changed: so did the resources it covers.
-    pub fn topic_changed(&self, topic: Topic) {
-        let covered = topic.resources().iter().filter_map(|uri| Uri::parse(uri));
-        self.say(covered.map(Update::Resource).collect());
+    /// The app sent another state of `resource`.
+    pub fn app_changed(&self, resource: AppResource) {
+        self.say(BTreeSet::from([Update::Resource(Uri::App(resource))]));
     }
 
     /// The app is followed again after it went away: what changed meanwhile is unknown, so

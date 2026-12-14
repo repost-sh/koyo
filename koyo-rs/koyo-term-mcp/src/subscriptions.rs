@@ -1,25 +1,24 @@
 //! Resource subscriptions, both as `resources/subscribe` (2025-11-25) and as
 //! `subscriptions/listen` streams (2026-07-28). A terminal resource is watched on the daemon
-//! connection; an app resource by following its topic on the app. Either way the watch says
-//! what changed, and each subscription passes on what it asked for.
+//! connection; an app resource by following it on the app. Either way the watch says what
+//! changed, and each subscription passes on what it asked for.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use koyo_app_control::Topic;
 use rmcp::ErrorData;
 use rmcp::model::ResourceUpdatedNotificationParam;
 use rmcp::service::{Peer, RequestContext, RoleServer, SubscriptionContext};
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::resources::{self, Uri};
+use crate::resources::{self, AppResource, Uri};
 use crate::server::{Server, joined};
 use crate::watch::{Change, Update};
 
 impl Server {
     /// Watches `uris`, and the terminal list when `list`. A terminal resource or the list
-    /// needs the daemon connection, whose events say what changed; an app resource needs its
-    /// topic followed on the app. Nothing stays watched when either fails.
+    /// needs the daemon connection, whose events say what changed; an app resource needs it
+    /// followed on the app. Nothing stays watched when either fails.
     pub(crate) async fn watch(
         &self,
         uris: Vec<Uri>,
@@ -51,10 +50,9 @@ impl Server {
         for uri in &app {
             self.inner.watch.add(uri, None);
         }
-        let topics: Vec<Topic> = topics(&app).into_iter().collect();
         let client = self.identity(context);
         let followed = (followed_app)
-            .follow(client, topics, &self.inner.watch)
+            .follow(client, app_resources(&app), &self.inner.watch)
             .await;
         if let Err(error) = followed {
             for uri in app.iter().chain(&terminals) {
@@ -65,17 +63,18 @@ impl Server {
         Ok(())
     }
 
-    /// Stops watching `uris`, and following the app topics no subscription needs any more.
-    pub(crate) async fn unwatch(&self, uris: &[Uri]) {
+    /// Stops watching `uris`, and following the app's resources no subscription needs any
+    /// more.
+    pub(crate) fn unwatch(&self, uris: &[Uri]) {
         for uri in uris {
             self.inner.watch.remove(uri);
         }
-        let wanted = self.inner.watch.app_topics();
-        let unused: Vec<Topic> = (topics(uris).into_iter())
-            .filter(|topic| !wanted.contains(topic))
+        let wanted = self.inner.watch.app_resources();
+        let unused: Vec<AppResource> = (app_resources(uris).into_iter())
+            .filter(|resource| !wanted.contains(resource))
             .collect();
         if let Some(app) = &self.inner.app {
-            app.unfollow(unused).await;
+            app.unfollow(&unused);
         }
     }
 
@@ -148,7 +147,7 @@ impl Server {
                 }
             }
         }
-        self.unwatch(&uris).await;
+        self.unwatch(&uris);
         Ok(())
     }
 }
@@ -175,11 +174,11 @@ pub(crate) fn subscribable(uri: &str) -> Result<Uri, ErrorData> {
         .ok_or_else(|| ErrorData::invalid_params(format!("{uri} can't be subscribed to"), None))
 }
 
-/// The app topics `uris` need.
-fn topics(uris: &[Uri]) -> BTreeSet<Topic> {
+/// The app's resources among `uris`.
+fn app_resources(uris: &[Uri]) -> Vec<AppResource> {
     (uris.iter())
         .filter_map(|uri| match uri {
-            Uri::App(resource) => Some(resource.topic()),
+            Uri::App(resource) => Some(*resource),
             _ => None,
         })
         .collect()
@@ -198,26 +197,20 @@ mod tests {
         Uri::parse(text).unwrap()
     }
 
-    /// The app's workspace changes, covering the projects and the tabs; the tabs are subscribed
-    /// to after that change is said and before it's passed on. They hear the next change, not
-    /// that one.
+    /// The tabs change, and are subscribed to after that change is said and before it's
+    /// passed on. They hear the next change, not that one.
     #[test]
     fn a_resource_subscribed_to_after_a_change_hears_only_the_changes_after_it() {
         let watch = Watch::new();
         let mut changes = watch.updates();
         let mut subscribed = BTreeMap::from([(uri("koyo://projects"), watch.said())]);
-        watch.topic_changed(Topic::Workspace);
+        watch.app_changed(AppResource::Tabs);
         subscribed.insert(uri("koyo://tabs"), watch.said());
 
         let before = changes.try_recv().unwrap();
-        assert_eq!(heard(&before, &subscribed), [resource("koyo://projects")]);
-        watch.topic_changed(Topic::Workspace);
-        let after: BTreeSet<Update> = heard(&changes.try_recv().unwrap(), &subscribed)
-            .into_iter()
-            .collect();
-        assert_eq!(
-            after,
-            BTreeSet::from([resource("koyo://projects"), resource("koyo://tabs")])
-        );
+        assert_eq!(heard(&before, &subscribed), []);
+        watch.app_changed(AppResource::Tabs);
+        let after = heard(&changes.try_recv().unwrap(), &subscribed);
+        assert_eq!(after, [resource("koyo://tabs")]);
     }
 }

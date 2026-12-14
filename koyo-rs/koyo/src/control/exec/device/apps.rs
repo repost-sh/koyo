@@ -4,28 +4,27 @@
 use std::path::Path;
 
 use gpui_kit::App;
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::device::{
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::device::{
     DeviceApp, DeviceAppsOutput, DeviceDone, DeviceInstallInput, DeviceLaunchInput,
     DeviceOpenUrlInput, DeviceTerminateInput, Which,
 };
 use koyo_device_wire::{Answer, Ask};
-use serde_json::Value;
 
 use super::{APPS, INSTALL, OPENING, Target, act_on, asking, unexpected};
 use crate::control::Caller;
-use crate::control::exec::{Exec, output};
+use crate::control::exec::Exec;
 
 /// An answer that says it was done, on `target`.
-fn done(target: &Target) -> impl FnOnce(Answer) -> Result<Value, ControlError> + use<> {
+fn done(target: &Target) -> impl FnOnce(Answer) -> Result<DeviceDone, ControlError> + use<> {
     let (device, name) = (target.udid.clone(), target.name.clone());
     move |answer| match answer {
-        Answer::Done => output(&DeviceDone { device, name }),
+        Answer::Done => Ok(DeviceDone { device, name }),
         other => Err(unexpected(&other)),
     }
 }
 
-pub(crate) fn apps(caller: &Caller, input: &Which, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn apps(caller: &Caller, input: &Which, cx: &mut App) -> Result<Exec<DeviceAppsOutput>, ControlError> {
     let target = super::which_for(caller, (input.device.as_deref(), input.pane), Some(&Ask::Apps), cx)?;
     let name = target.name.clone();
     Ok(asking(&target, Ask::Apps, APPS, cx, move |answer| match answer {
@@ -37,7 +36,7 @@ pub(crate) fn apps(caller: &Caller, input: &Which, cx: &mut App) -> Result<Exec,
                 })
                 .collect();
             apps.sort_by_key(|app| app.name.to_lowercase());
-            output(&DeviceAppsOutput { name, apps })
+            Ok(DeviceAppsOutput { name, apps })
         }
         other => Err(unexpected(&other)),
     }))
@@ -58,7 +57,7 @@ fn installable(path: &str) -> Result<String, ControlError> {
     Ok(path.to_owned())
 }
 
-pub(crate) fn install(caller: &Caller, input: &DeviceInstallInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn install(caller: &Caller, input: &DeviceInstallInput, cx: &mut App) -> Result<Exec<DeviceDone>, ControlError> {
     let ask = installable(&input.path).map(|path| Ask::Install { path });
     act_on(caller, (input.device.as_deref(), input.pane), ask, INSTALL, cx, done)
 }
@@ -78,7 +77,7 @@ fn bundle(bundle: &str) -> Result<String, ControlError> {
     }
 }
 
-pub(crate) fn launch(caller: &Caller, input: &DeviceLaunchInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn launch(caller: &Caller, input: &DeviceLaunchInput, cx: &mut App) -> Result<Exec<DeviceDone>, ControlError> {
     let ask = bundle(&input.bundle).map(|bundle| Ask::Launch {
         bundle,
         arguments: input.arguments.clone().unwrap_or_default(),
@@ -86,12 +85,12 @@ pub(crate) fn launch(caller: &Caller, input: &DeviceLaunchInput, cx: &mut App) -
     act_on(caller, (input.device.as_deref(), input.pane), ask, OPENING, cx, done)
 }
 
-pub(crate) fn terminate(caller: &Caller, input: &DeviceTerminateInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn terminate(caller: &Caller, input: &DeviceTerminateInput, cx: &mut App) -> Result<Exec<DeviceDone>, ControlError> {
     let ask = bundle(&input.bundle).map(|bundle| Ask::Terminate { bundle });
     act_on(caller, (input.device.as_deref(), input.pane), ask, APPS, cx, done)
 }
 
-pub(crate) fn open_url(caller: &Caller, input: &DeviceOpenUrlInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn open_url(caller: &Caller, input: &DeviceOpenUrlInput, cx: &mut App) -> Result<Exec<DeviceDone>, ControlError> {
     let url = input.url.trim();
     let ask = if url.contains(':') && !url.contains(char::is_whitespace) {
         Ok(Ask::OpenUrl { url: url.to_owned() })

@@ -4,7 +4,7 @@
 
 use gpui_kit::TestAppContext;
 use koyo_agent::protocol::model::{Mode, ThreadSummary};
-use koyo_app_control::ErrorCode;
+use koyo_app_api::ErrorCode;
 use serde_json::{Value, json};
 
 use super::chats::{hears, summary};

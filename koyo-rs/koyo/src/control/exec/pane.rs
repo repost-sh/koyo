@@ -2,13 +2,13 @@
 //! taken out of their split into a tab of their own, and closed.
 
 use gpui_kit::App;
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::pane::{PaneResizeInput, PaneResizeOutput, PaneSplitInput, SplitSource};
-use koyo_app_control::ops::shared::Edge;
-use serde_json::Value;
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::pane::{PaneResizeInput, PaneResizeOutput, PaneSplitInput, SplitSource};
+use koyo_app_api::ops::shared::Edge;
+use koyo_app_api::ops::shared::PanePlace;
 
 use super::super::{Caller, policy};
-use super::{Exec, info, open, output, select, try_update_shell};
+use super::{Exec, info, open, select, try_update_shell};
 use crate::model::{self, SPLIT_MIN, Tab};
 
 impl From<Edge> for model::Edge {
@@ -31,7 +31,7 @@ pub(crate) fn split(
     caller: &Caller,
     input: &PaneSplitInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<PanePlace>, ControlError> {
     let (source, target, side) = (input.source()?, input.pane, input.edge.into());
     let made_by = matches!(source, SplitSource::New(_)).then(|| caller.clone());
     let shown = policy::shows(input.select, cx);
@@ -73,21 +73,21 @@ pub(crate) fn split(
             }
             open::open_agents_page(shell, made_by.as_ref(), pane, window, cx);
             cx.notify();
-            output(&info::place(shell, pane)?)
+            info::place(shell, pane)
     })))
 }
 
 /// Shows the tab holding a pane and gives the pane the keyboard.
-pub(crate) fn focus(pane: u64, cx: &mut App) -> Result<Value, ControlError> {
+pub(crate) fn focus(pane: u64, cx: &mut App) -> Result<PanePlace, ControlError> {
     try_update_shell(cx, |shell, window, cx| {
         select::pane(&shell.workspace, pane)?;
         shell.focus_pane(pane, crate::keyboard::Intent::PaneFocus, window, cx);
-        output(&info::place(shell, pane)?)
+        info::place(shell, pane)
     })
 }
 
 /// Gives a pane `ratio` of the split directly holding it, within the least each side keeps.
-pub(crate) fn resize(input: &PaneResizeInput, cx: &mut App) -> Result<Value, ControlError> {
+pub(crate) fn resize(input: &PaneResizeInput, cx: &mut App) -> Result<PaneResizeOutput, ControlError> {
     if !(input.ratio > 0. && input.ratio < 1.) {
         return Err(ControlError::invalid_input(
             "`ratio` is a share of the split, between 0 and 1.",
@@ -106,8 +106,7 @@ pub(crate) fn resize(input: &PaneResizeInput, cx: &mut App) -> Result<Value, Con
             )));
         }
         cx.notify();
-        output(&PaneResizeOutput {
-            pane: input.pane,
+        Ok(PaneResizeOutput {
             ratio: info::decimal(ratio),
         })
     })
@@ -129,7 +128,7 @@ fn give(tab: &mut Tab, id: u64, ratio: f32) -> bool {
 
 /// Takes a pane out of its split into a tab of its own right after its tab, and shows it; a
 /// tab's only pane stays where it is.
-pub(crate) fn detach(pane: u64, cx: &mut App) -> Result<Value, ControlError> {
+pub(crate) fn detach(pane: u64, cx: &mut App) -> Result<PanePlace, ControlError> {
     try_update_shell(cx, |shell, _, cx| {
         let (project, branch, at) = select::pane(&shell.workspace, pane)?;
         let unit = (shell.workspace.unit_mut(project, branch))
@@ -138,6 +137,6 @@ pub(crate) fn detach(pane: u64, cx: &mut App) -> Result<Value, ControlError> {
             unit.pane_to_tab(pane, at + 1);
             cx.notify();
         }
-        output(&info::place(shell, pane)?)
+        info::place(shell, pane)
     })
 }

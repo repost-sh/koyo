@@ -3,13 +3,12 @@
 
 use futures::channel::oneshot;
 use gpui_kit::App;
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::app::{
-    AppStatusOutput, LayoutSetInput, LayoutState, McpStatus, Selected, SettingsPage,
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::app::{
+    AppStatusOutput, LayoutSetInput, LayoutState, McpStatus, Route, Selected, SettingsPage,
 };
-use serde_json::Value;
 
-use super::{Exec, info, main_shell, output, try_update_shell, update_shell};
+use super::{Exec, info, main_shell, try_update_shell, update_shell};
 use crate::model::SettingsTab;
 use crate::navigation::SettingsPage as Page;
 use crate::settings;
@@ -21,7 +20,7 @@ pub(crate) fn status(cx: &mut App) -> AppStatusOutput {
         window_open: false,
         focused: false,
         on_screen: false,
-        route: "workspace".to_owned(),
+        route: Route::Workspace,
         sidebar_open: false,
         bottom_panel_open: false,
         environment_panel_open: false,
@@ -62,14 +61,9 @@ pub(crate) fn status(cx: &mut App) -> AppStatusOutput {
     open.unwrap_or(closed)
 }
 
-/// [`status`] as JSON.
-pub(crate) fn status_value(cx: &mut App) -> Result<Value, ControlError> {
-    output(&status(cx))
-}
-
 /// Brings the window forward, opening it first when it's closed: then the answer comes once
 /// its file is read and it's open, as it stands then.
-pub(crate) fn focus(cx: &mut App) -> Exec {
+pub(crate) fn focus(cx: &mut App) -> Exec<AppStatusOutput> {
     if main_shell(cx).is_some() {
         return Exec::Ready(focused(cx));
     }
@@ -91,14 +85,17 @@ pub(crate) fn focus(cx: &mut App) -> Exec {
 }
 
 /// Brings the open window forward, and says how it stands.
-fn focused(cx: &mut App) -> Result<Value, ControlError> {
+fn focused(cx: &mut App) -> Result<AppStatusOutput, ControlError> {
     cx.activate(true);
     update_shell(cx, |_, window, _| window.activate_window())?;
-    status_value(cx)
+    Ok(status(cx))
 }
 
 /// Opens or closes the panels, as `input` says.
-pub(crate) fn layout_set(input: &LayoutSetInput, cx: &mut App) -> Result<Value, ControlError> {
+pub(crate) fn layout_set(
+    input: &LayoutSetInput,
+    cx: &mut App,
+) -> Result<LayoutState, ControlError> {
     let state = update_shell(cx, |shell, _, cx| {
         if let Some(open) = input.sidebar {
             shell.set_sidebar_open(open, cx);
@@ -115,7 +112,7 @@ pub(crate) fn layout_set(input: &LayoutSetInput, cx: &mut App) -> Result<Value, 
             environment_panel_open: shell.environment_panel_open(),
         }
     })?;
-    output(&state)
+    Ok(state)
 }
 
 /// Opens the Settings tab on `page`, or picks it again if it's open: on the page it shows, or
@@ -123,7 +120,7 @@ pub(crate) fn layout_set(input: &LayoutSetInput, cx: &mut App) -> Result<Value, 
 pub(crate) fn settings_open(
     page: Option<SettingsPage>,
     cx: &mut App,
-) -> Result<Value, ControlError> {
+) -> Result<AppStatusOutput, ControlError> {
     let page = match page {
         None => None,
         Some(SettingsPage::General) => Some(Page::General),
@@ -136,40 +133,38 @@ pub(crate) fn settings_open(
         Some(SettingsPage::Mcp) => Some(Page::McpServer),
         Some(SettingsPage::AgentDesktop) => Some(Page::AgentDesktop),
         Some(SettingsPage::Devices) => Some(Page::Devices),
+        Some(SettingsPage::RemoteAccess) => Some(Page::RemoteAccess),
     };
     try_update_shell(cx, |shell, _, cx| {
         shell.open_settings_page(page, cx);
         Ok(())
     })?;
-    status_value(cx)
+    Ok(status(cx))
 }
 
 /// Closes the Settings tab: the tab it was shown over, if it was, shows again.
-pub(crate) fn settings_close(cx: &mut App) -> Result<Value, ControlError> {
+pub(crate) fn settings_close(cx: &mut App) -> Result<AppStatusOutput, ControlError> {
     update_shell(cx, |shell, _, cx| shell.close_settings(cx))?;
-    status_value(cx)
+    Ok(status(cx))
 }
 
-/// What `app_status` says the window shows: the Settings tab's page while it's shown, as
-/// `settings:<page>`, and `workspace` otherwise.
-fn route(settings: Option<&SettingsTab>) -> String {
+/// What `app_status` says the window shows: the Settings tab's page while it's shown, and the
+/// workspace otherwise.
+fn route(settings: Option<&SettingsTab>) -> Route {
     match settings.map(SettingsTab::page) {
-        None => "workspace".to_owned(),
-        Some(page) => format!(
-            "settings:{}",
-            match page {
-                Page::General => "general",
-                Page::Chat => "chat",
-                Page::Accounts => "accounts",
-                Page::Appearance => "appearance",
-                Page::Browser => "browser",
-                Page::KeyboardShortcuts => "keyboard",
-                Page::McpServer => "mcp",
-                Page::AgentDesktop => "agent_desktop",
-                Page::Devices => "devices",
-                Page::RemoteAccess => "remote_access",
-                Page::About => "about",
-            }
-        ),
+        None => Route::Workspace,
+        Some(page) => Route::Settings(match page {
+            Page::General => SettingsPage::General,
+            Page::Chat => SettingsPage::Chat,
+            Page::Accounts => SettingsPage::Accounts,
+            Page::Appearance => SettingsPage::Appearance,
+            Page::Browser => SettingsPage::Browser,
+            Page::KeyboardShortcuts => SettingsPage::Keyboard,
+            Page::McpServer => SettingsPage::Mcp,
+            Page::AgentDesktop => SettingsPage::AgentDesktop,
+            Page::Devices => SettingsPage::Devices,
+            Page::RemoteAccess => SettingsPage::RemoteAccess,
+            Page::About => SettingsPage::About,
+        }),
     }
 }

@@ -11,36 +11,36 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use common::{FakeApp, call, connect, endpoint, failure, relay, scratch, texts};
-use koyo_app_control::{APP_LAUNCH, Endpoint};
+use common::{App, answering, call, connect, failure, folder, relay, scratch, texts};
+use koyo_app_api::APP_LAUNCH;
+use koyo_daemon::DaemonDir;
 use koyo_term_mcp::{Launcher, Spawner};
 use parking_lot::Mutex;
 use rmcp::model::ProtocolVersion;
 use serde_json::json;
 
-/// A fake start: counts the starts and, when `listens`, starts the fake app on `endpoint`
+/// A fake start: counts the starts and, when `listens`, starts the app's stand-in on `folder`
 /// as a started Koyo would.
 struct Start {
     starts: Arc<AtomicUsize>,
-    app: Arc<Mutex<Option<FakeApp>>>,
+    app: Arc<Mutex<Option<App>>>,
 }
 
 impl Start {
-    fn new(endpoint: &Endpoint, listens: bool) -> (Start, Spawner) {
+    fn new(folder: &DaemonDir, listens: bool) -> (Start, Spawner) {
         let start = Start {
             starts: Arc::default(),
             app: Arc::default(),
         };
-        let (starts, app, endpoint) = (
+        let (starts, app, folder) = (
             Arc::clone(&start.starts),
             Arc::clone(&start.app),
-            endpoint.clone(),
+            folder.clone(),
         );
         let spawn: Spawner = Arc::new(move || {
             starts.fetch_add(1, Ordering::SeqCst);
             if listens {
-                let started = FakeApp::start(&endpoint, Arc::new(|_| Ok(json!({}))));
-                *app.lock() = Some(started);
+                *app.lock() = Some(App::start(&folder, answering()));
             }
             Ok(())
         });
@@ -51,11 +51,11 @@ impl Start {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stopped_app_is_started_and_waited_for() {
     let dir = scratch("launch");
-    let endpoint = endpoint(&dir);
-    let (start, spawn) = Start::new(&endpoint, true);
-    let launcher = Launcher::new(Ok(endpoint.clone()), spawn).wait(Duration::from_secs(10));
+    let folder = folder(&dir);
+    let (start, spawn) = Start::new(&folder, true);
+    let launcher = Launcher::new(Ok(folder.clone()), spawn).wait(Duration::from_secs(10));
     let (session, _) = connect(
-        relay(&dir, &endpoint, Some(launcher)),
+        relay(&dir, &folder, Some(launcher)),
         ProtocolVersion::V_2025_11_25,
     )
     .await;
@@ -80,12 +80,12 @@ async fn a_stopped_app_is_started_and_waited_for() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_running_app_is_left_alone() {
     let dir = scratch("running");
-    let endpoint = endpoint(&dir);
-    let _app = FakeApp::start(&endpoint, Arc::new(|_| Ok(json!({}))));
-    let (start, spawn) = Start::new(&endpoint, true);
-    let launcher = Launcher::new(Ok(endpoint.clone()), spawn);
+    let folder = folder(&dir);
+    let _app = App::start(&folder, answering());
+    let (start, spawn) = Start::new(&folder, true);
+    let launcher = Launcher::new(Ok(folder.clone()), spawn);
     let (session, _) = connect(
-        relay(&dir, &endpoint, Some(launcher)),
+        relay(&dir, &folder, Some(launcher)),
         ProtocolVersion::V_2025_11_25,
     )
     .await;
@@ -101,11 +101,11 @@ async fn a_running_app_is_left_alone() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_app_that_never_listens_times_out() {
     let dir = scratch("silent");
-    let endpoint = endpoint(&dir);
-    let (start, spawn) = Start::new(&endpoint, false);
-    let launcher = Launcher::new(Ok(endpoint.clone()), spawn).wait(Duration::from_millis(300));
+    let folder = folder(&dir);
+    let (start, spawn) = Start::new(&folder, false);
+    let launcher = Launcher::new(Ok(folder.clone()), spawn).wait(Duration::from_millis(300));
     let (session, _) = connect(
-        relay(&dir, &endpoint, Some(launcher)),
+        relay(&dir, &folder, Some(launcher)),
         ProtocolVersion::V_2025_11_25,
     )
     .await;
@@ -115,9 +115,9 @@ async fn an_app_that_never_listens_times_out() {
     assert_eq!(start.starts.load(Ordering::SeqCst), 1);
 
     let failing: Spawner = Arc::new(|| Err("there's no such program".into()));
-    let launcher = Launcher::new(Ok(endpoint.clone()), failing);
+    let launcher = Launcher::new(Ok(folder.clone()), failing);
     let (session, _) = connect(
-        relay(&dir, &endpoint, Some(launcher)),
+        relay(&dir, &folder, Some(launcher)),
         ProtocolVersion::V_2025_11_25,
     )
     .await;

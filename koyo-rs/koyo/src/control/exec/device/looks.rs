@@ -3,31 +3,32 @@
 
 use std::time::Instant;
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use gpui_kit::{App, AsyncApp};
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::device::{
-    DeviceInfo, DeviceListOutput, DeviceScreen, DeviceScreenshotInput, DeviceScreenshotOutput,
-    DeviceSnapshotInput, DeviceSnapshotOutput, DeviceWaitInput, DeviceWaitOutput, SnapshotSource,
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::device::{
+    DeviceInfo, DeviceKind, DeviceListOutput, DeviceScreen, DeviceScreenshotInput,
+    DeviceScreenshotOutput, DeviceSnapshotInput, DeviceSnapshotOutput, DeviceState,
+    DeviceWaitInput, DeviceWaitOutput, Facing, SnapshotSource, StartStep,
 };
+use koyo_app_api::ops::image::Png;
+use koyo_app_api::ops::shared::Controller;
 use koyo_device_wire::{Answer, Ask, Orientation, Screen, Source, Step};
 
 use super::{SCREENSHOT, SNAPSHOT, WAIT_SLACK, asking, pane_of, unexpected, which};
 use crate::blocking;
 use crate::browser::control::Holder;
 use crate::control::Caller;
-use crate::control::exec::{Exec, output};
+use crate::control::exec::Exec;
 use crate::devices::connected::Connected;
 use crate::devices::{self, Link, Standing};
 
-/// How a picture faces, as the tools name it.
-pub(super) fn facing(orientation: Orientation) -> &'static str {
+/// How a picture faces.
+pub(super) fn facing(orientation: Orientation) -> Facing {
     match orientation {
-        Orientation::Portrait => "portrait",
-        Orientation::PortraitUpsideDown => "portraitUpsideDown",
-        Orientation::LandscapeLeft => "landscapeLeft",
-        Orientation::LandscapeRight => "landscapeRight",
+        Orientation::Portrait => Facing::Portrait,
+        Orientation::PortraitUpsideDown => Facing::PortraitUpsideDown,
+        Orientation::LandscapeLeft => Facing::LandscapeLeft,
+        Orientation::LandscapeRight => Facing::LandscapeRight,
     }
 }
 
@@ -36,41 +37,44 @@ pub(super) fn screen(screen: Screen) -> DeviceScreen {
         width: screen.size.width,
         height: screen.size.height,
         scale: screen.scale,
-        orientation: facing(screen.orientation).into(),
+        orientation: facing(screen.orientation),
     }
 }
 
-/// Where a start is, as the tools name it.
-pub(super) fn step(step: Step) -> &'static str {
+/// Where a start is.
+pub(super) fn step(step: Step) -> StartStep {
     match step {
-        Step::Booting { first: true } => "firstBoot",
-        Step::Booting { first: false } => "booting",
-        Step::Picture => "picture",
-        Step::Input => "input",
+        Step::Booting { first: true } => StartStep::FirstBoot,
+        Step::Booting { first: false } => StartStep::Booting,
+        Step::Picture => StartStep::Picture,
+        Step::Input => StartStep::Input,
     }
 }
 
 /// How a device stands, as `device_list` says it, and what the person must put right.
-pub(super) fn standing(link: &Link) -> (&'static str, Option<String>) {
+pub(super) fn standing(link: &Link) -> (DeviceState, Option<String>) {
     match link.standing() {
-        Standing::Ended { missing: None, why } => ("gone", Some(why.to_owned())),
+        Standing::Ended { missing: None, why } => (DeviceState::Gone, Some(why.to_owned())),
         Standing::Ended {
             missing: Some(missing),
             why,
-        } => (if missing.needs_person() { "needsPerson" } else { "failed" }, Some(why.to_owned())),
-        Standing::Off => ("off", None),
-        Standing::Failed(why) => ("failed", Some(why.to_owned())),
-        Standing::Ready(_) => ("ready", None),
-        Standing::Locked(_) => ("locked", None),
-        Standing::Starting(_) => ("starting", None),
+        } => {
+            let state = if missing.needs_person() { DeviceState::NeedsPerson } else { DeviceState::Failed };
+            (state, Some(why.to_owned()))
+        }
+        Standing::Off => (DeviceState::Off, None),
+        Standing::Failed(why) => (DeviceState::Failed, Some(why.to_owned())),
+        Standing::Ready(_) => (DeviceState::Ready, None),
+        Standing::Locked(_) => (DeviceState::Locked, None),
+        Standing::Starting(_) => (DeviceState::Starting, None),
     }
 }
 
-/// Who drives a device now: an agent's name, or `person`.
-fn controller(link: &Link) -> Option<String> {
+/// Who drives a device now.
+fn controller(link: &Link) -> Option<Controller> {
     match &link.lease.control.holder {
-        Some(Holder::Human { .. }) => Some("person".into()),
-        Some(Holder::Agent { actor, .. }) => Some(actor.label.clone()),
+        Some(Holder::Human { .. }) => Some(Controller::Person),
+        Some(Holder::Agent { actor, .. }) => Some(Controller::Agent(actor.label.clone())),
         None => None,
     }
 }
@@ -79,13 +83,13 @@ fn controller(link: &Link) -> Option<String> {
 fn info(udid: &str, name: &str, system: &str, cx: &App) -> DeviceInfo {
     let link = devices::devices(cx).read(cx).existing(udid);
     let link = link.as_ref().map(|link| link.read(cx));
-    let (state, missing) = link.map_or(("off", None), standing);
+    let (state, missing) = link.map_or((DeviceState::Off, None), standing);
     DeviceInfo {
         device: udid.to_owned(),
         name: name.to_owned(),
-        kind: "simulator".into(),
+        kind: DeviceKind::Simulator,
         system: system.to_owned(),
-        state: state.into(),
+        state,
         missing,
         pane: pane_of(udid, cx),
         controller: link.and_then(controller),
@@ -97,18 +101,18 @@ fn info(udid: &str, name: &str, system: &str, cx: &App) -> DeviceInfo {
 /// A real device plugged in: not started, it says the step it misses.
 fn plugged_info(device: &Connected, cx: &App) -> DeviceInfo {
     let mut info = DeviceInfo {
-        kind: "device".into(),
+        kind: DeviceKind::Device,
         ..info(&device.udid, &device.name, &device.system, cx)
     };
-    if let (true, Some((_, said))) = (info.state == "off", &device.missing) {
-        (info.state, info.missing) = ("needsPerson".into(), Some(said.clone()));
+    if let (DeviceState::Off, Some((_, said))) = (info.state, &device.missing) {
+        (info.state, info.missing) = (DeviceState::NeedsPerson, Some(said.clone()));
     }
     info
 }
 
 /// `device_list`: Koyo's simulators, read from its set afresh, and the iPhones and iPads plugged
 /// in (as the watcher keeps them, else listed now), each as it stands.
-pub(crate) fn list(cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn list(cx: &mut App) -> Result<Exec<DeviceListOutput>, ControlError> {
     let set = devices::set_dir().ok_or_else(|| ControlError::internal("Koyo has no folder to keep its devices in."))?;
     let (path, asked) = (set.clone(), super::simctl_asked(cx));
     let listed = blocking::spawn(cx.background_executor(), move |may| {
@@ -137,19 +141,19 @@ pub(crate) fn list(cx: &mut App) -> Result<Exec, ControlError> {
                 .collect();
             devices.extend(registry.read(cx).plugged().iter().map(|device| plugged_info(device, cx)));
             registry.update(cx, |registry, cx| registry.listed_afresh(simulators, cx));
-            output(&DeviceListOutput { devices })
+            Ok(DeviceListOutput { devices })
         })
     })))
 }
 
-pub(crate) fn screenshot(caller: &Caller, input: &DeviceScreenshotInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn screenshot(caller: &Caller, input: &DeviceScreenshotInput, cx: &mut App) -> Result<Exec<DeviceScreenshotOutput>, ControlError> {
     let target = which(caller, input.device.as_deref(), input.pane, cx)?;
     let scale = input.scale()?;
     let name = target.name.clone();
     Ok(asking(&target, Ask::Screenshot { scale }, SCREENSHOT, cx, move |answer| match answer {
-        Answer::Screenshot { png, size, scale } => output(&DeviceScreenshotOutput {
-            mime_type: "image/png".into(),
-            data: STANDARD.encode(png.as_ref()),
+        Answer::Screenshot { png, size, scale } => Ok(DeviceScreenshotOutput {
+            mime_type: Png,
+            data: png.to_vec(),
             name,
             width: size.width,
             height: size.height,
@@ -159,7 +163,7 @@ pub(crate) fn screenshot(caller: &Caller, input: &DeviceScreenshotInput, cx: &mu
     }))
 }
 
-pub(crate) fn snapshot(caller: &Caller, input: &DeviceSnapshotInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn snapshot(caller: &Caller, input: &DeviceSnapshotInput, cx: &mut App) -> Result<Exec<DeviceSnapshotOutput>, ControlError> {
     let target = which(caller, input.device.as_deref(), input.pane, cx)?;
     let text = input.source == Some(SnapshotSource::Text);
     Ok(asking(&target, Ask::Snapshot { text }, SNAPSHOT, cx, |answer| match answer {
@@ -168,13 +172,12 @@ pub(crate) fn snapshot(caller: &Caller, input: &DeviceSnapshotInput, cx: &mut Ap
             source,
             elements,
             truncated,
-        } => output(&DeviceSnapshotOutput {
+        } => Ok(DeviceSnapshotOutput {
             tree,
             source: match source {
-                Source::Accessibility => "accessibility",
-                Source::Text => "text",
-            }
-            .into(),
+                Source::Accessibility => SnapshotSource::Accessibility,
+                Source::Text => SnapshotSource::Text,
+            },
             elements,
             truncated,
         }),
@@ -182,7 +185,7 @@ pub(crate) fn snapshot(caller: &Caller, input: &DeviceSnapshotInput, cx: &mut Ap
     }))
 }
 
-pub(crate) fn wait(caller: &Caller, input: &DeviceWaitInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn wait(caller: &Caller, input: &DeviceWaitInput, cx: &mut App) -> Result<Exec<DeviceWaitOutput>, ControlError> {
     let target = which(caller, input.device.as_deref(), input.pane, cx)?;
     let (quiet_ms, timeout_ms) = (input.quiet_ms(), input.timeout_ms());
     let ask = Ask::Wait {
@@ -191,7 +194,7 @@ pub(crate) fn wait(caller: &Caller, input: &DeviceWaitInput, cx: &mut App) -> Re
     };
     let limit = std::time::Duration::from_millis(timeout_ms) + WAIT_SLACK;
     Ok(asking(&target, ask, limit, cx, |answer| match answer {
-        Answer::Waited { still, millis } => output(&DeviceWaitOutput {
+        Answer::Waited { still, millis } => Ok(DeviceWaitOutput {
             still,
             millis: u64::from(millis),
         }),

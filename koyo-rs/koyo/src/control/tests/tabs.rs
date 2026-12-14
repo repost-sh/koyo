@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use gpui_kit::TestAppContext;
-use koyo_app_control::ErrorCode;
+use koyo_app_api::ErrorCode;
 use koyo_gateway_control::DeviceId;
 use koyo_workspace_control::{ContainerState, Head, Listing, Worktree};
 use serde_json::{Value, json};
@@ -95,8 +95,7 @@ fn tabs_open_select_move_close_and_reopen(cx: &mut TestAppContext) {
     assert_eq!(moved["tab"], json!(2), "past the end is the end");
     let listed = call(&agent, "tab_list", json!({}), cx).unwrap();
     assert_eq!(shown_tabs(&listed), ["editor", "browser", "[chat]"]);
-    let closed = call(&agent, "tab_close", json!({ "pane": chat["pane"] }), cx).unwrap();
-    assert_eq!(closed, json!({ "closed": true }));
+    call(&agent, "tab_close", json!({ "pane": chat["pane"] }), cx).unwrap();
     let reopened = call(&agent, "tab_reopen", json!({}), cx).unwrap();
     assert_eq!(
         (reopened["pane"].clone(), reopened["tab"].clone()),
@@ -222,8 +221,7 @@ fn the_editors_tab_closes_as_any_tab_does(cx: &mut TestAppContext) {
     let listed = &listed["worktrees"][0]["tabs"][0]["panes"][0];
     assert_eq!(listed["kind"], json!("editor"));
     assert!(listed.get("file").is_none() && listed.get("unsaved").is_none(), "{listed}");
-    let closed = call(&agent, "tab_close", json!({ "pane": pane }), cx).unwrap();
-    assert_eq!(closed, json!({ "closed": true }));
+    call(&agent, "tab_close", json!({ "pane": pane }), cx).unwrap();
 }
 
 #[gpui_kit::test]

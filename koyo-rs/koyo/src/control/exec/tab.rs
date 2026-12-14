@@ -2,48 +2,79 @@
 //! apart; opened of any kind, selected, moved in the strip, closed (refused over a chat at work
 //! unless it's discarded, which the person confirms) and reopened.
 
-use gpui_kit::{App, Context, Window};
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::shared::Closed;
-use koyo_app_control::ops::tab::{
+use gpui_kit::{App, Window};
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::shared::Closed;
+use koyo_app_api::ops::shared::PanePlace;
+use koyo_app_api::ops::tab::{
     CloseInput, PersonsTabs, Place, TabInfo, TabListInput, TabListOutput, TabMoveInput,
     TabOpenInput, TabSelectInput, TabTarget, WorktreeTabs,
 };
-use serde_json::Value;
 
 use super::super::confirm::Question;
 use super::super::{Caller, policy};
 use super::select::{self, TabAt};
-use super::{Exec, info, open, output, try_update_shell};
+use super::{Exec, info, open, try_update_shell};
 use crate::model::{Pane, Tab};
+use crate::place::WorktreeId;
 use crate::shell::{Shell, ToAsk};
 
-/// The tabs of the worktree `input` names, or of every worktree.
+/// The tabs of the worktree `input` names, or of every worktree's with the person's own pages.
 pub(crate) fn list(
     caller: &Caller,
     input: &TabListInput,
     cx: &mut App,
-) -> Result<Value, ControlError> {
-    try_update_shell(cx, |shell, window, cx| {
-        let units = if input.all == Some(true) {
-            every_unit(shell)
-        } else {
-            vec![select::worktree(
-                caller,
-                &shell.workspace,
-                input.worktree.as_deref(),
-                None,
-            )?]
-        };
-        tabs_output(shell, &units, window, cx)
+) -> Result<TabListOutput, ControlError> {
+    of(&listed(caller, input, cx)?, cx)
+}
+
+/// What a listing of tabs lists: every worktree's tabs and the person's own pages, or one
+/// worktree's tabs, by its id, wherever it's listed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Listed {
+    All,
+    Worktree(WorktreeId),
+}
+
+/// What `input` lists, for `caller`, the worktree it names found now.
+pub(crate) fn listed(
+    caller: &Caller,
+    input: &TabListInput,
+    cx: &mut App,
+) -> Result<Listed, ControlError> {
+    if input.all == Some(true) {
+        return Ok(Listed::All);
+    }
+    try_update_shell(cx, |shell, _, _| {
+        let workspace = &shell.workspace;
+        let (project, branch) =
+            select::worktree(caller, workspace, input.worktree.as_deref(), None)?;
+        Ok(Listed::Worktree(workspace.projects[project].branches[branch].id.clone()))
     })
 }
 
-/// The tabs of every worktree, as `tab_list` with `all` answers them.
-pub(crate) fn list_all(cx: &mut App) -> Result<Value, ControlError> {
+/// The tabs `listed` lists now: a worktree that went away is `not_found`.
+pub(crate) fn of(listed: &Listed, cx: &mut App) -> Result<TabListOutput, ControlError> {
     try_update_shell(cx, |shell, window, cx| {
-        let units = every_unit(shell);
-        tabs_output(shell, &units, window, cx)
+        let focused = shell.focused_pane(window, cx);
+        let worktrees = match listed {
+            Listed::All => every_unit(shell),
+            Listed::Worktree(id) => vec![unit_of(shell, id).ok_or_else(|| {
+                ControlError::not_found(format!("The worktree {id} went away."))
+            })?],
+        };
+        let worktrees = worktrees_tabs(shell, &worktrees, focused, cx);
+        let persons = (*listed == Listed::All).then(|| persons(shell, focused, cx));
+        Ok(TabListOutput { worktrees, persons })
+    })
+}
+
+/// Where the worktree `id` is listed now.
+fn unit_of(shell: &Shell, id: &WorktreeId) -> Option<(usize, usize)> {
+    (shell.workspace.projects.iter().enumerate()).find_map(|(at, project)| {
+        (project.branches.iter())
+            .position(|unit| unit.id == *id)
+            .map(|branch| (at, branch))
     })
 }
 
@@ -53,17 +84,18 @@ fn every_unit(shell: &Shell) -> Vec<(usize, usize)> {
         .collect()
 }
 
-fn tabs_output(
+/// The tabs of the worktrees at `units`, the pane `focused` having the keyboard in the one the
+/// window shows.
+fn worktrees_tabs(
     shell: &Shell,
     units: &[(usize, usize)],
-    window: &Window,
-    cx: &Context<Shell>,
-) -> Result<Value, ControlError> {
+    focused: Option<u64>,
+    cx: &App,
+) -> Vec<WorktreeTabs> {
     let workspace = &shell.workspace;
-    let focused = shell.focused_pane(window, cx);
     let selected =
         (workspace.active_project()).zip(workspace.project().map(|project| project.active_branch));
-    let worktrees = (units.iter())
+    (units.iter())
         .map(|&(project, branch)| {
             let unit = &workspace.projects[project].branches[branch];
             let shown = selected == Some((project, branch));
@@ -78,9 +110,7 @@ fn tabs_output(
                 tabs,
             }
         })
-        .collect();
-    let persons = persons(shell, focused, cx);
-    output(&TabListOutput { worktrees, persons })
+        .collect()
 }
 
 /// The tab `tab` at `index` where it is, the one shown there when `selected`, its pane
@@ -99,6 +129,7 @@ fn tab_info(
         panes: (tab.panes().into_iter())
             .map(|pane| info::pane(shell, pane, focused == Some(pane.id), cx))
             .collect(),
+        current: tab.current().id,
     }
 }
 
@@ -133,7 +164,7 @@ pub(crate) fn open(
     caller: &Caller,
     input: &TabOpenInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<PanePlace>, ControlError> {
     let spec = input.spec();
     let shown = policy::shows(input.select, cx);
     let beside = input.place == Some(Place::Beside);
@@ -144,7 +175,7 @@ pub(crate) fn open(
     Ok(Exec::Ready(try_update_shell(cx, |shell, window, cx| {
         open::agents_page_made(shell, pane, cx);
         open::open_agents_page(shell, Some(caller), pane, window, cx);
-        output(&info::place(shell, pane)?)
+        info::place(shell, pane)
     })))
 }
 
@@ -153,7 +184,7 @@ pub(crate) fn select(
     caller: &Caller,
     input: &TabSelectInput,
     cx: &mut App,
-) -> Result<Value, ControlError> {
+) -> Result<PanePlace, ControlError> {
     let target = input.target()?;
     try_update_shell(cx, |shell, window, cx| {
         let workspace = &shell.workspace;
@@ -178,12 +209,12 @@ pub(crate) fn select(
         shell.workspace.select_tab(project, branch, tab);
         shell.follow_selection(window, cx);
         cx.notify();
-        output(&info::place_at(shell, pane, (project, branch, tab)))
+        Ok(info::place_at(shell, pane, (project, branch, tab)))
     })
 }
 
 /// Moves the tab holding a pane to an index of its strip, the last when past it, and shows it.
-pub(crate) fn move_to(input: &TabMoveInput, cx: &mut App) -> Result<Value, ControlError> {
+pub(crate) fn move_to(input: &TabMoveInput, cx: &mut App) -> Result<PanePlace, ControlError> {
     try_update_shell(cx, |shell, _, cx| {
         let (project, branch, from) = select::pane(&shell.workspace, input.pane)?;
         let Some(unit) = shell.workspace.unit_mut(project, branch) else {
@@ -194,7 +225,7 @@ pub(crate) fn move_to(input: &TabMoveInput, cx: &mut App) -> Result<Value, Contr
             .min(unit.tabs().len() - 1);
         unit.move_tab(from, to);
         cx.notify();
-        output(&info::place(shell, input.pane)?)
+        info::place(shell, input.pane)
     })
 }
 
@@ -225,18 +256,18 @@ pub(crate) fn close(
     input: &CloseInput,
     whole_tab: bool,
     cx: &mut App,
-) -> Result<Value, ControlError> {
+) -> Result<Closed, ControlError> {
     try_update_shell(cx, |shell, window, cx| {
         let (at, ask) = to_ask(shell, input.pane, whole_tab, window, cx)?;
         if !input.discards() && !ask.chats().is_empty() {
             return Err(ControlError::chat_at_work(ask.chats()));
         }
-        if whole_tab {
-            shell.close_tab_now(at, cx);
+        let reopen = if whole_tab {
+            shell.close_tab_now(at, cx)
         } else {
-            shell.close_pane_now(input.pane, cx);
-        }
-        output(&Closed { closed: true })
+            shell.close_pane_kept(input.pane, cx)
+        };
+        Ok(Closed { reopen })
     })
 }
 
@@ -274,15 +305,16 @@ pub(crate) fn close_question(
     })
 }
 
-/// Opens the tab closed last again, on its checkout at its place, and shows it.
-pub(crate) fn reopen(cx: &mut App) -> Result<Value, ControlError> {
+/// Opens the tab or pane the close `closed` kept again where it was, or else the worktree's tab
+/// or pane closed last, and shows it.
+pub(crate) fn reopen(closed: Option<u64>, cx: &mut App) -> Result<PanePlace, ControlError> {
     try_update_shell(cx, |shell, window, cx| {
-        let at = shell
-            .reopen_closed_checkout_tab(window, cx)
-            .ok_or_else(|| ControlError::not_found("No closed tab is left to reopen."))?;
-        let pane = (shell.workspace.tab(at))
-            .map(|tab| tab.first().id)
-            .ok_or_else(|| ControlError::internal("The tab reopened went away."))?;
-        output(&info::place_at(shell, pane, at))
+        let pane = shell.reopen_closed_checkout(closed, window, cx).ok_or_else(|| match closed {
+            Some(closed) => ControlError::not_found(format!(
+                "Koyo keeps no close {closed} to undo any more, or its worktree went away."
+            )),
+            None => ControlError::not_found("No closed tab is left to reopen."),
+        })?;
+        info::place(shell, pane)
     })
 }

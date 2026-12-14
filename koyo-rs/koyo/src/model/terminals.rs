@@ -74,13 +74,13 @@ impl Workspace {
     /// closed lately holds, which ⌘⇧T may open again, each with the host of its checkout: none
     /// for a closed tab's whose checkout isn't listed now.
     pub fn cli_chats_held(&self) -> impl Iterator<Item = (&str, Option<HostId>)> {
-        let closed = self.closed.iter().flat_map(|closed| {
-            let host = match &closed.from {
+        let closed = self.closed.iter().flat_map(|(_, kept)| {
+            let host = match &kept.from() {
                 ClosedFrom::Checkout(id) => (self.unit_of(id))
                     .map(|(project, branch)| self.projects[project].branches[branch].host),
                 ClosedFrom::Loose { .. } | ClosedFrom::Pinned => None,
             };
-            closed.tab.panes().into_iter().map(move |pane| (host, pane))
+            kept.panes().into_iter().map(move |pane| (host, pane))
         });
         (self.panes_on_checkouts().map(|(unit, pane)| (Some(unit.host), pane)))
             .chain(closed)
@@ -97,7 +97,7 @@ impl Workspace {
     /// The terminals of the tabs closed lately, which ⌘⇧T may open again.
     pub fn closed_terminals(&self) -> impl Iterator<Item = u64> {
         (self.closed.iter())
-            .flat_map(|closed| closed.tab.panes())
+            .flat_map(|(_, kept)| kept.panes())
             .filter_map(Pane::terminal)
     }
 

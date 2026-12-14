@@ -5,7 +5,8 @@
 
 use std::sync::Arc;
 
-use koyo_app_control::{APP_LAUNCH, ControlError, Descriptor, catalog, summarize};
+use koyo_app_api::rpc::Answered;
+use koyo_app_api::{APP_LAUNCH, CallError, Descriptor, catalog};
 use koyo_term_control::ProtocolError;
 use koyo_term_control::catalog::{CATALOG, Operation, Scope};
 use rmcp::model::{CallToolResult, ContentBlock, Tool, ToolAnnotations};
@@ -92,12 +93,11 @@ pub fn success(summary: String, structured: Value) -> CallToolResult {
 /// An app operation's output as a result. A screenshot is an image block after the summary
 /// instead of its base64 as text; its structured answer leaves `data` empty rather than
 /// send the image twice.
-pub fn app_success(name: &str, mut output: Value) -> CallToolResult {
+pub fn app_success(Answered { mut output, summary }: Answered) -> CallToolResult {
     let mime = (output["mimeType"].as_str())
         .filter(|mime| mime.starts_with("image/") && output["data"].is_string())
         .map(str::to_owned);
     if let Some(mime) = mime {
-        let summary = summarize(name, &output).unwrap_or_else(|| format!("{name} done"));
         let Value::String(data) =
             std::mem::replace(&mut output["data"], Value::String(String::new()))
         else {
@@ -108,7 +108,6 @@ pub fn app_success(name: &str, mut output: Value) -> CallToolResult {
         result.structured_content = Some(output);
         return result;
     }
-    let summary = summarize(name, &output).unwrap_or_else(|| format!("{name} done"));
     success(summary, output)
 }
 
@@ -120,12 +119,9 @@ pub fn terminal_failure(error: &ProtocolError) -> CallToolResult {
     )
 }
 
-/// The app's refusal as a result.
-pub fn app_failure(error: &ControlError) -> CallToolResult {
-    refused(
-        serde_json::to_value(error).unwrap_or_default(),
-        &error.message,
-    )
+/// Why an app call failed, as a result.
+pub fn app_failure(error: &CallError) -> CallToolResult {
+    refused(error.value(), error.message())
 }
 
 /// An `isError` result whose structured content is `{ code, message, retryable, details? }`,
@@ -138,6 +134,8 @@ fn refused(structured: Value, message: &str) -> CallToolResult {
 
 #[cfg(test)]
 mod tests {
+    use koyo_app_api::ops::browser::{BrowserScreenshot, BrowserViewport};
+
     use super::*;
 
     /// Every terminal scope, so every tool is listed.
@@ -177,12 +175,21 @@ mod tests {
         assert_eq!(allowed, reads);
     }
 
+    /// `output`, of the operation `Op`, as the app answers it, with its summary.
+    fn answered<Op: koyo_app_api::Operation>(output: Value) -> Answered {
+        let typed: Op::Output = serde_json::from_value(output.clone()).unwrap();
+        Answered {
+            summary: Op::summary(&typed),
+            output,
+        }
+    }
+
     #[test]
     fn a_screenshot_is_an_image() {
         let output = serde_json::json!({
             "pane": 3, "url": "https://example.com", "mimeType": "image/png", "data": "iVBORw0KGgo="
         });
-        let result = app_success("browser_screenshot", output.clone());
+        let result = app_success(answered::<BrowserScreenshot>(output.clone()));
         let mut sent = output;
         sent["data"] = serde_json::json!("");
         assert_eq!(
@@ -205,7 +212,7 @@ mod tests {
         let output = serde_json::json!({
             "viewport": viewport, "settled": true, "mimeType": "image/png", "data": "iVBORw0KGgo="
         });
-        let result = app_success("browser_viewport", output);
+        let result = app_success(answered::<BrowserViewport>(output));
         assert_eq!(result.content.len(), 2);
         let summary = result.content[0].as_text().unwrap();
         assert!(
@@ -218,7 +225,7 @@ mod tests {
         assert_eq!(structured["data"], "", "the image goes once, as a block");
         assert_eq!(structured["settled"], true);
         let plain = serde_json::json!({ "viewport": structured["viewport"], "settled": false });
-        let result = app_success("browser_viewport", plain);
+        let result = app_success(answered::<BrowserViewport>(plain));
         assert!(
             result
                 .content

@@ -6,20 +6,19 @@
 use std::path::PathBuf;
 
 use gpui_kit::{App, AsyncApp, Task, WeakEntity};
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::shared::count;
-use koyo_app_control::ops::worktree::{
+use koyo_app_api::{ControlError, Details};
+use koyo_app_api::ops::shared::count;
+use koyo_app_api::ops::worktree::{
     Branch, NewWorktree, WorktreeBranchesOutput, WorktreeCreateInput, WorktreeCreateOutput,
     WorktreeDeleteInput, WorktreeDeleteOutput, WorktreeSelectInput, WorktreeSelectOutput,
 };
 use koyo_git::Ref;
 use koyo_workspace_control::{Head, Inspected, Loss};
-use serde_json::Value;
 
 use super::super::confirm::Question;
 use super::super::{Caller, policy};
 use super::{
-    Exec, info, main_shell, output, select, try_update_shell, update_shell, window_closed,
+    Exec, info, main_shell, select, try_update_shell, update_shell, window_closed,
 };
 use crate::place::{Seat, WorktreeId};
 use crate::shell::Shell;
@@ -63,7 +62,7 @@ pub(crate) fn branches(
     caller: &Caller,
     selector: Option<&str>,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<WorktreeBranchesOutput>, ControlError> {
     let project = project(caller, selector, cx)?;
     let reading = new_worktree::read_branches(project.seat.clone(), cx);
     let current = project.current;
@@ -77,7 +76,7 @@ pub(crate) fn branches(
             })
             .collect();
         listed.sort_by_key(|branch| branch.remote);
-        output(&WorktreeBranchesOutput {
+        Ok(WorktreeBranchesOutput {
             branches: listed,
             default_base: branches
                 .default
@@ -95,7 +94,7 @@ pub(crate) fn create(
     caller: &Caller,
     input: WorktreeCreateInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<WorktreeCreateOutput>, ControlError> {
     let project = project(caller, input.project.as_deref(), cx)?;
     let existing = input.existing.unwrap_or(false);
     if existing && input.base.is_none() {
@@ -128,7 +127,7 @@ pub(crate) fn create(
         let branch = match worktree.head {
             koyo_git::Head::Branch(branch) | koyo_git::Head::Detached(branch) => branch,
         };
-        output(&WorktreeCreateOutput {
+        Ok(WorktreeCreateOutput {
             worktree: NewWorktree {
                 path: worktree.path.display().to_string(),
                 branch,
@@ -142,7 +141,7 @@ pub(crate) fn select(
     caller: &Caller,
     input: &WorktreeSelectInput,
     cx: &mut App,
-) -> Result<Value, ControlError> {
+) -> Result<WorktreeSelectOutput, ControlError> {
     let selected = try_update_shell(cx, |shell, window, cx| {
         let workspace = &mut shell.workspace;
         let (project, branch) = select::worktree(
@@ -161,7 +160,7 @@ pub(crate) fn select(
             worktree,
         })
     })?;
-    output(&selected)
+    Ok(selected)
 }
 
 /// The worktree to delete: its project's main checkout on its host, the worktree, its checkout,
@@ -205,7 +204,10 @@ fn refuse_loss(loss: &Loss, force: bool) -> Result<(), ControlError> {
         "Deleting it would lose {}; pass `force: true` to delete them with it.",
         losses(loss, 0)
     ))
-    .with_details(serde_json::json!({ "changes": loss.changes, "unmerged": loss.unmerged })))
+    .with_details(Details::Loss {
+        changes: loss.changes.clone(),
+        unmerged: u32::try_from(loss.unmerged).unwrap_or(u32::MAX),
+    }))
 }
 
 /// What deleting loses, as the question names it.
@@ -267,7 +269,7 @@ pub(crate) fn delete(
     caller: &Caller,
     input: &WorktreeDeleteInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<WorktreeDeleteOutput>, ControlError> {
     let doomed = doomed(caller, input, cx)?;
     let shell = update_shell(cx, |_, _, cx| cx.entity().downgrade())?;
     let force = input.force.unwrap_or(false);
@@ -289,7 +291,7 @@ pub(crate) fn delete(
                 "The worktree is gone, its branch isn't: {why}"
             )));
         }
-        output(&WorktreeDeleteOutput {
+        Ok(WorktreeDeleteOutput {
             deleted: path.display().to_string(),
             branch,
         })

@@ -4,8 +4,8 @@
 
 use std::time::Duration;
 
-use koyo_app_control::ops::browser::{DialogKind, PageDialog};
-use koyo_app_control::{ControlError, ErrorCode};
+use koyo_app_api::ops::browser::{DialogKind, PageDialog};
+use koyo_app_api::{ControlError, Details, ErrorCode};
 
 use super::page::refused;
 use crate::browser::agent::{AgentError, NotOpen, Unanswered};
@@ -34,7 +34,7 @@ pub(super) fn failed(error: AgentError, pane: u64) -> ControlError {
             asks(&dialog)
         ))
         .retryable(false)
-        .with_details(serde_json::json!({ "dialog": dialog })),
+        .with_details(Details::Dialog { dialog }),
     }
 }
 
@@ -84,7 +84,9 @@ pub(super) fn asked_meanwhile(
     ))
     .retryable(false);
     match dialog {
-        Some(dialog) => error.with_details(serde_json::json!({ "dialog": dialog })),
+        Some(dialog) => error.with_details(Details::Dialog {
+            dialog: dialog.clone(),
+        }),
         None => error,
     }
 }
@@ -163,7 +165,7 @@ pub(super) fn command_failed(method: &str, why: String) -> ControlError {
 
 #[cfg(test)]
 mod tests {
-    use koyo_app_control::ErrorCode;
+    use koyo_app_api::ErrorCode;
 
     use super::*;
 

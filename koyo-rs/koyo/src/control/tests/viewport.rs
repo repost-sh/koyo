@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use gpui_kit::TestAppContext;
-use koyo_app_control::{ControlError, ErrorCode};
+use koyo_app_api::{ControlError, ErrorCode};
 use serde_json::{Value, json};
 
 use super::{Caller, call, controlled, external, op, read_shell, send, taken, terminal};
@@ -232,7 +232,7 @@ fn the_persons_size_for_agents_pages_holds_for_the_next_page_opened(cx: &mut Tes
         size_of(&listed_viewport(&agent, &first, cx)),
         (json!(1440), json!(900))
     );
-    super::allow("Cursor", &koyo_app_control::Scope::DEFAULT_GRANT, cx);
+    super::allow("Cursor", &koyo_app_api::Scope::DEFAULT_GRANT, cx);
     let theirs = open_page(&external("Cursor"), &json!({}), cx);
     let viewport = listed_viewport(&agent, &theirs, cx);
     assert_eq!(size_of(&viewport), (json!(1920), json!(1080)));

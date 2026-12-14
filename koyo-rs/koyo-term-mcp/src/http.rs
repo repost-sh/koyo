@@ -1,7 +1,7 @@
 //! The MCP server over Streamable HTTP, as the app serves it while the person has it on
 //! (`docs/app-control.md` 6): `http://127.0.0.1:<port>/mcp`, on the loopback address only.
 //! It runs the stdio relay's handler; each MCP session gets a server of its own, whose app
-//! calls go to the backend `connect` makes and whose terminal calls go to the daemon as
+//! calls go to the app as `connect` connects them and whose terminal calls go to the daemon as
 //! the session's client. Against DNS rebinding, as the MCP spec asks, a request is refused
 //! unless its `Host` is this server's own loopback authority and its `Origin`, when it sends
 //! one, is too. Dropping the server stops it and frees the port.
@@ -49,7 +49,7 @@ pub struct HttpServer {
 impl HttpServer {
     /// Binds `127.0.0.1:port` (`0` takes any free port) and serves MCP there on a thread of
     /// its own. Each session is a [`Server`] made from `config`, its app calls going to the
-    /// backend `connect` makes.
+    /// app as `connect` connects them.
     pub fn start(port: u16, config: Config, connect: Connect) -> std::io::Result<HttpServer> {
         let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))?;
         listener.set_nonblocking(true)?;

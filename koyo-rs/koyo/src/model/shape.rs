@@ -30,9 +30,11 @@ impl Workspace {
             }
             visited.tab.each_pane(&mut |pane| (pane.id, pane.terminal(), pane.chat()).hash(&mut shape));
         }
-        for closed in &self.closed {
+        for (_, kept) in &self.closed {
             true.hash(&mut shape);
-            closed.tab.each_pane(&mut |pane| (pane.id, pane.terminal(), pane.chat()).hash(&mut shape));
+            for pane in kept.panes() {
+                (pane.id, pane.terminal(), pane.chat()).hash(&mut shape);
+            }
         }
         shape.finish()
     }

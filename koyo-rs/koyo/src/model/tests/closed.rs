@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// The tab `back` brings back, and where it goes.
+fn tab_back(back: Option<Back>) -> (ClosedTab, Spot) {
+    match back {
+        Some(Back::Tab(closed, spot)) => (closed, spot),
+        other => panic!("a tab to bring back, not {other:?}"),
+    }
+}
+
 fn unit_with_tabs(count: usize, active: usize) -> Workspace {
     let mut workspace = workspace(&[]);
     let unit = workspace.branch_mut().unwrap();
@@ -44,7 +52,7 @@ fn a_closed_tab_comes_back_where_it_was_and_shows(cx: &mut gpui_kit::TestAppCont
         tab,
     };
     cx.update(|cx| workspace.remember_closed(closed, cx));
-    let (closed, at) = workspace.take_closed(|_| true).unwrap();
+    let (closed, at) = tab_back(workspace.take_closed(|_| true));
     assert_eq!(at, Spot::Checkout(0, 0, 1));
     workspace.restore_tab((0, 0, 1), closed.tab);
     assert_eq!(ids(&workspace), before);
@@ -96,7 +104,7 @@ fn closed_tabs_of_a_checkout_gone_since_are_let_go(cx: &mut gpui_kit::TestAppCon
         };
         cx.update(|cx| workspace.remember_closed(closed, cx));
     }
-    let (_, at) = workspace.take_closed(|_| true).unwrap();
+    let (_, at) = tab_back(workspace.take_closed(|_| true));
     assert_eq!(at, Spot::Checkout(0, 0, 0));
     assert!(workspace.take_closed(|_| true).is_none());
 }
@@ -120,10 +128,10 @@ fn a_closed_loose_page_goes_back_to_its_space_and_a_take_of_worktree_tabs_leaves
         cx.update(|cx| workspace.remember_closed(closed, cx));
     }
     let checkout = |from: &ClosedFrom| matches!(from, ClosedFrom::Checkout(_));
-    let (_, back) = workspace.take_closed(checkout).unwrap();
+    let (_, back) = tab_back(workspace.take_closed(checkout));
     assert_eq!(back, Spot::Checkout(0, 0, 0));
     assert!(workspace.take_closed(checkout).is_none());
-    let (closed, back) = workspace.take_closed(|_| true).unwrap();
+    let (closed, back) = tab_back(workspace.take_closed(|_| true));
     assert_eq!((closed.from, back), (loose, Spot::Loose(7)));
 }
 
@@ -131,7 +139,7 @@ fn a_closed_loose_page_goes_back_to_its_space_and_a_take_of_worktree_tabs_leaves
 fn only_the_newest_closed_tabs_are_kept(cx: &mut gpui_kit::TestAppContext) {
     let mut workspace = unit_with_tabs(1, 0);
     let tab = workspace.branch().unwrap().tabs()[0].clone();
-    for at in 0..super::super::closed::KEPT + 5 {
+    for at in 0..KEPT + 5 {
         let closed = ClosedTab {
             from: ClosedFrom::Checkout(Seat::here("/src/app").stand_in_id()),
             at,
@@ -143,5 +151,5 @@ fn only_the_newest_closed_tabs_are_kept(cx: &mut gpui_kit::TestAppContext) {
     while workspace.take_closed(|_| true).is_some() {
         kept += 1;
     }
-    assert_eq!(kept, super::super::closed::KEPT);
+    assert_eq!(kept, KEPT);
 }

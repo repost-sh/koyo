@@ -6,14 +6,14 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, AsyncApp, Global};
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::browser::{
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::browser::{
     BrowserDialogInput, BrowserGoInput, BrowserNavigateInput, BrowserWaitInput, BrowserWaitOutput,
     DEFAULT_TIMEOUT_MS, GoAction, MAX_TIMEOUT_MS, PageOutput, WaitFor, WaitUntil,
 };
 use serde_json::Value;
 
-use super::super::{Caller, Exec, output};
+use super::super::{Caller, Exec};
 use super::pages::{self, Found, Page};
 use super::{refusals, script};
 use crate::browser::agent::{self, Actor, AgentError, Answer, Go, Mode, NotOpen, Refused};
@@ -44,9 +44,9 @@ pub(super) fn resolve(
 
 /// Carries out `work` on `page` from a task: its answer, which on the person's page stands only
 /// if they still let the caller use it once it's done (`Page::settle`).
-pub(super) fn later<F>(page: Page, cx: &mut App, work: F) -> Exec
+pub(super) fn later<F, T: 'static>(page: Page, cx: &mut App, work: F) -> Exec<T>
 where
-    F: AsyncFnOnce(&Page, &mut AsyncApp) -> Result<Value, ControlError> + 'static,
+    F: AsyncFnOnce(&Page, &mut AsyncApp) -> Result<T, ControlError> + 'static,
 {
     Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
         let answer = work(&page, cx).await;
@@ -83,7 +83,7 @@ pub(super) fn refused(refused: Refused) -> ControlError {
 }
 
 /// The longest a protocol command waits for the page, well within the client's own wait for
-/// the whole call (`koyo_app_control::CALL_TIMEOUT`, 100 s), so the agent hears why.
+/// the whole call (`koyo_app_api::CALL_TIMEOUT`, 100 s), so the agent hears why.
 pub(super) const CALL_LIMIT: Duration = Duration::from_secs(30);
 /// As long for a script whose promise is awaited, which may wait on the page or the network.
 pub(super) const PROMISE_LIMIT: Duration = Duration::from_secs(90);
@@ -102,7 +102,7 @@ pub(super) async fn call(
 
 const _: () = {
     assert!(CALL_LIMIT.as_millis() < PROMISE_LIMIT.as_millis());
-    assert!(PROMISE_LIMIT.as_millis() < koyo_app_control::CALL_TIMEOUT.as_millis());
+    assert!(PROMISE_LIMIT.as_millis() < koyo_app_api::CALL_TIMEOUT.as_millis());
 };
 
 /// As [`call`], waiting `limit` at most, in the page's own session or the frame's `session`.
@@ -157,13 +157,13 @@ pub(crate) fn dialog(
     caller: &Caller,
     input: &BrowserDialogInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<PageOutput>, ControlError> {
     let page = resolve(caller, input.pane, cx)?;
     let (actor, action, text) = (caller.actor(), input.action, input.text.clone());
     (page.view()?.update(cx, |view, cx| view.agent_answers(&actor, action, text, cx)))
         .map_err(|why| refusals::unanswered(why, page.pane()))?;
     acted(caller, page.pane(), cx);
-    let answer = now(&page, cx).and_then(|at| output(&at));
+    let answer = now(&page, cx);
     Ok(Exec::Ready(page.settle(answer, cx)))
 }
 
@@ -176,7 +176,7 @@ pub(crate) fn navigate(
     caller: &Caller,
     input: &BrowserNavigateInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<PageOutput>, ControlError> {
     let url = browser::address_to_url(&input.url, crate::settings::get(cx).search_engine)
         .ok_or_else(|| ControlError::invalid_input("`url` is empty."))?;
     let limit = (input.wait != Some(WaitUntil::None)).then(|| timeout(input.timeout_ms));
@@ -189,7 +189,7 @@ pub(crate) fn go(
     caller: &Caller,
     input: &BrowserGoInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<PageOutput>, ControlError> {
     let to = match input.action {
         GoAction::Back => Go::Back,
         GoAction::Forward => Go::Forward,
@@ -216,7 +216,7 @@ fn steer(
         &Actor,
         &mut gpui_kit::Context<BrowserView>,
     ) -> Result<(), AgentError>,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<PageOutput>, ControlError> {
     let page = resolve(caller, named, cx)?;
     let actor = caller.actor();
     (page.view()?.update(cx, |view, cx| act(view, &actor, cx)))
@@ -227,7 +227,7 @@ fn steer(
             Some(limit) => Some(settle(page, limit, cx).await),
             None => None,
         };
-        output(&PageOutput {
+        Ok(PageOutput {
             loaded,
             ..cx.update(|cx| now(page, cx))?
         })
@@ -251,7 +251,7 @@ pub(crate) fn wait(
     caller: &Caller,
     input: &BrowserWaitInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<BrowserWaitOutput>, ControlError> {
     let page = resolve(caller, input.pane, cx)?;
     let value = input.value.clone().unwrap_or_default();
     if input.until != WaitFor::Load && value.is_empty() {
@@ -270,7 +270,7 @@ pub(crate) fn wait(
             })?;
             let met = met(page, until, &value, cx).await?;
             if met || started.elapsed() >= limit {
-                return output(&BrowserWaitOutput {
+                return Ok(BrowserWaitOutput {
                     met,
                     elapsed_ms: started.elapsed().as_millis() as u64,
                 });

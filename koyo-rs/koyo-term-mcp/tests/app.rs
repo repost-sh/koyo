@@ -1,5 +1,5 @@
 //! The app's tools and resources end to end: a real MCP client lists both catalogs, calls
-//! app tools that the server forwards over the control socket to a fake Koyo, and reads
+//! app tools that the server forwards over the control socket to the app's stand-in, and reads
 //! the app's resources; without an app, calls fail `app_not_running`.
 
 #![cfg(unix)]
@@ -10,9 +10,12 @@ pub mod common;
 use std::sync::Arc;
 
 use common::{
-    CLIENT, FakeApp, Heard, call, config, connect, endpoint, failure, relay, scratch, texts,
+    App, CLIENT, answering, answers, call, config, connect, failure, folder, relay, scratch, texts,
 };
-use koyo_app_control::{APP_LAUNCH, APP_LAUNCH_TITLE, ControlError, catalog, summarize};
+use koyo_app_api::stand_in::{Call, Heard};
+use koyo_app_api::ops::shared::PanePlace;
+use koyo_app_api::ops::tab::TabOpen;
+use koyo_app_api::{APP_LAUNCH, APP_LAUNCH_TITLE, ControlError, Operation, catalog};
 use koyo_term_control::catalog::{CATALOG, Scope};
 use koyo_term_mcp::{Config, Launcher, Reach, Server};
 use rmcp::ServiceError;
@@ -28,10 +31,10 @@ fn tab_opened() -> Value {
 #[tokio::test(flavor = "multi_thread")]
 async fn tools_list_both_catalogs_with_their_annotations() {
     let dir = scratch("list");
-    let endpoint = endpoint(&dir);
-    let launcher = Launcher::new(Ok(endpoint.clone()), Arc::new(|| Ok(())));
+    let folder = folder(&dir);
+    let launcher = Launcher::new(Ok(folder.clone()), Arc::new(|| Ok(())));
     let (session, _) = connect(
-        relay(&dir, &endpoint, Some(launcher)),
+        relay(&dir, &folder, Some(launcher)),
         ProtocolVersion::V_2025_11_25,
     )
     .await;
@@ -86,7 +89,7 @@ async fn tools_list_both_catalogs_with_their_annotations() {
     assert_eq!(tools.len(), terminals.len() + catalog().len() + 1);
 
     let (session, _) = connect(
-        Server::new(config(&dir), Some(common::app(&endpoint, None))),
+        Server::new(config(&dir), Some(common::app(&folder, None))),
         ProtocolVersion::V_2025_11_25,
     )
     .await;
@@ -166,9 +169,9 @@ async fn terminals_a_service_manager_no_longer_keeps_are_said_not_to_run_and_wha
 #[tokio::test(flavor = "multi_thread")]
 async fn an_app_call_is_forwarded_with_its_request_id() {
     let dir = scratch("call");
-    let endpoint = endpoint(&dir);
-    let app = FakeApp::start(&endpoint, Arc::new(|_| Ok(tab_opened())));
-    let (session, _) = connect(relay(&dir, &endpoint, None), ProtocolVersion::V_2025_11_25).await;
+    let folder = folder(&dir);
+    let app = App::start(&folder, Arc::new(|_| Ok(tab_opened())));
+    let (session, _) = connect(relay(&dir, &folder, None), ProtocolVersion::V_2025_11_25).await;
 
     let result = call(
         &session,
@@ -177,11 +180,11 @@ async fn an_app_call_is_forwarded_with_its_request_id() {
     )
     .await;
 
-    let Heard::Hello(hello) = app.next() else {
-        panic!("the relay said hello first");
+    let Heard::Open(introduction) = app.next() else {
+        panic!("the relay opened its session first");
     };
-    assert_eq!(hello.client.name, CLIENT);
-    assert_eq!(hello.client.version, "9.9");
+    assert_eq!(introduction.client.name, CLIENT);
+    assert_eq!(introduction.client.version, "9.9");
     let forwarded = app.next_call();
     assert_eq!(forwarded.operation, "tab_open");
     assert_eq!(forwarded.request_id.as_deref(), Some("open-1"));
@@ -190,7 +193,8 @@ async fn an_app_call_is_forwarded_with_its_request_id() {
     assert_eq!(result.is_error, Some(false), "{result:?}");
     assert_eq!(result.structured_content, Some(tab_opened()));
     let texts = texts(&result);
-    assert_eq!(texts[0], summarize("tab_open", &tab_opened()).unwrap());
+    let opened: PanePlace = serde_json::from_value(tab_opened()).unwrap();
+    assert_eq!(texts[0], TabOpen::summary(&opened));
     assert_eq!(
         serde_json::from_str::<Value>(&texts[1]).unwrap(),
         tab_opened()
@@ -198,30 +202,23 @@ async fn an_app_call_is_forwarded_with_its_request_id() {
 
     let again = call(&session, "tab_open", json!({ "kind": "browser" })).await;
     assert_eq!(again.is_error, Some(false));
-    assert_eq!(
-        app.next(),
-        Heard::Call(app_call(2, "tab_open", json!({ "kind": "browser" })))
-    );
-}
-
-fn app_call(id: u64, operation: &str, input: Value) -> koyo_app_control::frame::Call {
-    koyo_app_control::frame::Call {
-        id,
+    let forwarded = Call {
+        operation: "tab_open",
+        input: json!({ "kind": "browser" }),
         request_id: None,
-        operation: operation.to_owned(),
-        input,
-    }
+    };
+    assert_eq!(app.next(), Heard::Call(forwarded));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_app_error_is_an_is_error_result_with_the_error() {
     let dir = scratch("error");
-    let endpoint = endpoint(&dir);
-    let _app = FakeApp::start(
-        &endpoint,
+    let folder = folder(&dir);
+    let _app = App::start(
+        &folder,
         Arc::new(|_| Err(ControlError::not_found("There's no pane 9."))),
     );
-    let (session, _) = connect(relay(&dir, &endpoint, None), ProtocolVersion::V_2025_11_25).await;
+    let (session, _) = connect(relay(&dir, &folder, None), ProtocolVersion::V_2025_11_25).await;
 
     let result = call(&session, "pane_focus", json!({ "pane": 9 })).await;
     assert_eq!(
@@ -242,10 +239,10 @@ async fn an_app_error_is_an_is_error_result_with_the_error() {
 #[tokio::test(flavor = "multi_thread")]
 async fn without_the_app_calls_fail_app_not_running_and_app_launch_is_listed() {
     let dir = scratch("absent");
-    let endpoint = endpoint(&dir);
-    let launcher = Launcher::new(Ok(endpoint.clone()), Arc::new(|| Ok(())));
+    let folder = folder(&dir);
+    let launcher = Launcher::new(Ok(folder.clone()), Arc::new(|| Ok(())));
     let (session, _) = connect(
-        relay(&dir, &endpoint, Some(launcher)),
+        relay(&dir, &folder, Some(launcher)),
         ProtocolVersion::V_2025_11_25,
     )
     .await;
@@ -261,7 +258,7 @@ async fn without_the_app_calls_fail_app_not_running_and_app_launch_is_listed() {
     let tools = session.peer().list_all_tools().await.unwrap();
     assert!(tools.iter().any(|tool| tool.name == APP_LAUNCH));
 
-    let app = FakeApp::start(&endpoint, Arc::new(|_| Ok(json!({}))));
+    let app = App::start(&folder, answering());
     let result = call(&session, "settings_close", json!({})).await;
     assert_eq!(result.is_error, Some(false), "{result:?}");
     assert_eq!(app.next_call().operation, "settings_close");
@@ -273,9 +270,9 @@ async fn without_the_app_calls_fail_app_not_running_and_app_launch_is_listed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_name_the_server_does_not_list_is_an_unknown_tool() {
     let dir = scratch("unlisted");
-    let endpoint = endpoint(&dir);
-    let _app = FakeApp::start(&endpoint, Arc::new(|_| Ok(json!({}))));
-    let (with_app, _) = connect(relay(&dir, &endpoint, None), ProtocolVersion::V_2025_11_25).await;
+    let folder = folder(&dir);
+    let _app = App::start(&folder, answering());
+    let (with_app, _) = connect(relay(&dir, &folder, None), ProtocolVersion::V_2025_11_25).await;
     let reads = Config {
         grants: vec![Scope::Read],
         ..config(&dir)
@@ -301,30 +298,27 @@ async fn a_name_the_server_does_not_list_is_an_unknown_tool() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_client_flag_names_the_caller() {
     let dir = scratch("named");
-    let endpoint = endpoint(&dir);
-    let app = FakeApp::start(&endpoint, Arc::new(|_| Ok(json!({}))));
+    let folder = folder(&dir);
+    let app = App::start(&folder, answering());
     let mut named = config(&dir);
     named.client = Some("night-shift".into());
-    let server = Server::new(named, Some(common::app(&endpoint, None)));
+    let server = Server::new(named, Some(common::app(&folder, None)));
     let (session, _) = connect(server, ProtocolVersion::V_2025_11_25).await;
 
     let result = call(&session, "app_focus", json!({})).await;
     assert_eq!(result.is_error, Some(false), "{result:?}");
-    let Heard::Hello(hello) = app.next() else {
-        panic!("the relay said hello first");
+    let Heard::Open(introduction) = app.next() else {
+        panic!("the relay opened its session first");
     };
-    assert_eq!(hello.client.name, "night-shift");
+    assert_eq!(introduction.client.name, "night-shift");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn app_resources_are_read_through_their_operations() {
     let dir = scratch("read");
-    let endpoint = endpoint(&dir);
-    let app = FakeApp::start(
-        &endpoint,
-        Arc::new(|call| Ok(json!({ "answered": call.operation, "input": call.input }))),
-    );
-    let (session, _) = connect(relay(&dir, &endpoint, None), ProtocolVersion::V_2025_11_25).await;
+    let folder = folder(&dir);
+    let app = App::start(&folder, answering());
+    let (session, _) = connect(relay(&dir, &folder, None), ProtocolVersion::V_2025_11_25).await;
 
     let cases = [
         ("koyo://app", "app_status", json!({})),
@@ -351,12 +345,9 @@ async fn app_resources_are_read_through_their_operations() {
         };
         assert_eq!(read_uri, uri);
         assert_eq!(mime_type.as_deref(), Some("application/json"));
-        let answered = json!({ "answered": operation, "input": input });
-        assert_eq!(serde_json::from_str::<Value>(text).unwrap(), answered);
         let forwarded = app.next_call();
-        assert_eq!(
-            (forwarded.operation.as_str(), &forwarded.input),
-            (operation, &input)
-        );
+        assert_eq!((forwarded.operation, &forwarded.input), (operation, &input));
+        let answered = answers(&forwarded);
+        assert_eq!(serde_json::from_str::<Value>(text).unwrap(), answered);
     }
 }

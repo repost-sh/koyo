@@ -65,7 +65,7 @@ koyo-place = { path = "../koyo-place", features = ["testing"] }
 # The MCP server end to end, over a pipe, against the daemon the tests start.
 koyo-term-mcp = { path = "../koyo-term-mcp" }
 # The error the server's app tools answer with when no app runs.
-koyo-app-control = { path = "../koyo-app-control" }
+koyo-app-api = { path = "../koyo-app-api" }
 
 [lints]
 workspace = true

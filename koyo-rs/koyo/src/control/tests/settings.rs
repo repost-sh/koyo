@@ -2,7 +2,7 @@
 //! control policy, and nothing changed by a call refused in part.
 
 use gpui_kit::TestAppContext;
-use koyo_app_control::{Command, ErrorCode};
+use koyo_app_api::{Command, ErrorCode};
 use serde_json::json;
 
 use super::{call, controlled, terminal};

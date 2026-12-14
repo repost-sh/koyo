@@ -6,7 +6,8 @@
 //! reads or sets it.
 
 use gpui_kit::App;
-use koyo_app_control::Scope;
+use koyo_app_api::Scope;
+use koyo_app_api::ops::activity::Caller as Logged;
 use serde::{Deserialize, Serialize};
 
 use super::Control;
@@ -186,7 +187,7 @@ pub fn allow_denied(name: &str, cx: &mut App) {
         let control = Control::get_mut(cx);
         control.denied.remove(name);
         let kind = ActivityKind::Approval(Decision::Allowed);
-        control.activity.record(name.to_owned(), kind);
+        control.activity.record(Logged::Client(name.to_owned()), kind);
     }
 }
 

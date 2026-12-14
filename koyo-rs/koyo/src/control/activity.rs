@@ -4,14 +4,15 @@
 
 use std::collections::VecDeque;
 
-use koyo_app_control::ControlError;
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::activity::Caller as Logged;
 /// What the person decided when asked: allowed (or confirmed), denied (or cancelled), or no
 /// answer in time, which counts as denied; as `activity_list` says it.
-pub use koyo_app_control::ops::activity::ActivityDecision as Decision;
+pub use koyo_app_api::ops::activity::ActivityDecision as Decision;
 pub(crate) use koyo_term_control::now_ms;
 
 /// How many entries the log keeps, the most `activity_list` lists.
-pub(crate) const KEPT: usize = koyo_app_control::ops::activity::KEPT as usize;
+pub(crate) const KEPT: usize = koyo_app_api::ops::activity::KEPT as usize;
 
 /// What happened.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,9 +39,8 @@ pub enum ActivityKind {
 pub struct ActivityEntry {
     /// When, in milliseconds since the Unix epoch.
     pub at: u64,
-    /// The client: its name, `terminal:<handle>` for an agent in a terminal, or `chat:<id>`
-    /// for a chat's.
-    pub client: String,
+    /// Who: a client by its name, an agent in a terminal, or a chat's agent.
+    pub client: Logged,
     pub kind: ActivityKind,
 }
 
@@ -52,7 +52,7 @@ pub(crate) struct Activity {
 
 impl Activity {
     /// Adds `kind` for `client`, letting the oldest entry go past [`KEPT`].
-    pub fn record(&mut self, client: String, kind: ActivityKind) {
+    pub fn record(&mut self, client: Logged, kind: ActivityKind) {
         if self.entries.len() == KEPT {
             self.entries.pop_front();
         }
@@ -78,13 +78,13 @@ mod tests {
         let mut activity = Activity::default();
         for n in 0..KEPT + 5 {
             activity.record(
-                format!("client-{n}"),
+                Logged::Client(format!("client-{n}")),
                 ActivityKind::Approval(Decision::Allowed),
             );
         }
         let entries: Vec<_> = activity.newest().collect();
         assert_eq!(entries.len(), KEPT);
-        assert_eq!(entries[0].client, format!("client-{}", KEPT + 4));
-        assert_eq!(entries[KEPT - 1].client, "client-5");
+        assert_eq!(entries[0].client, Logged::Client(format!("client-{}", KEPT + 4)));
+        assert_eq!(entries[KEPT - 1].client, Logged::Client("client-5".into()));
     }
 }

@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::TestAppContext;
-use koyo_app_control::{ControlError, ErrorCode, Scope};
+use koyo_app_api::{ControlError, ErrorCode, Scope};
 use serde_json::{Value, json};
 
 use super::chats::{hears, summary};
@@ -145,7 +145,7 @@ fn a_client_turned_down_waits_ten_minutes_and_anyone_else_a_minute(cx: &mut Test
     assert!(declined.message.contains("cancelled it"), "{}", declined.message);
 
     let renamed = Caller {
-        connection: agent.connection,
+        session: agent.session,
         ..terminal("term_5")
     };
     for caller in [&agent, &renamed] {
@@ -192,7 +192,7 @@ fn a_client_turned_down_waits_ten_minutes_and_anyone_else_a_minute(cx: &mut Test
     let refused = call(&agent, "browser_claim", json!({ "pane": loose }), cx).unwrap_err();
     assert_eq!(refused.code, ErrorCode::UserDeclined);
     let kept = cx.read(crate::control::exec::declines_kept);
-    assert_eq!(kept, 2, "the latest only, by the client's name and by its connection");
+    assert_eq!(kept, 2, "the latest only, by the client's name and by its session");
     let (question, _) = asked(&agent, claim(), "Cancel", cx);
     assert!(question.0.contains("wants to use your page"), "{}", question.0);
 }
@@ -253,7 +253,10 @@ fn a_copy_of_the_persons_page_opens_in_the_callers_worktree(cx: &mut TestAppCont
         ..external("Pages only")
     };
     let refused = call(&bare, "browser_duplicate", json!({ "pane": page }), cx).unwrap_err();
-    assert_eq!(refused.details, Some(json!({ "scope": "navigate" })));
+    let navigate = koyo_app_api::Details::Scope {
+        scope: Scope::Navigate,
+    };
+    assert_eq!(refused.details, Some(navigate));
     assert!(!cx.has_pending_prompt());
     let inside = Caller {
         cwd: Some(here.clone()),

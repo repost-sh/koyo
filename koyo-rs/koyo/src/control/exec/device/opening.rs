@@ -6,15 +6,15 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, AsyncApp};
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::device::{DeviceDone, DeviceOpenInput, DeviceOpenOutput, Which};
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::device::{DeviceDone, DeviceOpenInput, DeviceOpenOutput, StartStep, Which};
 
 use super::looks::{screen, step};
 use super::{claim, last_device, panes_of, remember, which};
 use crate::blocking;
 use crate::browser::control::Leased as _;
 use crate::control::Caller;
-use crate::control::exec::{Exec, beside, output, update_shell};
+use crate::control::exec::{Exec, beside, update_shell};
 use crate::devices::{self, Chosen, Simulator, Standing};
 
 /// How long `device_open` waits for the device to stand ready before it answers that it is
@@ -109,11 +109,11 @@ fn opened(caller: &Caller, chosen: Chosen, cx: &mut App) -> Result<u64, ControlE
 
 /// Waits for the device opened in `pane` to stand ready, inside the minute the tool promises
 /// from `started`; says how it stands then.
-async fn until_ready(udid: String, name: String, pane: u64, started: Instant, cx: &mut AsyncApp) -> Result<serde_json::Value, ControlError> {
+async fn until_ready(udid: String, name: String, pane: u64, started: Instant, cx: &mut AsyncApp) -> Result<DeviceOpenOutput, ControlError> {
     loop {
         let now = cx.update(|cx| standing(&udid, &name, pane, cx))?;
         if now.ready || started.elapsed() >= OPEN_WAIT {
-            return output(&now);
+            return Ok(now);
         }
         cx.background_executor().timer(LOOK_EVERY).await;
     }
@@ -126,23 +126,23 @@ fn standing(udid: &str, name: &str, pane: u64, cx: &App) -> Result<DeviceOpenOut
     if let Some(error) = link.and_then(super::not_running) {
         return Err(error);
     }
-    let out = |ready: bool, at: &str, screen_: Option<koyo_device_wire::Screen>| DeviceOpenOutput {
+    let out = |ready: bool, at: Option<StartStep>, screen_: Option<koyo_device_wire::Screen>| DeviceOpenOutput {
         device: udid.to_owned(),
         name: name.to_owned(),
         pane,
         ready,
-        step: (!ready).then(|| at.to_owned()),
+        step: at,
         screen: screen_.map(screen),
     };
     match link.map(devices::Link::standing) {
-        Some(Standing::Ready(shown)) if link.is_some_and(devices::Link::ready) => Ok(out(true, "", Some(shown))),
+        Some(Standing::Ready(shown)) if link.is_some_and(devices::Link::ready) => Ok(out(true, None, Some(shown))),
         Some(Standing::Locked(_)) => Err(super::needs_person(&format!("{name} is locked: only the person can unlock it."))),
-        Some(Standing::Starting(Some(at))) => Ok(out(false, step(at), None)),
-        _ => Ok(out(false, "booting", None)),
+        Some(Standing::Starting(Some(at))) => Ok(out(false, Some(step(at)), None)),
+        _ => Ok(out(false, Some(StartStep::Booting), None)),
     }
 }
 
-pub(crate) fn open(caller: &Caller, input: DeviceOpenInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn open(caller: &Caller, input: DeviceOpenInput, cx: &mut App) -> Result<Exec<DeviceOpenOutput>, ControlError> {
     let started = Instant::now();
     if let Some(udid) = input.device.as_deref() {
         let unplugged = devices::devices(cx).read(cx).plugged_device(udid).is_none();
@@ -174,7 +174,7 @@ pub(crate) fn open(caller: &Caller, input: DeviceOpenInput, cx: &mut App) -> Res
     })))
 }
 
-pub(crate) fn close(caller: &Caller, input: &Which, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn close(caller: &Caller, input: &Which, cx: &mut App) -> Result<Exec<DeviceDone>, ControlError> {
     let target = which(caller, input.device.as_deref(), input.pane, cx)?;
     claim(caller, &target, cx)?;
     let panes = panes_of(&target.udid, cx);
@@ -186,7 +186,7 @@ pub(crate) fn close(caller: &Caller, input: &Which, cx: &mut App) -> Result<Exec
     if target.link.read(cx).running_or_starting() {
         target.link.update(cx, devices::Link::stop);
     }
-    Ok(Exec::Ready(output(&DeviceDone {
+    Ok(Exec::Ready(Ok(DeviceDone {
         device: target.udid,
         name: target.name,
     })))

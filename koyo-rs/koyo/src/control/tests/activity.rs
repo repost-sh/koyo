@@ -3,7 +3,7 @@
 //! external client; and the listing, a read, left out of the log.
 
 use gpui_kit::TestAppContext;
-use koyo_app_control::Scope;
+use koyo_app_api::Scope;
 use serde_json::{Value, json};
 
 use super::{allow, call, chat, controlled, external, terminal};

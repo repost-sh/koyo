@@ -1,7 +1,7 @@
 //! A stand-in for a container's door: the agent host's socket for one container, answering
 //! `hello` and the two pipes as the host does (`koyo-js/koyo-agent-host/src/containers.ts`),
-//! and joining a pipe it answers to the fake app's control socket or to a stand-in terminal
-//! daemon.
+//! and joining a pipe it answers to the app's stand-in on its control socket or to a stand-in
+//! terminal daemon.
 //! It tells the test each pipe it was asked for, and can end the window pipes it joined, as the
 //! host does when another window comes to act. Nothing here is the agent host's own code.
 
@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crossbeam_channel::{Receiver, Sender};
 use futures::StreamExt as _;
 use koyo_agent_wire::protocol::wire::PROTOCOL;
-use koyo_app_control::Endpoint;
+use koyo_daemon::DaemonDir;
 use koyo_proto::term::v1 as pb;
 use koyo_proto::term::v1::terminal_service_server::{TerminalService, TerminalServiceServer};
 use koyo_rpc::Origin;
@@ -30,8 +30,8 @@ use super::HEARING;
 /// What the door does with a `pipe.window`.
 #[derive(Clone)]
 pub enum Window {
-    /// Joins it to the app on this control socket, as an acting window's app dials back.
-    Acting(Endpoint),
+    /// Joins it to the app whose control folder this is, as an acting window's app dials back.
+    Acting(DaemonDir),
     /// Refuses it with this `{ code, message, retryable }`, as the host does with no window, or
     /// the app does.
     Refused(Value),
@@ -133,7 +133,7 @@ fn answer(stream: UnixStream, kind: &Kind, tell: &Sender<Value>, windows: &Mutex
     let _ = tell.send(json!({ "method": method, "params": asked["params"] }));
     let target = match (kind, method.as_str()) {
         (Kind::Container { window, .. }, Some("pipe.window")) => match window {
-            Window::Acting(endpoint) => UnixStream::connect(endpoint.path()).ok(),
+            Window::Acting(folder) => koyo_daemon::connect(&folder.socket()).ok(),
             Window::Refused(error) => {
                 reply(&mut writer, &json!({ "id": id, "error": error }));
                 return;

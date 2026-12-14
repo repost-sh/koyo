@@ -2,12 +2,16 @@
 //! `pane_split`, `file_open` and `changes_open`: a terminal, new or one the daemon runs
 //! already; a browser page, in responsive mode at the size its call or the person's default
 //! says (`page_mode`); the checkout's Editor, on a file at a line and column, or on what changed
-//! in its Source Control, a picture, a drawing or a PDF in a viewer's tab instead; a chat.
+//! in its Source Control, a picture, a drawing or a PDF in a viewer's tab instead; a chat, new
+//! or one the checkout's host runs already.
 //! Shown, or out of sight with the window kept where it was (`kept`).
 
+use std::path::Path;
+
 use gpui_kit::{App, Context, Window};
-use koyo_app_control::ops::shared::{OpenKind, PaneSpec};
-use koyo_app_control::{ControlError, ErrorCode};
+use koyo_agent::protocol::ids::ThreadId;
+use koyo_app_api::ops::shared::{OpenKind, PaneSpec};
+use koyo_app_api::{ControlError, ErrorCode};
 use koyo_term_control::Handle;
 use koyo_term_control::terminal::is_terminal_name;
 use koyo_term_control::{Naming, Program};
@@ -20,7 +24,7 @@ use crate::browser::Responsive;
 use crate::browser::agent::{self, SetBy};
 use crate::browser::profiles::By;
 use crate::editor::{At, Place, Show};
-use crate::model::{Content, NewPane, Pane, Tab};
+use crate::model::{ChatPane, Content, NewPane, Pane, Tab};
 use crate::place::{HostId, Seat};
 use crate::shell::Shell;
 
@@ -160,14 +164,17 @@ fn check(spec: &PaneSpec) -> Result<(), ControlError> {
     let terminal = spec.terminal.is_some() || spec.name.is_some() || spec.command.is_some();
     let file = spec.file.is_some() || spec.line.is_some() || spec.column.is_some();
     let page = spec.url.is_some() || spec.viewport.is_some();
+    let chat = spec.chat.is_some();
     let stray = match spec.kind {
+        OpenKind::Chat => (terminal || file || page).then_some("terminal, file or browser fields"),
+        _ if chat => Some("`chat`"),
         OpenKind::Terminal => (spec.terminal.is_some()
             && (spec.name.is_some() || spec.command.is_some()))
         .then_some("`terminal` (an existing terminal) with `name` or `command` (a new one)")
         .or_else(|| (page || file).then_some("`url`, `viewport`, `file`, `line` or `column`")),
         OpenKind::Browser => (terminal || file).then_some("terminal or file fields"),
         OpenKind::Editor => (terminal || page).then_some("terminal fields, `url` or `viewport`"),
-        OpenKind::Chat | OpenKind::Desktop | OpenKind::Device | OpenKind::Launcher => {
+        OpenKind::Desktop | OpenKind::Device | OpenKind::Launcher => {
             (terminal || file || page).then_some("terminal, file or browser fields")
         }
     };
@@ -258,8 +265,14 @@ fn open(
             pane
         }
         OpenKind::Chat => {
-            let pane = shell.chat_pane(cx);
-            Ok(push(shell, pane, beside, cx))
+            let Some(chat) = &spec.chat else {
+                let pane = shell.chat_pane(cx);
+                return Ok(push(shell, pane, beside, cx));
+            };
+            let pane = shown_chat(shell, seat, chat, cx)?;
+            let pane = push(shell, pane, beside, cx);
+            shell.follow_chats(cx);
+            Ok(pane)
         }
         OpenKind::Launcher => {
             let pane = Pane::new(NewPane::Launcher);
@@ -273,6 +286,31 @@ fn open(
             pane
         }
     }
+}
+
+/// A pane showing chat `id`, one the host of the checkout at `seat` runs in that checkout.
+fn shown_chat(
+    shell: &Shell,
+    seat: &Seat,
+    id: &str,
+    cx: &Context<Shell>,
+) -> Result<Pane, ControlError> {
+    let thread = ThreadId(id.to_owned());
+    let chats = shell.chats_on(&seat.host).ok_or_else(|| {
+        ControlError::not_found("Koyo's window hasn't heard the chats of that worktree's host yet.")
+            .retryable(true)
+    })?;
+    let summary = chats.read(cx).summary(&thread).ok_or_else(|| {
+        ControlError::not_found(format!("Koyo has no chat {id}; chat_list lists them."))
+    })?;
+    if Path::new(&summary.cwd) != seat.path {
+        return Err(ControlError::invalid_input(format!(
+            "Chat {id} works in {}, not in this worktree.",
+            summary.cwd
+        )));
+    }
+    let chat = ChatPane::of(thread, summary.provider.clone());
+    Ok(Pane::of(Content::Chat(chat)))
 }
 
 /// Adds `pane` in a tab of its own on the selected checkout and shows it.

@@ -1,12 +1,12 @@
 //! How the person's consent for one of their pages ends: as the page moves, closes, is pinned
-//! again or at another address; unused for 10 minutes; with the connection it was given on; as
+//! again or at another address; unused for 10 minutes; with the session it was given in; as
 //! the person takes control of the page, after which no lease of the client's brings it back;
 //! and in the middle of a call, which then answers `consent_required`.
 
 use std::time::Duration;
 
 use gpui_kit::{AppContext as _, TestAppContext};
-use koyo_app_control::ErrorCode;
+use koyo_app_api::ErrorCode;
 use serde_json::{Value, json};
 
 use super::persons::{allowed, listed, persons_page, reading};
@@ -25,9 +25,9 @@ fn ended(agent: &Caller, pane: u64, cx: &mut TestAppContext) {
     assert_eq!(listed(agent, pane, cx)["controller"], Value::Null, "let go");
 }
 
-/// Connection `connection` opens, or closes.
-fn present(connection: u64, open: bool, cx: &mut TestAppContext) {
-    cx.update(|cx| handle(Request::Present { connection, open }, cx));
+/// Session `session` ends.
+fn session_ends(session: u64, cx: &mut TestAppContext) {
+    cx.update(|cx| handle(Request::Ended { session }, cx));
     cx.run_until_parked();
 }
 
@@ -80,7 +80,7 @@ fn consent_ends_as_the_page_moves_closes_or_is_pinned_elsewhere(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
-fn consent_ends_unused_or_with_the_connection_it_was_given_on(cx: &mut TestAppContext) {
+fn consent_ends_unused_or_with_the_session_it_was_given_in(cx: &mut TestAppContext) {
     let root = repo("control-persons-lapses", &[("README.md", "hi\n")]);
     let rig = controlled("control-persons-lapses", &[&root], cx);
     select(&rig.shell, &root, cx);
@@ -98,29 +98,27 @@ fn consent_ends_unused_or_with_the_connection_it_was_given_on(cx: &mut TestAppCo
     ended(&agent, page, cx);
 
     let connected = Caller {
-        connection: Some(7),
+        session: 7,
         ..agent.clone()
     };
-    present(7, true, cx);
     allowed(&connected, page, cx);
     assert_eq!(reading(&connected, page, cx).code, ErrorCode::BrowserUnavailable);
-    present(7, false, cx);
+    session_ends(7, cx);
     ended(&connected, page, cx);
 
     let leaving = Caller {
-        connection: Some(8),
+        session: 8,
         ..agent.clone()
     };
-    present(8, true, cx);
     let asking = send(&leaving, None, op("browser_claim", json!({ "pane": page })), cx);
     cx.run_until_parked();
     assert!(cx.has_pending_prompt());
-    present(8, false, cx);
+    session_ends(8, cx);
     cx.simulate_prompt_answer("Allow");
     cx.run_until_parked();
     let refused = taken(&asking).expect("answered").unwrap_err();
     assert_eq!(refused.code, ErrorCode::NotFound, "{}", refused.message);
-    assert!(refused.message.contains("had closed"), "{}", refused.message);
+    assert!(refused.message.contains("had ended"), "{}", refused.message);
     assert_eq!(listed(&leaving, page, cx)["controller"], Value::Null);
     let logged: Vec<_> = (activity(cx).into_iter().take(2))
         .map(|entry| match entry.kind {

@@ -5,8 +5,9 @@ use std::fmt::Write as _;
 use std::time::Duration;
 
 use gpui_kit::{App, AsyncApp};
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::device::{
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::device::Change as Changed;
+use koyo_app_api::ops::device::{
     DeviceActed, DeviceButtonInput, DeviceKeyInput, DevicePinchInput, DeviceRotateInput,
     DeviceScrollInput, DeviceSwipeInput, DeviceTapInput, DeviceTypeInput, Facing, MAX_TYPED,
     Pressed, Region, spot as checked_spot,
@@ -15,7 +16,7 @@ use koyo_device_wire::{Act, Answer, Ask, Change, Orientation, Point, Press, Spot
 
 use super::{ACT, Named, Target, act_on, claim, refused, unexpected, which};
 use crate::control::Caller;
-use crate::control::exec::{Exec, output};
+use crate::control::exec::Exec;
 
 /// Typing takes this, and [`PER_CHARACTER`] for each character, at most [`TYPING_MOST`].
 const TYPING: Duration = Duration::from_secs(10);
@@ -24,7 +25,7 @@ const TYPING_MOST: Duration = Duration::from_secs(90);
 
 /// The spot a `ref` or `x` and `y` name, as the host takes it.
 fn spot(reference: Option<&str>, x: Option<f64>, y: Option<f64>) -> Result<Spot, ControlError> {
-    use koyo_app_control::ops::device::Spot as Given;
+    use koyo_app_api::ops::device::Spot as Given;
     Ok(match checked_spot(reference, x, y)? {
         Given::Ref(reference) => Spot::Ref(reference),
         Given::Point(x, y) => Spot::Point(Point { x, y }),
@@ -51,21 +52,20 @@ fn within<T: PartialOrd + Copy + std::fmt::Display>(
 }
 
 /// An act's answer, with what it did in a line.
-fn acted(name: String, did: String) -> impl FnOnce(Answer) -> Result<serde_json::Value, ControlError> {
+fn acted(name: String, did: String) -> impl FnOnce(Answer) -> Result<DeviceActed, ControlError> {
     move |answer| match answer {
         Answer::Acted {
             change,
             region,
             still,
             millis,
-        } => output(&DeviceActed {
+        } => Ok(DeviceActed {
             name,
             change: match change {
-                Change::None => "none",
-                Change::Small => "small",
-                Change::Large => "large",
-            }
-            .into(),
+                Change::None => Changed::None,
+                Change::Small => Changed::Small,
+                Change::Large => Changed::Large,
+            },
             region: region.map(|region| Region {
                 x: region.x,
                 y: region.y,
@@ -87,7 +87,7 @@ fn act(
     act: Result<(Act, String), ControlError>,
     limit: Duration,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<DeviceActed>, ControlError> {
     let (act, did) = act?;
     act_on(caller, at, Ok(Ask::Act(act)), limit, cx, |target| acted(target.name.clone(), did))
 }
@@ -99,7 +99,7 @@ fn named(spot: &Spot) -> String {
     }
 }
 
-pub(crate) fn tap(caller: &Caller, input: &DeviceTapInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn tap(caller: &Caller, input: &DeviceTapInput, cx: &mut App) -> Result<Exec<DeviceActed>, ControlError> {
     let spot = spot(input.r#ref.as_deref(), input.x, input.y)?;
     let count = within(input.count, 1, 1..=3, "count")?;
     let hold_ms = within(input.hold_ms, 0, 0..=10_000, "holdMs")?;
@@ -115,7 +115,7 @@ pub(crate) fn tap(caller: &Caller, input: &DeviceTapInput, cx: &mut App) -> Resu
     act(caller, (input.device.as_deref(), input.pane), Ok((act_, did)), limit, cx)
 }
 
-pub(crate) fn swipe(caller: &Caller, input: &DeviceSwipeInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn swipe(caller: &Caller, input: &DeviceSwipeInput, cx: &mut App) -> Result<Exec<DeviceActed>, ControlError> {
     let checked = (|| {
         let from = spot(input.r#ref.as_deref(), input.x, input.y)?;
         let (Some(x), Some(y)) = (input.to_x, input.to_y) else {
@@ -130,7 +130,7 @@ pub(crate) fn swipe(caller: &Caller, input: &DeviceSwipeInput, cx: &mut App) -> 
     act(caller, (input.device.as_deref(), input.pane), checked, ACT, cx)
 }
 
-pub(crate) fn scroll(caller: &Caller, input: &DeviceScrollInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn scroll(caller: &Caller, input: &DeviceScrollInput, cx: &mut App) -> Result<Exec<DeviceActed>, ControlError> {
     let checked = (|| {
         let spot = spot(input.r#ref.as_deref(), input.x, input.y)?;
         let (dx, dy) = (input.dx.unwrap_or(0.), input.dy.unwrap_or(0.));
@@ -143,7 +143,7 @@ pub(crate) fn scroll(caller: &Caller, input: &DeviceScrollInput, cx: &mut App) -
     act(caller, (input.device.as_deref(), input.pane), checked, ACT, cx)
 }
 
-pub(crate) fn pinch(caller: &Caller, input: &DevicePinchInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn pinch(caller: &Caller, input: &DevicePinchInput, cx: &mut App) -> Result<Exec<DeviceActed>, ControlError> {
     let checked = (|| {
         let spot = spot(input.r#ref.as_deref(), input.x, input.y)?;
         let (scale, degrees) = (input.scale.unwrap_or(1.), input.degrees.unwrap_or(0.));
@@ -193,7 +193,7 @@ fn typing_limit(text: &str) -> Duration {
     (TYPING + PER_CHARACTER.saturating_mul(characters)).min(TYPING_MOST)
 }
 
-pub(crate) fn type_text(caller: &Caller, input: &DeviceTypeInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn type_text(caller: &Caller, input: &DeviceTypeInput, cx: &mut App) -> Result<Exec<DeviceActed>, ControlError> {
     let text = typing(&input.text)?.to_owned();
     let did = format!("Typed {} characters", text.chars().count());
     let limit = typing_limit(&text);
@@ -225,7 +225,7 @@ pub(crate) fn type_text(caller: &Caller, input: &DeviceTypeInput, cx: &mut App) 
     })))
 }
 
-pub(crate) fn key(caller: &Caller, input: &DeviceKeyInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn key(caller: &Caller, input: &DeviceKeyInput, cx: &mut App) -> Result<Exec<DeviceActed>, ControlError> {
     let combo = input.combo.trim().to_owned();
     let checked = if combo.is_empty() {
         Err(ControlError::invalid_input("`combo` is empty: `cmd+space`, `escape`, `return`."))
@@ -235,7 +235,7 @@ pub(crate) fn key(caller: &Caller, input: &DeviceKeyInput, cx: &mut App) -> Resu
     act(caller, (input.device.as_deref(), input.pane), checked, ACT, cx)
 }
 
-pub(crate) fn button(caller: &Caller, input: &DeviceButtonInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn button(caller: &Caller, input: &DeviceButtonInput, cx: &mut App) -> Result<Exec<DeviceActed>, ControlError> {
     let (button, name) = match input.button {
         Pressed::Home => (Press::Home, "Home"),
         Pressed::Lock => (Press::Lock, "the lock button"),
@@ -249,14 +249,14 @@ pub(crate) fn button(caller: &Caller, input: &DeviceButtonInput, cx: &mut App) -
     act(caller, (input.device.as_deref(), input.pane), checked, ACT, cx)
 }
 
-pub(crate) fn rotate(caller: &Caller, input: &DeviceRotateInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn rotate(caller: &Caller, input: &DeviceRotateInput, cx: &mut App) -> Result<Exec<DeviceActed>, ControlError> {
     let to = match input.to {
         Facing::Portrait => Orientation::Portrait,
         Facing::PortraitUpsideDown => Orientation::PortraitUpsideDown,
         Facing::LandscapeLeft => Orientation::LandscapeLeft,
         Facing::LandscapeRight => Orientation::LandscapeRight,
     };
-    let did = format!("Turned to {}", super::looks::facing(to));
+    let did = format!("Turned to {}", super::looks::facing(to).id());
     act(caller, (input.device.as_deref(), input.pane), Ok((Act::Turn { to }, did)), ACT, cx)
 }
 

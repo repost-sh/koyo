@@ -12,10 +12,9 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use gpui_kit::{App, AsyncApp, Entity, Global};
-use koyo_app_control::ops::shared::PaneId;
-use koyo_app_control::{ControlError, ErrorCode};
+use koyo_app_api::ops::shared::PaneId;
+use koyo_app_api::{ControlError, ErrorCode};
 use koyo_device_wire::{Answer, Ask, Refusal, RefusalCode};
-use serde_json::Value;
 
 pub(crate) use acts::{button, key, pinch, rotate, scroll, swipe, tap, type_text};
 pub(crate) use apps::{apps, install, launch, open_url, terminate};
@@ -194,13 +193,13 @@ pub(super) fn needs_person(why: &str) -> ControlError {
 }
 
 /// Asks `target`'s host, and answers what `answered` makes of its answer.
-fn asking(
+fn asking<T: 'static>(
     target: &Target,
     ask: Ask,
     limit: Duration,
     cx: &mut App,
-    answered: impl FnOnce(Answer) -> Result<Value, ControlError> + 'static,
-) -> Exec {
+    answered: impl FnOnce(Answer) -> Result<T, ControlError> + 'static,
+) -> Exec<T> {
     if let Some(error) = not_running(target.link.read(cx)) {
         return Exec::Ready(Err(error));
     }
@@ -233,16 +232,16 @@ type Named<'a> = (Option<&'a str>, Option<PaneId>);
 
 /// Asks the host of the device `named` names to act for `caller`, whose device it is from then
 /// on unless the person holds it; `answered`, made for the device, reads the answer.
-fn act_on<F>(
+fn act_on<F, T: 'static>(
     caller: &Caller,
     (device, pane): Named<'_>,
     ask: Result<Ask, ControlError>,
     limit: Duration,
     cx: &mut App,
     answered: impl FnOnce(&Target) -> F,
-) -> Result<Exec, ControlError>
+) -> Result<Exec<T>, ControlError>
 where
-    F: FnOnce(Answer) -> Result<Value, ControlError> + 'static,
+    F: FnOnce(Answer) -> Result<T, ControlError> + 'static,
 {
     let ask = ask?;
     let target = which_for(caller, (device, pane), Some(&ask), cx)?;

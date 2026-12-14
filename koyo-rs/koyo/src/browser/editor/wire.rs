@@ -1,7 +1,7 @@
 //! What the two ends of the Editor's link agree on: Koyo, and the companion extension that
 //! runs in the workbench of each worktree's Editor (`koyo-js/koyo-editor`). The extension
 //! connects to the socket Koyo listens on, named in its environment, and each end writes one
-//! JSON object a line (`koyo_app_control::frame`): the extension says which folder its
+//! JSON object a line (`koyo_frame::lines`): the extension says which folder its
 //! workbench has open, and Koyo tells it what to show. That's all of it, on purpose: what an
 //! editor does is the workbench's own, with its own keys, and Koyo only sends it the file a
 //! link names and the person who asks what changed. The extension's half is TypeScript, so the

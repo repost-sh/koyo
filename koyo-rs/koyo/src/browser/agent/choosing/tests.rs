@@ -4,7 +4,7 @@
 
 
 use gpui_kit::{AppContext as _, Entity, TestAppContext, px, size};
-use koyo_app_control::ops::browser::{DialogAction, DialogKind};
+use koyo_app_api::ops::browser::{DialogAction, DialogKind};
 use koyo_browser_ipc::{Answer, AppRequest, Dialog, FileMode, HostEvent, PaneId};
 
 use crate::browser::agent::{Actor, Unanswered};

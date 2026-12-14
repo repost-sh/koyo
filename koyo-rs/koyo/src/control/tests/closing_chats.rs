@@ -8,7 +8,7 @@ use gpui_kit::{Entity, TestAppContext};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::UpdateParams;
 use koyo_agent::protocol::model::{Status, ThreadSummary};
-use koyo_app_control::{ErrorCode, Scope};
+use koyo_app_api::{ErrorCode, Scope};
 use serde_json::json;
 
 use super::chats::{hears, summary};
@@ -174,7 +174,10 @@ fn an_agent_closing_a_working_chat_is_refused_unless_it_discards(cx: &mut TestAp
         let refused = call(&terminal("term_1"), operation, json!({ "pane": pane }), cx);
         let refused = refused.unwrap_err();
         assert_eq!(refused.code, ErrorCode::ChatAtWork, "{operation}");
-        assert_eq!(refused.details, Some(json!({ "chats": ["Chat one"] })));
+        let chats = koyo_app_api::Details::Chats {
+            chats: vec!["Chat one".into()],
+        };
+        assert_eq!(refused.details, Some(chats));
     }
     assert!(shows(&rig, &told.id, cx));
 
@@ -191,10 +194,8 @@ fn an_agent_closing_a_working_chat_is_refused_unless_it_discards(cx: &mut TestAp
     assert!(detail.contains("Chat one"), "{detail}");
     cx.simulate_prompt_answer("Close");
     cx.run_until_parked();
-    assert_eq!(
-        taken(&closing).unwrap().unwrap(),
-        json!({ "closed": true })
-    );
+    let closed = taken(&closing).unwrap().unwrap();
+    assert!(closed["reopen"].is_u64(), "{closed}");
     assert!(!shows(&rig, &told.id, cx));
     assert_eq!(told.tabs(cx)[1], ("one".to_owned(), false));
 }

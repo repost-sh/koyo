@@ -7,13 +7,13 @@
 use std::path::PathBuf;
 
 use gpui_kit::{App, Entity};
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::browser::{
+use koyo_app_api::ops::shared::Controller;
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::browser::{
     BrowserListOutput, Consent, PageInfo, PageOwner, PagePlace,
 };
-use serde_json::Value;
 
-use super::super::super::{Caller, main_shell, output, window_closed};
+use super::super::super::{Caller, main_shell, window_closed};
 use super::super::page;
 use super::super::refusals;
 use super::{Admission, Page, Persons, grants};
@@ -138,17 +138,16 @@ impl Listed {
 }
 
 /// Who holds the person's page `view`, in pane `pane`, as `caller` is told: `you` while it
-/// holds it under its own consent, on its connection; `agent` for any other client, another
-/// connection of the same name too; or `person`.
-fn holder(pane: u64, view: &Entity<BrowserView>, caller: &Caller, cx: &App) -> Option<String> {
+/// holds it under its own consent, in its session; `agent` for any other client, another
+/// session of the same name too; or `person`.
+fn holder(pane: u64, view: &Entity<BrowserView>, caller: &Caller, cx: &App) -> Option<Controller> {
     let shown = view.read(cx);
-    let said = match shown.agent_holding() {
-        Some(_) if grants::covered_mine(caller, pane, view, cx) => "you",
-        Some(_) => "agent",
-        None if shown.person_holding() => "person",
-        None => return None,
-    };
-    Some(said.to_owned())
+    match shown.agent_holding() {
+        Some(_) if grants::covered_mine(caller, pane, view, cx) => Some(Controller::Agent("you".to_owned())),
+        Some(_) => Some(Controller::Agent("agent".to_owned())),
+        None if shown.person_holding() => Some(Controller::Person),
+        None => None,
+    }
 }
 
 /// Every browser pane in the window, `DevTools` left out: every worktree's, whatever its host,
@@ -270,8 +269,8 @@ pub(in super::super) fn find(
     }
 }
 
-pub(crate) fn list(caller: &Caller, cx: &mut App) -> Result<Value, ControlError> {
+pub(crate) fn list(caller: &Caller, cx: &mut App) -> Result<BrowserListOutput, ControlError> {
     let (pages, _) = pages(cx)?;
     let pages = pages.iter().map(|listed| listed.info(caller, cx)).collect();
-    output(&BrowserListOutput { pages })
+    Ok(BrowserListOutput { pages })
 }

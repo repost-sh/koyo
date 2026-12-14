@@ -2,6 +2,7 @@
 //! as their responses say them.
 
 use koyo_proto::workspace::v1 as pb;
+use koyo_rpc::said_as;
 
 use super::model::{read_terminals, read_worktrees, system, system_number, terminals, worktrees};
 use super::{Invalid, path, required, text};
@@ -18,34 +19,6 @@ fn projects(projects: Vec<Project>) -> Vec<pb::Project> {
 /// Projects the wire carried.
 fn read_projects(projects: Vec<pb::Project>) -> Result<Vec<Project>, Invalid> {
     projects.into_iter().map(TryInto::try_into).collect()
-}
-
-/// The conversions of `value` and each response `wire` that says it as its fields alone, as a
-/// call lists it and as a follow hears it: each field goes into the wire by `into` and comes out
-/// of it by `read`.
-macro_rules! said_as {
-    ($value:ident $fields:tt in $($wire:ident),+) => {
-        $(said_as!(@one $value $fields $wire);)+
-    };
-    (@one $value:ident { $($field:ident: $into:expr, $read:expr);+ } $wire:ident) => {
-        impl From<$value> for pb::$wire {
-            fn from(value: $value) -> Self {
-                pb::$wire {
-                    $($field: ($into)(value.$field)),+
-                }
-            }
-        }
-
-        impl TryFrom<pb::$wire> for $value {
-            type Error = Invalid;
-
-            fn try_from(wire: pb::$wire) -> Result<Self, Invalid> {
-                Ok($value {
-                    $($field: ($read)(wire.$field)?),+
-                })
-            }
-        }
-    };
 }
 
 said_as!(Projects { projects: projects, read_projects } in ListProjectsResponse, FollowProjectsResponse);

@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::sync::Arc;
 
-use koyo_app_control::Endpoint;
+use koyo_app_api::rpc::control_folder;
 use koyo_gateway_control::update::{Outcome, Request, Step};
 use koyo_host::daemons::All;
 use koyo_host::fetch::Curl;
@@ -118,7 +118,7 @@ fn update(
 /// Whether a Koyo of the data folder `data` is open: its control socket answers, as every
 /// running Koyo serves its folder's (`control::start`).
 fn open(data: &Path, _: Blocking<'_>) -> bool {
-    Endpoint::for_data_dir(data).is_ok_and(|endpoint| koyo_daemon::connect(endpoint.path()).is_ok())
+    koyo_daemon::listening(&control_folder(data))
 }
 
 /// The release `release` downloaded, checked and copied beside the bundle `installed` runs
@@ -155,8 +155,7 @@ fn stage(
 
 #[cfg(test)]
 mod tests {
-    use koyo_app_control::Endpoint;
-    use koyo_app_control::transport::Listener;
+    use koyo_app_api::rpc::control_folder;
     use koyo_gateway_control::update::{Outcome, Request};
 
     use super::{OPEN, update};
@@ -174,11 +173,11 @@ mod tests {
         let asked = || in_test(|may| update(&request, &data, &mut |_| {}, may).outcome);
         let closed = asked();
         assert_ne!(closed, Outcome::Failed(OPEN.to_owned()), "{closed:?}");
-        let endpoint = Endpoint::for_data_dir(&data).unwrap();
-        let open = Listener::bind(&endpoint).unwrap();
+        let folder = control_folder(&data);
+        std::fs::create_dir_all(folder.root()).unwrap();
+        let open = koyo_daemon::bind(&folder.socket()).unwrap();
         assert_eq!(asked(), Outcome::Failed(OPEN.to_owned()));
         drop(open);
-        std::fs::remove_dir(endpoint.path().parent().unwrap()).unwrap();
         std::fs::remove_dir_all(&data).unwrap();
     }
 }

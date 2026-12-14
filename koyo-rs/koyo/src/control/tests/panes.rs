@@ -3,7 +3,7 @@
 //! opened in the worktree's Editor.
 
 use gpui_kit::{Entity, TestAppContext};
-use koyo_app_control::ErrorCode;
+use koyo_app_api::ErrorCode;
 use serde_json::{Value, json};
 
 use super::{call, controlled, terminal};
@@ -40,7 +40,7 @@ fn panes_split_resize_detach_and_close(cx: &mut TestAppContext) {
     .unwrap();
     assert_eq!(
         resized,
-        json!({ "pane": second, "ratio": 0.3 }),
+        json!({ "ratio": 0.3 }),
         "as written"
     );
     let listed = call(&agent, "tab_list", json!({}), cx).unwrap();
@@ -108,8 +108,7 @@ fn panes_split_resize_detach_and_close(cx: &mut TestAppContext) {
     )
     .unwrap_err();
     assert_eq!(refused.code, ErrorCode::InvalidInput, "no split holds it");
-    let closed = call(&agent, "pane_close", json!({ "pane": third }), cx).unwrap();
-    assert_eq!(closed, json!({ "closed": true }));
+    call(&agent, "pane_close", json!({ "pane": third }), cx).unwrap();
     let listed = call(&agent, "tab_list", json!({}), cx).unwrap();
     assert_eq!(layout(&listed, 0), json!({ "pane": first }));
     let refused = call(&agent, "pane_focus", json!({ "pane": 999_999 }), cx).unwrap_err();

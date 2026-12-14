@@ -1,12 +1,12 @@
 //! The gate the person's own pages, pinned and loose (`docs/app-control.md` 5, Browser), go
 //! through. One of their pages reaches a tool only as [`Persons`], which hands the page over
-//! only to a client the person let use it, on the connection it asked on and the lease it took
+//! only to a client the person let use it, in the session it asked in and on the lease it took
 //! then, while it may still drive pages ([`Persons::admit`]); the others say
 //! `consent_required`. A call let through is [`Admitted`], which its answer is checked against
 //! once it's done, and before each command it sends (`Page::still`, `Page::settle`).
 
 use gpui_kit::{App, Entity, WeakEntity};
-use koyo_app_control::{ControlError, Scope};
+use koyo_app_api::{ControlError, Scope};
 
 use super::super::super::super::gate;
 use super::super::super::Caller;
@@ -159,9 +159,9 @@ impl Persons {
     }
 
     /// Whether the person may be asked to let `caller` use the page: it may ask about the page
-    /// now (`asks.rs`), it has a connection to bind the consent to, the page is open, and nobody
-    /// holds it whom a claim wouldn't take it from (a connection of the same name's, under its
-    /// own consent, being another).
+    /// now (`asks.rs`), its session is still open to bind the consent to, the page is open, and
+    /// nobody holds it whom a claim wouldn't take it from (a session of the same name's, under
+    /// its own consent, being another).
     pub(in super::super) fn may_ask(
         &self,
         caller: &Caller,
@@ -170,8 +170,8 @@ impl Persons {
     ) -> Result<(), ControlError> {
         asks::may_ask(caller, self.pane, cx)?;
         if !grants::still_open(caller, cx) {
-            return Err(ControlError::invalid_input(
-                "This call has no connection of Koyo's to bind the person's consent to; call through Koyo's MCP server or control socket.",
+            return Err(ControlError::not_found(
+                "This call's session has ended, so there's nothing to bind the person's consent to.",
             ));
         }
         let view = self.open().ok_or_else(|| self.closed())?;
@@ -212,7 +212,7 @@ impl Persons {
     }
 
     /// The person allowed `caller` the page: it takes the page's lease, and may use the page
-    /// until the consent ends. Refused once its connection has closed.
+    /// until the consent ends. Refused once its session has ended.
     pub(in super::super) fn grant(
         &self,
         caller: &Caller,
@@ -234,9 +234,9 @@ impl Persons {
         Ok(())
     }
 
-    /// `caller` lets the page go: the consent given on its connection, and its lease with it.
-    /// A lease held under another connection's consent, of the same name, is that one's to let
-    /// go, and stays.
+    /// `caller` lets the page go: the consent given in its session, and its lease with it. A
+    /// lease held under another session's consent, of the same name, is that one's to let go,
+    /// and stays.
     pub(in super::super) fn release(&self, caller: &Caller, cx: &mut App) {
         if grants::end_mine(caller, self.pane, cx) {
             return;
@@ -255,10 +255,10 @@ impl Persons {
     }
 }
 
-/// Why the person's answer grants nothing: the connection that asked had closed by then.
+/// Why the person's answer grants nothing: the session that asked had ended by then.
 pub(in super::super) fn gone() -> ControlError {
     ControlError::not_found(
-        "The person allowed it, but the connection that asked had closed by then, so nothing was granted; ask again.",
+        "The person allowed it, but the session that asked had ended by then, so nothing was granted; ask again.",
     )
 }
 

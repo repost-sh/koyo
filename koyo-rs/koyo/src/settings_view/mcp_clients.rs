@@ -4,7 +4,7 @@
 
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{Action, App, SharedString};
-use koyo_app_control::Scope;
+use koyo_app_api::Scope;
 
 use super::components::{MenuButton, PillButton, SettingRow, SettingsSection};
 use crate::control;

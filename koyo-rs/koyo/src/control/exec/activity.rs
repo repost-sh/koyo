@@ -4,32 +4,29 @@
 //! (`policy.rs`), and an external client's name is all another needs to pass for it.
 
 use gpui_kit::App;
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::activity::{
+use koyo_app_api::ops::activity::{
     self as op, ActivityError, ActivityListInput, ActivityListOutput,
 };
-use serde_json::Value;
 
 use super::super::activity::{ActivityEntry, ActivityKind};
 use super::super::{Caller, policy};
-use super::output;
 
 pub(crate) fn list(
     caller: &Caller,
     input: &ActivityListInput,
     cx: &App,
-) -> Result<Value, ControlError> {
+) -> ActivityListOutput {
     let only_yours = caller.external();
-    let key = caller.key();
+    let logged = caller.logged();
     let entries = policy::activity(cx)
-        .filter(|entry| !only_yours || entry.client == key)
+        .filter(|entry| !only_yours || entry.client == logged)
         .take(input.limit())
         .map(entry)
         .collect();
-    output(&ActivityListOutput {
+    ActivityListOutput {
         entries,
         only_yours,
-    })
+    }
 }
 
 /// An entry of the log as the operation's output has it.

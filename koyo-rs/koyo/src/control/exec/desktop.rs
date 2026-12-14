@@ -4,11 +4,10 @@
 
 use std::time::Duration;
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use gpui_kit::{App, AsyncApp};
-use koyo_app_control::ops::browser::MouseButton;
-use koyo_app_control::ops::desktop::{
+use koyo_app_api::ops::browser::MouseButton;
+use koyo_app_api::ops::image::Png;
+use koyo_app_api::ops::desktop::{
     Closing, DesktopClickInput, DesktopCloseInput, DesktopDone, DesktopDragInput,
     DesktopFocusInput, DesktopKeyInput, DesktopKeyOutput, DesktopMoveInput, DesktopOpenInput,
     DesktopOpenOutput, DesktopScreenshotInput, DesktopScreenshotOutput, DesktopScrollInput,
@@ -16,13 +15,12 @@ use koyo_app_control::ops::desktop::{
     DesktopWaitInput, DesktopWaitOutput, DesktopWindow, DesktopWindowsOutput, Modifier, Target,
     Typing,
 };
-use koyo_app_control::{ControlError, ErrorCode};
+use koyo_app_api::{ControlError, ErrorCode};
 use koyo_desk_wire::Point;
 use koyo_desk_wire::keys::flags;
 use koyo_desk_wire::link::{Act, Answer, Ask, Button, Close, Refusal, RefusalCode, Spot, Window};
-use serde_json::Value;
 
-use super::{Exec, beside, output, update_shell};
+use super::{Exec, beside, update_shell};
 use crate::agent_desktop;
 use crate::browser::control::{Mode, Refused};
 use crate::control::Caller;
@@ -44,12 +42,12 @@ const TYPING_MOST: Duration = Duration::from_secs(90);
 const WAIT_SLACK: Duration = Duration::from_secs(5);
 
 /// Asks the host, and answers what `answered` makes of its answer.
-fn asking(
+fn asking<T: 'static>(
     ask: Ask,
     limit: Duration,
     cx: &mut App,
-    answered: impl FnOnce(Answer) -> Result<Value, ControlError> + 'static,
-) -> Exec {
+    answered: impl FnOnce(Answer) -> Result<T, ControlError> + 'static,
+) -> Exec<T> {
     let asked = agent_desktop::ask(cx, ask, limit);
     Exec::Later(
         cx.spawn(async move |_: &mut AsyncApp| asked.await.map_err(refused).and_then(answered)),
@@ -58,13 +56,13 @@ fn asking(
 
 /// Asks the host to act for `caller`, which has the desktop from then on, unless the person
 /// holds it.
-fn acting(
+fn acting<T: 'static>(
     caller: &Caller,
     ask: Ask,
     limit: Duration,
     cx: &mut App,
-    answered: impl FnOnce(Answer) -> Result<Value, ControlError> + 'static,
-) -> Exec {
+    answered: impl FnOnce(Answer) -> Result<T, ControlError> + 'static,
+) -> Exec<T> {
     match agent_desktop::agent_acts(cx, caller.actor()) {
         Ok(()) => asking(ask, limit, cx, answered),
         Err(Refused::PersonHasControl {
@@ -79,9 +77,9 @@ fn acting(
 }
 
 /// An act's answer: it was done.
-fn done(answer: Answer) -> Result<Value, ControlError> {
+fn done(answer: Answer) -> Result<DesktopDone, ControlError> {
     match answer {
-        Answer::Done => output(&DesktopDone { done: true }),
+        Answer::Done => Ok(DesktopDone {}),
         other => Err(unexpected(&other)),
     }
 }
@@ -169,7 +167,7 @@ fn typing_limit(text: &str) -> Duration {
     (TYPING + PER_KEY.saturating_mul(keys)).min(TYPING_MOST)
 }
 
-pub(crate) fn open(caller: &Caller, input: DesktopOpenInput, cx: &mut App) -> Exec {
+pub(crate) fn open(caller: &Caller, input: DesktopOpenInput, cx: &mut App) -> Exec<DesktopOpenOutput> {
     let _ = agent_desktop::agent_acts(cx, caller.actor());
     let shows = crate::control::policy::shows(None, cx);
     let _ = update_shell(cx, |shell, window, cx| {
@@ -188,7 +186,7 @@ pub(crate) fn open(caller: &Caller, input: DesktopOpenInput, cx: &mut App) -> Ex
             pid,
             windows,
             lent,
-        } => output(&DesktopOpenOutput {
+        } => Ok(DesktopOpenOutput {
             app,
             pid,
             windows: windows.into_iter().map(window).collect(),
@@ -198,9 +196,9 @@ pub(crate) fn open(caller: &Caller, input: DesktopOpenInput, cx: &mut App) -> Ex
     })
 }
 
-pub(crate) fn windows(cx: &mut App) -> Exec {
+pub(crate) fn windows(cx: &mut App) -> Exec<DesktopWindowsOutput> {
     asking(Ask::Windows, WINDOWS, cx, |answer| match answer {
-        Answer::Windows { windows } => output(&DesktopWindowsOutput {
+        Answer::Windows { windows } => Ok(DesktopWindowsOutput {
             windows: windows.into_iter().map(window).collect(),
         }),
         other => Err(unexpected(&other)),
@@ -210,7 +208,7 @@ pub(crate) fn windows(cx: &mut App) -> Exec {
 pub(crate) fn screenshot(
     input: &DesktopScreenshotInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<DesktopScreenshotOutput>, ControlError> {
     let ask = Ask::Screenshot {
         window: input.window,
         scale: input.scale()?,
@@ -221,9 +219,9 @@ pub(crate) fn screenshot(
             origin,
             size,
             scale,
-        } => output(&DesktopScreenshotOutput {
-            mime_type: "image/png".to_owned(),
-            data: STANDARD.encode(&png),
+        } => Ok(DesktopScreenshotOutput {
+            mime_type: Png,
+            data: png.into_vec(),
             x: origin.x,
             y: origin.y,
             width: size.width,
@@ -234,7 +232,7 @@ pub(crate) fn screenshot(
     }))
 }
 
-pub(crate) fn snapshot(input: &DesktopSnapshotInput, cx: &mut App) -> Exec {
+pub(crate) fn snapshot(input: &DesktopSnapshotInput, cx: &mut App) -> Exec<DesktopSnapshotOutput> {
     let ask = Ask::Snapshot {
         window: input.window,
         interactive: input.interactive.unwrap_or(false),
@@ -245,7 +243,7 @@ pub(crate) fn snapshot(input: &DesktopSnapshotInput, cx: &mut App) -> Exec {
             tree,
             elements,
             truncated,
-        } => output(&DesktopSnapshotOutput {
+        } => Ok(DesktopSnapshotOutput {
             tree,
             elements,
             truncated,
@@ -258,7 +256,7 @@ pub(crate) fn click(
     caller: &Caller,
     input: &DesktopClickInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<DesktopDone>, ControlError> {
     let act = Act::Click {
         spot: spot(input.target()?),
         window: input.window,
@@ -277,7 +275,7 @@ pub(crate) fn move_to(
     caller: &Caller,
     input: &DesktopMoveInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<DesktopDone>, ControlError> {
     let act = Act::Move {
         spot: spot(input.target()?),
         window: input.window,
@@ -289,7 +287,7 @@ pub(crate) fn drag(
     caller: &Caller,
     input: &DesktopDragInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<DesktopDone>, ControlError> {
     let act = Act::Drag {
         from: spot(input.from.target()?),
         to: spot(input.to.target()?),
@@ -302,7 +300,7 @@ pub(crate) fn scroll(
     caller: &Caller,
     input: &DesktopScrollInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<DesktopDone>, ControlError> {
     let (dx, dy) = input.amount()?;
     let act = Act::Scroll {
         spot: spot(input.target()?),
@@ -317,7 +315,7 @@ pub(crate) fn type_text(
     caller: &Caller,
     input: &DesktopTypeInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<DesktopDone>, ControlError> {
     let (act, limit) = match input.typing()? {
         Typing::Keys { text, into } => {
             let limit = typing_limit(&text);
@@ -328,7 +326,7 @@ pub(crate) fn type_text(
     Ok(acting(caller, Ask::Act(act), limit, cx, done))
 }
 
-pub(crate) fn key(caller: &Caller, input: DesktopKeyInput, cx: &mut App) -> Exec {
+pub(crate) fn key(caller: &Caller, input: DesktopKeyInput, cx: &mut App) -> Exec<DesktopKeyOutput> {
     let act = Act::Key {
         combo: input.keys,
         window: input.window,
@@ -339,11 +337,11 @@ pub(crate) fn key(caller: &Caller, input: DesktopKeyInput, cx: &mut App) -> Exec
             Answer::Copied { text } => Some(text),
             other => return Err(unexpected(&other)),
         };
-        output(&DesktopKeyOutput { done: true, copied })
+        Ok(DesktopKeyOutput { copied })
     })
 }
 
-pub(crate) fn focus(caller: &Caller, input: &DesktopFocusInput, cx: &mut App) -> Exec {
+pub(crate) fn focus(caller: &Caller, input: &DesktopFocusInput, cx: &mut App) -> Exec<DesktopDone> {
     let act = Act::Raise {
         window: input.window,
     };
@@ -351,7 +349,7 @@ pub(crate) fn focus(caller: &Caller, input: &DesktopFocusInput, cx: &mut App) ->
 }
 
 /// The agent desktop onto the person's screen, on their word (`docs/agent-desktop.md` 5).
-pub(crate) fn take_focus(caller: &Caller, input: DesktopTakeFocusInput, cx: &mut App) -> Exec {
+pub(crate) fn take_focus(caller: &Caller, input: DesktopTakeFocusInput, cx: &mut App) -> Exec<DesktopDone> {
     let ask = Ask::TakeFocus {
         window: input.window,
         consent: input.consent,
@@ -360,11 +358,11 @@ pub(crate) fn take_focus(caller: &Caller, input: DesktopTakeFocusInput, cx: &mut
 }
 
 /// The person's own desktop back on their screen: never held up, whoever drives the tab.
-pub(crate) fn return_focus(cx: &mut App) -> Exec {
+pub(crate) fn return_focus(cx: &mut App) -> Exec<DesktopDone> {
     asking(Ask::ReturnFocus, ACT, cx, done)
 }
 
-pub(crate) fn wait(input: &DesktopWaitInput, cx: &mut App) -> Exec {
+pub(crate) fn wait(input: &DesktopWaitInput, cx: &mut App) -> Exec<DesktopWaitOutput> {
     let timeout_ms = input.timeout_ms();
     let ask = Ask::Wait {
         quiet_ms: input.quiet_ms(),
@@ -372,7 +370,7 @@ pub(crate) fn wait(input: &DesktopWaitInput, cx: &mut App) -> Exec {
     };
     let limit = Duration::from_millis(timeout_ms) + WAIT_SLACK;
     asking(ask, limit, cx, |answer| match answer {
-        Answer::Waited { still, millis } => output(&DesktopWaitOutput { still, millis }),
+        Answer::Waited { still, millis } => Ok(DesktopWaitOutput { still, millis }),
         other => Err(unexpected(&other)),
     })
 }
@@ -381,7 +379,7 @@ pub(crate) fn close(
     caller: &Caller,
     input: &DesktopCloseInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<DesktopDone>, ControlError> {
     let ask = match input.closing()? {
         Closing::Window(window) => Ask::Close(Close::Window(window)),
         Closing::App(pid) => Ask::Close(Close::App(pid)),

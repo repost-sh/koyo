@@ -1,8 +1,9 @@
 //! The window's projects, worktrees, tabs and panes as the operations' outputs describe them.
 
 use gpui_kit::App;
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::shared::{
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::shared::{
+    self,
     Axis, PaneInfo, PaneKind, PanePlace, PaneTree, ProjectInfo, WorktreeInfo,
 };
 use koyo_git::Head;
@@ -37,14 +38,12 @@ pub(crate) fn project(shell: &Shell, at: usize) -> Option<ProjectInfo> {
 
 /// The checkout of `unit`, selected when `selected`.
 pub(crate) fn worktree(shell: &Shell, unit: &BranchUnit, selected: bool) -> WorktreeInfo {
-    let (branch, detached) = match &unit.worktree.head {
-        Head::Branch(branch) => (Some(branch.clone()), false),
-        Head::Detached(_) => (None, true),
-    };
     WorktreeInfo {
         path: unit.worktree.path.display().to_string(),
-        branch,
-        detached,
+        head: match &unit.worktree.head {
+            Head::Branch(branch) => shared::Head::Branch(branch.clone()),
+            Head::Detached(commit) => shared::Head::Detached(commit.clone()),
+        },
         main: unit.is_main(),
         selected,
         tabs: count(unit.tabs().len()),
@@ -66,7 +65,8 @@ pub(crate) fn worktree_at(
 
 /// Pane `pane`, the one with the keyboard when `focused`: what it is, and what it shows, a
 /// page's address, a viewer's file whether it's open or waits for its tab to be shown, a
-/// terminal's handle. What the Editor shows is the workbench's own, and isn't said.
+/// terminal's handle, a chat's id, once it has one, and its CLI's terminal when it runs in one.
+/// What the Editor shows is the workbench's own, and isn't said.
 pub(crate) fn pane(shell: &Shell, pane: &Pane, focused: bool, cx: &App) -> PaneInfo {
     let of = |kind| PaneInfo {
         pane: pane.id,
@@ -75,12 +75,17 @@ pub(crate) fn pane(shell: &Shell, pane: &Pane, focused: bool, cx: &App) -> PaneI
         url: None,
         file: None,
         terminal: None,
+        chat: None,
         focused,
     };
     match &pane.content {
-        Content::Chat(_) => of(PaneKind::Chat),
+        Content::Chat(chat) => PaneInfo {
+            chat: chat.thread.as_ref().map(|thread| thread.0.clone()),
+            ..of(PaneKind::Chat)
+        },
         Content::CliChat(chat) => PaneInfo {
             terminal: terminal_handle(shell, chat.terminal, cx),
+            chat: Some(chat.chat.id.clone()),
             ..of(PaneKind::Chat)
         },
         Content::Terminal(id) => PaneInfo {

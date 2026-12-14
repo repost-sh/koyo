@@ -1,10 +1,11 @@
-//! Who calls: the client a hello names, and where it runs, as it says; or, for a chat on
+//! Who calls: the client a session names, and where it runs, as it says; or, for a chat on
 //! another host whose window pipe the app served, as that host said when it asked for the pipe.
 
 use std::path::PathBuf;
 
 use koyo_agent::protocol::pipes::PipeParams;
-use koyo_app_control::{ClientInfo, Hello};
+use koyo_app_api::ops::activity::Caller as Logged;
+use koyo_app_api::{ClientInfo, Introduction};
 
 use crate::place::{HostId, Seat};
 
@@ -12,7 +13,7 @@ use crate::place::{HostId, Seat};
 const CHAT: &str = "chat";
 const TERMINAL: &str = "terminal";
 
-/// A client that said hello, as it said it: self-reported, so it names the caller in
+/// A client that opened a session, as it said it: self-reported, so it names the caller in
 /// prompts and the activity log, and picks its defaults, but proves nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Caller {
@@ -28,9 +29,9 @@ pub(crate) struct Caller {
     pub worktree: Option<PathBuf>,
     /// Its working folder.
     pub cwd: Option<PathBuf>,
-    /// The connection it calls on, once welcomed: what the person's consent for one of their
-    /// pages is bound to, since anything can say hello under another's name.
-    pub connection: Option<u64>,
+    /// The session it calls in, numbered as it said hello: what the person's consent for one of
+    /// their pages is bound to, since anything can open a session under another's name.
+    pub session: u64,
     /// The host it runs on, whose chat, terminal and folders it names: this Mac, but for a chat
     /// on another host, which calls on a window pipe.
     pub host: HostId,
@@ -44,8 +45,8 @@ pub(crate) struct Piped {
 }
 
 impl Caller {
-    /// The caller a hello describes.
-    pub fn from_hello(hello: &Hello) -> Caller {
+    /// The caller an introduction describes, in session `session`.
+    pub fn from_introduction(hello: &Introduction, session: u64) -> Caller {
         let path = |value: &Option<String>| {
             (value.as_deref())
                 .filter(|value| !value.is_empty())
@@ -58,14 +59,15 @@ impl Caller {
             in_cli_chat: false,
             worktree: path(&hello.worktree),
             cwd: path(&hello.cwd),
-            connection: None,
+            session,
             host: HostId::This,
         }
     }
 
     /// The caller of a window pipe the app served for `piped`, a chat-view chat on its host,
-    /// in the worktree its host named: what its hello says of where it runs isn't read.
-    pub fn piped(hello: &Hello, piped: &Piped) -> Caller {
+    /// in the worktree its host named, in session `session`: what its introduction says of
+    /// where it runs isn't read.
+    pub fn piped(hello: &Introduction, piped: &Piped, session: u64) -> Caller {
         let chat = match &piped.chat {
             PipeParams::Chat(id) => Some(id.0.clone()),
             PipeParams::CliChat(_) => None,
@@ -77,7 +79,7 @@ impl Caller {
             in_cli_chat: false,
             worktree: Some(piped.seat.path.clone()),
             cwd: None,
-            connection: None,
+            session,
             host: piped.seat.host,
         }
     }
@@ -103,13 +105,19 @@ impl Caller {
         })
     }
 
-    /// What receipts, prompts and the activity log know the caller by: `chat:<id>` for a
-    /// chat's agent, `terminal:<handle>` for an agent in a terminal, else the client's name.
+    /// Who the activity log says made a call: a chat's agent, an agent in a terminal, or a
+    /// client by its name.
+    pub fn logged(&self) -> Logged {
+        match (self.chat.as_deref(), self.terminal.as_deref()) {
+            (Some(id), _) => Logged::Chat(id.to_owned()),
+            (None, Some(handle)) => Logged::Terminal(handle.to_owned()),
+            (None, None) => Logged::Client(self.client.name.clone()),
+        }
+    }
+
+    /// What receipts and prompts know the caller by: who the activity log says it is, as text.
     pub fn key(&self) -> String {
-        self.agent().map_or_else(
-            || self.client.name.clone(),
-            |(kind, id)| format!("{kind}:{id}"),
-        )
+        self.logged().into()
     }
 
     /// Whether it calls from outside Koyo's terminals and chats, so the policy decides for it.

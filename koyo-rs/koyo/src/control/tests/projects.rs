@@ -2,7 +2,7 @@
 //! selected, reordered and taken out, the sidebar's list saved each time.
 
 use gpui_kit::TestAppContext;
-use koyo_app_control::ErrorCode;
+use koyo_app_api::ErrorCode;
 use serde_json::json;
 
 use super::{call, controlled, read_shell, terminal};
@@ -69,7 +69,10 @@ fn a_project_that_isnt_there_is_refused(cx: &mut TestAppContext) {
     )
     .unwrap_err();
     assert_eq!(refused.code, ErrorCode::NotFound);
-    assert_eq!(refused.details, Some(json!({ "candidates": [root] })));
+    let candidates = koyo_app_api::Details::Candidates {
+        candidates: vec![root.display().to_string()],
+    };
+    assert_eq!(refused.details, Some(candidates));
     let refused = call(
         &agent,
         "project_add",

@@ -9,7 +9,7 @@ pub mod bar;
 pub mod grips;
 
 use gpui_kit::{BorderStyle, Bounds, Pixels, Size, Window, outline, point, px, size};
-use koyo_app_control::ops::browser::{FitWord, ViewportZoom};
+use koyo_app_api::ops::browser::{FitWord, ViewportZoom};
 
 pub use grips::{Drag, Grip, Resizable};
 

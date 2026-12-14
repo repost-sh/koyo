@@ -335,7 +335,7 @@ fn run_subcommand() -> Option<ExitCode> {
     let mut args = std::env::args().skip(1);
     let word = args.next()?;
     match word.as_str() {
-        "app" => Some(koyo_app_control::cli_main(args)),
+        "app" => Some(koyo_app_api::cli_main(args)),
         accounts::ANTIGRAVITY_STATUSLINE => {
             Some(blocking::at_launch("antigravity statusline", |may| {
                 former_name::move_data(may);

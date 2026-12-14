@@ -1,4 +1,4 @@
-use koyo_app_control::ErrorCode;
+use koyo_app_api::ErrorCode;
 use koyo_device_wire::{Answer, Refusal, RefusalCode};
 
 use super::opening::{Room, room_in};

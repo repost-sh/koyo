@@ -73,6 +73,9 @@ pub struct Terminals {
     seats: HashMap<u64, (WorktreeId, Seat)>,
     /// The terminal tabs whose terminals ended as their checkout moved.
     ended_moving: HashSet<u64>,
+    /// The terminal tabs of the closes kept to bring back, as last looked at: each terminal
+    /// ends once its close is let go (`gone.rs`).
+    kept: HashSet<u64>,
 }
 
 /// What a terminal tab shows, and the host it's on.

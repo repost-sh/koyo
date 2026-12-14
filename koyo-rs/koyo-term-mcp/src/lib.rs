@@ -1,17 +1,16 @@
 //! `koyo mcp`: Koyo's MCP server (`docs/app-control.md`), for an agent to start over
 //! stdio. It lists the app's tools and the terminals' (`docs/terminals.md` 8) as one server,
 //! or, on a host with no app (`docs/remote.md` 7.3), the terminals' alone. App calls go to
-//! the running app over its control socket, through the session's [`Backend`]; terminal calls
+//! the running app over its control socket, as the session's [`Connect`] reaches it; terminal calls
 //! go to the daemon as a relay client, running where the agent runs so `current` means the
 //! agent's worktree. In a Cloud worktree's container (`--in-container`) both go through the
 //! container's door ([`Door`]), and it lists the app's tools a chat on a server is served.
 //!
 //! The handler, [`Server`], is the same whatever carries it: [`main`] serves it on stdin and
-//! stdout with [`socket_backend`] and a [`Launcher`] for `app_launch`; the app can serve it
-//! over Streamable HTTP with a backend onto its own control pipeline, and no launcher.
+//! stdout [`on_socket`] with a [`Launcher`] for `app_launch`; the app can serve it over
+//! Streamable HTTP [`piped`] to its own server, and no launcher.
 
 mod app;
-mod backend;
 mod contained;
 mod guide;
 pub mod http;
@@ -27,17 +26,15 @@ use std::io::{self, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use koyo_app_control::Endpoint;
 use koyo_rpc::channel::Pipe;
 use koyo_term_control::catalog::Scope;
 use koyo_term_control::{CliChat, DaemonCommand, ErrorCode, OwnDaemon, ProtocolError, TermDir};
 
-pub use backend::{Backend, Connect, NoticeSink};
 pub use contained::{CHAT_ENV, Door};
 pub use launch::{LAUNCH_WAIT, Launcher, Spawner};
 use server::NoTools;
 pub use server::{AppSide, Lists, Server, serve};
-pub use socket::{door_backend, socket_backend};
+pub use socket::{Connect, on_socket, piped, through_door};
 
 /// How the server reaches the terminal daemon.
 #[derive(Clone, Debug)]
@@ -259,10 +256,10 @@ fn reaches(
         Daemons::Kept => Reach::Kept(dir.socket()),
     };
     let app = app.then(|| {
-        let endpoint = Endpoint::from_env();
+        let folder = koyo_app_api::rpc::control_folder_here();
         AppSide {
-            launcher: Some(Launcher::this_app(endpoint.clone())),
-            connect: socket_backend(endpoint),
+            launcher: Some(Launcher::this_app(folder.clone())),
+            connect: on_socket(folder),
             lists: Lists::Every,
         }
     });

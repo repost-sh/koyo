@@ -1,21 +1,19 @@
 //! The MCP server the app serves over Streamable HTTP while the person has it on (Settings →
 //! MCP server): `http://127.0.0.1:<port>/mcp`, on the policy's port. Off, nothing listens.
-//! Each MCP session reaches app control in-process ([`InProcess`]), on the same channel as
-//! the socket's connections, so approval, scopes, confirmations, receipts and the log apply
+//! Each MCP session reaches app control in-process, on a connection to its server as the
+//! socket's are served, so approval, scopes, confirmations, receipts and the log apply
 //! unchanged; its terminal tools reach the daemon as the session's client.
 
-use std::sync::{Arc, Mutex};
-
-use futures::channel::mpsc::UnboundedSender;
 use gpui_kit::App;
-use koyo_app_control::{ClientInfo, Command, ControlError, Notice, Topic};
+use koyo_app_api::ControlError;
+use koyo_rpc::Accepted;
+use koyo_rpc::channel::Pipe;
 use koyo_term_control::catalog::Scope as TerminalScope;
 use koyo_term_mcp::http::HttpServer;
-use koyo_term_mcp::{Backend, Config, Connect, NoticeSink, Reach};
-use serde_json::Value;
+use koyo_term_mcp::{Config, Connect, Reach};
 
-use super::in_process::InProcess;
-use super::{Control, Request, policy};
+use super::rpc::Reached;
+use super::{Control, policy};
 use crate::{settings, terminals};
 
 /// The running server, and the port it was started on.
@@ -64,10 +62,10 @@ pub(crate) fn apply(cx: &mut App) {
     if serving == Some(policy.port) {
         return;
     }
-    let requests = control.requests.clone();
+    let accepted = control.server.accepted().clone();
     Control::get_mut(cx).http = None;
     let started = terminals_config()
-        .and_then(|config| HttpServer::start(policy.port, config, connect(requests)));
+        .and_then(|config| HttpServer::start(policy.port, config, connect(accepted)));
     let control = Control::get_mut(cx);
     match started {
         Ok(server) => {
@@ -118,79 +116,13 @@ fn terminals_config() -> std::io::Result<Config> {
     })
 }
 
-/// Makes each MCP session's backend: an in-process client of app control.
-fn connect(requests: UnboundedSender<Request>) -> Connect {
-    Arc::new(move |sink: NoticeSink| -> Box<dyn Backend> {
-        Box::new(Session {
-            client: InProcess::from_requests(requests.clone()),
-            welcomed: Mutex::new(None),
-            followed: Mutex::new(Vec::new()),
-            sink,
-        })
+/// How each MCP session connects: a client of app control on a connection to its server
+/// in-process, served as one its socket took.
+fn connect(accepted: Accepted<Reached>) -> Connect {
+    koyo_term_mcp::piped(move || {
+        let stream = accepted.connect(Reached::Socket).map_err(|error| {
+            ControlError::internal(format!("Koyo couldn't reach its own app control: {error}"))
+        })?;
+        Ok(Pipe::from(stream))
     })
-}
-
-/// One MCP session's way into app control.
-struct Session {
-    client: InProcess,
-    /// The client it said hello as, once welcomed.
-    welcomed: Mutex<Option<String>>,
-    /// The topics it follows already, each followed once for the session.
-    followed: Mutex<Vec<Topic>>,
-    sink: NoticeSink,
-}
-
-impl Session {
-    /// Says hello as `client` unless it did already.
-    fn welcome(&self, client: &ClientInfo) -> Result<(), ControlError> {
-        let mut welcomed = self
-            .welcomed
-            .lock()
-            .map_err(|poisoned| ControlError::internal(poisoned.to_string()))?;
-        if welcomed.as_deref() == Some(client.name.as_str()) {
-            return Ok(());
-        }
-        self.client.hello(client.clone())?;
-        *welcomed = Some(client.name.clone());
-        Ok(())
-    }
-}
-
-impl Backend for Session {
-    fn call(
-        &self,
-        client: &ClientInfo,
-        request_id: Option<&str>,
-        command: Command,
-    ) -> Result<Value, ControlError> {
-        self.welcome(client)?;
-        self.client.call(request_id.map(str::to_owned), command)
-    }
-
-    fn subscribe(&self, client: &ClientInfo, topics: &[Topic]) -> Result<(), ControlError> {
-        self.welcome(client)?;
-        let mut followed = self
-            .followed
-            .lock()
-            .map_err(|poisoned| ControlError::internal(poisoned.to_string()))?;
-        let new: Vec<Topic> = (topics.iter())
-            .filter(|topic| !followed.contains(topic))
-            .copied()
-            .collect();
-        if new.is_empty() {
-            return Ok(());
-        }
-        let sink = Arc::clone(&self.sink);
-        (self.client).subscribe(new.clone(), move |topic| sink(Notice::Changed(topic)))?;
-        followed.extend(new);
-        Ok(())
-    }
-
-    fn unsubscribe(&self, _topics: &[Topic]) -> Result<(), ControlError> {
-        Ok(())
-    }
-
-    fn resubscribe(&self) -> Result<(), ControlError> {
-        Ok(())
-    }
 }

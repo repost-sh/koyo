@@ -18,7 +18,7 @@ use koyo_agent::protocol::ids::CliChatId;
 use koyo_agent::protocol::methods::{ClientKind, CliClose, CliOpen, HelloParams, PipeRefuse, PipeServe};
 use koyo_agent::protocol::pipes::{CliOpenParams, PipeId, PipeParams, RefuseParams, Wanted};
 use koyo_agent::protocol::wire::{ErrorCode, WireError};
-use koyo_frame::Stream;
+use koyo_rpc::channel::Pipe;
 
 use super::tabs::ChatTabs;
 use super::{Chats, logged};
@@ -27,11 +27,10 @@ use crate::model::Workspace;
 use crate::place::{HostId, Seat};
 use crate::shell::Shell;
 
-/// A window pipe dialed back: the connection, what was read of it with the answer
-/// that made it a pipe, and the seat and chat it's for.
+/// A window pipe dialed back: the connection, from what was read of it with the answer that
+/// made it a pipe on, and the seat and chat it's for.
 pub(crate) struct Served {
-    pub stream: Box<dyn Stream>,
-    pub read: Vec<u8>,
+    pub pipe: Pipe,
     pub seat: Seat,
     pub chat: PipeParams,
 }
@@ -130,8 +129,7 @@ impl Chats {
                     match piped {
                         Ok(piped) => serve(
                             Served {
-                                stream: Box::new(piped.stream),
-                                read: piped.read,
+                                pipe: Pipe::from(piped.stream).with_read(piped.read),
                                 seat,
                                 chat: wanted.chat,
                             },

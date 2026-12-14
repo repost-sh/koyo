@@ -13,13 +13,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::App;
 use koyo_agent::protocol::ids::ThreadId;
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::browser::BrowserUploadInput;
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::browser::PageOutput;
+use koyo_app_api::ops::browser::BrowserUploadInput;
 use koyo_browser_ipc::FileMode;
 use koyo_term_control::Handle;
 
 use super::super::select::holding;
-use super::super::{Caller, Exec, main_shell, output, window_closed};
+use super::super::{Caller, Exec, main_shell, window_closed};
 use super::acts::on_page;
 use super::frames::{Named, set_files};
 use super::page::now;
@@ -32,7 +33,7 @@ pub(crate) fn upload(
     caller: &Caller,
     input: BrowserUploadInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<PageOutput>, ControlError> {
     if input.paths.is_empty() {
         return Err(ControlError::invalid_input("Give the files in `paths`."));
     }
@@ -82,7 +83,7 @@ pub(crate) fn upload(
                     .map_err(|why| refusals::unanswered(why, page.pane()))
                 })?;
             }
-            output(&cx.update(|cx| now(&page, cx))?)
+            cx.update(|cx| now(&page, cx))
         },
     )
 }

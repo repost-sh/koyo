@@ -7,15 +7,14 @@
 use std::path::PathBuf;
 
 use gpui_kit::{App, AsyncApp};
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::settings::{
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::settings::{
     AddressBar, Appearance, BranchPrefix, Devtools, DevtoolsDock, LoosePages, SettingsSetInput,
     SettingsValues, Tabs,
 };
 use koyo_workspace_control::{ClientError, Facts};
-use serde_json::Value;
 
-use super::{Exec, info, output};
+use super::{Exec, info};
 use crate::blocking;
 use crate::hosts::{Host, Hosts};
 use crate::browser::{DOCK_MIN, Dock};
@@ -62,11 +61,11 @@ pub(crate) fn values(settings: &Settings, facts: Option<&Facts>) -> SettingsValu
 }
 
 /// The allowlisted settings, as `settings_get` answers them.
-pub(crate) fn get(cx: &App) -> Result<Value, ControlError> {
-    output(&values(
+pub(crate) fn get(cx: &App) -> SettingsValues {
+    values(
         settings::get(cx),
         workspace_service::facts(&HostId::This, cx),
-    ))
+    )
 }
 
 /// A size in pixels from the input, refused outside `min..=max`.
@@ -128,7 +127,10 @@ fn arrange(
 
 /// Changes the settings `input` names, all or none, and answers the settings after: the folder new
 /// worktrees go in once this machine's host has it.
-pub(crate) fn set(input: SettingsSetInput, cx: &mut App) -> Result<Exec, ControlError> {
+pub(crate) fn set(
+    input: SettingsSetInput,
+    cx: &mut App,
+) -> Result<Exec<SettingsValues>, ControlError> {
     check(&input)?;
     let worktrees_dir = input.worktrees_dir.clone();
     let sidebar_width = (input.sidebar_width)
@@ -189,7 +191,7 @@ pub(crate) fn set(input: SettingsSetInput, cx: &mut App) -> Result<Exec, Control
     });
     match worktrees_dir {
         Some(dir) => Ok(Exec::Later(set_worktrees_dir(dir.map(PathBuf::from), cx))),
-        None => Ok(Exec::Ready(get(cx))),
+        None => Ok(Exec::Ready(Ok(get(cx)))),
     }
 }
 
@@ -198,7 +200,7 @@ pub(crate) fn set(input: SettingsSetInput, cx: &mut App) -> Result<Exec, Control
 fn set_worktrees_dir(
     dir: Option<PathBuf>,
     cx: &mut App,
-) -> gpui_kit::Task<Result<Value, ControlError>> {
+) -> gpui_kit::Task<Result<SettingsValues, ControlError>> {
     let host = HostId::This;
     let Some(session) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
         let unreached = ControlError::internal(workspace_service::unreached());
@@ -215,7 +217,7 @@ fn set_worktrees_dir(
             .map_err(|error: ClientError| ControlError::internal(error.to_string()))?;
         cx.update(|cx| {
             workspace_service::told_facts(host, facts, cx);
-            get(cx)
+            Ok(get(cx))
         })
     })
 }

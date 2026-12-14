@@ -3,7 +3,8 @@
 //! and silence, and the policy functions the Settings page calls.
 
 use gpui_kit::TestAppContext;
-use koyo_app_control::{ErrorCode, Scope};
+use koyo_app_api::ops::activity::Caller as Logged;
+use koyo_app_api::{ErrorCode, Scope};
 use koyo_term_control::{CliChat, Status};
 use serde_json::json;
 
@@ -71,7 +72,7 @@ fn a_chats_agent_is_welcomed_without_asking_once_the_window_knows_the_chat(
     call(&agent, "layout_set", json!({ "sidebar": false }), cx).unwrap();
     assert_eq!(
         activity(cx)[0].client,
-        "chat:019a",
+        Logged::Chat("019a".into()),
         "the log names the chat"
     );
 
@@ -152,7 +153,7 @@ fn the_person_allows_a_client_once_for_every_hello_waiting(cx: &mut TestAppConte
     assert_eq!(
         decisions,
         vec![(
-            "Claude Code".to_owned(),
+            Logged::Client("Claude Code".to_owned()),
             ActivityKind::Approval(Decision::Allowed)
         )]
     );

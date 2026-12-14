@@ -1,16 +1,16 @@
 //! `app_launch`, the one app tool the stdio relay answers itself (`docs/app-control.md` 5):
-//! when nothing answers on the control socket it starts Koyo, then waits up to 30 seconds
-//! for the socket to answer.
+//! when nothing answers on the app's control socket it starts Koyo, then waits up to 30
+//! seconds for the socket to answer.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use koyo_app_control::transport::Connection;
-use koyo_app_control::{
-    APP_LAUNCH, APP_LAUNCH_DESCRIPTION, APP_LAUNCH_TITLE, ControlError, Endpoint,
+use koyo_app_api::{
+    APP_LAUNCH, APP_LAUNCH_DESCRIPTION, APP_LAUNCH_TITLE, CallError, ControlError,
 };
+use koyo_daemon::DaemonDir;
 use rmcp::model::{Tool, ToolAnnotations};
 use serde_json::{Value, json};
 
@@ -26,16 +26,16 @@ pub type Spawner = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
 /// How the relay starts the app and knows it started.
 #[derive(Clone)]
 pub struct Launcher {
-    endpoint: Result<Endpoint, ControlError>,
+    folder: Result<DaemonDir, CallError>,
     spawn: Spawner,
     wait: Duration,
 }
 
 impl Launcher {
-    /// Starts the app with `spawn` and waits for it on `endpoint`.
-    pub fn new(endpoint: Result<Endpoint, ControlError>, spawn: Spawner) -> Launcher {
+    /// Starts the app with `spawn` and waits for it to listen in its control folder `folder`.
+    pub fn new(folder: Result<DaemonDir, CallError>, spawn: Spawner) -> Launcher {
         Launcher {
-            endpoint,
+            folder,
             spawn,
             wait: LAUNCH_WAIT,
         }
@@ -44,8 +44,8 @@ impl Launcher {
     /// Starts this executable as the app: the bundle with `open -a` when the executable is
     /// inside a `.app`, else the executable itself with no arguments, detached, its output
     /// thrown away.
-    pub fn this_app(endpoint: Result<Endpoint, ControlError>) -> Launcher {
-        Launcher::new(endpoint, Arc::new(spawn_this_app))
+    pub fn this_app(folder: Result<DaemonDir, CallError>) -> Launcher {
+        Launcher::new(folder, Arc::new(spawn_this_app))
     }
 
     /// Waits `wait` for the app instead of [`LAUNCH_WAIT`].
@@ -57,9 +57,9 @@ impl Launcher {
 
     /// Starts the app unless it answers already, then waits for it to answer:
     /// `{ launched, alreadyRunning, waitedMs }`.
-    pub(crate) async fn launch(&self) -> Result<Value, ControlError> {
-        let endpoint = self.endpoint.clone()?;
-        let answers = || Connection::connect(&endpoint).is_ok();
+    pub(crate) async fn launch(&self) -> Result<Value, CallError> {
+        let folder = self.folder.clone()?;
+        let answers = || koyo_daemon::listening(&folder);
         if answers() {
             return Ok(json!({ "launched": false, "alreadyRunning": true, "waitedMs": 0 }));
         }
@@ -82,7 +82,8 @@ impl Launcher {
                 return Err(ControlError::timeout(format!(
                     "Koyo was started but didn't answer within {} ms.",
                     self.wait.as_millis()
-                )));
+                ))
+                .into());
             }
             tokio::time::sleep(POLL).await;
         }

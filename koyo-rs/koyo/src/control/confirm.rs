@@ -7,7 +7,7 @@ use std::time::Duration;
 use futures::channel::oneshot;
 use futures::future::{Either, select};
 use gpui_kit::{App, AsyncApp, PromptLevel, Task};
-use koyo_app_control::ControlError;
+use koyo_app_api::ControlError;
 
 use super::activity::Decision;
 use super::exec::{main_shell, window_closed};

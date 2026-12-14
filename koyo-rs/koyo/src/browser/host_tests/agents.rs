@@ -7,7 +7,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use gpui_kit::TestAppContext;
-use koyo_app_control::ControlError;
+use koyo_app_api::ControlError;
 use serde_json::{Value, json};
 
 use super::{PATIENCE, listen, pause, prepare};

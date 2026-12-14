@@ -32,7 +32,9 @@ mod terminals;
 mod visits;
 pub use branch::BranchUnit;
 pub(crate) use chats::{chat_title, titles_at_work};
-pub use closed::{ClosedFrom, ClosedTab};
+pub use closed::{Back, ClosedFrom, ClosedPane, ClosedTab};
+#[cfg(test)]
+pub use closed::KEPT;
 pub use content::{ChatPane, CliChatPane, Content, Device, ViewerFile};
 pub use front::Front;
 pub use loose::Loose;
@@ -41,7 +43,7 @@ pub use pane::Pane;
 pub use pinned::Pinned;
 pub use project::{Heard, Project};
 pub use settings_tab::SettingsTab;
-pub use tab::{Edge, SPLIT_MIN, Split, SplitAxis, Tab};
+pub use tab::{Edge, SPLIT_MIN, Split, SplitAxis, Tab, Taken};
 pub use visits::{Located, Spot, Visited};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,8 +142,10 @@ pub struct Workspace {
     /// space shows none (`docs/sidebar.md` 9): then `project()`, `branch()` and `shown_tab()`
     /// answer `None` everywhere, until a project is selected.
     active_project: Option<usize>,
-    /// Tabs closed lately, the newest last.
-    closed: Vec<ClosedTab>,
+    /// Tabs and panes closed lately, the newest last, each by the number it's kept by.
+    closed: Vec<(u64, closed::Kept)>,
+    /// The number the close kept last was given.
+    closes: u64,
     /// The turn the tab shown last was stamped with: each tab shown after another takes the
     /// next.
     turn: u64,

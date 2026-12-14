@@ -188,7 +188,7 @@ fn metadata(brands: &[(&str, &str)], platform: &str, version: &str, model: &str)
 
 #[cfg(test)]
 mod tests {
-    use koyo_app_control::ops::browser::DeviceName;
+    use koyo_app_api::ops::browser::DeviceName;
 
     use super::*;
 

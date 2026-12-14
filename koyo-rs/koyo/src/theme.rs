@@ -338,7 +338,12 @@ const CARD_SATURATION: f32 = 0.5;
 
 /// `shade` tinted as the card is, in the gradient theme's hue: a terminal's ground.
 pub fn card_tinted(shade: Hsla, cx: &App) -> Hsla {
-    tinted(shade, gradient::current(cx).primary(), CARD_SATURATION)
+    card_tinted_in(shade, gradient::current(cx))
+}
+
+/// `shade` tinted as the card is in `theme`'s hue, whichever appearance it's the theme of.
+pub fn card_tinted_in(shade: Hsla, theme: &gradient::GradientTheme) -> Hsla {
+    tinted(shade, theme.primary(), CARD_SATURATION)
 }
 
 /// How much of the theme colour's saturation the washes keep: more than the card, as they're laid

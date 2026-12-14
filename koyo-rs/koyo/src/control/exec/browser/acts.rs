@@ -2,17 +2,19 @@
 //! snapshot, its image, an expression's value, and clicks, typing, keys and scrolling, which
 //! go in as the person's input would.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use gpui_kit::{App, AsyncApp};
-use koyo_app_control::ControlError;
-use koyo_app_control::ops::browser::{
+use koyo_app_api::ControlError;
+use koyo_app_api::ops::browser::{
     BrowserClickInput, BrowserEvalInput, BrowserEvalOutput, BrowserPressKeyInput, BrowserReadInput,
     BrowserReadOutput, BrowserScreenshotInput, BrowserScreenshotOutput, BrowserScrollInput,
     BrowserSnapshotInput, BrowserSnapshotOutput, BrowserTypeInput, ImageFormat, MouseButton,
-    ReadFormat,
+    PageOutput, ReadFormat,
 };
 use serde_json::{Value, json};
 
-use super::super::{Caller, Exec, output};
+use super::super::{Caller, Exec};
 use super::frames::{self, Named, centre, on_element};
 use super::keys::Key;
 use super::page::{acted, call, later, now, refused, resolve};
@@ -25,15 +27,15 @@ const READ_LIMIT: usize = 50_000;
 
 /// Finds the page, then carries out `act` on it from a task, its answer settled as every
 /// call's on the person's page is (`page::later`); `acts` claims it for `caller`.
-pub(super) fn on_page<F>(
+pub(super) fn on_page<F, T: 'static>(
     caller: &Caller,
     named: Option<u64>,
     acts: bool,
     cx: &mut App,
     act: F,
-) -> Result<Exec, ControlError>
+) -> Result<Exec<T>, ControlError>
 where
-    F: AsyncFnOnce(Page, Option<Caller>, &mut AsyncApp) -> Result<Value, ControlError> + 'static,
+    F: AsyncFnOnce(Page, Option<Caller>, &mut AsyncApp) -> Result<T, ControlError> + 'static,
 {
     let found = resolve(caller, named, cx)?;
     acted(caller, found.pane(), cx);
@@ -47,7 +49,7 @@ pub(crate) fn read(
     caller: &Caller,
     input: &BrowserReadInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<BrowserReadOutput>, ControlError> {
     let format = match input.format.unwrap_or(ReadFormat::Text) {
         ReadFormat::Text => "text",
         ReadFormat::Markdown => "markdown",
@@ -69,7 +71,7 @@ pub(crate) fn read(
             content
         };
         let at = cx.update(|cx| now(&page, cx))?;
-        output(&BrowserReadOutput {
+        Ok(BrowserReadOutput {
             pane: at.pane,
             url: at.url,
             title: at.title,
@@ -83,12 +85,12 @@ pub(crate) fn snapshot(
     caller: &Caller,
     input: &BrowserSnapshotInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<BrowserSnapshotOutput>, ControlError> {
     let interactive = input.interactive.unwrap_or(false);
     on_page(caller, input.pane, false, cx, async move |page, _, cx| {
         let tree = frames::snapshot(&page, interactive, cx).await?;
         let at = cx.update(|cx| now(&page, cx))?;
-        output(&BrowserSnapshotOutput {
+        Ok(BrowserSnapshotOutput {
             pane: at.pane,
             url: at.url,
             title: at.title,
@@ -103,7 +105,7 @@ pub(super) async fn capture(
     format: ImageFormat,
     full_page: bool,
     cx: &mut AsyncApp,
-) -> Result<String, ControlError> {
+) -> Result<Vec<u8>, ControlError> {
     let mut params = json!({
         "format": match format { ImageFormat::Png => "png", ImageFormat::Jpeg => "jpeg" },
     });
@@ -122,23 +124,25 @@ pub(super) async fn capture(
     let Value::String(data) = shot["data"].take() else {
         return Err(ControlError::browser_unavailable("The page gave no image."));
     };
-    Ok(data)
+    STANDARD.decode(data).map_err(|error| {
+        ControlError::browser_unavailable(format!("The page's image doesn't read: {error}"))
+    })
 }
 
 pub(crate) fn screenshot(
     caller: &Caller,
     input: &BrowserScreenshotInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<BrowserScreenshotOutput>, ControlError> {
     let format = input.format.unwrap_or(ImageFormat::Png);
     let full_page = input.full_page.unwrap_or(false);
     on_page(caller, input.pane, false, cx, async move |page, _, cx| {
         let data = capture(&page, format, full_page, cx).await?;
         let at = cx.update(|cx| now(&page, cx))?;
-        output(&BrowserScreenshotOutput {
+        Ok(BrowserScreenshotOutput {
             pane: at.pane,
             url: at.url,
-            mime_type: format.mime_type().to_owned(),
+            format,
             data,
         })
     })
@@ -148,7 +152,7 @@ pub(crate) fn eval(
     caller: &Caller,
     input: BrowserEvalInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<BrowserEvalOutput>, ControlError> {
     let await_promise = input.await_promise.unwrap_or(true);
     on_page(
         caller,
@@ -158,7 +162,7 @@ pub(crate) fn eval(
         async move |page, actor, cx| {
             let value =
                 evaluate(&page, actor.as_ref(), &input.expression, await_promise, cx).await?;
-            output(&BrowserEvalOutput { value })
+            Ok(BrowserEvalOutput { value })
         },
     )
 }
@@ -167,7 +171,7 @@ pub(crate) fn click(
     caller: &Caller,
     input: BrowserClickInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<PageOutput>, ControlError> {
     on_page(
         caller,
         input.pane,
@@ -220,8 +224,8 @@ pub(crate) fn click(
 }
 
 /// Where the page is now, as an acting operation answers.
-fn at_page(page: &Page, cx: &mut AsyncApp) -> Result<Value, ControlError> {
-    output(&cx.update(|cx| now(page, cx))?)
+fn at_page(page: &Page, cx: &mut AsyncApp) -> Result<PageOutput, ControlError> {
+    cx.update(|cx| now(page, cx))
 }
 
 async fn mouse(
@@ -251,7 +255,7 @@ pub(crate) fn type_text(
     caller: &Caller,
     input: BrowserTypeInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<PageOutput>, ControlError> {
     on_page(
         caller,
         input.pane,
@@ -289,7 +293,7 @@ pub(crate) fn press_key(
     caller: &Caller,
     input: &BrowserPressKeyInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<PageOutput>, ControlError> {
     let key = Key::parse(&input.key)?;
     on_page(
         caller,
@@ -307,7 +311,7 @@ pub(crate) fn scroll(
     caller: &Caller,
     input: BrowserScrollInput,
     cx: &mut App,
-) -> Result<Exec, ControlError> {
+) -> Result<Exec<PageOutput>, ControlError> {
     on_page(
         caller,
         input.pane,

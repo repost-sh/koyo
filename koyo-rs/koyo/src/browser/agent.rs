@@ -5,9 +5,10 @@
 use std::time::Duration;
 
 use gpui_kit::{App, Context, Entity, Task};
-use koyo_app_control::ops::browser::{
+use koyo_app_api::ops::browser::{
     DeviceName, Orientation, PageDialog, Viewport as ViewportFacts, ViewportMode,
 };
+use koyo_app_api::ops::shared::Controller;
 use koyo_browser_ipc::AppRequest;
 pub use koyo_browser_ipc::{Go, Viewport};
 
@@ -89,8 +90,8 @@ pub struct PageFacts {
     pub url: String,
     pub title: String,
     pub loading: bool,
-    /// Who drives it: `person`, or the agent's name.
-    pub controller: Option<String>,
+    /// Who drives it.
+    pub controller: Option<Controller>,
     /// Whether the host has it open, so commands reach it.
     pub open: bool,
     /// Whether the engine has it on screen: drawn, or used by an agent lately.
@@ -109,8 +110,8 @@ impl BrowserView {
             title: self.title(),
             loading: self.page.loading,
             controller: match &self.lease.control.holder {
-                Some(Holder::Human { .. }) => Some("person".to_owned()),
-                Some(Holder::Agent { actor, .. }) => Some(actor.label.clone()),
+                Some(Holder::Human { .. }) => Some(Controller::Person),
+                Some(Holder::Agent { actor, .. }) => Some(Controller::Agent(actor.label.clone())),
                 None => None,
             },
             open: self.is_open(cx),
@@ -152,7 +153,10 @@ impl BrowserView {
             orientation: orientation(mode.landscape()),
             zoom: mode.zoom.into(),
             shown_percent,
-            set_by: Some(mode.set_by.agent().unwrap_or("person").to_owned()),
+            set_by: Some(match mode.set_by.agent() {
+                Some(agent) => Controller::Agent(agent.to_owned()),
+                None => Controller::Person,
+            }),
         }
     }
 

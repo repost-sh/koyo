@@ -19,7 +19,7 @@ use koyo_agent::protocol::methods::{
 };
 use koyo_agent::protocol::model::{Effort, Mode, Thread, ThreadSummary, TitleSource};
 use koyo_agent::protocol::wire::{HOST_VERSION, PROTOCOL};
-use koyo_app_control::ControlError;
+use koyo_app_api::ControlError;
 use koyo_daemon::DaemonDir;
 use koyo_gateway_control::DeviceId;
 use serde_json::{Value, json};
