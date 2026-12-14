@@ -63,11 +63,12 @@ struct Served {
     mac: MacApp,
 }
 
-/// Runs a host with a project, answers the control line, and stops it all once standard input
-/// closes.
+/// Runs a host with a project, its new worktrees in a folder of its own rather than the person's
+/// home, answers the control line, and stops it all once standard input closes.
 pub fn serve(folder: &Path, program: &Path, agent_host: &Path) -> Result<(), Failed> {
     let programs = (program, agent_host);
     let host = Host::start(folder, "koyo-macbook", programs, HEARTBEAT, Machine::Mac)?;
+    host.worktrees_in(&host.root().join("w"))?;
     let project = host.project("koyo")?;
     let port = host.port()?;
     let mac = MacApp::start(&host.data(), &project)?;
