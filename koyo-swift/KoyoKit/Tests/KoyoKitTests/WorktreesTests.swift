@@ -59,10 +59,7 @@ struct WorktreesTests {
         form.request(
             of: project,
             from: checkout,
-            bases: bases,
-            servers: servers,
-            files: files,
-            previewed: previewed
+            answered: .init(bases: bases, servers: servers, files: files, previewed: previewed)
         )
     }
 

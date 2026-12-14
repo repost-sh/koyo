@@ -51,13 +51,3 @@ struct CardPreview: View {
         .frame(width: page.width, height: page.height, alignment: .topLeading)
     }
 }
-
-extension Session {
-    /// What closing it is called in a menu.
-    var closing: String {
-        switch self {
-        case .chat: Words.closeChat
-        case .terminal: Words.closeTab
-        }
-    }
-}

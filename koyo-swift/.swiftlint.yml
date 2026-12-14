@@ -1,0 +1,82 @@
+included:
+  - Koyo
+  - KoyoKit
+  - KoyoUITests
+excluded:
+  - KoyoKit/.build
+  - KoyoKit/.swiftpm
+only_rules:
+  - file_length
+  - function_body_length
+  - cyclomatic_complexity
+  - function_parameter_count
+  - large_tuple
+  - nesting
+  - force_unwrapping
+  - force_try
+  - force_cast
+  - implicitly_unwrapped_optional
+  - custom_rules
+  - file_name
+  - private_swiftui_state
+  - unhandled_throwing_task
+  - weak_delegate
+  - duplicate_imports
+  - duplicate_enum_cases
+  - duplicate_conditions
+  - identical_operands
+  - unused_enumerated
+  - unused_optional_binding
+  - redundant_discardable_let
+  - discarded_notification_center_observer
+  - empty_count
+  - first_where
+  - last_where
+  - contains_over_filter_count
+  - contains_over_filter_is_empty
+  - contains_over_first_not_nil
+  - sorted_first_last
+  - reduce_into
+  - toggle_bool
+  - static_over_final_class
+  - prefer_key_path
+  - syntactic_sugar
+  - unowned_variable_capture
+  - class_delegate_protocol
+  - compiler_protocol_init
+  - discouraged_direct_init
+  - legacy_constructor
+  - legacy_cggeometry_functions
+  - no_extension_access_modifier
+  - redundant_type_annotation
+file_length:
+  warning: 500
+  error: 500
+  ignore_comment_only_lines: false
+function_body_length:
+  warning: 100
+  error: 100
+cyclomatic_complexity:
+  ignores_case_statements: true
+nesting:
+  type_level: 2
+file_name:
+  excluded:
+    - Package.swift
+custom_rules:
+  no_trap:
+    name: No trap
+    regex: '\b(fatalError|precondition|preconditionFailure|assert|assertionFailure)\s*\('
+    match_kinds:
+      - identifier
+    message: Return the error to the caller instead of stopping the app.
+  no_print:
+    name: No print
+    regex: '\b(print|debugPrint|dump|NSLog)\s*\('
+    match_kinds:
+      - identifier
+    message: Log with os.Logger instead.
+  no_blocking_sleep:
+    name: No blocking sleep
+    regex: '(?<![.\w])(sleep|usleep)\s*\(|\bThread\.sleep\b'
+    message: Await Task.sleep, or what is awaited, instead.

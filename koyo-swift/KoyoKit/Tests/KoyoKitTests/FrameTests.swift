@@ -26,7 +26,7 @@ struct FrameTests {
         #expect(
             frame.cursor.map { [$0.col, $0.row, Int($0.shape.rawValue), Int($0.flags)] }
                 == cursor.map {
-                    [$0["col"], $0["row"], $0["shape"], $0["flags"]].compactMap { $0 }
+                    [$0["col"], $0["row"], $0["shape"], $0["flags"]].compactMap(\.self)
                 }
         )
         let lines = try #require(core["lines"] as? [[String: Any]])

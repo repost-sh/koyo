@@ -1,0 +1,194 @@
+import XCTest
+
+/// The sessions: followed from another device, chats, and terminals.
+extension JourneyTests {
+    /// The home follows its host: a chat and a terminal another device makes there appear under
+    /// the host and their worktree, and leave as that device closes them.
+    func follows() throws {
+        let thread = try ask("make-chat")
+        let chat = app.buttons[Shown.chatPrefix + thread]
+        XCTAssertTrue(chat.waitForExistence(timeout: wait), "a chat made elsewhere isn't listed")
+        let handle = try ask("open-terminal")
+        let terminal = app.buttons[Shown.terminalPrefix + handle]
+        XCTAssertTrue(
+            terminal.waitForExistence(timeout: wait),
+            "a terminal opened elsewhere isn't listed"
+        )
+        XCTAssertTrue(
+            app.buttons["new-koyo-main"].exists,
+            "the worktree with sessions open isn't listed"
+        )
+        try shoot("06-home-sessions")
+        XCTAssertEqual(try ask("close-chat \(thread)"), "closed")
+        XCTAssertEqual(try ask("close-terminal \(handle)"), "closed")
+        XCTAssertTrue(
+            chat.waitForNonExistence(timeout: wait),
+            "a chat closed elsewhere is still listed"
+        )
+        XCTAssertTrue(
+            terminal.waitForNonExistence(timeout: wait),
+            "a terminal closed elsewhere is still listed"
+        )
+    }
+
+    /// A chat made, ready to type, said something to, answered, and closed from here. Another
+    /// made and written in without sending, left, opened again with what was written kept, and
+    /// closed on another device: its screen leaves by itself.
+    func chats(_ look: String) throws {
+        XCTAssertTrue(app.staticTexts["No sessions"].waitForExistence(timeout: wait))
+        try make("New Chat")
+        let composer = app.textFields[Shown.composer]
+        XCTAssertTrue(composer.waitForExistence(timeout: wait))
+        XCTAssertTrue(
+            app.keyboards.firstMatch.waitForExistence(timeout: wait),
+            "a new chat isn't ready to type"
+        )
+        let said = "Is it on, \(look)?"
+        composer.typeText(said)
+        app.buttons["Send"].tap()
+        XCTAssertTrue(app.staticTexts["You said: \(said)"].waitForExistence(timeout: wait))
+        XCTAssertTrue(app.staticTexts[said].exists)
+        try shoot("07-chat")
+        app.buttons["session-menu"].tap()
+        app.buttons["Close Chat"].tap()
+        XCTAssertTrue(home.waitForExistence(timeout: wait))
+        let first = app.buttons.matching(NSPredicate(format: "label == %@", said)).firstMatch
+        XCTAssertFalse(first.exists, "the chat closed here is still listed")
+
+        try make("New Chat")
+        XCTAssertTrue(composer.waitForExistence(timeout: wait))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: wait))
+        let written = "kept \(look)"
+        composer.typeText(written)
+        app.navigationBars.buttons.firstMatch.tap()
+        let listed = listed(Shown.chatPrefix)
+            .firstMatch
+        XCTAssertTrue(listed.waitForExistence(timeout: wait))
+        let thread = named(listed, after: Shown.chatPrefix)
+        listed.tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: wait))
+        XCTAssertEqual(composer.value as? String, written, "what was written didn't stay")
+        XCTAssertEqual(try ask("close-chat \(thread)"), "closed")
+        XCTAssertTrue(
+            composer.waitForNonExistence(timeout: wait),
+            "the chat closed elsewhere stays on screen"
+        )
+        XCTAssertTrue(home.waitForExistence(timeout: wait))
+        XCTAssertTrue(
+            listed.waitForNonExistence(timeout: wait),
+            "the chat closed elsewhere is still listed"
+        )
+    }
+
+    /// A terminal made and attached, `echo` typed and its output on the screen; Control held on
+    /// the key bar and `u` typed, which clears what was typed; its host's gateway stopped, the
+    /// screen saying so and what's typed meanwhile going nowhere, then back; again once the app
+    /// was put away and brought back; found ringed in the switcher; then closed here once the
+    /// Mac's question is answered. Another made, then closed on another device: its screen leaves
+    /// by itself. Each line is this run's own, the output told from the command by the sum the
+    /// shell works out.
+    func terminals(_ look: String) throws {
+        let listed = listed(Shown.terminalPrefix)
+        let before = listed.count
+        try make("New Terminal")
+        let screen = app.textViews["terminal"]
+        XCTAssertTrue(screen.waitForExistence(timeout: wait))
+        screen.typeText("echo koyo-$((40+2))-\(look)\n")
+        try expect(screen, shows: "koyo-42-\(look)")
+        try shoot("08-terminal")
+        screen.typeText("echo cleared-$((40+2))-\(look)")
+        app.buttons["key-ctrl"].tap()
+        XCTAssertTrue(app.buttons["key-ctrl"].isSelected, "Control isn't shown held")
+        screen.typeText("u")
+        XCTAssertFalse(app.buttons["key-ctrl"].isSelected, "Control is still held after a key")
+        screen.typeText("echo kept-$((40+2))-\(look)\n")
+        try expect(screen, shows: "kept-42-\(look)")
+        try expect(screen, lacks: "cleared-42-\(look)")
+        app.buttons["key-keyboard"].tap()
+        XCTAssertTrue(
+            app.keyboards.firstMatch.waitForNonExistence(timeout: wait),
+            "the keyboard didn't go away"
+        )
+        XCTAssertFalse(app.buttons["key-ctrl"].exists, "the key bar stayed without the keyboard")
+        try shoot("08-terminal-keyboard-away")
+        screen.tap()
+        XCTAssertTrue(
+            app.keyboards.firstMatch.waitForExistence(timeout: wait),
+            "the keyboard didn't come back"
+        )
+        XCTAssertTrue(
+            app.buttons["key-ctrl"].waitForExistence(timeout: wait),
+            "the key bar didn't come back"
+        )
+
+        let link = app.staticTexts["terminal-link"]
+        XCTAssertEqual(try ask("stop"), "stopping")
+        XCTAssertTrue(link.waitForExistence(timeout: wait))
+        try shoot("09-terminal-reconnecting")
+        screen.typeText("echo lost-$((40+2))-\(look)\n")
+        XCTAssertEqual(try ask("start"), "started")
+        XCTAssertTrue(link.waitForNonExistence(timeout: reconnect))
+        screen.typeText("echo found-$((40+2))-\(look)\n")
+        try expect(screen, shows: "found-42-\(look)")
+        try expect(screen, lacks: "lost-42-\(look)")
+
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(screen.waitForExistence(timeout: wait))
+        if link.exists { XCTAssertTrue(link.waitForNonExistence(timeout: reconnect)) }
+        screen.typeText("echo back-$((6*7))-\(look)\n")
+        try expect(screen, shows: "back-42-\(look)")
+        screen.typeText("sleep 600\n")
+        app.navigationBars.buttons.firstMatch.tap()
+        let made = listed.element(boundBy: before)
+        XCTAssertTrue(made.waitForExistence(timeout: wait))
+        let handle = named(made, after: Shown.terminalPrefix)
+        app.buttons["switcher"].tap()
+        let card = app.buttons["card-" + Shown.terminalPrefix + handle]
+        XCTAssertTrue(
+            card.waitForExistence(timeout: wait),
+            "the switcher has no card of the terminal"
+        )
+        XCTAssertTrue(card.isSelected, "the terminal shown last isn't ringed")
+        try shoot("09-switcher")
+        app.buttons["host-picker"].tap()
+        XCTAssertTrue(app.buttons["add-host"].waitForExistence(timeout: wait))
+        try shoot("09-switcher-hosts")
+        app.buttons.matching(
+            NSPredicate(format: "label == %@ AND identifier != 'host-picker'", "koyo-macbook")
+        ).firstMatch.tap()
+        card.tap()
+        XCTAssertTrue(screen.waitForExistence(timeout: wait))
+        try expect(screen, shows: "back-42-\(look)")
+        app.buttons["session-menu"].tap()
+        app.buttons["Close Tab"].tap()
+        let confirm = app.buttons["confirm-close"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: wait))
+        try shoot("10-close-busy-terminal")
+        confirm.tap()
+        XCTAssertTrue(home.waitForExistence(timeout: wait))
+        XCTAssertTrue(
+            made.waitForNonExistence(timeout: wait),
+            "the terminal closed is still listed"
+        )
+
+        try make("New Terminal")
+        XCTAssertTrue(screen.waitForExistence(timeout: wait))
+        app.navigationBars.buttons.firstMatch.tap()
+        let other = listed.element(boundBy: before)
+        XCTAssertTrue(other.waitForExistence(timeout: wait))
+        let closing = named(other, after: Shown.terminalPrefix)
+        other.tap()
+        XCTAssertTrue(screen.waitForExistence(timeout: wait))
+        XCTAssertEqual(try ask("close-terminal \(closing)"), "closed")
+        XCTAssertTrue(
+            screen.waitForNonExistence(timeout: wait),
+            "the terminal closed elsewhere stays on screen"
+        )
+        XCTAssertTrue(home.waitForExistence(timeout: wait))
+        XCTAssertTrue(
+            other.waitForNonExistence(timeout: wait),
+            "the terminal closed elsewhere is still listed"
+        )
+    }
+}

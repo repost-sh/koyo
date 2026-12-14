@@ -60,17 +60,6 @@ struct TabSpace: View {
         case across
     }
 
-    /// How the zoom settles once let go, at `velocity`, its share of the way to go a second:
-    /// critically damped, in about 0.4 s.
-    private static func settling(velocity: CGFloat = 0) -> Animation {
-        .interpolatingSpring(duration: 0.4, bounce: 0, initialVelocity: velocity)
-    }
-
-    /// How the overview's bottom and canvas come, and go, as `heading` changes: only they, so
-    /// nothing else, the header least, animates with them.
-    private static let coming = Animation.easeOut(duration: 0.05)
-    private static let going = Animation.easeOut(duration: 0.18)
-
     init(phone: Phone, scanner: any CodeScanner, entry: Entry) {
         self.phone = phone
         self.scanner = scanner
@@ -83,13 +72,13 @@ struct TabSpace: View {
             _focus = State(initialValue: focus)
             _tab = State(initialValue: TerminalTab(phone: phone, host: host, record: record))
             _position = State(
-                initialValue: Self.position(of: Directory(phone).place(of: focus)?.place)
+                initialValue: ScrollPosition(page: Directory(phone).place(of: focus)?.place)
             )
         case .overview:
             _progress = State(initialValue: 1)
             _heading = State(initialValue: 1)
             _closeShown = State(initialValue: true)
-            _position = State(initialValue: Self.position(of: nil))
+            _position = State(initialValue: ScrollPosition(page: nil))
         }
     }
 
@@ -124,11 +113,20 @@ struct TabSpace: View {
                     }
                     .overlay(alignment: .bottom) {
                         if let host {
-                            bottom(directory: directory, host: host, places: places, shown: shown)
-                                .padding(.bottom, insets.bottom)
-                                .opacity(heading)
-                                .animation(heading == 1 ? Self.coming : Self.going, value: heading)
-                                .allowsHitTesting(progress == 1)
+                            OverviewBottom(
+                                hosts: directory.hosts.map(\.device),
+                                host: host.device,
+                                places: places,
+                                shown: shown
+                            ) { picked in
+                                pick(picked, in: directory)
+                            } add: {
+                                adding = true
+                            }
+                            .padding(.bottom, insets.bottom)
+                            .opacity(heading)
+                            .animation(heading == 1 ? Zoom.coming : Zoom.going, value: heading)
+                            .allowsHitTesting(progress == 1)
                         }
                     }
                     .overlay(alignment: .top) {
@@ -158,11 +156,11 @@ struct TabSpace: View {
                 Palette.switcher
                 (tab?.background.color ?? Palette.canvas).opacity(1 - heading)
             }
-            .animation(heading == 1 ? Self.coming : Self.going, value: heading)
+            .animation(heading == 1 ? Zoom.coming : Zoom.going, value: heading)
             .environment(\.colorScheme, .dark)
             .ignoresSafeArea()
         }
-        .simultaneousGesture(pinching(found: found))
+        .simultaneousGesture(pinching)
         .accessibilityAction(named: Words.allSessions) { settle(at: 1) }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
@@ -171,7 +169,20 @@ struct TabSpace: View {
             for: .navigationBar
         )
         .navigationBarBackButtonHidden(closeShown)
-        .toolbar { header(found: found) }
+        .toolbar {
+            SwitcherToolbar(
+                found: found,
+                closeShown: closeShown,
+                width: max(
+                    0,
+                    viewport.width - Metrics.Page.headerLeading - Metrics.Page.headerTrailing
+                ),
+                settle: { settle(at: $0) },
+                choose: choose,
+                make: make,
+                closeTab: closeFocus
+            )
+        }
         .confirmation(
             about: $closing,
             asked: \.askBeforeClosing,
@@ -192,11 +203,25 @@ struct TabSpace: View {
         let grid = overviewGrid(width: size.width)
         let zoom = zoom(of: place, in: size)
         let offset = offsets[place.id] ?? 0
-        let room = max(0, grid.height(of: place.sessions.count) - size.height)
+        let room = grid.room(for: place.sessions.count, in: size.height)
         return ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(Array(place.sessions.enumerated()), id: \.element.id) { at, session in
-                card(session, picture: grid.picture(at: at), grid: grid, zoom: zoom)
+                OverviewCard(
+                    phone: phone,
+                    session: session,
+                    ringed: session.id == focus,
+                    picture: grid.picture(at: at),
+                    grid: grid,
+                    zoom: zoom,
+                    progress: progress,
+                    tab: tab,
+                    insets: insets,
+                    pageBottom: pageBottom,
+                    viewport: viewport,
+                    open: { open(session) },
+                    close: { close(session) }
+                )
             }
             .offset(y: -offset)
         }
@@ -218,7 +243,7 @@ struct TabSpace: View {
                     defer { dragging = nil }
                     guard case .page(let from)? = dragging else { return }
                     let flung = from - drag.predictedEndTranslation.height
-                    withAnimation(Self.settling()) {
+                    withAnimation(Zoom.settling()) {
                         offsets[place.id] = flung.clamped(to: 0...room)
                     }
                 },
@@ -244,209 +269,16 @@ struct TabSpace: View {
         OverviewGrid(width: width, top: insets.top, bottom: insets.bottom)
     }
 
-    /// A card at the zoom: its picture, the tab's being its live page; the tab's outline, grey
-    /// while it's large and brightening into the white ring as it shrinks, the others' none; and
-    /// its caption under it, at the grid's scale. Zoomed out, it opens its session at a touch.
-    private func card(
-        _ session: Session,
-        picture: CGRect,
-        grid: OverviewGrid,
-        zoom: Zoom?
-    ) -> some View {
-        let ringed = session.id == focus
-        let scale = zoom?.scale(progress) ?? 1
-        let frame =
-            zoom.map { ringed ? $0.focus(progress) : $0.place(picture, at: progress) } ?? picture
-        let corners = Metrics.Overview.corners * scale * (ringed ? min(1, progress / 0.12) : 1)
-        return ZStack(alignment: .topLeading) {
-            content(
-                session,
-                ringed: ringed,
-                picture: picture,
-                frame: frame,
-                zoom: zoom,
-                scale: scale
+    /// Shows `picked`'s page of the tab's worktree, or its first, as the host picker picks it.
+    private func pick(_ picked: Device, in directory: Directory) {
+        self.picked = picked.key
+        let found = focus.flatMap(directory.place(of:))
+        stand(
+            on: directory.shown(picked: picked.key, current: found?.host.id)?.page(
+                nil,
+                current: found?.place.id
             )
-            .clipShape(.rect(cornerRadius: corners, style: .continuous))
-            .overlay {
-                if ringed {
-                    let ring = Zoom.ring(at: progress)
-                    let out = (Metrics.Overview.ringGap + Metrics.Overview.ring) * ring
-                    RoundedRectangle(cornerRadius: corners + out, style: .continuous)
-                        .strokeBorder(
-                            .white.opacity(0.35 + 0.65 * ring),
-                            lineWidth: 0.75 + (Metrics.Overview.ring - 0.75) * ring
-                        )
-                        .padding(-out)
-                        .opacity(progress > 0 ? 1 : 0)
-                }
-            }
-            .overlay {
-                if progress == 1 {
-                    Button {
-                        open(session)
-                    } label: {
-                        Color.clear.contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(session.title)
-                    .accessibilityAddTraits(ringed ? .isSelected : [])
-                    .accessibilityIdentifier("card-\(session.accessibilityID)")
-                    .contextMenu {
-                        Button(session.closing, systemImage: "xmark", role: .destructive) {
-                            close(session)
-                        }
-                    }
-                }
-            }
-            .frame(width: frame.width, height: frame.height, alignment: .topLeading)
-            .offset(x: frame.minX, y: frame.minY)
-            caption(session, ringed: ringed)
-                .frame(
-                    width: grid.cardWidth - Metrics.Overview.captionInset.width,
-                    alignment: .leading
-                )
-                .scaleEffect(scale, anchor: .topLeading)
-                .offset(
-                    x: frame.minX + Metrics.Overview.captionInset.width * scale,
-                    y: frame.maxY + Metrics.Overview.captionInset.height * scale
-                )
-                .opacity(Zoom.caption(ringed: ringed, at: progress))
-                .accessibilityHidden(true)
-        }
-    }
-
-    /// What a card shows at the zoom: the tab's live page, drawn at the page's size and scaled into
-    /// the card, from its top on the page to the grid's crop in the overview, its `+` kept at the
-    /// card's bottom and fading as it shrinks; or another session's picture at the grid's scale,
-    /// from the grid's crop.
-    @ViewBuilder
-    private func content(
-        _ session: Session,
-        ringed: Bool,
-        picture: CGRect,
-        frame: CGRect,
-        zoom: Zoom?,
-        scale: CGFloat
-    ) -> some View {
-        if ringed, let tab, let zoom, case .terminal = session {
-            let shrink = frame.width / zoom.page.width
-            let crop = zoom.crop(progress)
-            TerminalPage(
-                phone: phone,
-                tab: tab,
-                title: session.title,
-                worktree: Directory(phone).place(of: session.id)?.place.worktree,
-                insets: EdgeInsets(top: insets.top, leading: 0, bottom: pageBottom, trailing: 0),
-                lift: max(0, zoom.page.height - crop - frame.height / shrink),
-                strip: Zoom.strip(at: progress)
-            )
-            .frame(width: zoom.page.width, height: zoom.page.height)
-            .offset(y: -crop)
-            .scaleEffect(shrink, anchor: .topLeading)
-            .frame(width: frame.width, height: frame.height, alignment: .topLeading)
-            .allowsHitTesting(progress == 0)
-        } else {
-            let page = zoom?.page.size ?? viewport
-            CardPreview(session: session, screen: screen(of: session), page: page, top: insets.top)
-                .offset(y: -overviewGrid(width: page.width).crop)
-                .scaleEffect(page.width > 0 ? frame.width / page.width : 1, anchor: .topLeading)
-                .frame(width: frame.width, height: frame.height, alignment: .topLeading)
-                .accessibilityHidden(true)
-        }
-    }
-
-    /// A card's caption: its badge, and its title, bright and bold when ringed, a little quieter
-    /// and regular when not.
-    private func caption(_ session: Session, ringed: Bool) -> some View {
-        HStack(spacing: Metrics.Overview.captionGap) {
-            SessionBadge(kind: session.badge, size: Metrics.Overview.captionBadge)
-            FittedTitle(
-                title: session.title,
-                place: session.place,
-                titleStyle: ringed ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.caption)
-            )
-            .font(
-                .system(size: Metrics.Overview.captionFont, weight: ringed ? .semibold : .regular)
-            )
-            Spacer(minLength: 0)
-        }
-    }
-
-    /// The header both zooms share: `✕` in `<`'s place while zoomed out, the tab's badge, title
-    /// and worktree, and its menu.
-    @ToolbarContentBuilder
-    private func header(
-        found: (host: Directory.Host, place: Directory.Place, session: Session)?
-    ) -> some ToolbarContent {
-        if closeShown {
-            ToolbarItem(placement: .topBarLeading) {
-                Button(Words.close, systemImage: "xmark") { settle(at: 0) }
-                    .accessibilityIdentifier("close-switcher")
-            }
-        }
-        SessionToolbar(
-            width: max(0, viewport.width - Metrics.Page.headerLeading - Metrics.Page.headerTrailing)
-        ) {
-            if let found {
-                SessionHeader(session: found.session, host: found.host, place: found.place) {
-                    chosen in
-                    choose(chosen)
-                } overview: {
-                    settle(at: 1)
-                }
-            }
-        } actions: {
-            Section {
-                Button(Words.newTab, systemImage: "plus") {
-                    make(.terminal, in: found?.place.worktree)
-                }
-                Button(Words.makeChat, systemImage: SessionKind.chat.symbol) {
-                    make(.chat, in: found?.place.worktree)
-                }
-            }
-            .disabled(found == nil)
-            if let found {
-                Section {
-                    Button(found.session.closing, systemImage: "xmark") {
-                        closeFocus(found.session)
-                    }
-                }
-            }
-            SettingsMenuSection()
-        }
-    }
-
-    /// The overview's bottom: the host, the page's worktree, and a dot for each page.
-    private func bottom(
-        directory: Directory,
-        host: Directory.Host,
-        places: [Directory.Place],
-        shown: Directory.Place?
-    ) -> some View {
-        VStack(spacing: 0) {
-            HostPicker(hosts: directory.hosts.map(\.device), shown: host.device) { picked in
-                self.picked = picked.key
-                let found = focus.flatMap(directory.place(of:))
-                stand(
-                    on: directory.shown(picked: picked.key, current: found?.host.id)?.page(
-                        nil,
-                        current: found?.place.id
-                    )
-                )
-            } add: {
-                adding = true
-            }
-            if let shown {
-                Text(shown.name)
-                    .font(Metrics.Overview.worktree)
-                    .padding(.top, Metrics.Overview.worktreeTop)
-                    .accessibilityIdentifier("switcher-worktree")
-            }
-            PageDots(count: places.count, at: places.firstIndex { $0.id == shown?.id } ?? 0)
-                .padding(.top, Metrics.Overview.dotTop)
-        }
-        .padding(.bottom, Metrics.Overview.chromeBottom)
+        )
     }
 
     /// A pinch: closing on the page, `✕` takes `<`'s place, the overview's bottom comes, the space
@@ -454,9 +286,7 @@ struct TabSpace: View {
     /// bottom goes, that card becomes the tab and the space zooms in about it, `<` back once it's
     /// more page than overview. Let go, it settles on whichever side the pinch went far enough
     /// toward, carrying on as fast as the fingers went.
-    private func pinching(
-        found: (host: Directory.Host, place: Directory.Place, session: Session)?
-    ) -> some Gesture {
+    private var pinching: some Gesture {
         MagnifyGesture(minimumScaleDelta: 0.02)
             .onChanged { pinch in
                 if pinchStart == nil {
@@ -485,7 +315,7 @@ struct TabSpace: View {
 
     /// The tab's session as the pool lists it now, with its host and its worktree; nil while
     /// there's no tab, or the pool lists it nowhere.
-    private var focused: (host: Directory.Host, place: Directory.Place, session: Session)? {
+    private var focused: Directory.Found? {
         focus.flatMap(Directory(phone).place(of:))
     }
 
@@ -501,13 +331,8 @@ struct TabSpace: View {
         guard let found = focused,
             let at = found.place.sessions.firstIndex(where: { $0.id == focus })
         else { return }
-        let grid = overviewGrid(width: viewport.width)
-        let room = max(0, grid.height(of: found.place.sessions.count) - viewport.height)
-        let card = grid.picture(at: at)
-        let needed =
-            card.maxY + Metrics.Overview.caption
-            - (viewport.height - insets.bottom - Metrics.Overview.bottom)
-        offsets[found.place.id] = needed.clamped(to: 0...room)
+        offsets[found.place.id] = overviewGrid(width: viewport.width)
+            .offset(revealing: at, of: found.place.sessions.count, in: viewport.height)
     }
 
     /// Makes the card under `location`, on the page showing, the tab, as a pinch opens on it.
@@ -520,14 +345,8 @@ struct TabSpace: View {
                 current: found?.place.id
             )
         else { return }
-        let grid = overviewGrid(width: viewport.width)
-        let offset = offsets[shown.id] ?? 0
-        let under = shown.sessions.indices.first { at in
-            grid.picture(at: at).offsetBy(dx: 0, dy: -offset).insetBy(
-                dx: 0,
-                dy: -Metrics.Overview.caption / 2
-            ).contains(location)
-        }
+        let under = overviewGrid(width: viewport.width)
+            .card(at: location, of: shown.sessions.count, offset: offsets[shown.id] ?? 0)
         if let under { take(shown.sessions[under]) }
     }
 
@@ -550,7 +369,7 @@ struct TabSpace: View {
         }
         heading = target
         let away = target - progress
-        withAnimation(Self.settling(velocity: away == 0 ? 0 : speed / away)) {
+        withAnimation(Zoom.settling(velocity: away == 0 ? 0 : speed / away)) {
             progress = target
         } completion: {
             guard progress == 0 else { return }
@@ -642,22 +461,11 @@ struct TabSpace: View {
         position.scrollTo(id: place.id)
     }
 
-    /// A scroll position standing on `place`'s page, or on none until there's one.
-    private static func position(of place: Directory.Place?) -> ScrollPosition {
-        place.map { ScrollPosition(id: $0.id) } ?? ScrollPosition(idType: String.self)
-    }
-
     /// Runs `change` as if zoomed to `at`, so a tab taken while zoomed out doesn't take the
     /// keyboard.
     private func progressAt(_ at: CGFloat, _ change: () -> Void) {
         progress = at
         change()
-    }
-
-    /// The last screen `session` showed on this phone, for a terminal attached here before.
-    private func screen(of session: Session) -> TerminalFrame? {
-        guard case .terminal(let host, let terminal) = session else { return nil }
-        return phone.screens[TerminalKey(host: host, terminal: terminal.record.handle)]
     }
 
     /// Closes the tab: a terminal asks first where the Mac asks, as its page does.

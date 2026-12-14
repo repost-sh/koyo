@@ -1,0 +1,49 @@
+import Foundation
+
+/// What the phone answers a request with (`koyo_phone::Answer`).
+public enum Answer: Decodable, Hashable, Sendable {
+    case done
+    case threads([ThreadSummary])
+    case thread(ChatThread)
+    case opened(ThreadView)
+    case terminals([TerminalSummary])
+    case terminal(TerminalRecord)
+    case branches(Bases)
+    case servers([CloudServer])
+    /// What a worktree is made as, or nil while its name names nothing for a new branch.
+    case preview(WorktreePreview?)
+    case offeredFiles([OfferedFile])
+    /// The worktree made, as the projects list has it.
+    case created(Worktree)
+    case inspected(Deleting)
+    /// The worktree is gone; its branch stayed, for this reason, when it was to go and couldn't.
+    case deleted(branchKept: String?)
+
+    private struct Deleted: Decodable {
+        let branchKept: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case branchKept = "branch_kept"
+        }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let tagged = try Tagged(from: decoder)
+        switch tagged.name {
+        case "done": self = .done
+        case "threads": self = .threads(try tagged.value())
+        case "thread": self = .thread(try tagged.value())
+        case "opened": self = .opened(try tagged.value())
+        case "terminals": self = .terminals(try tagged.value())
+        case "terminal": self = .terminal(try tagged.value())
+        case "branches": self = .branches(try tagged.value())
+        case "servers": self = .servers(try tagged.value())
+        case "preview": self = .preview(try tagged.value())
+        case "offered_files": self = .offeredFiles(try tagged.value())
+        case "created": self = .created(try tagged.value())
+        case "inspected": self = .inspected(try tagged.value())
+        case "deleted": self = .deleted(branchKept: try tagged.value(Deleted.self).branchKept)
+        default: throw tagged.unknown("answer")
+        }
+    }
+}

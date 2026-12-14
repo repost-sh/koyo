@@ -90,18 +90,24 @@ struct NewWorktreeForm: Equatable {
         )
     }
 
+    /// What the sheet was answered, which the request is made from: what new worktrees start from
+    /// and the folder they go in, the pool's Linux servers, the files git ignores once offered, and
+    /// what the name typed is made as, once previewed.
+    struct Answered {
+        let bases: Bases
+        var servers: [CloudServer] = []
+        var files: [OfferedFile]?
+        let previewed: WorktreePreview?
+    }
+
     /// The request that makes it, of `project` from its main checkout `checkout`, once the sheet is
-    /// ready to make one: a branch picked, a name that names something, as `previewed` says, and
-    /// in Cloud a server, a base with an environment and, when they go along, the files offered.
-    func request(
-        of project: Project,
-        from checkout: Worktree,
-        bases: Bases,
-        servers: [CloudServer],
-        files: [OfferedFile]?,
-        previewed: WorktreePreview?
-    ) -> PhoneRequest? {
-        guard previewed != nil, let start = start(prefix: bases.prefix) else { return nil }
+    /// ready to make one, as it was `answered`: a branch picked, a name that names something, as
+    /// the preview says, and in Cloud a server, a base with an environment and, when they go along,
+    /// the files offered.
+    func request(of project: Project, from checkout: Worktree, answered: Answered) -> PhoneRequest?
+    {
+        let (bases, servers, files) = (answered.bases, answered.servers, answered.files)
+        guard answered.previewed != nil, let start = start(prefix: bases.prefix) else { return nil }
         let made: WorktreeOn
         switch on {
         case .host:

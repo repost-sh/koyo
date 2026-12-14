@@ -1,0 +1,47 @@
+import Foundation
+
+/// A terminal's grid, the daemon's `Size`: cells, and each cell's size in pixels.
+public struct Grid: Codable, Hashable, Sendable {
+    public var cols: Int
+    public var rows: Int
+    public var cellWidthPx: Int
+    public var cellHeightPx: Int
+
+    public init(cols: Int, rows: Int, cellWidthPx: Int, cellHeightPx: Int) {
+        self.cols = cols
+        self.rows = rows
+        self.cellWidthPx = cellWidthPx
+        self.cellHeightPx = cellHeightPx
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case cols, rows
+        case cellWidthPx = "cell_width_px"
+        case cellHeightPx = "cell_height_px"
+    }
+}
+
+/// What the app does to a terminal (`koyo_phone::Act`).
+public enum TerminalAct: Encodable, Hashable, Sendable {
+    /// Attaches it in control, in the phone's grid; its screens come as frames.
+    case attach(Grid)
+    case type(String)
+    /// A key the engine reads as a chord: `esc`, `tab`, `up`, `ctrl+c`, `alt+b`.
+    case key(String)
+    case paste(String)
+    case resize(Grid)
+    case detach
+    case close
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .attach(let grid): try encoder.variant("attach", ["grid": grid])
+        case .type(let text): try encoder.variant("type", ["text": text])
+        case .key(let key): try encoder.variant("key", ["key": key])
+        case .paste(let text): try encoder.variant("paste", ["text": text])
+        case .resize(let grid): try encoder.variant("resize", ["grid": grid])
+        case .detach: try encoder.variant("detach")
+        case .close: try encoder.variant("close")
+        }
+    }
+}

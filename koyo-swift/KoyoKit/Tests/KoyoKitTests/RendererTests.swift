@@ -20,7 +20,7 @@ struct RendererTests {
                 ]
             )
         )
-        let renderer = FrameRenderer(atlas: atlas)
+        let renderer = FrameRenderer(atlas: atlas, gpu: gpu)
         let size = renderer.extent(of: frame)
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: TerminalGPU.format,
@@ -32,7 +32,7 @@ struct RendererTests {
         descriptor.storageMode = .shared
         let target = try #require(gpu.device.makeTexture(descriptor: descriptor))
         let buffer = try #require(gpu.queue.makeCommandBuffer())
-        renderer.encode(frame, into: target, on: buffer, scale: 1, selection: .zero, gpu: gpu)
+        renderer.encode(frame, into: target, on: buffer, scale: 1, selection: .zero)
         buffer.commit()
         buffer.waitUntilCompleted()
         var pixels = [UInt8](repeating: 0, count: target.width * target.height * 4)
@@ -44,17 +44,16 @@ struct RendererTests {
         )
         let column = atlas.metrics.widthPx * 2 + atlas.metrics.widthPx / 2
         let lit = (0..<target.height).map { y in pixels[(y * target.width + column) * 4 + 1] > 250 }
-        #expect(
-            lit.allSatisfy { $0 },
-            "the full blocks' column has \(lit.filter { !$0 }.count) dark rows"
-        )
+        let darkInColumn = lit.filter { !$0 }.count
+        #expect(darkInColumn == 0, "the full blocks' column has \(darkInColumn) dark rows")
         let half = atlas.metrics.heightPx + atlas.metrics.heightPx / 2 - 1
         let right = (0..<half).map { y in
             pixels[(y * target.width + atlas.metrics.widthPx * 3 / 4) * 4 + 1] > 250
         }
+        let darkUnderHalf = right.filter { !$0 }.count
         #expect(
-            right.allSatisfy { $0 },
-            "a right half meets the quadrant under it with \(right.filter { !$0 }.count) dark rows"
+            darkUnderHalf == 0,
+            "a right half meets the quadrant under it with \(darkUnderHalf) dark rows"
         )
     }
 

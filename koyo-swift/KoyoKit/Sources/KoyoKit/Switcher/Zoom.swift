@@ -1,50 +1,5 @@
 import CoreGraphics
 
-/// The overview's cards at their own size, two by two, as Rex lays them out (`Metrics.Overview`),
-/// on a canvas that runs behind the header and under the screen's bottom edge: each card's picture,
-/// its caption under it, row after row from under the header, with room left at the bottom for the
-/// host and the worktree.
-struct OverviewGrid: Equatable {
-    /// The width the cards are laid out across.
-    let width: CGFloat
-    /// The header's bottom, which the first row stands under, and the room the screen keeps at its
-    /// bottom edge.
-    let top: CGFloat
-    let bottom: CGFloat
-
-    var cardWidth: CGFloat {
-        max(0, (width - 2 * Metrics.Overview.side - Metrics.Overview.gap) / 2)
-    }
-    var cardHeight: CGFloat { cardWidth / Metrics.Overview.aspect }
-
-    /// Where the picture of the card at `index` sits.
-    func picture(at index: Int) -> CGRect {
-        let column = CGFloat(index % 2)
-        let row = CGFloat(index / 2)
-        return CGRect(
-            x: Metrics.Overview.side + column * (cardWidth + Metrics.Overview.gap),
-            y: top + Metrics.Overview.top + row * (cardHeight + Metrics.Overview.caption),
-            width: cardWidth,
-            height: cardHeight
-        )
-    }
-
-    /// How tall `count` cards stand, with the room under them.
-    func height(of count: Int) -> CGFloat {
-        let rows = CGFloat((count + 1) / 2)
-        return top + Metrics.Overview.top + rows * (cardHeight + Metrics.Overview.caption)
-            + Metrics.Overview.bottom + bottom
-    }
-
-    /// Where a page, as wide as the grid, shows from in its card at the grid's own size: so far
-    /// down that its first line, `Metrics.Page.top` under the header, stands
-    /// `Metrics.Overview.miniatureTop` under the card's top.
-    var crop: CGFloat {
-        guard cardWidth > 0 else { return 0 }
-        return top + Metrics.Page.top - Metrics.Overview.miniatureTop * width / cardWidth
-    }
-}
-
 /// The overview and a tab's page as one space at two zooms: at 0 the tab's card fills the page,
 /// at 1 the grid stands at its own size. Between them the whole grid scales about the tab's card,
 /// its neighbours at the same scale around it, coming in from off the screen as it shrinks; the

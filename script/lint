@@ -3,8 +3,8 @@
 # under the workspace lint policy with every warning an error, on the default build and on
 # koyo's visual-check build, and the file-size limit; for koyo-js, tsc and the ESLint policy;
 # the daemons' versions against their sources; the wire's schema, proto/, against Buf; and on
-# macOS, where the phone builds, its Swift, koyo-swift/, against swift-format. On Linux, Clippy
-# runs on the headless host's packages alone (script/host-packages).
+# macOS, where the phone builds, its Swift, koyo-swift/, against swift-format and SwiftLint. On
+# Linux, Clippy runs on the headless host's packages alone (script/host-packages).
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -23,9 +23,11 @@ trap 'kill "$js_checks" 2>/dev/null || true' EXIT
 # The quick ones first, so a file too long or a daemon change not settled shows at once.
 script/hygiene
 script/daemon-version
-# The phone's Swift, where the phone builds: laid out as swift-format lays it out.
+# The phone's Swift, where the phone builds: laid out as swift-format lays it out, and held to
+# the rules koyo-swift/.swiftlint.yml lists.
 if [ "$(uname -s)" = Darwin ]; then
   script/swift-format lint
+  script/swiftlint
 fi
 # The wire's schema: Buf's rules, Buf's format, and nothing the last commit had taken away.
 script/buf lint

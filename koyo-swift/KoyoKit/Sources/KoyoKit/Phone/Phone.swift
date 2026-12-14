@@ -2,23 +2,6 @@ import Foundation
 import Observation
 import os
 
-/// A chat open on a host.
-public struct ChatKey: Hashable, Sendable {
-    public let host: DeviceKey
-    public let thread: String
-}
-
-/// A terminal attached on a host.
-public struct TerminalKey: Hashable, Sendable {
-    public let host: DeviceKey
-    public let terminal: String
-}
-
-extension TerminalFrame {
-    /// The terminal it's a screen of.
-    var key: TerminalKey { TerminalKey(host: host, terminal: terminal) }
-}
-
 /// The phone as its screens see it (`docs/remote.md` 11): the core started with the key the
 /// Keychain keeps, its state as the core last said, the pool's projects as one list, each host's
 /// chats and terminals followed, and where each open chat's and attached terminal's updates go.
@@ -303,54 +286,4 @@ public final class Phone {
             resetting = false
         }
     }
-}
-
-/// The pool's devices as a member state lists them, with the count of this phone's own joins
-/// they came under: what the next state is compared with.
-struct PoolListing {
-    let devices: [Device]
-    let joins: UInt64
-
-    /// What `state` lists; nil in no pool.
-    init?(_ state: PhoneState) {
-        guard case .member(let devices, let joins) = state else { return nil }
-        self.devices = devices
-        self.joins = joins
-    }
-
-    /// The devices that joined since `before`, derived as the Mac derives them (10.1): those this
-    /// lists that `before` didn't, under the same count of this phone's own joins. None when there
-    /// was no `before`, none under another count, which lists the pool this phone's own join
-    /// brought, and never this phone.
-    func joined(since before: PoolListing?) -> [Device] {
-        guard let before, before.joins == joins else { return [] }
-        let listed = Set(before.devices.map(\.key))
-        return devices.filter { $0.state != .thisDevice && !listed.contains($0.key) }
-    }
-}
-
-/// What's written in a chat's composer and not sent yet: its text, and the photos picked for it.
-public struct Draft: Codable, Hashable, Sendable {
-    public var text = ""
-    public var photos: [FileToSend] = []
-
-    public init(text: String = "", photos: [FileToSend] = []) {
-        self.text = text
-        self.photos = photos
-    }
-
-    var isEmpty: Bool { text.isEmpty && photos.isEmpty }
-}
-
-extension ChatKey {
-    /// How the drafts' file names the chat.
-    var kept: String { "\(host.hex)/\(thread)" }
-}
-
-/// A reference that doesn't keep what it refers to: a screen's session lives as long as the
-/// screen.
-struct Weak<Value: AnyObject> {
-    weak var value: Value?
-
-    init(_ value: Value) { self.value = value }
 }
