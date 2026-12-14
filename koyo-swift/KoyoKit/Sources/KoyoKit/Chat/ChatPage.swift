@@ -13,7 +13,7 @@ import SwiftUI
 /// above the composer, which takes no room of the composer's bar, takes it back to its end. A
 /// touch on the chat, or a drag down it, lets the keyboard go. While its host isn't connected a
 /// line says so and nothing is sent, what's written staying, as the Mac keeps a draft. It follows
-/// its chat while it shows.
+/// its chat while it shows, and asks what the chat's agent offers once it knows the agent.
 struct ChatPage: View {
     let tab: ChatTab
     let insets: EdgeInsets
@@ -55,7 +55,7 @@ struct ChatPage: View {
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 Composer(
                     session: session,
-                    provider: session.view?.thread.provider,
+                    provider: session.thread?.provider,
                     typing: tab.made,
                     sends: hostLine == nil,
                     focused: $keyboard
@@ -67,10 +67,8 @@ struct ChatPage: View {
                     .padding(.top, insets.top)
             }
             .background(Palette.chat)
-            .task {
-                await session.open()
-                await session.offer()
-            }
+            .task { await session.open() }
+            .task(id: session.thread?.provider) { await session.offer() }
             .onDisappear { Task { await session.leave() } }
             .onChange(of: keyboard) { _, now in tab.keyboard = now }
             .onChange(of: tab.keyboard) { _, now in keyboard = now }
@@ -80,18 +78,10 @@ struct ChatPage: View {
     /// screen, opening at their end and kept there while it shows, as they grow or shrink and as
     /// the room for them does.
     private var timeline: some View {
-        let session = tab.session
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if let view = session.view {
-                    ForEach(view.rows) { row in
-                        RowView(row: row, view: view, session: session)
-                            .padding(.bottom, RowView.gap(after: row.kind))
-                    }
-                }
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
+        ScrollView {
+            ChatRows(session: tab.session)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
         }
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom)
@@ -127,5 +117,20 @@ struct ChatPage: View {
         .accessibilityLabel(Words.scrollToEnd)
         .accessibilityIdentifier("scroll-to-end")
         .transition(.scale.combined(with: .opacity))
+    }
+}
+
+/// A chat's rows, newest at the bottom: the one view that reads which rows the chat has, so the
+/// page and its composer aren't drawn again as a row comes or goes, and each row reads what it
+/// shows itself (`RowView`), so none of these is drawn again as one grows.
+private struct ChatRows: View {
+    let session: ChatSession
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(session.rows) { row in
+                RowView(row: row, session: session)
+            }
+        }
     }
 }

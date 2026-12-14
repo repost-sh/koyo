@@ -23,10 +23,10 @@ final class ChatTab {
 
     /// Whether it's closed: here, once its host has it closed, or on any other device, as its
     /// host says.
-    var ended: Bool { closed || session.view?.thread.tabOpen == false }
+    var ended: Bool { closed || session.thread?.tabOpen == false }
 
     /// Whether a turn of it works now, which a person can stop.
-    var working: Bool { session.view?.isWorking == true }
+    var working: Bool { session.isWorking }
 
     /// Closes it on every device, which stops it (D13).
     func close() async {

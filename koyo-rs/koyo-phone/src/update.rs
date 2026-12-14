@@ -1,10 +1,13 @@
 //! What the phone hands the app as it changes: its state (`state`), the pool's projects and a
-//! host's lists followed, an open thread as it is now, an attached terminal's screen, and what's
-//! followed of the pool's Macs: a worktree's layout, a Mac's branch prefix and its look. Plain
-//! data that serializes, so it crosses a C boundary as JSON, a screen as its packed bytes.
+//! host's lists followed, an open thread as it is now and the text that streams into it, an
+//! attached terminal's screen, and what's followed of the pool's Macs: a worktree's layout, a
+//! Mac's branch prefix and its look. Plain data that serializes, so it crosses a C boundary as
+//! JSON, a screen as its packed bytes.
+
+use std::collections::HashMap;
 
 use koyo_agent_wire::details::{self, Preview, call, opens};
-use koyo_agent_wire::protocol::ids::ThreadId;
+use koyo_agent_wire::protocol::ids::{ItemId, RunId, ThreadId};
 use koyo_agent_wire::protocol::model::{Beside, Item, ItemBody, Run, Thread, ThreadSummary};
 use koyo_agent_wire::protocol::requests::Request;
 use koyo_agent_wire::replica::Replica;
@@ -40,10 +43,21 @@ pub enum Update {
         host: DeviceId,
         terminals: Vec<TerminalSummary>,
     },
-    /// A thread open on `host` (`Request::OpenThread`), as it is now.
+    /// A thread open on `host` (`Request::OpenThread`), as it is now: as it opens, and again
+    /// each time anything of it but the text streaming into an item changes, or the verbosity
+    /// does.
     Thread {
         host: DeviceId,
         thread: Box<ThreadView>,
+    },
+    /// `text` grew at the end of `item` of `thread`, open on `host`: an answer or a thought as
+    /// the agent streams it, which changes nothing else of the thread. It grows the item as the
+    /// `Thread` before it holds it; the next `Thread` holds it grown.
+    ThreadAppended {
+        host: DeviceId,
+        thread: ThreadId,
+        item: ItemId,
+        text: String,
     },
     /// A terminal attached on `host` lost its connection, and takes no keys until it's attached
     /// again (`attached` false), or was attached again (`attached` true).
@@ -128,16 +142,16 @@ impl ThreadView {
     /// it shows more than its line.
     pub fn of(replica: &Replica, verbosity: Verbosity) -> ThreadView {
         let alone = |item: &Item| stands_alone(item, verbosity);
-        let (fold, opened) = if verbosity.fold_turns {
+        let (fold, folded) = if verbosity.fold_turns {
             let opened = timeline::rows(replica, |_| WorkFold::Open, alone);
-            (WorkFold::Closed, opened)
+            (WorkFold::Closed, work_by_run(replica, &opened))
         } else {
-            (WorkFold::None, Vec::new())
+            (WorkFold::None, HashMap::new())
         };
         let rows = (timeline::rows(replica, |_| fold, alone).into_iter())
             .map(|row| Shown {
                 words: said(&row, replica),
-                work: work_shown(&row, replica, &opened, verbosity),
+                work: work_shown(&row, replica, &folded, verbosity),
                 row,
             })
             .collect();
@@ -153,18 +167,19 @@ impl ThreadView {
     }
 }
 
-/// The items of work `row` of `replica` shows, `opened` the replica's rows with every run's work
-/// out in the open, where a folded run's work is laid out; each as it shows at `verbosity`.
+/// The items of work `row` of `replica` shows, `folded` each run's work as its fold shows it;
+/// each as it shows at `verbosity`.
 fn work_shown(
     row: &Row,
     replica: &Replica,
-    opened: &[Row],
+    folded: &HashMap<&RunId, Vec<usize>>,
     verbosity: Verbosity,
 ) -> Vec<WorkShown> {
     let items: Vec<usize> = match &row.kind {
         RowKind::Work { items } => items.clone(),
         RowKind::Fold { run } => (replica.runs.get(*run))
-            .map(|folded| folded_work(folded, replica, opened))
+            .and_then(|run| folded.get(&run.id))
+            .cloned()
             .unwrap_or_default(),
         _ => Vec::new(),
     };
@@ -188,16 +203,21 @@ fn work_shown(
         .collect()
 }
 
-/// The places in `replica`'s items of the work `folded`'s fold shows, in their order: what its
-/// rows show in `opened`, the replica's rows with every run's work out in the open.
-fn folded_work(folded: &Run, replica: &Replica, opened: &[Row]) -> Vec<usize> {
-    (opened.iter())
+/// The places in `replica`'s items of each run's work, by the run, in the order its rows show it
+/// in `opened`, the replica's rows with every run's work out in the open: what the run's fold
+/// shows once it's settled, gathered in one pass over them all.
+fn work_by_run<'a>(replica: &'a Replica, opened: &[Row]) -> HashMap<&'a RunId, Vec<usize>> {
+    let mut work: HashMap<&RunId, Vec<usize>> = HashMap::new();
+    let places = (opened.iter())
         .filter_map(|row| match &row.kind {
             RowKind::Work { items } => Some(items),
             _ => None,
         })
-        .flatten()
-        .copied()
-        .filter(|at| (replica.items.get(*at)).is_some_and(|work| work.run_id == folded.id))
-        .collect()
+        .flatten();
+    for &at in places {
+        if let Some(item) = replica.items.get(at) {
+            work.entry(&item.run_id).or_default().push(at);
+        }
+    }
+    work
 }

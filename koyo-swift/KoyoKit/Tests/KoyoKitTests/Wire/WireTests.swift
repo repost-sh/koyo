@@ -211,8 +211,8 @@ struct WireTests {
             try Fixtures.decode(Outcome.self, name).result.get()
         }
         for done in [
-            "answer-done.json", "answer-projects.json", "answer-stopped.json", "answer-left.json",
-            "answer-closed.json",
+            "answer-done.json", "answer-projects.json", "answer-opened.json", "answer-stopped.json",
+            "answer-left.json", "answer-closed.json",
             "answer-removed.json",
         ] {
             #expect(try answer(done) == .done, "\(done)")
@@ -226,7 +226,10 @@ struct WireTests {
             case .projects(let projects) = try Fixtures.decode(Update.self, "update-projects.json"),
             case .threads(let threads) = try answer("answer-threads.json"),
             case .thread(let thread) = try answer("answer-thread.json"),
-            case .opened(let opened) = try answer("answer-opened.json"),
+            case .thread(_, let opened) = try Fixtures.decode(
+                Update.self,
+                "update-thread-opened.json"
+            ),
             case .terminal(let terminal) = try answer("answer-terminal.json"),
             case .terminals(let terminals) = try answer("answer-terminals.json")
         else {
@@ -291,6 +294,32 @@ struct WireTests {
             try JSONSerialization.jsonObject(with: JSONEncoder.wire.encode(deleting.loss))
             as? NSObject
         #expect(handed == loss)
+    }
+
+    /// An answer streams in as only its text, naming the item it grows, which the chat holds.
+    @Test func anAnswerStreamsInAsTheTextItGrowsBy() throws {
+        guard
+            case .threadAppended(let grown) = try Fixtures.decode(
+                Update.self,
+                "update-thread-appended.json"
+            ),
+            case .thread(let host, let said) = try Fixtures.decode(
+                Update.self,
+                "update-thread-said.json"
+            )
+        else {
+            Issue.record("the answer streaming in didn't read")
+            return
+        }
+        #expect(grown.host == host && grown.thread == said.id)
+        let item = try #require(said.items.first { $0.id == grown.item })
+        guard case .assistantText(let text) = item.body,
+            case .assistantText(let longer) = item.appending(grown.text).body
+        else {
+            Issue.record("the item grown isn't an answer: \(item)")
+            return
+        }
+        #expect(text.hasPrefix(grown.text) && longer == text + grown.text)
     }
 
     @Test func aChatsRowsNameItsItemsAndRuns() throws {

@@ -1,6 +1,8 @@
 //! A host's chats as the phone shows them (`docs/chat.md` 5): its threads, and each thread the
-//! app opened, kept as the host last told it (`Replica`) and handed on with its rows each time
-//! it changes, laid out at the verbosity the app chose, and again each time it chooses another.
+//! app opened, kept as the host last told it (`Replica`) and handed on with its rows as it opens
+//! and each time it changes, laid out at the verbosity the app chose, and again each time it
+//! chooses another; text the agent streams into an item handed on as only that, in order with
+//! the rest.
 //! A message goes with its files, each sent up in pieces as it is sent (`docs/remote.md` 6.4).
 //! When the connection to a host ends, each thread open there is opened again from where it
 //! was, which connects again.
@@ -90,12 +92,9 @@ pub fn create(shared: &Arc<Shared>, host: DeviceId, cwd: String) -> Result<Threa
     shared.answer(host, services.chats.request::<ThreadsCreate>(&params))
 }
 
-/// Opens `thread` on `host`: as it is now, and from then on each time it changes.
-pub fn open(
-    shared: &Arc<Shared>,
-    host: DeviceId,
-    thread: ThreadId,
-) -> Result<ThreadView, PhoneError> {
+/// Opens `thread` on `host`: handed on as it is now, and from then on each time it changes, all
+/// in the feed's one order, so whatever grows in it comes after what it grows.
+pub fn open(shared: &Arc<Shared>, host: DeviceId, thread: ThreadId) -> Result<(), PhoneError> {
     let services = shared.services(host)?;
     let params = OpenParams {
         thread_id: thread.clone(),
@@ -104,9 +103,12 @@ pub fn open(
     let snapshot = shared.answer(host, services.chats.request::<ThreadsOpen>(&params))?;
     let replica = Replica::new(snapshot);
     let mut held = shared.chats_open.held.lock();
-    let view = ThreadView::of(&replica, held.verbosity);
+    shared.feed.update(Update::Thread {
+        host,
+        thread: Box::new(ThreadView::of(&replica, held.verbosity)),
+    });
     held.threads.insert((host, thread), replica);
-    Ok(view)
+    Ok(())
 }
 
 /// What the agent `provider` on `host`, its first when `None`, offers a chat working in `cwd`:
@@ -240,31 +242,38 @@ pub fn follow(
         .map_err(|error| PhoneError::Failed(error.to_string()))
 }
 
-/// Takes in an event of `host`'s for a thread open here, and hands the thread on as it is now.
+/// Takes in an event of `host`'s for a thread open here, and hands on what changed: text grown
+/// at the end of an item as only that, which changes no row, and any other change as the thread
+/// is now.
 fn heard(shared: &Shared, host: DeviceId, event: Event) {
     let mut held = shared.chats_open.held.lock();
     let Held { threads, verbosity } = &mut *held;
-    let replica = match &event {
-        Event::ThreadChanged(changed) => threads.get_mut(&(host, changed.thread_id.clone())),
-        Event::ItemAppended(appended) => threads.get_mut(&(host, appended.thread_id.clone())),
-        _ => None,
-    };
-    let Some(replica) = replica else {
-        return;
-    };
     match event {
-        Event::ThreadChanged(changed) => replica.apply(*changed),
-        Event::ItemAppended(appended) => {
-            if !replica.append(&appended) {
+        Event::ThreadChanged(changed) => {
+            let Some(replica) = threads.get_mut(&(host, changed.thread_id.clone())) else {
                 return;
+            };
+            replica.apply(*changed);
+            shared.feed.update(Update::Thread {
+                host,
+                thread: Box::new(ThreadView::of(replica, *verbosity)),
+            });
+        }
+        Event::ItemAppended(appended) => {
+            let Some(replica) = threads.get_mut(&(host, appended.thread_id.clone())) else {
+                return;
+            };
+            if replica.append(&appended) {
+                shared.feed.update(Update::ThreadAppended {
+                    host,
+                    thread: appended.thread_id,
+                    item: appended.item_id,
+                    text: appended.text,
+                });
             }
         }
-        _ => return,
+        _ => {}
     }
-    shared.feed.update(Update::Thread {
-        host,
-        thread: Box::new(ThreadView::of(replica, *verbosity)),
-    });
 }
 
 /// Opens each thread open on `host` again from where it was, as its connection ended or the

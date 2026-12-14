@@ -1,5 +1,7 @@
 import Foundation
+import KoyoPhoneCore
 import Testing
+import os
 
 @testable import KoyoPhone
 @testable import KoyoWire
@@ -62,10 +64,94 @@ struct PhoneTests {
         let chat = phone.chat(key)
         #expect(phone.chat(key) === chat)
         phone.take(.update(update))
-        #expect(chat.view == nil)
+        #expect(chat.rows.isEmpty && chat.thread == nil)
         await chat.open()
         phone.take(.update(update))
-        #expect(chat.view == view)
+        #expect(chat.rows.map(\.row) == view.rows)
+        #expect(chat.thread == view.thread && chat.isWorking == view.isWorking)
+    }
+
+    /// Text streaming into an answer changes the answer's row and nothing else a screen reads of
+    /// the chat: not which rows it has, its record, whether it works, nor any other row; and the
+    /// chat whole again keeps every row it had.
+    @Test func textStreamingIntoAnAnswerChangesItsRowAlone() async throws {
+        let update = try Fixtures.decode(Update.self, "update-thread-said.json")
+        guard case .thread(let host, let view) = update,
+            case .threadAppended(let grown) = try Fixtures.decode(
+                Update.self,
+                "update-thread-appended.json"
+            )
+        else {
+            Issue.record("the chat's updates didn't read")
+            return
+        }
+        let chat = phone.chat(ChatKey(host: host, thread: view.id))
+        await chat.open()
+        phone.take(.update(update))
+        let rows = chat.rows
+        let answer = try #require(rows.last)
+        let changed = OSAllocatedUnfairLock<[String]>(initialState: [])
+        withObservationTracking {
+            _ = (chat.rows, chat.thread, chat.isWorking, chat.context, chat.catalog)
+        } onChange: {
+            changed.withLock { $0.append("the chat") }
+        }
+        let answered = answer.id
+        for row in rows {
+            withObservationTracking {
+                _ = (row.row, row.shows)
+            } onChange: { [id = row.id] in
+                changed.withLock { $0.append(id == answered ? "the answer" : "\(id)") }
+            }
+        }
+        phone.take(.update(.threadAppended(grown)))
+        #expect(changed.withLock { $0 } == ["the answer"])
+        guard case .answer(let item) = answer.shows, case .assistantText(let text) = item.body
+        else {
+            Issue.record("the last row isn't the answer: \(answer.shows)")
+            return
+        }
+        #expect(text == "You said: Is it on?" + grown.text)
+        phone.take(.update(update))
+        #expect(chat.rows.elementsEqual(rows, by: ===))
+        #expect(answer.shows == RowShows(try #require(view.rows.last), in: view))
+    }
+
+    /// Text streaming into a chat's items reaches the main queue gathered, one delivery for all
+    /// that grew before the queue took it, and never ahead of an update that came before it nor
+    /// behind one that came after.
+    @Test func streamedTextIsGatheredInOrderWithTheOtherUpdates() async throws {
+        let streamed = try Fixtures.data("update-thread-appended.json")
+        let whole = try Fixtures.data("update-thread-said.json")
+        guard
+            case .threadAppended(let grown) = try Fixtures.decode(
+                Update.self,
+                "update-thread-appended.json"
+            ),
+            case .thread = try Fixtures.decode(Update.self, "update-thread-said.json")
+        else {
+            Issue.record("the chat's updates didn't read")
+            return
+        }
+        let delivered = OSAllocatedUnfairLock<[String]>(initialState: [])
+        let feed = Feed { delivery in
+            let said: String =
+                switch delivery {
+                case .update(.threadAppended(let grown)): "grown by \(grown.text)"
+                case .update(.thread): "whole"
+                case .update, .frames: "other"
+                }
+            delivered.withLock { $0.append(said) }
+        }
+        for bytes in [streamed, streamed, whole, streamed] {
+            feed.take(kind: UInt32(KOYO_PHONE_UPDATE_JSON), bytes: bytes)
+        }
+        await withCheckedContinuation { taken in DispatchQueue.main.async { taken.resume() } }
+        #expect(
+            delivered.withLock { $0 } == [
+                "grown by \(grown.text + grown.text)", "whole", "grown by \(grown.text)",
+            ]
+        )
     }
 
     @Test func aTerminalsScreensGoToTheSessionItsViewLaidOut() throws {
@@ -147,6 +233,26 @@ struct PhoneTests {
         #expect(again.draft(for: chat) == draft)
         await again.keep(Draft(), for: chat)?.value
         #expect(Phone(folder: folder, name: "iPhone", release: "0.1.0").draft(for: chat) == Draft())
+    }
+
+    /// What's typed reaches the folder once the typing pauses, not at every key, and at once as
+    /// the drafts are written when the app leaves the screen or a composer goes.
+    @Test func aDraftReachesTheFolderOnceTheTypingPauses() async {
+        let chat = ChatKey(
+            host: DeviceKey(hex: String(repeating: "07", count: 32)),
+            thread: "thread-1"
+        )
+        let kept = { Phone(folder: folder, name: "iPhone", release: "0.1.0").draft(for: chat) }
+        let half = phone.keep(Draft(text: "half"), for: chat)
+        let thought = phone.keep(Draft(text: "half a thought"), for: chat)
+        #expect(kept() == Draft())
+        await half?.value
+        #expect(kept() == Draft())
+        await thought?.value
+        #expect(kept() == Draft(text: "half a thought"))
+        phone.keep(Draft(text: "a whole thought"), for: chat)
+        await phone.writeDrafts()?.value
+        #expect(kept() == Draft(text: "a whole thought"))
     }
 
     @Test func askingWithNoCoreRunningComesToNothingAScreenShows() async {

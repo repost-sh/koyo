@@ -7,7 +7,9 @@ import SwiftUI
 /// with what's written: the photos and files attached, the text, and under it the Mac's footer
 /// as far as this phone can work it (`chat/composer/footer.rs`): attach, then what the chat is
 /// set to once its agent says what it offers, then how full the conversation is, then the button
-/// that sends, queues while a turn works, or stops the turn when there's nothing to send.
+/// that sends, queues while a turn works, or stops the turn when there's nothing to send. What's
+/// written is kept as the chat's draft as it's written (`Phone.keep`), and written to the folder
+/// at once as the app leaves the screen or the composer goes.
 struct Composer: View {
     let session: ChatSession
     /// The agent the chat runs; nil until it opens.
@@ -19,6 +21,7 @@ struct Composer: View {
     /// Whether the keyboard is the prompt's, which the chat it floats over lets go of on a touch.
     let focused: FocusState<Bool>.Binding
     @Environment(Phone.self) private var phone
+    @Environment(\.scenePhase) private var scenePhase
     @State private var draft = ""
     @State private var picked: [PhotosPickerItem] = []
     @State private var attached: [FileToSend] = []
@@ -27,7 +30,7 @@ struct Composer: View {
     @State private var sending = false
     @State private var taken = false
 
-    private var working: Bool { session.view?.isWorking == true }
+    private var working: Bool { session.isWorking }
     private var canSend: Bool { sends && !sending && !(draft.isEmpty && attached.isEmpty) }
 
     var body: some View {
@@ -71,7 +74,7 @@ struct Composer: View {
                     }
                 }
                 Spacer()
-                if let context = session.view?.context {
+                if let context = session.context {
                     ContextRing(held: context.held, room: context.room)
                 }
                 sendOrStop
@@ -106,6 +109,10 @@ struct Composer: View {
         .onChange(of: Draft(text: draft, photos: attached)) { _, written in
             phone.keep(written, for: session.key)
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { phone.writeDrafts() }
+        }
+        .onDisappear { phone.writeDrafts() }
     }
 
     /// The footer's last button: with something to send it sends, queued after the turn while

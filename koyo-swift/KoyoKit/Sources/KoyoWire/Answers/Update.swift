@@ -12,8 +12,11 @@ package enum Update: Decodable, Hashable, Sendable {
     case threads(host: DeviceKey, threads: [ThreadSummary])
     /// A host's terminals, followed since they were asked for, as they are now.
     case terminals(host: DeviceKey, terminals: [TerminalSummary])
-    /// An open chat, as it is now.
+    /// An open chat, as it is now: as it opens, and again each time anything of it changes but
+    /// the text streaming into an item.
     case thread(host: DeviceKey, view: ThreadView)
+    /// Text streaming into an item of an open chat, in order with the chat's other updates.
+    case threadAppended(Appended)
     /// An attached terminal's connection ended, and it takes no keys until it's attached again,
     /// or it was.
     case terminalLink(host: DeviceKey, terminal: String, attached: Bool)
@@ -83,6 +86,7 @@ package enum Update: Decodable, Hashable, Sendable {
         case "thread":
             let fields = try tagged.value(Thread.self)
             self = .thread(host: fields.host, view: fields.thread)
+        case "thread_appended": self = .threadAppended(try tagged.value())
         case "terminal_link":
             let fields = try tagged.value(Link.self)
             self = .terminalLink(

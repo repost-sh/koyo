@@ -8,11 +8,14 @@ import SwiftUI
 /// links in GitHub's blue, a picture as a link to it, and rules. Its words can be selected.
 /// It `fills` the width it's given, as an answer does, or takes as little as its words need, as
 /// a message's bubble does. It's the same view while its text is, so a chat's rows drawn again
-/// as one of them streams don't read the others' markdown again (`equatable()`).
+/// don't read their markdown again (`equatable()`); and as its text streams in, what's finished
+/// is read and drawn once, in sections, and only what follows them is read and drawn again
+/// (`MarkdownReading`).
 struct MarkdownView: View, Equatable {
     let text: String
     let fills: Bool
     @ScaledMetric(relativeTo: .body) private var em: CGFloat = 16
+    @State private var reading = MarkdownReading()
 
     init(text: String, fills: Bool = true) {
         self.text = text
@@ -24,28 +27,55 @@ struct MarkdownView: View, Equatable {
     }
 
     var body: some View {
-        MarkdownBlocks(blocks: MarkdownBlock.blocks(of: text), em: em, quoted: false)
-            .textSelection(.enabled)
-            .tint(Primer.accent)
-            .frame(maxWidth: fills ? .infinity : nil, alignment: .leading)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(reading.sections(of: text)) { section in
+                MarkdownSectionView(section: section, em: em).equatable()
+            }
+        }
+        .textSelection(.enabled)
+        .tint(Primer.accent)
+        .frame(maxWidth: fills ? .infinity : nil, alignment: .leading)
+    }
+}
+
+/// A section of an agent's markdown (`MarkdownSection`), drawn again only when it's another: one
+/// finished and kept is drawn once, however much of the text streams in after it.
+struct MarkdownSectionView: View, Equatable {
+    let section: MarkdownSection
+    let em: CGFloat
+
+    nonisolated static func == (lhs: MarkdownSectionView, rhs: MarkdownSectionView) -> Bool {
+        lhs.section === rhs.section && lhs.em == rhs.em
+    }
+
+    var body: some View {
+        MarkdownBlocks(blocks: section.blocks, em: em, quoted: false, after: section.before)
     }
 }
 
 /// `blocks` one under the other, with the room Primer leaves between them, in words `em` big:
-/// `quoted`, in a quote's quieter words.
+/// `quoted`, in a quote's quieter words; the first as far from `after`, the block before them, as
+/// Primer leaves it.
 struct MarkdownBlocks: View {
     let blocks: [MarkdownBlock]
     let em: CGFloat
     let quoted: Bool
+    var after: MarkdownBlock?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { at, block in
                 view(of: block)
-                    .padding(.top, at == 0 ? 0 : Self.room(over: block, after: blocks[at - 1]))
+                    .padding(.top, room(over: at))
             }
         }
         .foregroundStyle(quoted ? Primer.muted : Primer.text)
+    }
+
+    /// The room over the block at `at`, after the one before it here, or `after` for the first.
+    private func room(over at: Int) -> CGFloat {
+        let before = at == 0 ? after : blocks[at - 1]
+        return before.map { Self.room(over: blocks[at], after: $0) } ?? 0
     }
 
     /// The room over `block` after `before`, as Primer's margins leave it: little between the

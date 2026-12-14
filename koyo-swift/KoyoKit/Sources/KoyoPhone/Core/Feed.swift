@@ -11,9 +11,11 @@ enum Delivery: Sendable {
 }
 
 /// Reads what the core hands the app on its feed thread and passes it to the main queue: each
-/// JSON update in order, and of the screens that came since the main queue last took them, the
-/// newest of each terminal, so a busy terminal never queues up more than one. Each screen is read
-/// here as it comes, over the one before it, since a frame carries only the rows that changed.
+/// JSON update in order, the text streaming into open chats' items gathered as it comes until the
+/// main queue takes it, and of the screens that came since the main queue last took them, the
+/// newest of each terminal, so a busy answer or terminal never queues up more than one delivery.
+/// Each screen is read here as it comes, over the one before it, since a frame carries only the
+/// rows that changed.
 final class Feed: Sendable {
     private struct Pending {
         var frames: [TerminalKey: TerminalFrame] = [:]
@@ -21,8 +23,20 @@ final class Feed: Sendable {
         var scheduled = false
     }
 
+    /// The text grown in open chats' items that the main queue is yet to take, in batches it
+    /// takes whole, each in its turn among the other updates: text grows into the batch last
+    /// handed on until another update comes after it, which closes it, so what grows after that
+    /// goes in a batch behind the update, and nothing is ever taken ahead of what it grows.
+    private struct Growing {
+        var batches: [Int: [Appended]] = [:]
+        /// The batch text grows into now, if one is open.
+        var open: Int?
+        var next = 0
+    }
+
     private let deliver: @MainActor @Sendable (Delivery) -> Void
     private let pending = OSAllocatedUnfairLock(initialState: Pending())
+    private let growing = OSAllocatedUnfairLock(initialState: Growing())
     /// Each terminal's screen as the frames so far read, by host and terminal.
     private let screens = OSAllocatedUnfairLock(initialState: [TerminalKey: TerminalFrame]())
     private static let log = Diagnostics.logger("feed")
@@ -36,8 +50,11 @@ final class Feed: Sendable {
         case KOYO_PHONE_UPDATE_JSON:
             do {
                 let update = try JSONDecoder().decode(Update.self, from: bytes)
-                let deliver = deliver
-                DispatchQueue.main.async { MainActor.assumeIsolated { deliver(.update(update)) } }
+                if case .threadAppended(let grown) = update {
+                    grow(grown)
+                } else {
+                    hand(update)
+                }
             } catch {
                 Self.log.error(
                     "an update didn't read: \(String(describing: error), privacy: .public)"
@@ -61,6 +78,50 @@ final class Feed: Sendable {
             }
         default:
             Self.log.error("an update of kind \(kind) this build doesn't know")
+        }
+    }
+
+    /// Hands `update` on after every update before it, closing the batch text was growing into.
+    private func hand(_ update: Update) {
+        growing.withLock { $0.open = nil }
+        let deliver = deliver
+        DispatchQueue.main.async { MainActor.assumeIsolated { deliver(.update(update)) } }
+    }
+
+    /// Hands on text grown in an item with what else grew since the main queue last took any,
+    /// after every update before it: the batch open, or a new one the main queue takes in its
+    /// turn. An item's text grown twice in one batch is handed on grown once by both.
+    private func grow(_ grown: Appended) {
+        let batch: Int? = growing.withLock { growing in
+            if let open = growing.open {
+                var batch = growing.batches[open] ?? []
+                if let same = batch.firstIndex(where: { $0.grows(sameAs: grown) }) {
+                    batch[same].text += grown.text
+                } else {
+                    batch.append(grown)
+                }
+                growing.batches[open] = batch
+                return nil
+            }
+            let made = growing.next
+            growing.next += 1
+            growing.open = made
+            growing.batches[made] = [grown]
+            return made
+        }
+        guard let batch else { return }
+        let deliver = deliver
+        let growing = growing
+        DispatchQueue.main.async {
+            let taken = growing.withLock { growing in
+                if growing.open == batch { growing.open = nil }
+                return growing.batches.removeValue(forKey: batch) ?? []
+            }
+            MainActor.assumeIsolated {
+                for grown in taken {
+                    deliver(.update(.threadAppended(grown)))
+                }
+            }
         }
     }
 

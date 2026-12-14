@@ -67,7 +67,10 @@ public final class Phone {
     /// What's written in each chat's composer and not sent yet, read from the folder as the
     /// phone starts.
     @ObservationIgnored private var drafts: [String: Draft] = [:]
-    /// The draft written last, which the next waits for: they reach the folder in order.
+    /// The writing of the drafts changed since the folder last had them, which waits for a pause
+    /// in the typing; nil while the folder has them as they are.
+    @ObservationIgnored private var pausing: Task<Void, Never>?
+    /// The drafts written last, which the next waits for: they reach the folder in order.
     @ObservationIgnored private var keeping: Task<Void, Never>?
 
     /// A phone keeping its state in `folder`, called `name` on every device, of Koyo `release`:
@@ -162,11 +165,31 @@ public final class Phone {
 
     /// Keeps `draft` as what's written in `chat`'s composer, there again when the chat next
     /// opens, after a restart too, as the Mac keeps a chat's draft, a chat closed on another
-    /// device included; an empty one is forgotten. Gives the writing of it to the folder.
+    /// device included; an empty one is forgotten. The folder has it once the typing pauses for
+    /// `draftPause`, so what's typed is written once rather than at every key, or at once when
+    /// the drafts are written (`writeDrafts`). The writing that waits for the pause, done once it's
+    /// in the folder.
     @discardableResult
     package func keep(_ draft: Draft, for chat: ChatKey) -> Task<Void, Never>? {
-        guard drafts[chat.kept] ?? Draft() != draft else { return keeping }
+        guard drafts[chat.kept] ?? Draft() != draft else { return pausing }
         drafts[chat.kept] = draft.isEmpty ? nil : draft
+        pausing?.cancel()
+        pausing = Task { [weak self] in
+            guard (try? await Task.sleep(for: Self.draftPause)) != nil else { return }
+            await self?.writeDrafts()?.value
+        }
+        return pausing
+    }
+
+    /// Gives the drafts changed since the folder last had them to the folder now, without
+    /// waiting for a pause in the typing: as the app leaves the screen, or a composer does. The
+    /// writing, which reaches the folder after every one before it; nil when none was ever
+    /// needed.
+    @discardableResult
+    package func writeDrafts() -> Task<Void, Never>? {
+        guard let waiting = pausing else { return keeping }
+        waiting.cancel()
+        pausing = nil
         let folder = folder
         let drafts = drafts
         let previous = keeping
@@ -187,6 +210,10 @@ public final class Phone {
         }
         return keeping
     }
+
+    /// How long the drafts wait after they last changed before they're written: a pause in the
+    /// typing.
+    private static let draftPause = Duration.milliseconds(500)
 
     private nonisolated static let draftsFile = "drafts.json"
     private nonisolated static let log = Diagnostics.logger("drafts")
@@ -267,6 +294,8 @@ public final class Phone {
             screens = screens.filter { $0.key.host != host || kept.contains($0.key) }
         case .update(.thread(let host, let view)):
             chats[ChatKey(host: host, thread: view.id)]?.value?.show(view)
+        case .update(.threadAppended(let grown)):
+            chats[ChatKey(host: grown.host, thread: grown.thread)]?.value?.append(grown)
         case .update(.terminalLink(let host, let terminal, let attached)):
             terminals[TerminalKey(host: host, terminal: terminal)]?.value?.link(attached)
         case .update(.terminalClosed(let host, let terminal)):
@@ -317,6 +346,8 @@ public final class Phone {
         chats = [:]
         terminals = [:]
         drafts = [:]
+        pausing?.cancel()
+        pausing = nil
         let writing = keeping
         Task {
             await stopping.stop()

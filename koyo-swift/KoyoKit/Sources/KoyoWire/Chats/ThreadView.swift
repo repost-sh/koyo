@@ -13,14 +13,20 @@ package struct ThreadView: Decodable, Hashable, Sendable {
     /// Whether a run of it is working now, which a person can stop.
     package var isWorking: Bool { runs.contains(where: \.status.isLive) }
 
-    /// How full the conversation is, as of the last run that said: what it holds and what it
-    /// can, as the Mac's composer reads it (`Replica::context`).
-    package var context: (held: Int, room: Int)? {
-        runs.reversed().lazy.compactMap { run -> (held: Int, room: Int)? in
+    /// How full the conversation is, as of the last run that said, as the Mac's composer reads
+    /// it (`Replica::context`).
+    package var context: ContextFill? {
+        runs.reversed().lazy.compactMap { run -> ContextFill? in
             guard let held = run.usage?.contextTokens, let room = run.usage?.contextWindow else {
                 return nil
             }
-            return (held, room)
+            return ContextFill(held: held, room: room)
         }.first
     }
+}
+
+/// How full a chat's conversation is: what it holds and what it can, in tokens.
+package struct ContextFill: Hashable, Sendable {
+    package let held: Int
+    package let room: Int
 }

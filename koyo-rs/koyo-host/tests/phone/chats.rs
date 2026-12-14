@@ -1,13 +1,17 @@
 //! A host's chats through the phone (`docs/chat.md` 5): a thread made, opened and followed
-//! row by row as the agent answers, a message sent with a file larger than two of the pieces it
-//! goes up in (`docs/remote.md` 6.4), a chat set to a model, an effort and a mode its agent
-//! offers, and a chat closed on one phone told to another that has it open (D13).
+//! row by row as the agent answers, its answer streaming in as only its text, a message sent
+//! with a file larger than two of the pieces it goes up in (`docs/remote.md` 6.4), a chat set
+//! to a model, an effort and a mode its agent offers, and a chat closed on one phone told to
+//! another that has it open (D13).
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
+use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::UpdateParams;
-use koyo_agent::protocol::model::{Effort, ItemBody, Mode, UserMessage};
+use koyo_agent::protocol::model::{Effort, Item, ItemBody, Mode, UserMessage};
 use koyo_agent::protocol::wire::ATTACHMENT_PIECE_BYTES;
+use koyo_gateway_control::DeviceId;
 use koyo_phone::{Answer, FileToSend, Request, ThreadView, Update};
 
 use super::{TestPhone, started};
@@ -50,6 +54,25 @@ fn answered(thread: &ThreadView) -> Option<&str> {
     })
 }
 
+/// Opens `thread` on `host` on `phone`, answered done, and the thread as it opens, which comes
+/// as an update.
+fn open(phone: &TestPhone, host: DeviceId, thread: &ThreadId) -> ThreadView {
+    let open = Request::OpenThread {
+        host,
+        thread: thread.clone(),
+    };
+    assert_eq!(phone.phone().request(open).unwrap(), Answer::Done);
+    phone.until("the thread as it opens", |update| match update {
+        Update::Thread { thread: view, .. } if view.id == *thread => Some((**view).clone()),
+        _ => None,
+    })
+}
+
+/// The text of each of `items` text streams into, in order.
+fn streamed(items: &[Item]) -> Vec<&str> {
+    items.iter().filter_map(|item| item.body.text()).collect()
+}
+
 #[test]
 fn a_phone_chats_with_a_hosts_agent_and_sends_a_large_file() {
     let alpha = started("alpha");
@@ -65,16 +88,7 @@ fn a_phone_chats_with_a_hosts_agent_and_sends_a_large_file() {
         panic!("a new thread was answered {made:?}");
     };
     assert_eq!(thread.provider, "fake");
-    let opened = phone
-        .phone()
-        .request(Request::OpenThread {
-            host,
-            thread: thread.id.clone(),
-        })
-        .unwrap();
-    let Answer::Opened(view) = opened else {
-        panic!("opening the thread was answered {opened:?}");
-    };
+    let view = open(&phone, host, &thread.id);
     assert!(view.items.is_empty() && view.rows.is_empty());
 
     let big = phone.root.join("big.bin");
@@ -109,6 +123,61 @@ fn a_phone_chats_with_a_hosts_agent_and_sends_a_large_file() {
     let on_host = kept(&alpha.data(), &attachment.file)
         .unwrap_or_else(|| panic!("the host keeps no {}", attachment.file));
     assert_eq!(std::fs::read(on_host).unwrap(), std::fs::read(big).unwrap());
+}
+
+#[test]
+fn an_answer_streams_in_as_only_its_text_and_the_thread_after_holds_it() {
+    let alpha = started("alpha");
+    let phone = TestPhone::new();
+    phone.join(&alpha);
+    let host = alpha.device().unwrap();
+    let cwd = alpha.root().display().to_string();
+    let made = phone
+        .phone()
+        .request(Request::CreateThread { host, cwd })
+        .unwrap();
+    let Answer::Thread(thread) = made else {
+        panic!("a new thread was answered {made:?}");
+    };
+    let shown = RefCell::new(open(&phone, host, &thread.id));
+    let send = Request::Send {
+        host,
+        thread: thread.id.clone(),
+        text: "Is it on?".to_owned(),
+        files: Vec::new(),
+    };
+    assert_eq!(phone.phone().request(send).unwrap(), Answer::Done);
+    let take = |update: &Update| match update {
+        Update::Thread { thread: view, .. } => *shown.borrow_mut() = (**view).clone(),
+        Update::ThreadAppended {
+            thread: grown,
+            item,
+            text,
+            ..
+        } => {
+            assert_eq!(*grown, thread.id);
+            let mut view = shown.borrow_mut();
+            let held = (view.items.iter_mut().rev()).find(|held| held.id == *item);
+            let streams = held.and_then(|held| held.body.text_mut()).unwrap();
+            streams.push_str(text);
+        }
+        _ => {}
+    };
+    phone.until("the answer grown whole by its text alone", |update| {
+        take(update);
+        let grown = matches!(update, Update::ThreadAppended { .. });
+        (grown && answered(&shown.borrow()) == Some("You said: Is it on?")).then_some(())
+    });
+    let built: Vec<String> = (streamed(&shown.borrow().items).into_iter())
+        .map(str::to_owned)
+        .collect();
+    let settled = phone.until("the turn settled", |update| match update {
+        Update::Thread { thread: view, .. } if view.runs.iter().all(|run| !run.status.is_live()) => {
+            Some((**view).clone())
+        }
+        _ => None,
+    });
+    assert_eq!(streamed(&settled.items), built);
 }
 
 #[test]
@@ -183,14 +252,7 @@ fn a_chat_closed_on_one_phone_says_so_to_another_that_has_it_open() {
         panic!("a new thread was answered {made:?}");
     };
     for phone in [&first, &second] {
-        let open = Request::OpenThread {
-            host,
-            thread: thread.id.clone(),
-        };
-        let Answer::Opened(view) = phone.phone().request(open).unwrap() else {
-            panic!("opening the thread was answered otherwise");
-        };
-        assert!(view.thread.tab_open);
+        assert!(open(phone, host, &thread.id).thread.tab_open);
     }
 
     let close = Request::CloseThread {

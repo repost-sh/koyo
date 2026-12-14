@@ -90,6 +90,34 @@ package struct Item: Decodable, Hashable, Sendable, Identifiable {
         let text: String
     }
 
+    private init(id: String, runId: String, status: ItemStatus, body: ItemBody) {
+        self.id = id
+        self.runId = runId
+        self.status = status
+        self.body = body
+    }
+
+    /// Whether text streams into it as its agent writes it: an answer's words or a thought's.
+    package var streams: Bool {
+        switch body {
+        case .assistantText, .reasoning: true
+        default: false
+        }
+    }
+
+    /// The item with `text` grown at the end of what streams in it, as the core grows it
+    /// (`Replica::append`): an answer's words or a thought's; an item of any other kind, which
+    /// nothing streams into, as it is.
+    package func appending(_ text: String) -> Item {
+        let grown: ItemBody
+        switch body {
+        case .assistantText(let held): grown = .assistantText(held + text)
+        case .reasoning(let held): grown = .reasoning(held + text)
+        default: return self
+        }
+        return Item(id: id, runId: runId, status: status, body: grown)
+    }
+
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)

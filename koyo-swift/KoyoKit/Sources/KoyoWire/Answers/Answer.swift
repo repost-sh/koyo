@@ -5,7 +5,6 @@ package enum Answer: Decodable, Hashable, Sendable {
     case done
     case threads([ThreadSummary])
     case thread(ChatThread)
-    case opened(ThreadView)
     /// What a chat's agent offers it.
     case catalog(ChatCatalog)
     case terminals([TerminalSummary])
@@ -39,7 +38,6 @@ package enum Answer: Decodable, Hashable, Sendable {
         case "done": self = .done
         case "threads": self = .threads(try tagged.value())
         case "thread": self = .thread(try tagged.value())
-        case "opened": self = .opened(try tagged.value())
         case "catalog": self = .catalog(try tagged.value())
         case "terminals": self = .terminals(try tagged.value())
         case "terminal": self = .terminal(try tagged.value())

@@ -1,3 +1,4 @@
+import KoyoPhone
 import KoyoWire
 import SwiftUI
 
@@ -9,17 +10,10 @@ struct WorkGroup: View {
     /// What the group says, all in one.
     let line: String?
     /// Each step, as the core shows it.
-    let steps: [Step]
+    let steps: [WorkStep]
     /// Whether it's a settled turn's fold, which opens on its steps under it, not along a line.
     let folded: Bool
     @State private var open = false
-
-    struct Step: Identifiable {
-        let item: Item
-        let shown: WorkShown
-
-        var id: String { item.id }
-    }
 
     var body: some View {
         if !folded, steps.count == 1, let only = steps.first {

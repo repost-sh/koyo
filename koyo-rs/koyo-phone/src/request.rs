@@ -24,7 +24,6 @@ use crate::panes::{self, PaneAct};
 use crate::projects::Worktree;
 use crate::shared::Shared;
 use crate::terminals::{self, Act};
-use crate::update::ThreadView;
 use crate::worktrees::{self, Bases, NewWorktree, OfferedFile, Server};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,7 +43,9 @@ pub enum Request {
     Threads { host: DeviceId },
     /// A new thread on `host`, working in `cwd`.
     CreateThread { host: DeviceId, cwd: String },
-    /// `thread` on `host` as it is now, and each time it changes, `Update::Thread`.
+    /// Follows `thread` on `host`: answered done once it's open, the thread coming as
+    /// `Update::Thread` as it is now, then again each time it changes, and the text streaming
+    /// into an item of it as `Update::ThreadAppended`.
     OpenThread { host: DeviceId, thread: ThreadId },
     /// What the agent `provider` on `host`, the host's first when `None`, offers a chat working
     /// in `cwd`, as the composer's chips offer it: its models, the efforts each thinks at, and
@@ -169,7 +170,6 @@ pub enum Answer {
     Done,
     Threads(Vec<ThreadSummary>),
     Thread(Box<Thread>),
-    Opened(Box<ThreadView>),
     Catalog(Box<Catalog>),
     Terminals(Vec<TerminalSummary>),
     Terminal(Box<TerminalRecord>),
@@ -208,7 +208,7 @@ pub fn handle(
             chats::create(shared, host, cwd).map(|thread| Answer::Thread(Box::new(thread)))
         }
         Request::OpenThread { host, thread } => {
-            chats::open(shared, host, thread).map(|view| Answer::Opened(Box::new(view)))
+            chats::open(shared, host, thread).map(|()| Answer::Done)
         }
         Request::Catalog {
             host,

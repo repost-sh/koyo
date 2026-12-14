@@ -173,8 +173,14 @@ typedef struct KoyoPhone KoyoPhone;
 
 /* An update as JSON, UTF-8, not zero-terminated: an Update other than a frame,
  * {"state": {...}}, {"projects": [...]}, {"threads": {...}}, {"terminals": {...}},
- * {"thread": {...}}, {"terminal_link": {...}}, {"terminal_closed": {...}}, {"layout": {...}},
- * {"settings": {...}}, {"look": {...}}. */
+ * {"thread": {...}}, {"thread_appended": {...}}, {"terminal_link": {...}},
+ * {"terminal_closed": {...}}, {"layout": {...}}, {"settings": {...}}, {"look": {...}}. A thread
+ * opened ({"open_thread": {"host", "thread"}}, answered {"Ok": "done"}) comes as
+ * {"thread": {"host", "thread"}}, as it is then and again each time anything of it changes but
+ * the text an agent streams into an item, which comes as
+ * {"thread_appended": {"host", "thread", "item", "text"}}: "text" grew at the end of the item
+ * whose "id" is "item", in order with the thread's other updates, so it grows the item as the
+ * {"thread"} before it holds it. */
 #define KOYO_PHONE_UPDATE_JSON 1
 
 /*

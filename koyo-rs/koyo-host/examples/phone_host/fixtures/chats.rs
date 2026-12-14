@@ -1,6 +1,6 @@
 //! A chat through the phone (`phone_host fixtures`): made, listed, opened, set to a model, an
-//! effort and a mode its agent offers, said something to and shown work, its work laid out
-//! quietly, then stopped and closed.
+//! effort and a mode its agent offers, said something to, its answer streaming in, and shown
+//! work, its work laid out quietly, then stopped and closed.
 
 use std::path::Path;
 
@@ -17,7 +17,8 @@ use super::{Recorder, put};
 use crate::host::Failed;
 
 /// A chat made, listed, opened, set to a model, an effort and a mode its agent offers, said
-/// something to and shown work, its work laid out quietly, then stopped and closed.
+/// something to, its answer streaming in, and shown work, its work laid out quietly, then
+/// stopped and closed.
 pub fn capture(phone: &Recorder, out: &Path, host: DeviceId, project: &Path) -> Result<(), Failed> {
     let cwd = project.display().to_string();
     let made = phone.ask(Request::CreateThread {
@@ -43,33 +44,13 @@ pub fn capture(phone: &Recorder, out: &Path, host: DeviceId, project: &Path) -> 
         "answer-opened.json",
         outcome(&phone.ask(open)).into_bytes(),
     )?;
+    let opened = phone.until("the chat as it opens", |update| match update {
+        Update::Thread { thread: view, .. } if view.id == thread => Some(update.clone()),
+        _ => None,
+    })?;
+    put(out, "update-thread-opened.json", serde_json::to_vec(&opened)?)?;
     set(phone, out, (host, &thread), cwd, provider)?;
-    for (text, name) in [
-        ("Is it on?", "update-thread-said.json"),
-        ("Show your work, please", "update-thread-work.json"),
-    ] {
-        let send = Request::Send {
-            host,
-            thread: thread.clone(),
-            text: text.to_owned(),
-            files: Vec::new(),
-        };
-        phone.ask(send)?;
-        let said = format!("You said: {text}");
-        let answered = phone.until("the agent's answer", |update| match update {
-            Update::Thread { thread: view, .. }
-                if view
-                    .items
-                    .iter()
-                    .any(|item| item.body.text() == Some(&said))
-                    && view.runs.iter().all(|run| !run.status.is_live()) =>
-            {
-                Some(update.clone())
-            }
-            _ => None,
-        })?;
-        put(out, name, serde_json::to_vec(&answered)?)?;
-    }
+    said(phone, out, (host, &thread))?;
     quiet(phone, out, &thread)?;
     let stop = Request::Stop {
         host,
@@ -105,6 +86,48 @@ pub fn capture(phone: &Recorder, out: &Path, host: DeviceId, project: &Path) -> 
         .then(|| update.clone())
     })?;
     put(out, "update-threads.json", serde_json::to_vec(&followed)?)
+}
+
+/// `thread` on `host` said something to, its answer streaming in, and asked to show its work,
+/// each answer kept once the turn that gave it is settled.
+fn said(phone: &Recorder, out: &Path, (host, thread): (DeviceId, &ThreadId)) -> Result<(), Failed> {
+    for (text, name, streamed) in [
+        (
+            "Is it on?",
+            "update-thread-said.json",
+            Some("update-thread-appended.json"),
+        ),
+        ("Show your work, please", "update-thread-work.json", None),
+    ] {
+        let send = Request::Send {
+            host,
+            thread: thread.clone(),
+            text: text.to_owned(),
+            files: Vec::new(),
+        };
+        phone.ask(send)?;
+        if let Some(streamed) = streamed {
+            let grown = phone.until("the answer streaming in", |update| {
+                matches!(update, Update::ThreadAppended { .. }).then(|| update.clone())
+            })?;
+            put(out, streamed, serde_json::to_vec(&grown)?)?;
+        }
+        let said = format!("You said: {text}");
+        let answered = phone.until("the agent's answer", |update| match update {
+            Update::Thread { thread: view, .. }
+                if view
+                    .items
+                    .iter()
+                    .any(|item| item.body.text() == Some(&said))
+                    && view.runs.iter().all(|run| !run.status.is_live()) =>
+            {
+                Some(update.clone())
+            }
+            _ => None,
+        })?;
+        put(out, name, serde_json::to_vec(&answered)?)?;
+    }
+    Ok(())
 }
 
 /// `thread`, open with its work shown, laid out again at the Mac's Quiet verbosity, which

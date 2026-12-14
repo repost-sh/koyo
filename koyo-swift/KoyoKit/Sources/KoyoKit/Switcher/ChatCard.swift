@@ -27,11 +27,8 @@ struct ChatCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let view = session.view {
-                ForEach(view.rows.suffix(Self.rows)) { row in
-                    RowView(row: row, view: view, session: session)
-                        .padding(.bottom, RowView.gap(after: row.kind))
-                }
+            ForEach(session.rows.suffix(Self.rows)) { row in
+                RowView(row: row, session: session)
             }
         }
         .padding(.horizontal, 18)

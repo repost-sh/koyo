@@ -4,14 +4,23 @@ import Observation
 import os
 
 /// A chat on a host, one for every screen that shows it (`Phone.chat`): open on the host while
-/// any of them follows it, as it is then and again each time the core says it changed, and let
-/// go once the last stops.
+/// any of them follows it, as the core lays it out then and again each time it says it changed,
+/// and let go once the last stops. What a screen reads of it changes only when it does: which rows
+/// it has as one comes, goes or moves, its record, whether it works and how full it is; what a
+/// row shows changes in the row alone (`ChatRow`), so text streaming into an answer draws that
+/// row and nothing else.
 @MainActor
 @Observable
 package final class ChatSession {
     package let key: ChatKey
-    /// The chat as the core last said; nil until it opens.
-    package private(set) var view: ThreadView?
+    /// Its rows, newest last, as the core last laid them out; none until it opens.
+    package private(set) var rows: [ChatRow] = []
+    /// Its record, as the core last said; nil until it opens.
+    package private(set) var thread: ChatThread?
+    /// Whether a run of it is working now, which a person can stop.
+    package private(set) var isWorking = false
+    /// How full its conversation is, as of the last run that said.
+    package private(set) var context: ContextFill?
     /// What its agent offers it to be set to; nil until the host says.
     package private(set) var catalog: ChatCatalog?
     /// What went wrong the last time something was asked of the chat.
@@ -20,26 +29,54 @@ package final class ChatSession {
     @ObservationIgnored private let phone: Phone
     /// How many screens follow it now.
     @ObservationIgnored private var followers = 0
+    /// The rows that show each item text streams into, by the item's id.
+    @ObservationIgnored private var streaming: [String: [ChatRow]] = [:]
 
     init(phone: Phone, key: ChatKey) {
         self.phone = phone
         self.key = key
     }
 
-    /// Shows `view`, the chat as it changed, while a screen follows it.
+    /// Shows `view`, the chat as the core laid it out now, while a screen follows it: a row it
+    /// had keeps its place and changes only if what it shows did, and the list of rows changes
+    /// only if a row came, went or moved.
     func show(_ view: ThreadView) {
         guard followers > 0 else { return }
-        self.view = view
+        thread = view.thread
+        isWorking = view.isWorking
+        context = view.context
+        let held = Dictionary(rows.map { ($0.id, $0) }) { kept, _ in kept }
+        var streaming: [String: [ChatRow]] = [:]
+        let shown = view.rows.map { row in
+            let shows = RowShows(row, in: view)
+            let shown = held[row.id] ?? ChatRow(row, shows: shows)
+            shown.show(row, shows)
+            for item in shows.streaming {
+                streaming[item, default: []].append(shown)
+            }
+            return shown
+        }
+        self.streaming = streaming
+        if !shown.elementsEqual(rows, by: ===) {
+            rows = shown
+        }
     }
 
-    /// A screen follows the chat: the first opens it, as it is now and from then on as it
-    /// changes.
+    /// Grows the text of an item of the chat by what streamed into it, while a screen follows
+    /// it: only the rows that show the item change.
+    func append(_ grown: Appended) {
+        guard followers > 0 else { return }
+        for row in streaming[grown.item] ?? [] {
+            row.grow(grown.item, by: grown.text)
+        }
+    }
+
+    /// A screen follows the chat: the first opens it, which the core hands on as it is now and
+    /// from then on as it changes (`show`, `append`).
     package func open() async {
         followers += 1
         guard followers == 1 else { return }
-        await ask(.openThread(host: key.host, thread: key.thread)) { answer in
-            if case .opened(let view) = answer { self.view = view }
-        }
+        await ask(.openThread(host: key.host, thread: key.thread))
     }
 
     /// A screen stops following the chat: once none does, it changes no more on this phone, and
@@ -50,10 +87,11 @@ package final class ChatSession {
         await ask(.leaveThread(host: key.host, thread: key.thread))
     }
 
-    /// Asks what its agent offers it, once it's open, for its composer's chips. Not knowing
-    /// leaves them unshown, which no one needs telling, as on the Mac.
+    /// Asks what its agent offers it, for its composer's chips, once the core has said what it
+    /// is, which it does after it opens. Not knowing leaves them unshown, which no one needs
+    /// telling, as on the Mac.
     package func offer() async {
-        guard let thread = view?.thread else { return }
+        guard let thread else { return }
         let asked = PhoneRequest.catalog(
             host: key.host,
             cwd: thread.cwd,
@@ -71,13 +109,13 @@ package final class ChatSession {
 
     /// What the chat is set to, as the core last said; nil until it opens.
     package var settings: ChatSettings? {
-        view.map { ChatSettings($0.thread) }
+        thread.map { ChatSettings($0) }
     }
 
     /// Sets the chat to `chosen`, telling the host only what changes; it shows changed once the
     /// host says it is.
     package func change(to chosen: ChatSettings) async {
-        guard let thread = view?.thread else { return }
+        guard let thread else { return }
         let change = ChatSettings(thread).changes(to: chosen, of: thread.id)
         await ask(.updateThread(host: key.host, params: change))
     }
