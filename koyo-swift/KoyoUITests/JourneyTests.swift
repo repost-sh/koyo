@@ -230,8 +230,8 @@ final class JourneyTests: XCTestCase {
     /// A worktree made from the host's menu, from the branch picked at first, its name previewed
     /// as the branch it makes: a chat opens in it, as the Mac opens one, and the home lists it
     /// under its branch. Then deleted from its header
-    /// there, its branch with it as the host offers when nothing goes with it: the home lists it
-    /// no more. Its chat is closed on another device after.
+    /// there, its branch with it as the host offers when nothing goes with it, its chat closed
+    /// first: the home lists it no more.
     private func worktrees(_ look: String) throws {
         let menu = app.buttons["host-menu-koyo-macbook"]
         XCTAssertTrue(menu.waitForExistence(timeout: wait))
@@ -260,7 +260,6 @@ final class JourneyTests: XCTestCase {
         XCTAssertTrue(header.waitForExistence(timeout: wait), "the worktree made isn't listed")
         let chat = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chat-'")).firstMatch
         XCTAssertTrue(chat.waitForExistence(timeout: wait))
-        let thread = String(chat.identifier.dropFirst("chat-".count))
 
         header.press(forDuration: 1)
         app.buttons["Delete Worktree"].firstMatch.tap()
@@ -274,7 +273,6 @@ final class JourneyTests: XCTestCase {
         confirm.tap()
         XCTAssertTrue(confirm.waitForNonExistence(timeout: wait))
         XCTAssertTrue(header.waitForNonExistence(timeout: wait), "the worktree deleted is still listed")
-        XCTAssertEqual(try ask("close-chat \(thread)"), "closed")
     }
 
     /// The host's gateway stopped while the home shows: the host's header says it's reconnected

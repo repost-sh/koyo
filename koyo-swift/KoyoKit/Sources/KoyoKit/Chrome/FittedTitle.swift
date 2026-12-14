@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A title and, quieter after it, what it adds (where a session works, a worktree's project), on
 /// one line that's never cut with an ellipsis: both while they fit; else the title alone; and a
-/// title too long for the line alone ends at its edge under a short fade.
+/// title too long for the line alone ends under a short fade, gone before its edge.
 struct FittedTitle: View {
     let title: String
     var place = ""
@@ -27,8 +27,8 @@ struct FittedTitle: View {
                 .mask {
                     HStack(spacing: 0) {
                         Rectangle()
-                        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: 24)
+                        LinearGradient(stops: Self.fade, startPoint: .leading, endPoint: .trailing)
+                            .frame(width: 28)
                     }
                 }
         }
@@ -36,6 +36,14 @@ struct FittedTitle: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(place.isEmpty ? title : "\(title), \(place)")
     }
+
+    /// The fade at the end of a title too long for the line: quickly at first, then gone before
+    /// the edge, so no part of a letter cut by the edge shows.
+    private static let fade: [Gradient.Stop] = [
+        .init(color: .black, location: 0),
+        .init(color: .black.opacity(0.35), location: 0.45),
+        .init(color: .clear, location: 0.85),
+    ]
 
     private var named: some View {
         Text(title).foregroundStyle(titleStyle)

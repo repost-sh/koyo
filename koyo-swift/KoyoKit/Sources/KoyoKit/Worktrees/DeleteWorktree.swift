@@ -2,8 +2,9 @@ import SwiftUI
 
 /// Deleting a worktree, asked of its host as the Mac's Delete asks it (`delete_worktree`): first
 /// what deleting would lose, which deleting is then held to; its branch goes along when the host
-/// says nothing goes with it, unless the person says otherwise. Refused, as when more would go by
-/// then, what failed is said and the host is asked again.
+/// says nothing goes with it, unless the person says otherwise. What's open in it is closed first.
+/// Refused, as when more would go by then, or a close failing, what failed is said and the host is
+/// asked again.
 @MainActor
 @Observable
 final class DeleteWorktreeAsk: Identifiable {
@@ -57,19 +58,21 @@ final class DeleteWorktreeAsk: Identifiable {
         guard let deleting else { return nil }
         busy = true
         defer { busy = false }
-        let request = PhoneRequest.deleteWorktree(
-            host: worktree.host, project: checkout.path, worktree: worktree.id, loss: deleting.loss, deleteBranch: deleteBranch
-        )
-        switch await phone.ask(request) {
-        case .success(.deleted(let kept)):
-            return Deleted(branchKept: kept)
-        case .failure(let failed):
-            failure = said(failed)
-            await inspect()
-            return nil
-        case .success, nil:
-            return nil
+        for request in deleting.requests(deleting: worktree, of: checkout, deleteBranch: deleteBranch, in: Directory(phone)) {
+            switch await phone.ask(request) {
+            case .success(.deleted(let kept)):
+                return Deleted(branchKept: kept)
+            case .success:
+                continue
+            case .failure(let failed):
+                failure = said(failed)
+                await inspect()
+                return nil
+            case nil:
+                return nil
+            }
         }
+        return nil
     }
 
     /// A worktree deleted, and why its branch stayed when it was to go and couldn't.
@@ -79,6 +82,18 @@ final class DeleteWorktreeAsk: Identifiable {
 
     private func said(_ failed: PhoneFailure) -> String {
         host.map { Words.failed(failed, host: $0) } ?? failed.says
+    }
+}
+
+extension Deleting {
+    /// What deleting `worktree`, of the project whose main checkout on its host is `checkout`,
+    /// asks of the host, in order: each chat and terminal `directory` lists open in it closed
+    /// first, as the Mac closes a worktree's pages before it deletes it, so nothing stays open in
+    /// a folder that's gone; then the worktree deleted, its branch along when `deleteBranch`,
+    /// losing no more than the host said.
+    func requests(deleting worktree: Worktree, of checkout: Worktree, deleteBranch: Bool, in directory: Directory) -> [PhoneRequest] {
+        directory.sessions(in: worktree).map(\.closeRequest)
+            + [.deleteWorktree(host: worktree.host, project: checkout.path, worktree: worktree.id, loss: loss, deleteBranch: deleteBranch)]
     }
 }
 

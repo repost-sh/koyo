@@ -195,6 +195,26 @@ KoyoPhoneCell koyo_phone_cell(float size, float advance, float ascent, float des
                               float scale);
 
 /*
+ * The colours every device starts a terminal from, untinted, as the Mac's renderer has them: the
+ * ground cells with no colour of their own are drawn on, and the text drawn with none, each red,
+ * green and blue, for the dark appearance and the light one. The core gives a terminal's engine
+ * the dark pair when it attaches it, so a page or a card with no screen yet stands on the dark
+ * pair's background; a frame says the terminal's own once one comes, as its program may set
+ * them. The light pair is for when the app tells the core its appearance. Needs no phone.
+ */
+typedef struct KoyoPhoneColorPair {
+    uint8_t foreground[3];
+    uint8_t background[3];
+} KoyoPhoneColorPair;
+
+typedef struct KoyoPhoneColors {
+    KoyoPhoneColorPair dark;
+    KoyoPhoneColorPair light;
+} KoyoPhoneColors;
+
+KoyoPhoneColors koyo_phone_colors(void);
+
+/*
  * The shapes the terminal draws `character` with, rather than take it from the font, in a cell
  * `width` by `height` device pixels whose light lines are `thickness` thick (koyo_phone_cell's
  * width_px, height_px and thickness_px; a wide character's cell is two cells wide): box

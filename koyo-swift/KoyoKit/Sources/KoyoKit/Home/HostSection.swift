@@ -52,6 +52,7 @@ struct HostSection: View {
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(Metrics.Home.hostMore)
+                        .foregroundStyle(Palette.muted)
                         .frame(width: 44, height: 44)
                         .contentShape(.rect)
                 }

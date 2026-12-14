@@ -5,7 +5,8 @@ import Testing
 /// folder, or none in Cloud; Create makes a request once a branch is picked and the name names
 /// something, as the preview says, checking out a new branch under the prefix or the branch
 /// itself; in Cloud, once a server can take it, the base has an environment, and the files git
-/// ignores were offered when they go along. The filter narrows the branches.
+/// ignores were offered when they go along. The filter narrows the branches. Deleting a worktree
+/// closes what's open in it first, as the Mac closes a worktree's pages first.
 struct WorktreesTests {
     private let mac = DeviceKey(hex: String(repeating: "07", count: 32))
     private let linux = DeviceKey(hex: String(repeating: "09", count: 32))
@@ -100,6 +101,43 @@ struct WorktreesTests {
         form.on = .host
         form.picked = .local("main")
         #expect(form.noEnvironment(in: bases) == nil)
+    }
+
+    @Test func deletingClosesTheWorktreesOpenChatsAndTerminalsFirstThenDeletesIt() throws {
+        guard case .inspected(let deleting) = try Fixtures.decode(Outcome.self, "answer-inspected.json").result.get() else {
+            Issue.record("the inspected answer read as another")
+            return
+        }
+        let doomed = Worktree(
+            id: "fix", host: mac, path: "/Users/me/worktrees/fix-login", head: .branch("me/fix-login"), main: false, container: nil, said: nil
+        )
+        let other = Worktree(
+            id: "side", host: mac, path: "/Users/me/worktrees/fix", head: .branch("me/fix"), main: false, container: nil, said: nil
+        )
+        let device = Device(key: mac, name: "koyo-macbook", address: "100.1.1.2:6278", state: .connected, services: [:])
+        let projects = [Project(key: .remote("github.com/me/koyo"), name: "koyo", worktrees: [checkout, doomed, other])]
+        let chat = { (id: String, cwd: String, open: Bool) in
+            ThreadSummary(id: id, cwd: cwd, title: id, provider: "claude", status: .idle, unread: false, said: nil, tabOpen: open)
+        }
+        let terminal = { (handle: String, worktree: String) in
+            TerminalSummary(record: TerminalRecord(
+                status: "idle", statusReason: "prompt", handle: handle, worktree: .init(path: worktree), name: "zsh", title: nil, cwd: worktree
+            ), preview: "")
+        }
+        let directory = Directory(
+            hosts: [device],
+            projects: projects,
+            threads: [mac: [
+                chat("in-it", doomed.path + "/src", true), chat("closed", doomed.path, false), chat("beside", other.path, true),
+                chat("main", checkout.path, true),
+            ]],
+            terminals: [mac: [terminal("t-in-it", doomed.path), terminal("t-beside", other.path)]]
+        )
+        #expect(deleting.requests(deleting: doomed, of: checkout, deleteBranch: true, in: directory) == [
+            .closeThread(host: mac, thread: "in-it"),
+            .terminal(host: mac, terminal: "t-in-it", act: .close),
+            .deleteWorktree(host: mac, project: checkout.path, worktree: "fix", loss: deleting.loss, deleteBranch: true),
+        ])
     }
 
     @Test func theFilterNarrowsTheBranchesInTheirOrder() {

@@ -108,15 +108,21 @@ extension Session {
     }
 }
 
+extension Session {
+    /// What closes it on every device (D13), which stops what runs in it.
+    var closeRequest: PhoneRequest {
+        switch self {
+        case .chat(let host, let thread): .closeThread(host: host, thread: thread.id)
+        case .terminal(let host, let terminal): .terminal(host: host, terminal: terminal.record.handle, act: .close)
+        }
+    }
+}
+
 extension Phone {
     /// Closes `session` on every device (D13), which stops what runs in it. Its failure, if it
     /// failed.
     func close(_ session: Session) async -> PhoneFailure? {
-        let request: PhoneRequest = switch session {
-        case .chat(let host, let thread): .closeThread(host: host, thread: thread.id)
-        case .terminal(let host, let terminal): .terminal(host: host, terminal: terminal.record.handle, act: .close)
-        }
-        if case .failure(let failed) = await ask(request) { return failed }
+        if case .failure(let failed) = await ask(session.closeRequest) { return failed }
         return nil
     }
 }

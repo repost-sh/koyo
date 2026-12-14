@@ -7,9 +7,7 @@ import UIKit
 /// are the screens' own.
 enum Palette {
     /// What a screen is drawn on.
-    static let canvas = Color(uiColor: canvasShade)
-    /// What a screen is drawn on, for what UIKit draws: a terminal before its first frame.
-    static let canvasShade = UIColor(dark: 0x0A0D12, light: .systemGroupedBackground)
+    static let canvas = Color(dark: 0x0A0D12, light: .systemGroupedBackground)
     /// What the switcher's cards stand on.
     static let switcher = Color(dark: 0x000000, light: .systemGroupedBackground)
     /// The switcher's card of a terminal, in either appearance, as a terminal's screen is dark:
@@ -22,13 +20,20 @@ enum Palette {
     static let card = Color(dark: 0x1E2023, light: .secondarySystemGroupedBackground)
     /// The line between a card's rows, and around what's raised.
     static let hairline = Color(dark: 0x3A3C40, light: .separator)
+    /// The title of a card of the overview other than the tab's.
+    static let caption = Color(dark: 0xD8D8D8, light: .secondaryLabel)
     /// Words that say less: a path beside a title, a worktree's name, "No sessions".
-    static let muted = Color(dark: 0x868B90, light: .secondaryLabel)
-    /// A session's badge, and the light at its top.
-    static let badge = Color(dark: 0x2A2B2F, light: .tertiarySystemFill)
-    static let badgeTop = Color(dark: 0x3C3D41, light: .secondarySystemFill)
-    /// The hairline just inside a session's badge.
-    static let badgeRim = Color(dark: 0x4A4C50, light: .separator)
+    static let muted = Color(dark: 0x8E9398, light: .secondaryLabel)
+    /// A session's badge, and the light at its top, which goes by its middle.
+    static let badge = Color(dark: 0x2B2D32, light: .tertiarySystemFill)
+    static let badgeTop = Color(dark: 0x535559, light: .secondarySystemFill)
+    /// The dark edge around a session's badge, and the light just inside it, brightest at the top.
+    static let badgeEdge = Color(dark: 0x0F1012, light: .separator)
+    static let badgeRimTop = Color(dark: 0x7A7C80, light: .separator)
+    static let badgeRim = Color(dark: 0x45474C, light: .separator)
+    static let badgeRimBottom = Color(dark: 0x3C4043, light: .separator)
+    /// A row's chevron, quieter than the words beside it.
+    static let chevron = Color(dark: 0x6C7075, light: .tertiaryLabel)
     /// A terminal's prompt on its badge.
     static let prompt = Color(dark: 0x7FE989, light: .systemGreen)
     /// A line a change added, and one it removed.

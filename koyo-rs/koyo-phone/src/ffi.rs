@@ -2,9 +2,9 @@
 //! asks of its caller): a phone started with its key's seed, its folder, its name and its
 //! release, and a callback handed each update; one function that takes a request as JSON and
 //! answers as JSON; one that frees what the library gave; and one that stops the phone.
-//! Updates cross as JSON, a terminal's screen as its packed bytes (`packed`). Two more draw
-//! nothing of the phone's: the cell a font makes, and a sprite's shapes in a cell, as the
-//! Mac's renderer has them (`koyo-term-look`).
+//! Updates cross as JSON, a terminal's screen as its packed bytes (`packed`). Three more draw
+//! nothing of the phone's: the cell a font makes, a sprite's shapes in a cell, and the colours a
+//! terminal starts from, as the Mac's renderer has them (`koyo-term-look`).
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::PathBuf;
@@ -249,6 +249,36 @@ pub extern "C" fn koyo_phone_cell(
     }
 }
 
+/// A terminal's default foreground and background, red, green and blue.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KoyoPhoneColorPair {
+    pub foreground: [u8; 3],
+    pub background: [u8; 3],
+}
+
+/// A terminal's default colours in either appearance.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KoyoPhoneColors {
+    pub dark: KoyoPhoneColorPair,
+    pub light: KoyoPhoneColorPair,
+}
+
+/// The colours every device starts a terminal from, untinted (`koyo_term_look`). See
+/// `koyo_phone_colors` in `include/koyo_phone.h`.
+#[unsafe(no_mangle)]
+pub extern "C" fn koyo_phone_colors() -> KoyoPhoneColors {
+    let pair = |colors: koyo_term_look::Colors| KoyoPhoneColorPair {
+        foreground: colors.foreground,
+        background: colors.background,
+    };
+    KoyoPhoneColors {
+        dark: pair(koyo_term_look::DARK),
+        light: pair(koyo_term_look::LIGHT),
+    }
+}
+
 /// Packs the shapes of `character` in a cell `width` by `height` device pixels, its light lines
 /// `thickness` thick, into `out` when they fit its `capacity`; how many bytes they take, 0 when
 /// the font draws it. See `koyo_phone_sprite` in `include/koyo_phone.h`.
@@ -321,6 +351,22 @@ mod tests {
         // SAFETY: a null `out` is written nothing.
         let letter = unsafe { koyo_phone_sprite(u32::from('a'), 9, 17, 1, std::ptr::null_mut(), 0) };
         assert_eq!(letter, 0);
+    }
+
+    #[test]
+    fn the_colours_cross_as_the_looks_pairs_dark_first_three_bytes_each() {
+        let colors = koyo_phone_colors();
+        assert_eq!(
+            (colors.dark.foreground, colors.dark.background),
+            (koyo_term_look::DARK.foreground, koyo_term_look::DARK.background)
+        );
+        assert_eq!(
+            (colors.light.foreground, colors.light.background),
+            (koyo_term_look::LIGHT.foreground, koyo_term_look::LIGHT.background)
+        );
+        assert_eq!(size_of::<KoyoPhoneColors>(), 12);
+        assert_eq!(std::mem::offset_of!(KoyoPhoneColors, light), 6);
+        assert_eq!(std::mem::offset_of!(KoyoPhoneColorPair, background), 3);
     }
 
     #[test]

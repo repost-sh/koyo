@@ -1,10 +1,11 @@
 import SwiftUI
 
 /// A session's badge, drawn as Rex draws it (`METRICS.md`): a dark face wider than it's tall, its
-/// corners continuous, lit a little at the top, with a hairline just inside its edge; on it a
-/// terminal's prompt, `>_`, stroked in green with round ends, or a chat's spark in its agent's
-/// colour. A tab of several panes has cards stacked behind it, above it in a header and to its
-/// side in a caption. It says nothing aloud; the title beside it does.
+/// corners continuous, lit at the top down to its middle, with a dark edge and a light just
+/// inside it, brightest at the top; on it a terminal's prompt, `>_`, stroked in green with round
+/// ends, or a chat's spark in its agent's colour. A tab of several panes has cards stacked behind
+/// it, above it in a header and to its side in a caption. It says nothing aloud; the title beside
+/// it does.
 struct SessionBadge: View {
     enum Kind: Hashable, Sendable {
         case terminal
@@ -42,16 +43,39 @@ struct SessionBadge: View {
     private var card: some View {
         shape
             .fill(Palette.badge)
-            .overlay { shape.strokeBorder(Palette.badgeRim, lineWidth: 0.5) }
+            .overlay { edged }
             .frame(width: size.width, height: size.height)
     }
 
     private var face: some View {
         shape
-            .fill(LinearGradient(colors: [Palette.badgeTop, Palette.badge], startPoint: .top, endPoint: .bottom))
-            .overlay { shape.inset(by: 0.5).strokeBorder(Palette.badgeRim, lineWidth: 0.5) }
+            .fill(LinearGradient(
+                stops: [.init(color: Palette.badgeTop, location: 0), .init(color: Palette.badge, location: 0.5)],
+                startPoint: .top,
+                endPoint: .bottom
+            ))
+            .overlay { edged }
             .overlay { glyph }
             .frame(width: size.width, height: size.height)
+    }
+
+    /// The dark edge, and the light just inside it.
+    private var edged: some View {
+        ZStack {
+            shape.strokeBorder(Palette.badgeEdge, lineWidth: 0.7)
+            shape.inset(by: 0.7).strokeBorder(
+                LinearGradient(
+                    stops: [
+                        .init(color: Palette.badgeRimTop, location: 0),
+                        .init(color: Palette.badgeRim, location: 0.3),
+                        .init(color: Palette.badgeRimBottom, location: 1),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                lineWidth: 0.5
+            )
+        }
     }
 
     @ViewBuilder
@@ -59,7 +83,7 @@ struct SessionBadge: View {
         switch kind {
         case .terminal:
             PromptGlyph()
-                .stroke(Palette.prompt, style: StrokeStyle(lineWidth: size.height * 0.085, lineCap: .round, lineJoin: .round))
+                .stroke(Palette.prompt, style: StrokeStyle(lineWidth: size.height * 0.058, lineCap: .round, lineJoin: .round))
         case .chat(let provider):
             Image(systemName: "sparkle")
                 .font(.system(size: size.height * 0.5, weight: .medium))
@@ -78,18 +102,18 @@ struct SessionBadge: View {
     }
 }
 
-/// A terminal's prompt, `>_`, as strokes in its box: the chevron from a little left of the middle,
-/// the underscore after it along the bottom.
+/// A terminal's prompt, `>_`, as strokes in its box, where Rex draws it: the chevron from a third
+/// of the way in, its point at the middle, the underscore after it along the chevron's foot.
 private struct PromptGlyph: Shape {
     func path(in rect: CGRect) -> Path {
         let w = rect.width
         let h = rect.height
         var path = Path()
-        path.move(to: CGPoint(x: rect.minX + w * 0.31, y: rect.minY + h * 0.31))
-        path.addLine(to: CGPoint(x: rect.minX + w * 0.47, y: rect.minY + h * 0.49))
-        path.addLine(to: CGPoint(x: rect.minX + w * 0.31, y: rect.minY + h * 0.67))
-        path.move(to: CGPoint(x: rect.minX + w * 0.53, y: rect.minY + h * 0.69))
-        path.addLine(to: CGPoint(x: rect.minX + w * 0.71, y: rect.minY + h * 0.69))
+        path.move(to: CGPoint(x: rect.minX + w * 0.34, y: rect.minY + h * 0.31))
+        path.addLine(to: CGPoint(x: rect.minX + w * 0.50, y: rect.minY + h * 0.4925))
+        path.addLine(to: CGPoint(x: rect.minX + w * 0.34, y: rect.minY + h * 0.675))
+        path.move(to: CGPoint(x: rect.minX + w * 0.55, y: rect.minY + h * 0.675))
+        path.addLine(to: CGPoint(x: rect.minX + w * 0.68, y: rect.minY + h * 0.675))
         return path
     }
 }

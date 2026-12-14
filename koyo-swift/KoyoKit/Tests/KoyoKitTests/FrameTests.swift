@@ -3,7 +3,8 @@ import Testing
 @testable import KoyoKit
 
 /// The packed frames read in Swift as the core's own reader reads them (`packed::unpack`), cell
-/// for cell, each over the screen before it, on screens a real terminal drew.
+/// for cell, each over the screen before it, on screens a real terminal drew; each on the ground a
+/// page or a card stands on before its screen.
 struct FrameTests {
     @Test(arguments: ["frame-echo", "frame-styles", "frame-led-elsewhere"])
     func aFrameReadsAsTheCoreReadsIt(_ name: String) throws {
@@ -25,6 +26,11 @@ struct FrameTests {
             == cursor.map { [$0["col"], $0["row"], $0["shape"], $0["flags"]].compactMap { $0 } })
         let lines = try #require(core["lines"] as? [[String: Any]])
         #expect(frame.lines.map(reading) == lines.map(NSDictionary.init(dictionary:)))
+    }
+
+    @Test(arguments: ["frame-echo", "frame-styles"])
+    func aTerminalTheCoreAttachedStandsOnTheGroundItsCardStoodOnBeforeItsScreen(_ name: String) throws {
+        #expect(try Fixtures.screen(name).background == RGB.terminalGround)
     }
 
     @Test func aStyledLineKeepsItsColorsUnderlineWideCharacterAndInverse() throws {

@@ -7,8 +7,13 @@ import SwiftUI
 /// settles on the overview: a page of cards two by two for each of the host's worktrees with
 /// sessions open, the tab ringed white, the host, the worktree's name and a dot a page at the
 /// bottom. A card pinched open or touched, or `✕`, settles on that tab's page; a chat's opens its
-/// screen. Less than the threshold springs back. The header is shared and never moves: only `<`
-/// turns into `✕` while the space is zoomed out.
+/// screen. Less than the threshold springs back, and a pinch past either end gives, less and less,
+/// then springs back, carrying on as fast as the fingers went. The space is the whole screen: the
+/// header is shared, floats over it and never moves, only `<` turning into `✕` while the space
+/// isn't at rest on the page; the overview's bottom and its black canvas come as a pinch closes
+/// and go as one opens, at once, not with the zoom. The overview is drawn in the dark appearance
+/// whatever the system's, as its header is and Rex's overview is; a page reads light or dark on
+/// its terminal's ground.
 struct TabSpace: View {
     enum Entry: Hashable {
         /// A terminal's page, up close.
@@ -33,6 +38,16 @@ struct TabSpace: View {
     /// A drag of the overview in flight, up and down its page or across to another.
     @State private var dragging: Dragging?
     @State private var viewport = CGSize.zero
+    /// The header's bottom and the room the screen keeps at its bottom edge, whether the
+    /// keyboard is up or not; and what the page keeps clear at its bottom: that room, or the
+    /// keyboard while it's up.
+    @State private var insets = EdgeInsets()
+    @State private var pageBottom: CGFloat = 0
+    /// Where the space is going, 0 the tab's page and 1 the overview.
+    @State private var heading: CGFloat
+    /// Whether `✕` stands where `<` was: from the moment a pinch closes on the page until the
+    /// space is back at rest on it.
+    @State private var closeShown: Bool
     @State private var adding = false
     @State private var closing: Session?
     @State private var failure: PhoneFailure?
@@ -45,8 +60,16 @@ struct TabSpace: View {
         case across
     }
 
-    /// How the zoom settles once let go: critically damped, in about 0.4 s.
-    private static var settling: Animation { .spring(duration: 0.4, bounce: 0) }
+    /// How the zoom settles once let go, at `velocity`, its share of the way to go a second:
+    /// critically damped, in about 0.4 s.
+    private static func settling(velocity: CGFloat = 0) -> Animation {
+        .interpolatingSpring(duration: 0.4, bounce: 0, initialVelocity: velocity)
+    }
+
+    /// How the overview's bottom and canvas come, and go, as `heading` changes: only they, so
+    /// nothing else, the header least, animates with them.
+    private static let coming = Animation.easeOut(duration: 0.05)
+    private static let going = Animation.easeOut(duration: 0.18)
 
     init(phone: Phone, scanner: any CodeScanner, entry: Entry) {
         self.phone = phone
@@ -55,19 +78,17 @@ struct TabSpace: View {
         case .page(let host, let record):
             let focus = SessionID.terminal(TerminalKey(host: host, terminal: record.handle))
             _progress = State(initialValue: 0)
+            _heading = State(initialValue: 0)
+            _closeShown = State(initialValue: false)
             _focus = State(initialValue: focus)
             _tab = State(initialValue: TerminalTab(phone: phone, host: host, record: record))
             _position = State(initialValue: Self.position(of: Directory(phone).place(of: focus)?.place))
         case .overview:
             _progress = State(initialValue: 1)
+            _heading = State(initialValue: 1)
+            _closeShown = State(initialValue: true)
             _position = State(initialValue: Self.position(of: nil))
         }
-    }
-
-    /// Whether `✕` stands where `<` was: while zoomed out, and from the moment a pinch closes on
-    /// the page.
-    private var showsClose: Bool {
-        progress > 0.5 || pinchStart.map { $0 < 0.5 } == true
     }
 
     var body: some View {
@@ -76,61 +97,78 @@ struct TabSpace: View {
         let host = directory.shown(picked: picked, current: found?.host.id)
         let places = host?.places ?? []
         let shown = host?.page(position.viewID(type: String.self), current: found?.place.id)
-        GeometryReader { space in
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: 0) {
-                    ForEach(places) { place in
-                        canvas(place, size: space.size)
-                            .frame(width: space.size.width, height: space.size.height)
-                            .id(place.id)
+        GeometryReader { screen in
+            GeometryReader { safe in
+                GeometryReader { space in
+                    ScrollView(.horizontal) {
+                        LazyHStack(spacing: 0) {
+                            ForEach(places) { place in
+                                canvas(place, size: space.size)
+                                    .frame(width: space.size.width, height: space.size.height)
+                                    .id(place.id)
+                            }
+                        }
+                        .scrollTargetLayout()
+                    }
+                    .scrollTargetBehavior(.paging)
+                    .scrollPosition($position)
+                    .scrollDisabled(progress < 1)
+                    .scrollIndicators(.hidden)
+                    .scrollEdgeEffectHidden(true, for: .all)
+                    .overlay {
+                        if places.isEmpty, progress == 1 {
+                            Text(Words.noSessions).foregroundStyle(Palette.muted)
+                        }
+                    }
+                    .overlay(alignment: .bottom) {
+                        if let host {
+                            bottom(directory: directory, host: host, places: places, shown: shown)
+                                .padding(.bottom, insets.bottom)
+                                .opacity(heading)
+                                .animation(heading == 1 ? Self.coming : Self.going, value: heading)
+                                .allowsHitTesting(progress == 1)
+                        }
+                    }
+                    .overlay(alignment: .top) {
+                        if let failure, let device = host?.device {
+                            Text(Words.failed(failure, host: device))
+                                .banner()
+                                .padding(.top, insets.top)
+                        }
+                    }
+                    .onAppear {
+                        viewport = space.size
+                        stand(on: shown)
+                    }
+                    .onChange(of: space.size) { _, size in
+                        viewport = size
+                        stand(on: shown)
                     }
                 }
-                .scrollTargetLayout()
+                .ignoresSafeArea()
+                .onAppear { insets = safe.safeAreaInsets }
+                .onChange(of: safe.safeAreaInsets) { _, now in insets = now }
             }
-            .scrollTargetBehavior(.paging)
-            .scrollPosition($position)
-            .scrollDisabled(progress < 1)
-            .scrollIndicators(.hidden)
-            .scrollEdgeEffectHidden(true, for: .all)
-            .onAppear {
-                viewport = space.size
-                stand(on: shown)
-            }
-            .onChange(of: space.size) { _, size in
-                viewport = size
-                stand(on: shown)
-            }
+            .ignoresSafeArea(.keyboard)
+            .onAppear { pageBottom = screen.safeAreaInsets.bottom }
+            .onChange(of: screen.safeAreaInsets.bottom) { _, now in pageBottom = now }
         }
-        .overlay {
-            if places.isEmpty, progress == 1 {
-                Text(Words.noSessions).foregroundStyle(Palette.muted)
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if let host {
-                bottom(directory: directory, host: host, places: places, shown: shown)
-                    .opacity(progress)
-                    .allowsHitTesting(progress == 1)
-            }
-        }
-        .overlay(alignment: .top) {
-            if let failure, let device = host?.device {
-                Text(Words.failed(failure, host: device)).banner()
-            }
-        }
+        .environment(\.colorScheme, .dark)
         .background {
             ZStack {
                 Palette.switcher
-                (tab?.background?.color ?? Palette.canvas).opacity(1 - progress)
+                (tab?.background.color ?? Palette.canvas).opacity(1 - heading)
             }
+            .animation(heading == 1 ? Self.coming : Self.going, value: heading)
+            .environment(\.colorScheme, .dark)
             .ignoresSafeArea()
         }
         .simultaneousGesture(pinching(found: found))
         .accessibilityAction(named: Words.allSessions) { settle(at: 1) }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        .toolbarColorScheme(progress < 0.5 && tab?.background?.isDark == false ? .light : .dark, for: .navigationBar)
-        .navigationBarBackButtonHidden(showsClose)
+        .toolbarColorScheme(progress < 0.5 && tab?.background.isDark == false ? .light : .dark, for: .navigationBar)
+        .navigationBarBackButtonHidden(closeShown)
         .toolbar { header(found: found) }
         .confirmationDialog(
             closing?.askBeforeClosing?.question ?? "",
@@ -153,7 +191,7 @@ struct TabSpace: View {
     /// at the grid's own size; cut to the view. Zoomed out, a page taller than the view is
     /// dragged up and down, while a drag across goes on to the pages' scrolling.
     private func canvas(_ place: Directory.Place, size: CGSize) -> some View {
-        let grid = OverviewGrid(width: size.width)
+        let grid = overviewGrid(width: size.width)
         let zoom = zoom(of: place, in: size)
         let offset = offsets[place.id] ?? 0
         let room = max(0, grid.height(of: place.sessions.count) - size.height)
@@ -179,7 +217,7 @@ struct TabSpace: View {
                     defer { dragging = nil }
                     guard case .page(let from)? = dragging else { return }
                     let flung = from - drag.predictedEndTranslation.height
-                    withAnimation(Self.settling) { offsets[place.id] = min(room, max(0, flung)) }
+                    withAnimation(Self.settling()) { offsets[place.id] = min(room, max(0, flung)) }
                 },
             isEnabled: progress == 1 && room > 0
         )
@@ -190,12 +228,18 @@ struct TabSpace: View {
     private func zoom(of place: Directory.Place, in size: CGSize) -> Zoom? {
         guard let at = place.sessions.firstIndex(where: { $0.id == focus }) else { return nil }
         let offset = offsets[place.id] ?? 0
-        return Zoom(page: CGRect(x: 0, y: offset, width: size.width, height: size.height), card: OverviewGrid(width: size.width).picture(at: at))
+        let grid = overviewGrid(width: size.width)
+        return Zoom(page: CGRect(x: 0, y: offset, width: size.width, height: size.height), card: grid.picture(at: at), crop: grid.crop)
     }
 
-    /// A card at the zoom: its picture, the tab's being its live page; its outline, the tab's
-    /// brightening into the white ring as it shrinks; and its caption under it, at the grid's
-    /// scale. Zoomed out, it opens its session at a touch.
+    /// The grid across `width`, under the header.
+    private func overviewGrid(width: CGFloat) -> OverviewGrid {
+        OverviewGrid(width: width, top: insets.top, bottom: insets.bottom)
+    }
+
+    /// A card at the zoom: its picture, the tab's being its live page; the tab's outline, grey
+    /// while it's large and brightening into the white ring as it shrinks, the others' none; and
+    /// its caption under it, at the grid's scale. Zoomed out, it opens its session at a touch.
     private func card(_ session: Session, picture: CGRect, grid: OverviewGrid, zoom: Zoom?) -> some View {
         let ringed = session.id == focus
         let scale = zoom?.scale(progress) ?? 1
@@ -212,9 +256,6 @@ struct TabSpace: View {
                             .strokeBorder(.white.opacity(0.35 + 0.65 * ring), lineWidth: 0.75 + (Metrics.Overview.ring - 0.75) * ring)
                             .padding(-out)
                             .opacity(progress > 0 ? 1 : 0)
-                    } else {
-                        RoundedRectangle(cornerRadius: corners, style: .continuous)
-                            .strokeBorder(Palette.hairline.opacity(0.6), lineWidth: 0.5)
                     }
                 }
                 .overlay {
@@ -241,7 +282,9 @@ struct TabSpace: View {
     }
 
     /// What a card shows at the zoom: the tab's live page, drawn at the page's size and scaled into
-    /// the card, or another session's picture at the grid's scale.
+    /// the card, from its top on the page to the grid's crop in the overview, its `+` kept at the
+    /// card's bottom and fading as it shrinks; or another session's picture at the grid's scale,
+    /// from the grid's crop.
     @ViewBuilder
     private func content(
         _ session: Session,
@@ -252,28 +295,41 @@ struct TabSpace: View {
         scale: CGFloat
     ) -> some View {
         if ringed, let tab, let zoom, case .terminal = session {
-            TerminalPage(phone: phone, tab: tab, title: session.title, worktree: Directory(phone).place(of: session.id)?.place.worktree)
-                .frame(width: zoom.page.width, height: zoom.page.height)
-                .scaleEffect(frame.width / zoom.page.width, anchor: .topLeading)
-                .frame(width: frame.width, height: frame.height, alignment: .topLeading)
-                .allowsHitTesting(progress == 0)
+            let shrink = frame.width / zoom.page.width
+            let crop = zoom.crop(progress)
+            TerminalPage(
+                phone: phone,
+                tab: tab,
+                title: session.title,
+                worktree: Directory(phone).place(of: session.id)?.place.worktree,
+                insets: EdgeInsets(top: insets.top, leading: 0, bottom: pageBottom, trailing: 0),
+                lift: max(0, zoom.page.height - crop - frame.height / shrink),
+                strip: Zoom.strip(at: progress)
+            )
+            .frame(width: zoom.page.width, height: zoom.page.height)
+            .offset(y: -crop)
+            .scaleEffect(shrink, anchor: .topLeading)
+            .frame(width: frame.width, height: frame.height, alignment: .topLeading)
+            .allowsHitTesting(progress == 0)
         } else {
             let page = zoom?.page.size ?? viewport
-            CardPreview(session: session, screen: screen(of: session), page: page)
+            CardPreview(session: session, screen: screen(of: session), page: page, top: insets.top)
+                .offset(y: -overviewGrid(width: page.width).crop)
                 .scaleEffect(page.width > 0 ? frame.width / page.width : 1, anchor: .topLeading)
                 .frame(width: frame.width, height: frame.height, alignment: .topLeading)
                 .accessibilityHidden(true)
         }
     }
 
-    /// A card's caption: its badge, and its title, bright and bold when ringed.
+    /// A card's caption: its badge, and its title, bright and bold when ringed, a little quieter
+    /// and regular when not.
     private func caption(_ session: Session, ringed: Bool) -> some View {
         HStack(spacing: Metrics.Overview.captionGap) {
             SessionBadge(kind: session.badge, size: Metrics.Overview.captionBadge)
             FittedTitle(
                 title: session.title,
                 place: session.place,
-                titleStyle: ringed ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.muted)
+                titleStyle: ringed ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.caption)
             )
             .font(.system(size: Metrics.Overview.captionFont, weight: ringed ? .semibold : .regular))
             Spacer(minLength: 0)
@@ -284,7 +340,7 @@ struct TabSpace: View {
     /// and worktree, and its menu.
     @ToolbarContentBuilder
     private func header(found: (host: Directory.Host, place: Directory.Place, session: Session)?) -> some ToolbarContent {
-        if showsClose {
+        if closeShown {
             ToolbarItem(placement: .topBarLeading) {
                 Button(Words.close, systemImage: "xmark") { settle(at: 0) }
                     .accessibilityIdentifier("close-switcher")
@@ -337,28 +393,35 @@ struct TabSpace: View {
         .padding(.bottom, Metrics.Overview.chromeBottom)
     }
 
-    /// A pinch: closing on the page, the space zooms out with the fingers and the keyboard goes;
-    /// opening on a card of the overview, that card becomes the tab and the space zooms in about
-    /// it. Let go, it settles on whichever side the pinch went far enough toward.
+    /// A pinch: closing on the page, `✕` takes `<`'s place, the overview's bottom comes, the space
+    /// zooms out with the fingers and the keyboard goes; opening on a card of the overview, the
+    /// bottom goes, that card becomes the tab and the space zooms in about it, `<` back once it's
+    /// more page than overview. Let go, it settles on whichever side the pinch went far enough
+    /// toward, carrying on as fast as the fingers went.
     private func pinching(found: (host: Directory.Host, place: Directory.Place, session: Session)?) -> some Gesture {
         MagnifyGesture(minimumScaleDelta: 0.02)
             .onChanged { pinch in
                 if pinchStart == nil {
                     pinchStart = progress
                     if progress < 0.5 {
+                        showClose(true)
+                        heading = 1
                         tab?.input.putAway()
                         reveal()
                     } else {
+                        heading = 0
                         focusCard(at: pinch.startLocation)
                     }
                 }
                 guard let start = pinchStart, let zoom = currentZoom() else { return }
                 progress = zoom.progress(pinch: pinch.magnification, from: start)
+                if start >= 0.5 { showClose(progress >= 0.5) }
             }
             .onEnded { pinch in
                 let start = pinchStart ?? progress
                 pinchStart = nil
-                settle(at: Zoom.settles(pinch: pinch.magnification, from: start))
+                let speed = currentZoom()?.progressVelocity(pinch: pinch.velocity, from: start) ?? 0
+                settle(at: Zoom.settles(pinch: pinch.magnification, from: start), speed: speed)
             }
     }
 
@@ -373,10 +436,10 @@ struct TabSpace: View {
     private func reveal() {
         guard let found = focus.flatMap(Directory(phone).place(of:)),
               let at = found.place.sessions.firstIndex(where: { $0.id == focus }) else { return }
-        let grid = OverviewGrid(width: viewport.width)
+        let grid = overviewGrid(width: viewport.width)
         let room = max(0, grid.height(of: found.place.sessions.count) - viewport.height)
         let card = grid.picture(at: at)
-        let needed = card.maxY + Metrics.Overview.caption - (viewport.height - Metrics.Overview.bottom)
+        let needed = card.maxY + Metrics.Overview.caption - (viewport.height - insets.bottom - Metrics.Overview.bottom)
         offsets[found.place.id] = min(room, max(0, needed))
     }
 
@@ -385,7 +448,7 @@ struct TabSpace: View {
         let directory = Directory(phone)
         let found = focus.flatMap(directory.place(of:))
         guard let shown = directory.shown(picked: picked, current: found?.host.id)?.page(position.viewID(type: String.self), current: found?.place.id) else { return }
-        let grid = OverviewGrid(width: viewport.width)
+        let grid = overviewGrid(width: viewport.width)
         let offset = offsets[shown.id] ?? 0
         let under = shown.sessions.indices.first { at in
             grid.picture(at: at).offsetBy(dx: 0, dy: -offset).insetBy(dx: 0, dy: -Metrics.Overview.caption / 2).contains(location)
@@ -393,22 +456,30 @@ struct TabSpace: View {
         if let under { take(shown.sessions[under]) }
     }
 
-    /// Settles the zoom on `target`, 0 the tab's page, 1 the overview; arrived on a chat's card, its
-    /// screen opens, and on a terminal's page the keyboard comes back. With no tab open, as once
-    /// it was closed from its card, there's no page to settle on, and the home shows.
-    private func settle(at target: CGFloat) {
+    /// Settles the zoom on `target`, 0 the tab's page, 1 the overview, from moving at `speed`, its
+    /// progress a second; the overview's bottom comes or goes at once. Arrived on a chat's card,
+    /// its screen opens, and on a terminal's page `<` is back and the keyboard comes back. With no
+    /// tab open, as once it was closed from its card, there's no page to settle on, and the home
+    /// shows.
+    private func settle(at target: CGFloat, speed: CGFloat = 0) {
         guard focus.flatMap(Directory(phone).place(of:)) != nil || target == 1 else {
             navigator.home()
             return
         }
-        if target == 1, progress < 0.5 {
-            tab?.input.putAway()
-            reveal()
+        if target == 1 {
+            showClose(true)
+            if progress < 0.5 {
+                tab?.input.putAway()
+                reveal()
+            }
         }
-        withAnimation(Self.settling) {
+        heading = target
+        let away = target - progress
+        withAnimation(Self.settling(velocity: away == 0 ? 0 : speed / away)) {
             progress = target
         } completion: {
             guard progress == 0 else { return }
+            showClose(false)
             switch focus.flatMap(Directory(phone).place(of:))?.session {
             case .chat(let host, let thread)?:
                 navigator.open(.chat(host, ChatRef(id: thread.id, title: thread.title, made: false)))
@@ -416,6 +487,13 @@ struct TabSpace: View {
                 tab?.input.bringBack()
             }
         }
+    }
+
+    /// Puts `✕` in `<`'s place, or `<` back, at once: the header's buttons don't morph into each
+    /// other.
+    private func showClose(_ shown: Bool) {
+        guard shown != closeShown else { return }
+        withTransaction(\.disablesAnimations, true) { closeShown = shown }
     }
 
     /// Opens `session` from the overview: it becomes the tab, and the space zooms in about it.

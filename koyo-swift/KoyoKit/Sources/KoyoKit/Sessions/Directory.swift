@@ -94,6 +94,11 @@ struct Directory: Equatable {
         )
     }
 
+    /// The sessions open in `worktree`, on its host.
+    func sessions(in worktree: Worktree) -> [Session] {
+        hosts.first { $0.id == worktree.host }?.places.first { $0.id == worktree.id }?.sessions ?? []
+    }
+
     /// The worktree `session` is open in, with its host; nil when it's in none listed.
     func place(of session: SessionID) -> (host: Host, place: Place, session: Session)? {
         for host in hosts {

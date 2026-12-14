@@ -16,7 +16,7 @@ struct SessionRow: View {
                 SessionMark(mark: session.mark)
                 Image(systemName: "chevron.right")
                     .font(Metrics.Home.chevron)
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(Palette.chevron)
             }
             .padding(.leading, Metrics.Home.inset)
             .padding(.trailing, 20)

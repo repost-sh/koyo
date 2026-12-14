@@ -13,7 +13,8 @@ final class TerminalTab {
     var failure: PhoneFailure?
     /// The terminal as it stands now, while the Mac's question before closing it is asked.
     var busy: TerminalRecord?
-    var background: RGB?
+    /// The terminal's ground: its screen's, once it has one here.
+    var background: RGB
     var composing = false
 
     @ObservationIgnored private let phone: Phone
@@ -23,8 +24,8 @@ final class TerminalTab {
         self.record = record
         let key = TerminalKey(host: host, terminal: record.handle)
         session = TerminalSession(phone: phone, host: host, terminal: record.handle, showing: phone.screens[key])
+        background = session.frame?.background ?? .terminalGround
         session.backgroundChanged = { [weak self] in self?.background = $0 }
-        background = session.frame?.background
     }
 
     /// Asks first when its program is busy, as it stands on the host now; else closes it on
@@ -46,15 +47,21 @@ final class TerminalTab {
     }
 }
 
-/// A terminal tab's page: its grid edge to edge in its own background, and over its bottom edge,
-/// while the keyboard is up, the key bar above it, with a `+` over the bar that opens another
-/// terminal in the same worktree, or holds the other sessions it can make; with the keyboard away,
-/// the `+` alone at the bottom. Its chrome reads light or dark on its background.
+/// A terminal tab's page, the whole screen: its grid edge to edge in its own background under the
+/// header, which floats over its top, `insets` the header's bottom and what it keeps clear at its
+/// bottom edge, the keyboard while it's up; and over its bottom edge, while the keyboard is up,
+/// the key bar above it, with a `+` over the bar that opens another terminal in the same
+/// worktree, or holds the other sessions it can make; with the keyboard away, the `+` alone at
+/// the bottom, which the page's card, as it shrinks, keeps at its own bottom, `lift` higher, and
+/// fades (`strip`). Its chrome reads light or dark on its background.
 struct TerminalPage: View {
     let phone: Phone
     let tab: TerminalTab
     let title: String
     let worktree: Worktree?
+    let insets: EdgeInsets
+    var lift: CGFloat = 0
+    var strip: Double = 1
     @AppStorage(Preferences.fontSize) private var fontSize = Preferences.defaultFontSize
     @AppStorage(Preferences.haptics) private var haptics = true
     @AppStorage(Preferences.keys) private var keys = KeyBarKeys.all.stored
@@ -69,6 +76,7 @@ struct TerminalPage: View {
                         .banner()
                 }
             }
+            .padding(.top, insets.top)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if tab.input.keyboard {
                     VStack(spacing: 6) {
@@ -77,13 +85,16 @@ struct TerminalPage: View {
                             ShortcutsMenu(input: tab.input)
                         }
                     }
+                    .padding(.bottom, insets.bottom)
                 } else {
                     more
-                        .padding(.bottom, Metrics.Page.plusBottom)
+                        .opacity(strip)
+                        .offset(y: -lift)
+                        .padding(.bottom, Metrics.Page.plusBottom + insets.bottom)
                 }
             }
-            .background(tab.background.map(\.color) ?? Palette.canvas)
-            .environment(\.colorScheme, tab.background?.isDark == false ? .light : .dark)
+            .background(tab.background.color)
+            .environment(\.colorScheme, tab.background.isDark ? .dark : .light)
             .sheet(isPresented: $tab.composing) {
                 ComposeSheet(input: tab.input)
             }

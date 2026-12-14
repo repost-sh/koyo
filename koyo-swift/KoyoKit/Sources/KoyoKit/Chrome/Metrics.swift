@@ -15,9 +15,9 @@ enum Metrics {
 
     /// A terminal's page under the header.
     enum Page {
-        /// From the header's bottom to the grid's first line, and from the screen's side to its
-        /// first cell.
-        static let top: CGFloat = 11
+        /// From the header's bottom to the grid's first line, its capitals' tops 21 under the
+        /// header's buttons, as Rex's, and from the screen's side to its first cell.
+        static let top: CGFloat = 7
         static let side: CGFloat = 11
         /// From the screen's leading edge to the header's badge, and the room the header leaves for
         /// the buttons on each side of it.
@@ -42,37 +42,55 @@ enum Metrics {
         static let caption: CGFloat = 68.3
         static let ring: CGFloat = 3
         static let ringGap: CGFloat = 4
-        static let captionBadge = CGSize(width: 34, height: 23)
+        /// A caption's badge of one pane: a tab of several stacks a card beside it.
+        static let captionBadge = CGSize(width: 27.7, height: 21.7)
         /// Where the caption's badge sits from the card's leading edge and bottom.
         static let captionInset = CGSize(width: 6.7, height: 13.3)
-        static let captionGap: CGFloat = 11.7
+        static let captionGap: CGFloat = 12
         static let captionFont: CGFloat = 15
+        /// The page's first line under a card's top, at the grid's own size, its letters' tops 15
+        /// under it, as Rex's: the page shows in its card from a little above the header's bottom.
+        static let miniatureTop: CGFloat = 13
         /// What the overview's bottom floats over: the host, the worktree's name, the dots.
         static let bottom: CGFloat = 170
         static let pillHeight: CGFloat = 40
-        static let pillInset: CGFloat = 16
+        /// From the pill's ends to its glyph and its chevron: with the symbols' own margins, 16.3
+        /// and 15.7 to what they draw, as Rex's.
+        static let pillLeading: CGFloat = 14.3
+        static let pillTrailing: CGFloat = 14.7
         static let pillFont = Font.system(size: 15, weight: .medium)
         static let pillGlyph = Font.system(size: 15)
-        static let pillGlyphWidth: CGFloat = 26.7
-        static let pillGlyphGap: CGFloat = 11
-        static let pillChevron = Font.system(size: 11, weight: .semibold)
-        static let pillChevronGap: CGFloat = 9.6
+        /// From the glyph to the name, and from the name to the chevron: with the symbols' and
+        /// letters' own margins, 11.7 and 9.9 between what they draw, as Rex's.
+        static let pillGlyphGap: CGFloat = 8.4
+        static let pillChevron = Font.system(size: 12, weight: .semibold)
+        static let pillChevronGap: CGFloat = 7.5
+        /// The most of the pill a host's name takes before it ends under a fade.
+        static let pillName: CGFloat = 220
         static let worktree = Font.system(size: 17, weight: .semibold)
         static let worktreeTop: CGFloat = 14
         /// Under the dots, to the safe area's bottom.
         static let chromeBottom: CGFloat = 12
-        /// The host popover: its width, its rows' font, glyph and check, its inset and the room
-        /// from a glyph to its name.
-        static let popoverWidth: CGFloat = 279
+        /// The host popover: its width, its rows' font, glyph and check, and where they sit: with
+        /// the symbols' and letters' own margins, a row's glyph 21.2 in, its name 59.5 in and the
+        /// check 22 from the far side, as Rex's.
+        static let popoverWidth: CGFloat = 277
         static let popoverFont = Font.system(size: 17)
         static let popoverGlyph = Font.system(size: 17)
         /// The check beside what's picked, Rex's 15 × 14.1 box.
-        static let popoverCheck = Font.system(size: 13.8, weight: .semibold)
+        static let popoverCheck = Font.system(size: 17, weight: .semibold)
         static let popoverGlyphWidth: CGFloat = 30
-        static let popoverInset: CGFloat = 24
-        static let popoverGap: CGFloat = 8
+        static let popoverLeading: CGFloat = 19.2
+        static let popoverTrailing: CGFloat = 20.3
+        static let popoverGap: CGFloat = 8.9
         /// A popover's row, as Rex's rows stand 43.7 apart.
         static let popoverRow: CGFloat = 43.7
+        /// Above and below a popover's divider: 26 from it to the middle of the rows either side.
+        static let popoverDivider: CGFloat = 4.15
+        /// Add Host's globe, and the plus at its foot, out past the globe's corner.
+        static let addHost = Font.system(size: 16)
+        static let addHostPlus = Font.system(size: 8.8)
+        static let addHostPlusOut: CGFloat = 2
         static let dot: CGFloat = 8
         static let dotTop: CGFloat = 14.4
     }
@@ -81,10 +99,14 @@ enum Metrics {
     enum Keys {
         static let height: CGFloat = 44
         /// A key of a side capsule, and of the middle one.
-        static let side: CGFloat = 42
+        static let side: CGFloat = 40.3
         static let middle: CGFloat = 40
+        /// From a side capsule's end to its first key's room.
+        static let sideInset: CGFloat = 4.2
         static let edge: CGFloat = 5
         static let gap: CGFloat = 8
+        /// How far the middle capsule fades, keys and glass, at an edge with more keys beyond it.
+        static let fade: CGFloat = 34
         /// The size symbols are drawn at, light, as Rex's thin ones are.
         static let symbol = Font.system(size: 20, weight: .light)
         static let glyph = Font.system(size: 20, weight: .light, design: .monospaced)

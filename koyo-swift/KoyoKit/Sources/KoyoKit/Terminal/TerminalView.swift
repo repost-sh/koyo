@@ -21,7 +21,6 @@ final class TerminalView: TerminalCanvas, UIKeyInput {
         let font = Self.font(pointSize)
         metrics = CellMetrics(font: font, scale: UITraitCollection.current.displayScale)
         super.init(pointSize: font.pointSize, fit: .own)
-        placeholder = Palette.canvasShade
         isAccessibilityElement = true
         accessibilityIdentifier = "terminal"
         accessibilityLabel = name

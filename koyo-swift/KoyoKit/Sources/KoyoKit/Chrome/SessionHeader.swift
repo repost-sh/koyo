@@ -106,7 +106,7 @@ struct WorktreeSwitcher: View {
                 }
             }
             Divider()
-                .padding(.vertical, 6)
+                .padding(.vertical, Metrics.Overview.popoverDivider)
             Button(action: overview) {
                 HStack(spacing: Metrics.Overview.popoverGap) {
                     Image(systemName: "square.grid.2x2")
@@ -123,7 +123,8 @@ struct WorktreeSwitcher: View {
         }
         .font(Metrics.Overview.popoverFont)
         .buttonStyle(.plain)
-        .padding(.horizontal, Metrics.Overview.popoverInset)
+        .padding(.leading, Metrics.Overview.popoverLeading)
+        .padding(.trailing, Metrics.Overview.popoverTrailing)
         .padding(.vertical, 8)
         .frame(width: Metrics.Overview.popoverWidth)
     }

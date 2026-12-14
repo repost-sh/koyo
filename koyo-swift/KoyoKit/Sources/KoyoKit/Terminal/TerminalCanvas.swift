@@ -1,3 +1,4 @@
+import KoyoPhoneCore
 import Metal
 import QuartzCore
 import SwiftUI
@@ -37,9 +38,6 @@ class TerminalCanvas: UIView {
             redraw()
         }
     }
-
-    /// What the view shows before its terminal's first screen.
-    var placeholder: UIColor = .black
 
     /// The font size the grid is drawn in, after Dynamic Type.
     private(set) var pointSize: CGFloat
@@ -158,16 +156,14 @@ class TerminalCanvas: UIView {
         buffer.commit()
     }
 
-    /// The view before its terminal's first screen, in its placeholder.
+    /// The view before its terminal's first screen, on the terminal's own ground.
     private func clear(_ gpu: TerminalGPU) {
         guard let target = metalLayer.nextDrawable(), let buffer = gpu.queue.makeCommandBuffer() else { return }
-        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-        placeholder.resolvedColor(with: traitCollection).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target.texture
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].storeAction = .store
-        pass.colorAttachments[0].clearColor = MTLClearColor(red: red, green: green, blue: blue, alpha: 1)
+        pass.colorAttachments[0].clearColor = RGB.terminalGround.clear
         buffer.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
         buffer.present(target)
         buffer.commit()
@@ -201,6 +197,16 @@ class TerminalCanvas: UIView {
         let byte = { (value: CGFloat) in UInt8((min(1, max(0, value)) * 255).rounded()) }
         return SIMD4(byte(red), byte(green), byte(blue), byte(0.35))
     }
+}
+
+extension RGB {
+    /// The ground a terminal is drawn on until its screen says its own: the dark pair's
+    /// background the core gives every terminal's engine as it attaches it (`koyo_phone_colors`),
+    /// so a page or a card with no screen yet stands on what its screen will.
+    static let terminalGround: RGB = {
+        let ground = koyo_phone_colors().dark.background
+        return RGB(red: ground.0, green: ground.1, blue: ground.2)
+    }()
 }
 
 /// What the display link calls, on the main thread, holding the view weakly so the link doesn't

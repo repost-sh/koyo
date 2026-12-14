@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// The keys a phone's keyboard lacks, floating over the terminal's bottom edge, above the soft
-/// keyboard while it's up, in three glass capsules: on the left the shortcuts and Compose; in
-/// the middle `keys`, which scroll sideways, fading at an edge with more beyond it, Control,
-/// Option and Shift shown held while they are; on the right the D-pad and the soft keyboard's
-/// own key, which puts it away or brings it back.
+/// keyboard while it's up, in three glass capsules apart from each other: on the left the
+/// shortcuts and Compose; in the middle `keys`, which scroll sideways, the capsule fading with
+/// them at an edge with more beyond it, Control, Option and Shift shown held while they are; on
+/// the right the D-pad and the soft keyboard's own key, which puts it away or brings it back.
 struct KeyBar<Shortcuts: View>: View {
     let input: TerminalInput
     let keys: [AccessoryKey]
@@ -12,38 +12,35 @@ struct KeyBar<Shortcuts: View>: View {
     @ViewBuilder let shortcuts: () -> Shortcuts
 
     var body: some View {
-        GlassEffectContainer(spacing: Metrics.Keys.gap) {
-            HStack(spacing: Metrics.Keys.gap) {
-                HStack(spacing: 0) {
-                    Menu(content: shortcuts) {
-                        KeyFace(symbol: "command")
-                    }
-                    .accessibilityLabel(Words.shortcuts)
-                    .accessibilityIdentifier("key-shortcuts")
-                    Button(action: compose) {
-                        KeyFace(symbol: "square.and.pencil")
-                    }
-                    .accessibilityLabel(Words.compose)
-                    .accessibilityIdentifier("key-compose")
+        HStack(spacing: Metrics.Keys.gap) {
+            HStack(spacing: 0) {
+                Menu(content: shortcuts) {
+                    KeyFace(symbol: "command")
                 }
-                .padding(.horizontal, 2)
-                .glassCapsule()
-                MiddleKeys(input: input, keys: keys)
-                    .glassCapsule()
-                HStack(spacing: 0) {
-                    DPad(input: input)
-                    Button { input.toggleKeyboard() } label: {
-                        KeyFace(symbol: input.keyboard ? "keyboard.chevron.compact.down" : "keyboard")
-                    }
-                    .accessibilityLabel(input.keyboard ? Words.hideKeyboard : Words.showKeyboard)
-                    .accessibilityIdentifier("key-keyboard")
+                .accessibilityLabel(Words.shortcuts)
+                .accessibilityIdentifier("key-shortcuts")
+                Button(action: compose) {
+                    KeyFace(symbol: "square.and.pencil")
                 }
-                .padding(.horizontal, 2)
-                .glassCapsule()
+                .accessibilityLabel(Words.compose)
+                .accessibilityIdentifier("key-compose")
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.primary)
+            .padding(.horizontal, Metrics.Keys.sideInset)
+            .glassCapsule()
+            MiddleKeys(input: input, keys: keys)
+            HStack(spacing: 0) {
+                DPad(input: input)
+                Button { input.toggleKeyboard() } label: {
+                    KeyFace(symbol: input.keyboard ? "keyboard.chevron.compact.down" : "keyboard")
+                }
+                .accessibilityLabel(input.keyboard ? Words.hideKeyboard : Words.showKeyboard)
+                .accessibilityIdentifier("key-keyboard")
+            }
+            .padding(.horizontal, Metrics.Keys.sideInset)
+            .glassCapsule()
         }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
         .frame(height: KeyFace.height)
         .padding(.horizontal, Metrics.Keys.edge)
         .padding(.vertical, 6)
@@ -86,7 +83,8 @@ struct KeyFace: View {
     }
 }
 
-/// The middle capsule's keys, scrolling sideways, faded at each edge with more beyond it.
+/// The middle capsule's keys, scrolling sideways on their glass, which fades with them at each
+/// edge with more keys beyond it, as Rex's does: no rim there, only the keys going.
 private struct MiddleKeys: View {
     let input: TerminalInput
     let keys: [AccessoryKey]
@@ -115,16 +113,17 @@ private struct MiddleKeys: View {
         } action: { _, edges in
             more = edges
         }
+        .clipShape(.capsule)
+        .glassCapsule()
         .mask {
             HStack(spacing: 0) {
                 LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: more.before ? 28 : 0)
+                    .frame(width: more.before ? Metrics.Keys.fade : 0)
                 Rectangle()
                 LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: more.after ? 28 : 0)
+                    .frame(width: more.after ? Metrics.Keys.fade : 0)
             }
         }
-        .clipShape(.capsule)
     }
 
     /// Whether `key` is a modifier held for the next key.
