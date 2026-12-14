@@ -7,7 +7,9 @@ struct SessionRow: View {
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
-        Button { navigator.open(session.route) } label: {
+        Button {
+            navigator.open(session.route)
+        } label: {
             HStack(spacing: Metrics.Home.badgeGap) {
                 SessionBadge(kind: session.badge, size: Metrics.Home.badge)
                 FittedTitle(title: session.title, place: session.place)

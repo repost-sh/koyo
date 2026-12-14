@@ -29,7 +29,9 @@ final class TerminalView: TerminalCanvas, UIKeyInput {
         session.shown = { [weak self] _ in self?.showSession() }
         showSession()
         input.shows(self)
-        registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitDisplayScale.self]) {
+        registerForTraitChanges([
+            UITraitPreferredContentSizeCategory.self, UITraitDisplayScale.self,
+        ]) {
             (view: TerminalView, _) in view.fontChanged()
         }
     }

@@ -1,7 +1,8 @@
 import CoreGraphics
 import CoreText
-import UIKit
 import Testing
+import UIKit
+
 @testable import KoyoKit
 
 /// The grid a terminal view holds, the scale of a grid another device leads, and what each
@@ -36,17 +37,25 @@ struct TerminalTests {
     }
 
     @Test func aCellsSizeIsWholePixels() {
-        let metrics = CellMetrics(font: .monospacedSystemFont(ofSize: 13, weight: .regular), scale: 3)
+        let metrics = CellMetrics(
+            font: .monospacedSystemFont(ofSize: 13, weight: .regular),
+            scale: 3
+        )
         for points in [metrics.width, metrics.height, metrics.ascent] {
             #expect((points * 3).rounded() == points * 3)
         }
     }
 
     @Test func theKeyBarsKeysAskTheCoreForKeysAndText() {
-        let asked = AccessoryKey.allCases.compactMap { key in key.press.map { (key, $0.act(held: [])) } }
-        #expect(asked.map(\.1) == [
-            .key("esc"), .key("right"), .key("tab"), .type("~"), .type("|"), .type("/"), .type("-"), .key("backspace"),
-        ])
+        let asked = AccessoryKey.allCases.compactMap { key in
+            key.press.map { (key, $0.act(held: [])) }
+        }
+        #expect(
+            asked.map(\.1) == [
+                .key("esc"), .key("right"), .key("tab"), .type("~"), .type("|"), .type("/"),
+                .type("-"), .key("backspace"),
+            ]
+        )
         #expect(AccessoryKey.allCases.filter { $0.press == nil } == [.ctrl, .alt, .shift, .paste])
         #expect(AccessoryKey.allCases.compactMap(\.holds) == [.ctrl, .alt, .shift])
     }
@@ -65,7 +74,11 @@ struct TerminalTests {
         #expect(Arrow(offset: CGVector(dx: -12, dy: 8), still: 5) == .left)
         #expect(Arrow(offset: CGVector(dx: 9, dy: -2), still: 5) == .right)
         #expect(Arrow(offset: CGVector(dx: 4, dy: -4), still: 5) == nil)
-        #expect(Arrow.allCases.map { $0.press.act(held: []) } == [.key("up"), .key("down"), .key("left"), .key("right")])
+        #expect(
+            Arrow.allCases.map { $0.press.act(held: []) } == [
+                .key("up"), .key("down"), .key("left"), .key("right"),
+            ]
+        )
         #expect(Arrow.up.press.act(held: .shift) == .key("shift+up"))
     }
 

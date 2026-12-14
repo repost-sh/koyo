@@ -7,9 +7,13 @@ import UIKit
 @main
 struct KoyoApp: App {
     @State private var phone = Phone(
-        folder: URL.applicationSupportDirectory.appending(path: "Koyo", directoryHint: .isDirectory),
+        folder: URL.applicationSupportDirectory.appending(
+            path: "Koyo",
+            directoryHint: .isDirectory
+        ),
         name: UIDevice.current.name,
-        release: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        release: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+            ?? ""
     )
 
     var body: some Scene {
@@ -43,12 +47,14 @@ private final class GivenCodeScanner: CodeScanner {
     }
 
     func view(found: @escaping @MainActor @Sendable (String) -> Void) -> AnyView {
-        AnyView(Color.black.task { [self] in
-            if let code {
-                self.code = nil
-                found(code)
+        AnyView(
+            Color.black.task { [self] in
+                if let code {
+                    self.code = nil
+                    found(code)
+                }
             }
-        })
+        )
     }
 }
 #endif

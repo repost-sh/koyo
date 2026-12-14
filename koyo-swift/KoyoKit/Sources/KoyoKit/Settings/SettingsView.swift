@@ -30,8 +30,14 @@ struct SettingsView: View {
                         }
                         .accessibilityElement(children: .combine)
                     }
-                    Button { adding = true } label: {
-                        Label { Text(Words.addHost) } icon: { AddHostGlyph() }
+                    Button {
+                        adding = true
+                    } label: {
+                        Label {
+                            Text(Words.addHost)
+                        } icon: {
+                            AddHostGlyph()
+                        }
                     }
                     .accessibilityIdentifier("add-host")
                     NavigationLink {

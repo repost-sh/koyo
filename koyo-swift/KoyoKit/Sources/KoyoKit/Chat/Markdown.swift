@@ -38,7 +38,10 @@ enum MarkdownBlock: Hashable {
         return blocks
     }
 
-    private static func block(of intent: PresentationIntent?, _ words: AttributedString) -> MarkdownBlock {
+    private static func block(
+        of intent: PresentationIntent?,
+        _ words: AttributedString
+    ) -> MarkdownBlock {
         let kinds = intent?.components.map(\.kind) ?? []
         var lists = 0
         var ordinal: Int?
@@ -46,7 +49,10 @@ enum MarkdownBlock: Hashable {
         for kind in kinds {
             switch kind {
             case .codeBlock(let language):
-                return .code(language: language, String(words.characters).trimmingCharacters(in: .newlines))
+                return .code(
+                    language: language,
+                    String(words.characters).trimmingCharacters(in: .newlines)
+                )
             case .header(let level):
                 return .heading(level: level, words)
             case .thematicBreak:
@@ -71,8 +77,8 @@ enum MarkdownBlock: Hashable {
     }
 }
 
-private extension PresentationIntent {
-    var isRule: Bool {
+extension PresentationIntent {
+    fileprivate var isRule: Bool {
         components.contains { if case .thematicBreak = $0.kind { true } else { false } }
     }
 }

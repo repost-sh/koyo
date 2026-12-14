@@ -16,9 +16,17 @@ public enum BranchRef: Codable, Hashable, Sendable {
         let branch = try container.decode(String.self, forKey: .branch)
         switch kind {
         case "local": self = .local(branch)
-        case "remote": self = .remote(remote: try container.decode(String.self, forKey: .remote), branch: branch)
+        case "remote":
+            self = .remote(
+                remote: try container.decode(String.self, forKey: .remote),
+                branch: branch
+            )
         default:
-            throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "no branch is called \(kind)")
+            throw DecodingError.dataCorruptedError(
+                forKey: .kind,
+                in: container,
+                debugDescription: "no branch is called \(kind)"
+            )
         }
     }
 
@@ -166,7 +174,8 @@ public enum WorktreeOn: Encodable, Hashable, Sendable {
     public func encode(to encoder: any Encoder) throws {
         switch self {
         case .host: try encoder.variant("host")
-        case .cloud(let server, let files): try encoder.variant("cloud", Cloud(server: server, files: files))
+        case .cloud(let server, let files):
+            try encoder.variant("cloud", Cloud(server: server, files: files))
         }
     }
 }

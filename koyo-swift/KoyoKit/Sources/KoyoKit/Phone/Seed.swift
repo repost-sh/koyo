@@ -9,7 +9,8 @@ enum Seed {
     struct KeychainFailure: Error, CustomStringConvertible {
         let status: OSStatus
         var description: String {
-            let message = SecCopyErrorMessageString(status, nil).map { $0 as String } ?? "no message"
+            let message =
+                SecCopyErrorMessageString(status, nil).map { $0 as String } ?? "no message"
             return "the Keychain said \(status): \(message)"
         }
     }

@@ -148,7 +148,12 @@ public enum PhoneRequest: Encodable, Hashable, Sendable {
     /// on `host` of the project the pool's list has as `key` and `projectName`, `on` the host or
     /// in Cloud. Answered with it once it's made.
     case createWorktree(
-        host: DeviceKey, project: String, key: Project.Key, projectName: String, name: String, start: WorktreeStart,
+        host: DeviceKey,
+        project: String,
+        key: Project.Key,
+        projectName: String,
+        name: String,
+        start: WorktreeStart,
         on: WorktreeOn
     )
     /// What deleting the worktree `worktree`, by its id, of `project`, the main checkout on
@@ -156,7 +161,13 @@ public enum PhoneRequest: Encodable, Hashable, Sendable {
     case inspectWorktree(host: DeviceKey, project: String, worktree: String)
     /// Deletes the worktree `worktree` as long as that loses no more than `loss`, what
     /// `inspectWorktree` said, and its branch with it when `deleteBranch`.
-    case deleteWorktree(host: DeviceKey, project: String, worktree: String, loss: Loss, deleteBranch: Bool)
+    case deleteWorktree(
+        host: DeviceKey,
+        project: String,
+        worktree: String,
+        loss: Loss,
+        deleteBranch: Bool
+    )
 
     /// The answer to `requestId`, what the agent working in `threadId` asks (`RespondParams`).
     public struct Respond: Encodable, Hashable, Sendable {

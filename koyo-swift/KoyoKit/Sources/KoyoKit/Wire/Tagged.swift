@@ -24,10 +24,13 @@ enum Tagged {
         }
         let container = try decoder.container(keyedBy: AnyKey.self)
         guard container.allKeys.count == 1, let key = container.allKeys.first else {
-            throw DecodingError.dataCorrupted(.init(
-                codingPath: decoder.codingPath,
-                debugDescription: "an enum is a name or an object of one key, not \(container.allKeys.map(\.stringValue))"
-            ))
+            throw DecodingError.dataCorrupted(
+                .init(
+                    codingPath: decoder.codingPath,
+                    debugDescription:
+                        "an enum is a name or an object of one key, not \(container.allKeys.map(\.stringValue))"
+                )
+            )
         }
         self = .data(key.stringValue, container)
     }
@@ -44,10 +47,13 @@ enum Tagged {
         case .data(let name, let container):
             return try container.decode(T.self, forKey: AnyKey(name))
         case .unit(let name):
-            throw DecodingError.typeMismatch(T.self, .init(
-                codingPath: [],
-                debugDescription: "\(name) has no data"
-            ))
+            throw DecodingError.typeMismatch(
+                T.self,
+                .init(
+                    codingPath: [],
+                    debugDescription: "\(name) has no data"
+                )
+            )
         }
     }
 
@@ -57,16 +63,21 @@ enum Tagged {
         case .data(let name, let container):
             return try container.nestedUnkeyedContainer(forKey: AnyKey(name))
         case .unit(let name):
-            throw DecodingError.typeMismatch([String].self, .init(
-                codingPath: [],
-                debugDescription: "\(name) has no fields"
-            ))
+            throw DecodingError.typeMismatch(
+                [String].self,
+                .init(
+                    codingPath: [],
+                    debugDescription: "\(name) has no fields"
+                )
+            )
         }
     }
 
     /// The error for a variant this build doesn't know, naming it.
     func unknown(_ what: String) -> DecodingError {
-        DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "no \(what) is called \(name)"))
+        DecodingError.dataCorrupted(
+            .init(codingPath: [], debugDescription: "no \(what) is called \(name)")
+        )
     }
 }
 

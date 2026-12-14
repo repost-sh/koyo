@@ -30,7 +30,9 @@ struct KeyBar<Shortcuts: View>: View {
             MiddleKeys(input: input, keys: keys)
             HStack(spacing: 0) {
                 DPad(input: input)
-                Button { input.toggleKeyboard() } label: {
+                Button {
+                    input.toggleKeyboard()
+                } label: {
                     KeyFace(symbol: input.keyboard ? "keyboard.chevron.compact.down" : "keyboard")
                 }
                 .accessibilityLabel(input.keyboard ? Words.hideKeyboard : Words.showKeyboard)
@@ -94,8 +96,15 @@ private struct MiddleKeys: View {
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
                 ForEach(keys, id: \.self) { key in
-                    Button { input.tap(key) } label: {
-                        KeyFace(symbol: key.symbol, glyph: key.glyph, held: held(key), width: Metrics.Keys.middle)
+                    Button {
+                        input.tap(key)
+                    } label: {
+                        KeyFace(
+                            symbol: key.symbol,
+                            glyph: key.glyph,
+                            held: held(key),
+                            width: Metrics.Keys.middle
+                        )
                     }
                     .accessibilityLabel(key.accessibilityLabel)
                     .accessibilityAddTraits(held(key) ? .isSelected : [])
@@ -108,7 +117,8 @@ private struct MiddleKeys: View {
         .onScrollGeometryChange(for: Edges.self) { geometry in
             Edges(
                 before: geometry.contentOffset.x > 1,
-                after: geometry.contentOffset.x + geometry.containerSize.width < geometry.contentSize.width - 1
+                after: geometry.contentOffset.x + geometry.containerSize.width < geometry
+                    .contentSize.width - 1
             )
         } action: { _, edges in
             more = edges

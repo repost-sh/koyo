@@ -22,7 +22,9 @@ struct ShortcutsMenu: View {
 
     var body: some View {
         ForEach(Shortcut.all, id: \.self) { shortcut in
-            Button { input.send(shortcut.chord) } label: {
+            Button {
+                input.send(shortcut.chord)
+            } label: {
                 Text(shortcut.title)
                 Text(shortcut.keys)
             }

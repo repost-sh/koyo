@@ -110,9 +110,18 @@ public enum PhoneError: Decodable, Hashable, Sendable {
     case request(String)
     case failed(String)
 
-    private struct Unreachable: Decodable { let address: String; let detail: String }
-    private struct WrongKey: Decodable { let expected: DeviceKey; let found: DeviceKey }
-    private struct ServiceFailed: Decodable { let service: Service; let detail: String }
+    private struct Unreachable: Decodable {
+        let address: String
+        let detail: String
+    }
+    private struct WrongKey: Decodable {
+        let expected: DeviceKey
+        let found: DeviceKey
+    }
+    private struct ServiceFailed: Decodable {
+        let service: Service
+        let detail: String
+    }
 
     public init(from decoder: any Decoder) throws {
         let tagged = try Tagged(from: decoder)
@@ -180,10 +189,12 @@ struct Outcome: Decodable {
         if container.contains(.ok) {
             result = .success(try container.decode(Answer.self, forKey: .ok))
         } else {
-            result = .failure(PhoneFailure(
-                try container.decode(PhoneError.self, forKey: .err),
-                says: try container.decode(String.self, forKey: .says)
-            ))
+            result = .failure(
+                PhoneFailure(
+                    try container.decode(PhoneError.self, forKey: .err),
+                    says: try container.decode(String.self, forKey: .says)
+                )
+            )
         }
     }
 }
@@ -208,11 +219,27 @@ public enum Update: Decodable, Hashable, Sendable {
     /// An attached terminal was closed on its host, by any device (D13).
     case terminalClosed(host: DeviceKey, terminal: String)
 
-    private struct Thread: Decodable { let host: DeviceKey; let thread: ThreadView }
-    private struct Threads: Decodable { let host: DeviceKey; let threads: [ThreadSummary] }
-    private struct Terminals: Decodable { let host: DeviceKey; let terminals: [TerminalSummary] }
-    private struct Link: Decodable { let host: DeviceKey; let terminal: String; let attached: Bool }
-    private struct Closed: Decodable { let host: DeviceKey; let terminal: String }
+    private struct Thread: Decodable {
+        let host: DeviceKey
+        let thread: ThreadView
+    }
+    private struct Threads: Decodable {
+        let host: DeviceKey
+        let threads: [ThreadSummary]
+    }
+    private struct Terminals: Decodable {
+        let host: DeviceKey
+        let terminals: [TerminalSummary]
+    }
+    private struct Link: Decodable {
+        let host: DeviceKey
+        let terminal: String
+        let attached: Bool
+    }
+    private struct Closed: Decodable {
+        let host: DeviceKey
+        let terminal: String
+    }
 
     public init(from decoder: any Decoder) throws {
         let tagged = try Tagged(from: decoder)
@@ -230,7 +257,11 @@ public enum Update: Decodable, Hashable, Sendable {
             self = .thread(host: fields.host, view: fields.thread)
         case "terminal_link":
             let fields = try tagged.value(Link.self)
-            self = .terminalLink(host: fields.host, terminal: fields.terminal, attached: fields.attached)
+            self = .terminalLink(
+                host: fields.host,
+                terminal: fields.terminal,
+                attached: fields.attached
+            )
         case "terminal_closed":
             let fields = try tagged.value(Closed.self)
             self = .terminalClosed(host: fields.host, terminal: fields.terminal)

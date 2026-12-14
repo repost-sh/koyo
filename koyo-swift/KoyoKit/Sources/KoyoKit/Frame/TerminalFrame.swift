@@ -176,7 +176,9 @@ public struct TerminalFrame: Hashable, Sendable {
         }
         self.lines = lines
         self.changed = changed
-        guard bytes.at == bytes.bytes.count else { throw ReadError.trailing(bytes.bytes.count - bytes.at) }
+        guard bytes.at == bytes.bytes.count else {
+            throw ReadError.trailing(bytes.bytes.count - bytes.at)
+        }
     }
 
     /// The screen's text, a line a row, a blank a space, each line's trailing blanks dropped:
@@ -233,7 +235,11 @@ private struct Reader {
 
     mutating func rgb() throws -> RGB {
         let three = try take(3)
-        return RGB(red: three[three.startIndex], green: three[three.startIndex + 1], blue: three[three.startIndex + 2])
+        return RGB(
+            red: three[three.startIndex],
+            green: three[three.startIndex + 1],
+            blue: three[three.startIndex + 2]
+        )
     }
 
     /// A color: 0 for the default, then 3 ignored; or 1, then red, green and blue.
@@ -258,7 +264,9 @@ private struct Reader {
         cells.reserveCapacity(count)
         for _ in 0..<count {
             let head = try u8()
-            cells.append(TerminalFrame.Cell(wide: head & 0x80 != 0, text: try utf8(Int(head & 0x7f))))
+            cells.append(
+                TerminalFrame.Cell(wide: head & 0x80 != 0, text: try utf8(Int(head & 0x7f)))
+            )
         }
         return TerminalFrame.Run(
             first: first,

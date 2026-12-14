@@ -21,13 +21,22 @@ struct RowView: View {
                 MarkdownView(text: text)
             }
         case .work(let items):
-            WorkCard(line: words.line, steps: zip(items, words.lines).map { item, line in
-                WorkCard.Step(id: view.items[item].id, line: line, item: view.items[item])
-            })
+            WorkCard(
+                line: words.line,
+                steps: zip(items, words.lines).map { item, line in
+                    WorkCard.Step(id: view.items[item].id, line: line, item: view.items[item])
+                }
+            )
         case .subagents(let items):
-            SubagentsCard(agents: zip(items, words.lines).compactMap { item, line in
-                if case .subagent(let agent) = view.items[item].body { (agent, line) } else { nil }
-            })
+            SubagentsCard(
+                agents: zip(items, words.lines).compactMap { item, line in
+                    if case .subagent(let agent) = view.items[item].body {
+                        (agent, line)
+                    } else {
+                        nil
+                    }
+                }
+            )
         case .live:
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 ProgressView().controlSize(.small)
@@ -35,25 +44,42 @@ struct RowView: View {
             }
             .font(.callout)
         case .fold(let run):
-            WorkCard(line: words.line, steps: words.lines.enumerated().map { at, line in
-                WorkCard.Step(id: "\(view.runs[run].id)-\(at)", line: line, item: nil)
-            })
+            WorkCard(
+                line: words.line,
+                steps: words.lines.enumerated().map { at, line in
+                    WorkCard.Step(id: "\(view.runs[run].id)-\(at)", line: line, item: nil)
+                }
+            )
         case .request(_, let request, let asking):
-            RequestCard(request: view.requests[request], asking: asking, words: words, session: session)
+            RequestCard(
+                request: view.requests[request],
+                asking: asking,
+                words: words,
+                session: session
+            )
         case .compaction:
             said(words.line, systemImage: "arrow.down.right.and.arrow.up.left")
         case .notice(let item):
-            let level = if case .notice(let level, _) = view.items[item].body { level } else { NoticeLevel.info }
-            Label(words.line ?? "", systemImage: level == .info ? "info.circle" : "exclamationmark.triangle")
-                .font(.callout)
-                .foregroundStyle(level == .error ? Palette.failed : Palette.muted)
+            let level =
+                if case .notice(let level, _) = view.items[item].body { level } else {
+                    NoticeLevel.info
+                }
+            Label(
+                words.line ?? "",
+                systemImage: level == .info ? "info.circle" : "exclamationmark.triangle"
+            )
+            .font(.callout)
+            .foregroundStyle(level == .error ? Palette.failed : Palette.muted)
         case .failure:
             Label(words.line ?? "", systemImage: "exclamationmark.octagon")
                 .font(.callout)
                 .foregroundStyle(Palette.failed)
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Palette.failed.opacity(0.12), in: .rect(cornerRadius: 14, style: .continuous))
+                .background(
+                    Palette.failed.opacity(0.12),
+                    in: .rect(cornerRadius: 14, style: .continuous)
+                )
         case .stopped:
             said(words.line, systemImage: "stop.circle")
         case .files(let run):
@@ -93,7 +119,9 @@ struct RowView: View {
 
 /// Markdown read inline, as a line of the chat shows it.
 func markdown(_ text: String) -> AttributedString {
-    let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+    let options = AttributedString.MarkdownParsingOptions(
+        interpretedSyntax: .inlineOnlyPreservingWhitespace
+    )
     return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
 }
 
@@ -111,9 +139,12 @@ struct UserMessage: View {
         if case .userMessage(let text, let attachments) = item.body {
             VStack(alignment: .trailing, spacing: 6) {
                 ForEach(attachments, id: \.self) { attachment in
-                    Label(attachment.name, systemImage: attachment.mime.hasPrefix("image/") ? "photo" : "paperclip")
-                        .font(.caption)
-                        .foregroundStyle(Palette.muted)
+                    Label(
+                        attachment.name,
+                        systemImage: attachment.mime.hasPrefix("image/") ? "photo" : "paperclip"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(Palette.muted)
                 }
                 if !text.isEmpty {
                     Text(markdown(text))

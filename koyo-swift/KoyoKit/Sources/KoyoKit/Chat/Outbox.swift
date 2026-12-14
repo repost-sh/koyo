@@ -26,7 +26,9 @@ enum Outbox {
     static func keep(file picked: URL) -> FileToSend? {
         let lent = picked.startAccessingSecurityScopedResource()
         defer { if lent { picked.stopAccessingSecurityScopedResource() } }
-        let file = folder.appending(path: UUID().uuidString).appendingPathExtension(picked.pathExtension)
+        let file = folder.appending(path: UUID().uuidString).appendingPathExtension(
+            picked.pathExtension
+        )
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: picked, to: file)
@@ -34,7 +36,11 @@ enum Outbox {
             return nil
         }
         let type = UTType(filenameExtension: picked.pathExtension) ?? .data
-        return FileToSend(path: file.path, name: picked.lastPathComponent, mime: type.preferredMIMEType ?? "application/octet-stream")
+        return FileToSend(
+            path: file.path,
+            name: picked.lastPathComponent,
+            mime: type.preferredMIMEType ?? "application/octet-stream"
+        )
     }
 
     static func forget(_ files: [FileToSend]) {

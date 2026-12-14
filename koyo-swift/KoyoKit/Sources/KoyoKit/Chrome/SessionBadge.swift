@@ -29,7 +29,10 @@ struct SessionBadge: View {
                 if let stack {
                     card
                         .scaleEffect(0.86)
-                        .offset(x: stack == .beside ? size.width * 0.18 : 0, y: stack == .above ? -size.height * 0.2 : 0)
+                        .offset(
+                            x: stack == .beside ? size.width * 0.18 : 0,
+                            y: stack == .above ? -size.height * 0.2 : 0
+                        )
                 }
             }
             .accessibilityHidden(true)
@@ -49,11 +52,16 @@ struct SessionBadge: View {
 
     private var face: some View {
         shape
-            .fill(LinearGradient(
-                stops: [.init(color: Palette.badgeTop, location: 0), .init(color: Palette.badge, location: 0.5)],
-                startPoint: .top,
-                endPoint: .bottom
-            ))
+            .fill(
+                LinearGradient(
+                    stops: [
+                        .init(color: Palette.badgeTop, location: 0),
+                        .init(color: Palette.badge, location: 0.5),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
             .overlay { edged }
             .overlay { glyph }
             .frame(width: size.width, height: size.height)
@@ -83,7 +91,14 @@ struct SessionBadge: View {
         switch kind {
         case .terminal:
             PromptGlyph()
-                .stroke(Palette.prompt, style: StrokeStyle(lineWidth: size.height * 0.058, lineCap: .round, lineJoin: .round))
+                .stroke(
+                    Palette.prompt,
+                    style: StrokeStyle(
+                        lineWidth: size.height * 0.058,
+                        lineCap: .round,
+                        lineJoin: .round
+                    )
+                )
         case .chat(let provider):
             Image(systemName: "sparkle")
                 .font(.system(size: size.height * 0.5, weight: .medium))

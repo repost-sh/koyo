@@ -32,12 +32,15 @@ struct Composer: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
                         ForEach(attached, id: \.path) { file in
-                            Label(file.name, systemImage: file.mime.hasPrefix("image/") ? "photo" : "doc")
-                                .font(.caption)
-                                .fixedSize()
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .glassEffect(.regular, in: .capsule)
+                            Label(
+                                file.name,
+                                systemImage: file.mime.hasPrefix("image/") ? "photo" : "doc"
+                            )
+                            .font(.caption)
+                            .fixedSize()
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .glassEffect(.regular, in: .capsule)
                         }
                     }
                 }
@@ -50,7 +53,9 @@ struct Composer: View {
                 .accessibilityIdentifier("composer")
             HStack(spacing: 10) {
                 Menu {
-                    Button(Words.photos, systemImage: "photo.on.rectangle") { choosingPhotos = true }
+                    Button(Words.photos, systemImage: "photo.on.rectangle") {
+                        choosingPhotos = true
+                    }
                     Button(Words.files, systemImage: "folder") { choosingFiles = true }
                 } label: {
                     Image(systemName: "plus")
@@ -71,7 +76,11 @@ struct Composer: View {
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
         .photosPicker(isPresented: $choosingPhotos, selection: $picked, matching: .images)
-        .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { chosen in
+        .fileImporter(
+            isPresented: $choosingFiles,
+            allowedContentTypes: [.item],
+            allowsMultipleSelection: true
+        ) { chosen in
             if case .success(let files) = chosen {
                 attached += files.compactMap(Outbox.keep(file:))
             }
@@ -98,18 +107,25 @@ struct Composer: View {
     @ViewBuilder
     private var sendOrStop: some View {
         if canSend || !working {
-            Button { send() } label: {
+            Button {
+                send()
+            } label: {
                 Image(systemName: working ? "text.line.last.and.arrowtriangle.forward" : "arrow.up")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(canSend ? Color(uiColor: .systemBackground) : Palette.muted)
                     .frame(width: 34, height: 34)
-                    .background(canSend ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary), in: .circle)
+                    .background(
+                        canSend ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary),
+                        in: .circle
+                    )
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
             .accessibilityLabel(Words.send)
         } else {
-            Button { Task { await session.stop() } } label: {
+            Button {
+                Task { await session.stop() }
+            } label: {
                 RoundedRectangle(cornerRadius: 2.5)
                     .fill(.primary)
                     .frame(width: 11, height: 11)
@@ -140,7 +156,8 @@ struct Composer: View {
         picked = []
         for item in items {
             guard let data = try? await item.loadTransferable(type: Data.self),
-                  let file = Outbox.keep(data, number: attached.count + 1) else { continue }
+                let file = Outbox.keep(data, number: attached.count + 1)
+            else { continue }
             attached.append(file)
         }
     }
@@ -155,12 +172,17 @@ private struct ContextRing: View {
 
     var body: some View {
         let percent = Words.contextPercent(held: held, room: room)
-        Button { told = true } label: {
+        Button {
+            told = true
+        } label: {
             ZStack {
                 Circle().stroke(.quaternary, lineWidth: 3)
                 Circle()
                     .trim(from: 0, to: CGFloat(percent) / 100)
-                    .stroke(percent >= Words.nearlyFull ? Palette.failed : Palette.muted, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .stroke(
+                        percent >= Words.nearlyFull ? Palette.failed : Palette.muted,
+                        style: StrokeStyle(lineWidth: 3, lineCap: .round)
+                    )
                     .rotationEffect(.degrees(-90))
             }
             .frame(width: 18, height: 18)

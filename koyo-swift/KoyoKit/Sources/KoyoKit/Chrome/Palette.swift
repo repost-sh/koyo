@@ -13,7 +13,12 @@ enum Palette {
     /// The switcher's card of a terminal, in either appearance, as a terminal's screen is dark:
     /// what a miniature is drawn on.
     static let terminalCard = Color(uiColor: terminalCardShade)
-    static let terminalCardShade = UIColor(red: 0x0D / 255, green: 0x10 / 255, blue: 0x16 / 255, alpha: 1)
+    static let terminalCardShade = UIColor(
+        red: 0x0D / 255,
+        green: 0x10 / 255,
+        blue: 0x16 / 255,
+        alpha: 1
+    )
     /// The person's message in a chat.
     static let bubble = Color(dark: 0x2A2E36, light: .tertiarySystemFill)
     /// A card raised over the canvas, holding rows.

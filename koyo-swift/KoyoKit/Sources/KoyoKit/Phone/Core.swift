@@ -82,7 +82,9 @@ final class PhoneCore: Sendable {
                 }
                 guard let answer = json.withCString({ koyo_phone_request(handle.phone, $0) }) else {
                     let said = "the request held a zero byte"
-                    continuation.resume(returning: .failure(PhoneFailure(.request(said), says: said)))
+                    continuation.resume(
+                        returning: .failure(PhoneFailure(.request(said), says: said))
+                    )
                     return
                 }
                 let bytes = Data(bytes: answer, count: strlen(answer))
@@ -160,19 +162,25 @@ final class Feed: Sendable {
                 let deliver = deliver
                 DispatchQueue.main.async { MainActor.assumeIsolated { deliver(.update(update)) } }
             } catch {
-                Self.log.error("an update didn't read: \(String(describing: error), privacy: .public)")
+                Self.log.error(
+                    "an update didn't read: \(String(describing: error), privacy: .public)"
+                )
             }
         case KOYO_PHONE_UPDATE_FRAME:
             do {
                 let frame = try screens.withLock { screens in
-                    let frame = try TerminalFrame(packed: bytes) { host, terminal in screens[Self.key(host, terminal)] }
+                    let frame = try TerminalFrame(packed: bytes) { host, terminal in
+                        screens[Self.key(host, terminal)]
+                    }
                     screens[Self.key(frame.host, frame.terminal)] = frame
                     return frame
                 }
                 TerminalSignposts.arrived(frame, bytes: bytes.count)
                 schedule(frame)
             } catch {
-                Self.log.error("a screen didn't read: \(String(describing: error), privacy: .public)")
+                Self.log.error(
+                    "a screen didn't read: \(String(describing: error), privacy: .public)"
+                )
             }
         default:
             Self.log.error("an update of kind \(kind) this build doesn't know")

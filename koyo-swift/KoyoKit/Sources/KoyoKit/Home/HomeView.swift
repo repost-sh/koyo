@@ -64,7 +64,9 @@ struct HomeView: View {
         }
         .onChange(of: phone.projects) { _, projects in
             Task {
-                if let opened = await navigator.listed(projects) { failures[opened.host] = opened.failure }
+                if let opened = await navigator.listed(projects) {
+                    failures[opened.host] = opened.failure
+                }
             }
         }
         .sheet(item: $navigator.worktree) { sheet in
@@ -78,7 +80,10 @@ struct HomeView: View {
             }
             .environment(navigator)
         }
-        .alert(Words.branchStayed, isPresented: Binding(get: { branchKept != nil }, set: { if !$0 { branchKept = nil } })) {
+        .alert(
+            Words.branchStayed,
+            isPresented: Binding(get: { branchKept != nil }, set: { if !$0 { branchKept = nil } })
+        ) {
         } message: {
             Text(branchKept ?? "")
         }

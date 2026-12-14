@@ -174,10 +174,16 @@ public struct Item: Decodable, Hashable, Sendable, Identifiable {
     }
 
     private struct Text: Decodable { let text: String }
-    private struct Message: Decodable { let text: String; let attachments: [Attachment] }
+    private struct Message: Decodable {
+        let text: String
+        let attachments: [Attachment]
+    }
     private struct Todos: Decodable { let todos: [ItemBody.Todo] }
     private struct RequestRef: Decodable { let requestId: String }
-    private struct Notice: Decodable { let level: NoticeLevel; let text: String }
+    private struct Notice: Decodable {
+        let level: NoticeLevel
+        let text: String
+    }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -263,7 +269,10 @@ public struct AgentRequest: Decodable, Hashable, Sendable, Identifiable {
         status = try container.decode(RequestStatus.self, forKey: .status)
         let fields = try container.nestedContainer(keyedBy: PayloadKeys.self, forKey: .payload)
         switch try fields.decodeIfPresent(String.self, forKey: .kind) {
-        case "approval": payload = .approval(try container.decode(RequestPayload.Approval.self, forKey: .payload))
+        case "approval":
+            payload = .approval(
+                try container.decode(RequestPayload.Approval.self, forKey: .payload)
+            )
         case "question": payload = .question(try fields.decode([Question].self, forKey: .questions))
         case "plan": payload = .plan(markdown: try fields.decode(String.self, forKey: .markdown))
         default: payload = .unknown
@@ -323,13 +332,18 @@ extension RowKind: Decodable {
         }
         switch tagged.name {
         case "user": self = .user(item: try need(at.item), run: try need(at.run))
-        case "answer": self = .answer(item: try need(at.item), run: try need(at.run), last: try need(at.last))
+        case "answer":
+            self = .answer(item: try need(at.item), run: try need(at.run), last: try need(at.last))
         case "work": self = .work(items: try need(at.items))
         case "subagents": self = .subagents(items: try need(at.items))
         case "live": self = .live(item: at.item)
         case "fold": self = .fold(run: try need(at.run))
         case "request":
-            self = .request(item: try need(at.item), request: try need(at.request), asking: try need(at.asking))
+            self = .request(
+                item: try need(at.item),
+                request: try need(at.request),
+                asking: try need(at.asking)
+            )
         case "compaction": self = .compaction(item: try need(at.item))
         case "notice": self = .notice(item: try need(at.item))
         case "failure": self = .failure(run: try need(at.run))
@@ -374,7 +388,9 @@ public struct ThreadView: Decodable, Hashable, Sendable {
     /// can, as the Mac's composer reads it (`Replica::context`).
     public var context: (held: Int, room: Int)? {
         runs.reversed().lazy.compactMap { run -> (held: Int, room: Int)? in
-            guard let held = run.usage?.contextTokens, let room = run.usage?.contextWindow else { return nil }
+            guard let held = run.usage?.contextTokens, let room = run.usage?.contextWindow else {
+                return nil
+            }
             return (held, room)
         }.first
     }

@@ -55,8 +55,9 @@ final class CameraPreview: UIView {
         let reader = reader
         queue.async {
             guard let camera = AVCaptureDevice.default(for: .video),
-                  let input = try? AVCaptureDeviceInput(device: camera),
-                  session.canAddInput(input) else { return }
+                let input = try? AVCaptureDeviceInput(device: camera),
+                session.canAddInput(input)
+            else { return }
             session.addInput(input)
             let output = AVCaptureMetadataOutput()
             guard session.canAddOutput(output) else { return }

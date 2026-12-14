@@ -1,4 +1,5 @@
 import Testing
+
 @testable import KoyoKit
 
 /// The key bar's middle keys as Settings keeps them: every key at first, in the bar's order;

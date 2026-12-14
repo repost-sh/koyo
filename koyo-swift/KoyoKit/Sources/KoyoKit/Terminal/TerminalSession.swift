@@ -34,7 +34,12 @@ public final class TerminalSession {
 
     /// The terminal `terminal` on `host`, showing `frame`, the last screen it showed on this
     /// phone, until its own come: what its view draws first is what its card drew.
-    public init(phone: Phone, host: DeviceKey, terminal: String, showing frame: TerminalFrame? = nil) {
+    public init(
+        phone: Phone,
+        host: DeviceKey,
+        terminal: String,
+        showing frame: TerminalFrame? = nil
+    ) {
         self.phone = phone
         key = TerminalKey(host: host, terminal: terminal)
         self.frame = frame

@@ -9,7 +9,10 @@ enum TerminalSignposts {
 
     /// A screen read from the core: its terminal, its sequence, its bytes, the rows it carried.
     static func arrived(_ frame: TerminalFrame, bytes: Int) {
-        poster.emitEvent("arrived", "\(frame.terminal, privacy: .public) \(frame.sequence, privacy: .public) \(bytes, privacy: .public) \(frame.changed.count, privacy: .public)")
+        poster.emitEvent(
+            "arrived",
+            "\(frame.terminal, privacy: .public) \(frame.sequence, privacy: .public) \(bytes, privacy: .public) \(frame.changed.count, privacy: .public)"
+        )
     }
 
     static func drawing() -> OSSignpostIntervalState {
@@ -27,6 +30,9 @@ enum TerminalSignposts {
 
     /// The GPU drew the frame of `terminal` numbered `sequence` in `milliseconds`.
     static func gpu(_ terminal: String, _ sequence: UInt64, _ milliseconds: Double) {
-        poster.emitEvent("gpu", "\(terminal, privacy: .public) \(sequence, privacy: .public) \(milliseconds, privacy: .public)")
+        poster.emitEvent(
+            "gpu",
+            "\(terminal, privacy: .public) \(sequence, privacy: .public) \(milliseconds, privacy: .public)"
+        )
     }
 }

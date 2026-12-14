@@ -17,13 +17,19 @@ struct SessionHeader: View {
 
     var body: some View {
         HStack(spacing: Metrics.Header.badgeGap) {
-            SessionBadge(kind: session.badge, size: Metrics.Header.badge, stack: stacked ? .above : nil)
+            SessionBadge(
+                kind: session.badge,
+                size: Metrics.Header.badge,
+                stack: stacked ? .above : nil
+            )
             VStack(alignment: .leading, spacing: 1) {
                 FittedTitle(title: session.title, place: session.place)
                     .font(Metrics.Header.title)
                     .accessibilityAddTraits(.isHeader)
                 if let place, let host {
-                    Button { listing = true } label: {
+                    Button {
+                        listing = true
+                    } label: {
                         HStack(spacing: 4) {
                             Text(place.name)
                             Image(systemName: "chevron.down")
@@ -84,11 +90,16 @@ struct WorktreeSwitcher: View {
                     .padding(.top, 8)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(project.places) { place in
-                    Button { choose(place) } label: {
+                    Button {
+                        choose(place)
+                    } label: {
                         HStack(spacing: Metrics.Overview.popoverGap) {
                             Image(systemName: "arrow.triangle.branch")
                                 .font(Metrics.Overview.popoverGlyph)
-                                .frame(width: Metrics.Overview.popoverGlyphWidth, alignment: .leading)
+                                .frame(
+                                    width: Metrics.Overview.popoverGlyphWidth,
+                                    alignment: .leading
+                                )
                                 .accessibilityHidden(true)
                             FittedTitle(title: place.name)
                             Spacer(minLength: 12)

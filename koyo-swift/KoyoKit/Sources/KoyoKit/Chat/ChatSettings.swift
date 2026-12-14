@@ -59,7 +59,10 @@ public struct ChatModel: Decodable, Hashable, Sendable {
     /// What it's called on the composer's chip, as the Mac says it (`model_name`): its label
     /// before any parenthesis.
     var shortName: String {
-        String(label.split(separator: " (", maxSplits: 1, omittingEmptySubsequences: false).first ?? Substring(label))
+        String(
+            label.split(separator: " (", maxSplits: 1, omittingEmptySubsequences: false).first
+                ?? Substring(label)
+        )
     }
 }
 
@@ -86,7 +89,12 @@ struct ChatSettings: Hashable, Sendable {
     var permission: PermissionMode?
     var plan = false
 
-    init(model: String? = nil, effort: Effort? = nil, permission: PermissionMode? = nil, plan: Bool = false) {
+    init(
+        model: String? = nil,
+        effort: Effort? = nil,
+        permission: PermissionMode? = nil,
+        plan: Bool = false
+    ) {
         self.model = model
         self.effort = effort
         self.permission = permission
@@ -95,7 +103,12 @@ struct ChatSettings: Hashable, Sendable {
 
     /// What `thread` is set to.
     init(_ thread: ChatThread) {
-        self.init(model: thread.model, effort: thread.effort, permission: thread.permission, plan: thread.plan)
+        self.init(
+            model: thread.model,
+            effort: thread.effort,
+            permission: thread.permission,
+            plan: thread.plan
+        )
     }
 
     /// The efforts its model thinks at, which the effort chip offers.

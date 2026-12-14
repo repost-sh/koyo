@@ -3,7 +3,8 @@ import Foundation
 /// What the phone's screens say (`docs/remote.md` 10.3, 10.1, 10.5), and what an error or a
 /// state says on them. The chat's buttons say what the Mac's do.
 enum Words {
-    static let tailscale = "Koyo reaches your computers through Tailscale. Install it and sign in with the same account."
+    static let tailscale =
+        "Koyo reaches your computers through Tailscale. Install it and sign in with the same account."
     static let getTailscale = "Get Tailscale"
     static let haveTailscale = "I have it"
     static let scan = "Scan the code in Koyo → Settings → Remote access → Add Device."
@@ -18,7 +19,8 @@ enum Words {
     static let join = "Join"
     static let setUpAgain = "Set up again"
     /// What the question before removing this phone says when no host is connected to tell.
-    static let untold = "Your computers can't be told, so they'll list this iPhone until you remove it there."
+    static let untold =
+        "Your computers can't be told, so they'll list this iPhone until you remove it there."
     /// What a chat with no title is called, and the actions that make a chat and a terminal,
     /// as the Mac's menu says them.
     static let untitledChat = "New chat"
@@ -154,7 +156,6 @@ enum Words {
         count < 1000 ? "\(count)" : "\(count / 1000)k"
     }
 
-
     /// What the home's filter keeps.
     static func shown(_ shown: Directory.Shown) -> String {
         switch shown {
@@ -189,7 +190,10 @@ enum Words {
 
     /// The Mac's question before closing a terminal whose program is busy
     /// (`terminals/stop.rs`): its name, and what the program is doing.
-    static func closeBusyTerminal(_ name: String, doing: String) -> (question: String, detail: String) {
+    static func closeBusyTerminal(
+        _ name: String,
+        doing: String
+    ) -> (question: String, detail: String) {
         ("Close \(name)?", "\(name): \(doing). Closing ends what's running.")
     }
 
@@ -213,7 +217,8 @@ enum Words {
     /// What the question before removing `device` says under it: when it's this phone and no
     /// host of `devices` is connected to tell, that the hosts keep listing it; else nothing.
     static func removing(_ device: Device, among devices: [Device]) -> String? {
-        guard device.state == .thisDevice, !devices.contains(where: { $0.state == .connected }) else {
+        guard device.state == .thisDevice, !devices.contains(where: { $0.state == .connected })
+        else {
             return nil
         }
         return untold
@@ -304,7 +309,8 @@ enum JoinMessage: Hashable {
     init(_ failure: PhoneFailure) {
         switch failure.error {
         case .unreachable(let address, _): self = .cantReach(address: address)
-        case .wire(.thatDevice(let needs)), .wire(.thisDevice(let needs)): self = .needs(release: needs)
+        case .wire(.thatDevice(let needs)), .wire(.thisDevice(let needs)):
+            self = .needs(release: needs)
         default: self = .codeRefused
         }
     }

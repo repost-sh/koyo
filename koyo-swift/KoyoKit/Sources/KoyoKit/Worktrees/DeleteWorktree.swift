@@ -40,7 +40,9 @@ final class DeleteWorktreeAsk: Identifiable {
     /// Asks the host what deleting would lose and do.
     func inspect() async {
         deleting = nil
-        switch await phone.ask(.inspectWorktree(host: worktree.host, project: checkout.path, worktree: worktree.id)) {
+        switch await phone.ask(
+            .inspectWorktree(host: worktree.host, project: checkout.path, worktree: worktree.id)
+        ) {
         case .success(.inspected(let said)):
             deleting = said
             deleteBranch = said.deleteBranch
@@ -58,7 +60,12 @@ final class DeleteWorktreeAsk: Identifiable {
         guard let deleting else { return nil }
         busy = true
         defer { busy = false }
-        for request in deleting.requests(deleting: worktree, of: checkout, deleteBranch: deleteBranch, in: Directory(phone)) {
+        for request in deleting.requests(
+            deleting: worktree,
+            of: checkout,
+            deleteBranch: deleteBranch,
+            in: Directory(phone)
+        ) {
             switch await phone.ask(request) {
             case .success(.deleted(let kept)):
                 return Deleted(branchKept: kept)
@@ -91,9 +98,22 @@ extension Deleting {
     /// first, as the Mac closes a worktree's pages before it deletes it, so nothing stays open in
     /// a folder that's gone; then the worktree deleted, its branch along when `deleteBranch`,
     /// losing no more than the host said.
-    func requests(deleting worktree: Worktree, of checkout: Worktree, deleteBranch: Bool, in directory: Directory) -> [PhoneRequest] {
+    func requests(
+        deleting worktree: Worktree,
+        of checkout: Worktree,
+        deleteBranch: Bool,
+        in directory: Directory
+    ) -> [PhoneRequest] {
         directory.sessions(in: worktree).map(\.closeRequest)
-            + [.deleteWorktree(host: worktree.host, project: checkout.path, worktree: worktree.id, loss: loss, deleteBranch: deleteBranch)]
+            + [
+                .deleteWorktree(
+                    host: worktree.host,
+                    project: checkout.path,
+                    worktree: worktree.id,
+                    loss: loss,
+                    deleteBranch: deleteBranch
+                )
+            ]
     }
 }
 
@@ -130,7 +150,10 @@ struct DeleteWorktreeSheet: View {
                         Toggle(isOn: $ask.deleteBranch) {
                             Text("\(Words.deleteBranch) \(Text(branch.name).monospaced())")
                             Text(branch.note)
-                                .foregroundStyle(branch.warns && ask.deleteBranch ? Palette.failed : Palette.muted)
+                                .foregroundStyle(
+                                    branch.warns && ask.deleteBranch
+                                        ? Palette.failed : Palette.muted
+                                )
                         }
                         .accessibilityIdentifier("delete-worktree-branch")
                     }

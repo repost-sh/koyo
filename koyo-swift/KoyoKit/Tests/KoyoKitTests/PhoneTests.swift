@@ -1,12 +1,16 @@
 import Foundation
 import Testing
+
 @testable import KoyoKit
 
 /// The phone's model takes in what the core hands it: its state, the pool's projects, a host's
 /// lists, an open chat's changes and a terminal's screens, each to whoever shows it.
 @MainActor
 struct PhoneTests {
-    private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    private let folder = URL.temporaryDirectory.appending(
+        path: UUID().uuidString,
+        directoryHint: .isDirectory
+    )
     private let phone: Phone
 
     init() {
@@ -16,12 +20,17 @@ struct PhoneTests {
     @Test func aMembersHostsAreTheDevicesThatListenAndThisPhoneIsListedFirst() throws {
         let every = try Fixtures.decode(Update.self, "state-every.json")
         phone.take(.update(every))
-        #expect(phone.devices.map(\.name) == [
-            "iPhone", "buildbox", "buildbox-2", "iPad", "koyo-air", "koyo-macbook", "koyo-mini", "koyo-studio",
-        ])
-        #expect(phone.hosts.map(\.name) == [
-            "buildbox", "buildbox-2", "koyo-air", "koyo-macbook", "koyo-mini", "koyo-studio",
-        ])
+        #expect(
+            phone.devices.map(\.name) == [
+                "iPhone", "buildbox", "buildbox-2", "iPad", "koyo-air", "koyo-macbook", "koyo-mini",
+                "koyo-studio",
+            ]
+        )
+        #expect(
+            phone.hosts.map(\.name) == [
+                "buildbox", "buildbox-2", "koyo-air", "koyo-macbook", "koyo-mini", "koyo-studio",
+            ]
+        )
         phone.take(.update(.state(.alone)))
         #expect(phone.devices.isEmpty && phone.hosts.isEmpty)
     }
@@ -74,7 +83,8 @@ struct PhoneTests {
         let threads = try Fixtures.decode(Update.self, "update-threads.json")
         let terminals = try Fixtures.decode(Update.self, "update-terminals.json")
         guard case .projects(let added) = projects, case .threads(let host, let listed) = threads,
-              case .terminals(_, let shown) = terminals else {
+            case .terminals(_, let shown) = terminals
+        else {
             Issue.record("the lists' updates didn't read: \(projects), \(threads), \(terminals)")
             return
         }
@@ -91,7 +101,9 @@ struct PhoneTests {
     @Test func aTerminalsLinkAndItsClosingReachItsScreen() throws {
         let down = try Fixtures.decode(Update.self, "update-terminal-down.json")
         let up = try Fixtures.decode(Update.self, "update-terminal-up.json")
-        guard case .terminalLink(let host, let terminal, false) = down, case .terminalLink(_, _, true) = up else {
+        guard case .terminalLink(let host, let terminal, false) = down,
+            case .terminalLink(_, _, true) = up
+        else {
             Issue.record("the terminal's link updates didn't read: \(down), \(up)")
             return
         }
@@ -107,15 +119,22 @@ struct PhoneTests {
         #expect(session.linked && told == [false, true])
         phone.take(.update(.terminalClosed(host: host, terminal: terminal)))
         #expect(ended)
-        guard case .terminalClosed = try Fixtures.decode(Update.self, "update-terminal-closed.json") else {
+        guard case .terminalClosed = try Fixtures.decode(Update.self, "update-terminal-closed.json")
+        else {
             Issue.record("the terminal closed update didn't read")
             return
         }
     }
 
     @Test func aChatsDraftIsKeptForItThroughARestart() async {
-        let chat = ChatKey(host: DeviceKey(hex: String(repeating: "07", count: 32)), thread: "thread-1")
-        let draft = Draft(text: "half a thought", photos: [FileToSend(path: "/tmp/photo.jpg", name: "photo-1.jpg", mime: "image/jpeg")])
+        let chat = ChatKey(
+            host: DeviceKey(hex: String(repeating: "07", count: 32)),
+            thread: "thread-1"
+        )
+        let draft = Draft(
+            text: "half a thought",
+            photos: [FileToSend(path: "/tmp/photo.jpg", name: "photo-1.jpg", mime: "image/jpeg")]
+        )
         await phone.keep(draft, for: chat)?.value
         let again = Phone(folder: folder, name: "iPhone", release: "0.1.0")
         #expect(again.draft(for: chat) == draft)
@@ -124,38 +143,60 @@ struct PhoneTests {
     }
 
     @Test func whatAHostSaysBesideItsNameAndOnItsWorktreesRowsAndWhatAFailedJoinSays() throws {
-        guard case .state(.member(let devices, _)) = try Fixtures.decode(Update.self, "state-every.json") else {
+        guard
+            case .state(.member(let devices, _)) = try Fixtures.decode(
+                Update.self,
+                "state-every.json"
+            )
+        else {
             Issue.record("not a member")
             return
         }
-        #expect(devices.map(Words.beside) == [
-            nil, nil, "Offline", "Needs Koyo 1.9.0 or later", "Needs Koyo 2.0.0 or later", nil, "Reconnecting",
-            "Set up again",
-        ])
+        #expect(
+            devices.map(Words.beside) == [
+                nil, nil, "Offline", "Needs Koyo 1.9.0 or later", "Needs Koyo 2.0.0 or later", nil,
+                "Reconnecting",
+                "Set up again",
+            ]
+        )
         let host = try #require(devices.first { $0.state == .connected })
         #expect(Words.onRow(host) == host.name)
-        #expect(devices.filter { Words.beside($0) != nil }.map { Words.onRow($0) } == [
-            "koyo-studio · Offline", "buildbox · Needs Koyo 1.9.0 or later", "koyo-mini · Needs Koyo 2.0.0 or later",
-            "buildbox-2 · Reconnecting", "koyo-air · Set up again",
-        ])
+        #expect(
+            devices.filter { Words.beside($0) != nil }.map { Words.onRow($0) } == [
+                "koyo-studio · Offline", "buildbox · Needs Koyo 1.9.0 or later",
+                "koyo-mini · Needs Koyo 2.0.0 or later",
+                "buildbox-2 · Reconnecting", "koyo-air · Set up again",
+            ]
+        )
         #expect(Words.onRow(nil) == "Offline")
-        let failures = try JSONDecoder().decode([Outcome].self, from: Fixtures.data("errors.json")).compactMap {
-            if case .failure(let failure) = $0.result { failure } else { nil }
-        }
+        let failures = try JSONDecoder().decode([Outcome].self, from: Fixtures.data("errors.json"))
+            .compactMap {
+                if case .failure(let failure) = $0.result { failure } else { nil }
+            }
         #expect(JoinMessage(failures[0]).text == "That code didn't work.")
-        #expect(JoinMessage(failures[1]).text == "Can't reach 127.0.0.1:1. Check that Tailscale is connected.")
+        #expect(
+            JoinMessage(failures[1]).text
+                == "Can't reach 127.0.0.1:1. Check that Tailscale is connected."
+        )
         #expect(JoinMessage(failures[2]).text == "That code didn't work.")
         let other = try #require(failures.first { $0.error == .badProof })
         #expect(JoinMessage(other) == .codeRefused)
-        #expect(Set(failures.map { JoinMessage($0).text }).isSubset(of: [
-            "That code didn't work.",
-            "Can't reach 127.0.0.1:1. Check that Tailscale is connected.",
-            "Needs Koyo 1.9.0 or later",
-        ]))
+        #expect(
+            Set(failures.map { JoinMessage($0).text }).isSubset(of: [
+                "That code didn't work.",
+                "Can't reach 127.0.0.1:1. Check that Tailscale is connected.",
+                "Needs Koyo 1.9.0 or later",
+            ])
+        )
     }
 
     @Test func aHostSetUpAgainIsSaidSoAndNotThatTailscaleIsOff() throws {
-        guard case .state(.member(let devices, _)) = try Fixtures.decode(Update.self, "state-every.json") else {
+        guard
+            case .state(.member(let devices, _)) = try Fixtures.decode(
+                Update.self,
+                "state-every.json"
+            )
+        else {
             Issue.record("not a member")
             return
         }
@@ -163,25 +204,42 @@ struct PhoneTests {
         let offline = try #require(devices.first { $0.state == .offline })
         let said = "koyo-air was set up again. Scan its code to add it."
         #expect(Words.unreached(again) == said)
-        #expect(Words.unreached(offline) == "Can't reach koyo-studio. Check that Tailscale is connected.")
-        let failures = try JSONDecoder().decode([Outcome].self, from: Fixtures.data("errors.json")).compactMap {
-            if case .failure(let failure) = $0.result { failure } else { nil }
-        }
-        let otherKey = try #require(failures.first { if case .wrongKey = $0.error { true } else { false } })
+        #expect(
+            Words.unreached(offline)
+                == "Can't reach koyo-studio. Check that Tailscale is connected."
+        )
+        let failures = try JSONDecoder().decode([Outcome].self, from: Fixtures.data("errors.json"))
+            .compactMap {
+                if case .failure(let failure) = $0.result { failure } else { nil }
+            }
+        let otherKey = try #require(
+            failures.first { if case .wrongKey = $0.error { true } else { false } }
+        )
         let noHost = try #require(failures.first { $0.error == .noHost })
         #expect(Words.failed(otherKey, host: again) == said)
         #expect(Words.failed(noHost, host: again) == said)
     }
 
     @Test func removingThisPhoneWithNoHostToTellSaysTheHostsKeepListingIt() throws {
-        guard case .state(.member(let connected, _)) = try Fixtures.decode(Update.self, "state-member.json"),
-              case .state(.member(let offline, _)) = try Fixtures.decode(Update.self, "state-offline.json") else {
+        guard
+            case .state(.member(let connected, _)) = try Fixtures.decode(
+                Update.self,
+                "state-member.json"
+            ),
+            case .state(.member(let offline, _)) = try Fixtures.decode(
+                Update.self,
+                "state-offline.json"
+            )
+        else {
             Issue.record("not a member")
             return
         }
         let me = try #require(offline.first { $0.state == .thisDevice })
         let host = try #require(offline.first { $0.state == .offline })
-        #expect(Words.removing(me, among: offline) == "Your computers can't be told, so they'll list this iPhone until you remove it there.")
+        #expect(
+            Words.removing(me, among: offline)
+                == "Your computers can't be told, so they'll list this iPhone until you remove it there."
+        )
         #expect(Words.removing(me, among: connected) == nil)
         #expect(Words.removing(host, among: offline) == nil)
     }
@@ -207,9 +265,19 @@ struct PhoneTests {
         #expect(Words.joined(before: listing, now: listing).isEmpty)
     }
 
-    @Test func thePoolThisPhoneJoinsSaysNoOneJoinedAndDevicesThatJoinItAfterAreSaidOneAtATime() throws {
-        guard case .state(.member(let first, let joins)) = try Fixtures.decode(Update.self, "state-member.json"),
-              case .state(.member(let every, _)) = try Fixtures.decode(Update.self, "state-every.json") else {
+    @Test func thePoolThisPhoneJoinsSaysNoOneJoinedAndDevicesThatJoinItAfterAreSaidOneAtATime()
+        throws
+    {
+        guard
+            case .state(.member(let first, let joins)) = try Fixtures.decode(
+                Update.self,
+                "state-member.json"
+            ),
+            case .state(.member(let every, _)) = try Fixtures.decode(
+                Update.self,
+                "state-every.json"
+            )
+        else {
             Issue.record("not a member")
             return
         }

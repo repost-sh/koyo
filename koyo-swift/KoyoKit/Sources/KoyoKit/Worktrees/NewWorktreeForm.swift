@@ -36,7 +36,8 @@ struct NewWorktreeForm: Equatable {
     /// The bases the filter keeps, in their order.
     func shown(_ bases: [Bases.Base]) -> [Bases.Base] {
         let filter = filter.trimmingCharacters(in: .whitespaces)
-        return filter.isEmpty ? bases : bases.filter { $0.branch.shown.localizedStandardContains(filter) }
+        return filter.isEmpty
+            ? bases : bases.filter { $0.branch.shown.localizedStandardContains(filter) }
     }
 
     /// The server Cloud makes it on: the one picked while it can take work, else the only one
@@ -83,7 +84,9 @@ struct NewWorktreeForm: Equatable {
     func preview(in bases: Bases) -> PhoneRequest? {
         guard let start = start(prefix: bases.prefix) else { return nil }
         return .preview(
-            name: name.trimmingCharacters(in: .whitespaces), start: start, folder: on == .host ? bases.folder : nil
+            name: name.trimmingCharacters(in: .whitespaces),
+            start: start,
+            folder: on == .host ? bases.folder : nil
         )
     }
 
@@ -91,7 +94,11 @@ struct NewWorktreeForm: Equatable {
     /// ready to make one: a branch picked, a name that names something, as `previewed` says, and
     /// in Cloud a server, a base with an environment and, when they go along, the files offered.
     func request(
-        of project: Project, from checkout: Worktree, bases: Bases, servers: [CloudServer], files: [OfferedFile]?,
+        of project: Project,
+        from checkout: Worktree,
+        bases: Bases,
+        servers: [CloudServer],
+        files: [OfferedFile]?,
         previewed: WorktreePreview?
     ) -> PhoneRequest? {
         guard previewed != nil, let start = start(prefix: bases.prefix) else { return nil }
@@ -100,7 +107,9 @@ struct NewWorktreeForm: Equatable {
         case .host:
             made = .host
         case .cloud:
-            guard let server = server(among: servers), noEnvironment(in: bases) == nil else { return nil }
+            guard let server = server(among: servers), noEnvironment(in: bases) == nil else {
+                return nil
+            }
             if carriesFiles(from: checkout.host, servers: servers) {
                 guard let files else { return nil }
                 made = .cloud(server: server, files: files.filter(ticked).map(\.path))
@@ -109,8 +118,13 @@ struct NewWorktreeForm: Equatable {
             }
         }
         return .createWorktree(
-            host: checkout.host, project: checkout.path, key: project.key, projectName: project.name,
-            name: name.trimmingCharacters(in: .whitespaces), start: start, on: made
+            host: checkout.host,
+            project: checkout.path,
+            key: project.key,
+            projectName: project.name,
+            name: name.trimmingCharacters(in: .whitespaces),
+            start: start,
+            on: made
         )
     }
 }

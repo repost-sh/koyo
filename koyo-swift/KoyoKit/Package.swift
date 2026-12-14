@@ -9,13 +9,16 @@ let package = Package(
     platforms: [.iOS(.v26)],
     products: [.library(name: "KoyoKit", targets: ["KoyoKit"])],
     targets: [
-        .binaryTarget(name: "KoyoPhoneCore", path: "../../koyo-rs/target/phone/KoyoPhoneCore.xcframework"),
+        .binaryTarget(
+            name: "KoyoPhoneCore",
+            path: "../../koyo-rs/target/phone/KoyoPhoneCore.xcframework"
+        ),
         .target(
             name: "KoyoKit",
             dependencies: ["KoyoPhoneCore"],
             linkerSettings: [
                 /// The terminal engine the core links, libghostty-vt, is C++ built against libc++.
-                .linkedLibrary("c++"),
+                .linkedLibrary("c++")
             ]
         ),
         .testTarget(name: "KoyoKitTests", dependencies: ["KoyoKit"]),

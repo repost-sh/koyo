@@ -92,7 +92,11 @@ class TerminalCanvas: UIView {
         }
         if link == nil {
             let link = CADisplayLink(target: LinkTarget(self), selector: #selector(LinkTarget.step))
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            link.preferredFrameRateRange = CAFrameRateRange(
+                minimum: 60,
+                maximum: 120,
+                preferred: 120
+            )
             link.add(to: .main, forMode: .common)
             self.link = link
         }
@@ -134,18 +138,29 @@ class TerminalCanvas: UIView {
         if metalLayer.drawableSize != drawable { metalLayer.drawableSize = drawable }
         guard let frame = shown else { return clear(gpu) }
         let size = fontSize(for: frame)
-        guard let atlas = GlyphAtlas.of(pointSize: size, scale: screen, device: gpu.device) else { return }
+        guard let atlas = GlyphAtlas.of(pointSize: size, scale: screen, device: gpu.device) else {
+            return
+        }
         let renderer = renderer ?? FrameRenderer(atlas: atlas)
         renderer.use(atlas)
         self.renderer = renderer
         let grid = renderer.extent(of: frame)
-        let scale = switch fit {
-        case .own: zoom
-        case .width: zoom * bounds.width * screen / max(1, grid.width)
-        }
-        guard let target = metalLayer.nextDrawable(), let buffer = gpu.queue.makeCommandBuffer() else { return }
+        let scale =
+            switch fit {
+            case .own: zoom
+            case .width: zoom * bounds.width * screen / max(1, grid.width)
+            }
+        guard let target = metalLayer.nextDrawable(), let buffer = gpu.queue.makeCommandBuffer()
+        else { return }
         let drawing = TerminalSignposts.drawing()
-        renderer.encode(frame, into: target.texture, on: buffer, scale: scale, selection: selection, gpu: gpu)
+        renderer.encode(
+            frame,
+            into: target.texture,
+            on: buffer,
+            scale: scale,
+            selection: selection,
+            gpu: gpu
+        )
         TerminalSignposts.drawn(drawing)
         let (terminal, sequence) = (frame.terminal, frame.sequence)
         buffer.addCompletedHandler { done in
@@ -158,7 +173,8 @@ class TerminalCanvas: UIView {
 
     /// The view before its terminal's first screen, on the terminal's own ground.
     private func clear(_ gpu: TerminalGPU) {
-        guard let target = metalLayer.nextDrawable(), let buffer = gpu.queue.makeCommandBuffer() else { return }
+        guard let target = metalLayer.nextDrawable(), let buffer = gpu.queue.makeCommandBuffer()
+        else { return }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target.texture
         pass.colorAttachments[0].loadAction = .clear
@@ -173,15 +189,22 @@ class TerminalCanvas: UIView {
     /// leads drawn as the view's own, the size whose cells fit its columns in the view's width,
     /// in steps of a quarter point, so its glyphs are rasterised for the size they show at.
     private func fontSize(for frame: TerminalFrame) -> CGFloat {
-        guard fit == .own, frame.flags.contains(.leadsElsewhere), frame.cols > 0 else { return pointSize }
-        if let fitted, fitted.cols == frame.cols, fitted.width == bounds.width, fitted.pointSize == pointSize {
+        guard fit == .own, frame.flags.contains(.leadsElsewhere), frame.cols > 0 else {
+            return pointSize
+        }
+        if let fitted, fitted.cols == frame.cols, fitted.width == bounds.width,
+            fitted.pointSize == pointSize
+        {
             return fitted.fitted
         }
         let screen = traitCollection.displayScale
         let cell = { (size: CGFloat) in
-            CellMetrics(font: .monospacedSystemFont(ofSize: size, weight: .regular), scale: screen).width
+            CellMetrics(font: .monospacedSystemFont(ofSize: size, weight: .regular), scale: screen)
+                .width
         }
-        var size = (pointSize * bounds.width / (CGFloat(frame.cols) * cell(pointSize)) * 4).rounded(.down) / 4
+        var size =
+            (pointSize * bounds.width / (CGFloat(frame.cols) * cell(pointSize)) * 4).rounded(.down)
+            / 4
         while size > 4, CGFloat(frame.cols) * cell(size) > bounds.width {
             size -= 0.25
         }
@@ -192,8 +215,16 @@ class TerminalCanvas: UIView {
 
     /// The selection's colour: the tint, at a third.
     private var selection: SIMD4<UInt8> {
-        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-        tintColor.resolvedColor(with: traitCollection).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        tintColor.resolvedColor(with: traitCollection).getRed(
+            &red,
+            green: &green,
+            blue: &blue,
+            alpha: &alpha
+        )
         let byte = { (value: CGFloat) in UInt8((min(1, max(0, value)) * 255).rounded()) }
         return SIMD4(byte(red), byte(green), byte(blue), byte(0.35))
     }

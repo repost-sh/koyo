@@ -23,7 +23,11 @@ struct CardPreview: View {
                         Text(terminal.preview)
                             .font(.system(size: fontSize, design: .monospaced))
                             .foregroundStyle(.white.opacity(0.75))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .frame(
+                                maxWidth: .infinity,
+                                maxHeight: .infinity,
+                                alignment: .topLeading
+                            )
                     }
                 }
                 .padding(.horizontal, Metrics.Page.side)

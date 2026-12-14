@@ -39,7 +39,9 @@ final class GlyphAtlas {
 
     /// The atlas of the terminal's font, `pointSize` points at `scale` device pixels a point.
     static func of(pointSize: CGFloat, scale: CGFloat, device: any MTLDevice) -> GlyphAtlas? {
-        if let found = made.first(where: { $0.size == pointSize && $0.scale == scale }) { return found.atlas }
+        if let found = made.first(where: { $0.size == pointSize && $0.scale == scale }) {
+            return found.atlas
+        }
         let font = UIFont.monospacedSystemFont(ofSize: pointSize, weight: .regular)
         guard let atlas = GlyphAtlas(font: font, scale: scale, device: device) else { return nil }
         made.append((pointSize, scale, atlas))
@@ -63,7 +65,9 @@ final class GlyphAtlas {
     private static let gutter = 4
 
     init?(font: UIFont, scale: CGFloat, device: any MTLDevice) {
-        guard let mask = Self.texture(.r8Unorm, device), let colors = Self.texture(.bgra8Unorm, device) else { return nil }
+        guard let mask = Self.texture(.r8Unorm, device),
+            let colors = Self.texture(.bgra8Unorm, device)
+        else { return nil }
         self.mask = mask
         self.colors = colors
         self.device = device
@@ -75,12 +79,21 @@ final class GlyphAtlas {
             var traits: CTFontSymbolicTraits = []
             if index & 1 != 0 { traits.insert(.traitBold) }
             if index & 2 != 0 { traits.insert(.traitItalic) }
-            return traits.isEmpty ? base : CTFontCreateCopyWithSymbolicTraits(base, 0, nil, traits, traits) ?? base
+            return traits.isEmpty
+                ? base : CTFontCreateCopyWithSymbolicTraits(base, 0, nil, traits, traits) ?? base
         }
     }
 
-    private static func texture(_ format: MTLPixelFormat, _ device: any MTLDevice) -> (any MTLTexture)? {
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: side, height: side, mipmapped: true)
+    private static func texture(
+        _ format: MTLPixelFormat,
+        _ device: any MTLDevice
+    ) -> (any MTLTexture)? {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: format,
+            width: side,
+            height: side,
+            mipmapped: true
+        )
         descriptor.mipmapLevelCount = levels
         descriptor.usage = [.shaderRead]
         descriptor.storageMode = .shared
@@ -124,17 +137,30 @@ final class GlyphAtlas {
             case .dotted:
                 var x: CGFloat = 0
                 while x < width {
-                    context.fill(CGRect(x: x, y: middle - stroke / 2, width: stroke, height: stroke))
+                    context.fill(
+                        CGRect(x: x, y: middle - stroke / 2, width: stroke, height: stroke)
+                    )
                     x += stroke * 2
                 }
             case .dashed:
                 let dash = (width * 2 / 3).rounded()
-                context.fill(CGRect(x: ((width - dash) / 2).rounded(), y: middle - stroke / 2, width: dash, height: stroke))
+                context.fill(
+                    CGRect(
+                        x: ((width - dash) / 2).rounded(),
+                        y: middle - stroke / 2,
+                        width: dash,
+                        height: stroke
+                    )
+                )
             case .none, .single, .double:
                 break
             }
         }
-        let entry = place(pixels, colored: false, offset: CGPoint(x: 0, y: under + stroke / 2 - middle))
+        let entry = place(
+            pixels,
+            colored: false,
+            offset: CGPoint(x: 0, y: under + stroke / 2 - middle)
+        )
         underlines[style] = entry
         return entry
     }
@@ -150,7 +176,8 @@ final class GlyphAtlas {
 
     private func sprite(_ key: Key) -> Entry? {
         guard key.text.unicodeScalars.count == 1,
-              let scalar = key.text.unicodeScalars.first else { return nil }
+            let scalar = key.text.unicodeScalars.first
+        else { return nil }
         let width = UInt32(metrics.widthPx * key.cells)
         let height = UInt32(metrics.heightPx)
         let thickness = UInt32(metrics.thicknessPx)
@@ -174,10 +201,13 @@ final class GlyphAtlas {
 
     private func text(_ key: Key) -> Entry {
         let font = fonts[(key.bold ? 1 : 0) | (key.italic ? 2 : 0)]
-        let attributed = NSAttributedString(string: key.text, attributes: [
-            NSAttributedString.Key(kCTFontAttributeName as String): font,
-            NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
-        ])
+        let attributed = NSAttributedString(
+            string: key.text,
+            attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): font,
+                NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
+            ]
+        )
         let line = CTLineCreateWithAttributedString(attributed)
         let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
         guard !bounds.isNull, bounds.width > 0, bounds.height > 0 else { return Entry.none }
@@ -197,7 +227,8 @@ final class GlyphAtlas {
             context.textPosition = .zero
             CTLineDraw(line, context)
         }
-        let image = colored
+        let image =
+            colored
             ? Bitmap.color(width: size.width, height: size.height, draw: draw)
             : Bitmap.gray(width: size.width, height: size.height, draw: draw)
         let baseline = Int((metrics.ascent * scale).rounded())
@@ -209,7 +240,9 @@ final class GlyphAtlas {
         let runs = CTLineGetGlyphRuns(line) as? [CTRun] ?? []
         return runs.contains { run in
             let attributes = CTRunGetAttributes(run) as NSDictionary
-            guard let value = attributes[kCTFontAttributeName], CFGetTypeID(value as CFTypeRef) == CTFontGetTypeID() else { return false }
+            guard let value = attributes[kCTFontAttributeName],
+                CFGetTypeID(value as CFTypeRef) == CTFontGetTypeID()
+            else { return false }
             let font = unsafeDowncast(value as AnyObject, to: CTFont.self)
             return CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs)
         }
@@ -217,7 +250,14 @@ final class GlyphAtlas {
 
     private func place(_ bitmap: Bitmap, colored: Bool, offset: CGPoint) -> Entry {
         let atlas = colored ? 1 : 0
-        guard let origin = shelves[atlas].reserve(bitmap.width, bitmap.height, side: Self.side, gutter: Self.gutter) else {
+        guard
+            let origin = shelves[atlas].reserve(
+                bitmap.width,
+                bitmap.height,
+                side: Self.side,
+                gutter: Self.gutter
+            )
+        else {
             startOver()
             return place(bitmap, colored: colored, offset: offset)
         }
@@ -225,7 +265,12 @@ final class GlyphAtlas {
         let region = MTLRegionMake2D(origin.x, origin.y, bitmap.width, bitmap.height)
         bitmap.bytes.withUnsafeBytes { raw in
             if let base = raw.baseAddress {
-                texture.replace(region: region, mipmapLevel: 0, withBytes: base, bytesPerRow: bitmap.bytesPerRow)
+                texture.replace(
+                    region: region,
+                    mipmapLevel: 0,
+                    withBytes: base,
+                    bytesPerRow: bitmap.bytesPerRow
+                )
             }
         }
         stale = true
@@ -238,7 +283,8 @@ final class GlyphAtlas {
         entries = [:]
         underlines = [:]
         shelves = [Shelves(), Shelves()]
-        if let mask = Self.texture(.r8Unorm, device), let colors = Self.texture(.bgra8Unorm, device) {
+        if let mask = Self.texture(.r8Unorm, device), let colors = Self.texture(.bgra8Unorm, device)
+        {
             self.mask = mask
             self.colors = colors
         }
@@ -256,7 +302,8 @@ private struct Shelves {
     private var y = 0
     private var height = 0
 
-    mutating func reserve(_ width: Int, _ height: Int, side: Int, gutter: Int) -> (x: Int, y: Int)? {
+    mutating func reserve(_ width: Int, _ height: Int, side: Int, gutter: Int) -> (x: Int, y: Int)?
+    {
         let round = { (value: Int) in (value + gutter - 1) / gutter * gutter }
         let (w, h) = (round(width + gutter), round(height + gutter))
         if x + w > side {
@@ -282,7 +329,13 @@ struct Bitmap {
 
     /// Coverage, one byte a pixel: what `draw` fills in white on black.
     static func gray(width: Int, height: Int, draw: (CGContext) -> Void) -> Bitmap {
-        render(width: width, height: height, channels: 1, space: CGColorSpaceCreateDeviceGray(), info: CGImageAlphaInfo.none.rawValue) { context in
+        render(
+            width: width,
+            height: height,
+            channels: 1,
+            space: CGColorSpaceCreateDeviceGray(),
+            info: CGImageAlphaInfo.none.rawValue
+        ) { context in
             context.setFillColor(gray: 1, alpha: 1)
             draw(context)
         }
@@ -290,8 +343,16 @@ struct Bitmap {
 
     /// Premultiplied colour, BGRA, as Metal's `bgra8Unorm` reads it.
     static func color(width: Int, height: Int, draw: (CGContext) -> Void) -> Bitmap {
-        let info = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-        return render(width: width, height: height, channels: 4, space: CGColorSpaceCreateDeviceRGB(), info: info, draw: draw)
+        let info =
+            CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        return render(
+            width: width,
+            height: height,
+            channels: 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            info: info,
+            draw: draw
+        )
     }
 
     private static func render(
@@ -305,10 +366,17 @@ struct Bitmap {
         let (w, h) = (max(1, width), max(1, height))
         var bytes = [UInt8](repeating: 0, count: w * h * channels)
         bytes.withUnsafeMutableBytes { raw in
-            guard let context = CGContext(
-                data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8,
-                bytesPerRow: w * channels, space: space, bitmapInfo: info
-            ) else { return }
+            guard
+                let context = CGContext(
+                    data: raw.baseAddress,
+                    width: w,
+                    height: h,
+                    bitsPerComponent: 8,
+                    bytesPerRow: w * channels,
+                    space: space,
+                    bitmapInfo: info
+                )
+            else { return }
             context.setShouldAntialias(true)
             context.setAllowsFontSmoothing(false)
             context.setShouldSubpixelPositionFonts(false)

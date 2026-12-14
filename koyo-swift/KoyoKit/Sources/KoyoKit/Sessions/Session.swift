@@ -15,7 +15,8 @@ public enum Session: Hashable, Identifiable, Sendable {
     public var id: SessionID {
         switch self {
         case .chat(let host, let thread): .chat(ChatKey(host: host, thread: thread.id))
-        case .terminal(let host, let terminal): .terminal(TerminalKey(host: host, terminal: terminal.record.handle))
+        case .terminal(let host, let terminal):
+            .terminal(TerminalKey(host: host, terminal: terminal.record.handle))
         }
     }
 
@@ -75,7 +76,8 @@ public enum Session: Hashable, Identifiable, Sendable {
     /// Where its screen is: the route a row or a card leads to.
     var route: Route {
         switch self {
-        case .chat(let host, let thread): .chat(host, ChatRef(id: thread.id, title: thread.title, made: false))
+        case .chat(let host, let thread):
+            .chat(host, ChatRef(id: thread.id, title: thread.title, made: false))
         case .terminal(let host, let terminal): .terminal(host, terminal.record)
         }
     }
@@ -103,7 +105,8 @@ extension Session {
         case .chat(_, let thread):
             thread.status == .working ? Words.closeWorkingChat(title) : nil
         case .terminal(_, let terminal):
-            terminal.record.busy ? Words.closeBusyTerminal(terminal.record.name, doing: terminal.record.doing) : nil
+            terminal.record.busy
+                ? Words.closeBusyTerminal(terminal.record.name, doing: terminal.record.doing) : nil
         }
     }
 }
@@ -113,7 +116,8 @@ extension Session {
     var closeRequest: PhoneRequest {
         switch self {
         case .chat(let host, let thread): .closeThread(host: host, thread: thread.id)
-        case .terminal(let host, let terminal): .terminal(host: host, terminal: terminal.record.handle, act: .close)
+        case .terminal(let host, let terminal):
+            .terminal(host: host, terminal: terminal.record.handle, act: .close)
         }
     }
 }

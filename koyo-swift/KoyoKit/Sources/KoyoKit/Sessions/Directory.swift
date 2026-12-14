@@ -55,7 +55,8 @@ struct Directory: Equatable {
         let query = query.trimmingCharacters(in: .whitespaces)
         self.hosts = hosts.map { device in
             let places = projects.flatMap { project in
-                project.worktrees.filter { $0.host == device.key }.compactMap { worktree -> Place? in
+                project.worktrees.filter { $0.host == device.key }.compactMap {
+                    worktree -> Place? in
                     let chats = (threads[device.key] ?? [])
                         .filter { $0.tabOpen && worktree.holds($0.cwd) }
                         .map { Session.chat(host: device.key, $0) }
@@ -64,19 +65,24 @@ struct Directory: Equatable {
                         .map { Session.terminal(host: device.key, $0) }
                     let words = [device.name, project.name, worktree.head.shown]
                     let sessions = (chats + shells).filter { session in
-                        shown.keeps(session) && (query.isEmpty || (words + [session.title, session.place]).contains {
-                            $0.localizedStandardContains(query)
-                        })
+                        shown.keeps(session)
+                            && (query.isEmpty
+                                || (words + [session.title, session.place]).contains {
+                                    $0.localizedStandardContains(query)
+                                })
                     }
-                    return sessions.isEmpty ? nil : Place(project: project.name, worktree: worktree, sessions: sessions)
+                    return sessions.isEmpty
+                        ? nil : Place(project: project.name, worktree: worktree, sessions: sessions)
                 }
             }
             let open = Set(places.map(\.id))
-            let making = query.isEmpty ? projects.flatMap { project in
-                project.worktrees
-                    .filter { $0.host == device.key && $0.said != nil && !open.contains($0.id) }
-                    .map { Place(project: project.name, worktree: $0, sessions: []) }
-            } : []
+            let making =
+                query.isEmpty
+                ? projects.flatMap { project in
+                    project.worktrees
+                        .filter { $0.host == device.key && $0.said != nil && !open.contains($0.id) }
+                        .map { Place(project: project.name, worktree: $0, sessions: []) }
+                } : []
             return Host(device: device, places: places, making: making)
         }
     }
@@ -96,7 +102,8 @@ struct Directory: Equatable {
 
     /// The sessions open in `worktree`, on its host.
     func sessions(in worktree: Worktree) -> [Session] {
-        hosts.first { $0.id == worktree.host }?.places.first { $0.id == worktree.id }?.sessions ?? []
+        hosts.first { $0.id == worktree.host }?.places.first { $0.id == worktree.id }?.sessions
+            ?? []
     }
 
     /// The worktree `session` is open in, with its host; nil when it's in none listed.

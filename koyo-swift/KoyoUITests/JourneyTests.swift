@@ -32,7 +32,8 @@ final class JourneyTests: XCTestCase {
     func testAPhoneJoinsWorksAHostAndIsRemovedFromThePool() throws {
         let look = try given("KOYO_LOOK")
         let code = try ask("code")
-        let refused = String(code.dropLast(8)) + (code.hasSuffix("00000000") ? "11111111" : "00000000")
+        let refused =
+            String(code.dropLast(8)) + (code.hasSuffix("00000000") ? "11111111" : "00000000")
         try joins(code: code, refused: refused)
         try another(joining: "iPad \(look)")
 
@@ -50,7 +51,9 @@ final class JourneyTests: XCTestCase {
     /// First launch, a code that reaches nothing, one the host refuses, and the host's own.
     private func joins(code: String, refused: String) throws {
         launch(scanning: "KOYO:127.0.0.1:1/00000000")
-        let tailscale = app.staticTexts["Koyo reaches your computers through Tailscale. Install it and sign in with the same account."]
+        let tailscale = app.staticTexts[
+            "Koyo reaches your computers through Tailscale. Install it and sign in with the same account."
+        ]
         XCTAssertTrue(tailscale.waitForExistence(timeout: wait))
         XCTAssertTrue(app.buttons["Get Tailscale"].exists)
         try shoot("01-first-launch")
@@ -66,7 +69,10 @@ final class JourneyTests: XCTestCase {
 
         launch(scanning: code)
         XCTAssertTrue(home.waitForExistence(timeout: wait))
-        XCTAssertTrue(host("koyo-macbook").waitForExistence(timeout: wait), "the home doesn't list the host")
+        XCTAssertTrue(
+            host("koyo-macbook").waitForExistence(timeout: wait),
+            "the home doesn't list the host"
+        )
         XCTAssertTrue(app.staticTexts["No sessions"].waitForExistence(timeout: wait))
         XCTAssertFalse(app.staticTexts["notice"].exists, "joining said a device joined")
         try shoot("04-home")
@@ -90,13 +96,25 @@ final class JourneyTests: XCTestCase {
         XCTAssertTrue(chat.waitForExistence(timeout: wait), "a chat made elsewhere isn't listed")
         let handle = try ask("open-terminal")
         let terminal = app.buttons["terminal-\(handle)"]
-        XCTAssertTrue(terminal.waitForExistence(timeout: wait), "a terminal opened elsewhere isn't listed")
-        XCTAssertTrue(app.buttons["new-koyo-main"].exists, "the worktree with sessions open isn't listed")
+        XCTAssertTrue(
+            terminal.waitForExistence(timeout: wait),
+            "a terminal opened elsewhere isn't listed"
+        )
+        XCTAssertTrue(
+            app.buttons["new-koyo-main"].exists,
+            "the worktree with sessions open isn't listed"
+        )
         try shoot("06-home-sessions")
         XCTAssertEqual(try ask("close-chat \(thread)"), "closed")
         XCTAssertEqual(try ask("close-terminal \(handle)"), "closed")
-        XCTAssertTrue(chat.waitForNonExistence(timeout: wait), "a chat closed elsewhere is still listed")
-        XCTAssertTrue(terminal.waitForNonExistence(timeout: wait), "a terminal closed elsewhere is still listed")
+        XCTAssertTrue(
+            chat.waitForNonExistence(timeout: wait),
+            "a chat closed elsewhere is still listed"
+        )
+        XCTAssertTrue(
+            terminal.waitForNonExistence(timeout: wait),
+            "a terminal closed elsewhere is still listed"
+        )
     }
 
     /// A chat made, ready to type, said something to, answered, and closed from here. Another
@@ -107,7 +125,10 @@ final class JourneyTests: XCTestCase {
         try make("New Chat")
         let composer = app.textFields["composer"]
         XCTAssertTrue(composer.waitForExistence(timeout: wait))
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: wait), "a new chat isn't ready to type")
+        XCTAssertTrue(
+            app.keyboards.firstMatch.waitForExistence(timeout: wait),
+            "a new chat isn't ready to type"
+        )
         let said = "Is it on, \(look)?"
         composer.typeText(said)
         app.buttons["Send"].tap()
@@ -126,16 +147,23 @@ final class JourneyTests: XCTestCase {
         let written = "kept \(look)"
         composer.typeText(written)
         app.navigationBars.buttons.firstMatch.tap()
-        let listed = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chat-'")).firstMatch
+        let listed = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chat-'"))
+            .firstMatch
         XCTAssertTrue(listed.waitForExistence(timeout: wait))
         let thread = String(listed.identifier.dropFirst("chat-".count))
         listed.tap()
         XCTAssertTrue(composer.waitForExistence(timeout: wait))
         XCTAssertEqual(composer.value as? String, written, "what was written didn't stay")
         XCTAssertEqual(try ask("close-chat \(thread)"), "closed")
-        XCTAssertTrue(composer.waitForNonExistence(timeout: wait), "the chat closed elsewhere stays on screen")
+        XCTAssertTrue(
+            composer.waitForNonExistence(timeout: wait),
+            "the chat closed elsewhere stays on screen"
+        )
         XCTAssertTrue(home.waitForExistence(timeout: wait))
-        XCTAssertTrue(listed.waitForNonExistence(timeout: wait), "the chat closed elsewhere is still listed")
+        XCTAssertTrue(
+            listed.waitForNonExistence(timeout: wait),
+            "the chat closed elsewhere is still listed"
+        )
     }
 
     /// A terminal made and attached, `echo` typed and its output on the screen; Control held on
@@ -163,12 +191,21 @@ final class JourneyTests: XCTestCase {
         try expect(screen, shows: "kept-42-\(look)")
         try expect(screen, lacks: "cleared-42-\(look)")
         app.buttons["key-keyboard"].tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: wait), "the keyboard didn't go away")
+        XCTAssertTrue(
+            app.keyboards.firstMatch.waitForNonExistence(timeout: wait),
+            "the keyboard didn't go away"
+        )
         XCTAssertFalse(app.buttons["key-ctrl"].exists, "the key bar stayed without the keyboard")
         try shoot("08-terminal-keyboard-away")
         screen.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: wait), "the keyboard didn't come back")
-        XCTAssertTrue(app.buttons["key-ctrl"].waitForExistence(timeout: wait), "the key bar didn't come back")
+        XCTAssertTrue(
+            app.keyboards.firstMatch.waitForExistence(timeout: wait),
+            "the keyboard didn't come back"
+        )
+        XCTAssertTrue(
+            app.buttons["key-ctrl"].waitForExistence(timeout: wait),
+            "the key bar didn't come back"
+        )
 
         let link = app.staticTexts["terminal-link"]
         XCTAssertEqual(try ask("stop"), "stopping")
@@ -194,13 +231,18 @@ final class JourneyTests: XCTestCase {
         let handle = String(made.identifier.dropFirst("terminal-".count))
         app.buttons["switcher"].tap()
         let card = app.buttons["card-terminal-\(handle)"]
-        XCTAssertTrue(card.waitForExistence(timeout: wait), "the switcher has no card of the terminal")
+        XCTAssertTrue(
+            card.waitForExistence(timeout: wait),
+            "the switcher has no card of the terminal"
+        )
         XCTAssertTrue(card.isSelected, "the terminal shown last isn't ringed")
         try shoot("09-switcher")
         app.buttons["host-picker"].tap()
         XCTAssertTrue(app.buttons["add-host"].waitForExistence(timeout: wait))
         try shoot("09-switcher-hosts")
-        app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != 'host-picker'", "koyo-macbook")).firstMatch.tap()
+        app.buttons.matching(
+            NSPredicate(format: "label == %@ AND identifier != 'host-picker'", "koyo-macbook")
+        ).firstMatch.tap()
         card.tap()
         XCTAssertTrue(screen.waitForExistence(timeout: wait))
         try expect(screen, shows: "back-42-\(look)")
@@ -211,7 +253,10 @@ final class JourneyTests: XCTestCase {
         try shoot("10-close-busy-terminal")
         confirm.tap()
         XCTAssertTrue(home.waitForExistence(timeout: wait))
-        XCTAssertTrue(made.waitForNonExistence(timeout: wait), "the terminal closed is still listed")
+        XCTAssertTrue(
+            made.waitForNonExistence(timeout: wait),
+            "the terminal closed is still listed"
+        )
 
         try make("New Terminal")
         XCTAssertTrue(screen.waitForExistence(timeout: wait))
@@ -222,9 +267,15 @@ final class JourneyTests: XCTestCase {
         other.tap()
         XCTAssertTrue(screen.waitForExistence(timeout: wait))
         XCTAssertEqual(try ask("close-terminal \(closing)"), "closed")
-        XCTAssertTrue(screen.waitForNonExistence(timeout: wait), "the terminal closed elsewhere stays on screen")
+        XCTAssertTrue(
+            screen.waitForNonExistence(timeout: wait),
+            "the terminal closed elsewhere stays on screen"
+        )
         XCTAssertTrue(home.waitForExistence(timeout: wait))
-        XCTAssertTrue(other.waitForNonExistence(timeout: wait), "the terminal closed elsewhere is still listed")
+        XCTAssertTrue(
+            other.waitForNonExistence(timeout: wait),
+            "the terminal closed elsewhere is still listed"
+        )
     }
 
     /// A worktree made from the host's menu, from the branch picked at first, its name previewed
@@ -242,23 +293,36 @@ final class JourneyTests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: wait))
         let create = app.buttons["new-worktree-create"]
         XCTAssertTrue(create.waitForExistence(timeout: wait))
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'main'")).firstMatch.isSelected, "the default branch isn't picked")
+        XCTAssertTrue(
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'main'")).firstMatch
+                .isSelected,
+            "the default branch isn't picked"
+        )
         name.tap()
         name.typeText("phone \(look)")
         try expect(create, enabled: true)
         let previewed = app.staticTexts["new-worktree-branch"]
         XCTAssertTrue(previewed.waitForExistence(timeout: wait))
         let branch = previewed.label
-        XCTAssertTrue(branch.hasSuffix("phone-\(look)"), "the name isn't previewed as the branch it makes")
+        XCTAssertTrue(
+            branch.hasSuffix("phone-\(look)"),
+            "the name isn't previewed as the branch it makes"
+        )
         try shoot("11-new-worktree")
         create.tap()
         let composer = app.textFields["composer"]
-        XCTAssertTrue(composer.waitForExistence(timeout: wait), "no chat opened in the worktree made")
+        XCTAssertTrue(
+            composer.waitForExistence(timeout: wait),
+            "no chat opened in the worktree made"
+        )
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(home.waitForExistence(timeout: wait))
-        let header = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", branch)).firstMatch
+        let header = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", branch)
+        ).firstMatch
         XCTAssertTrue(header.waitForExistence(timeout: wait), "the worktree made isn't listed")
-        let chat = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chat-'")).firstMatch
+        let chat = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chat-'"))
+            .firstMatch
         XCTAssertTrue(chat.waitForExistence(timeout: wait))
 
         header.press(forDuration: 1)
@@ -266,13 +330,26 @@ final class JourneyTests: XCTestCase {
         let confirm = app.buttons["delete-worktree-confirm"]
         XCTAssertTrue(confirm.waitForExistence(timeout: wait))
         try expect(confirm, enabled: true)
-        XCTAssertTrue(app.staticTexts["Nothing uncommitted is lost."].exists, "Delete doesn't say what goes")
-        XCTAssertEqual(app.switches["delete-worktree-branch"].value as? String, "1", "the branch isn't offered to go along")
-        XCTAssertTrue(app.staticTexts["Every commit on it is on another branch too."].exists, "Delete branch has no note")
+        XCTAssertTrue(
+            app.staticTexts["Nothing uncommitted is lost."].exists,
+            "Delete doesn't say what goes"
+        )
+        XCTAssertEqual(
+            app.switches["delete-worktree-branch"].value as? String,
+            "1",
+            "the branch isn't offered to go along"
+        )
+        XCTAssertTrue(
+            app.staticTexts["Every commit on it is on another branch too."].exists,
+            "Delete branch has no note"
+        )
         try shoot("12-delete-worktree")
         confirm.tap()
         XCTAssertTrue(confirm.waitForNonExistence(timeout: wait))
-        XCTAssertTrue(header.waitForNonExistence(timeout: wait), "the worktree deleted is still listed")
+        XCTAssertTrue(
+            header.waitForNonExistence(timeout: wait),
+            "the worktree deleted is still listed"
+        )
     }
 
     /// The host's gateway stopped while the home shows: the host's header says it's reconnected
@@ -284,7 +361,10 @@ final class JourneyTests: XCTestCase {
         XCTAssertTrue(host("koyo-macbook", "Reconnecting").waitForExistence(timeout: wait))
         try shoot("11-host-reconnecting")
         XCTAssertTrue(host("koyo-macbook", "Offline").waitForExistence(timeout: wait))
-        XCTAssertTrue(app.buttons["host-menu-koyo-macbook"].exists, "a host that can't be reached left the home")
+        XCTAssertTrue(
+            app.buttons["host-menu-koyo-macbook"].exists,
+            "a host that can't be reached left the home"
+        )
         try shoot("12-host-offline")
         XCTAssertEqual(try ask("start"), "started")
         XCTAssertTrue(host("koyo-macbook").waitForExistence(timeout: reconnect))
@@ -298,7 +378,9 @@ final class JourneyTests: XCTestCase {
         openDevices()
         let phone = app.cells.containing(.staticText, identifier: "This iPhone").firstMatch
         XCTAssertTrue(phone.waitForExistence(timeout: wait))
-        XCTAssertTrue(app.cells.containing(.staticText, identifier: "koyo-macbook").firstMatch.exists)
+        XCTAssertTrue(
+            app.cells.containing(.staticText, identifier: "koyo-macbook").firstMatch.exists
+        )
         XCTAssertTrue(app.staticTexts["Connected"].exists)
         try shoot("13-devices")
 
@@ -340,10 +422,18 @@ final class JourneyTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: wait))
         let notice = app.staticTexts["notice"]
         XCTAssertFalse(notice.exists, "joining a pool said \(notice.exists ? notice.label : "")")
-        XCTAssertTrue(before.waitForNonExistence(timeout: wait), "a device of the pool before is still listed")
-        XCTAssertFalse(app.staticTexts["Set up again"].exists, "the host as it was before is still listed")
+        XCTAssertTrue(
+            before.waitForNonExistence(timeout: wait),
+            "a device of the pool before is still listed"
+        )
+        XCTAssertFalse(
+            app.staticTexts["Set up again"].exists,
+            "the host as it was before is still listed"
+        )
         XCTAssertEqual(app.cells.containing(.staticText, identifier: "koyo-macbook").count, 1)
-        XCTAssertTrue(app.cells.containing(.staticText, identifier: "This iPhone").firstMatch.exists)
+        XCTAssertTrue(
+            app.cells.containing(.staticText, identifier: "This iPhone").firstMatch.exists
+        )
         try shoot("18-joined-again")
     }
 
@@ -356,12 +446,20 @@ final class JourneyTests: XCTestCase {
         app.buttons["Remove"].firstMatch.tap()
         let confirm = app.buttons["confirm-remove"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: wait))
-        XCTAssertTrue(app.staticTexts["Your computers can't be told, so they'll list this iPhone until you remove it there."].exists)
+        XCTAssertTrue(
+            app.staticTexts[
+                "Your computers can't be told, so they'll list this iPhone until you remove it there."
+            ].exists
+        )
         try shoot("19-remove-this-phone-untold")
         confirm.tap()
         try expectJoinScreenAlone("20-left-untold")
         XCTAssertEqual(try ask("start"), "started")
-        XCTAssertEqual(try ask("remove \(UIDevice.current.name)"), "removed", "the host doesn't list the phone that left untold")
+        XCTAssertEqual(
+            try ask("remove \(UIDevice.current.name)"),
+            "removed",
+            "the host doesn't list the phone that left untold"
+        )
     }
 
     /// The join screen, kept as `shot`, saying what to scan and nothing under it.
@@ -370,7 +468,10 @@ final class JourneyTests: XCTestCase {
         XCTAssertTrue(scan.waitForExistence(timeout: wait))
         try shoot(shot)
         let message = app.staticTexts["join-message"]
-        XCTAssertFalse(message.exists, "the join screen says \(message.exists ? message.label : "")")
+        XCTAssertFalse(
+            message.exists,
+            "the join screen says \(message.exists ? message.label : "")"
+        )
     }
 
     /// The home, by its Settings button.
@@ -380,7 +481,8 @@ final class JourneyTests: XCTestCase {
     /// connected, and nothing after it while it is.
     private func host(_ name: String, _ standing: String? = nil) -> XCUIElement {
         let label = standing.map { "\(name), \($0)" } ?? name
-        return app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+        return app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label))
+            .firstMatch
     }
 
     /// A session of `kind`, New Chat or New Terminal, made from the host's menu in the main
@@ -398,8 +500,15 @@ final class JourneyTests: XCTestCase {
     /// Waits until `element` is enabled, or not.
     private func expect(_ element: XCUIElement, enabled: Bool) throws {
         let enabledNow = NSPredicate(format: "isEnabled == %@", NSNumber(value: enabled))
-        let waited = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: enabledNow, object: element)], timeout: wait)
-        XCTAssertEqual(waited, .completed, "\(element) didn't become \(enabled ? "enabled" : "disabled")")
+        let waited = XCTWaiter.wait(
+            for: [XCTNSPredicateExpectation(predicate: enabledNow, object: element)],
+            timeout: wait
+        )
+        XCTAssertEqual(
+            waited,
+            .completed,
+            "\(element) didn't become \(enabled ? "enabled" : "disabled")"
+        )
     }
 
     /// Your devices, from Settings.
@@ -439,7 +548,10 @@ final class JourneyTests: XCTestCase {
     /// Checks the terminal shows no line that is `line` alone, once what was typed after it shows.
     private func expect(_ screen: XCUIElement, lacks line: String) throws {
         let shown = (screen.value as? String ?? "").split(separator: "\n")
-        XCTAssertFalse(shown.contains { $0.trimmingCharacters(in: .whitespaces) == line }, "\(line) reached the host")
+        XCTAssertFalse(
+            shown.contains { $0.trimmingCharacters(in: .whitespaces) == line },
+            "\(line) reached the host"
+        )
     }
 
     /// Keeps the screen as it is now in KOYO_SHOTS, named for the appearance the Simulator was
@@ -458,7 +570,10 @@ final class JourneyTests: XCTestCase {
     /// The host's answer to `command` on its control line.
     private func ask(_ command: String) throws -> String {
         let line = try given("KOYO_HOST")
-        let (host, port) = try XCTUnwrap(line.split(separator: ":").map(String.init).pair, "KOYO_HOST is \(line)")
+        let (host, port) = try XCTUnwrap(
+            line.split(separator: ":").map(String.init).pair,
+            "KOYO_HOST is \(line)"
+        )
         return try ControlLine(host: host, port: try XCTUnwrap(UInt16(port))).ask(command)
     }
 
@@ -467,8 +582,8 @@ final class JourneyTests: XCTestCase {
     }
 }
 
-private extension Array where Element == String {
-    var pair: (String, String)? {
+extension Array where Element == String {
+    fileprivate var pair: (String, String)? {
         count == 2 ? (self[0], self[1]) : nil
     }
 }

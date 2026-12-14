@@ -20,9 +20,15 @@ struct PaneView: View {
                     .banner()
                     .accessibilityIdentifier("terminal-link")
             }
-            TerminalPane(session: session, input: input, name: name, fontSize: fontSize, failed: failed)
-                .padding(.horizontal, Metrics.Page.side)
-                .padding(.top, Metrics.Page.top)
+            TerminalPane(
+                session: session,
+                input: input,
+                name: name,
+                fontSize: fontSize,
+                failed: failed
+            )
+            .padding(.horizontal, Metrics.Page.side)
+            .padding(.top, Metrics.Page.top)
         }
         .onAppear { session.linkChanged = { linked = $0 } }
     }

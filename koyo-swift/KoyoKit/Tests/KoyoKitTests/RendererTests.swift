@@ -1,6 +1,7 @@
 import Foundation
 import Metal
 import Testing
+
 @testable import KoyoKit
 
 /// The renderer on the GPU: block elements fill their cells, so rows of them meet with no gap,
@@ -10,11 +11,22 @@ struct RendererTests {
     @Test func blockElementsMeetWithoutAGapBetweenRows() throws {
         let gpu = try #require(TerminalGPU.shared)
         let atlas = try #require(GlyphAtlas.of(pointSize: 13, scale: 3, device: gpu.device))
-        let frame = try TerminalFrame(packed: Self.packed(cols: 3, rows: ["\u{2590}\u{259B}\u{2588}", "\u{259D}\u{259C}\u{2588}", "\u{2580}\u{2584}\u{2588}"]))
+        let frame = try TerminalFrame(
+            packed: Self.packed(
+                cols: 3,
+                rows: [
+                    "\u{2590}\u{259B}\u{2588}", "\u{259D}\u{259C}\u{2588}",
+                    "\u{2580}\u{2584}\u{2588}",
+                ]
+            )
+        )
         let renderer = FrameRenderer(atlas: atlas)
         let size = renderer.extent(of: frame)
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: TerminalGPU.format, width: Int(size.width), height: Int(size.height), mipmapped: false
+            pixelFormat: TerminalGPU.format,
+            width: Int(size.width),
+            height: Int(size.height),
+            mipmapped: false
         )
         descriptor.usage = [.renderTarget, .shaderRead]
         descriptor.storageMode = .shared
@@ -24,13 +36,26 @@ struct RendererTests {
         buffer.commit()
         buffer.waitUntilCompleted()
         var pixels = [UInt8](repeating: 0, count: target.width * target.height * 4)
-        target.getBytes(&pixels, bytesPerRow: target.width * 4, from: MTLRegionMake2D(0, 0, target.width, target.height), mipmapLevel: 0)
+        target.getBytes(
+            &pixels,
+            bytesPerRow: target.width * 4,
+            from: MTLRegionMake2D(0, 0, target.width, target.height),
+            mipmapLevel: 0
+        )
         let column = atlas.metrics.widthPx * 2 + atlas.metrics.widthPx / 2
         let lit = (0..<target.height).map { y in pixels[(y * target.width + column) * 4 + 1] > 250 }
-        #expect(lit.allSatisfy { $0 }, "the full blocks' column has \(lit.filter { !$0 }.count) dark rows")
+        #expect(
+            lit.allSatisfy { $0 },
+            "the full blocks' column has \(lit.filter { !$0 }.count) dark rows"
+        )
         let half = atlas.metrics.heightPx + atlas.metrics.heightPx / 2 - 1
-        let right = (0..<half).map { y in pixels[(y * target.width + atlas.metrics.widthPx * 3 / 4) * 4 + 1] > 250 }
-        #expect(right.allSatisfy { $0 }, "a right half meets the quadrant under it with \(right.filter { !$0 }.count) dark rows")
+        let right = (0..<half).map { y in
+            pixels[(y * target.width + atlas.metrics.widthPx * 3 / 4) * 4 + 1] > 250
+        }
+        #expect(
+            right.allSatisfy { $0 },
+            "a right half meets the quadrant under it with \(right.filter { !$0 }.count) dark rows"
+        )
     }
 
     /// A frame carrying every row, packed as the core packs one: each row one run of text in the

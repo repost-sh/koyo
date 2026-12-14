@@ -35,7 +35,14 @@ final class NewWorktreeAsk: Identifiable {
     /// The request Create makes now, if the sheet is ready to make one.
     var request: PhoneRequest? {
         guard let bases, !creating else { return nil }
-        return form.request(of: project, from: checkout, bases: bases, servers: servers, files: files, previewed: preview)
+        return form.request(
+            of: project,
+            from: checkout,
+            bases: bases,
+            servers: servers,
+            files: files,
+            previewed: preview
+        )
     }
 
     /// The request that previews what's typed, which the sheet asks again as it changes.
@@ -57,7 +64,9 @@ final class NewWorktreeAsk: Identifiable {
     /// Asks the host what new worktrees start from, with the prefix the Mac starts with, and the
     /// pool's servers: the default base picked.
     func load() async {
-        switch await phone.ask(.branches(host: checkout.host, project: checkout.path, prefix: .githubUser)) {
+        switch await phone.ask(
+            .branches(host: checkout.host, project: checkout.path, prefix: .githubUser)
+        ) {
         case .success(.branches(let read)):
             bases = read
             form.picked = form.picked ?? read.default
@@ -198,7 +207,11 @@ struct NewWorktreeSheet: View {
             choice(ask.host?.name ?? "", why: nil, chosen: ask.form.on == .host) {
                 Task { await ask.choose(.host) }
             }
-            choice(Words.cloud, why: ask.servers.isEmpty ? Words.noServer : nil, chosen: ask.form.on == .cloud) {
+            choice(
+                Words.cloud,
+                why: ask.servers.isEmpty ? Words.noServer : nil,
+                chosen: ask.form.on == .cloud
+            ) {
                 Task { await ask.choose(.cloud) }
             }
         }
@@ -209,20 +222,27 @@ struct NewWorktreeSheet: View {
         Section(Words.server) {
             let on = ask.form.server(among: ask.servers)
             ForEach(ask.servers) { server in
-                choice(server.name, why: server.why, chosen: on == server.key) { ask.form.server = server.key }
+                choice(server.name, why: server.why, chosen: on == server.key) {
+                    ask.form.server = server.key
+                }
             }
         }
     }
 
     /// The files git ignores that go too, each with a tick, once offered; none when there are none.
     @ViewBuilder private var filesSection: some View {
-        if ask.form.carriesFiles(from: ask.checkout.host, servers: ask.servers), let files = ask.files, !files.isEmpty {
+        if ask.form.carriesFiles(from: ask.checkout.host, servers: ask.servers),
+            let files = ask.files, !files.isEmpty
+        {
             Section(Words.filesGoToo) {
                 ForEach(files) { file in
-                    Toggle(file.path, isOn: Binding(
-                        get: { ask.form.ticked(file) },
-                        set: { ask.form.ticks[file.path] = $0 }
-                    ))
+                    Toggle(
+                        file.path,
+                        isOn: Binding(
+                            get: { ask.form.ticked(file) },
+                            set: { ask.form.ticks[file.path] = $0 }
+                        )
+                    )
                     .font(.footnote.monospaced())
                 }
             }
@@ -257,8 +277,10 @@ struct NewWorktreeSheet: View {
                         HStack {
                             Text(offered.said)
                             Spacer()
-                            Button(Words.baseOn(offered.branch.shown)) { ask.form.picked = offered.branch }
-                                .buttonStyle(.bordered)
+                            Button(Words.baseOn(offered.branch.shown)) {
+                                ask.form.picked = offered.branch
+                            }
+                            .buttonStyle(.bordered)
                         }
                     }
                 }
@@ -267,7 +289,9 @@ struct NewWorktreeSheet: View {
     }
 
     private func branchRow(_ branch: BranchRef, isDefault: Bool) -> some View {
-        Button { ask.form.picked = branch } label: {
+        Button {
+            ask.form.picked = branch
+        } label: {
             HStack {
                 Label(branch.shown, systemImage: "arrow.triangle.branch")
                 if isDefault {
@@ -284,7 +308,12 @@ struct NewWorktreeSheet: View {
     }
 
     /// A row that picks one of a few, checked when chosen, dimmed with why it can't be.
-    private func choice(_ name: String, why: String?, chosen: Bool, pick: @escaping () -> Void) -> some View {
+    private func choice(
+        _ name: String,
+        why: String?,
+        chosen: Bool,
+        pick: @escaping () -> Void
+    ) -> some View {
         Button(action: pick) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {

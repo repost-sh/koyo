@@ -31,8 +31,11 @@ struct RequestCard: View {
                         .font(.callout.monospaced())
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Palette.terminalCard, in: .rect(cornerRadius: 10, style: .continuous))
-                    .environment(\.colorScheme, .dark)
+                        .background(
+                            Palette.terminalCard,
+                            in: .rect(cornerRadius: 10, style: .continuous)
+                        )
+                        .environment(\.colorScheme, .dark)
                 }
                 if let reason = approval.reason {
                     Text(reason).foregroundStyle(.secondary)
@@ -48,8 +51,14 @@ struct RequestCard: View {
                 }
             case .question(let questions):
                 ForEach(questions) { question in
-                    QuestionView(question: question, answering: answering, chosen: choice(of: question)) {
-                        if questions.count == 1, !question.multiSelect { respond(.question(answers: answers)) }
+                    QuestionView(
+                        question: question,
+                        answering: answering,
+                        chosen: choice(of: question)
+                    ) {
+                        if questions.count == 1, !question.multiSelect {
+                            respond(.question(answers: answers))
+                        }
                     }
                 }
                 if answering, questions.count > 1 || questions.contains(where: \.multiSelect) {
@@ -91,7 +100,11 @@ struct RequestCard: View {
     }
 
     @ViewBuilder
-    private func answer(_ title: String, _ response: AgentResponse, prominent: Bool = false) -> some View {
+    private func answer(
+        _ title: String,
+        _ response: AgentResponse,
+        prominent: Bool = false
+    ) -> some View {
         if prominent {
             Button(title) { respond(response) }.buttonStyle(.glassProminent)
         } else {
@@ -125,7 +138,11 @@ private struct QuestionView: View {
                     }
                 } label: {
                     VStack(alignment: .leading) {
-                        Label(option.label, systemImage: chosen.contains(option.label) ? "checkmark.circle.fill" : "circle")
+                        Label(
+                            option.label,
+                            systemImage: chosen.contains(option.label)
+                                ? "checkmark.circle.fill" : "circle"
+                        )
                         if let description = option.description {
                             Text(description).font(.caption).foregroundStyle(.secondary)
                         }

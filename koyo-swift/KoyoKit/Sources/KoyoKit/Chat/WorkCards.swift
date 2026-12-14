@@ -20,7 +20,9 @@ struct WorkCard: View {
             if steps.isEmpty {
                 StepLine(line: line ?? "", symbol: "wrench.and.screwdriver")
             } else {
-                Button { withAnimation(.snappy) { open.toggle() } } label: {
+                Button {
+                    withAnimation(.snappy) { open.toggle() }
+                } label: {
                     HStack(spacing: 10) {
                         Image(systemName: "square.stack.3d.up")
                             .frame(width: 20)
@@ -39,8 +41,13 @@ struct WorkCard: View {
                 if open {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(steps) { step in
-                            StepLine(line: step.line, symbol: step.item.map(Self.symbol) ?? "smallcircle.filled.circle")
-                            if case .tool(let tool) = step.item?.body, let patch = tool.patch, !patch.isEmpty {
+                            StepLine(
+                                line: step.line,
+                                symbol: step.item.map(Self.symbol) ?? "smallcircle.filled.circle"
+                            )
+                            if case .tool(let tool) = step.item?.body, let patch = tool.patch,
+                                !patch.isEmpty
+                            {
                                 DiffView(hunks: patch)
                             }
                         }
@@ -105,9 +112,11 @@ struct DiffView: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(hunks.enumerated()), id: \.offset) { at, hunk in
                     if at > 0 {
-                        Text("@@ -\(hunk.oldStart),\(hunk.oldLines) +\(hunk.newStart),\(hunk.newLines) @@")
-                            .foregroundStyle(Palette.muted)
-                            .padding(.vertical, 4)
+                        Text(
+                            "@@ -\(hunk.oldStart),\(hunk.oldLines) +\(hunk.newStart),\(hunk.newLines) @@"
+                        )
+                        .foregroundStyle(Palette.muted)
+                        .padding(.vertical, 4)
                     }
                     ForEach(Array(hunk.lines.enumerated()), id: \.offset) { _, line in
                         DiffLine(line: line)
@@ -130,9 +139,15 @@ private struct DiffLine: View {
     var body: some View {
         let mark = line.first
         Text(line.isEmpty ? " " : line)
-            .foregroundStyle(mark == "+" ? Palette.added : mark == "-" ? Palette.removed : .secondary)
+            .foregroundStyle(
+                mark == "+" ? Palette.added : mark == "-" ? Palette.removed : .secondary
+            )
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(mark == "+" ? Palette.added.opacity(0.12) : mark == "-" ? Palette.removed.opacity(0.12) : .clear)
+            .background(
+                mark == "+"
+                    ? Palette.added.opacity(0.12)
+                    : mark == "-" ? Palette.removed.opacity(0.12) : .clear
+            )
     }
 }
 

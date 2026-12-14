@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import KoyoKit
 
 /// The Swift mirror of the core's values reads what the core writes and writes what it reads.
@@ -10,59 +11,95 @@ struct WireTests {
         let project = "/Users/me/koyo"
         let grid = Grid(cols: 80, rows: 24, cellWidthPx: 9, cellHeightPx: 18)
         let respond = { (response: AgentResponse) in
-            PhoneRequest.respond(host: host, respond: .init(threadId: "thread-1", requestId: "request-1", response: response))
+            PhoneRequest.respond(
+                host: host,
+                respond: .init(threadId: "thread-1", requestId: "request-1", response: response)
+            )
         }
         let start = WorktreeStart.newBranch(base: .local("main"), prefix: "me")
         let key = Project.Key.remote("github.com/me/koyo")
         let acts: [TerminalAct] = [
-            .attach(grid), .type("ls\n"), .key("ctrl+c"), .paste("pasted"), .resize(grid), .detach, .close,
+            .attach(grid), .type("ls\n"), .key("ctrl+c"), .paste("pasted"), .resize(grid), .detach,
+            .close,
         ]
-        let ours: [PhoneRequest] = [
-            .join(code: "KOYO:100.101.102.103:6278/48219937"),
-            .remove(device: DeviceKey(hex: String(repeating: "08", count: 32))),
-            .projects(host: host),
-            .threads(host: host),
-            .createThread(host: host, cwd: project),
-            .openThread(host: host, thread: "thread-1"),
-            .leaveThread(host: host, thread: "thread-1"),
-            .closeThread(host: host, thread: "thread-1"),
-            .send(host: host, thread: "thread-1", text: "Look at this", files: [
-                FileToSend(path: "/tmp/photo.jpg", name: "photo.jpg", mime: "image/jpeg"),
-            ]),
-            .stop(host: host, thread: "thread-1"),
-            respond(.approval(.allowSession, message: nil)),
-            respond(.approval(.deny, message: "Not that one")),
-            respond(.question(answers: ["q1": ["Yes"]])),
-            respond(.plan(.implement)),
-            .terminals(host: host, worktree: project),
-            .terminals(host: host, worktree: nil),
-            .openTerminal(host: host, worktree: project),
-        ] + acts.map { .terminal(host: host, terminal: "term_1", act: $0) } + [
-            .branches(host: host, project: project, prefix: .githubUser),
-            .branches(host: host, project: project, prefix: .custom("me")),
-            .servers(host: host),
-            .preview(name: "Fix login", start: start, folder: "/Users/me/koyo/workspaces/koyo"),
-            .preview(
-                name: "Fix login", start: .existing(.remote(remote: "origin", branch: "fix-login")),
-                folder: "/Users/me/koyo/workspaces/koyo"
-            ),
-            .offeredFiles(host: host, project: project),
-            .createWorktree(
-                host: host, project: project, key: key, projectName: "koyo", name: "Fix login", start: start, on: .host
-            ),
-            .createWorktree(
-                host: host, project: project, key: key, projectName: "koyo", name: "Fix login", start: start,
-                on: .cloud(server: DeviceKey(hex: String(repeating: "09", count: 32)), files: [".env"])
-            ),
-            .inspectWorktree(host: host, project: project, worktree: "/Users/me/koyo-fix-login"),
-            .deleteWorktree(
-                host: host, project: project, worktree: "/Users/me/koyo-fix-login",
-                loss: Loss(
-                    head: .branch("me/fix-login"), tip: "0123abcd", changes: ["notes.txt"], ignored: [], unmerged: 0, madeHere: true
+        let ours: [PhoneRequest] =
+            [
+                .join(code: "KOYO:100.101.102.103:6278/48219937"),
+                .remove(device: DeviceKey(hex: String(repeating: "08", count: 32))),
+                .projects(host: host),
+                .threads(host: host),
+                .createThread(host: host, cwd: project),
+                .openThread(host: host, thread: "thread-1"),
+                .leaveThread(host: host, thread: "thread-1"),
+                .closeThread(host: host, thread: "thread-1"),
+                .send(
+                    host: host,
+                    thread: "thread-1",
+                    text: "Look at this",
+                    files: [
+                        FileToSend(path: "/tmp/photo.jpg", name: "photo.jpg", mime: "image/jpeg")
+                    ]
                 ),
-                deleteBranch: true
-            ),
-        ]
+                .stop(host: host, thread: "thread-1"),
+                respond(.approval(.allowSession, message: nil)),
+                respond(.approval(.deny, message: "Not that one")),
+                respond(.question(answers: ["q1": ["Yes"]])),
+                respond(.plan(.implement)),
+                .terminals(host: host, worktree: project),
+                .terminals(host: host, worktree: nil),
+                .openTerminal(host: host, worktree: project),
+            ] + acts.map { .terminal(host: host, terminal: "term_1", act: $0) } + [
+                .branches(host: host, project: project, prefix: .githubUser),
+                .branches(host: host, project: project, prefix: .custom("me")),
+                .servers(host: host),
+                .preview(name: "Fix login", start: start, folder: "/Users/me/koyo/workspaces/koyo"),
+                .preview(
+                    name: "Fix login",
+                    start: .existing(.remote(remote: "origin", branch: "fix-login")),
+                    folder: "/Users/me/koyo/workspaces/koyo"
+                ),
+                .offeredFiles(host: host, project: project),
+                .createWorktree(
+                    host: host,
+                    project: project,
+                    key: key,
+                    projectName: "koyo",
+                    name: "Fix login",
+                    start: start,
+                    on: .host
+                ),
+                .createWorktree(
+                    host: host,
+                    project: project,
+                    key: key,
+                    projectName: "koyo",
+                    name: "Fix login",
+                    start: start,
+                    on: .cloud(
+                        server: DeviceKey(hex: String(repeating: "09", count: 32)),
+                        files: [".env"]
+                    )
+                ),
+                .inspectWorktree(
+                    host: host,
+                    project: project,
+                    worktree: "/Users/me/koyo-fix-login"
+                ),
+                .deleteWorktree(
+                    host: host,
+                    project: project,
+                    worktree: "/Users/me/koyo-fix-login",
+                    loss: Loss(
+                        head: .branch("me/fix-login"),
+                        tip: "0123abcd",
+                        changes: ["notes.txt"],
+                        ignored: [],
+                        unmerged: 0,
+                        madeHere: true
+                    ),
+                    deleteBranch: true
+                ),
+            ]
         let theirs = try #require(try Fixtures.json("requests.json") as? [NSObject])
         #expect(ours.count == theirs.count)
         for (request, written) in zip(ours, theirs) {
@@ -74,7 +111,12 @@ struct WireTests {
     @Test func theStatesThePhoneGoesThroughRead() throws {
         #expect(try Fixtures.decode(Update.self, "state-alone.json") == .state(.alone))
         #expect(try Fixtures.decode(Update.self, "state-removed.json") == .state(.removed))
-        guard case .state(.member(let devices, _)) = try Fixtures.decode(Update.self, "state-member.json") else {
+        guard
+            case .state(.member(let devices, _)) = try Fixtures.decode(
+                Update.self,
+                "state-member.json"
+            )
+        else {
             Issue.record("a member's state didn't read as one")
             return
         }
@@ -85,8 +127,11 @@ struct WireTests {
     }
 
     @Test func aHostLostIsReconnectingThenOffline() throws {
-        for (name, stands) in [("state-reconnecting.json", DeviceState.reconnecting), ("state-offline.json", .offline)] {
-            guard case .state(.member(let devices, _)) = try Fixtures.decode(Update.self, name) else {
+        for (name, stands) in [
+            ("state-reconnecting.json", DeviceState.reconnecting), ("state-offline.json", .offline),
+        ] {
+            guard case .state(.member(let devices, _)) = try Fixtures.decode(Update.self, name)
+            else {
                 Issue.record("\(name) isn't a member's state")
                 continue
             }
@@ -95,18 +140,28 @@ struct WireTests {
     }
 
     @Test func everyDeviceStateAndServiceStateReads() throws {
-        guard case .state(.member(let devices, _)) = try Fixtures.decode(Update.self, "state-every.json") else {
+        guard
+            case .state(.member(let devices, _)) = try Fixtures.decode(
+                Update.self,
+                "state-every.json"
+            )
+        else {
             Issue.record("the pool of every state didn't read")
             return
         }
-        #expect(devices.map(\.state) == [
-            .thisDevice, .connected, .offline,
-            .behind(.thatDevice(needs: "1.9.0")), .behind(.thisDevice(needs: "2.0.0")), .notAHost,
-            .reconnecting, .setUpAgain,
-        ])
-        #expect(devices[1].services == [
-            .terminals: .online, .chats: .offline, .workspace: .behind(needs: "1.9.0"),
-        ])
+        #expect(
+            devices.map(\.state) == [
+                .thisDevice, .connected, .offline,
+                .behind(.thatDevice(needs: "1.9.0")), .behind(.thisDevice(needs: "2.0.0")),
+                .notAHost,
+                .reconnecting, .setUpAgain,
+            ]
+        )
+        #expect(
+            devices[1].services == [
+                .terminals: .online, .chats: .offline, .workspace: .behind(needs: "1.9.0"),
+            ]
+        )
     }
 
     @Test func everyAnswerReads() throws {
@@ -114,7 +169,8 @@ struct WireTests {
             try Fixtures.decode(Outcome.self, name).result.get()
         }
         for done in [
-            "answer-done.json", "answer-projects.json", "answer-stopped.json", "answer-left.json", "answer-closed.json",
+            "answer-done.json", "answer-projects.json", "answer-stopped.json", "answer-left.json",
+            "answer-closed.json",
             "answer-removed.json",
         ] {
             #expect(try answer(done) == .done, "\(done)")
@@ -124,12 +180,14 @@ struct WireTests {
             return
         }
         #expect(closed.map(\.tabOpen) == [false])
-        guard case .projects(let projects) = try Fixtures.decode(Update.self, "update-projects.json"),
-              case .threads(let threads) = try answer("answer-threads.json"),
-              case .thread(let thread) = try answer("answer-thread.json"),
-              case .opened(let opened) = try answer("answer-opened.json"),
-              case .terminal(let terminal) = try answer("answer-terminal.json"),
-              case .terminals(let terminals) = try answer("answer-terminals.json") else {
+        guard
+            case .projects(let projects) = try Fixtures.decode(Update.self, "update-projects.json"),
+            case .threads(let threads) = try answer("answer-threads.json"),
+            case .thread(let thread) = try answer("answer-thread.json"),
+            case .opened(let opened) = try answer("answer-opened.json"),
+            case .terminal(let terminal) = try answer("answer-terminal.json"),
+            case .terminals(let terminals) = try answer("answer-terminals.json")
+        else {
             Issue.record("an answer read as another")
             return
         }
@@ -147,12 +205,13 @@ struct WireTests {
             try Fixtures.decode(Outcome.self, name).result.get()
         }
         guard case .branches(let bases) = try answer("answer-branches.json"),
-              case .servers(let servers) = try answer("answer-servers.json"),
-              case .preview(let preview) = try answer("answer-preview.json"),
-              case .offeredFiles(let files) = try answer("answer-offered-files.json"),
-              case .created(let made) = try answer("answer-created.json"),
-              case .inspected(let deleting) = try answer("answer-inspected.json"),
-              case .deleted(let kept) = try answer("answer-deleted.json") else {
+            case .servers(let servers) = try answer("answer-servers.json"),
+            case .preview(let preview) = try answer("answer-preview.json"),
+            case .offeredFiles(let files) = try answer("answer-offered-files.json"),
+            case .created(let made) = try answer("answer-created.json"),
+            case .inspected(let deleting) = try answer("answer-inspected.json"),
+            case .deleted(let kept) = try answer("answer-deleted.json")
+        else {
             Issue.record("a worktree's answer read as another")
             return
         }
@@ -169,19 +228,30 @@ struct WireTests {
         #expect(made.ready && made.said == nil)
         #expect(kept == nil)
         let written = try #require(try Fixtures.json("answer-inspected.json") as? [String: Any])
-        let loss = try #require(((written["Ok"] as? [String: Any])?["inspected"] as? [String: Any])?["loss"] as? NSObject)
-        let handed = try JSONSerialization.jsonObject(with: JSONEncoder.wire.encode(deleting.loss)) as? NSObject
+        let loss = try #require(
+            ((written["Ok"] as? [String: Any])?["inspected"] as? [String: Any])?["loss"]
+                as? NSObject
+        )
+        let handed =
+            try JSONSerialization.jsonObject(with: JSONEncoder.wire.encode(deleting.loss))
+            as? NSObject
         #expect(handed == loss)
     }
 
     @Test func aChatsRowsNameItsItemsAndRuns() throws {
-        guard case .thread(_, let said) = try Fixtures.decode(Update.self, "update-thread-said.json"),
-              case .thread(_, let worked) = try Fixtures.decode(Update.self, "update-thread-work.json") else {
+        guard
+            case .thread(_, let said) = try Fixtures.decode(Update.self, "update-thread-said.json"),
+            case .thread(_, let worked) = try Fixtures.decode(
+                Update.self,
+                "update-thread-work.json"
+            )
+        else {
             Issue.record("a chat's update didn't read")
             return
         }
         guard case .answer(let item, _, true) = said.rows.last?.kind,
-              case .assistantText(let text) = said.items[item].body else {
+            case .assistantText(let text) = said.items[item].body
+        else {
             Issue.record("the last row isn't the answer: \(said.rows)")
             return
         }
@@ -198,8 +268,13 @@ struct WireTests {
     }
 
     @Test func thePoolsProjectsReadEachWorktreeWithItsHost() throws {
-        guard case .projects(let projects) = try Fixtures.decode(Update.self, "update-projects.json"),
-              case .state(.member(let devices, _)) = try Fixtures.decode(Update.self, "state-member.json") else {
+        guard
+            case .projects(let projects) = try Fixtures.decode(Update.self, "update-projects.json"),
+            case .state(.member(let devices, _)) = try Fixtures.decode(
+                Update.self,
+                "state-member.json"
+            )
+        else {
             Issue.record("the projects or the host didn't read")
             return
         }
@@ -212,7 +287,10 @@ struct WireTests {
         let worktrees = projects.flatMap(\.worktrees)
         #expect(worktrees.allSatisfy { $0.host == host.key && !$0.id.isEmpty })
         #expect(Set(worktrees.map(\.id)).count == worktrees.count)
-        #expect(worktrees.allSatisfy { $0.ready && $0.said == nil }, "a folder's worktree isn't ready")
+        #expect(
+            worktrees.allSatisfy { $0.ready && $0.said == nil },
+            "a folder's worktree isn't ready"
+        )
     }
 
     @Test func everyErrorReads() throws {
@@ -226,8 +304,14 @@ struct WireTests {
         #expect(failures.allSatisfy { !$0.says.isEmpty })
         #expect(failures[2].says == "That code didn't work.")
         let errors = failures.map(\.error)
-        guard case .code = errors[0] else { Issue.record("not a code: \(errors[0])"); return }
-        guard case .unreachable(let address, _) = errors[1] else { Issue.record("reached: \(errors[1])"); return }
+        guard case .code = errors[0] else {
+            Issue.record("not a code: \(errors[0])")
+            return
+        }
+        guard case .unreachable(let address, _) = errors[1] else {
+            Issue.record("reached: \(errors[1])")
+            return
+        }
         #expect(address == "127.0.0.1:1")
         #expect(errors[2] == .refused(.codeRefused))
         #expect(errors.contains(.refused(.serviceDown(.chats, "the agent host isn't running"))))
@@ -235,6 +319,13 @@ struct WireTests {
         #expect(errors.contains(.notAttached("term_not_attached")))
         #expect(errors.contains(.noKey("no-such-key")))
         #expect(errors.contains(.noAnswer))
-        #expect(errors.contains(.service(.workspace, detail: "main has no .koyo/ environment. An agent can set one up.")))
+        #expect(
+            errors.contains(
+                .service(
+                    .workspace,
+                    detail: "main has no .koyo/ environment. An agent can set one up."
+                )
+            )
+        )
     }
 }

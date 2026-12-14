@@ -23,7 +23,12 @@ final class TerminalTab {
         self.phone = phone
         self.record = record
         let key = TerminalKey(host: host, terminal: record.handle)
-        session = TerminalSession(phone: phone, host: host, terminal: record.handle, showing: phone.screens[key])
+        session = TerminalSession(
+            phone: phone,
+            host: host,
+            terminal: record.handle,
+            showing: phone.screens[key]
+        )
         background = session.frame?.background ?? .terminalGround
         session.backgroundChanged = { [weak self] in self?.background = $0 }
     }
@@ -69,48 +74,58 @@ struct TerminalPage: View {
 
     var body: some View {
         @Bindable var tab = tab
-        PaneView(phone: phone, session: tab.session, input: tab.input, name: title, fontSize: fontSize) { tab.failure = $0 }
-            .overlay(alignment: .top) {
-                if let failure = tab.failure, let host = phone.device(tab.session.key.host) {
-                    Text(Words.failed(failure, host: host))
-                        .banner()
-                }
+        PaneView(
+            phone: phone,
+            session: tab.session,
+            input: tab.input,
+            name: title,
+            fontSize: fontSize
+        ) { tab.failure = $0 }
+        .overlay(alignment: .top) {
+            if let failure = tab.failure, let host = phone.device(tab.session.key.host) {
+                Text(Words.failed(failure, host: host))
+                    .banner()
             }
-            .padding(.top, insets.top)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if tab.input.keyboard {
-                    VStack(spacing: 6) {
-                        more
-                        KeyBar(input: tab.input, keys: KeyBarKeys(stored: keys).shown, compose: { tab.composing = true }) {
-                            ShortcutsMenu(input: tab.input)
-                        }
-                    }
-                    .padding(.bottom, insets.bottom)
-                } else {
+        }
+        .padding(.top, insets.top)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if tab.input.keyboard {
+                VStack(spacing: 6) {
                     more
-                        .opacity(strip)
-                        .offset(y: -lift)
-                        .padding(.bottom, Metrics.Page.plusBottom + insets.bottom)
+                    KeyBar(
+                        input: tab.input,
+                        keys: KeyBarKeys(stored: keys).shown,
+                        compose: { tab.composing = true }
+                    ) {
+                        ShortcutsMenu(input: tab.input)
+                    }
                 }
+                .padding(.bottom, insets.bottom)
+            } else {
+                more
+                    .opacity(strip)
+                    .offset(y: -lift)
+                    .padding(.bottom, Metrics.Page.plusBottom + insets.bottom)
             }
-            .background(tab.background.color)
-            .environment(\.colorScheme, tab.background.isDark ? .dark : .light)
-            .sheet(isPresented: $tab.composing) {
-                ComposeSheet(input: tab.input)
-            }
-            .confirmationDialog(
-                tab.busy.map { Words.closeBusyTerminal($0.name, doing: $0.doing).question } ?? "",
-                isPresented: Binding(get: { tab.busy != nil }, set: { if !$0 { tab.busy = nil } }),
-                titleVisibility: .visible,
-                presenting: tab.busy
-            ) { _ in
-                Button(Words.close, role: .destructive) { Task { await tab.session.close() } }
-                    .accessibilityIdentifier("confirm-close")
-            } message: { busy in
-                Text(Words.closeBusyTerminal(busy.name, doing: busy.doing).detail)
-            }
-            .onAppear { tab.input.haptics = haptics }
-            .onChange(of: haptics) { _, haptics in tab.input.haptics = haptics }
+        }
+        .background(tab.background.color)
+        .environment(\.colorScheme, tab.background.isDark ? .dark : .light)
+        .sheet(isPresented: $tab.composing) {
+            ComposeSheet(input: tab.input)
+        }
+        .confirmationDialog(
+            tab.busy.map { Words.closeBusyTerminal($0.name, doing: $0.doing).question } ?? "",
+            isPresented: Binding(get: { tab.busy != nil }, set: { if !$0 { tab.busy = nil } }),
+            titleVisibility: .visible,
+            presenting: tab.busy
+        ) { _ in
+            Button(Words.close, role: .destructive) { Task { await tab.session.close() } }
+                .accessibilityIdentifier("confirm-close")
+        } message: { busy in
+            Text(Words.closeBusyTerminal(busy.name, doing: busy.doing).detail)
+        }
+        .onAppear { tab.input.haptics = haptics }
+        .onChange(of: haptics) { _, haptics in tab.input.haptics = haptics }
     }
 
     /// The `+` over the key bar: another terminal in the worktree at a touch, and held, the other

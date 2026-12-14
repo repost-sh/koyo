@@ -55,7 +55,9 @@ final class Navigator {
     /// and one whose making failed is awaited no more, its row saying why. The host and the failure
     /// of opening one, if one was opened.
     func listed(_ projects: [Project]) async -> (host: DeviceKey, failure: PhoneFailure?)? {
-        guard let awaited, let made = projects.lazy.flatMap(\.worktrees).first(where: { $0.id == awaited }) else { return nil }
+        guard let awaited,
+            let made = projects.lazy.flatMap(\.worktrees).first(where: { $0.id == awaited })
+        else { return nil }
         switch made.container {
         case .working?:
             return nil

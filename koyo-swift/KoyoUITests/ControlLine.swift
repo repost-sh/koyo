@@ -26,7 +26,9 @@ struct ControlLine {
                 connect(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }
-        guard connected == 0 else { throw Failed(description: "can't reach \(host):\(port): \(errno)") }
+        guard connected == 0 else {
+            throw Failed(description: "can't reach \(host):\(port): \(errno)")
+        }
         let line = Array("\(command)\n".utf8)
         guard write(socket, line, line.count) == line.count else {
             throw Failed(description: "couldn't say \(command): \(errno)")
@@ -38,6 +40,8 @@ struct ControlLine {
             guard count > 0 else { break }
             answer += buffer[..<count]
         }
-        return String(decoding: answer, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(decoding: answer, as: UTF8.self).trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
     }
 }

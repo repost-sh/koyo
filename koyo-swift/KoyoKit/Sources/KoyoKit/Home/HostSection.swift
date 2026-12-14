@@ -38,14 +38,19 @@ struct HostSection: View {
                     MakeMenu(title: Words.makeChat, projects: projects, host: host.id) { worktree in
                         made(await navigator.makeChat(in: worktree))
                     }
-                    MakeMenu(title: Words.makeTerminal, projects: projects, host: host.id) { worktree in
+                    MakeMenu(title: Words.makeTerminal, projects: projects, host: host.id) {
+                        worktree in
                         made(await navigator.makeTerminal(in: worktree))
                     }
-                    let checkouts = projects.compactMap { project in project.checkout(on: host.id).map { (project, $0) } }
+                    let checkouts = projects.compactMap { project in
+                        project.checkout(on: host.id).map { (project, $0) }
+                    }
                     if !checkouts.isEmpty {
                         Menu(Words.newWorktree) {
                             ForEach(checkouts, id: \.1.id) { project, checkout in
-                                Button(project.name) { navigator.newWorktree(of: project, from: checkout) }
+                                Button(project.name) {
+                                    navigator.newWorktree(of: project, from: checkout)
+                                }
                             }
                         }
                     }
@@ -75,10 +80,15 @@ struct HostSection: View {
                     .padding(.top, Metrics.Home.emptyTop)
             }
             ForEach(host.places + host.making) { place in
-                WorktreeSection(place: place, project: projects.first { $0.worktrees.contains(place.worktree) }, folded: Binding(
-                    get: { folded.contains(place.id) },
-                    set: { if $0 { folded.insert(place.id) } else { folded.remove(place.id) } }
-                ), made: made)
+                WorktreeSection(
+                    place: place,
+                    project: projects.first { $0.worktrees.contains(place.worktree) },
+                    folded: Binding(
+                        get: { folded.contains(place.id) },
+                        set: { if $0 { folded.insert(place.id) } else { folded.remove(place.id) } }
+                    ),
+                    made: made
+                )
             }
         }
     }
@@ -172,7 +182,9 @@ struct WorktreeSection: View {
             }
             if !folded, !place.sessions.isEmpty {
                 VStack(spacing: 0) {
-                    ForEach(Array(place.sessions.enumerated()), id: \.element.id) { index, session in
+                    ForEach(Array(place.sessions.enumerated()), id: \.element.id) {
+                        index,
+                        session in
                         if index > 0 {
                             Divider()
                                 .overlay(Palette.hairline)

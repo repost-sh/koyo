@@ -48,7 +48,8 @@ indirect enum PaneLayout<Pane: Hashable>: Hashable {
             var start = axis == .horizontal ? room.minX : room.minY
             return parts.flatMap { part -> [(pane: Pane, frame: CGRect)] in
                 let length = (axis == .horizontal ? room.width : room.height) * part.share / whole
-                let frame = axis == .horizontal
+                let frame =
+                    axis == .horizontal
                     ? CGRect(x: start, y: room.minY, width: length, height: room.height)
                     : CGRect(x: room.minX, y: start, width: room.width, height: length)
                 start += length

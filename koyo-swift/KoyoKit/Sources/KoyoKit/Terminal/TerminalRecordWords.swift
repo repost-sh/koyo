@@ -15,13 +15,14 @@ extension TerminalRecord {
     /// What its program is doing, as the Mac's question says it: the daemon's word for its
     /// status (`Status::words`), then why it stands so.
     var doing: String {
-        let words = switch status {
-        case "running": "running"
-        case "idle": "idle"
-        case "needs_input": "needs input"
-        case "exited": "exited"
-        default: "starting"
-        }
+        let words =
+            switch status {
+            case "running": "running"
+            case "idle": "idle"
+            case "needs_input": "needs input"
+            case "exited": "exited"
+            default: "starting"
+            }
         return statusReason.isEmpty ? words : "\(words), \(statusReason)"
     }
 }

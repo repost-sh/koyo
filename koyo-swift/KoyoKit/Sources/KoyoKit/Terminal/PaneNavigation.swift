@@ -66,7 +66,9 @@ struct PaneStrip<Pane: Hashable>: View {
         HStack(spacing: 8) {
             HStack(spacing: 2) {
                 ForEach(Array(panes.enumerated()), id: \.element) { at, pane in
-                    Button { current = pane } label: {
+                    Button {
+                        current = pane
+                    } label: {
                         Text(">_")
                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
                             .frame(width: 30, height: 24)
@@ -107,8 +109,14 @@ struct LayoutMap<Pane: Hashable>: View {
         ZStack(alignment: .topLeading) {
             ForEach(Array(layout.frames(in: room).enumerated()), id: \.offset) { _, placed in
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(placed.pane == current ? AnyShapeStyle(Color.blue) : AnyShapeStyle(.gray.opacity(0.55)))
-                    .frame(width: max(placed.frame.width - 3, 1), height: max(placed.frame.height - 3, 1))
+                    .fill(
+                        placed.pane == current
+                            ? AnyShapeStyle(Color.blue) : AnyShapeStyle(.gray.opacity(0.55))
+                    )
+                    .frame(
+                        width: max(placed.frame.width - 3, 1),
+                        height: max(placed.frame.height - 3, 1)
+                    )
                     .offset(x: placed.frame.minX + 1.5, y: placed.frame.minY + 1.5)
             }
         }

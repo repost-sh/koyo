@@ -29,7 +29,9 @@ struct HomeBar: View {
 
     private var buttons: some View {
         Group {
-            Button { navigator.settings = true } label: {
+            Button {
+                navigator.settings = true
+            } label: {
                 Image(systemName: "gear")
                     .font(.system(size: 22))
                     .glassCircle(side: Metrics.Home.barButton)
@@ -44,7 +46,10 @@ struct HomeBar: View {
                 } label: {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 21))
-                        .frame(width: Metrics.Home.barPill.width / 2, height: Metrics.Home.barPill.height)
+                        .frame(
+                            width: Metrics.Home.barPill.width / 2,
+                            height: Metrics.Home.barPill.height
+                        )
                         .contentShape(.rect)
                 }
                 .accessibilityLabel(Words.search)
@@ -56,16 +61,25 @@ struct HomeBar: View {
                         }
                     }
                 } label: {
-                    Image(systemName: shown == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
-                        .font(.system(size: 19))
-                        .frame(width: Metrics.Home.barPill.width / 2, height: Metrics.Home.barPill.height)
-                        .contentShape(.rect)
+                    Image(
+                        systemName: shown == .all
+                            ? "line.3.horizontal.decrease"
+                            : "line.3.horizontal.decrease.circle.fill"
+                    )
+                    .font(.system(size: 19))
+                    .frame(
+                        width: Metrics.Home.barPill.width / 2,
+                        height: Metrics.Home.barPill.height
+                    )
+                    .contentShape(.rect)
                 }
                 .accessibilityLabel(Words.filter)
                 .accessibilityIdentifier("filter")
             }
             .glassEffect(.regular.interactive(), in: .capsule)
-            Button { navigator.open(.overview) } label: {
+            Button {
+                navigator.open(.overview)
+            } label: {
                 Image(systemName: "eye")
                     .font(.system(size: 20))
                     .glassCircle(side: Metrics.Home.barButton)

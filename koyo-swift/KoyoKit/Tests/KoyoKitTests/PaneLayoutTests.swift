@@ -1,6 +1,7 @@
 import CoreGraphics
 import SwiftUI
 import Testing
+
 @testable import KoyoKit
 
 /// A tab's panes as the phone moves through them one at a time: in the layout's order, left to
@@ -8,13 +9,22 @@ import Testing
 /// one after it, else the one before.
 struct PaneLayoutTests {
     /// A column `a`, then a column split into `b` over `c`, a third and two thirds across.
-    private let layout = PaneLayout.split(.horizontal, [
-        .init(share: 1, layout: .pane("a")),
-        .init(share: 2, layout: .split(.vertical, [
-            .init(share: 1, layout: .pane("b")),
-            .init(share: 1, layout: .pane("c")),
-        ])),
-    ])
+    private let layout = PaneLayout.split(
+        .horizontal,
+        [
+            .init(share: 1, layout: .pane("a")),
+            .init(
+                share: 2,
+                layout: .split(
+                    .vertical,
+                    [
+                        .init(share: 1, layout: .pane("b")),
+                        .init(share: 1, layout: .pane("c")),
+                    ]
+                )
+            ),
+        ]
+    )
 
     @Test func aSwipeMovesThroughThePanesInTheLayoutsOrder() {
         #expect(layout.panes == ["a", "b", "c"])
@@ -26,11 +36,13 @@ struct PaneLayoutTests {
     @Test func theMapDrawsEachPaneToScale() {
         let frames = layout.frames(in: CGRect(x: 0, y: 0, width: 60, height: 40))
         #expect(frames.map(\.pane) == ["a", "b", "c"])
-        #expect(frames.map(\.frame) == [
-            CGRect(x: 0, y: 0, width: 20, height: 40),
-            CGRect(x: 20, y: 0, width: 40, height: 20),
-            CGRect(x: 20, y: 20, width: 40, height: 20),
-        ])
+        #expect(
+            frames.map(\.frame) == [
+                CGRect(x: 0, y: 0, width: 20, height: 40),
+                CGRect(x: 20, y: 0, width: 40, height: 20),
+                CGRect(x: 20, y: 20, width: 40, height: 20),
+            ]
+        )
     }
 
     @Test func closingThePaneShowingShowsTheOneAfterElseTheOneBefore() {

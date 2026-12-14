@@ -56,7 +56,12 @@ public final class ChatSession {
 
     /// Answers `request`, what the agent asks.
     public func respond(to request: String, with response: AgentResponse) async {
-        await ask(.respond(host: key.host, respond: .init(threadId: key.thread, requestId: request, response: response)))
+        await ask(
+            .respond(
+                host: key.host,
+                respond: .init(threadId: key.thread, requestId: request, response: response)
+            )
+        )
     }
 
     @discardableResult

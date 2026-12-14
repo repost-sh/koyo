@@ -12,7 +12,9 @@ struct HostPicker: View {
     @State private var picking = false
 
     var body: some View {
-        Button { picking = true } label: {
+        Button {
+            picking = true
+        } label: {
             HStack(spacing: 0) {
                 Image(systemName: shown.glyph)
                     .font(Metrics.Overview.pillGlyph)
@@ -47,7 +49,10 @@ struct HostPicker: View {
                         HStack(spacing: Metrics.Overview.popoverGap) {
                             Image(systemName: host.glyph)
                                 .font(Metrics.Overview.popoverGlyph)
-                                .frame(width: Metrics.Overview.popoverGlyphWidth, alignment: .leading)
+                                .frame(
+                                    width: Metrics.Overview.popoverGlyphWidth,
+                                    alignment: .leading
+                                )
                                 .accessibilityHidden(true)
                             FittedTitle(title: host.name)
                             Spacer(minLength: 12)

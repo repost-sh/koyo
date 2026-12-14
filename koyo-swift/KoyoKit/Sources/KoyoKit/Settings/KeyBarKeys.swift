@@ -18,7 +18,9 @@ struct KeyBarKeys: Equatable {
     init(stored: String) {
         var shown: [AccessoryKey] = []
         for name in stored.split(separator: ",") {
-            if let key = AccessoryKey(rawValue: String(name)), !shown.contains(key) { shown.append(key) }
+            if let key = AccessoryKey(rawValue: String(name)), !shown.contains(key) {
+                shown.append(key)
+            }
         }
         self.shown = shown
     }
@@ -60,13 +62,17 @@ struct KeyBarSettings: View {
                 .onMove { offsets, offset in change { $0.move(from: offsets, to: offset) } }
                 .onDelete { offsets in
                     let gone = offsets.map { keys.shown[$0] }
-                    change { keys in gone.forEach { keys.hide($0) } }
+                    change { keys in
+                        for key in gone { keys.hide(key) }
+                    }
                 }
             }
             if !keys.hidden.isEmpty {
                 Section(Words.hiddenKeys) {
                     ForEach(keys.hidden, id: \.self) { key in
-                        Button { change { $0.show(key) } } label: {
+                        Button {
+                            change { $0.show(key) }
+                        } label: {
                             KeyRow(key: key)
                         }
                         .accessibilityHint(Words.showKey)

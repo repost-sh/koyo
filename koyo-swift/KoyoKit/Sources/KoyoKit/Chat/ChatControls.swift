@@ -30,7 +30,10 @@ struct ChatControls: View {
                         }
                     }
                 } label: {
-                    Chip(symbol: "gauge.with.dots.needle.50percent", label: settings.effort?.label ?? Words.effort)
+                    Chip(
+                        symbol: "gauge.with.dots.needle.50percent",
+                        label: settings.effort?.label ?? Words.effort
+                    )
                 }
                 .accessibilityIdentifier("chat-effort")
             }
@@ -63,11 +66,14 @@ struct ChatControls: View {
 
     /// A binding to one of the settings that hands each choice to `change`.
     private func chosen<Value>(_ setting: WritableKeyPath<ChatSettings, Value>) -> Binding<Value> {
-        Binding(get: { settings[keyPath: setting] }, set: { value in
-            var changed = settings
-            changed[keyPath: setting] = value
-            change(changed)
-        })
+        Binding(
+            get: { settings[keyPath: setting] },
+            set: { value in
+                var changed = settings
+                changed[keyPath: setting] = value
+                change(changed)
+            }
+        )
     }
 }
 

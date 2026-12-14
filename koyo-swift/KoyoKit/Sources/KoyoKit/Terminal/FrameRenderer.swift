@@ -44,7 +44,10 @@ final class FrameRenderer {
 
     /// The grid's size in its own pixels.
     func extent(of frame: TerminalFrame) -> CGSize {
-        CGSize(width: frame.cols * atlas.metrics.widthPx, height: frame.rows * atlas.metrics.heightPx)
+        CGSize(
+            width: frame.cols * atlas.metrics.widthPx,
+            height: frame.rows * atlas.metrics.heightPx
+        )
     }
 
     /// Encodes `frame` into `target`, its grid's pixels `scale` of the target's from the top
@@ -98,12 +101,19 @@ final class FrameRenderer {
         guard !instances.isEmpty else { return }
         let length = instances.count * MemoryLayout<Instance>.stride
         let buffer = instances.withUnsafeBytes { raw in
-            raw.baseAddress.flatMap { gpu.device.makeBuffer(bytes: $0, length: length, options: .storageModeShared) }
+            raw.baseAddress.flatMap {
+                gpu.device.makeBuffer(bytes: $0, length: length, options: .storageModeShared)
+            }
         }
         guard let buffer else { return }
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBuffer(buffer, offset: 0, index: 1)
-        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: instances.count)
+        encoder.drawPrimitives(
+            type: .triangleStrip,
+            vertexStart: 0,
+            vertexCount: 4,
+            instanceCount: instances.count
+        )
     }
 
     /// Builds again the rows whose stamp moved, or every row when what they were built for did.
@@ -128,14 +138,21 @@ final class FrameRenderer {
         }
     }
 
-    private func build(_ row: TerminalFrame.Row, at index: Int, frame: TerminalFrame, selection: SIMD4<UInt8>) -> Built {
+    private func build(
+        _ row: TerminalFrame.Row,
+        at index: Int,
+        frame: TerminalFrame,
+        selection: SIMD4<UInt8>
+    ) -> Built {
         let metrics = atlas.metrics
         let (width, height) = (Float(metrics.widthPx), Float(metrics.heightPx))
         let top = Float(index) * height
         var built = Built(stamp: row.stamp)
         for run in row.runs {
             let inverse = run.attributes.contains(.inverse)
-            let foreground = (inverse ? run.background : run.foreground) ?? (inverse ? frame.background : frame.foreground)
+            let foreground =
+                (inverse ? run.background : run.foreground)
+                ?? (inverse ? frame.background : frame.foreground)
             let background = inverse ? (run.foreground ?? frame.foreground) : run.background
             let left = Float(run.first) * width
             let span = SIMD4(left, top, Float(run.cells.count) * width, height)
@@ -155,30 +172,53 @@ final class FrameRenderer {
         return built
     }
 
-    private func glyphs(of run: TerminalFrame.Run, top: Float, color: SIMD4<UInt8>, into glyphs: inout [GlyphInstance]) {
+    private func glyphs(
+        of run: TerminalFrame.Run,
+        top: Float,
+        color: SIMD4<UInt8>,
+        into glyphs: inout [GlyphInstance]
+    ) {
         let width = Float(atlas.metrics.widthPx)
         let bold = run.attributes.contains(.bold)
         let italic = run.attributes.contains(.italic)
         for (offset, cell) in run.cells.enumerated() where !cell.text.isEmpty && cell.text != " " {
-            let key = GlyphAtlas.Key(text: cell.text, bold: bold, italic: italic, cells: cell.wide ? 2 : 1)
+            let key = GlyphAtlas.Key(
+                text: cell.text,
+                bold: bold,
+                italic: italic,
+                cells: cell.wide ? 2 : 1
+            )
             let entry = atlas.entry(key)
             guard entry.texels.width > 0 else { continue }
             let x = Float(run.first + offset) * width + Float(entry.offset.x)
             let y = top + Float(entry.offset.y)
             let texels = entry.texels
-            glyphs.append(GlyphInstance(
-                frame: SIMD4(x, y, Float(texels.width), Float(texels.height)),
-                atlas: SIMD4(Float(texels.minX), Float(texels.minY), Float(texels.width), Float(texels.height)),
-                color: entry.colored ? SIMD4(255, 255, 255, color.w) : color,
-                colored: entry.colored ? 1 : 0
-            ))
+            glyphs.append(
+                GlyphInstance(
+                    frame: SIMD4(x, y, Float(texels.width), Float(texels.height)),
+                    atlas: SIMD4(
+                        Float(texels.minX),
+                        Float(texels.minY),
+                        Float(texels.width),
+                        Float(texels.height)
+                    ),
+                    color: entry.colored ? SIMD4(255, 255, 255, color.w) : color,
+                    colored: entry.colored ? 1 : 0
+                )
+            )
         }
     }
 
     /// The run's underline in its style, its strikethrough and its overline, as the Mac places
     /// them: the underline at the font's, a double one a stroke's width apart above it, the
     /// strikethrough at two thirds of the way down to the baseline, the overline at the top.
-    private func decorate(_ run: TerminalFrame.Run, span: SIMD4<Float>, underline: SIMD4<UInt8>, color: SIMD4<UInt8>, into built: inout Built) {
+    private func decorate(
+        _ run: TerminalFrame.Run,
+        span: SIMD4<Float>,
+        underline: SIMD4<UInt8>,
+        color: SIMD4<UInt8>,
+        into built: inout Built
+    ) {
         let metrics = atlas.metrics
         let pixels = Float(atlas.scale)
         let stroke = max(1, (Float(metrics.stroke) * pixels).rounded())
@@ -198,16 +238,33 @@ final class FrameRenderer {
             guard texels.width > 0 else { break }
             let width = Float(metrics.widthPx)
             for cell in 0..<run.cells.count {
-                built.glyphs.append(GlyphInstance(
-                    frame: SIMD4(span.x + Float(cell) * width + Float(entry.offset.x), span.y + Float(entry.offset.y), Float(texels.width), Float(texels.height)),
-                    atlas: SIMD4(Float(texels.minX), Float(texels.minY), Float(texels.width), Float(texels.height)),
-                    color: underline,
-                    colored: 0
-                ))
+                built.glyphs.append(
+                    GlyphInstance(
+                        frame: SIMD4(
+                            span.x + Float(cell) * width + Float(entry.offset.x),
+                            span.y + Float(entry.offset.y),
+                            Float(texels.width),
+                            Float(texels.height)
+                        ),
+                        atlas: SIMD4(
+                            Float(texels.minX),
+                            Float(texels.minY),
+                            Float(texels.width),
+                            Float(texels.height)
+                        ),
+                        color: underline,
+                        colored: 0
+                    )
+                )
             }
         }
         if run.attributes.contains(.strikethrough) {
-            built.over.append(RectInstance(frame: line((Float(metrics.ascent) * pixels * 0.65).rounded()), color: color))
+            built.over.append(
+                RectInstance(
+                    frame: line((Float(metrics.ascent) * pixels * 0.65).rounded()),
+                    color: color
+                )
+            )
         }
         if run.attributes.contains(.overline) {
             built.over.append(RectInstance(frame: line(0), color: color))
@@ -229,7 +286,12 @@ final class FrameRenderer {
         case .bar:
             return [RectInstance(frame: SIMD4(x, y, thick, height), color: color.rgba(255))]
         case .underline:
-            return [RectInstance(frame: SIMD4(x, y + height - thick, width, thick), color: color.rgba(255))]
+            return [
+                RectInstance(
+                    frame: SIMD4(x, y + height - thick, width, thick),
+                    color: color.rgba(255)
+                )
+            ]
         case .hollowBlock:
             let edge = max(1, (thick / 2).rounded())
             return [
@@ -244,7 +306,12 @@ final class FrameRenderer {
 
 extension RGB {
     var cgColor: CGColor {
-        CGColor(srgbRed: CGFloat(red) / 255, green: CGFloat(green) / 255, blue: CGFloat(blue) / 255, alpha: 1)
+        CGColor(
+            srgbRed: CGFloat(red) / 255,
+            green: CGFloat(green) / 255,
+            blue: CGFloat(blue) / 255,
+            alpha: 1
+        )
     }
 
     /// The colour as an instance carries it, at `alpha`.
@@ -254,6 +321,11 @@ extension RGB {
 
     /// The colour a drawable is cleared to.
     var clear: MTLClearColor {
-        MTLClearColor(red: Double(red) / 255, green: Double(green) / 255, blue: Double(blue) / 255, alpha: 1)
+        MTLClearColor(
+            red: Double(red) / 255,
+            green: Double(green) / 255,
+            blue: Double(blue) / 255,
+            alpha: 1
+        )
     }
 }

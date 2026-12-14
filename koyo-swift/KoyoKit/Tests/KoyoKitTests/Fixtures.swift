@@ -1,4 +1,5 @@
 import Foundation
+
 @testable import KoyoKit
 
 /// What the phone's core said, captured by `phone_host fixtures` (koyo-rs/koyo-host/examples)
@@ -13,7 +14,9 @@ enum Fixtures {
     }
 
     static func data(_ name: String) throws -> Data {
-        guard let folder = ProcessInfo.processInfo.environment["KOYO_FIXTURES"] else { throw Missing() }
+        guard let folder = ProcessInfo.processInfo.environment["KOYO_FIXTURES"] else {
+            throw Missing()
+        }
         return try Data(contentsOf: URL(filePath: folder).appending(path: name))
     }
 

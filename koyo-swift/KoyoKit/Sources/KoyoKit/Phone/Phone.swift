@@ -75,7 +75,12 @@ public final class Phone {
     public func start() {
         do {
             let seed = try Seed.current()
-            core = try PhoneCore(seed: seed, folder: folder.appending(path: "core"), name: name, release: release) { [weak self] delivery in
+            core = try PhoneCore(
+                seed: seed,
+                folder: folder.appending(path: "core"),
+                name: name,
+                release: release
+            ) { [weak self] delivery in
                 self?.take(delivery)
             }
             failure = nil
@@ -146,10 +151,15 @@ public final class Phone {
             await previous?.value
             do {
                 let written = try JSONEncoder().encode(drafts)
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(
+                    at: folder,
+                    withIntermediateDirectories: true
+                )
                 try written.write(to: folder.appending(path: Self.draftsFile), options: .atomic)
             } catch {
-                Self.log.error("couldn't keep the drafts: \(String(describing: error), privacy: .public)")
+                Self.log.error(
+                    "couldn't keep the drafts: \(String(describing: error), privacy: .public)"
+                )
             }
         }
         return keeping
@@ -165,7 +175,9 @@ public final class Phone {
         do {
             return try JSONDecoder().decode([String: Draft].self, from: Data(contentsOf: file))
         } catch {
-            log.error("couldn't read the drafts kept: \(String(describing: error), privacy: .public)")
+            log.error(
+                "couldn't read the drafts kept: \(String(describing: error), privacy: .public)"
+            )
             return [:]
         }
     }
@@ -182,7 +194,8 @@ public final class Phone {
     /// Follows `host`'s terminals: as they are now, then as the core says one opens, closes or is
     /// renamed. Its failure, if it failed.
     public func followTerminals(on host: DeviceKey) async -> PhoneFailure? {
-        await follow(.terminals(host: host, worktree: nil), store: \.terminalLists[host]) { answer in
+        await follow(.terminals(host: host, worktree: nil), store: \.terminalLists[host]) {
+            answer in
             guard case .terminals(let listed) = answer else { return nil }
             return listed
         }

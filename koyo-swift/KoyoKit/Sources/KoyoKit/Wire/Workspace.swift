@@ -26,7 +26,11 @@ public struct Project: Decodable, Hashable, Sendable, Identifiable {
             case "remote": self = .remote(try container.decode(String.self, forKey: .remote))
             case "minted": self = .minted(try container.decode(String.self, forKey: .id))
             default:
-                throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "no project key is called \(kind)")
+                throw DecodingError.dataCorruptedError(
+                    forKey: .kind,
+                    in: container,
+                    debugDescription: "no project key is called \(kind)"
+                )
             }
         }
 
@@ -94,7 +98,11 @@ public struct Worktree: Decodable, Hashable, Sendable, Identifiable {
             case "running": self = .running
             case "failed": self = .failed
             default:
-                throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "no container stands as \(kind)")
+                throw DecodingError.dataCorruptedError(
+                    forKey: .kind,
+                    in: container,
+                    debugDescription: "no container stands as \(kind)"
+                )
             }
         }
     }

@@ -59,10 +59,13 @@ struct ChatView: View {
         .background(Palette.canvas)
         .safeAreaInset(edge: .top) {
             if let unlinked {
-                Standing(words: unlinked, working: phone.device(session.key.host)?.state == .reconnecting)
-                    .font(.callout)
-                    .banner()
-                    .accessibilityIdentifier("chat-link")
+                Standing(
+                    words: unlinked,
+                    working: phone.device(session.key.host)?.state == .reconnecting
+                )
+                .font(.callout)
+                .banner()
+                .accessibilityIdentifier("chat-link")
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -86,12 +89,16 @@ struct ChatView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Section {
-                        Button(Words.makeChat, systemImage: "plus") { newChat(in: place?.place.worktree) }
-                            .disabled(place == nil)
+                        Button(Words.makeChat, systemImage: "plus") {
+                            newChat(in: place?.place.worktree)
+                        }
+                        .disabled(place == nil)
                     }
                     Section {
                         if session.view?.isWorking == true {
-                            Button(Words.stop, systemImage: "stop") { Task { await session.stop() } }
+                            Button(Words.stop, systemImage: "stop") {
+                                Task { await session.stop() }
+                            }
                         }
                         Button(Words.closeChat, systemImage: "xmark") {
                             if session.view?.isWorking == true { asking = true } else { close() }

@@ -1,0 +1,71 @@
+#!/bin/sh
+# Runs the swift-format that lays out the phone's Swift, koyo-swift/, as koyo-swift/.swift-format
+# says, pinned into .tools so a check never depends on whatever swift-format the machine has:
+#
+#   script/swift-format lint
+#   script/swift-format format
+#
+# `lint` checks every Swift file of koyo-swift/ that git lists or would, each finding an error;
+# `format` rewrites them as swift-format lays them out. Anything else is handed to swift-format as
+# it is.
+#
+# swift-format publishes no builds of its own, so the pinned one is built from its source, once:
+# koyo-swift/Tools is a package that names it, and its Package.resolved pins it and every package
+# it's built from by commit. SwiftPM keeps what it fetches and builds in .tools, its caches,
+# settings and temporary files too. The phone builds on macOS alone, and so swift-format is built
+# for macOS alone.
+set -eu
+cd "$(dirname "$0")/.."
+
+if [ "$(uname -s)" != Darwin ]; then
+  echo "script/swift-format: the phone's Swift is checked on macOS, where it builds" >&2
+  exit 1
+fi
+
+# The version koyo-swift/Tools/Package.resolved pins, which names the folder it's built into, so
+# a new pin builds anew.
+TOOLS=koyo-swift/Tools
+SWIFT_FORMAT_VERSION=$(awk '
+  /"identity"/ { pinned = ($0 ~ /"swift-format"/) }
+  pinned && /"version"/ { gsub(/[^0-9.]/, ""); print; exit }
+' "$TOOLS/Package.resolved")
+if [ -z "$SWIFT_FORMAT_VERSION" ]; then
+  echo "script/swift-format: $TOOLS/Package.resolved pins no swift-format" >&2
+  exit 1
+fi
+SWIFT_FORMAT_DIR=".tools/swift-format-$SWIFT_FORMAT_VERSION"
+SWIFT_FORMAT="$PWD/$SWIFT_FORMAT_DIR/swift-format"
+
+if [ ! -x "$SWIFT_FORMAT" ]; then
+  echo "Building swift-format $SWIFT_FORMAT_VERSION into $SWIFT_FORMAT_DIR" >&2
+  swiftpm="$PWD/.tools/swiftpm"
+  build="$PWD/$SWIFT_FORMAT_DIR/build"
+  mkdir -p "$swiftpm/tmp"
+  TMPDIR="$swiftpm/tmp" swift build -c release --product swift-format \
+    --package-path "$TOOLS" --only-use-versions-from-resolved-file --scratch-path "$build" \
+    --cache-path "$swiftpm/cache" --config-path "$swiftpm/config" \
+    --security-path "$swiftpm/security" >&2
+  mv "$build/release/swift-format" "$SWIFT_FORMAT"
+  rm -rf "$build"
+fi
+
+# The phone's Swift files, those git tracks and those it would, less any deleted from the tree.
+swift_files() {
+  git ls-files -z -co --exclude-standard -- 'koyo-swift/*.swift' |
+    xargs -0 sh -c 'for file; do if [ -e "$file" ]; then printf "%s\0" "$file"; fi; done' sh
+}
+
+CONFIGURATION=koyo-swift/.swift-format
+case "${1:-}" in
+  lint)
+    shift
+    swift_files | xargs -0 "$SWIFT_FORMAT" lint --strict --parallel \
+      --configuration "$CONFIGURATION" "$@"
+    ;;
+  format)
+    shift
+    swift_files | xargs -0 "$SWIFT_FORMAT" format --in-place --parallel \
+      --configuration "$CONFIGURATION" "$@"
+    ;;
+  *) exec "$SWIFT_FORMAT" "$@" ;;
+esac

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import KoyoKit
 
 /// The packed frames read in Swift as the core's own reader reads them (`packed::unpack`), cell
@@ -22,22 +23,30 @@ struct FrameTests {
         #expect(frame.title == core["title"] as? String)
         #expect(frame.text == core["text"] as? String)
         let cursor = core["cursor"] as? [String: Int]
-        #expect(frame.cursor.map { [$0.col, $0.row, Int($0.shape.rawValue), Int($0.flags)] }
-            == cursor.map { [$0["col"], $0["row"], $0["shape"], $0["flags"]].compactMap { $0 } })
+        #expect(
+            frame.cursor.map { [$0.col, $0.row, Int($0.shape.rawValue), Int($0.flags)] }
+                == cursor.map {
+                    [$0["col"], $0["row"], $0["shape"], $0["flags"]].compactMap { $0 }
+                }
+        )
         let lines = try #require(core["lines"] as? [[String: Any]])
         #expect(frame.lines.map(reading) == lines.map(NSDictionary.init(dictionary:)))
     }
 
     @Test(arguments: ["frame-echo", "frame-styles"])
-    func aTerminalTheCoreAttachedStandsOnTheGroundItsCardStoodOnBeforeItsScreen(_ name: String) throws {
+    func aTerminalTheCoreAttachedStandsOnTheGroundItsCardStoodOnBeforeItsScreen(
+        _ name: String
+    ) throws {
         #expect(try Fixtures.screen(name).background == RGB.terminalGround)
     }
 
     @Test func aStyledLineKeepsItsColorsUnderlineWideCharacterAndInverse() throws {
         let frame = try Fixtures.screen("frame-styles")
-        let runs = try #require(frame.lines.first { row in
-            row.runs.contains { $0.underline == .curly }
-        }?.runs)
+        let runs = try #require(
+            frame.lines.first { row in
+                row.runs.contains { $0.underline == .curly }
+            }?.runs
+        )
         #expect(runs.first { $0.attributes.contains(.bold) }?.foreground != nil)
         #expect(runs.contains { $0.background != nil })
         let wide = try #require(runs.first { $0.cells.contains(where: \.wide) })
@@ -57,8 +66,12 @@ struct FrameTests {
         var other = packed
         other[other.startIndex] = 1
         #expect(throws: TerminalFrame.ReadError.version(1)) { try TerminalFrame(packed: other) }
-        #expect(throws: TerminalFrame.ReadError.self) { try TerminalFrame(packed: packed.dropLast()) }
-        #expect(throws: TerminalFrame.ReadError.trailing(1)) { try TerminalFrame(packed: packed + [0]) }
+        #expect(throws: TerminalFrame.ReadError.self) {
+            try TerminalFrame(packed: packed.dropLast())
+        }
+        #expect(throws: TerminalFrame.ReadError.trailing(1)) {
+            try TerminalFrame(packed: packed + [0])
+        }
     }
 
     @Test func aFrameOfSomeRowsReadsOnlyOverTheScreenBeforeIt() throws {
@@ -70,7 +83,12 @@ struct FrameTests {
         let whole = try Fixtures.screen("frame-styles")
         #expect(screen.text == whole.text && screen.lines.map(\.runs) == whole.lines.map(\.runs))
         if screen.changed.count < screen.rows {
-            #expect(throws: TerminalFrame.ReadError.noScreenBefore(rows: screen.rows, carried: screen.changed.count)) {
+            #expect(
+                throws: TerminalFrame.ReadError.noScreenBefore(
+                    rows: screen.rows,
+                    carried: screen.changed.count
+                )
+            ) {
                 try TerminalFrame(packed: last)
             }
             let kept = Set(0..<screen.rows).subtracting(screen.changed)

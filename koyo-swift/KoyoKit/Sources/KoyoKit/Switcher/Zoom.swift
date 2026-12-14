@@ -12,7 +12,9 @@ struct OverviewGrid: Equatable {
     let top: CGFloat
     let bottom: CGFloat
 
-    var cardWidth: CGFloat { max(0, (width - 2 * Metrics.Overview.side - Metrics.Overview.gap) / 2) }
+    var cardWidth: CGFloat {
+        max(0, (width - 2 * Metrics.Overview.side - Metrics.Overview.gap) / 2)
+    }
     var cardHeight: CGFloat { cardWidth / Metrics.Overview.aspect }
 
     /// Where the picture of the card at `index` sits.
@@ -30,7 +32,8 @@ struct OverviewGrid: Equatable {
     /// How tall `count` cards stand, with the room under them.
     func height(of count: Int) -> CGFloat {
         let rows = CGFloat((count + 1) / 2)
-        return top + Metrics.Overview.top + rows * (cardHeight + Metrics.Overview.caption) + Metrics.Overview.bottom + bottom
+        return top + Metrics.Overview.top + rows * (cardHeight + Metrics.Overview.caption)
+            + Metrics.Overview.bottom + bottom
     }
 
     /// Where a page, as wide as the grid, shows from in its card at the grid's own size: so far
@@ -105,13 +108,14 @@ struct Zoom: Equatable {
     func progress(pinch magnification: CGFloat, from start: CGFloat) -> CGFloat {
         guard pageScale > 1 else { return start }
         let wanted = self.scale(start) * magnification
-        let scale = if wanted < 1 {
-            1 - Self.give(1 - wanted, most: Self.stretch)
-        } else if wanted > pageScale {
-            pageScale + Self.give(wanted - pageScale, most: Self.stretch * pageScale)
-        } else {
-            wanted
-        }
+        let scale =
+            if wanted < 1 {
+                1 - Self.give(1 - wanted, most: Self.stretch)
+            } else if wanted > pageScale {
+                pageScale + Self.give(wanted - pageScale, most: Self.stretch * pageScale)
+            } else {
+                wanted
+            }
         return (pageScale - scale) / (pageScale - 1)
     }
 
