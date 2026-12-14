@@ -132,12 +132,13 @@ impl Phone {
             None,
             Some(code.secret),
         )?;
-        let link = match &dialed.admission {
-            Admission::Joined(_) => Some(stream),
-            Admission::Member(_) => None,
-        };
-        links::keep(&self.shared, dialed.host, link);
-        self.shared.take_in(dialed.host, dialed.admission);
+        match dialed.admission {
+            Admission::Joined(pool) => self.shared.joined(dialed.host, &pool, Some(stream)),
+            admission @ Admission::Member(_) => {
+                links::keep(&self.shared, dialed.host, None);
+                self.shared.take_in(dialed.host, admission);
+            }
+        }
         Ok(())
     }
 

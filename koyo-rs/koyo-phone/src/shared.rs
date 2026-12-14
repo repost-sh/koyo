@@ -9,7 +9,7 @@
 //! nothing of it, and takes in what they admitted, the address of an entry included.
 
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::net::{SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -250,7 +250,7 @@ impl Shared {
     pub fn take_in(self: &Arc<Self>, host: DeviceId, admission: Admission) {
         match admission {
             Admission::Member(entry) => self.merge(&Pool::of_one(host, entry)),
-            Admission::Joined(pool) => self.joined(&pool),
+            Admission::Joined(pool) => self.joined(host, &pool, None),
         }
     }
 
@@ -258,8 +258,9 @@ impl Shared {
     /// a phone holds no copy to merge (`docs/remote.md` 4), so joining from inside a pool leaves
     /// it for the joined one, and this phone's list is that host's, under a count of its joins
     /// raised with it. Of its entries, each that its own device signed; the members held that it
-    /// lacks are let go.
-    fn joined(self: &Arc<Self>, pool: &Pool) {
+    /// lacks are let go. Only then are the hosts' connections kept, `host`'s with `first`, the one
+    /// the join opened, so nothing a connection brings is read under the count before the join.
+    pub fn joined(self: &Arc<Self>, host: DeviceId, pool: &Pool, first: Option<TcpStream>) {
         let mut fresh = Pool::default();
         if let Err(full) = fresh.merge(pool, &|_| true) {
             log::warn!("refused the pool a host joined this phone to: {full}");
@@ -287,8 +288,9 @@ impl Shared {
         for device in &gone {
             self.let_go(device);
         }
-        for host in self.hosts() {
-            links::keep(self, host, None);
+        links::keep(self, host, first);
+        for other in self.hosts().into_iter().filter(|other| *other != host) {
+            links::keep(self, other, None);
         }
     }
 

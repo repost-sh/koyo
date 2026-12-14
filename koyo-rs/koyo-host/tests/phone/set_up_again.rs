@@ -1,8 +1,8 @@
 //! A phone whose host was set up again (`docs/remote.md` 4: removed is for good, so a host that
 //! comes back is a new device): its gateway wiped and started again at the address and port it
 //! had, under a new key. The phone says so, not that the network is down; the host's new code
-//! gives it the host's new pool and nothing of the one it held; and with no host to tell, it
-//! still leaves.
+//! gives it the host's new pool and nothing of the one it held, never read as the host joining
+//! the pool held; and with no host to tell, it still leaves.
 
 use std::collections::BTreeSet;
 
@@ -45,8 +45,17 @@ fn the_new_code_of_a_host_set_up_again_gives_the_phone_its_pool_alone() {
     phone.until_state("the host shown set up again", |state| {
         standing(state, before) == Some(DeviceState::SetUpAgain)
     });
+    let State::Member { joins: was, .. } = phone.phone().state() else {
+        panic!("the phone left its pool before joining again");
+    };
     phone.join(&host);
     phone.until_state("the host connected under its new key", |state| {
+        if let State::Member { joins, .. } = state {
+            assert!(
+                *joins != was || standing(state, after).is_none(),
+                "the host's new key was listed under the joins before this one, as a device joining"
+            );
+        }
         standing(state, after) == Some(DeviceState::Connected)
     });
     let me = phone.phone().device();
