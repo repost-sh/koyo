@@ -10,27 +10,18 @@ struct PaneView: View {
     let input: TerminalInput
     let name: String
     let fontSize: Double
-    let failed: (PhoneFailure?) -> Void
-    @State private var linked = true
     @Environment(Phone.self) private var phone
 
     var body: some View {
         VStack(spacing: 0) {
-            if !linked {
+            if !session.linked {
                 HostLine(words: hostLine.words, calling: hostLine.calling)
                     .accessibilityIdentifier("terminal-link")
             }
-            TerminalPane(
-                session: session,
-                input: input,
-                name: name,
-                fontSize: fontSize,
-                failed: failed
-            )
-            .padding(.horizontal, Metrics.Page.side)
-            .padding(.top, Metrics.Page.top)
+            TerminalPane(session: session, input: input, name: name, fontSize: fontSize)
+                .padding(.horizontal, Metrics.Page.side)
+                .padding(.top, Metrics.Page.top)
         }
-        .onAppear { session.linkChanged = { linked = $0 } }
     }
 
     /// What the line above the grid says while the connection is down: what the line over a
@@ -47,12 +38,10 @@ private struct TerminalPane: UIViewRepresentable {
     let input: TerminalInput
     let name: String
     let fontSize: Double
-    let failed: (PhoneFailure?) -> Void
     @Environment(\.terminalZoom) private var zoom
 
     func makeUIView(context: Context) -> TerminalView {
-        session.failed = failed
-        return TerminalView(session: session, input: input, name: name, pointSize: fontSize)
+        TerminalView(session: session, input: input, name: name, pointSize: fontSize)
     }
 
     func updateUIView(_ view: TerminalView, context: Context) {

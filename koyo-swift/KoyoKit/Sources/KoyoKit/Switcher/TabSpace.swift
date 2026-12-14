@@ -194,6 +194,9 @@ struct TabSpace: View {
         .joinSheet(isPresented: $adding)
         .onAppear { appeared(directory) }
         .onDisappear { tab?.session.detach() }
+        .onChange(of: tab?.session.ended == true) { _, ended in
+            if ended { tabEnded() }
+        }
     }
 
     /// A worktree's page of cards at the zoom: about the tab's card when it's on this page, else
@@ -422,27 +425,22 @@ struct TabSpace: View {
         }
         let taken = TerminalTab(phone: phone, host: host, record: terminal.record)
         if progress > 0 { taken.input.putAway() }
-        follow(taken)
         tab = taken
     }
 
-    /// What the tab tells the space: closed on its host, by any device, its page goes home, or the
-    /// overview stays without it.
-    private func follow(_ tab: TerminalTab) {
-        tab.session.ended = { [weak tab] in
-            guard let tab, tab === self.tab else { return }
-            if progress == 0 {
-                navigator.home()
-            } else {
-                self.tab = nil
-            }
+    /// The tab was closed on its host, by any device: its page goes home, or the overview stays
+    /// without it.
+    private func tabEnded() {
+        if progress == 0 {
+            navigator.home()
+        } else {
+            tab = nil
         }
     }
 
     /// The space shows: it says which tab is the last used, and from the home's eye, rings it.
     private func appeared(_ directory: Directory) {
-        if let tab {
-            follow(tab)
+        if tab != nil {
             if let focus { navigator.showing(focus) }
             return
         }

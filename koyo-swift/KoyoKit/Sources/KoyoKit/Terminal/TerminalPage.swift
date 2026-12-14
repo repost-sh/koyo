@@ -24,51 +24,49 @@ struct TerminalPage: View {
 
     var body: some View {
         @Bindable var tab = tab
-        PaneView(
-            session: tab.session,
-            input: tab.input,
-            name: title,
-            fontSize: fontSize
-        ) { tab.failure = $0 }
-        .overlay(alignment: .top) {
-            FailureBanner(failure: tab.failure, host: phone.device(tab.session.key.host))
-        }
-        .padding(.top, insets.top)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if tab.input.keyboard {
-                VStack(spacing: 6) {
-                    more
-                    KeyBar(
-                        input: tab.input,
-                        keys: KeyBarKeys(stored: keys).shown,
-                        compose: { tab.composing = true }
-                    ) {
-                        ShortcutsMenu(input: tab.input)
-                    }
-                }
-                .padding(.bottom, insets.bottom)
-            } else {
-                more
-                    .opacity(strip)
-                    .offset(y: -lift)
-                    .padding(.bottom, Metrics.Page.plusBottom + insets.bottom)
+        PaneView(session: tab.session, input: tab.input, name: title, fontSize: fontSize)
+            .overlay(alignment: .top) {
+                FailureBanner(
+                    failure: tab.session.failure,
+                    host: phone.device(tab.session.key.host)
+                )
             }
-        }
-        .background(tab.background.color)
-        .environment(\.colorScheme, tab.background.isDark ? .dark : .light)
-        .sheet(isPresented: $tab.composing) {
-            ComposeSheet(input: tab.input)
-        }
-        .confirmation(
-            about: $tab.busy,
-            asked: Words.closeBusyTerminal,
-            answer: Words.close,
-            answerID: "confirm-close"
-        ) { _ in
-            Task { await tab.session.close() }
-        }
-        .onAppear { tab.input.haptics = haptics }
-        .onChange(of: haptics) { _, haptics in tab.input.haptics = haptics }
+            .padding(.top, insets.top)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if tab.input.keyboard {
+                    VStack(spacing: 6) {
+                        more
+                        KeyBar(
+                            input: tab.input,
+                            keys: KeyBarKeys(stored: keys).shown,
+                            compose: { tab.composing = true }
+                        ) {
+                            ShortcutsMenu(input: tab.input)
+                        }
+                    }
+                    .padding(.bottom, insets.bottom)
+                } else {
+                    more
+                        .opacity(strip)
+                        .offset(y: -lift)
+                        .padding(.bottom, Metrics.Page.plusBottom + insets.bottom)
+                }
+            }
+            .background(tab.background.color)
+            .environment(\.colorScheme, tab.background.isDark ? .dark : .light)
+            .sheet(isPresented: $tab.composing) {
+                ComposeSheet(input: tab.input)
+            }
+            .confirmation(
+                about: $tab.busy,
+                asked: Words.closeBusyTerminal,
+                answer: Words.close,
+                answerID: "confirm-close"
+            ) { _ in
+                Task { await tab.session.close() }
+            }
+            .onAppear { tab.input.haptics = haptics }
+            .onChange(of: haptics) { _, haptics in tab.input.haptics = haptics }
     }
 
     /// The `+` over the key bar: another terminal in the worktree at a touch, and held, the other
@@ -77,7 +75,7 @@ struct TerminalPage: View {
         Menu {
             Button(Words.makeChat, systemImage: SessionKind.chat.symbol) {
                 guard let worktree else { return }
-                Task { tab.failure = await navigator.makeChat(in: worktree) }
+                Task { tab.session.failure = await navigator.makeChat(in: worktree) }
             }
         } label: {
             Image(systemName: "plus")
@@ -86,7 +84,7 @@ struct TerminalPage: View {
                 .glassCapsule(interactive: true)
         } primaryAction: {
             guard let worktree else { return }
-            Task { tab.failure = await navigator.makeTerminal(in: worktree) }
+            Task { tab.session.failure = await navigator.makeTerminal(in: worktree) }
         }
         .buttonStyle(.plain)
         .disabled(worktree == nil)

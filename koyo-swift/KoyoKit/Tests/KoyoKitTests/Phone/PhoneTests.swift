@@ -75,7 +75,15 @@ struct PhoneTests {
         session.layOut(Grid(cols: 40, rows: 12, cellWidthPx: 24, cellHeightPx: 51))
         phone.take(.frames([frame]))
         #expect(session.frame == frame && drawn == [frame])
-        #expect(made.frame == nil)
+        #expect(session.background == frame.background)
+        #expect(made.frame == nil && made.background == nil)
+        let resumed = TerminalSession(
+            phone: phone,
+            host: frame.host,
+            terminal: frame.terminal,
+            showing: frame
+        )
+        #expect(resumed.background == frame.background)
     }
 
     @Test func aHostsListsFollowWhatTheCoreSays() throws {
@@ -108,17 +116,14 @@ struct PhoneTests {
             return
         }
         let session = TerminalSession(phone: phone, host: host, terminal: terminal)
-        var told: [Bool] = []
-        var ended = false
-        session.linkChanged = { told.append($0) }
-        session.ended = { ended = true }
         session.layOut(Grid(cols: 40, rows: 12, cellWidthPx: 24, cellHeightPx: 51))
         phone.take(.update(down))
         #expect(!session.linked)
+        session.failure = PhoneFailure(.noAnswer, says: "no answer")
         phone.take(.update(up))
-        #expect(session.linked && told == [false, true])
+        #expect(session.linked && session.failure == nil && !session.ended)
         phone.take(.update(.terminalClosed(host: host, terminal: terminal)))
-        #expect(ended)
+        #expect(session.ended)
         guard case .terminalClosed = try Fixtures.decode(Update.self, "update-terminal-closed.json")
         else {
             Issue.record("the terminal closed update didn't read")
