@@ -25,6 +25,7 @@ mod drive;
 pub mod hosts;
 pub mod lane;
 mod links;
+pub mod look;
 pub mod opencode;
 mod panel;
 mod paste;
@@ -46,8 +47,8 @@ use crate::shell::{NewTerminal, Shell, ToggleSidebar};
 use crate::test_support::try_git;
 use crate::visual::{Drawn, Result, checkout};
 use drive::{
-    act, alt_screen, cell, click, drag, focused, press, selected, terminal, text, type_keys,
-    type_line, wait, wait_until, wheel,
+    act, alt_screen, cell, click, drag, focused, in_focus, press, selected, terminal, text,
+    type_keys, type_line, wait, wait_until, wheel,
 };
 
 /// Where the pictures go, relative to the checkout.
@@ -130,6 +131,7 @@ fn run_shell(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     said.push(format!(
         "the new terminal had the keyboard on its own: {had}"
     ));
+    in_focus(drawn)?;
 
     type_line(drawn, "echo hello-koyo")?;
     wait(drawn, "echo's output", |text| {

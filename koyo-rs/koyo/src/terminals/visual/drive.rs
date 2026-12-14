@@ -13,6 +13,8 @@ use crate::visual::{Drawn, Result};
 
 /// How long the shell gets to answer.
 pub const PATIENCE: Duration = Duration::from_secs(20);
+/// Longer than a tab takes to come into focus (`Settings::focus_fade`).
+const FADE: Duration = Duration::from_secs(1);
 
 /// The terminal tab shown.
 pub fn terminal(drawn: &mut Drawn) -> Result<Entity<TerminalView>> {
@@ -214,4 +216,14 @@ pub fn send(drawn: &mut Drawn, input: PlatformInput) -> Result<()> {
             window.dispatch_event(input, cx);
         })
         .map_err(|error| error.to_string())
+}
+
+/// Has the tab that took another's place come into focus (`shell/into_focus.rs`): its fade asks
+/// for frames, which a window off screen isn't given, so the window is drawn anew once it's over.
+pub fn in_focus(drawn: &mut Drawn) -> Result<()> {
+    drawn.rest(FADE);
+    let window = drawn.window;
+    (drawn.cx.update_window(window, |_, window, _| window.refresh()))
+        .map_err(|error| error.to_string())?;
+    drawn.draw()
 }

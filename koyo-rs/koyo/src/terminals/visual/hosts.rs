@@ -35,7 +35,7 @@ use koyo_gateway_control::{Client, DeviceId};
 use koyo_term_control::{Handle, Status};
 
 use super::control::holds;
-use super::drive::{act, focused, type_line, wait, wait_until};
+use super::drive::{act, focused, in_focus, type_line, wait, wait_until};
 use super::{own_daemon, repository_at, scratch_repository};
 use crate::hosts::{Host, Hosts, Link};
 use crate::place::{HostId, Seat};
@@ -59,8 +59,6 @@ mod rows;
 const OUT: &str = ".artifacts/qa/hosts";
 /// What the first gateway and the second are called in the pool.
 const NAMES: (&str, &str) = ("First Mac", "Second Mac");
-/// Longer than a tab takes to come into focus (`Settings::focus_fade`).
-const FADE: Duration = Duration::from_secs(1);
 /// How long the hosts get to answer through their gateways.
 const PATIENCE: Duration = Duration::from_secs(60);
 /// The remote both hosts' clones of one repository have as their `origin`, in its two forms: this
@@ -309,16 +307,6 @@ fn answered(drawn: &mut Drawn, host: HostId, id: &ThreadId, before: Option<&str>
         Ok(now.is_some() && now.as_deref() != before)
     }))
     .map_err(|error| format!("the chat on the second host didn't answer: {error}"))
-}
-
-/// Has the tab that took another's place come into focus (`shell/into_focus.rs`): its fade asks
-/// for frames, which a window off screen isn't given, so the window is drawn anew once it's over.
-fn in_focus(drawn: &mut Drawn) -> Result<()> {
-    drawn.rest(FADE);
-    let window = drawn.window;
-    (drawn.cx.update_window(window, |_, window, _| window.refresh()))
-        .map_err(|error| error.to_string())?;
-    drawn.draw()
 }
 
 /// Draws until `host`'s link has gone through `links` in order, saying each.

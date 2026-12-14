@@ -434,6 +434,9 @@ fn visual_check() -> Option<ExitCode> {
     if named("--visual-check-terminal") {
         return Some(terminals::visual::run());
     }
+    if named("--visual-check-terminal-look") {
+        return Some(terminals::visual::look::run());
+    }
     if named("--visual-check-opencode") {
         return Some(terminals::visual::opencode::run());
     }
