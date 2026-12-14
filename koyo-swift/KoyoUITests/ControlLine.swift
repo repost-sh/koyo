@@ -1,4 +1,5 @@
 import Darwin
+import Foundation
 
 /// The test host's control line (`phone_host serve`): one command a connection, answered on a
 /// line, over loopback, which the Simulator shares with this Mac.

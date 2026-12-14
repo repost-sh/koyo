@@ -24,6 +24,8 @@
 		6B0E00000000000000000301 /* Koyo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Koyo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6B0E00000000000000000302 /* KoyoUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KoyoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		6B0E00000000000000000303 /* Koyo.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Koyo.xcconfig; sourceTree = "<group>"; };
+		6B0E00000000000000000305 /* KoyoApp.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = KoyoApp.xcconfig; sourceTree = "<group>"; };
+		6B0E00000000000000000306 /* KoyoUITests.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = KoyoUITests.xcconfig; sourceTree = "<group>"; };
 		6B0E00000000000000000304 /* KoyoKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = KoyoKit; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -55,6 +57,8 @@
 			isa = PBXGroup;
 			children = (
 				6B0E00000000000000000303 /* Koyo.xcconfig */,
+				6B0E00000000000000000305 /* KoyoApp.xcconfig */,
+				6B0E00000000000000000306 /* KoyoUITests.xcconfig */,
 				6B0E00000000000000000304 /* KoyoKit */,
 				6B0E00000000000000000401 /* Koyo */,
 				6B0E00000000000000000402 /* KoyoUITests */,
@@ -221,65 +225,29 @@
 		};
 		6B0E00000000000000000D03 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 6B0E00000000000000000305 /* KoyoApp.xcconfig */;
 			buildSettings = {
-				INFOPLIST_KEY_CADisableMinimumFrameDurationOnPhone = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = Koyo;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Koyo scans the code your computer shows, to join your devices.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = codes.koyo.phone;
-				PRODUCT_NAME = Koyo;
 			};
 			name = Debug;
 		};
 		6B0E00000000000000000D04 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 6B0E00000000000000000305 /* KoyoApp.xcconfig */;
 			buildSettings = {
-				INFOPLIST_KEY_CADisableMinimumFrameDurationOnPhone = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = Koyo;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Koyo scans the code your computer shows, to join your devices.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = codes.koyo.phone;
-				PRODUCT_NAME = Koyo;
 			};
 			name = Release;
 		};
 		6B0E00000000000000000D05 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 6B0E00000000000000000306 /* KoyoUITests.xcconfig */;
 			buildSettings = {
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@loader_path/Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = codes.koyo.phone.uitests;
-				PRODUCT_NAME = KoyoUITests;
-				TEST_TARGET_NAME = Koyo;
 			};
 			name = Debug;
 		};
 		6B0E00000000000000000D06 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 6B0E00000000000000000306 /* KoyoUITests.xcconfig */;
 			buildSettings = {
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@loader_path/Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = codes.koyo.phone.uitests;
-				PRODUCT_NAME = KoyoUITests;
-				TEST_TARGET_NAME = Koyo;
 			};
 			name = Release;
 		};

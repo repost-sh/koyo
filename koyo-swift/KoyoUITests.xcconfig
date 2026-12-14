@@ -1,0 +1,7 @@
+// The UI tests' settings, over the project's in Koyo.xcconfig: their name, their bundle, the app
+// they drive, and where they find the frameworks they load.
+
+PRODUCT_NAME = KoyoUITests
+PRODUCT_BUNDLE_IDENTIFIER = codes.koyo.phone.uitests
+TEST_TARGET_NAME = Koyo
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @loader_path/Frameworks

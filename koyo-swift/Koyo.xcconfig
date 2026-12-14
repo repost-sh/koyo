@@ -1,6 +1,7 @@
 // The iPhone app's build settings, which the project reads for every target and configuration
-// (docs/remote.md 11). A device build needs the owner's Apple developer team, never written
-// here: Signing.local.xcconfig beside this file, which git ignores, sets KOYO_DEVELOPMENT_TEAM.
+// (docs/remote.md 11); each target's own are in KoyoApp.xcconfig and KoyoUITests.xcconfig. A
+// device build needs the owner's Apple developer team, never written here:
+// Signing.local.xcconfig beside this file, which git ignores, sets KOYO_DEVELOPMENT_TEAM.
 
 #include? "Signing.local.xcconfig"
 
@@ -17,6 +18,12 @@ EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64
 SUPPORTS_MACCATALYST = NO
 TARGETED_DEVICE_FAMILY = 1
 SWIFT_VERSION = 6.0
+// Every warning is an error, as Clippy's are in koyo-rs. And two of Swift's coming rules, both
+// checks alone, neither a change to how code runs: `any` before every existential type, and a file
+// using only what the modules it imports itself declare.
+SWIFT_TREAT_WARNINGS_AS_ERRORS = YES
+SWIFT_UPCOMING_FEATURE_EXISTENTIAL_ANY = YES
+SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES
 
 // The release the phone says in every hello: the Koyo release it was built with, which is the
 // workspace version in koyo-rs/Cargo.toml.

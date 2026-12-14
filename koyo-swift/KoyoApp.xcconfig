@@ -1,0 +1,12 @@
+// The app target's settings, over the project's in Koyo.xcconfig: its name, its bundle, what its
+// Info.plist says, and where it finds the frameworks it embeds.
+
+PRODUCT_NAME = Koyo
+PRODUCT_BUNDLE_IDENTIFIER = codes.koyo.phone
+INFOPLIST_KEY_CFBundleDisplayName = Koyo
+INFOPLIST_KEY_NSCameraUsageDescription = Koyo scans the code your computer shows, to join your devices.
+INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES
+INFOPLIST_KEY_UILaunchScreen_Generation = YES
+INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+INFOPLIST_KEY_CADisableMinimumFrameDurationOnPhone = YES
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks

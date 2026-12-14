@@ -537,7 +537,7 @@ final class JourneyTests: XCTestCase {
     /// command that printed it.
     private func expect(_ screen: XCUIElement, shows line: String) throws {
         let shown = NSPredicate { element, _ in
-            ((element as? XCUIElementAttributes)?.value as? String)?
+            ((element as? any XCUIElementAttributes)?.value as? String)?
                 .split(separator: "\n")
                 .contains { $0.trimmingCharacters(in: .whitespaces) == line } == true
         }
