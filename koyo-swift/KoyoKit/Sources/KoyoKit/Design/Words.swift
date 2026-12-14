@@ -1,4 +1,5 @@
 import Foundation
+import KoyoWire
 
 /// What the phone's screens say (`docs/remote.md` 10.3, 10.1, 10.5), and what an error or a
 /// state says on them. The chat's buttons say what the Mac's do.

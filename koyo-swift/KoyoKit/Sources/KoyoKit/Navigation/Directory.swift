@@ -1,4 +1,6 @@
 import Foundation
+import KoyoPhone
+import KoyoWire
 
 /// The pool's sessions as the home lists them and the switcher pages them: by host, each host
 /// of the pool once, in the pool's order; then by worktree, those of the host that have a chat

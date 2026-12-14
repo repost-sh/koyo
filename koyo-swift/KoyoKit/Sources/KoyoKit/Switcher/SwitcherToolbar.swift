@@ -1,3 +1,4 @@
+import KoyoWire
 import SwiftUI
 
 /// The header both zooms of the switcher share: `✕` in `<`'s place while zoomed out, the tab's

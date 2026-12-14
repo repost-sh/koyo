@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import KoyoPhone
 import SwiftUI
 
 /// The camera, reading QR codes, as AVFoundation does. The system asks for the camera the

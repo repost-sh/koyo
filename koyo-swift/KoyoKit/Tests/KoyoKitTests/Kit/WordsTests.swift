@@ -1,0 +1,115 @@
+import Foundation
+import Testing
+
+@testable import KoyoKit
+@testable import KoyoWire
+
+/// What the screens say of the pool's devices and of what failed: beside a host's name, under a
+/// host set up again, before removing this phone, and on the join screen.
+struct WordsTests {
+    @Test func whatAHostSaysBesideItsNameAndWhatAFailedJoinSays() throws {
+        guard
+            case .state(.member(let devices, _)) = try Fixtures.decode(
+                Update.self,
+                "state-every.json"
+            )
+        else {
+            Issue.record("not a member")
+            return
+        }
+        #expect(
+            devices.map(Words.beside) == [
+                nil, nil, "Offline", "Needs Koyo 1.9.0 or later", "Needs Koyo 2.0.0 or later", nil,
+                "Reconnecting",
+                "Set up again",
+            ]
+        )
+        let failures = try JSONDecoder().decode([Outcome].self, from: Fixtures.data("errors.json"))
+            .compactMap {
+                if case .failure(let failure) = $0.result { failure } else { nil }
+            }
+        #expect(JoinMessage(failures[0]).text == "That code didn't work.")
+        #expect(
+            JoinMessage(failures[1]).text
+                == "Can't reach 127.0.0.1:1. Check that Tailscale is connected."
+        )
+        #expect(JoinMessage(failures[2]).text == "That code didn't work.")
+        let other = try #require(failures.first { $0.error == .badProof })
+        #expect(JoinMessage(other) == .codeRefused)
+        #expect(
+            Set(failures.map { JoinMessage($0).text }).isSubset(of: [
+                "That code didn't work.",
+                "Can't reach 127.0.0.1:1. Check that Tailscale is connected.",
+                "Needs Koyo 1.9.0 or later",
+            ])
+        )
+    }
+
+    @Test func aHostSetUpAgainIsSaidSoAndNotThatTailscaleIsOff() throws {
+        guard
+            case .state(.member(let devices, _)) = try Fixtures.decode(
+                Update.self,
+                "state-every.json"
+            )
+        else {
+            Issue.record("not a member")
+            return
+        }
+        let again = try #require(devices.first { $0.state == .setUpAgain })
+        let offline = try #require(devices.first { $0.state == .offline })
+        let said = "koyo-air was set up again. Scan its code to add it."
+        #expect(Words.unreached(again) == said)
+        #expect(
+            Words.unreached(offline)
+                == "Can't reach koyo-studio. Check that Tailscale is connected."
+        )
+        let failures = try JSONDecoder().decode([Outcome].self, from: Fixtures.data("errors.json"))
+            .compactMap {
+                if case .failure(let failure) = $0.result { failure } else { nil }
+            }
+        let otherKey = try #require(
+            failures.first { if case .wrongKey = $0.error { true } else { false } }
+        )
+        let noHost = try #require(failures.first { $0.error == .noHost })
+        #expect(Words.failed(otherKey, host: again) == said)
+        #expect(Words.failed(noHost, host: again) == said)
+    }
+
+    @Test func removingThisPhoneWithNoHostToTellSaysTheHostsKeepListingIt() throws {
+        guard
+            case .state(.member(let connected, _)) = try Fixtures.decode(
+                Update.self,
+                "state-member.json"
+            ),
+            case .state(.member(let offline, _)) = try Fixtures.decode(
+                Update.self,
+                "state-offline.json"
+            )
+        else {
+            Issue.record("not a member")
+            return
+        }
+        let me = try #require(offline.first { $0.state == .thisDevice })
+        let host = try #require(offline.first { $0.state == .offline })
+        #expect(
+            Words.removing(me, among: offline)
+                == "Your computers can't be told, so they'll list this iPhone until you remove it there."
+        )
+        #expect(Words.removing(me, among: connected) == nil)
+        #expect(Words.removing(host, among: offline) == nil)
+    }
+
+    @Test func aDeviceThatJoinedIsSaidByItsName() throws {
+        guard
+            case .state(.member(let devices, _)) = try Fixtures.decode(
+                Update.self,
+                "state-member.json"
+            ),
+            let device = devices.first
+        else {
+            Issue.record("not a member")
+            return
+        }
+        #expect(Words.joined(device) == "\(device.name) joined your devices.")
+    }
+}

@@ -1,3 +1,5 @@
+import KoyoPhone
+import KoyoWire
 import SwiftUI
 
 /// The camera, and what to scan with it: a code a host shows. A code is tried once; it's tried

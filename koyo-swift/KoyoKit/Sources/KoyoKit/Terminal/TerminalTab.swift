@@ -1,3 +1,5 @@
+import KoyoPhone
+import KoyoWire
 import SwiftUI
 
 /// A terminal shown as a tab, open on its host: its session, attached while its page shows, what

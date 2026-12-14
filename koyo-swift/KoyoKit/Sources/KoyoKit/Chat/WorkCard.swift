@@ -1,3 +1,4 @@
+import KoyoWire
 import SwiftUI
 
 /// An agent's work, folded into a compact card as the Mac folds it (`chat/work.rs`): its line,

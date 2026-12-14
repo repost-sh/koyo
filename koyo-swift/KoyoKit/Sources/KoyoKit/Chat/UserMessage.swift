@@ -1,3 +1,4 @@
+import KoyoWire
 import SwiftUI
 
 /// The person's message: a bubble on the trailing side that leaves room on the leading one, the

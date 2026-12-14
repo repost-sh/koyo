@@ -1,3 +1,5 @@
+import KoyoWire
+
 /// What the join screen says under what to scan when a scanned code didn't join: one of the
 /// spec's sentences (`docs/remote.md` 10.3, 10.1) and nothing else, so no error's own text can
 /// reach it.

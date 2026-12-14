@@ -1,3 +1,4 @@
+import KoyoWire
 import SwiftUI
 
 /// A title and, quieter after it, what it adds (where a session works, a worktree's project), on

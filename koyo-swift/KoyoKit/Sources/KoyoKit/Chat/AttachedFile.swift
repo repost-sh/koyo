@@ -1,3 +1,5 @@
+import KoyoWire
+
 /// A file attached to a message, while it's composed and once it's sent: its name and its type.
 protocol AttachedFile {
     var name: String { get }

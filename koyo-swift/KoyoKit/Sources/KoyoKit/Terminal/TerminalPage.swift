@@ -1,3 +1,5 @@
+import KoyoPhone
+import KoyoWire
 import SwiftUI
 
 /// A terminal tab's page, the whole screen: its grid edge to edge in its own background under the

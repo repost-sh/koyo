@@ -1,3 +1,5 @@
+import KoyoPhone
+import KoyoWire
 import SwiftUI
 
 /// What an agent asks, on a card of its own, ringed while it's the one a person can answer, with

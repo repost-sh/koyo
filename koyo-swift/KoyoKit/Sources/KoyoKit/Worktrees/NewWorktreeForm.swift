@@ -1,4 +1,5 @@
 import Foundation
+import KoyoWire
 
 /// What the New Worktree sheet is filled in with, and the request it makes, as the Mac's dialog
 /// decides them (`new_worktree`): a name, the branch to start from or to work on itself, and

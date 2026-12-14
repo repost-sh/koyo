@@ -1,6 +1,7 @@
 import CoreGraphics
 import CoreText
 import KoyoPhoneCore
+import KoyoWire
 import UIKit
 
 /// A cell of the terminal's monospaced font, as the Mac measures it (`koyo_phone_cell`): as wide

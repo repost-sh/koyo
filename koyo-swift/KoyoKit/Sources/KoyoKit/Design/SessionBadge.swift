@@ -1,3 +1,4 @@
+import KoyoWire
 import SwiftUI
 
 /// A session's badge, drawn as Rex draws it (`METRICS.md`): a dark face wider than it's tall, its

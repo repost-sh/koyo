@@ -1,3 +1,4 @@
+import KoyoWire
 import SwiftUI
 
 /// The switcher's host: a glass pill as wide as its glyph, its name and its chevron, a name too

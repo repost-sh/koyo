@@ -1,3 +1,4 @@
+import KoyoWire
 import SwiftUI
 
 /// A worktree with sessions open: its name, as Rex names it (the header's `⌄` says which project

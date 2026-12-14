@@ -1,4 +1,6 @@
 import Foundation
+import KoyoPhone
+import KoyoWire
 
 /// What a session is: a chat or a terminal.
 enum SessionKind: Hashable, Sendable {
@@ -15,18 +17,18 @@ enum SessionKind: Hashable, Sendable {
 }
 
 /// Which session: a chat or a terminal on its host.
-public enum SessionID: Hashable, Sendable {
+package enum SessionID: Hashable, Sendable {
     case chat(ChatKey)
     case terminal(TerminalKey)
 }
 
 /// A chat or a terminal open on a host, as its host's list says it: what every device shares
 /// (D13), and what the home lists, the switcher draws as a card and a session's screen heads.
-public enum Session: Hashable, Identifiable, Sendable {
+package enum Session: Hashable, Identifiable, Sendable {
     case chat(host: DeviceKey, ThreadSummary)
     case terminal(host: DeviceKey, TerminalSummary)
 
-    public var id: SessionID {
+    package var id: SessionID {
         switch self {
         case .chat(let host, let thread): .chat(ChatKey(host: host, thread: thread.id))
         case .terminal(let host, let terminal):
@@ -34,7 +36,7 @@ public enum Session: Hashable, Identifiable, Sendable {
         }
     }
 
-    public var host: DeviceKey {
+    package var host: DeviceKey {
         switch self {
         case .chat(let host, _), .terminal(let host, _): host
         }

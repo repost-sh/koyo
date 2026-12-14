@@ -1,3 +1,5 @@
+import KoyoPhone
+import KoyoWire
 import SwiftUI
 
 /// The pool's devices, the same list as on every device (`docs/remote.md` 10.1): each one's

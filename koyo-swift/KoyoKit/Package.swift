@@ -11,27 +11,40 @@ let checked: [SwiftSetting] = [
     .enableUpcomingFeature("MemberImportVisibility"),
 ]
 
-/// The iPhone app's code (`docs/remote.md` 11): the phone's Rust core in Swift, its screens and
-/// its terminal, with their tests. The core is `script/phone`'s XCFramework of koyo-phone's
-/// static library, for an iPhone and for the Simulator, made under koyo-rs/target/phone.
+/// The iPhone app's code (`docs/remote.md` 11), in three layers, each a target: KoyoWire, what the
+/// phone's Rust core says and is asked, which depends on nothing of Koyo's; KoyoPhone, the core in
+/// Swift and the phone's model of it, which imports no UI framework; and KoyoKit, the screens,
+/// with the terminal they draw. The app takes KoyoKit and the KoyoPhone it hands its screens. The
+/// core is `script/phone`'s XCFramework of koyo-phone's static library, for an iPhone and for the
+/// Simulator, made under koyo-rs/target/phone. The tests of all three are one target's.
 let package = Package(
     name: "KoyoKit",
     platforms: [.iOS(.v26)],
-    products: [.library(name: "KoyoKit", targets: ["KoyoKit"])],
+    products: [.library(name: "KoyoKit", targets: ["KoyoKit", "KoyoPhone"])],
     targets: [
         .binaryTarget(
             name: "KoyoPhoneCore",
             path: "../../koyo-rs/target/phone/KoyoPhoneCore.xcframework"
         ),
+        .target(name: "KoyoWire", swiftSettings: checked),
         .target(
-            name: "KoyoKit",
-            dependencies: ["KoyoPhoneCore"],
+            name: "KoyoPhone",
+            dependencies: ["KoyoWire", "KoyoPhoneCore"],
             swiftSettings: checked,
             linkerSettings: [
                 /// The terminal engine the core links, libghostty-vt, is C++ built against libc++.
                 .linkedLibrary("c++")
             ]
         ),
-        .testTarget(name: "KoyoKitTests", dependencies: ["KoyoKit"], swiftSettings: checked),
+        .target(
+            name: "KoyoKit",
+            dependencies: ["KoyoWire", "KoyoPhone", "KoyoPhoneCore"],
+            swiftSettings: checked
+        ),
+        .testTarget(
+            name: "KoyoKitTests",
+            dependencies: ["KoyoWire", "KoyoPhone", "KoyoKit"],
+            swiftSettings: checked
+        ),
     ]
 )

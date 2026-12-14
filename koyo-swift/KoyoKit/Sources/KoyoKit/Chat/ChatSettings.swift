@@ -1,4 +1,5 @@
 import Foundation
+import KoyoWire
 
 /// What a chat is set to, as its composer's chips show and change it: its model, effort, mode
 /// and whether it plans first; nil for what its agent's settings choose.

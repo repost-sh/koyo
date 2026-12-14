@@ -1,3 +1,4 @@
+import KoyoWire
 import SwiftUI
 
 /// The composer's chips for what a chat is set to, after Attach, in the Mac's footer's order and

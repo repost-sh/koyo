@@ -1,3 +1,5 @@
+import KoyoPhone
+import KoyoWire
 import UIKit
 
 /// A terminal's screen (`docs/terminals.md` 10): draws the newest frame of its session, tells

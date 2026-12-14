@@ -1,6 +1,6 @@
 import Foundation
 
-@testable import KoyoKit
+@testable import KoyoWire
 
 /// What the phone's core said, captured by `phone_host fixtures` (koyo-rs/koyo-host/examples)
 /// from a real host each time `script/phone test` runs, in the folder it names to the tests as

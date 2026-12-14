@@ -1,3 +1,4 @@
+import KoyoWire
 import SwiftUI
 
 /// A host on the home: its glyph, its name, how it stands while it isn't connected, and its

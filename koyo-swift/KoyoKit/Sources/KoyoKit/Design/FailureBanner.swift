@@ -1,3 +1,4 @@
+import KoyoWire
 import SwiftUI
 
 /// What asking a host something last failed with, in the phone's words, as a line across the top

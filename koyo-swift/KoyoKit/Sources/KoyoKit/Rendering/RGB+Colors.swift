@@ -1,4 +1,5 @@
 import KoyoPhoneCore
+import KoyoWire
 import Metal
 import SwiftUI
 

@@ -1,3 +1,5 @@
+import KoyoPhone
+import KoyoWire
 import SwiftUI
 
 /// The pool's sessions by host (`Directory`): each host, its worktrees with chats or terminals

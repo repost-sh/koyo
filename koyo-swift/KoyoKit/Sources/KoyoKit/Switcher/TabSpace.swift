@@ -1,3 +1,5 @@
+import KoyoPhone
+import KoyoWire
 import SwiftUI
 
 /// A terminal's page and the overview of its host's tabs as one space at two zooms (`Zoom`): the

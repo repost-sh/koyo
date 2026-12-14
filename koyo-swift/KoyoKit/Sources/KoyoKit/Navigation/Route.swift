@@ -1,4 +1,5 @@
 import Foundation
+import KoyoWire
 
 /// A chat a screen leads to: its id and title, and whether this phone just made it, which opens
 /// it ready to type.

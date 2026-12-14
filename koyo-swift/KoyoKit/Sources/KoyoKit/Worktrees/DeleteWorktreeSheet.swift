@@ -1,3 +1,4 @@
+import KoyoWire
 import SwiftUI
 
 /// The Delete Worktree sheet, as the Mac's dialog says it: "Delete <folder>?" over its path;

@@ -1,4 +1,5 @@
 import CoreGraphics
+import KoyoWire
 
 /// A sprite's shapes as the core packs them (`koyo_phone_sprite`): rectangles of whole pixels
 /// and paths filled by the nonzero rule, each at an alpha of the colour.

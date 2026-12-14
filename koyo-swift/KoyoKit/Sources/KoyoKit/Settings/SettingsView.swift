@@ -1,3 +1,5 @@
+import KoyoPhone
+import KoyoWire
 import SwiftUI
 
 /// Settings, over everything, from the home's gear and every session's menu: the pool's hosts,

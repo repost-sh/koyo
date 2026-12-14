@@ -1,3 +1,5 @@
+import KoyoPhone
+import KoyoWire
 import SwiftUI
 
 /// A card of the overview at the zoom: its picture, the tab's being its live page; the tab's

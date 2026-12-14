@@ -1,3 +1,5 @@
+import KoyoPhone
+import KoyoWire
 import SwiftUI
 
 /// The app's one window: first launch until the person says they have Tailscale, then the join

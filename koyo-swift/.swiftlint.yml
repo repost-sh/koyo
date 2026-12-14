@@ -80,3 +80,8 @@ custom_rules:
     name: No blocking sleep
     regex: '(?<![.\w])(sleep|usleep)\s*\(|\bThread\.sleep\b'
     message: Await Task.sleep, or what is awaited, instead.
+  no_ui_below_screens:
+    name: No UI below the screens
+    included: 'KoyoKit/Sources/(KoyoWire|KoyoPhone)/'
+    regex: '^\s*(@\w+\s+)*import\s+(SwiftUI|UIKit)\b'
+    message: The wire and the phone's model import no UI framework; take what they need as an argument.

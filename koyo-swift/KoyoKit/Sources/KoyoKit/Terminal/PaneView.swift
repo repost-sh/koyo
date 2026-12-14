@@ -1,3 +1,5 @@
+import KoyoPhone
+import KoyoWire
 import SwiftUI
 
 /// A pane of the terminal's screen: while its connection is down a line above its grid says the
