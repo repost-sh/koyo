@@ -14,7 +14,7 @@
 //!
 //! ```sh
 //! mkdir -p .artifacts/t/home .artifacts/t/tmp && touch .artifacts/t/home/.zshrc &&
-//!   HOME=$PWD/.artifacts/t/home TMPDIR=$PWD/.artifacts/t/tmp \
+//!   SHELL=/bin/zsh HOME=$PWD/.artifacts/t/home TMPDIR=$PWD/.artifacts/t/tmp \
 //!   KOYO_DATA_DIR=$PWD/.artifacts/t KOYO_CONFIG_DIR=$PWD/.artifacts/qa/terminal/config \
 //!   script/cargo run -p koyo --features visual-check -- --visual-check-terminal
 //! ```
@@ -33,22 +33,27 @@ mod stop;
 mod older;
 mod upgrade;
 
-use std::path::PathBuf;
-use std::process::ExitCode;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use gpui_kit::App;
 use koyo_term::{OwnTerminals, ScrollPageUp, ScrollToBottom};
+use koyo_gateway_control::{Client, GatewayDir};
 use koyo_term_control::{ClientKind, DaemonCommand, Hello, OwnDaemon, TermDir};
+use koyo_workspace_control::{OwnWorkspace, Session, WorkspaceDir};
 
-use crate::place::Seat;
-use crate::projects::read_worktrees;
+use crate::hosts::Hosts;
+use crate::place::{HostId, Seat};
+use crate::projects::WorktreeRead;
 use crate::settings;
 use crate::shell::{NewTerminal, Shell, ToggleSidebar};
 use crate::test_support::try_git;
 use crate::visual::{Drawn, Result, checkout};
 use drive::{
-    act, alt_screen, cell, click, drag, focused, in_focus, press, selected, terminal, text,
-    type_keys, type_line, wait, wait_until, wheel,
+    act, alt_screen, cell, click, drag, focused, folded, in_focus, press, selected, terminal,
+    text, type_keys, type_line, wait, wait_until, wheel,
 };
 
 /// Where the pictures go, relative to the checkout.
@@ -65,10 +70,13 @@ fn draw() -> Result<Vec<String>> {
     let term = own_daemon()?;
     let repo = scratch_repository(OUT, "A scratch repository for the terminal check.\n")?;
     let mut drawn = Drawn::open_in(OUT)?;
-    select_repository(&mut drawn, &repo)?;
+    serve_here(&mut drawn, &repo, &TermDir::at(term.clone()).socket())?;
+    let listed = listed_here(&mut drawn, &repo)?;
+    select_repository(&mut drawn, &repo, listed)?;
     let mut said = Vec::new();
     let found = run_shell(&mut drawn, &mut said);
     stop_own_daemon(&mut drawn, term, &mut said);
+    stop_own_gateway(drawn, &mut said);
     found.map(|()| said)
 }
 
@@ -106,12 +114,62 @@ fn stop_own_daemon(drawn: &mut Drawn, term: PathBuf, said: &mut Vec<String>) {
     }
 }
 
-/// `repo` listed in the window and selected.
-fn select_repository(drawn: &mut Drawn, repo: &std::path::Path) -> Result<()> {
+/// Stops the gateway the check's app started in its data folder as it followed the pool
+/// (`gateway_feed`), which an app that quits leaves running: the app quits first, so none of its
+/// followers starts the gateway again.
+fn stop_own_gateway(mut drawn: Drawn, said: &mut Vec<String>) {
+    drawn.cx.update(App::shutdown);
+    drop(drawn);
+    let data = settings::data_dir();
+    let Some(gateway) = data.and_then(|data| crate::pool_records::own_gateway(&data)) else {
+        return;
+    };
+    if let Err(error) = stop_gateway(gateway.dir()) {
+        said.push(format!("the check's gateway didn't stop: {error}"));
+    }
+}
+
+/// Has this machine's workspace service be one served in this process over a store in the
+/// check's folder, listing `repo` and asking the terminal daemon at `terminals`, and reaching no
+/// chats.
+fn serve_here(drawn: &mut Drawn, repo: &Path, terminals: &Path) -> Result<()> {
+    let dir = WorkspaceDir::at(checkout()?.join(OUT).join("workspace"));
+    let _ = std::fs::remove_dir_all(dir.root());
+    let release = env!("CARGO_PKG_VERSION");
+    let gateway = GatewayDir::at(dir.root().join("gateway"));
+    let never_run = koyo_workspaced::Own {
+        program: "/nonexistent/koyo-workspaced".into(),
+        words: Vec::new(),
+    };
+    let elsewhere = (terminals.to_owned(), dir.root().join("a.sock"), gateway);
+    let connect = koyo_workspaced::in_process(&dir, elsewhere, never_run, release)
+        .map_err(|error| format!("the check's workspace service didn't start: {error}"))?;
+    let session = Session::over(connect, release);
+    let client = session.client().map_err(|error| error.to_string())?;
+    client.add_project(repo).map_err(|error| error.to_string())?;
+    let facts = client.facts().map_err(|error| error.to_string())?;
+    let own = OwnWorkspace::new(dir, || Command::new("/nonexistent/koyo-workspaced"));
+    drawn.cx.update(|cx| {
+        crate::workspace_service::told_facts(HostId::This, facts, cx);
+        cx.global_mut::<Hosts>().use_own_workspace(Some((own, Arc::new(session))));
+    });
+    Ok(())
+}
+
+/// `repo`'s worktrees as this machine's workspace service lists them now, each by its id there.
+fn listed_here(drawn: &mut Drawn, repo: &Path) -> Result<WorktreeRead> {
+    let session = drawn.cx.read(|cx| Hosts::global(cx).this().workspace().cloned());
+    let session = session.ok_or("this machine has no workspace service")?;
+    let client = session.client().map_err(|error| error.to_string())?;
+    Ok(WorktreeRead::of(WorktreeRead::number(), client.worktrees(repo)))
+}
+
+/// `repo` listed in the window as `listed` says, and selected.
+fn select_repository(drawn: &mut Drawn, repo: &Path, listed: WorktreeRead) -> Result<()> {
     let shell = drawn.shell.clone();
     let selected = drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            shell.show_worktrees(repo, read_worktrees(repo), cx);
+            shell.show_worktrees(repo, listed, cx);
             shell.save_projects(cx);
             shell.workspace.select_at(&Seat::here(repo))
         })
@@ -305,11 +363,11 @@ fn resized(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
         return Err("the tab's terminal isn't laid out".into());
     };
     act(drawn, Box::new(ToggleSidebar))?;
-    wait_until(drawn, "the tab to resize", |drawn| {
-        Ok(size(drawn).is_some_and(|(cols, _)| cols != cols_before))
-    })?;
-    drawn.pause()?;
+    folded(drawn)?;
     let (cols, rows) = size(drawn).ok_or("the tab's terminal isn't laid out")?;
+    if cols == cols_before {
+        return Err(format!("the tab stayed {cols} columns as the sidebar folded"));
+    }
     focused(drawn)?;
     type_line(drawn, "stty size")?;
     let expected = format!("{rows} {cols}");
@@ -377,6 +435,15 @@ fn stop_daemon(dir: &TermDir) -> Result<()> {
     OwnDaemon::stop(dir, &hello).map_err(|error| format!("the daemon didn't stop: {error}"))
 }
 
+/// Stops the gateway in `dir` as the command line does, and returns once nothing listens on its
+/// socket.
+fn stop_gateway(dir: &GatewayDir) -> std::io::Result<()> {
+    let reached = dir.clone();
+    koyo_daemon::stop(&dir.daemon(), move |_| {
+        Client::connect(&reached).and_then(Client::stop).is_ok()
+    })
+}
+
 /// A repository of one commit under a check's folder, `out`, made afresh, with `readme` as its
 /// README.
 fn scratch_repository(out: &str, readme: &str) -> Result<PathBuf> {
@@ -384,7 +451,7 @@ fn scratch_repository(out: &str, readme: &str) -> Result<PathBuf> {
 }
 
 /// A repository of one commit at `root`, made afresh, with `readme` as its README.
-fn repository_at(root: &std::path::Path, readme: &str) -> Result<PathBuf> {
+fn repository_at(root: &Path, readme: &str) -> Result<PathBuf> {
     let _ = std::fs::remove_dir_all(root);
     std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
     std::fs::write(root.join("README.md"), readme).map_err(|error| error.to_string())?;

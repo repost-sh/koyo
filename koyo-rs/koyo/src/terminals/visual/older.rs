@@ -1,5 +1,7 @@
-//! A stand-in for another build's terminal daemon, on the daemon's socket: it welcomes a session
-//! as a daemon of another build, stops when told to, and answers nothing else.
+//! A stand-in for another build's terminal daemon, in the daemon's folder: it claims the folder as
+//! a daemon of another build does, its build written beside the socket for the app to read before
+//! it says a word, welcomes a session as that build, stops when told to, letting go of the folder,
+//! and answers nothing else.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,6 +18,9 @@ use tonic::{Request, Response, Status, Streaming};
 
 use crate::visual::Result;
 
+/// The build the stand-in is of: none of this build's.
+const BUILD: u32 = 0;
+
 /// The stand-in, serving until a session asks it to stop.
 pub(super) struct Older {
     stopped: Arc<AtomicBool>,
@@ -24,7 +29,10 @@ pub(super) struct Older {
 impl Older {
     pub(super) fn start(dir: &TermDir) -> Result<Older> {
         let socket = dir.socket();
-        let listener = koyo_daemon::bind(&socket)
+        let about = (BUILD, "a stand-in for another build's terminal daemon");
+        let claimed = koyo_daemon::claim(&dir.daemon(), "terminal daemon", about)
+            .map_err(|error| format!("couldn't stand in for the daemon: {error}"))?;
+        let listener = (claimed.listener.try_clone())
             .map_err(|error| format!("couldn't stand in for the daemon: {error}"))?;
         let runtime = koyo_rpc::runtime().map_err(|error| error.to_string())?;
         let (accepted, incoming) = koyo_rpc::serve::accepted();
@@ -42,6 +50,7 @@ impl Older {
             })
             .await;
             let _ = std::fs::remove_file(&socket);
+            drop(claimed);
             done.store(true, Ordering::Release);
         });
         std::thread::Builder::new()
@@ -76,7 +85,7 @@ impl TerminalService for Stand {
             session: "1".into(),
             actor: Actor::system(),
             release: "0.0.1".into(),
-            daemon_version: 0,
+            daemon_version: BUILD,
         });
         let stream = futures::stream::once(async { Ok(first) }).chain(futures::stream::pending());
         Ok(Response::new(Box::pin(stream)))

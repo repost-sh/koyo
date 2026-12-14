@@ -15,6 +15,9 @@ use crate::visual::{Drawn, Result};
 pub const PATIENCE: Duration = Duration::from_secs(20);
 /// Longer than a tab takes to come into focus (`Settings::focus_fade`).
 const FADE: Duration = Duration::from_secs(1);
+/// Longer than the rails take to fold away with the sidebar or come out with it, their spring
+/// settled (`shell/rails.rs`).
+const FOLD: Duration = Duration::from_secs(1);
 
 /// The terminal tab shown.
 pub fn terminal(drawn: &mut Drawn) -> Result<Entity<TerminalView>> {
@@ -218,10 +221,21 @@ pub fn send(drawn: &mut Drawn, input: PlatformInput) -> Result<()> {
         .map_err(|error| error.to_string())
 }
 
-/// Has the tab that took another's place come into focus (`shell/into_focus.rs`): its fade asks
-/// for frames, which a window off screen isn't given, so the window is drawn anew once it's over.
+/// Has the tab that took another's place come into focus (`shell/into_focus.rs`).
 pub fn in_focus(drawn: &mut Drawn) -> Result<()> {
-    drawn.rest(FADE);
+    at_rest(drawn, FADE)
+}
+
+/// Has the sidebar folded away or come out, the tabs laid out in the room it leaves them
+/// (`shell/rails.rs`).
+pub fn folded(drawn: &mut Drawn) -> Result<()> {
+    at_rest(drawn, FOLD)
+}
+
+/// Has what moves for less than `long` come to rest: it asks for frames, which a window off
+/// screen isn't given, so the window is drawn anew once it's over.
+fn at_rest(drawn: &mut Drawn, long: Duration) -> Result<()> {
+    drawn.rest(long);
     let window = drawn.window;
     (drawn.cx.update_window(window, |_, window, _| window.refresh()))
         .map_err(|error| error.to_string())?;

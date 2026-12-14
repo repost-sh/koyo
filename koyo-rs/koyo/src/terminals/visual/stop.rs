@@ -8,7 +8,7 @@ use std::time::Duration;
 use koyo_term_control::{Handle, Status};
 
 use super::control;
-use super::drive::{act, press, text, type_line, wait, wait_until};
+use super::drive::{act, focused, press, text, type_line, wait, wait_until};
 use crate::modal;
 use crate::place::HostId;
 use crate::quitting::QuitDialog;
@@ -104,8 +104,10 @@ fn closed(drawn: &mut Drawn, first: &Handle, said: &mut Vec<String>) -> Result<(
 }
 
 /// "End Everything" with a shell slow to end, which ignores the hangup: its program is gone,
-/// nothing is kept to run again at the next launch, and the daemon stopped.
+/// nothing is kept to run again at the next launch, and the daemon stopped. The person clicks in
+/// the shell first: it came back with the keyboard at the window.
 pub(super) fn end_everything(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
+    focused(drawn)?;
     type_line(drawn, "trap '' HUP; while :; do sleep 1; done")?;
     control::holds(drawn, "the slow shell's loop", |state| {
         state.status == Status::Running

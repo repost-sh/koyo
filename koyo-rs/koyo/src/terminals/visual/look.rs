@@ -15,6 +15,7 @@ use std::process::ExitCode;
 
 use super::drive::{act, focused, in_focus, press, type_line, wait};
 use super::{own_daemon, scratch_repository, select_repository, stop_own_daemon};
+use crate::projects::read_worktrees;
 use crate::shell::NewTerminal;
 use crate::visual::{Drawn, Result};
 
@@ -32,7 +33,7 @@ fn draw() -> Result<Vec<String>> {
     let term = own_daemon()?;
     let repo = scratch_repository(OUT, "A scratch repository for the terminal's look.\n")?;
     let mut drawn = Drawn::open_in(OUT)?;
-    select_repository(&mut drawn, &repo)?;
+    select_repository(&mut drawn, &repo, read_worktrees(&repo))?;
     let mut said = Vec::new();
     let found = shots(&mut drawn, &fixtures, &mut said);
     stop_own_daemon(&mut drawn, term, &mut said);

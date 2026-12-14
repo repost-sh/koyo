@@ -108,11 +108,8 @@ fn login_home(home: &Path) -> std::io::Result<()> {
 
 /// Stops `folder`'s gateway, and returns once nothing listens on its socket.
 pub(crate) fn stop_gateway(folder: &Folder) -> Result<()> {
-    let dir = folder.gateway.clone();
-    koyo_daemon::stop(&folder.gateway.daemon(), move |_| {
-        Client::connect(&dir).and_then(Client::stop).is_ok()
-    })
-    .map_err(|error| format!("{}'s gateway didn't stop: {error}", folder.name))
+    super::super::stop_gateway(&folder.gateway)
+        .map_err(|error| format!("{}'s gateway didn't stop: {error}", folder.name))
 }
 
 /// The workspace service of the data folder `data`, as this install runs it.

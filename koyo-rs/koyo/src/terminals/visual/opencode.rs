@@ -34,6 +34,7 @@ use koyo_agent::harness;
 use super::drive::type_line;
 use super::{own_daemon, scratch_repository, select_repository, stop_own_daemon};
 use crate::model::CliChatPane;
+use crate::projects::read_worktrees;
 use crate::settings::{self, Harness, Settings};
 use crate::visual::{Drawn, Result, checkout, stop_host};
 
@@ -66,7 +67,7 @@ fn draw() -> Result<Vec<String>> {
     let repo = scratch_repository(OUT, README)?;
     crate::sight::count_unseen(true);
     let mut drawn = Drawn::open_in(OUT)?;
-    select_repository(&mut drawn, &repo)?;
+    select_repository(&mut drawn, &repo, read_worktrees(&repo))?;
     let mut said = Vec::new();
     let found = chat(&mut drawn, &mut said);
     stop_own_daemon(&mut drawn, term, &mut said);

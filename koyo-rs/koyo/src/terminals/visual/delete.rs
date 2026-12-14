@@ -1,54 +1,22 @@
 //! Deleting a worktree with a terminal running in it (`docs/terminals.md` 5.5): its dialog
 //! names the terminal, and confirming has the host stop it in the daemon before git takes the
-//! folder. The host's workspace service is the check's own, served in its process over a store
-//! of its own, listing the check's repository and asking the check's terminal daemon
+//! folder. The host's workspace service is the check's own (`super::serve_here`), which lists
+//! the worktree once git made it, by its id there, and asks the check's terminal daemon
 //! (`docs/remote.md` 7.2).
 
 use std::path::Path;
-use std::process::Command;
-use std::sync::Arc;
 
 use koyo_term_control::{
     Naming, OpenRequest, Place, Program, Selector,
 };
-use koyo_gateway_control::GatewayDir;
-use koyo_workspace_control::{OwnWorkspace, Session, WorkspaceDir};
 
 use super::drive::{act, wait_until};
 use crate::delete_worktree::DeleteWorktreeDialog;
-use crate::hosts::Hosts;
 use crate::modal;
-use crate::place::{HostId, Seat};
-use crate::projects::{DeleteWorktree, read_worktrees};
+use crate::place::Seat;
+use crate::projects::DeleteWorktree;
 use crate::test_support::try_git;
 use crate::visual::{Drawn, Result, checkout};
-
-/// Has this machine's workspace service be one served in this process over a store in the
-/// check's folder, listing `repo` and asking the terminal daemon at `terminals`, and reaching no
-/// chats.
-fn serve_here(drawn: &mut Drawn, repo: &Path, terminals: &Path) -> Result<()> {
-    let dir = WorkspaceDir::at(checkout()?.join(super::OUT).join("workspace"));
-    let _ = std::fs::remove_dir_all(dir.root());
-    let release = env!("CARGO_PKG_VERSION");
-    let gateway = GatewayDir::at(dir.root().join("gateway"));
-    let never_run = koyo_workspaced::Own {
-        program: "/nonexistent/koyo-workspaced".into(),
-        words: Vec::new(),
-    };
-    let elsewhere = (terminals.to_owned(), dir.root().join("a.sock"), gateway);
-    let connect = koyo_workspaced::in_process(&dir, elsewhere, never_run, release)
-        .map_err(|error| format!("the check's workspace service didn't start: {error}"))?;
-    let session = Session::over(connect, release);
-    let client = session.client().map_err(|error| error.to_string())?;
-    client.add_project(repo).map_err(|error| error.to_string())?;
-    let facts = client.facts().map_err(|error| error.to_string())?;
-    let own = OwnWorkspace::new(dir, || Command::new("/nonexistent/koyo-workspaced"));
-    drawn.cx.update(|cx| {
-        crate::workspace_service::told_facts(HostId::This, facts, cx);
-        cx.global_mut::<Hosts>().use_own_workspace(Some((own, Arc::new(session))));
-    });
-    Ok(())
-}
 
 pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let shell = drawn.shell.clone();
@@ -63,9 +31,10 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let target = made.to_str().ok_or("the worktree's path isn't text")?;
     try_git(&repo, &["worktree", "add", "-q", "-b", "feat-gone", target])?;
     let gone = made.canonicalize().map_err(|error| error.to_string())?;
+    let listed = super::listed_here(drawn, &repo)?;
     let client = drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            shell.show_worktrees(&repo, read_worktrees(&repo), cx);
+            shell.show_worktrees(&repo, listed, cx);
             shell.own_terminals(cx)
         })
     });
@@ -76,7 +45,6 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
         Program::argv(program.to_vec()),
     );
     let own = client.ok_or("the app has no terminal client")?;
-    serve_here(drawn, &repo, &own.daemon().dir().socket())?;
     if let Err(error) = (own.client.connection_now()).and_then(|session| session.open(&open)) {
         return Err(format!("opening a terminal in the worktree: {error}"));
     }
