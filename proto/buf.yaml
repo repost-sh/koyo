@@ -8,4 +8,9 @@ lint:
     - COMMENTS
 breaking:
   use:
-    - FILE
+    - WIRE_JSON
+    - PACKAGE_NO_DELETE
+    - PACKAGE_SERVICE_NO_DELETE
+    - RPC_NO_DELETE
+    - PACKAGE_MESSAGE_NO_DELETE
+    - PACKAGE_ENUM_NO_DELETE
