@@ -34,6 +34,9 @@ pub(crate) struct Handing {
     left: Option<bool>,
     /// What the person asked for that hands it over, if they asked: else it's the tab shown.
     intent: Option<Intent>,
+    /// Where the panes that went without the person closing them since the last frame took the
+    /// keyboard (`Shell::keys_from_gone`).
+    gone: Vec<FocusHandle>,
 }
 
 impl Shell {
@@ -198,18 +201,31 @@ impl Shell {
         }
     }
 
+    /// A pane that took the keyboard in `keys` went without the person closing it, as a
+    /// terminal's tab goes when its daemon says the terminal closed: with the keyboard in it,
+    /// what shows in its place has it, as when a tab is closed with the keyboard in it. The
+    /// window's next frame settles it, GPUI's focus still where it was until then.
+    pub(crate) fn keys_from_gone(&mut self, keys: FocusHandle) {
+        self.keys.gone.push(keys);
+    }
+
     /// The tab shown, by its first pane.
     pub(crate) fn shown_tab_key(&self) -> Option<u64> {
         Some(self.workspace.tab_shown()?.first().id)
     }
 
-    /// The tab asked to take the keyboard (`keys_to_shown_tab`) takes it, as the workspace
-    /// draws it: the keyboard's holder is told so, with what the person asked if they did
-    /// (`intend`), and GPUI's focus follows. It goes to the page the tab had it in as it was
+    /// The tab asked to take the keyboard (`keys_to_shown_tab`) takes it as the workspace draws
+    /// it, and so does the tab shown in place of a pane gone with the keyboard in it
+    /// (`keys_from_gone`): the keyboard's holder is told so, with what the person asked if they
+    /// did (`intend`), and GPUI's focus follows. It goes to the page the tab had it in as it was
     /// left, its own, its `DevTools`' or the Editor's; else to the pane the person was in, the
     /// Editor or a viewer among them, else to the tab's first terminal, chat, page or device. A
     /// chat that wasn't just opened leaves the keyboard where it is.
     pub(super) fn tab_takes_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let gone = std::mem::take(&mut self.keys.gone);
+        if self.keys.to.is_none() && gone.iter().any(|keys| keys.contains_focused(window, cx)) {
+            self.keys.to = self.shown_tab_key().map(|tab| (tab, false));
+        }
         let Some((to, prompt)) = self.keys.to else {
             self.keys.intent = None;
             return;

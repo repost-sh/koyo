@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use gpui_kit::Context;
+use gpui_kit::{Context, Focusable as _};
 use koyo_term_control::Handle;
 
 use super::Terminals;
@@ -52,7 +52,12 @@ impl Terminals {
 }
 
 impl Shell {
+    /// Takes terminal `id`'s tab away, as its daemon said it closed: with the keyboard in its
+    /// view, what shows in its place has it.
     pub(super) fn close_terminal_tab(&mut self, id: u64, cx: &mut Context<Self>) {
+        if let Some(view) = self.terminals.view(id) {
+            self.keys_from_gone(view.focus_handle(cx));
+        }
         self.workspace.close_terminal_pane(id);
         self.let_go_of_terminals_gone(cx);
         cx.notify();

@@ -1,14 +1,18 @@
-use gpui_kit::{Entity, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, Focusable as _, TestAppContext};
 use koyo_term::Source;
-use koyo_term_control::{Control, Handle, NameFrom, Status, TerminalRecord};
+use koyo_term_control::{
+    Control, Event, EventKind, Handle, NameFrom, Status, TerminalRecord,
+};
 
 use super::busy;
+use crate::keyboard::Intent;
 use crate::place::{HostId, Seat};
 use crate::shell::Shell;
-use crate::terminals::budget::terminal_shown;
+use crate::terminals::budget::{no_daemon, terminal_shown};
 use crate::terminals::states::State;
 use crate::test_support::{
-    close_shown, draw, repo, select, shell_on, shell_with, terminal_record as record,
+    close_shown, draw, keyboard_at_window, repo, select, shell_on, shell_with,
+    terminal_record as record, terminals_listed, with_shell,
 };
 
 /// A terminal tab showing `record`, the daemon having said so; its id.
@@ -129,4 +133,82 @@ fn closing_a_terminals_tab_lets_go_of_its_view_at_once(cx: &mut TestAppContext) 
             "its terminal stays known, for ⌘⇧T"
         );
     });
+}
+
+/// The terminal of the tab shown, by its id, and what its daemon knows it by.
+fn shown(shell: &Entity<Shell>, cx: &mut TestAppContext) -> (u64, Handle) {
+    shell.read_with(cx, |shell, _| {
+        let id = shell.shown().expect("a terminal's tab shown").0;
+        (id, shell.terminals.handle_of(id).expect("a terminal the daemon named").clone())
+    })
+}
+
+/// Gives the pane of terminal `id` the keyboard, as the launcher does.
+fn keys_to(window: AnyWindowHandle, shell: &Entity<Shell>, id: u64, cx: &mut TestAppContext) {
+    with_shell(window, shell, cx, |shell, window, cx| {
+        let (_, pane) = (shell.workspace)
+            .find_pane(|pane| pane.terminal() == Some(id))
+            .expect("its pane");
+        shell.focus_pane(pane, Intent::Launcher, window, cx);
+    });
+}
+
+/// Whether terminal `id`'s view has the keyboard, once a few frames are drawn.
+fn typing_in(
+    window: AnyWindowHandle,
+    shell: &Entity<Shell>,
+    id: u64,
+    cx: &mut TestAppContext,
+) -> bool {
+    for _ in 0..3 {
+        draw(window, cx);
+    }
+    let typing = cx.update_window(window, |_, window, cx| {
+        let view = shell.read(cx).terminals.view(id);
+        view.is_some_and(|view| view.focus_handle(cx).contains_focused(window, cx))
+    });
+    typing.unwrap()
+}
+
+/// The daemon says terminal `handle` closed.
+fn closed_in_daemon(shell: &Entity<Shell>, handle: Handle, cx: &mut TestAppContext) {
+    let closed = Event {
+        handle,
+        kind: EventKind::Closed,
+    };
+    shell.update(cx, |shell, cx| shell.terminal_notice(HostId::This, &closed, cx));
+}
+
+/// Stop Terminal on the shell being typed in, or a program ending in it, has its daemon take
+/// its tab away: the tab shown in its place has the keyboard then, as one closed with ⌘W does.
+/// One taken away with the keyboard elsewhere leaves it there.
+#[gpui_kit::test]
+fn a_terminal_closed_in_its_daemon_with_the_keyboard_in_it_hands_it_to_the_tab_shown_in_its_place(
+    cx: &mut TestAppContext,
+) {
+    let (window, shell, root) = shell_on("stop-keys", cx);
+    no_daemon(&shell, cx);
+    let listed = [("term_first", "zsh"), ("term_second", "zsh"), ("term_third", "zsh")];
+    terminals_listed(&shell, &root, &listed, cx);
+    draw(window, cx);
+    let (typed, handle) = shown(&shell, cx);
+    keys_to(window, &shell, typed, cx);
+    assert!(typing_in(window, &shell, typed, cx), "the terminal asked for");
+
+    closed_in_daemon(&shell, handle, cx);
+    draw(window, cx);
+    let (instead, handle) = shown(&shell, cx);
+    assert_ne!(instead, typed, "another tab shown in its place");
+    assert!(typing_in(window, &shell, instead, cx), "the tab shown in its place");
+
+    (cx.update_window(window, |_, window, cx| {
+        let root = shell.read(cx).focus.clone();
+        window.focus(&root, cx);
+    }))
+    .unwrap();
+    closed_in_daemon(&shell, handle, cx);
+    assert!(
+        keyboard_at_window(window, &shell, cx),
+        "it wasn't in the tab taken away"
+    );
 }
