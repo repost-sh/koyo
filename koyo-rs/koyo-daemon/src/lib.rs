@@ -189,18 +189,21 @@ pub fn start(dir: &DaemonDir, mut command: Command) -> io::Result<()> {
     Ok(())
 }
 
-/// How long a daemon told to stop may take to stop listening before it's killed.
+/// How long a daemon told to stop may take to let go of its folder before it's killed.
 const STOP_WAIT: Duration = Duration::from_secs(5);
-/// How long a killed daemon may take to let go of its socket.
+/// How long a killed daemon may take to let go of its folder.
 const KILL_WAIT: Duration = Duration::from_secs(5);
 
 /// Stops the daemon in `dir` so another build's can start in its place. `ask` asks it over a
 /// connection, in its protocol, and says whether it took the request; one that didn't, or
 /// that couldn't be reached, gets SIGTERM through the pid its lock holds, and only while
-/// the lock is held, so a pid a daemon gone left there is never signalled. One still
-/// listening after [`STOP_WAIT`] is killed the same way: an old build that doesn't stop would
-/// keep the new one from ever starting. Returns once nothing listens in `dir`; nothing
-/// listening is nothing to do.
+/// the lock is held, so a pid a daemon gone left there is never signalled. One still holding
+/// its lock after [`STOP_WAIT`] is killed the same way: an old build that doesn't stop would
+/// keep the new one from ever starting. Returns once the daemon has let go of its folder, its
+/// lock free and nothing listening on its socket, so the next one claims it at once and no
+/// client reaches the old one; a folder no one holds is nothing to do. A daemon stops
+/// listening before it lets go of its lock, so one that no longer listens may still be
+/// finishing, and is waited for the same way.
 ///
 /// A daemon whose job the service manager keeps is the manager's to stop, and it would start
 /// the daemon again at once: the manager restarts it instead (`service::restart`), running the
@@ -225,10 +228,10 @@ fn stop_through(
                 signal(dir, libc::SIGTERM)?;
             }
         }
-        Err(error) if not_running(&error) => return Ok(()),
+        Err(error) if not_running(&error) => {}
         Err(_) => signal(dir, libc::SIGTERM)?,
     }
-    if stopped_within(dir, STOP_WAIT) {
+    if released_within(dir, STOP_WAIT)? {
         return Ok(());
     }
     log::warn!(
@@ -236,7 +239,7 @@ fn stop_through(
         dir.root().display()
     );
     signal(dir, libc::SIGKILL)?;
-    if stopped_within(dir, KILL_WAIT) {
+    if released_within(dir, KILL_WAIT)? {
         Ok(())
     } else {
         Err(io::Error::new(
@@ -246,30 +249,57 @@ fn stop_through(
     }
 }
 
-/// Whether nothing listens in `dir` within `wait`.
-fn stopped_within(dir: &DaemonDir, wait: Duration) -> bool {
+/// Whether the daemon in `dir` has let go of it within `wait`: its lock free and nothing
+/// listening on its socket. The lock file is opened once, and tried each time.
+fn released_within(dir: &DaemonDir, wait: Duration) -> io::Result<bool> {
     let until = Instant::now() + wait;
-    while connect(&dir.socket()).is_ok() {
+    let lock = lock_file(dir)?;
+    loop {
+        let locked = match &lock {
+            Some(lock) => locked(lock)?,
+            None => false,
+        };
+        if !locked && connect(&dir.socket()).is_err() {
+            return Ok(true);
+        }
         if Instant::now() >= until {
-            return false;
+            return Ok(false);
         }
         std::thread::park_timeout(Duration::from_millis(50));
     }
-    true
+}
+
+/// `dir`'s lock file while a daemon holds the lock, the pid in it that daemon's.
+fn held(dir: &DaemonDir) -> io::Result<Option<std::fs::File>> {
+    match lock_file(dir)? {
+        Some(lock) if locked(&lock)? => Ok(Some(lock)),
+        _ => Ok(None),
+    }
+}
+
+/// `dir`'s lock file, opened, if there is one.
+fn lock_file(dir: &DaemonDir) -> io::Result<Option<std::fs::File>> {
+    match std::fs::File::open(dir.lock()) {
+        Ok(lock) => Ok(Some(lock)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether a daemon holds `lock`, a lock file opened: taken to try it, it's let go at once.
+fn locked(lock: &std::fs::File) -> io::Result<bool> {
+    match lock.try_lock() {
+        Ok(()) => lock.unlock().map(|()| false),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(true),
+        Err(std::fs::TryLockError::Error(error)) => Err(error),
+    }
 }
 
 /// Sends `signal` to the daemon whose pid `dir`'s lock holds, if one still holds it.
 fn signal(dir: &DaemonDir, signal: libc::c_int) -> io::Result<()> {
-    let mut lock = match std::fs::File::open(dir.lock()) {
-        Ok(lock) => lock,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
+    let Some(mut lock) = held(dir)? else {
+        return Ok(());
     };
-    match lock.try_lock() {
-        Ok(()) => return Ok(()),
-        Err(std::fs::TryLockError::WouldBlock) => {}
-        Err(std::fs::TryLockError::Error(error)) => return Err(error),
-    }
     let mut pid = String::new();
     lock.read_to_string(&mut pid)?;
     let pid: libc::pid_t = pid.trim().parse().map_err(|error| {

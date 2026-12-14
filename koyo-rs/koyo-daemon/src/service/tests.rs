@@ -1,10 +1,11 @@
 use std::cell::Cell;
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
 use super::fake::{Fake, Runs, scratch};
 use super::*;
-use crate::{connect_once_started, stop_through};
+use crate::{claim, connect_once_started, stop_through};
 
 #[test]
 fn the_apps_own_folder_has_plain_labels() {
@@ -117,6 +118,23 @@ fn stopping_a_daemon_whose_job_is_registered_has_its_manager_restart_it() {
     let restarted = [format!("restart {label}.service")];
     assert_eq!(manager.ran(), restarted);
     assert!(connect(&dir.socket()).is_ok(), "it runs again");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn stopping_waits_for_a_daemon_that_no_longer_listens_to_let_go_of_its_folder() {
+    let root = scratch("stop-finishing");
+    let dir = DaemonDir::new(root.join("data").join("workspace"), "workspace");
+    let manager = Fake::new(root.join("jobs"), root.join("loaded"), true);
+    let finishing = claim(&dir, "koyo-workspaced", "old").unwrap().close();
+    let ends = std::thread::spawn(move || {
+        std::thread::park_timeout(Duration::from_millis(300));
+        drop(finishing);
+    });
+    let ask = |_| -> bool { panic!("a daemon that no longer listens was asked to stop") };
+    stop_through(&dir, ask, &manager).unwrap();
+    claim(&dir, "koyo-workspaced", "new").expect("the folder is free once stop returns");
+    ends.join().unwrap();
     fs::remove_dir_all(&root).unwrap();
 }
 
