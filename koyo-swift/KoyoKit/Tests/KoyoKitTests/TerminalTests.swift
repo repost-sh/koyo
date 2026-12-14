@@ -42,13 +42,46 @@ struct TerminalTests {
         }
     }
 
-    @Test func theAccessoryRowsKeysAskTheCoreForKeysAndText() {
+    @Test func theKeyBarsKeysAskTheCoreForKeysAndText() {
         let asked = AccessoryKey.allCases.compactMap { key in key.press.map { (key, $0.act(held: [])) } }
         #expect(asked.map(\.1) == [
-            .key("esc"), .key("tab"), .key("left"), .key("down"), .key("up"), .key("right"),
-            .type("|"), .type("~"), .type("/"), .type("-"),
+            .key("esc"), .key("right"), .key("tab"), .type("~"), .type("|"), .type("/"), .type("-"), .key("backspace"),
         ])
-        #expect(AccessoryKey.allCases.filter { $0.press == nil } == [.ctrl, .alt, .paste])
+        #expect(AccessoryKey.allCases.filter { $0.press == nil } == [.ctrl, .alt, .shift, .paste])
+        #expect(AccessoryKey.allCases.compactMap(\.holds) == [.ctrl, .alt, .shift])
+    }
+
+    @Test func shiftHeldShiftsTheNextKeyAndBackspaceTakesModifiers() {
+        #expect(KeyPress.character("a").act(held: .shift) == .key("shift+a"))
+        #expect(KeyPress.named("tab").act(held: .shift) == .key("shift+tab"))
+        #expect(KeyPress.character("a").act(held: [.ctrl, .shift]) == .key("ctrl+shift+a"))
+        #expect(KeyPress.named("backspace").act(held: []) == .key("backspace"))
+        #expect(KeyPress.named("backspace").act(held: .alt) == .key("alt+backspace"))
+    }
+
+    @Test func theDPadPressesTheArrowATouchLeansMostAndNoneNearItsMiddle() {
+        #expect(Arrow(offset: CGVector(dx: 0, dy: -12), still: 5) == .up)
+        #expect(Arrow(offset: CGVector(dx: 3, dy: 12), still: 5) == .down)
+        #expect(Arrow(offset: CGVector(dx: -12, dy: 8), still: 5) == .left)
+        #expect(Arrow(offset: CGVector(dx: 9, dy: -2), still: 5) == .right)
+        #expect(Arrow(offset: CGVector(dx: 4, dy: -4), still: 5) == nil)
+        #expect(Arrow.allCases.map { $0.press.act(held: []) } == [.key("up"), .key("down"), .key("left"), .key("right")])
+        #expect(Arrow.up.press.act(held: .shift) == .key("shift+up"))
+    }
+
+    @Test @MainActor func theBarsModifiersAreHeldUntilTheNextKeyAndTappedAgainLetGo() {
+        let input = TerminalInput()
+        input.haptics = false
+        input.tap(.ctrl)
+        input.tap(.shift)
+        #expect(input.held == [.ctrl, .shift])
+        input.tap(.shift)
+        #expect(input.held == .ctrl)
+        input.tap(.esc)
+        #expect(input.held.isEmpty)
+        input.tap(.alt)
+        input.tap(.up)
+        #expect(input.held.isEmpty)
     }
 
     @Test func heldModifiersMakeTheNextKeyAChord() {

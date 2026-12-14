@@ -164,6 +164,9 @@ struct WireTests {
         #expect(preview?.branch == "fix-login" && preview?.folder?.hasPrefix(bases.folder) == true)
         #expect(deleting.loss.head == made.head && deleting.deleteBranch)
         #expect(deleting.said.lines.first == deleting.said.changes)
+        let branch = try #require(deleting.said.branch)
+        #expect(branch.name == made.head.shown && !branch.warns && !branch.note.isEmpty)
+        #expect(made.ready && made.said == nil)
         #expect(kept == nil)
         let written = try #require(try Fixtures.json("answer-inspected.json") as? [String: Any])
         let loss = try #require(((written["Ok"] as? [String: Any])?["inspected"] as? [String: Any])?["loss"] as? NSObject)
@@ -209,6 +212,7 @@ struct WireTests {
         let worktrees = projects.flatMap(\.worktrees)
         #expect(worktrees.allSatisfy { $0.host == host.key && !$0.id.isEmpty })
         #expect(Set(worktrees.map(\.id)).count == worktrees.count)
+        #expect(worktrees.allSatisfy { $0.ready && $0.said == nil }, "a folder's worktree isn't ready")
     }
 
     @Test func everyErrorReads() throws {

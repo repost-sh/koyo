@@ -25,6 +25,162 @@ enum Words {
     static let makeChat = "New Chat"
     static let makeTerminal = "New Terminal"
     static let close = "Close"
+    /// The chrome around the sessions: the home's bar, a screen's menu, the switcher.
+    static let more = "More"
+    static let settings = "Settings"
+    static let search = "Search"
+    static let filter = "Filter"
+    static let allSessions = "All Sessions"
+    static let worktreesHere = "Lists this host's worktrees, to switch to"
+    static let noSessions = "No sessions"
+    static let collapse = "Collapse"
+    static let expand = "Expand"
+    static let newSession = "New Session"
+    static let addHost = "Add Host"
+    static let hosts = "Hosts"
+    static let done = "Done"
+
+    /// Which page of how many the switcher shows.
+    static func page(_ page: Int, of count: Int) -> String {
+        "Page \(page) of \(count)"
+    }
+    /// The terminal's key bar and menus, as the Mac's menus say theirs.
+    static let shortcuts = "Shortcuts"
+    static let compose = "Compose"
+    static let send = "Send"
+    static let cancel = "Cancel"
+    static let hideKeyboard = "Hide Keyboard"
+    static let showKeyboard = "Show Keyboard"
+    static let arrows = "Arrows"
+    static let newTab = "New Tab"
+    static let closeTab = "Close Tab"
+    static let splitPane = "Split Pane"
+    static let closePane = "Close Pane"
+    static let paneClosed = "Pane Closed"
+    static let undo = "Undo"
+
+    /// Which pane of how many a glyph of the pane strip is.
+    static func pane(_ pane: Int, of count: Int) -> String {
+        "Pane \(pane) of \(count)"
+    }
+    /// New Worktree and Delete Worktree, as the Mac's menus and dialogs say them.
+    static let newWorktree = "New Worktree"
+    static let deleteWorktree = "Delete Worktree"
+    static let newWorktreeHeading = "New worktree"
+    static let worktreeName = "What's it for?"
+    static let filterBranches = "Filter branches"
+    static let defaultBranch = "default"
+    static let on = "On"
+    static let cloud = "Cloud"
+    static let server = "Server"
+    static let startFrom = "Start from"
+    static let branch = "Branch"
+    static let noBranches = "No branches to show."
+    static let noBranchMatches = "No branch matches."
+    static let workOnBranch = "Work on this branch"
+    static let workOnBranchDetail = "Check it out as it is, instead of branching from it."
+    static let create = "Create"
+    static let delete = "Delete"
+    static let deleteBranch = "Delete branch"
+    static let checkingLoss = "Checking what deleting it loses"
+    static let filesGoToo = "These files git ignores go too:"
+    static let noServer = "Add a Linux server in Settings → Remote Access."
+    static let branchStayed = "The worktree is gone, its branch isn't"
+
+    /// What picks the branch an environment was saved on to start from, in Cloud.
+    static func baseOn(_ branch: String) -> String {
+        "Base on \(branch)"
+    }
+
+    static func inProject(_ project: String) -> String {
+        "in \(project)"
+    }
+
+    static func deleteFolder(_ folder: String) -> String {
+        "Delete \(folder)?"
+    }
+
+    /// Settings.
+    static let terminal = "Terminal"
+    static let keyboard = "Keyboard"
+    static let fontSize = "Font Size"
+    static let haptics = "Haptic Feedback"
+    static let keys = "Keys"
+    static let shownKeys = "Shown"
+    static let hiddenKeys = "Hidden"
+    static let showKey = "Shows it on the key bar"
+
+    static func points(_ size: Double) -> String {
+        "\(Int(size)) pt"
+    }
+
+    /// The chat's menu and composer, as the Mac's say them.
+    static let closeChat = "Close Chat"
+    static let stop = "Stop"
+    static let attach = "Attach files or images"
+    static let photos = "Photos"
+    static let model = "Model"
+    static let effort = "Effort"
+    static let plan = "Plan"
+    static let planFirst = "Plan first"
+    static let permission = "What the agent may do without asking"
+    static let files = "Files"
+
+    /// What the chat's box says while empty, as the Mac's says it for a chat of `provider`.
+    static func ask(_ provider: String) -> String {
+        switch provider {
+        case "antigravity": "Ask Antigravity"
+        case "gemini": "Ask Gemini"
+        default: "Ask Claude"
+        }
+    }
+
+    /// How full a conversation is, as far as it can be, from 0 to 100, as the Mac works it out
+    /// (`context_percent`).
+    static func contextPercent(held: Int, room: Int) -> Int {
+        guard room > 0 else { return 0 }
+        return min(100, held * 100 / room)
+    }
+
+    /// How full the conversation is, as the Mac says it (`context_line`): "42 % · 84k of 200k".
+    static func contextLine(held: Int, room: Int) -> String {
+        "\(contextPercent(held: held, room: room)) % · \(tokens(held)) of \(tokens(room))"
+    }
+
+    /// From how full a conversation is the Mac's ring warns (`NEARLY_FULL`).
+    static let nearlyFull = 90
+
+    private static func tokens(_ count: Int) -> String {
+        count < 1000 ? "\(count)" : "\(count / 1000)k"
+    }
+
+
+    /// What the home's filter keeps.
+    static func shown(_ shown: Directory.Shown) -> String {
+        switch shown {
+        case .all: "All"
+        case .terminals: "Terminals"
+        case .chats: "Chats"
+        case .unread: "Unread"
+        }
+    }
+
+    /// What the mark beside a session's title says aloud; nothing when there's no mark.
+    static func mark(_ mark: Session.Mark) -> String? {
+        switch mark {
+        case .settled: nil
+        case .working: "Working"
+        case .asking: "Needs input"
+        case .unread: "Unread"
+        case .failed: "Failed"
+        }
+    }
+
+    /// The folder `path` names, by its own name, as a terminal's row says where it works.
+    static func folder(_ path: String) -> String {
+        let name = URL(filePath: path).lastPathComponent
+        return name.isEmpty ? path : name
+    }
 
     /// The Mac's question before closing a chat that's working (`shell/closing.rs`).
     static func closeWorkingChat(_ title: String) -> (question: String, detail: String) {

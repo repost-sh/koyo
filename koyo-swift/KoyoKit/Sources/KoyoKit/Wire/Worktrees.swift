@@ -124,8 +124,6 @@ public struct Bases: Decodable, Hashable, Sendable {
     public let environment: Offered?
 }
 
-/// One of the pool's Linux servers, which Cloud makes a worktree on, and why it can't take one
-/// now, in the Mac's words, if it can't (`koyo_phone::worktrees::Server`).
 /// What a worktree is made as, said under its name as it's typed: the branch it checks out, which
 /// may yet get a number if its name is taken, and its folder where the host's folder is known.
 public struct WorktreePreview: Decodable, Hashable, Sendable {
@@ -133,6 +131,8 @@ public struct WorktreePreview: Decodable, Hashable, Sendable {
     public let folder: String?
 }
 
+/// One of the pool's Linux servers, which Cloud makes a worktree on, and why it can't take one
+/// now, in the Mac's words, if it can't (`koyo_phone::worktrees::Server`).
 public struct CloudServer: Decodable, Hashable, Sendable, Identifiable {
     public let key: DeviceKey
     public let name: String
@@ -205,6 +205,17 @@ public struct Deleting: Decodable, Hashable, Sendable {
         public let terminals: String?
         /// The copies parked on the pool's other hosts that go too.
         public let copies: [String]
+        /// What's shown with the toggle that takes its branch along; nil for a worktree with no
+        /// branch checked out.
+        public let branch: Branch?
+
+        /// The branch Delete offers to take along: its name, the note under the toggle, and
+        /// whether that note warns, as some of its commits would be lost.
+        public struct Branch: Decodable, Hashable, Sendable {
+            public let name: String
+            public let note: String
+            public let warns: Bool
+        }
 
         /// Every line, in order: the changes, each file named, what sums up the rest, then the
         /// commits, the ignored files, the terminals and the copies.

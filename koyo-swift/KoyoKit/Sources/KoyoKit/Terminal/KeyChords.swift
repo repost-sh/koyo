@@ -1,6 +1,6 @@
 import UIKit
 
-/// The modifiers the accessory row holds for the next key, as the engine names them.
+/// The modifiers the key bar holds for the next key, as the engine names them.
 struct HeldModifiers: OptionSet, Hashable {
     let rawValue: Int
 
@@ -8,7 +8,7 @@ struct HeldModifiers: OptionSet, Hashable {
     static let alt = HeldModifiers(rawValue: 1 << 1)
     static let shift = HeldModifiers(rawValue: 1 << 2)
 
-    /// The chord's prefix the engine reads: `ctrl+`, `alt+`, `ctrl+alt+`.
+    /// The chord's prefix the engine reads: `ctrl+`, `alt+`, `shift+`, `ctrl+alt+`.
     var prefix: String {
         [(HeldModifiers.ctrl, "ctrl+"), (.alt, "alt+"), (.shift, "shift+")]
             .filter { contains($0.0) }
@@ -18,7 +18,7 @@ struct HeldModifiers: OptionSet, Hashable {
 }
 
 /// A key pressed on the terminal: one the engine knows by a word (`esc`, `tab`, `up`), or a
-/// character, from the soft keyboard, a hardware one, or the accessory row.
+/// character, from the soft keyboard, a hardware one, or the key bar.
 enum KeyPress: Hashable {
     case named(String)
     case character(String)
@@ -79,52 +79,61 @@ enum KeyPress: Hashable {
     ]
 }
 
-/// A key of the accessory row above the soft keyboard: what it shows, what VoiceOver calls it,
-/// and what it presses. Control and Option are held for the next key instead.
-enum AccessoryKey: CaseIterable, Hashable {
-    case esc, tab, ctrl, alt, left, down, up, right, pipe, tilde, slash, dash, paste
+/// A key of the key bar's middle capsule, in the order it shows them: what it shows, what
+/// VoiceOver calls it, and what it presses. Control, Option and Shift are held for the next key
+/// instead, and Paste types what the clipboard holds.
+enum AccessoryKey: String, CaseIterable, Hashable, Sendable {
+    case esc, ctrl, alt, shift, right, tab, tilde, pipe, slash, dash, backspace, paste
 
-    var title: String {
+    /// The symbol it shows, for the keys drawn as one.
+    var symbol: String? {
         switch self {
-        case .esc: "esc"
-        case .tab: "tab"
-        case .ctrl: "ctrl"
-        case .alt: "alt"
-        case .left: "←"
-        case .down: "↓"
-        case .up: "↑"
-        case .right: "→"
-        case .pipe: "|"
+        case .esc: "escape"
+        case .ctrl: "control"
+        case .alt: "option"
+        case .shift: "shift"
+        case .right: "arrow.right"
+        case .tab: "arrow.right.to.line"
+        case .backspace: "delete.left"
+        case .paste: "doc.on.clipboard"
+        case .tilde, .pipe, .slash, .dash: nil
+        }
+    }
+
+    /// The character it shows, for the keys drawn as theirs.
+    var glyph: String {
+        switch self {
         case .tilde: "~"
+        case .pipe: "|"
         case .slash: "/"
         case .dash: "-"
-        case .paste: "Paste"
+        default: ""
         }
     }
 
     var accessibilityLabel: String {
         switch self {
         case .esc: "Escape"
-        case .tab: "Tab"
         case .ctrl: "Control"
         case .alt: "Option"
-        case .left: "Left Arrow"
-        case .down: "Down Arrow"
-        case .up: "Up Arrow"
+        case .shift: "Shift"
         case .right: "Right Arrow"
-        case .pipe: "Vertical Bar"
+        case .tab: "Tab"
         case .tilde: "Tilde"
+        case .pipe: "Vertical Bar"
         case .slash: "Slash"
         case .dash: "Hyphen"
+        case .backspace: "Delete"
         case .paste: "Paste"
         }
     }
 
-    /// The modifier it holds for the next key, for the two that hold one.
+    /// The modifier it holds for the next key, for the three that hold one.
     var holds: HeldModifiers? {
         switch self {
         case .ctrl: .ctrl
         case .alt: .alt
+        case .shift: .shift
         default: nil
         }
     }
@@ -133,16 +142,42 @@ enum AccessoryKey: CaseIterable, Hashable {
     var press: KeyPress? {
         switch self {
         case .esc: .named("esc")
-        case .tab: .named("tab")
-        case .left: .named("left")
-        case .down: .named("down")
-        case .up: .named("up")
         case .right: .named("right")
-        case .pipe: .character("|")
+        case .tab: .named("tab")
         case .tilde: .character("~")
+        case .pipe: .character("|")
         case .slash: .character("/")
         case .dash: .character("-")
-        case .ctrl, .alt, .paste: nil
+        case .backspace: .named("backspace")
+        case .ctrl, .alt, .shift, .paste: nil
+        }
+    }
+}
+
+/// An arrow of the key bar's D-pad.
+enum Arrow: String, CaseIterable, Hashable, Sendable {
+    case up, down, left, right
+
+    /// The key it presses.
+    var press: KeyPress { .named(rawValue) }
+
+    var accessibilityLabel: String {
+        switch self {
+        case .up: "Up Arrow"
+        case .down: "Down Arrow"
+        case .left: "Left Arrow"
+        case .right: "Right Arrow"
+        }
+    }
+
+    /// The arrow a touch `offset` from the D-pad's middle points: the way it leans most, once
+    /// it's further than `still` from the middle; none within it.
+    init?(offset: CGVector, still: CGFloat) {
+        guard max(abs(offset.dx), abs(offset.dy)) > still else { return nil }
+        if abs(offset.dx) > abs(offset.dy) {
+            self = offset.dx > 0 ? .right : .left
+        } else {
+            self = offset.dy > 0 ? .down : .up
         }
     }
 }

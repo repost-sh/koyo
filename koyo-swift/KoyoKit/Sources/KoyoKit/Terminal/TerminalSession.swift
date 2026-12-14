@@ -21,20 +21,30 @@ public final class TerminalSession {
     var linkChanged: (Bool) -> Void = { _ in }
     /// Told once it's closed on its host.
     var ended: () -> Void = {}
+    /// Told each time the screen's own background changes, which its screen is drawn in around
+    /// the grid.
+    var backgroundChanged: (RGB) -> Void = { _ in }
 
     private let phone: Phone
     private var grid: Grid?
+    /// Whether it was closed on its host.
+    private var over = false
     /// The act asked last, which the next waits for: acts reach the core in order.
     private var last: Task<Void, Never>?
 
-    public init(phone: Phone, host: DeviceKey, terminal: String) {
+    /// The terminal `terminal` on `host`, showing `frame`, the last screen it showed on this
+    /// phone, until its own come: what its view draws first is what its card drew.
+    public init(phone: Phone, host: DeviceKey, terminal: String, showing frame: TerminalFrame? = nil) {
         self.phone = phone
         key = TerminalKey(host: host, terminal: terminal)
+        self.frame = frame
     }
 
     func show(_ frame: TerminalFrame) {
+        let painted = self.frame?.background != frame.background
         self.frame = frame
         shown(frame)
+        if painted { backgroundChanged(frame.background) }
     }
 
     /// Its connection went down, or came back: what failed while it was down failed for that,
@@ -46,8 +56,11 @@ public final class TerminalSession {
         if up { failed(nil) }
     }
 
-    /// It was closed on its host: nothing more is asked of it here.
+    /// It was closed on its host, by this phone or another device: nothing more is asked of it
+    /// here, and its screen is told once.
     func end() {
+        guard !over else { return }
+        over = true
         grid = nil
         ended()
     }
@@ -92,19 +105,16 @@ public final class TerminalSession {
     }
 
     /// Ends the terminal's process and forgets it on every device, once every act before it is
-    /// done; true once the host has. The screen asked first where the Mac asks.
-    func close() async -> Bool {
+    /// done; once the host has, its screen is told it ended, and else what failed. The screen
+    /// asked first where the Mac asks.
+    func close() async {
         let previous = last
         grid = nil
         await previous?.value
         switch await phone.ask(.terminal(host: key.host, terminal: key.terminal, act: .close)) {
-        case .success:
-            return true
-        case .failure(let failure):
-            failed(failure)
-            return false
-        case nil:
-            return false
+        case .success: end()
+        case .failure(let failure): failed(failure)
+        case nil: break
         }
     }
 

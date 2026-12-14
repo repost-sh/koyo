@@ -10,8 +10,13 @@ public struct ThreadSummary: Decodable, Hashable, Sendable, Identifiable {
     public let id: String
     public let cwd: String
     public let title: String
+    /// The agent it runs, `claude` or another, which its badge shows.
+    public let provider: String
     public let status: ChatStatus
+    /// Whether a turn ended since a person last looked at it.
     public let unread: Bool
+    /// What was said in it last, which its card in the switcher shows; nil before anything was.
+    public let said: String?
     /// Whether a tab shows it: the chats open on every device (D13).
     public let tabOpen: Bool
 }
@@ -23,6 +28,14 @@ public struct ChatThread: Decodable, Hashable, Sendable {
     public let title: String
     /// The agent it runs, `claude` or another, which its composer names.
     public let provider: String
+    /// The model it runs on; nil for the one its agent's settings choose.
+    public let model: String?
+    /// How hard it thinks; nil for its model's own.
+    public let effort: Effort?
+    /// What it may do without asking; nil for what its agent's settings say.
+    public let permission: PermissionMode?
+    /// Whether it plans first.
+    public let plan: Bool
     /// Whether a tab shows it: false once it's closed, on any device (D13).
     public let tabOpen: Bool
 }
@@ -71,6 +84,15 @@ public struct Run: Decodable, Hashable, Sendable, Identifiable {
     public let stop: Stop?
     public let failure: Failure?
     public let files: [FileChange]
+    /// What it used, once its agent said.
+    public let usage: Usage?
+}
+
+/// What a run used, as far as the composer shows it: how much the conversation holds now, and
+/// how much its model can hold, each once the agent said.
+public struct Usage: Decodable, Hashable, Sendable {
+    public let contextTokens: Int?
+    public let contextWindow: Int?
 }
 
 public enum ItemStatus: String, Decodable, Hashable, Sendable {
@@ -90,8 +112,25 @@ public enum TodoStatus: String, Decodable, Hashable, Sendable {
 public enum ItemBody: Hashable, Sendable {
     public struct Tool: Decodable, Hashable, Sendable {
         public let name: String
+        /// What kind of tool it is, `command`, `read`, `edit`, `search`, `web`, `mcp`, `agent`,
+        /// `todo`, `skill` or `other`, which its line is marked by.
+        public let family: String
         public let label: String
         public let output: String?
+        /// What an edit changed, hunk by hunk.
+        public let patch: [Hunk]?
+        /// How a command ended.
+        public let exitCode: Int?
+    }
+
+    /// A hunk of what an edit changed: where it starts and how long it is before and after, and
+    /// its lines, each marked as a unified diff marks it, `+`, `-` or a space.
+    public struct Hunk: Decodable, Hashable, Sendable {
+        public let oldStart: Int
+        public let oldLines: Int
+        public let newStart: Int
+        public let newLines: Int
+        public let lines: [String]
     }
 
     public struct Todo: Decodable, Hashable, Sendable {
@@ -330,4 +369,13 @@ public struct ThreadView: Decodable, Hashable, Sendable {
 
     /// Whether a run of it is working now, which a person can stop.
     public var isWorking: Bool { runs.contains { $0.status.isLive } }
+
+    /// How full the conversation is, as of the last run that said: what it holds and what it
+    /// can, as the Mac's composer reads it (`Replica::context`).
+    public var context: (held: Int, room: Int)? {
+        runs.reversed().lazy.compactMap { run -> (held: Int, room: Int)? in
+            guard let held = run.usage?.contextTokens, let room = run.usage?.contextWindow else { return nil }
+            return (held, room)
+        }.first
+    }
 }

@@ -1,0 +1,180 @@
+import PhotosUI
+import SwiftUI
+
+/// What the person writes, in one glass shape floating over the chat's bottom edge, which grows
+/// with what's written: the photos and files attached, the text, and under it the Mac's footer
+/// as far as this phone can work it (`chat/composer/footer.rs`): attach, then how full the
+/// conversation is, then the button that sends, queues while a turn works, or stops the turn
+/// when there's nothing to send.
+struct Composer: View {
+    let phone: Phone
+    let session: ChatSession
+    let provider: String
+    /// Whether it takes the keyboard as it shows: a chat just made is for typing into.
+    let typing: Bool
+    /// Whether what's written may be sent: not while the host isn't connected.
+    let sends: Bool
+    @FocusState private var focused: Bool
+    @State private var draft = ""
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var attached: [FileToSend] = []
+    @State private var choosingPhotos = false
+    @State private var choosingFiles = false
+    @State private var sending = false
+    @State private var taken = false
+
+    private var working: Bool { session.view?.isWorking == true }
+    private var canSend: Bool { sends && !sending && !(draft.isEmpty && attached.isEmpty) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !attached.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(attached, id: \.path) { file in
+                            Label(file.name, systemImage: file.mime.hasPrefix("image/") ? "photo" : "doc")
+                                .font(.caption)
+                                .fixedSize()
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .glassEffect(.regular, in: .capsule)
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+            }
+            TextField(Words.ask(provider), text: $draft, axis: .vertical)
+                .lineLimit(1...8)
+                .focused($focused)
+                .padding(.horizontal, 6)
+                .accessibilityIdentifier("composer")
+            HStack(spacing: 10) {
+                Menu {
+                    Button(Words.photos, systemImage: "photo.on.rectangle") { choosingPhotos = true }
+                    Button(Words.files, systemImage: "folder") { choosingFiles = true }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.body.weight(.medium))
+                        .glassCircle(side: 34)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Words.attach)
+                Spacer()
+                if let context = session.view?.context {
+                    ContextRing(held: context.held, room: context.room)
+                }
+                sendOrStop
+            }
+        }
+        .padding(12)
+        .glassEffect(.regular, in: .rect(cornerRadius: 28, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+        .photosPicker(isPresented: $choosingPhotos, selection: $picked, matching: .images)
+        .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { chosen in
+            if case .success(let files) = chosen {
+                attached += files.compactMap(Outbox.keep(file:))
+            }
+        }
+        .onChange(of: picked) { _, items in
+            Task { await take(items) }
+        }
+        .onAppear {
+            if !taken {
+                taken = true
+                let kept = phone.draft(for: session.key)
+                draft = kept.text
+                attached = kept.photos
+            }
+            if typing { focused = true }
+        }
+        .onChange(of: Draft(text: draft, photos: attached)) { _, written in
+            phone.keep(written, for: session.key)
+        }
+    }
+
+    /// The footer's last button: with something to send it sends, queued after the turn while
+    /// one works; with nothing, it stops the turn working, if one is.
+    @ViewBuilder
+    private var sendOrStop: some View {
+        if canSend || !working {
+            Button { send() } label: {
+                Image(systemName: working ? "text.line.last.and.arrowtriangle.forward" : "arrow.up")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(canSend ? Color(uiColor: .systemBackground) : Palette.muted)
+                    .frame(width: 34, height: 34)
+                    .background(canSend ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary), in: .circle)
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSend)
+            .accessibilityLabel(Words.send)
+        } else {
+            Button { Task { await session.stop() } } label: {
+                RoundedRectangle(cornerRadius: 2.5)
+                    .fill(.primary)
+                    .frame(width: 11, height: 11)
+                    .frame(width: 34, height: 34)
+                    .background(.quaternary, in: .circle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Words.stop)
+        }
+    }
+
+    private func send() {
+        sending = true
+        Task {
+            if await session.send(draft, files: attached) {
+                draft = ""
+                Outbox.forget(attached)
+                attached = []
+            }
+            sending = false
+        }
+    }
+
+    /// Writes each photo picked to the outbox as a JPEG, the form every agent reads, for the
+    /// core to send up in pieces.
+    private func take(_ items: [PhotosPickerItem]) async {
+        guard !items.isEmpty else { return }
+        picked = []
+        for item in items {
+            guard let data = try? await item.loadTransferable(type: Data.self),
+                  let file = Outbox.keep(data, number: attached.count + 1) else { continue }
+            attached.append(file)
+        }
+    }
+}
+
+/// How full the conversation is, as the Mac's composer shows it: a ring filled that far, red
+/// once it's nearly full, which says the numbers when touched.
+private struct ContextRing: View {
+    let held: Int
+    let room: Int
+    @State private var told = false
+
+    var body: some View {
+        let percent = Words.contextPercent(held: held, room: room)
+        Button { told = true } label: {
+            ZStack {
+                Circle().stroke(.quaternary, lineWidth: 3)
+                Circle()
+                    .trim(from: 0, to: CGFloat(percent) / 100)
+                    .stroke(percent >= Words.nearlyFull ? Palette.failed : Palette.muted, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 18, height: 18)
+            .frame(width: 34, height: 34)
+            .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Words.contextLine(held: held, room: room))
+        .popover(isPresented: $told) {
+            Text(Words.contextLine(held: held, room: room))
+                .font(.footnote)
+                .foregroundStyle(Palette.muted)
+                .padding()
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+}

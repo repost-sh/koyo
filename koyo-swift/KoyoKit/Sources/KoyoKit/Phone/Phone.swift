@@ -31,8 +31,13 @@ public final class Phone {
     public private(set) var projects: [Project] = []
     /// Each host's chats, as the core last said, once watched.
     public private(set) var threads: [DeviceKey: [ThreadSummary]] = [:]
-    /// Each host's terminals, as the core last said, once followed.
-    public private(set) var terminalLists: [DeviceKey: [TerminalRecord]] = [:]
+    /// Each host's terminals, as the core last said, once followed: each one's record and the
+    /// last line of its screen.
+    public private(set) var terminalLists: [DeviceKey: [TerminalSummary]] = [:]
+    /// The last screen each terminal showed on this phone while attached, which the switcher's
+    /// card draws: kept as the terminal goes on, and forgotten as it closes or leaves its
+    /// host's list.
+    public private(set) var screens: [TerminalKey: TerminalFrame] = [:]
     /// What the phone says once each while it's open, one at a time, each for a few seconds: a
     /// device that joined (10.1). The first is said now; the others wait their turn.
     private(set) var notices: [String] = []
@@ -179,7 +184,7 @@ public final class Phone {
     public func followTerminals(on host: DeviceKey) async -> PhoneFailure? {
         await follow(.terminals(host: host, worktree: nil), store: \.terminalLists[host]) { answer in
             guard case .terminals(let listed) = answer else { return nil }
-            return listed.map(\.record)
+            return listed
         }
     }
 
@@ -222,16 +227,22 @@ public final class Phone {
         case .update(.threads(let host, let listed)):
             threads[host] = listed
         case .update(.terminals(let host, let listed)):
-            terminalLists[host] = listed.map(\.record)
+            terminalLists[host] = listed
+            let kept = Set(listed.map { TerminalKey(host: host, terminal: $0.record.handle) })
+            screens = screens.filter { $0.key.host != host || kept.contains($0.key) }
         case .update(.thread(let host, let view)):
             chats[ChatKey(host: host, thread: view.id)]?.value?.show(view)
         case .update(.terminalLink(let host, let terminal, let attached)):
             terminals[TerminalKey(host: host, terminal: terminal)]?.value?.link(attached)
         case .update(.terminalClosed(let host, let terminal)):
-            terminals[TerminalKey(host: host, terminal: terminal)]?.value?.end()
+            let key = TerminalKey(host: host, terminal: terminal)
+            screens[key] = nil
+            terminals[key]?.value?.end()
         case .frames(let frames):
             for frame in frames {
-                terminals[TerminalKey(host: frame.host, terminal: frame.terminal)]?.value?.show(frame)
+                let key = TerminalKey(host: frame.host, terminal: frame.terminal)
+                screens[key] = frame
+                terminals[key]?.value?.show(frame)
             }
         }
     }
@@ -262,6 +273,7 @@ public final class Phone {
         projects = []
         threads = [:]
         terminalLists = [:]
+        screens = [:]
         chats = [:]
         terminals = [:]
         drafts = [:]

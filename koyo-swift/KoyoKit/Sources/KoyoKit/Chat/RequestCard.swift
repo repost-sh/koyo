@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// What an agent asks, and, while it's the one a person can answer, the answers: an approval
-/// allowed or denied, a question's options chosen, a plan implemented or dismissed. Once it
-/// isn't, what became of it, in the words the core sends. The buttons say what the Mac's say.
+/// What an agent asks, on a card of its own, ringed while it's the one a person can answer, with
+/// the answers: an approval allowed or denied, its command on a dark card, a question's options
+/// chosen, a plan, typeset, implemented or dismissed. Once it isn't, what became of it, in the
+/// words the core sends. The buttons say what the Mac's say.
 struct RequestCard: View {
     let request: AgentRequest
     let asking: Bool
@@ -22,10 +23,16 @@ struct RequestCard: View {
                     Text(line).foregroundStyle(.secondary)
                 }
             case .approval(let approval):
-                Text(approval.title).bold()
+                Label(approval.title, systemImage: "hand.raised")
+                    .font(.headline)
                 Text(approval.label)
                 if !approval.detail.isEmpty {
-                    Text(approval.detail).font(.callout.monospaced()).lineLimit(8)
+                    Text(approval.detail)
+                        .font(.callout.monospaced())
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Palette.terminalCard, in: .rect(cornerRadius: 10, style: .continuous))
+                    .environment(\.colorScheme, .dark)
                 }
                 if let reason = approval.reason {
                     Text(reason).foregroundStyle(.secondary)
@@ -50,7 +57,7 @@ struct RequestCard: View {
                         .disabled(chosen.values.allSatisfy(\.isEmpty))
                 }
             case .plan(let markdown):
-                Text(KoyoKit.markdown(markdown))
+                MarkdownView(text: markdown)
                 if let outcome = words.line {
                     Text(outcome).foregroundStyle(.secondary)
                 }
@@ -64,9 +71,15 @@ struct RequestCard: View {
                 Text(words.line ?? "").foregroundStyle(.secondary)
             }
         }
-        .padding(12)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 12))
+        .card(cornerRadius: 16)
+        .overlay {
+            if answering {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Color.accentColor.opacity(0.6), lineWidth: 1)
+            }
+        }
     }
 
     private func choice(of question: Question) -> Binding<Set<String>> {
@@ -80,9 +93,9 @@ struct RequestCard: View {
     @ViewBuilder
     private func answer(_ title: String, _ response: AgentResponse, prominent: Bool = false) -> some View {
         if prominent {
-            Button(title) { respond(response) }.buttonStyle(.borderedProminent)
+            Button(title) { respond(response) }.buttonStyle(.glassProminent)
         } else {
-            Button(title) { respond(response) }.buttonStyle(.bordered)
+            Button(title) { respond(response) }.buttonStyle(.glass)
         }
     }
 

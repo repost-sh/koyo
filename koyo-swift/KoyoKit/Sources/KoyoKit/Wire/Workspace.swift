@@ -77,11 +77,43 @@ public enum Head: Codable, Hashable, Sendable {
 /// A checkout of a project, its main checkout or a linked worktree, on the host it's current on:
 /// by its id, the same on every host.
 public struct Worktree: Decodable, Hashable, Sendable, Identifiable {
+    /// How a worktree's container in Cloud stands (`koyo_workspace_api::ContainerState`): being
+    /// made, running, or failed at a step.
+    public enum Container: Decodable, Hashable, Sendable {
+        case working, running, failed
+
+        private enum CodingKeys: String, CodingKey {
+            case kind
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            let kind = try container.decode(String.self, forKey: .kind)
+            switch kind {
+            case "working": self = .working
+            case "running": self = .running
+            case "failed": self = .failed
+            default:
+                throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "no container stands as \(kind)")
+            }
+        }
+    }
+
     public let id: String
     public let host: DeviceKey
     public let path: String
     public let head: Head
     public let main: Bool
+    /// Its container in Cloud, from the first step of its making on; nil for a folder.
+    public let container: Container?
+    /// What the Mac's row says of its container: the step of its making under way, or the one
+    /// that failed; nil for a folder and once the container runs, when the worktree is ready.
+    public let said: String?
+
+    /// Whether a session can be opened in it: a folder, or a container that runs.
+    public var ready: Bool {
+        container == nil || container == .running
+    }
 }
 
 /// A terminal on a host, as its daemon lists it.

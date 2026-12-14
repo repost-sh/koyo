@@ -29,7 +29,7 @@ public struct RootView: View {
                 case .alone:
                     JoinView(phone: phone, scanner: scanner)
                 case .member:
-                    ProjectsView(phone: phone, scanner: scanner)
+                    HomeView(phone: phone, scanner: scanner)
                         .overlay(alignment: .bottom) {
                             if let notice = phone.notice {
                                 Text(notice)

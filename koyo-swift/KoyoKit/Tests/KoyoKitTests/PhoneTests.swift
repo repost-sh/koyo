@@ -85,7 +85,7 @@ struct PhoneTests {
         #expect(added.map(\.name) == ["koyo", "site"])
         #expect(phone.threads[host] == listed)
         #expect(!listed.isEmpty && listed.allSatisfy { !$0.tabOpen })
-        #expect(phone.terminalLists[host] == shown.map(\.record))
+        #expect(phone.terminalLists[host] == shown)
     }
 
     @Test func aTerminalsLinkAndItsClosingReachItsScreen() throws {
