@@ -5,8 +5,8 @@ import UIKit
 
 /// What's typed into a terminal's screen, from the soft keyboard, a hardware one and the key bar
 /// alike: the modifiers the bar holds for the next key, and the pane that takes the keys, the one
-/// last touched, with whether it has the soft keyboard up. Each key goes to that pane's session,
-/// held modifiers making a chord of it, and lets them go.
+/// last touched, with whether it has the soft keyboard up. Each key goes to that pane, held
+/// modifiers making a chord of it, and lets them go.
 @MainActor
 @Observable
 final class TerminalInput {
@@ -30,9 +30,6 @@ final class TerminalInput {
     private var pane: TerminalView? {
         focus.flatMap { panes[$0]?.value }
     }
-
-    /// The session the keys go to.
-    private var session: TerminalSession? { pane?.session }
 
     /// `pane` shows; the first to show takes the keys.
     func shows(_ pane: TerminalView) {
@@ -68,6 +65,11 @@ final class TerminalInput {
         if wasUp { pane?.becomeFirstResponder() }
     }
 
+    /// The soft keyboard put away, as a drag up or down a pane puts it.
+    func dismissKeyboard() {
+        pane?.resignFirstResponder()
+    }
+
     /// The soft keyboard put away, or brought back for the pane taking keys.
     func toggleKeyboard() {
         guard let pane else { return }
@@ -85,13 +87,13 @@ final class TerminalInput {
 
     /// `key`, with the modifiers held.
     func press(_ key: KeyPress) {
-        session?.input(key.act(held: held))
+        pane?.type(key.act(held: held))
         held = []
     }
 
     /// A key a hardware keyboard pressed, with its own modifiers and those held.
     func press(_ key: KeyPress, with modifiers: HeldModifiers) {
-        session?.input(key.act(held: modifiers.union(held)))
+        pane?.type(key.act(held: modifiers.union(held)))
         held = []
     }
 
@@ -116,14 +118,14 @@ final class TerminalInput {
 
     /// `text` pasted, as the terminal's program reads a paste.
     func paste(_ text: String) {
-        session?.input(.paste(text))
+        pane?.type(.paste(text))
         held = []
     }
 
     /// `chord`, a key the engine reads by its words, `ctrl+c`, as the bar's shortcuts send them.
     func send(_ chord: String) {
         touched()
-        session?.input(.key(chord))
+        pane?.type(.key(chord))
         held = []
     }
 

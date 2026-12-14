@@ -80,7 +80,9 @@ extension JourneyTests {
         )
     }
 
-    /// A terminal made and attached, `echo` typed and its output on the screen; Control held on
+    /// A terminal made and attached, `echo` typed and its output on the screen; output printed
+    /// past its screen, dragged back through, typed into, back at the bottom, and pinched to the
+    /// overview and opened again; Control held on
     /// the key bar and `u` typed, which clears what was typed; its host's gateway stopped, the
     /// screen saying so and what's typed meanwhile going nowhere, then back; again once the app
     /// was put away and brought back; found ringed in the switcher; then closed here once the
@@ -96,6 +98,7 @@ extension JourneyTests {
         screen.typeText("echo koyo-$((40+2))-\(look)\n")
         try expect(screen, shows: "koyo-42-\(look)")
         try shoot("08-terminal")
+        try scrollsBack(screen, look)
         screen.typeText("echo cleared-$((40+2))-\(look)")
         app.buttons["key-ctrl"].tap()
         XCTAssertTrue(app.buttons["key-ctrl"].isSelected, "Control isn't shown held")
@@ -189,6 +192,57 @@ extension JourneyTests {
         XCTAssertTrue(
             other.waitForNonExistence(timeout: wait),
             "the terminal closed elsewhere is still listed"
+        )
+    }
+
+    /// The terminal's output printed past its screen, then a finger dragging the screen down,
+    /// slowly and held still before it lets go, so it doesn't glide: the keyboard goes away as the
+    /// drag sets out, and the screen scrolls back through its history, the last line printed going
+    /// out of view below though the keyboard left the screen taller. Touched, it has the keyboard
+    /// again; typed into, it's back at the bottom, what's typed showing. Pinched shut, it zooms out
+    /// to the overview, and its card opens it again.
+    func scrollsBack(_ screen: XCUIElement, _ look: String) throws {
+        let last = "scroll-200-\(look)"
+        screen.typeText("seq -f 'scroll-%g-\(look)' 200\n")
+        try expect(screen, shows: last)
+        try shoot("08-terminal-printed")
+        screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(
+            forDuration: 0.1,
+            thenDragTo: screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)),
+            withVelocity: .slow,
+            thenHoldForDuration: 0.5
+        )
+        XCTAssertTrue(
+            app.keyboards.firstMatch.waitForNonExistence(timeout: wait),
+            "a drag didn't put the keyboard away"
+        )
+        let back = NSPredicate { element, _ in
+            let lines = ((element as? any XCUIElementAttributes)?.value as? String ?? "")
+                .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            return lines.contains { $0.hasPrefix("scroll-") && $0.hasSuffix("-\(look)") }
+                && !lines.contains(last)
+        }
+        wait(for: [expectation(for: back, evaluatedWith: screen)], timeout: wait)
+        try shoot("08-terminal-scrolled-back")
+        screen.tap()
+        XCTAssertTrue(
+            app.keyboards.firstMatch.waitForExistence(timeout: wait),
+            "the keyboard didn't come back"
+        )
+        screen.typeText("echo bottom-$((40+2))-\(look)\n")
+        try expect(screen, shows: "bottom-42-\(look)")
+
+        screen.pinch(withScale: 0.3, velocity: -3)
+        let card = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "card-" + Shown.terminalPrefix)
+        ).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: wait), "a pinch didn't zoom out")
+        card.tap()
+        XCTAssertTrue(screen.waitForExistence(timeout: wait))
+        screen.tap()
+        XCTAssertTrue(
+            app.keyboards.firstMatch.waitForExistence(timeout: wait),
+            "the keyboard didn't come back"
         )
     }
 }

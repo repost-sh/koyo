@@ -6,8 +6,9 @@ import UIKit
 @testable import KoyoKit
 @testable import KoyoWire
 
-/// The grid a terminal view holds, the scale of a grid another device leads, and what each
-/// key of the key bar asks the core, its modifiers held for the next key.
+/// The grid a terminal view holds, the scale of a grid another device leads, what each key of
+/// the key bar asks the core, its modifiers held for the next key, and the wheel a drag turns and
+/// how a flick glides on.
 struct TerminalTests {
     private let cell = CellMetrics(width: 8, height: 17, ascent: 13)
 
@@ -55,6 +56,25 @@ struct TerminalTests {
         for points in [metrics.width, metrics.height, metrics.ascent] {
             #expect((points * 3).rounded() == points * 3)
         }
+    }
+
+    @Test func aDragTurnsTheWheelOverItsCellARowACellsHeightDownBeingUpKeepingTheRest() {
+        var wheel = Wheel(over: CGPoint(x: 20, y: 40), cell: cell, cols: 80, rows: 24)
+        #expect((wheel.col, wheel.row) == (2, 2))
+        #expect(wheel.turn(40) == -2)
+        #expect(wheel.turn(12) == -1)
+        #expect(wheel.turn(-35) == 2)
+        let past = Wheel(over: CGPoint(x: 1000, y: -5), cell: cell, cols: 80, rows: 24)
+        #expect((past.col, past.row) == (79, 0))
+    }
+
+    @Test func aFlickGlidesOnHalfItsSpeedAsAScrollViewDoesAndAFingerLetGoStillDoesnt() {
+        let flick = Glide(speed: -2000)
+        #expect(flick.distance(after: 0) == 0)
+        #expect(abs(flick.distance(after: 10) + 1000) < 2)
+        #expect(!flick.isOver(after: 0.5))
+        #expect(flick.isOver(after: 5))
+        #expect(Glide(speed: 1).isOver(after: 0))
     }
 
     @Test func theKeyBarsKeysAskTheCoreForKeysAndText() {

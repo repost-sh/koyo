@@ -6,8 +6,9 @@ import XCTest
 /// that reaches nothing and one the host refuses, joining with a code of the host's, another
 /// device joining and said once, the home following chats and terminals made and closed
 /// elsewhere under their host and worktree, chats made from the host's menu, answered, kept and
-/// closed here and elsewhere, terminals made, typed into from the keyboard and the key bar across
-/// a lost connection and the app put away, found in the switcher, and closed here and elsewhere,
+/// closed here and elsewhere, terminals made, dragged back through their output and pinched to the
+/// overview, typed into from the keyboard and the key bar across a lost connection and the app put
+/// away, found in the switcher, and closed here and elsewhere,
 /// a worktree made from the host's menu with a chat opened in it, then deleted from the home,
 /// the host's gateway stopped and started again, its header saying so, Your devices in Settings,
 /// and this phone removed by the host and by itself, each bringing back the join screen; then the

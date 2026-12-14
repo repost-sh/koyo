@@ -28,7 +28,11 @@ package enum TerminalAct: Encodable, Hashable, Sendable {
     case type(String)
     /// A key the engine reads as a chord: `esc`, `tab`, `up`, `ctrl+c`, `alt+b`.
     case key(String)
+    /// Pasted at the bottom of the screen, scrolled back there first.
     case paste(String)
+    /// The wheel turned `rows` rows, negative being up into the history, over the cell at `col`
+    /// and `row` of the grid drawn, as the Mac's wheel turns over a terminal.
+    case wheel(rows: Int, col: Int, row: Int)
     case resize(Grid)
     case detach
     case close
@@ -39,6 +43,8 @@ package enum TerminalAct: Encodable, Hashable, Sendable {
         case .type(let text): try encoder.variant("type", ["text": text])
         case .key(let key): try encoder.variant("key", ["key": key])
         case .paste(let text): try encoder.variant("paste", ["text": text])
+        case .wheel(let rows, let col, let row):
+            try encoder.variant("wheel", ["rows": rows, "col": col, "row": row])
         case .resize(let grid): try encoder.variant("resize", ["grid": grid])
         case .detach: try encoder.variant("detach")
         case .close: try encoder.variant("close")

@@ -20,8 +20,8 @@ struct WireTests {
         let start = WorktreeStart.newBranch(base: .local("main"), prefix: "me")
         let key = Project.Key.remote("github.com/me/koyo")
         let acts: [TerminalAct] = [
-            .attach(grid), .type("ls\n"), .key("ctrl+c"), .paste("pasted"), .resize(grid), .detach,
-            .close,
+            .attach(grid), .type("ls\n"), .key("ctrl+c"), .paste("pasted"),
+            .wheel(rows: -3, col: 4, row: 10), .resize(grid), .detach, .close,
         ]
         let ours: [PhoneRequest] =
             [

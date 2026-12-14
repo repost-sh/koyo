@@ -220,6 +220,11 @@ fn acts() -> Vec<Request> {
         Act::Paste {
             text: "pasted".to_owned(),
         },
+        Act::Wheel {
+            rows: -3,
+            col: 4,
+            row: 10,
+        },
         Act::Resize { grid },
         Act::Detach,
         Act::Close,

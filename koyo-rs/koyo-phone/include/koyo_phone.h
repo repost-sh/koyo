@@ -22,6 +22,16 @@
  * "not_a_host" (another phone). Removing this phone ({"remove": {"device": "<its key>"}}) is
  * always done: it asks a host when one is connected, and leaves all the same when none is.
  *
+ * A terminal attached is acted on with {"terminal": {"host", "terminal", "act"}}, the act one of
+ * koyo-phone's Act. Among them:
+ *   {"paste": {"text"}} pastes "text" at the bottom of the screen, scrolled back there first, as
+ *     the Mac's paste is; what's typed ({"type": {"text"}}, {"key": {"key"}}) goes there too.
+ *   {"wheel": {"rows", "col", "row"}} turns the wheel "rows" rows, negative being up, over the
+ *     cell at "col" and "row" of the grid drawn, 0 and 0 its top left, as the Mac's wheel turns
+ *     over a terminal: a program that tracks the mouse is told of it at that cell, a full-screen
+ *     one that doesn't is sent the arrow keys, and otherwise the screen scrolls through the
+ *     history. A frame doesn't say how far back it is.
+ *
  * New Worktree and Delete, as the Mac offers them, on a project of a host's, named by the host
  * and its main checkout there (a worktree's "host" and "path" in the projects list). A branch is
  * {"kind": "local", "branch": "main"} or {"kind": "remote", "remote": "origin", "branch": "main"};

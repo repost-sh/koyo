@@ -8,7 +8,8 @@
 //! engine is, calling the host again each heartbeat, then longer, until it can. One closed on
 //! the host, by any device, is let go, and the app told (`Update::TerminalClosed`). From the
 //! moment its stream ends until it's attached again it takes no keys, and the app is told both
-//! (`Update::TerminalLink`).
+//! (`Update::TerminalLink`). The app turns its wheel as the Mac's wheel turns over a terminal,
+//! through the VT thread's own (`Command::Wheel`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -24,7 +25,9 @@ use koyo_term_api::{
     AttachMode, ClientError, ErrorCode, EventKind, Handle, Naming, OpenRequest, Place, Program,
     Selector, Size, TerminalRecord, TerminalSummary, clamp_pin_cells,
 };
-use koyo_term_engine::{Frame, KeyAction, Rgb, chord};
+use koyo_term_engine::{
+    Frame, Geometry, GridPoint, KeyAction, Mods, MouseAction, MouseInput, Rgb, Scroll, chord,
+};
 use koyo_term_session::{Colors, Command, OwnedKey, Update as VtUpdate, Vt};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -48,8 +51,14 @@ pub enum Act {
     /// Presses the key `key` names, with the modifiers it names held: `esc`, `tab`, `up`,
     /// `ctrl+c`, `alt+b`.
     Key { key: String },
-    /// Pastes `text`, which the daemon brackets as the program asked.
+    /// Pastes `text`, which the daemon brackets as the program asked, at the bottom of its
+    /// screen, scrolled back there first as the Mac's paste is.
     Paste { text: String },
+    /// Turns the wheel `rows` rows, negative being up, over the cell at `col` and `row` of the
+    /// grid drawn, as the Mac's wheel turns over a terminal: a program that tracks the mouse is
+    /// told of it at that cell, a full-screen one that doesn't is sent arrow keys, and otherwise
+    /// the screen scrolls through the history, back to the bottom once something is typed.
+    Wheel { rows: i32, col: u16, row: u16 },
     /// Shows it in `grid` from now on, as the phone turns or its keyboard comes and goes.
     Resize { grid: Size },
     /// Lets it go; it runs on.
@@ -69,7 +78,10 @@ pub fn act(
         Act::Attach { grid } => attach(shared, host, terminal, within(grid)),
         Act::Type { text } => input(shared, host, terminal, Command::Text(text)),
         Act::Key { key: written } => input(shared, host, terminal, key(&written)?),
-        Act::Paste { text } => input(shared, host, terminal, Command::Paste(text)),
+        Act::Paste { text } => paste(shared, host, terminal, text),
+        Act::Wheel { rows, col, row } => {
+            wheel(shared, host, terminal, rows, GridPoint { col, row })
+        }
         Act::Resize { grid } => resize(shared, host, terminal, within(grid)),
         Act::Detach => detach(shared, host, terminal),
         Act::Close => close(shared, host, terminal),
@@ -204,21 +216,81 @@ fn attach(
     }
 }
 
-/// Hands `command` to `terminal`'s VT thread: text, a key or a paste. Refused while its
-/// stream is down and it's being attached again, as the Mac's terminal takes no keys while it
-/// can't reach its host: what's typed then would go nowhere.
+/// `terminal` attached on `host`, taking input: refused while its stream is down and it's being
+/// attached again, as the Mac's terminal takes no keys while it can't reach its host: what's
+/// typed then would go nowhere.
+fn taking(shared: &Shared, host: DeviceId, terminal: &Handle) -> Result<Arc<Attached>, PhoneError> {
+    let attached = shared.terminals_open.get(host, terminal)?;
+    if !attached.linked.load(Ordering::Acquire) {
+        return Err(PhoneError::NotAttached(terminal.clone()));
+    }
+    Ok(attached)
+}
+
+/// Hands `command` to `terminal`'s VT thread: text or a key.
 fn input(
     shared: &Shared,
     host: DeviceId,
     terminal: &Handle,
     command: Command,
 ) -> Result<(), PhoneError> {
-    let attached = shared.terminals_open.get(host, terminal)?;
-    if !attached.linked.load(Ordering::Acquire) {
-        return Err(PhoneError::NotAttached(terminal.clone()));
-    }
-    attached.vt.send(command);
+    taking(shared, host, terminal)?.vt.send(command);
     Ok(())
+}
+
+/// Pastes `text` into `terminal` at the bottom of its screen, scrolled back there first, as the
+/// Mac's paste is.
+fn paste(
+    shared: &Shared,
+    host: DeviceId,
+    terminal: &Handle,
+    text: String,
+) -> Result<(), PhoneError> {
+    let attached = taking(shared, host, terminal)?;
+    attached.vt.send(Command::Scroll(Scroll::Bottom));
+    attached.vt.send(Command::Paste(text));
+    Ok(())
+}
+
+/// Turns `terminal`'s wheel `rows` rows over `cell` of the grid drawn, its last frame's, or
+/// before its first the phone's own: the VT thread turns it as it turns the Mac's.
+fn wheel(
+    shared: &Shared,
+    host: DeviceId,
+    terminal: &Handle,
+    rows: i32,
+    cell: GridPoint,
+) -> Result<(), PhoneError> {
+    let attached = taking(shared, host, terminal)?;
+    let grid = *attached.grid.lock();
+    let drawn = (attached.last.lock().as_ref()).map_or((grid.cols, grid.rows), |frame| {
+        (frame.cols, frame.row_count())
+    });
+    let (at, geometry) = pointer(cell, drawn, grid);
+    attached.vt.send(Command::Wheel { rows, at, geometry });
+    Ok(())
+}
+
+/// The pointer over the middle of `cell` of a grid `drawn` columns by rows, each cell as many
+/// pixels as one of the phone's `grid`, and that grid's size, as the mouse encoder reads them.
+fn pointer(cell: GridPoint, drawn: (u16, u16), grid: Size) -> (MouseInput, Geometry) {
+    let (width, height) = (grid.cell_width_px, grid.cell_height_px);
+    let middle = |index: u16, side: u32| (f32::from(index) + 0.5) * side as f32;
+    let at = MouseInput {
+        action: MouseAction::Press,
+        button: None,
+        mods: Mods::empty(),
+        x: middle(cell.col, width),
+        y: middle(cell.row, height),
+        any_button_pressed: false,
+    };
+    let geometry = Geometry {
+        width: u32::from(drawn.0) * width,
+        height: u32::from(drawn.1) * height,
+        cell_width: width,
+        cell_height: height,
+    };
+    (at, geometry)
 }
 
 /// The key `written` names, with the modifiers held for it: `esc`, `tab`, `up`, `ctrl+c`,
@@ -407,3 +479,6 @@ fn ended(shared: &Shared, host: DeviceId, terminal: &Handle, attached: &Attached
         terminal: terminal.clone(),
     });
 }
+
+#[cfg(test)]
+mod tests;

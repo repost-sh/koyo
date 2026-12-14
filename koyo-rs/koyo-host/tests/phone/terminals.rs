@@ -1,6 +1,7 @@
 //! A host's terminal through the phone (`docs/terminals.md` 10, D13): opened with the host's
 //! shell, attached with the phone's grid, typed into, read back from its packed screens, and
-//! resized; a second phone attached to it shows it at the first one's size, flagged as led
+//! resized; its wheel turned back through its output, which a paste or what's typed brings back
+//! to the bottom; a second phone attached to it shows it at the first one's size, flagged as led
 //! elsewhere, on the terminal's own ground from its first screen, until it types; and closed on
 //! one phone, it's let go on the other.
 
@@ -69,6 +70,11 @@ fn led_elsewhere(screen: &Unpacked) -> bool {
     screen.flags & LEADS_ELSEWHERE != 0
 }
 
+/// Whether `screen` shows a line that is `line` alone.
+fn shows(screen: &Unpacked, line: &str) -> bool {
+    screen.text().lines().any(|shown| shown.trim_end() == line)
+}
+
 #[test]
 fn a_phone_types_into_a_hosts_terminal_reads_it_and_leads_its_size_once_it_types() {
     let alpha = started("alpha");
@@ -135,6 +141,47 @@ fn a_phone_types_into_a_hosts_terminal_reads_it_and_leads_its_size_once_it_types
         "the first phone told it's led elsewhere",
         |screen| (screen.cols, screen.rows) == (100, 30) && led_elsewhere(screen),
     );
+}
+
+#[test]
+fn a_phone_turns_a_terminals_wheel_back_through_its_output_and_a_paste_or_typing_brings_it_down() {
+    let alpha = started("alpha");
+    let phone = TestPhone::new();
+    let (host, terminal) = phone.opened(&alpha);
+    let typed = |text: &str| Act::Type {
+        text: text.to_owned(),
+    };
+    phone.act(host, &terminal, typed("seq -f 'line-%g' 100\n"));
+    phone.screen(&terminal, "the last line printed", |screen| {
+        shows(screen, "line-100")
+    });
+    let back = Act::Wheel {
+        rows: -40,
+        col: 0,
+        row: 0,
+    };
+    phone.act(host, &terminal, back.clone());
+    phone.screen(&terminal, "the lines forty rows back", |screen| {
+        shows(screen, "line-50") && !shows(screen, "line-100")
+    });
+    phone.act(
+        host,
+        &terminal,
+        Act::Paste {
+            text: " ".to_owned(),
+        },
+    );
+    phone.screen(&terminal, "the bottom again once pasted into", |screen| {
+        shows(screen, "line-100")
+    });
+    phone.act(host, &terminal, back);
+    phone.screen(&terminal, "the lines back again", |screen| {
+        !shows(screen, "line-100")
+    });
+    phone.act(host, &terminal, typed(" "));
+    phone.screen(&terminal, "the bottom again once typed into", |screen| {
+        shows(screen, "line-100")
+    });
 }
 
 #[test]

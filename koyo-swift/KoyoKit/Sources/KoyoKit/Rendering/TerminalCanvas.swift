@@ -83,6 +83,9 @@ class TerminalCanvas: UIView {
         UIFontMetrics(forTextStyle: .body).scaledValue(for: pointSize)
     }
 
+    /// The cell the grid was last drawn in, at its own size; nil until a frame was drawn.
+    var cell: CellMetrics? { renderer?.atlas.metrics }
+
     /// Draws `frame` at the next display refresh.
     func show(_ frame: TerminalFrame?) {
         shown = frame
@@ -106,7 +109,10 @@ class TerminalCanvas: UIView {
             return
         }
         if link == nil {
-            let link = CADisplayLink(target: LinkTarget(self), selector: #selector(LinkTarget.step))
+            let link = CADisplayLink(
+                target: LinkTarget { [weak self] in self?.step() },
+                selector: #selector(LinkTarget.step)
+            )
             link.preferredFrameRateRange = CAFrameRateRange(
                 minimum: 60,
                 maximum: 120,
@@ -133,7 +139,7 @@ class TerminalCanvas: UIView {
         }
     }
 
-    fileprivate func step() {
+    private func step() {
         guard pending else {
             link?.isPaused = true
             return
@@ -238,17 +244,17 @@ class TerminalCanvas: UIView {
     }
 }
 
-/// What the display link calls, on the main thread, holding the view weakly so the link doesn't
-/// keep it alive.
+/// What a display link calls, on the main thread: `step`, which holds what it steps weakly, so the
+/// link doesn't keep it alive.
 @MainActor
-private final class LinkTarget: NSObject {
-    private weak var canvas: TerminalCanvas?
+final class LinkTarget: NSObject {
+    private let stepping: () -> Void
 
-    init(_ canvas: TerminalCanvas) {
-        self.canvas = canvas
+    init(_ step: @escaping () -> Void) {
+        stepping = step
     }
 
     @objc func step() {
-        canvas?.step()
+        stepping()
     }
 }
