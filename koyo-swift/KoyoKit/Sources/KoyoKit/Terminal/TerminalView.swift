@@ -82,8 +82,14 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate {
     }
 
     private func showSession() {
-        accessibilityValue = session.frame?.text
         show(session.frame)
+    }
+
+    /// The screen's text, made only when it's asked for, as VoiceOver and the UI tests ask: a
+    /// screen's text would cost every frame's drawing otherwise. Nothing else sets it.
+    override var accessibilityValue: String? {
+        get { session.frame?.text }
+        set {}
     }
 
     override func layoutSubviews() {

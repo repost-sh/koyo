@@ -118,3 +118,14 @@ opt-level = 3
 
 [profile.dev.package.koyo-term-engine]
 opt-level = 3
+
+# The phone's core packs every frame and writes every update it hands the app, and it's the
+# debug library `script/phone` links that the app runs, in its tests and on a developer's phone.
+[profile.dev.package.koyo-phone]
+opt-level = 3
+
+[profile.dev.package.koyo-agent-wire]
+opt-level = 3
+
+[profile.dev.package.koyo-term-session]
+opt-level = 3

@@ -32,7 +32,7 @@ use koyo_gateway_wire::DeviceId;
 use std::sync::Arc;
 
 use koyo_term_engine::{
-    Attrs, Cell, CursorFlags, CursorShape, Frame, Rgb, Row, RowKind, Underline, Width,
+    Attrs, Cell, CursorFlags, CursorShape, Frame, Grapheme, Rgb, Row, RowKind, Underline, Width,
 };
 use koyo_term_api::Handle;
 
@@ -208,8 +208,13 @@ fn put_run(out: &mut Vec<u8>, first: u16, cells: &[Cell]) {
         .iter()
         .filter(|(attr, _)| lead.attrs.contains(*attr));
     put_u16(out, attributes.fold(0, |all, (_, bit)| all | bit));
+    let mut one = [0; 4];
     for cell in cells {
-        let text = cell.grapheme.text();
+        let text: &str = match &cell.grapheme {
+            Grapheme::Empty => "",
+            Grapheme::Char(c) => c.encode_utf8(&mut one),
+            Grapheme::Cluster(cluster) => cluster,
+        };
         let mut len = text.len().min(CELL_TEXT);
         while !text.is_char_boundary(len) {
             len -= 1;

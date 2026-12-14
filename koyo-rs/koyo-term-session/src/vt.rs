@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, never, select};
 use futures::channel::mpsc::UnboundedSender;
 use koyo_term_api::client::Typist;
-use koyo_term_api::{EventKind, Size};
+use koyo_term_api::{ClientKind, EventKind, Size};
 use koyo_term_engine::{
     Effect, Engine, Frame, Geometry, GridPoint, KeyAction, MouseInput, OptionAsAlt, Rgb, Scroll,
     SelectUnit,
@@ -28,8 +28,15 @@ const FRAME_INTERVAL: Duration = Duration::from_micros(8_333);
 /// How long a program may hold the screen still (synchronized output) before it's shown
 /// regardless.
 const RENDER_HOLD_LIMIT: Duration = Duration::from_secs(1);
-/// History the view's engine keeps, Ghostty's default.
-const SCROLLBACK_BYTES: usize = 50 << 20;
+/// History a view's engine keeps when it starts afresh, by the kind of client it's a view of:
+/// a phone's, what a phone can spare for each terminal it shows; any other's, Ghostty's default.
+/// One restored from the daemon's snapshot keeps the daemon's.
+pub(crate) fn history(kind: ClientKind) -> usize {
+    match kind {
+        ClientKind::Mobile => 4 << 20,
+        ClientKind::App | ClientKind::Relay | ClientKind::Cli | ClientKind::Koyo => 50 << 20,
+    }
+}
 
 /// What the view asks of its VT thread.
 pub enum Command {
@@ -124,6 +131,7 @@ impl Vt {
         });
         let for_thread = Arc::clone(&slot);
         let thread_name = name.to_owned();
+        let history = stream.history;
         std::thread::Builder::new()
             .name(format!("term-vt {name}"))
             .spawn(move || {
@@ -132,6 +140,7 @@ impl Vt {
                     typist,
                     engine: None,
                     snapshot: Vec::new(),
+                    history,
                     offset: 0,
                     dirty: false,
                     seen: true,
@@ -171,9 +180,12 @@ struct Thread {
     /// `None` until the first snapshot arrives.
     engine: Option<Engine>,
     snapshot: Vec<u8>,
+    /// The history an engine made afresh keeps (`history`).
+    history: usize,
     /// The next offset of the terminal's output the engine hasn't seen.
     offset: u64,
-    /// The engine changed since the last frame went out.
+    /// What the frame shows changed since the last one went out: the program's output, or the
+    /// view moving the screen or its selection.
     dirty: bool,
     seen: bool,
     last_publish: Option<Instant>,
@@ -294,10 +306,10 @@ impl Thread {
             Command::Seen(seen) => self.seen = seen,
             Command::Paste(text) => {
                 if let Some(engine) = &mut self.engine {
-                    if let Err(error) = to_bottom(engine) {
-                        log::warn!("couldn't clear the selection: {error}");
+                    match to_bottom(engine) {
+                        Ok(moved) => self.dirty |= moved,
+                        Err(error) => log::warn!("couldn't clear the selection: {error}"),
                     }
-                    self.dirty = true;
                 }
                 if let Err(error) = self.typist.paste(&text) {
                     log::warn!("couldn't paste: {error}");
@@ -319,14 +331,14 @@ impl Thread {
                 let Some(engine) = &mut self.engine else {
                     return;
                 };
-                let bytes = match drive(engine, other, self.option_as_alt) {
-                    Ok(bytes) => bytes,
+                let Driven { bytes, moved } = match drive(engine, other, self.option_as_alt) {
+                    Ok(driven) => driven,
                     Err(error) => {
                         log::warn!("couldn't encode input: {error}");
-                        Vec::new()
+                        Driven::default()
                     }
                 };
-                self.dirty = true;
+                self.dirty |= moved;
                 if !bytes.is_empty()
                     && let Err(error) = self.typist.input(&bytes)
                 {
@@ -337,30 +349,50 @@ impl Thread {
     }
 }
 
-/// Applies a view command to the engine; the bytes it sends the program, if any.
+/// What a view command did: the bytes it sends the program, and whether it moved the screen or
+/// its selection, which only a new frame shows.
+#[derive(Default)]
+struct Driven {
+    bytes: Vec<u8>,
+    moved: bool,
+}
+
+impl Driven {
+    fn sent(bytes: Vec<u8>) -> Driven {
+        Driven {
+            bytes,
+            moved: false,
+        }
+    }
+
+    fn moved(moved: bool) -> Driven {
+        Driven {
+            bytes: Vec::new(),
+            moved,
+        }
+    }
+}
+
+/// Applies a view command to the engine.
 fn drive(
     engine: &mut Engine,
     command: Command,
     option_as_alt: OptionAsAlt,
-) -> koyo_term_engine::Result<Vec<u8>> {
-    let bytes = match command {
+) -> koyo_term_engine::Result<Driven> {
+    Ok(match command {
         Command::Key(key) => {
             let bytes = engine.encode_key(&key.as_input(), option_as_alt)?;
-            if !bytes.is_empty() && key.action != KeyAction::Release {
-                to_bottom(engine)?;
-            }
-            bytes
+            let typed = !bytes.is_empty() && key.action != KeyAction::Release;
+            let moved = typed && to_bottom(engine)?;
+            Driven { bytes, moved }
         }
-        Command::Text(text) => {
-            to_bottom(engine)?;
-            text.into_bytes()
-        }
-        Command::Mouse(input, geometry) => engine.encode_mouse(&input, geometry)?,
+        Command::Text(text) => Driven {
+            moved: to_bottom(engine)?,
+            bytes: text.into_bytes(),
+        },
+        Command::Mouse(input, geometry) => Driven::sent(engine.encode_mouse(&input, geometry)?),
         Command::Wheel { rows, at, geometry } => wheel(engine, rows, at, geometry)?,
-        Command::Scroll(by) => {
-            engine.scroll(by);
-            Vec::new()
-        }
+        Command::Scroll(by) => Driven::moved(scrolled(engine, by)),
         Command::Select {
             anchor,
             head,
@@ -368,28 +400,42 @@ fn drive(
             rectangle,
         } => {
             engine.select(anchor, head, unit, rectangle)?;
-            Vec::new()
+            Driven::moved(true)
         }
         Command::ClearSelection => {
+            let selected = engine.has_selection();
             engine.clear_selection()?;
-            Vec::new()
+            Driven::moved(selected)
         }
-        Command::Focus(focused) => engine.encode_focus(focused)?,
+        Command::Focus(focused) => Driven::sent(engine.encode_focus(focused)?),
         Command::Colors(_)
         | Command::OptionAsAlt(_)
         | Command::Seen(_)
         | Command::Copy(_)
         | Command::Paste(_)
         | Command::Resize(_)
-        | Command::Reattach { .. } => Vec::new(),
-    };
-    Ok(bytes)
+        | Command::Reattach { .. } => Driven::default(),
+    })
 }
 
-/// Back to the bottom of the screen with nothing selected, as a key, text or a paste goes there.
-fn to_bottom(engine: &mut Engine) -> koyo_term_engine::Result<()> {
-    engine.scroll(Scroll::Bottom);
-    engine.clear_selection()
+/// Scrolls the screen `by`: whether it moved, as it doesn't past either end.
+fn scrolled(engine: &mut Engine, by: Scroll) -> bool {
+    let was = engine.scrollbar();
+    engine.scroll(by);
+    engine.scrollbar() != was
+}
+
+/// Back to the bottom of the screen with nothing selected, as a key, text or a paste goes there:
+/// whether the screen moved or a selection went, which only a new frame shows. At the bottom
+/// with nothing selected, as most typing is, nothing changes, so the program's echo goes out as
+/// soon as it comes rather than a refresh after a frame of nothing new.
+fn to_bottom(engine: &mut Engine) -> koyo_term_engine::Result<bool> {
+    let moved = scrolled(engine, Scroll::Bottom);
+    let selected = engine.has_selection();
+    if selected {
+        engine.clear_selection()?;
+    }
+    Ok(moved || selected)
 }
 
 /// The wheel: reported to a program that tracks the mouse, arrow keys to a full-screen one
@@ -399,10 +445,10 @@ fn wheel(
     rows: i32,
     at: MouseInput,
     geometry: Geometry,
-) -> koyo_term_engine::Result<Vec<u8>> {
+) -> koyo_term_engine::Result<Driven> {
     use koyo_term_engine::{MouseAction, MouseButton};
     if rows == 0 {
-        return Ok(Vec::new());
+        return Ok(Driven::default());
     }
     if engine.is_mouse_tracking() {
         let button = if rows < 0 {
@@ -419,7 +465,7 @@ fn wheel(
             };
             out.extend(engine.encode_mouse(&press, geometry)?);
         }
-        return Ok(out);
+        return Ok(Driven::sent(out));
     }
     if engine.wheel_sends_arrows() {
         let arrow: &[u8] = match (rows < 0, engine.application_cursor_keys()) {
@@ -428,10 +474,11 @@ fn wheel(
             (false, true) => b"\x1bOB",
             (false, false) => b"\x1b[B",
         };
-        return Ok(arrow.repeat(rows.unsigned_abs().min(30) as usize));
+        return Ok(Driven::sent(
+            arrow.repeat(rows.unsigned_abs().min(30) as usize),
+        ));
     }
-    engine.scroll(Scroll::Rows(rows));
-    Ok(Vec::new())
+    Ok(Driven::moved(scrolled(engine, Scroll::Rows(rows))))
 }
 
 mod stream;

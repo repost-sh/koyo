@@ -80,6 +80,9 @@ pub struct Feed {
     pub(crate) events: Receiver<Stream>,
     /// Lets the stream go as it's dropped.
     pub(crate) _reading: Reading,
+    /// The history its view's engine keeps when it starts afresh, as much as a client of its
+    /// kind keeps (`vt::history`).
+    pub(crate) history: usize,
 }
 
 /// Gives a pipe to a host's daemon through a local socket, however it's reached: what the app
@@ -261,6 +264,7 @@ impl TermClient {
                 frames: attached.frames,
                 events,
                 _reading: attached.reading,
+                history: crate::vt::history(self.hello.kind),
             },
             typist: attached.typist,
         })

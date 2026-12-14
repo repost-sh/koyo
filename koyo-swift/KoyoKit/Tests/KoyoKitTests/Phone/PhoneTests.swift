@@ -1,5 +1,6 @@
 import Foundation
 import KoyoPhoneCore
+import Observation
 import Testing
 import os
 
@@ -144,7 +145,7 @@ struct PhoneTests {
             delivered.withLock { $0.append(said) }
         }
         for bytes in [streamed, streamed, whole, streamed] {
-            feed.take(kind: UInt32(KOYO_PHONE_UPDATE_JSON), bytes: bytes)
+            bytes.withUnsafeBytes { feed.take(kind: UInt32(KOYO_PHONE_UPDATE_JSON), bytes: $0) }
         }
         await withCheckedContinuation { taken in DispatchQueue.main.async { taken.resume() } }
         #expect(
@@ -172,6 +173,29 @@ struct PhoneTests {
             showing: frame
         )
         #expect(resumed.background == frame.background)
+    }
+
+    @Test func aTerminalsNewScreenChangesWhatReadsItsOwnAndNoOther() throws {
+        let frames = try Fixtures.frames("frame-echo")
+        let first = try TerminalFrame(packed: try #require(frames.first))
+        let last = try Fixtures.screen("frame-echo")
+        try #require(first != last)
+        let other = TerminalKey(host: first.host, terminal: "term_other")
+        phone.take(.frames([first]))
+        let told = OSAllocatedUnfairLock(initialState: (other: false, own: false))
+        withObservationTracking {
+            _ = phone.screens[other]
+        } onChange: {
+            told.withLock { $0.other = true }
+        }
+        withObservationTracking {
+            _ = phone.screens[first.key]
+        } onChange: {
+            told.withLock { $0.own = true }
+        }
+        phone.take(.frames([last]))
+        #expect(phone.screens[first.key] == last)
+        #expect(told.withLock { $0 } == (other: false, own: true))
     }
 
     @Test func aHostsListsFollowWhatTheCoreSays() throws {

@@ -1,12 +1,14 @@
 import Foundation
 import Metal
 import Testing
+import UIKit
 
 @testable import KoyoKit
 @testable import KoyoWire
 
 /// The renderer on the GPU: block elements fill their cells, so rows of them meet with no gap,
-/// as Claude Code's avatar needs.
+/// as Claude Code's avatar needs; and the glyph atlas it draws from starts small and grows as
+/// glyphs fill it, each staying where it was placed, with no colour atlas until a colour glyph.
 @MainActor
 struct RendererTests {
     @Test func blockElementsMeetWithoutAGapBetweenRows() throws {
@@ -56,6 +58,40 @@ struct RendererTests {
             darkUnderHalf == 0,
             "a right half meets the quadrant under it with \(darkUnderHalf) dark rows"
         )
+    }
+
+    @Test func theMaskGrowsKeepingItsGlyphsAndColoursComeWithTheFirstEmoji() throws {
+        let gpu = try #require(TerminalGPU.shared)
+        let font = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        let atlas = try #require(GlyphAtlas(font: font, scale: 3, device: gpu.device))
+        let key = { (text: String, cells: Int) in
+            GlyphAtlas.Key(text: text, bold: false, italic: false, cells: cells)
+        }
+        let first = atlas.entry(key("A", 1))
+        let placed = try Self.texels(first.texels, of: atlas.mask.texture)
+        let side = atlas.mask.texture.width
+        for scalar in (0x4E00..<0x4E00 + 400).compactMap(UnicodeScalar.init) {
+            _ = atlas.entry(key(String(scalar), 2))
+        }
+        #expect(atlas.mask.texture.width > side, "400 glyphs didn't grow the mask")
+        #expect(atlas.generation == 0, "the atlas started over instead of growing")
+        #expect(try Self.texels(first.texels, of: atlas.mask.texture) == placed)
+        #expect(atlas.colors == nil, "text made a colour atlas")
+        let emoji = atlas.entry(key("\u{1F600}", 2))
+        #expect(emoji.colored && atlas.colors != nil)
+    }
+
+    private static func texels(_ rect: CGRect, of texture: any MTLTexture) throws -> [UInt8] {
+        let (width, height) = (Int(rect.width), Int(rect.height))
+        try #require(width > 0 && height > 0)
+        var bytes = [UInt8](repeating: 0, count: width * height)
+        texture.getBytes(
+            &bytes,
+            bytesPerRow: width,
+            from: MTLRegionMake2D(Int(rect.minX), Int(rect.minY), width, height),
+            mipmapLevel: 0
+        )
+        return bytes
     }
 
     /// A frame carrying every row, packed as the core packs one: each row one run of text in the

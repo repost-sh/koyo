@@ -2,6 +2,7 @@
 //! stream is the test's, so what it sends is the program's output, and what the thread makes of
 //! it comes out of the slot.
 
+use std::fmt::Write;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -10,7 +11,7 @@ use futures::channel::mpsc::UnboundedReceiver;
 use koyo_term_api::client::{Frame, Output, Typist};
 use koyo_term_api::{AttachMode, Handle, Size};
 
-use koyo_term_engine::Rgb;
+use koyo_term_engine::{Attrs, GridPoint, Rgb, Scroll, SelectUnit};
 
 use super::{Colors, Command, Update, Vt};
 use crate::client::{Feed, Stream, TermClient};
@@ -41,6 +42,7 @@ fn fed(host: &Host) -> (Arc<TermClient>, Typist, Program, Feed) {
         frames: brought,
         events,
         _reading: attached.stream._reading,
+        history: attached.stream.history,
     };
     (client, attached.typist, Program { frames, session }, feed)
 }
@@ -193,4 +195,66 @@ fn the_views_size_goes_on_its_stream() {
 
     vt.send(Command::Resize(Size::cells(100, 30)));
     assert_eq!(sizes.recv_timeout(PATIENCE), Ok(Size::cells(100, 30)));
+}
+
+/// Typed at the bottom with nothing selected, as most typing is, nothing the view shows changed:
+/// no frame goes out until the program's echo comes, which then goes at once.
+#[test]
+fn typing_at_the_bottom_frames_only_the_echo() {
+    let (said, mut updates) = futures::channel::mpsc::unbounded();
+    let (_client, typist, program, feed) = fed(&Host::new("").0);
+    let vt = Vt::start("test", typist, feed, COLORS, said).unwrap();
+    program.frames.send(output(0, "$ ")).unwrap();
+    assert!(framed(&mut updates, PATIENCE), "a frame of the prompt");
+    vt.take_frame();
+
+    vt.send(Command::Text("a".into()));
+    settled(&vt);
+    assert!(!framed(&mut updates, AWHILE), "a frame of nothing new for what was typed");
+    program.frames.send(output(2, "a")).unwrap();
+    assert!(framed(&mut updates, PATIENCE), "no frame of the echo");
+    assert!(vt.take_frame().unwrap().text().contains("$ a"));
+}
+
+/// Typed while scrolled back through the history with a selection, the screen comes back to
+/// the bottom with nothing selected, in a frame of its own.
+#[test]
+fn typing_scrolled_back_brings_the_screen_back_to_the_bottom() {
+    let (said, mut updates) = futures::channel::mpsc::unbounded();
+    let (_client, typist, program, feed) = fed(&Host::new("").0);
+    let vt = Vt::start("test", typist, feed, COLORS, said).unwrap();
+    let lines = (0..100).fold(String::new(), |mut lines, line| {
+        let _ = write!(lines, "line {line}\r\n");
+        lines
+    });
+    program.frames.send(Frame::Output(Output {
+        offset: 0,
+        bytes: lines.into(),
+    }))
+    .unwrap();
+    assert!(framed(&mut updates, PATIENCE), "a frame of the output");
+    assert!(vt.take_frame().unwrap().text().contains("line 99"));
+
+    vt.send(Command::Scroll(Scroll::Rows(-30)));
+    assert!(framed(&mut updates, PATIENCE), "no frame of the screen scrolled back");
+    let back = vt.take_frame().unwrap();
+    assert!(!back.text().contains("line 99"), "{:?}", back.text());
+    let at = |col| GridPoint { col, row: 0 };
+    vt.send(Command::Select {
+        anchor: at(0),
+        head: at(5),
+        unit: SelectUnit::Cell,
+        rectangle: false,
+    });
+    assert!(framed(&mut updates, PATIENCE), "no frame of the selection");
+    vt.take_frame();
+
+    vt.send(Command::Text("x".into()));
+    assert!(framed(&mut updates, PATIENCE), "no frame of the screen back at the bottom");
+    let bottom = vt.take_frame().unwrap();
+    assert!(bottom.text().contains("line 99"), "{:?}", bottom.text());
+    let selected = (bottom.rows.iter())
+        .flat_map(|row| row.cells.iter())
+        .any(|cell| cell.attrs.contains(Attrs::SELECTED));
+    assert!(!selected, "the selection stayed");
 }

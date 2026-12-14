@@ -25,9 +25,8 @@ public final class Phone {
     /// last line of its screen.
     package private(set) var terminalLists: [DeviceKey: [TerminalSummary]] = [:]
     /// The last screen each terminal showed on this phone while attached, which the switcher's
-    /// card draws: kept as the terminal goes on, and forgotten as it closes or leaves its
-    /// host's list.
-    package private(set) var screens: [TerminalKey: TerminalFrame] = [:]
+    /// card draws, each terminal's held apart (`Screens`).
+    package private(set) var screens = Screens()
     /// Each worktree's layout followed, as the core last said: the Mac's tabs; none while it has
     /// none, when the worktree's sessions stand alone.
     package private(set) var layouts: [LayoutKey: MacLayout] = [:]
@@ -291,7 +290,8 @@ public final class Phone {
         case .update(.terminals(let host, let listed)):
             terminalLists[host] = listed
             let kept = Set(listed.map { TerminalKey(host: host, terminal: $0.record.handle) })
-            screens = screens.filter { $0.key.host != host || kept.contains($0.key) }
+            let gone = screens.held(on: host, besides: kept)
+            if !gone.isEmpty { screens.forget(gone) }
         case .update(.thread(let host, let view)):
             chats[ChatKey(host: host, thread: view.id)]?.value?.show(view)
         case .update(.threadAppended(let grown)):
@@ -300,7 +300,7 @@ public final class Phone {
             terminals[TerminalKey(host: host, terminal: terminal)]?.value?.link(attached)
         case .update(.terminalClosed(let host, let terminal)):
             let key = TerminalKey(host: host, terminal: terminal)
-            screens[key] = nil
+            if screens[key] != nil { screens.forget([key]) }
             terminals[key]?.value?.end()
         case .update(.layout(let host, let worktree, let layout)):
             layouts[LayoutKey(host: host, worktree: worktree)] = layout
@@ -310,7 +310,11 @@ public final class Phone {
             looks[host] = look
         case .frames(let frames):
             for frame in frames {
-                screens[frame.key] = frame
+                if let held = screens.holder(of: frame.key) {
+                    held.frame = frame
+                } else {
+                    screens.hold(frame)
+                }
                 terminals[frame.key]?.value?.show(frame)
             }
         }
@@ -342,7 +346,7 @@ public final class Phone {
         projects = []
         threads = [:]
         terminalLists = [:]
-        screens = [:]
+        screens = Screens()
         chats = [:]
         terminals = [:]
         drafts = [:]

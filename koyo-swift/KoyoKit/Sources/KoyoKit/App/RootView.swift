@@ -52,6 +52,9 @@ public struct RootView: View {
         .onChange(of: verbosity, initial: true) { _, chosen in
             phone.verbosity = chosen
         }
-        .task { if phone.state == nil, phone.failure == nil { phone.start() } }
+        .task {
+            TerminalGPU.warm()
+            if phone.state == nil, phone.failure == nil { phone.start() }
+        }
     }
 }

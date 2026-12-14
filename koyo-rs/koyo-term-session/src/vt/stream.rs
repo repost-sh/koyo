@@ -6,7 +6,7 @@ use koyo_term_api::EventKind;
 use koyo_term_api::client::{Frame, Output, SnapshotChunk};
 use koyo_term_engine::{Engine, Size};
 
-use super::{SCROLLBACK_BYTES, Thread, Update};
+use super::{Thread, Update};
 use crate::client::Stream;
 
 impl Thread {
@@ -56,7 +56,7 @@ impl Thread {
             return;
         }
         if self.engine.is_none() {
-            match Engine::new(Size::cells(80, 24), SCROLLBACK_BYTES) {
+            match Engine::new(Size::cells(80, 24), self.history) {
                 Ok(engine) => self.engine = Some(engine),
                 Err(error) => return log::error!("couldn't make an engine: {error}"),
             }
@@ -81,7 +81,7 @@ impl Thread {
         }
         let bytes = std::mem::take(&mut self.snapshot);
         let restored = if bytes.is_empty() {
-            Engine::new(Size::cells(80, 24), SCROLLBACK_BYTES)
+            Engine::new(Size::cells(80, 24), self.history)
         } else {
             Engine::restore(&bytes)
         };

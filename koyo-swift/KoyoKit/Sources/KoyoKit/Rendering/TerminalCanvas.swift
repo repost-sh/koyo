@@ -8,14 +8,19 @@ import UIKit
 extension EnvironmentValues {
     /// How much smaller than its own size a container draws a terminal's view, as a pinch's scale
     /// or a card's does, set beside the `scaleEffect` that draws it so: 1 at its own size. The
-    /// view keeps its bounds and its grid, and draws its glyphs for that scale from its atlas's
-    /// smaller levels, so text stays sharp and steady at every scale the pinch passes through.
+    /// view keeps its bounds and its grid, and once the scale settles draws its glyphs for it from
+    /// its atlas's smaller levels, so text stays sharp and steady at the scale it comes to.
     @Entry var terminalZoom: CGFloat = 1
 }
 
 /// A view a terminal's frame is drawn in, on the GPU (`FrameRenderer`), only when something
-/// changed (a new frame, a new size, a new zoom), at once when it hadn't drawn for a refresh and
-/// otherwise at the display's next, up to 120 times a second.
+/// changed: a new frame at once, since the core's VT thread paces a terminal's frames to the
+/// display's refresh, the one gate they pass, so a keystroke's echo draws as soon as it comes;
+/// a new size, a new font or a zoom that settled once for all of them, at the display's next
+/// update. A zoom changing, as a pinch or an animation passes through scales, changes neither its
+/// drawable nor its drawing, which the container's scale shows scaled: once no animation of it
+/// runs and it held still a moment (`zoomSettles`), the view draws again, its drawable sized for
+/// it.
 /// It clips to its bounds at every scale. `fit` says how a grid sits in it: its own grid as it is
 /// and one another device leads fitted to its width in a font sized for that, or any grid scaled
 /// so its width fills the view's, the rule every card of the overview follows. Its zoom is the
@@ -32,23 +37,32 @@ class TerminalCanvas: UIView {
 
     override class var layerClass: AnyClass { CAMetalLayer.self }
 
-    /// The scale a container draws the view at, 1 at its own size.
+    /// The scale a container draws the view at, 1 at its own size, as it was last told.
     var zoom: CGFloat = 1 {
         didSet {
             guard zoom != oldValue else { return }
-            redraw()
+            zoomedAt = CACurrentMediaTime()
+            watchZoom()
         }
     }
+
+    /// How long the zoom holds still, no animation of it running, before it has settled: longer
+    /// than a pinch's fingers take between two moves.
+    static let zoomSettles: CFTimeInterval = 0.15
 
     /// The font size the grid is drawn in, after Dynamic Type.
     private(set) var pointSize: CGFloat
     private let fit: Fit
     private var shown: TerminalFrame?
     private var renderer: FrameRenderer?
-    private var link: CADisplayLink?
-    private var pending = false
-    /// When it last drew, so a change a refresh or more after it draws at once.
-    private var drewAt: CFTimeInterval = 0
+    /// The zoom its drawable is sized and its frames are drawn for: the zoom as it last settled.
+    private var drawnZoom: CGFloat = 1
+    /// When the zoom last changed.
+    private var zoomedAt: CFTimeInterval = 0
+    /// How many animations of the zoom its container runs now (`zoomAnimating`).
+    private var zoomAnimations = 0
+    /// What watches the zoom settle, a refresh at a time, while it hasn't.
+    private var settling: CADisplayLink?
     /// The font size a grid led elsewhere was last fitted at, for its columns and the width.
     private var fitted: Fitted?
 
@@ -86,10 +100,18 @@ class TerminalCanvas: UIView {
     /// The cell the grid was last drawn in, at its own size; nil until a frame was drawn.
     var cell: CellMetrics? { renderer?.atlas.metrics }
 
-    /// Draws `frame` at the next display refresh.
+    /// Draws `frame` at once, unless it's the one it shows; off the screen, as it shows again.
     func show(_ frame: TerminalFrame?) {
+        guard frame != shown else { return }
         shown = frame
-        redraw()
+        if window != nil { draw() }
+    }
+
+    /// An animation of the zoom starts, which its container tells, or ends: the zoom settles only
+    /// once none runs.
+    func zoomAnimating(_ running: Bool) {
+        zoomAnimations += running ? 1 : -1
+        watchZoom()
     }
 
     /// Draws in a font `pointSize` from now on.
@@ -99,29 +121,9 @@ class TerminalCanvas: UIView {
         redraw()
     }
 
-    /// Draws again: at once when it last drew a refresh or more ago, as a keystroke's echo
-    /// after a pause does; else at the next refresh, so changes coming faster draw once each.
+    /// Draws again at the display's next update, once for every change before it.
     func redraw() {
-        pending = true
-        guard window != nil else { return }
-        if CACurrentMediaTime() - drewAt >= 1.0 / 120 {
-            step()
-            return
-        }
-        if link == nil {
-            let link = CADisplayLink(
-                target: LinkTarget { [weak self] in self?.step() },
-                selector: #selector(LinkTarget.step)
-            )
-            link.preferredFrameRateRange = CAFrameRateRange(
-                minimum: 60,
-                maximum: 120,
-                preferred: 120
-            )
-            link.add(to: .main, forMode: .common)
-            self.link = link
-        }
-        link?.isPaused = false
+        layer.setNeedsDisplay()
     }
 
     override func layoutSubviews() {
@@ -129,32 +131,57 @@ class TerminalCanvas: UIView {
         redraw()
     }
 
+    /// Off the screen, a zoom has nothing to settle from: it's drawn for at once, when it shows
+    /// again.
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window == nil {
-            link?.invalidate()
-            link = nil
-        } else {
-            redraw()
-        }
+        settling?.invalidate()
+        settling = nil
+        settle()
+        if window != nil { redraw() }
     }
 
-    private func step() {
-        guard pending else {
-            link?.isPaused = true
+    /// What the layer asks at the update it was marked for: the drawing.
+    override func display(_ layer: CALayer) {
+        draw()
+    }
+
+    /// Watches the zoom a refresh at a time until it settles; off the screen, it has settled.
+    private func watchZoom() {
+        guard window != nil else { return settle() }
+        guard settling == nil else { return }
+        let link = CADisplayLink(
+            target: LinkTarget { [weak self] in self?.refreshed() },
+            selector: #selector(LinkTarget.step)
+        )
+        link.add(to: .main, forMode: .common)
+        settling = link
+    }
+
+    /// A refresh passed: the zoom settled once no animation of it runs and it held still long
+    /// enough.
+    private func refreshed() {
+        guard zoomAnimations == 0, CACurrentMediaTime() - zoomedAt >= Self.zoomSettles else {
             return
         }
-        pending = false
-        drewAt = CACurrentMediaTime()
-        draw()
+        settling?.invalidate()
+        settling = nil
+        settle()
+    }
+
+    /// Draws for the zoom as it is now, if it isn't what it's drawn for.
+    private func settle() {
+        guard zoom != drawnZoom else { return }
+        drawnZoom = zoom
+        redraw()
     }
 
     private func draw() {
         guard let gpu = TerminalGPU.shared, bounds.width > 0, bounds.height > 0 else { return }
         let screen = traitCollection.displayScale
         let drawable = CGSize(
-            width: max(1, (bounds.width * screen * zoom).rounded()),
-            height: max(1, (bounds.height * screen * zoom).rounded())
+            width: max(1, (bounds.width * screen * drawnZoom).rounded()),
+            height: max(1, (bounds.height * screen * drawnZoom).rounded())
         )
         if metalLayer.drawableSize != drawable { metalLayer.drawableSize = drawable }
         guard let frame = shown else { return clear(gpu) }
@@ -168,8 +195,8 @@ class TerminalCanvas: UIView {
         let grid = renderer.extent(of: frame)
         let scale =
             switch fit {
-            case .own: zoom
-            case .width: zoom * bounds.width * screen / max(1, grid.width)
+            case .own: drawnZoom
+            case .width: drawnZoom * bounds.width * screen / max(1, grid.width)
             }
         guard let target = metalLayer.nextDrawable(), let buffer = gpu.queue.makeCommandBuffer()
         else { return }

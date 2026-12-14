@@ -16,7 +16,16 @@ struct SpriteShapes {
     /// Fills the shapes in white into `context`, whose coordinates are the cell's device pixels,
     /// y down.
     func fill(in context: CGContext) throws(CutShort) {
-        var bytes = ByteReader(bytes) { _, _ in CutShort() }
+        try bytes.withUnsafeBufferPointer { buffer throws(CutShort) in
+            try Self.fill(UnsafeRawBufferPointer(buffer), in: context)
+        }
+    }
+
+    private static func fill(
+        _ shapes: UnsafeRawBufferPointer,
+        in context: CGContext
+    ) throws(CutShort) {
+        var bytes = ByteReader(shapes) { _, _ in CutShort() }
         func i16() throws(CutShort) -> CGFloat { CGFloat(Int16(bitPattern: try bytes.u16())) }
         func f32() throws(CutShort) -> CGFloat { CGFloat(Float(bitPattern: try bytes.u32())) }
         for _ in 0..<(try bytes.u16()) {

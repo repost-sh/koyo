@@ -1,6 +1,7 @@
 import Foundation
 import KoyoPhoneCore
 import KoyoWire
+import Synchronization
 import os
 
 /// What the core's feed thread hands the app, read there so the main thread only applies it.
@@ -38,18 +39,20 @@ final class Feed: Sendable {
     private let pending = OSAllocatedUnfairLock(initialState: Pending())
     private let growing = OSAllocatedUnfairLock(initialState: Growing())
     /// Each terminal's screen as the frames so far read, by host and terminal.
-    private let screens = OSAllocatedUnfairLock(initialState: [TerminalKey: TerminalFrame]())
+    private let screens = Mutex<[TerminalKey: TerminalFrame]>([:])
     private static let log = Diagnostics.logger("feed")
 
     init(deliver: @escaping @MainActor @Sendable (Delivery) -> Void) {
         self.deliver = deliver
     }
 
-    func take(kind: UInt32, bytes: Data) {
+    /// Takes what the core handed: `bytes` are good only during the call, so a screen is read
+    /// where they are, and an update from a copy.
+    func take(kind: UInt32, bytes: UnsafeRawBufferPointer) {
         switch Int32(kind) {
         case KOYO_PHONE_UPDATE_JSON:
             do {
-                let update = try JSONDecoder().decode(Update.self, from: bytes)
+                let update = try JSONDecoder().decode(Update.self, from: Data(bytes))
                 if case .threadAppended(let grown) = update {
                     grow(grown)
                 } else {
@@ -146,10 +149,9 @@ final class Feed: Sendable {
     }
 }
 
-/// The callback the core calls on its feed thread: the bytes are good only during the call,
-/// so they're copied before anything else.
+/// The callback the core calls on its feed thread, with bytes good only during the call.
 let feedCallback: koyo_phone_updated = { context, kind, bytes, len in
     guard let context, let bytes else { return }
     let feed = Unmanaged<Feed>.fromOpaque(context).takeUnretainedValue()
-    feed.take(kind: kind, bytes: Data(bytes: bytes, count: len))
+    feed.take(kind: kind, bytes: UnsafeRawBufferPointer(start: bytes, count: len))
 }

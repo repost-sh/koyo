@@ -8,6 +8,7 @@ import UIKit
 /// overline, then the selection and the cursor. A row's instances are kept until its stamp moves,
 /// so a frame that changed one row builds one row. Instances are in the grid's pixels; the draw
 /// scales them, so the same drawing fills a page, a card, or anything a pinch passes through.
+/// They go to the GPU in one buffer a frame, from a ring of them (`InstanceRing`).
 @MainActor
 final class FrameRenderer {
     /// A row's instances, built for the reading of it its stamp names.
@@ -15,6 +16,8 @@ final class FrameRenderer {
         var stamp: UInt64
         var under: [RectInstance] = []
         var glyphs: [GlyphInstance] = []
+        /// Its colour glyphs, from the colour atlas.
+        var colored: [GlyphInstance] = []
         var over: [RectInstance] = []
     }
 
@@ -30,12 +33,14 @@ final class FrameRenderer {
 
     private(set) var atlas: GlyphAtlas
     private let gpu: TerminalGPU
+    private let ring: InstanceRing
     private var rows: [Built] = []
     private var basis: Basis?
 
     init(atlas: GlyphAtlas, gpu: TerminalGPU) {
         self.atlas = atlas
         self.gpu = gpu
+        ring = InstanceRing(device: gpu.device)
     }
 
     /// Draws with `atlas` from now on.
@@ -63,57 +68,104 @@ final class FrameRenderer {
         selection: SIMD4<UInt8>
     ) {
         build(frame, selection: selection)
-        var under: [RectInstance] = []
-        var glyphs: [GlyphInstance] = []
-        var over: [RectInstance] = []
-        for row in rows {
-            under.append(contentsOf: row.under)
-            glyphs.append(contentsOf: row.glyphs)
-            over.append(contentsOf: row.over)
-        }
-        over.append(contentsOf: cursor(frame))
-        atlas.prepare(buffer)
+        let cursor = cursor(frame)
+        atlas.prepare(buffer, scale: scale)
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].storeAction = .store
         pass.colorAttachments[0].clearColor = frame.background.clear
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+        defer { encoder.endEncoding() }
+        let layout = Layout(rows, cursor: cursor.count)
+        guard let instances = ring.take(layout.length, for: buffer) else { return }
+        write(into: instances.contents(), layout, cursor: cursor)
         var uniforms = TerminalUniforms(
             viewport: SIMD2(Float(target.width), Float(target.height)),
             origin: .zero,
             scale: Float(scale)
         )
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<TerminalUniforms>.stride, index: 0)
-        draw(under, pipeline: gpu.rects, encoder)
-        encoder.setFragmentTexture(atlas.mask, index: 0)
-        encoder.setFragmentTexture(atlas.colors, index: 1)
+        encoder.setVertexBuffer(instances, offset: 0, index: 1)
         encoder.setFragmentSamplerState(gpu.sampler, index: 0)
-        draw(glyphs, pipeline: gpu.glyphs, encoder)
-        draw(over, pipeline: gpu.rects, encoder)
-        encoder.endEncoding()
+        draw(layout.under, pipeline: gpu.rects, encoder)
+        encoder.setFragmentTexture(atlas.mask.texture, index: 0)
+        draw(layout.glyphs, pipeline: gpu.glyphs, encoder)
+        if let colors = atlas.colors {
+            encoder.setFragmentTexture(colors.texture, index: 0)
+            draw(layout.colored, pipeline: gpu.colored, encoder)
+        }
+        draw(layout.over, pipeline: gpu.rects, encoder)
     }
 
-    private func draw<Instance>(
+    /// Where each kind of instance sits in a frame's buffer, in turn: its first byte and how
+    /// many there are.
+    private struct Layout {
+        typealias Span = (offset: Int, instances: Int)
+        let under: Span
+        let glyphs: Span
+        let colored: Span
+        let over: Span
+        let length: Int
+
+        init(_ rows: [Built], cursor: Int) {
+            let rect = MemoryLayout<RectInstance>.stride
+            let glyph = MemoryLayout<GlyphInstance>.stride
+            let aligned = { (bytes: Int) in (bytes + 255) / 256 * 256 }
+            under = (0, rows.reduce(0) { $0 + $1.under.count })
+            glyphs = (aligned(under.instances * rect), rows.reduce(0) { $0 + $1.glyphs.count })
+            colored = (
+                aligned(glyphs.offset + glyphs.instances * glyph),
+                rows.reduce(0) { $0 + $1.colored.count }
+            )
+            over = (
+                aligned(colored.offset + colored.instances * glyph),
+                rows.reduce(cursor) { $0 + $1.over.count }
+            )
+            length = over.offset + over.instances * rect
+        }
+    }
+
+    /// Writes every row's instances, then the cursor's, where `layout` puts them in `base`.
+    private func write(into base: UnsafeMutableRawPointer, _ layout: Layout, cursor: [RectInstance])
+    {
+        var under = base + layout.under.offset
+        var glyphs = base + layout.glyphs.offset
+        var colored = base + layout.colored.offset
+        var over = base + layout.over.offset
+        for row in rows {
+            under = Self.copy(row.under, to: under)
+            glyphs = Self.copy(row.glyphs, to: glyphs)
+            colored = Self.copy(row.colored, to: colored)
+            over = Self.copy(row.over, to: over)
+        }
+        _ = Self.copy(cursor, to: over)
+    }
+
+    /// Copies `instances` to `at`; where the next go.
+    private static func copy<Instance>(
         _ instances: [Instance],
+        to at: UnsafeMutableRawPointer
+    ) -> UnsafeMutableRawPointer {
+        instances.withUnsafeBytes { raw in
+            if let source = raw.baseAddress { at.copyMemory(from: source, byteCount: raw.count) }
+            return at + raw.count
+        }
+    }
+
+    private func draw(
+        _ span: Layout.Span,
         pipeline: any MTLRenderPipelineState,
         _ encoder: any MTLRenderCommandEncoder
     ) {
-        guard !instances.isEmpty else { return }
-        let length = instances.count * MemoryLayout<Instance>.stride
-        let buffer = instances.withUnsafeBytes { raw in
-            raw.baseAddress.flatMap {
-                gpu.device.makeBuffer(bytes: $0, length: length, options: .storageModeShared)
-            }
-        }
-        guard let buffer else { return }
+        guard span.instances > 0 else { return }
         encoder.setRenderPipelineState(pipeline)
-        encoder.setVertexBuffer(buffer, offset: 0, index: 1)
+        encoder.setVertexBufferOffset(span.offset, index: 1)
         encoder.drawPrimitives(
             type: .triangleStrip,
             vertexStart: 0,
             vertexCount: 4,
-            instanceCount: instances.count
+            instanceCount: span.instances
         )
     }
 
@@ -165,7 +217,7 @@ final class FrameRenderer {
             }
             let alpha: UInt8 = run.attributes.contains(.faint) ? 128 : 255
             if !run.attributes.contains(.invisible) {
-                glyphs(of: run, top: top, color: foreground.rgba(alpha), into: &built.glyphs)
+                glyphs(of: run, top: top, color: foreground.rgba(alpha), into: &built)
             }
             let line = (run.underlineColor ?? foreground).rgba(alpha)
             decorate(run, span: span, underline: line, color: foreground.rgba(alpha), into: &built)
@@ -177,7 +229,7 @@ final class FrameRenderer {
         of run: TerminalFrame.Run,
         top: Float,
         color: SIMD4<UInt8>,
-        into glyphs: inout [GlyphInstance]
+        into built: inout Built
     ) {
         let width = Float(atlas.metrics.widthPx)
         let bold = run.attributes.contains(.bold)
@@ -194,19 +246,17 @@ final class FrameRenderer {
             let x = Float(run.first + offset) * width + Float(entry.offset.x)
             let y = top + Float(entry.offset.y)
             let texels = entry.texels
-            glyphs.append(
-                GlyphInstance(
-                    frame: SIMD4(x, y, Float(texels.width), Float(texels.height)),
-                    atlas: SIMD4(
-                        Float(texels.minX),
-                        Float(texels.minY),
-                        Float(texels.width),
-                        Float(texels.height)
-                    ),
-                    color: entry.colored ? SIMD4(255, 255, 255, color.w) : color,
-                    colored: entry.colored ? 1 : 0
-                )
+            let glyph = GlyphInstance(
+                frame: SIMD4(x, y, Float(texels.width), Float(texels.height)),
+                atlas: SIMD4(
+                    Float(texels.minX),
+                    Float(texels.minY),
+                    Float(texels.width),
+                    Float(texels.height)
+                ),
+                color: entry.colored ? SIMD4(255, 255, 255, color.w) : color
             )
+            if entry.colored { built.colored.append(glyph) } else { built.glyphs.append(glyph) }
         }
     }
 
@@ -253,8 +303,7 @@ final class FrameRenderer {
                             Float(texels.width),
                             Float(texels.height)
                         ),
-                        color: underline,
-                        colored: 0
+                        color: underline
                     )
                 )
             }

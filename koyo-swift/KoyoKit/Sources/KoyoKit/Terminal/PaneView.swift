@@ -32,7 +32,9 @@ struct PaneView: View {
     }
 }
 
-/// A pane's grid: its session's view, in the font size Settings gives.
+/// A pane's grid: its session's view, in the font size Settings gives, at the zoom it's drawn at,
+/// told when the zoom changes in an animation, which its view lets end before it sizes its
+/// drawable for the zoom it came to.
 private struct TerminalPane: UIViewRepresentable {
     let session: TerminalSession
     let input: TerminalInput
@@ -47,6 +49,14 @@ private struct TerminalPane: UIViewRepresentable {
     func updateUIView(_ view: TerminalView, context: Context) {
         view.accessibilityLabel = name
         view.size(fontSize)
+        let animated = context.transaction.animation != nil && view.zoom != zoom
         view.zoom = zoom
+        if animated {
+            view.zoomAnimating(true)
+            context.animate {
+            } completion: {
+                view.zoomAnimating(false)
+            }
+        }
     }
 }

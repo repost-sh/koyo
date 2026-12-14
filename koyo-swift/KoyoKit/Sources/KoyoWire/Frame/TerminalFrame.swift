@@ -129,12 +129,24 @@ package struct TerminalFrame: Hashable, Sendable {
 
     /// Reads a frame over the screen `before` gives for its host and terminal.
     package init(packed: Data, over before: (DeviceKey, String) -> TerminalFrame?) throws {
-        var bytes = ByteReader([UInt8](packed)) { count, needed in
+        self = try packed.withUnsafeBytes { bytes in
+            try TerminalFrame(packed: bytes, over: before)
+        }
+    }
+
+    /// Reads a frame where its bytes are, as the core hands them, copying out only what it
+    /// keeps, so they need last only the call: over the screen `before` gives for its host and
+    /// terminal.
+    package init(
+        packed: UnsafeRawBufferPointer,
+        over before: (DeviceKey, String) -> TerminalFrame?
+    ) throws {
+        var bytes = ByteReader(packed) { count, needed in
             ReadError.short(at: count, needed: needed)
         }
         let version = try bytes.u16()
         guard version == Self.version else { throw ReadError.version(version) }
-        host = DeviceKey(hex: try bytes.take(32).map { String(format: "%02x", $0) }.joined())
+        host = DeviceKey(hex: try bytes.hex(32))
         terminal = try bytes.text()
         sequence = try bytes.u64()
         cols = Int(try bytes.u16())
@@ -199,25 +211,37 @@ package struct TerminalFrame: Hashable, Sendable {
     }
 }
 
+/// The digits of a byte in hex, by its value.
+private let hexDigits = Array("0123456789abcdef".utf8)
+
 /// What a frame packs beyond numbers, read in order.
 extension ByteReader where Failure == TerminalFrame.ReadError {
     fileprivate mutating func utf8(_ count: Int) throws(Failure) -> String {
         let start = at
-        guard let text = String(bytes: try take(count), encoding: .utf8) else {
+        guard let text = String(validating: try take(count), as: UTF8.self) else {
             throw TerminalFrame.ReadError.utf8(at: start)
         }
         return text
+    }
+
+    /// `count` bytes, as two lowercase hex digits each, as a device's key is written.
+    fileprivate mutating func hex(_ count: Int) throws(Failure) -> String {
+        let bytes = try take(count)
+        let digits = hexDigits
+        return String(unsafeUninitializedCapacity: count * 2) { written in
+            for (index, byte) in bytes.enumerated() {
+                written[index * 2] = digits[Int(byte >> 4)]
+                written[index * 2 + 1] = digits[Int(byte & 0x0f)]
+            }
+            return count * 2
+        }
     }
 
     fileprivate mutating func text() throws(Failure) -> String { try utf8(Int(try u16())) }
 
     fileprivate mutating func rgb() throws(Failure) -> RGB {
         let three = try take(3)
-        return RGB(
-            red: three[three.startIndex],
-            green: three[three.startIndex + 1],
-            blue: three[three.startIndex + 2]
-        )
+        return RGB(red: three[0], green: three[1], blue: three[2])
     }
 
     /// A color: 0 for the default, then 3 ignored; or 1, then red, green and blue.
