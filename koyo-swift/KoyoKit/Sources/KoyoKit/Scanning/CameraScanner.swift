@@ -2,15 +2,17 @@
 import KoyoPhone
 import SwiftUI
 
-/// The camera, reading QR codes, as AVFoundation does. The system asks for the camera the
-/// first time, with the sentence the app's Info.plist gives.
-public struct CameraScanner: Sendable {
-    public init() {}
-}
+/// What the camera does with each code it reads, on the main thread.
+typealias CodeFound = @MainActor @Sendable (String) -> Void
 
-extension CameraScanner: CodeScanner {
-    public func view(found: @escaping CodeFound) -> AnyView {
-        AnyView(CameraView(found: found).accessibilityLabel(Words.camera))
+/// The camera, reading QR codes, as AVFoundation does, calling `found` with each code it reads,
+/// as often as it reads one. The system asks for the camera the first time, with the sentence
+/// the app's Info.plist gives.
+struct CameraScanner: View {
+    let found: CodeFound
+
+    var body: some View {
+        CameraView(found: found).accessibilityLabel(Words.camera)
     }
 }
 

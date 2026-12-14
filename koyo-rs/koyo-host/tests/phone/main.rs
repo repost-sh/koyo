@@ -124,8 +124,7 @@ impl TestPhone {
 
     /// Joins `host`'s pool with a code it shows.
     fn join(&self, host: &Host) {
-        let code = host.code(WAIT).unwrap().parse().unwrap();
-        self.phone().join(&code).unwrap();
+        self.phone().join(&host.code(WAIT).unwrap()).unwrap();
     }
 
     /// Updates until one where `holds` gives something, which it returns.

@@ -99,7 +99,7 @@ fn the_c_boundary_starts_a_phone_joins_a_host_lists_its_devices_and_stops() {
     assert!(!phone.is_null() && error.is_null());
     until_state(&heard_here, |state| *state == State::Alone);
 
-    let code = alpha.code(WAIT).unwrap();
+    let code = format!("{:#}", alpha.code(WAIT).unwrap());
     let joined = ask(phone, &serde_json::json!({ "join": { "code": code } }));
     assert_eq!(joined, serde_json::json!({ "Ok": "done" }));
     let host = alpha.device().unwrap();

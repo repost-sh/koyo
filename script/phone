@@ -24,8 +24,7 @@
 # `app` builds the core for both targets and makes of the two libraries and the header the
 # XCFramework the app links, koyo-rs/target/phone/KoyoPhoneCore.xcframework (koyo-swift's
 # KoyoKit package names it), then builds the app, koyo-swift/Koyo.xcodeproj, in its debug
-# configuration for any iPhone Simulator, and prints where the .app is. A debug build launched
-# with the argument pair `-scanned-code <code>` reads that code as if the camera had scanned it.
+# configuration for any iPhone Simulator, and prints where the .app is.
 #
 # `test` builds the core and the XCFramework the same way, builds the app for the Simulator
 # and runs its tests on an iPhone Simulator of the script's own, made in a device set of its
@@ -34,8 +33,8 @@
 # koyo-host's `phone_host` example captures it from a scratch host (`phone_host fixtures`); the
 # app's UI tests join, work and leave a host `phone_host serve` runs on this Mac's loopback, its
 # daemons in a scratch folder under koyo-rs/target/phone, which they drive over its control line
-# (codes, its gateway stopped and started, the host set up again under a new key, another
-# device joining), stopped when the script ends. They run twice, from a fresh install, the Simulator light and then dark, and keep a
+# (codes, written as the Mac shows them for the tests to type, its gateway stopped and started,
+# the host set up again under a new key, another device joining), stopped when the script ends. They run twice, from a fresh install, the Simulator light and then dark, and keep a
 # screenshot of each screen in .artifacts/qa/phone. Build products and derived data go to
 # koyo-rs/target/phone, results to .artifacts/phone.
 set -eu

@@ -4,7 +4,7 @@ import SwiftUI
 /// The switcher's host: a glass pill as wide as its glyph, its name and its chevron, a name too
 /// long for it ending under a fade, its glass over the overview's own ground, so what passes
 /// behind it doesn't show through; it opens a popover over it of the pool's hosts, the one shown
-/// checked, then Add Host, which scans a host's code.
+/// checked, then Add Host, which takes a host's code, scanned or typed.
 struct HostPicker: View {
     let hosts: [Device]
     let shown: Device

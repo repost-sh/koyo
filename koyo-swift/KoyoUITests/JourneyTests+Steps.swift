@@ -11,6 +11,12 @@ enum Shown {
     static let chatPermission = "chat-permission"
     static let notice = "notice"
     static let joinMessage = "join-message"
+    /// The join screen's way to type a code, its field and what joins with what's typed.
+    static let typeCode = "Type the code"
+    static let typedCode = "typed-code"
+    static let joinTypedCode = "join-typed-code"
+    static let notACode =
+        "That isn't a code. Type the address and the eight digits Add Device shows."
     static let confirmRemove = "confirm-remove"
     /// What a chat's and a terminal's row on the home are named by, before its id or handle.
     static let chatPrefix = "chat-"

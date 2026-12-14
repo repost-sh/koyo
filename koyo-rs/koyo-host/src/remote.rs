@@ -31,7 +31,7 @@ pub use updating::Held;
 
 use std::fmt::{Display, Write as _};
 use std::io::{self, Write as _};
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::process::ExitCode;
 
 use koyo_daemon::service::Manager;
@@ -75,10 +75,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Asked, String> {
         ["on"] => Some(Asked::On { end_terminals }),
         ["off"] => Some(Asked::Off { end_terminals }),
         ["code"] if !end_terminals => Some(Asked::Code),
-        ["join", code @ ..] => join_code(code).map(|code| Asked::Join {
-            code,
-            end_terminals,
-        }),
+        ["join", code @ ..] => JoinCode::typed(&code.join(" "))
+            .ok()
+            .map(|code| Asked::Join {
+                code,
+                end_terminals,
+            }),
         ["devices"] if !end_terminals => Some(Asked::Devices),
         ["remove", device @ ..] if !device.is_empty() => Some(Asked::Remove {
             device: device.join(" "),
@@ -95,27 +97,6 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Asked, String> {
              koyo {REMOTE} devices\n       \
              koyo {REMOTE} remove <device> [{END_TERMINALS}]"
         )
-    })
-}
-
-/// The code `words` give, as a person reads it off another host: the address and the code's
-/// eight digits, with or without the space between their halves, the address with or without
-/// its port; or the code whole, as it's written or as a QR code carries it.
-pub fn join_code(words: &[&str]) -> Option<JoinCode> {
-    if let Ok(code) = words.join(" ").parse() {
-        return Some(code);
-    }
-    let (address, secret) = words.split_first()?;
-    if secret.is_empty() {
-        return None;
-    }
-    let address = match address.parse::<SocketAddr>() {
-        Ok(address) => address,
-        Err(_) => SocketAddr::new(address.parse::<IpAddr>().ok()?, DEFAULT_PORT),
-    };
-    Some(JoinCode {
-        address,
-        secret: secret.join(" ").parse().ok()?,
     })
 }
 

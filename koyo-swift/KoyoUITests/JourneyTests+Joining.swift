@@ -1,10 +1,11 @@
 import XCTest
 
-/// Joining: the first launch, the join screen, and a device joining.
+/// Joining: the first launch, the join screen, a code typed in it, and a device joining.
 extension JourneyTests {
-    /// First launch, a code that reaches nothing, one the host refuses, and the host's own.
+    /// First launch; then typed in the join screen, a code that reaches nothing, what isn't a
+    /// code, one the host refuses, each saying why it didn't join, and the host's own.
     func joins(code: String, refused: String) throws {
-        launch(scanning: "KOYO:127.0.0.1:1/00000000")
+        app.launch()
         let tailscale = app.staticTexts[
             "Koyo reaches your computers through Tailscale. Install it and sign in with the same account."
         ]
@@ -12,16 +13,29 @@ extension JourneyTests {
         XCTAssertTrue(app.buttons["Get Tailscale"].exists)
         try shoot("01-first-launch")
         app.buttons["I have it"].tap()
-        let scan = app.staticTexts[Shown.scan]
-        XCTAssertTrue(scan.waitForExistence(timeout: wait))
+        try expectJoinScreenAlone("02-join")
+
+        let unreached = "127.0.0.1:1 0000 0000"
+        openTyping()
+        enter(unreached)
+        try shoot("02-join-typing")
+        app.buttons[Shown.joinTypedCode].tap()
         try expectJoinMessage("Can't reach 127.0.0.1:1. Check that Tailscale is connected.")
         try shoot("02-join-cant-reach")
 
-        launch(scanning: refused)
+        let short = "127.0.0.1:1 0000 000"
+        enter(short, over: unreached)
+        app.buttons[Shown.joinTypedCode].tap()
+        try expectJoinMessage(Shown.notACode)
+        try shoot("03-join-not-a-code")
+
+        enter(keyed(refused), over: short)
+        app.buttons[Shown.joinTypedCode].tap()
         try expectJoinMessage("That code didn't work.")
         try shoot("03-join-code-refused")
 
-        launch(scanning: code)
+        enter(keyed(code), over: keyed(refused))
+        app.buttons[Shown.joinTypedCode].tap()
         XCTAssertTrue(home.waitForExistence(timeout: wait))
         XCTAssertTrue(
             host("koyo-macbook").waitForExistence(timeout: wait),
@@ -46,6 +60,7 @@ extension JourneyTests {
     func expectJoinScreenAlone(_ shot: String) throws {
         let scan = app.staticTexts[Shown.scan]
         XCTAssertTrue(scan.waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons[Shown.typeCode].exists, "the join screen has no Type the code")
         try shoot(shot)
         let message = app.staticTexts[Shown.joinMessage]
         XCTAssertFalse(
@@ -60,10 +75,34 @@ extension JourneyTests {
         XCTAssertEqual(message.label, said)
     }
 
-    func launch(scanning code: String) {
-        app.terminate()
-        app = XCUIApplication()
-        app.launchArguments = ["-scanned-code", code]
-        app.launch()
+    /// Joins with `code`, as the host writes it, typed in the join screen as a person keys it.
+    func joinTyping(_ code: String) {
+        openTyping()
+        enter(keyed(code))
+        app.buttons[Shown.joinTypedCode].tap()
+    }
+
+    /// Presses Type the code on the join screen, which opens its field.
+    func openTyping() {
+        let typeCode = app.buttons[Shown.typeCode]
+        XCTAssertTrue(typeCode.waitForExistence(timeout: wait))
+        typeCode.tap()
+        XCTAssertTrue(app.textFields[Shown.typedCode].waitForExistence(timeout: wait))
+    }
+
+    /// Types `text` in the join screen's field, after deleting `held`, what it holds, from its
+    /// end, where a tap past what it holds puts the cursor.
+    func enter(_ text: String, over held: String = "") {
+        let field = app.textFields[Shown.typedCode]
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        field.typeText(
+            String(repeating: XCUIKeyboardKey.delete.rawValue, count: held.count) + text
+        )
+    }
+
+    /// What a person keys of `code`, as the host writes it, on the phone's keyboard, which has no
+    /// dot between the address and the digits: the address, a space, then the digits.
+    func keyed(_ code: String) -> String {
+        code.replacingOccurrences(of: " · ", with: " ")
     }
 }

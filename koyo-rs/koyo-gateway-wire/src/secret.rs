@@ -70,7 +70,7 @@ impl FromStr for Secret {
 /// `KOYO:[FD7A:115C:A1E0::7B01:6F2C]:6278/48219937`. `{}` writes what a person reads,
 /// "100.101.102.103 · 4821 9937", the port shown only when it isn't [`DEFAULT_PORT`]:
 /// "100.101.102.103:7000 · 4821 9937", "`[fd7a:115c:a1e0::7b01:6f2c]:7000` · 4821 9937".
-/// Parsing takes exactly what either writes.
+/// Parsing takes exactly what either writes; [`JoinCode::typed`], what a person types of either.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JoinCode {
     pub address: SocketAddr,
@@ -103,14 +103,29 @@ impl FromStr for JoinCode {
             Some(scanned) => scanned_code(scanned).filter(|code| format!("{code:#}") == text),
             None => written_code(text).filter(|code| code.to_string() == text),
         };
-        code.ok_or_else(|| {
-            let example = JoinCode::placeholder();
-            format!("a code reads as {example}, or scanned, {example:#}")
-        })
+        code.ok_or_else(misread)
     }
 }
 
 impl JoinCode {
+    /// The code `typed` gives, as a person types what a device shows of one: the address, its
+    /// port shown or not, then the secret's eight digits, the dot between the two typed or
+    /// not and spaces anywhere between and in them, "100.101.102.103 · 4821 9937" as
+    /// "100.101.102.103 48219937"; or the code whole, as a QR code carries it.
+    pub fn typed(typed: &str) -> Result<JoinCode, String> {
+        let words: Vec<&str> = typed
+            .split(|c: char| c.is_whitespace() || BETWEEN.contains(c))
+            .filter(|word| !word.is_empty())
+            .collect();
+        let code = match words.as_slice() {
+            [whole] => return whole.parse(),
+            [address, secret @ ..] => socket_address(address).zip(secret.concat().parse().ok()),
+            [] => None,
+        };
+        code.map(|(address, secret)| JoinCode { address, secret })
+            .ok_or_else(misread)
+    }
+
     /// The code the spec shows, to say what one looks like.
     fn placeholder() -> JoinCode {
         JoinCode {
@@ -118,6 +133,12 @@ impl JoinCode {
             secret: Secret(48_219_937),
         }
     }
+}
+
+/// What a code reads as, said of a text that doesn't read as one.
+fn misread() -> String {
+    let example = JoinCode::placeholder();
+    format!("a code reads as {example}, or scanned, {example:#}")
 }
 
 /// `100.101.102.103:6278/48219937`, what follows `KOYO:`.
@@ -132,14 +153,18 @@ fn scanned_code(text: &str) -> Option<JoinCode> {
 /// `100.101.102.103 · 4821 9937`, or with the port when it isn't the default.
 fn written_code(text: &str) -> Option<JoinCode> {
     let (address, secret) = text.split_once(BETWEEN)?;
-    let address = match address.parse::<SocketAddr>() {
-        Ok(address) => address,
-        Err(_) => SocketAddr::new(address.parse::<IpAddr>().ok()?, DEFAULT_PORT),
-    };
     Some(JoinCode {
-        address,
+        address: socket_address(address)?,
         secret: secret.parse().ok()?,
     })
+}
+
+/// `100.101.102.103:7000`, or `100.101.102.103` at [`DEFAULT_PORT`].
+fn socket_address(text: &str) -> Option<SocketAddr> {
+    match text.parse::<SocketAddr>() {
+        Ok(address) => Some(address),
+        Err(_) => Some(SocketAddr::new(text.parse::<IpAddr>().ok()?, DEFAULT_PORT)),
+    }
 }
 
 #[cfg(test)]
@@ -218,6 +243,54 @@ mod tests {
             .filter(|c| !ALPHANUMERIC.contains(*c))
             .collect();
         assert_eq!(outside, "[]");
+    }
+
+    #[test]
+    fn a_code_is_typed_as_a_device_shows_it_its_dot_and_spaces_or_not() {
+        let default = code("100.101.102.103:6278");
+        let other_port = code("100.101.102.103:7000");
+        let ipv6 = code("[fd7a:115c:a1e0::7b01:6f2c]:6278");
+        let ipv6_port = code("[fd7a:115c:a1e0::7b01:6f2c]:7000");
+        for (typed, code) in [
+            ("100.101.102.103 · 4821 9937", default),
+            ("100.101.102.103 4821 9937", default),
+            ("100.101.102.103 48219937", default),
+            ("100.101.102.103·48219937", default),
+            (" 100.101.102.103  ·  48 21 99 37 ", default),
+            ("100.101.102.103:6278 4821 9937", default),
+            ("100.101.102.103:7000 · 4821 9937", other_port),
+            ("100.101.102.103:7000 48219937", other_port),
+            ("fd7a:115c:a1e0::7b01:6f2c · 4821 9937", ipv6),
+            ("FD7A:115C:A1E0::7B01:6F2C 4821 9937", ipv6),
+            ("[fd7a:115c:a1e0::7b01:6f2c]:7000 · 4821 9937", ipv6_port),
+            ("KOYO:100.101.102.103:6278/48219937", default),
+            (" KOYO:[FD7A:115C:A1E0::7B01:6F2C]:6278/48219937\n", ipv6),
+        ] {
+            assert_eq!(JoinCode::typed(typed), Ok(code), "{typed:?}");
+        }
+    }
+
+    #[test]
+    fn what_isnt_an_address_then_eight_digits_isnt_typed_as_a_code() {
+        let misread = "".parse::<JoinCode>().unwrap_err();
+        for typed in [
+            "",
+            "   ",
+            "100.101.102.103",
+            "100.101.102.103 · ",
+            "100.101.102.103 4821 993",
+            "100.101.102.103 4821 99370",
+            "100.101.102.103 4821 99a7",
+            "100.101.102.103 - 4821 9937",
+            "100.101.102 4821 9937",
+            "koyo-studio · 4821 9937",
+            "4821 9937 100.101.102.103",
+            "4821 9937",
+            "koyo:100.101.102.103:6278/48219937",
+            "KOYO:100.101.102.103:6278/4821 9937",
+        ] {
+            assert_eq!(JoinCode::typed(typed), Err(misread.clone()), "{typed:?}");
+        }
     }
 
     #[test]

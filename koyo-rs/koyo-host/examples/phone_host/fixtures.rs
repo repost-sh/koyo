@@ -156,7 +156,7 @@ pub fn capture(host: &Host, out: &Path) -> Result<(), Failed> {
             code: "KOYO:127.0.0.1:1/00000000".to_owned(),
         }),
     ];
-    let code = host.code(WAIT)?;
+    let code = format!("{:#}", host.code(WAIT)?);
     errors.push(phone.ask(Request::Join { code: wrong(&code) }));
     put(
         out,

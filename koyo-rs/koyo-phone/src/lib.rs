@@ -4,7 +4,7 @@
 //!
 //! A [`Phone`] is given its key's 32-byte seed, which the system's key store keeps, and a folder
 //! of its own, where it keeps the last pool it read to know where to connect. It joins a pool by
-//! presenting a scanned code to the host that showed it, and then keeps one control connection
+//! presenting a code, scanned or typed, to the host that showed it, and then keeps one control connection
 //! to every host of the pool it can reach: it beats on each, takes the pool as it changes, and
 //! calls a host it lost again, waiting longer each time it can't reach it; a host whose address
 //! another key answers at was set up again, and it says so. A code from inside a pool joins the

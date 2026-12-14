@@ -10,7 +10,7 @@ use gpui_kit::{
     Styled as _, Subscription, Window, div, px,
 };
 use koyo_gateway_control::JoinCode;
-use koyo_host::remote::{self, NotJoined};
+use koyo_host::remote::NotJoined;
 
 use super::why;
 use crate::modal::{self, Button, FIELD, FOOTER, HEADING_LINE, PADDING, SMALL_LINE, Tone};
@@ -99,11 +99,7 @@ impl JoinDialog {
 
 /// The code `address` and `code` give, as `koyo remote join` reads them.
 pub(super) fn typed(address: &str, code: &str) -> Option<JoinCode> {
-    let words: Vec<&str> = address
-        .split_whitespace()
-        .chain(code.split_whitespace())
-        .collect();
-    remote::join_code(&words)
+    JoinCode::typed(&format!("{address} {code}")).ok()
 }
 
 /// The address the try couldn't reach, if that's why it didn't join.

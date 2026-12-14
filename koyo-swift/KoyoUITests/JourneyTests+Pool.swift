@@ -23,8 +23,8 @@ extension JourneyTests {
     }
 
     /// Your devices, this phone, the host and the device that joined. This phone removed by the
-    /// host while the app is open, then joined again and removed from its own list: each time
-    /// the join screen comes back saying nothing but what to scan.
+    /// host while the app is open, then joined again with a code typed and removed from its own
+    /// list: each time the join screen comes back saying nothing but what to scan.
     func devices() throws {
         openDevices()
         let phone = app.cells.containing(.staticText, identifier: Shown.thisIPhone).firstMatch
@@ -38,7 +38,7 @@ extension JourneyTests {
         XCTAssertEqual(try ask("remove \(UIDevice.current.name)"), "removed")
         try expectJoinScreenAlone("14-removed-by-host")
 
-        launch(scanning: try ask("code"))
+        joinTyping(try ask("code"))
         XCTAssertTrue(home.waitForExistence(timeout: wait))
         openDevices()
         XCTAssertTrue(phone.waitForExistence(timeout: wait))
@@ -52,24 +52,26 @@ extension JourneyTests {
     }
 
     /// The host set up again, a new key at its address: its header says so, not that it's
-    /// offline; and Join in Your devices takes its new code, after which the host's new pool is
-    /// listed and nothing of the one before, the device that joined it included, and nothing is
-    /// said to have joined: this phone joined the pool, not the pool this phone.
+    /// offline; and Join in Your devices takes its new code, typed, after which the host's new
+    /// pool is listed and nothing of the one before, the device that joined it included, and
+    /// nothing is said to have joined: this phone joined the pool, not the pool this phone.
     func setUpAgain(_ look: String) throws {
-        launch(scanning: try ask("code"))
+        joinTyping(try ask("code"))
         XCTAssertTrue(home.waitForExistence(timeout: wait))
         XCTAssertTrue(host("koyo-macbook").waitForExistence(timeout: wait))
         XCTAssertEqual(try ask("replace"), "replaced")
         XCTAssertTrue(host("koyo-macbook", "Set up again").waitForExistence(timeout: reconnect))
         try shoot("17-host-set-up-again")
 
-        launch(scanning: try ask("code"))
-        XCTAssertTrue(home.waitForExistence(timeout: wait))
         openDevices()
         let before = app.staticTexts["iPad \(look)"]
         XCTAssertTrue(before.waitForExistence(timeout: wait))
         XCTAssertTrue(app.staticTexts["Set up again"].waitForExistence(timeout: reconnect))
         app.buttons["join"].tap()
+        openTyping()
+        enter(keyed(try ask("code")))
+        try shoot("18-join-typing")
+        app.buttons[Shown.joinTypedCode].tap()
         XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: wait))
         let notice = app.staticTexts[Shown.notice]
         XCTAssertFalse(notice.exists, "joining a pool said \(notice.exists ? notice.label : "")")

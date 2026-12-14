@@ -10,7 +10,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use koyo_daemon::DaemonDir;
-use koyo_gateway_control::{Client, DeviceId, GatewayDir, Listening};
+use koyo_gateway_control::{Client, DeviceId, GatewayDir, JoinCode, Listening};
 use koyo_host::daemons::All;
 use koyo_place::Site;
 
@@ -160,10 +160,10 @@ impl Host {
         Ok(Client::connect(&self.gateway_dir())?.status()?.device)
     }
 
-    /// A code this host shows, as a phone scans it, good for `lifetime`.
-    pub fn code(&self, lifetime: Duration) -> Result<String, Failed> {
+    /// A code this host shows, good for `lifetime`.
+    pub fn code(&self, lifetime: Duration) -> Result<JoinCode, Failed> {
         let code = Client::connect(&self.gateway_dir())?.mint_code(lifetime)?;
-        Ok(format!("{:#}", code.join_code()))
+        Ok(code.join_code())
     }
 
     /// A git repository called `name` in the host's folder, with one commit, added to its

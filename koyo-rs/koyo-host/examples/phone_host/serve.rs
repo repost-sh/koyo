@@ -3,7 +3,7 @@
 //! there as they reach the host's gateway. It prints the line's address first, then runs until
 //! its standard input closes, and stops its daemons.
 //!
-//! - `code`: a new code to join the host with.
+//! - `code`: a new code to join the host with, written as the Mac shows it, for a test to type.
 //! - `stop`: stops the host's gateway, so its devices can't reach it, answering `stopping`
 //!   first: the connections end as it stops, which may take longer than devices take to call
 //!   again, and a test watches what a device shows meanwhile. The next command waits for it.
@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use koyo_agent::protocol::ids::ThreadId;
-use koyo_gateway_control::{Client, HEARTBEAT, JoinCode};
+use koyo_gateway_control::{Client, HEARTBEAT};
 use koyo_phone::{Act, Answer, Config, Phone, Request};
 use koyo_term_control::Handle;
 
@@ -110,7 +110,9 @@ fn quit_when_stdin_closes(address: SocketAddr) {
 impl Served {
     fn answer(&mut self, command: &str) -> Result<String, Failed> {
         match command.split_once(' ') {
-            None if command == "code" => self.host.code(CODE_LIFETIME),
+            None if command == "code" => {
+                (self.host.code(CODE_LIFETIME)).map(|code| code.to_string())
+            }
             None if command == "start" => {
                 (self.host.start_gateway(self.port)).map(|()| "started".to_owned())
             }
@@ -184,7 +186,7 @@ impl Served {
         let config = Config::new(folder, name.parse()?, RELEASE.parse()?);
         let seed = koyo_gateway_control::random::<32>()?;
         let phone = Phone::start(&seed, config, |_| {})?;
-        phone.join(&self.host.code(CODE_LIFETIME)?.parse::<JoinCode>()?)?;
+        phone.join(&self.host.code(CODE_LIFETIME)?)?;
         self.joined.push(phone);
         Ok(())
     }

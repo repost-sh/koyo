@@ -28,8 +28,8 @@ use crate::worktrees::{self, Bases, NewWorktree, OfferedFile, Server};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Request {
-    /// Joins the pool of the host that showed `code`, as scanned or written, from inside
-    /// another pool too.
+    /// Joins the pool of the host that showed `code`, as scanned or as a person types what the
+    /// host writes ([`JoinCode::typed`]), from inside another pool too.
     Join { code: String },
     /// Removes `device` from the pool for good. This phone leaves, and is answered done
     /// whether or not a host could be told.
@@ -168,7 +168,7 @@ pub fn handle(
 ) -> Result<Answer, PhoneError> {
     match request {
         Request::Join { code } => {
-            let code: JoinCode = code.parse().map_err(PhoneError::Code)?;
+            let code = JoinCode::typed(&code).map_err(PhoneError::Code)?;
             phone.join(&code).map(|()| Answer::Done)
         }
         Request::Remove { device } => phone.remove(device).map(|()| Answer::Done),

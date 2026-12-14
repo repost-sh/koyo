@@ -3,7 +3,7 @@ import KoyoWire
 import SwiftUI
 
 /// Settings, over everything, from the home's gear and every session's menu: the pool's hosts,
-/// Add Host, which scans a host's code as the join screen does, and Your devices; the terminal's
+/// Add Host, which takes a host's code as the join screen does, and Your devices; the terminal's
 /// font size; and the key bar's feel and keys. What's set here is this phone's own.
 struct SettingsView: View {
     @Environment(Phone.self) private var phone

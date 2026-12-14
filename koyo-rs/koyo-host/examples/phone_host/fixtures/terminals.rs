@@ -148,7 +148,7 @@ pub fn capture(
     put_screen(out, "frame-styles", &shown)?;
     let second = Recorder::start(host.root().join("second"))?;
     second.ask(Request::Join {
-        code: host.code(WAIT)?,
+        code: format!("{:#}", host.code(WAIT)?),
     })?;
     second.state("the second phone connected", |state| {
         connected(state, device)

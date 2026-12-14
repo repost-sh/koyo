@@ -2,8 +2,9 @@ import UIKit
 import XCTest
 
 /// The phone as a person uses it, against a real host `script/phone test` runs on this Mac's
-/// loopback (`phone_host serve`), whose control line it names as KOYO_HOST: first launch, a code
-/// that reaches nothing and one the host refuses, joining with a code of the host's, another
+/// loopback (`phone_host serve`), whose control line it names as KOYO_HOST: first launch, typed
+/// in the join screen a code that reaches nothing, what isn't a code and a code the host
+/// refuses, joining with a code of the host's typed as a person types it, another
 /// device joining and said once, the home following chats and terminals made and closed
 /// elsewhere under their host and worktree, chats made from the host's menu, answered, kept and
 /// closed here and elsewhere, terminals made, dragged back through their output and pinched to the
@@ -12,7 +13,8 @@ import XCTest
 /// a worktree made from the host's menu with a chat opened in it, then deleted from the home,
 /// the host's gateway stopped and started again, its header saying so, Your devices in Settings,
 /// and this phone removed by the host and by itself, each bringing back the join screen; then the
-/// host set up again under a new key, said so on its header, and joined again from Your devices,
+/// host set up again under a new key, said so on its header, and joined again from Your devices
+/// with its new code typed,
 /// its new pool alone listed and none of its devices said to join; and this phone removed with
 /// its host stopped, which still brings back the join screen while the host keeps listing it.
 /// Each screen is kept in KOYO_SHOTS; the script runs this once light and once dark, KOYO_LOOK.
@@ -34,7 +36,7 @@ final class JourneyTests: XCTestCase {
         let look = try given("KOYO_LOOK")
         let code = try ask("code")
         let refused =
-            String(code.dropLast(8)) + (code.hasSuffix("00000000") ? "11111111" : "00000000")
+            String(code.dropLast(9)) + (code.hasSuffix("0000 0000") ? "1111 1111" : "0000 0000")
         try joins(code: code, refused: refused)
         try another(joining: "iPad \(look)")
 

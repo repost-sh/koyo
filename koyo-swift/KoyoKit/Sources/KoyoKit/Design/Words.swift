@@ -9,14 +9,22 @@ enum Words {
     static let getTailscale = "Get Tailscale"
     static let haveTailscale = "I have it"
     static let scan = "Scan the code in Koyo → Settings → Remote access → Add Device."
+    /// What takes the code as Add Device writes it, instead of the camera, and what its field
+    /// says while empty: the address, then the eight digits.
+    static let typeCode = "Type the code"
+    static let writtenCode = "100.101.102.103 · 4821 9937"
     static let codeRefused = "That code didn't work."
+    /// What the join screen says when what was typed doesn't read as a code.
+    static let notACode =
+        "That isn't a code. Type the address and the eight digits Add Device shows."
     static let devices = "Your devices"
     static let offline = "Offline"
     static let reconnecting = "Reconnecting"
     static let connected = "Connected"
     static let thisPhone = "This iPhone"
     static let remove = "Remove"
-    /// What opens the scanner from inside a pool, as **Join** does on the Mac (10.1).
+    /// What opens the join screen from inside a pool, as **Join** does on the Mac (10.1), and what
+    /// joins with the code typed on it.
     static let join = "Join"
     static let setUpAgain = "Set up again"
     /// What the question before removing this phone says when no host is connected to tell.

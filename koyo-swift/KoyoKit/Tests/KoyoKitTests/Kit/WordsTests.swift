@@ -37,6 +37,12 @@ struct WordsTests {
         let other = try #require(failures.first { $0.error == .badProof })
         #expect(JoinMessage(other) == .codeRefused)
         #expect(
+            JoinMessage(typed: failures[0]).text
+                == "That isn't a code. Type the address and the eight digits Add Device shows."
+        )
+        #expect(JoinMessage(typed: failures[1]) == JoinMessage(failures[1]))
+        #expect(JoinMessage(typed: failures[2]) == .codeRefused)
+        #expect(
             Set(failures.map { JoinMessage($0).text }).isSubset(of: [
                 "That code didn't work.",
                 "Can't reach 127.0.0.1:1. Check that Tailscale is connected.",
