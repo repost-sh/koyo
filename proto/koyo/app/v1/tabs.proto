@@ -338,8 +338,8 @@ message ClosePaneResponse {
 
 // What closing a tab or a pane did.
 message Closed {
-  // Whether something closed; false when it was gone already.
-  bool closed = 1;
+  reserved 1;
+  reserved "closed";
   // What `Reopen` takes to bring back what this closed, where it was, while Koyo keeps it: the
   // 25 latest closes are kept; 0 when nothing can come back.
   uint64 reopen = 2;
