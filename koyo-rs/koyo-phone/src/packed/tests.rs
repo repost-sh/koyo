@@ -75,8 +75,8 @@ fn a_frame_reads_back_cell_for_cell_with_its_colors_cursor_and_flags() {
     engine
         .write("wide \u{6f22}\u{5b57} flag \u{1f1ef}\u{1f1f5}\r\n\x1b[4:3mcurly\x1b[0m".as_bytes());
     let frame = engine.frame().unwrap();
-    let packed = pack(&host(), &terminal(), &frame, true);
-    let read = unpack(&packed).unwrap();
+    let packed = pack(&host(), &terminal(), &frame, true, None);
+    let read = unpack(&packed, None).unwrap();
 
     assert_eq!(&packed[..2], &VERSION.to_le_bytes());
     assert_eq!((read.host, read.terminal.as_str()), (host(), "term_01"));
@@ -104,8 +104,8 @@ fn a_frame_reads_back_cell_for_cell_with_its_colors_cursor_and_flags() {
 fn a_blank_screen_packs_to_its_header_and_empty_rows() {
     let mut engine = engine(80, 24);
     let frame = engine.frame().unwrap();
-    let packed = pack(&host(), &terminal(), &frame, false);
-    let read = unpack(&packed).unwrap();
+    let packed = pack(&host(), &terminal(), &frame, false, None);
+    let read = unpack(&packed, None).unwrap();
     assert!(read.lines.iter().all(|row| row.runs.is_empty()));
     assert_eq!(read.flags & LEADS_ELSEWHERE, 0);
     assert!(
@@ -120,12 +120,61 @@ fn a_blank_screen_packs_to_its_header_and_empty_rows() {
 fn a_frame_of_another_version_or_cut_short_doesnt_read() {
     let mut engine = engine(10, 2);
     engine.write(b"hi");
-    let packed = pack(&host(), &terminal(), &engine.frame().unwrap(), false);
+    let packed = pack(&host(), &terminal(), &engine.frame().unwrap(), false, None);
     let mut other = packed.clone();
     other[..2].copy_from_slice(&(VERSION + 1).to_le_bytes());
-    assert!(unpack(&other).is_err());
-    assert!(unpack(&packed[..packed.len() - 1]).is_err());
+    assert!(unpack(&other, None).is_err());
+    assert!(unpack(&packed[..packed.len() - 1], None).is_err());
     let mut longer = packed;
     longer.push(0);
-    assert!(unpack(&longer).is_err());
+    assert!(unpack(&longer, None).is_err());
+}
+
+#[test]
+fn a_frame_carries_only_the_rows_that_changed_and_reads_over_the_screen_before() {
+    let mut engine = engine(30, 6);
+    engine.write(b"first line\r\nsecond line\r\nthird line\r\n");
+    let before = engine.frame().unwrap();
+    let first = pack(&host(), &terminal(), &before, false, None);
+    let read_before = unpack(&first, None).unwrap();
+    assert_eq!(read_before.changed, (0..6).collect::<Vec<u16>>());
+
+    engine.write(b"\x1b[2;1H\x1b[2KSECOND \x1b[1;32mline\x1b[0m");
+    let after = engine.frame().unwrap();
+    let delta = pack(&host(), &terminal(), &after, false, Some(&before));
+    let read = unpack(&delta, Some(&read_before)).unwrap();
+
+    assert_eq!(read.changed, vec![1]);
+    assert!(delta.len() < first.len(), "{} bytes for one row, {} for all", delta.len(), first.len());
+    let whole = unpack(&pack(&host(), &terminal(), &after, false, None), None).unwrap();
+    assert_eq!((read.text(), &read.lines), (whole.text(), &whole.lines));
+    assert_eq!(read.text().lines().nth(1), Some("SECOND line"));
+}
+
+#[test]
+fn a_frame_of_another_grid_carries_every_row() {
+    let mut small = engine(10, 3);
+    small.write(b"one");
+    let before = small.frame().unwrap();
+    let mut large = engine(12, 4);
+    large.write(b"one");
+    let after = large.frame().unwrap();
+    let read = unpack(&pack(&host(), &terminal(), &after, false, Some(&before)), None).unwrap();
+    assert_eq!(read.changed, vec![0, 1, 2, 3]);
+}
+
+#[test]
+fn a_frame_of_some_rows_doesnt_read_without_the_screen_before_it() {
+    let mut engine = engine(10, 3);
+    engine.write(b"one");
+    let before = engine.frame().unwrap();
+    let read_before = unpack(&pack(&host(), &terminal(), &before, false, None), None).unwrap();
+    engine.write(b"\r\ntwo");
+    let after = engine.frame().unwrap();
+    let delta = pack(&host(), &terminal(), &after, false, Some(&before));
+    assert!(unpack(&delta, None).is_err());
+    let mut other = read_before.clone();
+    other.rows = 4;
+    assert!(unpack(&delta, Some(&other)).is_err());
+    assert!(unpack(&delta, Some(&read_before)).is_ok());
 }

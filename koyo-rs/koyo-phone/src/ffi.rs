@@ -2,7 +2,9 @@
 //! asks of its caller): a phone started with its key's seed, its folder, its name and its
 //! release, and a callback handed each update; one function that takes a request as JSON and
 //! answers as JSON; one that frees what the library gave; and one that stops the phone.
-//! Updates cross as JSON, a terminal's screen as its packed bytes (`packed`).
+//! Updates cross as JSON, a terminal's screen as its packed bytes (`packed`). Two more draw
+//! nothing of the phone's: the cell a font makes, and a sprite's shapes in a cell, as the
+//! Mac's renderer has them (`koyo-term-look`).
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::PathBuf;
@@ -201,6 +203,84 @@ pub unsafe extern "C" fn koyo_phone_free(text: *mut c_char) {
     }
 }
 
+/// The cell a font makes, as every device measures it: in points, and in device pixels for a
+/// sprite.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KoyoPhoneCell {
+    pub width: f32,
+    pub height: f32,
+    pub baseline: f32,
+    pub underline: f32,
+    pub stroke: f32,
+    pub width_px: u32,
+    pub height_px: u32,
+    pub thickness_px: u32,
+}
+
+/// The cell of a font `size` points, whose `M` advances `advance`, `ascent` above the baseline
+/// and `descent` below it, at `scale` device pixels a point. See `koyo_phone_cell` in
+/// `include/koyo_phone.h`.
+#[unsafe(no_mangle)]
+pub extern "C" fn koyo_phone_cell(
+    size: f32,
+    advance: f32,
+    ascent: f32,
+    descent: f32,
+    scale: f32,
+) -> KoyoPhoneCell {
+    let font = koyo_term_look::Font {
+        size,
+        advance,
+        ascent,
+        descent,
+    };
+    let metrics = koyo_term_look::Metrics::new(font, koyo_term_look::LINE_HEIGHT, scale);
+    let cell = metrics.cell(scale);
+    KoyoPhoneCell {
+        width: metrics.cell_width,
+        height: metrics.cell_height,
+        baseline: metrics.baseline,
+        underline: metrics.underline,
+        stroke: metrics.stroke,
+        width_px: cell.width,
+        height_px: cell.height,
+        thickness_px: cell.thickness,
+    }
+}
+
+/// Packs the shapes of `character` in a cell `width` by `height` device pixels, its light lines
+/// `thickness` thick, into `out` when they fit its `capacity`; how many bytes they take, 0 when
+/// the font draws it. See `koyo_phone_sprite` in `include/koyo_phone.h`.
+///
+/// # Safety
+/// `out` is null, or valid for writing `capacity` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn koyo_phone_sprite(
+    character: u32,
+    width: u32,
+    height: u32,
+    thickness: u32,
+    out: *mut u8,
+    capacity: usize,
+) -> usize {
+    let cell = koyo_term_look::Cell {
+        width,
+        height,
+        thickness,
+    };
+    let Some(shapes) = char::from_u32(character).and_then(|c| koyo_term_look::draw(c, cell))
+    else {
+        return 0;
+    };
+    let packed = crate::packed::pack_sprite(&shapes);
+    if !out.is_null() && packed.len() <= capacity {
+        // SAFETY: the caller's promise: `out` is valid for `capacity` bytes, which hold these.
+        unsafe { std::ptr::copy_nonoverlapping(packed.as_ptr(), out, packed.len()) };
+    }
+    packed.len()
+}
+
 /// Stops a phone: its connections close, and once this returns its callback is called no more,
 /// unless it's called from within the callback, which then finishes its call and is called no
 /// more.
@@ -230,5 +310,24 @@ mod tests {
         );
         let answered: Value = serde_json::from_str(&outcome(&Ok(Answer::Done))).unwrap();
         assert_eq!(answered, json!({ "Ok": "done" }));
+    }
+
+    #[test]
+    fn a_sprite_crosses_packed_and_a_letter_doesnt() {
+        let mut out = [0u8; 64];
+        // SAFETY: `out` is valid for its length.
+        let len = unsafe { koyo_phone_sprite(0x2588, 9, 17, 1, out.as_mut_ptr(), out.len()) };
+        assert_eq!(&out[..len], &[1, 0, 0, 0xff, 0, 0, 0, 0, 9, 0, 17, 0]);
+        // SAFETY: a null `out` is written nothing.
+        let letter = unsafe { koyo_phone_sprite(u32::from('a'), 9, 17, 1, std::ptr::null_mut(), 0) };
+        assert_eq!(letter, 0);
+    }
+
+    #[test]
+    fn a_cell_is_as_tall_as_the_macs_with_no_leading() {
+        let cell = koyo_phone_cell(13., 7.825_195, 12.377_93, 3.133_789, 3.);
+        let room = (12.377_93 + 3.133_789) * koyo_term_look::LINE_HEIGHT;
+        assert!((cell.height - room).abs() <= 0.5 / 3.);
+        assert_eq!((cell.width_px, cell.height_px), (23, 56));
     }
 }

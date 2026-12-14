@@ -1,7 +1,9 @@
 //! A terminal's screen as the phone hands it to a renderer: the engine's [`Frame`] packed into
-//! bytes, a version first, so a renderer in another language draws it without the engine. The
-//! format is `include/koyo_phone.h`'s to state; this module writes it ([`pack`]) and is its
-//! reference reader ([`unpack`]). Every number is little-endian.
+//! bytes, a version first, so a renderer in another language draws it without the engine. Only
+//! the rows that changed since the frame packed before it are carried: a renderer keeps the
+//! rest, and updates only those. The format is `include/koyo_phone.h`'s to state; this module
+//! writes it ([`pack`]) and is its reference reader ([`unpack`]). Every number is
+//! little-endian.
 //!
 //! - `u16` version, [`VERSION`].
 //! - The host's key, 32 bytes; the terminal's handle, `u16` length then UTF-8.
@@ -13,25 +15,29 @@
 //!   3 hollow block), `u8` cursor flags (1 visible, 2 blinking, 4 on a wide character's tail,
 //!   8 at a password prompt).
 //! - The title, `u16` length then UTF-8.
-//! - Each row in turn: `u8` row flags (1 wrapped onto the next row, 2 a prompt, 4 a prompt's
-//!   continuation), `u16` runs, and each run: `u16` first column, `u16` cells, a foreground,
+//! - `u16` the rows carried, every row when the frame is the first or its grid changed, and
+//!   each in turn, top to bottom: `u16` its index, `u8` row flags (1 wrapped onto the next row,
+//!   2 a prompt, 4 a prompt's continuation), `u16` runs, and each run: `u16` first column, `u16` cells, a foreground,
 //!   a background and an underline color, `u8` underline (0 none, 1 single, 2 double,
 //!   3 curly, 4 dotted, 5 dashed), `u16` attributes (1 bold, 2 italic, 4 faint, 8 blink,
 //!   16 inverse, 32 invisible, 64 strikethrough, 128 overline, 256 selected), then each cell:
 //!   a `u8` whose high bit says the cell starts a character two cells wide and whose low seven
 //!   bits are the length of its text, then that UTF-8. A run's cells sit side by side from its
-//!   first column; a cell no run covers is a blank in the default colors.
+//!   first column; a cell no run covers is a blank in the default colors. A row not carried
+//!   is as the frame before showed it.
 //!
 //! A color is 4 bytes: 0 for the default, then 3 ignored; or 1, then red, green and blue.
 
 use koyo_gateway_wire::DeviceId;
+use std::sync::Arc;
+
 use koyo_term_engine::{
-    Attrs, Cell, CursorFlags, CursorShape, Frame, Rgb, RowKind, Underline, Width,
+    Attrs, Cell, CursorFlags, CursorShape, Frame, Rgb, Row, RowKind, Underline, Width,
 };
 use koyo_term_api::Handle;
 
 /// The format's number, first in every packed frame. It changes when the format does.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 
 /// Another device leads the terminal's size: the grid is its, which the renderer scales.
 pub const LEADS_ELSEWHERE: u8 = 1;
@@ -67,8 +73,16 @@ const CURSOR_FLAGS: [(CursorFlags, u8); 4] = [
 ];
 
 /// `frame` of `terminal` on `host`, packed; `leads_elsewhere` when its grid is another
-/// device's.
-pub fn pack(host: &DeviceId, terminal: &Handle, frame: &Frame, leads_elsewhere: bool) -> Vec<u8> {
+/// device's. It carries the rows that differ from `before`'s, the frame packed before it, or
+/// every row when there's none or its grid was another: the engine keeps a row that didn't
+/// change as it was, so most compare by their address alone.
+pub fn pack(
+    host: &DeviceId,
+    terminal: &Handle,
+    frame: &Frame,
+    leads_elsewhere: bool,
+    before: Option<&Frame>,
+) -> Vec<u8> {
     let mut out = Vec::with_capacity(64 + frame.rows.len() * usize::from(frame.cols) * 2);
     put_u16(&mut out, VERSION);
     out.extend_from_slice(host.as_bytes());
@@ -109,7 +123,15 @@ pub fn pack(host: &DeviceId, terminal: &Handle, frame: &Frame, leads_elsewhere: 
         out.push(bits.fold(0, |all, (_, bit)| all | bit));
     }
     put_text(&mut out, &frame.title);
-    for row in &frame.rows {
+    let same_grid = before.filter(|before| {
+        before.cols == frame.cols && before.rows.len() == frame.rows.len()
+    });
+    let carried: Vec<(usize, &Arc<Row>)> = (frame.rows.iter().enumerate())
+        .filter(|(at, row)| same_grid.is_none_or(|before| before.rows[*at] != **row))
+        .collect();
+    put_u16(&mut out, u16::try_from(carried.len()).unwrap_or(u16::MAX));
+    for (at, row) in carried {
+        put_u16(&mut out, u16::try_from(at).unwrap_or(u16::MAX));
         out.push(
             u8::from(row.wrapped)
                 | match row.kind {
@@ -222,8 +244,10 @@ fn put_color(out: &mut Vec<u8>, color: Option<Rgb>) {
 }
 
 pub use read::{Unpacked, UnpackedCell, UnpackedCursor, UnpackedRow, UnpackedRun, unpack};
+pub use sprite::pack_sprite;
 
 mod read;
+mod sprite;
 
 #[cfg(test)]
 mod tests;

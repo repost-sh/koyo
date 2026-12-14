@@ -5493,6 +5493,7 @@ dependencies = [
  "koyo-term",
  "koyo-term-control",
  "koyo-term-engine",
+ "koyo-term-look",
  "koyo-term-mcp",
  "koyo-term-session",
  "koyo-termd",
@@ -5878,6 +5879,7 @@ dependencies = [
  "koyo-gateway-wire",
  "koyo-term-api",
  "koyo-term-engine",
+ "koyo-term-look",
  "koyo-term-session",
  "koyo-workspace-api",
  "log",
@@ -5955,6 +5957,7 @@ dependencies = [
  "koyo-frame",
  "koyo-term-control",
  "koyo-term-engine",
+ "koyo-term-look",
  "koyo-term-session",
  "log",
  "parking_lot",
@@ -6002,6 +6005,10 @@ dependencies = [
  "log",
  "memchr",
 ]
+
+[[package]]
+name = "koyo-term-look"
+version = "0.1.0"
 
 [[package]]
 name = "koyo-term-mcp"

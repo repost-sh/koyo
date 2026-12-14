@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// A color of the packed frame: red, green and blue.
 public struct RGB: Hashable, Sendable {
@@ -13,11 +14,15 @@ public struct RGB: Hashable, Sendable {
     }
 }
 
-/// A terminal's screen as the core packs it, version 1 (`koyo_phone.h`, `KOYO_PHONE_UPDATE_FRAME`):
-/// read here so a renderer draws it without the engine. Every number is little-endian.
+/// A terminal's screen as the core packs it, version 2 (`koyo_phone.h`, `KOYO_PHONE_UPDATE_FRAME`):
+/// read here so a renderer draws it without the engine. A frame carries only the rows that changed
+/// since the one before it, and reads over that one's screen. Every number is little-endian.
 public struct TerminalFrame: Hashable, Sendable {
     /// The format this reader reads; a frame of another is refused.
-    public static let version: UInt16 = 1
+    public static let version: UInt16 = 2
+
+    /// The stamp the next row read takes.
+    private static let stamps = Atomic<UInt64>(0)
 
     public struct Flags: OptionSet, Hashable, Sendable {
         public let rawValue: UInt8
@@ -80,6 +85,9 @@ public struct TerminalFrame: Hashable, Sendable {
     public struct Row: Hashable, Sendable {
         public let flags: UInt8
         public let runs: [Run]
+        /// Which reading of the row this is: a row its frame carried takes a new one, a row it
+        /// didn't keeps the one before's, so a renderer builds again only rows whose stamp moved.
+        public let stamp: UInt64
     }
 
     public let host: DeviceKey
@@ -94,6 +102,8 @@ public struct TerminalFrame: Hashable, Sendable {
     public let cursor: Cursor?
     public let title: String
     public let lines: [Row]
+    /// The rows this frame carried, top to bottom.
+    public let changed: [Int]
 
     public enum ReadError: Error, Equatable {
         case version(UInt16)
@@ -102,9 +112,23 @@ public struct TerminalFrame: Hashable, Sendable {
         case utf8(at: Int)
         case shape(UInt8)
         case underline(UInt8)
+        /// It carries `carried` of its `rows` rows, and no screen of its grid came before it.
+        case noScreenBefore(rows: Int, carried: Int)
+        case row(Int)
     }
 
+    /// Reads a frame that carries every row, as the first after a terminal is attached does.
     public init(packed: Data) throws {
+        try self.init(packed: packed) { _, _ in nil }
+    }
+
+    /// Reads a frame over `before`, the screen the frame before it for the same terminal read as.
+    public init(packed: Data, over before: TerminalFrame?) throws {
+        try self.init(packed: packed) { _, _ in before }
+    }
+
+    /// Reads a frame over the screen `before` gives for its host and terminal.
+    public init(packed: Data, over before: (DeviceKey, String) -> TerminalFrame?) throws {
         var bytes = Reader(bytes: [UInt8](packed))
         let version = try bytes.u16()
         guard version == Self.version else { throw ReadError.version(version) }
@@ -127,17 +151,31 @@ public struct TerminalFrame: Hashable, Sendable {
             cursor = nil
         }
         title = try bytes.text()
-        var lines: [Row] = []
-        lines.reserveCapacity(rows)
-        for _ in 0..<rows {
+        let carried = Int(try bytes.u16())
+        var lines: [Row]
+        if carried == rows {
+            lines = Array(repeating: Row(flags: 0, runs: [], stamp: 0), count: rows)
+        } else if let before = before(host, terminal), before.cols == cols, before.rows == rows {
+            lines = before.lines
+        } else {
+            throw ReadError.noScreenBefore(rows: rows, carried: carried)
+        }
+        var changed: [Int] = []
+        changed.reserveCapacity(carried)
+        for _ in 0..<carried {
+            let index = Int(try bytes.u16())
+            guard index < rows else { throw ReadError.row(index) }
             let rowFlags = try bytes.u8()
             let count = Int(try bytes.u16())
             var runs: [Run] = []
             runs.reserveCapacity(count)
             for _ in 0..<count { runs.append(try bytes.run()) }
-            lines.append(Row(flags: rowFlags, runs: runs))
+            let stamp = Self.stamps.add(1, ordering: .relaxed).newValue
+            lines[index] = Row(flags: rowFlags, runs: runs, stamp: stamp)
+            changed.append(index)
         }
         self.lines = lines
+        self.changed = changed
         guard bytes.at == bytes.bytes.count else { throw ReadError.trailing(bytes.bytes.count - bytes.at) }
     }
 

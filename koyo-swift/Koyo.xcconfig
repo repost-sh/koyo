@@ -7,8 +7,9 @@
 DEVELOPMENT_TEAM = $(KOYO_DEVELOPMENT_TEAM)
 CODE_SIGN_STYLE = Automatic
 
-// The oldest iOS koyo-rs/.cargo/config.toml builds the core for.
-IPHONEOS_DEPLOYMENT_TARGET = 17.0
+// The oldest iOS the app runs on: iOS 26, the system its design and its renderer are made for.
+// The core is built for an older one (koyo-rs/.cargo/config.toml), which links into it as it is.
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
 SDKROOT = iphoneos
 SUPPORTED_PLATFORMS = iphoneos iphonesimulator
 // The core is built for Apple silicon's Simulator only: Rust has no Intel Simulator target here.

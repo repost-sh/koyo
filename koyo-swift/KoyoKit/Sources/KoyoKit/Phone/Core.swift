@@ -133,7 +133,8 @@ extension JSONEncoder {
 
 /// Reads what the core hands the app on its feed thread and passes it to the main queue: each
 /// JSON update in order, and of the screens that came since the main queue last took them, the
-/// newest of each terminal, so a busy terminal never queues up more than one.
+/// newest of each terminal, so a busy terminal never queues up more than one. Each screen is read
+/// here as it comes, over the one before it, since a frame carries only the rows that changed.
 final class Feed: Sendable {
     private struct Pending {
         var frames: [String: TerminalFrame] = [:]
@@ -143,6 +144,8 @@ final class Feed: Sendable {
 
     private let deliver: @MainActor @Sendable (Delivery) -> Void
     private let pending = OSAllocatedUnfairLock(initialState: Pending())
+    /// Each terminal's screen as the frames so far read, by host and terminal.
+    private let screens = OSAllocatedUnfairLock(initialState: [String: TerminalFrame]())
     private static let log = Logger(subsystem: "codes.koyo.phone", category: "feed")
 
     init(deliver: @escaping @MainActor @Sendable (Delivery) -> Void) {
@@ -161,7 +164,13 @@ final class Feed: Sendable {
             }
         case KOYO_PHONE_UPDATE_FRAME:
             do {
-                schedule(try TerminalFrame(packed: bytes))
+                let frame = try screens.withLock { screens in
+                    let frame = try TerminalFrame(packed: bytes) { host, terminal in screens[Self.key(host, terminal)] }
+                    screens[Self.key(frame.host, frame.terminal)] = frame
+                    return frame
+                }
+                TerminalSignposts.arrived(frame, bytes: bytes.count)
+                schedule(frame)
             } catch {
                 Self.log.error("a screen didn't read: \(String(describing: error), privacy: .public)")
             }
@@ -170,8 +179,12 @@ final class Feed: Sendable {
         }
     }
 
+    private static func key(_ host: DeviceKey, _ terminal: String) -> String {
+        "\(host.hex)/\(terminal)"
+    }
+
     private func schedule(_ frame: TerminalFrame) {
-        let key = "\(frame.host.hex)/\(frame.terminal)"
+        let key = Self.key(frame.host, frame.terminal)
         let first = pending.withLock { pending in
             if pending.frames.updateValue(frame, forKey: key) == nil { pending.order.append(key) }
             defer { pending.scheduled = true }

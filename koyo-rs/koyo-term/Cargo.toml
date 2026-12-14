@@ -14,6 +14,8 @@ koyo-term-control = { path = "../koyo-term-control" }
 koyo-term-session = { path = "../koyo-term-session" }
 percent-encoding = "2.3"
 koyo-term-engine = { path = "../koyo-term-engine" }
+# Box drawing, blocks and Powerline glyphs as shapes, the phone's renderer's too.
+koyo-term-look = { path = "../koyo-term-look" }
 # The VT thread selects over the daemon's stream, the view's commands and its frame timer.
 crossbeam-channel = "0.5"
 # What the VT thread and the client tell a view arrives on a channel a GPUI task awaits.

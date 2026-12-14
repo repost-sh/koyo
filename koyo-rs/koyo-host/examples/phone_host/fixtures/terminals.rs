@@ -14,8 +14,14 @@ use serde_json::{Value, json};
 use super::{Recorder, Screen, WAIT, connected, put};
 use crate::host::{Failed, Host};
 
-/// Keeps a packed screen and the core's reading of it in `out`, as `name`.bin and `name`.json.
-fn put_screen(out: &Path, name: &str, (packed, read): &Screen) -> Result<(), Failed> {
+/// Keeps a screen's frames and the core's reading of them in `out`: `name`.bin the frames in
+/// turn, each a `u32` little-endian length and its bytes, and `name`.json the reading.
+fn put_screen(out: &Path, name: &str, (frames, read): &Screen) -> Result<(), Failed> {
+    let mut packed = Vec::new();
+    for frame in frames {
+        packed.extend_from_slice(&u32::try_from(frame.len())?.to_le_bytes());
+        packed.extend_from_slice(frame);
+    }
     std::fs::write(out.join(format!("{name}.bin")), packed)?;
     put(
         out,

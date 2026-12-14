@@ -22,11 +22,14 @@ mod set_up_again;
 mod terminals;
 mod worktrees;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use koyo_gateway_control::{DeviceId, Service};
+use koyo_phone::packed::{Unpacked, unpack};
 use koyo_phone::{Config, Phone, ServiceState, State, Update};
 
 use host::{Host, repository};
@@ -77,6 +80,9 @@ struct TestPhone {
     phone: Option<Phone>,
     root: PathBuf,
     updates: Receiver<Update>,
+    /// Each terminal's screen, by its handle: every frame read over the screen before it as
+    /// it comes, as the app reads them, whatever a test waits for meanwhile.
+    screens: Arc<Mutex<HashMap<String, Unpacked>>>,
 }
 
 impl TestPhone {
@@ -89,8 +95,18 @@ impl TestPhone {
         );
         config.heartbeat = HEARTBEAT;
         let (sent, updates) = channel();
+        let screens = Arc::new(Mutex::new(HashMap::new()));
+        let shown = Arc::clone(&screens);
         let seed = koyo_gateway_control::random().unwrap();
         let phone = Phone::start(&seed, config, move |update: &Update| {
+            if let Update::Frame {
+                terminal, packed, ..
+            } = update
+            {
+                let mut screens = shown.lock().unwrap();
+                let read = unpack(packed, screens.get(&terminal.0)).unwrap();
+                screens.insert(terminal.0.clone(), read);
+            }
             let _ = sent.send(update.clone());
         })
         .unwrap();
@@ -98,6 +114,7 @@ impl TestPhone {
             phone: Some(phone),
             root,
             updates,
+            screens,
         }
     }
 

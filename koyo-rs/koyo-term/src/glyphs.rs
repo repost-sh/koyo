@@ -9,6 +9,7 @@ use std::rc::Rc;
 use gpui_kit::{
     Font, FontId, FontStyle, FontWeight, GlyphId, Pixels, SharedString, TextRun, Window, px,
 };
+use koyo_term_look::{Cell, Shape};
 
 /// What a terminal looks like: the font and its size, the room between lines, the colours
 /// the program doesn't set.
@@ -60,6 +61,8 @@ pub struct Glyphs {
     metrics: Option<Metrics>,
     chars: HashMap<(char, Style), Rc<[Piece]>>,
     clusters: HashMap<(Box<str>, Style), Rc<[Piece]>>,
+    /// The shapes of the sprites drawn so far, by character and the cell they were drawn in.
+    sprites: HashMap<(char, Cell), Option<Rc<[Shape]>>>,
     /// Metrics at the font sizes a pinned grid was fitted with, by the size's bits, for the
     /// font, line height and scale they were measured in.
     sized_for: Option<(Font, u32, u32)>,
@@ -78,6 +81,7 @@ impl Glyphs {
         }
         self.chars.clear();
         self.clusters.clear();
+        self.sprites.clear();
         let metrics = measure(look, window);
         self.built_for = Some((look.clone(), scale));
         self.metrics = Some(metrics);
@@ -118,6 +122,13 @@ impl Glyphs {
         pieces
     }
 
+    /// The shapes of `c` drawn in `cell`, `None` when the font draws it.
+    pub fn sprite(&mut self, c: char, cell: Cell) -> Option<Rc<[Shape]>> {
+        (self.sprites.entry((c, cell)))
+            .or_insert_with(|| koyo_term_look::draw(c, cell).map(Rc::from))
+            .clone()
+    }
+
     pub fn cluster(
         &mut self,
         text: &str,
@@ -136,25 +147,24 @@ impl Glyphs {
 }
 
 fn measure(look: &Look, window: &Window) -> Metrics {
-    let scale = window.scale_factor();
-    let snap = |v: f32| (v * scale).round() / scale;
     let text = window.text_system();
     let font_id = text.resolve_font(&look.font);
     let size = look.font_size;
-    let advance = text
-        .advance(font_id, size, 'M')
-        .map_or(f32::from(size) * 0.6, |advance| f32::from(advance.width));
-    let ascent = f32::from(text.ascent(font_id, size));
-    let descent = f32::from(text.descent(font_id, size)).abs();
-    let cell_height = snap(((ascent + descent) * look.line_height).max(1.));
-    let baseline = snap((cell_height - (ascent + descent)) / 2. + ascent);
-    let stroke = snap((f32::from(size) / 14.).max(1. / scale));
+    let font = koyo_term_look::Font {
+        size: f32::from(size),
+        advance: text
+            .advance(font_id, size, 'M')
+            .map_or(f32::from(size) * 0.6, |advance| f32::from(advance.width)),
+        ascent: f32::from(text.ascent(font_id, size)),
+        descent: f32::from(text.descent(font_id, size)).abs(),
+    };
+    let cell = koyo_term_look::Metrics::new(font, look.line_height, window.scale_factor());
     Metrics {
-        cell_width: px(snap(advance).max(1. / scale)),
-        cell_height: px(cell_height),
-        baseline: px(baseline),
-        underline: px(snap(baseline + descent / 2.).min(cell_height - stroke)),
-        stroke: px(stroke),
+        cell_width: px(cell.cell_width),
+        cell_height: px(cell.cell_height),
+        baseline: px(cell.baseline),
+        underline: px(cell.underline),
+        stroke: px(cell.stroke),
     }
 }
 

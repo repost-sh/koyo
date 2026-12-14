@@ -24,7 +24,7 @@ use koyo_term_api::{
     AttachMode, ClientError, ErrorCode, EventKind, Handle, Naming, OpenRequest, Place, Program,
     Selector, Size, TerminalRecord, TerminalSummary, clamp_pin_cells,
 };
-use koyo_term_engine::{Frame, KeyAction, chord};
+use koyo_term_engine::{Frame, KeyAction, Rgb, chord};
 use koyo_term_session::{Command, OwnedKey, Update as VtUpdate, Vt};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -92,8 +92,9 @@ struct Attached {
     grid: Mutex<Size>,
     /// The last frame the VT thread published, packed again when only the lead changed.
     last: Mutex<Option<Arc<Frame>>>,
-    /// What went to the app last, so nothing that didn't change goes again.
-    sent: Mutex<Vec<u8>>,
+    /// The frame that went to the app last and whether another device led it: the next packs
+    /// only the rows that changed since, and the same again doesn't go.
+    sent: Mutex<Option<(Arc<Frame>, bool)>>,
     detached: AtomicBool,
     /// Whether its stream is up: false from the moment it ended until it's attached again.
     linked: AtomicBool,
@@ -173,12 +174,17 @@ fn attach(
     let (updates, received) = unbounded();
     let vt = Vt::start(terminal.as_str(), attachment.typist, attachment.stream, updates)
         .map_err(|error| PhoneError::Failed(error.to_string()))?;
+    let base = koyo_term_look::DARK;
+    vt.send(Command::Colors {
+        foreground: Rgb::from(base.foreground),
+        background: Rgb::from(base.background),
+    });
     let attached = Arc::new(Attached {
         vt,
         view: Mutex::new(attachment.view),
         grid: Mutex::new(grid),
         last: Mutex::new(None),
-        sent: Mutex::new(Vec::new()),
+        sent: Mutex::new(None),
         detached: AtomicBool::new(false),
         linked: AtomicBool::new(true),
     });
@@ -309,21 +315,23 @@ fn follow(
     }
 }
 
-/// Hands the app `terminal`'s last frame, packed, unless it's what went last.
+/// Hands the app `terminal`'s last frame, packed over the one that went before it, unless it's
+/// what went last. The frame that went is kept until this one is handed, so frames reach the
+/// app in the order they were packed over each other.
 fn hand_on(shared: &Shared, host: DeviceId, terminal: &Handle, attached: &Attached) {
     let Some(frame) = attached.last.lock().clone() else {
         return;
     };
     let grid = *attached.grid.lock();
     let leads_elsewhere = frame.cols != grid.cols || frame.rows.len() != usize::from(grid.rows);
-    let packed = packed::pack(&host, terminal, &frame, leads_elsewhere);
-    {
-        let mut sent = attached.sent.lock();
-        if *sent == packed {
-            return;
-        }
-        sent.clone_from(&packed);
-    }
+    let mut sent = attached.sent.lock();
+    let before = match sent.as_ref() {
+        Some((went, led)) if Arc::ptr_eq(went, &frame) && *led == leads_elsewhere => return,
+        Some((went, _)) => Some(went.as_ref()),
+        None => None,
+    };
+    let packed = packed::pack(&host, terminal, &frame, leads_elsewhere, before);
+    *sent = Some((frame, leads_elsewhere));
     shared.feed.update(Update::Frame {
         host,
         terminal: terminal.clone(),

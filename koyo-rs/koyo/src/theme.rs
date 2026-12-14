@@ -336,6 +336,11 @@ pub fn palette(cx: &App) -> Palette {
 /// it, little enough not to compete with what's on the card.
 const CARD_SATURATION: f32 = 0.5;
 
+/// `shade` tinted as the card is, in the gradient theme's hue: a terminal's ground.
+pub fn card_tinted(shade: Hsla, cx: &App) -> Hsla {
+    tinted(shade, gradient::current(cx).primary(), CARD_SATURATION)
+}
+
 /// How much of the theme colour's saturation the washes keep: more than the card, as they're laid
 /// thinner over it, and their hue is what sets them apart from it.
 const WASH_SATURATION: f32 = 0.6;

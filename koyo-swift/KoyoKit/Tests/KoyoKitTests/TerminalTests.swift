@@ -1,9 +1,11 @@
 import CoreGraphics
+import CoreText
+import UIKit
 import Testing
 @testable import KoyoKit
 
 /// The grid a terminal view holds, the scale of a grid another device leads, and what each
-/// key of the accessory row asks the core.
+/// key of the key bar asks the core, its modifiers held for the next key.
 struct TerminalTests {
     private let cell = CellMetrics(width: 8, height: 17, ascent: 13)
 
@@ -21,6 +23,16 @@ struct TerminalTests {
         #expect(cell.scale(cols: 100, leadsElsewhere: true, viewWidth: 400) == 0.5)
         #expect(cell.scale(cols: 25, leadsElsewhere: true, viewWidth: 400) == 2)
         #expect(cell.scale(cols: 100, leadsElsewhere: false, viewWidth: 400) == 1)
+    }
+
+    @Test func aCellIsAsTallAsTheMacsForTheSameFontWithNoLeading() {
+        let font = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        let metrics = CellMetrics(font: font, scale: 3)
+        let (ascent, descent) = (CTFontGetAscent(font as CTFont), CTFontGetDescent(font as CTFont))
+        #expect(abs(metrics.height - (ascent + descent) * 1.2) <= 0.5 / 3)
+        let above = metrics.ascent - ascent
+        let below = metrics.height - metrics.ascent - descent
+        #expect(abs(above - below) <= 1 / 3)
     }
 
     @Test func aCellsSizeIsWholePixels() {

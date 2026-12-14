@@ -4,10 +4,10 @@ import UIKit
 /// session, tells the session the grid its size holds on every layout (a turn, the keyboard
 /// coming or going, a larger text size), and sends what's typed: the soft keyboard through
 /// `UIKeyInput`, a hardware keyboard's other keys through presses, and the accessory row's.
-/// When another device leads the size, its grid is drawn scaled to the view's width.
-final class TerminalView: UIView, UIKeyInput {
+/// Its frames are drawn on the GPU (`TerminalCanvas`); when another device leads the size, its
+/// grid is drawn in the font size that fits it to the view's width.
+final class TerminalView: TerminalCanvas, UIKeyInput {
     private let session: TerminalSession
-    private let renderer: FrameRenderer
     private var metrics: CellMetrics
     private var held: HeldModifiers = [] {
         didSet { accessory.show(held: held) }
@@ -21,17 +21,15 @@ final class TerminalView: UIView, UIKeyInput {
     init(session: TerminalSession, name: String) {
         self.session = session
         let font = Self.font()
-        renderer = FrameRenderer(font: font)
         metrics = CellMetrics(font: font, scale: UITraitCollection.current.displayScale)
-        super.init(frame: .zero)
-        isOpaque = true
-        contentMode = .redraw
+        super.init(pointSize: font.pointSize, fit: .own)
         isAccessibilityElement = true
         accessibilityIdentifier = "terminal"
         accessibilityLabel = name
         accessibilityTraits = [.allowsDirectInteraction, .updatesFrequently]
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
-        session.shown = { [weak self] _ in self?.redraw() }
+        session.shown = { [weak self] _ in self?.showSession() }
+        showSession()
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitDisplayScale.self]) {
             (view: TerminalView, _) in view.fontChanged()
         }
@@ -47,41 +45,20 @@ final class TerminalView: UIView, UIKeyInput {
 
     private func fontChanged() {
         let font = Self.font()
-        renderer.font = font
         metrics = CellMetrics(font: font, scale: traitCollection.displayScale)
+        resize(pointSize: font.pointSize)
         setNeedsLayout()
-        setNeedsDisplay()
     }
 
-    private func redraw() {
+    private func showSession() {
         accessibilityValue = session.frame?.text
-        setNeedsDisplay()
+        show(session.frame)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0 else { return }
         session.layOut(metrics.grid(fitting: bounds.size, scale: traitCollection.displayScale))
-    }
-
-    override func draw(_ rect: CGRect) {
-        guard let context = UIGraphicsGetCurrentContext() else { return }
-        guard let frame = session.frame else {
-            context.setFillColor(UIColor.black.cgColor)
-            context.fill(bounds)
-            return
-        }
-        context.setFillColor(frame.background.cgColor)
-        context.fill(bounds)
-        let scale = metrics.scale(
-            cols: frame.cols,
-            leadsElsewhere: frame.flags.contains(.leadsElsewhere),
-            viewWidth: bounds.width
-        )
-        context.saveGState()
-        context.scaleBy(x: scale, y: scale)
-        renderer.draw(frame, metrics: metrics, in: context, selection: tintColor.withAlphaComponent(0.35))
-        context.restoreGState()
     }
 
     /// Shown, it takes the keyboard: a terminal is for typing into.

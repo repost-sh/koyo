@@ -222,6 +222,7 @@
 		6B0E00000000000000000D03 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				INFOPLIST_KEY_CADisableMinimumFrameDurationOnPhone = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Koyo;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Koyo scans the code your computer shows, to join your devices.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -239,6 +240,7 @@
 		6B0E00000000000000000D04 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				INFOPLIST_KEY_CADisableMinimumFrameDurationOnPhone = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Koyo;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Koyo scans the code your computer shows, to join your devices.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

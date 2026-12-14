@@ -1,11 +1,12 @@
 //! The packed frame's reference reader: what a renderer reads, read here as the format says
-//! (`packed`), to prove the packing and to read a screen's text.
+//! (`packed`), to prove the packing and to read a screen's text. A frame carries the rows that
+//! changed, so it reads over the screen read before it.
 
 use koyo_gateway_wire::DeviceId;
 
 use super::{HAS_CURSOR, VERSION, WIDE};
 
-/// A packed frame, read.
+/// A packed frame, read over the screen before it: every row, those it carried and the rest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unpacked {
     pub host: DeviceId,
@@ -20,6 +21,8 @@ pub struct Unpacked {
     pub cursor: Option<UnpackedCursor>,
     pub title: String,
     pub lines: Vec<UnpackedRow>,
+    /// The rows the frame carried, top to bottom.
+    pub changed: Vec<u16>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,7 +33,7 @@ pub struct UnpackedCursor {
     pub flags: u8,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UnpackedRow {
     pub flags: u8,
     pub runs: Vec<UnpackedRun>,
@@ -73,8 +76,10 @@ impl Unpacked {
     }
 }
 
-/// Reads a packed frame; why not when it doesn't read as one of [`VERSION`].
-pub fn unpack(bytes: &[u8]) -> Result<Unpacked, String> {
+/// Reads a packed frame over `before`, the screen read from the frame before it; why not when
+/// it doesn't read as one of [`VERSION`], or carries less than every row with no screen of its
+/// grid before it.
+pub fn unpack(bytes: &[u8], before: Option<&Unpacked>) -> Result<Unpacked, String> {
     let mut at = Bytes { bytes, at: 0 };
     let version = at.u16()?;
     if version != VERSION {
@@ -97,18 +102,33 @@ pub fn unpack(bytes: &[u8]) -> Result<Unpacked, String> {
         })
     };
     let title = at.text()?;
-    let mut lines = Vec::with_capacity(usize::from(rows));
-    for _ in 0..rows {
+    let carried = at.u16()?;
+    let mut lines = match before {
+        _ if carried == rows => vec![UnpackedRow::default(); usize::from(rows)],
+        Some(before) if (before.cols, before.rows) == (cols, rows) => before.lines.clone(),
+        _ => {
+            return Err(format!(
+                "a frame of {rows} rows carries {carried} with no screen of its grid before it"
+            ));
+        }
+    };
+    let mut changed = Vec::with_capacity(usize::from(carried));
+    for _ in 0..carried {
+        let index = at.u16()?;
         let row_flags = at.u8()?;
         let count = at.u16()?;
         let mut runs = Vec::with_capacity(usize::from(count));
         for _ in 0..count {
             runs.push(at.run()?);
         }
-        lines.push(UnpackedRow {
+        let line = lines
+            .get_mut(usize::from(index))
+            .ok_or_else(|| format!("row {index} of a frame of {rows}"))?;
+        *line = UnpackedRow {
             flags: row_flags,
             runs,
-        });
+        };
+        changed.push(index);
     }
     if at.at != bytes.len() {
         return Err(format!("{} bytes after the last row", bytes.len() - at.at));
@@ -126,6 +146,7 @@ pub fn unpack(bytes: &[u8]) -> Result<Unpacked, String> {
         cursor,
         title,
         lines,
+        changed,
     })
 }
 

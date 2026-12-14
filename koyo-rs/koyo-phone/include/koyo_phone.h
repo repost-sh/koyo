@@ -101,10 +101,13 @@ typedef struct KoyoPhone KoyoPhone;
 
 /*
  * A terminal's screen, packed as below. One comes only when the screen changed, at most once
- * a display refresh (120 a second).
+ * a display refresh (120 a second), and carries only the rows that changed since the frame
+ * before it for the same terminal: the first after the terminal is attached, and the first
+ * after its grid changed, carry every row. Frames come in order and none is dropped, so a
+ * renderer keeps each terminal's rows and replaces those a frame carries.
  *
  * Every number is little-endian.
- *   u16  version, 1; a renderer refuses another
+ *   u16  version, 2; a renderer refuses another
  *   32 bytes  the host's key
  *   u16 length, then UTF-8  the terminal's handle
  *   u64  the frame's sequence
@@ -117,8 +120,8 @@ typedef struct KoyoPhone KoyoPhone;
  *        u8 cursor flags (1 visible, 2 blinking, 4 on a wide character's tail, 8 at a
  *        password prompt)
  *   u16 length, then UTF-8  the title
- *   then each row: u8 row flags (1 wrapped onto the next row, 2 a prompt, 4 a prompt's
- *        continuation), u16 runs, and each run:
+ *   u16  the rows carried, then each, top to bottom: u16 its index, u8 row flags (1 wrapped
+ *        onto the next row, 2 a prompt, 4 a prompt's continuation), u16 runs, and each run:
  *        u16 first column, u16 cells, color foreground, color background, color underline,
  *        u8 underline (0 none, 1 single, 2 double, 3 curly, 4 dotted, 5 dashed),
  *        u16 attributes (1 bold, 2 italic, 4 faint, 8 blink, 16 inverse, 32 invisible,
@@ -127,7 +130,7 @@ typedef struct KoyoPhone KoyoPhone;
  *        and whose low 7 bits are the length of its text, then that UTF-8.
  *   A color is 4 bytes: 0 for the default, then 3 ignored; or 1, then red, green and blue.
  *   A run's cells sit side by side from its first column; a cell no run covers is a blank in
- *   the default colors.
+ *   the default colors. A row not carried is as the frame before showed it.
  */
 #define KOYO_PHONE_UPDATE_FRAME 2
 
@@ -162,6 +165,53 @@ char *koyo_phone_request(const KoyoPhone *phone, const char *request);
 
 /* Frees what the library gave: an answer, or why a start failed. NULL does nothing. */
 void koyo_phone_free(char *text);
+
+/*
+ * The cell a terminal's font makes, as the Mac measures it, so a cell on the phone is as tall
+ * as on the Mac for the same font and size: as wide as the font's M advances, as tall as its
+ * ascent and descent with the room every device gives between lines (no leading of the
+ * font's), the baseline in the middle of that room. In points, each a whole number of device
+ * pixels: width, height, baseline (from the cell's top), underline (its top, from the cell's
+ * top) and stroke (an underline's or a strike's thickness); and in device pixels, the cell's
+ * width and height and the thickness of a light box-drawing line, as koyo_phone_sprite takes
+ * them.
+ */
+typedef struct KoyoPhoneCell {
+    float width;
+    float height;
+    float baseline;
+    float underline;
+    float stroke;
+    uint32_t width_px;
+    uint32_t height_px;
+    uint32_t thickness_px;
+} KoyoPhoneCell;
+
+/*
+ * The cell of a font `size` points, whose M advances `advance`, `ascent` above its baseline
+ * and `descent` below it (a positive number), at `scale` device pixels a point. Needs no phone.
+ */
+KoyoPhoneCell koyo_phone_cell(float size, float advance, float ascent, float descent,
+                              float scale);
+
+/*
+ * The shapes the terminal draws `character` with, rather than take it from the font, in a cell
+ * `width` by `height` device pixels whose light lines are `thickness` thick (koyo_phone_cell's
+ * width_px, height_px and thickness_px; a wide character's cell is two cells wide): box
+ * drawing, block elements, the geometric shapes, Symbols for Legacy Computing and its
+ * supplement, and the Powerline glyphs, as the Mac draws them. Returns how many bytes they
+ * take, and writes them to `out` when `capacity` holds them; 0 when the font draws it. Needs
+ * no phone; the same character and cell always give the same shapes, which the app keeps.
+ *
+ * Every number is little-endian.
+ *   u16  shapes, then each: u8 kind (0 a rectangle, 1 a path), u8 alpha of the text's colour
+ *   a rectangle: i16 left, top, right, bottom, whole device pixels from the cell's top left
+ *   a path: u16 contours, then each: u16 points, then each: f32 x, f32 y, in device pixels from
+ *        the cell's top left, y down; the contours are filled together by the nonzero rule.
+ *   A shape may reach past its cell, by at most a quarter of its size, to meet a neighbour's.
+ */
+size_t koyo_phone_sprite(uint32_t character, uint32_t width, uint32_t height, uint32_t thickness,
+                         uint8_t *out, size_t capacity);
 
 /*
  * Stops the phone: its connections close, its threads end, and once this returns its callback

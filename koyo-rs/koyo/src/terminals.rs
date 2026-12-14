@@ -226,7 +226,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Entity<TerminalView>> {
-        let look = theme::terminal::look(theme::palette(cx));
+        let look = theme::terminal::look(cx);
         if let Some(made) = self.terminals.views.get_mut(&id) {
             if made.look != look {
                 made.look = look.clone();

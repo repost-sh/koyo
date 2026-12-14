@@ -2,12 +2,12 @@ import Foundation
 import Testing
 @testable import KoyoKit
 
-/// The packed frame reads in Swift as the core's own reader reads it (`packed::unpack`), cell
-/// for cell, on screens a real terminal drew.
+/// The packed frames read in Swift as the core's own reader reads them (`packed::unpack`), cell
+/// for cell, each over the screen before it, on screens a real terminal drew.
 struct FrameTests {
     @Test(arguments: ["frame-echo", "frame-styles", "frame-led-elsewhere"])
     func aFrameReadsAsTheCoreReadsIt(_ name: String) throws {
-        let frame = try TerminalFrame(packed: Fixtures.data("\(name).bin"))
+        let frame = try Fixtures.screen(name)
         let core = try #require(try Fixtures.json("\(name).json") as? [String: Any])
         #expect(frame.host.hex == core["host"] as? String)
         #expect(frame.terminal == core["terminal"] as? String)
@@ -28,7 +28,7 @@ struct FrameTests {
     }
 
     @Test func aStyledLineKeepsItsColorsUnderlineWideCharacterAndInverse() throws {
-        let frame = try TerminalFrame(packed: Fixtures.data("frame-styles.bin"))
+        let frame = try Fixtures.screen("frame-styles")
         let runs = try #require(frame.lines.first { row in
             row.runs.contains { $0.underline == .curly }
         }?.runs)
@@ -40,19 +40,36 @@ struct FrameTests {
     }
 
     @Test func aFrameLedElsewhereSaysSo() throws {
-        let led = try TerminalFrame(packed: Fixtures.data("frame-led-elsewhere.bin"))
-        let own = try TerminalFrame(packed: Fixtures.data("frame-styles.bin"))
+        let led = try Fixtures.screen("frame-led-elsewhere")
+        let own = try Fixtures.screen("frame-styles")
         #expect(led.flags.contains(.leadsElsewhere))
         #expect(!own.flags.contains(.leadsElsewhere))
     }
 
     @Test func aFrameOfAnotherVersionCutShortOrTooLongDoesntRead() throws {
-        let packed = try Fixtures.data("frame-echo.bin")
+        let packed = try #require(try Fixtures.frames("frame-echo").first)
         var other = packed
-        other[other.startIndex] = 2
-        #expect(throws: TerminalFrame.ReadError.version(2)) { try TerminalFrame(packed: other) }
+        other[other.startIndex] = 1
+        #expect(throws: TerminalFrame.ReadError.version(1)) { try TerminalFrame(packed: other) }
         #expect(throws: TerminalFrame.ReadError.self) { try TerminalFrame(packed: packed.dropLast()) }
         #expect(throws: TerminalFrame.ReadError.trailing(1)) { try TerminalFrame(packed: packed + [0]) }
+    }
+
+    @Test func aFrameOfSomeRowsReadsOnlyOverTheScreenBeforeIt() throws {
+        let frames = try Fixtures.frames("frame-styles")
+        let last = try #require(frames.last)
+        var before: TerminalFrame?
+        for frame in frames.dropLast() { before = try TerminalFrame(packed: frame, over: before) }
+        let screen = try TerminalFrame(packed: last, over: before)
+        let whole = try Fixtures.screen("frame-styles")
+        #expect(screen.text == whole.text && screen.lines.map(\.runs) == whole.lines.map(\.runs))
+        if screen.changed.count < screen.rows {
+            #expect(throws: TerminalFrame.ReadError.noScreenBefore(rows: screen.rows, carried: screen.changed.count)) {
+                try TerminalFrame(packed: last)
+            }
+            let kept = Set(0..<screen.rows).subtracting(screen.changed)
+            #expect(kept.allSatisfy { screen.lines[$0].stamp == before?.lines[$0].stamp })
+        }
     }
 
     private func rgb(_ color: RGB) -> [Int] {

@@ -1,0 +1,10 @@
+[package]
+name = "koyo-term-look"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "A terminal's look on every device: what it draws itself rather than take from its font, as shapes in a cell's device pixels after Ghostty's sprite font, the cell a font makes, and its default colours, untinted."
+
+[lints]
+workspace = true

@@ -102,8 +102,14 @@ impl Painter<'_> {
         let pieces = match &cell.grapheme {
             Grapheme::Empty | Grapheme::Char(' ') => return,
             Grapheme::Char(c) => {
-                if sprite::paint(*c, area, color, window) {
-                    return;
+                if koyo_term_look::is_sprite(*c) {
+                    let scale = window.scale_factor();
+                    let cell = sprite::cell(area, self.grid.metrics.cell_width, scale);
+                    let shapes = self.glyphs.borrow_mut().sprite(*c, cell);
+                    if let Some(shapes) = shapes {
+                        sprite::paint(&shapes, area.origin, color, window);
+                        return;
+                    }
                 }
                 self.glyphs.borrow_mut().char(*c, style, self.look, window)
             }

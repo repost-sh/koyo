@@ -124,7 +124,7 @@ impl Terminals {
     /// Has each host's daemon tell every terminal's program the app's theme when it changed:
     /// once it settles, as dragging in the theme picker changes it at every frame.
     pub fn tell_theme(&mut self, cx: &App) {
-        let look = theme::terminal::look(theme::palette(cx));
+        let look = theme::terminal::look(cx);
         let theme = Theme {
             foreground: look.foreground.into(),
             background: look.background.into(),

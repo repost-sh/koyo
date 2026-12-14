@@ -30,7 +30,7 @@ fn look() -> Look {
     Look {
         font: font("Menlo"),
         font_size: px(13.),
-        line_height: 1.2,
+        line_height: koyo_term_look::LINE_HEIGHT,
         padding: px(4.),
         foreground: Rgb {
             r: 220,

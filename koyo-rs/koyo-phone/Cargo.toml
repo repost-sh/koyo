@@ -24,6 +24,8 @@ koyo-gateway-wire = { path = "../koyo-gateway-wire" }
 # A host's terminals: the client of its daemon, a VT thread per terminal attached, and the
 # engine's frames, packed for a renderer.
 koyo-term-engine = { path = "../koyo-term-engine" }
+# Box drawing, blocks and Powerline glyphs as the Mac draws them, for the renderer.
+koyo-term-look = { path = "../koyo-term-look" }
 koyo-term-session = { path = "../koyo-term-session" }
 koyo-term-api = { path = "../koyo-term-api" }
 koyo-workspace-api = { path = "../koyo-workspace-api" }

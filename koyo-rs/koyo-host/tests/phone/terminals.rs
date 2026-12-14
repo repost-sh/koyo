@@ -6,7 +6,7 @@
 use std::cell::Cell;
 
 use koyo_gateway_control::{DeviceId, Service};
-use koyo_phone::packed::{LEADS_ELSEWHERE, Unpacked, unpack};
+use koyo_phone::packed::{LEADS_ELSEWHERE, Unpacked};
 use koyo_phone::{Act, Answer, PhoneError, Request, ServiceState, Update};
 use koyo_term_control::{Handle, Size};
 
@@ -53,10 +53,11 @@ impl TestPhone {
     fn screen(&self, terminal: &Handle, what: &str, holds: impl Fn(&Unpacked) -> bool) -> Unpacked {
         self.until(what, |update| match update {
             Update::Frame {
-                terminal: shown,
-                packed,
-                ..
-            } if shown == terminal => Some(unpack(packed).unwrap()).filter(|screen| holds(screen)),
+                terminal: shown, ..
+            } if shown == terminal => {
+                let screens = self.screens.lock().unwrap();
+                screens.get(&terminal.0).filter(|screen| holds(screen)).cloned()
+            }
             _ => None,
         })
     }

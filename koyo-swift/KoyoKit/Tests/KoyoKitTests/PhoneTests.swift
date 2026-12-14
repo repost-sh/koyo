@@ -58,7 +58,7 @@ struct PhoneTests {
     }
 
     @Test func aTerminalsScreensGoToTheSessionItsViewLaidOut() throws {
-        let frame = try TerminalFrame(packed: Fixtures.data("frame-echo.bin"))
+        let frame = try Fixtures.screen("frame-echo")
         let session = TerminalSession(phone: phone, host: frame.host, terminal: frame.terminal)
         let made = TerminalSession(phone: phone, host: frame.host, terminal: frame.terminal)
         var drawn: [TerminalFrame] = []

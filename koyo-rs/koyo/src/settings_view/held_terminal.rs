@@ -198,7 +198,7 @@ fn opened_in<T: Holds>(
             return sheet.ended(Some(why.into()), cx);
         }
     };
-    let look = theme::terminal::look(theme::palette(cx));
+    let look = theme::terminal::look(cx);
     let source = Source::Existing {
         handle: opened.record.handle.clone(),
         name: opened.record.name.clone(),

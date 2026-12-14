@@ -1,25 +1,42 @@
 import CoreGraphics
 import CoreText
+import KoyoPhoneCore
 import UIKit
 
-/// A cell of the terminal's monospaced font, in points, and the arithmetic of grids: how many
-/// cells a view holds, and how a grid another device leads is scaled to the view's width.
+/// A cell of the terminal's monospaced font, as the Mac measures it (`koyo_phone_cell`): as wide
+/// as the font's "M" advances, as tall as its ascent and descent with the room every device gives
+/// between lines and no leading of the font's, the baseline in the middle of that room, each a
+/// whole number of pixels. And the arithmetic of grids: how many cells a view holds, and how a
+/// grid another device leads is scaled to the view's width.
 struct CellMetrics: Equatable {
     /// How far one cell advances.
     let width: CGFloat
-    /// One line, from the ascent's top to the descent's bottom with the leading.
+    /// One line, its ascent and descent with the room between lines.
     let height: CGFloat
     /// From a line's top to its baseline.
     let ascent: CGFloat
+    /// From a line's top to its underline's top.
+    let underline: CGFloat
+    /// How thick an underline or a strike is.
+    let stroke: CGFloat
+    /// The cell in the device pixels it was measured at, and how thick a light box-drawing line
+    /// is in them: what a sprite is drawn in.
+    let widthPx: Int
+    let heightPx: Int
+    let thicknessPx: Int
 
     init(width: CGFloat, height: CGFloat, ascent: CGFloat) {
         self.width = width
         self.height = height
         self.ascent = ascent
+        underline = ascent + 1
+        stroke = 1
+        widthPx = Int(width.rounded())
+        heightPx = Int(height.rounded())
+        thicknessPx = max(1, Int((width / 8).rounded()))
     }
 
-    /// The cell of `font`: the advance of its "M", and its line, each whole pixels of `scale`
-    /// so cells meet without seams.
+    /// The cell of `font` at `scale` device pixels a point.
     init(font: UIFont, scale: CGFloat) {
         let ctFont = font as CTFont
         var glyph = CGGlyph()
@@ -27,10 +44,22 @@ struct CellMetrics: Equatable {
         CTFontGetGlyphsForCharacters(ctFont, &character, &glyph, 1)
         var advance = CGSize.zero
         CTFontGetAdvancesForGlyphs(ctFont, .horizontal, &glyph, &advance, 1)
-        let pixel = { (points: CGFloat) in (points * scale).rounded(.up) / scale }
-        width = pixel(advance.width)
-        ascent = pixel(font.ascender)
-        height = pixel(font.ascender - font.descender + font.leading)
+        let cell = koyo_phone_cell(
+            Float(font.pointSize),
+            Float(advance.width),
+            Float(CTFontGetAscent(ctFont)),
+            Float(CTFontGetDescent(ctFont)),
+            Float(scale)
+        )
+        let whole = { (points: Float) in (CGFloat(points) * scale).rounded() / scale }
+        width = CGFloat(cell.width_px) / scale
+        height = CGFloat(cell.height_px) / scale
+        ascent = whole(cell.baseline)
+        underline = whole(cell.underline)
+        stroke = whole(cell.stroke)
+        widthPx = Int(cell.width_px)
+        heightPx = Int(cell.height_px)
+        thicknessPx = Int(cell.thickness_px)
     }
 
     /// The grid a view of `size` holds, at least one cell each way, with each cell's size in

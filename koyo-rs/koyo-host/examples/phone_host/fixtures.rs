@@ -1,11 +1,14 @@
 //! What the phone's core says, captured for the app's unit tests (`phone_host fixtures`): a
 //! phone of the core's own joins a host and works its projects, chats and terminals, and each
 //! answer, error and update it gives is kept as the C boundary carries it, JSON as serde writes
-//! it, and each terminal screen packed beside the core's own reading of it (`packed::unpack`).
+//! it, and each terminal screen as the frames packed since the terminal was attached, beside the
+//! core's own reading of them (`packed::unpack`).
 //! Requests, and the errors and states no live run gives, are the core's values serialized.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use koyo_gateway_control::DeviceId;
@@ -26,24 +29,48 @@ mod worktrees;
 /// How long anything waited for may take.
 const WAIT: Duration = Duration::from_secs(30);
 
-/// A packed screen, and the core's reading of it.
-type Screen = (Vec<u8>, Unpacked);
+/// A terminal's frames as packed since it was attached, and the screen they read as.
+type Screen = (Vec<Vec<u8>>, Unpacked);
 
-/// A phone of the core's own, and what it hands the app, read on a channel.
+/// A phone of the core's own, and what it hands the app, read on a channel; and each
+/// terminal's screen by its handle, every frame read over the one before as it comes.
 struct Recorder {
     phone: Phone,
     updates: Receiver<Update>,
+    screens: Arc<Mutex<HashMap<String, Screen>>>,
 }
 
 impl Recorder {
     fn start(folder: PathBuf) -> Result<Recorder, Failed> {
         let config = Config::new(folder, "iPhone".parse()?, crate::host::RELEASE.parse()?);
         let (sent, updates) = channel();
+        let screens: Arc<Mutex<HashMap<String, Screen>>> = Arc::default();
+        let shown = Arc::clone(&screens);
         let seed = koyo_gateway_control::random::<32>()?;
         let phone = Phone::start(&seed, config, move |update: &Update| {
+            if let Update::Frame {
+                terminal, packed, ..
+            } = update
+                && let Ok(mut screens) = shown.lock()
+            {
+                let before = screens.remove(&terminal.0);
+                let read = unpack(packed, before.as_ref().map(|(_, read)| read));
+                if let Ok(read) = read {
+                    let mut frames = before.map(|(frames, _)| frames).unwrap_or_default();
+                    if read.changed.len() == usize::from(read.rows) {
+                        frames.clear();
+                    }
+                    frames.push(packed.clone());
+                    screens.insert(terminal.0.clone(), (frames, read));
+                }
+            }
             let _ = sent.send(update.clone());
         })?;
-        Ok(Recorder { phone, updates })
+        Ok(Recorder {
+            phone,
+            updates,
+            screens,
+        })
     }
 
     /// The answer to `request` as the C boundary gives it.
@@ -72,7 +99,8 @@ impl Recorder {
         })
     }
 
-    /// `terminal`'s first packed screen where `holds` holds, with the core's reading of it.
+    /// `terminal`'s first screen where `holds` holds: the frames that make it, from the last
+    /// that carried every row, with the core's reading of them.
     fn screen(
         &self,
         terminal: &Handle,
@@ -81,13 +109,10 @@ impl Recorder {
     ) -> Result<Screen, Failed> {
         self.until(what, |update| match update {
             Update::Frame {
-                terminal: shown,
-                packed,
-                ..
-            } if shown == terminal => unpack(packed)
-                .ok()
-                .filter(|read| holds(read))
-                .map(|read| (packed.clone(), read)),
+                terminal: shown, ..
+            } if shown == terminal => (self.screens.lock().ok())
+                .and_then(|screens| screens.get(&terminal.0).cloned())
+                .filter(|(_, read)| holds(read)),
             _ => None,
         })
     }
