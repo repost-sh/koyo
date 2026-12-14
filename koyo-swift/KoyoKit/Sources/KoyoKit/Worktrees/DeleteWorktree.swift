@@ -29,7 +29,7 @@ final class DeleteWorktreeAsk: Identifiable {
     var host: Device? { phone.device(worktree.host) }
 
     /// The folder's name, which the title asks about.
-    var folder: String { URL(filePath: worktree.path).lastPathComponent }
+    var folder: String { Words.folder(worktree.path) }
 
     /// The branch Delete offers to take along, with the note under its toggle: the one checked
     /// out, if one is.
@@ -40,17 +40,14 @@ final class DeleteWorktreeAsk: Identifiable {
     /// Asks the host what deleting would lose and do.
     func inspect() async {
         deleting = nil
-        switch await phone.ask(
+        let failed = await phone.perform(
             .inspectWorktree(host: worktree.host, project: checkout.path, worktree: worktree.id)
-        ) {
-        case .success(.inspected(let said)):
+        ) { answer in
+            guard case .inspected(let said) = answer else { return }
             deleting = said
             deleteBranch = said.deleteBranch
-        case .failure(let failed):
-            failure = said(failed)
-        case .success, nil:
-            break
         }
+        if let failed { failure = Words.failed(failed, host: host) }
     }
 
     /// Deletes it, losing no more than the host said: why its branch stayed, when it was to go
@@ -72,7 +69,7 @@ final class DeleteWorktreeAsk: Identifiable {
             case .success:
                 continue
             case .failure(let failed):
-                failure = said(failed)
+                failure = Words.failed(failed, host: host)
                 await inspect()
                 return nil
             case nil:
@@ -85,10 +82,6 @@ final class DeleteWorktreeAsk: Identifiable {
     /// A worktree deleted, and why its branch stayed when it was to go and couldn't.
     struct Deleted {
         let branchKept: String?
-    }
-
-    private func said(_ failed: PhoneFailure) -> String {
-        host.map { Words.failed(failed, host: $0) } ?? failed.says
     }
 }
 

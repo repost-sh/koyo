@@ -130,9 +130,8 @@ public struct TerminalRecord: Decodable, Hashable, Sendable, Identifiable {
         public let path: String
     }
 
-    /// How its program stands, as the daemon says: `running`, `idle`, `needs_input`, `exited`
-    /// or `unknown`.
-    public let status: String
+    /// How its program stands, as the daemon says.
+    public let status: TerminalStatus
     /// Why it stands so: `prompt` when the shell waits at its prompt.
     public let statusReason: String
     public let handle: String
@@ -152,6 +151,30 @@ public struct TerminalRecord: Decodable, Hashable, Sendable, Identifiable {
     public var shown: String {
         if let title, !title.isEmpty { return title }
         return name
+    }
+}
+
+/// How a terminal's program stands, as its daemon says (`Status`).
+public enum TerminalStatus: Hashable, Sendable, Decodable {
+    case running
+    case idle
+    case needsInput
+    case exited
+    case unknown
+    /// A word this build doesn't know, which a newer daemon may say.
+    case other(String)
+
+    public init(from decoder: any Decoder) throws {
+        let word = try decoder.singleValueContainer().decode(String.self)
+        self =
+            switch word {
+            case "running": .running
+            case "idle": .idle
+            case "needs_input": .needsInput
+            case "exited": .exited
+            case "unknown": .unknown
+            default: .other(word)
+            }
     }
 }
 

@@ -303,29 +303,3 @@ final class FrameRenderer {
         }
     }
 }
-
-extension RGB {
-    var cgColor: CGColor {
-        CGColor(
-            srgbRed: CGFloat(red) / 255,
-            green: CGFloat(green) / 255,
-            blue: CGFloat(blue) / 255,
-            alpha: 1
-        )
-    }
-
-    /// The colour as an instance carries it, at `alpha`.
-    func rgba(_ alpha: UInt8) -> SIMD4<UInt8> {
-        SIMD4(red, green, blue, alpha)
-    }
-
-    /// The colour a drawable is cleared to.
-    var clear: MTLClearColor {
-        MTLClearColor(
-            red: Double(red) / 255,
-            green: Double(green) / 255,
-            blue: Double(blue) / 255,
-            alpha: 1
-        )
-    }
-}

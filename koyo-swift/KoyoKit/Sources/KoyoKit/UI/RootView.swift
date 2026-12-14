@@ -31,8 +31,8 @@ public struct RootView: View {
                 case .member:
                     HomeView(phone: phone, scanner: scanner)
                         .overlay(alignment: .bottom) {
-                            if let notice = phone.notice {
-                                Text(notice)
+                            if let arrival = phone.arrival {
+                                Text(Words.joined(arrival))
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 10)
                                     .background(.regularMaterial, in: .capsule)
@@ -41,7 +41,7 @@ public struct RootView: View {
                                     .transition(.opacity)
                             }
                         }
-                        .animation(.default, value: phone.notice)
+                        .animation(.default, value: phone.arrival?.name)
                 }
             }
         }

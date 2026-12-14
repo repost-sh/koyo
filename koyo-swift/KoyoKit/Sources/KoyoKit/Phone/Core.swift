@@ -24,7 +24,10 @@ final class PhoneCore: Sendable {
     }
 
     private let handle: Handle
-    private let queue = DispatchQueue(label: "codes.koyo.phone.requests", attributes: .concurrent)
+    private let queue = DispatchQueue(
+        label: "\(Diagnostics.subsystem).requests",
+        attributes: .concurrent
+    )
     private let stopped = OSAllocatedUnfairLock(initialState: false)
 
     /// The core couldn't start, and says why.
@@ -139,16 +142,16 @@ extension JSONEncoder {
 /// here as it comes, over the one before it, since a frame carries only the rows that changed.
 final class Feed: Sendable {
     private struct Pending {
-        var frames: [String: TerminalFrame] = [:]
-        var order: [String] = []
+        var frames: [TerminalKey: TerminalFrame] = [:]
+        var order: [TerminalKey] = []
         var scheduled = false
     }
 
     private let deliver: @MainActor @Sendable (Delivery) -> Void
     private let pending = OSAllocatedUnfairLock(initialState: Pending())
     /// Each terminal's screen as the frames so far read, by host and terminal.
-    private let screens = OSAllocatedUnfairLock(initialState: [String: TerminalFrame]())
-    private static let log = Logger(subsystem: "codes.koyo.phone", category: "feed")
+    private let screens = OSAllocatedUnfairLock(initialState: [TerminalKey: TerminalFrame]())
+    private static let log = Diagnostics.logger("feed")
 
     init(deliver: @escaping @MainActor @Sendable (Delivery) -> Void) {
         self.deliver = deliver
@@ -170,9 +173,9 @@ final class Feed: Sendable {
             do {
                 let frame = try screens.withLock { screens in
                     let frame = try TerminalFrame(packed: bytes) { host, terminal in
-                        screens[Self.key(host, terminal)]
+                        screens[TerminalKey(host: host, terminal: terminal)]
                     }
-                    screens[Self.key(frame.host, frame.terminal)] = frame
+                    screens[frame.key] = frame
                     return frame
                 }
                 TerminalSignposts.arrived(frame, bytes: bytes.count)
@@ -187,14 +190,11 @@ final class Feed: Sendable {
         }
     }
 
-    private static func key(_ host: DeviceKey, _ terminal: String) -> String {
-        "\(host.hex)/\(terminal)"
-    }
-
     private func schedule(_ frame: TerminalFrame) {
-        let key = Self.key(frame.host, frame.terminal)
         let first = pending.withLock { pending in
-            if pending.frames.updateValue(frame, forKey: key) == nil { pending.order.append(key) }
+            if pending.frames.updateValue(frame, forKey: frame.key) == nil {
+                pending.order.append(frame.key)
+            }
             defer { pending.scheduled = true }
             return !pending.scheduled
         }

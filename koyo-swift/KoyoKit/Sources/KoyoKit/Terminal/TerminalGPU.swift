@@ -35,7 +35,7 @@ final class TerminalGPU {
                 fragment: "glyph_fragment"
             )
         } catch {
-            Logger(subsystem: "codes.koyo.phone", category: "render")
+            Diagnostics.logger("render")
                 .error(
                     "the terminal's shaders didn't build: \(String(describing: error), privacy: .public)"
                 )

@@ -211,7 +211,7 @@ struct WorktreesTests {
                 id: id,
                 cwd: cwd,
                 title: id,
-                provider: "claude",
+                provider: .claude,
                 status: .idle,
                 unread: false,
                 said: nil,
@@ -221,7 +221,7 @@ struct WorktreesTests {
         let terminal = { (handle: String, worktree: String) in
             TerminalSummary(
                 record: TerminalRecord(
-                    status: "idle",
+                    status: .idle,
                     statusReason: "prompt",
                     handle: handle,
                     worktree: .init(path: worktree),

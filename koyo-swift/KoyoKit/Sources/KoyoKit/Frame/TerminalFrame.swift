@@ -129,7 +129,9 @@ public struct TerminalFrame: Hashable, Sendable {
 
     /// Reads a frame over the screen `before` gives for its host and terminal.
     public init(packed: Data, over before: (DeviceKey, String) -> TerminalFrame?) throws {
-        var bytes = Reader(bytes: [UInt8](packed))
+        var bytes = ByteReader([UInt8](packed)) { count, needed in
+            ReadError.short(at: count, needed: needed)
+        }
         let version = try bytes.u16()
         guard version == Self.version else { throw ReadError.version(version) }
         host = DeviceKey(hex: try bytes.take(32).map { String(format: "%02x", $0) }.joined())
@@ -176,9 +178,7 @@ public struct TerminalFrame: Hashable, Sendable {
         }
         self.lines = lines
         self.changed = changed
-        guard bytes.at == bytes.bytes.count else {
-            throw ReadError.trailing(bytes.bytes.count - bytes.at)
-        }
+        guard bytes.left == 0 else { throw ReadError.trailing(bytes.left) }
     }
 
     /// The screen's text, a line a row, a blank a space, each line's trailing blanks dropped:
@@ -199,31 +199,9 @@ public struct TerminalFrame: Hashable, Sendable {
     }
 }
 
-/// Reads the packed bytes in order.
-private struct Reader {
-    let bytes: [UInt8]
-    var at = 0
-
-    mutating func take(_ count: Int) throws -> ArraySlice<UInt8> {
-        guard at + count <= bytes.count else {
-            throw TerminalFrame.ReadError.short(at: bytes.count, needed: at + count)
-        }
-        defer { at += count }
-        return bytes[at..<at + count]
-    }
-
-    mutating func u8() throws -> UInt8 { try take(1).first ?? 0 }
-
-    mutating func u16() throws -> UInt16 {
-        let pair = try take(2)
-        return UInt16(pair[pair.startIndex]) | UInt16(pair[pair.startIndex + 1]) << 8
-    }
-
-    mutating func u64() throws -> UInt64 {
-        try take(8).reversed().reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
-    }
-
-    mutating func utf8(_ count: Int) throws -> String {
+/// What a frame packs beyond numbers, read in order.
+extension ByteReader where Failure == TerminalFrame.ReadError {
+    fileprivate mutating func utf8(_ count: Int) throws(Failure) -> String {
         let start = at
         guard let text = String(bytes: try take(count), encoding: .utf8) else {
             throw TerminalFrame.ReadError.utf8(at: start)
@@ -231,9 +209,9 @@ private struct Reader {
         return text
     }
 
-    mutating func text() throws -> String { try utf8(Int(try u16())) }
+    fileprivate mutating func text() throws(Failure) -> String { try utf8(Int(try u16())) }
 
-    mutating func rgb() throws -> RGB {
+    fileprivate mutating func rgb() throws(Failure) -> RGB {
         let three = try take(3)
         return RGB(
             red: three[three.startIndex],
@@ -243,13 +221,13 @@ private struct Reader {
     }
 
     /// A color: 0 for the default, then 3 ignored; or 1, then red, green and blue.
-    mutating func color() throws -> RGB? {
+    fileprivate mutating func color() throws(Failure) -> RGB? {
         let given = try u8()
         let rgb = try rgb()
         return given == 1 ? rgb : nil
     }
 
-    mutating func run() throws -> TerminalFrame.Run {
+    fileprivate mutating func run() throws(Failure) -> TerminalFrame.Run {
         let first = Int(try u16())
         let count = Int(try u16())
         let foreground = try color()

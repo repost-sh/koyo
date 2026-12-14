@@ -9,7 +9,8 @@ import SwiftUI
 struct Composer: View {
     let phone: Phone
     let session: ChatSession
-    let provider: String
+    /// The agent the chat runs; nil until it opens.
+    let provider: Provider?
     /// Whether it takes the keyboard as it shows: a chat just made is for typing into.
     let typing: Bool
     /// Whether what's written may be sent: not while the host isn't connected.

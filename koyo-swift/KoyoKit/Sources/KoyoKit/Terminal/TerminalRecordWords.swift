@@ -6,9 +6,9 @@ extension TerminalRecord {
     /// prompt.
     var busy: Bool {
         switch status {
-        case "exited": false
-        case "idle": statusReason != "prompt"
-        default: true
+        case .exited: false
+        case .idle: statusReason != "prompt"
+        case .running, .needsInput, .unknown, .other: true
         }
     }
 
@@ -17,23 +17,12 @@ extension TerminalRecord {
     var doing: String {
         let words =
             switch status {
-            case "running": "running"
-            case "idle": "idle"
-            case "needs_input": "needs input"
-            case "exited": "exited"
-            default: "starting"
+            case .running: "running"
+            case .idle: "idle"
+            case .needsInput: "needs input"
+            case .exited: "exited"
+            case .unknown, .other: "starting"
             }
         return statusReason.isEmpty ? words : "\(words), \(statusReason)"
-    }
-}
-
-extension RGB {
-    var color: Color {
-        Color(red: Double(red) / 255, green: Double(green) / 255, blue: Double(blue) / 255)
-    }
-
-    /// Whether it's dark enough that light words read on it.
-    var isDark: Bool {
-        (0.299 * Double(red) + 0.587 * Double(green) + 0.114 * Double(blue)) / 255 < 0.5
     }
 }

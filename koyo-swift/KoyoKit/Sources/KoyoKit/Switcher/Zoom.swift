@@ -99,7 +99,7 @@ struct Zoom: Equatable {
     /// Where the tab's page shows from in its card at `progress`: from its top on the page, from
     /// the grid's crop on the grid.
     func crop(_ progress: CGFloat) -> CGFloat {
-        crop * min(1, max(0, progress))
+        crop * progress.clamped(to: 0...1)
     }
 
     /// The progress of a pinch at `magnification` that began at progress `start`: the grid's
@@ -138,19 +138,19 @@ struct Zoom: Equatable {
     /// to a card, from 0.3 to 0.6, so its page, up close or pinched a little, shows nothing of the
     /// overview; the others' always, which are off the page.
     static func caption(ringed: Bool, at progress: CGFloat) -> CGFloat {
-        ringed ? min(1, max(0, (progress - 0.3) / 0.3)) : 1
+        ringed ? ((progress - 0.3) / 0.3).clamped(to: 0...1) : 1
     }
 
     /// How much the page's `+` shows at `progress`: all of it on the page, fading out as the
     /// page shrinks into its card, gone well before the grid.
     static func strip(at progress: CGFloat) -> CGFloat {
-        1 - min(1, max(0, progress / 0.4))
+        1 - (progress / 0.4).clamped(to: 0...1)
     }
 
     /// How far the tab's outline has become the white ring at `progress`: slowly at first, so it
     /// stays a thin grey outline while the card is large and is the ring only near the grid.
     static func ring(at progress: CGFloat) -> CGFloat {
-        let progress = min(1, max(0, progress))
+        let progress = progress.clamped(to: 0...1)
         return progress * progress
     }
 

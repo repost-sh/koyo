@@ -84,28 +84,17 @@ final class Navigator {
     /// A new terminal running its host's shell in `worktree`, opened attached. Its failure, if
     /// it failed.
     func makeTerminal(in worktree: Worktree) async -> PhoneFailure? {
-        switch await phone.openTerminal(in: worktree) {
-        case .success(let record):
-            open(.terminal(worktree.host, record))
-            return nil
-        case .failure(let failed):
-            return failed
-        case nil:
-            return nil
+        await phone.perform(.openTerminal(host: worktree.host, worktree: worktree.path)) { answer in
+            if case .terminal(let record) = answer { open(.terminal(worktree.host, record)) }
         }
     }
 
     /// A new chat working in `worktree`, on its host, opened ready to type. Its failure, if it
     /// failed.
     func makeChat(in worktree: Worktree) async -> PhoneFailure? {
-        switch await phone.ask(.createThread(host: worktree.host, cwd: worktree.path)) {
-        case .success(.thread(let made)):
+        await phone.perform(.createThread(host: worktree.host, cwd: worktree.path)) { answer in
+            guard case .thread(let made) = answer else { return }
             open(.chat(worktree.host, ChatRef(id: made.id, title: made.title, made: true)))
-            return nil
-        case .failure(let failed):
-            return failed
-        case .success, nil:
-            return nil
         }
     }
 }
@@ -119,18 +108,6 @@ enum WorktreeSheet: Identifiable {
         switch self {
         case .new(let ask): ObjectIdentifier(ask)
         case .delete(let ask): ObjectIdentifier(ask)
-        }
-    }
-}
-
-extension Phone {
-    /// A new terminal running its host's shell in `worktree`: its record, or why it couldn't be
-    /// opened; nil when no core ran to ask.
-    func openTerminal(in worktree: Worktree) async -> Result<TerminalRecord, PhoneFailure>? {
-        switch await ask(.openTerminal(host: worktree.host, worktree: worktree.path)) {
-        case .success(.terminal(let record)): .success(record)
-        case .failure(let failed): .failure(failed)
-        case .success, nil: nil
         }
     }
 }

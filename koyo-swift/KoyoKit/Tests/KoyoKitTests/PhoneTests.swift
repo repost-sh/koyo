@@ -241,17 +241,17 @@ struct PhoneTests {
         let member = try Fixtures.decode(Update.self, "state-member.json")
         let joined = try Fixtures.decode(Update.self, "state-reconnecting.json")
         phone.take(.update(joined))
-        #expect(phone.notice == nil)
+        #expect(phone.arrival == nil)
         phone.take(.update(.state(.alone)))
         phone.take(.update(member))
-        #expect(phone.notice == nil)
+        #expect(phone.arrival == nil)
         phone.take(.update(joined))
-        #expect(phone.notice == "iPhone joined your devices.")
+        #expect(phone.arrival.map(Words.joined) == "iPhone joined your devices.")
         guard case .state(let state) = joined, let listing = PoolListing(state) else {
             Issue.record("not a member")
             return
         }
-        #expect(Words.joined(before: listing, now: listing).isEmpty)
+        #expect(listing.joined(since: listing).isEmpty)
     }
 
     @Test func thePoolThisPhoneJoinsSaysNoOneJoinedAndDevicesThatJoinItAfterAreSaidOneAtATime()
@@ -273,9 +273,9 @@ struct PhoneTests {
         phone.take(.update(.state(.member(devices: first, joins: joins))))
         let joined = joins &+ 1
         phone.take(.update(.state(.member(devices: Array(every.prefix(4)), joins: joined))))
-        #expect(phone.notice == nil, "the pool this phone joined was said to join it")
+        #expect(phone.arrival == nil, "the pool this phone joined was said to join it")
         phone.take(.update(.state(.member(devices: Array(every.prefix(6)), joins: joined))))
-        #expect(phone.notice == "\(every[4].name) joined your devices.")
-        #expect(phone.notices == every[4...5].map { "\($0.name) joined your devices." })
+        #expect(phone.arrival.map(Words.joined) == "\(every[4].name) joined your devices.")
+        #expect(phone.arrivals == Array(every[4...5]))
     }
 }

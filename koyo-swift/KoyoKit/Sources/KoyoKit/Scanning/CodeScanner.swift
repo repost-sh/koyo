@@ -41,7 +41,7 @@ final class CameraPreview: UIView {
 
     private let session = AVCaptureSession()
     private let reader: CodeReader
-    private let queue = DispatchQueue(label: "codes.koyo.phone.camera")
+    private let queue = DispatchQueue(label: "\(Diagnostics.subsystem).camera")
 
     init(found: @escaping @MainActor @Sendable (String) -> Void) {
         reader = CodeReader(found: found)

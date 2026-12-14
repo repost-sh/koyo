@@ -182,7 +182,7 @@ struct TabSpace: View {
             presenting: closing
         ) { session in
             Button(Words.close, role: .destructive) {
-                Task { failure = await phone.close(session) }
+                Task { failure = await phone.perform(session.closeRequest) }
             }
         } message: { session in
             Text(session.askBeforeClosing?.detail ?? "")
@@ -221,13 +221,15 @@ struct TabSpace: View {
                             ? .page(from: offset) : .across)
                     dragging = along
                     guard case .page(let from) = along else { return }
-                    offsets[place.id] = min(room, max(0, from - drag.translation.height))
+                    offsets[place.id] = (from - drag.translation.height).clamped(to: 0...room)
                 }
                 .onEnded { drag in
                     defer { dragging = nil }
                     guard case .page(let from)? = dragging else { return }
                     let flung = from - drag.predictedEndTranslation.height
-                    withAnimation(Self.settling()) { offsets[place.id] = min(room, max(0, flung)) }
+                    withAnimation(Self.settling()) {
+                        offsets[place.id] = flung.clamped(to: 0...room)
+                    }
                 },
             isEnabled: progress == 1 && room > 0
         )
@@ -510,7 +512,7 @@ struct TabSpace: View {
         let needed =
             card.maxY + Metrics.Overview.caption
             - (viewport.height - insets.bottom - Metrics.Overview.bottom)
-        offsets[found.place.id] = min(room, max(0, needed))
+        offsets[found.place.id] = needed.clamped(to: 0...room)
     }
 
     /// Makes the card under `location`, on the page showing, the tab, as a pinch opens on it.
@@ -558,12 +560,10 @@ struct TabSpace: View {
         } completion: {
             guard progress == 0 else { return }
             showClose(false)
-            switch focus.flatMap(Directory(phone).place(of:))?.session {
-            case .chat(let host, let thread)?:
-                navigator.open(
-                    .chat(host, ChatRef(id: thread.id, title: thread.title, made: false))
-                )
-            case .terminal?, nil:
+            let shown = focus.flatMap(Directory(phone).place(of:))?.session
+            if let shown, shown.kind == .chat {
+                navigator.open(shown.route)
+            } else {
                 tab?.input.bringBack()
             }
         }
@@ -679,7 +679,7 @@ struct TabSpace: View {
         if session.askBeforeClosing != nil {
             closing = session
         } else {
-            Task { failure = await phone.close(session) }
+            Task { failure = await phone.perform(session.closeRequest) }
         }
     }
 

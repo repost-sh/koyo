@@ -194,7 +194,7 @@ final class GlyphAtlas {
             context.translateBy(x: 0, y: CGFloat(box.height))
             context.scaleBy(x: 1, y: -1)
             context.translateBy(x: CGFloat(padX), y: CGFloat(padY))
-            SpriteShapes(bytes).fill(in: context)
+            try? SpriteShapes(bytes).fill(in: context)
         }
         return place(pixels, colored: false, offset: CGPoint(x: -padX, y: -padY))
     }
@@ -396,31 +396,29 @@ struct SpriteShapes {
         self.bytes = bytes
     }
 
+    /// Shapes cut short: what was read of them is filled.
+    struct CutShort: Error {}
+
     /// Fills the shapes in white into `context`, whose coordinates are the cell's device pixels,
     /// y down.
-    func fill(in context: CGContext) {
-        var at = 0
-        func u8() -> UInt8 {
-            defer { at += 1 }
-            return at < bytes.count ? bytes[at] : 0
-        }
-        func u16() -> Int { Int(u8()) | Int(u8()) << 8 }
-        func i16() -> CGFloat { CGFloat(Int16(bitPattern: UInt16(u16()))) }
-        func f32() -> CGFloat {
-            let bits = UInt32(u16()) | UInt32(u16()) << 16
-            return CGFloat(Float(bitPattern: bits))
-        }
-        for _ in 0..<u16() {
-            let kind = u8()
-            let alpha = CGFloat(u8()) / 255
+    func fill(in context: CGContext) throws(CutShort) {
+        var bytes = ByteReader(bytes) { _, _ in CutShort() }
+        func i16() throws(CutShort) -> CGFloat { CGFloat(Int16(bitPattern: try bytes.u16())) }
+        func f32() throws(CutShort) -> CGFloat { CGFloat(Float(bitPattern: try bytes.u32())) }
+        for _ in 0..<(try bytes.u16()) {
+            let kind = try bytes.u8()
+            let alpha = CGFloat(try bytes.u8()) / 255
             context.setFillColor(gray: 1, alpha: alpha)
             if kind == 0 {
-                let (left, top, right, bottom) = (i16(), i16(), i16(), i16())
+                let (left, top, right, bottom) = (try i16(), try i16(), try i16(), try i16())
                 context.fill(CGRect(x: left, y: top, width: right - left, height: bottom - top))
             } else {
                 let path = CGMutablePath()
-                for _ in 0..<u16() {
-                    let points = (0..<u16()).map { _ in CGPoint(x: f32(), y: f32()) }
+                for _ in 0..<(try bytes.u16()) {
+                    var points: [CGPoint] = []
+                    for _ in 0..<(try bytes.u16()) {
+                        points.append(CGPoint(x: try f32(), y: try f32()))
+                    }
                     path.addLines(between: points)
                     path.closeSubpath()
                 }

@@ -220,7 +220,7 @@ struct DirectoryTests {
             id: id,
             cwd: cwd,
             title: title,
-            provider: "claude",
+            provider: .claude,
             status: .idle,
             unread: unread,
             said: nil,
@@ -230,7 +230,7 @@ struct DirectoryTests {
 
     private func terminal(_ handle: String, in worktree: String?) -> TerminalSummary {
         let record = TerminalRecord(
-            status: "idle",
+            status: .idle,
             statusReason: "prompt",
             handle: handle,
             worktree: worktree.map(TerminalRecord.Place.init(path:)),

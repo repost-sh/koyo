@@ -58,7 +58,7 @@ struct ComposeSheet: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(Words.send, systemImage: "arrow.up") {
                             input.paste(text)
-                            input.press(.named("enter"))
+                            input.press(.named(.enter))
                             dismiss()
                         }
                         .disabled(text.isEmpty)

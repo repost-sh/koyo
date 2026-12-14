@@ -12,13 +12,7 @@ enum Palette {
     static let switcher = Color(dark: 0x000000, light: .systemGroupedBackground)
     /// The switcher's card of a terminal, in either appearance, as a terminal's screen is dark:
     /// what a miniature is drawn on.
-    static let terminalCard = Color(uiColor: terminalCardShade)
-    static let terminalCardShade = UIColor(
-        red: 0x0D / 255,
-        green: 0x10 / 255,
-        blue: 0x16 / 255,
-        alpha: 1
-    )
+    static let terminalCard = Color(uiColor: UIColor(rgb: 0x0D1016))
     /// The person's message in a chat.
     static let bubble = Color(dark: 0x2A2E36, light: .tertiarySystemFill)
     /// A card raised over the canvas, holding rows.
@@ -58,14 +52,19 @@ extension Color {
 }
 
 extension UIColor {
-    /// `dark`, an RGB written as hex, in the dark appearance, and `light` in the light one.
-    convenience init(dark: UInt32, light: UIColor) {
-        let shade = UIColor(
-            red: CGFloat((dark >> 16) & 0xFF) / 255,
-            green: CGFloat((dark >> 8) & 0xFF) / 255,
-            blue: CGFloat(dark & 0xFF) / 255,
+    /// `rgb`, written as hex, in either appearance.
+    convenience init(rgb: UInt32) {
+        self.init(
+            red: CGFloat((rgb >> 16) & 0xFF) / 255,
+            green: CGFloat((rgb >> 8) & 0xFF) / 255,
+            blue: CGFloat(rgb & 0xFF) / 255,
             alpha: 1
         )
+    }
+
+    /// `dark`, an RGB written as hex, in the dark appearance, and `light` in the light one.
+    convenience init(dark: UInt32, light: UIColor) {
+        let shade = UIColor(rgb: dark)
         self.init { traits in traits.userInterfaceStyle == .dark ? shade : light }
     }
 }

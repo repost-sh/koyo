@@ -1,4 +1,3 @@
-import KoyoPhoneCore
 import Metal
 import QuartzCore
 import SwiftUI
@@ -219,19 +218,9 @@ class TerminalCanvas: UIView {
             blue: &blue,
             alpha: &alpha
         )
-        let byte = { (value: CGFloat) in UInt8((min(1, max(0, value)) * 255).rounded()) }
+        let byte = { (value: CGFloat) in UInt8((value.clamped(to: 0...1) * 255).rounded()) }
         return SIMD4(byte(red), byte(green), byte(blue), byte(0.35))
     }
-}
-
-extension RGB {
-    /// The ground a terminal is drawn on until its screen says its own: the dark pair's
-    /// background the core gives every terminal's engine as it attaches it (`koyo_phone_colors`),
-    /// so a page or a card with no screen yet stands on what its screen will.
-    static let terminalGround: RGB = {
-        let ground = koyo_phone_colors().dark.background
-        return RGB(red: ground.0, green: ground.1, blue: ground.2)
-    }()
 }
 
 /// What the display link calls, on the main thread, holding the view weakly so the link doesn't

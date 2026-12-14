@@ -36,8 +36,7 @@ struct ChatView: View {
     }
 
     private var title: String {
-        let title = session.view?.thread.title ?? chat.title
-        return title.isEmpty ? Words.untitledChat : title
+        Words.chatTitle(session.view?.thread.title ?? chat.title)
     }
 
     var body: some View {
@@ -72,7 +71,7 @@ struct ChatView: View {
             Composer(
                 phone: phone,
                 session: session,
-                provider: session.view?.thread.provider ?? "",
+                provider: session.view?.thread.provider,
                 typing: chat.made,
                 sends: unlinked == nil
             )

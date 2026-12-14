@@ -36,19 +36,17 @@ final class TerminalTab {
     /// Asks first when its program is busy, as it stands on the host now; else closes it on
     /// every device, and its session ends.
     func askToClose() async {
-        switch await phone.ask(.terminals(host: session.key.host, worktree: nil)) {
-        case .success(.terminals(let listed)):
+        let failed = await phone.perform(.terminals(host: session.key.host, worktree: nil)) {
+            answer in
+            guard case .terminals(let listed) = answer else { return }
             let now = listed.map(\.record).first { $0.handle == record.handle }
             if let now, now.busy {
                 busy = now
             } else {
                 await session.close()
             }
-        case .failure(let failed):
-            failure = failed
-        case .success, nil:
-            break
         }
+        if let failed { failure = failed }
     }
 }
 

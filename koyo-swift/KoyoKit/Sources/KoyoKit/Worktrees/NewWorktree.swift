@@ -64,17 +64,14 @@ final class NewWorktreeAsk: Identifiable {
     /// Asks the host what new worktrees start from, with the prefix the Mac starts with, and the
     /// pool's servers: the default base picked.
     func load() async {
-        switch await phone.ask(
+        let failed = await phone.perform(
             .branches(host: checkout.host, project: checkout.path, prefix: .githubUser)
-        ) {
-        case .success(.branches(let read)):
+        ) { answer in
+            guard case .branches(let read) = answer else { return }
             bases = read
             form.picked = form.picked ?? read.default
-        case .failure(let failed):
-            failure = said(failed)
-        case .success, nil:
-            break
         }
+        if let failed { failure = Words.failed(failed, host: host) }
         if case .success(.servers(let listed)) = await phone.ask(.servers(host: checkout.host)) {
             servers = listed
         }
@@ -85,11 +82,12 @@ final class NewWorktreeAsk: Identifiable {
     func choose(_ on: NewWorktreeForm.On) async {
         form.on = on
         guard on == .cloud, files == nil else { return }
-        switch await phone.ask(.offeredFiles(host: checkout.host, project: checkout.path)) {
-        case .success(.offeredFiles(let offered)): files = offered
-        case .failure(let failed): failure = said(failed)
-        case .success, nil: break
+        let failed = await phone.perform(
+            .offeredFiles(host: checkout.host, project: checkout.path)
+        ) { answer in
+            if case .offeredFiles(let offered) = answer { files = offered }
         }
+        if let failed { failure = Words.failed(failed, host: host) }
     }
 
     /// Makes it: the worktree made, or nil with what failed said.
@@ -101,15 +99,11 @@ final class NewWorktreeAsk: Identifiable {
         case .success(.created(let made)):
             return made
         case .failure(let failed):
-            failure = said(failed)
+            failure = Words.failed(failed, host: host)
             return nil
         case .success, nil:
             return nil
         }
-    }
-
-    private func said(_ failed: PhoneFailure) -> String {
-        host.map { Words.failed(failed, host: $0) } ?? failed.says
     }
 }
 

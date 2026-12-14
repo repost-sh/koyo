@@ -109,7 +109,7 @@ final class TerminalView: TerminalCanvas, UIKeyInput {
     }
 
     func deleteBackward() {
-        input.press(.named("backspace"))
+        input.press(.named(.backspace))
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {

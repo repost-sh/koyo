@@ -1,5 +1,25 @@
 import Foundation
 
+/// The agent a chat runs, which its badge and its composer name.
+public enum Provider: Hashable, Sendable, Decodable {
+    case claude
+    case gemini
+    case antigravity
+    /// One this build doesn't know by name, which a newer host may run.
+    case other(String)
+
+    public init(from decoder: any Decoder) throws {
+        let name = try decoder.singleValueContainer().decode(String.self)
+        self =
+            switch name {
+            case "claude": .claude
+            case "gemini": .gemini
+            case "antigravity": .antigravity
+            default: .other(name)
+            }
+    }
+}
+
 /// Whether a chat is idle, working, or failed, as a list shows it.
 public enum ChatStatus: String, Decodable, Hashable, Sendable {
     case idle, working, failed
@@ -10,8 +30,8 @@ public struct ThreadSummary: Decodable, Hashable, Sendable, Identifiable {
     public let id: String
     public let cwd: String
     public let title: String
-    /// The agent it runs, `claude` or another, which its badge shows.
-    public let provider: String
+    /// The agent it runs, which its badge shows.
+    public let provider: Provider
     public let status: ChatStatus
     /// Whether a turn ended since a person last looked at it.
     public let unread: Bool
@@ -26,8 +46,8 @@ public struct ChatThread: Decodable, Hashable, Sendable {
     public let id: String
     public let cwd: String
     public let title: String
-    /// The agent it runs, `claude` or another, which its composer names.
-    public let provider: String
+    /// The agent it runs, which its composer names.
+    public let provider: Provider
     /// The model it runs on; nil for the one its agent's settings choose.
     public let model: String?
     /// How hard it thinks; nil for its model's own.

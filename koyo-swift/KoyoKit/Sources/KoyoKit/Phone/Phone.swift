@@ -14,6 +14,11 @@ public struct TerminalKey: Hashable, Sendable {
     public let terminal: String
 }
 
+extension TerminalFrame {
+    /// The terminal it's a screen of.
+    var key: TerminalKey { TerminalKey(host: host, terminal: terminal) }
+}
+
 /// The phone as its screens see it (`docs/remote.md` 11): the core started with the key the
 /// Keychain keeps, its state as the core last said, the pool's projects as one list, each host's
 /// chats and terminals followed, and where each open chat's and attached terminal's updates go.
@@ -38,12 +43,12 @@ public final class Phone {
     /// card draws: kept as the terminal goes on, and forgotten as it closes or leaves its
     /// host's list.
     public private(set) var screens: [TerminalKey: TerminalFrame] = [:]
-    /// What the phone says once each while it's open, one at a time, each for a few seconds: a
-    /// device that joined (10.1). The first is said now; the others wait their turn.
-    private(set) var notices: [String] = []
+    /// The devices that joined (10.1), which the phone says once each while it's open, one at a
+    /// time, each for a few seconds. The first is said now; the others wait their turn.
+    private(set) var arrivals: [Device] = []
 
-    /// What the phone says now, if anything.
-    public var notice: String? { notices.first }
+    /// The device that joined the phone says now, if any.
+    public var arrival: Device? { arrivals.first }
 
     @ObservationIgnored private var core: PhoneCore?
     @ObservationIgnored private let folder: URL
@@ -97,6 +102,23 @@ public final class Phone {
         return await core.request(request)
     }
 
+    /// Asks the core `request` and hands `use` its answer: its failure, if it failed; nil once it
+    /// was answered, and when no core ran to ask.
+    func perform(
+        _ request: PhoneRequest,
+        then use: (Answer) async -> Void = { _ in }
+    ) async -> PhoneFailure? {
+        switch await ask(request) {
+        case .success(let answer):
+            await use(answer)
+            return nil
+        case .failure(let failure):
+            return failure
+        case nil:
+            return nil
+        }
+    }
+
     /// The pool's hosts, by name: every member that listens somewhere.
     public var hosts: [Device] {
         devices.filter { $0.address != nil && $0.state != .thisDevice }
@@ -126,10 +148,7 @@ public final class Phone {
     /// Follows `host`'s projects and the worktrees of each, which the core lists with every other
     /// host's as one, then as they change there (`take`). Its failure, if it failed.
     public func followProjects(on host: DeviceKey) async -> PhoneFailure? {
-        switch await ask(.projects(host: host)) {
-        case .failure(let failure): failure
-        case .success, nil: nil
-        }
+        await perform(.projects(host: host))
     }
 
     /// What's written in `chat`'s composer and not sent, as it was left.
@@ -166,7 +185,7 @@ public final class Phone {
     }
 
     private nonisolated static let draftsFile = "drafts.json"
-    private nonisolated static let log = Logger(subsystem: "codes.koyo.phone", category: "drafts")
+    private nonisolated static let log = Diagnostics.logger("drafts")
 
     /// The drafts kept in `folder`; none when none were.
     private static func drafts(in folder: URL) -> [String: Draft] {
@@ -185,37 +204,16 @@ public final class Phone {
     /// Watches `host`'s chats: as they are now, then as the core says they change. Its failure,
     /// if it failed.
     public func watchThreads(on host: DeviceKey) async -> PhoneFailure? {
-        await follow(.threads(host: host), store: \.threads[host]) { answer in
-            guard case .threads(let listed) = answer else { return nil }
-            return listed
+        await perform(.threads(host: host)) { answer in
+            if case .threads(let listed) = answer { threads[host] = listed }
         }
     }
 
     /// Follows `host`'s terminals: as they are now, then as the core says one opens, closes or is
     /// renamed. Its failure, if it failed.
     public func followTerminals(on host: DeviceKey) async -> PhoneFailure? {
-        await follow(.terminals(host: host, worktree: nil), store: \.terminalLists[host]) {
-            answer in
-            guard case .terminals(let listed) = answer else { return nil }
-            return listed
-        }
-    }
-
-    /// Asks the core `request` and keeps in `store` what `pick` finds in its answer; what the
-    /// core says of it after comes as updates (`take`). Its failure, if it failed.
-    private func follow<Listed>(
-        _ request: PhoneRequest,
-        store: ReferenceWritableKeyPath<Phone, Listed?>,
-        pick: (Answer) -> Listed?
-    ) async -> PhoneFailure? {
-        switch await ask(request) {
-        case .success(let answer):
-            if let listed = pick(answer) { self[keyPath: store] = listed }
-            return nil
-        case .failure(let failure):
-            return failure
-        case nil:
-            return nil
+        await perform(.terminals(host: host, worktree: nil)) { answer in
+            if case .terminals(let listed) = answer { terminalLists[host] = listed }
         }
     }
 
@@ -232,7 +230,7 @@ public final class Phone {
         case .update(.state(let state)):
             self.state = state
             let listing = PoolListing(state)
-            if let listing { say(Words.joined(before: known, now: listing)) }
+            if let listing { say(listing.joined(since: known)) }
             known = listing
             if state == .removed { forgetAndStartAgain() }
         case .update(.projects(let listed)):
@@ -253,23 +251,22 @@ public final class Phone {
             terminals[key]?.value?.end()
         case .frames(let frames):
             for frame in frames {
-                let key = TerminalKey(host: frame.host, terminal: frame.terminal)
-                screens[key] = frame
-                terminals[key]?.value?.show(frame)
+                screens[frame.key] = frame
+                terminals[frame.key]?.value?.show(frame)
             }
         }
     }
 
-    /// Says each of `said` in turn, after those waiting, each for a few seconds.
-    private func say(_ said: [String]) {
-        notices += said
-        guard noticing == nil, !notices.isEmpty else { return }
+    /// Says each device of `arrived` joined in turn, after those waiting, each for a few seconds.
+    private func say(_ arrived: [Device]) {
+        arrivals += arrived
+        guard noticing == nil, !arrivals.isEmpty else { return }
         noticing = Task { [weak self] in
             while true {
                 try? await Task.sleep(for: .seconds(5))
                 guard let self else { return }
-                notices.removeFirst()
-                if notices.isEmpty {
+                arrivals.removeFirst()
+                if arrivals.isEmpty {
                     noticing = nil
                     return
                 }
@@ -319,6 +316,16 @@ struct PoolListing {
         guard case .member(let devices, let joins) = state else { return nil }
         self.devices = devices
         self.joins = joins
+    }
+
+    /// The devices that joined since `before`, derived as the Mac derives them (10.1): those this
+    /// lists that `before` didn't, under the same count of this phone's own joins. None when there
+    /// was no `before`, none under another count, which lists the pool this phone's own join
+    /// brought, and never this phone.
+    func joined(since before: PoolListing?) -> [Device] {
+        guard let before, before.joins == joins else { return [] }
+        let listed = Set(before.devices.map(\.key))
+        return devices.filter { $0.state != .thisDevice && !listed.contains($0.key) }
     }
 }
 

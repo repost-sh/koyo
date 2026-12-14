@@ -40,6 +40,14 @@ public enum Session: Hashable, Identifiable, Sendable {
         }
     }
 
+    /// Whether it's a chat or a terminal.
+    var kind: SessionKind {
+        switch self {
+        case .chat: .chat
+        case .terminal: .terminal
+        }
+    }
+
     /// What its badge shows.
     var badge: SessionBadge.Kind {
         switch self {
@@ -52,7 +60,7 @@ public enum Session: Hashable, Identifiable, Sendable {
     /// a person named it, not the title its program gives itself.
     var title: String {
         switch self {
-        case .chat(_, let thread): thread.title.isEmpty ? Words.untitledChat : thread.title
+        case .chat(_, let thread): Words.chatTitle(thread.title)
         case .terminal(_, let terminal): terminal.record.name
         }
     }
@@ -83,7 +91,7 @@ public enum Session: Hashable, Identifiable, Sendable {
             case .idle: thread.unread ? .unread : .settled
             }
         case .terminal(_, let terminal):
-            terminal.record.status == "needs_input" ? .asking : .settled
+            terminal.record.status == .needsInput ? .asking : .settled
         }
     }
 
@@ -133,14 +141,5 @@ extension Session {
         case .terminal(let host, let terminal):
             .terminal(host: host, terminal: terminal.record.handle, act: .close)
         }
-    }
-}
-
-extension Phone {
-    /// Closes `session` on every device (D13), which stops what runs in it. Its failure, if it
-    /// failed.
-    func close(_ session: Session) async -> PhoneFailure? {
-        if case .failure(let failed) = await ask(session.closeRequest) { return failed }
-        return nil
     }
 }

@@ -129,12 +129,17 @@ enum Words {
     static let files = "Files"
 
     /// What the chat's box says while empty, as the Mac's says it for a chat of `provider`.
-    static func ask(_ provider: String) -> String {
+    static func ask(_ provider: Provider?) -> String {
         switch provider {
-        case "antigravity": "Ask Antigravity"
-        case "gemini": "Ask Gemini"
-        default: "Ask Claude"
+        case .antigravity: "Ask Antigravity"
+        case .gemini: "Ask Gemini"
+        case .claude, .other, nil: "Ask Claude"
         }
+    }
+
+    /// What a chat is called: its title, or while it has none, what the Mac's menu calls a new one.
+    static func chatTitle(_ title: String) -> String {
+        title.isEmpty ? untitledChat : title
     }
 
     /// How full a conversation is, as far as it can be, from 0 to 100, as the Mac works it out
@@ -255,8 +260,10 @@ enum Words {
     }
 
     /// What a host's part of a screen says when asking it something failed: that it can't be
-    /// reached or was set up again, or that one side needs a newer Koyo, else what the core said.
-    static func failed(_ failure: PhoneFailure, host: Device) -> String {
+    /// reached or was set up again, or that one side needs a newer Koyo, else what the core said,
+    /// as it says it too of a host the pool doesn't list.
+    static func failed(_ failure: PhoneFailure, host: Device?) -> String {
+        guard let host else { return failure.says }
         switch failure.error {
         case .unreachable, .noAnswer, .noHost, .refused(.serviceDown):
             return unreached(host)
@@ -275,16 +282,9 @@ enum Words {
         }
     }
 
-    /// What every device says once of each device that joined (10.1), derived as the Mac does:
-    /// the devices `now` lists that `before` didn't, under the same count of this phone's own
-    /// joins. None when there was no `before`, none under another count, which lists the pool
-    /// this phone's own join brought, and never this phone.
-    static func joined(before: PoolListing?, now: PoolListing) -> [String] {
-        guard let before, before.joins == now.joins else { return [] }
-        let listed = Set(before.devices.map(\.key))
-        return now.devices
-            .filter { $0.state != .thisDevice && !listed.contains($0.key) }
-            .map { "\($0.name) joined your devices." }
+    /// What every device says once of `device`, which joined (10.1).
+    static func joined(_ device: Device) -> String {
+        "\(device.name) joined your devices."
     }
 }
 

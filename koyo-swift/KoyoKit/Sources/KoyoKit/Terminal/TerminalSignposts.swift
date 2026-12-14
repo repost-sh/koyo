@@ -5,7 +5,7 @@ import os
 /// it, and the screen drawn for the display's next refresh, each with the terminal and the
 /// frame's sequence, so the time from output arriving to it showing is read off them.
 enum TerminalSignposts {
-    private static let poster = OSSignposter(subsystem: "codes.koyo.phone", category: "render")
+    private static let poster = OSSignposter(subsystem: Diagnostics.subsystem, category: "render")
 
     /// A screen read from the core: its terminal, its sequence, its bytes, the rows it carried.
     static func arrived(_ frame: TerminalFrame, bytes: Int) {

@@ -72,10 +72,10 @@ struct TerminalTests {
 
     @Test func shiftHeldShiftsTheNextKeyAndBackspaceTakesModifiers() {
         #expect(KeyPress.character("a").act(held: .shift) == .key("shift+a"))
-        #expect(KeyPress.named("tab").act(held: .shift) == .key("shift+tab"))
+        #expect(KeyPress.named(.tab).act(held: .shift) == .key("shift+tab"))
         #expect(KeyPress.character("a").act(held: [.ctrl, .shift]) == .key("ctrl+shift+a"))
-        #expect(KeyPress.named("backspace").act(held: []) == .key("backspace"))
-        #expect(KeyPress.named("backspace").act(held: .alt) == .key("alt+backspace"))
+        #expect(KeyPress.named(.backspace).act(held: []) == .key("backspace"))
+        #expect(KeyPress.named(.backspace).act(held: .alt) == .key("alt+backspace"))
     }
 
     @Test func theDPadPressesTheArrowATouchLeansMostAndNoneNearItsMiddle() {
@@ -111,8 +111,8 @@ struct TerminalTests {
         #expect(KeyPress.character("c").act(held: .ctrl) == .key("ctrl+c"))
         #expect(KeyPress.character("b").act(held: .alt) == .key("alt+b"))
         #expect(KeyPress.character("-").act(held: [.ctrl, .alt]) == .key("ctrl+alt+-"))
-        #expect(KeyPress.named("up").act(held: .ctrl) == .key("ctrl+up"))
-        #expect(KeyPress.named("esc").act(held: []) == .key("esc"))
+        #expect(KeyPress.named(.up).act(held: .ctrl) == .key("ctrl+up"))
+        #expect(KeyPress.named(.esc).act(held: []) == .key("esc"))
     }
 
     @Test func returnIsEnterAndTextIsTyped() {

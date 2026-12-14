@@ -9,7 +9,7 @@ import SwiftUI
 struct SessionBadge: View {
     enum Kind: Hashable, Sendable {
         case terminal
-        case chat(provider: String)
+        case chat(provider: Provider)
     }
 
     /// Where the cards behind a badge of several panes show.
@@ -107,12 +107,12 @@ struct SessionBadge: View {
     }
 
     /// The colour of the agent a chat runs, as its maker shows it.
-    private static func color(of provider: String) -> Color {
+    private static func color(of provider: Provider) -> Color {
         switch provider {
-        case "claude": Color(red: 0.85, green: 0.47, blue: 0.34)
-        case "gemini": Color(red: 0.31, green: 0.55, blue: 1)
-        case "antigravity": Color(red: 0.62, green: 0.48, blue: 1)
-        default: Color.accentColor
+        case .claude: Color(red: 0.85, green: 0.47, blue: 0.34)
+        case .gemini: Color(red: 0.31, green: 0.55, blue: 1)
+        case .antigravity: Color(red: 0.62, green: 0.48, blue: 1)
+        case .other: Color.accentColor
         }
     }
 }
