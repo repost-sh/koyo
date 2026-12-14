@@ -44,7 +44,7 @@ fn in_anothers_session(server: &Server, session: &str, handle: &Handle) -> tonic
     let mut request = tonic::Request::new(futures::stream::iter(asked));
     request.metadata_mut().insert(SESSION_HEADER, session.parse().unwrap());
     koyo_rpc::runtime().unwrap().block_on(async move {
-        let channel = koyo_rpc::channel::on(stream).await.unwrap();
+        let (channel, _ended) = koyo_rpc::channel::on(stream).await.unwrap();
         let answer = TerminalServiceClient::new(channel).attach(request).await;
         answer.err().unwrap().code()
     })

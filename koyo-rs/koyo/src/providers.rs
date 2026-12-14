@@ -1,4 +1,4 @@
-//! The harnesses as the app shows them (`koyo_daemon::harnesses::Harness`): each one's brand
+//! The harnesses as the app shows them (`koyo_agent::harness::Harness`): each one's brand
 //! icon and whether its chats run in Koyo's chat view ([`Shown`]), ordering, and visibility.
 //! Kept in a cycle-free leaf module so model, settings, menu, shell, and chat can all share it.
 
@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock};
 
 use gpui_kit::{Image, ImageFormat, Img, Styled as _, img, px};
 use koyo_agent::protocol::methods::{ProviderState, ProviderStatus};
-use koyo_daemon::harnesses::Harness;
+use koyo_agent::harness::Harness;
 
 pub const CLAUDE: &str = Harness::Claude.word();
 pub const ANTIGRAVITY: &str = Harness::Antigravity.word();

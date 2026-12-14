@@ -6,14 +6,13 @@
 use std::collections::BTreeMap;
 
 use koyo_agent::protocol::ids::ThreadId;
-use koyo_git::Head;
 use koyo_workspace_control::{
-    ComposeService, ContainerState, Count, Dependency, Environment, KoyoYml, Nix, Package, Pace,
+    ComposeService, Count, Dependency, Environment, KoyoYml, Nix, Package, Pace,
     Part, ProjectPart, Save, SaveFailure, SaveStep, Written,
 };
 
 use super::shown::{Row, Section, Shown};
-use super::{Agent, Merge, Offer, Said, Setup, said, sets_up, to_agent};
+use super::{Agent, Merge, Offer, Said, Setup, said, to_agent};
 use crate::checklist::{Line, Mark};
 
 /// When the panel's words are read, in seconds since 1970.
@@ -459,13 +458,4 @@ fn send_to_agent_says_what_failed_and_the_output_as_it_printed_it() {
         "Saving the environment failed: start exited with 2.\n\n````\nsee ```this```\n````",
         "fenced longer than any run of backticks in it"
     );
-}
-
-#[test]
-fn a_worktree_in_cloud_on_koyo_environment_has_the_panel() {
-    let running = Some(&ContainerState::Running);
-    let on = |branch: &str| Head::Branch(branch.to_owned());
-    assert!(sets_up(running, &on("koyo/environment")));
-    assert!(!sets_up(running, &on("fix-login")), "another worktree in Cloud");
-    assert!(!sets_up(None, &on("koyo/environment")), "a folder on that branch");
 }

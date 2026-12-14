@@ -9,7 +9,9 @@ use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
 use super::{ClientError, Connection, within};
-use crate::convert::{from_failure, required};
+use koyo_rpc::call::required;
+
+use crate::convert::from_failure;
 use crate::protocol::{AttachMode, ProtocolError};
 use crate::terminal::{Handle, Size, TerminalRecord};
 

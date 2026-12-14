@@ -26,7 +26,7 @@ fn each_thing_that_stops_a_move_says_so_in_its_words_and_changes_nothing() {
     let seed = origin(&a);
     let (app_a, app_b) = (a.clone_of(&seed), b.clone_of(&seed));
     let to_b = b.device();
-    let listed = a.client.worktrees(&app_a).unwrap().worktrees;
+    let listed = a.client().worktrees(&app_a).unwrap().worktrees;
     let main = listed.iter().find(|worktree| worktree.main).unwrap();
     let (reason, _) = refused(&a, &app_a, main, &b);
     assert_eq!(reason, Reason::MainCheckout);
@@ -75,7 +75,7 @@ fn each_thing_that_stops_a_move_says_so_in_its_words_and_changes_nothing() {
     assert_eq!(said(&open), "b has open open in another worktree.");
 
     let notices = a.follow(&app_a);
-    a.client
+    a.client()
         .start_move(&app_a, &open.id, to_b, Vec::new())
         .unwrap();
     assert_eq!(failed(&notices, &open.id), Reason::BranchOpen);
@@ -85,7 +85,7 @@ fn each_thing_that_stops_a_move_says_so_in_its_words_and_changes_nothing() {
 
     assert_eq!(a.koyo_refs(&app_a), "");
     assert_eq!(b.koyo_refs(&app_b), "");
-    let on_b = b.client.worktrees(&app_b).unwrap().worktrees;
+    let on_b = b.client().worktrees(&app_b).unwrap().worktrees;
     assert_eq!(on_b.len(), 2, "b's main checkout and its own open");
 }
 
@@ -105,7 +105,7 @@ fn a_parked_copy_that_changed_is_refused_until_its_changes_are_discarded() {
     assert_eq!(reason, Reason::ParkedChanged);
     assert_eq!(message, "a's copy of fix changed after the work left it.");
     let notices = b.follow(&app_b);
-    b.client
+    b.client()
         .start_move(&app_b, &there.id, a.device(), Vec::new())
         .unwrap();
     assert_eq!(failed(&notices, &there.id), Reason::ParkedChanged);
@@ -120,10 +120,10 @@ fn a_parked_copy_that_changed_is_refused_until_its_changes_are_discarded() {
         "the copy kept what changed in it"
     );
 
-    let key = a.client.projects().unwrap()[0].key.clone();
-    a.client.discard_parked_changes(&key, &fix.id).unwrap();
+    let key = a.client().projects().unwrap()[0].key.clone();
+    a.client().discard_parked_changes(&key, &fix.id).unwrap();
     assert_eq!(a.status(&fix.path), left);
     assert!(!fix.path.join("stray.txt").exists());
-    let asked = b.client.ask_move(&app_b, &there.id).unwrap();
+    let asked = b.client().ask_move(&app_b, &there.id).unwrap();
     assert_eq!(asked, arrives(&a, Arriving::Parked));
 }

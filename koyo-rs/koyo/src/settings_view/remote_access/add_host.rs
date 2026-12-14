@@ -262,7 +262,9 @@ impl AddHost {
         };
         self.asking = true;
         let asking = blocking::spawn(cx.background_executor(), move |_| {
-            workspace.facts().map_err(|error| error.to_string())
+            (workspace.client())
+                .and_then(|client| client.facts())
+                .map_err(|error| error.to_string())
         });
         cx.spawn(async move |this, cx| {
             let heard = asking.await;

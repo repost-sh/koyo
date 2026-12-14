@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use gpui_kit::TestAppContext;
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::{Account, ProviderCapabilities, ProviderState, ProviderStatus};
-use koyo_daemon::harnesses::Harness;
+use koyo_agent::harness::Harness;
 use koyo_daemon::harnesses::record::{self, Bringing, Had};
 use koyo_gateway_control::{DeviceId, Key, kinds};
 use serde_json::json;

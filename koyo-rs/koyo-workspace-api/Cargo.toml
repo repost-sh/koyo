@@ -1,0 +1,41 @@
+[package]
+name = "koyo-workspace-api"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "What the workspace service and every client of it agree on: the values it carries, their form on the wire (proto/koyo/workspace/v1) and a blocking client."
+
+[dependencies]
+# Git's bytes, which a fetch's streams carry without a copy.
+bytes = "1"
+# A follow's states and a fetch's bytes, which the caller drains on its threads.
+crossbeam-channel = "0.5"
+# The chats of a worktree a move waits for, by the agent host's ids for them.
+koyo-agent-wire = { path = "../koyo-agent-wire" }
+# Which side is behind, when the service lacks a call.
+koyo-frame = { path = "../koyo-frame" }
+# A host of the pool a worktree moves to, by its device's key.
+koyo-gateway-wire = { path = "../koyo-gateway-wire" }
+koyo-proto = { path = "../koyo-proto" }
+koyo-rpc = { path = "../koyo-rpc" }
+# What a terminal that runs in a worktree is doing, in the terminal daemon's words.
+koyo-term-api = { path = "../koyo-term-api" }
+# What a new worktree's folder and branch are named, which New Worktree says before it's made.
+koyo-worktree-names = { path = "../koyo-worktree-names" }
+log = "0.4"
+parking_lot = "0.12"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+tokio-stream = "0.1"
+tonic = { version = "0.14", default-features = false, features = ["codegen", "transport", "channel"] }
+
+[dev-dependencies]
+# Each message encoded and decoded as the wire carries it, and a value's JSON where it keeps one.
+prost = "0.14"
+serde_json = "1"
+# A stand-in service the client is tested against, served as a daemon serves its own.
+tonic = { version = "0.14", default-features = false, features = ["codegen", "server", "router"] }
+
+[lints]
+workspace = true

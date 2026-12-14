@@ -1,25 +1,22 @@
-//! Two servers in one pool, as their gateways join them (`docs/hosts.md` H9), for a move between
-//! them: each server's workspace service is served on its socket, as its daemon is, and a
-//! stand-in gateway on each server's gateway socket answers the pool, both servers online, and a
-//! connection to the other's workspace service, which it splices to that service's socket. A
-//! move's fetch goes over the connection its source opened (`crate::moves::pipe`), which this
-//! program's pipe joins on the fetching server: the stub's `pipe` says the socket, the fetch and
-//! the `GIT_PROTOCOL` git started it with at the gate `pipe`, and hands its input and output to
-//! the FIFOs `pipes/<fetch>/up` and `down`; the test joins the source's connection on that socket
-//! for it, as the pipe does, and relays the two.
+//! Two servers in one pool, as their gateways join them, for a move between them: each server's
+//! workspace service is served on its socket, as its daemon is, and a stand-in gateway on each
+//! server's gateway socket answers the pool, both servers online, and a connection to the other's
+//! workspace service, which it splices to that service's socket. A move's fetch goes over the
+//! stream its source opened (`crate::moves::pipe`), which this program's pipe joins on the
+//! fetching server: the stub's `pipe` says the socket, the fetch and the `GIT_PROTOCOL` git
+//! started it with at the gate `pipe`, and hands its input and output to the FIFOs
+//! `pipes/<fetch>/up` and `down`; the test joins the source's stream on that socket for it, as the
+//! pipe does, and relays the two.
 
 use std::fs::{File, OpenOptions};
 use std::net::{Shutdown, SocketAddr};
 use std::os::unix::net::UnixStream;
 
-use koyo_frame::lines::{read_frame, write_frame};
 use koyo_gateway_control::{
     DAEMON_VERSION, DeviceId, Failure as Refused, LocalHello, Member, Request, Service as Reached,
     System, Welcome, framing,
 };
 use koyo_git::relay;
-use koyo_workspace_control::protocol::{MAX_CLIENT_FRAME, MAX_SERVER_FRAME};
-use koyo_workspace_control::{ClientFrame, Hello, ServerFrame, greet};
 
 use super::*;
 
@@ -49,15 +46,10 @@ pub(super) fn join(servers: [&Server; 2]) -> [DeviceId; 2] {
 
 /// Serves `server`'s workspace service on its socket, as its daemon does: the socket.
 fn serve(server: &Server) -> PathBuf {
-    static NEXT: AtomicU64 = AtomicU64::new(10_000);
     let socket = server.dir.socket();
     let listener = koyo_daemon::bind(&socket).unwrap();
-    let service = Arc::clone(&server.service);
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            connection::spawn(&service, stream, NEXT.fetch_add(1, Ordering::Relaxed)).unwrap();
-        }
-    });
+    let accepted = server.served.accepted().clone();
+    std::thread::spawn(move || accepted.hand_every(&listener, &Origin::Here));
     socket
 }
 
@@ -128,26 +120,16 @@ fn pipes(root: &Path) {
 }
 
 /// Joins the fetch `line` says, on the socket it names, as this program's pipe does, and relays
-/// the FIFOs of its folder in `pipes` and the connection.
+/// the FIFOs of its folder in `pipes` and the stream.
 fn join_fetch(line: &str, pipes: &Path) {
     let mut words = line.split_whitespace();
     let (socket, fetch) = (words.next().unwrap(), words.next().unwrap());
     let protocol = words.next().map(str::to_owned);
-    let mut stream = koyo_daemon::connect(Path::new(socket)).unwrap();
-    let mut reader = BufReader::new(stream.try_clone().unwrap());
-    greet(&mut stream, &mut reader, &Hello::new("1.0.0")).unwrap();
-    let join = ClientFrame::Join {
-        fetch: FetchId(fetch.to_owned()),
-        protocol,
-    };
-    write_frame(&mut stream, &join, MAX_CLIENT_FRAME).unwrap();
-    let joined = read_frame(&mut reader, MAX_SERVER_FRAME).unwrap();
-    assert!(matches!(joined, Some(ServerFrame::Joined)), "{joined:?}");
+    let stream = koyo_daemon::connect(Path::new(socket)).unwrap();
+    let client = Workspace::on(stream, "1.0.0").unwrap();
+    let (incoming, outgoing) = client.join(&FetchId(fetch.to_owned()), protocol).unwrap();
     let up = File::open(pipes.join(fetch).join("up")).unwrap();
     let down = OpenOptions::new().write(true).open(pipes.join(fetch).join("down")).unwrap();
-    std::thread::spawn(move || {
-        let _ = relay(up, &stream);
-        let _ = stream.shutdown(Shutdown::Write);
-    });
-    let _ = relay(reader, down);
+    std::thread::spawn(move || relay(up, outgoing));
+    let _ = relay(incoming, down);
 }

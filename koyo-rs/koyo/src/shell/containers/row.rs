@@ -13,12 +13,12 @@ use gpui_kit::{
     Div, ElementId, InteractiveElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use koyo_workspace_control::{ContainerState, Pace, Setting};
+use koyo_workspace_control::words::container;
+use koyo_workspace_control::{ContainerState, Pace};
 
 use super::TryContainerAgain;
 use crate::checklist::{Line, Mark};
 use crate::model::BranchUnit;
-use crate::right_panel::environment::sets_up;
 use crate::shell::checklist::{self, Scale};
 use crate::shell::text_button;
 use crate::theme::Palette;
@@ -29,18 +29,12 @@ use crate::theme::Palette;
 /// failed, beside an X, which offers **Try Again**; nothing while it runs, or it has none.
 pub(crate) fn said(unit: &BranchUnit, project: &str, now: u64) -> Option<Line> {
     let container = unit.container.as_ref()?;
+    let words = container::row(container, unit.worktree.head.branch(), project)?;
     match container {
         ContainerState::Working { pace, .. } => {
-            let words = if sets_up(Some(container), &unit.worktree.head) {
-                Setting::Container.sentence(project)
-            } else {
-                container.sentence()?
-            };
             Some(Line::marked(Mark::Working, words).beside(pace.sentence(now)))
         }
-        ContainerState::Failed { .. } => {
-            Some(Line::marked(Mark::Failed, container.sentence()?))
-        }
+        ContainerState::Failed { .. } => Some(Line::marked(Mark::Failed, words)),
         ContainerState::Running => None,
     }
 }

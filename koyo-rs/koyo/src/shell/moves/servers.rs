@@ -12,7 +12,7 @@
 
 use gpui_kit::App;
 use koyo_gateway_control::{Behind, Release, System};
-use koyo_workspace_control::{Readiness, Reason};
+use koyo_workspace_control::{Reason, new_worktree};
 
 use super::words::naming;
 use crate::hosts::{Host, Hosts, Link};
@@ -112,11 +112,5 @@ fn unready(id: &HostId, cx: &App) -> Option<String> {
     let Some(cloud) = workspace_service::cloud(id, cx) else {
         return Link::Reconnecting.said().map(|said| said.words);
     };
-    match &cloud.readiness {
-        Readiness::Ready => None,
-        Readiness::Preparing { .. } => Some("Preparing for Cloud".to_owned()),
-        Readiness::NotReady { reason, .. } => {
-            Some(format!("Not ready for Cloud: {}", reason.why()))
-        }
-    }
+    new_worktree::unready(&cloud.readiness)
 }

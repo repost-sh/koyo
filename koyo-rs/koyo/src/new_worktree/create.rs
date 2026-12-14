@@ -38,34 +38,26 @@ pub(crate) struct Bases {
     pub folder: PathBuf,
 }
 
-/// Asks the host of the project whose main checkout is `project` what new worktrees of it,
-/// called `name`, start from, the prefix taken as the person set it, and the folder it puts
-/// them in. Done with what it said, or with why it couldn't.
-pub(crate) fn read_branches(
-    project: Seat,
-    name: &str,
-    cx: &mut App,
-) -> Task<Result<Bases, String>> {
-    let host = project.host;
-    let Some(client) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
+/// Asks the host of the project whose main checkout is `project` what new worktrees of it start
+/// from, the prefix taken as the person set it, and the folder it puts them in. Done with what it
+/// said, or with why it couldn't.
+pub(crate) fn read_branches(project: Seat, cx: &mut App) -> Task<Result<Bases, String>> {
+    let Some(session) = Hosts::global(cx).get(&project.host).and_then(Host::workspace).cloned()
+    else {
         return Task::ready(Err(workspace_service::unreached()));
     };
     let prefix = prefix(&settings::get(cx).branch_prefix);
     let asking = blocking::spawn(cx.background_executor(), move |_| {
-        let bases = client.branches(&project.path, prefix)?;
-        Ok::<_, ClientError>((bases, client.facts()?))
+        session.client()?.branches(&project.path, prefix)
     });
-    let name = name.to_owned();
-    cx.spawn(async move |cx| {
-        let (bases, facts) = asking.await.map_err(|error| error.to_string())?;
-        let folder = facts.worktrees_dir.join(&name);
-        cx.update(|cx| workspace_service::told_facts(host, facts, cx));
+    cx.spawn(async move |_| {
+        let bases = asking.await.map_err(|error| error.to_string())?;
         Ok(Bases {
             prefix: bases.prefix,
             branches: bases.branches.into_iter().map(wire::git_ref).collect(),
             default: bases.default.map(wire::git_ref),
             environments: bases.environments.into_iter().map(wire::git_ref).collect(),
-            folder,
+            folder: bases.folder,
         })
     })
 }
@@ -116,12 +108,13 @@ pub(crate) fn create(
     cx: &mut App,
 ) -> Task<Result<Worktree, String>> {
     let workspace = Hosts::global(cx).get(&project.host).and_then(Host::workspace);
-    let Some(client) = workspace.cloned() else {
+    let Some(session) = workspace.cloned() else {
         return Task::ready(Err(workspace_service::unreached()));
     };
     let creating = {
         let project = project.clone();
         blocking::spawn(cx.background_executor(), move |_| {
+            let client = session.client()?;
             let start = wire::start(request.start);
             let worktree = client.create_worktree(&project.path, &request.name, start)?;
             let number = WorktreeRead::number();
@@ -153,15 +146,15 @@ pub(crate) fn create_on(
     cx: &mut App,
 ) -> Task<Result<Worktree, String>> {
     let hosts = Hosts::global(cx);
-    let client = hosts.get(&on).and_then(Host::workspace).cloned();
-    let (Some(client), Some(from)) = (client, hosts.key_of(&project.host)) else {
+    let session = hosts.get(&on).and_then(Host::workspace).cloned();
+    let (Some(session), Some(from)) = (session, hosts.key_of(&project.host)) else {
         return Task::ready(Err(workspace_service::unreached()));
     };
     let creating = blocking::spawn(cx.background_executor(), move |_| {
         let start = wire::start(request.start);
-        let created = client.create_worktree_from(&key, &request.name, start, from, files)?;
+        let created = (session.client())?.create_worktree_from(&key, &request.name, start, from, files)?;
         let number = WorktreeRead::number();
-        let followed = client.follow(&created.project.path);
+        let followed = session.follow_worktrees(&created.project.path);
         Ok::<_, ClientError>((created, WorktreeRead::of(number, followed)))
     });
     cx.spawn(async move |cx| {
@@ -195,16 +188,16 @@ pub(crate) fn set_up_on(
     cx: &mut App,
 ) -> Task<Result<(), String>> {
     let (on, hosts) = (setting_up.server.0, Hosts::global(cx));
-    let client = hosts.get(&on).and_then(Host::workspace).cloned();
-    let (Some(client), Some(from)) = (client, hosts.key_of(&setting_up.main.host)) else {
+    let session = hosts.get(&on).and_then(Host::workspace).cloned();
+    let (Some(session), Some(from)) = (session, hosts.key_of(&setting_up.main.host)) else {
         return Task::ready(Err(workspace_service::unreached()));
     };
     let (key, files) = (setting_up.key.clone(), setting_up.files.clone());
     let base = wire::wire_ref(setting_up.base.clone());
     let setting = blocking::spawn(cx.background_executor(), move |_| {
-        let created = client.set_up_environment(&key, base, from, files)?;
+        let created = (session.client())?.set_up_environment(&key, base, from, files)?;
         let number = WorktreeRead::number();
-        let followed = client.follow(&created.project.path);
+        let followed = session.follow_worktrees(&created.project.path);
         Ok::<_, ClientError>((created, WorktreeRead::of(number, followed)))
     });
     cx.spawn(async move |cx| {

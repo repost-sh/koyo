@@ -9,7 +9,10 @@
 
 use gpui_kit::{App, Context};
 use koyo_git::Ref;
-use koyo_workspace_control::{ENVIRONMENT_BRANCH, OfferedFile};
+use koyo_workspace_control::OfferedFile;
+use koyo_workspace_control::new_worktree::{
+    environment_branch, environment_offered, no_environment, ticked_at_first,
+};
 
 use super::NewWorktreeDialog;
 use crate::modal;
@@ -42,13 +45,6 @@ pub(crate) enum Files {
     Asking,
     /// Each, ticked or not.
     Offered(Vec<(OfferedFile, bool)>),
-}
-
-/// Whether the offered file at `path` starts ticked: every one but those with `prod` in their
-/// name, as `.env.production` (C7).
-fn ticked_at_first(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    !name.to_lowercase().contains("prod")
 }
 
 impl NewWorktreeDialog {
@@ -120,22 +116,21 @@ impl NewWorktreeDialog {
     /// has no .koyo/ environment. An agent can set one up."
     pub(crate) fn no_environment(&self) -> Option<String> {
         let base = self.picked.as_ref()?;
-        (self.primary() == Primary::SetUp)
-            .then(|| format!("{base} has no .koyo/ environment. An agent can set one up."))
+        (self.primary() == Primary::SetUp).then(|| no_environment(base))
     }
 
     /// The branch `koyo/environment`, while the base picked has no environment and the project
     /// has that branch with one, which **Base on koyo/environment** picks.
     pub(crate) fn environment_branch(&self) -> Option<&Ref> {
         let project = self.project.as_ref().filter(|_| self.primary() == Primary::SetUp)?;
-        (project.environments.iter()).find(|branch| branch.to_string() == ENVIRONMENT_BRANCH)
+        environment_branch(&project.environments)
     }
 
     /// What the dialog says of `koyo/environment` beside **Base on koyo/environment**, while it
     /// offers it: "koyo/environment has one."
     pub(crate) fn environment_offered(&self) -> Option<String> {
         let branch = self.environment_branch()?;
-        Some(format!("{branch} has one."))
+        Some(environment_offered(branch))
     }
 
     /// **Base on koyo/environment**: picks that branch to start from, which has an environment.

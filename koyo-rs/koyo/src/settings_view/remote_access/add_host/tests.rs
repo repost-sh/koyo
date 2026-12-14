@@ -9,7 +9,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, VisualT
 use koyo_gateway_control::{Admitted, CodeId, DeviceId, Listening, Snapshot};
 use koyo_term_control::Program;
 use koyo_term_session::test_host::Host;
-use koyo_workspace_control::{Check, Readiness, Request, Step, Unready};
+use koyo_workspace_control::{Check, Readiness, Step, Unready};
 
 use super::{AddHost, open};
 use crate::accounts::tests::two_in_pool;
@@ -24,7 +24,7 @@ use crate::settings_view::field_dialog::FieldDialog;
 use crate::shell::Shell;
 use crate::test_support::shell_on;
 use crate::workspace_service;
-use crate::workspace_service::stand_in::{StandIn, cloud, keeping, until};
+use crate::workspace_service::stand_in::{Call, StandIn, cloud, keeping, until};
 
 #[gpui_kit::test]
 fn a_terminal_the_sheet_let_go_of_before_its_daemon_answered_is_closed_there(
@@ -144,7 +144,7 @@ fn admitted(
 /// How many times the stand-in `server` was asked to prepare for Cloud again.
 fn prepares(server: &StandIn) -> usize {
     (server.asked().iter())
-        .filter(|asked| **asked == Request::PrepareCloud)
+        .filter(|asked| **asked == Call::PrepareCloud)
         .count()
 }
 

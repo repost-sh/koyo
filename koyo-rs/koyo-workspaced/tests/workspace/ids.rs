@@ -18,13 +18,13 @@ fn a_checkout_keeps_the_id_it_was_first_listed_with_wherever_git_moves_it_until_
     let side = host.root.join("side");
     let side_arg = side.to_str().unwrap();
     git(&app, &["worktree", "add", "-b", "side", side_arg]);
-    let first = ids(&host.client.add_project(&app).unwrap().worktrees);
+    let first = ids(&host.client().add_project(&app).unwrap().worktrees);
     assert_eq!(first.len(), 2, "the main checkout has one too");
     assert_ne!(first[0].1, first[1].1);
-    let other = host.client();
+    let other = host.another();
     assert_eq!(ids(&other.worktrees(&app).unwrap().worktrees), first);
     host.restart();
-    assert_eq!(ids(&host.client.worktrees(&app).unwrap().worktrees), first);
+    assert_eq!(ids(&host.client().worktrees(&app).unwrap().worktrees), first);
 
     let third = host.root.join("third");
     git(
@@ -33,7 +33,7 @@ fn a_checkout_keeps_the_id_it_was_first_listed_with_wherever_git_moves_it_until_
     );
     let listing: Vec<_> = (0..4)
         .map(|_| {
-            let client = host.client();
+            let client = host.another();
             let app = app.clone();
             std::thread::spawn(move || ids(&client.worktrees(&app).unwrap().worktrees))
         })
@@ -58,7 +58,7 @@ fn a_checkout_keeps_the_id_it_was_first_listed_with_wherever_git_moves_it_until_
             moved.to_str().unwrap(),
         ],
     );
-    let after_move = ids(&host.client.worktrees(&app).unwrap().worktrees);
+    let after_move = ids(&host.client().worktrees(&app).unwrap().worktrees);
     let moved = (moved, listed[0][2].1.clone());
     assert_eq!(
         after_move,
@@ -68,7 +68,7 @@ fn a_checkout_keeps_the_id_it_was_first_listed_with_wherever_git_moves_it_until_
 
     git(&app, &["worktree", "remove", side_arg]);
     git(&app, &["worktree", "add", side_arg, "side"]);
-    let again = ids(&host.client.worktrees(&app).unwrap().worktrees);
+    let again = ids(&host.client().worktrees(&app).unwrap().worktrees);
     assert_eq!((&again[0], &again[1]), (&first[0], &moved));
     assert_eq!(again[2].0, side);
     assert_ne!(

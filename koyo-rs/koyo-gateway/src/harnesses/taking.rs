@@ -14,7 +14,8 @@ use std::ffi::OsString;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
-use koyo_daemon::harnesses::{Copies, Harness};
+use koyo_agent_wire::harness::Harness;
+use koyo_daemon::harnesses::{Copies, on_hosts};
 use koyo_gateway_control::kinds::FILE;
 use koyo_gateway_control::{DeviceId, GatewayDir, Sha256, kept};
 use serde::{Deserialize, Serialize};
@@ -45,7 +46,7 @@ impl Taking {
         let environment = Copies::in_data(data).given().over(login);
         let synced = Synced::load(dir.harness_files())
             .map_err(|error| format!("couldn't read what was written: {error}"))?;
-        let on_hosts: Vec<Harness> = Harness::on_hosts().collect();
+        let on_hosts: Vec<Harness> = on_hosts().collect();
         Ok(Taking {
             main,
             home: Home::of(&environment, &on_hosts)?,

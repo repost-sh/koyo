@@ -19,6 +19,9 @@
 //! host for its chats, each thread opened handed on with its rows as it changes; and the
 //! terminal daemon for its terminals, each attached one's screen handed on packed (`packed`)
 //! when it changes. A service of another protocol stands behind while the host's others work.
+//! Through a host's workspace service it makes a worktree of a project there or in Cloud, as the
+//! Mac's New Worktree does (`worktrees`), and deletes one, as its Delete does (`deleting`), each
+//! in the Mac's own words.
 //!
 //! What it hands the app, [`Update`], what the app asks, [`Request`], and what it answers,
 //! [`Answer`] or [`PhoneError`], are plain data that serialize; the C boundary the app links,
@@ -28,6 +31,7 @@
 
 mod calls;
 mod chats;
+mod deleting;
 mod error;
 mod feed;
 pub mod ffi;
@@ -44,8 +48,10 @@ mod shared;
 mod state;
 mod terminals;
 mod update;
+mod worktrees;
 
 pub use chats::FileToSend;
+pub use deleting::{BranchNote, Deleting, Said};
 pub use error::PhoneError;
 pub use phone::{Config, Phone};
 pub use projects::{Project, Worktree};
@@ -55,3 +61,4 @@ pub use services::ServiceState;
 pub use state::{Device, DeviceState, State};
 pub use terminals::Act;
 pub use update::{Shown, ThreadView, Update};
+pub use worktrees::{Base, Bases, NewWorktree, OfferedFile, Offered, On, Server};

@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use koyo_daemon::harnesses::{Copies, Harness};
+use koyo_daemon::harnesses::{Copies, copy, on_hosts};
 use koyo_incus::{Config, Devices};
 use koyo_place::{GID, UID};
 
@@ -76,8 +76,8 @@ pub fn agents(data: &Path) -> PathBuf {
 fn harness_folders(data: &Path) -> BTreeSet<PathBuf> {
     let copies = Copies::in_data(data);
     let mut folders = BTreeSet::new();
-    for harness in Harness::on_hosts() {
-        let Ok(copy) = harness.copy() else {
+    for harness in on_hosts() {
+        let Ok(copy) = copy(harness) else {
             continue;
         };
         let program = copies.program(harness);

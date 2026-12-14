@@ -26,7 +26,7 @@ koyo-gateway-wire = { path = "../koyo-gateway-wire" }
 koyo-term-engine = { path = "../koyo-term-engine" }
 koyo-term-session = { path = "../koyo-term-session" }
 koyo-term-api = { path = "../koyo-term-api" }
-koyo-workspace-wire = { path = "../koyo-workspace-wire" }
+koyo-workspace-api = { path = "../koyo-workspace-api" }
 log = "0.4"
 parking_lot = "0.12"
 serde = { version = "1", features = ["derive"] }

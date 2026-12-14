@@ -14,6 +14,8 @@ log = "0.4"
 # Where a checkout is, this machine or its container, and Koyo's one way to run git and read or
 # write a file there (docs/cloud.md 3.3).
 koyo-place = { path = "../koyo-place" }
+# What a new worktree's folder and branch are named, as every client says it before it's made.
+koyo-worktree-names = { path = "../koyo-worktree-names" }
 
 [dev-dependencies]
 # Counts the forks a test's thread makes: git is spawned, never forked from the app.

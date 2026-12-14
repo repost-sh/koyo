@@ -1,21 +1,25 @@
 //! A daemon's server. The daemon keeps its own accept loops, which check who connected and stop
-//! with it, and hands each connection it takes to the server tagged with the listener it came on
+//! with it, and hands each connection it takes to the server with the listener it came on
 //! ([`Accepted::hand`]), or has every connection a listener takes handed so
-//! ([`Accepted::hand_every`]); the server serves them all, and [`crate::Caller::of`] reads the
-//! tag.
+//! ([`Accepted::hand_every`]). The server serves each connection with services made for the
+//! listener it came on ([`serve`]), so a service holds who its calls are from as it's made, and
+//! never looks it up ([`crate::Caller::of`]). A daemon holds its server as a [`Server`], which it
+//! stops as it stops; a test's stand-in is handed a connection as one a listener took
+//! ([`Accepted::connect`]).
 
+use std::future::Future;
 use std::io;
-use std::pin::Pin;
-use std::task::{Context, Poll};
+use std::pin::pin;
 use std::time::Duration;
 
-use futures::Stream;
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
+use hyper_util::server::conn::auto::Builder;
+use hyper_util::server::graceful::GracefulShutdown;
+use hyper_util::service::TowerToHyperService;
 use tokio::net::UnixStream;
-use tokio::sync::mpsc;
-use tokio_stream::wrappers::UnboundedReceiverStream;
-use tonic::transport::Server;
-use tonic::transport::server::{Connected, Router};
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
+use tonic::service::Routes;
 
 use crate::runtime::runtime;
 
@@ -23,6 +27,8 @@ use crate::runtime::runtime;
 /// connection is taken for gone: HTTP/2's own keepalive, the same at both ends.
 pub const KEEPALIVE: Duration = Duration::from_secs(20);
 pub const KEEPALIVE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a stopping daemon waits for its connections to end once their calls are done.
+pub const ENDS_WITHIN: Duration = Duration::from_secs(2);
 
 /// Which of a service's listeners a connection came on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,46 +41,10 @@ pub enum Origin {
     Door(String),
 }
 
-/// A connection the daemon took, as the server serves it.
-pub struct Conn {
+/// A connection the daemon took, and the listener it came on.
+struct Conn {
     io: UnixStream,
     origin: Origin,
-}
-
-impl Connected for Conn {
-    type ConnectInfo = Origin;
-
-    fn connect_info(&self) -> Origin {
-        self.origin.clone()
-    }
-}
-
-impl AsyncRead for Conn {
-    fn poll_read(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().io).poll_read(cx, buf)
-    }
-}
-
-impl AsyncWrite for Conn {
-    fn poll_write(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.get_mut().io).poll_write(cx, buf)
-    }
-
-    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().io).poll_flush(cx)
-    }
-
-    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().io).poll_shutdown(cx)
-    }
 }
 
 /// The daemon's half: what its accept loops hand connections to.
@@ -85,13 +55,12 @@ pub struct Accepted {
 
 /// The server's half: the connections handed over, in turn.
 pub struct Incoming {
-    conns: UnboundedReceiverStream<Conn>,
+    conns: mpsc::UnboundedReceiver<Conn>,
 }
 
 /// A pair through which a daemon's accept loops reach its server.
 pub fn accepted() -> (Accepted, Incoming) {
-    let (tx, rx) = mpsc::unbounded_channel();
-    let conns = UnboundedReceiverStream::new(rx);
+    let (tx, conns) = mpsc::unbounded_channel();
     (Accepted { tx }, Incoming { conns })
 }
 
@@ -104,6 +73,14 @@ impl Accepted {
         self.tx
             .send(Conn { io, origin })
             .map_err(|_gone| io::Error::new(io::ErrorKind::BrokenPipe, "the server stopped"))
+    }
+
+    /// A connection to the server, as one the listener `origin` names took: the other end of
+    /// what's handed over, as a test's stand-in is reached.
+    pub fn connect(&self, origin: Origin) -> io::Result<std::os::unix::net::UnixStream> {
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair()?;
+        self.hand(theirs, origin)?;
+        Ok(ours)
     }
 
     /// Hands every connection `listener` takes to the server, as having come on the listener
@@ -125,22 +102,105 @@ impl Accepted {
     }
 }
 
-impl Stream for Incoming {
-    type Item = io::Result<Conn>;
-
-    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        Pin::new(&mut self.get_mut().conns)
-            .poll_next(cx)
-            .map(|conn| conn.map(Ok))
+/// Serves each connection handed over through `incoming` with the services `routes` makes for
+/// the listener it came on, and the standard health service, which says it serves; until `stop`
+/// comes, or nothing is left to hand it a connection (every [`Accepted`] dropped). Then it takes
+/// no more, ends each connection once the calls on it are done, and returns when every one
+/// ended. Each connection is HTTP/2 alone, with its keepalive both ways
+/// ([`KEEPALIVE`]), so a peer gone is seen without a beat of Koyo's own, and as many calls and
+/// streams at once as its client makes: a client holds a stream for each terminal it shows and
+/// each thing it follows, on its one connection.
+pub async fn serve(
+    incoming: Incoming,
+    routes: impl Fn(&Origin) -> Routes,
+    stop: impl Future<Output = ()>,
+) {
+    let (_reporter, health) = tonic_health::server::health_reporter();
+    let mut builder = Builder::new(TokioExecutor::new()).http2_only();
+    builder
+        .http2()
+        .timer(TokioTimer::new())
+        .keep_alive_interval(KEEPALIVE)
+        .keep_alive_timeout(KEEPALIVE_TIMEOUT)
+        .max_concurrent_streams(None);
+    let graceful = GracefulShutdown::new();
+    let Incoming { mut conns } = incoming;
+    let mut stop = pin!(stop);
+    loop {
+        let conn = tokio::select! {
+            () = &mut stop => break,
+            conn = conns.recv() => conn,
+        };
+        let Some(conn) = conn else {
+            break;
+        };
+        let served = routes(&conn.origin).add_service(health.clone()).prepare();
+        let connection = builder
+            .serve_connection(TokioIo::new(conn.io), TowerToHyperService::new(served))
+            .into_owned();
+        let watched = graceful.watch(connection);
+        tokio::spawn(async move {
+            if let Err(error) = watched.await {
+                log::debug!("a connection ended with an error: {error}");
+            }
+        });
     }
+    drop(conns);
+    graceful.shutdown().await;
 }
 
-/// A server as every daemon's is set: HTTP/2 keepalive both ways, so a peer gone is seen
-/// without a beat of Koyo's own, and the standard health service, which says it serves.
-pub fn server() -> Router {
-    let (_reporter, health) = tonic_health::server::health_reporter();
-    Server::builder()
-        .http2_keepalive_interval(Some(KEEPALIVE))
-        .http2_keepalive_timeout(Some(KEEPALIVE_TIMEOUT))
-        .add_service(health)
+/// A server of what `routes` makes for each connection, as [`serve`] serves it, serving on the
+/// process's gRPC runtime for as long as the process lasts, as a test's stand-in serves: what
+/// it's handed connections through.
+pub fn standing(routes: impl Fn(&Origin) -> Routes + Send + 'static) -> io::Result<Accepted> {
+    let (accepted, incoming) = accepted();
+    runtime()?.spawn(serve(incoming, routes, std::future::pending()));
+    Ok(accepted)
+}
+
+/// A daemon's server, serving on the process's gRPC runtime what its accept loops hand it
+/// ([`Server::accepted`]) until it's stopped, or dropped.
+#[derive(Debug)]
+pub struct Server {
+    accepted: Accepted,
+    stop: oneshot::Sender<()>,
+    serving: JoinHandle<()>,
+}
+
+impl Server {
+    /// A server of what `routes` makes for each connection, as [`serve`] serves it, serving now.
+    pub fn start(routes: impl Fn(&Origin) -> Routes + Send + 'static) -> io::Result<Server> {
+        let (accepted, incoming) = accepted();
+        let (stop, stopped) = oneshot::channel::<()>();
+        let stopping = async {
+            let _ = stopped.await;
+        };
+        let serving = runtime()?.spawn(serve(incoming, routes, stopping));
+        Ok(Server {
+            accepted,
+            stop,
+            serving,
+        })
+    }
+
+    /// What its accept loops hand connections to.
+    pub fn accepted(&self) -> &Accepted {
+        &self.accepted
+    }
+
+    /// Stops it: it takes no more connections, and ends each it serves once the calls on it are
+    /// done, waiting `within` at most for them all, after which it's left to end as it does. It
+    /// blocks all along, on the thread it's called on.
+    pub fn stop_within(self, within: Duration) {
+        let _ = self.stop.send(());
+        let ended = runtime().map(|runtime| {
+            runtime.block_on(async { tokio::time::timeout(within, self.serving).await })
+        });
+        match ended {
+            Ok(Ok(Ok(()))) => {}
+            Ok(Ok(Err(error))) => log::warn!("the server's task ended: {error}"),
+            Ok(Err(_late)) => log::warn!("stopping with connections still open"),
+            Err(error) => log::warn!("couldn't wait for the server to end: {error}"),
+        }
+    }
 }

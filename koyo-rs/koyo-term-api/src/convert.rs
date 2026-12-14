@@ -14,28 +14,7 @@ pub use events::log_kind;
 pub use failure::{from_failure, refusal, refused, typing_refused};
 pub use records::{account, status};
 
-/// What a message of the wire lacks, or holds that the record can't.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Invalid(pub String);
-
-impl std::fmt::Display for Invalid {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for Invalid {}
-
-impl From<Invalid> for tonic::Status {
-    fn from(invalid: Invalid) -> Self {
-        tonic::Status::invalid_argument(invalid.0)
-    }
-}
-
-/// `field`, which a message must have.
-pub fn required<T>(field: Option<T>, name: &str) -> Result<T, Invalid> {
-    field.ok_or_else(|| Invalid(format!("{name} is missing")))
-}
+use koyo_rpc::call::{Invalid, required};
 
 /// A count of cells, which a terminal keeps in 16 bits.
 fn cells(count: u32, name: &str) -> Result<u16, Invalid> {

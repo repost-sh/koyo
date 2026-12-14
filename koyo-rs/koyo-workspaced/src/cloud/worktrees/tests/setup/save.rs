@@ -44,7 +44,7 @@ fn save_commits_koyo_alone_keeps_its_branch_on_the_server_and_this_mac_takes_it(
     fs::write(checkout.join("README.md"), "monorepo, changed\n").unwrap();
     fs::write(checkout.join("notes.md"), "staged\n").unwrap();
     git(&checkout, &["add", "notes.md"]);
-    server.client.follow_environment(&project, &made.id).unwrap();
+    server.follow_environment(&project, &made.id);
     let tree = written_tree(&server);
     let environment = snapshot::name("monorepo", &tree);
     server.gate(&environment, "develop");
@@ -124,7 +124,7 @@ fn save_commits_koyo_alone_keeps_its_branch_on_the_server_and_this_mac_takes_it(
     server.service.stop();
     server.start_again();
     server.until(&project, &made, running);
-    server.client.follow_environment(&project, &made.id).unwrap();
+    server.follow_environment(&project, &made.id);
     environment_until(&server, |environment| environment.save == Save::Saved);
 }
 
@@ -136,7 +136,7 @@ fn an_install_that_fails_in_the_trial_says_so_with_its_output_and_commits_nothin
     let base = git(&checkout, &["rev-parse", "HEAD"]).trim().to_owned();
     write_koyo(&server, &checkout);
     let before = status(&checkout);
-    server.client.follow_environment(&project, &made.id).unwrap();
+    server.follow_environment(&project, &made.id);
     let tree = written_tree(&server);
     let trial = format!("{}-trial", snapshot::name("monorepo", &tree));
     fs::write(server.root.join(format!("fail-install-{trial}")), "").unwrap();
@@ -180,7 +180,7 @@ fn an_install_that_fails_in_the_trial_says_so_with_its_output_and_commits_nothin
 
     fs::write(checkout.join(".koyo/flake.nix"), "{ outputs = _: { }; description = \"x\"; }\n")
         .unwrap();
-    server.client.follow_environment(&project, &made.id).unwrap();
+    server.follow_environment(&project, &made.id);
     environment_until(&server, |environment| environment.save == Save::Unsaved);
 }
 
@@ -189,7 +189,7 @@ fn an_install_that_fails_as_the_environment_is_made_is_install_s_failure_at_that
     let server = Server::new("cloud-save-environment-install");
     let (project, made) = set_up(&server);
     write_koyo(&server, &server.checkout(NAME));
-    server.client.follow_environment(&project, &made.id).unwrap();
+    server.follow_environment(&project, &made.id);
     let environment = snapshot::name("monorepo", &written_tree(&server));
     fs::write(server.root.join(format!("fail-install-{environment}")), "").unwrap();
 
@@ -218,7 +218,7 @@ fn nix_failing_on_the_written_koyo_says_what_it_said_as_the_project_s_failure() 
     let server = Server::new("cloud-save-nix");
     let (project, made) = set_up(&server);
     write_koyo(&server, &server.checkout(NAME));
-    server.client.follow_environment(&project, &made.id).unwrap();
+    server.follow_environment(&project, &made.id);
     written_tree(&server);
     let said = "error: flake 'path:/work/.koyo' does not provide attribute 'devShells'";
     fs::write(server.root.join("fail-develop"), format!("{said}\n")).unwrap();
@@ -248,7 +248,7 @@ fn koyo_s_own_work_failing_says_why_in_a_line() {
     let elsewhere = git(&server.mac, &["commit-tree", "main^{tree}", "-p", "main", "-m", "Mine"]);
     git(&server.mac, &["branch", ENVIRONMENT_BRANCH, elsewhere.trim()]);
     write_koyo(&server, &server.checkout(NAME));
-    server.client.follow_environment(&project, &made.id).unwrap();
+    server.follow_environment(&project, &made.id);
     written_tree(&server);
 
     let asked = Arc::new(Mutex::new(Vec::new()));
@@ -275,7 +275,7 @@ fn services_that_don_t_come_up_in_the_trial_fail_their_step_before_start_runs() 
     let server = Server::new("cloud-save-services");
     let (project, made) = set_up(&server);
     write_koyo(&server, &server.checkout(NAME));
-    server.client.follow_environment(&project, &made.id).unwrap();
+    server.follow_environment(&project, &made.id);
     let trial = format!("{}-trial", snapshot::name("monorepo", &written_tree(&server)));
     fs::write(server.root.join(format!("fail-services-{trial}")), "").unwrap();
 
@@ -304,7 +304,7 @@ fn a_save_of_an_environment_the_server_has_never_says_it_s_made() {
     server.until(&main, &docs, running);
     let (project, made) = set_up(&server);
     write_koyo(&server, &server.checkout(NAME));
-    server.client.follow_environment(&project, &made.id).unwrap();
+    server.follow_environment(&project, &made.id);
     let environment = snapshot::name("monorepo", &written_tree(&server));
     let lock = server.service.cloud.environments.lock(&environment);
     let looking = lock.lock();

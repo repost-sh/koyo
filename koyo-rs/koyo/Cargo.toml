@@ -23,6 +23,8 @@ koyo-gateway-control = { path = "../koyo-gateway-control" }
 # `koyo app`, the CLI the app runs from its own executable.
 koyo-app-control = { path = "../koyo-app-control" }
 koyo-git = { path = "../koyo-git" }
+# The slug a person's words make, which names a worktree's folder and branch.
+koyo-worktree-names = { path = "../koyo-worktree-names" }
 # Each host's projects and worktrees, through its workspace service; this machine's is the app's
 # own, whose store the app hands what it kept of the host's settings before the service did.
 koyo-workspace-control = { path = "../koyo-workspace-control" }
@@ -60,7 +62,7 @@ futures = "0.3"
 koyo-proto = { path = "../koyo-proto" }
 koyo-rpc = { path = "../koyo-rpc" }
 tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
-tonic = { version = "0.14", default-features = false, features = ["codegen", "transport", "server"] }
+tonic = { version = "0.14", default-features = false, features = ["codegen", "transport", "server", "router"] }
 # Syntax highlighting for the diffs a chat shows: syntect's parser with bat's syntaxes, which
 # add TypeScript, TOML, Svelte and more. Pure-Rust regexes, so nothing to link.
 syntect = { version = "5.3", default-features = false, features = ["parsing", "dump-load", "regex-fancy"] }

@@ -18,7 +18,7 @@ use koyo_gateway_wire::{DeviceId, Intent, Service};
 use koyo_term_api as terminals;
 use koyo_term_session::TermClient;
 use koyo_term_session::client::Notice as TermNotice;
-use koyo_workspace_wire as workspace;
+use koyo_workspace_api as workspace;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
@@ -58,10 +58,9 @@ impl Failed for workspace::ClientError {
             workspace::ClientError::Offline(_)
             | workspace::ClientError::Io(_)
             | workspace::ClientError::Closed
-            | workspace::ClientError::Timeout => ServiceState::Offline,
-            workspace::ClientError::Failed(_) | workspace::ClientError::Frame(_) => {
-                ServiceState::Online
-            }
+            | workspace::ClientError::Timeout
+            | workspace::ClientError::OtherBuild(_) => ServiceState::Offline,
+            workspace::ClientError::Failed(_) => ServiceState::Online,
         }
     }
 }
@@ -99,7 +98,7 @@ impl Failed for terminals::ClientError {
 
 /// One host's clients.
 pub struct Services {
-    pub workspace: workspace::Client,
+    pub workspace: workspace::Session,
     pub chats: Arc<AgentClient>,
     pub terminals: Arc<TermClient>,
 }
@@ -139,7 +138,7 @@ impl Shared {
         let weak = Arc::downgrade(self);
         let release = self.config.release.to_string();
         let reaching = weak.clone();
-        let workspace = workspace::Client::over(
+        let workspace = workspace::Session::over(
             move || connect(&reaching, host, Service::Workspace),
             release.clone(),
         );
@@ -169,6 +168,13 @@ impl Shared {
         follow_workspace(&weak, host, &kept)?;
         follow_terminals(&weak, host, &kept)?;
         Ok(kept)
+    }
+
+    /// The client of `host`'s workspace service on the connection now, connected now if none is
+    /// open, as how the service stands is noted.
+    pub fn workspace(self: &Arc<Self>, host: DeviceId) -> Result<workspace::Client, PhoneError> {
+        let services = self.services(host)?;
+        self.answer(host, services.workspace.client())
     }
 
     /// What asking `host`'s `service` found of it.

@@ -2,7 +2,7 @@
 //! each followed host last listed, its projects and the worktrees of each, kept while it can't be
 //! reached and gone once it's removed, grouped into one list, each project once by its key and
 //! each worktree once by its id where the pool's one list puts it, as the window's does
-//! (`koyo_workspace_wire::current`): a worktree under way stays where the list last showed it
+//! (`koyo_workspace_api::current`): a worktree under way stays where the list last showed it
 //! until a host lists it. The window's list holds its tabs and the person's order too; the
 //! phone's holds the projects alone.
 //!
@@ -11,11 +11,11 @@
 //! same thing was taken in since its call was made, as the window numbers the listings it reads.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use koyo_gateway_wire::DeviceId;
-use koyo_workspace_wire::current::{Listing, Placed, Shown, one_list};
-use koyo_workspace_wire::{self as workspace, Key};
+use koyo_workspace_api::current::{Listing, Placed, Shown, one_list};
+use koyo_workspace_api::{self as workspace, Key, words};
 use serde::{Deserialize, Serialize};
 
 /// A project of the pool, by its key: what every host that holds it lists of it.
@@ -36,6 +36,25 @@ pub struct Worktree {
     pub host: DeviceId,
     #[serde(flatten)]
     pub checkout: workspace::Worktree,
+    /// What the Mac's row says of its container in Cloud: the step of its making under way,
+    /// "Making the container", or in the worktree an agent sets the project's environment up in,
+    /// "Making monorepo's container"; the step that failed, "Couldn't install dependencies".
+    /// None for a folder, and once its container runs: then it's ready.
+    pub said: Option<String>,
+}
+
+impl Worktree {
+    /// `checkout`, a worktree of the project called `project`, current on `host`.
+    pub fn of(host: DeviceId, checkout: workspace::Worktree, project: &str) -> Worktree {
+        let said = (checkout.container.as_ref()).and_then(|container| {
+            words::container::row(container, checkout.head.branch(), project)
+        });
+        Worktree {
+            host,
+            checkout,
+            said,
+        }
+    }
 }
 
 /// What each followed host last listed, how many listings were taken in, and the list as it was
@@ -168,6 +187,17 @@ impl Held {
         self.listed(host, project, worktrees, self.taken)
     }
 
+    /// The worktree `id` of `project` as `host` last listed it, if it did.
+    pub fn worktree(
+        &self,
+        host: DeviceId,
+        project: &Path,
+        id: &workspace::WorktreeId,
+    ) -> Option<&workspace::Worktree> {
+        let listed = self.hosts.get(&host)?.worktrees.get(project)?;
+        listed.listed.iter().find(|worktree| worktree.id == *id)
+    }
+
     /// Forgets what `host` listed: it was removed, and its worktrees leave the list. Whether its
     /// projects were followed.
     pub fn forget(&mut self, host: &DeviceId) -> bool {
@@ -192,15 +222,15 @@ impl Held {
             }
         }
         for project in &mut list {
-            project.worktrees = self.worktrees(&project.key);
+            project.worktrees = self.worktrees(&project.key, &project.name);
         }
         self.shown.clone_from(&list);
         list
     }
 
-    /// The worktrees of the project known by `key`, as the pool's one list has them, from what
-    /// each host listed of it and what the list last showed.
-    fn worktrees(&self, key: &Key) -> Vec<Worktree> {
+    /// The worktrees of the project known by `key`, called `name`, as the pool's one list has
+    /// them, from what each host listed of it and what the list last showed.
+    fn worktrees(&self, key: &Key, name: &str) -> Vec<Worktree> {
         let listings: Vec<Listing<'_, DeviceId, workspace::Worktree>> = (self.hosts.iter())
             .flat_map(|(host, listed)| {
                 (listed.projects.iter())
@@ -223,10 +253,7 @@ impl Held {
         });
         (one_list(&listings, shown).into_iter())
             .filter_map(|placed| match placed {
-                Placed::Listed { at, worktree } => Some(Worktree {
-                    host: at,
-                    checkout: worktree.clone(),
-                }),
+                Placed::Listed { at, worktree } => Some(Worktree::of(at, worktree.clone(), name)),
                 Placed::Kept { id, .. } => (was.into_iter())
                     .flat_map(|was| &was.worktrees)
                     .find(|worktree| worktree.checkout.id == *id)

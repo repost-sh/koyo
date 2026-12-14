@@ -343,7 +343,8 @@ fn a_project_is_added_here_and_removed_from_each_host_through_its_own_service(
     cx.update(|cx| hosts::set_members(cx, vec![served_member(key(4), "Studio")]));
     let member = HostId::Member(key(4));
     let service = cx.read(|cx| Hosts::global(cx).get(&member).and_then(Host::workspace).cloned());
-    let theirs = service.unwrap().add_project(&there).expect("the member adds it").project.key;
+    let service = service.unwrap().client().unwrap();
+    let theirs = service.add_project(&there).expect("the member adds it").project.key;
     let listed = |key: &Key, cx: &mut TestAppContext| {
         shell.read_with(cx, |shell, _| shell.workspace.project_index(key).is_some())
     };

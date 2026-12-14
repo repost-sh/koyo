@@ -9,7 +9,7 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{App, ParentElement as _, SharedString, Styled as _, div, px};
 use koyo_agent::protocol::cli::{CliStatus, Setup};
 use koyo_agent::protocol::methods::ProviderStatus;
-use koyo_daemon::harnesses;
+use koyo_agent::harness;
 
 use super::components::{MenuButton, PillButton, SettingRow, SettingsSection};
 use super::details::{DetailRow, InlineField, Segmented, chips};
@@ -26,7 +26,7 @@ use crate::theme::{self, Palette};
 /// The agents, one row each: Gemini CLI's among them whether it's on or off, as its row
 /// turns it on.
 pub fn section(cx: &App) -> SettingsSection {
-    SettingsSection::new("Agents").rows(harnesses::Harness::ALL.map(|provider| agent(provider, cx)))
+    SettingsSection::new("Agents").rows(harness::Harness::ALL.map(|provider| agent(provider, cx)))
 }
 
 /// What a chat on an agent starts, as the person would type it: its program's name, then
@@ -50,24 +50,24 @@ fn under(status: Option<&ProviderStatus>) -> Option<String> {
 }
 
 /// What names a part of `provider`'s row: its controls, and what's kept for them.
-fn part_id(provider: harnesses::Harness, part: &str) -> SharedString {
+fn part_id(provider: harness::Harness, part: &str) -> SharedString {
     format!("agent-{}-{part}", provider.word()).into()
 }
 
 /// What this machine's host last said of `provider`, as the window's chats heard it: the page
 /// is built from the app alone.
-pub(super) fn status(provider: harnesses::Harness, cx: &App) -> Option<&ProviderStatus> {
+pub(super) fn status(provider: harness::Harness, cx: &App) -> Option<&ProviderStatus> {
     let (_, shell) = crate::control::main_shell(cx)?;
     shell.read(cx).provider_status(provider.word(), cx)
 }
 
 /// `provider`'s row.
-fn agent(provider: harnesses::Harness, cx: &App) -> SettingRow {
+fn agent(provider: harness::Harness, cx: &App) -> SettingRow {
     let current = settings::get(cx);
     let status = status(provider, cx);
     let chat = current.chat_cli(provider);
     let id = |part: &str| part_id(provider, part);
-    let off = provider == harnesses::Harness::Gemini && !current.gemini_enabled;
+    let off = provider == harness::Harness::Gemini && !current.gemini_enabled;
     let mut row = SettingRow::new(provider.name())
         .mark(providers::icon(provider.word(), 20.))
         .disabled(off);
@@ -85,7 +85,7 @@ fn agent(provider: harnesses::Harness, cx: &App) -> SettingRow {
                 .segment("CLI", chat.runs_in == Harness::Cli, pick(Harness::Cli)),
         );
     }
-    if provider == harnesses::Harness::Gemini {
+    if provider == harness::Harness::Gemini {
         row = row.control(NativeSwitch::new(
             "gemini-enabled",
             |settings| settings.gemini_enabled,
@@ -97,7 +97,7 @@ fn agent(provider: harnesses::Harness, cx: &App) -> SettingRow {
 }
 
 /// What can be done with `provider`'s row.
-fn more(provider: harnesses::Harness, cx: &App) -> NativeMenu {
+fn more(provider: harness::Harness, cx: &App) -> NativeMenu {
     let default = settings::get(cx).default_chat_provider == provider.word();
     let make_default = Box::new(SetDefaultChatProvider(provider.word().to_owned()));
     NativeMenu::new()
@@ -109,7 +109,7 @@ fn more(provider: harnesses::Harness, cx: &App) -> NativeMenu {
 /// What's folded under `provider`'s row: where its program is, then how its own CLI starts
 /// while the host says its chats can run in one.
 fn details(
-    provider: harnesses::Harness,
+    provider: harness::Harness,
     status: Option<&ProviderStatus>,
     chat: &ChatCli,
     cx: &App,
@@ -126,7 +126,7 @@ fn details(
     )
     .placeholder(found.unwrap_or_else(|| "Found by Koyo".to_owned()));
     let mut rows = vec![DetailRow::new("Command").under(command)];
-    if provider == harnesses::Harness::Antigravity {
+    if provider == harness::Harness::Antigravity {
         let method = settings::get(cx).antigravity_auth_method;
         let menu = |cx: &App| antigravity_auth_menu(settings::get(cx).antigravity_auth_method);
         let button = MenuButton::new(id("sign-in"), antigravity_auth_label(method), menu);
@@ -144,7 +144,7 @@ fn details(
 /// launch, what Koyo adds, and its setup step where it has one. `hosted` says its chats can run
 /// in Koyo's chat view instead.
 fn own_cli(
-    provider: harnesses::Harness,
+    provider: harness::Harness,
     (cli, hosted): (&CliStatus, bool),
     chat: &ChatCli,
     cx: &App,
@@ -230,7 +230,7 @@ fn options(arguments: &[String]) -> Vec<SharedString> {
 
 /// The setup step of a CLI that takes Koyo's tools and instructions only from what's
 /// installed in it: how it stands, and a button that sets Koyo up or takes it out.
-fn setup_row(provider: harnesses::Harness, setup: Setup, id: SharedString, p: Palette) -> DetailRow {
+fn setup_row(provider: harness::Harness, setup: Setup, id: SharedString, p: Palette) -> DetailRow {
     let (stands, button) = match setup {
         Setup::Needed => ("Not set up", "Set Up"),
         Setup::Done => ("Set up", "Remove"),
@@ -246,7 +246,7 @@ fn setup_row(provider: harnesses::Harness, setup: Setup, id: SharedString, p: Pa
 
 /// Keeps `typed` as where `provider`'s program is; empty leaves finding it to Koyo. A path
 /// with no program at it is the agent host's to say, under the agent's name.
-fn save_path(typed: &str, provider: harnesses::Harness, cx: &mut App) {
+fn save_path(typed: &str, provider: harness::Harness, cx: &mut App) {
     let path = (!typed.is_empty()).then(|| typed.to_owned());
     settings::update(cx, |settings| *provider_path_mut(settings, provider) = path);
 }
@@ -284,17 +284,17 @@ mod tests {
     #[gpui_kit::test]
     fn every_agent_has_its_row_and_what_the_host_says_under_its_name(cx: &mut TestAppContext) {
         cx.update(init_settings);
-        let names = harnesses::Harness::ALL.map(harnesses::Harness::name);
+        let names = harness::Harness::ALL.map(harness::Harness::name);
         cx.update(|cx| assert_eq!(section(cx).titles(), names));
         let cli = CliStatus {
             adds: vec!["--plugin-dir".into(), "/host/plugin".into()],
             arguments: vec!["--permission-mode".into(), "bypassPermissions".into()],
             ..crate::test_support::cli_said("/bin/claude")
         };
-        let claude = crate::test_support::said(harnesses::Harness::Claude, Some(cli));
+        let claude = crate::test_support::said(harness::Harness::Claude, Some(cli));
         let command = "claude --permission-mode bypassPermissions";
         assert_eq!(under(Some(&claude)).as_deref(), Some(command));
-        let gemini = crate::test_support::said(harnesses::Harness::Gemini, None);
+        let gemini = crate::test_support::said(harness::Harness::Gemini, None);
         assert_eq!(under(Some(&gemini)).as_deref(), Some("gemini"));
         assert_eq!(under(None), None);
     }
@@ -305,7 +305,7 @@ mod tests {
     ) {
         cx.update(crate::test_support::init);
         let cli = crate::test_support::cli_said("/bin/claude");
-        let claude = harnesses::Harness::Claude;
+        let claude = harness::Harness::Claude;
         let said = crate::test_support::said(claude, Some(cli));
         crate::test_support::shell_with(&[], cx);
         cx.update(|cx| crate::test_support::agents_said(vec![said], cx));

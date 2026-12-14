@@ -6,7 +6,7 @@
 use gpui_kit::{App, ParentElement as _, SharedString, Styled as _, div};
 use koyo_agent::protocol::model::Effort;
 use koyo_agent::words::effort_label;
-use koyo_daemon::harnesses::Harness;
+use koyo_agent::harness::Harness;
 
 use super::chat_agents;
 use super::components::{MenuButton, SettingRow, SettingsSection};

@@ -9,21 +9,16 @@ use std::sync::mpsc;
 use gpui_kit::{AppContext as _, TestAppContext};
 use koyo_gateway_control::DeviceId;
 use koyo_term_control::Status;
-use koyo_workspace_control::{
-    Code, Copies, Failure, Head, Inspected, Listing, Loss, Removed, Request, Terminal,
-};
-use serde_json::Value;
+use koyo_workspace_control::{Copies, Head, Inspected, Listing, Loss, Removed, Terminal, words};
 
 use super::{CHECKING, DeleteWorktreeDialog, open};
 use crate::checklist::{Line, Mark};
 use crate::hosts::{self, Member};
 use crate::modal;
 use crate::test_support::shell_on;
-use crate::workspace_service::stand_in::{StandIn, checkout, main_checkout, reach_here, until};
-
-fn json(value: impl serde::Serialize) -> Value {
-    serde_json::to_value(value).unwrap()
-}
+use crate::workspace_service::stand_in::{
+    Answers, Call, StandIn, checkout, main_checkout, reach_here, until,
+};
 
 #[gpui_kit::test]
 fn the_dialog_says_what_the_host_said_and_deleting_hands_it_back(cx: &mut TestAppContext) {
@@ -44,26 +39,32 @@ fn the_dialog_says_what_the_host_said_and_deleting_hands_it_back(cx: &mut TestAp
         let members = vec![Member::unreachable(mini, "mini"), Member::unreachable(studio, "studio")];
         hosts::set_members(cx, members);
     });
-    let (host, client) = StandIn::start(move |request| match request {
-        Request::InspectWorktree { .. } => Ok(json(Inspected {
-            loss: inspected.clone(),
-            terminals: vec![Terminal {
-                name: "server".into(),
-                status: Status::Running,
-                reason: "command running".into(),
-                chat: None,
-            }],
+    let (host, client) = StandIn::start(Answers {
+        inspect_worktree: Some(Box::new(move |_| {
+            Ok(Inspected {
+                loss: inspected.clone(),
+                terminals: vec![Terminal {
+                    name: "server".into(),
+                    status: Status::Running,
+                    reason: "command running".into(),
+                    chat: None,
+                }],
+            })
         })),
-        Request::WorktreeCopies { .. } => Ok(json(Copies {
-            parked: vec![mini],
-            owed: vec![studio],
+        worktree_copies: Some(Box::new(move |_| {
+            Ok(Copies {
+                parked: vec![mini],
+                owed: vec![studio],
+            })
         })),
-        Request::RemoveWorktree { .. } => Ok(json(Removed { branch_kept: None })),
-        Request::ListWorktrees { .. } => Ok(json(Listing {
-            worktrees: listed.clone(),
-            user: None,
+        remove_worktree: Some(Box::new(|_, _, _| Ok(Removed { branch_kept: None }))),
+        worktrees: Some(Box::new(move |_| {
+            Ok(Listing {
+                worktrees: listed.clone(),
+                user: None,
+            })
         })),
-        other => Err(Failure::new(Code::Invalid, format!("not for this stand-in: {other:?}"))),
+        ..Answers::default()
     });
     cx.update(|cx| reach_here(client, cx));
     let weak = shell.downgrade();
@@ -75,7 +76,8 @@ fn the_dialog_says_what_the_host_said_and_deleting_hands_it_back(cx: &mut TestAp
     let said = cx.read(|cx| {
         let dialog = dialog.read(cx);
         let said = dialog.said().unwrap();
-        (said.terminals.clone(), dialog.delete_branch, said.copies.clone())
+        let named: Vec<String> = said.terminals.iter().map(words::deleting::terminal).collect();
+        (named, dialog.delete_branch, said.copies.clone())
     });
     assert_eq!(said.0, ["server (running, command running)"], "what runs in it, as the host said");
     assert!(said.1, "its branch goes along, as nothing goes with it");
@@ -84,11 +86,11 @@ fn the_dialog_says_what_the_host_said_and_deleting_hands_it_back(cx: &mut TestAp
         ["Its copy on mini goes too.", "studio is offline. Its copy goes when it's back."],
         "the copies parked elsewhere, as the host said"
     );
-    let inspected = Request::InspectWorktree {
+    let inspected = Call::InspectWorktree {
         project: root.clone(),
         worktree: worktree.clone(),
     };
-    let copies = Request::WorktreeCopies {
+    let copies = Call::WorktreeCopies {
         project: root.clone(),
         worktree: worktree.clone(),
     };
@@ -103,7 +105,7 @@ fn the_dialog_says_what_the_host_said_and_deleting_hands_it_back(cx: &mut TestAp
         dialog.update(cx, |dialog, cx| dialog.delete(window, cx));
     }))
     .unwrap();
-    let removed = Request::RemoveWorktree {
+    let removed = Call::RemoveWorktree {
         project: root,
         worktree,
         loss: shown,
@@ -129,23 +131,27 @@ fn the_dialog_opens_at_once_and_says_it_checks_until_the_host_answers(cx: &mut T
     let worktree = listed[1].id.clone();
     let (answer, held) = mpsc::channel::<()>();
     let held = Mutex::new(held);
-    let (_host, client) = StandIn::start(move |request| match request {
-        Request::InspectWorktree { .. } => {
+    let (_host, client) = StandIn::start(Answers {
+        inspect_worktree: Some(Box::new(move |_| {
             held.lock().unwrap().recv().unwrap();
-            Ok(json(Inspected {
+            Ok(Inspected {
                 loss: loss.clone(),
                 terminals: Vec::new(),
-            }))
-        }
-        Request::WorktreeCopies { .. } => Ok(json(Copies {
-            parked: Vec::new(),
-            owed: Vec::new(),
+            })
         })),
-        Request::ListWorktrees { .. } => Ok(json(Listing {
-            worktrees: listed.clone(),
-            user: None,
+        worktree_copies: Some(Box::new(|_| {
+            Ok(Copies {
+                parked: Vec::new(),
+                owed: Vec::new(),
+            })
         })),
-        other => Err(Failure::new(Code::Invalid, format!("not for this stand-in: {other:?}"))),
+        worktrees: Some(Box::new(move |_| {
+            Ok(Listing {
+                worktrees: listed.clone(),
+                user: None,
+            })
+        })),
+        ..Answers::default()
     });
     cx.update(|cx| reach_here(client, cx));
     let (project, doomed) = (crate::place::Seat::here(&root), (worktree, side));

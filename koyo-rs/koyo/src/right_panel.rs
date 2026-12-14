@@ -20,7 +20,8 @@ use gpui_kit::{
     ParentElement as _, Styled as _, Window, div, px,
 };
 
-use environment::{Held, sets_up};
+use environment::Held;
+use koyo_workspace_control::environment::sets_up;
 use crate::place::Seat;
 use crate::settings;
 use crate::shell::Shell;
@@ -160,7 +161,7 @@ impl Shell {
     pub(crate) fn has_environment(&self, (project, branch): (usize, usize)) -> bool {
         let held = self.workspace.projects.get(project);
         let unit = held.and_then(|held| held.branches.get(branch));
-        unit.is_some_and(|unit| sets_up(unit.container.as_ref(), &unit.worktree.head))
+        unit.is_some_and(|unit| sets_up(unit.container.as_ref(), unit.worktree.head.branch()))
     }
 
     /// Points the panels at the selected worktree, if it has one, and its panel as it was left:

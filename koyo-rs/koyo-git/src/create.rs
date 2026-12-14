@@ -32,23 +32,26 @@ pub struct NewWorktree {
 }
 
 impl NewWorktree {
-    /// What the folder, and a new branch, are named after: the slug of `name`, or of the last
-    /// part of an existing branch's name when `name` is empty. Empty if neither has a slug.
+    /// What the folder, and a new branch, are named after (`koyo_worktree_names::slug`).
     pub fn slug(&self) -> String {
-        match (&self.start, self.name.trim()) {
-            (Start::Existing(branch), "") => {
-                slugify(branch.branch().rsplit('/').next().unwrap_or(""))
-            }
-            (_, name) => slugify(name),
-        }
+        koyo_worktree_names::slug(&self.name, self.named())
     }
 
-    /// The branch the worktree checks out. A new branch may yet get a number, if this one is
-    /// taken.
+    /// The branch the worktree checks out (`koyo_worktree_names::branch`). A new branch may yet
+    /// get a number, if this one is taken.
     pub fn branch(&self) -> String {
+        koyo_worktree_names::branch(&self.name, self.named())
+    }
+
+    /// What starts it, as its names need it.
+    fn named(&self) -> koyo_worktree_names::Start<'_> {
         match &self.start {
-            Start::NewBranch { prefix, .. } => prefixed(prefix.as_deref(), &self.slug()),
-            Start::Existing(branch) => branch.branch().to_owned(),
+            Start::NewBranch { prefix, .. } => koyo_worktree_names::Start::NewBranch {
+                prefix: prefix.as_deref(),
+            },
+            Start::Existing(branch) => koyo_worktree_names::Start::Existing {
+                branch: branch.branch(),
+            },
         }
     }
 }
@@ -140,10 +143,10 @@ impl Repo {
                     .collect();
                 let prefix = prefix.as_deref();
                 let folder = free_folder(&slug, |folder| {
-                    folder_taken(folder) || branches.contains(&prefixed(prefix, folder))
+                    folder_taken(folder) || branches.contains(&koyo_worktree_names::prefixed(prefix, folder))
                 })
                 .ok_or_else(all_taken)?;
-                let branch = prefixed(prefix, &folder);
+                let branch = koyo_worktree_names::prefixed(prefix, &folder);
                 if !self.valid_branch(&branch)? {
                     return Err(GitError::refused(format!(
                         "“{branch}” can't be a branch name."
@@ -269,36 +272,6 @@ pub(crate) fn fetch_remote_branch(
         .run()
 }
 
-/// Turns what the user typed into a folder and branch name: lowercase, with every run of
-/// characters other than letters, digits, `.`, `_` and `-` made one `-`, and nothing git
-/// refuses in a branch name (`..`, leading or trailing `.` and `-`, a `.lock` ending).
-pub fn slugify(name: &str) -> String {
-    let mut slug = String::new();
-    for c in name.to_lowercase().chars() {
-        let c = if c.is_alphanumeric() || matches!(c, '.' | '_' | '-') {
-            c
-        } else {
-            '-'
-        };
-        let repeated = matches!(c, '-' | '.') && slug.ends_with(c);
-        if !repeated {
-            slug.push(c);
-        }
-    }
-    let mut slug = slug.trim_matches(['-', '.']);
-    while let Some(stem) = slug.strip_suffix(".lock") {
-        slug = stem.trim_end_matches(['-', '.']);
-    }
-    slug.to_owned()
-}
-
-fn prefixed(prefix: Option<&str>, name: &str) -> String {
-    match prefix {
-        Some(prefix) => format!("{prefix}/{name}"),
-        None => name.to_owned(),
-    }
-}
-
 /// The first of `slug`, `slug-2`… that isn't `taken`.
 pub fn free_folder(slug: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
     names(slug).find(|folder| !taken(folder))
@@ -317,54 +290,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn slugs_are_lowercase_and_dashed() {
-        assert_eq!(slugify("Fix Payout Retries!"), "fix-payout-retries");
-        assert_eq!(slugify("  feat/new  thing  "), "feat-new-thing");
-        assert_eq!(slugify("v1.2_rc"), "v1.2_rc");
-        assert_eq!(slugify("Ünïcode ok"), "ünïcode-ok");
-    }
-
-    #[test]
-    fn slugs_avoid_what_git_refuses() {
-        assert_eq!(slugify("a..b"), "a.b");
-        assert_eq!(slugify(".hidden-"), "hidden");
-        assert_eq!(slugify("config.lock"), "config");
-        assert_eq!(slugify("x.lock.lock"), "x");
-        assert_eq!(slugify("!!!"), "");
-    }
-
-    #[test]
     fn taken_names_get_the_next_free_number() {
         let taken = ["payouts", "payouts-2"];
         let name = free_folder("payouts", |folder| taken.contains(&folder));
         assert_eq!(name.as_deref(), Some("payouts-3"));
-    }
-
-    #[test]
-    fn an_unnamed_existing_branch_names_its_folder_after_itself() {
-        let new = NewWorktree {
-            name: " ".into(),
-            start: Start::Existing(Ref::Remote {
-                remote: "origin".into(),
-                branch: "me/Fix-Retries".into(),
-            }),
-            parent: "/work".into(),
-        };
-        assert_eq!(new.slug(), "fix-retries");
-        assert_eq!(new.branch(), "me/Fix-Retries");
-    }
-
-    #[test]
-    fn a_new_branch_goes_under_its_prefix() {
-        let new = NewWorktree {
-            name: "Fix Retries".into(),
-            start: Start::NewBranch {
-                base: Ref::Local("main".into()),
-                prefix: Some("me".into()),
-            },
-            parent: "/work".into(),
-        };
-        assert_eq!(new.branch(), "me/fix-retries");
     }
 
     #[test]

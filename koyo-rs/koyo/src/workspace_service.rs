@@ -1,7 +1,7 @@
 //! The hosts' workspace services (`docs/remote.md` 7.2) as the app reaches them: this machine's,
 //! the app's own, which it starts when none runs and restarts when another build's runs, kept
-//! with its client among this machine's own daemons (`crate::hosts::Own`), as every host's
-//! client is, the one every project and worktree flow acts through. What the app heard of each
+//! with the app's session with it among this machine's own daemons (`crate::hosts::Own`), as
+//! every host's session is, the one every project and worktree flow acts through. What the app heard of each
 //! host's facts is kept here, and Cloud on each host as the window follows it (`docs/cloud.md`
 //! 3.1), for Settings, Add Server and New Worktree to read; and the projects the window holds,
 //! as it last said, for what's of the app rather than the window (`known_projects`).
@@ -20,7 +20,7 @@ use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui_kit::{App, Global, Task};
 use koyo_host::daemons::Daemon;
 use koyo_workspace_control::{
-    Client, ClientError, Cloud, Facts, Notice, OwnWorkspace, WorkspaceDir,
+    Client, ClientError, Cloud, Facts, Notice, OwnWorkspace, Session, WorkspaceDir,
 };
 
 use crate::blocking::{self, Blocking};
@@ -66,12 +66,13 @@ struct HeardCloud {
 /// on the file system: in the app's data folder, run as `koyo workspace` (`koyo_host::daemons`).
 /// What the settings file at `settings` kept of the host's settings is carried into its store
 /// first, when that file is the data folder's own, as the app's is: settings kept elsewhere, as a
-/// visual check's are, are no host's. The service, with its client, for the hosts registry.
+/// visual check's are, are no host's. The service, with the app's session with it, for the hosts
+/// registry: each of its connections is to this build's service alone (`OwnWorkspace::client`).
 pub(crate) fn init(
     settings: Option<&Path>,
     cx: &mut App,
     may: Blocking<'_>,
-) -> Option<(OwnWorkspace, Arc<Client>)> {
+) -> Option<(OwnWorkspace, Arc<Session>)> {
     let mut carried = Vec::new();
     let this = koyo_daemon::data_dir()
         .filter(|_| !cfg!(test))
@@ -84,8 +85,9 @@ pub(crate) fn init(
             let settings = settings.filter(|file| file.parent() == Some(data.as_path()));
             let (own, projects) = own_service(dir, settings, move || command.command(), may);
             carried = projects;
-            let client = Arc::new(Client::over(own.connector(), env!("CARGO_PKG_VERSION")));
-            Some((own, client))
+            let connecting = own.clone();
+            let session = Session::new(move || connecting.client(env!("CARGO_PKG_VERSION")));
+            Some((own, Arc::new(session)))
         });
     cx.set_global(Services {
         carried,
@@ -128,37 +130,37 @@ pub(crate) fn hold(projects: Vec<(Key, String)>, cx: &mut App) {
     cx.default_global::<Services>().projects = projects;
 }
 
-/// Has the own service `own`, which `client` reaches, answer as this build's: met running as
-/// another build's, or speaking another protocol, it's stopped, and the client's next call
-/// starts this one's (`OwnWorkspace::make_current`).
-pub(crate) fn make_current(
-    client: &Client,
-    own: &OwnWorkspace,
-    _: Blocking<'_>,
-) -> Result<(), ClientError> {
-    own.make_current(client)
+/// Has the own service `own` answer as this build's: met running as another build's, as its
+/// version file says, it's stopped, and the next connection starts this one's
+/// (`OwnWorkspace::make_current`).
+pub(crate) fn make_current(own: &OwnWorkspace, _: Blocking<'_>) -> Result<(), ClientError> {
+    own.make_current().map_err(ClientError::Io)
 }
 
-/// What this machine's service, `workspace` with the client that reaches it, names its projects
-/// and their worktrees, as the kept files are carried over as they're read at launch
+/// What this machine's service, `workspace` with the session with it, names its projects and
+/// their worktrees, as the kept files are carried over as they're read at launch
 /// (`place::before`): each asked the first time a file needs it, the service made this build's
 /// first; none where it can't be reached, or there's none, as in a test.
 pub(crate) fn naming<'a>(
-    workspace: Option<&(OwnWorkspace, Arc<Client>)>,
+    workspace: Option<&(OwnWorkspace, Arc<Session>)>,
     may: Blocking<'a>,
 ) -> Naming<'a> {
-    let Some((own, client)) = workspace.cloned() else {
+    let Some((own, session)) = workspace.cloned() else {
         return Naming::default();
     };
-    let lists = Arc::clone(&client);
+    let lists = Arc::clone(&session);
     let projects = move || {
-        let projects = make_current(&lists, &own, may).and_then(|()| lists.projects());
+        let projects = make_current(&own, may)
+            .and_then(|()| lists.client())
+            .and_then(|client| client.projects());
         projects
             .inspect_err(|error| log::warn!("the workspace service didn't name its projects: {error}"))
             .unwrap_or_default()
     };
     let worktrees = move |project: &Path| {
-        let worktrees = client.worktrees(project).map(|listing| listing.worktrees);
+        let worktrees = (session.client())
+            .and_then(|client| client.worktrees(project))
+            .map(|listing| listing.worktrees);
         worktrees
             .inspect_err(|error| {
                 log::warn!(
@@ -171,11 +173,11 @@ pub(crate) fn naming<'a>(
     Naming::new(projects, worktrees)
 }
 
-/// What `client` tells besides answers, as it comes, for the main thread to take in: the host's
+/// What `session` tells besides answers, as it comes, for the main thread to take in: the host's
 /// projects as one is added or removed, each followed project's worktrees as they change, Cloud
 /// on the host as it changes, and word when the connection ends.
-pub(crate) fn notices(client: &Client) -> Option<UnboundedReceiver<Notice>> {
-    let inbox = client.subscribe();
+pub(crate) fn notices(session: &Session) -> Option<UnboundedReceiver<Notice>> {
+    let inbox = session.subscribe();
     let (tell, told) = unbounded();
     let started = blocking::thread("workspace notices", move |_| {
         while let Ok(notice) = inbox.recv() {
@@ -264,19 +266,31 @@ pub(crate) fn unreached() -> String {
     "Koyo's workspace service can't be reached.".to_owned()
 }
 
-/// Has `host`'s workspace service do `call`, off the main thread: done with what it answered,
-/// or with why it couldn't be reached.
+/// Has `host`'s workspace service do `call` on the connection now, off the main thread: done with
+/// what it answered, or with why it couldn't be reached.
 pub(crate) fn on_host<T: Send + 'static>(
     host: &HostId,
     cx: &App,
     call: impl FnOnce(&Client) -> Result<T, ClientError> + Send + 'static,
 ) -> Task<Result<T, String>> {
+    in_session(host, cx, move |session| {
+        session.client().and_then(|client| call(&client))
+    })
+}
+
+/// Has the app's session with `host`'s workspace service do `call`, off the main thread: done
+/// with what it answered, or with why it couldn't be reached.
+pub(crate) fn in_session<T: Send + 'static>(
+    host: &HostId,
+    cx: &App,
+    call: impl FnOnce(&Session) -> Result<T, ClientError> + Send + 'static,
+) -> Task<Result<T, String>> {
     let workspace = Hosts::global(cx).get(host).and_then(Host::workspace);
-    let Some(client) = workspace.map(Arc::clone) else {
+    let Some(session) = workspace.map(Arc::clone) else {
         return Task::ready(Err(unreached()));
     };
     blocking::spawn(cx.background_executor(), move |_| {
-        call(&client).map_err(|error| error.to_string())
+        call(&session).map_err(|error| error.to_string())
     })
 }
 

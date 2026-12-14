@@ -8,13 +8,13 @@ use gpui_kit::TestAppContext;
 use koyo_agent::protocol::methods::CreateParams;
 use koyo_agent::protocol::model::{Brief, Mode, Thread};
 use koyo_workspace_control::{
-    ContainerState, Environment, Listing, Project, ProjectPart, Projects, Readiness, Request, Save,
-    SaveFailure, SaveStep, WorktreeId,
+    ContainerState, Environment, Listing, Project, ProjectPart, Readiness, Save, SaveFailure,
+    SaveStep, WorktreeId,
 };
 
 use super::{
-    BUILDBOX, MADE, Offer, Rig, agent_host, environment, json, main_checkout, pool, server,
-    setting_up, thread_of, to_agent, until, written,
+    Answers, BUILDBOX, Call, MADE, Offer, Rig, agent_host, environment, main_checkout, pool,
+    server, setting_up, thread_of, to_agent, until, written,
 };
 use crate::chat::chosen::Settings;
 use crate::hosts::Member;
@@ -31,24 +31,22 @@ fn a_window_opened_again_finds_the_setup_chat_by_its_brief(cx: &mut TestAppConte
     let answer_key = Seat::here(&project).stand_in_key();
     let listed_there = vec![main_checkout(&project), environment(&made, ContainerState::Running)];
     let in_project = project.clone();
-    let (there, member) = server((BUILDBOX, "buildbox"), Readiness::Ready, move |request| {
-        match request {
-            Request::ListProjects | Request::FollowProjects => Some(json(Projects {
-                projects: vec![Project {
-                    path: in_project.clone(),
-                    key: answer_key.clone(),
-                    name: "monorepo".into(),
-                }],
-            })),
-            Request::FollowWorktrees { .. } | Request::ListWorktrees { .. } => {
-                Some(json(Listing {
-                    worktrees: listed_there.clone(),
-                    user: None,
-                }))
-            }
-            Request::FollowEnvironment { .. } => Some(serde_json::json!({})),
-            _ => None,
-        }
+    let (there, member) = server((BUILDBOX, "buildbox"), Readiness::Ready, move |answers| Answers {
+        projects: Some(Box::new(move || {
+            Ok(vec![Project {
+                path: in_project.clone(),
+                key: answer_key.clone(),
+                name: "monorepo".into(),
+            }])
+        })),
+        worktrees: Some(Box::new(move |_| {
+            Ok(Listing {
+                worktrees: listed_there.clone(),
+                user: None,
+            })
+        })),
+        follow_environment: Some(Box::new(|_| Ok(()))),
+        ..answers
     });
     let setup = Settings {
         permission: Some(Mode::FullAccess),
@@ -82,7 +80,7 @@ fn a_window_opened_again_finds_the_setup_chat_by_its_brief(cx: &mut TestAppConte
         id,
         name: "monorepo".into(),
     };
-    let followed = Request::FollowEnvironment {
+    let followed = Call::FollowEnvironment {
         project: rig.project.clone(),
         worktree: rig.id.clone(),
     };

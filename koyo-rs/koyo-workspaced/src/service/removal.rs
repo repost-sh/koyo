@@ -1,4 +1,4 @@
-//! Removing a worktree (`worktrees.inspect`, `worktrees.remove`), named by its id: git says what
+//! Removing a worktree (`InspectWorktree`, `RemoveWorktree`), named by its id: git says what
 //! removing it would lose and the host's terminal daemon what runs in it; removing is held to
 //! what the caller was shown, which git is asked again just before, stops what runs in it, and
 //! has git remove it, and its branch when asked, and Koyo's record of it, with its id, goes with
@@ -18,7 +18,7 @@ use crate::wire;
 
 impl Service {
     /// What removing the worktree `worktree` of `project` would lose, and what runs in it.
-    pub(super) fn inspect(
+    pub(crate) fn inspect(
         &self,
         project: &Path,
         worktree: &WorktreeId,
@@ -42,7 +42,7 @@ impl Service {
     /// A branch that couldn't go with its worktree is said in the answer, the worktree gone. Once
     /// it's gone, the hosts its record said hold a parked copy are owed the removal of theirs.
     /// Refused with [`Code::Moving`] while a move of it waits or is under way.
-    pub(super) fn remove(
+    pub(crate) fn remove(
         self: &Arc<Self>,
         project: &Path,
         worktree: &WorktreeId,

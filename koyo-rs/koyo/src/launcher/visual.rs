@@ -13,7 +13,7 @@
 
 use std::process::ExitCode;
 
-use koyo_daemon::harnesses::Harness;
+use koyo_agent::harness::Harness;
 
 use super::chat_in;
 use crate::test_support::agents;

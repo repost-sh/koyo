@@ -6,7 +6,7 @@ use koyo_agent::protocol::cli::{CliMachine, CliPreferences};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::{Machine, Preferences};
 use koyo_agent::protocol::model::{Effort, Mode};
-use koyo_daemon::harnesses::Harness;
+use koyo_agent::harness::Harness;
 use serde_json::json;
 
 use super::chats_of;

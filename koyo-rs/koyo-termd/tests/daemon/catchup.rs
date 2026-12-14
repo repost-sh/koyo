@@ -46,7 +46,7 @@ impl ByHand {
         request.metadata_mut().insert(SESSION_HEADER, session);
         let socket = koyo_daemon::connect(&dir.socket()).unwrap();
         let stream = koyo_rpc::runtime().unwrap().block_on(async move {
-            let channel = koyo_rpc::channel::on(socket).await.unwrap();
+            let (channel, _ended) = koyo_rpc::channel::on(socket).await.unwrap();
             let mut rpc = TerminalServiceClient::new(channel).max_decoding_message_size(MAX_MESSAGE);
             rpc.attach(request).await.unwrap().into_inner()
         });

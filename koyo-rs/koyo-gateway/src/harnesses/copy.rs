@@ -12,7 +12,8 @@ use std::fs;
 use std::path::Path;
 
 use crossbeam_channel::{Receiver, select};
-use koyo_daemon::harnesses::{Copies, Harness};
+use koyo_agent_wire::harness::Harness;
+use koyo_daemon::harnesses::{Copies, on_hosts};
 
 use super::list::{Home, Place};
 use super::scan::{Found, Scanner, Seen, keyed, watched};
@@ -109,7 +110,7 @@ fn copy_home(data: &Path) -> Result<Home, String> {
         .map(|(name, value)| (name.into(), value.into()))
         .collect();
     environment.push(("HOME".into(), copies.root().into()));
-    let on_hosts: Vec<Harness> = Harness::on_hosts().collect();
+    let on_hosts: Vec<Harness> = on_hosts().collect();
     Home::of(&environment, &on_hosts)
 }
 
@@ -173,7 +174,7 @@ pub fn splice(
     value: Option<&[u8]>,
     environment: &[(OsString, OsString)],
 ) -> Result<(), String> {
-    let on_hosts: Vec<Harness> = Harness::on_hosts().collect();
+    let on_hosts: Vec<Harness> = on_hosts().collect();
     let home = Home::of(environment, &on_hosts)?;
     match home.list.place(name) {
         Some(Place::Key { file, key }) => write::key(&home.env, file, key, value),

@@ -23,6 +23,7 @@ use koyo_term_control::{
 use parking_lot::{Condvar, Mutex};
 use tokio_stream::StreamExt as _;
 use tonic::codegen::BoxStream;
+use tonic::service::Routes;
 use tonic::{Request, Response, Streaming};
 
 use super::WAIT;
@@ -55,13 +56,10 @@ impl TerminalDaemon {
     pub(super) fn start(socket: &Path) -> TerminalDaemon {
         let listener = UnixListener::bind(socket).unwrap();
         let state = Arc::new(State::default());
-        let (accepted, incoming) = koyo_rpc::serve::accepted();
-        let service = TerminalServiceServer::new(Serving(Arc::clone(&state)));
-        koyo_rpc::runtime().unwrap().spawn(
-            koyo_rpc::serve::server()
-                .add_service(service)
-                .serve_with_incoming(incoming),
-        );
+        let served = Arc::clone(&state);
+        let routes =
+            move |_: &Origin| Routes::new(TerminalServiceServer::new(Serving(Arc::clone(&served))));
+        let accepted = koyo_rpc::serve::standing(routes).unwrap();
         let serving = Arc::clone(&state);
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {

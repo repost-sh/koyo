@@ -46,7 +46,7 @@ use std::sync::Arc;
 
 use koyo_git::{NewWorktree, Ref};
 use koyo_workspace_control::{
-    Code, ContainerFailure, ContainerState, Created, Failure, FetchId, Head, Identity, Key,
+    Code, ContainerFailure, ContainerState, Failure, FetchId, Head, Identity, Key,
     Readiness, Start, Worktree, WorktreeId,
 };
 use parking_lot::Mutex;
@@ -124,10 +124,7 @@ pub fn in_containers() -> bool {
 
 /// The ref a new worktree starts from.
 pub fn base_of(start: &Start) -> Ref {
-    match start {
-        Start::NewBranch { base, .. } => wire::from_ref(base.clone()),
-        Start::Existing { branch } => wire::from_ref(branch.clone()),
-    }
+    wire::from_ref(start.base().clone())
 }
 
 /// What the project's key is kept as in its worktrees' containers: its kind, then what it says.
@@ -157,7 +154,7 @@ impl Service {
         project: &Path,
         name: String,
         start: Start,
-    ) -> Result<Created, Failure> {
+    ) -> Result<Worktree, Failure> {
         if in_containers() {
             if koyo_git::version().is_none() {
                 return Err(no_git());
@@ -168,14 +165,14 @@ impl Service {
     }
 
     /// Makes the worktree `name` of `project` from `start` in a container of its own, for
-    /// `purpose`, its base this host's own: `worktrees.create` on a server.
+    /// `purpose`, its base this host's own: `CreateWorktree` on a server.
     pub(crate) fn create_container(
         self: &Arc<Self>,
         project: &Path,
         name: String,
         start: Start,
         purpose: Purpose,
-    ) -> Result<Created, Failure> {
+    ) -> Result<Worktree, Failure> {
         self.listed(project)?;
         self.ready_for_containers()?;
         let repo = self.open(project)?;
@@ -201,7 +198,7 @@ impl Service {
         {
             log::warn!("couldn't let go of a new worktree's base: {}", error.message);
         }
-        Ok(Created { worktree: made? })
+        made
     }
 
     /// Begins making the worktree `asked` describes in a container of its own: once its base is
@@ -218,11 +215,7 @@ impl Service {
         }
         let environment = repo.environment_at(&asked.tip).map_err(wire::git)?;
         if asked.purpose == Purpose::Work && environment.is_none() {
-            let base = base_of(&asked.start);
-            return Err(Failure::new(
-                Code::Refused,
-                format!("{base} has no .koyo/ environment."),
-            ));
+            return Err(Failure::no_environment(asked.start.base().clone()));
         }
         let plan = make::plan(environment.as_ref())?;
         let branch = new.branch();

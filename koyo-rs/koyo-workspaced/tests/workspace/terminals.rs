@@ -19,6 +19,7 @@ use koyo_term_control::{
 };
 use tokio_stream::StreamExt as _;
 use tonic::codegen::BoxStream;
+use tonic::service::Routes;
 use tonic::{Request, Response, Status, Streaming};
 
 /// The stand-in, and what it runs.
@@ -60,13 +61,10 @@ impl StandIn {
     pub fn start(socket: &Path) -> StandIn {
         let listener = koyo_daemon::bind(socket).unwrap();
         let state = Arc::new(State::default());
-        let (accepted, incoming) = koyo_rpc::serve::accepted();
-        let service = TerminalServiceServer::new(Serving(Arc::clone(&state)));
-        koyo_rpc::runtime().unwrap().spawn(
-            koyo_rpc::serve::server()
-                .add_service(service)
-                .serve_with_incoming(incoming),
-        );
+        let serving = Arc::clone(&state);
+        let routes =
+            move |_: &Origin| Routes::new(TerminalServiceServer::new(Serving(Arc::clone(&serving))));
+        let accepted = koyo_rpc::serve::standing(routes).unwrap();
         std::thread::spawn(move || accepted.hand_every(&listener, &Origin::Here));
         StandIn { state }
     }

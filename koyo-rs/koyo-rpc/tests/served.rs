@@ -1,21 +1,86 @@
-//! A daemon's server, every connection its listener takes handed over by the accept loop,
-//! reached by a client through a pipe.
+//! A daemon's server, every connection its listener takes handed over by the accept loop and
+//! served by services made for the listener it came on, reached by a client through a pipe,
+//! which says when its connection ended.
 
+use std::convert::Infallible;
+use std::future::{Ready, ready};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::task::{Context, Poll};
 
-use koyo_rpc::channel;
 use koyo_rpc::serve::{self, Origin, accepted};
+use koyo_rpc::{CALLER_HEADER, Caller, channel};
+use tonic::codegen::http::uri::PathAndQuery;
+use tonic::codegen::{BoxFuture, http};
+use tonic::metadata::MetadataValue;
+use tonic::server::{NamedService, UnaryService};
+use tonic::service::Routes;
 use tonic_health::pb::HealthCheckRequest;
 use tonic_health::pb::health_check_response::ServingStatus;
 use tonic_health::pb::health_client::HealthClient;
+use tonic_prost::ProstCodec;
+
+/// A service that says who each call is from, made for the listener its connection came on, as
+/// a daemon's services are.
+#[derive(Clone)]
+struct Who(Origin);
+
+impl NamedService for Who {
+    const NAME: &'static str = "koyo.test.Who";
+}
+
+impl tower::Service<http::Request<tonic::body::Body>> for Who {
+    type Response = http::Response<tonic::body::Body>;
+    type Error = Infallible;
+    type Future = BoxFuture<Self::Response, Infallible>;
+
+    fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, request: http::Request<tonic::body::Body>) -> Self::Future {
+        let named = Named(self.0.clone());
+        Box::pin(async move {
+            let mut grpc = tonic::server::Grpc::new(ProstCodec::<String, ()>::default());
+            Ok(grpc.unary(named, request).await)
+        })
+    }
+}
+
+/// Answers a call with its caller, as [`Caller::of`] reads it.
+struct Named(Origin);
+
+impl UnaryService<()> for Named {
+    type Response = String;
+    type Future = Ready<Result<tonic::Response<String>, tonic::Status>>;
+
+    fn call(&mut self, request: tonic::Request<()>) -> Self::Future {
+        let caller = Caller::of(&self.0, request.metadata());
+        ready(caller.map(|caller| tonic::Response::new(format!("{caller:?}"))))
+    }
+}
+
+/// Who the service at the other end of `pipe` says a call naming `header` is from.
+async fn who(pipe: UnixStream, header: Option<&'static str>) -> Result<String, tonic::Status> {
+    let unreached = |error: tonic::transport::Error| tonic::Status::unavailable(error.to_string());
+    let (channel, _ended) = channel::on(pipe).await.map_err(unreached)?;
+    let mut grpc = tonic::client::Grpc::new(channel);
+    grpc.ready().await.map_err(unreached)?;
+    let mut request = tonic::Request::new(());
+    if let Some(header) = header {
+        (request.metadata_mut()).insert(CALLER_HEADER, MetadataValue::from_static(header));
+    }
+    let path = PathAndQuery::from_static("/koyo.test.Who/Name");
+    let answered = grpc.unary(request, path, ProstCodec::<(), String>::default());
+    answered.await.map(tonic::Response::into_inner)
+}
 
 #[test]
 fn every_connection_a_listener_takes_is_served_and_a_pipe_reaches_it() {
     let runtime = koyo_rpc::runtime().unwrap();
     let (accepted, incoming) = accepted();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let server = runtime.spawn(serve::server().serve_with_incoming_shutdown(incoming, async {
+    let server = runtime.spawn(serve::serve(incoming, |_| Routes::default(), async {
         let _ = stopped.await;
     }));
     let socket = Path::new(env!("KOYO_TARGET_DIR")).join("koyo-rpc-served.sock");
@@ -24,7 +89,7 @@ fn every_connection_a_listener_takes_is_served_and_a_pipe_reaches_it() {
     std::thread::spawn(move || accepted.hand_every(&listener, &Origin::Here));
     let pipe = UnixStream::connect(&socket).unwrap();
     let status = runtime.block_on(async move {
-        let channel = channel::on(pipe).await.unwrap();
+        let (channel, _ended) = channel::on(pipe).await.unwrap();
         HealthClient::new(channel)
             .check(HealthCheckRequest::default())
             .await
@@ -34,7 +99,52 @@ fn every_connection_a_listener_takes_is_served_and_a_pipe_reaches_it() {
     });
     assert_eq!(status, ServingStatus::Serving as i32);
     stop.send(()).unwrap();
-    runtime.block_on(server).unwrap().unwrap();
+    runtime.block_on(server).unwrap();
+}
+
+#[test]
+fn a_connection_is_served_as_the_listener_it_came_on_says_its_calls_are_from() {
+    let runtime = koyo_rpc::runtime().unwrap();
+    let (accepted, incoming) = accepted();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let routes = |origin: &Origin| Routes::new(Who(origin.clone()));
+    let server = runtime.spawn(serve::serve(incoming, routes, async {
+        let _ = stopped.await;
+    }));
+    let on = |origin: Origin| {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        accepted.hand(theirs, origin).unwrap();
+        ours
+    };
+    let (here, door) = (on(Origin::Here), on(Origin::Door("cl-node-a1".into())));
+    let (forwarded, unnamed) = (on(Origin::Forwarded), on(Origin::Forwarded));
+    runtime.block_on(async {
+        assert_eq!(who(here, Some("device 00ff")).await.unwrap(), "Here");
+        assert_eq!(who(door, None).await.unwrap(), r#"Container("cl-node-a1")"#);
+        assert_eq!(who(forwarded, Some("device 00ff")).await.unwrap(), r#"Device("00ff")"#);
+        let refused = who(unnamed, None).await.unwrap_err();
+        assert_eq!(refused.code(), tonic::Code::Unauthenticated, "{refused:?}");
+    });
+    stop.send(()).unwrap();
+    runtime.block_on(server).unwrap();
+}
+
+#[test]
+fn a_channel_says_its_connection_ended_once_the_server_went() {
+    let runtime = koyo_rpc::runtime().unwrap();
+    let (accepted, incoming) = accepted();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = runtime.spawn(serve::serve(incoming, |_| Routes::default(), async {
+        let _ = stopped.await;
+    }));
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    accepted.hand(theirs, Origin::Here).unwrap();
+    let (_channel, ended) = runtime.block_on(channel::on(ours)).unwrap();
+    assert!(!ended.is_ended());
+    stop.send(()).unwrap();
+    runtime.block_on(server).unwrap();
+    runtime.block_on(ended.clone().wait());
+    assert!(ended.is_ended());
 }
 
 #[test]

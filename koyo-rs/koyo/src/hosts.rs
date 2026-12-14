@@ -6,8 +6,8 @@
 //! what it needs of the app is given to it, and the app watches it for what changes.
 //!
 //! A host's services join it the same way: this machine's own type of each in `Own`, and in
-//! `Through` a member's client made from the connector the member was listed with, typed by the
-//! service's client, which can only connect.
+//! `Through` a member's client made from the connector the member was listed with, which can only
+//! connect.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -20,7 +20,7 @@ use koyo_agent::protocol::methods::{ClientKind, HelloParams};
 use koyo_agent::own::OwnHost;
 use koyo_gateway_control::{Behind, DeviceId, Service, System};
 use koyo_term::{OwnTerminals, TermClient};
-use koyo_workspace_control::OwnWorkspace;
+use koyo_workspace_control::{OwnWorkspace, Session};
 
 use crate::checklist::Line;
 use crate::place::HostId;
@@ -63,7 +63,9 @@ pub struct Member {
     pub behind: Option<Behind>,
     pub terminals: koyo_term::Connector,
     pub chats: ChatConnector,
-    pub workspace: koyo_workspace_control::Connector,
+    /// Reaches its workspace service as `terminals` reaches its terminal daemon: a pipe the app's
+    /// session with the service is made over, again each time it connects.
+    pub workspace: koyo_term::Connector,
 }
 
 #[cfg(test)]
@@ -103,8 +105,8 @@ pub struct Own {
     pub terminals: Option<OwnTerminals>,
     /// The agent host of the app's data folder, with its client.
     pub chats: Option<OwnHost>,
-    /// The workspace service of the app's data folder, with its client.
-    pub workspace: Option<(OwnWorkspace, Arc<koyo_workspace_control::Client>)>,
+    /// The workspace service of the app's data folder, with the app's session with it.
+    pub workspace: Option<(OwnWorkspace, Arc<Session>)>,
 }
 
 /// A member's daemons, which the app only connects to, and what their connections last did.
@@ -113,7 +115,7 @@ pub struct Through {
     chats: Arc<AgentClient>,
     /// Its agent host dialed again, for a window pipe.
     dial: ChatDial,
-    workspace: Arc<koyo_workspace_control::Client>,
+    workspace: Arc<Session>,
     /// The system the gateway last listed it with.
     system: Option<System>,
     /// Whether the gateway last listed it connected, and its word to those who wait to reach it
@@ -135,10 +137,7 @@ impl Through {
             terminals: TermClient::over(member.terminals, env!("CARGO_PKG_VERSION")),
             chats: AgentClient::over(move || Client::over(reaching()?, &hello)?.agreed())?,
             dial,
-            workspace: Arc::new(koyo_workspace_control::Client::over(
-                member.workspace,
-                env!("CARGO_PKG_VERSION"),
-            )),
+            workspace: Arc::new(Session::over(member.workspace, env!("CARGO_PKG_VERSION"))),
             system: member.system,
             connected: member.connected,
             behind: member.behind,
@@ -219,9 +218,9 @@ impl Host {
         }
     }
 
-    /// The client of its workspace service, which every project and worktree flow acts through:
-    /// none on this machine where Koyo's service can't be found.
-    pub fn workspace(&self) -> Option<&Arc<koyo_workspace_control::Client>> {
+    /// The session with its workspace service, which every project and worktree flow acts
+    /// through: none on this machine where Koyo's service can't be found.
+    pub fn workspace(&self) -> Option<&Arc<Session>> {
         match &self.reach {
             Reach::Own(own) => own.workspace.as_ref().map(|(_, client)| client),
             Reach::Through(through) => Some(&through.workspace),
@@ -465,10 +464,7 @@ impl Hosts {
     /// This machine's workspace service is `workspace` from now on: a test's or a visual check's
     /// stand-in, or none, for a window whose projects a visual check feeds it.
     #[cfg(any(test, feature = "visual-check"))]
-    pub fn use_own_workspace(
-        &mut self,
-        workspace: Option<(OwnWorkspace, Arc<koyo_workspace_control::Client>)>,
-    ) {
+    pub fn use_own_workspace(&mut self, workspace: Option<(OwnWorkspace, Arc<Session>)>) {
         if let Reach::Own(this) = &mut self.this.reach {
             this.workspace = workspace;
         }

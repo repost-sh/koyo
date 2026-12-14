@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::{Action, Modifiers};
 use koyo_agent::protocol::cli::{CliStatus, Setup};
 use koyo_agent::protocol::methods::ProviderStatus;
-use koyo_daemon::harnesses::Harness;
+use koyo_agent::harness::Harness;
 
 use super::SettingsPage;
 use crate::key_repeat::KeyRepeat;

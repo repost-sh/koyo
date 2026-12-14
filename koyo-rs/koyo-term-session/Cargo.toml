@@ -26,7 +26,7 @@ parking_lot = "0.12"
 # The tests' own daemon is a stand-in for the daemon's service, which it serves on gRPC's runtime.
 koyo-proto = { path = "../koyo-proto", optional = true }
 tokio = { version = "1", features = ["rt", "sync"], optional = true }
-tonic = { version = "0.14", default-features = false, features = ["codegen", "server"], optional = true }
+tonic = { version = "0.14", default-features = false, features = ["codegen", "server", "router"], optional = true }
 
 [dev-dependencies]
 # A daemon's socket in a folder, which the client's tests reach as a host's gateway hands it.
@@ -34,7 +34,7 @@ koyo-daemon = { path = "../koyo-daemon" }
 # The tests' own daemon, a stand-in for the daemon's service.
 koyo-proto = { path = "../koyo-proto" }
 tokio = { version = "1", features = ["rt", "sync"] }
-tonic = { version = "0.14", default-features = false, features = ["codegen", "server"] }
+tonic = { version = "0.14", default-features = false, features = ["codegen", "server", "router"] }
 
 [lints]
 workspace = true

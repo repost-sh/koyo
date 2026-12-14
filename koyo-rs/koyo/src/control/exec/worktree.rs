@@ -32,8 +32,6 @@ struct Project {
     /// that acts for it, as the window picks it (`model::Project::first_part`), where that host
     /// works on it.
     seat: Seat,
-    /// Its main checkout's folder name, which names its folder of worktrees.
-    folder: String,
     /// The branch its main checkout there has checked out, as the window lists it.
     current: Option<String>,
 }
@@ -56,7 +54,6 @@ fn project(caller: &Caller, selector: Option<&str>, cx: &App) -> Result<Project,
     Ok(Project {
         shell: shell.downgrade(),
         seat,
-        folder: project.name.to_string(),
         current,
     })
 }
@@ -68,7 +65,7 @@ pub(crate) fn branches(
     cx: &mut App,
 ) -> Result<Exec, ControlError> {
     let project = project(caller, selector, cx)?;
-    let reading = new_worktree::read_branches(project.seat.clone(), &project.folder, cx);
+    let reading = new_worktree::read_branches(project.seat.clone(), cx);
     let current = project.current;
     Ok(Exec::Later(cx.spawn(async move |_: &mut AsyncApp| {
         let branches = reading.await.map_err(ControlError::git_failed)?;
@@ -107,7 +104,7 @@ pub(crate) fn create(
         ));
     }
     let select = policy::shows(input.select, cx);
-    let reading = new_worktree::read_branches(project.seat.clone(), &project.folder, cx);
+    let reading = new_worktree::read_branches(project.seat.clone(), cx);
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
         let branches = reading.await.map_err(ControlError::git_failed)?;
         let base = match &input.base {

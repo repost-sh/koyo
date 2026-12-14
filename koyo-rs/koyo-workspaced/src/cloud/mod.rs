@@ -1,6 +1,6 @@
 //! Cloud on the host (`docs/cloud.md` 3.1): the host made ready for worktrees in containers,
 //! and how far it got. On Linux the service prepares it as it starts, on a thread of its own,
-//! and again when a client asks (`cloud.prepare`, **Try Again**), one preparation at a time
+//! and again when a client asks (`PrepareCloud`, **Try Again**), one preparation at a time
 //! (`prepare`): Koyo's Incus objects (`objects`), a container's network proved (`check`), and
 //! the base every container is made from (`base`). Each change to Cloud on the host is sent to
 //! every connection that follows it under the lock it's kept with, so the changes go out in
@@ -40,7 +40,7 @@ use self::environment::save::Saves;
 use self::prepare::ENVIRONMENTS;
 use self::worktrees::Makings;
 use self::worktrees::keeper::Keepers;
-use crate::follow::Subscriber;
+use crate::follow::Follower;
 use crate::service::Service;
 
 /// Where a Linux kernel accounts for the host's memory.
@@ -145,10 +145,13 @@ impl Service {
         self.cloud.state.lock().now.clone()
     }
 
-    /// Follows Cloud on the host for `subscriber`, and says it as it is now.
-    pub(crate) fn follow_cloud(&self, subscriber: Subscriber) -> koyo_workspace_control::Cloud {
+    /// Follows Cloud on the host for `follower`, and says it as it is now.
+    pub(crate) fn follow_cloud(
+        &self,
+        follower: Follower<koyo_workspace_control::Cloud>,
+    ) -> koyo_workspace_control::Cloud {
         let state = self.cloud.state.lock();
-        self.follows.follow_cloud(&state.now, subscriber)
+        self.follows.follow_cloud(&state.now, follower)
     }
 
     /// Has every worktree's container kept running stand aside, as the service stops.

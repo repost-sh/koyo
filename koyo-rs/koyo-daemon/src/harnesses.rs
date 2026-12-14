@@ -3,7 +3,8 @@
 //! here, which the gateway, as it records and installs them, and the agent host, as it starts
 //! them, both follow. The gateway calls it; the agent host runs `koyo harnesses`
 //! (`koyo_host::Command::Harnesses`), which prints what it finds and where it looked
-//! ([`Lookup`]). The app names each, and shows its icon, by the same [`Harness`].
+//! ([`Lookup`]). Each harness, by its word and its name, is `koyo_agent_wire::harness`'s, which the
+//! app names and shows each by, and the phone names each by.
 //!
 //! On a host a harness is Koyo's own copy and nothing else ([`Copies`]). On a main machine
 //! ([`Role`]) it is where Koyo's setting for it says, in what the agent host's folder says the
@@ -20,178 +21,125 @@ pub mod record;
 mod version;
 
 use std::ffi::{OsStr, OsString};
-use std::fmt;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 
+use koyo_agent_wire::harness::Harness;
 use koyo_agent_wire::protocol::methods::Machine;
 use serde::{Deserialize, Serialize};
 
 use crate::agent_host;
 
-pub use copies::{Copies, CopiesGiven, HostCopy, Installer, NotOnHosts, Role};
+pub use copies::{Copies, CopiesGiven, HostCopy, Installer, NotOnHosts, Role, copy, on_hosts};
 pub use version::{Stamp, Versions, version_in};
 
-/// A harness Koyo runs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Harness {
-    Claude,
-    Antigravity,
-    Gemini,
-    Opencode,
-}
-
-impl Harness {
-    pub const ALL: [Harness; 4] = [
-        Harness::Claude,
-        Harness::Antigravity,
-        Harness::Gemini,
-        Harness::Opencode,
-    ];
-
-    /// Its word, which the agent host names its provider by and a record its name ends with.
-    pub const fn word(self) -> &'static str {
-        match self {
-            Harness::Claude => "claude",
-            Harness::Antigravity => "antigravity",
-            Harness::Gemini => "gemini",
-            Harness::Opencode => "opencode",
-        }
-    }
-
-    /// Its program's name.
-    pub fn program(self) -> &'static str {
-        match self {
-            Harness::Claude => "claude",
-            Harness::Antigravity => "agy",
-            Harness::Gemini => "gemini",
-            Harness::Opencode => "opencode",
-        }
-    }
-
-    /// What it's called wherever Koyo names it.
-    pub const fn name(self) -> &'static str {
-        match self {
-            Harness::Claude => "Claude Code",
-            Harness::Antigravity => "Google Antigravity",
-            Harness::Gemini => "Gemini CLI",
-            Harness::Opencode => "OpenCode",
-        }
-    }
-
-    /// Koyo's setting of its path in what the machine runs, `machine`; none where it's unset.
-    fn setting(self, machine: &Machine) -> Option<PathBuf> {
-        let setting = match self {
-            Harness::Claude => &machine.claude_path,
-            Harness::Antigravity => &machine.antigravity_path,
-            Harness::Gemini => &machine.gemini_path,
-            Harness::Opencode => &machine.opencode_path,
-        };
-        (setting.as_deref())
-            .filter(|setting| !setting.is_empty())
-            .map(PathBuf::from)
-    }
-
-    /// Where its own installer puts it under the home, in the order looked in: Claude Code's
-    /// `install.sh` and its older local install, `OpenCode`'s `install` and Antigravity's
-    /// `install.sh`, the one its installer puts it at now first. Gemini's is npm, which puts it in
-    /// npm's own folder, on the `PATH` wherever npm is.
-    const fn places(self) -> &'static [&'static str] {
-        match self {
-            Harness::Claude => &[".local/bin/claude", ".claude/local/claude"],
-            Harness::Antigravity => &[".local/bin/agy"],
-            Harness::Gemini => &[],
-            Harness::Opencode => &[".opencode/bin/opencode"],
-        }
-    }
-
-    /// Where it may be, in the order it's looked for: `setting`, the login `PATH` of `login`,
-    /// then where its own installer puts it under `login`'s home.
-    pub fn candidates(self, setting: Option<&Path>, login: &[(OsString, OsString)]) -> Vec<PathBuf> {
-        let home = home(login);
-        let installed = self.places().iter().map(|place| home.join(place));
-        let mut candidates: Vec<PathBuf> = Vec::new();
-        let on_path = path_dirs(login).map(|dir| dir.join(self.program()));
-        for candidate in setting.map(Path::to_owned).into_iter().chain(on_path).chain(installed) {
-            if !candidates.contains(&candidate) {
-                candidates.push(candidate);
-            }
-        }
-        candidates
-    }
-
-    /// Where it is on the machine of the data folder `data`, which is `role` to the harnesses,
-    /// its login environment `login`, and its version as `versions` keeps it, read in the
-    /// environment a harness found there runs in; with where it was looked for, in order. On a
-    /// host, Koyo's copy alone; on a main machine, Koyo's setting in that folder first, read
-    /// once, then the login `PATH`, then where its installer puts it. It's the first of those
-    /// that's a program.
-    pub fn find(
-        self,
-        data: &Path,
-        role: Role<'_>,
-        login: &[(OsString, OsString)],
-        versions: &mut Versions,
-    ) -> Lookup {
-        let (sought, setting, runs_in) = match role {
-            Role::Main => {
-                let setting = self.setting_in(data);
-                (self.candidates(setting.as_deref(), login), setting, login)
-            }
-            Role::Host { environment } => {
-                let copy = Copies::in_data(data).program(self);
-                (copy.into_iter().collect(), None, environment)
-            }
-        };
-        let executable = sought.iter().find(|path| runs(path)).cloned();
-        if let Some(setting) = setting.filter(|setting| executable.as_ref() != Some(setting)) {
-            log::warn!(
-                "Koyo's {self} path {} isn't a program; looking where its installer puts it",
-                setting.display()
-            );
-        }
-        let found = executable.map(|executable| Found {
-            version: versions.of(&executable, runs_in),
-            executable,
-        });
-        Lookup { found, sought }
-    }
-
-    /// Koyo's setting of its path, as what the data folder `data`'s agent host says the machine
-    /// runs; none with no file, or one that doesn't read, which is logged.
-    fn setting_in(self, data: &Path) -> Option<PathBuf> {
-        let path = agent_host::machine_file(&agent_host::dir(data));
-        let text = match std::fs::read(&path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
-            Err(error) => {
-                log::warn!("couldn't read {}: {error}", path.display());
-                return None;
-            }
-        };
-        let machine: Machine = serde_json::from_slice(&text)
-            .inspect_err(|error| log::warn!("{} doesn't read: {error}", path.display()))
-            .ok()?;
-        self.setting(&machine)
+/// The name of `harness`'s program.
+fn program(harness: Harness) -> &'static str {
+    match harness {
+        Harness::Claude => "claude",
+        Harness::Antigravity => "agy",
+        Harness::Gemini => "gemini",
+        Harness::Opencode => "opencode",
     }
 }
 
-impl fmt::Display for Harness {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.name())
+/// Koyo's setting of `harness`'s path in what the machine runs, `machine`; none where it's unset.
+fn setting(harness: Harness, machine: &Machine) -> Option<PathBuf> {
+    let setting = match harness {
+        Harness::Claude => &machine.claude_path,
+        Harness::Antigravity => &machine.antigravity_path,
+        Harness::Gemini => &machine.gemini_path,
+        Harness::Opencode => &machine.opencode_path,
+    };
+    (setting.as_deref())
+        .filter(|setting| !setting.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Where `harness`'s own installer puts it under the home, in the order looked in: Claude Code's
+/// `install.sh` and its older local install, `OpenCode`'s `install` and Antigravity's
+/// `install.sh`, the one its installer puts it at now first. Gemini's is npm, which puts it in
+/// npm's own folder, on the `PATH` wherever npm is.
+pub(crate) const fn places(harness: Harness) -> &'static [&'static str] {
+    match harness {
+        Harness::Claude => &[".local/bin/claude", ".claude/local/claude"],
+        Harness::Antigravity => &[".local/bin/agy"],
+        Harness::Gemini => &[],
+        Harness::Opencode => &[".opencode/bin/opencode"],
     }
 }
 
-impl FromStr for Harness {
-    type Err = String;
-
-    /// The harness of `word`, as [`Harness::word`] says it.
-    fn from_str(word: &str) -> Result<Harness, String> {
-        (Harness::ALL.into_iter())
-            .find(|harness| harness.word() == word)
-            .ok_or_else(|| format!("{word} isn't a harness Koyo runs"))
+/// Where `harness` may be, in the order it's looked for: `setting`, the login `PATH` of `login`,
+/// then where its own installer puts it under `login`'s home.
+pub fn candidates(
+    harness: Harness,
+    setting: Option<&Path>,
+    login: &[(OsString, OsString)],
+) -> Vec<PathBuf> {
+    let home = home(login);
+    let installed = places(harness).iter().map(|place| home.join(place));
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let on_path = path_dirs(login).map(|dir| dir.join(program(harness)));
+    for candidate in setting.map(Path::to_owned).into_iter().chain(on_path).chain(installed) {
+        if !candidates.contains(&candidate) {
+            candidates.push(candidate);
+        }
     }
+    candidates
+}
+
+/// Where `harness` is on the machine of the data folder `data`, which is `role` to the
+/// harnesses, its login environment `login`, and its version as `versions` keeps it, read in the
+/// environment a harness found there runs in; with where it was looked for, in order. On a host,
+/// Koyo's copy alone; on a main machine, Koyo's setting in that folder first, read once, then the
+/// login `PATH`, then where its installer puts it. It's the first of those that's a program.
+pub fn find(
+    harness: Harness,
+    data: &Path,
+    role: Role<'_>,
+    login: &[(OsString, OsString)],
+    versions: &mut Versions,
+) -> Lookup {
+    let (sought, setting, runs_in) = match role {
+        Role::Main => {
+            let setting = setting_in(harness, data);
+            (candidates(harness, setting.as_deref(), login), setting, login)
+        }
+        Role::Host { environment } => {
+            let copy = Copies::in_data(data).program(harness);
+            (copy.into_iter().collect(), None, environment)
+        }
+    };
+    let executable = sought.iter().find(|path| runs(path)).cloned();
+    if let Some(setting) = setting.filter(|setting| executable.as_ref() != Some(setting)) {
+        log::warn!(
+            "Koyo's {harness} path {} isn't a program; looking where its installer puts it",
+            setting.display()
+        );
+    }
+    let found = executable.map(|executable| Found {
+        version: versions.of(&executable, runs_in),
+        executable,
+    });
+    Lookup { found, sought }
+}
+
+/// Koyo's setting of `harness`'s path, as what the data folder `data`'s agent host says the
+/// machine runs; none with no file, or one that doesn't read, which is logged.
+fn setting_in(harness: Harness, data: &Path) -> Option<PathBuf> {
+    let path = agent_host::machine_file(&agent_host::dir(data));
+    let text = match std::fs::read(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => {
+            log::warn!("couldn't read {}: {error}", path.display());
+            return None;
+        }
+    };
+    let machine: Machine = serde_json::from_slice(&text)
+        .inspect_err(|error| log::warn!("{} doesn't read: {error}", path.display()))
+        .ok()?;
+    setting(harness, &machine)
 }
 
 /// A harness where it was found, and its version, `None` when it printed none.

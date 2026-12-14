@@ -22,6 +22,7 @@ use koyo_term_control::{Actor, Welcome};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tonic::codegen::BoxStream;
+use tonic::service::Routes;
 use tonic::{Request, Response, Status, Streaming};
 
 use super::HEARING;
@@ -187,12 +188,9 @@ impl FakeTerminals {
         let listener = UnixListener::bind(path).unwrap();
         let (tell, hellos) = crossbeam_channel::unbounded();
         let (accepted, incoming) = koyo_rpc::serve::accepted();
-        let service = TerminalServiceServer::new(Stand { tell });
-        koyo_rpc::runtime().unwrap().spawn(
-            koyo_rpc::serve::server()
-                .add_service(service)
-                .serve_with_incoming(incoming),
-        );
+        let routes = move |_: &Origin| Routes::new(TerminalServiceServer::new(Stand { tell: tell.clone() }));
+        let serving = koyo_rpc::serve::serve(incoming, routes, std::future::pending());
+        koyo_rpc::runtime().unwrap().spawn(serving);
         std::thread::spawn(move || accepted.hand_every(&listener, &Origin::Door("c-1".into())));
         FakeTerminals {
             path: path.to_owned(),

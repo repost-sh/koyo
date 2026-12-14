@@ -126,7 +126,7 @@ fn a_move_asked_while_a_chat_works_waits_with_the_chat_usable_and_goes_when_its_
         .unwrap();
     on_a.until(&chat, |thread| thread.status == Status::Working);
 
-    let asked = a.client.ask_move(&app_a, &fix.id).unwrap();
+    let asked = a.client().ask_move(&app_a, &fix.id).unwrap();
     let Asked::Movable { chats, .. } = asked else {
         panic!("it would move: {asked:?}");
     };
@@ -136,7 +136,7 @@ fn a_move_asked_while_a_chat_works_waits_with_the_chat_usable_and_goes_when_its_
     };
     assert_eq!(chats, vec![working]);
     let (gone, arriving) = (a.follow(&app_a), b.follow(&app_b));
-    a.client
+    a.client()
         .start_move(&app_a, &fix.id, b.device(), Vec::new())
         .unwrap();
     until(&gone, |listed| {
@@ -174,14 +174,14 @@ fn cancelling_a_move_that_waits_for_a_chat_keeps_everything_where_it_was() {
     let left = a.status(&fix.path);
 
     let watch = a.follow(&app_a);
-    a.client
+    a.client()
         .start_move(&app_a, &fix.id, b.device(), Vec::new())
         .unwrap();
     until(&watch, |listed| {
         let moving = worktree_in(listed, &fix.id)?.moving?;
         (moving.state == MoveState::Waiting { chats: 1 }).then_some(())
     });
-    a.client.cancel_move(&app_a, &fix.id).unwrap();
+    a.client().cancel_move(&app_a, &fix.id).unwrap();
     let here = until(&watch, |listed| {
         worktree_in(listed, &fix.id).filter(|worktree| worktree.moving.is_none())
     });
@@ -220,7 +220,7 @@ fn a_waiting_move_counts_the_chats_it_waits_for_as_they_finish() {
         on_a.until(chat, |thread| thread.status == Status::Working);
     }
     let (gone, arriving) = (a.follow(&app_a), b.follow(&app_b));
-    a.client
+    a.client()
         .start_move(&app_a, &fix.id, b.device(), Vec::new())
         .unwrap();
     let waits = |chats| {

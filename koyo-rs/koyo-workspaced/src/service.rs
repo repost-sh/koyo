@@ -1,4 +1,4 @@
-//! The operations (`koyo_workspace_control::Request`), each as the app did it on its own
+//! The service's calls (`crate::rpc`), each as the app did it on its own
 //! machine: projects by their main checkouts, each known by the key its repository's remote
 //! gives it or the host minted (`Store::rekey`), read from git as it's added, as the service
 //! starts and as a follower sees its repository's config change; worktrees as git lists them,
@@ -19,17 +19,15 @@ use koyo_gateway_control::GatewayDir;
 use koyo_git::{NewWorktree, Repo};
 use koyo_place::{Client, Layout, Place, Places};
 use koyo_workspace_control::{
-    Added, Bases, Code, Created, Facts, Failure, Key, Listing, Prefix, Request, Start, Worktree,
+    Added, Bases, Code, Facts, Failure, Key, Listing, Prefix, Start, Worktree,
 };
 use parking_lot::Mutex;
-use serde::Serialize;
-use serde_json::Value;
 
 use crate::agents::Agents;
 use crate::cloud::Cloud;
 use crate::cloud::worktrees;
 use crate::config::Own;
-use crate::follow::{Follows, Subscriber};
+use crate::follow::Follows;
 use crate::host::Host;
 use crate::moves::Moves;
 use crate::record::{Record, Records, State};
@@ -140,116 +138,8 @@ impl Service {
         Ok(service)
     }
 
-    /// Carries out `request` for the connection `subscriber` writes to.
-    pub fn handle(
-        self: &Arc<Self>,
-        request: Request,
-        subscriber: &Subscriber,
-    ) -> Result<Value, Failure> {
-        match request {
-            Request::ListProjects => output(&wire::projects(self.store.lock().projects())),
-            Request::FollowProjects => output(&self.follow_projects(subscriber.clone())),
-            Request::AddProject { path } => output(&self.add_project(&path)?),
-            Request::RemoveProject { project } => done(self.remove_project(&project)),
-            Request::ListWorktrees { project } => {
-                self.listed(&project)?;
-                output(&self.list(&project)?)
-            }
-            Request::FollowWorktrees { project } => {
-                self.listed(&project)?;
-                output(&self.follows.follow(self, &project, subscriber.clone())?)
-            }
-            Request::ListBranches { project, prefix } => output(&self.bases(&project, &prefix)?),
-            Request::CreateWorktree {
-                project,
-                name,
-                start,
-            } => output(&self.create_worktree(&project, name, start)?),
-            Request::InspectWorktree { project, worktree } => {
-                output(&self.inspect(&project, &worktree)?)
-            }
-            Request::RemoveWorktree {
-                project,
-                worktree,
-                loss,
-                delete_branch,
-            } => output(&self.remove(&project, &worktree, loss, delete_branch)?),
-            Request::WorktreeCopies { project, worktree } => {
-                output(&self.worktree_copies(&project, &worktree)?)
-            }
-            Request::CreateWorktreeFrom {
-                key,
-                name,
-                start,
-                from,
-                files,
-            } => output(&self.create_worktree_from(&key, name, start, (from, files))?),
-            Request::SendProject {
-                key,
-                to,
-                fetch,
-                files,
-            } => output(&self.send_project(&key, to, &fetch, &files)?),
-            Request::OfferedFiles { project } => output(&self.offered_files(&project)?),
-            Request::RestartContainer { project, worktree } => {
-                done(self.restart_container(&project, &worktree))
-            }
-            Request::TryContainerAgain { project, worktree } => {
-                done(self.try_container_again(&project, &worktree))
-            }
-            Request::SetUpEnvironment { key, base, from, files } => {
-                output(&self.set_up_environment(&key, base, (from, files))?)
-            }
-            Request::FollowEnvironment { project, worktree } => {
-                done(self.follow_environment(&project, &worktree, subscriber.clone()))
-            }
-            Request::SaveEnvironment { project, worktree, to, by } => {
-                done(self.taker(to).and_then(|taker| self.save(&project, &worktree, by, taker)))
-            }
-            Request::TakeBranch { key, from, branch } => done(self.take_branch(&key, from, &branch)),
-            Request::HostFacts => output(&self.facts()),
-            Request::FollowCloud => output(&self.follow_cloud(subscriber.clone())),
-            Request::PrepareCloud => done(self.prepare_cloud()),
-            Request::AskMove { project, worktree } => {
-                output(&self.ask_move(&project, &worktree)?)
-            }
-            Request::StartMove {
-                project,
-                worktree,
-                to,
-                files,
-            } => output(&self.start_move(&project, &worktree, to, files)?),
-            Request::CancelMove { project, worktree } => {
-                done(self.cancel_move(&project, &worktree))
-            }
-            Request::DiscardParkedChanges { key, worktree } => {
-                done(self.discard_parked_changes(&key, &worktree))
-            }
-            Request::RemoveParked {
-                key,
-                worktree,
-                delete_branch,
-            } => done(self.remove_parked(&key, &worktree, delete_branch)),
-            Request::CheckMove {
-                key,
-                worktree,
-                branch,
-                environment,
-            } => output(&self.check_move(&key, &worktree, (&branch, environment))?),
-            Request::ReceiveMove { coming } => output(&self.receive_move(&coming)?),
-            Request::ReceptionOf { id } => output(&self.reception(&id)),
-            Request::TurnOver { id } => done(self.turn_over(&id)),
-            Request::SettleMove {
-                id,
-                worktree,
-                moves,
-            } => output(&self.settle_move(&id, &worktree, moves)?),
-            Request::SetWorktreesDir { dir } => done(self.set_worktrees_dir(dir)),
-        }
-    }
-
     /// The host's facts, with Cloud on it as it is now.
-    fn facts(&self) -> Facts {
+    pub(crate) fn facts(&self) -> Facts {
         let worktrees_dir = self.store.lock().worktrees_dir().map(Path::to_owned);
         self.host.facts(worktrees_dir.as_deref(), self.cloud())
     }
@@ -317,7 +207,7 @@ impl Service {
 
     /// Adds the repository `path` is in, by its main checkout, known by the key its remote gives
     /// it, and lists its worktrees; the projects' followers are sent the new list.
-    fn add_project(&self, path: &Path) -> Result<Added, Failure> {
+    pub(crate) fn add_project(&self, path: &Path) -> Result<Added, Failure> {
         if !path.is_absolute() {
             return Err(not_absolute(path));
         }
@@ -339,9 +229,11 @@ impl Service {
         })
     }
 
-    /// What new worktrees of `project` start from, the prefix taken as `prefix` names it.
-    fn bases(&self, project: &Path, prefix: &Prefix) -> Result<Bases, Failure> {
-        self.listed(project)?;
+    /// What new worktrees of `project` start from, the prefix taken as `prefix` names it, and
+    /// the folder they're made in.
+    pub(crate) fn bases(&self, project: &Path, prefix: &Prefix) -> Result<Bases, Failure> {
+        let key = self.store.lock().key(project).cloned();
+        let key = key.ok_or_else(|| not_listed(project))?;
         let repo = self.open(project)?;
         let branches = repo.branches().map_err(wire::git)?;
         let default = repo.default_base(&branches);
@@ -352,6 +244,7 @@ impl Service {
             default: default.map(wire::to_ref),
             branches: branches.into_iter().map(wire::to_ref).collect(),
             environments: environments.into_iter().map(wire::to_ref).collect(),
+            folder: self.worktrees_parent(project, &key),
         })
     }
 
@@ -365,7 +258,7 @@ impl Service {
         name: String,
         start: Start,
         tip: Option<&str>,
-    ) -> Result<Created, Failure> {
+    ) -> Result<Worktree, Failure> {
         if koyo_git::version().is_none() {
             return Err(no_git());
         }
@@ -385,9 +278,7 @@ impl Service {
         let worktree = made.map_err(wire::git)?;
         self.follows.changed(project);
         let record = self.record_of(&worktree.path)?;
-        Ok(Created {
-            worktree: wire::worktree(worktree, record, None),
-        })
+        Ok(wire::worktree(worktree, record, None))
     }
 
     /// The folder the host makes the worktrees of `project`, known by `key`, in: one named
@@ -455,17 +346,6 @@ pub(crate) fn unkept(path: &Path, error: &io::Error) -> Failure {
 pub(crate) fn remote_key(place: &Place, project: &Path) -> koyo_git::Result<Option<String>> {
     let url = koyo_git::remote_url(place, project)?;
     Ok(url.as_deref().and_then(koyo_git::remote_key))
-}
-
-pub(crate) fn output(value: &impl Serialize) -> Result<Value, Failure> {
-    serde_json::to_value(value)
-        .map_err(|error| Failure::new(Code::Internal, format!("The answer doesn't write: {error}")))
-}
-
-/// The answer of a call that answers nothing but whether it was done: `{}`.
-fn done(result: Result<(), Failure>) -> Result<Value, Failure> {
-    result?;
-    output(&serde_json::Map::new())
 }
 
 pub(crate) fn not_listed(project: &Path) -> Failure {

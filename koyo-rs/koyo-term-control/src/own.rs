@@ -84,31 +84,14 @@ impl OwnDaemon {
         &self,
         hello: &Hello,
     ) -> Result<(Arc<Connection>, Receiver<Event>), ClientError> {
-        if self.is_running()
-            && let Some(other) = self.other_build()
-        {
+        let pipe = self.connect().map_err(ClientError::Offline)?;
+        if let Some(other) = koyo_daemon::other_build(&self.dir.daemon(), DAEMON_VERSION) {
             return Err(other_build(&other));
         }
-        let pipe = self.connect().map_err(ClientError::Offline)?;
         match Connection::on(pipe, hello) {
             Err(ClientError::Behind(_)) => Err(other_build("lacking a call of this build's")),
             connected => connected,
         }
-    }
-
-    /// What the running daemon wrote of its build before it listened, when it isn't this
-    /// build's: read before a word is said to it, as a daemon of another build may speak another
-    /// protocol altogether.
-    fn other_build(&self) -> Option<String> {
-        let written = std::fs::read_to_string(self.dir.version()).unwrap_or_default();
-        let daemon = written
-            .lines()
-            .find_map(|line| line.strip_prefix("daemon "))
-            .and_then(|number| number.trim().parse::<u32>().ok());
-        (daemon != Some(DAEMON_VERSION)).then(|| match daemon {
-            Some(daemon) => format!("daemon {daemon}"),
-            None => "a daemon that wrote no build".to_owned(),
-        })
     }
 
     /// Whether its registry remembers terminals, which it would list if it were started now,
@@ -135,7 +118,7 @@ impl OwnDaemon {
 
     /// Whether it listens now.
     pub fn is_running(&self) -> bool {
-        koyo_daemon::connect(&self.dir.socket()).is_ok()
+        koyo_daemon::listening(&self.dir.daemon())
     }
 
     /// From now on it isn't started, nor connected to: it's being stopped for good.

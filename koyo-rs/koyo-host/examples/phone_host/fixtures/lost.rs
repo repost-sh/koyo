@@ -7,7 +7,8 @@ use std::path::Path;
 use koyo_gateway_control::DeviceId;
 use koyo_phone::{Act, Answer, DeviceState, Request, State, Update};
 
-use super::{Recorder, connected, grid, put};
+use super::terminals::grid;
+use super::{Recorder, connected, put};
 use crate::host::{Failed, Host};
 
 /// Captures what `phone` says as `host`'s gateway stops and starts again: of the host, then of

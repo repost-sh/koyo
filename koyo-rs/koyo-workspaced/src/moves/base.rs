@@ -1,7 +1,7 @@
 //! A new worktree whose base is read on another host (`docs/hosts.md` 6.4, 3.3, H8): the window
 //! asks the host it's to be on, naming the host its base is read on. When that's this host, it's
-//! made as `worktrees.create` does. Else this host asks that host's service to send it the
-//! project (`projects.send`), which opens the connection the fetch goes over to this host
+//! made as `CreateWorktree` does. Else this host asks that host's service to send it the
+//! project (`SendProject`), which opens the connection the fetch goes over to this host
 //! (`pipe`) and says the project's name and remote; fetches the base's commits through the pipe,
 //! as an arrival fetches a move's, under a ref of its own, so no branch of this host's is
 //! touched; into its repository of the project, or into a bare one it makes with that remote as
@@ -18,11 +18,12 @@
 //! project's repository takes the base alone from it. The host that sends them keeps them under
 //! a ref of the fetch's until the fetch is served.
 //!
-//! The worktree a project's environment is set up in (`docs/cloud.md` 4.2, `worktrees.setUp`) is
+//! The worktree a project's environment is set up in (`docs/cloud.md` 4.2, `SetUpEnvironment`) is
 //! made the same way, on a server alone, called `environment` on a new branch under `koyo/`,
 //! [`koyo_workspace_control::ENVIRONMENT_BRANCH`], from a base that may have no environment.
 
 use std::ffi::{OsStr, OsString};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -56,7 +57,7 @@ pub(crate) struct Sent<'a> {
 
 impl Service {
     /// Makes the worktree `name` of the project known by `key` here, from `start`, read on the
-    /// host `from`: as `worktrees.create` does when that's this host; else once `start`'s commits
+    /// host `from`: as `CreateWorktree` does when that's this host; else once `start`'s commits
     /// came from `from`, in this host's repository of the project, or in one made for it. The
     /// project's followers, and the projects' for a repository made for it, hear of it.
     pub(crate) fn create_worktree_from(
@@ -85,12 +86,12 @@ impl Service {
             let created = self.create(&project, name, start, None)?;
             return Ok(CreatedIn {
                 project: wire::project(&project, key),
-                worktree: created.worktree,
+                worktree: created,
             });
         }
         let fetch = FetchId(minted());
-        let source = reach::client(&self.gateway, from, &self.release);
-        let sending = (source.send_project(key, here, &fetch, Vec::new()))
+        let sending = reach::client(&self.gateway, from, &self.release)
+            .and_then(|source| source.send_project(key, here, &fetch, Vec::new()))
             .map_err(|error| Failure::new(Code::Internal, error.to_string()))?;
         let (project, made) = self.repository_for(key, &sending)?;
         let based = self
@@ -108,7 +109,7 @@ impl Service {
         match based {
             Ok(created) => Ok(CreatedIn {
                 project: wire::project(&project, key),
-                worktree: created.worktree,
+                worktree: created,
             }),
             Err(failure) => {
                 if made && let Err(undone) = self.unmake_repository(&project, None) {
@@ -122,7 +123,7 @@ impl Service {
     /// Sets the environment of the project known by `key` up (`docs/cloud.md` 4.2): makes its
     /// worktree `environment` in a container of its own, on `koyo/environment` made from `base`,
     /// read on the host `from`, which sends `files` along, as a server makes one asked for by
-    /// `worktrees.createFrom`, though `base` may have no environment. Refused unless Cloud is
+    /// `CreateWorktreeFrom`, though `base` may have no environment. Refused unless Cloud is
     /// ready on this host.
     pub(crate) fn set_up_environment(
         self: &Arc<Self>,
@@ -160,12 +161,12 @@ impl Service {
             let created = self.create_container(&project, name, start, purpose)?;
             return Ok(CreatedIn {
                 project: wire::project(&project, key),
-                worktree: created.worktree,
+                worktree: created,
             });
         }
         let fetch = FetchId(minted());
-        let source = reach::client(&self.gateway, from, &self.release);
-        let sending = (source.send_project(key, here, &fetch, files.to_vec()))
+        let sending = reach::client(&self.gateway, from, &self.release)
+            .and_then(|source| source.send_project(key, here, &fetch, files.to_vec()))
             .map_err(|error| Failure::new(Code::Internal, error.to_string()))?;
         let words = self.pipe_words(&fetch);
         let words: Vec<&OsStr> = words.iter().map(OsString::as_os_str).collect();
@@ -295,7 +296,9 @@ impl Service {
                 log::warn!("couldn't let go of the files a new worktree took: {}", error.message);
             }
         };
-        if let Err(error) = pipe::serve_pack(self, to, repo.clone(), fetch, served) {
+        let client = reach::client(&self.gateway, to, &self.release).map_err(io::Error::other);
+        let pack = client.and_then(|client| pipe::serve_pack(client, repo.clone(), fetch, served));
+        if let Err(error) = pack {
             if let Err(kept) = repo.forget_sent(&fetch.0) {
                 log::warn!("couldn't let go of the files a new worktree took: {}", kept.message);
             }

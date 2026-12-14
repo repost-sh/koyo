@@ -47,8 +47,8 @@ fn connected(host: &Host, other: DeviceId) -> bool {
 /// Removes the worktree `id` of `project` on `host`, with its branch, as the window does once
 /// the person was shown what goes.
 fn remove(host: &Host, project: &Path, id: &WorktreeId) {
-    let loss = host.client.inspect_worktree(project, id).unwrap().loss;
-    host.client
+    let loss = host.client().inspect_worktree(project, id).unwrap().loss;
+    host.client()
         .remove_worktree(project, id, loss, true)
         .unwrap();
 }
@@ -78,8 +78,8 @@ fn sorted(mut hosts: Vec<DeviceId>) -> Vec<DeviceId> {
 
 /// Why `host` refuses to remove the worktree `id` of `project`.
 fn removal_refused(host: &Host, project: &Path, id: &WorktreeId) -> Failure {
-    let loss = host.client.inspect_worktree(project, id).unwrap().loss;
-    match host.client.remove_worktree(project, id, loss, true) {
+    let loss = host.client().inspect_worktree(project, id).unwrap().loss;
+    match host.client().remove_worktree(project, id, loss, true) {
         Err(ClientError::Failed(failure)) => failure,
         other => panic!("it wasn't refused: {other:?}"),
     }
@@ -93,7 +93,7 @@ fn removing_a_worktree_removes_its_parked_copy_on_a_host_that_is_up() {
     let fix = a.worktree(&app_a, "fix");
     moved((&a, &app_a), (&b, &app_b), &fix);
     until_kept(&a, |_| settled(&a));
-    let copies = b.client.worktree_copies(&app_b, &fix.id).unwrap();
+    let copies = b.client().worktree_copies(&app_b, &fix.id).unwrap();
     let on_a = Copies {
         parked: vec![a.device()],
         owed: Vec::new(),
@@ -118,7 +118,7 @@ fn removing_a_worktree_removes_the_parked_copy_of_a_host_offline_then_once_it_is
     let (to_a, port) = (a.device(), a.gateway_port());
     a.stop_gateway();
     until_true("a offline to b", || !connected(&b, to_a));
-    let copies = b.client.worktree_copies(&app_b, &fix.id).unwrap();
+    let copies = b.client().worktree_copies(&app_b, &fix.id).unwrap();
     let offline = Copies {
         parked: Vec::new(),
         owed: vec![to_a],
@@ -152,7 +152,7 @@ fn a_worktree_s_record_lists_the_hosts_that_hold_its_parked_copy_as_it_moves() {
     let port = c.gateway_port();
     c.stop_gateway();
     until_true("c offline to b", || !connected(&b, on_c));
-    let copies = b.client.worktree_copies(&app_b, &fix.id).unwrap();
+    let copies = b.client().worktree_copies(&app_b, &fix.id).unwrap();
     let on_a_alone = Copies {
         parked: vec![on_a],
         owed: Vec::new(),
@@ -177,7 +177,7 @@ fn a_worktree_s_record_lists_the_hosts_that_hold_its_parked_copy_as_it_moves() {
         [on_b, on_c],
         "and isn't parked any more"
     );
-    let mut copies = a.client.worktree_copies(&app_a, &fix.id).unwrap();
+    let mut copies = a.client().worktree_copies(&app_a, &fix.id).unwrap();
     copies.parked.sort();
     let on_b_and_c = Copies {
         parked: sorted(vec![on_b, on_c]),
@@ -225,7 +225,7 @@ fn a_worktree_waiting_to_move_is_not_removed_until_the_move_is_cancelled() {
         .unwrap();
     on_a.until(&chat, |thread| thread.status == Status::Working);
     let watch = a.follow(&app_a);
-    a.client
+    a.client()
         .start_move(&app_a, &fix.id, b.device(), Vec::new())
         .unwrap();
     until(&watch, |listed| {
@@ -236,7 +236,7 @@ fn a_worktree_waiting_to_move_is_not_removed_until_the_move_is_cancelled() {
     let refused = removal_refused(&a, &app_a, &fix.id);
     assert_eq!(refused.code, Code::Moving);
     assert!(fix.path.exists());
-    a.client.cancel_move(&app_a, &fix.id).unwrap();
+    a.client().cancel_move(&app_a, &fix.id).unwrap();
     on_a.stop(&chat);
     remove(&a, &app_a, &fix.id);
     assert!(!fix.path.exists(), "removed once the move was cancelled");
@@ -278,9 +278,9 @@ mod from_elsewhere {
         let app = a.clone_of(&origin(&a));
         a.git(&app, &["commit", "-q", "--allow-empty", "-m", "on a alone"]);
         let tip = a.git(&app, &["rev-parse", "main"]);
-        let key = a.client.projects().unwrap()[0].key.clone();
+        let key = a.client().projects().unwrap()[0].key.clone();
 
-        let made = (b.client)
+        let made = b.client()
             .create_worktree_from(&key, "feature", from_main(), a.device(), Vec::new())
             .unwrap();
         let repository = b.root.join("d/workspace/repositories/app.git");
@@ -290,16 +290,16 @@ mod from_elsewhere {
         assert_eq!(made.worktree.path, b.root.join("w/app/feature"));
         assert_eq!(made.worktree.head, Head::Branch("feature".into()));
         assert_eq!(b.git(&made.worktree.path, &["rev-parse", "HEAD"]), tip);
-        let projects = b.client.projects().unwrap();
+        let projects = b.client().projects().unwrap();
         assert_eq!(projects.len(), 1);
-        let listed = b.client.worktrees(&repository).unwrap().worktrees;
+        let listed = b.client().worktrees(&repository).unwrap().worktrees;
         assert!(
             listed
                 .iter()
                 .any(|worktree| worktree.id == made.worktree.id)
         );
 
-        let again = (b.client)
+        let again = b.client()
             .create_worktree_from(&key, "second", from_main(), a.device(), Vec::new())
             .unwrap();
         assert_eq!(
@@ -322,9 +322,9 @@ mod from_elsewhere {
             a.git(&app_a, &["rev-parse", "main"]),
             b.git(&app_b, &["rev-parse", "main"]),
         );
-        let key = a.client.projects().unwrap()[0].key.clone();
+        let key = a.client().projects().unwrap()[0].key.clone();
 
-        let made = (b.client)
+        let made = b.client()
             .create_worktree_from(&key, "feature", from_main(), a.device(), Vec::new())
             .unwrap();
         assert_eq!(
@@ -344,7 +344,7 @@ mod from_elsewhere {
         );
         assert_eq!(b.koyo_refs(&app_b), "", "and nothing of the fetch stays");
 
-        let local = (b.client)
+        let local = b.client()
             .create_worktree_from(&key, "local", from_main(), b.device(), Vec::new())
             .unwrap();
         assert_eq!(

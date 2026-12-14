@@ -23,7 +23,7 @@ use koyo_gateway_control::Service;
 #[cfg(any(test, feature = "visual-check"))]
 use koyo_git::Worktree;
 use koyo_workspace_control::{
-    Client, ClientError, Cloud, Facts, Listing, Notice, OwnWorkspace, Project,
+    ClientError, Cloud, Facts, Listing, Notice, OwnWorkspace, Project, Session,
 };
 
 use crate::blocking::{self, Blocking};
@@ -112,10 +112,10 @@ impl Shell {
     /// second after the service's connection ends, each wait longer while it can't be reached.
     /// With no service to reach, as in a test, nothing is asked.
     pub(crate) fn follow_projects_on(&mut self, host: HostId, cx: &mut Context<Self>) {
-        let Some(client) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
+        let Some(session) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
             return;
         };
-        let Some(mut notices) = workspace_service::notices(&client) else {
+        let Some(mut notices) = workspace_service::notices(&session) else {
             return;
         };
         let own = (host.is_this())
@@ -125,7 +125,7 @@ impl Shell {
             loop {
                 let mut retry = cx.update(|cx| Retry::of(&host, cx));
                 loop {
-                    match ask(&this, host, &client, own.as_ref(), cx).await {
+                    match ask(&this, host, &session, own.as_ref(), cx).await {
                         Asked::Gone => return,
                         Asked::Unreached => retry.wait(cx).await,
                         Asked::Heard => break,
@@ -137,13 +137,8 @@ impl Shell {
                             this.update(cx, |this, cx| this.hear_projects(host, projects, cx))
                         }
                         Some(Notice::Worktrees(followed)) => {
-                            let read = WorktreeRead::of(
-                                WorktreeRead::number(),
-                                Ok(Listing {
-                                    worktrees: followed.worktrees,
-                                    user: followed.user,
-                                }),
-                            );
+                            let read =
+                                WorktreeRead::of(WorktreeRead::number(), Ok(followed.listing));
                             let seat = Seat {
                                 host,
                                 path: followed.project,
@@ -267,14 +262,14 @@ impl Shell {
     /// list shown once the host answers, and every change after.
     pub(crate) fn follow_worktrees(&mut self, project: &Seat, cx: &mut Context<Self>) {
         let workspace = Hosts::global(cx).get(&project.host).and_then(Host::workspace);
-        let Some(client) = workspace.cloned() else {
+        let Some(session) = workspace.cloned() else {
             return;
         };
         let number = WorktreeRead::number();
         let seat = project.clone();
         let asking = {
             let path = project.path.clone();
-            blocking::spawn(cx.background_executor(), move |_| client.follow(&path))
+            blocking::spawn(cx.background_executor(), move |_| session.follow_worktrees(&path))
         };
         cx.spawn(async move |this, cx| {
             let read = WorktreeRead::of(number, asking.await);
@@ -366,20 +361,20 @@ fn shows(project: &model::Project, host: HostId, read: &WorktreeRead) -> bool {
     }
 }
 
-/// Follows `host`'s projects and Cloud on it through its service, which `client` reaches, and
-/// asks its facts, this machine's own made this build's first (`own`); has the window take them
-/// in and follow each project's worktrees.
+/// Follows `host`'s projects and Cloud on it through the app's session with its service,
+/// `session`, and asks its facts, this machine's own made this build's first (`own`); has the
+/// window take them in and follow each project's worktrees.
 async fn ask(
     this: &WeakEntity<Shell>,
     host: HostId,
-    client: &Arc<Client>,
+    session: &Arc<Session>,
     own: Option<&OwnWorkspace>,
     cx: &mut AsyncApp,
 ) -> Asked {
     let asking = {
-        let (client, own) = (Arc::clone(client), own.cloned());
+        let (session, own) = (Arc::clone(session), own.cloned());
         blocking::spawn(cx.background_executor(), move |may| {
-            listing(&client, own.as_ref(), may)
+            listing(&session, own.as_ref(), may)
         })
     };
     let heard = match asking.await {
@@ -413,16 +408,16 @@ async fn ask(
 /// The host's projects, followed from now on, its facts, and Cloud on it, followed from now on;
 /// its own service made this build's first.
 fn listing(
-    client: &Client,
+    session: &Session,
     own: Option<&OwnWorkspace>,
     may: Blocking<'_>,
 ) -> Result<Heard, ClientError> {
     if let Some(own) = own {
-        workspace_service::make_current(client, own, may)?;
+        workspace_service::make_current(own, may)?;
     }
     Ok(Heard {
-        projects: client.follow_projects()?,
-        facts: client.facts()?,
-        cloud: client.follow_cloud()?,
+        projects: session.follow_projects()?,
+        facts: session.client()?.facts()?,
+        cloud: session.follow_cloud()?,
     })
 }

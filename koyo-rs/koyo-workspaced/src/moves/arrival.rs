@@ -28,7 +28,9 @@ use std::sync::Arc;
 
 use koyo_git::{Kept, Repo};
 use koyo_place::Container;
-use koyo_workspace_control::{Code, Coming, Failure, Key, MoveId, Readiness, Reason, WorktreeId};
+use koyo_workspace_control::{
+    Code, Coming, Failure, Key, Readiness, Reason, Reception, WorktreeId,
+};
 
 use super::arrive::{Halt, Place};
 use crate::cloud::worktrees::{Copied, own_repository, remove_own, setup};
@@ -76,13 +78,8 @@ impl Service {
         key: &Key,
         called: &str,
     ) -> Result<PathBuf, Failure> {
-        let name = self.container_name(project, key, &koyo_git::slugify(called))?;
+        let name = self.container_name(project, key, &koyo_worktree_names::slugify(called))?;
         Ok(Path::new(&self.cloud.layout.work).join(name))
-    }
-
-    /// Whether the environment the move `id` needs is being made here now, found missing.
-    pub(super) fn environment_made(&self, id: &MoveId) -> bool {
-        (self.kept_arriving(id)).is_some_and(|arriving| arriving.step == Arrive::Snapshot)
     }
 
     /// Steps 5 to 7 of the move `arriving` into a container, with its environment and its
@@ -200,11 +197,16 @@ impl Service {
         }
     }
 
-    /// Keeps `arriving`, and tells whoever waits to answer its source how it stands.
+    /// Keeps `arriving`, and tells its followers when the environment it needs began or ended
+    /// being made with this step: made while it's found missing.
     fn keep_told(&self, arriving: &Arriving) -> Result<(), Failure> {
         self.keep(arriving)?;
-        let _arrivals = self.moves.arriving.lock();
-        self.moves.received.notify_all();
+        let (id, environment) = (&arriving.coming.id, arriving.step == Arrive::Snapshot);
+        let mut arrivals = self.moves.arriving.lock();
+        if let Some(said) = arrivals.receiving.get_mut(id).filter(|said| **said != environment) {
+            *said = environment;
+            self.follows.tell_reception(id, &Reception::Receiving { environment });
+        }
         Ok(())
     }
 

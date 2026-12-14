@@ -29,7 +29,7 @@ use std::time::Duration;
 use gpui_kit::{AnyWindowHandle, Entity, Focusable as _};
 use koyo_agent::protocol::cli::{CliChatState, CliChatSummary};
 use koyo_term::TerminalView;
-use koyo_daemon::harnesses;
+use koyo_agent::harness;
 
 use super::drive::type_line;
 use super::{own_daemon, scratch_repository, select_repository, stop_own_daemon};
@@ -38,7 +38,7 @@ use crate::settings::{self, Harness, Settings};
 use crate::visual::{Drawn, Result, checkout, stop_host};
 
 /// The word the agent host knows the `opencode` harness by.
-const OPENCODE: &str = harnesses::Harness::Opencode.word();
+const OPENCODE: &str = harness::Harness::Opencode.word();
 
 /// Where the pictures go, relative to the checkout.
 const OUT: &str = ".artifacts/qa/opencode";
@@ -80,7 +80,7 @@ fn chat(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     drawn.cx.update(|cx| {
         let given = std::env::var("KOYO_CHECK_OPENCODE_CONFIG").ok();
         settings::update(cx, |settings| {
-            let environment = &mut settings.chat_cli_mut(harnesses::Harness::Opencode).cli.environment;
+            let environment = &mut settings.chat_cli_mut(harness::Harness::Opencode).cli.environment;
             environment.extend(own_folders.clone());
             if let Some(given) = given {
                 environment.insert("OPENCODE_CONFIG_CONTENT".to_owned(), given);
@@ -156,7 +156,7 @@ fn launcher_on_opencode(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<Any
         settings.default_chat_provider == OPENCODE
             && settings.new_chats_run_in() == Harness::Cli
     };
-    for _ in 0..harnesses::Harness::ALL.len() * 2 {
+    for _ in 0..harness::Harness::ALL.len() * 2 {
         if drawn.cx.read(|cx| on_opencode(settings::get(cx))) {
             break;
         }

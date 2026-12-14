@@ -31,25 +31,16 @@ use gpui_kit::{
     Task,
 };
 use koyo_agent::protocol::ids::ThreadId;
-use koyo_git::Head;
 use koyo_workspace_control::{
-    ContainerState, ENVIRONMENT_BRANCH, Environment, FollowedEnvironment, Pace, Save, SaveFailure,
-    Setting, Signature,
+    Environment, FollowedEnvironment, Pace, Save, SaveFailure, Setting, Signature,
 };
 
 use crate::blocking::{self, Blocking};
 use crate::hosts::{Host, Hosts};
 use crate::place::{HostId, Seat, WorktreeId};
 use crate::shell::Shell;
-use crate::workspace_service::{self, on_host, wire};
+use crate::workspace_service::{self, in_session, wire};
 pub(crate) use said::{Merge, Offer, Said, said, to_agent};
-
-/// Whether a worktree whose container is `container`, none for a folder, checked out at `head`,
-/// is one in Cloud an agent sets its project's environment up in: in a container, on
-/// `koyo/environment`.
-pub(crate) fn sets_up(container: Option<&ContainerState>, head: &Head) -> bool {
-    container.is_some() && head.branch() == Some(ENVIRONMENT_BRANCH)
-}
 
 /// The worktree a panel is of: where it is, the project's main checkout on its server, what
 /// it's known by, the project's name, as a save's steps say it, and its main checkout on this
@@ -152,8 +143,8 @@ impl EnvironmentPanel {
     /// each change to it from then on (`heard`).
     pub(crate) fn follow(&mut self, cx: &mut Context<Self>) {
         let (project, worktree) = (self.place.project.clone(), self.place.worktree.clone());
-        let following = on_host(&self.place.seat.host, cx, move |client| {
-            client.follow_environment(&project, &worktree)
+        let following = in_session(&self.place.seat.host, cx, move |session| {
+            session.follow_environment(&project, &worktree)
         });
         cx.spawn(async move |this, cx| {
             let followed = following.await;
@@ -192,7 +183,7 @@ impl EnvironmentPanel {
         let hosts = Hosts::global(cx);
         let to = hosts.key_of(&HostId::This);
         let workspace = hosts.get(&self.place.seat.host).and_then(Host::workspace).cloned();
-        let (Some(to), Some(client)) = (to, workspace) else {
+        let (Some(to), Some(session)) = (to, workspace) else {
             self.failed(workspace_service::unreached());
             cx.notify();
             return;
@@ -207,7 +198,8 @@ impl EnvironmentPanel {
         let saving = blocking::spawn(cx.background_executor(), move |may| {
             let by = signature(&here, may)
                 .map_err(|why| format!("Couldn't save the environment: {why}."))?;
-            (client.save_environment(&project, &worktree, to, by))
+            (session.client())
+                .and_then(|client| client.save_environment(&project, &worktree, to, by))
                 .map_err(|error| format!("Couldn't save the environment: {error}"))
         });
         self.saving = true;

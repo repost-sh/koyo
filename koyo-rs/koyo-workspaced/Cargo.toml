@@ -26,8 +26,7 @@ dirs = "6"
 koyo-agent-wire = { path = "../koyo-agent-wire" }
 # Its folder claimed, its connections taken, its log, as the app's other daemons have them.
 koyo-daemon = { path = "../koyo-daemon" }
-# JSON lines, read and written as the app's control socket does, and which side is behind,
-# told a client of another protocol.
+# Which side of a move is behind, when the host it goes to lacks a call of this one's.
 koyo-frame = { path = "../koyo-frame" }
 # The harnesses' files Koyo's copies on a server have, which reach each worktree's container,
 # and the splice of a key of them under the harness's own lock, run inside it.
@@ -35,11 +34,19 @@ koyo-gateway = { path = "../koyo-gateway" }
 # The host's gateway, through which a move reaches the host it goes to.
 koyo-gateway-control = { path = "../koyo-gateway-control" }
 koyo-git = { path = "../koyo-git" }
+# What a new worktree's folder and branch are named, and the slugs a project's repository and
+# container are named by.
+koyo-worktree-names = { path = "../koyo-worktree-names" }
 # Incus, through its REST API on its socket, which a Linux host is prepared for Cloud with.
 koyo-incus = { path = "../koyo-incus" }
 # Where a checkout is, this machine or its container, and Koyo's one way to read or write a
 # file there: a container's checkouts' records.
 koyo-place = { path = "../koyo-place" }
+# The service it serves, `koyo.workspace.v1`, generated from proto/.
+koyo-proto = { path = "../koyo-proto" }
+# Its server, set as every daemon's, the runtime gRPC runs on beside its threads, and a refusal's
+# detail.
+koyo-rpc = { path = "../koyo-rpc" }
 # What runs in a worktree, listed and stopped before it's removed, and a Cloud worktree's
 # processes, run as its container starts, through the host's terminal daemon, which the service
 # only connects to, each session on the one connection it opens.
@@ -63,6 +70,11 @@ serde-saphyr = "1.3"
 # The base's name, after its recipe's digest, so a changed recipe makes a new base: the
 # version already in the lockfile.
 sha2 = "0.10"
+# The service's calls and follows on the gRPC runtime, a fetch's two streams joined, and each
+# call's work handed to a thread where it may block.
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+tokio-stream = "0.1"
+tonic = { version = "0.14", default-features = false, features = ["codegen", "server", "router"] }
 # The keys and ids the host mints, which sort as they were made, as the agent host's ids.
 uuid = { version = "1", features = ["v7"] }
 
@@ -72,13 +84,6 @@ koyo-incus = { path = "../koyo-incus", features = ["testing"] }
 # What the tests see of each exec in a container: its program and the environment its file gave
 # it.
 koyo-place = { path = "../koyo-place", features = ["testing"] }
-# A stand-in terminal daemon where the service is told one listens: the generated service,
-# served as the daemon serves its own, its close waiting where blocking is fine.
-koyo-proto = { path = "../koyo-proto" }
-koyo-rpc = { path = "../koyo-rpc" }
-tokio = { version = "1", features = ["rt"] }
-tokio-stream = "0.1"
-tonic = { version = "0.14", default-features = false, features = ["codegen", "server", "router"] }
 
 [features]
 # The service served in a client's own process (`in_process`), for the app's tests and its

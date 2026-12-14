@@ -50,8 +50,8 @@ use koyo_host::daemons::All;
 use koyo_place::Site;
 use koyo_workspace_control::words::{Named, Naming};
 use koyo_workspace_control::{
-    Arriving, Asked, Client, Destination, Going, MoveState, Notice, Reason, Ref, Start, Worktree,
-    WorktreeId,
+    Arriving, Asked, Client, Destination, Going, MoveState, Notice, Reason, Ref, Session, Start,
+    Worktree, WorktreeId,
 };
 
 use filters::{failing_filter, go, held_filter, when_read};
@@ -66,13 +66,13 @@ const HEARTBEAT: Duration = Duration::from_millis(250);
 /// The remote both hosts' clones fetch from, which gives the project one key on both.
 const REMOTE: &str = "https://example.test/team/app.git";
 
-/// A host: its folder, its daemons, and a client of its workspace service. Its daemons are
+/// A host: its folder, its daemons, and a session with its workspace service. Its daemons are
 /// stopped and its folder removed when it's dropped.
 struct Host {
     name: String,
     root: PathBuf,
     daemons: All,
-    client: Client,
+    session: Session,
     /// Where its agent host listens: where its gateway and its workspace service reach it,
     /// unless a stand-in listens there in front of it.
     agents: DaemonDir,
@@ -109,7 +109,7 @@ impl Host {
         let daemons =
             All::run_by(&root.join("d"), Path::new(PROGRAM), &agents::program(), &site).unwrap();
         let socket = daemons.workspace().dir().socket();
-        let client = Client::over(move || koyo_daemon::connect(&socket), RELEASE);
+        let session = Session::over(move || koyo_daemon::connect(&socket), RELEASE);
         let agents = if agents_behind {
             DaemonDir::new(root.join("d/behind"), "host")
         } else {
@@ -119,7 +119,7 @@ impl Host {
             name: name.to_owned(),
             root,
             daemons,
-            client,
+            session,
             agents,
             device: OnceLock::new(),
         };
@@ -138,7 +138,7 @@ impl Host {
         host.start_workspace();
         host.start_gateway();
         let worktrees = host.root.join("w");
-        host.client.set_worktrees_dir(Some(&worktrees)).unwrap();
+        host.client().set_worktrees_dir(Some(&worktrees)).unwrap();
         host
     }
 
@@ -155,6 +155,11 @@ impl Host {
         self.root.join("h")
     }
 
+    /// The client of its workspace service's connection now, connected again if it ended.
+    fn client(&self) -> Client {
+        self.session.client().unwrap()
+    }
+
     /// The socket the host's terminal daemon listens on.
     fn terminal_socket(&self) -> PathBuf {
         self.daemons.terminal().dir().socket()
@@ -168,7 +173,7 @@ impl Host {
     /// Stops the host's workspace service at once, wherever it is.
     fn stop_workspace(&self) {
         koyo_daemon::stop(self.daemons.workspace().dir(), |_| false).unwrap();
-        self.client.disconnect();
+        self.session.disconnect();
     }
 
     fn start_gateway(&self) {
@@ -239,7 +244,7 @@ impl Host {
             &["clone", "-q", origin.to_str().unwrap(), "app"],
         );
         self.git(&app, &["remote", "set-url", "origin", REMOTE]);
-        self.client.add_project(&app).unwrap();
+        self.client().add_project(&app).unwrap();
         app
     }
 
@@ -251,7 +256,7 @@ impl Host {
             },
             prefix: None,
         };
-        self.client.create_worktree(project, name, start).unwrap()
+        self.client().create_worktree(project, name, start).unwrap()
     }
 
     /// Runs git in `dir` as the person on this host does, and returns what it printed.
@@ -274,8 +279,8 @@ impl Host {
 
     /// Follows `project`'s worktrees: what's listed now, and each list after.
     fn follow(&self, project: &Path) -> Watch {
-        let notices = self.client.subscribe();
-        let now = self.client.follow(project).unwrap().worktrees;
+        let notices = self.session.subscribe();
+        let now = self.session.follow_worktrees(project).unwrap().worktrees;
         Watch {
             project: project.to_owned(),
             notices,
@@ -285,7 +290,7 @@ impl Host {
 
     /// The worktree `id` of `project`, as listed now, if it is.
     fn listed(&self, project: &Path, id: &WorktreeId) -> Option<Worktree> {
-        let listing = self.client.worktrees(project).unwrap();
+        let listing = self.client().worktrees(project).unwrap();
         listing
             .worktrees
             .into_iter()
@@ -377,7 +382,7 @@ fn until<T>(watch: &Watch, wanted: impl Fn(&[Worktree]) -> Option<T>) -> T {
         let left = deadline.saturating_duration_since(Instant::now());
         match watch.notices.recv_timeout(left) {
             Ok(Notice::Worktrees(followed)) if followed.project == watch.project => {
-                if let Some(found) = wanted(&followed.worktrees) {
+                if let Some(found) = wanted(&followed.listing.worktrees) {
                     return found;
                 }
             }
@@ -432,7 +437,7 @@ fn arrives(to: &Host, arrival: Arriving) -> Asked {
 /// What `host` says of moving the worktree `id` of `project` to `to`: how it arrives there, or
 /// what stops it, there or on `host`.
 fn going(host: &Host, project: &Path, id: &WorktreeId, to: &Host) -> Going {
-    match host.client.ask_move(project, id).unwrap() {
+    match host.client().ask_move(project, id).unwrap() {
         Asked::Unmovable { reason } => Going::Stopped { reason },
         Asked::Movable { destinations, .. } => (destinations.into_iter())
             .find(|destination| destination.host == to.device())
@@ -447,7 +452,7 @@ fn moved(from: (&Host, &Path), to: (&Host, &Path), worktree: &Worktree) -> Workt
     let ((source, here), (destination, there)) = (from, to);
     let (gone, arriving) = (source.follow(here), destination.follow(there));
     source
-        .client
+        .client()
         .start_move(here, &worktree.id, destination.device(), Vec::new())
         .unwrap();
     let arrived = until(&arriving, |listed| worktree_in(listed, &worktree.id));

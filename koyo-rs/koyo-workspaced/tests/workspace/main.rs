@@ -1,6 +1,6 @@
-//! The workspace service end to end (`docs/remote.md` 7.2): the daemon's binary in a folder of
-//! its own under the checkout's `target/`, started as the app starts its own (`OwnWorkspace`)
-//! and worked through the client, on real repositories made fresh for each test. The daemon
+//! The workspace service end to end: the daemon's binary in a folder of its own under the
+//! checkout's `target/`, started as the app starts its own (`OwnWorkspace`) and worked through the
+//! client, on real repositories made fresh for each test. The daemon
 //! gets a home folder of its own there too, so nothing of the person's is read or written, and
 //! is told the terminal daemon and the agent host listen there, where a test that needs one has
 //! a stand-in listen (`terminals`, `agents`); that Incus listens there too, where a test that
@@ -36,7 +36,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
 use koyo_workspace_control::{
-    Client, ClientError, Code, Followed, Notice, OwnWorkspace, Ref, WorkspaceDir,
+    Client, ClientError, Code, Listing, Notice, OwnWorkspace, Ref, Session, WorkspaceDir,
 };
 
 /// How long anything a test waits for may take.
@@ -53,7 +53,9 @@ static NEXT: AtomicU32 = AtomicU32::new(0);
 struct Host {
     root: PathBuf,
     own: OwnWorkspace,
-    client: Client,
+    /// The host's session with the service, connected at its first use, which starts the
+    /// service, and again at the first after a restart.
+    session: Session,
     /// Where the service is told the host's terminal daemon listens.
     terminals: PathBuf,
     /// Where the service is told the host's agent host listens.
@@ -117,11 +119,11 @@ impl Host {
             }
             command
         });
-        let client = Client::over(own.connector(), "1.0.0");
+        let starts = own.clone();
         Host {
             root,
             own,
-            client,
+            session: Session::new(move || starts.client("1.0.0")),
             terminals,
             agents,
             incus,
@@ -138,30 +140,32 @@ impl Host {
         agents::StandIn::start(&self.agents)
     }
 
-    /// Another client of the same service.
+    /// The client of the host's session, connected now if it isn't, which starts the service
+    /// when it isn't running.
     fn client(&self) -> Client {
-        Client::over(self.own.connector(), "1.0.0")
+        self.session.client().unwrap()
     }
 
-    /// Stops the service, connected to the host's client, and waits until the client has seen
-    /// the connection end: its next call then starts the service again. The service is gone
-    /// once its socket is, while its connections close as its process exits, and a call made
-    /// on one before the client hears of it fails as it closes.
+    /// Another client of the same service, over a connection of its own, which starts the
+    /// service when it isn't running.
+    fn another(&self) -> Client {
+        self.own.client("1.0.0").unwrap()
+    }
+
+    /// Stops the service, connected to the host's session, and waits until the session has seen
+    /// the connection end: its next use starts the service again. The service is gone once its
+    /// socket is, while its connections close as its process exits.
     fn restart(&self) {
-        let notices = self.client.subscribe();
+        let notices = self.session.subscribe();
+        self.client();
         self.own.stop().unwrap();
         let deadline = Instant::now() + WAIT;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             match notices.recv_timeout(left) {
-                Ok(Notice::Disconnected) => return,
-                Ok(
-                    Notice::Projects(_)
-                    | Notice::Worktrees(_)
-                    | Notice::Cloud(_)
-                    | Notice::Environment(_),
-                ) => {}
-                Err(error) => panic!("the client never saw its connection end: {error}"),
+                Ok(Notice::Disconnected) => break,
+                Ok(_) => {}
+                Err(error) => panic!("the session never saw its connection end: {error}"),
             }
         }
     }
@@ -247,16 +251,17 @@ fn origin(branch: &str) -> Ref {
     }
 }
 
-/// The first list of `notices` that `wanted` takes, the lists before it skipped: a git command
-/// may be seen halfway. Fails on a lost connection, or none within [`WAIT`].
-fn until(notices: &Receiver<Notice>, wanted: impl Fn(&Followed) -> bool) -> Followed {
+/// The first list a follow of a project's worktrees hears that `wanted` takes, the lists before
+/// it skipped: a git command may be seen halfway. Fails on a follow that ended, or none within
+/// [`WAIT`].
+fn until(listings: &Receiver<Listing>, wanted: impl Fn(&Listing) -> bool) -> Listing {
     let deadline = Instant::now() + WAIT;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
-        match notices.recv_timeout(left) {
-            Ok(Notice::Worktrees(followed)) if wanted(&followed) => return followed,
-            Ok(Notice::Worktrees(_)) => {}
-            other => panic!("no such list came: {other:?}"),
+        match listings.recv_timeout(left) {
+            Ok(listing) if wanted(&listing) => return listing,
+            Ok(_) => {}
+            Err(error) => panic!("no such list came: {error}"),
         }
     }
 }

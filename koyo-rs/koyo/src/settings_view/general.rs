@@ -153,11 +153,12 @@ fn worktrees(cx: &App) -> SettingsSection {
 /// where they go now once it said.
 fn put_worktrees_in(folder: Option<PathBuf>, cx: &mut App) {
     let host = HostId::This;
-    let Some(client) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
+    let Some(session) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
         log::warn!("can't set where worktrees go: {}", workspace_service::unreached());
         return;
     };
     let setting = blocking::spawn(cx.background_executor(), move |_| {
+        let client = session.client()?;
         client.set_worktrees_dir(folder.as_deref())?;
         client.facts()
     });

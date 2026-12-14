@@ -39,9 +39,9 @@ use std::sync::Arc;
 use koyo_gateway_control::DeviceId;
 use koyo_workspace_control::{
     Arriving, Asked, Code, Destination, Failure, Going, Head, Key, MoveId, MoveState, Moving,
-    Reason, Reception, Started, Worktree, WorktreeId,
+    Reason, Reception, Worktree, WorktreeId,
 };
-use parking_lot::{Condvar, Mutex};
+use parking_lot::Mutex;
 
 use self::leave::Arrival;
 use self::pipe::Pipes;
@@ -62,8 +62,6 @@ pub struct Moves {
     /// asks for, so those are taken one at a time; a move's receiving runs on a thread of its
     /// own, outside it.
     arriving: Mutex<Arrivals>,
-    /// Told each time a move to here is no longer being received.
-    received: Condvar,
     /// The fetches of commits from other hosts waiting for the connection they go over.
     pub pipes: Pipes,
     /// Whether a thread follows the pool for the removals owed to its other hosts.
@@ -74,8 +72,8 @@ pub struct Moves {
     telling: Mutex<()>,
 }
 
-/// The moves to here being received, each with whether the last answer to its source said the
-/// environment it needs was being made, and how those that ended without arriving ended, until
+/// The moves to here being received, each with whether its followers were told last that the
+/// environment it needs is being made, and how those that ended without arriving ended, until
 /// their sources settle them.
 #[derive(Default)]
 struct Arrivals {
@@ -289,7 +287,7 @@ impl Service {
         worktree: &WorktreeId,
         to: DeviceId,
         files: Vec<String>,
-    ) -> Result<Started, Failure> {
+    ) -> Result<MoveId, Failure> {
         let found = self.found(project, worktree)?;
         let leaving = Leaving {
             id: MoveId(minted()),
@@ -338,7 +336,7 @@ impl Service {
             ));
         }
         self.follows.changed(project);
-        Ok(Started { id })
+        Ok(id)
     }
 
     /// Cancels the move of the worktree `worktree` of `project` while it waits, which it holds

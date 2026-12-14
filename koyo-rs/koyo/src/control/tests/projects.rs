@@ -50,7 +50,8 @@ fn projects_are_added_selected_moved_and_removed(cx: &mut TestAppContext) {
     assert_eq!(listed["projects"].as_array().unwrap().len(), 1);
     assert_eq!(listed["projects"][0]["path"], json!(second));
     let host = cx.read(|cx| crate::hosts::Hosts::global(cx).this().workspace().cloned().unwrap());
-    let kept: Vec<_> = (host.projects().unwrap().into_iter()).map(|project| project.path).collect();
+    let listed = host.client().unwrap().projects().unwrap();
+    let kept: Vec<_> = listed.into_iter().map(|project| project.path).collect();
     assert_eq!(kept, vec![second], "the host's list without it");
     assert!(first.join("README.md").exists());
 }

@@ -1,4 +1,4 @@
-//! **Restart Container** (`worktrees.restart`, `docs/cloud.md` 3.5), how a change to a worktree's
+//! **Restart Container** (`RestartContainer`, `docs/cloud.md` 3.5), how a change to a worktree's
 //! `.koyo/` reaches its container: its keeper (`keeper`) stops watching, the container is let
 //! shut down for 30 seconds, then stopped outright if it hasn't, started again, and runs its
 //! start sequence, its row saying it's starting from the moment it's asked until it runs or says

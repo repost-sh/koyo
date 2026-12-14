@@ -1,6 +1,6 @@
-//! Following a worktree's environment (`environment.follow`, `docs/cloud.md` 4.2 step 4): what
-//! its checkout has written in `.koyo/` and its save, as [`Service::environment_of`] reads them,
-//! sent to each connection that follows it as soon as it's read, then each time either changes.
+//! Following a worktree's environment (`FollowEnvironment`): what its checkout has written in
+//! `.koyo/` and its save, as [`Service::environment_of`] reads them, sent to each follower of it
+//! as soon as it's read, then each time either changes.
 //! Each environment followed has a thread of its own, the one that sends it, so what a follower
 //! hears comes in the order it was read. It reads the environment as the follow begins, then
 //! again each time it's woken: as a follower joins, which first hears what was sent last; as its
@@ -11,22 +11,20 @@
 //! sends what's read only when it differs from what it sent last: the cheap parts as soon as
 //! they're read, then the rest, a part still being read keeping what was read of it last. Each
 //! read is noted in the log: how long it took, and its first part, and how many followers it
-//! reached, or that it was as sent last. It ends when its last follower's connection does.
+//! reached, or that it was as sent last. It ends when its last follower lets go.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
-use koyo_workspace_control::{
-    Code, Environment, Failure, FollowedEnvironment, Part, ServerFrame, WorktreeId,
-};
+use koyo_workspace_control::{Code, Environment, Failure, Part, WorktreeId};
 use parking_lot::Mutex;
 
 use crate::cloud::worktrees::InContainer;
-use crate::follow::{MOST_SETTLE, SETTLE, Subscriber};
+use crate::follow::{Follower, MOST_SETTLE, SETTLE};
 use crate::service::Service;
 
 /// The environments followed, each by its worktree's id.
@@ -40,7 +38,7 @@ pub struct EnvironmentFollows {
 struct Followed {
     /// Tells this follow from a later one of the same worktree.
     id: u64,
-    subscribers: Vec<Subscriber>,
+    followers: Vec<Follower<Environment>>,
     wake: Sender<Wake>,
 }
 
@@ -51,11 +49,11 @@ enum Wake {
     Changed,
     /// The step its save is at goes on: what's written is as it was read.
     Saving,
-    /// A connection joined the follow: its id.
+    /// A follower joined the follow: its id.
     Joined(u64),
 }
 
-/// The wakes of a burst: the connections that joined, and whether what's written is to be read
+/// The wakes of a burst: the followers that joined, and whether what's written is to be read
 /// again, or only the save's step under way sent as it goes now.
 #[derive(Default)]
 struct Burst {
@@ -68,8 +66,8 @@ impl Burst {
         match wake {
             Wake::Changed => self.read = true,
             Wake::Saving => {}
-            Wake::Joined(connection) => {
-                self.joined.push(connection);
+            Wake::Joined(follower) => {
+                self.joined.push(follower);
                 self.read = true;
             }
         }
@@ -80,7 +78,6 @@ impl Burst {
 struct Following {
     service: Arc<Service>,
     id: u64,
-    project: PathBuf,
     worktree: WorktreeId,
     name: String,
     woken: Receiver<Wake>,
@@ -105,25 +102,25 @@ impl EnvironmentFollows {
         }
     }
 
-    /// Ends what the connection `connection` followed.
-    pub fn forget(&self, connection: u64) {
+    /// Ends the follow of the follower `id`, whose stream was let go.
+    pub fn forget(&self, id: u64) {
         let mut followed = self.followed.lock();
         for each in followed.values_mut() {
-            (each.subscribers).retain(|known| known.connection != connection);
+            (each.followers).retain(|known| known.id != id);
         }
-        followed.retain(|_, each| !each.subscribers.is_empty());
+        followed.retain(|_, each| !each.followers.is_empty());
     }
 }
 
 impl Service {
-    /// Follows the environment of the worktree `worktree` of `project` for `subscriber`, who
-    /// hears it from the follow's thread: as it's read now, what was sent last first when the
-    /// follow was under way.
+    /// Follows the environment of the worktree `worktree` of `project` for `joining`, who hears
+    /// it from the follow's thread: as it's read now, what was sent last first when the follow
+    /// was under way.
     pub(crate) fn follow_environment(
         self: &Arc<Self>,
         project: &Path,
         worktree: &WorktreeId,
-        subscriber: Subscriber,
+        joining: Follower<Environment>,
     ) -> Result<(), Failure> {
         self.listed(project)?;
         let name = match self.in_container(project, worktree)? {
@@ -132,23 +129,21 @@ impl Service {
             None => return Err(self.no_container(worktree)),
         };
         let follows = &self.follows.environments;
-        let connection = subscriber.connection;
+        let joined = joining.id;
         let mut followed = follows.followed.lock();
         if let Some(each) = followed.get_mut(worktree) {
-            (each.subscribers).retain(|known| known.connection != connection);
-            each.subscribers.push(subscriber);
-            let _ = each.wake.send(Wake::Joined(connection));
+            each.followers.push(joining);
+            let _ = each.wake.send(Wake::Joined(joined));
             return Ok(());
         }
         let (wake, woken) = crossbeam_channel::unbounded();
         let id = follows.next.fetch_add(1, Ordering::Relaxed);
-        let subscribers = vec![subscriber];
-        followed.insert(worktree.clone(), Followed { id, subscribers, wake });
+        let followers = vec![joining];
+        followed.insert(worktree.clone(), Followed { id, followers, wake });
         drop(followed);
         let following = Following {
             service: Arc::clone(self),
             id,
-            project: project.to_owned(),
             worktree: worktree.clone(),
             name,
             woken,
@@ -189,8 +184,8 @@ impl Following {
             if !self.settle(&mut burst) {
                 return;
             }
-            if let Some(last) = self.last.clone() {
-                self.tell(last, |subscriber| burst.joined.contains(&subscriber.connection));
+            if let Some(last) = &self.last {
+                self.tell(last, |follower| burst.joined.contains(&follower.id));
             }
             match (burst.read, self.service.saving_now(&self.worktree), &self.last) {
                 (false, Some(save), Some(last)) => {
@@ -260,38 +255,39 @@ impl Following {
                 return None;
             }
         }
-        self.last = Some(now.clone());
-        Some(self.tell(now, |_| true))
+        let told = self.tell(&now, |_| true);
+        self.last = Some(now);
+        Some(told)
     }
 
-    /// Sends `environment` to the followers `to` picks, and lets go of those whose connection
-    /// is gone: how many it reached.
-    fn tell(&self, environment: Environment, to: impl Fn(&Subscriber) -> bool) -> usize {
+    /// Sends `environment` to the followers `to` picks, and lets go of those no longer
+    /// following: how many it reached.
+    fn tell(
+        &self,
+        environment: &Environment,
+        to: impl Fn(&Follower<Environment>) -> bool,
+    ) -> usize {
         let follows = &self.service.follows.environments;
         let mine = |each: &&mut Followed| each.id == self.id;
-        let subscribers: Vec<Subscriber> = (follows.followed.lock().get_mut(&self.worktree))
-            .filter(mine)
-            .map(|each| (each.subscribers.iter()).filter(|known| to(known)).cloned().collect())
-            .unwrap_or_default();
-        let frame = ServerFrame::Environment(Box::new(FollowedEnvironment {
-            project: self.project.clone(),
-            worktree: self.worktree.clone(),
-            environment,
-        }));
-        let gone: Vec<u64> = (subscribers.iter())
-            .filter(|subscriber| subscriber.writer.send(&frame).is_err())
-            .map(|subscriber| subscriber.connection)
+        let followers: Vec<Follower<Environment>> =
+            (follows.followed.lock().get_mut(&self.worktree))
+                .filter(mine)
+                .map(|each| (each.followers.iter()).filter(|known| to(known)).cloned().collect())
+                .unwrap_or_default();
+        let gone: Vec<u64> = (followers.iter())
+            .filter(|follower| !follower.send(environment.clone()))
+            .map(|follower| follower.id)
             .collect();
         if gone.is_empty() {
-            return subscribers.len();
+            return followers.len();
         }
         let mut followed = follows.followed.lock();
         if let Some(each) = followed.get_mut(&self.worktree).filter(mine) {
-            each.subscribers.retain(|known| !gone.contains(&known.connection));
-            if each.subscribers.is_empty() {
+            each.followers.retain(|known| !gone.contains(&known.id));
+            if each.followers.is_empty() {
                 followed.remove(&self.worktree);
             }
         }
-        subscribers.len() - gone.len()
+        followers.len() - gone.len()
     }
 }

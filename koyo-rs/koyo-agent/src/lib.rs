@@ -6,4 +6,6 @@
 pub mod client;
 pub mod own;
 
-pub use koyo_agent_wire::{agent_client, attachments, protocol, replica, timeline, words, work};
+pub use koyo_agent_wire::{
+    agent_client, attachments, harness, protocol, replica, timeline, words, work,
+};

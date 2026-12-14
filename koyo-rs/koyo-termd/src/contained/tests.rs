@@ -11,6 +11,7 @@ use koyo_term_control::{
     TerminalRecord, Theme, Welcome,
 };
 use tokio::sync::oneshot;
+use tonic::service::Routes;
 
 use super::*;
 use crate::host::Host;
@@ -115,13 +116,13 @@ impl Served {
     pub(crate) fn start(daemon: &Arc<Daemon>) -> Served {
         let (accepted, incoming) = koyo_rpc::serve::accepted();
         let (serving, stopped) = oneshot::channel::<()>();
-        koyo_rpc::runtime().unwrap().spawn(
-            koyo_rpc::serve::server()
-                .add_service(crate::service::service(Arc::clone(daemon)))
-                .serve_with_incoming_shutdown(incoming, async {
-                    let _ = stopped.await;
-                }),
-        );
+        let daemon = Arc::clone(daemon);
+        let routes = move |origin: &Origin| {
+            Routes::new(crate::service::service(Arc::clone(&daemon), origin.clone()))
+        };
+        koyo_rpc::runtime().unwrap().spawn(koyo_rpc::serve::serve(incoming, routes, async {
+            let _ = stopped.await;
+        }));
         Served {
             accepted,
             _serving: serving,

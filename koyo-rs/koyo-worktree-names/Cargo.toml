@@ -1,0 +1,10 @@
+[package]
+name = "koyo-worktree-names"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "What a new worktree's folder and branch are named: the host that makes it names them so, and every client's New Worktree says so before it's made."
+
+[lints]
+workspace = true

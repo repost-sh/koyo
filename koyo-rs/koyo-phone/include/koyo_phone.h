@@ -22,6 +22,59 @@
  * "not_a_host" (another phone). Removing this phone ({"remove": {"device": "<its key>"}}) is
  * always done: it asks a host when one is connected, and leaves all the same when none is.
  *
+ * New Worktree and Delete, as the Mac offers them, on a project of a host's, named by the host
+ * and its main checkout there (a worktree's "host" and "path" in the projects list). A branch is
+ * {"kind": "local", "branch": "main"} or {"kind": "remote", "remote": "origin", "branch": "main"};
+ * what new branches go under, as the person set it, {"kind": "githubUser"}, {"kind": "custom",
+ * "prefix": "me"} or {"kind": "none"}. Every sentence an answer carries is the Mac's own, to show
+ * as it is.
+ *   {"branches": {"host", "project", "prefix"}} answers {"branches": {"prefix", "branches",
+ *     "default", "folder", "environment"}}: what a new branch goes under (null for nothing); each
+ *     branch to start from, or to work on, as {"branch", "no_environment"}, the latter what Cloud
+ *     says of a base it makes no worktree from, its tip having no .koyo/ environment, null when
+ *     it has one; the one picked at first; the folder the host makes the project's worktrees in;
+ *     and the branch an environment was saved on, {"branch", "said"}, which Cloud offers in place
+ *     of a base with none ("Base on koyo/environment", beside "said"), or null.
+ *   What a worktree checks out is {"kind": "newBranch", "base": <branch>, "prefix"}, a new
+ *     branch from "base" under "prefix", as "branches" said it (null for nothing), or {"kind":
+ *     "existing", "branch": <branch>}, the branch itself.
+ *   {"preview": {"name", "start", "folder"}} answers {"preview": {"branch", "folder"}} at once,
+ *     asking no host: what a worktree called "name" that checks out as "start" is made as, said
+ *     under its name as it's typed, the branch it checks out and its folder in "folder",
+ *     "branches"' folder for one made on the project's host, null in Cloud; or {"preview": null}
+ *     while "name" names nothing for a new branch.
+ *   {"servers": {"host"}} answers {"servers": [{"key", "name", "why"}]}: the pool's Linux
+ *     servers, which Cloud makes a worktree on in a container of its own, by name, "why" what
+ *     keeps one from taking it now ("Offline", "Preparing for Cloud", ...) or null. A server
+ *     behind the project's host, or ahead of it, is told by "create_worktree"'s refusal.
+ *   {"offered_files": {"host", "project"}} answers {"offered_files": [{"path", "size",
+ *     "ticked"}]}: the files git ignores in the project's main checkout, which a worktree made in
+ *     Cloud takes along when ticked, each ticked or not at first.
+ *   Each worktree of the projects list carries "said", what the Mac's row says of its container
+ *     in Cloud: the step of its making under way, or the one that failed; null for a folder and
+ *     once the container runs, when the worktree is ready.
+ *   {"create_worktree": {"host", "project", "key", "project_name", "name", "start", "on"}} makes
+ *     one called "name" (what it's for, which names its folder and a new branch) that checks out
+ *     as "start", of the project the projects list has as "key" and "name" ("project_name"
+ *     here). "on" is "host", the project's host, or {"cloud": {"server", "files"}}, the paths of
+ *     the offered files ticked. It answers {"created": {"host", ...}}, the worktree as the
+ *     projects list has one, once it's made; the list shows it as the host follows it, and in
+ *     Cloud each step of its container's making. In Cloud, a base whose "no_environment" isn't
+ *     null is refused by the host as {"service": {"service": "workspace", "detail": "<that
+ *     sentence>"}}.
+ *   {"inspect_worktree": {"host", "project", "worktree"}} answers {"inspected": {"loss",
+ *     "delete_branch", "said"}}: what deleting the worktree (by its "id") loses, to hand back as
+ *     it is; whether its branch goes along unless the person says otherwise; and what's said of
+ *     it, {"changes", "files", "more", "commits", "ignored", "terminals", "copies"}, in that
+ *     order, each null or empty when there's nothing to say, and "branch", what's shown with the
+ *     toggle that takes its branch along, {"name", "note", "warns"}, null for a worktree with no
+ *     branch checked out.
+ *   {"delete_worktree": {"host", "project", "worktree", "loss", "delete_branch"}} deletes it, as
+ *     long as that loses no more than "loss": a worktree changed since is refused, and asked
+ *     about again. It answers {"deleted": {"branch_kept"}}, why its branch stayed when it was to
+ *     go and couldn't, or null; the projects list shows the project without it as the host
+ *     follows it.
+ *
  * The callback runs on the phone's feed thread, one thread for the phone's whole life, one
  * call at a time and in order. It may call koyo_phone_request from there, which is safe but
  * holds back every update until it returns, as a request waits on the network; and it may call

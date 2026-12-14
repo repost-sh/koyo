@@ -1,4 +1,4 @@
-//! Removing a worktree in a container on a server (`worktrees.inspect`, `worktrees.remove`,
+//! Removing a worktree in a container on a server (`InspectWorktree`, `RemoveWorktree`,
 //! `docs/cloud.md` 3.2, claim 8), which `service::removal` hands here for a worktree that is one.
 //!
 //! A made one's branches are fetched into the server's repository first (`branches`), with the

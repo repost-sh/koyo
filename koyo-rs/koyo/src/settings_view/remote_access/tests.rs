@@ -2,7 +2,7 @@ use gpui_kit::TestAppContext;
 use koyo_gateway_control::update::{Daemon, Step, Terminal};
 use koyo_gateway_control::{Behind, JoinCode, Snapshot, System};
 use koyo_host::remote::{Held, Running, State};
-use koyo_workspace_control::{Check, Request, Unready};
+use koyo_workspace_control::{Check, Unready};
 
 use super::super::SettingsPage;
 use super::join::typed;
@@ -11,7 +11,7 @@ use crate::remote_access::stand_in::{self, alone, among_three, member, no_tailsc
 use crate::hosts;
 use crate::remote_access::{Updating, took as feed};
 use crate::test_support::{click, draw, drawn, shell_on};
-use crate::workspace_service::stand_in::{StandIn, cloud, keeping, until};
+use crate::workspace_service::stand_in::{Call, StandIn, cloud, keeping, until};
 use crate::workspace_service::{cloud_ended, told_cloud, try_again, trying};
 
 /// What the page says: each section's title, and each of its rows' title and what it says.
@@ -327,7 +327,7 @@ fn try_again_on_a_servers_row_asks_it_to_prepare_for_cloud_again(cx: &mut TestAp
     draw(window, cx);
     click(window, &button, cx);
     until(cx, "the server asked to prepare again", |_| {
-        server.asked().contains(&Request::PrepareCloud)
+        server.asked().contains(&Call::PrepareCloud)
     });
     let host = HostId::Member(device);
     let asked = cx.update(|cx| try_again(host, cx));

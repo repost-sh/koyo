@@ -1,4 +1,4 @@
-//! **Save** (`environment.save`, `docs/cloud.md` 4.2 step 5): the environment a worktree's checkout
+//! **Save** (`SaveEnvironment`, `docs/cloud.md` 4.2 step 5): the environment a worktree's checkout
 //! has in `.koyo/`, made from scratch, tried, and saved on [`ENVIRONMENT_BRANCH`], on a thread of
 //! its own, each step said to the environment's followers (`follow`):
 //!
@@ -19,7 +19,7 @@
 //!    `.koyo/`'s entries of the checkout's index made the commit's; the save noted on the
 //!    container (`user.koyo.saved`, its `.koyo/`'s tree); the branch kept in the server's
 //!    repository as itself (`worktrees::branches`); and the host it's saved for asked to take it
-//!    (`branches.take`).
+//!    (`TakeBranch`).
 //!
 //! Each step is said as it's taken, after the steps the save took, so what's said lists those, a
 //! step it needn't take never among them, and the first said is the first taken: the service

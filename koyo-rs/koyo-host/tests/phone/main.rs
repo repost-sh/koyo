@@ -20,6 +20,7 @@ mod projects;
 mod scratch;
 mod set_up_again;
 mod terminals;
+mod worktrees;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};

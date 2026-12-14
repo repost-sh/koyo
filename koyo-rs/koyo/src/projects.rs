@@ -334,14 +334,15 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Task<Result<Key, String>> {
         let host = HostId::This;
-        let Some(client) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
+        let Some(session) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
             return Task::ready(Err(workspace_service::unreached()));
         };
         let number = WorktreeRead::number();
         let adding = blocking::spawn(cx.background_executor(), move |_| {
+            let client = session.client()?;
             let added = client.add_project(&folder)?;
             let projects = client.projects()?;
-            let listing = client.follow(&added.project.path);
+            let listing = session.follow_worktrees(&added.project.path);
             Ok::<_, ClientError>((added.project, projects, listing))
         });
         cx.spawn(async move |this, cx| {
@@ -444,11 +445,12 @@ impl Shell {
         let hosts = Hosts::global(cx);
         let mut removing = Vec::new();
         for seat in parts {
-            let Some(client) = hosts.get(&seat.host).and_then(Host::workspace).cloned() else {
+            let Some(session) = hosts.get(&seat.host).and_then(Host::workspace).cloned() else {
                 return Task::ready(Err(workspace_service::unreached()));
             };
             let host = seat.host;
             let removed = blocking::spawn(cx.background_executor(), move |_| {
+                let client = session.client()?;
                 client.remove_project(&seat.path)?;
                 client.projects()
             });

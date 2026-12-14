@@ -4,13 +4,13 @@
 
 use gpui_kit::{Entity, TestAppContext};
 use koyo_workspace_control::{
-    ContainerState, Environment, Identity, Pace, ProjectPart, Request, Save, SaveFailure, SaveStep,
+    ContainerState, Environment, Identity, Pace, ProjectPart, Save, SaveFailure, SaveStep,
     Signature,
 };
 use serde_json::Value;
 
 use super::{
-    MADE, Offer, Rig, THIS, making, nothing_yet, started, to_agent, until, written,
+    Call, MADE, Offer, Rig, THIS, making, nothing_yet, started, to_agent, until, written,
 };
 use crate::checklist::{Line, Mark};
 use crate::test_support::with_shell;
@@ -25,7 +25,7 @@ use crate::test_support::{
 fn save_saves_to_this_mac_by_whom_git_says_and_send_to_agent_says_what_failed(cx: &mut TestAppContext) {
     let rig = started("set-up-environment-save", false, cx);
     until(cx, "its chat made", |_| !rig.agent.of("threads.create").is_empty());
-    let followed = Request::FollowEnvironment {
+    let followed = Call::FollowEnvironment {
         project: rig.project.clone(),
         worktree: rig.id.clone(),
     };
@@ -126,7 +126,7 @@ fn save_and_send_to_agent_pressed_leave_the_keyboard_in_the_terminal(cx: &mut Te
     let mut left = Vec::new();
 
     left.extend(over_the_offer_and_pressed(&rig, terminal, ["the pointer over Save", "Save pressed"], cx));
-    let asked = |request: &Request| matches!(request, Request::SaveEnvironment { .. });
+    let asked = |request: &Call| matches!(request, Call::SaveEnvironment { .. });
     until(cx, "the save asked", |_| rig.there.asked().iter().any(asked));
 
     rig.tell(Environment {
@@ -216,7 +216,7 @@ fn saved_by_whom_git_says(rig: &Rig, panel: &Entity<EnvironmentPanel>, cx: &mut 
         "Couldn't save the environment: empty ident name (for <ana@example.com>) not allowed.";
     until(cx, "refused in a line", |cx| error(cx).is_some());
     assert_eq!(error(cx).as_deref(), Some(unknown));
-    let asked_to_save = |request: &Request| matches!(request, Request::SaveEnvironment { .. });
+    let asked_to_save = |request: &Call| matches!(request, Call::SaveEnvironment { .. });
     assert!(!rig.there.asked().iter().any(asked_to_save), "the server isn't asked");
     git(&rig.here, &["config", "user.name", "Ana Lima"]);
     git(&rig.here, &["config", "user.email", "ana@example.com"]);
@@ -226,7 +226,7 @@ fn saved_by_whom_git_says(rig: &Rig, panel: &Entity<EnvironmentPanel>, cx: &mut 
         name: "Ana Lima".into(),
         email: email.into(),
     };
-    let saved = Request::SaveEnvironment {
+    let saved = Call::SaveEnvironment {
         project: rig.project.clone(),
         worktree: rig.id.clone(),
         to: THIS,

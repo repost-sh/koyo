@@ -4,7 +4,7 @@
 //! from then on. A message typed for a chat in an agent's CLI is that CLI's first message.
 
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use koyo_daemon::harnesses;
+use koyo_agent::harness;
 
 use super::{Kind, kind, launch, shell};
 use crate::launcher::chat_in::{ChatIn, places};
@@ -71,10 +71,10 @@ fn another_kind_shows_no_place_and_its_arrows_change_none(cx: &mut TestAppContex
 fn an_agent_without_a_chat_view_opens_its_chats_in_its_own_cli_alone(cx: &mut TestAppContext) {
     cx.update(|cx| {
         init_settings(cx);
-        let opencode = said(harnesses::Harness::Opencode, Some(cli_said("/opt/homebrew/bin/opencode")));
-        let statuses = [said(harnesses::Harness::Claude, None), opencode];
-        let claude = ChatIn { provider: harnesses::Harness::Claude, runs_in: Harness::Koyo };
-        let opencode = ChatIn { provider: harnesses::Harness::Opencode, runs_in: Harness::Cli };
+        let opencode = said(harness::Harness::Opencode, Some(cli_said("/opt/homebrew/bin/opencode")));
+        let statuses = [said(harness::Harness::Claude, None), opencode];
+        let claude = ChatIn { provider: harness::Harness::Claude, runs_in: Harness::Koyo };
+        let opencode = ChatIn { provider: harness::Harness::Opencode, runs_in: Harness::Cli };
         assert_eq!(places(&statuses, cx), [claude, opencode]);
         assert_eq!(opencode.label(), "OpenCode · CLI");
     });

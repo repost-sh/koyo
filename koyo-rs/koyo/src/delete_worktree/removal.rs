@@ -51,16 +51,18 @@ pub(crate) fn delete(
     cx: &mut App,
 ) -> Task<Result<Removed, String>> {
     let workspace = Hosts::global(cx).get(&project.host).and_then(Host::workspace);
-    let Some(client) = workspace.cloned() else {
+    let Some(session) = workspace.cloned() else {
         return Task::ready(Err(workspace_service::unreached()));
     };
     let doomed = worktree.clone();
     let deleting = {
         let project = project.clone();
         blocking::spawn(cx.background_executor(), move |_| {
-            let removed = client.remove_worktree(&project.path, &worktree, loss, delete_branch);
+            let removed = (session.client())
+                .and_then(|client| client.remove_worktree(&project.path, &worktree, loss, delete_branch));
             let number = WorktreeRead::number();
-            (removed, WorktreeRead::of(number, client.worktrees(&project.path)))
+            let listed = session.client().and_then(|client| client.worktrees(&project.path));
+            (removed, WorktreeRead::of(number, listed))
         })
     };
     cx.spawn(async move |cx| {

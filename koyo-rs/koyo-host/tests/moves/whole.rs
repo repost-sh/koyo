@@ -26,7 +26,7 @@ fn a_worktree_moves_with_its_work_and_comes_back_to_its_parked_copy() {
     fs::write(here.join("build/out.o"), "built on a\n").unwrap();
     let left = a.status(&here);
 
-    let asked = a.client.ask_move(&app_a, &fix.id).unwrap();
+    let asked = a.client().ask_move(&app_a, &fix.id).unwrap();
     let offered = vec![OfferedFile {
         path: ".env".into(),
         size: 9,
@@ -34,7 +34,7 @@ fn a_worktree_moves_with_its_work_and_comes_back_to_its_parked_copy() {
     let first = Arriving::First { files: offered };
     assert_eq!(asked, arrives(&b, first));
     let (gone, arrived) = (a.follow(&app_a), b.follow(&app_b));
-    a.client
+    a.client()
         .start_move(&app_a, &fix.id, b.device(), vec![".env".into()])
         .unwrap();
     let there = until(&arrived, |listed| worktree_in(listed, &fix.id));
@@ -66,9 +66,9 @@ fn a_worktree_moves_with_its_work_and_comes_back_to_its_parked_copy() {
     let worked = b.status(&there.path);
     let tip = b.git(&there.path, &["rev-parse", "HEAD"]);
 
-    let asked = b.client.ask_move(&app_b, &fix.id).unwrap();
+    let asked = b.client().ask_move(&app_b, &fix.id).unwrap();
     assert_eq!(asked, arrives(&a, Arriving::Parked));
-    b.client
+    b.client()
         .start_move(&app_b, &fix.id, a.device(), Vec::new())
         .unwrap();
     let back = until(&gone, |listed| worktree_in(listed, &fix.id));
@@ -95,9 +95,9 @@ fn a_first_arrival_on_a_host_without_the_project_makes_a_repository_for_it() {
     let fix = a.worktree(&app, "fix");
     fs::write(fix.path.join("README.md"), "changed\n").unwrap();
     let left = a.status(&fix.path);
-    let projects = b.client.subscribe();
-    b.client.follow_projects().unwrap();
-    a.client
+    let projects = b.session.subscribe();
+    b.session.follow_projects().unwrap();
+    a.client()
         .start_move(&app, &fix.id, b.device(), Vec::new())
         .unwrap();
     let made = loop {

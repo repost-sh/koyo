@@ -14,7 +14,7 @@ use koyo_agent::protocol::methods::{Catalog, CreateParams, Model, TabParams};
 use koyo_agent::protocol::model::{Effort, Mode, Status, Thread, ThreadSummary, TitleSource};
 use koyo_workspace_control::{
     ContainerState, ContainerStep, CreatedIn, Environment, Followed, FollowedEnvironment, Head,
-    KoyoYml, Listing, Nix, Package, Part, Readiness, Request, Save, Worktree, WorktreeId, Written,
+    KoyoYml, Listing, Nix, Package, Part, Readiness, Save, Worktree, WorktreeId, Written,
 };
 use serde_json::{Value, json};
 
@@ -34,7 +34,7 @@ use crate::right_panel::environment::{EnvironmentPanel, Offer, to_agent};
 use crate::shell::Shell;
 use crate::test_support::{shell_on, under_way};
 use crate::workspace_service::stand_in::{
-    StandIn, checkout, listed_by_service, main_checkout, until,
+    Answers, Call, StandIn, checkout, listed_by_service, main_checkout, until,
 };
 
 mod again;
@@ -218,10 +218,12 @@ impl Rig {
 
     /// Has buildbox tell the window the worktree's container is `container` now.
     fn container(&self, container: ContainerState) {
-        self.there.tell(Followed {
+        self.there.tell(&Followed {
             project: self.project.clone(),
-            worktrees: vec![main_checkout(&self.project), environment(&self.made, container)],
-            user: None,
+            listing: Listing {
+                worktrees: vec![main_checkout(&self.project), environment(&self.made, container)],
+                user: None,
+            },
         });
     }
 }
@@ -284,25 +286,26 @@ fn started(name: &str, works: bool, cx: &mut TestAppContext) -> Rig {
     let making = environment(&made, ContainerState::Working { step, pace: under_way(1_781_000_000) });
     let listed = vec![main_checkout(&project), making.clone()];
     let (in_project, answer_key, answer_name) = (project.clone(), key.clone(), named.clone());
-    let (there, member) = server((BUILDBOX, "buildbox"), Readiness::Ready, move |request| {
-        match request {
-            Request::SetUpEnvironment { .. } => Some(json(CreatedIn {
+    let (there, member) = server((BUILDBOX, "buildbox"), Readiness::Ready, move |answers| Answers {
+        set_up_environment: Some(Box::new(move |_, _, _| {
+            Ok(CreatedIn {
                 project: koyo_workspace_control::Project {
                     path: in_project.clone(),
                     key: answer_key.clone(),
                     name: answer_name.clone(),
                 },
                 worktree: making.clone(),
-            })),
-            Request::FollowWorktrees { .. } | Request::ListWorktrees { .. } => {
-                Some(json(Listing {
-                    worktrees: listed.clone(),
-                    user: None,
-                }))
-            }
-            Request::FollowEnvironment { .. } | Request::SaveEnvironment { .. } => Some(json!({})),
-            _ => None,
-        }
+            })
+        })),
+        worktrees: Some(Box::new(move |_| {
+            Ok(Listing {
+                worktrees: listed.clone(),
+                user: None,
+            })
+        })),
+        follow_environment: Some(Box::new(|_| Ok(()))),
+        save_environment: Some(Box::new(|_, _, _| Ok(()))),
+        ..answers
     });
     let agent = agent_host(&format!("{name}-agent"), works, None);
     let chats = agent.member(BUILDBOX, "buildbox").chats;
@@ -327,7 +330,7 @@ fn started(name: &str, works: bool, cx: &mut TestAppContext) -> Rig {
     })
     .unwrap();
     let id = WorktreeId(made.display().to_string());
-    let asked = Request::SetUpEnvironment {
+    let asked = Call::SetUpEnvironment {
         key,
         base: main_branch(),
         from: THIS,
@@ -389,7 +392,7 @@ fn start_makes_the_worktree_and_starts_its_briefed_chat_told_once_the_container_
         (shell.workspace.selected_checkout()).map(|at| shell.has_environment(at))
     });
     assert_eq!(has, Some(true), "its header has the Environment panel's button");
-    let followed = Request::FollowEnvironment {
+    let followed = Call::FollowEnvironment {
         project: rig.project.clone(),
         worktree: rig.id.clone(),
     };

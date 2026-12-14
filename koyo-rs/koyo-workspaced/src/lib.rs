@@ -1,17 +1,18 @@
-//! The workspace service (`docs/remote.md` 7.2): the host's projects and their worktrees,
-//! offered over a socket to the app on the host and, through the gateway, to every other
-//! device. It keeps the host's list of projects, sent to each client that follows it as it
-//! changes, each with the key it's known by (`docs/hosts.md` 3.1), and the folder new worktrees
+//! The workspace service, `koyo.workspace.v1.WorkspaceService` (`rpc`): the host's projects and
+//! their worktrees, offered over a socket to the app on the host and, through the gateway, to
+//! every other device. It keeps the host's list of projects, sent to each client that follows it as it
+//! changes, each with the key it's known by, and the folder new worktrees
 //! go in, keeps each checkout's id with the checkout (3.2), lists and follows each project's
 //! worktrees, lists what a new one starts from and makes it, says what removing one would lose
-//! and what runs in it, removes it with what runs in it, and says the host's facts. Its protocol
-//! is `koyo_workspace_control`'s; git is `koyo_git`'s; what runs in a worktree is the host's
-//! terminal daemon's, which it only connects to.
+//! and what runs in it, removes it with what runs in it, and says the host's facts. Its values
+//! and client are `koyo_workspace_control`'s, its schema `proto/koyo/workspace/v1`'s; git is
+//! `koyo_git`'s; what runs in a worktree is the host's terminal daemon's, which it only connects
+//! to.
 //!
 //! On a Linux host it prepares the host for Cloud, worktrees each in an Incus container, as it
-//! starts and when a client asks again, and says how far it got (`cloud`, `docs/cloud.md` 3.1).
+//! starts and when a client asks again, and says how far it got (`cloud`).
 //!
-//! It also moves a worktree between hosts (`docs/hosts.md` 4, `moves`), with its chats, reaching
+//! It also moves a worktree between hosts (`moves`), with its chats, reaching
 //! the other host's service and agent host through the host's gateway and its own host's agent
 //! host directly (`agents`); makes a worktree whose base another host reads; and has a removed
 //! worktree's parked copies on other hosts removed.
@@ -25,16 +26,17 @@
 //! <fetch>` is the pipe a fetch of commits from another host goes through, which the service runs
 //! itself; `watch` the watcher of a worktree's git, and `splice` what splices a harness's synced
 //! key in, each of which it runs in a worktree's container on a server. Threads and blocking
-//! sockets throughout, as the other daemons.
+//! calls throughout, as the other daemons, beside the runtime gRPC runs on (`koyo_rpc`), where
+//! each call is handed to a thread that may block.
 
 mod agents;
 mod cloud;
 mod config;
-mod connection;
 mod follow;
 mod host;
 mod moves;
 mod record;
+mod rpc;
 mod run;
 mod service;
 mod splice;
@@ -60,8 +62,8 @@ use crate::config::{Config, USAGE};
 /// `watch`, the watcher of a worktree's git (`watch`), after `splice`, the splice of a harness's
 /// synced key (`splice`), and after `environment`, the reader of what its checkout's `.koyo/`
 /// holds (`cloud::environment::reader`), in its container.
-/// `release` is the Koyo release it came with, which it says in every welcome; `own` the
-/// command that runs it. Call it before anything else in the process sets a logger or starts a
+/// `release` is the Koyo release it came with, which it writes beside its socket with its build;
+/// `own` the command that runs it. Call it before anything else in the process sets a logger or starts a
 /// thread.
 pub fn main(release: &str, own: Own, args: impl IntoIterator<Item = String>) -> ExitCode {
     let mut args = args.into_iter().peekable();

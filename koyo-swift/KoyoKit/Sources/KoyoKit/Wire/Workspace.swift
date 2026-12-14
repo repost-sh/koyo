@@ -11,7 +11,7 @@ public struct Project: Decodable, Hashable, Sendable, Identifiable {
 
     /// What a project is known by on every host that holds it: its repository's remote,
     /// normalised, or the key a host minted for it.
-    public enum Key: Decodable, Hashable, Sendable {
+    public enum Key: Codable, Hashable, Sendable {
         case remote(String)
         case minted(String)
 
@@ -29,13 +29,32 @@ public struct Project: Decodable, Hashable, Sendable, Identifiable {
                 throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "no project key is called \(kind)")
             }
         }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            switch self {
+            case .remote(let remote):
+                try container.encode("remote", forKey: .kind)
+                try container.encode(remote, forKey: .remote)
+            case .minted(let id):
+                try container.encode("minted", forKey: .kind)
+                try container.encode(id, forKey: .id)
+            }
+        }
     }
 }
 
 /// What a checkout has checked out: a branch by its short name, or a commit by its hash.
-public enum Head: Decodable, Hashable, Sendable {
+public enum Head: Codable, Hashable, Sendable {
     case branch(String)
     case detached(String)
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .branch(let name): try encoder.variant("branch", name)
+        case .detached(let hash): try encoder.variant("detached", hash)
+        }
+    }
 
     public init(from decoder: any Decoder) throws {
         let tagged = try Tagged(from: decoder)

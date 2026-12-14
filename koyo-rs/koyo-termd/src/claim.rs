@@ -10,9 +10,9 @@ use koyo_term_control::{DAEMON_VERSION, TermDir};
 /// Takes the lock and the socket, or says which daemon has them, and writes the version
 /// file, the daemon being of Koyo's `release`.
 pub fn claim(dir: &TermDir, release: &str) -> io::Result<Claimed> {
-    let build = format!(
-        "daemon {DAEMON_VERSION}\nrelease {release}\nengine {}\n",
+    let about = format!(
+        "release {release}\nengine {}\n",
         koyo_term_engine::GHOSTTY_COMMIT
     );
-    koyo_daemon::claim(&dir.daemon(), "koyo-termd", &build)
+    koyo_daemon::claim(&dir.daemon(), "koyo-termd", (DAEMON_VERSION, &about))
 }

@@ -3,15 +3,17 @@
 //! a host or the network would have to fail for; and a pool with a device in each state.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use koyo_agent::protocol::ids::{RequestId, ThreadId};
 use koyo_agent::protocol::methods::RespondParams;
 use koyo_agent::protocol::requests::{Decision, PlanDecision, Response};
 use koyo_gateway_control::{AskRefused, Behind, DeviceId, Refusal, Service};
 use koyo_phone::{
-    Act, Device, DeviceState, FileToSend, PhoneError, Request, ServiceState, State, Update,
+    Act, Device, DeviceState, FileToSend, NewWorktree, On, PhoneError, Request, ServiceState,
+    State, Update,
 };
+use koyo_workspace_control::{Head, Key, Loss, Prefix, Ref, Start, WorktreeId};
 use koyo_term_control::{Handle, Size};
 
 use crate::host::Failed;
@@ -78,11 +80,95 @@ pub fn requests() -> Vec<Request> {
         },
         Request::OpenTerminal {
             host,
-            worktree: project,
+            worktree: project.clone(),
         },
     ]);
     requests.extend(acts());
+    requests.extend(worktrees(&project));
     requests
+}
+
+/// One of each request of New Worktree and Delete on `project`.
+fn worktrees(project: &Path) -> Vec<Request> {
+    let host = host();
+    let start = Start::NewBranch {
+        base: Ref::Local {
+            branch: "main".to_owned(),
+        },
+        prefix: Some("me".to_owned()),
+    };
+    let new = |on| {
+        Request::CreateWorktree(NewWorktree {
+            host,
+            project: project.to_owned(),
+            key: Key::Remote {
+                remote: "github.com/me/koyo".to_owned(),
+            },
+            project_name: "koyo".to_owned(),
+            name: "Fix login".to_owned(),
+            start: start.clone(),
+            on,
+        })
+    };
+    let worktree = WorktreeId("/Users/me/koyo-fix-login".to_owned());
+    vec![
+        Request::Branches {
+            host,
+            project: project.to_owned(),
+            prefix: Prefix::GithubUser,
+        },
+        Request::Branches {
+            host,
+            project: project.to_owned(),
+            prefix: Prefix::Custom {
+                prefix: "me".to_owned(),
+            },
+        },
+        Request::Servers { host },
+        Request::Preview {
+            name: "Fix login".to_owned(),
+            start: start.clone(),
+            folder: Some(PathBuf::from("/Users/me/koyo/workspaces/koyo")),
+        },
+        Request::Preview {
+            name: "Fix login".to_owned(),
+            start: Start::Existing {
+                branch: Ref::Remote {
+                    remote: "origin".to_owned(),
+                    branch: "fix-login".to_owned(),
+                },
+            },
+            folder: Some(PathBuf::from("/Users/me/koyo/workspaces/koyo")),
+        },
+        Request::OfferedFiles {
+            host,
+            project: project.to_owned(),
+        },
+        new(On::Host),
+        new(On::Cloud {
+            server: DeviceId::from_bytes([9; 32]),
+            files: vec![".env".to_owned()],
+        }),
+        Request::InspectWorktree {
+            host,
+            project: project.to_owned(),
+            worktree: worktree.clone(),
+        },
+        Request::DeleteWorktree {
+            host,
+            project: project.to_owned(),
+            worktree,
+            loss: Loss {
+                head: Head::Branch("me/fix-login".to_owned()),
+                tip: "0123abcd".to_owned(),
+                changes: vec!["notes.txt".to_owned()],
+                ignored: Vec::new(),
+                unmerged: 0,
+                made_here: true,
+            },
+            delete_branch: true,
+        },
+    ]
 }
 
 /// One of each kind of answer to what an agent asks in `thread`.
@@ -173,6 +259,10 @@ pub fn errors() -> Result<Vec<PhoneError>, Failed> {
             detail: "offline".to_owned(),
         },
         PhoneError::File("/tmp/photo.jpg: no such file".to_owned()),
+        PhoneError::Service {
+            service: Service::Workspace,
+            detail: "main has no .koyo/ environment. An agent can set one up.".to_owned(),
+        },
         PhoneError::Request("expected value".to_owned()),
         PhoneError::Failed("couldn't start a thread".to_owned()),
     ])

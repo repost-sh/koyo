@@ -1,17 +1,21 @@
-//! The service's life: it claims its folder, reads what it keeps and the host's facts, accepts
-//! connections, each on a thread of its own, and stops on a signal, its worktrees' containers'
-//! keepers standing aside first.
+//! The service's life: it claims its folder, its build written beside its socket before it
+//! listens, for a client to read before it says a word to it
+//! (`koyo_workspace_control::OwnWorkspace`); reads what it keeps and the host's facts; hands each
+//! connection its socket takes to its gRPC server (`rpc`); and stops on a signal, its listener
+//! closed at once, its worktrees' containers' keepers standing aside first.
 
 use std::io::{self, Write as _};
 use std::path::PathBuf;
 
 use koyo_place::Layout;
+use koyo_rpc::Origin;
+use koyo_rpc::serve::ENDS_WITHIN;
 
 use crate::agents::Agents;
 use crate::cloud;
 use crate::config::Config;
-use crate::connection;
 use crate::host::Host;
+use crate::rpc;
 use crate::service::{Reach, Service};
 use crate::store::Store;
 use crate::terminals::Terminals;
@@ -27,12 +31,12 @@ pub fn run(config: Config) -> io::Result<()> {
         config.release,
         config.dir.root().display()
     );
-    let build = format!(
-        "daemon {}\nrelease {}\n",
-        koyo_workspace_control::DAEMON_VERSION,
-        config.release
-    );
-    let claimed = koyo_daemon::claim(&config.dir.daemon(), "koyo-workspaced", &build)?;
+    let about = format!("release {}\n", config.release);
+    let claimed = koyo_daemon::claim(
+        &config.dir.daemon(),
+        "koyo-workspaced",
+        (koyo_workspace_control::DAEMON_VERSION, &about),
+    )?;
     let host = Host::read(&config.dir).map_err(io::Error::other)?;
     let store = Store::load(&config.dir)?;
     log::info!("{} projects", store.projects().count());
@@ -48,20 +52,21 @@ pub fn run(config: Config) -> io::Result<()> {
         own: config.own,
     };
     let service = Service::new(config.release, host, store, reach)?;
+    let server = rpc::server(&service)?;
     let mut stdout = io::stdout();
     let _ = writeln!(stdout, "ready {}", config.dir.socket().display());
     let _ = stdout.flush();
 
-    let mut next = 0u64;
     koyo_daemon::serve(&claimed.listener, &stopping, |stream| {
-        next += 1;
-        if let Err(error) = connection::spawn(&service, stream, next) {
-            log::error!("couldn't start a thread for connection {next}: {error}");
+        if let Err(error) = server.accepted().hand(stream, Origin::Here) {
+            log::warn!("couldn't serve a connection: {error}");
         }
     });
+    let claimed = claimed.close();
 
     log::info!("stopping on a signal");
     service.stop();
+    server.stop_within(ENDS_WITHIN);
     let _ = std::fs::remove_file(config.dir.socket());
     drop(claimed);
     log::info!("stopped");

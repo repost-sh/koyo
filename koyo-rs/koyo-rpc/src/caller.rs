@@ -3,10 +3,11 @@
 //! container's whose door it is; one to its forwarded socket, which only the gateway reaches,
 //! carries calls each naming the device or the container the gateway took it from, in
 //! [`CALLER_HEADER`]. A forwarded call that names none is refused, so there's no way for a call
-//! the gateway passed on to be taken for one of this machine's.
+//! the gateway passed on to be taken for one of this machine's. A service is made for the
+//! listener its connection came on (`crate::serve::serve`), and holds it.
 
+use tonic::Status;
 use tonic::metadata::MetadataMap;
-use tonic::{Request, Status};
 
 use crate::serve::Origin;
 
@@ -27,15 +28,13 @@ pub enum Caller {
 }
 
 impl Caller {
-    /// Who `request` is from, as the listener its connection came on says.
-    pub fn of<T>(request: &Request<T>) -> Result<Caller, Status> {
-        match request.extensions().get::<Origin>() {
-            Some(Origin::Here) => Ok(Caller::Here),
-            Some(Origin::Door(container)) => Ok(Caller::Container(container.clone())),
-            Some(Origin::Forwarded) => forwarded(request.metadata()),
-            None => Err(Status::internal(
-                "the call came on none of the service's listeners",
-            )),
+    /// Who a call with `metadata` is from, on a connection that came on the listener `origin`
+    /// names: on the forwarded socket, the caller it names, which it must.
+    pub fn of(origin: &Origin, metadata: &MetadataMap) -> Result<Caller, Status> {
+        match origin {
+            Origin::Here => Ok(Caller::Here),
+            Origin::Door(container) => Ok(Caller::Container(container.clone())),
+            Origin::Forwarded => forwarded(metadata),
         }
     }
 

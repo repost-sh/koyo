@@ -9,7 +9,7 @@ use koyo_app_control::ErrorCode;
 use koyo_gateway_control::DeviceId;
 use koyo_workspace_control::{ContainerState, Head, Listing, Worktree};
 use serde_json::{Value, json};
-use koyo_daemon::harnesses;
+use koyo_agent::harness;
 
 use super::{call, controlled, read_shell, terminal};
 use crate::place::{HostId, Seat};
@@ -394,7 +394,7 @@ fn a_chat_an_agent_opens_runs_where_the_persons_provider_has_its_chats_run(
     let chat = json!({ "kind": "chat", "select": true });
     let hosted = pane(call(&agent, "tab_open", chat.clone(), cx).unwrap());
     cx.update(|cx| {
-        let claude = harnesses::Harness::Claude;
+        let claude = harness::Harness::Claude;
         settings::update(cx, |settings| settings.chat_cli_mut(claude).runs_in = Harness::Cli);
     });
     let in_cli = pane(call(&agent, "tab_open", chat, cx).unwrap());

@@ -1,20 +1,21 @@
 //! A worktree's parked copies on the pool's other hosts (`docs/hosts.md` 6.5): the hosts that
 //! hold one, as the worktree's record says, each move bringing the list along (`leave`), split
 //! by whether they're online; and removed when the worktree is removed where it's current. The
-//! host that removed it tells each host on the list (`moves.removeParked`), which removes its
+//! host that removed it tells each host on the list (`RemoveParked`), which removes its
 //! copy of that id, as removing a worktree does. The removal is kept in the store until each of
 //! them was told, or left the pool, and while one is owed the service follows the gateway's
 //! members, telling a host offline when the worktree went as it's back, and tells them again
 //! after each wait [`AGAIN`] says, so a host whose service refused or failed is told again
 //! whether or not the pool changes.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use koyo_daemon::backoff::Backoff;
 use koyo_gateway_control::{self as gateway, DeviceId};
-use koyo_workspace_control::{Code, Copies, Failure, Key, WorktreeId};
+use koyo_workspace_control::{Code, Copies, Failure, Key, Session, WorktreeId};
 
 use super::arrive::{Copy, copy_in};
 use super::reach;
@@ -219,32 +220,33 @@ impl Service {
     }
 
     /// Tells each host among `members` that's online the removals owed to it, one host after
-    /// the other. A removal is owed no more to a host that took it, nor to one no longer in the
-    /// pool, and is let go once it's owed to none.
+    /// the other, each over one session with it. A removal is owed no more to a host that took
+    /// it, nor to one no longer in the pool, and is let go once it's owed to none.
     fn tell_removals(&self, members: &[gateway::Member]) {
         let _one = self.moves.telling.lock();
-        let hosts: Vec<(DeviceId, bool)> = reach::other_hosts(members).collect();
+        let peers: HashMap<DeviceId, Option<Session>> = reach::other_hosts(members)
+            .map(|(host, online)| {
+                (host, online.then(|| reach::peer(&self.gateway, host, &self.release)))
+            })
+            .collect();
         let removals = self.store.lock().removals().to_vec();
         for removal in removals {
             let mut done = Vec::new();
             for &host in &removal.owed {
-                match hosts.iter().find(|(member, _)| *member == host) {
-                    None => done.push(host),
-                    Some((_, false)) => {}
-                    Some((_, true)) => {
-                        let client = reach::client(&self.gateway, host, &self.release);
-                        let removed = client.remove_parked(
-                            &removal.key,
-                            &removal.worktree,
-                            removal.delete_branch,
-                        );
-                        match removed {
-                            Ok(()) => done.push(host),
-                            Err(error) => {
-                                log::info!("{host} wasn't told of a removal yet: {error}");
-                            }
-                        }
+                let peer = match peers.get(&host) {
+                    None => {
+                        done.push(host);
+                        continue;
                     }
+                    Some(None) => continue,
+                    Some(Some(peer)) => peer,
+                };
+                let removed = peer.client().and_then(|client| {
+                    client.remove_parked(&removal.key, &removal.worktree, removal.delete_branch)
+                });
+                match removed {
+                    Ok(()) => done.push(host),
+                    Err(error) => log::info!("{host} wasn't told of a removal yet: {error}"),
                 }
             }
             if done.is_empty() {

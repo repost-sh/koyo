@@ -30,6 +30,7 @@ use koyo_term_api::{
     TerminalRecord,
 };
 use parking_lot::Mutex;
+use tonic::service::Routes;
 
 /// The release the host says it is of.
 pub const RELEASE: &str = "9.9.0";
@@ -128,12 +129,9 @@ impl Host {
         let Some(incoming) = self.incoming.lock().take() else {
             return Ok(());
         };
-        let router = koyo_rpc::serve::server().add_service(service::served(&self.state));
-        runtime.spawn(async move {
-            if let Err(error) = router.serve_with_incoming(incoming).await {
-                log::warn!("the tests' host stopped serving: {error}");
-            }
-        });
+        let state = Arc::clone(&self.state);
+        let routes = move |_: &Origin| Routes::new(service::served(&state));
+        runtime.spawn(koyo_rpc::serve::serve(incoming, routes, std::future::pending()));
         Ok(())
     }
 

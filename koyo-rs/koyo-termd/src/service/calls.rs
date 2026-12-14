@@ -2,7 +2,8 @@
 
 use koyo_proto::term::v1 as pb;
 use koyo_proto::term::v1::terminal_service_server::TerminalService;
-use koyo_term_control::convert::{log_from, log_kind, pin_cells, required, signal, status};
+use koyo_rpc::call::required;
+use koyo_term_control::convert::{log_from, log_kind, pin_cells, signal, status};
 use koyo_term_control::{Handle, OpenRequest, SendRequest};
 use tonic::{Request, Response, Status, Streaming};
 

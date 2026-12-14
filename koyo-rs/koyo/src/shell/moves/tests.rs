@@ -12,10 +12,9 @@ use koyo_gateway_control::DeviceId;
 use koyo_term_control::Status;
 use koyo_workspace_control::words::{Named, Naming};
 use koyo_workspace_control::{
-    Arriving, Asked, Code, Destination, Failure, Going, Head, Listing, MoveId, MoveState, Moving,
-    OfferedFile, Readiness, Reason, Request, Started, Terminal, Unready, WorktreeId,
+    Arriving, Asked, Destination, Going, Head, Listing, MoveId, MoveState, Moving, OfferedFile,
+    Readiness, Reason, Terminal, Unready, WorktreeId,
 };
-use serde_json::Value;
 
 use super::sheet::{CHECKING, MoveSheet};
 use super::words::sheet_lines;
@@ -27,15 +26,12 @@ use crate::place::HostId;
 use crate::shell::Shell;
 use crate::test_support::shell_on;
 use crate::workspace_service::stand_in::{
-    StandIn, checkout, keeping, listed_by_service, main_checkout, reach_here, until,
+    Answers, ByWorktree, Call, Of, StandIn, checkout, keeping, listed_by_service, main_checkout,
+    reach_here, until,
 };
 
 const THIS: DeviceId = DeviceId::from_bytes([1; 32]);
 const BUILDBOX: DeviceId = DeviceId::from_bytes([2; 32]);
-
-fn json(value: impl serde::Serialize) -> Value {
-    serde_json::to_value(value).unwrap()
-}
 
 /// The pool: this Mac, and `members`.
 fn pool(members: Vec<Member>, cx: &mut TestAppContext) {
@@ -168,33 +164,25 @@ struct Moves {
     there: StandIn,
 }
 
-type Answers = fn(&Request) -> Option<Value>;
+/// How a host answers a move's calls, over what it answers otherwise.
+type Answering = fn(Answers) -> Answers;
 
-fn moves(name: &str, (here, there): (Answers, Answers), cx: &mut TestAppContext) -> Moves {
+fn moves(name: &str, (here, there): (Answering, Answering), cx: &mut TestAppContext) -> Moves {
     let (window, shell, root) = shell_on(name, cx);
     let fix = root.with_file_name(format!("{name}-fix"));
     let fix = checkout(&fix, Head::Branch("fix-login".into()), false);
     let listed = vec![main_checkout(&root), fix];
     let worktree = listed[1].id.clone();
-    let keeps = keeping(&[&root]);
-    let refused =
-        |request: &Request| Failure::new(Code::Invalid, format!("not asked: {request:?}"));
-    let (here_stand_in, client) = StandIn::start(move |request| match request {
-        Request::FollowWorktrees { .. } | Request::ListWorktrees { .. } => Ok(json(Listing {
-            worktrees: listed.clone(),
-            user: None,
+    let (here_stand_in, client) = StandIn::start(here(Answers {
+        worktrees: Some(Box::new(move |_| {
+            Ok(Listing {
+                worktrees: listed.clone(),
+                user: None,
+            })
         })),
-        Request::AskMove { .. }
-        | Request::StartMove { .. }
-        | Request::CancelMove { .. }
-        | Request::DiscardParkedChanges { .. } => here(request).ok_or_else(|| refused(request)),
-        other => keeps(other),
-    });
-    let elsewhere = keeping(&[]);
-    let (there_stand_in, connect) = StandIn::serve(move |request| match there(request) {
-        Some(answer) => Ok(answer),
-        None => elsewhere(request),
-    });
+        ..keeping(&[&root])
+    }));
+    let (there_stand_in, connect) = StandIn::serve(there(keeping(&[])));
     cx.update(|cx| reach_here(client, cx));
     let member = Member {
         workspace: Box::new(connect),
@@ -242,28 +230,30 @@ impl Moves {
     }
 }
 
-fn first_arrival(request: &Request) -> Option<Value> {
-    match request {
-        Request::AskMove { .. } => Some(json(Asked::Movable {
-            chats: Vec::new(),
-            terminals: vec![terminal("dev")],
-            destinations: arrives(
-                BUILDBOX,
-                Arriving::First {
-                    files: vec![offered(".env"), offered("data/seed.db")],
-                },
-            ),
+fn first_arrival(answers: Answers) -> Answers {
+    Answers {
+        ask_move: Some(Box::new(|_| {
+            Ok(Asked::Movable {
+                chats: Vec::new(),
+                terminals: vec![terminal("dev")],
+                destinations: arrives(
+                    BUILDBOX,
+                    Arriving::First {
+                        files: vec![offered(".env"), offered("data/seed.db")],
+                    },
+                ),
+            })
         })),
-        Request::StartMove { .. } => Some(json(Started {
-            id: MoveId("m".into()),
+        start_move: Some(Box::new(|_, _| {
+            Ok(MoveId("m".into()))
         })),
-        Request::CancelMove { .. } => Some(Value::Object(serde_json::Map::new())),
-        _ => None,
+        cancel_move: Some(Box::new(|_| Ok(()))),
+        ..answers
     }
 }
 
-fn nothing(_: &Request) -> Option<Value> {
-    None
+fn nothing(answers: Answers) -> Answers {
+    answers
 }
 
 /// What a move asks of this Mac waits on this while a test holds it, so the sheet is seen before
@@ -271,9 +261,19 @@ fn nothing(_: &Request) -> Option<Value> {
 static UNANSWERED: Mutex<()> = Mutex::new(());
 
 /// How this Mac answers a first arrival at buildbox, once a test lets it (`UNANSWERED`).
-fn held_first_arrival(request: &Request) -> Option<Value> {
-    drop(UNANSWERED.lock());
-    first_arrival(request)
+fn held_first_arrival(answers: Answers) -> Answers {
+    let answers = first_arrival(answers);
+    let ask_move = answers.ask_move.map(|ask| {
+        let held: ByWorktree<Asked> = Some(Box::new(move |of: Of<'_>| {
+            drop(UNANSWERED.lock());
+            ask(of)
+        }));
+        held
+    });
+    Answers {
+        ask_move: ask_move.flatten(),
+        ..answers
+    }
 }
 
 /// The words of what the sheet says under its title.
@@ -330,7 +330,7 @@ fn the_sheet_says_what_its_host_answered_and_move_starts_it_with_the_files_ticke
         });
     })
     .unwrap();
-    let started = Request::StartMove {
+    let started = Call::StartMove {
         project: moves.root.clone(),
         worktree: moves.worktree.clone(),
         to: BUILDBOX,
@@ -338,7 +338,7 @@ fn the_sheet_says_what_its_host_answered_and_move_starts_it_with_the_files_ticke
     };
     until(cx, "the move started", |_| moves.here.asked().contains(&started));
     until(cx, "the sheet gone", |cx| cx.read(modal::current::<MoveSheet>).is_none());
-    let asked = Request::AskMove {
+    let asked = Call::AskMove {
         project: moves.root.clone(),
         worktree: moves.worktree.clone(),
     };
@@ -350,59 +350,63 @@ fn cancel_asks_the_host_to_cancel_the_move_that_waits(cx: &mut TestAppContext) {
     let moves = moves("moves-cancel", (first_arrival, nothing), cx);
     moves.stands(MoveState::Waiting { chats: 1 }, cx);
     moves.dispatch(Box::new(CancelMove(moves.worktree.clone())), cx);
-    let cancelled = Request::CancelMove {
+    let cancelled = Call::CancelMove {
         project: moves.root.clone(),
         worktree: moves.worktree.clone(),
     };
     until(cx, "the move cancelled", |_| moves.here.asked().contains(&cancelled));
 }
 
-fn discards(request: &Request) -> Option<Value> {
-    match request {
-        Request::DiscardParkedChanges { .. } => Some(Value::Object(serde_json::Map::new())),
-        _ => None,
+fn discards(answers: Answers) -> Answers {
+    Answers {
+        discard_parked_changes: Some(Box::new(|_, _| Ok(()))),
+        ..answers
     }
 }
 
 /// How this Mac answers asked of a move to buildbox, which can't be made as `reason` says.
-fn stopped(request: &Request, reason: Reason) -> Option<Value> {
-    match request {
-        Request::AskMove { .. } => Some(json(Asked::Movable {
-            chats: Vec::new(),
-            terminals: Vec::new(),
-            destinations: vec![Destination {
-                host: BUILDBOX,
-                going: Going::Stopped { reason },
-            }],
+fn stopped(answers: Answers, reason: Reason) -> Answers {
+    Answers {
+        ask_move: Some(Box::new(move |_| {
+            Ok(Asked::Movable {
+                chats: Vec::new(),
+                terminals: Vec::new(),
+                destinations: vec![Destination {
+                    host: BUILDBOX,
+                    going: Going::Stopped {
+                        reason: reason.clone(),
+                    },
+                }],
+            })
         })),
-        _ => None,
+        ..answers
     }
 }
 
 /// How this Mac answers a move to buildbox, whose parked copy changed.
-fn parked_changed(request: &Request) -> Option<Value> {
-    stopped(request, Reason::ParkedChanged)
+fn parked_changed(answers: Answers) -> Answers {
+    stopped(answers, Reason::ParkedChanged)
 }
 
 /// How this Mac answers a move of fix-login, which has no `.koyo/` environment, to buildbox, a
 /// server.
-fn no_environment(request: &Request) -> Option<Value> {
-    stopped(request, Reason::NoEnvironment)
+fn no_environment(answers: Answers) -> Answers {
+    stopped(answers, Reason::NoEnvironment)
 }
 
 /// How this Mac answers a move to buildbox, a server where Incus isn't running.
-fn not_ready(request: &Request) -> Option<Value> {
+fn not_ready(answers: Answers) -> Answers {
     let readiness = Readiness::NotReady {
         reason: Unready::NoIncus,
         done: Vec::new(),
         failed: None,
     };
-    stopped(request, Reason::NotReady { readiness })
+    stopped(answers, Reason::NotReady { readiness })
 }
 
 /// What the sheet of fix-login's move to buildbox says once this Mac answered as `here` does,
 /// and whether **Move** starts it.
-fn sheet_says(name: &str, here: Answers, cx: &mut TestAppContext) -> (Vec<String>, bool) {
+fn sheet_says(name: &str, here: Answering, cx: &mut TestAppContext) -> (Vec<String>, bool) {
     let moves = moves(name, (here, nothing), cx);
     let sheet = moves.open_sheet(cx);
     until(cx, "the host's answer", |cx| answered(&sheet, cx));
@@ -448,7 +452,7 @@ fn discarding_the_parked_copys_changes_is_asked_first_then_the_move_is_tried_aga
     moves.dispatch(Box::new(DiscardItsChanges(moves.worktree.clone())), cx);
     assert!(cx.read(modal::window).is_some(), "a question");
     assert!(cx.read(modal::current::<MoveSheet>).is_none(), "a question, not the sheet");
-    let discarding = |asked: &Request| matches!(asked, Request::DiscardParkedChanges { .. });
+    let discarding = |asked: &Call| matches!(asked, Call::DiscardParkedChanges { .. });
     let early = moves.there.asked();
     assert!(!early.iter().any(discarding), "nothing discarded before the person says so");
     let of = (moves.worktree.clone(), HostId::Member(BUILDBOX));
@@ -458,13 +462,13 @@ fn discarding_the_parked_copys_changes_is_asked_first_then_the_move_is_tried_aga
         let shell = moves.shell.read(cx);
         shell.workspace.projects[0].key.clone()
     });
-    let discarded = Request::DiscardParkedChanges {
+    let discarded = Call::DiscardParkedChanges {
         key,
         worktree: moves.worktree.clone(),
     };
     until(cx, "the parked copy's changes discarded", |_| moves.there.asked().contains(&discarded));
     until(cx, "the sheet again", |cx| cx.read(modal::current::<MoveSheet>).is_some());
     let asked = moves.here.asked();
-    let asks = asked.iter().filter(|asked| matches!(asked, Request::AskMove { .. })).count();
+    let asks = asked.iter().filter(|asked| matches!(asked, Call::AskMove { .. })).count();
     assert_eq!(asks, 2, "asked again: {asked:?}");
 }

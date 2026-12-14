@@ -9,9 +9,8 @@ use gpui_kit::{AppContext as _, Entity, TestAppContext};
 use koyo_gateway_control::{DeviceId, System};
 use koyo_workspace_control::{
     ContainerFailure, ContainerState, ContainerStep, Environment, Head, Listing, Pace, ProjectPart,
-    Request, Save, WorktreeId, Written,
+    Save, WorktreeId, Written,
 };
-use serde_json::Value;
 
 use super::row::said;
 use super::{Opening, RestartContainer, TryContainerAgain};
@@ -24,7 +23,9 @@ use crate::shell::Shell;
 use crate::test_support::{
     PROMPT, click, draw, drawn, keyboard_in, press_prompt, shell_on, shell_on_chat, under_way,
 };
-use crate::workspace_service::stand_in::{StandIn, checkout, keeping, main_checkout, until};
+use crate::workspace_service::stand_in::{
+    Answers, Call, StandIn, checkout, keeping, main_checkout, until,
+};
 
 const THIS: DeviceId = DeviceId::from_bytes([1; 32]);
 const BUILDBOX: DeviceId = DeviceId::from_bytes([2; 32]);
@@ -200,15 +201,11 @@ fn failed_on_buildbox(
         worktrees: vec![main_checkout(&project), fix],
         user: None,
     };
-    let holds = keeping(&[&project]);
-    let (there, connect) = StandIn::serve(move |request| match request {
-        Request::FollowWorktrees { .. } | Request::ListWorktrees { .. } => {
-            Ok(serde_json::to_value(&listed).unwrap())
-        }
-        Request::TryContainerAgain { .. } | Request::RestartContainer { .. } => {
-            Ok(Value::Object(serde_json::Map::new()))
-        }
-        other => holds(other),
+    let (there, connect) = StandIn::serve(Answers {
+        worktrees: Some(Box::new(move |_| Ok(listed.clone()))),
+        try_container_again: Some(Box::new(|_| Ok(()))),
+        restart_container: Some(Box::new(|_| Ok(()))),
+        ..keeping(&[&project])
     });
     let member = Member {
         system: Some(System::Linux),
@@ -233,14 +230,14 @@ fn try_again_and_restart_container_ask_the_server_the_worktree_is_on(cx: &mut Te
     };
 
     dispatch(Box::new(TryContainerAgain(worktree.clone())), cx);
-    let tried = Request::TryContainerAgain {
+    let tried = Call::TryContainerAgain {
         project: project.clone(),
         worktree: worktree.clone(),
     };
     until(cx, "worktrees.tryAgain asked of buildbox", |_| there.asked().contains(&tried));
 
     dispatch(Box::new(RestartContainer(worktree.clone())), cx);
-    let restarted = Request::RestartContainer { project, worktree };
+    let restarted = Call::RestartContainer { project, worktree };
     until(cx, "worktrees.restart asked of buildbox", |_| there.asked().contains(&restarted));
 }
 
@@ -257,7 +254,7 @@ fn a_press_on_try_again_leaves_the_keyboard_where_it_was(cx: &mut TestAppContext
     let at = shell.read_with(cx, |shell, _| shell.workspace.unit_of(&worktree));
     let (project_index, branch_index) = at.expect("fix-login's row");
     click(window, format!("sidebar-container-try-again-{project_index}-{branch_index}"), cx);
-    let tried = Request::TryContainerAgain { project, worktree };
+    let tried = Call::TryContainerAgain { project, worktree };
     until(cx, "worktrees.tryAgain asked of buildbox", |_| there.asked().contains(&tried));
     assert!(keyboard_in(window, PROMPT, cx), "still typing in the chat's prompt");
 }

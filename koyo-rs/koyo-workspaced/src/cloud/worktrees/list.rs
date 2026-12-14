@@ -1,4 +1,4 @@
-//! A project's worktrees in containers, as `worktrees.list` says them (`docs/cloud.md` 3.2): those
+//! A project's worktrees in containers, as `ListWorktrees` says them (`docs/cloud.md` 3.2): those
 //! being made, as their making stands, with the branch each is to check out; then each container
 //! in Incus's project `koyo` its project's key names, made, with the worktree's id the server
 //! keeps of it in Incus, its record's moves and its head, both read in the container through

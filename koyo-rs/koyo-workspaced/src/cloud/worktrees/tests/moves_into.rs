@@ -6,6 +6,7 @@
 //! that fails undoes the move; and a server not ready, work with no environment, and a branch
 //! another of its worktrees has, current or parked, stop it before anything changes.
 
+use crossbeam_channel::{Receiver, RecvTimeoutError};
 use koyo_git::{Place, Repo, Snapshot};
 use koyo_incus::StateChange;
 use koyo_workspace_control::{Checked, Coming, MoveId, Reason, Reception, Sent, Settled, WorktreeId};
@@ -63,16 +64,12 @@ fn coming(id: &MoveId, worktree: &WorktreeId, sent: &Snapshot) -> Coming {
     }
 }
 
-/// How receiving the move `id` stands, asked until it no longer says it's receiving, each
-/// answer said to `heard` as it comes.
-fn received(server: &Server, id: &MoveId, heard: impl Fn(&Reception)) -> Reception {
-    loop {
-        let answer = server.client.reception(id).unwrap();
-        heard(&answer);
-        if !matches!(answer, Reception::Receiving { .. }) {
-            return answer;
-        }
-    }
+/// The states of a follow of how a move is received, `states`, read until one no longer says
+/// it's receiving: that one, each said to `heard` as it comes.
+fn received(states: &Receiver<Reception>, heard: impl Fn(&Reception)) -> Reception {
+    let mut states = states.iter().inspect(|state| heard(state));
+    let ended = states.find(|state| !matches!(state, Reception::Receiving { .. }));
+    ended.expect("the follow ended before receiving did")
 }
 
 /// `git status` in `dir`, every untracked file listed.
@@ -103,10 +100,13 @@ fn a_worktree_moves_into_its_own_container_with_its_status_and_its_ticked_files_
     assert_eq!(checked, Checked::First { tip: None });
     let receiving = server.client.receive_move(coming(&id, &worktree, &sent)).unwrap();
     assert_eq!(receiving, Reception::Receiving { environment: false });
-    let making = server.client.reception(&id).unwrap();
-    assert_eq!(making, Reception::Receiving { environment: true });
+    let (states, _following) = server.client.follow_reception(&id).unwrap();
+    let making = states.iter().find(|state| *state != receiving);
+    assert_eq!(making, Some(Reception::Receiving { environment: true }));
     server.release(&environment, "install");
-    let arrived = received(&server, &id, |_| {});
+    let arrived = received(&states, |_| {});
+    let ended = states.recv_timeout(WAIT);
+    assert_eq!(ended, Err(RecvTimeoutError::Disconnected), "the follow went on once it arrived");
     let checkout = server.checkout(NAME);
     let system = koyo_gateway_control::System::Linux;
     assert_eq!(arrived, Reception::Arrived { folder: checkout.clone(), system });
@@ -186,7 +186,8 @@ fn work_whose_environment_the_server_has_arrives_never_saying_it_s_made() {
     let receiving = server.client.receive_move(coming(&id, &worktree, &sent)).unwrap();
     assert_eq!(receiving, Reception::Receiving { environment: false });
     let heard = Mutex::new(Vec::new());
-    let arrived = received(&server, &id, |answer| heard.lock().push(answer.clone()));
+    let (states, _following) = server.client.follow_reception(&id).unwrap();
+    let arrived = received(&states, |state| heard.lock().push(state.clone()));
     let system = koyo_gateway_control::System::Linux;
     assert_eq!(arrived, Reception::Arrived { folder: server.checkout(NAME), system });
     let making = Reception::Receiving { environment: true };
@@ -203,11 +204,12 @@ fn an_environment_that_fails_undoes_the_move_and_leaves_nothing_of_it() {
     fs::write(server.root.join(format!("fail-install-{environment}")), "").unwrap();
     server.gate(&environment, "install");
 
-    server.client.receive_move(coming(&id, &worktree, &sent)).unwrap();
-    let making = server.client.reception(&id).unwrap();
-    assert_eq!(making, Reception::Receiving { environment: true });
+    let receiving = server.client.receive_move(coming(&id, &worktree, &sent)).unwrap();
+    let (states, _following) = server.client.follow_reception(&id).unwrap();
+    let making = states.iter().find(|state| *state != receiving);
+    assert_eq!(making, Some(Reception::Receiving { environment: true }));
     server.release(&environment, "install");
-    let ended = received(&server, &id, |_| {});
+    let ended = received(&states, |_| {});
     let detail = "install exited with 1".to_owned();
     assert_eq!(ended, Reception::Failed { detail });
     let settled = server.client.settle_move(&id, &worktree, 0).unwrap();
@@ -220,9 +222,11 @@ fn an_environment_that_fails_undoes_the_move_and_leaves_nothing_of_it() {
     assert_eq!(server.client.projects().unwrap(), Vec::new());
     let own = server.root.join("workspace/makings");
     assert_eq!(fs::read_dir(own).map_or(0, Iterator::count), 0);
-    assert_eq!(server.client.reception(&id).unwrap(), Reception::Failed {
-        detail: "It isn't arriving there.".to_owned()
-    });
+    let (states, _following) = server.client.follow_reception(&id).unwrap();
+    let unknown = Reception::Failed {
+        detail: "It isn't arriving there.".to_owned(),
+    };
+    assert_eq!(states.iter().collect::<Vec<_>>(), vec![unknown]);
 }
 
 #[test]

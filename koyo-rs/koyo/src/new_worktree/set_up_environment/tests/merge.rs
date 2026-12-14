@@ -4,9 +4,9 @@
 //! it with **Merge**.
 
 use gpui_kit::{Modifiers, TestAppContext, VisualTestContext};
-use koyo_workspace_control::{ContainerState, Environment, Pace, Request, Save, SaveStep};
+use koyo_workspace_control::{ContainerState, Environment, Pace, Save, SaveStep};
 
-use super::{Offer, Rig, started, until, written};
+use super::{Call, Offer, Rig, started, until, written};
 use crate::modal;
 use crate::right_panel::environment::EnvironmentPanel;
 use crate::test_support::{center_of, draw, git};
@@ -25,7 +25,7 @@ fn once_saved_koyo_asks_once_to_merge_into_main_and_merges_it_as_the_person_says
     cx: &mut TestAppContext,
 ) {
     let rig = started("set-up-environment-merge", false, cx);
-    let followed = Request::FollowEnvironment {
+    let followed = Call::FollowEnvironment {
         project: rig.project.clone(),
         worktree: rig.id.clone(),
     };
@@ -87,7 +87,7 @@ pub(super) fn saved(rig: &Rig, yml: &str, cx: &mut TestAppContext) {
     let panel = rig.panel(cx).unwrap();
     let asked_before = rig.there.asked().len();
     panel.update(cx, |panel, cx| panel.save(rig.window, cx));
-    let save = |request: &Request| matches!(request, Request::SaveEnvironment { .. });
+    let save = |request: &Call| matches!(request, Call::SaveEnvironment { .. });
     until(cx, "the server asked to save", |_| {
         rig.there.asked().iter().skip(asked_before).any(save)
     });

@@ -5,7 +5,7 @@
 
 use gpui_kit::{App, Context};
 use koyo_agent::protocol::methods::ProviderStatus;
-use koyo_daemon::harnesses;
+use koyo_agent::harness;
 
 use super::Kind;
 use super::view::Launcher;
@@ -17,7 +17,7 @@ use crate::settings::{self, Harness};
 /// A place a new chat opens: on `provider`, in what `runs_in` says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChatIn {
-    pub provider: harnesses::Harness,
+    pub provider: harness::Harness,
     pub runs_in: Harness,
 }
 
@@ -74,7 +74,7 @@ impl Launcher {
 pub fn places(statuses: &[ProviderStatus], cx: &App) -> Vec<ChatIn> {
     let gemini = settings::get(cx).gemini_enabled;
     let mut places = Vec::new();
-    for provider in harnesses::Harness::ALL {
+    for provider in harness::Harness::ALL {
         let offered = (statuses.iter())
             .find(|status| status.provider == provider.word())
             .filter(|status| providers::offered(status, gemini));
@@ -95,7 +95,7 @@ pub fn places(statuses: &[ProviderStatus], cx: &App) -> Vec<ChatIn> {
 /// isn't one of Koyo's own.
 pub fn current(cx: &App) -> Option<ChatIn> {
     let settings = settings::get(cx);
-    let provider = settings.default_chat_provider.parse::<harnesses::Harness>().ok()?;
+    let provider = settings.default_chat_provider.parse::<harness::Harness>().ok()?;
     Some(ChatIn { provider, runs_in: settings.new_chats_run_in() })
 }
 

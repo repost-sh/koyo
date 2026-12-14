@@ -42,7 +42,7 @@ pub struct Config {
     pub incus: PathBuf,
     /// The command that runs this program as the service.
     pub own: Own,
-    /// The release this service came with, said in every welcome.
+    /// The release this service came with, written beside its socket with its build.
     pub release: String,
     /// Logs to stderr rather than the log file.
     pub foreground: bool,

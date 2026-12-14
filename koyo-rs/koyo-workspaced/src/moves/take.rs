@@ -1,4 +1,4 @@
-//! A branch taken from another host (`docs/cloud.md` 4.2 step 5, `branches.take`): a project's
+//! A branch taken from another host (`TakeBranch`): a project's
 //! environment, saved on a server, on its branch in this Mac's repository of the project. The
 //! server asks this Mac's service to take it; this Mac asks the server to send the project, as a
 //! new worktree whose base the server reads does (`base`), fetches the branch through the pipe
@@ -21,15 +21,15 @@ use crate::wire;
 
 impl Service {
     /// Takes the branch `branch` of the project known by `key` from the host `from` into this
-    /// host's repository of the project: `branches.take`.
+    /// host's repository of the project: `TakeBranch`.
     pub(crate) fn take_branch(&self, key: &Key, from: DeviceId, branch: &str) -> Result<(), Failure> {
         if koyo_git::version().is_none() {
             return Err(no_git());
         }
         let here = reach::this_device(&self.gateway)?;
         let fetch = FetchId(minted());
-        let source = reach::client(&self.gateway, from, &self.release);
-        (source.send_project(key, here, &fetch, Vec::new()))
+        reach::client(&self.gateway, from, &self.release)
+            .and_then(|source| source.send_project(key, here, &fetch, Vec::new()))
             .map_err(|error| Failure::new(Code::Internal, error.to_string()))?;
         let words = self.pipe_words(&fetch);
         let words: Vec<&OsStr> = words.iter().map(OsString::as_os_str).collect();
@@ -58,12 +58,14 @@ impl Service {
     }
 
     /// What has the host `to` take a branch of a project from this one, asked through the
-    /// gateway (`branches.take`).
+    /// gateway when it's taken (`TakeBranch`).
     pub(crate) fn taker(&self, to: DeviceId) -> Result<Taker, Failure> {
         let here = reach::this_device(&self.gateway)?;
-        let there = reach::client(&self.gateway, to, &self.release);
+        let (gateway, release) = (self.gateway.clone(), self.release.clone());
         Ok(Box::new(move |key, branch| {
-            (there.take_branch(key, here, branch)).map_err(|error| error.to_string())
+            reach::client(&gateway, to, &release)
+                .and_then(|there| there.take_branch(key, here, branch))
+                .map_err(|error| error.to_string())
         }))
     }
 }

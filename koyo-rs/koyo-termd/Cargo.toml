@@ -35,7 +35,7 @@ futures = "0.3"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 # A session's events and a terminal's stream, as the server sends them.
 tokio-stream = "0.1"
-tonic = { version = "0.14", default-features = false, features = ["codegen", "transport", "server"] }
+tonic = { version = "0.14", default-features = false, features = ["codegen", "transport", "server", "router"] }
 bytes = "1"
 # Timestamps in the activity files; the version the app already builds.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
@@ -53,6 +53,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [dev-dependencies]
+# The harnesses, by their words, whose copies a container's session is given.
+koyo-agent-wire = { path = "../koyo-agent-wire" }
 # The MCP server end to end over an in-memory pipe (`tests/daemon/mcp.rs`).
 tokio = { version = "1", features = ["rt-multi-thread", "io-util", "time"] }
 # The stand-in Incus whose containers are folders here, which the tests of a container's

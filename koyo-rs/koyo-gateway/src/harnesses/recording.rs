@@ -16,7 +16,7 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use koyo_daemon::harnesses::Harness;
+use koyo_agent_wire::harness::Harness;
 use koyo_gateway_control::kinds::FILE;
 use koyo_gateway_control::{Key, Record, Value};
 

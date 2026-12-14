@@ -6,25 +6,25 @@
 //! under the project's name. The store keeps the move from before its first step until the source
 //! settles it (`settle`), each step written before it's taken, and the checkout it makes is kept
 //! from every listing until it turns over. Each step a source asks of here is taken one at a time;
-//! receiving a move runs on a thread of its own, and its source asks how it stands
-//! (`moves.reception`), answered once receiving ends, once the environment it needs begins or
-//! ends being made, or after a while, until it's received or isn't. On a server the worktree
-//! arrives in a container of its own instead (`arrival`).
+//! receiving a move runs on a thread of its own, and its source follows how it stands
+//! (`FollowReception`): told each time the environment it needs begins or ends being made, then
+//! how receiving ended. On a server the worktree arrives in a container of its own instead
+//! (`arrival`).
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
 
 use koyo_gateway_control::System;
 use koyo_git::{GitError, MoveError, Ref, Repo};
-use koyo_workspace_control::protocol::RECEPTION_WAIT;
 use koyo_workspace_control::{
     Checked, Code, Coming, Failure, Key, MoveId, Reason, Reception, WorktreeId,
 };
 
+use super::Arrivals;
 use super::repository::{made, real_folder};
 use crate::cloud::worktrees::in_containers;
+use crate::follow::Follower;
 use crate::record::{Record, State};
 use crate::service::{Service, stored, unkept};
 use crate::store::{Arrive, Arriving, Landing};
@@ -170,22 +170,22 @@ impl Service {
         Ok(Reception::Receiving { environment: false })
     }
 
-    /// How receiving the move `id` stands here, once it's no longer being received, once the
-    /// environment it needs begins or ends being made from what the last answer said, or after
-    /// [`RECEPTION_WAIT`] while it is: failed when this host stopped part way through it, or
-    /// knows no such move.
-    pub(crate) fn reception(&self, id: &MoveId) -> Reception {
-        let deadline = Instant::now() + RECEPTION_WAIT;
-        let mut arrivals = self.moves.arriving.lock();
-        let mut late = false;
-        while let Some(said) = arrivals.receiving.get(id).copied() {
-            let environment = self.environment_made(id);
-            if late || environment != said {
-                arrivals.receiving.insert(id.clone(), environment);
-                return Reception::Receiving { environment };
-            }
-            late = (self.moves.received).wait_until(&mut arrivals, deadline).timed_out();
+    /// Follows how receiving the move `id` stands here for `follower`, and says how it stands
+    /// now. While it's received, the follower is told each time the environment it needs begins
+    /// or ends being made, then how receiving ended, and let go; a move no longer received is
+    /// said as it ended, and its follower let go at once.
+    pub(crate) fn follow_reception(&self, id: &MoveId, follower: Follower<Reception>) -> Reception {
+        let arrivals = self.moves.arriving.lock();
+        if let Some(environment) = arrivals.receiving.get(id).copied() {
+            self.follows.follow_reception(id, follower);
+            return Reception::Receiving { environment };
         }
+        self.reception_ended(&arrivals, id)
+    }
+
+    /// How receiving the move `id`, no longer received here, ended: failed when this host
+    /// stopped part way through it, or knows no such move.
+    fn reception_ended(&self, arrivals: &Arrivals, id: &MoveId) -> Reception {
         if let Some(ended) = arrivals.ended.get(id) {
             return ended.clone();
         }
@@ -204,7 +204,7 @@ impl Service {
     }
 
     /// Takes the steps of the move `arriving` here; when one halts it, undoes what it did here
-    /// and keeps how it ended for its source to ask.
+    /// and keeps how it ended for its source to ask. Its followers are told how it ended.
     fn receive(&self, mut arriving: Arriving) {
         let halted = self.arrive(&mut arriving).err();
         let mut arrivals = self.moves.arriving.lock();
@@ -219,8 +219,10 @@ impl Service {
             log::info!("the move {} wasn't received: {ended:?}", arriving.coming.id);
             arrivals.ended.insert(arriving.coming.id.clone(), ended);
         }
-        arrivals.receiving.remove(&arriving.coming.id);
-        self.moves.received.notify_all();
+        let id = &arriving.coming.id;
+        arrivals.receiving.remove(id);
+        let ended = self.reception_ended(&arrivals, id);
+        self.follows.end_reception(id, &ended);
     }
 
     /// Steps 5 to 7 of the move `arriving`, each kept before it's taken: its commits fetched,
@@ -267,7 +269,7 @@ impl Service {
     }
 
     /// Undoes what the move `arriving` did here and lets go of it; one that can't be undone now
-    /// stays kept, for the source's `moves.settle` to undo.
+    /// stays kept, for the source's `SettleMove` to undo.
     fn give_up(&self, arriving: &Arriving) {
         match self.undo_arriving(arriving) {
             Ok(()) => {
@@ -371,7 +373,7 @@ impl Service {
 
     /// Where the checkout of a worktree called `called` arriving for the first time in
     /// `project`, known by `key`, goes: in the host's worktrees folder, under the project's name,
-    /// named after what it's called, as `worktrees.create` names them, in a folder no other
+    /// named after what it's called, as `CreateWorktree` names them, in a folder no other
     /// move to here is making its checkout in.
     fn new_folder(&self, project: &Path, key: &Key, called: &str) -> Result<PathBuf, Failure> {
         if in_containers() {
@@ -379,7 +381,7 @@ impl Service {
         }
         let parent = self.worktrees_parent(project, key);
         let parent = real_folder(&parent).map_err(|error| made(&parent, &error))?;
-        let slug = koyo_git::slugify(called);
+        let slug = koyo_worktree_names::slugify(called);
         let promised: Vec<PathBuf> = (self.store.lock().arriving().iter())
             .map(|arriving| arriving.folder.clone())
             .collect();

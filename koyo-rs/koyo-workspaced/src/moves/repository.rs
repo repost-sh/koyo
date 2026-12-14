@@ -41,7 +41,7 @@ impl Service {
     pub(super) fn new_repository(&self, name: &str) -> Result<PathBuf, Failure> {
         let root = self.store.lock().dir().repositories();
         let root = real_folder(&root).map_err(|error| made(&root, &error))?;
-        let slug = koyo_git::slugify(name);
+        let slug = koyo_worktree_names::slugify(name);
         let free =
             koyo_git::free_folder(&slug, |folder| root.join(format!("{folder}.git")).exists())
                 .ok_or_else(|| {

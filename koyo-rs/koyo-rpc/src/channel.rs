@@ -1,7 +1,8 @@
 //! A channel to a service, which every generated client is made on ([`on`]): over one pipe,
 //! a connection to the service's socket on this machine or to another machine's, as whoever
 //! opened it hands it over. The channel lasts as long as that connection and never connects
-//! again; reaching the service again is opening another pipe and another channel.
+//! again, and says when the connection ended ([`Ended`]); reaching the service again is opening
+//! another pipe and another channel.
 
 use std::io;
 use std::pin::Pin;
@@ -10,6 +11,7 @@ use std::time::Duration;
 
 use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::sync::watch;
 use tonic::transport::{Channel, Endpoint, Error};
 
 use crate::serve::{KEEPALIVE, KEEPALIVE_TIMEOUT};
@@ -41,8 +43,8 @@ impl Pipe {
         self
     }
 
-    /// The pipe on the runtime it's made on.
-    fn on_runtime(self) -> io::Result<PipeIo> {
+    /// The pipe on the runtime it's made on, which says it ended through `ended`.
+    fn on_runtime(self, ended: watch::Sender<bool>) -> io::Result<PipeIo> {
         let stream = match self.stream {
             Joined::Unix(stream) => {
                 stream.set_nonblocking(true)?;
@@ -58,6 +60,7 @@ impl Pipe {
             stream,
             read: self.read,
             at: 0,
+            ended,
         })
     }
 }
@@ -80,11 +83,14 @@ impl From<std::net::TcpStream> for Pipe {
     }
 }
 
-/// A pipe as the channel reads and writes it.
+/// A pipe as the channel reads and writes it. Once it reaches its end or fails, or the channel
+/// lets go of it, its connection ended, which `ended` says: set at the end, and closed as the
+/// pipe is dropped.
 struct PipeIo {
     stream: Joined<tokio::net::UnixStream, tokio::net::TcpStream>,
     read: Vec<u8>,
     at: usize,
+    ended: watch::Sender<bool>,
 }
 
 impl AsyncRead for PipeIo {
@@ -101,10 +107,20 @@ impl AsyncRead for PipeIo {
             pipe.at += n;
             return Poll::Ready(Ok(()));
         }
-        match &mut pipe.stream {
+        let (room, filled) = (buf.remaining(), buf.filled().len());
+        let polled = match &mut pipe.stream {
             Joined::Unix(stream) => Pin::new(stream).poll_read(cx, buf),
             Joined::Tcp(stream) => Pin::new(stream).poll_read(cx, buf),
+        };
+        let at_end = match &polled {
+            Poll::Ready(Ok(())) => room > 0 && buf.filled().len() == filled,
+            Poll::Ready(Err(_)) => true,
+            Poll::Pending => false,
+        };
+        if at_end {
+            pipe.ended.send_replace(true);
         }
+        polled
     }
 }
 
@@ -144,19 +160,42 @@ fn endpoint() -> Endpoint {
         .connect_timeout(CONNECT_TIMEOUT)
 }
 
-/// A channel over `pipe`, connected now: once the pipe's connection ends, every call on it
-/// fails, as nothing connects it again.
-pub async fn on(pipe: impl Into<Pipe>) -> Result<Channel, Error> {
-    let mut pipe = Some(pipe.into());
-    endpoint()
+/// The end of a channel's one connection, which comes once: when its pipe reached its end or
+/// failed, or the channel let go of it, as it does of a connection that ended for any cause, a
+/// keepalive unanswered among them.
+#[derive(Clone, Debug)]
+pub struct Ended {
+    ended: watch::Receiver<bool>,
+}
+
+impl Ended {
+    /// Whether the connection ended.
+    #[must_use]
+    pub fn is_ended(&self) -> bool {
+        *self.ended.borrow() || self.ended.has_changed().is_err()
+    }
+
+    /// Comes once the connection ended.
+    pub async fn wait(mut self) {
+        let _ended = self.ended.wait_for(|ended| *ended).await;
+    }
+}
+
+/// A channel over `pipe`, connected now, and its connection's end: once the pipe's connection
+/// ends, every call on it fails, as nothing connects it again.
+pub async fn on(pipe: impl Into<Pipe>) -> Result<(Channel, Ended), Error> {
+    let (ending, ended) = watch::channel(false);
+    let mut pipe = Some((pipe.into(), ending));
+    let channel = endpoint()
         .connect_with_connector(tower::service_fn(move |_| {
             let pipe = pipe.take();
             async move {
-                let pipe = pipe.ok_or_else(|| {
+                let (pipe, ending) = pipe.ok_or_else(|| {
                     io::Error::new(io::ErrorKind::NotConnected, "the pipe's one connection ended")
                 })?;
-                Ok::<_, io::Error>(TokioIo::new(pipe.on_runtime()?))
+                Ok::<_, io::Error>(TokioIo::new(pipe.on_runtime(ending)?))
             }
         }))
-        .await
+        .await?;
+    Ok((channel, Ended { ended }))
 }

@@ -1,0 +1,764 @@
+syntax = "proto3";
+
+package koyo.workspace.v1;
+
+import "koyo/workspace/v1/records.proto";
+
+// The workspace service of a host: its projects and their worktrees, offered to the app on the
+// host and, through the gateway, to every other device of the pool. It keeps the host's list of
+// projects, each with the key it's known by, and the folder new worktrees go in; lists and
+// follows each project's worktrees; makes and removes them; says the host's facts; prepares a
+// Linux host for Cloud, worktrees each in an Incus container; and moves a worktree between
+// hosts, the host it leaves calling the host it goes to as a client of this service. Each project
+// is named by its main checkout, one of the host's projects, and each of its worktrees by its id
+// there. A refusal carries a `Failure` among its status's details; a call the service lacks
+// answers `UNIMPLEMENTED`, which says the host is behind the caller.
+service WorkspaceService {
+  // The host's projects, in order.
+  rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);
+  // The host's projects now, then again each time a project is added or removed, by any client,
+  // until the client lets go.
+  rpc FollowProjects(FollowProjectsRequest) returns (stream FollowProjectsResponse);
+  // Adds the repository a folder is in, by its main checkout, last; one already there stays where
+  // it is. The projects' followers hear it.
+  rpc AddProject(AddProjectRequest) returns (AddProjectResponse);
+  // Takes a project off the list, ending every follow of it; its files and worktrees stay.
+  // Nothing to take off is done already.
+  rpc RemoveProject(RemoveProjectRequest) returns (RemoveProjectResponse);
+  // A project's worktrees.
+  rpc ListWorktrees(ListWorktreesRequest) returns (ListWorktreesResponse);
+  // A project's worktrees now, then again each time they change, until the client lets go or
+  // the project is removed.
+  rpc FollowWorktrees(FollowWorktreesRequest) returns (stream FollowWorktreesResponse);
+  // What new worktrees of a project start from, and what their branches go under.
+  rpc ListBranches(ListBranchesRequest) returns (ListBranchesResponse);
+  // Makes a worktree of a project in the host's worktrees folder; on a server, in a container of
+  // its own, whose making goes on once this answers, each step said on its listing. Its project's
+  // followers hear it. Refused on a host without git.
+  rpc CreateWorktree(CreateWorktreeRequest) returns (CreateWorktreeResponse);
+  // What removing a worktree would lose, and the terminals that run in it.
+  rpc InspectWorktree(InspectWorktreeRequest) returns (InspectWorktreeResponse);
+  // Stops the terminals that run in a worktree and removes it, and its branch when asked, as long
+  // as that loses no more than what `InspectWorktree` said when the person was asked; refused
+  // `REFUSED`, and nothing stopped, when more would go. Its project's followers hear it. Its
+  // parked copies go too: each host its record says holds one is told (`RemoveParked`), at once
+  // when it's online, else when it's back. Refused `MOVING` while a move of it waits or is under
+  // way.
+  rpc RemoveWorktree(RemoveWorktreeRequest) returns (RemoveWorktreeResponse);
+  // Which other hosts of the pool hold a parked copy of a worktree, as its record says, online or
+  // not.
+  rpc ListWorktreeCopies(ListWorktreeCopiesRequest) returns (ListWorktreeCopiesResponse);
+  // Makes a worktree of the project known by a key in the host's worktrees folder, its base read
+  // on another host that has the project: as `CreateWorktree` does, in the host's repository of
+  // the project when it has one; else in a repository it makes for it, once the base's commits
+  // are fetched from that host (`SendProject`). On a server it's made in a container of its own,
+  // with the ignored files of the project's main checkout there that `ListOfferedFiles` offered
+  // written into its checkout. The projects' followers hear a project it makes.
+  rpc CreateWorktreeFrom(CreateWorktreeFromRequest) returns (CreateWorktreeFromResponse);
+  // Of a new worktree on another host, asked by that host: opens the connection the fetch of the
+  // project's commits goes over (`Pack`), which brings the ignored files asked for along, and
+  // says the project's name, remote and who commits here.
+  rpc SendProject(SendProjectRequest) returns (SendProjectResponse);
+  // The files git ignores in a project's main checkout that a new worktree in Cloud offers to
+  // take along, as a move's first arrival offers its own.
+  rpc ListOfferedFiles(ListOfferedFilesRequest) returns (ListOfferedFilesResponse);
+  // Stops and starts the container of a worktree, the project's environment made again from its
+  // checkout's `.koyo/` and `start` run, its row saying it's starting until it runs or its start
+  // failed. Refused `REFUSED` while its making or its start runs.
+  rpc RestartContainer(RestartContainerRequest) returns (RestartContainerResponse);
+  // Takes the making of the container of a worktree from the step that failed, or runs the start
+  // of a made one whose start failed again: Try Again. Refused `REFUSED` while a step of its
+  // making runs.
+  rpc TryContainerAgain(TryContainerAgainRequest) returns (TryContainerAgainResponse);
+  // Sets up the environment of the project known by a key: makes its worktree `environment` on a
+  // server, on the branch `koyo/environment` made from a base, in a container copied from the
+  // project's empty environment, as `CreateWorktreeFrom` makes one.
+  rpc SetUpEnvironment(SetUpEnvironmentRequest) returns (SetUpEnvironmentResponse);
+  // What the checkout of a worktree in a container has in `.koyo/`, and its save: as soon as it's
+  // read, the cheap parts before the slow, then again each time either changes, until the client
+  // lets go.
+  rpc FollowEnvironment(FollowEnvironmentRequest) returns (stream FollowEnvironmentResponse);
+  // Saves the environment the checkout of a worktree has in `.koyo/`: makes it from scratch, then
+  // a container from it, where `install` and `start` run; when both succeed, commits `.koyo/` on
+  // its branch and has the host that asked take that branch (`TakeBranch`). Its followers hear
+  // each step. Refused `REFUSED` while the worktree's making or a save of it runs.
+  rpc SaveEnvironment(SaveEnvironmentRequest) returns (SaveEnvironmentResponse);
+  // Of an environment saved on a server: fetches its branch of the project from there into this
+  // host's repository of the project, as that branch, unless git refuses it, in its own words, as
+  // it does a branch that isn't a fast-forward or one checked out here.
+  rpc TakeBranch(TakeBranchRequest) returns (TakeBranchResponse);
+  // The host's home, shell, data folder and worktrees folder, its git and system, and Cloud on it.
+  rpc GetHostFacts(GetHostFactsRequest) returns (GetHostFactsResponse);
+  // Cloud on the host now, then again each time it changes, as each step of its preparation does,
+  // until the client lets go.
+  rpc FollowCloud(FollowCloudRequest) returns (stream FollowCloudResponse);
+  // Prepares the host for Cloud again from its start, as Try Again asks, unless it's being
+  // prepared or isn't Linux. Its followers hear each step.
+  rpc PrepareCloud(PrepareCloudRequest) returns (PrepareCloudResponse);
+  // Puts new worktrees in a folder, each project's in a folder of its own, or, with none, in the
+  // host's default.
+  rpc SetWorktreesDir(SetWorktreesDirRequest) returns (SetWorktreesDirResponse);
+  // What moving a worktree would take, and how it would go to each other host of the pool, asking
+  // each what only it knows; or why it can't be made to any. Nothing changes.
+  rpc AskMove(AskMoveRequest) returns (AskMoveResponse);
+  // Moves a worktree to another host of the pool: it waits until none of the worktree's chats is
+  // at work and holds them, stops its terminals, snapshots its work, has the destination receive
+  // it, hands the chats over and turns it over. Its project's followers hear its move as it
+  // stands.
+  rpc StartMove(StartMoveRequest) returns (StartMoveResponse);
+  // Cancels a worktree's move while it waits; refused `REFUSED` once it's under way.
+  rpc CancelMove(CancelMoveRequest) returns (CancelMoveResponse);
+  // Discards what changed in this host's parked copy of a worktree since the work left it, so the
+  // work can come back to it.
+  rpc DiscardParkedChanges(DiscardParkedChangesRequest) returns (DiscardParkedChangesResponse);
+  // Of a worktree removed on another host: removes this host's parked copy of it, and its branch
+  // when asked, as removing a worktree does; nothing when it holds none. Refused `REFUSED` while a
+  // move of it to here isn't settled.
+  rpc RemoveParked(RemoveParkedRequest) returns (RemoveParkedResponse);
+  // Of a move to this host, asked by its source: how the worktree would arrive here, or what here
+  // stops it.
+  rpc CheckMove(CheckMoveRequest) returns (CheckMoveResponse);
+  // Of a move to this host, asked by its source: starts fetching the move's commits from it,
+  // making the worktree's checkout or bringing its parked copy forward, and writing the ignored
+  // files that came along, the checkout kept from every listing until the move turns over.
+  // Answers at once how it stands: receiving, unless what's here stops it.
+  rpc ReceiveMove(ReceiveMoveRequest) returns (ReceiveMoveResponse);
+  // Of a move to this host, followed by its source while it's received: how receiving it stands
+  // now, then again each time the environment the work needs begins or ends being made, until
+  // receiving ends, which its last message says: arrived, refused, or failed when this host
+  // stopped part way or knows no such move.
+  rpc FollowReception(FollowReceptionRequest) returns (stream FollowReceptionResponse);
+  // Of a move to this host, asked by its source once the worktree is received: records it current
+  // here, with one move more.
+  rpc TurnOver(TurnOverRequest) returns (TurnOverResponse);
+  // Of a move to this host, asked by its source to end it: whole when this host's copy of the
+  // worktree has made more moves than the source says it had, as it has once the move turned over
+  // here, the move's refs then removed; else what this host had of the move undone. Refused while
+  // the move is received.
+  rpc SettleMove(SettleMoveRequest) returns (SettleMoveResponse);
+  // A fetch of commits from the host that has them, a move's source or the host a new worktree's
+  // base is read on, into this one, as that host carries it. Its first message names the fetch;
+  // once this host's own fetch joins it (`Join`), the answer's first message says the
+  // `GIT_PROTOCOL` the fetch asks for, then git's own bytes go both ways, HTTP/2 pacing them,
+  // until each side ends its stream, which ends the other's. Whichever of the two comes first
+  // waits for the other 30 seconds, no longer: refused `NOT_FOUND`.
+  rpc Pack(stream PackRequest) returns (stream PackResponse);
+  // A fetch of commits into this host, as its own `git fetch` carries it, through the program that
+  // is its connection: its first message names the fetch and the `GIT_PROTOCOL` it asks for; once
+  // the host that has the commits joins it (`Pack`), git's own bytes go both ways.
+  rpc Join(stream JoinRequest) returns (stream JoinResponse);
+}
+
+// Asks for the host's projects.
+message ListProjectsRequest {}
+
+// The host's projects.
+message ListProjectsResponse {
+  // Each project, in order.
+  repeated Project projects = 1;
+}
+
+// Follows the host's projects.
+message FollowProjectsRequest {}
+
+// The host's projects, as they are now.
+message FollowProjectsResponse {
+  // Each project, in order.
+  repeated Project projects = 1;
+}
+
+// Adds a project.
+message AddProjectRequest {
+  // A folder of the repository, which must be absolute.
+  string path = 1;
+}
+
+// The project added, or there already.
+message AddProjectResponse {
+  // The project.
+  Project project = 1;
+  // Its worktrees, the main checkout first unless the repository is bare.
+  repeated Worktree worktrees = 2;
+  // The GitHub user the person's own branches are prefixed with there, if one's known.
+  optional string user = 3;
+}
+
+// Takes a project off the list.
+message RemoveProjectRequest {
+  // The project.
+  string project = 1;
+}
+
+// The project is off the list.
+message RemoveProjectResponse {}
+
+// Asks for a project's worktrees.
+message ListWorktreesRequest {
+  // The project.
+  string project = 1;
+}
+
+// A project's worktrees.
+message ListWorktreesResponse {
+  // Each worktree, the main checkout first unless the repository is bare, those in containers on
+  // a server last.
+  repeated Worktree worktrees = 1;
+  // The GitHub user the person's own branches are prefixed with there, if one's known.
+  optional string user = 2;
+}
+
+// Follows a project's worktrees.
+message FollowWorktreesRequest {
+  // The project.
+  string project = 1;
+}
+
+// A followed project's worktrees, as they are now.
+message FollowWorktreesResponse {
+  // Each worktree, as `ListWorktrees` orders them.
+  repeated Worktree worktrees = 1;
+  // The GitHub user the person's own branches are prefixed with there, if one's known.
+  optional string user = 2;
+}
+
+// Asks what new worktrees of a project start from.
+message ListBranchesRequest {
+  // The project.
+  string project = 1;
+  // What the person's own new branches go under, as they set it.
+  Prefix prefix = 2;
+}
+
+// What new worktrees of a project start from.
+message ListBranchesResponse {
+  // Local and remote-tracking branches, most recently committed to first.
+  repeated Ref branches = 1;
+  // The branch new worktrees start from unless another is picked.
+  Ref default_base = 2;
+  // What new branches go under, if anything.
+  optional string prefix = 3;
+  // Those of `branches` whose tip has a project's environment, `.koyo/koyo.yml`, which a worktree
+  // in Cloud is made from, in the same order.
+  repeated Ref environments = 4;
+  // The folder the host makes the project's new worktrees in, each in a folder of its own there.
+  string folder = 5;
+}
+
+// Makes a worktree.
+message CreateWorktreeRequest {
+  // The project.
+  string project = 1;
+  // What it's called, which its folder and a new branch are named after.
+  string name = 2;
+  // What it checks out.
+  Start start = 3;
+}
+
+// The worktree made.
+message CreateWorktreeResponse {
+  // The worktree.
+  Worktree worktree = 1;
+}
+
+// Asks what removing a worktree would lose.
+message InspectWorktreeRequest {
+  // The project.
+  string project = 1;
+  // The worktree's id.
+  string worktree = 2;
+}
+
+// What removing a worktree would lose, and what runs in it.
+message InspectWorktreeResponse {
+  // What it would lose.
+  Loss loss = 1;
+  // Its terminals, by name: none when the host runs no terminal daemon.
+  repeated Terminal terminals = 2;
+}
+
+// Removes a worktree.
+message RemoveWorktreeRequest {
+  // The project.
+  string project = 1;
+  // The worktree's id.
+  string worktree = 2;
+  // What `InspectWorktree` said it would lose when the person was asked.
+  Loss loss = 3;
+  // Whether its branch goes with it.
+  bool delete_branch = 4;
+}
+
+// The worktree is gone.
+message RemoveWorktreeResponse {
+  // Why its branch stayed, when it was to go with it and couldn't.
+  optional string branch_kept = 1;
+}
+
+// Asks which hosts hold a parked copy of a worktree.
+message ListWorktreeCopiesRequest {
+  // The project.
+  string project = 1;
+  // The worktree's id.
+  string worktree = 2;
+}
+
+// The other hosts of the pool that hold a parked copy of a worktree current here, as its record
+// says, split by whether they're online. Removing it removes the copies of those that are at
+// once, and those of the others, to which it's owed, when each is back.
+message ListWorktreeCopiesResponse {
+  // The hosts online, by their devices' keys.
+  repeated bytes parked = 1;
+  // The hosts offline, by their devices' keys.
+  repeated bytes owed = 2;
+}
+
+// Makes a worktree whose base another host reads.
+message CreateWorktreeFromRequest {
+  // The project's key.
+  Key key = 1;
+  // What it's called.
+  string name = 2;
+  // What it checks out.
+  Start start = 3;
+  // The host its base is read on, which has the project, by its device's key.
+  bytes from = 4;
+  // Ignored files of the project's main checkout there that `ListOfferedFiles` offered, which a
+  // worktree in a container on a server takes along.
+  repeated string files = 5;
+}
+
+// The worktree made, and the project of the host's it's in.
+message CreateWorktreeFromResponse {
+  // The project.
+  Project project = 1;
+  // The worktree.
+  Worktree worktree = 2;
+}
+
+// Has the host send a project's commits to another.
+message SendProjectRequest {
+  // The project's key.
+  Key key = 1;
+  // The host that fetches them, by its device's key.
+  bytes to = 2;
+  // The fetch, by its id, which its `Pack` names.
+  string fetch = 3;
+  // Ignored files of the project's main checkout here that come along.
+  repeated string files = 4;
+}
+
+// What the project is called on the host that sends its commits, and its remote's URL there,
+// which a repository made for it on the fetching host is given as `origin`; and who commits
+// there, whom a worktree's container commits as.
+message SendProjectResponse {
+  // What it's called.
+  string name = 1;
+  // Its remote's URL, when it has one.
+  optional string origin = 2;
+  // Who commits there, when git knows.
+  Identity identity = 3;
+}
+
+// Asks for the files a new worktree in Cloud offers to take along.
+message ListOfferedFilesRequest {
+  // The project.
+  string project = 1;
+}
+
+// The files git ignores in a project's main checkout that a new worktree in Cloud offers to take
+// along.
+message ListOfferedFilesResponse {
+  // Each file.
+  repeated OfferedFile files = 1;
+}
+
+// Restarts a worktree's container.
+message RestartContainerRequest {
+  // The project.
+  string project = 1;
+  // The worktree's id.
+  string worktree = 2;
+}
+
+// The container restarts.
+message RestartContainerResponse {}
+
+// Tries a worktree's container's making or start again.
+message TryContainerAgainRequest {
+  // The project.
+  string project = 1;
+  // The worktree's id.
+  string worktree = 2;
+}
+
+// It's tried again.
+message TryContainerAgainResponse {}
+
+// Sets up a project's environment.
+message SetUpEnvironmentRequest {
+  // The project's key.
+  Key key = 1;
+  // What `koyo/environment` is made from.
+  Ref base = 2;
+  // The host its base is read on, by its device's key.
+  bytes from = 3;
+  // Ignored files of the project's main checkout there, which come along.
+  repeated string files = 4;
+}
+
+// The worktree the environment is set up in, and the project of the host's it's in.
+message SetUpEnvironmentResponse {
+  // The project.
+  Project project = 1;
+  // The worktree.
+  Worktree worktree = 2;
+}
+
+// Follows a worktree's environment.
+message FollowEnvironmentRequest {
+  // The project.
+  string project = 1;
+  // The worktree's id.
+  string worktree = 2;
+}
+
+// What a followed checkout's `.koyo/` holds, and its save, as they are now.
+message FollowEnvironmentResponse {
+  // What's written.
+  Written written = 1;
+  // Its save.
+  Save save = 2;
+}
+
+// Saves a worktree's environment.
+message SaveEnvironmentRequest {
+  // The project.
+  string project = 1;
+  // The worktree's id.
+  string worktree = 2;
+  // The host that takes the saved branch, by its device's key.
+  bytes to = 3;
+  // Whom the commit is by: whom git commits as in the project's checkout on the host asking.
+  Signature by = 4;
+}
+
+// The save is under way.
+message SaveEnvironmentResponse {}
+
+// Takes an environment's saved branch.
+message TakeBranchRequest {
+  // The project's key.
+  Key key = 1;
+  // The server it was saved on, by its device's key.
+  bytes from = 2;
+  // The branch.
+  string branch = 3;
+}
+
+// The branch is taken.
+message TakeBranchResponse {}
+
+// Asks for the host's facts.
+message GetHostFactsRequest {}
+
+// The host's facts.
+message GetHostFactsResponse {
+  // The user's home folder.
+  string home = 1;
+  // The user's shell: `$SHELL`, else the system's user database's.
+  string shell = 2;
+  // The folder Koyo keeps its data in, its daemons' folders among it.
+  string data_dir = 3;
+  // The folder new worktrees go in, each project's in a folder of its own.
+  string worktrees_dir = 4;
+  // Whether the host was told that folder (`SetWorktreesDir`); it's the host's default
+  // otherwise.
+  bool worktrees_dir_chosen = 5;
+  // Whether the host's daemons run as background jobs of a Mac with nobody logged in at its
+  // screen, as an enrolment over SSH leaves them then: after a restart the host is offline until
+  // someone logs in to it over SSH.
+  bool waits_for_login = 6;
+  // The version of git the host has, as `git --version` gives it after `git version `: `2.47.3`,
+  // or `2.54.0 (Apple Git-157)` for Apple's; none where git isn't installed or doesn't run, as a
+  // Mac's doesn't without Apple's developer tools. A host without git takes no work: no worktree
+  // is made there and none arrives. Read as it's asked, so a git installed since is in the next
+  // answer.
+  optional string git = 7;
+  // The host's system.
+  System system = 8;
+  // Cloud on the host, as it is when it's asked.
+  Cloud cloud = 9;
+}
+
+// Follows Cloud on the host.
+message FollowCloudRequest {}
+
+// Cloud on the host, as it is now.
+message FollowCloudResponse {
+  // Cloud on the host.
+  Cloud cloud = 1;
+}
+
+// Prepares the host for Cloud again.
+message PrepareCloudRequest {}
+
+// The preparation started, or is under way already.
+message PrepareCloudResponse {}
+
+// Sets the folder new worktrees go in.
+message SetWorktreesDirRequest {
+  // The folder, which must be absolute; none for the host's default.
+  optional string dir = 1;
+}
+
+// It's set.
+message SetWorktreesDirResponse {}
+
+// Asks what moving a worktree would take.
+message AskMoveRequest {
+  // The project.
+  string project = 1;
+  // The worktree's id.
+  string worktree = 2;
+}
+
+// What a move of a worktree would take, and how it would go to each other host of the pool; or
+// why it can't be made to any.
+message AskMoveResponse {
+  // Which.
+  oneof asked {
+    // It can be moved.
+    Movable movable = 1;
+    // Why it can't be moved to any host.
+    Reason unmovable = 2;
+  }
+
+  // A worktree that can be moved.
+  message Movable {
+    // The worktree's chats, each with whether it's at work, which the move waits for, as its
+    // host's agent host says.
+    repeated Chat chats = 1;
+    // The terminals that would stop, by name.
+    repeated Terminal terminals = 2;
+    // Each other host of the pool, with how the worktree would arrive there or what stops it.
+    repeated Destination destinations = 3;
+  }
+}
+
+// Moves a worktree.
+message StartMoveRequest {
+  // The project.
+  string project = 1;
+  // The worktree's id.
+  string worktree = 2;
+  // The host it goes to, by its device's key.
+  bytes to = 3;
+  // The ignored files `AskMove` offered that come along, on a first arrival.
+  repeated string files = 4;
+}
+
+// The move under way.
+message StartMoveResponse {
+  // Its id, which both hosts keep it under until it's settled.
+  string move_id = 1;
+}
+
+// Cancels a move while it waits.
+message CancelMoveRequest {
+  // The project.
+  string project = 1;
+  // The worktree's id.
+  string worktree = 2;
+}
+
+// The move is cancelled.
+message CancelMoveResponse {}
+
+// Discards what changed in a parked copy.
+message DiscardParkedChangesRequest {
+  // The project's key.
+  Key key = 1;
+  // The worktree's id.
+  string worktree = 2;
+}
+
+// What changed is discarded.
+message DiscardParkedChangesResponse {}
+
+// Removes a parked copy of a worktree removed elsewhere.
+message RemoveParkedRequest {
+  // The project's key.
+  Key key = 1;
+  // The worktree's id.
+  string worktree = 2;
+  // Whether its branch goes with it.
+  bool delete_branch = 3;
+}
+
+// The parked copy is gone, or there was none.
+message RemoveParkedResponse {}
+
+// Asks how a worktree would arrive here.
+message CheckMoveRequest {
+  // The project's key.
+  Key key = 1;
+  // The worktree's id.
+  string worktree = 2;
+  // The branch its work is on.
+  string branch = 3;
+  // Whether its work has an environment, `.koyo/koyo.yml`, which a server needs.
+  bool environment = 4;
+}
+
+// How a worktree would arrive here, or what here stops it.
+message CheckMoveResponse {
+  // Which.
+  oneof checked {
+    // For the first time.
+    Arrival first = 1;
+    // To the copy parked here, which holds what left it.
+    Arrival parked = 2;
+    // What here stops it.
+    Reason refused = 3;
+  }
+
+  // How the branch stands here.
+  message Arrival {
+    // Where the branch is here, if it is, for the source to tell whether it has commits the
+    // source lacks: on a first arrival, the move's branch; to a parked copy, the branch the work
+    // is on when that isn't the one the copy was parked on.
+    optional string tip = 1;
+  }
+}
+
+// What a destination is to receive.
+message ReceiveMoveRequest {
+  // The move's id.
+  string move_id = 1;
+  // The project's key, for a repository the destination makes when it has none.
+  Key key = 2;
+  // The project's name at the source.
+  string name = 3;
+  // The project's remote's URL at the source, when it has one.
+  optional string origin = 4;
+  // The worktree's id.
+  string worktree = 5;
+  // What the worktree is called, which the checkout a first arrival makes is named after: its
+  // checkout's folder's name on a host, `fix-login`, and the name its container keeps on a
+  // server, never the container's own.
+  string called = 6;
+  // The branch its work is on.
+  string branch = 7;
+  // Its work as it left.
+  Sent sent = 8;
+  // Whether ignored files come along, carried in the fetch.
+  bool carried = 9;
+  // How many moves the worktree had made before this one.
+  uint32 moves = 10;
+  // The hosts that hold a parked copy of the worktree once it's current on the destination, by
+  // their devices' keys: those the source's record names, and the source, but not the
+  // destination.
+  repeated bytes parked = 11;
+  // Whether the work as it left has an environment, `.koyo/koyo.yml`, which a server needs.
+  bool environment = 12;
+  // Who commits in the source's repository, which a container the work arrives in commits as.
+  Identity identity = 13;
+}
+
+// How the move stands here, at once.
+message ReceiveMoveResponse {
+  // How it stands.
+  Reception reception = 1;
+}
+
+// Follows how receiving a move stands.
+message FollowReceptionRequest {
+  // The move's id.
+  string move_id = 1;
+}
+
+// How receiving the move stands now.
+message FollowReceptionResponse {
+  // How it stands.
+  Reception reception = 1;
+}
+
+// Turns a move over.
+message TurnOverRequest {
+  // The move's id.
+  string move_id = 1;
+}
+
+// The worktree is current here.
+message TurnOverResponse {}
+
+// Settles a move.
+message SettleMoveRequest {
+  // The move's id.
+  string move_id = 1;
+  // The worktree's id.
+  string worktree = 2;
+  // How many moves the worktree had made before this one.
+  uint32 moves = 3;
+}
+
+// Whether this host has the worktree whole, current here, or undid what it had of the move.
+message SettleMoveResponse {
+  // Whether it has it whole.
+  bool whole = 1;
+}
+
+// One message of the host that has the commits.
+message PackRequest {
+  // What it carries.
+  oneof kind {
+    // The first message: the fetch, by its id: a move's, or a new worktree's base's.
+    string fetch = 1;
+    // Git's bytes, as the host that has the commits serves the fetch.
+    bytes data = 2;
+  }
+}
+
+// One message to the host that has the commits.
+message PackResponse {
+  // What it carries.
+  oneof kind {
+    // The first message, once the fetch joined: what it asks for.
+    Fetching fetching = 1;
+    // Git's bytes, as this host's fetch sends them.
+    bytes data = 2;
+  }
+
+  // What the fetch asks for.
+  message Fetching {
+    // The `GIT_PROTOCOL` it asks git to speak, which the host that has the commits serves it
+    // with.
+    optional string protocol = 1;
+  }
+}
+
+// One message of this host's own fetch.
+message JoinRequest {
+  // What it carries.
+  oneof kind {
+    // The first message: which fetch it is.
+    Joining joining = 1;
+    // Git's bytes, as the fetch sends them.
+    bytes data = 2;
+  }
+
+  // Which fetch joins.
+  message Joining {
+    // The fetch, by its id.
+    string fetch = 1;
+    // The `GIT_PROTOCOL` the fetch asks for.
+    optional string protocol = 2;
+  }
+}
+
+// Git's bytes, as the host that has the commits serves the fetch: the call is answered once it
+// joined.
+message JoinResponse {
+  // The bytes.
+  bytes data = 1;
+}

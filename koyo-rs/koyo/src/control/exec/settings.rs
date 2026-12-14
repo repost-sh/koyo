@@ -200,11 +200,12 @@ fn set_worktrees_dir(
     cx: &mut App,
 ) -> gpui_kit::Task<Result<Value, ControlError>> {
     let host = HostId::This;
-    let Some(client) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
+    let Some(session) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
         let unreached = ControlError::internal(workspace_service::unreached());
         return gpui_kit::Task::ready(Err(unreached));
     };
     let setting = blocking::spawn(cx.background_executor(), move |_| {
+        let client = session.client()?;
         client.set_worktrees_dir(dir.as_deref())?;
         client.facts()
     });

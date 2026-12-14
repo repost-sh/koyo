@@ -1,11 +1,14 @@
 //! How Koyo's processes serve and call the services of `proto/`. They are built of threads and
 //! blocking I/O; gRPC runs beside them on a runtime of its own ([`runtime`]). A daemon keeps its
-//! accept loops and hands each connection it takes to its server tagged with the listener it
-//! came on ([`serve`]), which alone decides who a call is from ([`Caller`]). A client reaches a
-//! service over one pipe, to its socket here or to another machine's ([`channel`]); either way
-//! it is the same generated client. A refusal carries a typed detail beside its status
-//! ([`detail`]).
+//! accept loops and hands each connection it takes to its server with the listener it came on,
+//! which alone decides who a call is from ([`Caller`]): the connection is served by services
+//! made for that listener ([`serve`]). A client reaches a service over one pipe, to its socket
+//! here or to another machine's, and knows when that pipe's connection ended ([`channel`]);
+//! either way it is the same generated client. A refusal carries a typed detail beside its
+//! status ([`detail`]). What a call's end says, and what a message lacks, every service reads
+//! alike ([`call`]).
 
+pub mod call;
 pub mod caller;
 pub mod channel;
 pub mod detail;

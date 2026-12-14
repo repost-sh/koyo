@@ -1,4 +1,4 @@
-//! The fixed list (`docs/hosts.md` 5.2): for each harness (`koyo_daemon::harnesses::Harness`),
+//! The fixed list (`docs/hosts.md` 5.2): for each harness (`koyo_agent_wire::harness::Harness`),
 //! the files in its folders that are the person's, found as that harness finds them, and nothing
 //! else. Claude Code's folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`, as `koyo_accounts::paths`
 //! finds it) gives its `CLAUDE.md`, `settings.json`, `skills/`, `agents/`, `commands/` and
@@ -28,7 +28,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use koyo_accounts::{Env, Vars, claude_config, paths};
-use koyo_daemon::harnesses::Harness;
+use koyo_agent_wire::harness::Harness;
 use serde_json::Value;
 
 use crate::watch::canonical;

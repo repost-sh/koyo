@@ -11,7 +11,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use koyo_gateway_control::{Behind, DeviceId, System};
 use koyo_workspace_control::{
     Bases, Check, ContainerState, ContainerStep, CreatedIn, Followed, Head, Listing, Offered,
-    OfferedFile, Readiness, Ref, Request, Start, Step, Unready, Worktree,
+    OfferedFile, Readiness, Ref, Start, Step, Unready, Worktree,
 };
 use serde_json::Value;
 
@@ -25,13 +25,15 @@ use crate::shell::Shell;
 use crate::shell::moves::{Server, servers};
 use crate::test_support::{shell_on, under_way};
 use crate::workspace_service::stand_in::{
-    StandIn, checkout, cloud, keeping, listed_by_service, main_checkout, reach_here, until,
+    Answers, Call, StandIn, checkout, cloud, keeping, listed_by_service, main_checkout, reach_here,
+    until,
 };
 
 pub(super) const THIS: DeviceId = DeviceId::from_bytes([1; 32]);
 pub(super) const BUILDBOX: DeviceId = DeviceId::from_bytes([2; 32]);
 const MINI: DeviceId = DeviceId::from_bytes([3; 32]);
 
+/// `value` as JSON, as a stand-in agent host answers it.
 pub(super) fn json(value: impl serde::Serialize) -> Value {
     serde_json::to_value(value).unwrap()
 }
@@ -61,43 +63,46 @@ fn listing(
     (branches, environments): (Vec<Ref>, Vec<Ref>),
     cx: &mut TestAppContext,
 ) -> StandIn {
-    let keeps = keeping(&[root]);
     let offered = [".env", ".env.production", "api/.env.prod.local", "prod/.env", ".envrc"];
-    let (stand_in, client) = StandIn::start(move |request| match request {
-        Request::ListBranches { .. } => Ok(json(Bases {
-            branches: branches.clone(),
-            default: Some(main_branch()),
-            prefix: None,
-            environments: environments.clone(),
+    let folder = Path::new("/work").join(root.file_name().unwrap_or_default());
+    let (stand_in, client) = StandIn::start(Answers {
+        branches: Some(Box::new(move |_, _| {
+            Ok(Bases {
+                branches: branches.clone(),
+                default: Some(main_branch()),
+                prefix: None,
+                environments: environments.clone(),
+                folder: folder.clone(),
+            })
         })),
-        Request::OfferedFiles { .. } => Ok(json(Offered {
-            files: (offered.iter())
-                .map(|path| OfferedFile {
-                    path: (*path).to_owned(),
-                    size: 12,
-                })
-                .collect(),
+        offered_files: Some(Box::new(move |_| {
+            Ok(Offered {
+                files: (offered.iter())
+                    .map(|path| OfferedFile {
+                        path: (*path).to_owned(),
+                        size: 12,
+                    })
+                    .collect(),
+            })
         })),
-        other => keeps(other),
+        ..keeping(&[root])
     });
     cx.update(|cx| reach_here(client, cx));
     stand_in
 }
 
 /// The member `key` called `name`, a Linux server whose Cloud is `readiness`, its terminal
-/// daemon reached, answering as `answer` says where it says, as a server that holds no project
-/// otherwise.
+/// daemon reached, answering as `answer` has it answer over that, as a server that holds no
+/// project otherwise.
 pub(super) fn server(
     (key, name): (DeviceId, &str),
     readiness: Readiness,
-    answer: impl Fn(&Request) -> Option<Value> + Send + Sync + 'static,
+    answer: impl FnOnce(Answers) -> Answers,
 ) -> (StandIn, Member) {
-    let elsewhere = keeping(&[]);
-    let (stand_in, connect) = StandIn::serve(move |request| match (request, answer(request)) {
-        (_, Some(answered)) => Ok(answered),
-        (Request::FollowCloud, None) => Ok(json(cloud(readiness.clone()))),
-        (other, None) => elsewhere(other),
-    });
+    let (stand_in, connect) = StandIn::serve(answer(Answers {
+        cloud: Some(Box::new(move || Ok(cloud(readiness.clone())))),
+        ..keeping(&[])
+    }));
     let (terminals, _) = koyo_term_session::test_host::Host::new("");
     let member = Member {
         system: Some(System::Linux),
@@ -110,7 +115,7 @@ pub(super) fn server(
 
 /// A Linux server whose Cloud is `readiness`, which is asked nothing else.
 fn idle(key: (DeviceId, &str), readiness: Readiness) -> Member {
-    server(key, readiness, |_| None).1
+    server(key, readiness, |answers| answers).1
 }
 
 pub(super) fn pool(members: Vec<Member>, cx: &mut TestAppContext) {
@@ -326,24 +331,25 @@ fn a_worktree_in_cloud_takes_the_files_ticked_and_its_chat_opens_once_its_contai
     };
     let listed = vec![main_checkout(&project), fix_login(&made, making)];
     let (in_project, answer_key) = (project.clone(), key.clone());
-    let (there, member) = server((BUILDBOX, "buildbox"), Readiness::Ready, move |request| {
-        match request {
-            Request::CreateWorktreeFrom { .. } => Some(json(CreatedIn {
+    let made_in = listed[1].clone();
+    let (there, member) = server((BUILDBOX, "buildbox"), Readiness::Ready, move |answers| Answers {
+        create_worktree_from: Some(Box::new(move |_, _, _, _| {
+            Ok(CreatedIn {
                 project: koyo_workspace_control::Project {
                     path: in_project.clone(),
                     key: answer_key.clone(),
                     name: "project".into(),
                 },
-                worktree: listed[1].clone(),
-            })),
-            Request::FollowWorktrees { .. } | Request::ListWorktrees { .. } => {
-                Some(json(Listing {
-                    worktrees: listed.clone(),
-                    user: None,
-                }))
-            }
-            _ => None,
-        }
+                worktree: made_in.clone(),
+            })
+        })),
+        worktrees: Some(Box::new(move |_| {
+            Ok(Listing {
+                worktrees: listed.clone(),
+                user: None,
+            })
+        })),
+        ..answers
     });
     pool(vec![member], cx);
     let dialog = open((window, &shell), &root, cx);
@@ -359,7 +365,7 @@ fn a_worktree_in_cloud_takes_the_files_ticked_and_its_chat_opens_once_its_contai
     ];
     let ticks = ticks.map(|(path, on)| (path.to_owned(), on));
     assert_eq!(offered(cx), ticks, "each ticked but those with prod in their name");
-    let asked_here = Request::OfferedFiles {
+    let asked_here = Call::OfferedFiles {
         project: root.clone(),
     };
     assert!(here.asked().contains(&asked_here), "offered by the base's host");
@@ -373,7 +379,7 @@ fn a_worktree_in_cloud_takes_the_files_ticked_and_its_chat_opens_once_its_contai
         });
     })
     .unwrap();
-    let asked = Request::CreateWorktreeFrom {
+    let asked = Call::CreateWorktreeFrom {
         key,
         name: "fix login".into(),
         start: Start::NewBranch {
@@ -401,10 +407,12 @@ fn a_worktree_in_cloud_takes_the_files_ticked_and_its_chat_opens_once_its_contai
     };
     assert_eq!(chats(cx), 0, "no chat while its container is made");
 
-    there.tell(Followed {
+    there.tell(&Followed {
         project: project.clone(),
-        worktrees: vec![main_checkout(&project), fix_login(&made, ContainerState::Running)],
-        user: None,
+        listing: Listing {
+            worktrees: vec![main_checkout(&project), fix_login(&made, ContainerState::Running)],
+            user: None,
+        },
     });
     until(cx, "its chat, once its container runs", |cx| chats(cx) == 1);
 }

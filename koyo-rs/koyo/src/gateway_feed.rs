@@ -149,11 +149,7 @@ fn terminals(dir: GatewayDir, host: DeviceId) -> koyo_term::Connector {
 
 /// Reaches `service` on `host` through the gateway in `dir`: a stream that speaks its protocol,
 /// as the terminal and workspace clients take one.
-fn opened(
-    dir: GatewayDir,
-    host: DeviceId,
-    service: Service,
-) -> koyo_workspace_control::Connector {
+fn opened(dir: GatewayDir, host: DeviceId, service: Service) -> koyo_term::Connector {
     Box::new(move || {
         (Client::connect(&dir).and_then(|gateway| gateway.open(host, service)))
             .map_err(io::Error::other)

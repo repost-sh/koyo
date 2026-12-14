@@ -1,0 +1,906 @@
+syntax = "proto3";
+
+package koyo.workspace.v1;
+
+import "koyo/term/v1/records.proto";
+
+// One of the host's projects: a repository, by its main checkout.
+message Project {
+  // Its main checkout's folder.
+  string path = 1;
+  // What it's known by on every host that holds it.
+  Key key = 2;
+  // What it's called, which its worktrees' folder is named after too: the last part of a remote
+  // key's path; for a minted key, its folder's name less a bare repository's `.git`.
+  string name = 3;
+}
+
+// What a project is known by on every host that holds it, so the same repository on two hosts
+// is one project of the pool.
+message Key {
+  // Which kind of key.
+  oneof kind {
+    // Its repository's remote, normalised: `github.com/owner/repo`.
+    string remote = 1;
+    // The key the host minted for it, as its repository has no remote, or only one that names a
+    // folder.
+    string minted = 2;
+  }
+}
+
+// A checkout of a project: its main checkout or a linked worktree.
+message Worktree {
+  // Its id: minted by the host's workspace service the first time it lists the checkout, and
+  // kept with the checkout, in its git folder, so it's the same on every listing after, wherever
+  // git moves the checkout, until it's removed.
+  string id = 1;
+  // Its folder.
+  string path = 2;
+  // What it has checked out.
+  Head head = 3;
+  // Whether it's the checkout the repository was cloned or initialized into, which git can't
+  // remove.
+  bool main = 4;
+  // How many times it moved between hosts: of two hosts that list it while a move settles, the
+  // one that says more has it.
+  uint32 moves = 5;
+  // Its move from this host, while there's one to say.
+  Moving moving = 6;
+  // Its container, for a worktree in one on a server, from the first step of its making on; none
+  // for a folder.
+  ContainerState container = 7;
+}
+
+// What a checkout has checked out.
+message Head {
+  // Which.
+  oneof kind {
+    // A branch, by its short name.
+    string branch = 1;
+    // A commit, by its full hash.
+    string detached = 2;
+  }
+}
+
+// A branch of the repository, or a remote-tracking copy of one.
+message Ref {
+  // The branch, by its short name.
+  string branch = 1;
+  // The remote whose copy of the branch it is, as last fetched; none for a local branch.
+  optional string remote = 2;
+}
+
+// What the person's own new branches go under, as they set it.
+message Prefix {
+  // Which.
+  oneof kind {
+    // A prefix that says nothing more than itself.
+    Plain plain = 1;
+    // This, trimmed; nothing when that leaves it empty.
+    string custom = 2;
+  }
+
+  // A prefix that says nothing more than itself.
+  enum Plain {
+    // Not said.
+    PLAIN_UNSPECIFIED = 0;
+    // The GitHub user the host's git config or GitHub CLI knows; nothing if neither does.
+    PLAIN_GITHUB_USER = 1;
+    // Nothing.
+    PLAIN_NONE = 2;
+  }
+}
+
+// What a new worktree checks out.
+message Start {
+  // Which.
+  oneof kind {
+    // A new branch, named after the worktree.
+    NewBranch new_branch = 1;
+    // A branch that already exists. A remote one is checked out on a local branch of the same
+    // name: the one there is, else a new one tracking it.
+    Ref existing = 2;
+  }
+
+  // A new branch from a base, named after the worktree.
+  message NewBranch {
+    // What it starts from.
+    Ref base = 1;
+    // What it goes under, `prefix/`, when there's one: the prefix `ListBranches` said.
+    optional string prefix = 2;
+  }
+}
+
+// Who commits, or wrote a commit: a name and an address, as git writes them on a commit.
+message Identity {
+  // The name.
+  string name = 1;
+  // The address.
+  string email = 2;
+}
+
+// Who a commit is by.
+message Signature {
+  // Who wrote it.
+  Identity author = 1;
+  // Who committed it.
+  Identity committer = 2;
+}
+
+// What removing a worktree would lose for good, as git said when it was asked.
+message Loss {
+  // What the worktree has checked out, read from the worktree itself.
+  Head head = 1;
+  // The commit checked out.
+  string tip = 2;
+  // Files with uncommitted changes, untracked files included.
+  repeated string changes = 3;
+  // Ignored files and folders, which go with the worktree's folder.
+  repeated string ignored = 4;
+  // Commits that no branch, remote branch or tag holds once the worktree is gone and, when it has
+  // one, its branch deleted. For a detached worktree they go with the worktree.
+  uint64 unmerged = 5;
+  // Whether the branch was made along with its worktree, rather than checked out into it.
+  bool made_here = 6;
+}
+
+// A terminal of the host's that runs in a worktree, which removing the worktree stops.
+message Terminal {
+  // What it's called among its worktree's terminals.
+  string name = 1;
+  // What its program is doing, as the terminal daemon tells.
+  koyo.term.v1.Status status = 2;
+  // What the status came from: "prompt", "command running".
+  string reason = 3;
+  // The provider whose CLI it runs as a chat, when it runs one.
+  optional string chat = 4;
+}
+
+// An ignored file a new worktree or a move's first arrival offers to bring along.
+message OfferedFile {
+  // Its path in the checkout.
+  string path = 1;
+  // Its size in bytes.
+  uint64 size = 2;
+}
+
+// The systems Koyo runs on.
+enum System {
+  // Not said.
+  SYSTEM_UNSPECIFIED = 0;
+  // macOS.
+  SYSTEM_MACOS = 1;
+  // Linux.
+  SYSTEM_LINUX = 2;
+  // iOS.
+  SYSTEM_IOS = 3;
+}
+
+// A worktree's move as its source says it, while there's one to say: where it goes, and how it
+// stands.
+message Moving {
+  // The host it goes to, by its device's key.
+  bytes to = 1;
+  // How it stands.
+  MoveState state = 2;
+}
+
+// How a move stands.
+message MoveState {
+  // Which.
+  oneof kind {
+    // It waits for the worktree's chats to finish, and can be cancelled: how many are at work, as
+    // the agent host says while they finish.
+    uint32 waiting = 1;
+    // It's under way.
+    UnderWay under_way = 2;
+    // It couldn't be made, and was undone: why, which each client words.
+    Reason failed = 3;
+  }
+
+  // A move under way.
+  message UnderWay {
+    // Whether its destination makes the environment the work needs there, the chats still held.
+    bool environment = 1;
+  }
+}
+
+// What stops a move.
+message Reason {
+  // Which.
+  oneof kind {
+    // A reason that says nothing more than itself.
+    Plain plain = 1;
+    // One of the two hosts lacks a call of the other's.
+    Behind behind = 2;
+    // The destination is a server whose Cloud isn't ready, as this says.
+    Readiness not_ready = 3;
+    // An operation git stops part way through is under way in the worktree.
+    Operation under_way = 4;
+    // It failed part way, in what git or the host said, and was undone.
+    string failed = 5;
+  }
+
+  // A reason that says nothing more than itself.
+  enum Plain {
+    // Not said.
+    PLAIN_UNSPECIFIED = 0;
+    // It's a main checkout, which never moves.
+    PLAIN_MAIN_CHECKOUT = 1;
+    // No branch is checked out in it.
+    PLAIN_DETACHED = 2;
+    // The destination can't be reached.
+    PLAIN_OFFLINE = 3;
+    // The destination has no git, and takes no work.
+    PLAIN_NO_GIT = 4;
+    // The destination is a server, where a worktree is a container, and the worktree has no
+    // `.koyo/` environment.
+    PLAIN_NO_ENVIRONMENT = 5;
+    // The worktree has submodules.
+    PLAIN_SUBMODULES = 6;
+    // The worktree has Git LFS files.
+    PLAIN_LFS_FILES = 7;
+    // On a first arrival, the destination has the branch with commits the source lacks.
+    PLAIN_BRANCH_AHEAD = 8;
+    // On a first arrival, the destination has the branch checked out in another worktree.
+    PLAIN_BRANCH_OPEN = 9;
+    // The destination's parked copy changed after the work left it: its changes can be discarded
+    // (`DiscardParkedChanges`).
+    PLAIN_PARKED_CHANGED = 10;
+    // It's moving already.
+    PLAIN_MOVING = 11;
+  }
+
+  // The host of the two that must update, as it lacks a call of the other's.
+  message Behind {
+    // The host, by its device's key: the destination, or the host the worktree is current on.
+    bytes host = 1;
+    // The release of Koyo it needs.
+    string needs = 2;
+  }
+}
+
+// An operation git stops part way through.
+enum Operation {
+  // Not said.
+  OPERATION_UNSPECIFIED = 0;
+  // A merge.
+  OPERATION_MERGE = 1;
+  // A rebase.
+  OPERATION_REBASE = 2;
+  // A cherry-pick.
+  OPERATION_CHERRY_PICK = 3;
+  // A revert.
+  OPERATION_REVERT = 4;
+}
+
+// A chat of a worktree, and whether it's at work: a turn running, a subagent or a task beside
+// it, or a question waiting on its person.
+message Chat {
+  // The agent host's id for its thread.
+  string thread_id = 1;
+  // Whether it's at work.
+  bool at_work = 2;
+}
+
+// Another host of the pool, as a move of a worktree there would go.
+message Destination {
+  // The host, by its device's key.
+  bytes host = 1;
+  // How it would go.
+  oneof going {
+    // It can be made, and arrives as this says.
+    Arriving arrives = 2;
+    // What there, or between the two hosts, stops it.
+    Reason stopped = 3;
+  }
+}
+
+// How a worktree would arrive on a destination.
+message Arriving {
+  // Which way.
+  oneof kind {
+    // For the first time.
+    First first = 1;
+    // To the copy it left parked there, which keeps its own ignored files.
+    Parked parked = 2;
+  }
+
+  // A first arrival.
+  message First {
+    // The ignored files offered to come along.
+    repeated OfferedFile files = 1;
+  }
+
+  // An arrival to the copy parked there.
+  message Parked {}
+}
+
+// A worktree's work as it left the source: its branch's tip, and what was staged and in its
+// working tree as commits on it.
+message Sent {
+  // The branch's tip.
+  string tip = 1;
+  // The commit of what was staged, when anything was.
+  optional string staged = 2;
+  // The commit of its working tree.
+  string work = 3;
+}
+
+// How a move stands on its destination: as receiving it was asked for, at once, and as it's
+// asked after, once receiving ends or after a while it goes on, which its source asks again at
+// once until the move is received or isn't.
+message Reception {
+  // Which.
+  oneof kind {
+    // It's being received.
+    Receiving receiving = 1;
+    // It's there, kept from every listing until it turns over: where the chats that come with it
+    // are told it is.
+    Arrived arrived = 2;
+    // What there stopped it, found before anything there changed or undone since.
+    Reason refused = 3;
+    // It failed there, as this says, and what it did there is undone, or is once it's settled.
+    string failed = 4;
+  }
+
+  // A move being received.
+  message Receiving {
+    // Whether the environment the work needs is made there, which an answer says as soon as that
+    // begins or ends.
+    bool environment = 1;
+  }
+
+  // A move received.
+  message Arrived {
+    // The checkout's folder there.
+    string folder = 1;
+    // The system of the host it's on.
+    System system = 2;
+  }
+}
+
+// Cloud on a host: Incus's version, Koyo's storage pool, and whether the host is ready for Cloud.
+// Each step and reason is said alone; each client words them.
+message Cloud {
+  // Incus's version, as Incus says it: `6.0.4`; none until Incus has answered.
+  optional string incus = 1;
+  // Koyo's storage pool, once it's made or found.
+  Pool pool = 2;
+  // Whether the host is ready for Cloud.
+  Readiness readiness = 3;
+}
+
+// Koyo's storage pool, as the host last read it.
+message Pool {
+  // Its size, in bytes.
+  uint64 size = 1;
+  // The space free in it, in bytes.
+  uint64 free = 2;
+}
+
+// Whether a host is ready for Cloud.
+message Readiness {
+  // Which.
+  oneof kind {
+    // Worktrees can be made there, each in a container.
+    Ready ready = 1;
+    // Being prepared.
+    Preparing preparing = 2;
+    // Not ready, and why.
+    NotReady not_ready = 3;
+  }
+
+  // Ready.
+  message Ready {}
+
+  // Being prepared.
+  message Preparing {
+    // The steps it took, in order.
+    repeated Step done = 1;
+    // The one it's at; none while it reads Incus, makes what takes no time worth saying, or is
+    // between two steps. A step it needn't take, as storage the host has already, is never said.
+    Step step = 2;
+  }
+
+  // Not ready.
+  message NotReady {
+    // Why.
+    Unready reason = 1;
+    // The steps the preparation took, in order.
+    repeated Step done = 2;
+    // The step it failed at; none where it failed outside the steps, as on a host that isn't
+    // Linux, has no Incus, or has no disk or memory to give.
+    Step failed = 3;
+  }
+}
+
+// A step of a host's preparation for Cloud worth saying.
+message Step {
+  // Which.
+  oneof kind {
+    // A step that says nothing more than itself.
+    Plain plain = 1;
+    // Making Koyo's storage pool.
+    Storage storage = 2;
+  }
+
+  // A step that says nothing more than itself.
+  enum Plain {
+    // Not said.
+    PLAIN_UNSPECIFIED = 0;
+    // Checking that containers get a network.
+    PLAIN_NETWORK = 1;
+    // Building the base every container is made from.
+    PLAIN_BASE = 2;
+  }
+
+  // Making Koyo's storage pool.
+  message Storage {
+    // Its size, in bytes.
+    uint64 size = 1;
+    // The bytes of the disk it leaves to the system.
+    uint64 left = 2;
+  }
+}
+
+// Why a host isn't ready for Cloud.
+message Unready {
+  // Which.
+  oneof kind {
+    // A reason that says nothing more than itself.
+    Plain plain = 1;
+    // The disk Incus keeps its files on has nothing left for Koyo's storage pool.
+    NoSpace no_space = 2;
+    // The machine has no memory left for Koyo's containers.
+    NoMemory no_memory = 3;
+    // A container on Koyo's bridge failed the network check.
+    NoNetwork no_network = 4;
+    // A step failed, in Incus's words or the base recipe's.
+    string failed = 5;
+  }
+
+  // A reason that says nothing more than itself.
+  enum Plain {
+    // Not said.
+    PLAIN_UNSPECIFIED = 0;
+    // The host isn't Linux: Cloud runs on Linux servers.
+    PLAIN_NOT_LINUX = 1;
+    // Nothing is at Incus's socket: Incus isn't installed, or isn't running.
+    PLAIN_NO_INCUS = 2;
+    // Incus's socket refuses Koyo's user, which isn't in the group `incus-admin`.
+    PLAIN_NOT_ALLOWED = 3;
+  }
+
+  // The disk Incus keeps its files on, which has nothing left for Koyo's storage pool.
+  message NoSpace {
+    // The bytes free on it.
+    uint64 free = 1;
+    // The bytes of them Koyo leaves to the system.
+    uint64 keeps = 2;
+  }
+
+  // The machine's memory, which has nothing left for Koyo's containers.
+  message NoMemory {
+    // The bytes of memory it has.
+    uint64 total = 1;
+    // The bytes of them Koyo leaves to the system.
+    uint64 keeps = 2;
+  }
+
+  // A network check failed.
+  message NoNetwork {
+    // The bridge the container was on.
+    string bridge = 1;
+    // What it didn't get.
+    Check failed = 2;
+  }
+}
+
+// What the network check proves a container on Koyo's bridge gets, in order.
+enum Check {
+  // Not said.
+  CHECK_UNSPECIFIED = 0;
+  // An IPv4 address, from the host on the bridge.
+  CHECK_ADDRESS = 1;
+  // A name resolved, through the host on the bridge.
+  CHECK_NAME = 2;
+  // A connection out over HTTPS.
+  CHECK_HTTPS = 3;
+}
+
+// How a worktree's container on a server stands, from the first step of its making on.
+message ContainerState {
+  // Which.
+  oneof kind {
+    // Being made, or started.
+    Working working = 1;
+    // Made, and its `start` run.
+    Running running = 2;
+    // A step failed; Try Again takes it from there.
+    Failed failed = 3;
+  }
+
+  // A container being made, or started.
+  message Working {
+    // The step it's at.
+    ContainerStep step = 1;
+    // How that step goes.
+    Pace pace = 2;
+  }
+
+  // A container made, and its `start` run.
+  message Running {}
+
+  // A container whose making or start failed.
+  message Failed {
+    // The step that failed.
+    ContainerStep step = 1;
+    // What failed in it.
+    ContainerFailure failure = 2;
+  }
+}
+
+// What failed in a container's making or start: Koyo's own work, or the project's, what its
+// `.koyo/` says to run.
+message ContainerFailure {
+  // Whose work failed.
+  oneof by {
+    // Koyo's own work, a container copied or started, a checkout made, a file written: why.
+    string koyo = 1;
+    // The project's.
+    Project project = 2;
+  }
+
+  // A part of the project's own that failed.
+  message Project {
+    // Which part, whichever step ran it.
+    ProjectPart part = 1;
+    // How it ended.
+    string detail = 2;
+  }
+}
+
+// A part of the project's own, which its `.koyo/` says to run. The environment's making runs the
+// project's Nix and its `install`, as a container's does, so what failed says which part it was.
+enum ProjectPart {
+  // Not said.
+  PROJECT_PART_UNSPECIFIED = 0;
+  // The dev shell of its flake, as `nix print-dev-env` makes it.
+  PROJECT_PART_NIX = 1;
+  // `install`.
+  PROJECT_PART_INSTALL = 2;
+  // The services of the compose files it names, as `docker compose up` brings them up.
+  PROJECT_PART_SERVICES = 3;
+  // `start`.
+  PROJECT_PART_START = 4;
+}
+
+// A step of a container's making worth saying on its worktree's row.
+enum ContainerStep {
+  // Not said.
+  CONTAINER_STEP_UNSPECIFIED = 0;
+  // The project's environment for the worktree's `.koyo/`, made first when the server has none:
+  // its Nix fetched and its `install` run once.
+  CONTAINER_STEP_ENVIRONMENT = 1;
+  // The container copied from it and started, the checkout made in it, its `.env` files and
+  // Koyo's files written, and the project's environment made there.
+  CONTAINER_STEP_CONTAINER = 2;
+  // `install` running.
+  CONTAINER_STEP_INSTALL = 3;
+  // The services of the compose files `.koyo/koyo.yml` names brought up.
+  CONTAINER_STEP_SERVICES = 4;
+  // `start` running.
+  CONTAINER_STEP_START = 5;
+}
+
+// How a step under way goes, as a container's making and an environment's save say it. Each
+// client counts the time and words it.
+message Pace {
+  // When the step began, in seconds since 1970, as the server's clock says.
+  uint64 since = 1;
+  // How much of the step is done, as the tool at work counts it: none while no tool at work says
+  // how much there is.
+  Count count = 2;
+  // How long the step took, in seconds, as the last times it ran say: none before it ran.
+  optional uint64 takes = 3;
+  // How long the steps taken after it took, in seconds, as the last times they ran say: none
+  // while one of them hasn't run.
+  optional uint64 after = 4;
+}
+
+// How much of a step is done, as its tool counts it: the bytes of its images' layers Compose has
+// pulled of all it will.
+message Count {
+  // How much is done.
+  uint64 done = 1;
+  // Of how much.
+  uint64 of = 2;
+}
+
+// A checkout's `.koyo/` as it stands, and what it makes of the project, in the order the
+// Environment panel shows it, each part read as soon as it's there: what the project itself says
+// from the first, what the agent writes as it writes it. While the checkout's container is made,
+// nothing is there yet.
+message Written {
+  // The id of `.koyo/`'s tree, as it would be committed, once there's a `.koyo/koyo.yml`; none
+  // before, when there's nothing to save.
+  optional string tree = 1;
+  // What Nix gives the project.
+  Nix nix = 2;
+  // The package managers the project installs its dependencies with, each by a lockfile of the
+  // checkout's.
+  DependenciesPart dependencies = 3;
+  // The services of the compose files `.koyo/koyo.yml` names, as `docker compose config`
+  // resolves them, once it reads; until then, those of the project's own compose file at the
+  // checkout's root, by Compose's default names.
+  ServicesPart services = 4;
+  // Its `.koyo/koyo.yml`.
+  KoyoYmlPart yml = 5;
+}
+
+// What the flake in `.koyo/` gives the project.
+message Nix {
+  // The nixpkgs release branch its `.koyo/flake.lock` pins.
+  NixpkgsPart nixpkgs = 1;
+  // The packages its dev shell takes.
+  PackagesPart packages = 2;
+}
+
+// A package of the dev shell's.
+message Package {
+  // Its name.
+  string name = 1;
+  // Its version, where it has one.
+  optional string version = 2;
+}
+
+// A package manager the project uses, as a lockfile it installs from says.
+message Dependency {
+  // Its name.
+  string manager = 1;
+  // The lockfile's path in the checkout.
+  string lockfile = 2;
+}
+
+// The scripts `.koyo/koyo.yml` runs, either of which may be missing, and the processes Koyo runs,
+// each in a terminal of its own named after it.
+message KoyoYml {
+  // Its `install`.
+  optional string install = 1;
+  // Its `start`.
+  optional string start = 2;
+  // Each process's command, by its name.
+  map<string, string> processes = 3;
+}
+
+// A service a compose file runs.
+message ComposeService {
+  // Its name.
+  string name = 1;
+  // The image it runs, unless it's built.
+  optional string image = 2;
+  // The ports it publishes, each as Compose says it, `5432`, or with its protocol when that isn't
+  // TCP.
+  repeated string ports = 3;
+}
+
+// A part of what's written that isn't read: not written yet, as a file the agent hasn't written,
+// or there and still being read, as the packages of a flake while nix evaluates it.
+enum Unfinished {
+  // Not said.
+  UNFINISHED_UNSPECIFIED = 0;
+  // Not written yet.
+  UNFINISHED_UNWRITTEN = 1;
+  // There, and still being read.
+  UNFINISHED_READING = 2;
+}
+
+// The nixpkgs release branch a flake's lock pins, as far as it's read.
+message NixpkgsPart {
+  // How far.
+  oneof part {
+    // Read: the branch.
+    string read = 1;
+    // Not read yet.
+    Unfinished unfinished = 2;
+    // Why it couldn't be read, as a file that doesn't parse.
+    string unread = 3;
+  }
+}
+
+// The packages a dev shell takes, as far as they're read.
+message PackagesPart {
+  // How far.
+  oneof part {
+    // Read.
+    Packages read = 1;
+    // Not read yet.
+    Unfinished unfinished = 2;
+    // Why they couldn't be read.
+    string unread = 3;
+  }
+
+  // The packages, read.
+  message Packages {
+    // Each package.
+    repeated Package packages = 1;
+  }
+}
+
+// The package managers a project installs with, as far as they're read.
+message DependenciesPart {
+  // How far.
+  oneof part {
+    // Read.
+    Dependencies read = 1;
+    // Not read yet.
+    Unfinished unfinished = 2;
+    // Why they couldn't be read.
+    string unread = 3;
+  }
+
+  // The package managers, read.
+  message Dependencies {
+    // Each package manager.
+    repeated Dependency dependencies = 1;
+  }
+}
+
+// The services of a project's compose files, as far as they're read.
+message ServicesPart {
+  // How far.
+  oneof part {
+    // Read.
+    Services read = 1;
+    // Not read yet.
+    Unfinished unfinished = 2;
+    // Why they couldn't be read.
+    string unread = 3;
+  }
+
+  // The services, read.
+  message Services {
+    // Each service.
+    repeated ComposeService services = 1;
+  }
+}
+
+// A checkout's `.koyo/koyo.yml`, as far as it's read.
+message KoyoYmlPart {
+  // How far.
+  oneof part {
+    // Read.
+    KoyoYml read = 1;
+    // Not read yet.
+    Unfinished unfinished = 2;
+    // Why it couldn't be read.
+    string unread = 3;
+  }
+}
+
+// Where an environment's save stands. It's made from scratch, then a container from it, where
+// `install` and `start` run; when both succeed, `.koyo/` is committed on its branch,
+// `koyo/environment`.
+message Save {
+  // Which.
+  oneof kind {
+    // A save that says nothing more than itself.
+    Plain plain = 1;
+    // Being saved.
+    Saving saving = 2;
+    // A step failed: nothing was committed.
+    Failed failed = 3;
+  }
+
+  // A save that says nothing more than itself.
+  enum Plain {
+    // Not said.
+    PLAIN_UNSPECIFIED = 0;
+    // What's written isn't what was saved last, or nothing was.
+    PLAIN_UNSAVED = 1;
+    // What's written is what was saved last, on `koyo/environment`.
+    PLAIN_SAVED = 2;
+  }
+
+  // A save under way.
+  message Saving {
+    // The steps it took, in order. A step it needn't take, as an environment the server has
+    // already, is never said.
+    repeated SaveStep done = 1;
+    // The one it's at.
+    SaveStep step = 2;
+    // How that one goes.
+    Pace pace = 3;
+  }
+
+  // A save that failed.
+  message Failed {
+    // The steps it took, in order.
+    repeated SaveStep done = 1;
+    // The one that failed.
+    SaveStep step = 2;
+    // What failed in it.
+    SaveFailure failure = 3;
+  }
+}
+
+// What failed in a save: Koyo's own work, which the agent can't mend, or the project's, what its
+// `.koyo/` says to run.
+message SaveFailure {
+  // Whose work failed.
+  oneof by {
+    // Koyo's own work, a container made or started, `.koyo/` committed, a commit fetched, a branch
+    // saved: why, in a line.
+    string koyo = 1;
+    // The project's.
+    Project project = 2;
+  }
+
+  // A part of the project's own that failed: its Nix, `install`, its services or `start`.
+  message Project {
+    // Which part, whichever step ran it.
+    ProjectPart part = 1;
+    // How it ended.
+    string detail = 2;
+    // The last part of what it printed, which may be nothing.
+    string output = 3;
+  }
+}
+
+// A step of a save, each said in the Environment panel on a line of its own, and only when the
+// save takes it.
+enum SaveStep {
+  // Not said.
+  SAVE_STEP_UNSPECIFIED = 0;
+  // When the server has no environment for the checkout's `.koyo/`, the save's first step:
+  // `.koyo/` committed, and the project's environment built from it, its Nix fetched and its
+  // `install` run once.
+  SAVE_STEP_ENVIRONMENT = 1;
+  // When the server has that environment, the save's first step, `.koyo/` committed and the
+  // environment found; either way a container copied from the environment and started, the
+  // checkout made in it, and the project's environment made there.
+  SAVE_STEP_CONTAINER = 2;
+  // `install` running there, when `.koyo/koyo.yml` has one.
+  SAVE_STEP_INSTALL = 3;
+  // The services of the compose files `.koyo/koyo.yml` names brought up there, when it names any.
+  SAVE_STEP_SERVICES = 4;
+  // `start` running there, when `.koyo/koyo.yml` has one.
+  SAVE_STEP_START = 5;
+  // `.koyo/` committed on `koyo/environment`, kept by the server and taken by the Mac that asked.
+  SAVE_STEP_BRANCH = 6;
+}
+
+// Why a call failed, carried among its status's details beside gRPC's own code and the message
+// a person reads.
+message Failure {
+  // What kind of failure.
+  Code code = 1;
+  // When a worktree in Cloud was refused for starting from a base whose tip has no `.koyo/`
+  // environment, which Cloud makes none from: that base, which each client says in its own
+  // words.
+  Ref no_environment = 2;
+
+  // The kinds of failure.
+  enum Code {
+    // Not said.
+    CODE_UNSPECIFIED = 0;
+    // Git refused or failed, in its own words: `FAILED_PRECONDITION`.
+    CODE_GIT = 1;
+    // The project named isn't one of the host's, or the worktree named isn't one of its:
+    // `NOT_FOUND`.
+    CODE_NOT_FOUND = 2;
+    // What the call gives doesn't read, as a path that isn't absolute: `INVALID_ARGUMENT`.
+    CODE_INVALID = 3;
+    // Doing it would lose more than the caller was shown, and it's to look again first; or a move
+    // is past the point it could be; or the host has no git, and takes no work:
+    // `FAILED_PRECONDITION`.
+    CODE_REFUSED = 4;
+    // The worktree is moving, or waits to: it can't be removed until the move ends, and while it
+    // waits the person cancels it first. Each client says which from the move as it hears it:
+    // `FAILED_PRECONDITION`.
+    CODE_MOVING = 5;
+    // The host failed at its own part, as writing the service's files: `INTERNAL`.
+    CODE_INTERNAL = 6;
+  }
+}

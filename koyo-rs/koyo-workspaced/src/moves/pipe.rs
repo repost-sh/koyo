@@ -1,166 +1,180 @@
-//! The connection commits are fetched over from another host (`docs/hosts.md` H8): a move's, from
-//! its source, or a new worktree's base, from a host that has the project (6.4). Only the host
-//! that serves the fetch opens it, so a move needs only the direction from its source to its
-//! destination (`docs/remote.md` 9.2). It connects to the fetching host's service through its
-//! gateway and says `pack` for the fetch; the fetching host's `git fetch` reaches it through this
-//! program's pipe mode (`helper`), which connects to the fetching host's own service and says
-//! `join`. That service then answers both and pours each one's bytes into the other until each
-//! side ends; the serving host serves the fetch with `upload-pack` on its end, asking for the
-//! `GIT_PROTOCOL` git started the pipe with. Whichever of the two arrives first waits for the
-//! other a while, no longer.
+//! The fetch of commits from another host: a move's, from its source, or a new worktree's base,
+//! from a host that has the project. Only the host that serves the fetch opens it, so a move needs
+//! only the direction from its source to its destination. It calls the fetching host's service
+//! through its gateway, `Pack`, naming the fetch first; the fetching host's `git fetch` reaches
+//! its own service through this program's pipe mode (`helper`), `Join`, naming the fetch and the
+//! `GIT_PROTOCOL` git started the pipe with. That service then answers both, the source told the
+//! `GIT_PROTOCOL` to serve the fetch with by `upload-pack`, and carries each one's bytes to the
+//! other until each ends its stream, HTTP/2 pacing them, with no time limit: git on either side
+//! may take its time. Whichever of the two arrives first waits for the other [`WAIT`], no longer.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::io::{self, BufReader, Read};
-use std::net::Shutdown;
-use std::os::unix::net::UnixStream;
+use std::io;
 use std::path::Path;
+use std::pin::{Pin, pin};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use koyo_frame::lines::{FrameError, read_frame, write_frame};
-use koyo_gateway_control::DeviceId;
 use koyo_git::{Repo, relay};
-use koyo_workspace_control::protocol::{MAX_CLIENT_FRAME, MAX_SERVER_FRAME};
-use koyo_workspace_control::{ClientError, ClientFrame, FetchId, Hello, ServerFrame, greet};
-use parking_lot::{Condvar, Mutex};
+use koyo_proto::workspace::v1 as pb;
+use koyo_workspace_control::convert::refusal;
+use koyo_workspace_control::{Client, Code, Failure, FetchId, Pack};
+use parking_lot::Mutex;
+use tokio::sync::{Notify, oneshot};
+use tokio::time::Instant;
+use tokio_stream::{Stream, StreamExt as _};
+use tonic::{Status, Streaming};
 
-use super::reach;
-use crate::connection::{Writer, refuse};
 use crate::service::Service;
 
-/// How long the source's connection and the fetch's wait for each other.
+/// How long the source's stream and the fetch's wait for each other.
 const WAIT: Duration = Duration::from_secs(30);
 
-/// The fetches that joined, each until the serving host's connection for it takes it.
+/// What the service sends the host that has the commits.
+pub type Packed = Pin<Box<dyn Stream<Item = Result<pb::PackResponse, Status>> + Send>>;
+/// What the service sends this host's fetch.
+pub type Joined = Pin<Box<dyn Stream<Item = Result<pb::JoinResponse, Status>> + Send>>;
+
+/// The fetches that joined, each until the serving host's stream for it takes it.
 #[derive(Default)]
 pub struct Pipes {
     joining: Mutex<HashMap<FetchId, Joining>>,
-    changed: Condvar,
+    joined: Notify,
 }
 
-/// A fetch's connection, joined.
+/// A fetch joined: the `GIT_PROTOCOL` it asks for, what it sends, and where the serving host's
+/// stream goes once that takes it.
 struct Joining {
-    /// The `GIT_PROTOCOL` the fetch asks for.
     protocol: Option<String>,
-    reader: BufReader<UnixStream>,
-    writer: Arc<Writer>,
+    sent: Streaming<pb::JoinRequest>,
+    taken: oneshot::Sender<Streaming<pb::PackRequest>>,
+}
+
+/// A fetch's place among those joined, given up with its stream: what the serving host didn't
+/// take of it goes then.
+struct Waiting<'a> {
+    pipes: &'a Pipes,
+    id: FetchId,
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.pipes.joining.lock().remove(&self.id);
+    }
 }
 
 impl Pipes {
-    /// Hands the connection of the fetch `id` to the serving host's, waiting until it takes it;
-    /// given back when it doesn't come in time.
-    fn join(&self, id: &FetchId, joining: Joining) -> Result<(), Joining> {
+    /// The fetch `id`, once it joins; none when it doesn't in time.
+    async fn take(&self, id: &FetchId) -> Option<Joining> {
         let deadline = Instant::now() + WAIT;
-        let mut waiting = self.joining.lock();
-        waiting.insert(id.clone(), joining);
-        self.changed.notify_all();
-        while waiting.contains_key(id) {
-            if self.changed.wait_until(&mut waiting, deadline).timed_out() {
-                return waiting.remove(id).map_or(Ok(()), Err);
-            }
-        }
-        Ok(())
-    }
-
-    /// The connection of the fetch `id`, once it joins; none when it doesn't in time.
-    fn take(&self, id: &FetchId) -> Option<Joining> {
-        let deadline = Instant::now() + WAIT;
-        let mut waiting = self.joining.lock();
         loop {
-            if let Some(joining) = waiting.remove(id) {
-                self.changed.notify_all();
+            let mut joined = pin!(self.joined.notified());
+            joined.as_mut().enable();
+            if let Some(joining) = self.joining.lock().remove(id) {
                 return Some(joining);
             }
-            if self.changed.wait_until(&mut waiting, deadline).timed_out() {
-                let joining = waiting.remove(id);
-                self.changed.notify_all();
-                return joining;
+            if tokio::time::timeout_at(deadline, joined).await.is_err() {
+                return self.joining.lock().remove(id);
             }
         }
     }
 }
 
-/// Serves the serving host's connection for the fetch `id`, which said `pack`: once the fetch
-/// joins, answers both, then carries the bytes of each to the other.
-pub fn carry(
-    service: &Service,
-    reader: BufReader<UnixStream>,
-    writer: &Writer,
-    id: &FetchId,
-) -> Result<(), FrameError> {
-    let Some(joining) = service.moves.pipes.take(id) else {
-        return refuse(writer, &format!("The fetch {id} didn't come in time."));
+/// Serves the stream of the host that has the commits, whose first message names its fetch:
+/// once the fetch joins, says what it asks for, then carries each one's bytes to the other.
+pub async fn pack(
+    service: &Arc<Service>,
+    mut sent: Streaming<pb::PackRequest>,
+) -> Result<Packed, Status> {
+    let first = sent.message().await?.and_then(|first| first.kind);
+    let Some(pb::pack_request::Kind::Fetch(fetch)) = first else {
+        return Err(Status::invalid_argument("a pack's first message names its fetch"));
     };
-    joining.writer.send(&ServerFrame::Joined)?;
-    writer.send(&ServerFrame::Fetching {
-        protocol: joining.protocol,
-    })?;
-    Ok(pour_both(reader, joining.reader)?)
-}
-
-/// Serves the connection of the fetch `id`, which said `join`: hands it to the serving host's
-/// connection, which carries it from then on, or refuses it when that doesn't come in time.
-pub fn join(
-    service: &Service,
-    reader: BufReader<UnixStream>,
-    writer: &Arc<Writer>,
-    id: &FetchId,
-    protocol: Option<String>,
-) -> Result<(), FrameError> {
-    let joining = Joining {
-        protocol,
-        reader,
-        writer: Arc::clone(writer),
+    let id = FetchId(fetch);
+    let Some(joining) = service.moves.pipes.take(&id).await else {
+        let late = format!("The fetch {id} didn't come in time.");
+        return Err(refusal(&Failure::new(Code::NotFound, late)));
     };
-    match service.moves.pipes.join(id, joining) {
-        Ok(()) => Ok(()),
-        Err(joining) => refuse(
-            &joining.writer,
-            "The connection the fetch goes over didn't come in time.",
-        ),
-    }
-}
-
-/// Pours what each of two connections reads into the other until each ends, ending the other's
-/// writing then, with no time limit on a write: git on either side may take its time.
-fn pour_both(one: BufReader<UnixStream>, other: BufReader<UnixStream>) -> io::Result<()> {
-    let into_one = one.get_ref().try_clone()?;
-    let into_other = other.get_ref().try_clone()?;
-    into_one.set_write_timeout(None)?;
-    into_other.set_write_timeout(None)?;
-    std::thread::scope(|scope| {
-        scope.spawn(|| pour(one, &into_other));
-        pour(other, &into_one);
+    let _ = joining.taken.send(sent);
+    let fetching = pb::PackResponse {
+        kind: Some(pb::pack_response::Kind::Fetching(
+            pb::pack_response::Fetching {
+                protocol: joining.protocol,
+            },
+        )),
+    };
+    let fetched = joining.sent.filter_map(|message| match message {
+        Ok(pb::JoinRequest {
+            kind: Some(pb::join_request::Kind::Data(data)),
+        }) => Some(Ok(pb::PackResponse {
+            kind: Some(pb::pack_response::Kind::Data(data)),
+        })),
+        Ok(_) => None,
+        Err(status) => Some(Err(status)),
     });
-    Ok(())
+    Ok(Box::pin(tokio_stream::once(Ok(fetching)).chain(fetched)))
 }
 
-/// Relays `from` into `to` ([`relay`]) until `from` ends, then ends `to`'s writing.
-fn pour(from: impl Read, to: &UnixStream) {
-    if let Err(error) = relay(from, to) {
-        log::debug!("a move's connection ended: {error}");
-    }
-    let _ = to.shutdown(Shutdown::Write);
+/// Serves the stream of this host's fetch, whose first message names it: hands it to the
+/// serving host's stream, then carries what that sends, or refuses it when that doesn't come in
+/// time.
+pub async fn join(
+    service: &Arc<Service>,
+    mut sent: Streaming<pb::JoinRequest>,
+) -> Result<Joined, Status> {
+    let first = sent.message().await?.and_then(|first| first.kind);
+    let Some(pb::join_request::Kind::Joining(joining)) = first else {
+        return Err(Status::invalid_argument("a join's first message names its fetch"));
+    };
+    let id = FetchId(joining.fetch);
+    let (taken, mut packed) = oneshot::channel();
+    let pipes = &service.moves.pipes;
+    let joining = Joining {
+        protocol: joining.protocol,
+        sent,
+        taken,
+    };
+    pipes.joining.lock().insert(id.clone(), joining);
+    let _waiting = Waiting {
+        pipes,
+        id: id.clone(),
+    };
+    pipes.joined.notify_waiters();
+    let waited = tokio::time::timeout(WAIT, &mut packed).await;
+    let packed = match waited {
+        Ok(packed) => packed,
+        Err(_late) if pipes.joining.lock().remove(&id).is_some() => {
+            let late = "The connection the fetch goes over didn't come in time.";
+            return Err(refusal(&Failure::new(Code::NotFound, late)));
+        }
+        Err(_taken) => packed.await,
+    };
+    let packed = packed.map_err(|_gone| Status::cancelled("the fetch's source let it go"))?;
+    let served = packed.filter_map(|message| match message {
+        Ok(pb::PackRequest {
+            kind: Some(pb::pack_request::Kind::Data(data)),
+        }) => Some(Ok(pb::JoinResponse { data })),
+        Ok(_) => None,
+        Err(status) => Some(Err(status)),
+    });
+    Ok(Box::pin(served))
 }
 
-/// Opens the connection of the fetch `id` to the service on `to`, and serves the fetch from
-/// `repo` on it once the fetch there joins, on a thread of its own, which then does `served` to
-/// `repo`, however the fetch ended.
+/// Opens the stream of the fetch `id` to `client`'s service, and serves the fetch from `repo` on
+/// it once the fetch there joins, on a thread of its own, which then does `served` to `repo`,
+/// however the fetch ended.
 pub fn serve_pack(
-    service: &Service,
-    to: DeviceId,
+    client: Client,
     repo: Repo,
     id: &FetchId,
     served: impl FnOnce(&Repo) + Send + 'static,
 ) -> io::Result<()> {
-    let stream = reach::open(&service.gateway, to).map_err(io::Error::other)?;
-    let hello = Hello::new(service.release.clone());
     let id = id.clone();
     std::thread::Builder::new()
         .name(format!("pack-{id}"))
         .spawn(move || {
-            match serve(stream, &hello, &repo, &id) {
+            match serve(&client, &repo, &id) {
                 Ok(()) => log::info!("the fetch {id} was served"),
                 Err(error) => log::warn!("the fetch {id} wasn't served: {error}"),
             }
@@ -184,64 +198,40 @@ impl Service {
     }
 }
 
-/// Says `hello` and `pack` for the fetch `id` on `stream`, then serves the fetch from `repo`
-/// with the `GIT_PROTOCOL` it asks for.
-fn serve(mut stream: UnixStream, hello: &Hello, repo: &Repo, id: &FetchId) -> Result<(), String> {
-    let mut reader = BufReader::new(stream.try_clone().map_err(|error| error.to_string())?);
-    greet(&mut stream, &mut reader, hello).map_err(|error| error.to_string())?;
-    let pack = ClientFrame::Pack { fetch: id.clone() };
-    write_frame(&mut stream, &pack, MAX_CLIENT_FRAME).map_err(said)?;
-    let protocol = match read_frame(&mut reader, MAX_SERVER_FRAME) {
-        Ok(Some(ServerFrame::Fetching { protocol })) => protocol,
-        answer => return Err(unexpected(answer)),
-    };
-    let served = repo.serve_fetch(protocol.as_deref(), reader, &stream);
-    let _ = stream.shutdown(Shutdown::Write);
+/// Opens the fetch `id` on `client`'s service, then serves it from `repo` with the
+/// `GIT_PROTOCOL` it asks for.
+fn serve(client: &Client, repo: &Repo, id: &FetchId) -> Result<(), String> {
+    let Pack {
+        protocol,
+        incoming,
+        outgoing,
+    } = client.pack(id).map_err(|error| error.to_string())?;
+    let served = repo.serve_fetch(protocol.as_deref(), incoming, outgoing);
     served.map_err(|error| error.message)
 }
 
 /// Runs this program as the pipe a fetch from another host goes through, with `args` naming the
-/// fetching host's service's socket and the fetch: joins the serving host's connection there,
-/// then relays what git writes to it and what comes back ([`relay`]): git waits on packets that end
+/// fetching host's service's socket and the fetch: joins the serving host's stream there, then
+/// relays what git writes to it and what comes back ([`relay`]): git waits on packets that end
 /// in no newline. It ends when the serving host's side does, which is after git's side ended, or
 /// when the connection is lost.
 pub fn helper(release: &str, mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let (Some(socket), Some(id), None) = (args.next(), args.next(), args.next()) else {
         return Err("usage: pipe <socket> <fetch>".to_owned());
     };
-    let mut stream = koyo_daemon::connect(Path::new(&socket))
+    let stream = koyo_daemon::connect(Path::new(&socket))
         .map_err(|error| format!("couldn't reach {socket}: {error}"))?;
-    let mut reader = BufReader::new(stream.try_clone().map_err(|error| error.to_string())?);
-    let hello = Hello::new(release);
-    greet(&mut stream, &mut reader, &hello).map_err(|error| error.to_string())?;
-    let join = ClientFrame::Join {
-        fetch: FetchId(id),
-        protocol: std::env::var("GIT_PROTOCOL").ok(),
-    };
-    write_frame(&mut &stream, &join, MAX_CLIENT_FRAME).map_err(said)?;
-    match read_frame(&mut reader, MAX_SERVER_FRAME) {
-        Ok(Some(ServerFrame::Joined)) => {}
-        answer => return Err(unexpected(answer)),
-    }
-    let into = stream.try_clone().map_err(|error| error.to_string())?;
+    let client = Client::on(stream, release).map_err(|error| error.to_string())?;
+    let protocol = std::env::var("GIT_PROTOCOL").ok();
+    let (incoming, outgoing) = (client.join(&FetchId(id), protocol))
+        .map_err(|error| error.to_string())?;
     std::thread::Builder::new()
         .name("pipe-in".to_owned())
-        .spawn(move || pour(io::stdin().lock(), &into))
+        .spawn(move || {
+            if let Err(error) = relay(io::stdin().lock(), outgoing) {
+                log::debug!("a fetch's pipe ended: {error}");
+            }
+        })
         .map_err(|error| error.to_string())?;
-    relay(reader, io::stdout().lock()).map_err(|error| error.to_string())
-}
-
-/// What the service said in place of the answer expected.
-fn unexpected(answer: Result<Option<ServerFrame>, FrameError>) -> String {
-    match answer {
-        Ok(Some(ServerFrame::Error { error, .. })) => error.message,
-        Ok(Some(other)) => format!("the service answered {other:?}"),
-        Ok(None) => "the service hung up".to_owned(),
-        Err(error) => said(error),
-    }
-}
-
-/// A frame that couldn't be read or written, as the person reads it.
-fn said(error: FrameError) -> String {
-    ClientError::from(error).to_string()
+    relay(incoming, io::stdout().lock()).map_err(|error| error.to_string())
 }

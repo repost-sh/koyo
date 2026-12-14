@@ -12,7 +12,7 @@ use koyo_term_control::{
     CliChat, Event, EventKind, Exit, Handle, Naming, Program, Status, TerminalRecord,
     TerminalSummary,
 };
-use koyo_daemon::harnesses;
+use koyo_agent::harness;
 
 use super::FirstMessage;
 use crate::terminals::watch::Listed;
@@ -32,7 +32,7 @@ fn chatting(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<She
     let (window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
     cx.update(|cx| {
-        let claude = harnesses::Harness::Claude;
+        let claude = harness::Harness::Claude;
         settings::update(cx, |settings| settings.chat_cli_mut(claude).runs_in = Harness::Cli);
     });
     shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));

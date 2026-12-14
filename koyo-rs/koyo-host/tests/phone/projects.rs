@@ -1,47 +1,34 @@
-//! A host's projects through the phone (`docs/remote.md` 7.2): a host whose workspace service
-//! speaks another protocol shows that service behind, while its chats work (5.5); and a phone
+//! A host's projects through the phone: a host whose workspace service lacks the calls the phone
+//! makes shows that service behind, while its chats work; and a phone
 //! that listed a host's projects, chats and terminals is told of a project the host's Mac adds
 //! there, and of the chats and terminals another phone makes, unasked (D13).
 
-use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::Path;
 
 use koyo_frame::{Behind, Side};
 use koyo_gateway_control::Service;
 use koyo_phone::{Answer, PhoneError, Request, ServiceState, Update};
-use koyo_workspace_control::{PROTOCOL, ServerFrame};
+use koyo_rpc::Origin;
+use tonic::service::Routes;
 
 use super::{HEARTBEAT, Host, PROGRAM, TestPhone, agent_host, scratch, stands, started};
 
-/// Answers every hello at `socket` as a workspace service of the next protocol does: this side
-/// is behind, and needs Koyo 99.0.
-fn ahead_at(socket: &Path) {
+/// Serves at `socket` as every daemon's server does, and none of the workspace service: a
+/// service of a release before the phone's, which lacks every call it makes.
+fn behind_at(socket: &Path) {
     std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
     let listener = koyo_daemon::bind(socket).unwrap();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let mut hello = String::new();
-            let _ = BufReader::new(&stream).read_line(&mut hello);
-            let behind = ServerFrame::Behind {
-                protocol: PROTOCOL + 1,
-                release: "99.0".to_owned(),
-                behind: Behind {
-                    side: Side::Client,
-                    needs: "99.0".to_owned(),
-                },
-            };
-            let mut line = serde_json::to_vec(&behind).unwrap();
-            line.push(b'\n');
-            let _ = (&stream).write_all(&line);
-        }
-    });
+    let (accepted, incoming) = koyo_rpc::serve::accepted();
+    let serving = koyo_rpc::serve::serve(incoming, |_| Routes::default(), std::future::pending());
+    koyo_rpc::runtime().unwrap().spawn(serving);
+    std::thread::spawn(move || accepted.hand_every(&listener, &Origin::Here));
 }
 
 #[test]
-fn a_workspace_of_another_protocol_stands_behind_while_the_chats_work() {
+fn a_workspace_that_lacks_the_phones_calls_stands_behind_while_the_chats_work() {
     let program = Path::new(PROGRAM);
     let beta = Host::new(&scratch("beta"), "beta", program, &agent_host(), HEARTBEAT).unwrap();
-    ahead_at(&beta.workspace_socket());
+    behind_at(&beta.workspace_socket());
     beta.start_gateway(0).unwrap();
 
     let phone = TestPhone::new();
@@ -56,7 +43,7 @@ fn a_workspace_of_another_protocol_stands_behind_while_the_chats_work() {
                 ..
             })
         ),
-        "a workspace of another protocol answered {refused:?}"
+        "a workspace that lacks the call answered {refused:?}"
     );
     let threads = phone.phone().request(Request::Threads { host });
     assert!(
@@ -64,8 +51,8 @@ fn a_workspace_of_another_protocol_stands_behind_while_the_chats_work() {
         "the chats didn't work beside it: {threads:?}"
     );
     let behind = ServiceState::Behind(Behind {
-        side: Side::Client,
-        needs: "99.0".to_owned(),
+        side: Side::Host,
+        needs: "test".to_owned(),
     });
     phone.until_state("the workspace behind, the chats online", |state| {
         stands(state, host, Service::Workspace) == Some(behind.clone())

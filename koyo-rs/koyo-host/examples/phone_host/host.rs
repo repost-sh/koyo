@@ -171,11 +171,25 @@ impl Host {
     pub fn project(&self, name: &str) -> Result<PathBuf, Failed> {
         let path = self.root.join(name);
         repository(&path)?;
-        let socket = self.workspace_socket();
-        let local =
-            koyo_workspace_control::Client::over(move || koyo_daemon::connect(&socket), RELEASE);
-        local.add_project(&path)?;
+        self.add_project(&path)?;
         Ok(path)
+    }
+
+    /// Has the host's Mac add the repository at `path` as a project.
+    pub fn add_project(&self, path: &Path) -> Result<(), Failed> {
+        let socket = self.workspace_socket();
+        let local = koyo_workspace_control::Client::on(koyo_daemon::connect(&socket)?, RELEASE)?;
+        local.add_project(path)?;
+        Ok(())
+    }
+
+    /// Has the host make new worktrees in `dir`, a folder of the caller's: none in the person's
+    /// home, where a host puts them unless told otherwise.
+    pub fn worktrees_in(&self, dir: &Path) -> Result<(), Failed> {
+        let socket = self.workspace_socket();
+        let local = koyo_workspace_control::Client::on(koyo_daemon::connect(&socket)?, RELEASE)?;
+        local.set_worktrees_dir(Some(dir))?;
+        Ok(())
     }
 }
 

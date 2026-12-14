@@ -20,21 +20,20 @@ fn a_host_whose_chats_or_gateway_cant_be_reached_moves_nothing_and_its_worktree_
     );
     std::fs::write(fix.join("README.md"), "changed").unwrap();
     let status = git(&fix, &["status", "--porcelain"]);
-    let listed = host.client.add_project(&app).unwrap().worktrees;
+    let listed = host.client().add_project(&app).unwrap().worktrees;
     let worktree = listed.iter().find(|worktree| worktree.path == fix).unwrap();
     assert_eq!((worktree.moves, &worktree.moving), (0, &None));
 
-    let asked = host.client.ask_move(&app, &worktree.id);
+    let asked = host.client().ask_move(&app, &worktree.id);
     assert_eq!(failure(asked.unwrap_err()), Code::Internal, "no pool to ask");
 
     let unheld = host
-        .client
+        .client()
         .start_move(&app, &worktree.id, elsewhere(), Vec::new());
     assert_eq!(failure(unheld.unwrap_err()), Code::Internal);
     let _agents = host.agent_host();
-    let notices = host.client.subscribe();
-    host.client.follow(&app).unwrap();
-    host.client
+    let (notices, _following) = host.client().follow_worktrees(&app).unwrap();
+    host.client()
         .start_move(&app, &worktree.id, elsewhere(), Vec::new())
         .unwrap();
     let failed = until(&notices, |followed| {
@@ -55,22 +54,25 @@ fn a_host_whose_chats_or_gateway_cant_be_reached_moves_nothing_and_its_worktree_
     );
     assert_eq!(git(&fix, &["status", "--porcelain"]), status);
     assert_eq!(git(&app, &["for-each-ref", "refs/koyo"]), "");
-    let cancelled = host.client.cancel_move(&app, &worktree.id);
+    let cancelled = host.client().cancel_move(&app, &worktree.id);
     assert_eq!(failure(cancelled.unwrap_err()), Code::NotFound);
 }
 
 #[test]
 #[cfg(not(target_os = "linux"))]
-fn a_host_says_how_a_worktree_would_arrive_and_settles_no_move_it_never_had() {
-    use koyo_workspace_control::{Checked, MoveId, Settled};
+fn a_host_says_how_a_worktree_would_arrive_and_follows_and_settles_no_move_it_never_had() {
+    use crossbeam_channel::RecvTimeoutError;
+    use koyo_workspace_control::{Checked, MoveId, Reception, Settled};
+
+    use crate::WAIT;
     let host = Host::new();
     let app = host.clone("app");
-    let project = host.client.add_project(&app).unwrap().project;
+    let project = host.client().add_project(&app).unwrap().project;
     let worktree = koyo_workspace_control::WorktreeId("from-elsewhere".into());
     let tip = git(&app, &["rev-parse", "origin/shared"]);
     git(&app, &["branch", "shared", "origin/shared"]);
     let check = |branch: &str| {
-        host.client
+        host.client()
             .check_move(&project.key, &worktree, branch, false)
             .unwrap()
     };
@@ -88,16 +90,23 @@ fn a_host_says_how_a_worktree_would_arrive_and_settles_no_move_it_never_had() {
         }
     );
     let unknown = koyo_workspace_control::Key::Minted { id: "none".into() };
-    let checked = host.client.check_move(&unknown, &worktree, "main", false);
+    let checked = host.client().check_move(&unknown, &worktree, "main", false);
     assert_eq!(checked.unwrap(), Checked::First { tip: None });
 
     let never = MoveId("never".into());
-    let settled = host.client.settle_move(&never, &worktree, 0).unwrap();
+    let (states, _following) = host.client().follow_reception(&never).unwrap();
+    let unknown = Reception::Failed {
+        detail: "It isn't arriving there.".into(),
+    };
+    assert_eq!(states.recv_timeout(WAIT), Ok(unknown));
+    let ended = states.recv_timeout(WAIT);
+    assert_eq!(ended, Err(RecvTimeoutError::Disconnected), "the follow went on");
+    let settled = host.client().settle_move(&never, &worktree, 0).unwrap();
     assert_eq!(settled, Settled { whole: false });
     assert_eq!(
-        failure(host.client.turn_over(&never).unwrap_err()),
+        failure(host.client().turn_over(&never).unwrap_err()),
         Code::NotFound
     );
-    let discarded = host.client.discard_parked_changes(&project.key, &worktree);
+    let discarded = host.client().discard_parked_changes(&project.key, &worktree);
     assert_eq!(failure(discarded.unwrap_err()), Code::NotFound);
 }

@@ -9,7 +9,7 @@
 //! listed last; one removed takes it along.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use koyo_agent_wire::protocol::ids::ThreadId;
@@ -17,7 +17,7 @@ use koyo_agent_wire::protocol::methods::{Empty, ThreadsWatch};
 use koyo_agent_wire::protocol::model::ThreadSummary;
 use koyo_gateway_wire::DeviceId;
 use koyo_term_api::EventKind;
-use koyo_workspace_wire::{self as workspace, Followed, Project};
+use koyo_workspace_api::{self as workspace, Followed, Project, WorktreeId};
 use parking_lot::Mutex;
 
 use crate::error::PhoneError;
@@ -73,6 +73,15 @@ pub fn projects(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> 
     Ok(())
 }
 
+/// Follows `host`'s projects and the worktrees of each from now on, as [`projects`] does, unless
+/// they're followed already: every change to them then comes as it is.
+pub fn follow(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> {
+    if shared.lists.projects.lock().follows(&host) {
+        return Ok(());
+    }
+    projects(shared, host)
+}
+
 /// Follows `host`'s projects again and hands the list on, if they were followed.
 pub fn relist_projects(shared: &Arc<Shared>, host: DeviceId) {
     if !shared.lists.projects.lock().follows(&host) {
@@ -108,10 +117,20 @@ pub fn projects_changed(shared: &Arc<Shared>, host: DeviceId, projects: Vec<Proj
     shared.feed.update(Update::Projects(held.list()));
 }
 
+/// The worktree `id` of `project` on `host`, as `host` last listed it, if it did.
+pub fn worktree(
+    shared: &Shared,
+    host: DeviceId,
+    project: &Path,
+    id: &WorktreeId,
+) -> Option<workspace::Worktree> {
+    shared.lists.projects.lock().worktree(host, project, id).cloned()
+}
+
 /// A project of `host`'s has other worktrees now, as `followed` says: the list is handed on.
 pub fn worktrees_changed(shared: &Shared, host: DeviceId, followed: Followed) {
     let mut held = shared.lists.projects.lock();
-    if held.told_worktrees(host, followed.project, followed.worktrees) {
+    if held.told_worktrees(host, followed.project, followed.listing.worktrees) {
         shared.feed.update(Update::Projects(held.list()));
     }
 }
@@ -128,7 +147,7 @@ fn follow_each(
         let following: Vec<_> = (projects.into_iter())
             .map(|project| {
                 scope.spawn(move || {
-                    let followed = shared.answer(host, services.workspace.follow(&project));
+                    let followed = shared.answer(host, services.workspace.follow_worktrees(&project));
                     (project, followed)
                 })
             })

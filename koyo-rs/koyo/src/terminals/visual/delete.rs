@@ -12,7 +12,7 @@ use koyo_term_control::{
     Naming, OpenRequest, Place, Program, Selector,
 };
 use koyo_gateway_control::GatewayDir;
-use koyo_workspace_control::{Client, OwnWorkspace, WorkspaceDir};
+use koyo_workspace_control::{OwnWorkspace, Session, WorkspaceDir};
 
 use super::drive::{act, wait_until};
 use crate::delete_worktree::DeleteWorktreeDialog;
@@ -38,13 +38,14 @@ fn serve_here(drawn: &mut Drawn, repo: &Path, terminals: &Path) -> Result<()> {
     let elsewhere = (terminals.to_owned(), dir.root().join("a.sock"), gateway);
     let connect = koyo_workspaced::in_process(&dir, elsewhere, never_run, release)
         .map_err(|error| format!("the check's workspace service didn't start: {error}"))?;
-    let client = Client::over(connect, release);
+    let session = Session::over(connect, release);
+    let client = session.client().map_err(|error| error.to_string())?;
     client.add_project(repo).map_err(|error| error.to_string())?;
     let facts = client.facts().map_err(|error| error.to_string())?;
     let own = OwnWorkspace::new(dir, || Command::new("/nonexistent/koyo-workspaced"));
     drawn.cx.update(|cx| {
         crate::workspace_service::told_facts(HostId::This, facts, cx);
-        cx.global_mut::<Hosts>().use_own_workspace(Some((own, Arc::new(client))));
+        cx.global_mut::<Hosts>().use_own_workspace(Some((own, Arc::new(session))));
     });
     Ok(())
 }

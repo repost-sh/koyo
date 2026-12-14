@@ -13,9 +13,9 @@ fn branches_say_the_default_base_and_the_prefix_each_kind_gives() {
     let host = Host::new();
     let app = host.clone("app");
     git(&app, &["config", "github.user", "me"]);
-    host.client.add_project(&app).unwrap();
+    host.client().add_project(&app).unwrap();
 
-    let bases = host.client.branches(&app, Prefix::GithubUser).unwrap();
+    let bases = host.client().branches(&app, Prefix::GithubUser).unwrap();
     assert_eq!(bases.default, Some(origin("main")));
     assert_eq!(bases.prefix.as_deref(), Some("me"));
     for branch in [
@@ -34,14 +34,14 @@ fn branches_say_the_default_base_and_the_prefix_each_kind_gives() {
             .any(|branch| *branch == origin("HEAD"))
     );
 
-    let prefix = |prefix| host.client.branches(&app, prefix).unwrap().prefix;
+    let prefix = |prefix| host.client().branches(&app, prefix).unwrap().prefix;
     assert_eq!(prefix(custom(" team ")).as_deref(), Some("team"));
     assert_eq!(prefix(custom("  ")), None);
     assert_eq!(prefix(Prefix::None), None);
 
     let plain = host.repo("plain");
-    host.client.add_project(&plain).unwrap();
-    let bases = host.client.branches(&plain, Prefix::GithubUser).unwrap();
+    host.client().add_project(&plain).unwrap();
+    let bases = host.client().branches(&plain, Prefix::GithubUser).unwrap();
     assert_eq!(bases.prefix, None, "no GitHub user is known there");
     assert_eq!(
         bases.default,

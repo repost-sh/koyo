@@ -129,7 +129,7 @@ fn a_destination_stopped_while_it_brings_its_parked_copy_forward_puts_it_back_wh
     fs::write(there.path.join("zz-held.txt"), "held\n").unwrap();
     let fifo = held_filter(&a, &app_a, ("hold", "smudge"), "zz-held.txt");
     let back = b.follow(&app_b);
-    b.client
+    b.client()
         .start_move(&app_b, &there.id, a.device(), Vec::new())
         .unwrap();
     let pipe = when_read(&fifo);
@@ -143,6 +143,6 @@ fn a_destination_stopped_while_it_brings_its_parked_copy_forward_puts_it_back_wh
     let readme = fs::read_to_string(fix.path.join("README.md")).unwrap();
     assert_eq!(readme, "changed\n");
     assert!(!fix.path.join("zz-held.txt").exists());
-    let asked = b.client.ask_move(&app_b, &there.id).unwrap();
+    let asked = b.client().ask_move(&app_b, &there.id).unwrap();
     assert_eq!(asked, arrives(&a, Arriving::Parked), "to its copy");
 }

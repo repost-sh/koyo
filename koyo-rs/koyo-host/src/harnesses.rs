@@ -13,7 +13,8 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use koyo_daemon::harnesses::{Harness, Role, Versions};
+use koyo_agent::harness::Harness;
+use koyo_daemon::harnesses::{self, Role, Versions};
 use koyo_gateway_control::GatewayDir;
 use koyo_gateway_control::as_host::AsHost;
 
@@ -59,7 +60,7 @@ fn found(asked: &Asked, _may: Blocking<'_>) -> Result<String, String> {
         Some(environment) => Role::Host { environment },
         None => Role::Main,
     };
-    let lookup = (asked.harness).find(&asked.data, role, &login, &mut Versions::default());
+    let lookup = harnesses::find(asked.harness, &asked.data, role, &login, &mut Versions::default());
     serde_json::to_string(&lookup).map_err(|error| error.to_string())
 }
 

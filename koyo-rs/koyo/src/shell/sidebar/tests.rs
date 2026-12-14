@@ -184,7 +184,8 @@ fn deleting_a_space_can_take_its_projects_out_of_koyo(cx: &mut TestAppContext) {
     .unwrap();
     cx.run_until_parked();
     let host = cx.read(|cx| crate::hosts::Hosts::global(cx).this().workspace().cloned().unwrap());
-    let kept: Vec<_> = (host.projects().unwrap().into_iter()).map(|project| project.path).collect();
+    let listed = host.client().unwrap().projects().unwrap();
+    let kept: Vec<_> = listed.into_iter().map(|project| project.path).collect();
     assert_eq!(kept, [roots[0].clone()], "the host's list without it");
     cx.read(|cx| {
         let settings = settings::get(cx);

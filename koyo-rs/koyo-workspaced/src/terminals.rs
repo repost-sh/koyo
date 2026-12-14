@@ -143,13 +143,14 @@ impl Daemon {
     }
 }
 
-/// What the person is told of a terminal that runs in a worktree.
+/// What the person is told of a terminal that runs in a worktree: one that runs a chat of a
+/// harness this build doesn't run is told as the terminal it is.
 fn terminal(record: &TerminalRecord) -> Terminal {
     Terminal {
         name: record.name.clone(),
         status: record.status,
         reason: record.status_reason.clone(),
-        chat: record.chat.as_ref().map(|chat| chat.provider.clone()),
+        chat: record.chat.as_ref().and_then(|chat| chat.provider.parse().ok()),
     }
 }
 

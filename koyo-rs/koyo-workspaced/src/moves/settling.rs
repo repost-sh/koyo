@@ -1,5 +1,5 @@
 //! How a move from this host ends once the destination was asked to receive it (`docs/hosts.md`
-//! 4.3, H12): the destination's answer to `moves.settle` decides, asked until it answers. When it
+//! 4.3, H12): the destination's answer to `SettleMove` decides, asked until it answers. When it
 //! has the worktree whole, the copy here is parked and its chats forgotten here (step 9), which
 //! ends the move's hold of them. When not, it's undone here as it was there, where the
 //! destination's agent host forgot what it took in of the chats, and the move's hold here is
@@ -7,7 +7,7 @@
 //! the container with it, stopped (`docs/cloud.md` 3.6).
 //!
 //! So settling reaches each agent host from the service on its own host: the source's here, the
-//! destination's in `moves.settle`. Every way a move from here ends releases its hold or forgets
+//! destination's in `SettleMove`. Every way a move from here ends releases its hold or forgets
 //! the chats before the store lets go of the move, asked until the agent host answers, or, for a
 //! cancel, refused when it doesn't: the hold is the move's, kept by the agent host through any
 //! restart of either, so that no turn starts until then. A move the store kept unsettled when the
@@ -18,9 +18,10 @@ use std::time::Duration;
 
 use koyo_daemon::backoff::Backoff;
 use koyo_place::Place;
-use koyo_workspace_control::{Client, MoveState, Reason};
+use koyo_workspace_control::{MoveState, Reason, Session};
 
-use super::{Underway, failed, reach};
+use super::reach;
+use super::{Underway, failed};
 use crate::record::State;
 use crate::service::Service;
 use crate::store::{Leave, Leaving};
@@ -60,8 +61,8 @@ fn settle_kept(service: &Arc<Service>, leaving: &Leaving) {
     let made = if leaving.step < Leave::Send {
         Err(undone_here(service, leaving, cut))
     } else {
-        let client = reach::client(&service.gateway, leaving.to, &service.release);
-        settle(service, &client, leaving, cut)
+        let peer = reach::peer(&service.gateway, leaving.to, &service.release);
+        settle(service, &peer, leaving, cut)
     };
     service.moves.end(&leaving.worktree, &leaving.id, made);
     service.follows.changed(&leaving.project);
@@ -72,12 +73,15 @@ fn settle_kept(service: &Arc<Service>, leaving: &Leaving) {
 /// undone here as it was there, and ends for the reason `unmade`.
 pub(super) fn settle(
     service: &Service,
-    client: &Client,
+    peer: &Session,
     leaving: &Leaving,
     unmade: Reason,
 ) -> Result<(), Reason> {
+    let settled = |client: koyo_workspace_control::Client| {
+        client.settle_move(&leaving.id, &leaving.worktree, leaving.moves)
+    };
     let whole = asked(
-        || match client.settle_move(&leaving.id, &leaving.worktree, leaving.moves) {
+        || match peer.client().and_then(settled) {
             Ok(settled) => Some(settled.whole),
             Err(error) => {
                 log::info!("the move {} isn't settled yet: {error}", leaving.id);

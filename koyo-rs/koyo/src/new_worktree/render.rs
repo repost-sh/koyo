@@ -13,8 +13,8 @@ use gpui_kit::{
     App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use koyo_git::{NewWorktree, Ref};
-use koyo_workspace_control::ENVIRONMENT_BRANCH;
+use koyo_git::Ref;
+use koyo_workspace_control::{ENVIRONMENT_BRANCH, new_worktree};
 
 use super::cloud::{On, Primary};
 use super::{HEIGHT, NewWorktreeDialog, ON_ROW};
@@ -23,7 +23,7 @@ use crate::modal::{self, Button, LINE, SMALL_LINE, Tone, small_line};
 use crate::place::HostId;
 use crate::shell::moves::servers;
 use crate::shell::{self, cut_to_fit, icon};
-use crate::workspace_service::{self, display_on};
+use crate::workspace_service::{self, display_on, wire};
 use crate::theme;
 use crate::toggle::Toggle;
 
@@ -47,7 +47,7 @@ impl NewWorktreeDialog {
             }
             On::ThisMac => {
                 let facts = workspace_service::facts(&HostId::This, cx)?;
-                Some(facts.worktrees_dir.join(&*self.project_name))
+                Some(new_worktree::folder(&facts.worktrees_dir, &self.main.path))
             }
         }
     }
@@ -182,13 +182,13 @@ impl NewWorktreeDialog {
                         .child(text),
                 )
         };
-        let request = self.request(cx);
-        let slug = request.as_ref().map(NewWorktree::slug).unwrap_or_default();
-        let request = request.filter(|_| !slug.is_empty() || self.existing);
         let made_in = self.folder(cx);
+        let preview = self.request(cx).and_then(|request| {
+            new_worktree::preview(&request.name, &wire::start(request.start), made_in.as_deref())
+        });
         let known = self.on == On::Cloud || made_in.is_some();
-        let branch = match &request {
-            Some(request) if known => line(IconName::GitBranch, request.branch(), p.text),
+        let branch = match &preview {
+            Some(preview) if known => line(IconName::GitBranch, preview.branch.clone(), p.text),
             _ => {
                 let prefix = (self.project.as_ref()).and_then(|project| project.prefix.as_ref());
                 let prefix = prefix.map_or_else(String::new, |prefix| format!("{prefix}/"));
@@ -196,8 +196,8 @@ impl NewWorktreeDialog {
             }
         };
         let folder = (self.on == On::ThisMac).then(|| {
-            let folder = match (&request, &made_in) {
-                (Some(_), Some(made_in)) => display_on(&HostId::This, &made_in.join(&slug), cx),
+            let folder = match (preview.and_then(|preview| preview.folder), &made_in) {
+                (Some(folder), Some(_)) => display_on(&HostId::This, &folder, cx),
                 (None, Some(made_in)) => format!("{}/", display_on(&HostId::This, made_in, cx)),
                 (_, None) => String::new(),
             };

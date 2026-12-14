@@ -1,16 +1,16 @@
-//! Reaching the hosts a worktree moves to (`docs/hosts.md` H9): the source's service asks its own
-//! gateway, in the data folder beside its own, for the pool, and to connect it to a destination's
-//! workspace service, and speaks the workspace protocol to it as any client does. The pool names
-//! both hosts of a move as the person reads them.
+//! Reaching the hosts a worktree moves to: the source's service asks its own gateway, in the data
+//! folder beside its own, for the pool, and to connect it to a destination's workspace service,
+//! and calls it over that pipe as any client does (`koyo_workspace_control::Client::on`). The
+//! pool names both hosts of a move as the person reads them.
 
 use std::io;
 use std::os::unix::net::UnixStream;
 
 use koyo_frame::{Behind, Side};
 use koyo_gateway_control::{self as gateway, DeviceId, GatewayDir, Member, Service};
-use koyo_workspace_control::{Client, ClientError, Code, Failure, Reason};
+use koyo_workspace_control::{Client, ClientError, Code, Failure, Reason, Session};
 
-use super::Stop;
+use super::{Stop, failed};
 
 /// The two hosts of a move from this one: their devices, and their names in the pool.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,20 +73,22 @@ pub fn other_hosts(members: &[Member]) -> impl Iterator<Item = (DeviceId, bool)>
         .map(|member| (member.device, member.connected))
 }
 
-/// A client of the workspace service on the host `names` moves to, welcomed: each connection it
-/// makes goes through the gateway in `dir`. Offline when it can't be reached; behind, said of
-/// the side that is, when the gateways or the services speak different protocols.
-pub fn reach(dir: &GatewayDir, release: &str, names: &Names) -> Result<Client, Stop> {
-    let client = client(dir, names.to, release);
-    match client.welcome() {
-        Ok(_) => Ok(client),
-        Err(ClientError::Behind(Behind { side, needs })) => {
-            let host = match side {
-                Side::Client => names.from,
-                Side::Host => names.to,
-            };
-            Err(Reason::Behind { host, needs }.into())
-        }
+/// The workspace service on `to`, in a session each of whose connections goes through the
+/// gateway in `dir`, as Koyo's `release`: connected at its first call, and again at the first
+/// after its connection ended, as a move's steps, and its asks of a host that doesn't answer yet,
+/// outlast a restart of either side's service.
+pub fn peer(dir: &GatewayDir, to: DeviceId, release: &str) -> Session {
+    let (dir, release) = (dir.clone(), release.to_owned());
+    Session::new(move || client(&dir, to, &release))
+}
+
+/// The workspace service on the host `names` moves to, in a session connected now ([`peer`]).
+/// Offline when it can't be reached; behind, said of the side that is, when the gateways speak
+/// different protocols.
+pub fn reach(dir: &GatewayDir, release: &str, names: &Names) -> Result<Session, Stop> {
+    let peer = peer(dir, names.to, release);
+    match peer.client() {
+        Ok(_) => Ok(peer),
         Err(ClientError::Offline(error)) => Err(unreached(&error, names).into()),
         Err(error) => {
             log::info!("couldn't reach {}'s workspace: {error}", names.there);
@@ -95,11 +97,27 @@ pub fn reach(dir: &GatewayDir, release: &str, names: &Names) -> Result<Client, S
     }
 }
 
-/// A client of the workspace service on `to`, each connection it makes going through the
-/// gateway in `dir`; nothing connects until the first call.
-pub fn client(dir: &GatewayDir, to: DeviceId, release: &str) -> Client {
-    let dir = dir.clone();
-    Client::over(move || open(&dir, to).map_err(io::Error::other), release)
+/// What the host a move from here goes to said when a call to it failed: its failure; the call
+/// lacking there, the side that's behind and the release it needs; else that the move failed.
+pub fn refused(error: ClientError, names: &Names) -> Stop {
+    match error {
+        ClientError::Failed(failure) => Stop::Failure(failure),
+        ClientError::Behind(Behind { side, needs }) => {
+            let host = match side {
+                Side::Client => names.from,
+                Side::Host => names.to,
+            };
+            Reason::Behind { host, needs }.into()
+        }
+        other => Stop::Unmovable(failed(other.to_string())),
+    }
+}
+
+/// A client of the workspace service on `to`, its connection made now through the gateway in
+/// `dir`.
+pub fn client(dir: &GatewayDir, to: DeviceId, release: &str) -> Result<Client, ClientError> {
+    let pipe = open(dir, to).map_err(|error| ClientError::Offline(io::Error::other(error)))?;
+    Client::on(pipe, release)
 }
 
 /// A connection to the workspace service on `to`, through the gateway in `dir`.

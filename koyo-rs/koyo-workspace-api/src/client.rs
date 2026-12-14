@@ -1,0 +1,193 @@
+//! A blocking client of the workspace service, over one pipe to it (`koyo_rpc::channel`): the
+//! app's own through its socket (`koyo_workspace_control::OwnWorkspace`), a host's through the
+//! gateway, or a host's by a phone. The client only reaches the service, and never starts or
+//! stops it; it lasts as long as the pipe's connection, which it says the end of
+//! ([`Client::is_closed`]), and reaching the service again once that ended is making another
+//! (`crate::session` does, for whoever keeps one). Each call is typed and has a deadline; a follow is a stream of states
+//! handed to a receiver until the caller lets go (`follow`); a fetch of commits is a stream of
+//! git's bytes each way (`pipe`). A call waits, so it's made where waiting is fine: a thread of
+//! the caller's own, or a blocking task, never a task of a runtime.
+
+use std::future::Future;
+use std::io;
+use std::time::Duration;
+
+use koyo_frame::{Behind, Side};
+use koyo_proto::workspace::v1 as pb;
+use koyo_proto::workspace::v1::workspace_service_client::WorkspaceServiceClient;
+use koyo_rpc::channel::{Ended, Pipe};
+use tonic::transport::Channel;
+use tonic::{Code, Request, Status};
+
+use koyo_rpc::call::{Invalid, caused_by, deadline, timed_out};
+
+use crate::convert::refused;
+use crate::failure::{self, Failure};
+
+mod calls;
+mod containers;
+mod environment;
+mod follow;
+mod moves;
+mod pipe;
+mod pool;
+
+pub use follow::Following;
+pub use pipe::{Incoming, Outgoing, Pack};
+
+/// How long a call may take: creating a worktree may fetch its base first.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+/// The largest message the client takes: room for a repository of many thousand branches.
+pub const MAX_ANSWER: usize = 16 << 20;
+/// The largest message the service takes.
+pub const MAX_CALL: usize = 1 << 20;
+
+#[derive(Debug)]
+pub enum ClientError {
+    /// Nothing connected: the service couldn't be reached.
+    Offline(io::Error),
+    /// The service lacks the call: it is behind.
+    Behind(Behind),
+    /// The service did what it could, and says what stopped it.
+    Failed(Failure),
+    /// The connection ended before the answer came.
+    Closed,
+    Timeout,
+    /// The app's own service is another build's, which it replaces (`OwnWorkspace`).
+    OtherBuild(String),
+    /// Starting or stopping the service failed.
+    Io(io::Error),
+}
+
+impl std::fmt::Display for ClientError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ClientError::Offline(error) => write!(f, "the workspace can't be reached: {error}"),
+            ClientError::Behind(behind) => write!(f, "{behind}"),
+            ClientError::Failed(failure) => write!(f, "{failure}"),
+            ClientError::Closed => f.write_str("the workspace service closed the connection"),
+            ClientError::Timeout => f.write_str("the workspace service didn't answer in time"),
+            ClientError::OtherBuild(which) => f.write_str(which),
+            ClientError::Io(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for ClientError {}
+
+impl From<io::Error> for ClientError {
+    fn from(error: io::Error) -> Self {
+        ClientError::Io(error)
+    }
+}
+
+impl From<Invalid> for ClientError {
+    fn from(invalid: Invalid) -> Self {
+        ClientError::Failed(Failure::new(
+            failure::Code::Internal,
+            format!("the workspace service answered what this client can't read: {invalid}"),
+        ))
+    }
+}
+
+impl ClientError {
+    /// What a status a call ended with says, to a client of Koyo's `release`: the service's
+    /// failure when it carries one; a call it lacks, the service behind; the connection gone,
+    /// closed.
+    fn of(status: &Status, release: &str) -> ClientError {
+        if timed_out(status) {
+            return ClientError::Timeout;
+        }
+        if caused_by::<tonic::transport::Error>(status) {
+            return ClientError::Closed;
+        }
+        if koyo_rpc::detail::of::<pb::Failure>(status).is_some() {
+            return ClientError::Failed(refused(status));
+        }
+        match status.code() {
+            Code::Unimplemented => ClientError::Behind(Behind {
+                side: Side::Host,
+                needs: release.to_owned(),
+            }),
+            Code::Unavailable | Code::Cancelled | Code::Aborted => ClientError::Closed,
+            _ => ClientError::Failed(refused(status)),
+        }
+    }
+}
+
+type Rpc = WorkspaceServiceClient<Channel>;
+
+/// A client of one workspace service, over one connection. Its clones share it; calls may come
+/// from many threads at once.
+#[derive(Clone)]
+pub struct Client {
+    rpc: Rpc,
+    /// The release of Koyo this side came with, which a service behind needs.
+    release: String,
+    /// The end of its connection.
+    ended: Ended,
+}
+
+impl std::fmt::Debug for Client {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Client")
+            .field("release", &self.release)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Client {
+    /// A client of the service at the other end of `pipe`, its socket or a pipe to another
+    /// machine's, as Koyo's `release`, connected now. Nothing connected is
+    /// [`ClientError::Offline`].
+    pub fn on(pipe: impl Into<Pipe>, release: impl Into<String>) -> Result<Client, ClientError> {
+        let pipe = pipe.into();
+        let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
+        let (channel, ended) = runtime
+            .block_on(koyo_rpc::channel::on(pipe))
+            .map_err(|error| ClientError::Offline(io::Error::other(error)))?;
+        let rpc = WorkspaceServiceClient::new(channel)
+            .max_decoding_message_size(MAX_ANSWER)
+            .max_encoding_message_size(MAX_CALL);
+        Ok(Client {
+            rpc,
+            release: release.into(),
+            ended,
+        })
+    }
+
+    /// Whether its connection ended: every call on it fails from then on.
+    pub fn is_closed(&self) -> bool {
+        self.ended.is_ended()
+    }
+
+    /// Comes once its connection ended.
+    pub fn closed(&self) -> impl Future<Output = ()> + Send + 'static {
+        self.ended.clone().wait()
+    }
+
+    /// Runs one call with `message`, which the service must answer within [`REQUEST_TIMEOUT`],
+    /// and waits for its answer.
+    fn call<M, T, F>(
+        &self,
+        message: M,
+        call: impl FnOnce(Rpc, Request<M>) -> F,
+    ) -> Result<T, ClientError>
+    where
+        F: Future<Output = Result<tonic::Response<T>, Status>>,
+    {
+        let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
+        match runtime.block_on(call(self.rpc.clone(), deadline(message, REQUEST_TIMEOUT))) {
+            Ok(answer) => Ok(answer.into_inner()),
+            Err(status) => Err(ClientError::of(&status, &self.release)),
+        }
+    }
+}
+
+/// What `step` gives within [`REQUEST_TIMEOUT`]: how long a stream's call may take to be
+/// answered, its stream then lasting as long as it does.
+async fn within<T>(step: impl Future<Output = T>) -> Result<T, ClientError> {
+    koyo_rpc::call::within(REQUEST_TIMEOUT, step)
+        .await
+        .map_err(|_elapsed| ClientError::Timeout)
+}

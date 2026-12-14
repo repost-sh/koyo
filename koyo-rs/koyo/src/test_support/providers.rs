@@ -5,7 +5,7 @@ use koyo_agent::protocol::cli::CliStatus;
 use koyo_agent::protocol::methods::{
     ChatViewStatus, ProviderCapabilities, ProviderState, ProviderStatus,
 };
-use koyo_daemon::harnesses::Harness;
+use koyo_agent::harness::Harness;
 
 use crate::providers::Shown as _;
 

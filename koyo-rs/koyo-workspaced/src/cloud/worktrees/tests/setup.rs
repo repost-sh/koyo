@@ -1,4 +1,4 @@
-//! A project's environment set up (`docs/cloud.md` 4.2): its worktree made from a base with no
+//! A project's environment set up: its worktree made from a base with no
 //! `.koyo/`, in a container copied from the project's empty environment; and what the project
 //! has, then what the agent writes in `.koyo/`, followed, from while its container is made. Its
 //! **Save** is `save`'s.
@@ -55,11 +55,11 @@ fn write_koyo(server: &Server, checkout: &Path) {
 /// The environment of the worktree being set up as it's sent once `holds` holds of it.
 fn environment_until(server: &Server, holds: impl Fn(&Environment) -> bool) -> Environment {
     let deadline = Instant::now() + WAIT;
+    let followed = server.environment.lock();
+    let (states, _following) = followed.as_ref().unwrap();
     loop {
-        match server.notices.recv_deadline(deadline) {
-            Ok(Notice::Environment(followed)) if holds(&followed.environment) => {
-                return followed.environment;
-            }
+        match states.recv_deadline(deadline) {
+            Ok(environment) if holds(&environment) => return environment,
             Ok(_) => {}
             Err(error) => panic!("the environment never got there: {error}"),
         }
@@ -79,7 +79,7 @@ fn status(dir: &Path) -> String {
 }
 
 /// What has `mac`, as this Mac's service, take a branch of the project from the server's
-/// repository at `project`, fetched as `branches.take` fetches it, and notes each branch it's
+/// repository at `project`, fetched as `TakeBranch` fetches it, and notes each branch it's
 /// asked to take in `asked`.
 fn taken_by(mac: &Arc<Service>, project: &Path, asked: &Arc<Mutex<Vec<String>>>) -> Taker {
     let (mac, project, asked) = (Arc::clone(mac), project.to_owned(), Arc::clone(asked));
@@ -164,7 +164,7 @@ fn the_environment_followed_says_what_the_project_has_then_what_the_agent_writes
     let server = Server::new("cloud-set-up-follow");
     server.gate(NAME, "watch");
     let (project, made) = set_up(&server);
-    server.client.follow_environment(&project, &made.id).unwrap();
+    server.follow_environment(&project, &made.id);
     let followed = environment_until(&server, |_| true);
     let pnpm = Dependency {
         manager: "pnpm".into(),
@@ -264,7 +264,7 @@ fn the_environment_followed_while_its_container_is_made_is_read_once_it_runs() {
     };
     let (project, made) = server.set_up_from_mac(main, &[]).unwrap();
     server.until(&project, &made, working(ContainerStep::Start));
-    server.client.follow_environment(&project, &made.id).unwrap();
+    server.follow_environment(&project, &made.id);
     let followed = environment_until(&server, |_| true);
     assert_eq!(followed.written, Written::default(), "nothing is there yet");
 

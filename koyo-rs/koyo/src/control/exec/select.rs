@@ -113,7 +113,7 @@ fn by_selector(
         return Ok(found);
     }
     let by_branch = |unit: &BranchUnit| matches!(&unit.worktree.head, Head::Branch(branch) if branch == selector);
-    let slug = koyo_git::slugify(selector);
+    let slug = koyo_worktree_names::slugify(selector);
     let by_name = |unit: &BranchUnit| {
         unit.worktree
             .path

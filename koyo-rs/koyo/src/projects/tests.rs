@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::{Entity, TestAppContext};
 use koyo_gateway_control::DeviceId;
-use koyo_workspace_control::{Client, Followed, Head, Readiness, Request, Step, Unready};
+use koyo_workspace_control::{Followed, Head, Listing, Readiness, Session, Step, Unready};
 
 use super::read_worktrees;
 use crate::budget::{Built, built_after, ratchet};
@@ -22,21 +22,21 @@ use crate::settings;
 use crate::shell::Shell;
 use crate::test_support::{repo, shell_on, shell_with};
 use crate::workspace_service::stand_in::{
-    StandIn, checkout, cloud, keeping, main_checkout, reach_here, until,
+    Call, StandIn, checkout, cloud, keeping, main_checkout, reach_here, until,
 };
 
 /// A stand-in host that keeps a list of projects, as the service does, starting with
-/// `projects`: each added by the folder it's given, its only checkout its main one. With its
-/// client.
-fn host_of(projects: &[&Path]) -> (StandIn, Client) {
+/// `projects`: each added by the folder it's given, its only checkout its main one. With a
+/// session with it.
+fn host_of(projects: &[&Path]) -> (StandIn, Session) {
     StandIn::start(keeping(projects))
 }
 
 /// The shell of a window that lists no project yet, this machine's service reached through
-/// `client`.
-fn shell_over(client: Client, cx: &mut TestAppContext) -> Entity<Shell> {
+/// `session`.
+fn shell_over(session: Session, cx: &mut TestAppContext) -> Entity<Shell> {
     let (_, shell) = shell_with(&[], cx);
-    cx.update(|cx| reach_here(client, cx));
+    cx.update(|cx| reach_here(session, cx));
     shell
 }
 
@@ -83,8 +83,8 @@ fn the_window_lists_the_hosts_projects_and_follows_each_ones_worktrees(cx: &mut 
         listed(&shell, cx) == [(app.clone(), 1)]
     });
     let asked = host.asked();
-    assert_eq!(asked[..2], [Request::FollowProjects, Request::HostFacts]);
-    assert!(asked.contains(&Request::FollowWorktrees {
+    assert_eq!(asked[..2], [Call::FollowProjects, Call::HostFacts]);
+    assert!(asked.contains(&Call::FollowWorktrees {
         project: app.clone()
     }));
     assert_eq!(in_space(cx), [key(&app)], "it joined the space shown");
@@ -93,10 +93,12 @@ fn the_window_lists_the_hosts_projects_and_follows_each_ones_worktrees(cx: &mut 
 
     let side = app.with_file_name("projects-heard-side");
     let added = checkout(&side, Head::Branch("side".into()), false);
-    host.tell(Followed {
+    host.tell(&Followed {
         project: app.clone(),
-        worktrees: vec![main_checkout(&app), added],
-        user: Some("me".into()),
+        listing: Listing {
+            worktrees: vec![main_checkout(&app), added],
+            user: Some("me".into()),
+        },
     });
     until(cx, "the host's new worktree followed", |cx| {
         listed(&shell, cx) == [(app.clone(), 2)]
@@ -119,12 +121,12 @@ fn a_project_is_added_and_taken_out_through_its_host(cx: &mut TestAppContext) {
     assert_eq!(in_space(cx), std::slice::from_ref(&here));
     let selected = cx.read(|cx| shell.read(cx).workspace.project().map(|p| p.key.clone()));
     assert_eq!(selected, Some(here.clone()), "selected, as asked");
-    let added = Request::AddProject { path: app.clone() };
+    let added = Call::AddProject { path: app.clone() };
     assert_eq!(host.asked().first(), Some(&added));
 
     let removing = shell.update(cx, |shell, cx| shell.remove_project(&here, cx));
     assert_eq!(finished(removing, "the project taken out", cx), Ok(()));
-    let removed = Request::RemoveProject {
+    let removed = Call::RemoveProject {
         project: app.clone(),
     };
     assert!(host.asked().contains(&removed));
@@ -183,7 +185,7 @@ fn a_project_added_or_removed_on_a_member_elsewhere_comes_and_goes_unasked(
         on(&shell, member, cx) == [(app.clone(), 1)]
     });
     let asked = host.asked();
-    assert_eq!(asked[..2], [Request::FollowProjects, Request::HostFacts]);
+    assert_eq!(asked[..2], [Call::FollowProjects, Call::HostFacts]);
 
     host.tell_projects(&[&app, &site]);
     until(cx, "the project added elsewhere listed on the member", |cx| {
@@ -193,7 +195,7 @@ fn a_project_added_or_removed_on_a_member_elsewhere_comes_and_goes_unasked(
     until(cx, "the project removed elsewhere gone", |cx| {
         on(&shell, member, cx) == [(site.clone(), 1)]
     });
-    let followed = Request::FollowWorktrees {
+    let followed = Call::FollowWorktrees {
         project: site.clone(),
     };
     assert_eq!(host.asked()[asked.len()..], [followed], "nothing asked again");
@@ -287,7 +289,7 @@ fn cloud_on_a_member_is_followed_and_followed_again_once_its_connection_ended(
     open.store(true, Ordering::SeqCst);
     until(cx, "Cloud as the follow answered again", |cx| readiness(cx) == no_incus);
     assert_eq!(now(cx), no_incus);
-    let follows = (host.asked().iter()).filter(|asked| **asked == Request::FollowCloud).count();
+    let follows = (host.asked().iter()).filter(|asked| **asked == Call::FollowCloud).count();
     assert_eq!(follows, 2, "followed again on the new connection");
     let network = Readiness::Preparing {
         done: Vec::new(),

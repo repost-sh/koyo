@@ -1,7 +1,7 @@
 //! The daemon's life: it claims its folder, accepts connections on its own socket and on
 //! `contained.sock` (`contained`), each socket on the loop every daemon of the app's shares
-//! (`koyo_daemon::serve`), and hands each to its gRPC server (`service`), tagged with the socket
-//! it came on; writes its registry out now and then; and stops on a signal or when asked, taking
+//! (`koyo_daemon::serve`), and hands each to its gRPC server with the socket it came on, which
+//! serves it with a `service` made for that socket; writes its registry out now and then; and stops on a signal or when asked, taking
 //! its programs with it.
 
 use std::io::{self, Write as _};
@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use koyo_daemon::service::Readiness;
 use koyo_daemon::spawn;
+use koyo_rpc::serve::{ENDS_WITHIN, Server};
 use koyo_rpc::{Accepted, Origin};
+use tonic::service::Routes;
 use koyo_term_control::{DAEMON_VERSION, TermDir};
 
 use crate::claim;
@@ -22,8 +24,6 @@ use crate::service;
 
 /// How often the registry is written out when something changed.
 const PERSIST_EVERY: Duration = Duration::from_secs(30);
-/// How long the stopping daemon waits for its server to end its connections.
-const SERVER_ENDS_WITHIN: Duration = Duration::from_secs(2);
 
 /// Runs the daemon of `host` in `dir` until it's asked to stop, saying it's ready once it listens
 /// on its standard output, for a client that started it, and with `readiness`, to a service
@@ -51,16 +51,11 @@ pub fn run(
     stopper.stop_on_signals()?;
     let accepting = stopper.clone();
     let daemon = Arc::new(Daemon::new(dir, registry, stopper, host));
-    let runtime = koyo_rpc::runtime()?;
-    let (accepted, incoming) = koyo_rpc::serve::accepted();
-    let (stop_serving, serving_stopped) = tokio::sync::oneshot::channel::<()>();
-    let serving = runtime.spawn(
-        koyo_rpc::serve::server()
-            .add_service(service::service(Arc::clone(&daemon)))
-            .serve_with_incoming_shutdown(incoming, async {
-                let _ = serving_stopped.await;
-            }),
-    );
+    let serving = Arc::clone(&daemon);
+    let server = Server::start(move |origin: &Origin| {
+        Routes::new(service::service(Arc::clone(&serving), origin.clone()))
+    })?;
+    let accepted = server.accepted();
     spawn("termd-housekeeping", {
         let daemon = Arc::clone(&daemon);
         move || housekeeping(&daemon)
@@ -77,7 +72,7 @@ pub fn run(
             .name("termd-contained".into())
             .spawn_scoped(scope, || {
                 koyo_daemon::serve(&held, &stopping, |stream| {
-                    hold(&daemon, &accepted, stream);
+                    hold(&daemon, accepted, stream);
                 });
                 accepting.stop();
             })?;
@@ -98,13 +93,7 @@ pub fn run(
         log::info!("stopping on a signal");
     }
     daemon.finish();
-    let _ = stop_serving.send(());
-    match runtime.block_on(async { tokio::time::timeout(SERVER_ENDS_WITHIN, serving).await }) {
-        Ok(Ok(Ok(()))) => {}
-        Ok(Ok(Err(error))) => log::warn!("the server ended with an error: {error}"),
-        Ok(Err(error)) => log::warn!("the server's task ended: {error}"),
-        Err(_late) => log::warn!("stopping with connections still open"),
-    }
+    server.stop_within(ENDS_WITHIN);
     daemon.persist();
     let _ = std::fs::remove_file(daemon.dir.socket());
     let _ = std::fs::remove_file(daemon.dir.contained());

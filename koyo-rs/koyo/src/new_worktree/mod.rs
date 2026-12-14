@@ -160,7 +160,7 @@ impl NewWorktreeDialog {
             cx.observe_global::<Hosts>(|_, cx| cx.notify()),
             workspace_service::observe(cx),
         ];
-        let load = read_branches(project.clone(), &project_name, cx);
+        let load = read_branches(project.clone(), cx);
         cx.spawn(async move |this, cx| {
             let loaded = load.await;
             this.update(cx, |this, cx| {

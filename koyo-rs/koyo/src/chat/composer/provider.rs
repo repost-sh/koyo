@@ -4,7 +4,7 @@
 
 use gpui_kit::{Context, Entity, Subscription, Window};
 use koyo_agent::protocol::methods::{Catalog, ProviderCapabilities};
-use koyo_daemon::harnesses::Harness;
+use koyo_agent::harness::Harness;
 
 use super::notes::SetupNote;
 use super::{ChatComposer, ComposerEvent};

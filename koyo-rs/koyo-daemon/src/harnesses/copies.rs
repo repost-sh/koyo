@@ -1,5 +1,5 @@
 //! Koyo's own copies of the harnesses on a host (`docs/hosts.md` 5.2): how each harness Koyo
-//! puts on a host is kept there, one [`HostCopy`] each ([`Harness::copy`]), and where a host
+//! puts on a host is kept there, one [`HostCopy`] each ([`copy`]), and where a host
 //! keeps them ([`Copies`]), in `<data>/harnesses/`, apart from anything the person has there.
 //! That folder is the home each copy's installer runs in, so all it writes lands there, and each
 //! copy runs with the person's own home but its own configuration folder under it, named by the
@@ -29,7 +29,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::Harness;
+use koyo_agent_wire::harness::Harness;
+
+use super::places;
 
 /// What a machine is to the harnesses, which says where one is found and the environment a
 /// harness found there runs in.
@@ -55,7 +57,7 @@ pub struct HostCopy {
     args: &'static [&'static str],
     /// The programs its installer runs, which the host's login `PATH` must have.
     pub needs: &'static [&'static str],
-    /// Where its installer puts its program in the folder: the first of [`Harness::places`].
+    /// Where its installer puts its program in the folder: the first of [`super::places`].
     program: &'static str,
     /// What it takes the place of in the folder, its program among them, which goes when its
     /// main machine no longer has it. Its configuration folder, where its conversations are,
@@ -79,7 +81,7 @@ static CLAUDE: HostCopy = HostCopy {
     url: "https://claude.ai/install.sh",
     args: &[],
     needs: &["curl", "bash"],
-    program: Harness::Claude.places()[0],
+    program: places(Harness::Claude)[0],
     programs: &[".local/bin/claude", ".local/share/claude"],
     vars: &[
         ("CLAUDE_CONFIG_DIR", Set::In(".claude")),
@@ -91,7 +93,7 @@ static OPENCODE: HostCopy = HostCopy {
     url: "https://opencode.ai/v2/install",
     args: &["--", "--version"],
     needs: &["curl", "bash", "tar"],
-    program: Harness::Opencode.places()[0],
+    program: places(Harness::Opencode)[0],
     programs: &[".opencode/bin"],
     vars: &[
         ("OPENCODE_CONFIG_DIR", Set::In(".config/opencode")),
@@ -117,21 +119,19 @@ pub struct Installer {
     pub args: Vec<String>,
 }
 
-impl Harness {
-    /// How Koyo keeps a copy of it on a host; why it's never put on one instead.
-    pub fn copy(self) -> Result<&'static HostCopy, NotOnHosts> {
-        match self {
-            Harness::Claude => Ok(&CLAUDE),
-            Harness::Opencode => Ok(&OPENCODE),
-            Harness::Antigravity => Err(NotOnHosts::NoVersion),
-            Harness::Gemini => Err(NotOnHosts::UpdatesItself),
-        }
+/// How Koyo keeps a copy of `harness` on a host; why it's never put on one instead.
+pub fn copy(harness: Harness) -> Result<&'static HostCopy, NotOnHosts> {
+    match harness {
+        Harness::Claude => Ok(&CLAUDE),
+        Harness::Opencode => Ok(&OPENCODE),
+        Harness::Antigravity => Err(NotOnHosts::NoVersion),
+        Harness::Gemini => Err(NotOnHosts::UpdatesItself),
     }
+}
 
-    /// The harnesses a host keeps Koyo's copies of: each that has a [`HostCopy`].
-    pub fn on_hosts() -> impl Iterator<Item = Harness> {
-        (Harness::ALL.into_iter()).filter(|harness| harness.copy().is_ok())
-    }
+/// The harnesses a host keeps Koyo's copies of: each that has a [`HostCopy`].
+pub fn on_hosts() -> impl Iterator<Item = Harness> {
+    (Harness::ALL.into_iter()).filter(|harness| copy(*harness).is_ok())
 }
 
 impl HostCopy {
@@ -199,7 +199,7 @@ impl Copies {
 
     /// Where `harness`'s copy is; `None` for one that's never put on a host.
     pub fn program(&self, harness: Harness) -> Option<PathBuf> {
-        let copy = harness.copy().ok()?;
+        let copy = copy(harness).ok()?;
         Some(self.root.join(copy.program))
     }
 
@@ -221,7 +221,7 @@ impl Copies {
     /// The folders of the copies' programs, which a process started on a host has first on its
     /// `PATH`.
     fn programs_on_path(&self) -> Vec<PathBuf> {
-        (Harness::on_hosts())
+        (on_hosts())
             .filter_map(|harness| Some(self.program(harness)?.parent()?.to_owned()))
             .collect()
     }
@@ -252,7 +252,7 @@ impl Copies {
     /// Every copy's variables.
     fn vars_of_all(&self) -> Vec<(&'static str, OsString)> {
         (Harness::ALL.into_iter())
-            .filter_map(|harness| harness.copy().ok())
+            .filter_map(|harness| copy(harness).ok())
             .flat_map(|copy| self.vars(copy))
             .collect()
     }

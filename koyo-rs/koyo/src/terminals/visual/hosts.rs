@@ -229,9 +229,7 @@ fn new_worktree_on(
     said: &mut Vec<String>,
 ) -> Result<koyo_git::Worktree> {
     let shell = drawn.shell.downgrade();
-    let folder = (project.path.file_name()).map(|folder| folder.to_string_lossy().into_owned());
-    let folder = folder.ok_or("the project's folder has no name")?;
-    let reading = drawn.cx.update(|cx| crate::new_worktree::read_branches(project.clone(), &folder, cx));
+    let reading = drawn.cx.update(|cx| crate::new_worktree::read_branches(project.clone(), cx));
     let mut bases = None;
     drawn.finish(PATIENCE, async { bases = Some(reading.await) })?;
     let bases = bases.ok_or("no branches were read")??;

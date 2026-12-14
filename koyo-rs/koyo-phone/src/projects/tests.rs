@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use koyo_gateway_wire::DeviceId;
-use koyo_workspace_wire::{self as workspace, Head, Key, WorktreeId};
+use koyo_workspace_api::{self as workspace, Head, Key, WorktreeId};
 
 use super::{Held, Project, Worktree};
 
@@ -27,10 +27,7 @@ fn worktree(id: &str, path: &str, branch: &str, moves: u32) -> workspace::Worktr
 
 /// `host`'s copy of `worktree`, as the list shows it.
 fn on(host: DeviceId, worktree: &workspace::Worktree) -> Worktree {
-    Worktree {
-        host,
-        checkout: worktree.clone(),
-    }
+    Worktree::of(host, worktree.clone(), "koyo")
 }
 
 /// Two hosts, the first by its key.

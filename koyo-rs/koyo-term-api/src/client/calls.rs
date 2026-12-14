@@ -3,7 +3,7 @@
 use koyo_proto::term::v1 as pb;
 
 use super::{ClientError, Connection};
-use crate::convert::required;
+use koyo_rpc::call::required;
 use crate::log::{LogKind, LogRead};
 use crate::protocol::{
     Diagnostics, LogFrom, OpenRequest, ScreenRead, SendRequest, Signal, StreamRead,

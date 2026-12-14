@@ -37,7 +37,7 @@ impl Fix {
     pub(crate) fn start(&self, a: &Host, b: &Host) {
         let id = &self.worktree.id;
         let files = vec![".env".to_owned()];
-        a.client
+        a.client()
             .start_move(&self.app_a, id, b.device(), files)
             .unwrap();
     }

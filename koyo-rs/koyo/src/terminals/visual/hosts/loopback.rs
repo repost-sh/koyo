@@ -138,7 +138,7 @@ pub(crate) fn start_daemons(data: &Path) -> Result<()> {
     })
     .map_err(|error| format!("the agent host didn't start: {error}"))?;
     let workspace = workspace(data)?;
-    (koyo_workspace_control::Client::over(workspace.connector(), release).projects())
+    (workspace.client(release).and_then(|client| client.projects()))
         .map_err(|error| format!("the workspace service didn't start: {error}"))?;
     Ok(())
 }
@@ -146,8 +146,8 @@ pub(crate) fn start_daemons(data: &Path) -> Result<()> {
 /// Adds the project the folder `root` is in to the data folder `data`'s workspace service, as a
 /// person adds one in the Koyo that runs there (`docs/hosts.md` H1): the project as it lists it.
 pub(crate) fn add_project(data: &Path, root: &Path) -> Result<Project> {
-    let client = koyo_workspace_control::Client::over(workspace(data)?.connector(), env!("CARGO_PKG_VERSION"));
-    let added = client.add_project(root).map_err(|error| {
+    let client = workspace(data)?.client(env!("CARGO_PKG_VERSION"));
+    let added = client.and_then(|client| client.add_project(root)).map_err(|error| {
         format!("{} didn't take {} as a project: {error}", data.display(), root.display())
     })?;
     Ok(added.project)

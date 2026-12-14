@@ -5,19 +5,19 @@ use std::path::{Path, PathBuf};
 use koyo_workspace_control::{Failure, Projects};
 
 use super::{Service, not_absolute, stored};
-use crate::follow::Subscriber;
+use crate::follow::Follower;
 
 impl Service {
-    /// Follows the host's projects for `subscriber`, and lists them as they are now, under the
+    /// Follows the host's projects for `follower`, and lists them as they are now, under the
     /// store's lock, which every change to them is made and sent under.
-    pub(super) fn follow_projects(&self, subscriber: Subscriber) -> Projects {
+    pub(crate) fn follow_projects(&self, follower: Follower<Projects>) -> Projects {
         let store = self.store.lock();
-        self.follows.follow_projects(&store, subscriber)
+        self.follows.follow_projects(&store, follower)
     }
 
     /// Takes `project` off the host's projects, if it's there, ending every follow of it; the
     /// projects' followers are sent the new list.
-    pub(super) fn remove_project(&self, project: &Path) -> Result<(), Failure> {
+    pub(crate) fn remove_project(&self, project: &Path) -> Result<(), Failure> {
         let mut store = self.store.lock();
         if store.remove(project).map_err(|error| stored(&error))? {
             self.follows.tell_projects(&store);
@@ -28,7 +28,7 @@ impl Service {
     }
 
     /// Puts new worktrees in `dir`, which must be absolute, or, with none, in the host's default.
-    pub(super) fn set_worktrees_dir(&self, dir: Option<PathBuf>) -> Result<(), Failure> {
+    pub(crate) fn set_worktrees_dir(&self, dir: Option<PathBuf>) -> Result<(), Failure> {
         if let Some(dir) = dir.as_deref().filter(|dir| !dir.is_absolute()) {
             return Err(not_absolute(dir));
         }

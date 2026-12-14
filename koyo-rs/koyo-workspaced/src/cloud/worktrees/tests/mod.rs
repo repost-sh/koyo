@@ -35,16 +35,14 @@ mod moves_into;
 mod moves_round;
 mod processes;
 mod removal;
+mod served;
 mod setup;
 mod stubs;
 mod terminal_daemon;
 
 use std::fs;
-use std::io::BufReader;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -53,10 +51,11 @@ use koyo_gateway_control::GatewayDir;
 use koyo_incus::testing::{Container, Model, Standin};
 use koyo_incus::{Client, Config, Devices, Resources};
 use koyo_place::Layout;
+use koyo_rpc::Origin;
 use koyo_workspace_control::{
     Client as Workspace, Cloud, Code, ContainerFailure, ContainerState, ContainerStep, Count,
-    Failure, FetchId, Head, Identity, Key, Notice, ProjectPart, Readiness, Ref, Sending, Start,
-    WorkspaceDir, Worktree,
+    Environment, Failure, FetchId, Following, Head, Identity, Key, ProjectPart, Readiness, Ref,
+    Sending, Start, WorkspaceDir, Worktree, WorktreeId,
 };
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -69,12 +68,12 @@ use crate::cloud::objects::{self, Profile};
 use crate::cloud::prepare::{ENVIRONMENTS, WORKTREES};
 use crate::cloud::tests::waits_for_up;
 use crate::config::Own;
-use crate::connection;
 use crate::host::Host;
 use crate::moves::base::{Sent, set_up};
 use crate::service::{Reach, Service};
 use crate::store::Store;
 use crate::terminals::Terminals;
+use served::{connect, start_service};
 use stubs::{Reads, agent_host, docker, guest, own_program, reader};
 
 /// The server's name.
@@ -113,8 +112,11 @@ struct Server {
     layout: Layout,
     data: PathBuf,
     service: Arc<Service>,
+    /// What the service's server is handed each connection to it.
+    served: koyo_rpc::serve::Server,
     client: Workspace,
-    notices: Receiver<Notice>,
+    /// The environment followed last (`Server::follow_environment`), and its follow.
+    environment: Mutex<Option<(Receiver<Environment>, Following)>>,
     mac: PathBuf,
     dir: WorkspaceDir,
     /// The folders whose chats the agent host was asked to forget.
@@ -220,17 +222,29 @@ impl Server {
 
         let dir = WorkspaceDir::at(root.join("workspace"));
         fs::create_dir(dir.root()).unwrap();
-        let service = start_service(&root, &dir, &standin, &layout);
-        let (client, notices) = connect(&service);
+        let (service, served) = start_service(&root, &dir, &standin, &layout);
+        let client = connect(&served);
+        let environment = Mutex::new(None);
         let mac = mac(&root, &gates);
-        Server { model, standin, root, layout, data, service, client, notices, mac, dir, forgotten }
+        Server {
+            model, standin, root, layout, data, service, served, client, environment, mac, dir,
+            forgotten,
+        }
     }
 
     /// A new service on the same folder, as the server starts again, Cloud said ready once it
     /// has prepared, and a client of it.
     fn start_again(&mut self) {
-        self.service = start_service(&self.root, &self.dir, &self.standin, &self.layout);
-        (self.client, self.notices) = connect(&self.service);
+        (self.service, self.served) =
+            start_service(&self.root, &self.dir, &self.standin, &self.layout);
+        self.client = connect(&self.served);
+    }
+
+    /// Follows the environment of the worktree `worktree` of `project`, in place of the one
+    /// followed before.
+    fn follow_environment(&self, project: &Path, worktree: &WorktreeId) {
+        let followed = self.client.follow_environment(project, worktree).unwrap();
+        *self.environment.lock() = Some(followed);
     }
 
     /// Lets what waits at the gate `gate` go on, and waits for it to come to the gate first.
@@ -294,7 +308,7 @@ impl Server {
     }
 
     /// Makes the worktree the project's environment is set up in from `base`, read on this Mac,
-    /// with `files` along, as the server does once this Mac sent them (`worktrees.setUp`).
+    /// with `files` along, as the server does once this Mac sent them (`SetUpEnvironment`).
     fn set_up_from_mac(&self, base: Ref, files: &[&str]) -> Result<(PathBuf, Worktree), Failure> {
         let (called, start) = set_up(base);
         self.sent_from_mac(called, start, files, Purpose::Environment)
@@ -336,7 +350,7 @@ impl Server {
     /// project's worktrees until then.
     fn until(&self, project: &Path, id: &Worktree, holds: impl Fn(&Worktree) -> bool) -> Worktree {
         let deadline = Instant::now() + WAIT;
-        self.client.follow(project).unwrap();
+        let (listings, _following) = self.client.follow_worktrees(project).unwrap();
         loop {
             let listed = self.client.worktrees(project).unwrap().worktrees;
             let found = listed.into_iter().find(|worktree| worktree.id == id.id);
@@ -345,7 +359,7 @@ impl Server {
             }
             let left = deadline.saturating_duration_since(Instant::now());
             assert!(!left.is_zero(), "{} never got there: {found:?}", id.id);
-            drop(self.notices.recv_timeout(left));
+            drop(listings.recv_timeout(left));
         }
     }
 }
@@ -356,61 +370,6 @@ fn key() -> Key {
     Key::Minted {
         id: PROJECT_ID.to_owned(),
     }
-}
-
-/// The service of `dir`, on the server laid out as `layout`, once its preparation has ended, and
-/// Cloud said ready.
-fn start_service(root: &Path, dir: &WorkspaceDir, standin: &Standin, layout: &Layout) -> Arc<Service> {
-    let host = Host {
-        name: SERVER.to_owned(),
-        home: root.join("host-home"),
-        shell: PathBuf::from("/bin/sh"),
-        data_dir: root.join("data"),
-        waits_for_login: false,
-    };
-    let reach = Reach {
-        terminals: Terminals::new(root.join("t.sock"), "1.0.0".into()),
-        agents: Agents::new(root.join("a.sock"), "1.0.0".into()),
-        gateway: GatewayDir::at(root.join("gateway")),
-        incus: standin.socket.clone(),
-        meminfo: root.join("meminfo"),
-        layout: layout.clone(),
-        own: Own {
-            program: root.join("install").join("current").join("koyo"),
-            words: Vec::new(),
-        },
-    };
-    let service = Service::new("1.0.0".into(), host, Store::load(dir).unwrap(), reach).unwrap();
-    let (client, notices) = connect(&service);
-    let mut cloud = client.follow_cloud().unwrap();
-    let deadline = Instant::now() + WAIT;
-    while matches!(cloud.readiness, Readiness::Preparing { .. }) {
-        if let Notice::Cloud(now) = notices.recv_deadline(deadline).unwrap() {
-            cloud = now;
-        }
-    }
-    let ready = Cloud {
-        readiness: Readiness::Ready,
-        ..cloud
-    };
-    service.say_cloud(&ready, false);
-    service
-}
-
-/// A client of `service`, each connection served in this process, and its notices.
-fn connect(service: &Arc<Service>) -> (Workspace, Receiver<Notice>) {
-    static NEXT: AtomicU64 = AtomicU64::new(100);
-    let serving = Arc::clone(service);
-    let client = Workspace::over(
-        move || {
-            let (client, served) = UnixStream::pair()?;
-            connection::spawn(&serving, served, NEXT.fetch_add(1, Ordering::Relaxed))?;
-            Ok(client)
-        },
-        "1.0.0",
-    );
-    let notices = client.subscribe();
-    (client, notices)
 }
 
 /// This Mac's repository of the project, where Ada commits: its compose file and pnpm's

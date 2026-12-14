@@ -21,7 +21,9 @@ use tonic::service::interceptor::InterceptedService;
 use tonic::transport::Channel;
 use tonic::{Code, Request, Status};
 
-use crate::convert::{Invalid, refused};
+use koyo_rpc::call::{Invalid, caused_by, deadline, timed_out};
+
+use crate::convert::refused;
 use crate::event::Event;
 use crate::protocol::{Hello, ProtocolError, Welcome};
 
@@ -113,25 +115,6 @@ impl ClientError {
     }
 }
 
-/// Whether `status` is a call's deadline passing: tonic says its own as cancelled, with the
-/// expiry as its cause.
-fn timed_out(status: &Status) -> bool {
-    status.code() == Code::DeadlineExceeded || caused_by::<tonic::TimeoutExpired>(status)
-}
-
-/// Whether an error of type `E` is among the causes of `status`: the connection's, for a call
-/// that ended with it.
-fn caused_by<E: std::error::Error + 'static>(status: &Status) -> bool {
-    let mut cause = std::error::Error::source(status);
-    while let Some(error) = cause {
-        if error.is::<E>() {
-            return true;
-        }
-        cause = error.source();
-    }
-    false
-}
-
 /// Names the session on every call.
 #[derive(Clone)]
 struct SessionName(AsciiMetadataValue);
@@ -169,7 +152,7 @@ impl Connection {
         let pipe = pipe.into();
         let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
         let (connection, events) = runtime.block_on(async move {
-            let channel = koyo_rpc::channel::on(pipe)
+            let (channel, _ended) = koyo_rpc::channel::on(pipe)
                 .await
                 .map_err(|error| ClientError::Offline(std::io::Error::other(error)))?;
             Connection::opening(channel, hello).await
@@ -184,7 +167,7 @@ impl Connection {
         let release = hello.release.clone();
         let failed = |status: &Status| ClientError::of(status, &release);
         let mut plain = TerminalServiceClient::new(channel.clone());
-        let mut watch = within(plain.watch(deadline(pb::WatchRequest::from(hello))))
+        let mut watch = within(plain.watch(timely(pb::WatchRequest::from(hello))))
             .await?
             .map_err(|status| failed(&status))?
             .into_inner();
@@ -240,7 +223,7 @@ impl Connection {
         F: Future<Output = Result<tonic::Response<T>, Status>>,
     {
         let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
-        match runtime.block_on(call(self.rpc.clone(), deadline(message))) {
+        match runtime.block_on(call(self.rpc.clone(), timely(message))) {
             Ok(answer) => Ok(answer.into_inner()),
             Err(status) => Err(ClientError::of(&status, &self.release)),
         }
@@ -254,15 +237,13 @@ impl Drop for Connection {
 }
 
 /// `message` as a request that the daemon must answer within [`REQUEST_TIMEOUT`].
-fn deadline<T>(message: T) -> Request<T> {
-    let mut request = Request::new(message);
-    request.set_timeout(REQUEST_TIMEOUT);
-    request
+fn timely<T>(message: T) -> Request<T> {
+    deadline(message, REQUEST_TIMEOUT)
 }
 
 /// What `step` gives within [`REQUEST_TIMEOUT`].
 async fn within<T>(step: impl Future<Output = T>) -> Result<T, ClientError> {
-    tokio::time::timeout(REQUEST_TIMEOUT, step)
+    koyo_rpc::call::within(REQUEST_TIMEOUT, step)
         .await
         .map_err(|_elapsed| ClientError::Timeout)
 }

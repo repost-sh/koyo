@@ -11,14 +11,19 @@ use koyo_agent_wire::protocol::methods::{
 use koyo_agent_wire::protocol::model::{Thread, ThreadSummary};
 use koyo_gateway_wire::{DeviceId, JoinCode};
 use koyo_term_api::{Handle, TerminalRecord, TerminalSummary};
+use koyo_workspace_api::new_worktree::Preview;
+use koyo_workspace_api::{Loss, Prefix, Start, WorktreeId};
 use serde::{Deserialize, Serialize};
 
 use crate::chats::{self, FileToSend};
+use crate::deleting::{self, Deleting};
 use crate::error::PhoneError;
 use crate::lists;
+use crate::projects::Worktree;
 use crate::shared::Shared;
 use crate::terminals::{self, Act};
 use crate::update::ThreadView;
+use crate::worktrees::{self, Bases, NewWorktree, OfferedFile, Server};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -74,6 +79,51 @@ pub enum Request {
         terminal: Handle,
         act: Act,
     },
+    /// What new worktrees of `project`, the main checkout on `host`, start from, a new branch
+    /// named under `prefix`, what the person set new branches to go under, and the folder `host`
+    /// makes them in: New Worktree's first question.
+    Branches {
+        host: DeviceId,
+        project: PathBuf,
+        prefix: Prefix,
+    },
+    /// The pool's Linux servers, which New Worktree in Cloud makes one on, for a project whose
+    /// main checkout is on `host`, each with why it can't take one now.
+    Servers { host: DeviceId },
+    /// What New Worktree says a worktree called `name` is made as, under its name, as it's typed:
+    /// the branch it checks out as `start`, a new one from a base under the prefix `Branches`
+    /// said, or a branch itself; and its folder in `folder`, the folder `Branches` said, for one
+    /// made on the project's host, none in Cloud. Answered at once, asking no host;
+    /// `Preview(None)` while `name` names nothing for a new branch.
+    Preview {
+        name: String,
+        start: Start,
+        folder: Option<PathBuf>,
+    },
+    /// The files git ignores in `project`, the main checkout on `host`, which a worktree made in
+    /// Cloud takes along when ticked, each ticked at first or not.
+    OfferedFiles { host: DeviceId, project: PathBuf },
+    /// Makes the worktree `new` asks for: answered with it once it's made, the pool's list
+    /// showing it as its host's follow hears it; in Cloud each step of its container's making
+    /// comes in that list too (`Update::Projects`).
+    CreateWorktree(NewWorktree),
+    /// What deleting the worktree `worktree` of `project`, the main checkout on `host`, would
+    /// lose and do, as `host` says it: Delete's first question.
+    InspectWorktree {
+        host: DeviceId,
+        project: PathBuf,
+        worktree: WorktreeId,
+    },
+    /// Deletes the worktree `worktree` of `project`, the main checkout on `host`, as long as that
+    /// loses no more than `loss`, what `InspectWorktree` said, and its branch with it when
+    /// `delete_branch`. The pool's list then shows the project's worktrees as `host` lists them.
+    DeleteWorktree {
+        host: DeviceId,
+        project: PathBuf,
+        worktree: WorktreeId,
+        loss: Loss,
+        delete_branch: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -85,6 +135,16 @@ pub enum Answer {
     Opened(Box<ThreadView>),
     Terminals(Vec<TerminalSummary>),
     Terminal(Box<TerminalRecord>),
+    Branches(Box<Bases>),
+    Preview(Option<Preview>),
+    Servers(Vec<Server>),
+    OfferedFiles(Vec<OfferedFile>),
+    /// The worktree made, and the host it's on.
+    Created(Box<Worktree>),
+    Inspected(Box<Deleting>),
+    /// The worktree is gone; its branch stayed, for this reason, when it was to go and
+    /// couldn't.
+    Deleted { branch_kept: Option<String> },
 }
 
 /// Does what `request` asks, blocking until it's done.
@@ -149,5 +209,37 @@ pub fn handle(
             terminal,
             act,
         } => terminals::act(shared, host, &terminal, act).map(|()| Answer::Done),
+        Request::Branches {
+            host,
+            project,
+            prefix,
+        } => worktrees::branches(shared, host, &project, prefix)
+            .map(|bases| Answer::Branches(Box::new(bases))),
+        Request::Servers { host } => Ok(Answer::Servers(worktrees::servers(shared, host))),
+        Request::Preview {
+            name,
+            start,
+            folder,
+        } => Ok(Answer::Preview(worktrees::preview(&name, &start, folder.as_deref()))),
+        Request::OfferedFiles { host, project } => {
+            worktrees::offered_files(shared, host, &project).map(Answer::OfferedFiles)
+        }
+        Request::CreateWorktree(new) => {
+            worktrees::create(shared, new).map(|made| Answer::Created(Box::new(made)))
+        }
+        Request::InspectWorktree {
+            host,
+            project,
+            worktree,
+        } => deleting::inspect(shared, host, &project, &worktree)
+            .map(|deleting| Answer::Inspected(Box::new(deleting))),
+        Request::DeleteWorktree {
+            host,
+            project,
+            worktree,
+            loss,
+            delete_branch,
+        } => deleting::delete(shared, (host, &project), &worktree, loss, delete_branch)
+            .map(|branch_kept| Answer::Deleted { branch_kept }),
     }
 }

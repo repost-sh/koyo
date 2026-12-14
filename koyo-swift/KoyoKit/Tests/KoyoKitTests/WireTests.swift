@@ -12,6 +12,8 @@ struct WireTests {
         let respond = { (response: AgentResponse) in
             PhoneRequest.respond(host: host, respond: .init(threadId: "thread-1", requestId: "request-1", response: response))
         }
+        let start = WorktreeStart.newBranch(base: .local("main"), prefix: "me")
+        let key = Project.Key.remote("github.com/me/koyo")
         let acts: [TerminalAct] = [
             .attach(grid), .type("ls\n"), .key("ctrl+c"), .paste("pasted"), .resize(grid), .detach, .close,
         ]
@@ -35,7 +37,32 @@ struct WireTests {
             .terminals(host: host, worktree: project),
             .terminals(host: host, worktree: nil),
             .openTerminal(host: host, worktree: project),
-        ] + acts.map { .terminal(host: host, terminal: "term_1", act: $0) }
+        ] + acts.map { .terminal(host: host, terminal: "term_1", act: $0) } + [
+            .branches(host: host, project: project, prefix: .githubUser),
+            .branches(host: host, project: project, prefix: .custom("me")),
+            .servers(host: host),
+            .preview(name: "Fix login", start: start, folder: "/Users/me/koyo/workspaces/koyo"),
+            .preview(
+                name: "Fix login", start: .existing(.remote(remote: "origin", branch: "fix-login")),
+                folder: "/Users/me/koyo/workspaces/koyo"
+            ),
+            .offeredFiles(host: host, project: project),
+            .createWorktree(
+                host: host, project: project, key: key, projectName: "koyo", name: "Fix login", start: start, on: .host
+            ),
+            .createWorktree(
+                host: host, project: project, key: key, projectName: "koyo", name: "Fix login", start: start,
+                on: .cloud(server: DeviceKey(hex: String(repeating: "09", count: 32)), files: [".env"])
+            ),
+            .inspectWorktree(host: host, project: project, worktree: "/Users/me/koyo-fix-login"),
+            .deleteWorktree(
+                host: host, project: project, worktree: "/Users/me/koyo-fix-login",
+                loss: Loss(
+                    head: .branch("me/fix-login"), tip: "0123abcd", changes: ["notes.txt"], ignored: [], unmerged: 0, madeHere: true
+                ),
+                deleteBranch: true
+            ),
+        ]
         let theirs = try #require(try Fixtures.json("requests.json") as? [NSObject])
         #expect(ours.count == theirs.count)
         for (request, written) in zip(ours, theirs) {
@@ -113,6 +140,37 @@ struct WireTests {
         #expect(terminal.worktree?.path == projects.first?.worktrees.first?.path)
     }
 
+    /// New Worktree's and Delete's answers read, and what deleting loses is handed back as the
+    /// core wrote it.
+    @Test func newWorktreeAndDeleteAnswersRead() throws {
+        func answer(_ name: String) throws -> Answer {
+            try Fixtures.decode(Outcome.self, name).result.get()
+        }
+        guard case .branches(let bases) = try answer("answer-branches.json"),
+              case .servers(let servers) = try answer("answer-servers.json"),
+              case .preview(let preview) = try answer("answer-preview.json"),
+              case .offeredFiles(let files) = try answer("answer-offered-files.json"),
+              case .created(let made) = try answer("answer-created.json"),
+              case .inspected(let deleting) = try answer("answer-inspected.json"),
+              case .deleted(let kept) = try answer("answer-deleted.json") else {
+            Issue.record("a worktree's answer read as another")
+            return
+        }
+        let base = try #require(bases.default)
+        #expect(bases.branches.map(\.branch).contains(base))
+        #expect(bases.branches.allSatisfy { $0.noEnvironment?.hasPrefix($0.branch.shown) ?? true })
+        #expect(!bases.folder.isEmpty && servers.isEmpty && files.isEmpty)
+        #expect(!made.main && made.path.hasPrefix(bases.folder))
+        #expect(preview?.branch == "fix-login" && preview?.folder?.hasPrefix(bases.folder) == true)
+        #expect(deleting.loss.head == made.head && deleting.deleteBranch)
+        #expect(deleting.said.lines.first == deleting.said.changes)
+        #expect(kept == nil)
+        let written = try #require(try Fixtures.json("answer-inspected.json") as? [String: Any])
+        let loss = try #require(((written["Ok"] as? [String: Any])?["inspected"] as? [String: Any])?["loss"] as? NSObject)
+        let handed = try JSONSerialization.jsonObject(with: JSONEncoder.wire.encode(deleting.loss)) as? NSObject
+        #expect(handed == loss)
+    }
+
     @Test func aChatsRowsNameItsItemsAndRuns() throws {
         guard case .thread(_, let said) = try Fixtures.decode(Update.self, "update-thread-said.json"),
               case .thread(_, let worked) = try Fixtures.decode(Update.self, "update-thread-work.json") else {
@@ -173,5 +231,6 @@ struct WireTests {
         #expect(errors.contains(.notAttached("term_not_attached")))
         #expect(errors.contains(.noKey("no-such-key")))
         #expect(errors.contains(.noAnswer))
+        #expect(errors.contains(.service(.workspace, detail: "main has no .koyo/ environment. An agent can set one up.")))
     }
 }

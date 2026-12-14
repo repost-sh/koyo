@@ -131,6 +131,32 @@ public enum PhoneRequest: Encodable, Hashable, Sendable {
     case terminals(host: DeviceKey, worktree: String?)
     case openTerminal(host: DeviceKey, worktree: String)
     case terminal(host: DeviceKey, terminal: String, act: TerminalAct)
+    /// What new worktrees of `project`, the main checkout on `host`, start from, a new branch
+    /// named under `prefix`, and the folder `host` makes them in: New Worktree's first question.
+    case branches(host: DeviceKey, project: String, prefix: BranchPrefix)
+    /// The pool's Linux servers, which New Worktree in Cloud makes one on, each with why it
+    /// can't take one now.
+    case servers(host: DeviceKey)
+    /// What a worktree called `name` that checks out as `start` is made as, asking no host: the
+    /// branch it checks out, and its folder in `folder`, `branches`' folder for one made on the
+    /// project's host, nil in Cloud. Answered nil while `name` names nothing for a new branch.
+    case preview(name: String, start: WorktreeStart, folder: String?)
+    /// The files git ignores in `project`, the main checkout on `host`, which a worktree made in
+    /// Cloud takes along when ticked.
+    case offeredFiles(host: DeviceKey, project: String)
+    /// Makes a worktree called `name` that checks out as `start` of `project`, the main checkout
+    /// on `host` of the project the pool's list has as `key` and `projectName`, `on` the host or
+    /// in Cloud. Answered with it once it's made.
+    case createWorktree(
+        host: DeviceKey, project: String, key: Project.Key, projectName: String, name: String, start: WorktreeStart,
+        on: WorktreeOn
+    )
+    /// What deleting the worktree `worktree`, by its id, of `project`, the main checkout on
+    /// `host`, would lose and do: Delete's first question.
+    case inspectWorktree(host: DeviceKey, project: String, worktree: String)
+    /// Deletes the worktree `worktree` as long as that loses no more than `loss`, what
+    /// `inspectWorktree` said, and its branch with it when `deleteBranch`.
+    case deleteWorktree(host: DeviceKey, project: String, worktree: String, loss: Loss, deleteBranch: Bool)
 
     /// The answer to `requestId`, what the agent working in `threadId` asks (`RespondParams`).
     public struct Respond: Encodable, Hashable, Sendable {
@@ -146,5 +172,20 @@ public enum PhoneRequest: Encodable, Hashable, Sendable {
         case leaveThread = "leave_thread"
         case closeThread = "close_thread"
         case openTerminal = "open_terminal"
+        case branches, servers, preview
+        case offeredFiles = "offered_files"
+        case createWorktree = "create_worktree"
+        case inspectWorktree = "inspect_worktree"
+        case deleteWorktree = "delete_worktree"
+    }
+
+    enum CreateWorktreeCodingKeys: String, CodingKey {
+        case host, project, key, name, start, on
+        case projectName = "project_name"
+    }
+
+    enum DeleteWorktreeCodingKeys: String, CodingKey {
+        case host, project, worktree, loss
+        case deleteBranch = "delete_branch"
     }
 }

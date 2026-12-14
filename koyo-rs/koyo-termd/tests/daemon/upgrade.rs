@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use koyo_daemon::login::LOGIN_LIMIT;
 use koyo_rpc::Origin;
+use tonic::service::Routes;
 use koyo_term_control::{
     ClientError, ClientKind, Connection, Hello, Naming, OpenRequest, OwnDaemon, Place, Program,
     Selector, Status, TermDir, TerminalRecord,
@@ -29,7 +30,7 @@ use super::{DAEMON, StopOnDrop, WAIT, connect, hello, test_dir, wait_until};
 fn behind_at(socket: &Path) {
     let listener = UnixListener::bind(socket).unwrap();
     let (accepted, incoming) = koyo_rpc::serve::accepted();
-    let serving = koyo_rpc::serve::server().serve_with_incoming(incoming);
+    let serving = koyo_rpc::serve::serve(incoming, |_| Routes::default(), std::future::pending());
     koyo_rpc::runtime().unwrap().spawn(serving);
     std::thread::spawn(move || accepted.hand_every(&listener, &Origin::Here));
 }

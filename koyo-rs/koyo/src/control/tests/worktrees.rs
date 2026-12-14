@@ -171,7 +171,7 @@ fn another_hosts_project_is_worked_on_through_its_host(cx: &mut TestAppContext) 
     cx.update(|cx| hosts::set_members(cx, vec![served_member(key, "control-worktree-member")]));
     let service = cx.read(|cx| Hosts::global(cx).get(&member).and_then(Host::workspace).cloned());
     let worktrees = scratch("control-worktree-member-worktrees");
-    let service = service.unwrap();
+    let service = service.unwrap().client().unwrap();
     service.set_worktrees_dir(Some(&worktrees)).unwrap();
     service.add_project(&root).unwrap();
     let held = |cx: &mut TestAppContext| {

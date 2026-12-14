@@ -11,6 +11,7 @@ use koyo_rpc::Origin;
 use koyo_term_control::{Actor, TermDir, Welcome};
 use tokio::sync::oneshot;
 use tonic::codegen::BoxStream;
+use tonic::service::Routes;
 use tonic::{Request, Response, Status, Streaming};
 
 use crate::visual::Result;
@@ -30,19 +31,16 @@ impl Older {
         let (stop, stopping) = oneshot::channel();
         let stopped = Arc::new(AtomicBool::new(false));
         let done = Arc::clone(&stopped);
-        let service = Stand {
+        let service = Arc::new(Stand {
             stop: std::sync::Mutex::new(Some(stop)),
-        };
+        });
+        let routes =
+            move |_: &Origin| Routes::new(TerminalServiceServer::from_arc(Arc::clone(&service)));
         runtime.spawn(async move {
-            let served = koyo_rpc::serve::server()
-                .add_service(TerminalServiceServer::new(service))
-                .serve_with_incoming_shutdown(incoming, async {
-                    let _ = stopping.await;
-                })
-                .await;
-            if let Err(error) = served {
-                log::warn!("the stand-in for an older daemon ended: {error}");
-            }
+            koyo_rpc::serve::serve(incoming, routes, async {
+                let _ = stopping.await;
+            })
+            .await;
             let _ = std::fs::remove_file(&socket);
             done.store(true, Ordering::Release);
         });

@@ -8,7 +8,7 @@ use std::path::Path;
 
 use futures::StreamExt as _;
 use gpui_kit::{App, Context};
-use koyo_daemon::harnesses::Harness;
+use koyo_agent::harness::Harness;
 use koyo_daemon::harnesses::record::{self, Bringing, Had};
 use koyo_gateway_control::{DeviceId, kinds};
 

@@ -47,7 +47,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "io-ut
 # daemon serves its own.
 futures = "0.3"
 koyo-proto = { path = "../koyo-proto" }
-tonic = { version = "0.14", default-features = false, features = ["codegen", "server"] }
+tonic = { version = "0.14", default-features = false, features = ["codegen", "server", "router"] }
 
 [lints]
 workspace = true

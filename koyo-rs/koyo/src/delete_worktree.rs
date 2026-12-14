@@ -15,19 +15,21 @@ use gpui_kit::{
     AnyWindowHandle, App, Context, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, WeakEntity, Window, div, px,
 };
-use koyo_workspace_control::{Copies, Inspected, Loss, Removed, Terminal};
+use koyo_workspace_control::words::deleting;
+use koyo_workspace_control::{Copies, Inspected, Loss, Removed};
 
 use crate::checklist::{Line, Mark};
 use crate::cut::Cut;
+use crate::hosts::Hosts;
 use crate::modal::{self, Button, LINE, SMALL_LINE, Tone, small_line};
 use crate::place::{Seat, WorktreeId};
 use crate::shell::Shell;
 use crate::shell::checklist::{self, Scale};
+use crate::shell::moves::named;
 use crate::theme;
 use crate::toggle::Toggle;
 use crate::workspace_service::display_on;
 
-mod copies;
 mod removal;
 mod said;
 #[cfg(test)]
@@ -148,11 +150,13 @@ impl DeleteWorktreeDialog {
     fn answered(&mut self, answer: Result<(Inspected, Copies), String>, cx: &mut Context<Self>) {
         match answer {
             Ok((Inspected { loss, terminals }, copies)) => {
-                self.delete_branch = loss.made_here && loss.unmerged == 0;
+                self.delete_branch = deleting::deletes_branch(&loss);
+                let hosts = Hosts::global(cx);
+                let copies = deleting::copies(&copies, |key| named(&hosts.id_of(*key), cx));
                 self.answer = Answer::Said(Said {
                     loss,
-                    terminals: terminals.iter().map(named).collect(),
-                    copies: copies::lines(&copies, cx).into_iter().map(Into::into).collect(),
+                    terminals,
+                    copies: copies.into_iter().map(Into::into).collect(),
                 });
             }
             Err(error) => {
@@ -170,10 +174,11 @@ impl DeleteWorktreeDialog {
         self.said().is_some()
     }
 
-    /// The terminals the dialog says stop: none until the host answers.
+    /// The terminals the dialog says stop, each as it names it: none until the host answers.
     #[cfg(feature = "visual-check")]
-    pub fn named_terminals(&self) -> &[SharedString] {
-        self.said().map_or(&[], |said| &said.terminals)
+    pub fn named_terminals(&self) -> Vec<String> {
+        let terminals = self.said().map_or(&[][..], |said| &said.terminals);
+        terminals.iter().map(deleting::terminal).collect()
     }
 
     /// What the dialog says of the worktree's copies parked on other hosts: nothing until the
@@ -268,18 +273,7 @@ impl DeleteWorktreeDialog {
         p: theme::Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let (note, warn) = match (loss.unmerged, loss.made_here) {
-            (0, true) => (
-                "Every commit on it is on another branch too.".to_owned(),
-                false,
-            ),
-            (0, false) => ("It was here before the worktree.".to_owned(), false),
-            (1, _) => ("Its last commit is on no other branch.".to_owned(), true),
-            (count, _) => (
-                format!("{count} of its commits are on no other branch."),
-                true,
-            ),
-        };
+        let (note, warn) = deleting::branch_note(loss);
         div()
             .flex()
             .items_center()
@@ -324,21 +318,6 @@ impl DeleteWorktreeDialog {
                 )
                 .enabled(!self.deleting),
             )
-    }
-}
-
-/// A terminal that deleting stops, as the dialog names it: by its name, or the provider whose CLI
-/// it runs as a chat, and what it's doing.
-fn named(terminal: &Terminal) -> SharedString {
-    let name = match &terminal.chat {
-        Some(provider) => crate::providers::display_name(provider),
-        None => terminal.name.as_str(),
-    };
-    let status = terminal.status.words();
-    if terminal.reason.is_empty() {
-        format!("{name} ({status})").into()
-    } else {
-        format!("{name} ({status}, {})", terminal.reason).into()
     }
 }
 

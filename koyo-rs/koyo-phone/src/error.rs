@@ -75,9 +75,9 @@ impl fmt::Display for PhoneError {
             PhoneError::NotAttached(terminal) => write!(f, "{terminal} isn't attached"),
             PhoneError::NoKey(key) => write!(f, "no key is called {key}"),
             PhoneError::Request(detail) => write!(f, "a request that doesn't read: {detail}"),
-            PhoneError::Code(detail) | PhoneError::File(detail) | PhoneError::Failed(detail) => {
-                f.write_str(detail)
-            }
+            PhoneError::Code(detail)
+            | PhoneError::File(detail)
+            | PhoneError::Failed(detail) => f.write_str(detail),
         }
     }
 }

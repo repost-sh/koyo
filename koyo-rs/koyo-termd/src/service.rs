@@ -1,7 +1,7 @@
-//! The daemon as `koyo.term.v1.TerminalService`: a `Watch` makes a session of the caller its
-//! connection's listener names (`koyo_rpc::Caller`); every other call acts in the session it
-//! names, when it's that caller's; every `Attach` shows a terminal in a view of its own, on a
-//! lane of its own. A call is carried out on a thread where it may block, and answered through
+//! The daemon as `koyo.term.v1.TerminalService`, made for each connection with the listener it
+//! came on: a `Watch` makes a session of the caller that listener names (`koyo_rpc::Caller`);
+//! every other call acts in the session it names, when it's that caller's; every `Attach` shows
+//! a terminal in a view of its own, on a lane of its own. A call is carried out on a thread where it may block, and answered through
 //! the reply its request holds (`request::Reply`).
 
 mod calls;
@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use koyo_proto::term::v1 as pb;
 use koyo_proto::term::v1::terminal_service_server::TerminalServiceServer;
-use koyo_rpc::Caller;
+use koyo_rpc::{Caller, Origin};
 use koyo_term_control::client::{MAX_MESSAGE, SESSION_HEADER};
 use koyo_term_control::convert::{attach_mode, refusal};
 use koyo_term_control::{
@@ -25,14 +25,16 @@ use crate::outbound::{self, Lane, LaneStream};
 use crate::request::{Reply, RequestBody};
 use crate::server::Daemon;
 
-/// The service over `daemon`.
+/// The service over `daemon`, for a connection that came on the listener `origin` names.
 pub struct Service {
     daemon: Arc<Daemon>,
+    origin: Origin,
 }
 
-/// The service as the server adds it, its messages bounded.
-pub fn service(daemon: Arc<Daemon>) -> TerminalServiceServer<Service> {
-    TerminalServiceServer::new(Service { daemon })
+/// The service as the server adds it for a connection that came on the listener `origin`
+/// names, its messages bounded.
+pub fn service(daemon: Arc<Daemon>, origin: Origin) -> TerminalServiceServer<Service> {
+    TerminalServiceServer::new(Service { daemon, origin })
         .max_decoding_message_size(MAX_MESSAGE)
         .max_encoding_message_size(MAX_MESSAGE)
 }
@@ -40,7 +42,7 @@ pub fn service(daemon: Arc<Daemon>) -> TerminalServiceServer<Service> {
 impl Service {
     /// The session `request` names, when it's its caller's.
     fn client<T>(&self, request: &Request<T>) -> Result<Arc<Client>, Status> {
-        let caller = Caller::of(request)?;
+        let caller = Caller::of(&self.origin, request.metadata())?;
         let id = request
             .metadata()
             .get(SESSION_HEADER)
@@ -68,14 +70,8 @@ impl Service {
         let (answer, answered) = oneshot::channel();
         let body = body(Reply::new(Arc::clone(&client), answer))?;
         let daemon = Arc::clone(&self.daemon);
-        match tokio::task::spawn_blocking(move || daemon.request(&client, body)).await {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => return Err(refusal(&error)),
-            Err(error) => {
-                log::error!("a request's thread ended before it answered: {error}");
-                return Err(refusal(&unanswered()));
-            }
-        }
+        let asked = koyo_rpc::call::blocking(move || daemon.request(&client, body)).await?;
+        asked.map_err(|error| refusal(&error))?;
         match answered.await {
             Ok(answer) => answer.map_err(|error| refusal(&error)),
             Err(_unanswered) => Err(refusal(&unanswered())),
@@ -88,7 +84,7 @@ impl Service {
         if self.daemon.is_stopping() {
             return Err(Status::unavailable("the terminal daemon is stopping"));
         }
-        let caller = Caller::of(&request)?;
+        let caller = Caller::of(&self.origin, request.metadata())?;
         let hello = Hello::try_from(request.into_inner())?;
         let reach = match &caller {
             Caller::Here | Caller::Device(_) => TermReach::Daemon,

@@ -44,7 +44,7 @@ pub use changes::{Change, ChangedWords, Checkout, LineCounts, Status, changed_wo
 use command::Git;
 pub use command::{GitError, Result};
 pub use carry::{CarriedFile, write_files};
-pub use create::{NewWorktree, Start, free_folder, slugify};
+pub use create::{NewWorktree, Start, free_folder};
 pub use environment::{
     Environment, EnvironmentCommit, Kept, environment_in, tracked, tracked_named,
 };

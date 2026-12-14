@@ -38,13 +38,14 @@ fn login(home: &Path, path: &str) -> Vec<(OsString, OsString)> {
 
 /// Where `harness` is found on the machine of `data`, which is `role`, its login `login`.
 fn found(harness: Harness, data: &Path, role: Role<'_>, login: &[(OsString, OsString)]) -> Option<PathBuf> {
-    let lookup = harness.find(data, role, login, &mut Versions::default());
+    let lookup = find(harness, data, role, login, &mut Versions::default());
     lookup.found.map(|found| found.executable)
 }
 
 #[test]
 fn a_harness_is_looked_for_in_koyos_setting_the_login_path_then_where_its_installer_puts_it() {
-    let candidates = Harness::Claude.candidates(
+    let candidates = candidates(
+        Harness::Claude,
         Some(Path::new("/custom/claude")),
         &login(Path::new("/Users/dev"), "/a:/b"),
     );
@@ -132,7 +133,7 @@ fn on_a_host_a_harness_is_koyos_copy_and_nothing_of_the_persons() {
         r#"echo "2.1.3 (Claude Code) $CLAUDE_CONFIG_DIR $DISABLE_AUTOUPDATER""#,
     );
     let mut versions = Versions::default();
-    let looked = Harness::Claude.find(&data, host, &login, &mut versions);
+    let looked = find(Harness::Claude, &data, host, &login, &mut versions);
     let config = data.join("harnesses/.claude");
     assert_eq!(
         looked,
@@ -152,7 +153,7 @@ fn on_a_host_a_harness_is_koyos_copy_and_nothing_of_the_persons() {
     let said = String::from_utf8(said.stdout).unwrap();
     assert_eq!(said, format!("2.1.3 (Claude Code) {} 1\n", config.display()));
     for harness in [Harness::Antigravity, Harness::Gemini] {
-        let sought = harness.find(&data, host, &login, &mut versions).sought;
+        let sought = find(harness, &data, host, &login, &mut versions).sought;
         assert_eq!(sought, Vec::<PathBuf>::new());
     }
     for path in theirs.iter().chain([&mine]) {

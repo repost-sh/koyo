@@ -34,8 +34,9 @@ use crossbeam_channel::{Receiver, select};
 use koyo_daemon::agent_host;
 use koyo_daemon::backoff::Backoff;
 use koyo_daemon::harnesses::record::{self, Bringing, Had, Installed};
+use koyo_agent_wire::harness::Harness;
 use koyo_daemon::harnesses::{
-    Copies, Found, Harness, HostCopy, Installer, Lookup, Role, Versions, on_path, path_dirs,
+    self, Copies, Found, HostCopy, Installer, Lookup, Role, Versions, copy, on_path, path_dirs,
 };
 use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::kinds::{FOLLOWS, HARNESS};
@@ -210,7 +211,7 @@ impl Keeping {
     fn look(&mut self, role: Role<'_>) -> Here {
         (Harness::ALL.into_iter())
             .map(|harness| {
-                let found = harness.find(&self.data, role, &self.login, &mut self.versions);
+                let found = harnesses::find(harness, &self.data, role, &self.login, &mut self.versions);
                 (harness, found)
             })
             .collect()
@@ -233,7 +234,7 @@ impl Keeping {
     /// longer has, its configuration folder kept.
     fn remove_dropped(&self, main: DeviceId) {
         for harness in Harness::ALL {
-            let (Ok(copy), Target::Remove) = (harness.copy(), self.target(main, harness)) else {
+            let (Ok(copy), Target::Remove) = (copy(harness), self.target(main, harness)) else {
                 continue;
             };
             for path in self.copies.programs(copy) {
@@ -258,7 +259,7 @@ impl Keeping {
         let now = Instant::now();
         let mut next = None;
         for harness in Harness::ALL {
-            let (Ok(copy), Target::At(to)) = (harness.copy(), self.target(main, harness)) else {
+            let (Ok(copy), Target::At(to)) = (copy(harness), self.target(main, harness)) else {
                 self.bringing.remove(&harness);
                 self.retries.remove(&harness);
                 continue;
@@ -318,7 +319,7 @@ impl Keeping {
         } = next;
         log::info!("installing {harness} {to}");
         let ran = install::run(&installer, &self.login, &self.copies);
-        let now = harness.find(&self.data, role, &self.login, &mut self.versions).found;
+        let now = harnesses::find(harness, &self.data, role, &self.login, &mut self.versions).found;
         let error = match (ran, &now) {
             (Err(error), _) => Some(error),
             (Ok(()), None) => Some(format!("it ran, but no {harness} is found")),
@@ -408,7 +409,7 @@ impl Keeping {
                 paths.insert(agent_host::machine_file(&agent_host::dir(&self.data)));
             }
             Role::Host { .. } => {
-                let copies = Harness::ALL.into_iter().filter_map(|harness| harness.copy().ok());
+                let copies = Harness::ALL.into_iter().filter_map(|harness| copy(harness).ok());
                 for program in copies.flat_map(|copy| copy.needs) {
                     paths.extend(path_dirs(&self.login).map(|dir| dir.join(program)));
                 }

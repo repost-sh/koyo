@@ -15,7 +15,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, select};
-use koyo_gateway_wire::{Admission, Behind, DeviceId, Entry, KeyPair, Pool, Signer as _, kept};
+use koyo_gateway_wire::{
+    Admission, Behind, DeviceId, Entry, KeyPair, Name, Pool, Signer as _, System, kept,
+};
+use koyo_workspace_api::words::Named;
 use parking_lot::Mutex;
 
 use crate::chats;
@@ -188,6 +191,31 @@ impl Shared {
                 .pool
                 .member(&device)
                 .is_some_and(|entry| entry.address().is_some())
+    }
+
+    /// The pool's Linux servers, which Cloud makes worktrees on: each member that says it runs
+    /// Linux, by its key, with its name.
+    pub fn servers(&self) -> Vec<(DeviceId, Name)> {
+        let held = self.held.lock();
+        (held.pool.members())
+            .filter(|(_, entry)| entry.address().is_some())
+            .filter(|(_, entry)| entry.system().is_some_and(System::serves))
+            .map(|(device, entry)| (*device, entry.name().clone()))
+            .collect()
+    }
+
+    /// `device` as the phone names it in a sentence: by its name in the pool, "another host" for
+    /// one it doesn't know.
+    pub fn named(&self, device: &DeviceId) -> Named {
+        let held = self.held.lock();
+        let name = held.pool.member(device).map(|entry| entry.name().as_str());
+        Named::as_is(name.unwrap_or("another host"))
+    }
+
+    /// Whether `host`'s control connection is up, or this phone is calling it again and hasn't
+    /// yet failed to reach it: not offline.
+    pub fn reachable(&self, host: &DeviceId) -> bool {
+        self.links.is_up(host) || self.links.is_reconnecting(host)
     }
 
     /// Where `host`, a member, listens.

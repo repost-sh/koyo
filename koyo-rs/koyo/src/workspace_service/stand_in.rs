@@ -1,12 +1,14 @@
-//! What a test reaches as a host's workspace service: a stand-in that welcomes the client,
-//! answers each call as the test says, remembers what it was asked, in order, and sends the
-//! host's projects, a followed project's worktrees, Cloud on the host or a followed worktree's
-//! environment when the test has it,
-//! running no git and keeping nothing; or, for a test that drives what the host does with git,
-//! the service itself, served in the test's process over a store of its own, as this machine's
-//! (`serve_here`) or a member's (`served_member`).
+//! What a test reaches as a host's workspace service: a stand-in, served as every daemon's
+//! service is (`koyo_rpc::serve`), that answers each call as the test says (`answers`),
+//! remembers what it was asked, in order, and sends the host's projects, a followed project's
+//! worktrees, Cloud on the host or a followed worktree's environment when the test has it,
+//! running no git and keeping nothing (`service`); or, for a test that drives what the host does
+//! with git, the service itself, served in the test's process over a store of its own, as this
+//! machine's (`serve_here`) or a member's (`served_member`).
 
-use std::io::BufReader;
+mod answers;
+mod service;
+
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -14,21 +16,24 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, Entity, TestAppContext};
-use koyo_app_control::frame;
-use koyo_workspace_control::protocol::{MAX_CLIENT_FRAME, MAX_SERVER_FRAME};
-use koyo_workspace_control::{
-    Added, Client, ClientFrame, Cloud, Code, Connector, DAEMON_VERSION, Facts, Failure, Followed,
-    FollowedEnvironment, Head, Listing, OwnWorkspace, PROTOCOL, Project, Projects, Readiness,
-    Request, ServerFrame, Unready, Welcome, Worktree, WorkspaceDir, WorktreeId,
-};
 use koyo_gateway_control::{DeviceId, GatewayDir, System};
-use serde_json::Value;
+use koyo_proto::workspace::v1 as pb;
+use koyo_proto::workspace::v1::workspace_service_server::WorkspaceServiceServer;
+use koyo_rpc::Origin;
+use koyo_workspace_control::{
+    Added, Cloud, Facts, Followed, FollowedEnvironment, Head, Listing, OwnWorkspace, Project,
+    Projects, Readiness, Session, Unready, WorkspaceDir, Worktree, WorktreeId,
+};
+use tonic::service::Routes;
 
 use crate::hosts::{Hosts, Member};
 use crate::place::{HostId, Seat};
 use crate::projects::WorktreeRead;
 use crate::shell::Shell;
 use crate::test_support::scratch;
+
+pub(crate) use answers::{Answers, ByWorktree, Call, Of};
+use service::{Sender, Served};
 
 /// Has this machine's service be the service itself, served in this process over a store of its
 /// own in a scratch folder named after `name`: it lists `projects`, makes new worktrees in
@@ -40,16 +45,8 @@ pub(crate) fn serve_here(
     worktrees: &Path,
     cx: &mut TestAppContext,
 ) {
-    let root = scratch(&format!("{name}-host"));
-    let dir = WorkspaceDir::at(root.join("workspace"));
-    let release = env!("CARGO_PKG_VERSION");
-    let elsewhere = (
-        root.join("t.sock"),
-        root.join("a.sock"),
-        GatewayDir::at(root.join("gateway")),
-    );
-    let connect = koyo_workspaced::in_process(&dir, elsewhere, never_run(), release).unwrap();
-    let client = Client::over(connect, release);
+    let session = Session::over(in_process(&scratch(&format!("{name}-host"))), RELEASE);
+    let client = session.client().unwrap();
     for project in projects {
         client.add_project(project).unwrap();
     }
@@ -57,15 +54,15 @@ pub(crate) fn serve_here(
     let facts = client.facts().unwrap();
     cx.update(|cx| {
         super::told_facts(HostId::This, facts, cx);
-        reach_here(client, cx);
+        reach_here(session, cx);
     });
 }
 
 /// Has `shell` list what this machine's service lists, once, as the window does when it first
 /// asks: its projects, each with its worktrees.
 pub(crate) fn listed_by_service(shell: &Entity<Shell>, cx: &mut TestAppContext) {
-    let client = cx.read(|cx| Hosts::global(cx).this().workspace().cloned());
-    let client = client.expect("this machine's service");
+    let session = cx.read(|cx| Hosts::global(cx).this().workspace().cloned());
+    let client = session.expect("this machine's service").client().unwrap();
     let projects = client.projects().unwrap();
     let reads: Vec<_> = (projects.iter())
         .map(|project| {
@@ -81,30 +78,37 @@ pub(crate) fn listed_by_service(shell: &Entity<Shell>, cx: &mut TestAppContext) 
     });
 }
 
-/// Has this machine's service be the one `client` reaches, as a stand-in plays it: its own
+/// Has this machine's service be the one `session` is with, as a stand-in plays it: its own
 /// service, which the app would make this build's, is never started.
-pub(crate) fn reach_here(client: Client, cx: &mut App) {
+pub(crate) fn reach_here(session: Session, cx: &mut App) {
     let never = || Command::new("/nonexistent/koyo-workspaced");
     let own = OwnWorkspace::new(WorkspaceDir::at(scratch("never-started-workspace")), never);
-    cx.global_mut::<Hosts>().use_own_workspace(Some((own, Arc::new(client))));
+    cx.global_mut::<Hosts>().use_own_workspace(Some((own, Arc::new(session))));
 }
 
 /// The member `key`, called `name`, whose workspace service is the service itself, served in this
 /// process over a store of its own in a scratch folder named after `name`: none of its other
 /// services can be reached.
 pub(crate) fn served_member(key: DeviceId, name: &str) -> Member {
-    let dir = WorkspaceDir::at(scratch(&format!("{name}-member")).join("workspace"));
-    let release = env!("CARGO_PKG_VERSION");
-    let elsewhere = (
-        dir.root().join("t.sock"),
-        dir.root().join("a.sock"),
-        GatewayDir::at(dir.root().join("gateway")),
-    );
-    let connect = koyo_workspaced::in_process(&dir, elsewhere, never_run(), release).unwrap();
     Member {
-        workspace: Box::new(connect),
+        workspace: Box::new(in_process(&scratch(&format!("{name}-member")))),
         ..Member::unreachable(key, name)
     }
+}
+
+/// The release the service served in this process is of, the app's own.
+const RELEASE: &str = env!("CARGO_PKG_VERSION");
+
+/// The service itself, served in this process over a store of its own in `root`, which reaches
+/// none of the host's other services: what opens a connection to it.
+fn in_process(root: &Path) -> impl Fn() -> std::io::Result<UnixStream> + Send + Sync + use<> {
+    let dir = WorkspaceDir::at(root.join("workspace"));
+    let elsewhere = (
+        root.join("t.sock"),
+        root.join("a.sock"),
+        GatewayDir::at(root.join("gateway")),
+    );
+    koyo_workspaced::in_process(&dir, elsewhere, never_run(), RELEASE).unwrap()
 }
 
 /// The command a service served in this process runs as a move's pipe, which no move to it
@@ -134,10 +138,6 @@ pub(crate) fn main_checkout(path: &Path) -> Worktree {
     checkout(path, Head::Branch("main".into()), true)
 }
 
-fn json(value: impl serde::Serialize) -> Value {
-    serde_json::to_value(value).unwrap()
-}
-
 /// The project whose main checkout is `path`, its key minted from its folder, as the stand-in
 /// names it.
 fn project(path: &Path) -> Project {
@@ -145,46 +145,43 @@ fn project(path: &Path) -> Project {
 }
 
 /// The projects whose main checkouts are `paths`, in order.
-fn projects_of(paths: &[impl AsRef<Path>]) -> Projects {
-    Projects {
-        projects: paths.iter().map(|path| project(path.as_ref())).collect(),
-    }
+fn projects_of(paths: &[impl AsRef<Path>]) -> Vec<Project> {
+    paths.iter().map(|path| project(path.as_ref())).collect()
 }
 
 /// How a host that keeps a list of projects answers, as the service does, starting with
 /// `projects`: each added by the folder it's given, its only checkout its main one; its home
 /// `/home/me`; Cloud on it not ready, as Incus isn't there. Asked to prepare it again, it says
 /// nothing of it until the test does (`StandIn::tell_cloud`).
-pub(crate) fn keeping(
-    projects: &[&Path],
-) -> impl Fn(&Request) -> Result<Value, Failure> + Send + Sync + 'static {
+pub(crate) fn keeping(projects: &[&Path]) -> Answers {
     let listed: Vec<PathBuf> = projects.iter().map(|path| path.to_path_buf()).collect();
     let listed = Arc::new(Mutex::new(listed));
-    move |request| {
-        let mut listed = listed.lock().unwrap();
-        Ok(match request {
-            Request::ListProjects | Request::FollowProjects => json(projects_of(&listed)),
-            Request::AddProject { path } => {
-                if !listed.contains(path) {
-                    listed.push(path.clone());
-                }
-                json(Added {
-                    project: project(path),
-                    worktrees: vec![main_checkout(path)],
-                    user: None,
-                })
+    let (adding, removing) = (Arc::clone(&listed), Arc::clone(&listed));
+    Answers {
+        projects: Some(Box::new(move || Ok(projects_of(&listed.lock().unwrap())))),
+        add_project: Some(Box::new(move |path| {
+            let mut listed = adding.lock().unwrap();
+            if !listed.iter().any(|listed| listed == path) {
+                listed.push(path.to_owned());
             }
-            Request::RemoveProject { project } => {
-                listed.retain(|path| path != project);
-                Value::Object(serde_json::Map::new())
-            }
-            Request::FollowWorktrees { project } | Request::ListWorktrees { project } => {
-                json(Listing {
-                    worktrees: vec![main_checkout(project)],
-                    user: None,
-                })
-            }
-            Request::HostFacts => json(Facts {
+            Ok(Added {
+                project: project(path),
+                worktrees: vec![main_checkout(path)],
+                user: None,
+            })
+        })),
+        remove_project: Some(Box::new(move |project| {
+            removing.lock().unwrap().retain(|path| path != project);
+            Ok(())
+        })),
+        worktrees: Some(Box::new(|project| {
+            Ok(Listing {
+                worktrees: vec![main_checkout(project)],
+                user: None,
+            })
+        })),
+        facts: Some(Box::new(|| {
+            Ok(Facts {
                 home: "/home/me".into(),
                 shell: "/bin/zsh".into(),
                 data_dir: "/data".into(),
@@ -194,14 +191,11 @@ pub(crate) fn keeping(
                 git: Some("2.47.3".into()),
                 system: System::Linux,
                 cloud: no_incus(),
-            }),
-            Request::FollowCloud => json(no_incus()),
-            Request::PrepareCloud => Value::Object(serde_json::Map::new()),
-            other => {
-                let refused = format!("not for this stand-in: {other:?}");
-                return Err(Failure::new(Code::Invalid, refused));
-            }
-        })
+            })
+        })),
+        cloud: Some(Box::new(|| Ok(no_incus()))),
+        prepare_cloud: Some(Box::new(|| Ok(()))),
+        ..Answers::default()
     }
 }
 
@@ -223,108 +217,116 @@ pub(crate) fn cloud(readiness: Readiness) -> Cloud {
     }
 }
 
-/// How the stand-in answers a call.
-type Answer = dyn Fn(&Request) -> Result<Value, Failure> + Send + Sync;
+/// What the stand-in keeps, which its service answers from.
+struct State {
+    answers: Answers,
+    asked: Mutex<Vec<Call>>,
+    followers: Mutex<Followers>,
+    /// The stand-in's end of every connection made to it, to take them away.
+    connections: Mutex<Vec<UnixStream>>,
+}
+
+/// What each connection follows, which the test's tells are sent on.
+#[derive(Default)]
+struct Followers {
+    projects: Vec<Sender<pb::FollowProjectsResponse>>,
+    worktrees: Vec<(PathBuf, Sender<pb::FollowWorktreesResponse>)>,
+    cloud: Vec<Sender<pb::FollowCloudResponse>>,
+    environments: Vec<((PathBuf, WorktreeId), Sender<pb::FollowEnvironmentResponse>)>,
+}
 
 /// The stand-in, and the connections it was given.
 pub(crate) struct StandIn {
-    asked: Arc<Mutex<Vec<Request>>>,
-    /// Each connection's writing end, which the events of what it follows go to.
-    writers: Arc<Mutex<Vec<UnixStream>>>,
+    state: Arc<State>,
 }
 
 impl StandIn {
-    /// A stand-in that answers as `answer` says, and a client of it.
-    pub(crate) fn start(
-        answer: impl Fn(&Request) -> Result<Value, Failure> + Send + Sync + 'static,
-    ) -> (StandIn, Client) {
-        let (stand_in, connect) = StandIn::serve(answer);
-        (stand_in, Client::over(connect, env!("CARGO_PKG_VERSION")))
+    /// A stand-in that answers as `answers` says, and a session with it.
+    pub(crate) fn start(answers: Answers) -> (StandIn, Session) {
+        let (stand_in, connect) = StandIn::serve(answers);
+        (stand_in, Session::over(connect, env!("CARGO_PKG_VERSION")))
     }
 
-    /// A stand-in that answers as `answer` says, and what connects to it: how a member's service
-    /// is reached (`hosts::Member::workspace`).
-    pub(crate) fn serve(
-        answer: impl Fn(&Request) -> Result<Value, Failure> + Send + Sync + 'static,
-    ) -> (StandIn, Connector) {
-        let asked = Arc::new(Mutex::new(Vec::new()));
-        let writers = Arc::new(Mutex::new(Vec::new()));
-        let answer: Arc<Answer> = Arc::new(answer);
-        let (hearing, writing) = (Arc::clone(&asked), Arc::clone(&writers));
-        let connect: Connector = Box::new(move || {
+    /// A stand-in that answers as `answers` says, and what connects to it: how a member's
+    /// service is reached (`hosts::Member::workspace`).
+    pub(crate) fn serve(answers: Answers) -> (StandIn, koyo_term::Connector) {
+        let state = Arc::new(State {
+            answers,
+            asked: Mutex::default(),
+            followers: Mutex::default(),
+            connections: Mutex::default(),
+        });
+        let serving = Arc::clone(&state);
+        let routes = move |_: &Origin| {
+            Routes::new(WorkspaceServiceServer::new(Served(Arc::clone(&serving))))
+        };
+        let accepted = koyo_rpc::serve::standing(routes).unwrap();
+        let connecting = Arc::clone(&state);
+        let connect: koyo_term::Connector = Box::new(move || {
             let (client, service) = UnixStream::pair()?;
-            writing.lock().unwrap().push(service.try_clone()?);
-            let (hearing, answer) = (Arc::clone(&hearing), Arc::clone(&answer));
-            std::thread::spawn(move || serve(service, &hearing, &*answer));
+            connecting.connections.lock().unwrap().push(service.try_clone()?);
+            accepted.hand(service, Origin::Here)?;
             Ok(client)
         });
-        (StandIn { asked, writers }, connect)
+        (StandIn { state }, connect)
     }
 
     /// Every call made of it, in order.
-    pub(crate) fn asked(&self) -> Vec<Request> {
-        self.asked.lock().unwrap().clone()
+    pub(crate) fn asked(&self) -> Vec<Call> {
+        self.state.asked.lock().unwrap().clone()
     }
 
-    /// Tells every connection a followed project's worktrees changed to `followed`.
-    pub(crate) fn tell(&self, followed: Followed) {
-        self.send(&ServerFrame::Worktrees(followed));
+    /// Tells every connection that follows the project `followed` names that its worktrees
+    /// changed to what it says.
+    pub(crate) fn tell(&self, followed: &Followed) {
+        let mut followers = self.state.followers.lock().unwrap();
+        followers.worktrees.retain(|(project, follower)| {
+            *project != followed.project || told(follower, followed.listing.clone().into())
+        });
     }
 
-    /// Tells every connection the host's projects are those whose main checkouts are `paths`
-    /// now, as another device added or removed one; what the stand-in answers stays as it was.
+    /// Tells every connection that follows the host's projects that they're those whose main
+    /// checkouts are `paths` now, as another device added or removed one; what the stand-in
+    /// answers stays as it was.
     pub(crate) fn tell_projects(&self, paths: &[&Path]) {
-        self.send(&ServerFrame::Projects(projects_of(paths)));
+        let projects = Projects {
+            projects: projects_of(paths),
+        };
+        let mut followers = self.state.followers.lock().unwrap();
+        (followers.projects).retain(|follower| told(follower, projects.clone().into()));
     }
 
-    /// Tells every connection Cloud on the host is `cloud` now, as the service tells those that
-    /// follow it.
+    /// Tells every connection that follows Cloud on the host that it's `cloud` now, as the
+    /// service tells those that follow it.
     pub(crate) fn tell_cloud(&self, cloud: Cloud) {
-        self.send(&ServerFrame::Cloud(cloud));
+        let cloud = pb::FollowCloudResponse::from(cloud);
+        let mut followers = self.state.followers.lock().unwrap();
+        (followers.cloud).retain(|follower| told(follower, cloud.clone()));
     }
 
-    /// Tells every connection a followed worktree's environment is as `followed` says now, as
-    /// the service tells those that follow it.
+    /// Tells every connection that follows the worktree `followed` names that its environment is
+    /// as it says now, as the service tells those that follow it.
     pub(crate) fn tell_environment(&self, followed: FollowedEnvironment) {
-        self.send(&ServerFrame::Environment(Box::new(followed)));
+        let of = (followed.project, followed.worktree);
+        let environment = pb::FollowEnvironmentResponse::from(followed.environment);
+        let mut followers = self.state.followers.lock().unwrap();
+        followers.environments.retain(|(following, follower)| {
+            *following != of || told(follower, environment.clone())
+        });
     }
 
     /// Ends every connection open now, as a service that went away does.
     pub(crate) fn hang_up(&self) {
-        for writer in self.writers.lock().unwrap().drain(..) {
-            let _ = writer.shutdown(std::net::Shutdown::Both);
+        for connection in self.state.connections.lock().unwrap().drain(..) {
+            let _ = connection.shutdown(std::net::Shutdown::Both);
         }
-    }
-
-    fn send(&self, frame: &ServerFrame) {
-        for writer in self.writers.lock().unwrap().iter_mut() {
-            let _ = frame::write_frame(writer, frame, MAX_SERVER_FRAME);
-        }
+        *self.state.followers.lock().unwrap() = Followers::default();
     }
 }
 
-/// Answers one connection until it ends, or turns to a move's pipe, which the stand-in carries
-/// no moves for.
-fn serve(stream: UnixStream, asked: &Mutex<Vec<Request>>, answer: &Answer) {
-    let mut writer = stream.try_clone().unwrap();
-    let mut reader = BufReader::new(stream);
-    while let Ok(Some(frame)) = frame::read_frame(&mut reader, MAX_CLIENT_FRAME) {
-        let reply = match frame {
-            ClientFrame::Hello(_) => ServerFrame::Welcome(Welcome {
-                protocol: PROTOCOL,
-                release: env!("CARGO_PKG_VERSION").into(),
-                daemon: DAEMON_VERSION,
-            }),
-            ClientFrame::Call { id, request } => {
-                asked.lock().unwrap().push(request.clone());
-                ServerFrame::answer(id, answer(&request))
-            }
-            ClientFrame::Pack { .. } | ClientFrame::Join { .. } => return,
-        };
-        if frame::write_frame(&mut writer, &reply, MAX_SERVER_FRAME).is_err() {
-            return;
-        }
-    }
+/// Sends `state` on a follow: whether the follow is still there.
+fn told<T>(follower: &Sender<T>, state: T) -> bool {
+    follower.unbounded_send(Ok(state)).is_ok()
 }
 
 /// Runs the app until `done` says so, as what it waits on comes from threads of its own, failing

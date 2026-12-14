@@ -8,7 +8,7 @@
 //! answered, each step written before it's taken. A move cancelled while it waits is let go of
 //! by the cancel, and one that fails before the destination was asked to receive it is undone
 //! here alone: its snapshot forgotten, the terminals it stopped left stopped, its hold of the
-//! chats released. From there on the destination's answer to `moves.settle` decides
+//! chats released. From there on the destination's answer to `SettleMove` decides
 //! (`settling`).
 
 use std::io;
@@ -18,11 +18,11 @@ use std::sync::Arc;
 use koyo_gateway_control::{DeviceId, System};
 use koyo_git::{MoveError, Ref, Repo};
 use koyo_workspace_control::{
-    Checked, Client, ClientError, Coming, MoveId, MoveState, Reason, Reception, Sent,
+    Checked, ClientError, Coming, MoveId, MoveState, Reason, Reception, Sent, Session,
 };
 
 use super::parked::parked_hosts;
-use super::reach::{self, Names};
+use super::reach::{self, Names, refused};
 use super::settling::{ASKING, settle, undone_here};
 use super::{Found, Movable, Stop, chats, failed, pipe};
 use crate::agents::Hold;
@@ -41,7 +41,7 @@ pub(super) enum Arrival {
 /// how the worktree arrives there.
 pub(super) struct Ready {
     pub names: Names,
-    pub client: Client,
+    pub peer: Session,
     pub arrival: Arrival,
 }
 
@@ -59,9 +59,10 @@ impl Service {
             key,
             environment,
         } = movable;
-        let client = reach::reach(&self.gateway, &self.release, &names)?;
-        let checked = client.check_move(key, &found.worktree.id, branch, *environment);
-        let (arrival, there) = match checked.map_err(unanswered)? {
+        let peer = reach::reach(&self.gateway, &self.release, &names)?;
+        let checked = (peer.client())
+            .and_then(|client| client.check_move(key, &found.worktree.id, branch, *environment));
+        let (arrival, there) = match checked.map_err(|error| refused(error, &names))? {
             Checked::Refused { reason } => return Err(reason.into()),
             Checked::Parked { tip } => (Arrival::Parked, tip),
             Checked::First { tip } => (Arrival::First, tip),
@@ -75,7 +76,7 @@ impl Service {
         }
         Ok(Ready {
             names,
-            client,
+            peer,
             arrival,
         })
     }
@@ -186,7 +187,8 @@ impl Departure {
         };
         let coming = self.coming(&leaving, &ready.names, sent.clone(), !files.is_empty())?;
         let fetch = leaving.id.fetch();
-        let pack = pipe::serve_pack(&self.service, to, found.repo.clone(), &fetch, |_| {});
+        let pack = (ready.peer.client().map_err(io::Error::other))
+            .and_then(|client| pipe::serve_pack(client, found.repo.clone(), &fetch, |_| {}));
         if let Err(error) = pack {
             let reason = failed(format!("Couldn't reach {}: {error}", ready.names.there));
             return Err(undone_here(&self.service, &leaving, reason));
@@ -208,11 +210,11 @@ impl Departure {
         hold: &Hold,
     ) -> Result<(), Reason> {
         let (names, id, to) = (&ready.names, leaving.id.clone(), leaving.to);
-        let receiving = ready.client.receive_move(coming);
+        let receiving = ready.peer.client().and_then(|client| client.receive_move(coming));
         let making = |environment| self.making_environment(environment);
-        let (folder, system) = match received(&ready.client, &id, receiving, &making) {
+        let (folder, system) = match received(&ready.peer, &id, receiving, &making) {
             Ok(there) => there,
-            Err(reason) => return settle(&self.service, &ready.client, &leaving, reason),
+            Err(reason) => return settle(&self.service, &ready.peer, &leaving, reason),
         };
         log::info!("the move {id} arrived in {}", folder.display());
         leaving.step = Leave::HandOver;
@@ -220,18 +222,18 @@ impl Departure {
         let arrival = chats::arrival(names, &leaving.folder, (&folder, system), files);
         if let Err(failure) = chats::hand_over(&self.service, hold, to, &arrival) {
             let reason = failed(failure.message);
-            return settle(&self.service, &ready.client, &leaving, reason);
+            return settle(&self.service, &ready.peer, &leaving, reason);
         }
         leaving.step = Leave::TurnOver;
         self.keep(&leaving)?;
-        if let Err(error) = ready.client.turn_over(&id) {
-            let reason = unanswered(error).reason();
-            return settle(&self.service, &ready.client, &leaving, reason);
+        if let Err(error) = ready.peer.client().and_then(|client| client.turn_over(&id)) {
+            let reason = refused(error, names).reason();
+            return settle(&self.service, &ready.peer, &leaving, reason);
         }
         leaving.step = Leave::Settle;
         self.keep(&leaving)?;
         let cut = failed("The move was cut short, and undone.");
-        settle(&self.service, &ready.client, &leaving, cut)
+        settle(&self.service, &ready.peer, &leaving, cut)
     }
 
     /// Says the move under way, as its destination says it is, making the environment the work
@@ -311,43 +313,48 @@ fn snapshot(repo: &Repo, leaving: &Leaving, files: &[String]) -> Result<Sent, Mo
     Ok(wire::sent(snapshot))
 }
 
-/// Steps 5 to 7 as the destination takes them, from its answer `receiving` to `moves.receive`
-/// on: asked again at once while it's receiving, which it answers once it no longer is, once it
-/// begins or ends making the environment the work needs, which `making` hears, or after a while,
-/// and after a wait growing as [`ASKING`] says while it can't be reached; until the move is
-/// received, in the folder it's in there on a host of the system it says, or isn't, as the move
-/// then ends.
+/// Steps 5 to 7 as the destination takes them, from its answer `receiving` to `ReceiveMove`
+/// on: followed while it's receiving, which `making` hears each time it begins or ends making the
+/// environment the work needs; and followed again, after a wait growing as [`ASKING`] says,
+/// while it can't be reached or its follow ended first; until the move is received, in the
+/// folder it's in there on a host of the system it says, or isn't, as the move then ends.
 fn received(
-    client: &Client,
+    peer: &Session,
     id: &MoveId,
     receiving: Result<Reception, ClientError>,
     making: &dyn Fn(bool),
 ) -> Result<(PathBuf, System), Reason> {
     let mut backoff = ASKING;
-    let mut answer = receiving;
+    let mut heard = receiving.map(|reception| told(reception, making));
     loop {
-        match answer {
-            Ok(Reception::Receiving { environment }) => {
-                backoff.reset();
-                making(environment);
-            }
-            Ok(Reception::Arrived { folder, system }) => return Ok((folder, system)),
-            Ok(Reception::Refused { reason }) => return Err(reason),
-            Ok(Reception::Failed { detail }) => return Err(failed(detail)),
+        match heard {
+            Ok(Some(ended)) => return ended,
+            Ok(None) => {}
             Err(ClientError::Failed(failure)) => return Err(failed(failure.message)),
             Err(error) => {
                 log::info!("the move {id} isn't received yet: {error}");
                 let _ = crossbeam_channel::after(backoff.next_wait()).recv();
             }
         }
-        answer = client.reception(id);
+        let followed = peer.client().and_then(|client| client.follow_reception(id));
+        heard = followed.and_then(|(states, _following)| {
+            backoff.reset();
+            let ended = states.iter().find_map(|reception| told(reception, making));
+            ended.map(Some).ok_or(ClientError::Closed)
+        });
     }
 }
 
-/// What a destination that didn't answer a step said, or why it couldn't.
-fn unanswered(error: ClientError) -> Stop {
-    match error {
-        ClientError::Failed(failure) => Stop::Failure(failure),
-        other => Stop::Unmovable(failed(other.to_string())),
+/// How receiving a move there ended, as `reception` says; `None` while it goes on, which
+/// `making` hears, as the environment the work needs is made there or not.
+fn told(reception: Reception, making: &dyn Fn(bool)) -> Option<Result<(PathBuf, System), Reason>> {
+    match reception {
+        Reception::Receiving { environment } => {
+            making(environment);
+            None
+        }
+        Reception::Arrived { folder, system } => Some(Ok((folder, system))),
+        Reception::Refused { reason } => Some(Err(reason)),
+        Reception::Failed { detail } => Some(Err(failed(detail))),
     }
 }

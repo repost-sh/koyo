@@ -27,7 +27,7 @@ const TAKEN: &str = "monorepo-fix-login-2";
 /// Moves the worktree `worktree` of `project` from `from` to the host `to`, and waits until the
 /// move ends: what stopped it, none when it was made.
 fn moved(from: &Server, to: DeviceId, project: &Path, worktree: &WorktreeId) -> Option<Reason> {
-    from.client.follow(project).unwrap();
+    let (listings, _following) = from.client.follow_worktrees(project).unwrap();
     from.client.start_move(project, worktree, to, Vec::new()).unwrap();
     let deadline = Instant::now() + WAIT;
     loop {
@@ -41,7 +41,7 @@ fn moved(from: &Server, to: DeviceId, project: &Path, worktree: &WorktreeId) -> 
         }
         let left = deadline.saturating_duration_since(Instant::now());
         assert!(!left.is_zero(), "the move of {worktree} never ended");
-        drop(from.notices.recv_timeout(left));
+        drop(listings.recv_timeout(left));
     }
 }
 
