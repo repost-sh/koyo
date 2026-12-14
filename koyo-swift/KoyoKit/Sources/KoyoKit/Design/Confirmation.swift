@@ -11,7 +11,7 @@ struct Confirmation: Hashable, Sendable {
 extension View {
     /// Asks `asked`'s question of what `item` holds while it holds something, with one
     /// destructive answer, `answer`, which `act` does to it; any other answer, or none, lets it go.
-    func confirmation<Item>(
+    func confirmation<Item: Sendable>(
         about item: Binding<Item?>,
         asked: @escaping (Item) -> Confirmation?,
         answer: String,
@@ -36,7 +36,7 @@ extension View {
 
 extension Binding where Value == Bool {
     /// Whether `item` holds something; set false, it's let go.
-    init<Item>(isPresent item: Binding<Item?>) {
+    init<Item: Sendable>(isPresent item: Binding<Item?>) {
         self.init(
             get: { item.wrappedValue != nil },
             set: { if !$0 { item.wrappedValue = nil } }
