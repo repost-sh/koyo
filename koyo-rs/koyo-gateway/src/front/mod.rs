@@ -11,3 +11,25 @@ pub mod out;
 pub mod peers;
 pub mod proxy;
 pub mod tls;
+
+use std::time::Duration;
+
+use hyper::server::conn::http2::Builder;
+use hyper_util::rt::{TokioExecutor, TokioTimer};
+
+/// How long a listener of the gateway's waits to take callers again when the system gave it none,
+/// as when the process is out of descriptors.
+pub const STARVED_WAIT: Duration = Duration::from_secs(1);
+
+/// How the gateway serves a connection, as HTTP/2: pinged once it's idle for `keepalive`, its
+/// peer gone when a ping isn't answered within `timeout`, and as many calls and streams at once
+/// as its peer makes.
+pub fn http2(keepalive: Duration, timeout: Duration) -> Builder<TokioExecutor> {
+    let mut builder = Builder::new(TokioExecutor::new());
+    builder
+        .timer(TokioTimer::new())
+        .keep_alive_interval(keepalive)
+        .keep_alive_timeout(timeout)
+        .max_concurrent_streams(None);
+    builder
+}

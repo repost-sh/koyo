@@ -1,10 +1,4 @@
-import {
-  Code,
-  ConnectError,
-  createContextKey,
-  type HandlerContext,
-  type Interceptor,
-} from "@connectrpc/connect";
+import { createContextKey, type HandlerContext, type Interceptor } from "@connectrpc/connect";
 
 import { HostError } from "../protocol/errors";
 import { type Caller, callerOf, type Origin } from "./caller";
@@ -29,15 +23,6 @@ export function caller(context: HandlerContext): Caller {
 /** The session the call `context` is of names, if it names one. */
 export function session(context: HandlerContext): Session | undefined {
   return context.values.get(SESSION);
-}
-
-/** The session the call `context` is of names, which it must. */
-export function sessionNamed(context: HandlerContext): Session {
-  const named = session(context);
-  if (named === undefined) {
-    throw new ConnectError("The call names no session.", Code.FailedPrecondition);
-  }
-  return named;
 }
 
 /**

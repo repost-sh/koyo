@@ -21,7 +21,6 @@ use tokio_stream::{Stream, StreamExt as _};
 use tonic::{Request, Response, Status, Streaming};
 
 use super::join;
-use super::pool::sha256;
 use super::records;
 use crate::contents::{self, Said};
 use crate::doors::Doors;
@@ -88,10 +87,7 @@ impl GatewayService for Local {
         let secret: Secret = (request.secret.parse()).map_err(Invalid)?;
         let joined = join::join(&self.gateway, address, secret, request.follows).await;
         let joined = joined.map_err(|failure| refusal(&failure))?;
-        Ok(Response::new(gw::JoinPoolResponse {
-            members: u32::try_from(joined.members).unwrap_or(u32::MAX),
-            joined: joined.joined,
-        }))
+        Ok(Response::new(joined.into()))
     }
 
     async fn list_members(
@@ -167,7 +163,7 @@ impl GatewayService for Local {
         &self,
         request: Request<gw::ReadContentsRequest>,
     ) -> Answer<Self::ReadContentsStream> {
-        let sha256 = sha256(&request.into_inner().sha256)?;
+        let sha256 = convert::sha256(&request.into_inner().sha256)?;
         let pieces = contents::pieces(&self.gateway, sha256, |said| {
             let kind = match said {
                 Said::Size(size) => gw::read_contents_response::Kind::Size(size),

@@ -1,5 +1,5 @@
 //! TLS between devices by their keys: a front door takes a connection on loopback and serves it
-//! with the peer its handshake proved, and a device dials it, each end pinned to the other's key.
+//! as the peer its handshake proved, and a device dials it, each end pinned to the other's key.
 
 #![expect(
     clippy::unwrap_used,
@@ -14,9 +14,12 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use koyo_rpc::serve;
+use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper_util::server::conn::auto::Builder;
+use hyper_util::service::TowerToHyperService;
 use koyo_rpc::tls::{
-    self, DialError, Dialed, Expect, Identity, Peer, PoolPeers, client_config, server_config,
+    self, DialError, Dialed, Expect, Identity, Inbound, Peer, PoolPeers, client_config,
+    server_config,
 };
 use rustls::AlertDescription;
 use rustls::pki_types::ServerName;
@@ -42,9 +45,12 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
-/// A service that says the peer each call came with: its key and the session's exporter.
+/// A service of a connection the door took, which says the peer its handshake proved: its key
+/// and the session's exporter.
 #[derive(Clone)]
-struct PeerOf;
+struct PeerOf {
+    peer: Peer,
+}
 
 impl NamedService for PeerOf {
     const NAME: &'static str = "koyo.test.Peer";
@@ -60,29 +66,28 @@ impl tower::Service<http::Request<tonic::body::Body>> for PeerOf {
     }
 
     fn call(&mut self, request: http::Request<tonic::body::Body>) -> Self::Future {
+        let said = Said(self.peer);
         Box::pin(async move {
             let mut grpc = tonic::server::Grpc::new(ProstCodec::<String, ()>::default());
-            Ok(grpc.unary(Said, request).await)
+            Ok(grpc.unary(said, request).await)
         })
     }
 }
 
-/// Answers a call with its peer, as `key exporter` in hex.
-struct Said;
+/// Answers a call with its connection's peer, as `key exporter` in hex.
+struct Said(Peer);
 
 impl UnaryService<()> for Said {
     type Response = String;
     type Future = Ready<Result<tonic::Response<String>, tonic::Status>>;
 
-    fn call(&mut self, request: tonic::Request<()>) -> Self::Future {
-        ready(match request.extensions().get::<Peer>() {
-            Some(peer) => Ok(tonic::Response::new(format!(
-                "{} {}",
-                hex(&peer.key),
-                hex(&peer.exporter)
-            ))),
-            None => Err(tonic::Status::unauthenticated("no peer")),
-        })
+    fn call(&mut self, _: tonic::Request<()>) -> Self::Future {
+        let Said(peer) = self;
+        ready(Ok(tonic::Response::new(format!(
+            "{} {}",
+            hex(&peer.key),
+            hex(&peer.exporter)
+        ))))
     }
 }
 
@@ -93,23 +98,28 @@ struct Door {
 }
 
 impl Door {
-    /// A door that takes connections as `config` says, serving [`PeerOf`].
+    /// A door that takes connections as `config` says, serving [`PeerOf`] on each.
     fn open(config: rustls::ServerConfig) -> Door {
         let runtime = koyo_rpc::runtime().unwrap();
-        let accepted = serve::standing(|(): &()| Routes::new(PeerOf)).unwrap();
         let listener = runtime.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
         let address = listener.local_addr().unwrap();
         let config = Arc::new(config);
         let (said, handshakes) = mpsc::unbounded_channel();
         runtime.spawn(async move {
             while let Ok((tcp, _)) = listener.accept().await {
-                let (config, accepted, said) =
-                    (Arc::clone(&config), accepted.clone(), said.clone());
+                let (config, said) = (Arc::clone(&config), said.clone());
                 tokio::spawn(async move {
                     let inbound = tls::accept(tcp, &config).await;
-                    let _ = said.send(inbound.as_ref().map(tls::Inbound::peer).map_err(copy));
-                    if let Ok(inbound) = inbound {
-                        accepted.hand_inbound(inbound, ()).unwrap();
+                    let _ = said.send(inbound.as_ref().map(|inbound| inbound.peer).map_err(copy));
+                    if let Ok(Inbound { stream, peer }) = inbound {
+                        let routes = Routes::new(PeerOf { peer }).prepare();
+                        let _ = Builder::new(TokioExecutor::new())
+                            .http2_only()
+                            .serve_connection(
+                                TokioIo::new(stream),
+                                TowerToHyperService::new(routes),
+                            )
+                            .await;
                     }
                 });
             }
@@ -169,7 +179,7 @@ fn a_pinned_handshake_gives_both_ends_the_peer_and_the_same_exporter() {
     assert_eq!(
         seen(&dialed),
         format!("{} {}", hex(&phone.key()), hex(&dialed.exporter)),
-        "every request carries the connection's peer"
+        "a call goes over the session the handshake made"
     );
     let again = dial(&door, &phone, Expect::Key(host.key())).unwrap();
     assert_ne!(

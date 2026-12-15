@@ -1,5 +1,5 @@
-//! A front door taking a connection: the handshake, then who's at the other end, for the server
-//! to serve the connection as ([`crate::serve::Accepted::hand_inbound`]).
+//! A front door taking a connection: the handshake, then who's at the other end, for the door to
+//! serve the connection as.
 
 use std::io;
 use std::sync::Arc;
@@ -16,20 +16,9 @@ use super::{HANDSHAKE_WITHIN, Peer, exporter, speaks_h2};
 /// A connection the front door took, its handshake done, and the peer at its other end.
 #[derive(Debug)]
 pub struct Inbound {
-    stream: TlsStream<TcpStream>,
-    peer: Peer,
-}
-
-impl Inbound {
+    pub stream: TlsStream<TcpStream>,
     /// Who's at the other end: the key it proved, and the session's exporter.
-    pub fn peer(&self) -> Peer {
-        self.peer
-    }
-
-    /// The connection, and who's at its other end: for a front door that serves it itself.
-    pub fn into_parts(self) -> (TlsStream<TcpStream>, Peer) {
-        (self.stream, self.peer)
-    }
+    pub peer: Peer,
 }
 
 /// The handshake on `tcp`, as `config` takes callers ([`super::server_config`]), within

@@ -45,12 +45,3 @@ export type Handed =
     readonly offset: number;
     readonly data: string;
   };
-
-/**
- * A chat of a worktree, and whether it's at work: a turn running, a subagent or a task beside it,
- * or a question waiting on its person.
- */
-export interface MoveChat {
-  readonly threadId: ThreadId;
-  readonly atWork: boolean;
-}

@@ -23,10 +23,9 @@ use koyo_daemon::harnesses::Copies;
 use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE, FOLLOWS};
 use koyo_gateway_control::start::StartEnvironment;
-use koyo_gateway_control::{DeviceId, GatewayDir, kept};
+use koyo_gateway_control::{DeviceId, Followed, GatewayDir, kept};
 use parking_lot::Mutex;
 
-use crate::following::Followed;
 use crate::follows;
 use crate::gateway::Gateway;
 

@@ -19,6 +19,7 @@ use std::net::SocketAddr;
 use bytes::Bytes;
 use koyo_rpc::call::Invalid;
 
+use crate::contents::Sha256;
 use crate::device::{DeviceId, Signature};
 
 pub use failure::{refusal, refused};
@@ -26,6 +27,11 @@ pub use failure::{refusal, refused};
 /// A device of the pool, by its key's 32 bytes.
 pub fn device(key: &[u8]) -> Result<DeviceId, Invalid> {
     fixed(key, "a device's key").map(DeviceId::from_bytes)
+}
+
+/// The SHA-256 of some contents, by its 32 bytes.
+pub fn sha256(bytes: &[u8]) -> Result<Sha256, Invalid> {
+    fixed(bytes, "a SHA-256").map(Sha256::from_bytes)
 }
 
 /// A device's key as the wire carries it.

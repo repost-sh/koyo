@@ -1,5 +1,6 @@
 //! What a gateway says of itself to its machine's processes, `koyo_proto::gateway::v1`: its
-//! status, the members, the codes and its feed.
+//! status, the members, the codes, its feed, what a join came to and the changes to the records a
+//! process follows.
 
 use std::time::Duration;
 
@@ -9,7 +10,10 @@ use koyo_rpc::call::{Invalid, required};
 
 use super::pool::system;
 use super::{address, device, key_bytes, known};
-use crate::local::{Admitted, Code, CodeId, Listening, Member, Snapshot, Status};
+use crate::local::{
+    Admitted, Code, CodeId, Followed, JoinedPool, Listening, Member, Snapshot, Status,
+};
+use crate::records::{Key, Record};
 
 impl From<Listening> for gw::Listening {
     fn from(listening: Listening) -> Self {
@@ -183,5 +187,62 @@ impl TryFrom<gw::Code> for Code {
                 .map_err(|error| Invalid(format!("the code's secret: {error}")))?,
             lifetime: Duration::from_millis(code.lifetime_ms),
         })
+    }
+}
+
+impl From<JoinedPool> for gw::JoinPoolResponse {
+    fn from(joined: JoinedPool) -> Self {
+        gw::JoinPoolResponse {
+            members: u32::try_from(joined.members).unwrap_or(u32::MAX),
+            joined: joined.joined,
+        }
+    }
+}
+
+impl From<gw::JoinPoolResponse> for JoinedPool {
+    fn from(joined: gw::JoinPoolResponse) -> Self {
+        JoinedPool {
+            members: usize::try_from(joined.members).unwrap_or(usize::MAX),
+            joined: joined.joined,
+        }
+    }
+}
+
+impl From<Followed> for gw::FollowRecordsResponse {
+    fn from(followed: Followed) -> Self {
+        use gw::follow_records_response::Kind;
+        let kind = match followed {
+            Followed::Taken(records) => Kind::Taken(gw::Taken {
+                records: records.into_iter().map(Into::into).collect(),
+            }),
+            Followed::Dropped(keys) => Kind::Dropped(gw::Dropped {
+                keys: keys.into_iter().map(Into::into).collect(),
+            }),
+        };
+        gw::FollowRecordsResponse { kind: Some(kind) }
+    }
+}
+
+impl TryFrom<gw::FollowRecordsResponse> for Followed {
+    type Error = Invalid;
+
+    fn try_from(followed: gw::FollowRecordsResponse) -> Result<Self, Invalid> {
+        use gw::follow_records_response::Kind;
+        match followed.kind {
+            Some(Kind::Taken(taken)) => (taken.records.into_iter())
+                .map(Record::try_from)
+                .collect::<Result<_, _>>()
+                .map(Followed::Taken),
+            Some(Kind::Dropped(dropped)) => (dropped.keys.into_iter())
+                .map(Key::try_from)
+                .collect::<Result<_, _>>()
+                .map(Followed::Dropped),
+            Some(Kind::Held(_)) => Err(Invalid(
+                "records held came after the last page of them".to_owned(),
+            )),
+            None => Err(Invalid(
+                "a change to the records that says nothing".to_owned(),
+            )),
+        }
     }
 }

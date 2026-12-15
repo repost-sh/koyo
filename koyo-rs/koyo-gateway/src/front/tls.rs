@@ -21,14 +21,14 @@ use std::time::Duration;
 use hyper::body::Incoming;
 use hyper::service::service_fn;
 use hyper::{Request, Response};
-use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
+use hyper_util::rt::TokioIo;
 use koyo_gateway_control::DeviceId;
 use koyo_pool_api::convert::refusal;
 use koyo_pool_api::failure::{ErrorCode, Failure};
 use koyo_pool_api::joining::JOIN_WITHIN;
 use koyo_proto::pool::v1::pool_service_server::PoolServiceServer;
 use koyo_rpc::serve::ENDS_WITHIN;
-use koyo_rpc::tls::{self, Peer, PoolPeers};
+use koyo_rpc::tls::{self, Inbound, Peer, PoolPeers};
 use rustls::ServerConfig;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
@@ -39,15 +39,12 @@ use tonic::service::Routes;
 use tower::ServiceExt as _;
 
 use super::proxy::{Proxy, package};
+use super::{STARVED_WAIT, http2};
 use crate::gateway::Gateway;
 use crate::served::pool::Served;
 
 /// How many connections may be mid-handshake or a stranger's at once.
 pub const HANDSHAKES: usize = 64;
-
-/// How long the front door waits to take callers again when the system gave it none, as when the
-/// process is out of descriptors.
-const STARVED_WAIT: Duration = Duration::from_secs(1);
 
 /// The front door on one place: its listeners, served on the gRPC runtime until stopped.
 pub struct Door {
@@ -148,11 +145,10 @@ async fn answer(
     config: Arc<ServerConfig>,
     place: OwnedSemaphorePermit,
 ) {
-    let inbound = match tls::accept(tcp, &config).await {
+    let Inbound { stream, peer } = match tls::accept(tcp, &config).await {
         Ok(inbound) => inbound,
         Err(error) => return log::debug!("a caller from {source} ended in its handshake: {error}"),
     };
-    let (stream, peer) = inbound.into_parts();
     let device = DeviceId::from_bytes(peer.key);
     let cut = Arc::new(Notify::new());
     let who = match gateway.enlist(device, &cut) {
@@ -210,12 +206,7 @@ async fn serve(
     (cut, deadline): (&Notify, Option<Duration>),
 ) {
     let keepalive = gateway.config.keepalive;
-    let mut builder = hyper::server::conn::http2::Builder::new(TokioExecutor::new());
-    builder
-        .timer(TokioTimer::new())
-        .keep_alive_interval(keepalive)
-        .keep_alive_timeout(keepalive / 2)
-        .max_concurrent_streams(None);
+    let builder = http2(keepalive, keepalive / 2);
     let service = service_fn(move |request| door.clone().pass(request));
     let connection = builder.serve_connection(io, service);
     tokio::pin!(connection);

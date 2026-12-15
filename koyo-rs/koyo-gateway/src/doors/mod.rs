@@ -23,12 +23,11 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use hyper::body::Incoming;
 use hyper::service::service_fn;
 use hyper::{Request, Response};
-use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
+use hyper_util::rt::TokioIo;
 use koyo_rpc::Caller;
 use koyo_rpc::serve::{KEEPALIVE, KEEPALIVE_TIMEOUT};
 use tokio::net::{UnixListener, UnixStream};
@@ -38,16 +37,13 @@ use tonic::Status;
 use tonic::body::Body;
 
 use crate::front::proxy::{Proxy, package};
+use crate::front::{STARVED_WAIT, http2};
 use crate::gateway::Gateway;
 
 /// The packages a door passes on to this machine's daemons, naming the container as the caller.
 const TO_DAEMONS: [&str; 2] = ["koyo.term.v1", "koyo.chat.v1"];
 /// The package a door passes on to the app of the window that acts for a call's chat.
 const TO_APP: &str = "koyo.app.v1";
-
-/// How long a door waits to take callers again when the system gave it none, as when the process
-/// is out of descriptors.
-const STARVED_WAIT: Duration = Duration::from_secs(1);
 
 /// A door listening: what takes its connections, and what ends them as it closes.
 struct Open {
@@ -76,11 +72,7 @@ impl Doors {
     /// `INVALID_ARGUMENT` for a name that isn't a container's; `INTERNAL` when the socket can't be
     /// made.
     pub async fn open(gateway: &Arc<Gateway>, name: &str) -> Result<(), Status> {
-        if !is_name(name) {
-            return Err(Status::invalid_argument(format!(
-                "{name:?} isn't a container's name: letters, digits and dashes."
-            )));
-        }
+        named(name)?;
         let mut open = gateway.doors.open.lock().await;
         if open.contains_key(name) {
             return Ok(());
@@ -120,11 +112,7 @@ impl Doors {
     /// `INVALID_ARGUMENT` for a name that isn't a container's; `INTERNAL` when the socket can't be
     /// taken away.
     pub async fn close(gateway: &Arc<Gateway>, name: &str) -> Result<(), Status> {
-        if !is_name(name) {
-            return Err(Status::invalid_argument(format!(
-                "{name:?} isn't a container's name: letters, digits and dashes."
-            )));
-        }
+        named(name)?;
         let mut open = gateway.doors.open.lock().await;
         drop(open.remove(name));
         let path = gateway.config.dir.door(name);
@@ -197,12 +185,14 @@ fn made(path: &Path) -> io::Result<std::os::unix::net::UnixListener> {
     Ok(listener)
 }
 
-/// Whether `text` is a container's name: letters, digits and dashes.
-fn is_name(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+/// `name`, which must be a container's: letters, digits and dashes.
+fn named(name: &str) -> Result<(), Status> {
+    if koyo_rpc::caller::is_name(name) {
+        return Ok(());
+    }
+    Err(Status::invalid_argument(format!(
+        "{name:?} isn't a container's name: letters, digits and dashes."
+    )))
 }
 
 /// Takes the connections of the door of `name`, each served until it ends or the door closes.
@@ -244,13 +234,8 @@ async fn serve(
         gateway,
         name,
     };
-    let mut builder = hyper::server::conn::http2::Builder::new(TokioExecutor::new());
-    builder
-        .timer(TokioTimer::new())
-        .keep_alive_interval(KEEPALIVE)
-        .keep_alive_timeout(KEEPALIVE_TIMEOUT)
-        .max_concurrent_streams(None);
     let service = service_fn(move |request| door.clone().pass(request));
+    let builder = http2(KEEPALIVE, KEEPALIVE_TIMEOUT);
     let connection = builder.serve_connection(TokioIo::new(stream), service);
     tokio::select! {
         served = connection => {

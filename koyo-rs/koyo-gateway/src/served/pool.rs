@@ -9,12 +9,10 @@ use std::sync::Arc;
 
 use koyo_gateway_control::DeviceId;
 use koyo_gateway_control::update::Request as Asked;
-use koyo_pool_api::contents::Sha256;
 use koyo_pool_api::convert::{self, refusal};
 use koyo_pool_api::failure::{ErrorCode, Failure};
 use koyo_proto::pool::v1 as pb;
 use koyo_proto::pool::v1::pool_service_server::PoolService;
-use koyo_rpc::call::Invalid;
 use koyo_rpc::tls::Peer;
 use tokio::sync::Notify;
 use tokio_stream::Stream;
@@ -103,7 +101,7 @@ impl PoolService for Served {
         request: Request<pb::ReadContentsRequest>,
     ) -> Answer<Self::ReadContentsStream> {
         self.member()?;
-        let sha256 = sha256(&request.into_inner().sha256)?;
+        let sha256 = convert::sha256(&request.into_inner().sha256)?;
         let pieces = contents::pieces(&self.gateway, sha256, |said| {
             let kind = match said {
                 Said::Size(size) => pb::read_contents_response::Kind::Size(size),
@@ -120,11 +118,4 @@ impl PoolService for Served {
         let said = updating::start(&self.gateway, &member.to_string(), asked)?;
         Ok(Response::new(Box::pin(said)))
     }
-}
-
-/// The SHA-256 `bytes` are.
-pub fn sha256(bytes: &[u8]) -> Result<Sha256, Status> {
-    let fixed = <[u8; 32]>::try_from(bytes)
-        .map_err(|wrong| Invalid(format!("a SHA-256 of {} bytes: {wrong}", bytes.len())))?;
-    Ok(Sha256::from_bytes(fixed))
 }

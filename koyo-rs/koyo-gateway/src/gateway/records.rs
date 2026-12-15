@@ -30,13 +30,13 @@ use std::io;
 use crossbeam_channel::Receiver;
 use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE};
 use koyo_gateway_control::records::Change;
-use koyo_gateway_control::{DeviceId, Key, Kind, Pool, Record, Records, Sha256, Value};
+use koyo_gateway_control::{DeviceId, Followed, Key, Kind, Pool, Record, Records, Sha256, Value};
 use koyo_pool_api::failure::{ErrorCode, Failure};
 
 use super::{Gateway, Held};
 use crate::contents::Whole;
 use crate::fetch::{self, Pending};
-use crate::following::{Client, Followed};
+use crate::following::Client;
 use crate::record_files;
 
 /// The kinds of record the device that removes another takes over from it: the pool's accounts

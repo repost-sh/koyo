@@ -35,12 +35,6 @@ export type Attachment = z.infer<typeof Attachment>;
  */
 export const ATTACHMENT_PIECE_BYTES = 4 * 1024 * 1024;
 
-/** A piece of an attachment: `ATTACHMENT_PIECE_BYTES` at most, base64. */
-export const Piece = z.base64().refine(
-  (data) => Buffer.byteLength(data, "base64") <= ATTACHMENT_PIECE_BYTES,
-  { error: "A piece holds 4 MiB at most." },
-);
-
 /** What a person sends: the text and what's attached to it. */
 export const Prompt = z.object({
   messageId: MessageId,

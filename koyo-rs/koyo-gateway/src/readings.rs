@@ -19,9 +19,9 @@ use crossbeam_channel::{Receiver, select};
 use koyo_accounts::pool::{Email, PoolUsage, SetupToken};
 use koyo_daemon::agent_host;
 use koyo_gateway_control::kinds::{ACCOUNT, USAGE};
-use koyo_gateway_control::{Bytes, Key, Record, Value, kept};
+use koyo_gateway_control::{Bytes, Followed, Key, Record, Value, kept};
 
-use crate::following::{Followed, HeldRecords};
+use crate::following::HeldRecords;
 use crate::gateway::{Gateway, Over, Writing};
 use crate::watch::{Changed, Watch, settle};
 

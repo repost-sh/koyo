@@ -13,7 +13,7 @@ use std::time::Duration;
 use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::watch;
-use tokio_rustls::TlsStream;
+use tokio_rustls::client::TlsStream;
 use tonic::transport::{Channel, Endpoint, Error};
 
 use crate::serve::{KEEPALIVE, KEEPALIVE_TIMEOUT};
@@ -83,8 +83,8 @@ impl From<std::net::TcpStream> for Pipe {
     }
 }
 
-/// A pipe's stream on the runtime: a local socket's connection, a TCP one, or TLS over TCP
-/// between two devices of the pool, whose handshake is done.
+/// A pipe's stream on the runtime: a local socket's connection, a TCP one, or a device's TLS
+/// connection to another device's gateway, whose handshake is done.
 enum Stream {
     Unix(tokio::net::UnixStream),
     Tcp(tokio::net::TcpStream),
@@ -99,8 +99,8 @@ pub(crate) struct PipeIo {
 }
 
 impl PipeIo {
-    /// A TLS connection whose handshake is done, of which `read` was read already and comes
-    /// first.
+    /// A TLS connection to another device's gateway, whose handshake is done, of which `read` was
+    /// read already and comes first.
     pub(crate) fn tls(stream: TlsStream<tokio::net::TcpStream>, read: Vec<u8>) -> PipeIo {
         PipeIo {
             stream: Stream::Tls(Box::new(stream)),

@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import type { Brief } from "./brief";
 import { CliPreferences, type CliStatus } from "./cli";
-import type { RunId, ThreadId } from "./ids";
 import {
   type Beside,
   type Effort,
@@ -182,11 +181,4 @@ export interface ThreadChange {
   readonly fast?: boolean | undefined;
   readonly permission?: Mode | null | undefined;
   readonly plan?: boolean | undefined;
-}
-
-/** What a page of a chat's history is: the runs sent before `before`, or the latest. */
-export interface HistoryParams {
-  readonly threadId: ThreadId;
-  readonly before: RunId | null;
-  readonly runs: number;
 }

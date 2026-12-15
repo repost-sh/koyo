@@ -11,7 +11,7 @@ use rustls::{AlertDescription, CertificateError};
 use tokio::io::AsyncReadExt as _;
 use tokio::net::TcpStream;
 use tokio::time::timeout;
-use tokio_rustls::{TlsConnector, TlsStream};
+use tokio_rustls::TlsConnector;
 use tonic::transport::Channel;
 
 use super::verify::{WrongKey, device_key};
@@ -111,7 +111,7 @@ pub async fn dial(
     } = timeout(HANDSHAKE_WITHIN, shake(tcp, config, address))
         .await
         .map_err(|late| DialError::Handshake(io::Error::new(io::ErrorKind::TimedOut, late)))??;
-    let (channel, ended) = over(move || Ok(PipeIo::tls(TlsStream::Client(stream), first)))
+    let (channel, ended) = over(move || Ok(PipeIo::tls(stream, first)))
         .await
         .map_err(|error| DialError::Handshake(io::Error::other(error)))?;
     Ok(Dialed {

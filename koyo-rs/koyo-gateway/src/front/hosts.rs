@@ -17,7 +17,7 @@ use std::sync::Arc;
 use hyper::body::Incoming;
 use hyper::service::service_fn;
 use hyper::{Request, Response};
-use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
+use hyper_util::rt::TokioIo;
 use koyo_gateway_control::DeviceId;
 use koyo_pool_api::convert::refusal;
 use koyo_pool_api::failure::{ErrorCode, Failure};
@@ -25,6 +25,7 @@ use koyo_rpc::serve::{KEEPALIVE, KEEPALIVE_TIMEOUT};
 use tonic::body::Body;
 use tower::ServiceExt as _;
 
+use super::http2;
 use crate::gateway::Gateway;
 
 /// Serves `stream`, a connection a process of this user's made to the hosts socket, on the gRPC
@@ -44,14 +45,8 @@ pub fn serve(gateway: &Arc<Gateway>, stream: UnixStream) {
     };
     let gateway = Arc::clone(gateway);
     runtime.spawn(async move {
-        let mut builder = hyper::server::conn::http2::Builder::new(TokioExecutor::new());
-        builder
-            .timer(TokioTimer::new())
-            .keep_alive_interval(KEEPALIVE)
-            .keep_alive_timeout(KEEPALIVE_TIMEOUT)
-            .max_concurrent_streams(None);
         let service = service_fn(move |request| pass(Arc::clone(&gateway), request));
-        if let Err(error) = builder
+        if let Err(error) = http2(KEEPALIVE, KEEPALIVE_TIMEOUT)
             .serve_connection(TokioIo::new(stream), service)
             .await
         {

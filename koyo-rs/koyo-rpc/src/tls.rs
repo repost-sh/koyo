@@ -10,9 +10,9 @@
 //!
 //! What both ends get of a connection is the same [`Peer`]: the key the other end proved, and a
 //! secret this session alone has, its exporter, which binds a join's exchange to it. A caller gets
-//! a channel over the connection besides ([`dial`]); a server serves the connection with the peer
-//! on each of its requests ([`accept`], [`crate::serve::Accepted::hand_inbound`]). This module
-//! knows keys as their 32 bytes: what a device is, and which of them the pool holds, is the pool's.
+//! a channel over the connection besides ([`dial`]); a front door gets the connection, which it
+//! serves itself ([`accept`]). This module knows keys as their 32 bytes: what a device is, and
+//! which of them the pool holds, is the pool's.
 
 mod dial;
 mod inbound;
@@ -25,7 +25,7 @@ use std::time::Duration;
 use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, PKCS_ED25519};
 use rustls::client::Resumption;
 use rustls::crypto::CryptoProvider;
-use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
+use rustls::pki_types::PrivatePkcs8KeyDer;
 use rustls::server::NoServerSessionStorage;
 use rustls::sign::{CertifiedKey, SingleCertAndKey};
 use rustls::{ClientConfig, ConnectionCommon, ServerConfig};
@@ -48,8 +48,7 @@ pub const CONNECT_WITHIN: Duration = Duration::from_secs(5);
 pub const HANDSHAKE_WITHIN: Duration = Duration::from_secs(10);
 
 /// The other end of a connection whose handshake is done, as both ends know it: the key it
-/// proved, and the session's exporter, which only the two ends of this session can draw. A
-/// server hands it to every request on the connection, among the request's extensions.
+/// proved, and the session's exporter, which only the two ends of this session can draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Peer {
     /// The other end's Ed25519 public key.
@@ -101,11 +100,6 @@ impl Identity {
     /// The device's key, which its certificate holds.
     pub fn key(&self) -> [u8; 32] {
         self.key
-    }
-
-    /// Its certificate, DER: what a tool that speaks TLS (`buf curl --cert`) presents for it.
-    pub fn certificate(&self) -> &CertificateDer<'static> {
-        &self.certified.cert[0]
     }
 }
 

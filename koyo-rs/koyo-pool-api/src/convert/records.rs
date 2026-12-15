@@ -3,8 +3,7 @@
 use koyo_proto::pool::v1 as pb;
 use koyo_rpc::call::{Invalid, required};
 
-use super::{bounded, device, fixed, key_bytes, signature};
-use crate::contents::Sha256;
+use super::{bounded, device, key_bytes, sha256, signature};
 use crate::records::{Bytes, Key, Record, Value};
 
 impl From<Key> for pb::Key {
@@ -56,7 +55,7 @@ impl TryFrom<pb::Value> for Value {
                 Value::Bytes(Bytes::try_from(bytes.to_vec()).map_err(Invalid)?)
             }
             pb::value::Kind::Contents(contents) => Value::Contents {
-                sha256: Sha256::from_bytes(fixed(&contents.sha256, "a SHA-256")?),
+                sha256: sha256(&contents.sha256)?,
                 size: contents.size,
                 executable: contents.executable,
             },

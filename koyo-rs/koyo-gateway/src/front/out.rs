@@ -23,7 +23,7 @@ use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use tonic::transport::Channel;
 
-use crate::gateway::Gateway;
+use crate::gateway::{Gateway, no_network, off};
 use crate::served::exchange;
 
 /// The waits between calls to a host while they fail, and after a connection to it ended.
@@ -135,7 +135,7 @@ impl Out {
         host: DeviceId,
     ) -> Result<(Channel, SocketAddr), Failure> {
         if gateway.network.is_none() {
-            return Err(Failure::new(ErrorCode::Off, "Remote access is off here."));
+            return Err(off());
         }
         if !gateway.is_member(&host) {
             let unknown = format!("No device {host} in the pool.");
@@ -146,10 +146,7 @@ impl Out {
             return Err(Failure::new(ErrorCode::NotAHost, phone));
         }
         if !gateway.is_listening() {
-            return Err(Failure::new(
-                ErrorCode::NoNetwork,
-                "Tailscale isn't running here.",
-            ));
+            return Err(no_network());
         }
         Out::keep(gateway, &[host]);
         let keeper = (self.keepers.lock().get(&host)).map(|keeper| Arc::clone(&keeper.shared));

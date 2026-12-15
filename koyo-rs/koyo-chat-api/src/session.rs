@@ -305,15 +305,6 @@ impl Session {
         }
     }
 
-    /// Lets go of the connection now, as when the host went: the calls waiting on it fail, what's
-    /// followed on it is followed no more, the subscribers are told, and the next call connects
-    /// again.
-    pub fn disconnect(&self) {
-        if self.shared.live.lock().take().is_some() {
-            self.shared.tell(&Notice::Disconnected);
-        }
-    }
-
     /// The connection now, made now if none is open: one that ended is let go first, which the
     /// subscribers are told, unless the watch over it told them already. A new one tells the
     /// host the person's preferences first.

@@ -22,7 +22,7 @@ impl GatewayDir {
     /// The gateway's folder in the data folder `data`, where the other daemons of that folder
     /// find what it keeps for them.
     pub fn in_data(data: &Path) -> GatewayDir {
-        GatewayDir::at(data.join("gateway"))
+        GatewayDir::at(koyo_daemon::gateway::folder(data))
     }
 
     pub fn at(root: impl Into<PathBuf>) -> GatewayDir {

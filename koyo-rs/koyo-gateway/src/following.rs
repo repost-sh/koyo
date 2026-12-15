@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
 use koyo_gateway_control::records::PAGE;
-use koyo_gateway_control::{Key, Kind, Record};
+use koyo_gateway_control::{Followed, Key, Kind, Record};
 use koyo_proto::gateway::v1 as gw;
 use koyo_proto::pool::v1 as pb;
 use tokio::sync::mpsc;
@@ -27,16 +27,6 @@ use crate::gateway::Gateway;
 /// and may act on it, writing a file, before it reads on: one that leaves a page unread this long
 /// isn't reading, and is let go.
 const WRITE_WAIT: Duration = Duration::from_secs(10);
-
-/// A change to the records of the kinds a follower follows.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Followed {
-    /// Records taken, each newer than the one held of its key before, at most [`PAGE`].
-    Taken(Vec<Record>),
-    /// Keys whose record went with its device, removed from the pool: nothing is said of them
-    /// now. At most [`PAGE`].
-    Dropped(Vec<Key>),
-}
 
 /// A local client following records: where its call's answers go.
 pub type Client = mpsc::Sender<Result<gw::FollowRecordsResponse, Status>>;
@@ -157,7 +147,7 @@ fn begin(client: &Client, now: &[Record]) -> bool {
             last: n + 1 == count,
         };
         let held = gw::follow_records_response::Kind::Held(page);
-        sent(client, held)
+        sent(client, gw::FollowRecordsResponse { kind: Some(held) })
     })
 }
 
@@ -175,27 +165,13 @@ fn tell(follower: &Follower, taken: &[Record], dropped: &[Key]) -> bool {
     let mut told = (taken.chunks(PAGE).map(|page| Followed::Taken(page.to_vec())))
         .chain(dropped.chunks(PAGE).map(|page| Followed::Dropped(page.to_vec())));
     told.all(|followed| match &follower.told {
-        Told::Client(client) => sent(client, said(followed)),
+        Told::Client(client) => sent(client, followed.into()),
         Told::Thread(heard) => heard.send(followed).is_ok(),
     })
 }
 
-/// `followed` as a client is told it.
-fn said(followed: Followed) -> gw::follow_records_response::Kind {
-    use gw::follow_records_response::Kind;
-    match followed {
-        Followed::Taken(records) => Kind::Taken(gw::Taken {
-            records: records.into_iter().map(Into::into).collect(),
-        }),
-        Followed::Dropped(keys) => Kind::Dropped(gw::Dropped {
-            keys: keys.into_iter().map(Into::into).collect(),
-        }),
-    }
-}
-
-/// Whether `kind` reached `client` within [`WRITE_WAIT`].
-fn sent(client: &Client, kind: gw::follow_records_response::Kind) -> bool {
-    let message = gw::FollowRecordsResponse { kind: Some(kind) };
+/// Whether `message` reached `client` within [`WRITE_WAIT`].
+fn sent(client: &Client, message: gw::FollowRecordsResponse) -> bool {
     let Ok(runtime) = koyo_rpc::runtime() else {
         return false;
     };

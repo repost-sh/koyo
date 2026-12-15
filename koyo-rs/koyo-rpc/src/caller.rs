@@ -122,7 +122,7 @@ impl std::str::FromStr for DoorChat {
 }
 
 /// Whether `text` is a container's name, or a chat's id: letters, digits and dashes.
-fn is_name(text: &str) -> bool {
+pub fn is_name(text: &str) -> bool {
     !text.is_empty()
         && text
             .bytes()

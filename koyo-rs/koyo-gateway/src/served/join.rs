@@ -11,7 +11,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Instant;
 
-use koyo_gateway_control::{DeviceId, Secret};
+use koyo_gateway_control::{DeviceId, JoinedPool, Secret};
 use koyo_pool_api::failure::{ErrorCode, Failure};
 use koyo_pool_api::joining::{self, Attempt, JOIN_WITHIN, JoinError, Joined, Session};
 use koyo_pool_api::local::CodeId;
@@ -25,7 +25,7 @@ use tonic::{Status, Streaming};
 
 use crate::follows;
 use crate::front::out::Out;
-use crate::gateway::Gateway;
+use crate::gateway::{Gateway, off};
 
 /// A code spent by a join: its id, and when its lifetime ends.
 type Spent = Arc<Mutex<Option<(CodeId, Instant)>>>;
@@ -87,13 +87,6 @@ pub fn host(
     ReceiverStream::new(answering)
 }
 
-/// What a join this gateway made came to: how many members the pool has now, and whether this
-/// device joined with the code rather than being a member already.
-pub struct JoinedPool {
-    pub members: usize,
-    pub joined: bool,
-}
-
 /// Joins the pool of the gateway at `address` with the code `secret`, this gateway as the
 /// joiner, recording that this device follows the host if it `follows`.
 pub async fn join(
@@ -103,7 +96,7 @@ pub async fn join(
     follows: bool,
 ) -> Result<JoinedPool, Failure> {
     if gateway.network.is_none() {
-        return Err(Failure::new(ErrorCode::Off, "Remote access is off here."));
+        return Err(off());
     }
     let joining = tokio::time::timeout(JOIN_WITHIN, run(gateway, address, secret)).await;
     let (host, joined) =

@@ -54,11 +54,10 @@ impl FakeHost {
                     let Ok(inbound) = tls::accept(tcp, &config).await else {
                         return;
                     };
-                    let (stream, _) = inbound.into_parts();
                     let builder = hyper::server::conn::http2::Builder::new(TokioExecutor::new());
                     let service = service_fn(move |request| routes.clone().oneshot(request));
                     let _ = builder
-                        .serve_connection(TokioIo::new(stream), service)
+                        .serve_connection(TokioIo::new(inbound.stream), service)
                         .await;
                 });
             }

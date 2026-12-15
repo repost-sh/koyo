@@ -68,13 +68,6 @@ pub fn environment(repository: &Path) -> Devices {
     Devices::from([(REPOSITORY.to_owned(), read_only(repository))])
 }
 
-/// The folder of a container's door, the gateway's in the data folder `data`, which an
-/// environment's container makes for its copies, as their door's proxy listens there.
-pub fn door_folder(data: &Path) -> PathBuf {
-    let door = koyo_daemon::gateway::door(data);
-    door.parent().map_or_else(|| data.to_owned(), Path::to_owned)
-}
-
 /// The folders of Koyo's copies of the harnesses' programs in the data folder `data`: the
 /// folder of each program, and each other folder a copy takes the place of.
 fn harness_folders(data: &Path) -> BTreeSet<PathBuf> {

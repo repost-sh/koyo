@@ -74,24 +74,7 @@ impl Iterator for Following {
 
     fn next(&mut self) -> Option<Result<Followed, Failure>> {
         let message = self.0.next_message()?;
-        Some(message.and_then(|message| followed(message).map_err(|why| unread(&why))))
-    }
-}
-
-/// A change `message` says.
-fn followed(message: gw::FollowRecordsResponse) -> Result<Followed, Invalid> {
-    match message.kind {
-        Some(Heard::Taken(taken)) => records(taken.records).map(Followed::Taken),
-        Some(Heard::Dropped(dropped)) => (dropped.keys.into_iter())
-            .map(Key::try_from)
-            .collect::<Result<_, _>>()
-            .map(Followed::Dropped),
-        Some(Heard::Held(_)) => Err(Invalid(
-            "records held came after the last page of them".to_owned(),
-        )),
-        None => Err(Invalid(
-            "a change to the records that says nothing".to_owned(),
-        )),
+        Some(message.and_then(|message| Followed::try_from(message).map_err(|why| unread(&why))))
     }
 }
 

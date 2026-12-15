@@ -300,7 +300,7 @@ impl Gateway {
             }
             Listening::Off => return Err(off()),
         }
-        .ok_or_else(|| Failure::new(ErrorCode::NoNetwork, "Tailscale isn't running here."))?;
+        .ok_or_else(no_network)?;
         let (id, secret) = self
             .codes
             .lock()
@@ -366,6 +366,12 @@ impl Gateway {
 }
 
 /// The failure of what a gateway on no network doesn't do.
-fn off() -> Failure {
+pub fn off() -> Failure {
     Failure::new(ErrorCode::Off, "Remote access is off here.")
+}
+
+/// The failure of what a gateway that listens on no interface doesn't do: Tailscale's isn't
+/// there.
+pub fn no_network() -> Failure {
+    Failure::new(ErrorCode::NoNetwork, "Tailscale isn't running here.")
 }

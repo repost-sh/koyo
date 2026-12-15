@@ -96,10 +96,7 @@ impl Client {
         let answer = self.call_within(JOIN_POOL_WITHIN, asked, |mut rpc, asked| async move {
             rpc.join_pool(asked).await
         })?;
-        Ok(JoinedPool {
-            members: usize::try_from(answer.members).unwrap_or(usize::MAX),
-            joined: answer.joined,
-        })
+        Ok(answer.into())
     }
 
     /// Removes `device` from the pool for good.

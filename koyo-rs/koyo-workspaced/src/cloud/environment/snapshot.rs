@@ -93,7 +93,7 @@ fn make_steps(server: &Server<'_>, base: &Base<'_>, name: &str) -> Result<(), Sc
     };
     client.create_instance(&new).map_err(incus)?;
     let container = boot(client, server.layout, name)?;
-    let doors = devices::door_folder(server.data).to_string_lossy().into_owned();
+    let doors = koyo_daemon::gateway::folder(server.data).to_string_lossy().into_owned();
     let ran = run::as_root(client, name, &["mkdir", "-p", "--", &doors], "/").map_err(incus)?;
     if ran.status != 0 {
         return Err(format!("mkdir exited with {}: {}", ran.status, ran.said).into());
