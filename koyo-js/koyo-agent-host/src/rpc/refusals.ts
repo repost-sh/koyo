@@ -7,7 +7,6 @@ import { type ErrorCode, HostError } from "../protocol/errors";
 /** Each refusal's gRPC code, and the code its `Failure` says. */
 const REFUSALS: Readonly<Record<ErrorCode, readonly [Code, Failure_Code]>> = {
   bad_request: [Code.InvalidArgument, Failure_Code.BAD_REQUEST],
-  unknown_method: [Code.Unimplemented, Failure_Code.UNSPECIFIED],
   not_allowed: [Code.PermissionDenied, Failure_Code.NOT_ALLOWED],
   thread_not_found: [Code.NotFound, Failure_Code.THREAD_NOT_FOUND],
   run_not_found: [Code.NotFound, Failure_Code.RUN_NOT_FOUND],

@@ -3,10 +3,10 @@
 //! once the window knows the chat, while Koyo tools are on. Any other client is
 //! external: refused while external control is off; welcomed with its scopes once the person
 //! has allowed it; else the person is asked in the window, once per client name however many
-//! hellos wait, for two minutes. A Deny is remembered for ten minutes. A chat on another host,
-//! whose window pipe the app served, is welcomed as a chat here is, as its host named it. The
-//! person on a device of the pool, which the gateway proved and named, is welcomed at once with
-//! what a device may do.
+//! hellos wait, for two minutes. A Deny is remembered for ten minutes. A Cloud chat on a server,
+//! whose call that server's gateway passed on from the chat's container's door, is welcomed as a
+//! chat here is while the window shows it as a chat on that server. The person on a device of the
+//! pool, which the gateway proved and named, is welcomed at once with what a device may do.
 
 use std::time::Duration;
 
@@ -14,6 +14,8 @@ use gpui_kit::{App, AppContext as _, AsyncApp, PromptLevel, Task};
 use koyo_agent::ids::ThreadId;
 use koyo_app_api::ops::activity::Caller as Logged;
 use koyo_app_api::{ControlError, ErrorCode, Introduction, Scope};
+use koyo_gateway_control::DeviceId;
+use koyo_rpc::DoorChat;
 use koyo_term_control::{ClientError, Handle, TerminalRecord};
 
 use super::activity::{ActivityKind, Decision};
@@ -21,6 +23,7 @@ use super::confirm::answered;
 use super::exec::main_shell;
 use super::caller::Came;
 use super::{Answer, Caller, Control, Welcome, gate, policy};
+use crate::place::HostId;
 use crate::settings;
 
 /// How long the prompt allowing a client waits for an answer.
@@ -41,6 +44,68 @@ pub(crate) fn hello(introduction: &Introduction, came: Came, reply: Answer<Welco
     match came {
         Came::Here => said_hello(Caller::from_introduction(introduction, session), reply, cx),
         Came::Device(key) => reply(welcomed(Caller::device(introduction, key, session), cx)),
+        Came::Chat { host, chat } => cloud_hello(introduction, (&host, &chat), session, reply, cx),
+    }
+}
+
+/// Welcomes the agent of the Cloud chat `chat` on the server whose key is `host`, as that server's
+/// gateway named it, while the window shows it as a chat on that server, in the worktree of its
+/// pane: a chat-view chat as one here is; one in its provider's own CLI as the agent in the
+/// terminal of its pane.
+fn cloud_hello(
+    introduction: &Introduction,
+    (host, chat): (&str, &DoorChat),
+    session: u64,
+    reply: Answer<Welcome>,
+    cx: &mut App,
+) {
+    let Ok(device) = host.parse::<DeviceId>() else {
+        return reply(Err(ControlError::internal(format!(
+            "The gateway named the chat's server by no key: {host}."
+        ))));
+    };
+    let caller = Caller::in_cloud(introduction, HostId::Member(device), session);
+    let unshown = |id: &str| {
+        let unknown = format!("Koyo's window shows no chat {id} on that server.");
+        Err(ControlError::not_found(unknown))
+    };
+    match chat {
+        DoorChat::Chat(id) => {
+            let shown = main_shell(cx).and_then(|(_, shell)| {
+                let workspace = &shell.read(cx).workspace;
+                let shown = workspace.find_chat_pane(caller.host, &ThreadId(id.clone()));
+                let ((at, branch, _), _) = shown?;
+                Some(workspace.projects[at].branches[branch].worktree.path.clone())
+            });
+            let Some(worktree) = shown else {
+                return reply(unshown(id));
+            };
+            let caller = Caller {
+                chat: Some(id.clone()),
+                worktree: Some(worktree),
+                ..caller
+            };
+            reply(welcomed(caller, cx));
+        }
+        DoorChat::Cli(id) => {
+            let pane = main_shell(cx).and_then(|(_, shell)| {
+                let shell = shell.read(cx);
+                let (unit, pane) = (shell.workspace.cli_chats())
+                    .find(|(unit, pane)| unit.host == caller.host && pane.chat.id == *id)?;
+                let handle = shell.terminals.handle(pane.terminal)?.clone();
+                Some((handle, unit.worktree.path.clone()))
+            });
+            let Some((handle, worktree)) = pane else {
+                return reply(unshown(id));
+            };
+            let caller = Caller {
+                terminal: Some(handle.0),
+                in_cli_chat: true,
+                worktree: Some(worktree),
+                ..caller
+            };
+            reply(welcomed(caller, cx));
+        }
     }
 }
 

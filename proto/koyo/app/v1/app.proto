@@ -44,8 +44,8 @@ service AppService {
 }
 
 // Who opens a session, as the client says: the app checks that a chat or a terminal it names
-// exists, not that the caller runs there. A session on a chat's window pipe is the chat's, as
-// its host named it, whatever this says.
+// exists, not that the caller runs there. A session a Cloud chat opens through its container's
+// door is the chat's, as the server's gateway named it in `koyo-chat`, whatever this says.
 message OpenSessionRequest {
   // Who calls.
   ClientInfo client = 1;

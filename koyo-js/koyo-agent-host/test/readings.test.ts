@@ -10,7 +10,6 @@ import { FakeProvider } from "../src/providers/fake";
 import { Store } from "../src/store/store";
 import { Threads } from "../src/threads/threads";
 import { prompt } from "./support/actor";
-import { ignore } from "./support/handlers";
 import { PLACES } from "./support/places";
 import { CREATE } from "./support/records";
 import { removeScratch, scratch } from "./support/scratch";
@@ -60,7 +59,6 @@ describe("the usage the chats heard", () => {
       machine: "/not/here/machine.json",
       readings: file,
       places: PLACES,
-      door: ignore,
       now: () => NOON,
     });
     const thread = threads.create(CREATE);

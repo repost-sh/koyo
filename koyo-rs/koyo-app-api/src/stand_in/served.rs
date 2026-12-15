@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use futures::{Stream, StreamExt as _};
 use koyo_proto::app::v1 as pb;
-use koyo_rpc::{Caller, Origin};
+use koyo_rpc::{Caller, DoorChat, Origin};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -178,11 +178,13 @@ impl Served {
     async fn call<Op: Rpc>(&self, request: Request<Op::Request>) -> Result<Response<Op::Response>, Status> {
         let caller = self.session(&request)?;
         let request_id = request_id(&request)?.map(|id| id.as_str().to_owned());
+        let chat = DoorChat::named(request.metadata());
         let call = Call {
             operation: Op::NAME,
             input: json(&Op::input(request.into_inner())?)?,
             request_id,
             caller,
+            chat,
         };
         let _ = self.shared.told.send(Heard::Call(call.clone()));
         let answer = Arc::clone(&self.shared.answer);
@@ -199,9 +201,10 @@ impl Served {
         request: Request<F::FollowRequest>,
     ) -> Result<Response<Messages<F::FollowResponse>>, Status> {
         let caller = self.session(&request)?;
+        let chat = DoorChat::named(request.metadata());
         let input = json(&F::follow_input(request.into_inner())?)?;
         let (sender, states) = unbounded();
-        let mut next = state::<F>(sender, input, caller);
+        let mut next = state::<F>(sender, input, (caller, chat));
         let answer = Arc::clone(&self.shared.answer);
         let next = tokio::task::spawn_blocking(move || next(&answer).then_some(next))
             .await
@@ -235,11 +238,12 @@ fn read<T: DeserializeOwned>(answer: &Answer, call: &Call) -> Result<T, Status> 
 }
 
 /// What reads a follow's next state, the answer of what `F` follows asked `input` by `caller`,
-/// and sends it on `sender`, answering whether the follow still takes them.
+/// for the chat it names, and sends it on `sender`, answering whether the follow still takes
+/// them.
 fn state<F: Follow>(
     sender: UnboundedSender<Result<F::FollowResponse, Status>>,
     input: Value,
-    caller: Caller,
+    (caller, chat): (Caller, Option<DoorChat>),
 ) -> impl FnMut(&Answer) -> bool + Send + 'static {
     move |answer| {
         let call = Call {
@@ -247,6 +251,7 @@ fn state<F: Follow>(
             input: input.clone(),
             request_id: None,
             caller: caller.clone(),
+            chat: chat.clone(),
         };
         let state = read::<F::State>(answer, &call).map(F::follow_response);
         sender.unbounded_send(state).is_ok()

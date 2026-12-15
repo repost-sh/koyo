@@ -16,6 +16,7 @@ mod awake;
 mod by_hand;
 mod codes;
 mod door;
+mod doors;
 mod entries;
 mod fake;
 mod feed;

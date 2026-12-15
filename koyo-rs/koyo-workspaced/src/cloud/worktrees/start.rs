@@ -291,8 +291,8 @@ fn installed(client: &Client, name: &str) -> Result<(), String> {
 }
 
 impl Service {
-    /// Runs what runs each time the container `name` starts, in it: Koyo's files in its home,
-    /// the project's environment from its checkout's `.koyo/`, `install` while it's due there,
+    /// Runs what runs each time the container `name` starts, in it: Koyo's files in its home, its
+    /// door opened, the project's environment from its checkout's `.koyo/`, `install` while it's due there,
     /// then due no more, its services and `start`, and its processes, noted as run for this
     /// start. `working` hears the step the row says as each begins: installing while `install`
     /// is due, then starting, its services as they're brought up when it has any. What failed:
@@ -317,6 +317,7 @@ impl Service {
         let container = container(&client, &self.cloud.layout, name).map_err(koyo(step))?;
         let checkout = self.checkout_of(name);
         self.home_files(&container).map_err(koyo(step))?;
+        self.open_door(name).map_err(koyo(step))?;
         let heard = |_| {};
         develop(&container, &checkout).map_err(at(step))?;
         let yml = written(&container, &checkout).map_err(koyo(step))?;

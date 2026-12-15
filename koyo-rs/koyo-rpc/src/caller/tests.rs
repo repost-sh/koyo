@@ -39,12 +39,17 @@ fn a_forwarded_call_that_names_no_caller_is_refused_not_taken_for_this_machines(
 }
 
 #[test]
-fn a_call_by_a_door_is_its_containers() {
-    let door = Origin::Door("cl-node-a1".into());
-    assert_eq!(
-        Caller::of(&door, &naming(Some("device 00ff"))).unwrap(),
-        Caller::Container("cl-node-a1".into())
-    );
+fn a_door_call_names_its_chat_as_it_writes_it_and_nothing_else_reads() {
+    let id = "019b2a3c-0000-7000-8000-000000000001";
+    for chat in [DoorChat::Chat(id.into()), DoorChat::Cli(id.into())] {
+        let mut metadata = MetadataMap::new();
+        metadata.insert(CHAT_HEADER, chat.header().parse().unwrap());
+        assert_eq!(DoorChat::named(&metadata), Some(chat));
+    }
+    for named in ["chat", "chat ", "thread 1", "cli a/b", "chat a b"] {
+        assert!(named.parse::<DoorChat>().is_err(), "{named}");
+    }
+    assert_eq!(DoorChat::named(&MetadataMap::new()), None);
 }
 
 #[test]

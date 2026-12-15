@@ -2,6 +2,8 @@ import { connect as connected } from "node:net";
 
 import {
   type Client,
+  type Code,
+  ConnectError,
   createClient,
   createRouterTransport,
   type Transport,
@@ -12,6 +14,7 @@ import { Health } from "../../src/gen/grpc/health/v1/health_pb";
 import { ChatService, ClientKind } from "../../src/gen/koyo/chat/v1/chat_pb";
 import { CliChatService } from "../../src/gen/koyo/chat/v1/cli_pb";
 import { MoveService } from "../../src/gen/koyo/chat/v1/moves_pb";
+import { FailureSchema } from "../../src/gen/koyo/chat/v1/records_pb";
 import type { Origin } from "../../src/rpc/caller";
 import type { Served } from "../../src/rpc/calls";
 import { routes } from "../../src/rpc/router";
@@ -83,6 +86,17 @@ export async function session(
       ending.abort();
     },
   };
+}
+
+/** How the call `asked` was refused: its code, and its `Failure`'s code if it says one. */
+export async function refusedWith(asked: Promise<unknown>): Promise<[Code, number | undefined]> {
+  try {
+    await asked;
+  } catch (error) {
+    const refused = ConnectError.from(error);
+    return [refused.code, refused.findDetails(FailureSchema).at(0)?.code];
+  }
+  throw new Error("The call was answered.");
 }
 
 /** The next message of `stream`, which must send one. */

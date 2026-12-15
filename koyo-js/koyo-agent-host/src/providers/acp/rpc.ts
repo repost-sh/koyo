@@ -1,10 +1,12 @@
 import type { z } from "zod";
 
+import { LineReader } from "../../lines";
 import { errorMessage, log } from "../../log";
-import { MAX_LINE_BYTES } from "../../protocol/wire";
-import { LineReader } from "../../server/lines";
 import { type ExitStatus, Group, type ProcessOptions } from "../shared/spawn";
 import { type JsonRpcId, JsonRpcMessage } from "./schema";
+
+/** The longest line either side of an ACP transport takes. */
+const MAX_LINE_BYTES = 8 * 1024 * 1024;
 
 /** How many bytes of stderr tail are retained for diagnostics. */
 const STDERR_TAIL = 4096;

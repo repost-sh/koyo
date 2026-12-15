@@ -85,9 +85,9 @@ async function optionsOf(on: Server, opened: SessionSpec): Promise<Options | und
   return queries[0]?.options;
 }
 
-/** A container's door of `on`'s, as a path in it: the host's own socket's path. */
+/** A container's door of `on`'s, as a path in it: in the gateway's folder of the data folder. */
 function doorOf(on: Server): string {
-  return join(on.data, "agents", "host.sock");
+  return join(on.data, "gateway", "door.sock");
 }
 
 async function exited(child: SpawnedProcess): Promise<void> {
@@ -158,7 +158,7 @@ describe("a chat in a container", () => {
   });
 
   test("has Koyo's tools as `koyo mcp --in-container --door <door>`, in Koyo's chat view and for "
-    + "an ACP agent, where one here keeps `koyo mcp`: its door the host's own socket's path",
+    + "an ACP agent, where one here keeps `koyo mcp`: its door in the gateway's folder",
   async () => {
     const preferences = Preferences.parse({ koyoTools: true });
     const on = server(() => GIVEN);
@@ -191,7 +191,7 @@ describe("a chat in a container", () => {
     const { claude } = claudeOn(on, program());
     claude.setConfig(koyoSettings());
     const files = join(on.data, "agents", "cli", "claude");
-    const koyo = { program: KOYO, dataDir: on.data };
+    const koyo = { program: KOYO, dataDir: on.data, door: doorOf(on) };
     const launch = ready(await cliOf(claude).launch(cliChat({ cwd, files, koyo })));
 
     const own = join(on.home, ".koyo", "chats", "claude");

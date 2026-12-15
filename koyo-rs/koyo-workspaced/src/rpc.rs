@@ -53,7 +53,7 @@ pub fn server(service: &Arc<Service>) -> io::Result<Server<Origin>> {
     let forwarded = Routes::new(InterceptedService::new(served, named));
     Server::start(move |origin: &Origin| match origin {
         Origin::Forwarded => forwarded.clone(),
-        Origin::Here | Origin::Door(_) => here.clone(),
+        Origin::Here => here.clone(),
     })
 }
 

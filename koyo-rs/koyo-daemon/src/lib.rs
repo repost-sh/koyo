@@ -10,7 +10,8 @@
 //! person's login environment (`login`) is read here once for everything that needs it, and
 //! where each harness is and its version (`harnesses`) found here for everything that installs
 //! or starts one, from the agent host's folder and what it says the machine runs
-//! (`agent_host`). The waits between attempts that keep failing (`backoff`) are one curve for
+//! (`agent_host`). A Cloud worktree's container reaches the server through its door, in the
+//! gateway's folder (`gateway`). The waits between attempts that keep failing (`backoff`) are one curve for
 //! every daemon and client, and a daemon's threads are started one way (`thread`).
 
 use std::io::{self, BufRead as _, BufReader, Read as _};
@@ -24,6 +25,7 @@ pub mod agent_host;
 mod app;
 pub mod backoff;
 mod claim;
+pub mod gateway;
 pub mod harnesses;
 pub mod logfile;
 pub mod login;

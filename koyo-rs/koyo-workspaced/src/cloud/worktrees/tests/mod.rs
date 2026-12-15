@@ -122,6 +122,8 @@ struct Server {
     dir: WorkspaceDir,
     /// The folders whose chats the agent host was asked to forget.
     agents: StandIn,
+    /// The server's gateway, which keeps its containers' doors.
+    gateway: gateway::Gateway,
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -223,13 +225,14 @@ impl Server {
 
         let dir = WorkspaceDir::at(root.join("workspace"));
         fs::create_dir(dir.root()).unwrap();
+        let gateway = gateway::Gateway::start(&GatewayDir::at(root.join("gateway")));
         let (service, served) = start_service(&root, &dir, &standin, &layout);
         let client = connect(&served);
         let environment = Mutex::new(None);
         let mac = mac(&root, &gates);
         Server {
             model, standin, root, layout, data, service, served, client, environment, mac, dir,
-            agents,
+            agents, gateway,
         }
     }
 

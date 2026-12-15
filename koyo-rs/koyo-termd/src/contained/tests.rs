@@ -1,22 +1,26 @@
 use std::fs;
-use std::io::Write as _;
+use std::os::unix::net::UnixStream;
+use std::sync::Arc;
 use std::time::Instant;
 
 use crossbeam_channel::Receiver;
 use koyo_incus::testing::Standin;
-use koyo_place::Layout;
+use koyo_place::{Layout, Places};
+use koyo_rpc::{Accepted, Origin};
 use koyo_term_control::{
     AttachMode, ClientError, ClientKind, Connection, ErrorCode, Event, EventKind, Handle, Hello,
     LogFrom, LogKind, Naming, OpenRequest, Place, Program, Selector, SendRequest, Signal, Size,
-    TerminalRecord, Theme, Welcome,
+    TermDir, TerminalRecord, Theme, Welcome,
 };
 use tokio::sync::oneshot;
 use tonic::service::Routes;
+use tonic::service::interceptor::InterceptedService;
 
 use super::*;
 use crate::host::Host;
 use crate::host::tests::stub_shell;
 use crate::registry::Registry;
+use crate::server::Daemon;
 
 mod environment;
 mod moved;
@@ -106,10 +110,25 @@ fn server(name: &str) -> Server {
 }
 
 /// A daemon of this process served as its listeners serve it: each connection handed to its gRPC
-/// server tagged with the socket it would have come on. The server ends as this is dropped.
+/// server tagged with the socket it would have come on; on its forwarded socket, as the door of
+/// the container `web` passes it on, each call naming the container its caller, whatever it
+/// named. The server ends as this is dropped.
 pub(crate) struct Served {
     accepted: Accepted<Origin>,
     _serving: oneshot::Sender<()>,
+}
+
+/// Names the container `web` the caller of every call, over whatever the call named, as the
+/// gateway does of a call that came through that container's door.
+#[derive(Clone)]
+struct DoorOfWeb;
+
+impl tonic::service::Interceptor for DoorOfWeb {
+    fn call(&mut self, mut request: tonic::Request<()>) -> Result<tonic::Request<()>, tonic::Status> {
+        let caller = koyo_rpc::Caller::Container("web".into()).header().unwrap();
+        (request.metadata_mut()).insert(koyo_rpc::CALLER_HEADER, caller.parse().unwrap());
+        Ok(request)
+    }
 }
 
 impl Served {
@@ -118,7 +137,11 @@ impl Served {
         let (serving, stopped) = oneshot::channel::<()>();
         let daemon = Arc::clone(daemon);
         let routes = move |origin: &Origin| {
-            Routes::new(crate::service::service(Arc::clone(&daemon), origin.clone()))
+            let service = crate::service::service(Arc::clone(&daemon), origin.clone());
+            match origin {
+                Origin::Here => Routes::new(service),
+                Origin::Forwarded => Routes::new(InterceptedService::new(service, DoorOfWeb)),
+            }
         };
         koyo_rpc::runtime().unwrap().spawn(koyo_rpc::serve::serve(incoming, routes, async {
             let _ = stopped.await;
@@ -136,13 +159,11 @@ impl Served {
         ours
     }
 
-    /// A connection to `contained.sock` whose agent host's line is `line`, taken as the daemon
-    /// takes one, on a thread of its own.
-    fn contained(&self, daemon: &Arc<Daemon>, line: &str) -> UnixStream {
-        let (mut ours, theirs) = UnixStream::pair().unwrap();
-        let (daemon, accepted) = (Arc::clone(daemon), self.accepted.clone());
-        std::thread::spawn(move || accept(&daemon, &accepted, theirs));
-        ours.write_all(line.as_bytes()).unwrap();
+    /// A connection through the door of `web`: to the daemon's forwarded socket, each call naming
+    /// that container.
+    fn through_door(&self) -> UnixStream {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        self.accepted.hand(theirs, Origin::Forwarded).unwrap();
         ours
     }
 }
@@ -163,16 +184,9 @@ struct Client {
     welcome: Welcome,
 }
 
-/// A client of `contained.sock` whose agent host's line is `line`, saying hello as `kind` from
-/// `api`'s folder.
-fn behind_line(server: &Server, line: &str, kind: ClientKind) -> Result<Client, ClientError> {
-    over(server, server.served.contained(&server.daemon, line), kind)
-}
-
-/// A client held to `web`, whose hello says it's `kind` in `api`'s folder.
+/// A client held to `web`, through its door, whose hello says it's `kind` in `api`'s folder.
 fn held(server: &Server, kind: ClientKind) -> Client {
-    let line = format!("{{\"worktree\":{:?}}}\n", server.web.display().to_string());
-    behind_line(server, &line, kind).unwrap()
+    over(server, server.served.through_door(), kind).unwrap()
 }
 
 /// A client of the daemon's own socket: the person's app.
@@ -447,29 +461,4 @@ fn a_held_clients_size_out_of_range_is_refused() {
         ..waiting("huge", of(Selector::Current))
     };
     assert_eq!(held.open(&huge).map(|_| ()), Err(ErrorCode::InvalidArgument));
-}
-
-/// The agent host's line must name a container's worktree, plainly; else the connection is
-/// ended before anything of the client's is read, and no session is made: the client's channel
-/// fails to connect, or its `Watch` finds it closed, as the end comes before or after its
-/// handshake.
-#[test]
-fn a_line_that_names_no_containers_worktree_is_refused() {
-    let server = server("termd-held-lines");
-    let web = server.web.display().to_string();
-    let lines = [
-        format!("{{\"worktree\":{:?}}}\n", server.plain.display().to_string()),
-        format!("{{\"worktree\":{:?}}}\n", format!("{web}/src")),
-        format!("{{\"worktree\":{:?}}}\n", format!("{web}/../api/../web")),
-        format!("{{\"worktree\":{web:?},\"chat\":\"x\"}}\n"),
-        "web\n".to_owned(),
-    ];
-    for line in lines {
-        match behind_line(&server, &line, ClientKind::Relay) {
-            Err(ClientError::Offline(_) | ClientError::Closed) => {}
-            Err(other) => panic!("{line}: {other:?}"),
-            Ok(_) => panic!("{line} was taken"),
-        }
-    }
-    assert!(server.daemon.clients().is_empty(), "no session was made");
 }

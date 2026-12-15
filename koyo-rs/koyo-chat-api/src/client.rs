@@ -35,6 +35,7 @@ use tonic::{Code, Request, Status};
 pub use follow::{Followed, Following};
 pub use moves::Pieces;
 
+use crate::cli::{ReportParams, Reported};
 use crate::convert::failure::refused;
 use crate::failure::{self, Failure};
 use crate::methods::{ClientKind, Method};
@@ -297,6 +298,36 @@ impl Client {
             Err(status) => Err(ClientError::of(&status, &self.release)),
         }
     }
+}
+
+/// Tells the host at the other end of `pipe` what a CLI chat's CLI said, `params`, in no session,
+/// within `timeout`, as a client of Koyo's `release`: how `koyo cli-chat report` passes a report
+/// on, here on the host's socket, or in a container through its door, whose calls the host takes
+/// as that container's.
+///
+/// # Errors
+/// [`ClientError::Offline`] when nothing connected; the host's refusal; the call's end.
+pub fn report(
+    pipe: impl Into<Pipe>,
+    params: ReportParams,
+    release: &str,
+    timeout: Duration,
+) -> Result<Reported, ClientError> {
+    let pipe = pipe.into();
+    let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
+    runtime.block_on(async move {
+        let (channel, _ended) = koyo_rpc::channel::on(pipe)
+            .await
+            .map_err(|error| ClientError::Offline(io::Error::other(error)))?;
+        let mut cli = CliChatServiceClient::new(channel)
+            .max_decoding_message_size(MAX_ANSWER)
+            .max_encoding_message_size(MAX_CALL);
+        let asked = deadline(pb::ReportCliChatRequest::from(params), timeout);
+        match cli.report_cli_chat(asked).await {
+            Ok(answer) => Ok(Answer::<Reported>::try_from(answer.into_inner())?.value),
+            Err(status) => Err(ClientError::of(&status, release)),
+        }
+    })
 }
 
 /// Opens a session on `rpcs`: its id, from its welcome, and its stream, which the session lasts

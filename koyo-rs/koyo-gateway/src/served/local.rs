@@ -2,7 +2,8 @@
 //! processes work it, follow its state, join another's pool and write, read and follow the pool's
 //! records. Every call comes from this machine's user. A request that ends the daemon, `Shutdown`
 //! or removing this very device, is answered before it acts, as the daemon can't answer once it's
-//! gone. It opens no container's door yet: `OpenDoor` and `CloseDoor` answer `UNIMPLEMENTED`.
+//! gone. The workspace service opens and closes the doors of this machine's containers on it
+//! (`crate::doors`).
 
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -23,6 +24,7 @@ use super::join;
 use super::pool::sha256;
 use super::records;
 use crate::contents::{self, Said};
+use crate::doors::Doors;
 use crate::gateway::{Event, Gateway};
 
 type Answer<T> = Result<Response<T>, Status>;
@@ -176,16 +178,20 @@ impl GatewayService for Local {
         Ok(Response::new(Box::pin(pieces)))
     }
 
-    async fn open_door(&self, _: Request<gw::OpenDoorRequest>) -> Answer<gw::OpenDoorResponse> {
-        Err(Status::unimplemented(
-            "This gateway opens no container's door.",
-        ))
+    async fn open_door(
+        &self,
+        request: Request<gw::OpenDoorRequest>,
+    ) -> Answer<gw::OpenDoorResponse> {
+        Doors::open(&self.gateway, &request.into_inner().container).await?;
+        Ok(Response::new(gw::OpenDoorResponse {}))
     }
 
-    async fn close_door(&self, _: Request<gw::CloseDoorRequest>) -> Answer<gw::CloseDoorResponse> {
-        Err(Status::unimplemented(
-            "This gateway opens no container's door.",
-        ))
+    async fn close_door(
+        &self,
+        request: Request<gw::CloseDoorRequest>,
+    ) -> Answer<gw::CloseDoorResponse> {
+        Doors::close(&self.gateway, &request.into_inner().container).await?;
+        Ok(Response::new(gw::CloseDoorResponse {}))
     }
 
     async fn shutdown(&self, _: Request<gw::ShutdownRequest>) -> Answer<gw::ShutdownResponse> {

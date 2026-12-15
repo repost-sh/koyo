@@ -2,16 +2,16 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 
 import { CliChats } from "../cli/chats";
 import { Containers } from "../containers";
-import { doorHandlers, type Host } from "../host";
+import type { Host } from "../host";
 import { log, logTo } from "../log";
 import { Moves } from "../move/moves";
-import { Showing } from "../pipes/showing";
 import type { Places } from "../place/place";
 import { HOST_VERSION, RELEASE } from "../protocol/build";
 import type { Provider } from "../providers/provider";
 import { stampOf } from "../providers/shared/files";
 import { serveRpc } from "../rpc/server";
 import { Sessions } from "../rpc/sessions";
+import { Showing } from "../showing";
 import { Store } from "../store/store";
 import { Uploads } from "../threads/attachments";
 import { Threads } from "../threads/threads";
@@ -77,13 +77,8 @@ export async function run(options: Options): Promise<Served> {
   mkdirSync(dir.attachments, { recursive: true, mode: 0o700 });
   const uploads = Uploads.open(dir.uploads, dir.attachments);
   const store = Store.open(dir.database);
-  const containers = new Containers({
-    folder: dir.containers,
-    terminals: dir.terminals,
-    places: options.places,
-    store,
-    answers: () => doorHandlers(host),
-  });
+  const showing = new Showing();
+  const containers = new Containers({ places: options.places, store, showing });
   const threads = new Threads({
     store,
     providers: options.providers,
@@ -92,13 +87,10 @@ export async function run(options: Options): Promise<Served> {
     machine: dir.machine,
     readings: dir.readings,
     places: options.places,
-    door: (cwd) => {
-      containers.open(cwd);
-    },
     now: () => new Date().toISOString(),
   });
-  const koyo = { program: options.koyo, dataDir: dir.data };
-  const cli = new CliChats({ store, threads, files: dir.cli, koyo });
+  const koyo = { program: options.koyo, dataDir: dir.data, door: null };
+  const cli = new CliChats({ store, threads, files: dir.cli, koyo, places: options.places });
   const moves = new Moves({
     store,
     threads,
@@ -122,7 +114,7 @@ export async function run(options: Options): Promise<Served> {
     threads,
     cli,
     containers,
-    showing: new Showing(),
+    showing,
     providers: options.providers,
     attachments: dir.attachments,
     uploads,
@@ -144,7 +136,6 @@ export async function run(options: Options): Promise<Served> {
     await serveRpc(dir.socket, "here", served),
     await serveRpc(dir.forwarded, "forwarded", served),
   ];
-  containers.recover();
   const onSignal = (signal: NodeJS.Signals): void => {
     stop(signal);
   };
@@ -175,7 +166,6 @@ export async function run(options: Options): Promise<Served> {
   await Promise.all(servers.map(async (server) => {
     await server.stop();
   }));
-  containers.stop();
   await threads.shutdown();
   store.close();
   rmSync(dir.version, { force: true });

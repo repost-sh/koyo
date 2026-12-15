@@ -1,11 +1,12 @@
-//! A stand-in for a container's door: the agent host's socket for one container, answering
-//! `hello` and the two pipes as the host does (`koyo-js/koyo-agent-host/src/containers.ts`),
-//! and joining a pipe it answers to the app's stand-in on its control socket or to a stand-in
-//! terminal daemon.
-//! It tells the test each pipe it was asked for, and can end the window pipes it joined, as the
-//! host does when another window comes to act. Nothing here is the agent host's own code.
+//! A stand-in for a container's door, as the server's gateway keeps it (`koyo-gateway`'s
+//! `doors`): HTTP/2 on its socket, each call passed on by its package, the terminals' to a
+//! stand-in terminal daemon and the app's, which must name their chat in `koyo-chat`, to the
+//! app's stand-in on its control socket, or answered as the gateway answers with no window
+//! acting for the chat. It tells the test each call it passed on, and can end the connections
+//! that carried the app's calls, as the gateway's do when its connection to the Mac ends.
+//! Nothing here is the gateway's own code.
 
-use std::io::{BufRead as _, BufReader, Write as _};
+use std::convert::Infallible;
 use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -13,67 +14,84 @@ use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender};
 use futures::StreamExt as _;
-use koyo_chat_api::door::PROTOCOL;
+use hyper::body::Incoming;
+use hyper::service::service_fn;
+use hyper_util::rt::{TokioExecutor, TokioIo};
 use koyo_daemon::DaemonDir;
 use koyo_proto::term::v1 as pb;
 use koyo_proto::term::v1::terminal_service_server::{TerminalService, TerminalServiceServer};
-use koyo_rpc::Origin;
+use koyo_rpc::{CHAT_HEADER, Origin};
 use koyo_term_control::{Actor, Welcome};
 use parking_lot::Mutex;
-use serde_json::{Value, json};
+use tonic::body::Body;
 use tonic::codegen::BoxStream;
 use tonic::service::Routes;
-use tonic::{Request, Response, Status, Streaming};
+use tonic::{Code, Request, Response, Status, Streaming};
 
 use super::HEARING;
 
-/// What the door does with a `pipe.window`.
+/// What the door does with a call of the app's.
 #[derive(Clone)]
 pub enum Window {
-    /// Joins it to the app whose control folder this is, as an acting window's app dials back.
+    /// Passes it on to the app whose control folder this is, as the gateway passes it to the
+    /// Mac whose window acts for the chat.
     Acting(DaemonDir),
-    /// Refuses it with this `{ code, message, retryable }`, as the host does with no window, or
-    /// the app does.
-    Refused(Value),
+    /// Answers it as the gateway does with no window acting for the chat, in these words.
+    None(String),
 }
 
-/// What the door is: a container's socket, or the host's own, which refuses every pipe.
-#[derive(Clone)]
-pub enum Kind {
-    Container {
-        window: Window,
-        terminals: PathBuf,
-    },
-    Own,
+/// A call the door passed on: its path, and the chat it named.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Passed {
+    pub path: String,
+    pub chat: Option<String>,
 }
 
 /// A door listening on its socket until dropped.
 pub struct StandInDoor {
     path: PathBuf,
-    asked: Receiver<Value>,
+    passed: Receiver<Passed>,
+    windows: Arc<Mutex<Vec<UnixStream>>>,
+}
+
+/// Where a door's calls go, and what it tells the test.
+#[derive(Clone)]
+struct Way {
+    window: Window,
+    terminals: PathBuf,
+    tell: Sender<Passed>,
+    /// The connection the calls came on, kept to be ended once it carries one of the app's.
+    stream: Arc<UnixStream>,
     windows: Arc<Mutex<Vec<UnixStream>>>,
 }
 
 impl StandInDoor {
-    /// Listens at `path` as `kind` says.
+    /// Listens at `path`, passing the app's calls on as `window` says and the terminals' to the
+    /// daemon at `terminals`.
     ///
     /// # Panics
     /// When the socket can't be bound.
-    pub fn start(path: &Path, kind: Kind) -> StandInDoor {
+    pub fn start(path: &Path, window: Window, terminals: &Path) -> StandInDoor {
         let listener = UnixListener::bind(path).unwrap();
-        let (tell, asked) = crossbeam_channel::unbounded();
+        let (tell, passed) = crossbeam_channel::unbounded();
         let windows: Arc<Mutex<Vec<UnixStream>>> = Arc::default();
-        let joined = Arc::clone(&windows);
+        let (joined, terminals) = (Arc::clone(&windows), terminals.to_owned());
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { return };
-                let (kind, tell, joined) = (kind.clone(), tell.clone(), Arc::clone(&joined));
-                std::thread::spawn(move || answer(stream, &kind, &tell, &joined));
+                let way = Way {
+                    window: window.clone(),
+                    terminals: terminals.clone(),
+                    tell: tell.clone(),
+                    stream: Arc::new(stream.try_clone().unwrap()),
+                    windows: Arc::clone(&joined),
+                };
+                koyo_rpc::runtime().unwrap().spawn(serve(stream, way));
             }
         });
         StandInDoor {
             path: path.to_owned(),
-            asked,
+            passed,
             windows,
         }
     }
@@ -83,20 +101,33 @@ impl StandInDoor {
         &self.path
     }
 
-    /// The next pipe it was asked for: `{ method, params }`.
+    /// The next call it passed on.
     ///
     /// # Panics
-    /// When none is asked for within [`HEARING`].
-    pub fn next(&self) -> Value {
-        self.asked.recv_timeout(HEARING).unwrap()
+    /// When none is passed on within [`HEARING`].
+    pub fn next(&self) -> Passed {
+        self.passed.recv_timeout(HEARING).unwrap()
     }
 
-    /// Whether no pipe was asked for that the test hasn't read.
+    /// The next call it passed on whose path starts with `start`, those before it let go.
+    ///
+    /// # Panics
+    /// When none is passed on within [`HEARING`].
+    pub fn next_at(&self, start: &str) -> Passed {
+        loop {
+            let passed = self.next();
+            if passed.path.starts_with(start) {
+                return passed;
+            }
+        }
+    }
+
+    /// Whether no call was passed on that the test hasn't read.
     pub fn asked_nothing(&self) -> bool {
-        self.asked.is_empty()
+        self.passed.is_empty()
     }
 
-    /// Ends every window pipe it joined, both its ends.
+    /// Ends every connection that carried a call of the app's.
     pub fn end_windows(&self) {
         for stream in self.windows.lock().drain(..) {
             let _ = stream.shutdown(Shutdown::Both);
@@ -110,70 +141,67 @@ impl Drop for StandInDoor {
     }
 }
 
-/// Reads a request line, as `{ id, method, params }`.
-fn request(reader: &mut BufReader<UnixStream>) -> Option<Value> {
-    let mut line = String::new();
-    reader.read_line(&mut line).ok().filter(|read| *read > 0)?;
-    serde_json::from_str(&line).ok()
+/// Serves `stream`, a connection the door took, as HTTP/2 until it ends.
+async fn serve(stream: UnixStream, way: Way) {
+    stream.set_nonblocking(true).unwrap();
+    let stream = tokio::net::UnixStream::from_std(stream).unwrap();
+    let service = service_fn(move |request| way.clone().pass(request));
+    let builder = hyper::server::conn::http2::Builder::new(TokioExecutor::new());
+    let _ = builder.serve_connection(TokioIo::new(stream), service).await;
 }
 
-fn reply(stream: &mut UnixStream, line: &Value) {
-    let _ = stream.write_all(format!("{line}\n").as_bytes());
-}
-
-fn answer(stream: UnixStream, kind: &Kind, tell: &Sender<Value>, windows: &Mutex<Vec<UnixStream>>) {
-    let mut writer = stream.try_clone().unwrap();
-    let mut reader = BufReader::new(stream);
-    let Some(hello) = request(&mut reader) else { return };
-    let release = &hello["params"]["release"];
-    let met = json!({ "protocol": PROTOCOL, "release": release, "version": 1, "pid": 1, "busy": false });
-    reply(&mut writer, &json!({ "id": hello["id"], "result": met }));
-    let Some(asked) = request(&mut reader) else { return };
-    let (id, method) = (asked["id"].clone(), asked["method"].clone());
-    let _ = tell.send(json!({ "method": method, "params": asked["params"] }));
-    let target = match (kind, method.as_str()) {
-        (Kind::Container { window, .. }, Some("pipe.window")) => match window {
-            Window::Acting(folder) => koyo_daemon::connect(&folder.socket()).ok(),
-            Window::Refused(error) => {
-                reply(&mut writer, &json!({ "id": id, "error": error }));
-                return;
-            }
-        },
-        (Kind::Container { terminals, .. }, Some("pipe.terminals")) => {
-            UnixStream::connect(terminals).ok()
+impl Way {
+    /// Passes `request` on by its package, and answers what comes back.
+    async fn pass(self, request: hyper::Request<Incoming>) -> Result<hyper::Response<Body>, Infallible> {
+        let path = request.uri().path().to_owned();
+        let chat = (request.headers().get(CHAT_HEADER))
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        let _ = self.tell.send(Passed {
+            path: path.clone(),
+            chat: chat.clone(),
+        });
+        if path.starts_with("/koyo.term.v1.") {
+            return Ok(forward(&self.terminals, request).await);
         }
-        _ => {
-            let words = "A pipe is opened on a container's socket, never on the host's own.";
-            let error = json!({ "code": "not_allowed", "message": words });
-            reply(&mut writer, &json!({ "id": id, "error": error }));
-            return;
+        self.windows.lock().push(self.stream.try_clone().unwrap());
+        match (&self.window, chat) {
+            (_, None) => Ok(Status::invalid_argument("no chat named").into_http()),
+            (Window::Acting(folder), Some(_)) => Ok(forward(&folder.socket(), request).await),
+            (Window::None(words), Some(_)) => Ok(no_window(words).into_http()),
         }
-    };
-    let Some(mut target) = target else {
-        let error = json!({ "code": "internal", "message": "nothing answers there" });
-        reply(&mut writer, &json!({ "id": id, "error": error }));
-        return;
-    };
-    let _ = target.write_all(reader.buffer());
-    reply(&mut writer, &json!({ "id": id, "result": {} }));
-    if method == "pipe.window" {
-        let mut joined = windows.lock();
-        joined.push(writer.try_clone().unwrap());
-        joined.push(target.try_clone().unwrap());
     }
-    let (mut from, mut to) = (target.try_clone().unwrap(), writer);
-    std::thread::spawn(move || {
-        let _ = std::io::copy(&mut from, &mut to);
-        let _ = to.shutdown(Shutdown::Both);
-    });
-    let mut client = reader.into_inner();
-    let _ = std::io::copy(&mut client, &mut target);
-    let _ = target.shutdown(Shutdown::Both);
 }
 
-/// A stand-in terminal daemon: the generated service on its own socket, each connection served
-/// as the daemon serves its container door's. It welcomes every session, tells the test each
-/// hello, and answers every list with none and anything else with nothing it has.
+/// The gateway's answer with no window acting for the chat: the app isn't there.
+fn no_window(words: &str) -> Status {
+    let failure = koyo_proto::pool::v1::Failure {
+        code: koyo_proto::pool::v1::ErrorCode::ServiceDown.into(),
+        retryable: true,
+        details: Some(koyo_proto::pool::v1::failure::Details::Package("koyo.app.v1".into())),
+    };
+    koyo_rpc::detail::status(Code::Unavailable, words, &failure)
+}
+
+/// `request`'s answer from the server on the socket at `socket`, over a connection of its own.
+async fn forward(socket: &Path, request: hyper::Request<Incoming>) -> hyper::Response<Body> {
+    let stream = koyo_daemon::connect(socket).unwrap();
+    stream.set_nonblocking(true).unwrap();
+    let stream = tokio::net::UnixStream::from_std(stream).unwrap();
+    let (mut sending, connection) = hyper::client::conn::http2::Builder::new(TokioExecutor::new())
+        .handshake::<_, Incoming>(TokioIo::new(stream))
+        .await
+        .unwrap();
+    tokio::spawn(connection);
+    match sending.send_request(request).await {
+        Ok(response) => response.map(Body::new),
+        Err(error) => Status::unavailable(error.to_string()).into_http(),
+    }
+}
+
+/// A stand-in terminal daemon: the generated service on its own socket. It welcomes every session,
+/// tells the test each hello, and answers every list with none and anything else with nothing it
+/// has.
 pub struct FakeTerminals {
     path: PathBuf,
     hellos: Receiver<koyo_term_control::Hello>,
@@ -191,7 +219,7 @@ impl FakeTerminals {
         let routes = move |_: &Origin| Routes::new(TerminalServiceServer::new(Stand { tell: tell.clone() }));
         let serving = koyo_rpc::serve::serve(incoming, routes, std::future::pending());
         koyo_rpc::runtime().unwrap().spawn(serving);
-        std::thread::spawn(move || accepted.hand_every(&listener, &Origin::Door("c-1".into())));
+        std::thread::spawn(move || accepted.hand_every(&listener, &Origin::Here));
         FakeTerminals {
             path: path.to_owned(),
             hellos,

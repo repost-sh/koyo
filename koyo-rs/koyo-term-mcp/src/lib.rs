@@ -66,9 +66,7 @@ impl Reach {
                         unreachable(&error)
                     }
                 }),
-            Reach::Door(door) => door
-                .terminals()
-                .map(|pipe| Pipe::from(pipe.stream).with_read(pipe.read)),
+            Reach::Door(door) => door.terminals(),
         }
     }
 }
@@ -217,7 +215,7 @@ pub fn main(
     if options.chat && !of_a_chat {
         return ended(runtime.block_on(serve(NoTools { release }, rmcp::transport::stdio())));
     }
-    let (daemon, app) = match reaches(options.door.clone(), daemons, app, release) {
+    let (daemon, app) = match reaches(options.door.clone(), daemons, app) {
         Ok(reaches) => reaches,
         Err(error) => return fail(&error),
     };
@@ -240,13 +238,12 @@ fn reaches(
     door: Option<PathBuf>,
     daemons: impl FnOnce() -> io::Result<Daemons>,
     app: bool,
-    release: &'static str,
 ) -> Result<(Reach, Option<AppSide>), String> {
     if let Some(path) = door {
         let chat = Door::chat_from_env().ok_or_else(|| {
             format!("--in-container serves a chat, and neither {CHAT_ENV} nor {} names one", CliChat::ENV)
         })?;
-        let (daemon, app) = Door::new(path, chat, release).reaches();
+        let (daemon, app) = Door::new(path, chat).reaches();
         return Ok((daemon, Some(app)));
     }
     let dir = TermDir::from_env()
@@ -313,13 +310,13 @@ mod tests {
                 door: None,
             })
         );
-        let door = read(&["--in-container", "--door", "/var/lib/koyo/agents/host.sock"]);
+        let door = read(&["--in-container", "--door", "/var/lib/koyo/gateway/door.sock"]);
         assert_eq!(
             door.unwrap().unwrap().door.as_deref(),
-            Some(std::path::Path::new("/var/lib/koyo/agents/host.sock"))
+            Some(std::path::Path::new("/var/lib/koyo/gateway/door.sock"))
         );
         assert!(read(&["--in-container"]).is_err());
-        assert!(read(&["--door", "/var/lib/koyo/agents/host.sock"]).is_err());
+        assert!(read(&["--door", "/var/lib/koyo/gateway/door.sock"]).is_err());
         assert!(read(&["--chat"]).unwrap().unwrap().chat);
         assert_eq!(read(&[]).unwrap().unwrap().client, None);
         assert!(read(&["--client"]).is_err());

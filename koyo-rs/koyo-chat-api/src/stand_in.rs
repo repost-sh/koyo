@@ -7,7 +7,10 @@
 //! ([`StandIn::tell`]): a change to the chats as lists show them to every follow of the chats,
 //! counted for the session that follows them, and a change to a chat to every client that has it
 //! open. A file sent up is asked as `WriteAttachment` with its bytes in base64 (`data`) and the
-//! size of each piece they came in (`pieces`), and one read back is answered the same way.
+//! size of each piece they came in (`pieces`), and one read back is answered the same way. Which
+//! window acts for a container's chat is asked as `GetActingWindow` with the container and the
+//! chat (`{ "container", "chat": { "threadId" } }` or `{ "cliChatId" }`), and answered with the
+//! device's key in hex (`{ "device" }`) or a refusal of the test's ([`Reply::failed`]).
 //! It remembers what it was asked, in order. Asked to shut down, it answers, then stops as the
 //! host does: every connection ends, and it listens no more.
 
@@ -30,12 +33,13 @@ use serde_json::Value;
 
 use crate::convert::events::{open_thread_event, threads_event};
 use crate::events::Event;
+use crate::failure::{Code, Failure};
 use crate::ids::ThreadId;
 
 /// What the stand-in sends for one call: the changes first, then the result, or why it refuses.
 pub struct Reply {
     pub events: Vec<Event>,
-    pub result: Result<Value, String>,
+    pub result: Result<Value, Failure>,
 }
 
 impl Reply {
@@ -46,11 +50,16 @@ impl Reply {
         }
     }
 
-    /// The call refused, for the reason `why`.
+    /// The call refused, for the reason `why`: the host failed.
     pub fn refused(why: &str) -> Reply {
+        Reply::failed(Failure::new(Code::Internal, why))
+    }
+
+    /// The call refused as `failure` says.
+    pub fn failed(failure: Failure) -> Reply {
         Reply {
             events: Vec::new(),
-            result: Err(why.to_owned()),
+            result: Err(failure),
         }
     }
 }

@@ -1,5 +1,6 @@
-//! A blocking client of the app, over one pipe to it: its socket here, or a window pipe a
-//! container's door opens. It opens its session as it connects and keeps the session's stream
+//! A blocking client of the app, over one pipe to it: its socket here, or a container's door, on
+//! which every call names the Cloud chat it's made for. It opens its session as it connects and
+//! keeps the session's stream
 //! for as long as it lives; every call names the session, waits for its answer within its
 //! deadline (the longer one when the person may have to confirm it), and answers the operation's
 //! output or why not. It never connects again: a caller that keeps one makes another once its
@@ -13,6 +14,7 @@ use koyo_proto::app::v1 as pb;
 use koyo_proto::app::v1::app_service_client::AppServiceClient;
 use koyo_rpc::call::{Invalid, deadline, within};
 use koyo_rpc::channel::{Ended, Pipe};
+use koyo_rpc::{CHAT_HEADER, DoorChat};
 use serde::Serialize;
 use serde_json::Value;
 use tokio::task::AbortHandle;
@@ -62,7 +64,30 @@ impl Client {
         let (channel, ended) = runtime
             .block_on(koyo_rpc::channel::on(pipe))
             .map_err(|_unopened| CallError::connection_lost())?;
-        Client::open_on(&channel, ended, introduction)
+        Client::open_naming(&channel, ended, introduction, None)
+    }
+
+    /// A client of the app through a container's door at the other end of `pipe`, for the Cloud
+    /// chat `chat`, whose agent calls: every call, its session's opening first, names the chat
+    /// ([`koyo_rpc::CHAT_HEADER`]), which the gateway asks the window that acts for it of, and that
+    /// window's app admits the session as. Its session opened as `introduction` says, as
+    /// [`open`](Client::open) opens one.
+    ///
+    /// # Errors
+    /// As [`open`](Client::open)'s.
+    pub fn open_as_chat(
+        pipe: impl Into<Pipe>,
+        introduction: Introduction,
+        chat: &DoorChat,
+    ) -> Result<Client, CallError> {
+        let runtime = runtime()?;
+        let named = AsciiMetadataValue::try_from(chat.header()).map_err(|error| {
+            ControlError::internal(format!("The chat's id doesn't go in a header: {error}"))
+        })?;
+        let (channel, ended) = runtime
+            .block_on(koyo_rpc::channel::on(pipe))
+            .map_err(|_unopened| CallError::connection_lost())?;
+        Client::open_naming(&channel, ended, introduction, Some(named))
     }
 
     /// A client of the app on `channel`, a connection whose end `ended` says, which other
@@ -76,9 +101,22 @@ impl Client {
         ended: Ended,
         introduction: Introduction,
     ) -> Result<Client, CallError> {
+        Client::open_naming(channel, ended, introduction, None)
+    }
+
+    /// A client of the app on `channel`, whose every call names `chat`, when it's given.
+    fn open_naming(
+        channel: &Channel,
+        ended: Ended,
+        introduction: Introduction,
+        chat: Option<AsciiMetadataValue>,
+    ) -> Result<Client, CallError> {
         let runtime = runtime()?;
         let mut app = AppServiceClient::new(channel.clone());
-        let asked = pb::OpenSessionRequest::from(introduction);
+        let mut asked = tonic::Request::new(pb::OpenSessionRequest::from(introduction));
+        if let Some(chat) = &chat {
+            asked.metadata_mut().insert(CHAT_HEADER, chat.clone());
+        }
         let opening = async move {
             let mut stream = app.open_session(asked).await?.into_inner();
             let first = stream.message().await?;
@@ -103,7 +141,7 @@ impl Client {
             .spawn(async move { while let Ok(Some(_)) = stream.message().await {} })
             .abort_handle();
         Ok(Client {
-            clients: Clients::on(channel, &SessionName(session)),
+            clients: Clients::on(channel, &SessionName { session, chat }),
             grant,
             ended,
             holding,

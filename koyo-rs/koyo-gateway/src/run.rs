@@ -1,6 +1,6 @@
 //! The daemon's life: it claims its folder, takes its key, pool, records, contents and settings,
-//! looks for the network and listens there, and only then answers on its local socket and its
-//! hosts socket and says it's ready, follows the network's changes and, on a Mac, the power
+//! looks for the network and listens there, listens on the containers' doors its folder records,
+//! and only then answers on its local socket and its hosts socket and says it's ready, follows the network's changes and, on a Mac, the power
 //! source's, feeds its state to the local clients following it and the records to those
 //! following them, keeps a connection to each of the pool's hosts, fetches again the contents a
 //! fetch stopped short of, and stops on a signal, when asked, or once removed. On no network, as
@@ -32,6 +32,7 @@ use crate::accounts::Given;
 use crate::awake;
 use crate::config::Config;
 use crate::contents::Store;
+use crate::doors::Doors;
 use crate::fetch::{self, RESUME_EVERY};
 use crate::front::out::Out;
 use crate::front::tls::Door;
@@ -136,6 +137,7 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
     if let Some(door) = listener.door.take() {
         door.stop();
     }
+    gateway.doors.stop();
     gateway.out.stop();
     server.stop_within(ENDS_WITHIN);
     SIGNAL_FD.store(-1, Ordering::Relaxed);
@@ -164,6 +166,7 @@ fn open(
 ) -> io::Result<(Listener, Server<Origin>)> {
     let mut listener = Listener::default();
     listener.relocate(gateway);
+    koyo_rpc::runtime()?.block_on(Doors::reopen(gateway));
     let routes = Routes::new(GatewayServiceServer::new(Local {
         gateway: Arc::clone(gateway),
     }));

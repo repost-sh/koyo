@@ -83,7 +83,7 @@ impl Chats {
             connection,
             settling: HashMap::new(),
             connecting: None,
-            pipes: super::pipes::Pipes::default(),
+            shown: super::shown::Shown::default(),
             told_preferences: None,
             written_machine: None,
             read_files_into: settings::data_dir()

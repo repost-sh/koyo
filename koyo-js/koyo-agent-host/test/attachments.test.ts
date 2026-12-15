@@ -12,7 +12,6 @@ import {
   Uploads,
 } from "../src/threads/attachments";
 import { Threads } from "../src/threads/threads";
-import { ignore } from "./support/handlers";
 import { PLACES } from "./support/places";
 import { run, thread } from "./support/records";
 import { removeScratch, scratch } from "./support/scratch";
@@ -60,7 +59,6 @@ describe("sweeping the attachments", () => {
       machine: "/not/here/machine.json",
       readings: "/not/here/readings.json",
       places: PLACES,
-      door: ignore,
       now,
     }).recover();
 

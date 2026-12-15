@@ -1,8 +1,10 @@
 //! A refusal: a [`ControlError`] as a status of gRPC's own code, which every client reads, with
 //! its code, whether to try again and what the code alone doesn't say as the `Failure` detail;
-//! and back, as the [`CallError`] a client has. A status with no `Failure` is the call's end
-//! itself: the deadline passing, the connection going, the app going away before it answered,
-//! or a call the app lacks, the app being another build.
+//! and back, as the [`CallError`] a client has. A refusal of the gateway a call went through,
+//! with its own `Failure` (`koyo.pool.v1`), is the app it couldn't reach: none on that host, no
+//! window acting for a Cloud chat, the host out of reach. A status with no `Failure` is the
+//! call's end itself: the deadline passing, the connection going, the app going away before it
+//! answered, or a call the app lacks, the app being another build.
 
 use koyo_proto::app::v1 as pb;
 use koyo_rpc::call::{caused_by, timed_out};
@@ -22,11 +24,17 @@ pub fn refusal(error: &ControlError) -> Status {
 }
 
 /// What a call that ended with `status` failed for: the app's refusal when it carries its
-/// `Failure`; else the deadline passing, the app going away before it answered, or the app
-/// lacking the call.
+/// `Failure`; the app out of reach, in the words of the gateway the call went through, when it
+/// carries the gateway's; else the deadline passing, the app going away before it answered, or
+/// the app lacking the call.
 pub fn refused(status: &Status) -> CallError {
     if let Some(failure) = koyo_rpc::detail::of::<pb::Failure>(status) {
         return said(status, failure).into();
+    }
+    if koyo_rpc::detail::of::<koyo_proto::pool::v1::Failure>(status).is_some() {
+        return CallError::AppNotRunning {
+            message: status.message().to_owned(),
+        };
     }
     if timed_out(status) {
         return ControlError::timeout(

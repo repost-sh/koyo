@@ -207,6 +207,7 @@ async fn an_app_call_is_forwarded_with_its_request_id() {
         input: json!({ "kind": "browser" }),
         request_id: None,
         caller: koyo_rpc::Caller::Here,
+        chat: None,
     };
     assert_eq!(app.next(), Heard::Call(forwarded));
 }

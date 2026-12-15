@@ -1,11 +1,13 @@
-//! Who calls: the client a session names, and where it runs, as it says; for a chat on another
-//! host whose window pipe the app served, as that host said when it asked for the pipe; or, for
-//! the person on a device of the pool, the device the gateway named on the forwarded socket.
+//! Who calls: the client a session names, and where it runs, as it says; for a Cloud chat on a
+//! server, as that server's gateway named it, passing the chat's call on from its container's
+//! door; or, for the person on a device of the pool, the device the gateway named on the
+//! forwarded socket.
 
 use std::path::PathBuf;
 
 use koyo_app_api::ops::activity::Caller as Logged;
 use koyo_app_api::{ClientInfo, Introduction};
+use koyo_rpc::DoorChat;
 
 use crate::place::HostId;
 
@@ -34,22 +36,26 @@ pub(crate) struct Caller {
     /// The session it calls in, numbered as it said hello: what the person's consent for one of
     /// their pages is bound to, since anything can open a session under another's name.
     pub session: u64,
-    /// The host it runs on, whose chat, terminal and folders it names: this Mac, but for a chat
-    /// on another host, which calls on a window pipe.
+    /// The host it runs on, whose chat, terminal and folders it names: this Mac, but for a Cloud
+    /// chat on a server, which calls through its container's door.
     pub host: HostId,
     /// The device of the pool the person calls from, by its key in hex, as the gateway that
-    /// proved the key named it: none for a caller on this Mac or a window pipe.
+    /// proved the key named it: none for a caller on this Mac or a Cloud chat.
     pub device: Option<String>,
 }
 
-/// How a session's caller reached the app, which says who it is.
-#[derive(Clone, Debug)]
+/// How a session's caller reached the app, which says who it is; each call in the session comes
+/// the same way.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Came {
     /// On the app's socket: who it says it is.
     Here,
     /// On the forwarded socket: the person on the device of the pool the gateway named, by its
     /// key in hex.
     Device(String),
+    /// On the forwarded socket, naming a chat: the agent of the Cloud chat `chat` on the server
+    /// the gateway named, by its key in hex, whose container's door passed the call on.
+    Chat { host: String, chat: DoorChat },
 }
 
 impl Caller {
@@ -86,6 +92,23 @@ impl Caller {
             session,
             host: HostId::This,
             device: Some(key),
+        }
+    }
+
+    /// The agent of a Cloud chat on the server `host`, in session `session`, by the client `hello`
+    /// names: what it says of where it runs isn't read, as the window knows its chat and its
+    /// worktree.
+    pub fn in_cloud(hello: &Introduction, host: HostId, session: u64) -> Caller {
+        Caller {
+            client: hello.client.clone(),
+            terminal: None,
+            chat: None,
+            in_cli_chat: false,
+            worktree: None,
+            cwd: None,
+            session,
+            host,
+            device: None,
         }
     }
 

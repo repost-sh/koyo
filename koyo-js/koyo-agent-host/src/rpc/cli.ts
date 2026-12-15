@@ -33,14 +33,13 @@ export function cliService(served: Served): ServiceImpl<typeof pb.CliChatService
       if (launch.state === "refused") {
         return { launch: { case: "refused", value: launch.message } };
       }
-      containers.open(cwd);
       const { program, args, env } = launch;
       return { launch: { case: "ready", value: { program, args, env } } };
     },
     reportCliChat({ provider, chat, event, payload }, context) {
       const asked = cliChatOf(chat);
       const from = caller(context);
-      containers.check(asked, from.kind === "container" ? from.name : null);
+      containers.check({ cliChat: asked }, from.kind === "container" ? from.name : null);
       return cli.report({ provider, chat: asked, event, payload: readJson(payload) });
     },
     async setUpCli({ provider, on }) {

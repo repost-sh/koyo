@@ -1,5 +1,5 @@
-import { type PipeChat, pipeKey } from "../protocol/pipes";
-import type { Session } from "../rpc/sessions";
+import { type AnyChat, chatKey } from "./protocol/chats";
+import type { Session } from "./rpc/sessions";
 
 /**
  * Which app windows show each chat, and which of them acts for it. A window is a session of
@@ -13,37 +13,37 @@ import type { Session } from "../rpc/sessions";
  * has shown it longest. Acts are kept by session, as long as the host runs.
  */
 export class Showing {
-  /** The windows that show each chat, by `pipeKey`, the one that has shown it longest first. */
+  /** The windows that show each chat, by `chatKey`, the one that has shown it longest first. */
   readonly #showing = new Map<string, Set<Session>>();
-  /** When each window last acted on each chat it acted on, by `pipeKey`. */
+  /** When each window last acted on each chat it acted on, by `chatKey`. */
   readonly #acts = new Map<Session, Map<string, number>>();
   /** What orders the acts: one more each. */
   #clock = 0;
 
   /** `client` shows `chat` from now on; one that shows it already keeps its place. */
-  open(chat: PipeChat, client: Session): void {
+  open(chat: AnyChat, client: Session): void {
     if (client.kind !== "app") {
       return;
     }
-    const key = pipeKey(chat);
+    const key = chatKey(chat);
     const showing = this.#showing.get(key) ?? new Set();
     showing.add(client);
     this.#showing.set(key, showing);
   }
 
   /** `client` shows `chat` no more. */
-  close(chat: PipeChat, client: Session): void {
-    this.#stops(pipeKey(chat), client);
+  close(chat: AnyChat, client: Session): void {
+    this.#stops(chatKey(chat), client);
   }
 
   /** `client` acted on `chat`. */
-  acted(chat: PipeChat, client: Session): void {
+  acted(chat: AnyChat, client: Session): void {
     if (client.kind !== "app") {
       return;
     }
     const acts = this.#acts.get(client) ?? new Map<string, number>();
     this.#clock += 1;
-    acts.set(pipeKey(chat), this.#clock);
+    acts.set(chatKey(chat), this.#clock);
     this.#acts.set(client, acts);
   }
 
@@ -56,8 +56,8 @@ export class Showing {
   }
 
   /** The window that acts for `chat`; none while no app window shows it. */
-  acting(chat: PipeChat): Session | undefined {
-    return this.#actingFor(pipeKey(chat));
+  acting(chat: AnyChat): Session | undefined {
+    return this.#actingFor(chatKey(chat));
   }
 
   #actingFor(key: string): Session | undefined {

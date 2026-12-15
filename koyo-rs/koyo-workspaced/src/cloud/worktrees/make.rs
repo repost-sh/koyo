@@ -314,7 +314,7 @@ impl Service {
     /// Copies the container `copied` describes from its environment, a copy a step that failed
     /// left removed first: its project, its worktree and what that's called in its
     /// configuration, whether the server's boot starts it, `install` due when it is, and its
-    /// devices.
+    /// devices; then has the gateway open its door.
     pub(crate) fn copy_container(&self, copied: &Copied<'_>) -> Result<(), String> {
         let client = self.cloud.client(WORKTREES);
         let incus = |error: koyo_incus::IncusError| error.to_string();
@@ -333,6 +333,7 @@ impl Service {
         let shared = Shared {
             install: install.to_owned(),
             data: self.host.data_dir.clone(),
+            gateway: self.gateway.clone(),
         };
         let devices = devices::worktree(&shared, copied.project, copied.name)
             .map_err(|error| format!("Couldn't make the harnesses' folders: {error}"))?;
@@ -347,7 +348,8 @@ impl Service {
             config: &config,
             devices: &devices,
         };
-        client.create_instance(&new).map_err(incus)
+        client.create_instance(&new).map_err(incus)?;
+        self.open_door(copied.name)
     }
 
     /// Starts the container `name` for Koyo's execs, or, when it runs, waits until it's up.
@@ -389,8 +391,10 @@ impl Service {
         (client.update_instance_config(name, &etag, &config)).map_err(|error| error.to_string())
     }
 
-    /// Removes the container `name` of a worktree, stopping it first, unless there's none.
+    /// Removes the container `name` of a worktree, stopping it first, unless there's none, its
+    /// door closed first.
     pub(crate) fn remove_container(&self, name: &str) -> Result<(), String> {
+        self.close_door(name)?;
         run::remove(&self.cloud.client(WORKTREES), name).map_err(|error| error.to_string())
     }
 }

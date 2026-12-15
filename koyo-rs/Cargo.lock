@@ -6167,7 +6167,6 @@ dependencies = [
  "hyper",
  "hyper-util",
  "koyo-app-api",
- "koyo-chat-api",
  "koyo-daemon",
  "koyo-proto",
  "koyo-rpc",

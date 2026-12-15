@@ -1,8 +1,8 @@
 import type { HandlerContext } from "@connectrpc/connect";
 
 import type { Host } from "../host";
+import type { AnyChat } from "../protocol/chats";
 import { ThreadId } from "../protocol/ids";
-import type { PipeChat } from "../protocol/pipes";
 import { id } from "./convert/values";
 import { session } from "./served";
 import type { Sessions } from "./sessions";
@@ -23,7 +23,7 @@ export function streaming(served: Served, context: HandlerContext): AbortSignal 
 }
 
 /** The chat the call `context` is of acts on, by the window its session is, if it's one. */
-export function acted(served: Served, context: HandlerContext, chat: PipeChat): void {
+export function acted(served: Served, context: HandlerContext, chat: AnyChat): void {
   const window = session(context);
   if (window !== undefined) {
     served.host.showing.acted(chat, window);

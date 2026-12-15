@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 
 import { constants, Database } from "bun:sqlite";
 
-import { LineReader } from "../../server/lines";
+import { LineReader } from "../../lines";
 
 /** How much of a file `linesOf` reads at a time. */
 const CHUNK_BYTES = 1024 * 1024;

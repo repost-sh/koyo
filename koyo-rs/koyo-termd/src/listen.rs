@@ -1,9 +1,9 @@
-//! The daemon's life: it claims its folder, accepts connections on its own socket, on its
-//! forwarded socket, where the gateway passes the pool's devices' calls, and on `contained.sock`
-//! (`contained`), each socket on the loop every daemon of the app's shares (`koyo_daemon::serve`),
-//! and hands each to its gRPC server with the socket it came on, which serves it with a `service`
-//! made for that socket; writes its registry out now and then; and stops on a signal or when
-//! asked, taking its programs with it.
+//! The daemon's life: it claims its folder, accepts connections on its own socket and on its
+//! forwarded socket, where the gateway passes the calls of the pool's devices and of the
+//! containers' doors, each socket on the loop every daemon of the app's shares
+//! (`koyo_daemon::serve`), and hands each to its gRPC server with the socket it came on, which
+//! serves it with a `service` made for that socket; writes its registry out now and then; and
+//! stops on a signal or when asked, taking its programs with it.
 
 use std::io::{self, Write as _};
 use std::sync::Arc;
@@ -11,13 +11,12 @@ use std::time::Duration;
 
 use koyo_daemon::service::Readiness;
 use koyo_daemon::spawn;
+use koyo_rpc::Origin;
 use koyo_rpc::serve::{ENDS_WITHIN, Server};
-use koyo_rpc::{Accepted, Origin};
 use tonic::service::Routes;
 use koyo_term_control::{DAEMON_VERSION, TermDir};
 
 use crate::claim;
-use crate::contained;
 use crate::host::Host;
 use crate::registry::Registry;
 use crate::server::Daemon;
@@ -43,7 +42,6 @@ pub fn run(
     );
     let claimed = claim::claim(&dir, host.release)?;
     let forwarded = claimed.listen_forwarded(&dir.daemon())?;
-    let held = contained::listen(&dir)?;
     let registry = Registry::load(dir.registry());
     log::info!(
         "{} terminals remembered from before",
@@ -71,14 +69,6 @@ pub fn run(
 
     std::thread::scope(|scope| {
         std::thread::Builder::new()
-            .name("termd-contained".into())
-            .spawn_scoped(scope, || {
-                koyo_daemon::serve(&held, &stopping, |stream| {
-                    hold(&daemon, accepted, stream);
-                });
-                accepting.stop();
-            })?;
-        std::thread::Builder::new()
             .name("termd-forwarded".into())
             .spawn_scoped(scope, || {
                 koyo_daemon::serve(&forwarded, &stopping, |stream| {
@@ -97,7 +87,7 @@ pub fn run(
         io::Result::Ok(())
     })?;
     let claimed = claimed.close();
-    drop((held, forwarded));
+    drop(forwarded);
 
     if daemon.is_stopping() {
         log::info!("shutting down");
@@ -108,21 +98,9 @@ pub fn run(
     server.stop_within(ENDS_WITHIN);
     daemon.persist();
     let _ = std::fs::remove_file(daemon.dir.socket());
-    let _ = std::fs::remove_file(daemon.dir.contained());
     let _ = std::fs::remove_file(daemon.dir.daemon().forwarded());
     drop(claimed);
     Ok(())
-}
-
-/// Takes `stream`, a connection `contained.sock` took, on a thread of its own, where the agent
-/// host's line is read before it's handed to the server.
-fn hold(daemon: &Arc<Daemon>, accepted: &Accepted<Origin>, stream: std::os::unix::net::UnixStream) {
-    let (daemon, accepted) = (Arc::clone(daemon), accepted.clone());
-    if let Err(error) = spawn("termd-contained-line", move || {
-        contained::accept(&daemon, &accepted, stream);
-    }) {
-        log::error!("couldn't start a thread for a connection to contained.sock: {error}");
-    }
 }
 
 fn housekeeping(daemon: &Daemon) {

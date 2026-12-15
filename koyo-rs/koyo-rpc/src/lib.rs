@@ -18,6 +18,6 @@ pub mod runtime;
 pub mod serve;
 pub mod tls;
 
-pub use caller::{CALLER_HEADER, Caller};
+pub use caller::{CALLER_HEADER, CHAT_HEADER, Caller, DoorChat};
 pub use runtime::runtime;
 pub use serve::{Accepted, Origin};

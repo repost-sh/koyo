@@ -169,7 +169,7 @@ describe("starting agy as a chat", () => {
 
 describe("setting Koyo up in agy", () => {
   const config: Config = { ...DEFAULT_CONFIG, koyoTools: KOYO };
-  const koyo = { program: KOYO, dataDir: DATA };
+  const koyo = { program: KOYO, dataDir: DATA, door: null };
   const read = (folder: string, name: string): unknown =>
     JSON.parse(readFileSync(join(folder, name), "utf8"));
 
@@ -239,7 +239,7 @@ describe("setting Koyo up in agy", () => {
   test("a chat's start brings the plugin another Koyo installed up to its own", async () => {
     const agy = new Agy();
     const cli = provider(config, ENV, agy);
-    await cli.setup?.(true, { program: "/old/koyo", dataDir: "/old/data" }, scratch());
+    await cli.setup?.(true, { program: "/old/koyo", dataDir: "/old/data", door: null }, scratch());
     const installs = (): number => agy.ran.filter(([, verb]) => verb === "install").length;
     await cli.launch(chat());
     expect(installs()).toBe(2);

@@ -45,13 +45,6 @@ impl TermDir {
         self.daemon().socket()
     }
 
-    /// The socket a worktree's container reaches the daemon through, by the agent host's pipe,
-    /// mode 0600 beside the daemon's own: whoever connects there is held to the one worktree the
-    /// agent host's first line names, as an agent, and the gateway never forwards it.
-    pub fn contained(&self) -> PathBuf {
-        self.root.join("contained.sock")
-    }
-
     /// The daemon's single-instance lock, holding its pid.
     pub fn lock(&self) -> PathBuf {
         self.daemon().lock()
@@ -99,7 +92,6 @@ mod tests {
     fn files_sit_under_the_root() {
         let dir = TermDir::at("/data/term");
         assert_eq!(dir.socket(), PathBuf::from("/data/term/daemon.sock"));
-        assert_eq!(dir.contained(), PathBuf::from("/data/term/contained.sock"));
         assert_eq!(dir.registry(), PathBuf::from("/data/term/registry.json"));
         assert_eq!(
             dir.terminal(&Handle("term_x".into())),

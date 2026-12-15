@@ -1,8 +1,10 @@
 //! App control as its server serves it: a client on a connection opens a session, which the UI
 //! thread welcomes, and calls in it; a call naming no session is refused before anything is
-//! asked; a session through the gateway is the device it names, and none other is taken there; a follow is told the state now, then each change; a session let go ends what it
-//! followed. The test thread answers what the server hands the UI thread, as the app's loop
-//! would, while a thread of the client's own makes the calls.
+//! asked; a session through the gateway is the device it names, and none other is taken there,
+//! or the Cloud chat a call names on that device, which the window shows on it, each call in it
+//! naming that chat; a follow is told the state now, then each change; a session let go ends
+//! what it followed. The test thread answers what the server hands the UI thread, as the app's
+//! loop would, while a thread of the client's own makes the calls.
 
 use std::sync::mpsc;
 use std::time::Duration;
@@ -21,14 +23,19 @@ use koyo_app_api::{ClientInfo, ErrorCode, Introduction, Scope};
 use koyo_proto::app::v1 as pb;
 use koyo_proto::app::v1::app_service_client::AppServiceClient;
 use koyo_proto::app::v1::tabs_service_client::TabsServiceClient;
-use koyo_rpc::{Accepted, CALLER_HEADER};
+use koyo_gateway_control::DeviceId;
+use koyo_rpc::{Accepted, CALLER_HEADER, CHAT_HEADER};
 use koyo_term_control::Status;
 use serde_json::json;
 
 use super::{Rig, allow, call, controlled, terminal};
+use crate::chat::tests::stand_in::{Call, Reply, StandIn as ChatHost, until};
+use crate::chat::tests::summary;
 use crate::control::follows::BATCH;
 use crate::control::rpc::{self, Reached};
 use crate::control::{Control, Request, handle};
+use crate::hosts;
+use crate::place::{HostId, Seat};
 use crate::test_support::{repo, select as show, terminal_record};
 
 /// Answers the next request the server hands the UI thread, the sessions' ending it tells as
@@ -212,4 +219,118 @@ fn a_session_through_the_gateway_is_the_device_it_names_and_no_other_caller(
     });
     answer_next(&mut rig, &mut finished, cx);
     assert_eq!(opening.join().unwrap(), Ok(Scope::DEVICE.to_vec()));
+}
+
+/// The server whose key is `[7; 32]`, in the pool with its agent host's chat `0001` in its
+/// checkout at the rig's project, which the window lists: its key in hex.
+fn a_server_with_a_cloud_chat(rig: &Rig, root: &std::path::Path, cx: &mut TestAppContext) -> (String, ChatHost) {
+    let cwd = root.to_owned();
+    let there = ChatHost::start("control-served-cloud-host", move |call: &Call| match call.method {
+        "FollowThreads" => Reply::of(json!([summary("0001", &cwd, "Ledger", true)])),
+        _ => Reply::of(json!({})),
+    });
+    let key = DeviceId::from_bytes([7; 32]);
+    cx.update(|cx| hosts::set_members(cx, vec![there.member(key, "vmi")]));
+    let member = HostId::Member(key);
+    rig.shell.update(cx, |shell, _| {
+        let worktrees = koyo_git::Repo::open(&koyo_git::Place::Here, root)
+            .unwrap()
+            .worktrees()
+            .unwrap();
+        let seat = Seat {
+            host: member,
+            path: root.to_owned(),
+        };
+        shell.workspace.list_stand_in(seat, worktrees);
+    });
+    cx.run_until_parked();
+    let chats = rig.shell.read_with(cx, |shell, _| shell.chat_tabs.of(&member).unwrap().clone());
+    chats.update(cx, crate::chat::Chats::connect);
+    let id = koyo_agent::ids::ThreadId("0001".into());
+    until(cx, "the window shows the server's chat", |cx| {
+        rig.shell.read_with(cx, |shell, _| shell.workspace.find_chat_pane(member, &id).is_some())
+    });
+    (key.to_string(), there)
+}
+
+/// What three calls in a session are answered: each `Ok`, or its refusal's code.
+type Answers = [Result<(), tonic::Code>; 3];
+
+/// What a session opened through `pipe` as the gateway passes on the Cloud chat `chat` of the
+/// server `server` is welcomed with, or the refusal's code; and, welcomed, what each of its calls
+/// of the app's status is answered, naming the chat, naming none, and naming another.
+fn as_a_cloud_chat(
+    pipe: std::os::unix::net::UnixStream,
+    (server, chat): (&str, &str),
+) -> Result<(Vec<Scope>, Answers), tonic::Code> {
+    let caller = format!("device {server}");
+    let runtime = koyo_rpc::runtime().unwrap();
+    runtime.block_on(async move {
+        let (channel, _ended) = koyo_rpc::channel::on(pipe).await.unwrap();
+        let mut app = AppServiceClient::new(channel);
+        let named = |request: &mut tonic::metadata::MetadataMap, chat: Option<&str>| {
+            request.insert(CALLER_HEADER, caller.parse().unwrap());
+            if let Some(chat) = chat {
+                request.insert(CHAT_HEADER, format!("chat {chat}").parse().unwrap());
+            }
+        };
+        let introduction = Introduction::new(ClientInfo {
+            name: "claude-code".into(),
+            version: "test".into(),
+        });
+        let mut opening = tonic::Request::new(pb::OpenSessionRequest::from(introduction));
+        named(opening.metadata_mut(), Some(chat));
+        let opened = app.open_session(opening).await;
+        let mut stream = opened.map_err(|refused| refused.code())?.into_inner();
+        let first = stream.message().await.map_err(|refused| refused.code())?;
+        let Some(pb::open_session_response::Kind::Welcome(welcome)) = first.unwrap().kind else {
+            panic!("no welcome");
+        };
+        let mut answers = Vec::new();
+        for named_chat in [Some(chat), None, Some("0002")] {
+            let mut asked = tonic::Request::new(pb::GetAppStatusRequest {});
+            named(asked.metadata_mut(), named_chat);
+            (asked.metadata_mut()).insert("koyo-session", welcome.session.parse().unwrap());
+            answers.push(app.get_app_status(asked).await.map(drop).map_err(|refused| refused.code()));
+        }
+        let grant = koyo_app_api::Welcome::try_from(welcome).unwrap().grant;
+        Ok((grant, [answers[0], answers[1], answers[2]]))
+    })
+}
+
+#[gpui_kit::test]
+fn a_session_through_the_gateway_naming_a_cloud_chat_is_that_chat_on_its_server_while_the_window_shows_it(
+    cx: &mut TestAppContext,
+) {
+    let root = repo("control-served-cloud", &[("README.md", "hi\n")]);
+    let mut rig = controlled("control-served-cloud", &[&root], cx);
+    let (key, _host) = a_server_with_a_cloud_chat(&rig, &root, cx);
+    let served = server(cx);
+
+    let pipe = served.connect(Reached::Gateway).unwrap();
+    let (done, mut finished) = oneshot::channel::<()>();
+    let unknown = key.clone();
+    let opening = std::thread::spawn(move || {
+        let _done = done;
+        as_a_cloud_chat(pipe, (&unknown, "0002"))
+    });
+    answer_next(&mut rig, &mut finished, cx);
+    assert_eq!(opening.join().unwrap().err(), Some(tonic::Code::NotFound), "a chat the window doesn't show");
+
+    let pipe = served.connect(Reached::Gateway).unwrap();
+    let (done, mut finished) = oneshot::channel::<()>();
+    let opening = std::thread::spawn(move || {
+        let _done = done;
+        as_a_cloud_chat(pipe, (&key, "0001"))
+    });
+    for _ in 0..2 {
+        answer_next(&mut rig, &mut finished, cx);
+    }
+    let (grant, answers) = opening.join().unwrap().unwrap();
+    assert_eq!(grant, Scope::AGENT.to_vec(), "the chat's agent, not the person on the server");
+    assert_eq!(
+        answers,
+        [Ok(()), Err(tonic::Code::Unauthenticated), Err(tonic::Code::Unauthenticated)],
+        "each call in the session names its chat"
+    );
 }

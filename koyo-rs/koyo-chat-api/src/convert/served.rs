@@ -8,7 +8,8 @@ use koyo_rpc::json::from_wire;
 
 use super::{Enum, said};
 use crate::cli::{
-    AskParams, ForgetParams, Launch, LaunchParams, ReportParams, Reported, SetupParams,
+    AskParams, CliOpenParams, ForgetParams, Launch, LaunchParams, ReportParams, Reported,
+    SetupParams,
 };
 use crate::ids::{CliChatId, RequestId, RunId, ThreadId};
 use crate::methods::{
@@ -18,7 +19,6 @@ use crate::methods::{
 };
 use crate::model::Thread;
 use crate::moves::{Chats, Folder, OfMove, TakeInParams};
-use crate::pipes::CliOpenParams;
 use crate::providers::{Preferences, ProviderStatus};
 
 /// Requests that ask nothing.

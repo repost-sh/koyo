@@ -1,5 +1,6 @@
 import { join } from "node:path";
 
+import type { Places } from "../place/place";
 import type {
   AskParams,
   CliChatSummary,
@@ -28,6 +29,8 @@ export interface Options {
   readonly files: string;
   /** The host's own Koyo, which a chat's CLI runs for Koyo's tools and to report. */
   readonly koyo: Koyo;
+  /** The place of each folder: a chat in a container reports through the container's door. */
+  readonly places: Places;
 }
 
 /**
@@ -65,16 +68,17 @@ export class CliChats {
    * settings have it, which are the defaults on a host nobody has spoken to.
    */
   async launch(params: LaunchParams): Promise<Launch> {
-    const { store, threads, koyo } = this.#options;
+    const { store, threads, koyo, places } = this.#options;
     const provider = threads.provider(params.provider);
     if (provider.cli === undefined) {
       return refused(NO_CLI);
     }
+    const contained = places.containerOf(params.cwd) !== null;
     const launch = await provider.cli.launch({
       cwd: params.cwd,
       conversation: store.cliChat(params.chat)?.conversation ?? null,
       ask: this.#asked.get(params.chat) ?? null,
-      koyo,
+      koyo: { ...koyo, door: contained ? places.door() : null },
       files: this.#files(provider.id),
     });
     if (launch.state === "ready") {

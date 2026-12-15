@@ -28,7 +28,6 @@ use super::list::no_incus;
 use super::{PROJECT_KEY, WORKTREE_ID, in_containers, key_value};
 use crate::cloud::exec::container;
 use crate::cloud::prepare::WORKTREES;
-use crate::cloud::run;
 use crate::moves::parked_hosts;
 use crate::service::{Service, stored};
 use crate::store::Making;
@@ -126,8 +125,7 @@ impl Service {
         self.agents.forget(&path)?;
         self.cloud.keepers.stand_aside(&name);
         let parked = parked_hosts(self, &path)?;
-        let client = self.cloud.client(WORKTREES);
-        if let Err(error) = run::remove(&client, &name) {
+        if let Err(error) = self.remove_container(&name) {
             self.keep_container(&name, project, worktree);
             return Err(internal(&format!("Couldn't remove the container {name}: {error}")));
         }
@@ -198,8 +196,7 @@ impl Service {
     fn remove_made_part(&self, making: &Making) -> Result<Removed, Failure> {
         let path = self.folder_of(&making.name);
         self.terminals.stop_in(&path)?;
-        let client = self.cloud.client(WORKTREES);
-        (run::remove(&client, &making.name)).map_err(|error| {
+        (self.remove_container(&making.name)).map_err(|error| {
             internal(&format!("Couldn't remove the container {}: {error}", making.name))
         })?;
         let own = own_repository(self.store.lock().dir(), &making.worktree);

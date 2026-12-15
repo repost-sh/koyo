@@ -4,8 +4,10 @@ import type { HandlerContext, ServiceImpl } from "@connectrpc/connect";
 import * as pb from "../gen/koyo/chat/v1/chat_pb";
 import { chatViewStatus, reportHere } from "../host";
 import { HOST_VERSION, RELEASE } from "../protocol/build";
+import type { AnyChat } from "../protocol/chats";
+import { HostError } from "../protocol/errors";
 import type { ThreadEvent, ThreadsEvent } from "../protocol/events";
-import { RunId } from "../protocol/ids";
+import { CliChatId, RunId } from "../protocol/ids";
 import { chatOf, type Served, streaming } from "./calls";
 import { BRIEF, clientKind, EFFORT, MODE } from "./convert/enums";
 import {
@@ -21,6 +23,21 @@ import { id, orNull } from "./convert/values";
 import { ended, Feed } from "./feed";
 import { caller, session } from "./served";
 import { turnCalls } from "./turns";
+
+/** The chat `GetActingWindow` asks of, which it must name. */
+function actingFor(chat: pb.GetActingWindowRequest["chat"]): AnyChat {
+  switch (chat.case) {
+    case "threadId": {
+      return { chat: chatOf(chat.value) };
+    }
+    case "cliChatId": {
+      return { cliChat: id(CliChatId, chat.value, "A CLI chat") };
+    }
+    case undefined: {
+      throw new HostError("bad_request", "The call names no chat.");
+    }
+  }
+}
 
 /** How many changes the session of the call `context` was sent by its follows of the chats. */
 function told(context: HandlerContext): bigint {
@@ -59,6 +76,10 @@ export function chatService(served: Served): ServiceImpl<typeof pb.ChatService> 
     reloadMachine() {
       threads.reloadMachine();
       return {};
+    },
+    getActingWindow({ container, chat }) {
+      const key = host.containers.actingDevice(container, actingFor(chat));
+      return { device: Buffer.from(key, "hex") };
     },
     async listProviders({ refresh }) {
       const providers = await Promise.all(host.providers.map(async (provider) => {

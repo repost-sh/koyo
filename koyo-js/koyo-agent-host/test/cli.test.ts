@@ -21,6 +21,7 @@ import { json } from "../src/rpc/convert/values";
 import { Store } from "../src/store/store";
 import { ignore } from "./support/handlers";
 import { assemble, KOYO, stopAssembled } from "./support/host";
+import { PLACES } from "./support/places";
 import { type Clients, inProcess, next } from "./support/rpc";
 import { removeScratch, scratch } from "./support/scratch";
 
@@ -123,7 +124,7 @@ describe("starting a chat's CLI", () => {
         cwd: "/work",
         conversation: null,
         ask: null,
-        koyo: { program: KOYO, dataDir: folder(root).data },
+        koyo: { program: KOYO, dataDir: folder(root).data, door: null },
         files: `${folder(root).cli}/fake`,
       }]);
       expect(provider.config?.cli["fake"]).toStrictEqual({
@@ -212,7 +213,8 @@ describe("a provider with no CLI of its own", () => {
       store,
       threads: { provider: () => gemini, tell: ignore },
       files: scratch(),
-      koyo: { program: KOYO, dataDir: "/data" },
+      koyo: { program: KOYO, dataDir: "/data", door: null },
+      places: PLACES,
     });
     const asked = { ...LAUNCH, chat: newId(CliChatId), provider: "gemini" };
     expect(await cli.launch(asked)).toStrictEqual({

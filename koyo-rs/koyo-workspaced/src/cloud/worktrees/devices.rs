@@ -1,6 +1,6 @@
 //! A container's devices beside its profile's (`docs/cloud.md` 3.3): the server's folders shared
-//! into it read-only, at the server's own paths, so links between them resolve (F16), and the
-//! socket its CLI chats report on.
+//! into it read-only, at the server's own paths, so links between them resolve (F16), and its
+//! door.
 //!
 //! - Koyo's install, whose `koyo` runs the watcher of the container's git, the CLI chats' reporter
 //!   and the splice of `mcpServers`;
@@ -9,28 +9,32 @@
 //! - the server's repository of the project, which the container's own repository fetches from.
 //!
 //! Each is shifted to the container's users, so `koyo` there reads it as the server's `koyo`
-//! does. The CLI chats' reports reach the agent host through a proxy Incus listens on in the
-//! container at the agent host's own socket's path, `<data>/agents/host.sock`, and connects to the
-//! container's own socket on the server, `<data>/agents/containers/<name>.sock`, where the agent
-//! host serves that container's chats alone.
+//! does. The container's processes, Koyo's MCP server and the CLI chats' reporter, reach Koyo
+//! through its door: a proxy Incus listens on in the container at `<data>/gateway/door.sock`
+//! (`koyo_daemon::gateway::door`), and connects to the door the server's gateway keeps for the
+//! container, `<data>/gateway/doors/<name>.sock`, which passes each call on as the container's.
 
 use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use koyo_daemon::harnesses::{Copies, copy, on_hosts};
+use koyo_gateway_control::GatewayDir;
 use koyo_incus::{Config, Devices};
 use koyo_place::{GID, UID};
 
 /// The device that shares the server's repository of the project.
 pub const REPOSITORY: &str = "koyo-repository";
+/// The device that is the container's door.
+pub const DOOR: &str = "koyo-door";
 
-/// What a container of the server's is given: where Koyo is installed, and the server's data
-/// folder.
+/// What a container of the server's is given: where Koyo is installed, the server's data folder,
+/// and the server's gateway, which keeps the container's door.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shared {
     pub install: PathBuf,
     pub data: PathBuf,
+    pub gateway: GatewayDir,
 }
 
 /// The devices of the worktree's container `name`, of the project whose repository on the server
@@ -44,18 +48,17 @@ pub fn worktree(shared: &Shared, repository: &Path, name: &str) -> io::Result<De
         let named = relative.unwrap_or(&folder).to_string_lossy().replace(['/', '.'], "-");
         devices.insert(format!("koyo-harness{named}"), read_only(&folder));
     }
-    let agents = koyo_daemon::agent_host::dir(&shared.data);
-    let connect = agents.root().join("containers").join(format!("{name}.sock"));
+    let listen = koyo_daemon::gateway::door(&shared.data);
     let proxy = [
         ("type", "proxy".to_owned()),
         ("bind", "container".to_owned()),
-        ("listen", format!("unix:{}", agents.socket().display())),
-        ("connect", format!("unix:{}", connect.display())),
+        ("listen", format!("unix:{}", listen.display())),
+        ("connect", format!("unix:{}", shared.gateway.door(name).display())),
         ("uid", UID.to_string()),
         ("gid", GID.to_string()),
         ("mode", "0660".to_owned()),
     ];
-    devices.insert("koyo-reports".to_owned(), settings(proxy));
+    devices.insert(DOOR.to_owned(), settings(proxy));
     Ok(devices)
 }
 
@@ -65,10 +68,11 @@ pub fn environment(repository: &Path) -> Devices {
     Devices::from([(REPOSITORY.to_owned(), read_only(repository))])
 }
 
-/// The folder of the agent host's sockets on the server, which an environment's container makes
-/// for its copies, as the proxy of their CLI chats' reports listens there.
-pub fn agents(data: &Path) -> PathBuf {
-    koyo_daemon::agent_host::dir(data).root().to_owned()
+/// The folder of a container's door, the gateway's in the data folder `data`, which an
+/// environment's container makes for its copies, as their door's proxy listens there.
+pub fn door_folder(data: &Path) -> PathBuf {
+    let door = koyo_daemon::gateway::door(data);
+    door.parent().map_or_else(|| data.to_owned(), Path::to_owned)
 }
 
 /// The folders of Koyo's copies of the harnesses' programs in the data folder `data`: the

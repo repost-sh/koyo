@@ -18,7 +18,6 @@ import { FakeProvider } from "../src/providers/fake";
 import { Store } from "../src/store/store";
 import { Threads } from "../src/threads/threads";
 import { prompt } from "./support/actor";
-import { ignore } from "./support/handlers";
 import { PLACES } from "./support/places";
 import { APPROVAL, CREATE, thread as record } from "./support/records";
 import { removeScratch, scratch } from "./support/scratch";
@@ -77,11 +76,11 @@ function over(store: Store, attachments: string): Side {
   const machine = join(dir, "machine.json");
   const now = (): string => new Date().toISOString();
   const threads = new Threads({
-    store, providers, attachments, koyo: KOYO, machine, door: ignore, now, places: PLACES,
+    store, providers, attachments, koyo: KOYO, machine, now, places: PLACES,
     readings: join(dir, "readings.json"),
   });
-  const koyo = { program: KOYO, dataDir: dir };
-  const cli = new CliChats({ store, threads, files: join(dir, "cli"), koyo });
+  const koyo = { program: KOYO, dataDir: dir, door: null };
+  const cli = new CliChats({ store, threads, files: join(dir, "cli"), koyo, places: PLACES });
   const moves = new Moves({ store, threads, cli, providers, attachments, places: PLACES });
   return { store, provider, threads, moves, attachments };
 }

@@ -75,7 +75,6 @@ pub struct Own {
 pub struct Through {
     terminals: Arc<TermClient>,
     chats: Arc<ChatSession>,
-    /// Its agent host dialed again, for a window pipe.
     workspace: Arc<Session>,
     /// The system the gateway last listed it with.
     system: System,

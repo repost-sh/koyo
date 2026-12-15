@@ -4,9 +4,9 @@
 //! resources the session subscribes to is followed on the same connection, its latest state
 //! kept, which a read of the resource answers, and each state after the first told as a change
 //! of it; a new connection follows them again before anything else uses it. The connection is
-//! what the session's [`Connect`] opens: the app's control socket on this machine, a window
-//! pipe through a container's door, or, for the app's own MCP server over HTTP, a pipe to the
-//! app in-process.
+//! what the session's [`Connect`] opens: the app's control socket on this machine, a container's
+//! door, every call naming the chat it's for, or, for the app's own MCP server over HTTP, a pipe
+//! to the app in-process.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -36,11 +36,11 @@ pub fn on_socket(folder: Result<DaemonDir, CallError>) -> Connect {
     })
 }
 
-/// Connects each MCP session to the app of the window that acts for the door's chat, through
-/// a window pipe, as a client named by the session's first call: what else it says of itself
-/// isn't read, as the app makes its caller from the pipe.
+/// Connects each MCP session to the app of the window that acts for the door's chat, through the
+/// door, as a client named by the session's first call: what else it says of itself isn't read,
+/// as the app makes its caller from the chat the door's gateway passed on.
 pub fn through_door(door: Door) -> Connect {
-    Arc::new(move |client| Client::open(door.window()?, Introduction::new(client.clone())))
+    Arc::new(move |client| door.app(Introduction::new(client.clone())))
 }
 
 /// Connects each MCP session to the app at the other end of the pipes `dial` opens, as a client

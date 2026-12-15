@@ -1,10 +1,10 @@
 //! The gateway's state, shared by its threads and its tasks: its key and the identity it proves
 //! it by, its copy of the pool and of the pool's records, the contents they name, the code it
 //! shows and the devices its codes admitted, its connections with other devices both ways
-//! (`front`), where it listens, the count of its own joins with a code, and the option to stay
-//! awake. The pool and the records are held under one lock, so a record is taken only from a
-//! device the pool holds as it's taken, and a connection is kept only for a key the pool holds as
-//! a member as it's kept.
+//! (`front`), its containers' doors (`doors`), where it listens, the count of its own joins with
+//! a code, and the option to stay awake. The pool and the records are held under one lock, so a
+//! record is taken only from a device the pool holds as it's taken, and a connection is kept only
+//! for a key the pool holds as a member as it's kept.
 //!
 //! Every change to the pool goes through `Gateway::change` (`pool`), every change to the
 //! records through `Gateway::change_records` (`records`): each takes in only what its own
@@ -40,6 +40,7 @@ use crate::awake::StayAwake;
 use crate::codes::Codes;
 use crate::config::Config;
 use crate::contents::Store;
+use crate::doors::Doors;
 use crate::feed::Feed;
 use crate::fetch::Pending;
 use crate::following::Following;
@@ -89,6 +90,8 @@ pub struct Gateway {
     pub peers: Peers,
     /// Its own connections to the pool's hosts.
     pub out: Out,
+    /// The doors of this machine's containers.
+    pub doors: Doors,
     pub feed: Feed,
     /// The contents the records name.
     pub contents: Store,
@@ -159,6 +162,7 @@ impl Gateway {
             network,
             peers: Peers::default(),
             out: Out::default(),
+            doors: Doors::default(),
             feed: Feed::default(),
             contents,
             following: Following::default(),

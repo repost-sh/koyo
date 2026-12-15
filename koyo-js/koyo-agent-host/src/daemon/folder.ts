@@ -13,7 +13,7 @@ export interface Folder {
   readonly socket: string;
   /**
    * The socket only the gateway reaches, which passes calls on from the devices of the pool and
-   * the containers' doors, each naming its caller (`rpc/caller.ts`).
+   * the containers' doors it keeps, each naming its caller (`rpc/caller.ts`).
    */
   readonly forwarded: string;
   /**
@@ -36,14 +36,6 @@ export interface Folder {
   readonly readings: string;
   /** The files a provider's own CLI is started with as a chat, one folder each. */
   readonly cli: string;
-  /** The socket of each container, its processes' door to the host (`Containers`). */
-  readonly containers: string;
-  /**
-   * The terminal daemon's socket for containers (`TermDir::contained`), in its folder of Koyo's
-   * data folder: the host pipes a container's chats to it, behind a line naming the container's
-   * worktree.
-   */
-  readonly terminals: string;
   /**
    * What every process started now is given of the pool's account in use, which the gateway's
    * process keeps in Koyo's data folder across its stops and starts (docs/hosts.md 5.2;
@@ -77,8 +69,6 @@ export function folder(root: string): Folder {
     machine: join(root, "machine.json"),
     readings: join(root, "readings.json"),
     cli: join(root, "cli"),
-    containers: join(root, "containers"),
-    terminals: join(dirname(root), "term", "contained.sock"),
     given: join(dirname(root), "gateway", "start-environment.json"),
     asHost: join(dirname(root), "gateway", "as-host.json"),
   };

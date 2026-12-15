@@ -3,13 +3,13 @@ import { mkdirSync } from "node:fs";
 import { CliChats } from "../../src/cli/chats";
 import { Containers } from "../../src/containers";
 import { type Folder, folder } from "../../src/daemon/folder";
-import { doorHandlers, type Host } from "../../src/host";
+import type { Host } from "../../src/host";
 import { Moves } from "../../src/move/moves";
-import { Showing } from "../../src/pipes/showing";
 import { FakeProvider } from "../../src/providers/fake";
 import type { Provider } from "../../src/providers/provider";
 import type { Served } from "../../src/rpc/calls";
 import { Sessions } from "../../src/rpc/sessions";
+import { Showing } from "../../src/showing";
 import { Store } from "../../src/store/store";
 import { Uploads } from "../../src/threads/attachments";
 import { Threads } from "../../src/threads/threads";
@@ -47,13 +47,8 @@ export function assemble(
   const store = Store.open(dir.database);
   const provider = new FakeProvider();
   const providers = [provider, ...extra];
-  const containers = new Containers({
-    folder: dir.containers,
-    terminals: dir.terminals,
-    places: PLACES,
-    store,
-    answers: () => doorHandlers(host),
-  });
+  const showing = new Showing();
+  const containers = new Containers({ places: PLACES, store, showing });
   const threads = new Threads({
     store,
     providers,
@@ -62,18 +57,15 @@ export function assemble(
     machine: dir.machine,
     readings: dir.readings,
     places: PLACES,
-    door: (cwd) => {
-      containers.open(cwd);
-    },
     now: () => new Date().toISOString(),
   });
-  const koyo = { program: KOYO, dataDir: dir.data };
-  const cli = new CliChats({ store, threads, files: dir.cli, koyo });
+  const koyo = { program: KOYO, dataDir: dir.data, door: null };
+  const cli = new CliChats({ store, threads, files: dir.cli, koyo, places: PLACES });
   const host: Host = {
     threads,
     cli,
     containers,
-    showing: new Showing(),
+    showing,
     providers,
     attachments: dir.attachments,
     uploads: Uploads.open(dir.uploads, dir.attachments),
@@ -97,7 +89,6 @@ export function assemble(
         running = false;
         stopping.abort();
         sessions.closeAll();
-        containers.stop();
         store.close();
       }
     },

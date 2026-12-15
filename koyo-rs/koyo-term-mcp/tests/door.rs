@@ -1,8 +1,9 @@
 //! `koyo mcp --in-container` end to end against a stand-in door: a real MCP client lists and
 //! calls the tools of a server whose terminals and app are reached only through a container's
-//! door, as `Door::reaches` makes it. Each leg is a pipe naming the server's chat; the window's
-//! goes to the app's stand-in, the terminals' to a fake daemon. What the server lists is what a chat on
-//! a server is served, and the door's refusals reach the agent as they were said.
+//! door, as `Door::reaches` makes it. Each leg calls through the door, the app's naming the
+//! server's chat; the app's calls go to the app's stand-in, the terminals' to a fake daemon. What
+//! the server lists is what a chat on a server is served, and the door's refusals reach the agent
+//! as they were said.
 
 #![cfg(unix)]
 
@@ -12,25 +13,24 @@ pub mod common;
 use std::path::Path;
 use std::sync::Arc;
 
-use common::door::{FakeTerminals, Kind, StandInDoor, Window};
+use common::door::{FakeTerminals, StandInDoor, Window};
 use common::{App, answering, answers, call, connect, failure, legacy, scratch};
-use koyo_chat_api::ids::ThreadId;
-use koyo_chat_api::pipes::PipeParams;
 use koyo_app_api::stand_in::Heard;
 use koyo_app_api::{APP_LAUNCH, CallError, ControlError, ErrorCode as AppCode, catalog};
 use koyo_term_control::catalog::{CATALOG, Scope};
+use koyo_rpc::DoorChat;
 use koyo_term_mcp::{Config, Door, Server};
 use rmcp::ServiceError;
 use rmcp::model::{CallToolRequestParams, ErrorCode, ProtocolVersion};
-use serde_json::{Value, json};
+use serde_json::json;
 
 const CHAT: &str = "019b2a3c-0000-7000-8000-000000000001";
 const RELEASE: &str = "7.3.1";
 
 /// The server a chat in a container starts, through the door at `path`.
 fn contained(path: &Path) -> Server {
-    let chat = PipeParams::Chat(ThreadId(CHAT.to_owned()));
-    let (daemon, app) = Door::new(path.to_owned(), chat, RELEASE).reaches();
+    let chat = DoorChat::Chat(CHAT.to_owned());
+    let (daemon, app) = Door::new(path.to_owned(), chat).reaches();
     let config = Config {
         daemon,
         grants: Scope::AGENT.to_vec(),
@@ -45,20 +45,17 @@ fn contained(path: &Path) -> Server {
 /// A door to the fake app and terminals in `dir`, whose window is as `window` says.
 fn stand_in(dir: &Path, window: Window) -> (StandInDoor, FakeTerminals) {
     let terminals = FakeTerminals::start(&dir.join("term.sock"));
-    let kind = Kind::Container {
-        window,
-        terminals: terminals.path().to_owned(),
-    };
-    (StandInDoor::start(&dir.join("door.sock"), kind), terminals)
+    let door = StandInDoor::start(&dir.join("door.sock"), window, terminals.path());
+    (door, terminals)
 }
 
 fn acting(dir: &Path) -> Window {
     Window::Acting(common::folder(dir))
 }
 
-/// A refusal as the agent host says it.
-fn refusal(code: &str, message: &str, retryable: bool) -> Window {
-    Window::Refused(json!({ "code": code, "message": message, "retryable": retryable }))
+/// The chat the server's app calls name, as the door reads it.
+fn named() -> String {
+    format!("chat {CHAT}")
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -82,11 +79,11 @@ async fn through_a_door_it_lists_what_a_chat_here_is_listed_but_the_simulators_a
         .and_then(|info| info.instructions.clone())
         .unwrap();
     assert!(instructions.contains("container"), "{instructions}");
-    assert!(door.asked_nothing(), "listing opens no pipe");
+    assert!(door.asked_nothing(), "listing calls nothing through the door");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn each_leg_is_a_pipe_of_its_chat_through_the_door() {
+async fn each_leg_calls_through_the_door_the_apps_calls_naming_its_chat() {
     let dir = scratch("door-legs");
     let app = App::start(&common::folder(&dir), answering());
     let (door, terminals) = stand_in(&dir, acting(&dir));
@@ -94,23 +91,24 @@ async fn each_leg_is_a_pipe_of_its_chat_through_the_door() {
 
     let listed = call(&session, "tab_list", json!({})).await;
     assert_ne!(listed.is_error, Some(true), "{listed:?}");
-    let asked = door.next();
-    assert_eq!(asked["method"], "pipe.window");
-    assert_eq!(asked["params"], json!({ "chat": CHAT }));
+    let opened = door.next();
+    assert_eq!(opened.path, "/koyo.app.v1.AppService/OpenSession");
+    assert_eq!(opened.chat, Some(named()));
+    assert_eq!(door.next_at("/koyo.app.v1.").chat, Some(named()));
     let Heard::Open(introduction) = app.next() else {
         panic!("the session opens first");
     };
     assert_eq!(
         introduction.chat, None,
-        "the app makes its caller from the pipe, not the introduction"
+        "the app makes its caller from the chat the call names, not the introduction"
     );
-    assert_eq!(app.next_call().operation, "tab_list");
+    let listing = app.next_call();
+    assert_eq!(listing.operation, "tab_list");
+    assert_eq!(listing.chat, Some(DoorChat::Chat(CHAT.to_owned())));
 
     let terminal = call(&session, "terminal_list", json!({})).await;
     assert_ne!(terminal.is_error, Some(true), "{terminal:?}");
-    let asked = door.next();
-    assert_eq!(asked["method"], "pipe.terminals");
-    assert_eq!(asked["params"], json!({ "chat": CHAT }));
+    assert!(door.next_at("/koyo.term.v1.").path.starts_with("/koyo.term.v1.TerminalService/"));
     assert_eq!(terminals.next_hello().release, RELEASE);
 }
 
@@ -153,22 +151,22 @@ async fn a_refusal_comes_back_with_its_code_its_words_and_whether_its_retryable(
 async fn with_no_window_acting_the_agent_is_told_so_and_the_terminals_still_work() {
     let dir = scratch("door-none");
     let none = "No Mac with this chat open is connected to this server: Koyo's window tools act in a window that shows the chat. Its terminal tools work without one.";
-    let (door, terminals) = stand_in(&dir, refusal("app_not_running", none, true));
+    let (door, terminals) = stand_in(&dir, Window::None(none.to_owned()));
     let (session, _) = connect(contained(door.path()), ProtocolVersion::V_2025_11_25).await;
     let refused = failure(&call(&session, "tab_list", json!({})).await);
     assert_eq!(refused["code"], "app_not_running");
     assert_eq!(refused["message"], none);
     assert_eq!(refused["retryable"], true);
-    assert_eq!(door.next()["method"], "pipe.window");
+    assert_eq!(door.next_at("/koyo.app.v1.").chat, Some(named()));
 
     let listed = call(&session, "terminal_list", json!({})).await;
     assert_ne!(listed.is_error, Some(true), "{listed:?}");
-    assert_eq!(door.next()["method"], "pipe.terminals");
+    door.next_at("/koyo.term.v1.");
     terminals.next_hello();
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_window_pipe_ending_mid_session_is_lost_and_the_next_call_connects_again() {
+async fn the_doors_connection_ending_mid_session_is_lost_and_the_next_call_connects_again() {
     let dir = scratch("door-ended");
     let (release, held) = crossbeam_channel::unbounded::<()>();
     let (entered, waits) = crossbeam_channel::unbounded::<()>();
@@ -186,7 +184,7 @@ async fn the_window_pipe_ending_mid_session_is_lost_and_the_next_call_connects_a
     let (session, _) = connect(contained(door.path()), ProtocolVersion::V_2025_11_25).await;
     legacy(&session, "koyo://tabs", true).await;
     assert_eq!(app.next_follow(), "tab_list");
-    assert_eq!(door.next()["method"], "pipe.window");
+    assert_eq!(door.next_at("/koyo.app.v1.").chat, Some(named()));
 
     let waiting = {
         let peer = session.peer().clone();
@@ -208,11 +206,8 @@ async fn the_window_pipe_ending_mid_session_is_lost_and_the_next_call_connects_a
     drop(release);
     assert_eq!(app.next_call().operation, "chat_read");
 
-    assert_eq!(
-        door.next()["method"],
-        "pipe.window",
-        "the resources are followed again"
-    );
+    let again = door.next_at("/koyo.app.v1.AppService/OpenSession");
+    assert_eq!(again.chat, Some(named()), "the resources are followed again");
     assert_eq!(app.next_follow(), "tab_list");
     let listed = call(&session, "tab_list", json!({})).await;
     assert_ne!(listed.is_error, Some(true), "{listed:?}");
@@ -220,7 +215,7 @@ async fn the_window_pipe_ending_mid_session_is_lost_and_the_next_call_connects_a
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn in_container_where_no_door_answers_its_pipes_it_gets_nothing() {
+async fn in_container_where_no_door_answers_it_gets_nothing() {
     let dir = scratch("door-nothing");
     let (session, _) = connect(
         contained(&dir.join("door.sock")),
@@ -232,21 +227,4 @@ async fn in_container_where_no_door_answers_its_pipes_it_gets_nothing() {
         assert_eq!(refused["code"], "internal", "{name}: {refused}");
         assert_eq!(refused["retryable"], true, "{name}");
     }
-
-    let dir = scratch("door-own");
-    let app = App::start(&common::folder(&dir), answering());
-    let own = StandInDoor::start(&dir.join("door.sock"), Kind::Own);
-    let (session, _) = connect(contained(own.path()), ProtocolVersion::V_2025_11_25).await;
-    for name in ["tab_list", "terminal_list"] {
-        let refused: Value = failure(&call(&session, name, json!({})).await);
-        assert!(
-            refused["message"]
-                .as_str()
-                .unwrap()
-                .contains("never on the host's own"),
-            "{name}: {refused}"
-        );
-        own.next();
-    }
-    drop(app);
 }

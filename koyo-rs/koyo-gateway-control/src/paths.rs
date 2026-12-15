@@ -50,6 +50,19 @@ impl GatewayDir {
         self.root.join("gateway.hosts.sock")
     }
 
+    /// The folder of the containers' doors, the record of which are open: the gateway listens on
+    /// each socket in it as it starts, and the workspace service opens and closes them
+    /// (`OpenDoor`, `CloseDoor`).
+    pub fn doors(&self) -> PathBuf {
+        self.root.join("doors")
+    }
+
+    /// The door of the container `name`, mode 0600, which the container's proxy device connects
+    /// its `door.sock` to (`koyo_daemon::gateway::door`).
+    pub fn door(&self, name: &str) -> PathBuf {
+        self.doors().join(format!("{name}.sock"))
+    }
+
     pub fn log(&self) -> PathBuf {
         self.daemon().log()
     }

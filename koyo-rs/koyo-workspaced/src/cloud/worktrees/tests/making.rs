@@ -113,21 +113,22 @@ fn assert_container(server: &Server, name: &str, environment: &str, project: &Pa
     );
     let devices: Vec<&str> = container.devices.keys().map(String::as_str).collect();
     assert_eq!(devices, [
+        "koyo-door",
         "koyo-harness-local-bin",
         "koyo-harness-local-share-claude",
         "koyo-harness-opencode-bin",
         "koyo-install",
-        "koyo-reports",
         "koyo-repository",
     ]);
     let repository_share = &container.devices["koyo-repository"];
     assert_eq!(repository_share["source"], project.to_str().unwrap());
     assert_eq!(repository_share["readonly"], "true");
-    let reports = &container.devices["koyo-reports"];
-    let agents = server.data.join("agents");
-    assert_eq!(reports["listen"], format!("unix:{}", agents.join("host.sock").display()));
-    let socket = agents.join("containers").join(format!("{name}.sock"));
-    assert_eq!(reports["connect"], format!("unix:{}", socket.display()));
+    let door = &container.devices["koyo-door"];
+    let inside = server.data.join("gateway").join("door.sock");
+    assert_eq!(door["listen"], format!("unix:{}", inside.display()));
+    let socket = server.root.join("gateway").join("doors").join(format!("{name}.sock"));
+    assert_eq!(door["connect"], format!("unix:{}", socket.display()));
+    assert_eq!(server.gateway.doors()[0], format!("open {name}"), "its door opened as it's made");
     assert_eq!(server.root.join("install").display().to_string(), container.devices["koyo-install"]["source"]);
     let environments = server.model.instances(ENVIRONMENTS);
     let made_from = &environments[environment];
@@ -138,9 +139,9 @@ fn assert_container(server: &Server, name: &str, environment: &str, project: &Pa
 }
 
 /// Every exec the making ran: each container's first the wait for it to be up, as root only
-/// those waits and the agents' folder, the rest as koyo, and no secret on a command line.
+/// those waits and the folder of its door, the rest as koyo, and no secret on a command line.
 fn assert_execs(server: &Server, name: &str, environment: &str) {
-    let agents = server.data.join("agents");
+    let doors = server.data.join("gateway");
     let execs = server.standin.execs();
     for instance in [environment, name] {
         let first = execs.iter().find(|exec| exec.instance == instance).unwrap();
@@ -149,7 +150,7 @@ fn assert_execs(server: &Server, name: &str, environment: &str) {
     let (as_root, as_koyo): (Vec<_>, Vec<_>) = execs.iter().partition(|exec| exec.user == 0);
     let (waits, made): (Vec<&Exec>, Vec<&Exec>) =
         as_root.iter().copied().partition(|exec| waits_for_up(&exec.argv));
-    let mkdir = ["mkdir", "-p", "--", agents.to_str().unwrap()];
+    let mkdir = ["mkdir", "-p", "--", doors.to_str().unwrap()];
     assert_eq!(made.iter().map(|exec| &exec.argv[..]).collect::<Vec<_>>(), [mkdir]);
     assert_eq!(made[0].instance, environment);
     for exec in waits {

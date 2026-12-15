@@ -1,7 +1,8 @@
 //! App control as `koyo.app.v1` speaks it: each operation one RPC, typed both ways ([`Rpc`],
 //! which the registry gives every operation), the clients of its services on one connection,
 //! each call naming its session ([`Clients`]), a blocking client that opens a session and calls
-//! and follows in it ([`Client`]), what it may follow ([`Follow`]), and a session that connects
+//! and follows in it ([`Client`]), as a Cloud chat's agent through its container's door naming
+//! its chat on every call, what it may follow ([`Follow`]), and a session that connects
 //! again at the first call after its connection ended ([`Session`]). Every call names its
 //! session in [`SESSION_HEADER`], and a changing one may name a [`RequestId`] in
 //! [`REQUEST_ID_HEADER`], each read as [`session_named`] and [`request_id`] read them; the app
@@ -23,6 +24,7 @@ use koyo_proto::app::v1::device_service_client::DeviceServiceClient;
 use koyo_proto::app::v1::projects_service_client::ProjectsServiceClient;
 use koyo_proto::app::v1::settings_service_client::SettingsServiceClient;
 use koyo_proto::app::v1::tabs_service_client::TabsServiceClient;
+use koyo_rpc::CHAT_HEADER;
 use koyo_rpc::call::Invalid;
 use tokio::runtime::Runtime;
 use tonic::metadata::AsciiMetadataValue;
@@ -173,13 +175,21 @@ pub trait Rpc: Registered {
     ) -> impl Future<Output = Result<Response<Self::Response>, Status>> + Send;
 }
 
-/// Names a session on every call of a client.
+/// Names a session on every call of a client, and, for a Cloud chat's agent through its
+/// container's door, the chat it calls as (`koyo_rpc::CHAT_HEADER`).
 #[derive(Clone, Debug)]
-pub struct SessionName(AsciiMetadataValue);
+pub struct SessionName {
+    session: AsciiMetadataValue,
+    chat: Option<AsciiMetadataValue>,
+}
 
 impl Interceptor for SessionName {
     fn call(&mut self, mut request: Request<()>) -> Result<Request<()>, Status> {
-        (request.metadata_mut()).insert(SESSION_HEADER, self.0.clone());
+        let metadata = request.metadata_mut();
+        metadata.insert(SESSION_HEADER, self.session.clone());
+        if let Some(chat) = &self.chat {
+            metadata.insert(CHAT_HEADER, chat.clone());
+        }
         Ok(request)
     }
 }

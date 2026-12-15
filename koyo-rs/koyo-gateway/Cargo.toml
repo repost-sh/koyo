@@ -18,9 +18,10 @@ name = "koyo-gateway"
 path = "src/main.rs"
 
 [dependencies]
-# Its folder claimed, its log, as the app's other daemons have them.
-# The harnesses Koyo runs, by their words and names.
+# The harnesses Koyo runs, by their words and names; and the agent host's refusals, which a
+# container's door reads as it asks which window acts for a chat.
 koyo-chat-api = { path = "../koyo-chat-api" }
+# Its folder claimed, its log, as the app's other daemons have them.
 koyo-daemon = { path = "../koyo-daemon" }
 koyo-gateway-control = { path = "../koyo-gateway-control" }
 # The pool's Claude accounts: the account in use, which it keeps in a file for the daemons.
@@ -66,6 +67,8 @@ socket2 = { version = "0.6", features = ["all"] }
 # The daemon the tests pass a member's calls to: a stand-in serving `koyo.app.v1` that says the
 # caller each call came as.
 koyo-app-api = { path = "../koyo-app-api", features = ["stand-in"] }
+# The agent host a server's doors ask which window acts for a chat: its stand-in.
+koyo-chat-api = { path = "../koyo-chat-api", features = ["stand-in"] }
 # A client a field ahead of the schema, its messages its own.
 tonic-prost = "0.14"
 

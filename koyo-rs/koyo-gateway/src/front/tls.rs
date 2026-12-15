@@ -38,7 +38,7 @@ use tonic::body::Body;
 use tonic::service::Routes;
 use tower::ServiceExt as _;
 
-use super::proxy::Proxy;
+use super::proxy::{Proxy, package};
 use crate::gateway::Gateway;
 use crate::served::pool::Served;
 
@@ -165,7 +165,9 @@ async fn answer(
     let (ending, ended) = watch::channel(());
     let door = Doorway {
         routes: routes(&gateway, (peer, source), &who, &cut),
-        proxy: matches!(who, Caller::Member(_)).then(|| Proxy::new(&gateway, device, ended)),
+        proxy: matches!(who, Caller::Member(_)).then(|| {
+            Proxy::new(&gateway, &koyo_rpc::Caller::Device(device.to_string()), ended)
+        }),
     };
     let deadline = match &who {
         Caller::Member(_) => None,
@@ -264,29 +266,5 @@ impl Doorway {
             "This device isn't in the pool: it may only join.",
         );
         Ok(refusal(&failure).into_http())
-    }
-}
-
-/// The package a call's path names, as `koyo.term.v1` of `/koyo.term.v1.TermService/Watch`.
-fn package(path: &str) -> &str {
-    let service = path
-        .trim_start_matches('/')
-        .split('/')
-        .next()
-        .unwrap_or_default();
-    service
-        .rsplit_once('.')
-        .map_or(service, |(package, _)| package)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::package;
-
-    #[test]
-    fn a_calls_package_is_its_service_name_less_the_last_word() {
-        assert_eq!(package("/koyo.term.v1.TermService/Watch"), "koyo.term.v1");
-        assert_eq!(package("/grpc.health.v1.Health/Check"), "grpc.health.v1");
-        assert_eq!(package("/"), "");
     }
 }

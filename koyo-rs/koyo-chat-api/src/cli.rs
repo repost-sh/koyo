@@ -123,6 +123,15 @@ pub struct AskParams {
     pub text: String,
 }
 
+/// A CLI chat's pane came to show it (`OpenCliChat`), which with the chats its windows have open
+/// says which window acts for each chat: `resume` when it's shown again as the connection comes
+/// back or the window is restored at launch, which is no act on it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CliOpenParams {
+    pub chat: CliChatId,
+    pub resume: bool,
+}
+
 /// `ForgetCliChat`: the chat can't come back, so the host forgets which conversation it was in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForgetParams {

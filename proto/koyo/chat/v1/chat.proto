@@ -23,6 +23,12 @@ service ChatService {
   // Sets the person's preferences for the agents, the last client to set them winning. The host
   // keeps them, so one nobody has spoken to since starts with the last.
   rpc SetPreferences(SetPreferencesRequest) returns (SetPreferencesResponse);
+  // The device whose window acts for a chat of a container's, which the gateway passes the calls
+  // of the chat's agent to as they come on the container's door: the session acting for it is a
+  // window of Koyo's app on that device. Refused `FAILED_PRECONDITION` `APP_NOT_RUNNING` when no
+  // window of a device acts for the chat, and `PERMISSION_DENIED` `NOT_ALLOWED` when the chat
+  // isn't one of that container's.
+  rpc GetActingWindow(GetActingWindowRequest) returns (GetActingWindowResponse);
   // Has the host read its `machine.json` again: the agents' programs and how each CLI starts,
   // which only someone on the machine writes.
   rpc ReloadMachine(ReloadMachineRequest) returns (ReloadMachineResponse);
@@ -136,6 +142,25 @@ message GetHostStatusResponse {
   uint32 pid = 3;
   // Whether it's busy.
   bool busy = 4;
+}
+
+// Ask which device's window acts for a container's chat.
+message GetActingWindowRequest {
+  // The container whose door the chat's agent called on, by its name.
+  string container = 1;
+  // The chat.
+  oneof chat {
+    // A chat of Koyo's chat view, by its id.
+    string thread_id = 2;
+    // A chat that runs in its provider's own CLI, by its id.
+    string cli_chat_id = 3;
+  }
+}
+
+// The device whose window acts for the chat.
+message GetActingWindowResponse {
+  // The device, by its key.
+  bytes device = 1;
 }
 
 // Stop the host.

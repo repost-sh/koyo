@@ -165,11 +165,10 @@ fn a_connection_is_served_as_the_listener_it_came_on_says_its_calls_are_from() {
         accepted.hand(theirs, origin).unwrap();
         ours
     };
-    let (here, door) = (on(Origin::Here), on(Origin::Door("cl-node-a1".into())));
+    let here = on(Origin::Here);
     let (forwarded, unnamed) = (on(Origin::Forwarded), on(Origin::Forwarded));
     runtime.block_on(async {
         assert_eq!(who(here, Some("device 00ff")).await.unwrap(), "Here");
-        assert_eq!(who(door, None).await.unwrap(), r#"Container("cl-node-a1")"#);
         assert_eq!(who(forwarded, Some("device 00ff")).await.unwrap(), r#"Device("00ff")"#);
         let refused = who(unnamed, None).await.unwrap_err();
         assert_eq!(refused.code(), tonic::Code::Unauthenticated, "{refused:?}");

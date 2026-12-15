@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { LineReader } from "../src/server/lines";
+import { LineReader } from "../src/lines";
 
 const encoder = new TextEncoder();
 const bytes = (text: string): Uint8Array => encoder.encode(text);

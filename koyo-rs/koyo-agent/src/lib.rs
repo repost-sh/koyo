@@ -7,7 +7,7 @@ pub mod client;
 pub mod own;
 
 pub use koyo_chat_api::{
-    ATTACHMENT_PIECE_BYTES, HOST_VERSION, cli, convert, details, door, events, failure, harness,
-    ids, limits, methods, model, moves, pipes, progress, replica, requests, session, timeline,
-    verbosity, words, work,
+    ATTACHMENT_PIECE_BYTES, HOST_VERSION, cli, convert, details, events, failure, harness, ids,
+    limits, methods, model, moves, progress, replica, requests, session, timeline, verbosity,
+    words, work,
 };

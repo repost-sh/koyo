@@ -4,8 +4,7 @@
 //! ([`Accepted::hand_every`]). The server serves each connection with services made for the
 //! listener it came on ([`serve`]), so a service holds who its calls are from as it's made, and
 //! never looks it up ([`crate::Caller::of`]). Which listeners there are is each server's own: a
-//! daemon's are its socket, the gateway's and a container's door ([`Origin`]); the app's include
-//! pipes it dialed itself, each for whoever asked for it. A connection is handed as a pipe, so
+//! daemon's are its socket and the gateway's ([`Origin`]). A connection is handed as a pipe, so
 //! one whose first bytes its holder read already is served from them on; a front door's TLS
 //! connection is handed with the peer its handshake proved, which each request on it carries
 //! among its extensions ([`Accepted::hand_inbound`], [`crate::tls::Peer`]). A daemon holds its
@@ -46,8 +45,6 @@ pub enum Origin {
     Here,
     /// The socket the gateway passes calls from elsewhere to, each naming its caller.
     Forwarded,
-    /// The door of the container named, whose processes reach the service through it.
-    Door(String),
 }
 
 /// A connection the server was handed, and the listener it came on, of the server's own

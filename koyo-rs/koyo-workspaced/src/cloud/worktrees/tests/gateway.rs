@@ -1,8 +1,10 @@
-//! Two servers in one pool, as their gateways join them, for a move between them: each server's
-//! workspace service is served on its socket, as its daemon is, and a stand-in gateway in each
-//! server's gateway folder answers the pool on its own socket, both servers online, and on its
-//! hosts socket passes each connection on to the other server's workspace service, the one host
-//! the server reaches, as bytes, which carry the calls whatever host their `:authority` names. A
+//! Each server's stand-in gateway, in its gateway folder ([`Gateway`]): on its own socket it opens
+//! and closes the containers' doors the service asks it to, keeping what it was asked. Two servers
+//! are joined in one pool for a move between them ([`join`]): each server's workspace service is
+//! served on its socket, as its daemon is, and each one's gateway answers the pool on its own
+//! socket, both servers online, and on its hosts socket passes each connection on to the other
+//! server's workspace service, the one host the server reaches, as bytes, which carry the calls
+//! whatever host their `:authority` names. A
 //! move's fetch goes over the stream its source opened (`crate::moves::pipe`), which this
 //! program's pipe joins on the fetching server: the stub's `pipe` says the socket, the fetch and
 //! the `GIT_PROTOCOL` git started it with at the gate `pipe`, and hands its input and output to
@@ -13,6 +15,7 @@ use std::fs::{File, OpenOptions};
 use std::net::{Shutdown, SocketAddr};
 use std::os::unix::net::UnixStream;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use koyo_gateway_control::local::Member;
 use koyo_gateway_control::{Build, DeviceId, System};
@@ -23,6 +26,56 @@ use tonic::service::Routes;
 use tonic::{Request, Response, Status, Streaming};
 
 use super::*;
+
+/// A server's stand-in gateway, until the test ends.
+pub(super) struct Gateway {
+    state: Arc<State>,
+}
+
+/// What a stand-in gateway answers, and what it was asked.
+#[derive(Default)]
+struct State {
+    /// The pool's members, once the server is joined to another.
+    members: Mutex<Vec<gw::Member>>,
+    /// The workspace service of the other server of the pool, which the hosts socket reaches.
+    other: Mutex<Option<PathBuf>>,
+    /// Each door it was asked to open or close, as `open <name>` or `close <name>`, in order.
+    doors: Mutex<Vec<String>>,
+}
+
+impl Gateway {
+    /// A stand-in gateway in `dir`, alone in its pool.
+    pub(super) fn start(dir: &GatewayDir) -> Gateway {
+        fs::create_dir_all(dir.root()).unwrap();
+        let state = Arc::new(State::default());
+        let listener = koyo_daemon::bind(&dir.socket()).unwrap();
+        let answering = StandIn {
+            state: Arc::clone(&state),
+        };
+        let server = koyo_rpc::serve::Server::start(move |_: &Origin| {
+            Routes::new(GatewayServiceServer::new(answering.clone()))
+        })
+        .unwrap();
+        std::thread::spawn(move || server.accepted().hand_every(&listener, &Origin::Here));
+        let hosts = koyo_daemon::bind(&dir.hosts()).unwrap();
+        let passing = Arc::clone(&state);
+        std::thread::spawn(move || {
+            for stream in hosts.incoming().flatten() {
+                let Some(other) = passing.other.lock().clone() else {
+                    continue;
+                };
+                let peer = koyo_daemon::connect(&other).unwrap();
+                std::thread::spawn(move || splice(stream, &peer));
+            }
+        });
+        Gateway { state }
+    }
+
+    /// Each door it was asked to open or close, as `open <name>` or `close <name>`, in order.
+    pub(super) fn doors(&self) -> Vec<String> {
+        self.state.doors.lock().clone()
+    }
+}
 
 /// Joins `servers` in one pool, each served on its socket and reached through its stand-in
 /// gateway, each fetch to it joined as its pipe joins one: their devices, in their order.
@@ -44,7 +97,8 @@ pub(super) fn join(servers: [&Server; 2]) -> [DeviceId; 2] {
                 this_device: m == n,
             })
             .collect();
-        gateway(&server.service.gateway, members, sockets[1 - n].clone());
+        *server.gateway.state.members.lock() = members.into_iter().map(Into::into).collect();
+        *server.gateway.state.other.lock() = Some(sockets[1 - n].clone());
         pipes(&server.root);
     }
     devices
@@ -59,32 +113,10 @@ fn serve(server: &Server) -> PathBuf {
     socket
 }
 
-/// A stand-in gateway in `dir`: on its socket it says `members` are the pool; on its hosts
-/// socket it passes each connection on to the workspace service at `other`.
-fn gateway(dir: &GatewayDir, members: Vec<Member>, other: PathBuf) {
-    fs::create_dir_all(dir.root()).unwrap();
-    let listener = koyo_daemon::bind(&dir.socket()).unwrap();
-    let pool = StandIn {
-        members: members.into_iter().map(Into::into).collect(),
-    };
-    let server = koyo_rpc::serve::Server::start(move |_: &Origin| {
-        Routes::new(GatewayServiceServer::new(pool.clone()))
-    })
-    .unwrap();
-    std::thread::spawn(move || server.accepted().hand_every(&listener, &Origin::Here));
-    let hosts = koyo_daemon::bind(&dir.hosts()).unwrap();
-    std::thread::spawn(move || {
-        for stream in hosts.incoming().flatten() {
-            let peer = koyo_daemon::connect(&other).unwrap();
-            std::thread::spawn(move || splice(stream, &peer));
-        }
-    });
-}
-
-/// A gateway that answers the pool's members, and nothing else.
+/// A gateway that answers the pool's members and the doors, and nothing else.
 #[derive(Clone)]
 struct StandIn {
-    members: Vec<gw::Member>,
+    state: Arc<State>,
 }
 
 type Answer<T> = Result<Response<T>, Status>;
@@ -108,7 +140,7 @@ impl GatewayService for StandIn {
         _: Request<gw::ListMembersRequest>,
     ) -> Answer<gw::ListMembersResponse> {
         Ok(Response::new(gw::ListMembersResponse {
-            members: self.members.clone(),
+            members: self.state.members.lock().clone(),
         }))
     }
 
@@ -173,12 +205,16 @@ impl GatewayService for StandIn {
         unasked("for contents")
     }
 
-    async fn open_door(&self, _: Request<gw::OpenDoorRequest>) -> Answer<gw::OpenDoorResponse> {
-        unasked("to open a door")
+    async fn open_door(&self, asked: Request<gw::OpenDoorRequest>) -> Answer<gw::OpenDoorResponse> {
+        let container = asked.into_inner().container;
+        self.state.doors.lock().push(format!("open {container}"));
+        Ok(Response::new(gw::OpenDoorResponse {}))
     }
 
-    async fn close_door(&self, _: Request<gw::CloseDoorRequest>) -> Answer<gw::CloseDoorResponse> {
-        unasked("to close a door")
+    async fn close_door(&self, asked: Request<gw::CloseDoorRequest>) -> Answer<gw::CloseDoorResponse> {
+        let container = asked.into_inner().container;
+        self.state.doors.lock().push(format!("close {container}"));
+        Ok(Response::new(gw::CloseDoorResponse {}))
     }
 
     async fn shutdown(&self, _: Request<gw::ShutdownRequest>) -> Answer<gw::ShutdownResponse> {

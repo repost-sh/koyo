@@ -1,13 +1,14 @@
-//! A member's calls passed on to the daemons (DESIGN 1.4): each call of a package the forward
-//! table names goes to that daemon's forwarded socket, every `koyo-caller` it came with removed and
-//! `koyo-caller: device <key>` written in their place, so the daemon takes the call for the device
-//! the handshake proved and no other. The answer comes back as it is: streams, trailers,
+//! A member's calls passed on to the daemons (DESIGN 1.4), and a container's through its door
+//! (`crate::doors`): each call of a package the forward table names goes to that daemon's
+//! forwarded socket, every `koyo-caller` it came with removed and the caller the connection is of
+//! written in their place, `device <key>` or `container <name>`, so the daemon takes the call for
+//! the device the handshake proved, or the container whose door took it, and no other. The answer comes back as it is: streams, trailers,
 //! `grpc-timeout` and cancellation, a reset downstream resetting the call upstream. Flow control is
 //! HTTP/2's on both legs, so a slow reader slows its daemon's sending, end to end.
 //!
-//! Each member's connection has an HTTP/2 connection of its own to each daemon it calls, opened at
-//! its first call of that package and again at the first after it ended, and closed with the
-//! member's connection, so the daemon sees the member's sessions, leases and streams end with it.
+//! Each connection has an HTTP/2 connection of its own to each daemon it calls, opened at its first
+//! call of that package and again at the first after it ended, and closed with the connection, so
+//! the daemon sees its caller's sessions, leases and streams end with it.
 //! A package the table doesn't name answers `UNIMPLEMENTED`, gRPC's own answer for a service it
 //! doesn't have; a daemon whose socket refuses, `UNAVAILABLE` `ERROR_CODE_SERVICE_DOWN`.
 
@@ -20,7 +21,6 @@ use hyper::client::conn::http2::SendRequest;
 use hyper::header::HeaderValue;
 use hyper::{Request, Response};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
-use koyo_gateway_control::DeviceId;
 use koyo_pool_api::convert::refusal;
 use koyo_pool_api::failure::{ErrorCode, Failure};
 use koyo_rpc::{CALLER_HEADER, Caller};
@@ -31,22 +31,22 @@ use tonic::body::Body;
 
 use crate::gateway::Gateway;
 
-/// A member's connection's calls to the daemons.
+/// A connection's calls to the daemons.
 #[derive(Clone)]
 pub struct Proxy {
     gateway: Arc<Gateway>,
-    /// The caller each call names, the member's key.
+    /// The caller each call names: the member's key, or the container's name.
     caller: Option<HeaderValue>,
     /// The connection to each package's daemon, opened at its first call.
     daemons: Arc<Mutex<HashMap<String, SendRequest<Incoming>>>>,
-    /// Changes once the member's connection ended, which ends those to the daemons.
+    /// Changes once the connection ended, which ends those to the daemons.
     ended: watch::Receiver<()>,
 }
 
 impl Proxy {
-    /// The calls of `device`'s connection, until `ended` says it ended.
-    pub fn new(gateway: &Arc<Gateway>, device: DeviceId, ended: watch::Receiver<()>) -> Proxy {
-        let header = Caller::Device(device.to_string()).header();
+    /// The calls of `caller`'s connection, until `ended` says it ended.
+    pub fn new(gateway: &Arc<Gateway>, caller: &Caller, ended: watch::Receiver<()>) -> Proxy {
+        let header = caller.header();
         Proxy {
             gateway: Arc::clone(gateway),
             caller: header.and_then(|header| HeaderValue::from_str(&header).ok()),
@@ -62,7 +62,7 @@ impl Proxy {
             return Status::unimplemented(unoffered).into_http();
         };
         let Some(caller) = &self.caller else {
-            return Status::internal("the device's key doesn't go in a header").into_http();
+            return Status::internal("the caller doesn't go in a header").into_http();
         };
         request.headers_mut().insert(CALLER_HEADER, caller.clone());
         let mut sending = match self.daemon(package, socket).await {
@@ -104,6 +104,18 @@ impl Proxy {
     }
 }
 
+/// The package a call's path names, as `koyo.term.v1` of `/koyo.term.v1.TermService/Watch`.
+pub fn package(path: &str) -> &str {
+    let service = path
+        .trim_start_matches('/')
+        .split('/')
+        .next()
+        .unwrap_or_default();
+    service
+        .rsplit_once('.')
+        .map_or(service, |(package, _)| package)
+}
+
 /// The trailers-only answer of a daemon that didn't take a call of `package`, at `socket`.
 fn down(package: &str, socket: &Path, error: &dyn std::fmt::Display) -> Response<Body> {
     let daemon = (socket.file_name())
@@ -117,4 +129,16 @@ fn down(package: &str, socket: &Path, error: &dyn std::fmt::Display) -> Response
         format!("{daemon} isn't running on this host: {error}"),
     );
     refusal(&failure).into_http()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::package;
+
+    #[test]
+    fn a_calls_package_is_its_service_name_less_the_last_word() {
+        assert_eq!(package("/koyo.term.v1.TermService/Watch"), "koyo.term.v1");
+        assert_eq!(package("/grpc.health.v1.Health/Check"), "grpc.health.v1");
+        assert_eq!(package("/"), "");
+    }
 }

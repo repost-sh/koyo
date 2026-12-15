@@ -3,8 +3,8 @@
 //! the CLI itself, started again the same way every time; in a worktree's container, the CLI runs
 //! there with a terminal of its own, as `koyo container exec --terminal` runs it, and this
 //! process passes its terminal and signals through until it ends, and ends as it did. `report`
-//! passes on what the CLI gave it, as it came, and prints what the host answers for the CLI to
-//! read.
+//! passes on what the CLI gave it, as it came, to the host of the data folder here or through the
+//! door of the container it runs in, and prints what the host answers for the CLI to read.
 
 use std::io::{self, Read as _, Write as _};
 use std::os::unix::process::CommandExt as _;
@@ -15,12 +15,12 @@ use std::time::Duration;
 use koyo_agent::cli::{Launch, LaunchParams, ReportParams};
 use koyo_agent::client::{self, Client, ClientError, MAX_CALL};
 use koyo_agent::ids::CliChatId;
-use koyo_agent::methods::{CliLaunch, CliReport, ClientKind};
+use koyo_agent::methods::{CliLaunch, ClientKind};
 use koyo_place::{Place, Places, Shell};
 use koyo_term_control::CliChat;
 use serde_json::Value;
 
-use super::Asked;
+use super::{Asked, ReportTo};
 use crate::blocking::Blocking;
 use crate::container::signals::{self, Held};
 use crate::container::{self, exec};
@@ -50,9 +50,9 @@ pub fn main(args: impl Iterator<Item = String>, release: &str, may: Blocking<'_>
         Ok(Asked::Report {
             provider,
             event,
-            data_dir,
+            to,
         }) => {
-            report(provider, event, Path::new(&data_dir), release, may);
+            report((provider, event), &to, release, may);
             ExitCode::SUCCESS
         }
         Err(usage) => fail(&usage),
@@ -172,23 +172,20 @@ fn unanswered(error: &ClientError) -> String {
     }
 }
 
-/// Tells the host what the CLI said by `event`, and prints what the host answers. It tells a
-/// host that runs, of this protocol, and waits a moment at most: a CLI that isn't a chat's, no
-/// host, one of another protocol or a slow one hears nothing, as a hook that fails would show
-/// in the CLI, which has nothing to do with it.
-fn report(
-    provider: String,
-    event: String,
-    data_dir: &Path,
-    release: &str,
-    may: Blocking<'_>,
-) {
+/// Tells the host `to` reaches what `provider`'s CLI said by `event`, and prints what the host
+/// answers. It tells a host that runs, here or through its container's door, and waits a moment
+/// at most: a CLI that isn't a chat's, no host, one of another build or a slow one hears
+/// nothing, as a hook that fails would show in the CLI, which has nothing to do with it.
+fn report((provider, event): (String, String), to: &ReportTo, release: &str, may: Blocking<'_>) {
     let Some(chat) = std::env::var_os(CliChat::ENV).and_then(|chat| chat.into_string().ok()) else {
         return;
     };
     let payload = given(may);
-    let dir = koyo_daemon::agent_host::dir(data_dir);
-    let Ok(Some(host)) = client::connect_if_running(&dir, ClientKind::Cli, release) else {
+    let socket = match to {
+        ReportTo::DataDir(data_dir) => koyo_daemon::agent_host::dir(Path::new(data_dir)).socket(),
+        ReportTo::Door(door) => door.into(),
+    };
+    let Ok(stream) = koyo_daemon::connect(&socket) else {
         return;
     };
     let params = ReportParams {
@@ -197,7 +194,7 @@ fn report(
         event,
         payload,
     };
-    if let Ok(reported) = host.call_within::<CliReport>(params, REPORT_TIMEOUT) {
+    if let Ok(reported) = client::report(stream, params, release, REPORT_TIMEOUT) {
         let _ = io::stdout().write_all(reported.output.as_bytes());
     }
 }

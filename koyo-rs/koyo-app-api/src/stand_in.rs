@@ -4,7 +4,7 @@
 //! was given, answers every call with what the test's [`Answer`] makes of it (the operation's
 //! name, its input, its request id and who called, as the socket it came on and the gateway say),
 //! reads each state of a follow the same way, as a call of what's followed (the read's name, or
-//! `look`), and tells the test what it was asked ([`StandIn::next_within`]). A call naming no
+//! `look`), with the Cloud chat each names, and tells the test what it was asked ([`StandIn::next_within`]). A call naming no
 //! session it opened is refused, and one passed on by the gateway that names no caller, as the
 //! app refuses them. Stopping it ends every connection, as a quitting app does.
 
@@ -21,7 +21,7 @@ use std::time::Duration;
 use crossbeam_channel::{Receiver, Sender};
 use koyo_daemon::{DaemonDir, Stopper, Stopping};
 use koyo_rpc::serve::{Accepted, Server};
-use koyo_rpc::{Caller, Origin};
+use koyo_rpc::{Caller, DoorChat, Origin};
 use parking_lot::Mutex;
 use serde_json::Value;
 
@@ -32,13 +32,15 @@ use crate::{ControlError, Introduction, Scope};
 pub type Answer = Arc<dyn Fn(&Call) -> Result<Value, ControlError> + Send + Sync>;
 
 /// A call the stand-in was asked, or a read of a follow's state: its operation's name (or
-/// `look`), its input, its request id, and who made it.
+/// `look`), its input, its request id, who made it, and the Cloud chat it names, as a call
+/// through a container's door does.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Call {
     pub operation: &'static str,
     pub input: Value,
     pub request_id: Option<String>,
     pub caller: Caller,
+    pub chat: Option<DoorChat>,
 }
 
 /// What the stand-in was asked.

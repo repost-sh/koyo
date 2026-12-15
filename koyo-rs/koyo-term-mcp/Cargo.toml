@@ -13,10 +13,9 @@ path = "src/lib.rs"
 # The app's operations, its control socket and the client the relay forwards app calls with.
 koyo-app-api = { path = "../koyo-app-api", features = ["folder"] }
 koyo-term-control = { path = "../koyo-term-control" }
-# The pipe a session with the daemon is opened through: its socket here, or a container's door.
+# The pipe a session with the daemon is opened through: its socket here, or a container's door,
+# whose app calls name their chat (`DoorChat`).
 koyo-rpc = { path = "../koyo-rpc" }
-# A container's door: the agent host's lines that open its pipes.
-koyo-chat-api = { path = "../koyo-chat-api" }
 # Reaching a terminal daemon a service manager keeps, by its socket.
 koyo-daemon = { path = "../koyo-daemon" }
 # The daemon connection's inbox, which the watcher reads.
@@ -46,8 +45,9 @@ koyo-app-api = { path = "../koyo-app-api", features = ["stand-in"] }
 rmcp = { version = "3.8", default-features = false, features = ["client", "server", "transport-io"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "io-util", "time"] }
 # A stand-in terminal daemon behind the stand-in door: the generated service, served as the
-# daemon serves its own.
+# daemon serves its own; and the door itself, HTTP/2 both ways, passing each call on.
 futures = "0.3"
+hyper = { version = "1", features = ["client", "server", "http2"] }
 koyo-proto = { path = "../koyo-proto" }
 tonic = { version = "0.14", default-features = false, features = ["codegen", "server", "router"] }
 

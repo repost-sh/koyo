@@ -20,7 +20,6 @@ import type { Conversations } from "../../src/providers/provider";
 import { NOTHING } from "../../src/providers/shared/given";
 import { Store } from "../../src/store/store";
 import { Threads } from "../../src/threads/threads";
-import { ignore } from "../support/handlers";
 import { PLACES } from "../support/places";
 import { thread } from "../support/records";
 import { removeScratch, scratch } from "../support/scratch";
@@ -189,11 +188,12 @@ function host(dir: string, places: Places): { readonly store: Store; readonly mo
   const machine = join(dir, "machine.json");
   const readings = join(dir, "readings.json");
   const threads = new Threads({
-    store, providers, attachments, koyo: KOYO, machine, readings, places, door: ignore, now,
+    store, providers, attachments, koyo: KOYO, machine, readings, places, now,
   });
-  const cli = new CliChats({ store, threads, files: join(dir, "cli"), koyo: {
+  const cli = new CliChats({ store, threads, files: join(dir, "cli"), places, koyo: {
     program: KOYO,
     dataDir: dir,
+    door: null,
   } });
   return { store, moves: new Moves({ store, threads, cli, providers, attachments, places }) };
 }

@@ -328,3 +328,20 @@ fn a_bare_status_is_the_calls_end() {
     let late = refused(&Status::deadline_exceeded("too slow"));
     assert_eq!(late.refusal(), Some(ErrorCode::Timeout));
 }
+
+#[test]
+fn a_refusal_of_the_gateway_between_is_the_app_out_of_reach_in_its_words() {
+    let words = "No Mac with this chat open is connected to this server.";
+    let failure = koyo_proto::pool::v1::Failure {
+        code: koyo_proto::pool::v1::ErrorCode::ServiceDown.into(),
+        retryable: true,
+        details: None,
+    };
+    let status = koyo_rpc::detail::status(Code::Unavailable, words, &failure);
+    assert_eq!(
+        refused(&status),
+        CallError::AppNotRunning {
+            message: words.to_owned()
+        }
+    );
+}

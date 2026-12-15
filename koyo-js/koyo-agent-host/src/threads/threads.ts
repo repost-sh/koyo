@@ -48,11 +48,6 @@ export interface Options {
   readonly readings: string;
   /** The place of each folder, where a chat there runs and its checkout's files are. */
   readonly places: Places;
-  /**
-   * Opens the door of the container folder `cwd` is in, if it's in one, as a chat's session is
-   * given its place there: the socket its processes reach the host through (`Containers.open`).
-   */
-  readonly door: (cwd: string) => void;
   readonly now: () => string;
 }
 
@@ -334,7 +329,6 @@ export class Threads {
 
   #context(thread: Thread): Context {
     const place = this.#options.places.of(thread.cwd);
-    this.#options.door(thread.cwd);
     return {
       store: this.#options.store,
       chatView: this.#chatViewOf(thread),

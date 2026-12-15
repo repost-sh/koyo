@@ -1,10 +1,9 @@
 //! Where the app serves app control: its data folder's control socket, claimed as a daemon
 //! claims its folder, with its build written beside the socket (another Koyo holding it leaves
 //! this one without its socket), and the forwarded socket beside it, where the gateway passes the
-//! calls of the pool's devices, each socket's connections accepted on a thread of its own; and
-//! the window pipes it dials back for chats on other hosts, each served as the chat it's for
-//! (`pipe`). Every connection is served by the services `rpc` makes for how it reached the app,
-//! on the process's gRPC runtime.
+//! calls of the pool's devices and of the Cloud chats whose window this is, each socket's
+//! connections accepted on a thread of its own. Every connection is served by the services `rpc`
+//! makes for how it reached the app, on the process's gRPC runtime.
 
 use std::io;
 use std::os::unix::net::UnixListener;

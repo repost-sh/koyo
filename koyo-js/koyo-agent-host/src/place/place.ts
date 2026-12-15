@@ -158,11 +158,12 @@ export class Places {
   }
 
   /**
-   * A container's door, as a path in it: the host's own socket's path, `<data>/agents/host.sock`,
-   * where the workspace service puts each container's device and a CLI chat's reporter of the
-   * server's `koyo` dials it.
+   * A container's door, as a path in it, `<data>/gateway/door.sock`
+   * (`koyo_daemon::gateway::door`), where the workspace service puts each container's device that
+   * connects it to the door the server's gateway keeps for the container: Koyo's MCP server and a
+   * CLI chat's reporter of the server's `koyo` in the container dial it.
    */
   door(): string {
-    return join(this.#options.data, "agents", "host.sock");
+    return join(this.#options.data, "gateway", "door.sock");
   }
 }

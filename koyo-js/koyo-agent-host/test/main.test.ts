@@ -1,16 +1,18 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { Code } from "@connectrpc/connect";
 import { afterEach, expect, test } from "bun:test";
 import { z } from "zod";
 
 import { folder } from "../src/daemon/folder";
 import { Delivery } from "../src/gen/koyo/chat/v1/chat_pb";
+import { Failure_Code } from "../src/gen/koyo/chat/v1/records_pb";
+import { LineReader } from "../src/lines";
 import { KOYO_TOOLS_OFF, KOYO_TOOLS_TURN } from "../src/providers/fake-answer";
 import { readRows, wirePrompt } from "../src/rpc/convert/thread";
-import { LineReader } from "../src/server/lines";
 import { prompt } from "./support/actor";
-import { type Clients, next, overSocket } from "./support/rpc";
+import { type Clients, next, overSocket, refusedWith } from "./support/rpc";
 import { removeScratch, scratch } from "./support/scratch";
 
 afterEach(removeScratch);
@@ -155,8 +157,13 @@ test("takes its containers' Incus and folders from its command line, a server's 
     const client = overSocket(folder(root).socket);
     const cwd = join(work, "web", "repo");
     mkdirSync(cwd, { recursive: true });
-    await made(client, cwd);
-    expect(existsSync(join(folder(root).containers, "web.sock"))).toBe(true);
+    const chat = await made(client, cwd);
+    const acting = client.chats.getActingWindow({
+      container: "web",
+      chat: { case: "threadId", value: chat },
+    });
+    expect(await refusedWith(acting))
+      .toStrictEqual([Code.FailedPrecondition, Failure_Code.APP_NOT_RUNNING]);
     await client.chats.shutdown({});
     expect(await host.exited).toBe(0);
   });
@@ -199,7 +206,7 @@ test("its fake chat shows what starts Koyo's tools for it, as its place runs the
   expect(contained).toStrictEqual({
     command: koyo,
     args: ["container", "exec", ...site, "--environment", given, "--cwd", there, "--", koyo, "mcp",
-      "--in-container", "--door", join(folder(root).data, "agents", "host.sock")],
+      "--in-container", "--door", join(folder(root).data, "gateway", "door.sock")],
     cwd: folder(root).data,
   });
   expect(readFileSync(given, "utf8")).toBe(`KOYO_CHAT=${inside}\0`);

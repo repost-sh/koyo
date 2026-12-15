@@ -23,12 +23,12 @@ use tonic::{Request, Response, Status, Streaming};
 
 use super::{Call, Reply, Shared};
 use crate::cli::{
-    AskParams, ForgetParams, Launch, LaunchParams, ReportParams, Reported, SetupParams,
+    AskParams, CliOpenParams, ForgetParams, Launch, LaunchParams, ReportParams, Reported,
+    SetupParams,
 };
 use crate::client::{MAX_ANSWER, MAX_CALL, SESSION_HEADER};
 use crate::convert::failure::refusal;
 use crate::convert::served::{created, providers, tab_set};
-use crate::failure::{Code, Failure};
 use crate::methods::{
     Catalog, CatalogParams, Compacting, CreateParams, EditParams, Empty, FilesBackAnswer,
     HistoryParams, HostStatus, OpenParams, RespondParams, Rewound, Rows, RunParams, SendParams,
@@ -37,7 +37,6 @@ use crate::methods::{
 };
 use crate::model::{Attachment, Thread, ThreadSummary};
 use crate::moves::{Chats, Folder, Handed, Holding, OfMove, TakeInParams};
-use crate::pipes::CliOpenParams;
 use crate::providers::{Preferences, ProviderStatus};
 use crate::{ATTACHMENT_PIECE_BYTES, HOST_VERSION};
 
@@ -96,9 +95,7 @@ impl Served {
         for event in reply.events {
             shared.tell(event);
         }
-        reply
-            .result
-            .map_err(|why| refusal(&Failure::new(Code::Internal, why)))
+        reply.result.map_err(|failure| refusal(&failure))
     }
 
     /// What the test answers, read as `R`.
@@ -195,6 +192,29 @@ ChatService {
         };
         let status = self.answer_or("GetHostStatus", &Empty {}, idle).await?;
         Ok(Response::new(status.into()))
+    }
+
+    async fn get_acting_window(
+        &self,
+        request: Request<pb::GetActingWindowRequest>,
+    ) -> Result<Response<pb::GetActingWindowResponse>, Status> {
+        use pb::get_acting_window_request::Chat;
+        let asked = request.into_inner();
+        let chat = match asked.chat {
+            Some(Chat::ThreadId(id)) => json!({ "threadId": id }),
+            Some(Chat::CliChatId(id)) => json!({ "cliChatId": id }),
+            None => return Err(Status::invalid_argument("the call names no chat")),
+        };
+        let params = json!({ "container": asked.container, "chat": chat });
+        let acting: Acting = self.answer("GetActingWindow", &params).await?;
+        let device = (0..acting.device.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(acting.device.get(at..at + 2).unwrap_or("x"), 16))
+            .collect::<Result<Vec<u8>, _>>()
+            .map_err(|error| Status::internal(format!("the test's device: {error}")))?;
+        Ok(Response::new(pb::GetActingWindowResponse {
+            device: device.into(),
+        }))
     }
 
     async fn list_providers(
@@ -331,6 +351,12 @@ CliChatService {}
         forget_cli_chat(ForgetCliChatRequest -> ForgetCliChatResponse): ForgetParams => Empty;
         open_cli_chat(OpenCliChatRequest -> OpenCliChatResponse): CliOpenParams => Empty;
         close_cli_chat(CloseCliChatRequest -> CloseCliChatResponse): ForgetParams => Empty;
+}
+
+/// The device whose window acts for a chat, as the test answers it: its key in hex.
+#[derive(serde::Deserialize)]
+struct Acting {
+    device: String,
 }
 
 /// A file read back, as the test answers it: its bytes, in base64.

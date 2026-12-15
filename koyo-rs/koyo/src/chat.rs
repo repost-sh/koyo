@@ -20,11 +20,11 @@ mod marks;
 mod message;
 mod notify;
 mod output;
-mod pipes;
 mod queued;
 mod rewind;
 mod rows;
 mod settle;
+mod shown;
 mod sign;
 mod spinner;
 pub(crate) mod start;
@@ -150,8 +150,8 @@ pub struct Chats {
     settling: HashMap<Mark, Settling>,
     /// The attempt to reach the host under way, if any.
     connecting: Option<Task<()>>,
-    /// Its window pipes, and its CLI chats a pane shows.
-    pipes: pipes::Pipes,
+    /// Its CLI chats a pane shows.
+    shown: shown::Shown,
     /// The person's preferences as the client last kept them, which every connection tells the
     /// host first.
     told_preferences: Option<Preferences>,

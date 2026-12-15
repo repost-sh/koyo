@@ -26,7 +26,7 @@ export function cliChat(change: Partial<CliChat> = {}): CliChat {
     cwd: "/work",
     conversation: null,
     ask: null,
-    koyo: { program: KOYO, dataDir: DATA },
+    koyo: { program: KOYO, dataDir: DATA, door: null },
     files: scratch(),
     ...change,
   };

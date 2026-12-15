@@ -5,11 +5,14 @@ import type { Env } from "./shared/environment";
 
 /**
  * The host's own Koyo (`--koyo`): its program, which a chat's CLI runs again to say what it does
- * (`koyo cli-chat report`) and for Koyo's tools, and the data folder the host is in.
+ * (`koyo cli-chat report`) and for Koyo's tools, the data folder the host is in, and, for a chat
+ * in a Cloud worktree's container, the container's door, the one way its CLI reaches the host.
  */
 export interface Koyo {
   readonly program: string;
   readonly dataDir: string;
+  /** The door of the container a chat runs in (`Places.door`); `null` for one here. */
+  readonly door: string | null;
 }
 
 /** A chat to start in its provider's own CLI. */
@@ -120,8 +123,12 @@ export function shellQuoted(text: string): string {
   return `'${text.replaceAll("'", String.raw`'\''`)}'`;
 }
 
-/** The command line that reports `event` of `provider`'s CLI to the host `koyo` serves. */
+/**
+ * The command line that reports `event` of `provider`'s CLI to the host `koyo` serves: here, the
+ * host of its data folder; in a container, through the container's door.
+ */
 export function reporter(koyo: Koyo, provider: ProviderId, event: string): string {
-  const words = [koyo.program, "cli-chat", "report", provider, event, "--data-dir", koyo.dataDir];
+  const host = koyo.door === null ? ["--data-dir", koyo.dataDir] : ["--door", koyo.door];
+  const words = [koyo.program, "cli-chat", "report", provider, event, ...host];
   return words.map(shellQuoted).join(" ");
 }

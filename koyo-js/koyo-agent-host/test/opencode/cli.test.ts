@@ -18,7 +18,6 @@ import { KOYO_TOOLS_PROMPT } from "../../src/providers/shared/prompts";
 import { Store } from "../../src/store/store";
 import { Threads } from "../../src/threads/threads";
 import { cliChat as chat, DATA, KOYO, koyoSettings, ready } from "../support/cli";
-import { ignore } from "../support/handlers";
 import { harnessAt, nowhere } from "../support/harness";
 import { PLACES } from "../support/places";
 import { ENV } from "../support/provider";
@@ -264,7 +263,6 @@ describe("a provider whose chats run in its own CLI only", () => {
       machine: "/not/here/machine.json",
       readings: "/not/here/readings.json",
       places: PLACES,
-      door: ignore,
       now: () => new Date().toISOString(),
     });
   }

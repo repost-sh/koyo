@@ -27,8 +27,7 @@ fn attach(client: &Client, handle: &Handle) -> Attachment {
 /// What a client held to `web` is answered when it shows `handle` and types into it in the
 /// session `session`, which isn't its own, on a connection of its own through its door.
 fn in_anothers_session(server: &Server, session: &str, handle: &Handle) -> tonic::Code {
-    let line = format!("{{\"worktree\":{:?}}}\n", server.web.display().to_string());
-    let stream = server.served.contained(&server.daemon, &line);
+    let stream = server.served.through_door();
     let start = pb::AttachStart {
         handle: handle.0.clone(),
         size: None,

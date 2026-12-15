@@ -10,12 +10,12 @@ use koyo_proto::chat::v1 as pb;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::cli::{
-    AskParams, ForgetParams, Launch, LaunchParams, ReportParams, Reported, SetupParams,
+    AskParams, CliOpenParams, ForgetParams, Launch, LaunchParams, ReportParams, Reported,
+    SetupParams,
 };
 use super::ids::{RequestId, RunId, ThreadId};
 use super::model::{Attachment, Beside, Brief, Effort, Item, Mode, Prompt, Run, Thread};
 use super::moves::{Chats, Folder, OfMove, TakeInParams};
-use super::pipes::CliOpenParams;
 pub use super::providers::{
     Account, AntigravityAuthMethod, AntigravityProfileConfig, ChatViewStatus, Machine,
     Preferences, ProviderCapabilities, ProviderState, ProviderStatus,

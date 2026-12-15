@@ -1,12 +1,12 @@
 //! A blocking client of a gateway's own socket (`koyo.gateway.v1.GatewayService`), over one pipe to
 //! it: its machine's processes ask it who this device is and where it listens, the pool's members
 //! as it knows them, a code to join by, to join another's pool with one, to remove a device, to
-//! keep the Mac awake, and to stop; they write the pool's records, read and follow them, and read
-//! the contents they name (`streams`). Each call waits for its answer within [`CALL_WITHIN`], a
-//! join within [`JOIN_POOL_WITHIN`], on gRPC's runtime, so it's made where waiting is fine: a
-//! thread of the caller's own, never a task of a runtime. A refusal is the gateway's [`Failure`];
-//! the connection's end, or an answer that doesn't read, is the gateway's own failure, in its
-//! words.
+//! keep the Mac awake, to open and close a container's door, and to stop; they write the pool's
+//! records, read and follow them, and read the contents they name (`streams`). Each call waits for
+//! its answer within [`CALL_WITHIN`], a join within [`JOIN_POOL_WITHIN`], on gRPC's runtime, so
+//! it's made where waiting is fine: a thread of the caller's own, never a task of a runtime. A
+//! refusal is the gateway's [`Failure`]; the connection's end, or an answer that doesn't read, is
+//! the gateway's own failure, in its words.
 
 use std::io;
 use std::time::Duration;
@@ -118,6 +118,29 @@ impl Client {
         let asked = gw::SetStayAwakeRequest { on };
         self.call(asked, |mut rpc, asked| async move {
             rpc.set_stay_awake(asked).await
+        })
+        .map(drop)
+    }
+
+    /// Opens the door of the container `name`: the gateway listens on it from now on, and again
+    /// each time it starts, until it's closed.
+    pub fn open_door(&self, name: &str) -> Result<(), Failure> {
+        let asked = gw::OpenDoorRequest {
+            container: name.to_owned(),
+        };
+        self.call(asked, |mut rpc, asked| async move {
+            rpc.open_door(asked).await
+        })
+        .map(drop)
+    }
+
+    /// Closes the door of the container `name`: the gateway listens on it no more.
+    pub fn close_door(&self, name: &str) -> Result<(), Failure> {
+        let asked = gw::CloseDoorRequest {
+            container: name.to_owned(),
+        };
+        self.call(asked, |mut rpc, asked| async move {
+            rpc.close_door(asked).await
         })
         .map(drop)
     }

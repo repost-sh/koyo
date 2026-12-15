@@ -21,7 +21,7 @@ use koyo_agent::model::ThreadSummary;
 
 use super::view::details::{self, ToggleDetails, Workplace};
 use super::view::ChatView;
-use super::pipes::ClisShown;
+use super::shown::ClisShown;
 use super::{Chats, ChatsEvent};
 use crate::hosts::Hosts;
 use crate::model::{Pane, Workspace, titles_at_work};

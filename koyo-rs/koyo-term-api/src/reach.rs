@@ -1,6 +1,6 @@
 //! Where what a terminal runs reaches: in the terminal's place, the worktree's container for a
-//! folder in one, or on the host the daemon runs on. A client of `contained.sock`, held to one
-//! container's worktree, opens only what runs in its place.
+//! folder in one, or on the host the daemon runs on. A container's client, through its door, held
+//! to the container's worktree, opens only what runs in its place.
 
 use crate::protocol::Program;
 use crate::terminal::TerminalRecord;

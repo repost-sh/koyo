@@ -11,14 +11,14 @@ description = "What the agent host and every client of it agree on: the chats' v
 stand-in = ["dep:base64", "tonic/router", "tonic/server"]
 
 [dependencies]
-# The domain's values, as the app keeps some of them and a container's door reads its lines.
+# The domain's values, as the app keeps some of them.
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["raw_value"] }
+serde_json = "1"
 # What the session's own threads hand each other: the jobs of its queue, a follow's first state.
 crossbeam-channel = "0.5"
 # What the app awaits: the notices it subscribed to, and the answer to an ordered request.
 futures = "0.3"
-# The stream a container's door runs over, and which side is behind.
+# Which side is behind, when the host lacks a call.
 koyo-frame = { path = "../koyo-frame" }
 koyo-proto = { path = "../koyo-proto" }
 koyo-rpc = { path = "../koyo-rpc" }

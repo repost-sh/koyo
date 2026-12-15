@@ -21,6 +21,9 @@ pub const CLI_CHAT: &str = CliChat::SUBCOMMAND;
 const RUN: &str = CliChat::RUN;
 const REPORT: &str = "report";
 const DATA_DIR: &str = CliChat::DATA_DIR;
+/// The word before a container's door, which a report from a CLI chat in a container names in
+/// place of the data folder: the container reaches the host through its door alone.
+const DOOR: &str = "--door";
 /// The word before the chat's folder, which a terminal kept from before it was said leaves out:
 /// that terminal's process starts in the chat's folder (design R11).
 const CWD: &str = CliChat::CWD;
@@ -40,12 +43,21 @@ pub enum Asked {
         cwd: Option<String>,
         site: Site,
     },
-    /// Tell the host in `data_dir` what `provider`'s CLI said by `event`, given on the input.
+    /// Tell the host `to` reaches what `provider`'s CLI said by `event`, given on the input.
     Report {
         provider: String,
         event: String,
-        data_dir: String,
+        to: ReportTo,
     },
+}
+
+/// Where a report goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReportTo {
+    /// The host in this data folder, from a CLI chat here.
+    DataDir(String),
+    /// The host behind this door, from a CLI chat in a worktree's container.
+    Door(String),
 }
 
 /// Reads the words after `cli-chat`; an error is the usage.
@@ -67,11 +79,18 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Asked, String> {
                 site,
             })
         }
-        [REPORT, provider, event, DATA_DIR, dir] if !provider.is_empty() && !event.is_empty() => {
+        [REPORT, provider, event, kind @ (DATA_DIR | DOOR), at]
+            if !provider.is_empty() && !event.is_empty() =>
+        {
+            let to = if *kind == DOOR {
+                ReportTo::Door((*at).to_owned())
+            } else {
+                ReportTo::DataDir((*at).to_owned())
+            };
             Ok(Asked::Report {
                 provider: (*provider).to_owned(),
                 event: (*event).to_owned(),
-                data_dir: (*dir).to_owned(),
+                to,
             })
         }
         _ => Err(usage()),
@@ -98,7 +117,7 @@ fn usage() -> String {
     format!(
         "usage: koyo {CLI_CHAT} {RUN} <provider> <chat id> {DATA_DIR} <folder> [{CWD} <folder>] \
          [{INCUS} <socket>] [{WORK} <folder>] [{HOME} <folder>]\n       \
-         koyo {CLI_CHAT} {REPORT} <provider> <event> {DATA_DIR} <folder>"
+         koyo {CLI_CHAT} {REPORT} <provider> <event> {DATA_DIR} <folder>|{DOOR} <socket>"
     )
 }
 
@@ -213,14 +232,23 @@ mod tests {
     }
 
     #[test]
-    fn a_report_names_the_provider_the_event_and_the_host() {
+    fn a_report_names_the_provider_the_event_and_the_host_or_the_door_it_reaches() {
         let words = ["report", "antigravity", "title", "--data-dir", "/data"];
         assert_eq!(
             parse(words.map(str::to_owned)),
             Ok(Asked::Report {
                 provider: "antigravity".into(),
                 event: "title".into(),
-                data_dir: "/data".into(),
+                to: ReportTo::DataDir("/data".into()),
+            })
+        );
+        let words = ["report", "claude", "Stop", "--door", "/data/gateway/door.sock"];
+        assert_eq!(
+            parse(words.map(str::to_owned)),
+            Ok(Asked::Report {
+                provider: "claude".into(),
+                event: "Stop".into(),
+                to: ReportTo::Door("/data/gateway/door.sock".into()),
             })
         );
     }
@@ -238,6 +266,7 @@ mod tests {
             vec!["run", "claude", &ID.to_uppercase(), "--data-dir", "/data"],
             vec!["run", "", ID, "--data-dir", "/data"],
             vec!["report", "claude", "", "--data-dir", "/data"],
+            vec!["report", "claude", "Stop", "--cwd", "/data"],
             vec!["resume", "claude", ID, "--data-dir", "/data"],
         ] {
             let usage = parse(words.iter().map(|word| (*word).to_owned())).unwrap_err();

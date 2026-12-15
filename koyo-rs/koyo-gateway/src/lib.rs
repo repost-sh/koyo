@@ -8,8 +8,10 @@
 //! carries every call this machine's processes make of that host through its hosts socket
 //! (`front::out`, `front::hosts`). Its local socket is how this user's processes work it, follow
 //! its state, join another's pool and write, read and follow the pool's records
-//! (`koyo.gateway.v1`, `served::local`). On a Mac, asked to, it holds off idle sleep while
-//! plugged in (`awake`). Asked by a member, it updates this host with the [`Updater`] it's given
+//! (`koyo.gateway.v1`, `served::local`). It keeps the door of each of this machine's Cloud
+//! worktrees' containers, which passes a container's calls on as the container's, and a Cloud
+//! chat's calls of Koyo's app to the Mac whose window acts for the chat (`doors`). On a Mac,
+//! asked to, it holds off idle sleep while plugged in (`awake`). Asked by a member, it updates this host with the [`Updater`] it's given
 //! (`updating`). Beside the pool it keeps the pool's records, which any device of it may write
 //! (`docs/hosts.md` 5.2), merged on every exchange as the pool is, and the contents they name,
 //! fetched from a device that has them (`fetch`) and served to members that lack them
@@ -35,6 +37,7 @@ mod awake;
 mod codes;
 mod config;
 mod contents;
+mod doors;
 mod feed;
 mod fetch;
 mod following;

@@ -1,15 +1,15 @@
 //! Which CLI chats the windows show (`docs/cloud.md`): a host hears which window acts for each of
-//! its chats from what the windows say they show. A CLI chat's pane is told it shows as it comes
-//! (`OpenCliChat`), as it comes back with the connection or the window's launch (`resume`, no
-//! act), and as no pane does (`CloseCliChat`).
+//! its chats from what the windows say they show, and a Cloud chat's calls of the app go to the
+//! window that acts for it. A CLI chat's pane is told it shows as it comes (`OpenCliChat`), as it
+//! comes back with the connection or the window's launch (`resume`, no act), and as no pane does
+//! (`CloseCliChat`).
 
 use std::collections::HashSet;
 
 use gpui_kit::Context;
-use koyo_agent::cli::ForgetParams;
+use koyo_agent::cli::{CliOpenParams, ForgetParams};
 use koyo_agent::ids::CliChatId;
 use koyo_agent::methods::{CliClose, CliOpen};
-use koyo_agent::pipes::CliOpenParams;
 
 use super::tabs::ChatTabs;
 use super::{Chats, logged};
@@ -19,9 +19,9 @@ use crate::shell::Shell;
 
 /// What a host's chats keep of its CLI chats' panes.
 #[derive(Default)]
-pub(super) struct Pipes {
+pub(super) struct Shown {
     /// The CLI chats the host was told a pane shows.
-    shown: HashSet<String>,
+    clis: HashSet<String>,
 }
 
 impl Chats {
@@ -30,17 +30,17 @@ impl Chats {
     pub(super) fn cli_shown(&mut self, chat: &str, shown: bool, resume: bool, cx: &mut Context<Self>) {
         let id = CliChatId(chat.to_owned());
         if shown {
-            self.pipes.shown.insert(chat.to_owned());
+            self.shown.clis.insert(chat.to_owned());
             let params = CliOpenParams { chat: id, resume };
             logged(self.ordered::<CliOpen>(params), "telling the host a CLI chat shows", cx);
-        } else if self.pipes.shown.remove(chat) {
+        } else if self.shown.clis.remove(chat) {
             logged(self.ordered::<CliClose>(ForgetParams { chat: id }), "telling the host a CLI chat shows no more", cx);
         }
     }
 
     /// The connection came back: the host hears again of every CLI chat a pane shows.
     pub(super) fn reshow_clis(&mut self, cx: &mut Context<Self>) {
-        for chat in self.pipes.shown.clone() {
+        for chat in self.shown.clis.clone() {
             self.cli_shown(&chat, true, true, cx);
         }
     }

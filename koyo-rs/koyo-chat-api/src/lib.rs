@@ -5,15 +5,13 @@
 //! app and the phone keep with a host, which connects again once a connection ended and tells
 //! what it follows as it changes (`session`). An open thread's rows as they were last told are
 //! `replica`'s; how a chat's timeline reads, `timeline`'s, `words`' and `work`'s; the harnesses
-//! its providers are, by name, `harness`'. A container's door speaks lines until the gateway
-//! keeps the doors (`door`). Nothing here draws, starts a host or knows its folder, so a phone
-//! builds it as the app does; this machine's own host is `koyo-agent`'s.
+//! its providers are, by name, `harness`'. Nothing here draws, starts a host or knows its folder,
+//! so a phone builds it as the app does; this machine's own host is `koyo-agent`'s.
 
 pub mod cli;
 pub mod client;
 pub mod convert;
 pub mod details;
-pub mod door;
 pub mod events;
 pub mod failure;
 pub mod harness;
@@ -22,7 +20,6 @@ pub mod limits;
 pub mod methods;
 pub mod model;
 pub mod moves;
-pub mod pipes;
 pub mod progress;
 mod providers;
 pub mod replica;

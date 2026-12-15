@@ -26,6 +26,7 @@ mod branches;
 mod checkout;
 mod copies;
 pub mod devices;
+mod doors;
 pub mod keeper;
 mod list;
 mod make;
