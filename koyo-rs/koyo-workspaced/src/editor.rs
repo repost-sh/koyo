@@ -16,7 +16,7 @@ mod link;
 mod place;
 mod server;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub mod tunnel;
 
 use std::collections::HashMap;

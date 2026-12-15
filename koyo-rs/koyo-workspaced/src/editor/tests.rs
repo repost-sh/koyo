@@ -1,6 +1,6 @@
 //! A worktree's Editor on this host, its server a stand-in for code-server's `lib/node` written
-//! in Perl, as the repository's other stand-ins are: it reads its settings, listens on
-//! `server.sock` in its folder, answers `/healthz`, lets in only the pages that carry its secret,
+//! in Perl, as the repository's other stand-ins are: it reads its settings, listens on the
+//! socket they name, answers `/healthz`, lets in only the pages that carry its secret,
 //! echoes what follows an upgrade, and ends at `/exit`. Workbenches are the test's own
 //! connections to the link. Each row a test: a follow starts the server once, and a browser's
 //! connection reaches it; the last follow's end stops it after the idle wait; one that ends starts
@@ -36,13 +36,16 @@ use crate::terminals::Terminals;
 /// How long a test waits for what it waits on.
 const PATIENCE: Duration = Duration::from_secs(20);
 
-/// The stand-in server.
-const NODE: &str = r#"#!/usr/bin/perl
+/// The stand-in server, which listens where its settings' `socket:` says, by the socket's name in
+/// its folder, so its path may be longer than a socket's address holds.
+pub(crate) const NODE: &str = r#"#!/usr/bin/perl
 use strict; use warnings; use IO::Socket::UNIX;
 my $config; for (my $i = 0; $i < @ARGV; $i++) { $config = $ARGV[$i + 1] if $ARGV[$i] eq '--config'; }
 open(my $file, '<', $config) or die "no settings: $!";
-my $secret = ''; while (<$file>) { $secret = $1 if /^hashed-password: "(.*)"$/; }
-my $server = IO::Socket::UNIX->new(Type => SOCK_STREAM(), Local => 'server.sock', Listen => 16)
+my ($secret, $socket) = ('', '');
+while (<$file>) { $secret = $1 if /^hashed-password: "(.*)"$/; $socket = $1 if /^socket: "(.*)"$/; }
+my ($folder, $name) = $socket =~ m{^(.*)/([^/]+)$}; chdir $folder or die "no folder: $!";
+my $server = IO::Socket::UNIX->new(Type => SOCK_STREAM(), Local => $name, Listen => 16)
   or die "can't listen: $!";
 $SIG{CHLD} = 'IGNORE';
 print STDERR "listening\n";

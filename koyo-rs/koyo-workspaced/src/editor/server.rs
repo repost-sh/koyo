@@ -125,6 +125,10 @@ fn contained(
     container.write(&path(&config), text.as_bytes(), 0o600).map_err(incus)?;
     let settings = path(&inside.join("user/User/settings.json"));
     if container.read(&settings).map_err(incus)?.is_none() {
+        for folder in ["user", "user/User"] {
+            let folder = path(&inside.join(folder));
+            container.make_folder(&folder, 0o700).map_err(incus)?;
+        }
         container
             .write(&settings, editor::settings().as_bytes(), 0o600)
             .map_err(incus)?;

@@ -3,13 +3,13 @@
 
 use super::*;
 
-/// The service of `dir`, on the server laid out as `layout`, once its preparation has ended, and
-/// Cloud said ready.
+/// The service of `dir`, on the server laid out as `layout` whose install's Editor is `editor`,
+/// once its preparation has ended, and Cloud said ready.
 pub(super) fn start_service(
-    root: &Path,
-    dir: &WorkspaceDir,
+    (root, dir): (&Path, &WorkspaceDir),
     standin: &Standin,
     layout: &Layout,
+    editor: &Install,
 ) -> (Arc<Service>, koyo_rpc::serve::Server<Origin>) {
     let host = Host {
         name: SERVER.to_owned(),
@@ -29,11 +29,7 @@ pub(super) fn start_service(
             program: root.join("install").join("current").join("koyo"),
             words: Vec::new(),
         },
-        editor: Install {
-            tree: None,
-            idle: crate::editor::IDLE_STOP,
-            listens: crate::editor::LISTENS_WITHIN,
-        },
+        editor: editor.clone(),
     };
     let service = Service::new("1.0.0".into(), host, Store::load(dir).unwrap(), reach).unwrap();
     let served = serving(&service);
@@ -63,4 +59,3 @@ pub(super) fn connect(served: &koyo_rpc::serve::Server<Origin>) -> Workspace {
     let client = served.accepted().connect(Origin::Here).unwrap();
     Workspace::on(client, "1.0.0").unwrap()
 }
-use crate::editor::Install;

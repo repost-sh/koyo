@@ -33,6 +33,7 @@ mod keeping;
 mod making;
 mod moves_into;
 mod moves_round;
+mod editor;
 mod processes;
 mod removal;
 mod served;
@@ -69,6 +70,7 @@ use crate::cloud::objects::{self, Profile};
 use crate::cloud::prepare::{ENVIRONMENTS, WORKTREES};
 use crate::cloud::tests::waits_for_up;
 use crate::config::Own;
+use crate::editor::Install;
 use crate::host::Host;
 use crate::moves::base::{Sent, set_up};
 use crate::service::{Reach, Service};
@@ -124,6 +126,8 @@ struct Server {
     agents: StandIn,
     /// The server's gateway, which keeps its containers' doors.
     gateway: gateway::Gateway,
+    /// The install's Editor, which each start of the service runs.
+    editor: Install,
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -175,6 +179,11 @@ fn stopped(snapshots: Vec<koyo_incus::testing::Snapshot>) -> Container {
 
 impl Server {
     fn new(name: &str) -> Server {
+        Server::with_editor(name, None)
+    }
+
+    /// A server whose install's Editor server is `node` as its `lib/node`, or none.
+    fn with_editor(name: &str, node: Option<&str>) -> Server {
         let readers = Arc::new(OnceLock::<Reads>::new());
         let answering = Arc::clone(&readers);
         let model = Model::here_answering("6.0.4", Resources { cores: 2 }, move |model, exec| {
@@ -226,13 +235,18 @@ impl Server {
         let dir = WorkspaceDir::at(root.join("workspace"));
         fs::create_dir(dir.root()).unwrap();
         let gateway = gateway::Gateway::start(&GatewayDir::at(root.join("gateway")));
-        let (service, served) = start_service(&root, &dir, &standin, &layout);
+        let editor = Install {
+            tree: node.map(|node| editor_tree(&root, node)),
+            idle: crate::editor::IDLE_STOP,
+            listens: crate::editor::LISTENS_WITHIN,
+        };
+        let (service, served) = start_service((&root, &dir), &standin, &layout, &editor);
         let client = connect(&served);
         let environment = Mutex::new(None);
         let mac = mac(&root, &gates);
         Server {
             model, standin, root, layout, data, service, served, client, environment, mac, dir,
-            agents, gateway,
+            agents, gateway, editor,
         }
     }
 
@@ -240,7 +254,7 @@ impl Server {
     /// has prepared, and a client of it.
     fn start_again(&mut self) {
         (self.service, self.served) =
-            start_service(&self.root, &self.dir, &self.standin, &self.layout);
+            start_service((&self.root, &self.dir), &self.standin, &self.layout, &self.editor);
         self.client = connect(&self.served);
     }
 
@@ -370,6 +384,13 @@ impl Server {
 
 /// The project's key: the one this Mac minted for it, as its repository has no remote, which
 /// each host it comes to adopts.
+/// An Editor install's tree in `root`, its server `node` as its `lib/node`.
+fn editor_tree(root: &Path, node: &str) -> PathBuf {
+    let tree = root.join("editor-server");
+    script(&tree.join("lib/node"), node);
+    tree
+}
+
 fn key() -> Key {
     Key::Minted {
         id: PROJECT_ID.to_owned(),

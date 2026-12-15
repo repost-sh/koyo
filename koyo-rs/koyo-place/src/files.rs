@@ -31,7 +31,7 @@ impl Container {
 
     /// Makes the folder `path`, `koyo`'s with `mode`, in a folder that is there, unless it's
     /// there: one that is keeps its own owner and mode, as Incus keeps them.
-    pub(crate) fn make_folder(&self, path: &str, mode: u32) -> Result<(), IncusError> {
+    pub fn make_folder(&self, path: &str, mode: u32) -> Result<(), IncusError> {
         let folder = Folder {
             path,
             uid: UID,
