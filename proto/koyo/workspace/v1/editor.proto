@@ -1,0 +1,125 @@
+syntax = "proto3";
+
+package koyo.workspace.v1;
+
+// The Editor of a worktree on this host: VS Code's server, code-server, run where the worktree
+// is, on this host or in its container, one for each worktree, offered to the app that shows it.
+// A refusal carries a `Failure` among its status's details, as the workspace service's do.
+service EditorService {
+  // The worktree's Editor now, then at each change, for as long as the caller follows. While
+  // anyone follows, its server runs: started now unless it runs, once its container runs; it
+  // ends a minute after the last follow ends. One that ended or failed is started again as a
+  // follow begins. Refused `NOT_FOUND` for a worktree the host doesn't have.
+  rpc FollowEditor(FollowEditorRequest) returns (stream FollowEditorResponse);
+  // Shows a file at a place, or what changed, in each workbench of the worktree's Editor; a
+  // workbench that hasn't loaded yet is shown it once it has. Refused `NOT_FOUND` for a file that
+  // isn't there.
+  rpc ShowInEditor(ShowInEditorRequest) returns (ShowInEditorResponse);
+  // One connection of a browser to the worktree's Editor's server: the first message names the
+  // worktree, then the connection's bytes go both ways, HTTP/2 pacing them, until either side
+  // ends, which ends the other. Refused `REFUSED` while its server doesn't run.
+  rpc ConnectEditor(stream ConnectEditorRequest) returns (stream ConnectEditorResponse);
+}
+
+// The worktree whose Editor to follow.
+message FollowEditorRequest {
+  // The project, by its main checkout.
+  string project = 1;
+  // The worktree, by its id.
+  string worktree = 2;
+}
+
+// Where the worktree's Editor stands.
+message FollowEditorResponse {
+  // Starting, running or down.
+  oneof state {
+    // Its server starts.
+    EditorStarting starting = 1;
+    // Its server runs.
+    EditorRunning running = 2;
+    // Its server doesn't run, and won't until a follow begins again.
+    EditorDown down = 3;
+  }
+}
+
+// An Editor whose server starts.
+message EditorStarting {
+  // Whether it waits for the worktree's container to run before it starts.
+  bool waits_for_container = 1;
+}
+
+// An Editor whose server runs.
+message EditorRunning {
+  // The number of this start of its server, which a later start has more of.
+  uint64 start = 1;
+  // The secret its pages carry, as code-server's session cookie.
+  string secret = 2;
+}
+
+// An Editor whose server doesn't run.
+message EditorDown {
+  // Why it doesn't.
+  Reason reason = 1;
+  // For one that failed, the last line its server logged.
+  string detail = 2;
+
+  // Why an Editor's server doesn't run.
+  enum Reason {
+    // Not said.
+    REASON_UNSPECIFIED = 0;
+    // This host's Koyo has no Editor.
+    REASON_MISSING = 1;
+    // It couldn't start.
+    REASON_FAILED = 2;
+    // It ended.
+    REASON_ENDED = 3;
+  }
+}
+
+// What to show in the worktree's Editor.
+message ShowInEditorRequest {
+  // The project, by its main checkout.
+  string project = 1;
+  // The worktree, by its id.
+  string worktree = 2;
+  // A file at a place, or what changed.
+  oneof show {
+    // A file at a place.
+    EditorFile file = 3;
+    // What changed since the last commit.
+    EditorChanges changes = 4;
+  }
+}
+
+// A file to open in an Editor, at a place.
+message EditorFile {
+  // Its absolute path where the worktree is.
+  string path = 1;
+  // Its line, counted from 1.
+  optional uint32 line = 2;
+  // Its column, counted from 1.
+  optional uint32 column = 3;
+}
+
+// What changed since the last commit, as the workbench's Source Control shows it.
+message EditorChanges {}
+
+// A show, sent to the workbenches, or kept for them.
+message ShowInEditorResponse {}
+
+// What a browser's connection to an Editor sends.
+message ConnectEditorRequest {
+  // The worktree first, then the connection's bytes.
+  oneof kind {
+    // The worktree whose Editor it connects to, by its id.
+    string worktree = 1;
+    // Bytes the browser sent.
+    bytes data = 2;
+  }
+}
+
+// Bytes the Editor's server sent the browser.
+message ConnectEditorResponse {
+  // Its bytes.
+  bytes data = 1;
+}

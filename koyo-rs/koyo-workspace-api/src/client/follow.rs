@@ -164,8 +164,25 @@ impl Client {
         P: Send + 'static,
         T: Send + 'static,
     {
+        self.follow_on(self.rpc.clone(), message, call, read, deliver)
+    }
+
+    /// Opens the follow `call` of `rpc`'s makes with `message`, as [`Client::follow`] does.
+    pub(super) fn follow_on<C, M, P, T, F>(
+        &self,
+        rpc: C,
+        message: M,
+        call: impl FnOnce(C, Request<M>) -> F,
+        read: fn(P) -> Result<T, Invalid>,
+        deliver: impl FnMut(T) -> bool + Send + 'static,
+    ) -> Result<Following, ClientError>
+    where
+        F: Future<Output = Result<tonic::Response<Streaming<P>>, Status>>,
+        P: Send + 'static,
+        T: Send + 'static,
+    {
         let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
-        let answered = runtime.block_on(within(call(self.rpc.clone(), Request::new(message))))?;
+        let answered = runtime.block_on(within(call(rpc, Request::new(message))))?;
         let stream = answered
             .map_err(|status| ClientError::of(&status, &self.release))?
             .into_inner();
@@ -176,7 +193,7 @@ impl Client {
 
 /// A follow whose states `open` hands on, received: each on the receiver, which the caller
 /// drains on its threads.
-fn received<T: Send + 'static>(
+pub(super) fn received<T: Send + 'static>(
     open: impl FnOnce(Box<dyn FnMut(T) -> bool + Send>) -> Result<Following, ClientError>,
 ) -> Result<(Receiver<T>, Following), ClientError> {
     let (states, heard) = crossbeam_channel::unbounded();

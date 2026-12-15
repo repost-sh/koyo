@@ -107,6 +107,7 @@ impl Service {
         };
         if changed {
             self.follows.changed(&kept.project);
+            self.editor_container(&kept.name, &self.cloud.keepers.said(&kept.name));
         }
     }
 }

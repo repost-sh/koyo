@@ -334,8 +334,10 @@ impl Service {
             install: install.to_owned(),
             data: self.host.data_dir.clone(),
             gateway: self.gateway.clone(),
+            home: self.cloud.layout.home.clone(),
         };
-        let devices = devices::worktree(&shared, copied.project, copied.name)
+        let editor = self.editors.folder(copied.worktree);
+        let devices = devices::worktree(&shared, copied.project, (copied.name, &editor))
             .map_err(|error| format!("Couldn't make the harnesses' folders: {error}"))?;
         let new = NewInstance {
             name: copied.name,
@@ -362,13 +364,19 @@ impl Service {
         self.start_container(name)
     }
 
-    /// Starts the worktree's container `name`, which is stopped, for Koyo's execs: the folder its
-    /// door listens in made first, as its door's proxy can't listen without it, whatever the
-    /// environment it was copied from held. Every start of a worktree's container is this one.
+    /// Starts the worktree's container `name`, which is stopped, for Koyo's execs: the folders its
+    /// door and its Editor's link listen in made first, as their proxies can't listen without
+    /// them, whatever the environment it was copied from held. Every start of a worktree's
+    /// container is this one.
     pub(crate) fn start_container(&self, name: &str) -> Result<(), String> {
         let client = self.cloud.client(WORKTREES);
         devices::make_door_folder(&client, name, &self.host.data_dir)
             .map_err(|error| error.to_string())?;
+        let (instance, _) = client.instance(name).map_err(|error| error.to_string())?;
+        if let Some(worktree) = instance.config.get(WORKTREE_ID) {
+            let editor = self.editors.folder(&WorktreeId(worktree.clone()));
+            devices::make_editor_folders(&client, (name, &self.cloud.layout.home), &editor)?;
+        }
         exec::boot(&client, &self.cloud.layout, name).map(drop)
     }
 

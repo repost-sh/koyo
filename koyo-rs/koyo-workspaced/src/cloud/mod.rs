@@ -154,9 +154,11 @@ impl Service {
         self.follows.follow_cloud(&state.now, follower)
     }
 
-    /// Has every worktree's container kept running stand aside, as the service stops.
+    /// Has every worktree's container kept running stand aside, and ends every Editor, as the
+    /// service stops.
     pub fn stop(&self) {
         self.cloud.keepers.stop();
+        self.end_editors();
     }
 
     /// Prepares the host, telling each step to Cloud's followers, then how it ended.

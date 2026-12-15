@@ -20,6 +20,7 @@ pub mod cloud;
 pub mod container;
 pub mod convert;
 pub mod current;
+pub mod editor;
 pub mod environment;
 pub mod failure;
 pub mod model;
@@ -31,6 +32,7 @@ pub mod words;
 
 pub use client::{Client, ClientError, Following, Pack};
 pub use cloud::{Check, Cloud, Pool, Readiness, Step, Unready};
+pub use editor::{EditorDown, EditorShow, EditorState};
 pub use container::{ContainerFailure, ContainerState, ContainerStep, ProjectPart};
 pub use environment::{
     ComposeService, Dependency, ENVIRONMENT_BRANCH, Environment, KoyoYml, Nix, Package, Part, Save,
@@ -53,4 +55,4 @@ pub use session::{Followed, FollowedEnvironment, Notice, Session};
 /// (`koyo_daemon::claim`): the app has its own service of another build replaced by its own
 /// (`koyo_workspace_control::OwnWorkspace`); a host's is the host's. Any change to what the service
 /// runs bumps it (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 59;
+pub const DAEMON_VERSION: u32 = 60;

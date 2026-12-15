@@ -10,6 +10,7 @@ use koyo_place::Layout;
 use koyo_rpc::Origin;
 use koyo_workspace_control::WorkspaceDir;
 
+use crate::editor::Install;
 use crate::agents::Agents;
 use crate::config::Own;
 use crate::host::Host;
@@ -35,6 +36,7 @@ pub fn in_process(
     let host = Host::read(dir).map_err(io::Error::other)?;
     std::fs::create_dir_all(dir.root())?;
     let store = Store::load(dir)?;
+    let editor = Install::of(&own.program);
     let reach = Reach {
         terminals: Terminals::new(terminals, release.to_owned()),
         agents: Agents::new(agents, release.to_owned()),
@@ -43,6 +45,7 @@ pub fn in_process(
         meminfo: PathBuf::from(crate::cloud::MEMINFO),
         layout: Layout::server(),
         own,
+        editor,
     };
     let service = Service::new(release.to_owned(), host, store, reach)?;
     let server = rpc::server(&service)?;

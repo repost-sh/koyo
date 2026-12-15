@@ -188,6 +188,7 @@ fn a_containers_terminals_and_reports_reach_their_daemons_as_the_container_and_n
     );
     for path in [
         "/koyo.workspace.v1.WorkspaceService/ListProjects",
+        "/koyo.workspace.v1.EditorService/FollowEditor",
         "/koyo.pool.v1.PoolService/RemoveDevice",
     ] {
         let unoffered = called(through(&server, "web"), path, &[]);

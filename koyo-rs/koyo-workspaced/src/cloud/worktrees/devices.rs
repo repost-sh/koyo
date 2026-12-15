@@ -16,9 +16,17 @@
 //! A proxy listening in the container needs its folder there as it starts, so the folder is made
 //! before Koyo starts the container ([`make_door_folder`]), whatever its environment held when
 //! it was copied.
+//!
+//! The worktree's Editor's server (`crate::editor`) runs in the container on a socket in
+//! `<home>/.koyo/editor`, which the service reaches through a proxy Incus listens on here, in the
+//! Editor's folder of the service's data, `<data>/editor/<worktree>/server.sock`; and its
+//! workbenches link to the service through a proxy Incus listens on in the container, at
+//! `<home>/.koyo/editor/link.sock`, which connects to the link the service listens on there. Both
+//! folders are made before the container starts ([`make_editor_folders`]).
 
 use std::collections::BTreeSet;
 use std::io;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use koyo_daemon::harnesses::{Copies, copy, on_hosts};
@@ -30,6 +38,10 @@ use koyo_place::{GID, UID};
 pub const REPOSITORY: &str = "koyo-repository";
 /// The device that is the container's door.
 pub const DOOR: &str = "koyo-door";
+/// The device through which the service reaches the worktree's Editor's server.
+pub const EDITOR: &str = "koyo-editor";
+/// The device through which the Editor's workbenches link to the service.
+pub const EDITOR_LINK: &str = "koyo-editor-link";
 
 /// What a container of the server's is given: where Koyo is installed, the server's data folder,
 /// and the server's gateway, which keeps the container's door.
@@ -38,11 +50,18 @@ pub struct Shared {
     pub install: PathBuf,
     pub data: PathBuf,
     pub gateway: GatewayDir,
+    /// `koyo`'s home in the container.
+    pub home: String,
 }
 
 /// The devices of the worktree's container `name`, of the project whose repository on the server
-/// is `repository`. The harnesses' folders are made first where they're missing.
-pub fn worktree(shared: &Shared, repository: &Path, name: &str) -> io::Result<Devices> {
+/// is `repository`, its Editor's folder here `editor`. The harnesses' folders are made first where
+/// they're missing.
+pub fn worktree(
+    shared: &Shared,
+    repository: &Path,
+    (name, editor): (&str, &Path),
+) -> io::Result<Devices> {
     let mut devices = environment(repository);
     devices.insert("koyo-install".to_owned(), read_only(&shared.install));
     for folder in harness_folders(&shared.data) {
@@ -62,7 +81,57 @@ pub fn worktree(shared: &Shared, repository: &Path, name: &str) -> io::Result<De
         ("mode", "0660".to_owned()),
     ];
     devices.insert(DOOR.to_owned(), settings(proxy));
+    let inside = editor_inside(&shared.home);
+    let service = (rustix::process::getuid().as_raw(), rustix::process::getgid().as_raw());
+    let server = [
+        ("type", "proxy".to_owned()),
+        ("bind", "host".to_owned()),
+        ("listen", format!("unix:{}", editor.join("server.sock").display())),
+        ("connect", format!("unix:{inside}/server.sock")),
+        ("uid", service.0.to_string()),
+        ("gid", service.1.to_string()),
+        ("mode", "0600".to_owned()),
+    ];
+    devices.insert(EDITOR.to_owned(), settings(server));
+    let link = [
+        ("type", "proxy".to_owned()),
+        ("bind", "container".to_owned()),
+        ("listen", format!("unix:{inside}/link.sock")),
+        ("connect", format!("unix:{}", editor.join("link.sock").display())),
+        ("uid", UID.to_string()),
+        ("gid", GID.to_string()),
+        ("mode", "0600".to_owned()),
+    ];
+    devices.insert(EDITOR_LINK.to_owned(), settings(link));
     Ok(devices)
+}
+
+/// The Editor's folder in a container whose `koyo` has the home `home`.
+pub fn editor_inside(home: &str) -> String {
+    format!("{home}/.koyo/editor")
+}
+
+/// Makes the Editor's folders of the container `name`, whose `koyo` has the home `home`: its
+/// folder here, `editor`, the service's alone, where Incus listens for the service; and its folder
+/// in the container, `koyo`'s alone, where Incus listens for its workbenches, which it can't
+/// without it.
+///
+/// # Errors
+/// A folder that couldn't be made.
+pub fn make_editor_folders(
+    client: &Client,
+    (name, home): (&str, &str),
+    editor: &Path,
+) -> Result<(), String> {
+    std::fs::create_dir_all(editor).map_err(|error| error.to_string())?;
+    let private = std::fs::Permissions::from_mode(0o700);
+    std::fs::set_permissions(editor, private).map_err(|error| error.to_string())?;
+    let koyo = format!("{home}/.koyo");
+    for (path, mode) in [(koyo.as_str(), 0o755), (editor_inside(home).as_str(), 0o700)] {
+        let folder = Folder { path, uid: UID, gid: GID, mode };
+        client.make_folder(name, &folder).map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 /// The devices of an environment's container, of the project whose repository on the server is

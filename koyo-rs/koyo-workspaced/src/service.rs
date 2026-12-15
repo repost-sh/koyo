@@ -27,6 +27,7 @@ use crate::agents::Agents;
 use crate::cloud::Cloud;
 use crate::cloud::worktrees;
 use crate::config::Own;
+use crate::editor::{Editors, Install};
 use crate::follow::Follows;
 use crate::host::Host;
 use crate::moves::Moves;
@@ -65,6 +66,8 @@ pub struct Service {
     pub(crate) places: Places,
     /// Koyo's records of the checkouts, and the lock on each container's.
     pub(crate) records: Records,
+    /// Each worktree's Editor.
+    pub(crate) editors: Editors,
 }
 
 /// What the service reaches besides git: the host's terminal daemon, its agent host, its
@@ -81,6 +84,8 @@ pub struct Reach {
     /// Where the containers on `incus` keep their worktrees, `koyo`'s home and their records.
     pub layout: Layout,
     pub own: Own,
+    /// What its Editors are run from.
+    pub editor: Install,
 }
 
 impl Service {
@@ -114,7 +119,9 @@ impl Service {
             io::Result::Ok(read.collect::<Vec<_>>())
         })?;
         store.rekey(remotes)?;
-        let service = Arc::new(Service {
+        let editors_root = reach_editors(&host);
+        let service = Arc::new_cyclic(|me| Service {
+            editors: Editors::new(me.clone(), reach.editor, editors_root),
             release,
             host,
             store: Mutex::new(store),
@@ -372,4 +379,9 @@ pub(crate) fn stored(error: &io::Error) -> Failure {
         Code::Internal,
         format!("The workspace service couldn't save it: {error}"),
     )
+}
+
+/// Where the host's Editors keep their folders: `<data>/editor`.
+fn reach_editors(host: &Host) -> PathBuf {
+    host.data_dir.join("editor")
 }

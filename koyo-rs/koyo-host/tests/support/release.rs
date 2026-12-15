@@ -1,5 +1,4 @@
-//! A release the tests make: a version's two programs, stand-ins, and the artifact that holds
-//! them.
+//! A release the tests make: a version's programs, stand-ins, and the artifact that holds them.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -9,8 +8,9 @@ use sha2::{Digest as _, Sha256};
 
 use super::program;
 
-/// Writes a version's two programs into `folder`: Koyo's, whose `install` puts the version it's
-/// in place as the real one does, and the agent host's, which says its usage.
+/// Writes a version's programs into `folder`: Koyo's, whose `install` puts the version it's in
+/// place as the real one does, the agent host's, which says its usage, and the Node of the
+/// Editor's server, which says its version.
 pub fn programs(folder: &Path, version: &str) {
     let koyo = format!(
         "#!/bin/sh\n\
@@ -22,7 +22,12 @@ pub fn programs(folder: &Path, version: &str) {
          echo 'Koyo {version} is installed.'\n"
     );
     let agent_host = "#!/bin/sh\necho 'usage: koyo-agent-host --dir <folder>' >&2\nexit 2\n";
-    for (name, text) in [("koyo", koyo.as_str()), ("koyo-agent-host", agent_host)] {
+    let node = "#!/bin/sh\necho v22.20.0\n";
+    for (name, text) in [
+        ("koyo", koyo.as_str()),
+        ("koyo-agent-host", agent_host),
+        ("editor-server/lib/node", node),
+    ] {
         program::write(&folder.join(name), text);
     }
 }
@@ -34,7 +39,7 @@ pub fn artifact(made: &Path, artifact: &Path) -> (String, u64) {
         .arg(artifact)
         .arg("-C")
         .arg(made)
-        .args(["koyo", "koyo-agent-host"])
+        .args(["koyo", "koyo-agent-host", "editor-server"])
         .status()
         .unwrap();
     assert!(tar.success());

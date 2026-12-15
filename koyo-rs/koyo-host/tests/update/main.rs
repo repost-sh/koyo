@@ -246,7 +246,7 @@ fn an_update_puts_the_release_in_place_and_restarts_the_registered_daemons_the_g
     assert_eq!(host.versions(), [old_build(), new_build()]);
     assert_eq!(
         names(&host.install().version(&new_build())),
-        ["koyo", "koyo-agent-host"],
+        ["editor-server", "koyo", "koyo-agent-host"],
         "the download is gone"
     );
 

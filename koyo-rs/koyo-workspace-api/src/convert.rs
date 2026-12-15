@@ -6,6 +6,7 @@
 
 mod answers;
 mod cloud;
+mod editor;
 mod environment;
 mod failure;
 mod model;

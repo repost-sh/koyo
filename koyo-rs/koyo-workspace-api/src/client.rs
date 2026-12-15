@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use koyo_frame::{Behind, Side};
 use koyo_proto::workspace::v1 as pb;
+use koyo_proto::workspace::v1::editor_service_client::EditorServiceClient;
 use koyo_proto::workspace::v1::workspace_service_client::WorkspaceServiceClient;
 use koyo_rpc::channel::{Ended, Pipe};
 use tonic::transport::Channel;
@@ -26,6 +27,7 @@ use crate::failure::{self, Failure};
 
 mod calls;
 mod containers;
+mod editor;
 mod environment;
 mod follow;
 mod moves;
@@ -139,12 +141,15 @@ fn host_unreached(code: &koyo_pool_api::ErrorCode) -> bool {
 }
 
 type Rpc = WorkspaceServiceClient<Channel>;
+type EditorRpc = EditorServiceClient<Channel>;
 
 /// A client of one workspace service, over one connection. Its clones share it; calls may come
 /// from many threads at once.
 #[derive(Clone)]
 pub struct Client {
     rpc: Rpc,
+    /// The same connection's client of the host's Editors.
+    editor: EditorRpc,
     /// The release of Koyo this side came with, which a service behind needs.
     release: String,
     /// The end of its connection.
@@ -176,11 +181,15 @@ impl Client {
     /// clients may share: a phone's connection to a host's gateway carries every client of that
     /// host. As Koyo's `release`.
     pub fn on_channel(channel: Channel, ended: Ended, release: impl Into<String>) -> Client {
+        let editor = EditorServiceClient::new(channel.clone())
+            .max_decoding_message_size(MAX_ANSWER)
+            .max_encoding_message_size(MAX_CALL);
         let rpc = WorkspaceServiceClient::new(channel)
             .max_decoding_message_size(MAX_ANSWER)
             .max_encoding_message_size(MAX_CALL);
         Client {
             rpc,
+            editor,
             release: release.into(),
             ended,
         }
@@ -206,8 +215,22 @@ impl Client {
     where
         F: Future<Output = Result<tonic::Response<T>, Status>>,
     {
+        self.call_on(self.rpc.clone(), (message, REQUEST_TIMEOUT), call)
+    }
+
+    /// Runs one call of `rpc`'s with the message `message`, which the service must answer within
+    /// its `timeout`, and waits for its answer.
+    fn call_on<C, M, T, F>(
+        &self,
+        rpc: C,
+        (message, timeout): (M, Duration),
+        call: impl FnOnce(C, Request<M>) -> F,
+    ) -> Result<T, ClientError>
+    where
+        F: Future<Output = Result<tonic::Response<T>, Status>>,
+    {
         let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
-        match runtime.block_on(call(self.rpc.clone(), deadline(message, REQUEST_TIMEOUT))) {
+        match runtime.block_on(call(rpc, deadline(message, timeout))) {
             Ok(answer) => Ok(answer.into_inner()),
             Err(status) => Err(ClientError::of(&status, &self.release)),
         }

@@ -16,6 +16,7 @@ use koyo_workspace_control::{
 };
 
 use super::{Reach, Service};
+use crate::editor::Install;
 use crate::agents::Agents;
 use crate::config::Own;
 use crate::host::Host;
@@ -82,6 +83,11 @@ fn a_checkout_in_a_container_is_listed_recorded_and_checked_for_removal_there() 
         own: Own {
             program: root.join("koyo-workspaced"),
             words: Vec::new(),
+        },
+        editor: Install {
+            tree: None,
+            idle: crate::editor::IDLE_STOP,
+            listens: crate::editor::LISTENS_WITHIN,
         },
     };
     let service = Service::new("1.0.0".into(), host, Store::load(&dir).unwrap(), reach).unwrap();
@@ -191,6 +197,11 @@ fn a_making_the_service_s_restart_cut_short_is_said_to_have_failed_at_its_step()
         own: Own {
             program: root.join("koyo-workspaced"),
             words: Vec::new(),
+        },
+        editor: Install {
+            tree: None,
+            idle: crate::editor::IDLE_STOP,
+            listens: crate::editor::LISTENS_WITHIN,
         },
     };
     let service = Service::new("1.0.0".into(), host, Store::load(&dir).unwrap(), reach).unwrap();

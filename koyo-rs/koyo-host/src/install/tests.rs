@@ -11,8 +11,9 @@ mod scratch;
 
 use scratch::scratch;
 
-/// Unpacks `version` into `root` as an update does: its two programs, each a script that says
-/// `koyo`'s usage, or `agent_says` for the agent host's, written as `program::write` writes one.
+/// Unpacks `version` into `root` as an update does: its programs, each a script that says
+/// `koyo`'s usage, `agent_says` for the agent host's, or a Node's version for the Editor's
+/// server, written as `program::write` writes one.
 fn unpack(root: &Root, version: &str, agent_says: &str) -> PathBuf {
     let folder = root.partial(version);
     for (name, says) in [
@@ -24,6 +25,7 @@ fn unpack(root: &Root, version: &str, agent_says: &str) -> PathBuf {
             &format!("#!/bin/sh\necho '{says}' >&2\nexit 2\n"),
         );
     }
+    program::write(&folder.join("editor-server/lib/node"), "#!/bin/sh\necho v22.20.0\n");
     folder
 }
 

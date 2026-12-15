@@ -66,6 +66,7 @@ impl Service {
                 "The worktree changed since you were asked. Look again before deleting it.",
             ));
         }
+        self.end_editor(worktree);
         self.terminals.stop_in(&path)?;
         let removed = repo.remove_worktree(&path, &shown, delete_branch);
         self.follows.changed(project);

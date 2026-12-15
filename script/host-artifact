@@ -7,7 +7,8 @@
 #   script/host-artifact --arch x86_64     one of them
 #
 #   koyo-rs/target/release-out/<target>/
-#     koyo-<version>-<target>.tar.gz       koyo, the koyo-host program, and koyo-agent-host
+#     koyo-<version>-<target>.tar.gz       koyo, the koyo-host program, koyo-agent-host, and
+#                                          editor-server, the Editor's code-server
 #     artifact.json                        its target, file name, sha256, bytes and glibc floor
 #
 # where <target> is aarch64-unknown-linux-gnu or x86_64-unknown-linux-gnu. The version is the
@@ -20,11 +21,14 @@
 # builds stay in the container's own folders (script/linux) and the archive comes out on its
 # output, so of them only the release's files land in the Mac's koyo-rs/target.
 #
-# The archive holds the two executables at its top, mode 0755, owned by uid and gid 0 with no
-# names, dated 1970 and gzipped with no name or date, so the same two executables archive to
-# the same bytes. Its facts are JSON, as the feed is, which plutil reads (script/publish).
-# The glibc floor is read off the executables: the newest GLIBC_ version either of them imports
-# a symbol at, which an older glibc's loader refuses to start.
+# The archive holds the two executables at its top, and the Editor's server, code-server for
+# that processor with Koyo's companion extension, as script/editor-server assembles it, in
+# editor-server/: each file readable by all and written only by its owner, an executable runnable
+# by all, owned by uid and gid 0 with no names, in the order of their names, dated 1970 and
+# gzipped with no name or date, so the same files archive to the same bytes. Its facts are JSON,
+# as the feed is, which plutil reads (script/publish). The glibc floor is read off the
+# executables, the server's Node and its native modules: the newest GLIBC_ version any of them
+# imports a symbol at, which an older glibc's loader refuses to start.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -50,8 +54,8 @@ version=$(sed -n 's/^version = "\(.*\)"$/\1/p' koyo-rs/Cargo.toml | head -n 1)
 for arch in $arches; do
   target=$arch-unknown-linux-gnu
   case $arch in
-    aarch64) bun=linux-aarch64 ;;
-    x86_64) bun=linux-x64 ;;
+    aarch64) bun=linux-aarch64 editor=linux-arm64 ;;
+    x86_64) bun=linux-x64 editor=linux-amd64 ;;
   esac
   out=koyo-rs/target/release-out/$target
   file=koyo-$version-$target.tar.gz
@@ -67,10 +71,12 @@ rm -rf $stage
 mkdir -p $stage
 cp koyo-rs/target/$target/release/koyo-host $stage/koyo
 cp koyo-js/koyo-agent-host/dist/$bun/koyo-agent-host $stage/koyo-agent-host
-readelf --dyn-syms --wide $stage/koyo $stage/koyo-agent-host |
+script/editor-server --target $editor --out $stage/editor-server >&2
+{ ls $stage/koyo $stage/koyo-agent-host $stage/editor-server/lib/node; find $stage/editor-server -name '*.node'; } |
+  xargs readelf --dyn-syms --wide |
   sed -n 's/.* UND .*@GLIBC_\([0-9][0-9.]*\).*/\1/p' | sort -u -V | tail -n 1"
-  pack="tar -C $stage --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@0 \
-  --mode=0755 -cf - koyo koyo-agent-host | gzip -9 -n"
+  pack="tar -C $stage --format=gnu --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
+  --mode=u+rw,go-w,a+rX -cf - koyo koyo-agent-host editor-server | gzip -9 -n"
 
   glibc=$(script/linux sh -c "$build")
   case "$glibc" in

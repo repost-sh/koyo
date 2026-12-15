@@ -121,6 +121,7 @@ impl Service {
             ));
         }
         let path = self.folder_of(&name);
+        self.end_editor(worktree);
         self.terminals.stop_in(&path)?;
         self.agents.forget(&path)?;
         self.cloud.keepers.stand_aside(&name);

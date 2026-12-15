@@ -2,13 +2,15 @@
 //! service's values (`koyo_workspace_control::convert`), carried out where it may block, as git,
 //! Incus and a checkout's files do, and its answer written back, a failure as a status with its
 //! `Failure` (`calls`, `cloud`, `moves`); each follow a stream of its own (`follows`); each fetch's
-//! two ends joined (`crate::moves::pipe`). A call comes on the service's own socket, from this
+//! two ends joined (`crate::moves::pipe`). Its Editors are `koyo.workspace.v1.EditorService`
+//! beside it (`editor`). A call comes on the service's own socket, from this
 //! machine's user, or on its forwarded socket, from another device of the pool through the
 //! gateway's front door, which names that device in `koyo-caller`: a call there that names no
 //! caller is refused.
 
 mod calls;
 mod cloud;
+mod editor;
 mod follows;
 mod moves;
 
@@ -16,6 +18,7 @@ use std::io;
 use std::sync::Arc;
 
 use koyo_proto::workspace::v1 as pb;
+use koyo_proto::workspace::v1::editor_service_server::EditorServiceServer;
 use koyo_proto::workspace::v1::workspace_service_server::{
     WorkspaceService, WorkspaceServiceServer,
 };
@@ -32,6 +35,7 @@ use crate::moves::pipe;
 use crate::service::Service;
 
 pub use follows::Following;
+pub(crate) use editor::no_file;
 
 type Answer<T> = Result<Response<T>, Status>;
 
@@ -49,8 +53,14 @@ pub fn server(service: &Arc<Service>) -> io::Result<Server<Origin>> {
     })
     .max_decoding_message_size(MAX_CALL)
     .max_encoding_message_size(MAX_ANSWER);
-    let here = Routes::new(served.clone());
-    let forwarded = Routes::new(InterceptedService::new(served, named));
+    let editors = EditorServiceServer::new(Rpc {
+        service: Arc::clone(service),
+    })
+    .max_decoding_message_size(MAX_CALL)
+    .max_encoding_message_size(MAX_ANSWER);
+    let here = Routes::new(served.clone()).add_service(editors.clone());
+    let forwarded = Routes::new(InterceptedService::new(served, named))
+        .add_service(InterceptedService::new(editors, named));
     Server::start(move |origin: &Origin| match origin {
         Origin::Forwarded => forwarded.clone(),
         Origin::Here => here.clone(),

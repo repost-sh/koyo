@@ -1,3 +1,6 @@
+//! A stream of bytes each way, read as a [`Read`] and written as a [`Write`]: a browser's
+//! connection to an Editor (`editor`), and a fetch of commits from one host into another.
+//!
 //! A fetch of commits from one host into another, as the service of the fetching host joins its
 //! two ends: the host that has the commits says which fetch it serves ([`Client::pack`]), the
 //! fetching host's own `git fetch`, through the program that is its connection, which fetch it is
@@ -112,7 +115,7 @@ impl Client {
         Ok((self.incoming(data), outgoing))
     }
 
-    fn incoming(
+    pub(super) fn incoming(
         &self,
         data: impl Stream<Item = Result<Bytes, Status>> + Send + 'static,
     ) -> Incoming {
@@ -125,7 +128,7 @@ impl Client {
 }
 
 /// This end's writing half, and the stream of what it writes.
-fn outgoing() -> (Outgoing, ReceiverStream<Bytes>) {
+pub(super) fn outgoing() -> (Outgoing, ReceiverStream<Bytes>) {
     let (pieces, written) = mpsc::channel(PIECES_AHEAD);
     (Outgoing { pieces }, ReceiverStream::new(written))
 }
@@ -161,7 +164,7 @@ impl Write for Outgoing {
         self.pieces
             .blocking_send(Bytes::copy_from_slice(&buf[..len]))
             .map_err(|_ended| {
-                io::Error::new(io::ErrorKind::BrokenPipe, "the fetch's connection ended")
+                io::Error::new(io::ErrorKind::BrokenPipe, "the stream's connection ended")
             })?;
         Ok(len)
     }

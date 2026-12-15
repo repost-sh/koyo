@@ -6266,6 +6266,7 @@ name = "koyo-workspaced"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bytes",
  "crossbeam-channel",
  "koyo-chat-api",
  "koyo-daemon",

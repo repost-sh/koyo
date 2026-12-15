@@ -12,6 +12,7 @@ use koyo_workspace_control::{
 };
 
 use super::*;
+use crate::editor::Install;
 use crate::cloud::environment::save::Taker;
 
 mod save;
@@ -119,6 +120,11 @@ fn mac_service(server: &Server) -> Arc<Service> {
         own: Own {
             program: root.join("koyo"),
             words: Vec::new(),
+        },
+        editor: Install {
+            tree: None,
+            idle: crate::editor::IDLE_STOP,
+            listens: crate::editor::LISTENS_WITHIN,
         },
     };
     let mut store = Store::load(&dir).unwrap();

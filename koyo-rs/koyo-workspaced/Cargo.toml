@@ -17,6 +17,9 @@ path = "src/main.rs"
 # What a build printed, which Docker's builder passes through Compose's JSON in base64: the
 # version the app already uses.
 base64 = "0.22"
+# A browser's bytes to and from an Editor, as the schema's `bytes` carry them; already in the
+# lockfile.
+bytes = "1"
 # A followed project's wake-ups; the version the terminals use.
 crossbeam-channel = "0.5"
 # The host's agent host, which holds, hands over, takes in and forgets a moving worktree's chats,
@@ -60,7 +63,7 @@ notify = "8.2"
 parking_lot = "0.12"
 # The space free on the disk Incus keeps its files on, which Koyo's storage pool is sized from,
 # and the machine's name, which the gateway names it by: the version already in the lockfile.
-rustix = { version = "1", features = ["fs", "system"] }
+rustix = { version = "1", features = ["fs", "process", "system"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # A project's `.koyo/koyo.yml`: the version already in the lockfile.
@@ -70,7 +73,7 @@ serde-saphyr = "1.3"
 sha2 = "0.10"
 # The service's calls and follows on the gRPC runtime, a fetch's two streams joined, and each
 # call's work handed to a thread where it may block.
-tokio = { version = "1", features = ["rt", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "net", "rt", "sync", "time"] }
 tokio-stream = "0.1"
 tonic = { version = "0.14", default-features = false, features = ["codegen", "server", "router"] }
 # The keys and ids the host mints, which sort as they were made, as the agent host's ids.

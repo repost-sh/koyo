@@ -29,6 +29,11 @@ pub(super) fn start_service(
             program: root.join("install").join("current").join("koyo"),
             words: Vec::new(),
         },
+        editor: Install {
+            tree: None,
+            idle: crate::editor::IDLE_STOP,
+            listens: crate::editor::LISTENS_WITHIN,
+        },
     };
     let service = Service::new("1.0.0".into(), host, Store::load(dir).unwrap(), reach).unwrap();
     let served = serving(&service);
@@ -58,3 +63,4 @@ pub(super) fn connect(served: &koyo_rpc::serve::Server<Origin>) -> Workspace {
     let client = served.accepted().connect(Origin::Here).unwrap();
     Workspace::on(client, "1.0.0").unwrap()
 }
+use crate::editor::Install;

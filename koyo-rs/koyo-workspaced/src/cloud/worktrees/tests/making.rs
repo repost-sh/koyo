@@ -114,6 +114,8 @@ fn assert_container(server: &Server, name: &str, environment: &str, project: &Pa
     let devices: Vec<&str> = container.devices.keys().map(String::as_str).collect();
     assert_eq!(devices, [
         "koyo-door",
+        "koyo-editor",
+        "koyo-editor-link",
         "koyo-harness-local-bin",
         "koyo-harness-local-share-claude",
         "koyo-harness-opencode-bin",
@@ -129,6 +131,19 @@ fn assert_container(server: &Server, name: &str, environment: &str, project: &Pa
     let socket = server.root.join("gateway").join("doors").join(format!("{name}.sock"));
     assert_eq!(door["connect"], format!("unix:{}", socket.display()));
     assert_eq!(server.gateway.doors()[0], format!("open {name}"), "its door opened as it's made");
+    let editor = server.data.join("editor").join(worktree);
+    let inside = format!("{}/.koyo/editor", server.layout.home);
+    let reached = &container.devices["koyo-editor"];
+    assert_eq!(
+        [&reached["bind"], &reached["listen"], &reached["connect"], &reached["mode"]],
+        ["host", &format!("unix:{}", editor.join("server.sock").display()), &format!("unix:{inside}/server.sock"), "0600"]
+    );
+    let link = &container.devices["koyo-editor-link"];
+    assert_eq!(
+        [&link["bind"], &link["listen"], &link["connect"], &link["uid"], &link["mode"]],
+        ["container", &format!("unix:{inside}/link.sock"), &format!("unix:{}", editor.join("link.sock").display()), "1000", "0600"]
+    );
+    assert!(editor.is_dir(), "the Editor's folder here is made with the container");
     assert_eq!(server.root.join("install").display().to_string(), container.devices["koyo-install"]["source"]);
     let environments = server.model.instances(ENVIRONMENTS);
     let made_from = &environments[environment];

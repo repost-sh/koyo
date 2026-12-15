@@ -3,7 +3,13 @@
 # from its GitHub release so a build never depends on what the machine has, with Koyo's
 # companion extension (koyo-js/koyo-editor) among its built-in extensions:
 #
-#   script/editor-server      koyo-rs/target/editor-server/
+#   script/editor-server                                     koyo-rs/target/editor-server/
+#   script/editor-server --target linux-amd64 --out <folder>   another system's, elsewhere
+#
+# The target is macos-arm64, macos-amd64, linux-amd64 or linux-arm64, the Mac this runs on's
+# unless named, each archive pinned by its SHA-256. A Linux host's install carries its tree
+# beside its programs, which script/host-artifact assembles in script/linux's container with
+# --out, and the workspace service runs it for a worktree on that host or in its container.
 #
 # The tree is a clone of code-server's release as it ships, with the built extension added at
 # lib/vscode/extensions/koyo-editor; none of the server's own files is changed. Koyo runs
@@ -18,16 +24,32 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-CODE_SERVER_VERSION=4.150.0
+usage() {
+  echo "usage: script/editor-server [--target macos-arm64 | macos-amd64 | linux-amd64 | linux-arm64] [--out <folder>]" >&2
+  exit 2
+}
+
 case "$(uname -m)" in
-  arm64)
-    CODE_SERVER_TARGET=macos-arm64
-    CODE_SERVER_SHA256=5c2c2183b4d4f4e797d8335c5a3b530c1a0e7115aefaa8c8898240249ea792ac
-    ;;
-  *)
-    CODE_SERVER_TARGET=macos-amd64
-    CODE_SERVER_SHA256=ffd5e99fd5a053b371c9307b1b93de45bfade8bc23d838400c6748af79a5f598
-    ;;
+  arm64) CODE_SERVER_TARGET=macos-arm64 ;;
+  *) CODE_SERVER_TARGET=macos-amd64 ;;
+esac
+# The workspace's KOYO_TARGET_DIR (koyo-rs/.cargo/config.toml), where a debug app looks.
+OUT=koyo-rs/target/editor-server
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --target) [ $# -ge 2 ] || usage; CODE_SERVER_TARGET=$2; shift 2 ;;
+    --out) [ $# -ge 2 ] || usage; OUT=$2; shift 2 ;;
+    *) usage ;;
+  esac
+done
+
+CODE_SERVER_VERSION=4.150.0
+case "$CODE_SERVER_TARGET" in
+  macos-arm64) CODE_SERVER_SHA256=5c2c2183b4d4f4e797d8335c5a3b530c1a0e7115aefaa8c8898240249ea792ac ;;
+  macos-amd64) CODE_SERVER_SHA256=ffd5e99fd5a053b371c9307b1b93de45bfade8bc23d838400c6748af79a5f598 ;;
+  linux-amd64) CODE_SERVER_SHA256=d3f85e164e984c41c763fe15583a3c12644849fa353f10a04c48e96a5a4ff210 ;;
+  linux-arm64) CODE_SERVER_SHA256=be3c30e6e4269081324c52347035f1cb50a9f2f7ff22ede7fe5a20a9a8894b59 ;;
+  *) usage ;;
 esac
 CODE_SERVER_NAME="code-server-$CODE_SERVER_VERSION-$CODE_SERVER_TARGET"
 CODE_SERVER_DIR=".tools/code-server-$CODE_SERVER_VERSION"
@@ -39,8 +61,6 @@ BUILT="$EXTENSION/dist/package.json"
 SOURCES="$EXTENSION/src $EXTENSION/scripts $EXTENSION/package.json koyo-js/package.json
   koyo-js/bun.lock script/bun"
 
-# The workspace's KOYO_TARGET_DIR (koyo-rs/.cargo/config.toml), where a debug app looks.
-OUT=koyo-rs/target/editor-server
 INSTALLED="$OUT/lib/vscode/extensions/koyo-editor"
 # The extension's manifest in the tree is copied, not cloned, so its time is the assembly's.
 ASSEMBLED="$INSTALLED/package.json"
@@ -70,8 +90,13 @@ fi
 if [ ! -f "$ASSEMBLED" ] || [ "$0" -nt "$ASSEMBLED" ]; then
   echo "Assembling the editor server in $OUT" >&2
   rm -rf "$OUT"
-  # -c clones the server's few hundred megabytes rather than copying them.
-  cp -cR "$CODE_SERVER" "$OUT"
+  mkdir -p "$(dirname "$OUT")"
+  # On a Mac, -c clones the server's few hundred megabytes rather than copying them.
+  if [ "$(uname -s)" = Darwin ]; then
+    cp -cR "$CODE_SERVER" "$OUT"
+  else
+    cp -R "$CODE_SERVER" "$OUT"
+  fi
 elif [ "$BUILT" -nt "$ASSEMBLED" ]; then
   echo "Replacing the editor extension in $INSTALLED" >&2
   rm -rf "$INSTALLED"

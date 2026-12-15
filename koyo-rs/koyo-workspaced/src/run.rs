@@ -12,6 +12,7 @@ use koyo_place::Layout;
 use koyo_rpc::Origin;
 use koyo_rpc::serve::ENDS_WITHIN;
 
+use crate::editor::Install;
 use crate::agents::Agents;
 use crate::cloud;
 use crate::config::Config;
@@ -44,6 +45,7 @@ pub fn run(config: Config) -> io::Result<()> {
     log::info!("{} projects", store.projects().count());
     let (stopper, stopping) = koyo_daemon::stopper()?;
     stopper.stop_on_signals()?;
+    let editor = Install::of(&config.own.program);
     let reach = Reach {
         terminals: Terminals::new(config.terminals, config.release.clone()),
         agents: Agents::new(config.agents, config.release.clone()),
@@ -52,6 +54,7 @@ pub fn run(config: Config) -> io::Result<()> {
         meminfo: PathBuf::from(cloud::MEMINFO),
         layout: Layout::server(),
         own: config.own,
+        editor,
     };
     let service = Service::new(config.release, host, store, reach)?;
     let server = rpc::server(&service)?;

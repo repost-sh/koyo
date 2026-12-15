@@ -32,6 +32,7 @@
 mod agents;
 mod cloud;
 mod config;
+mod editor;
 mod follow;
 mod host;
 mod moves;

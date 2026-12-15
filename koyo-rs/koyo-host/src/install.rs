@@ -29,12 +29,41 @@ const VERSIONS: &str = "versions";
 const CURRENT: &str = "current";
 /// What a version's folder is called after, until it's complete.
 const PARTIAL: &str = ".partial";
-/// The programs a version holds, and the start of what each says when it's run with nothing,
-/// which shows it runs here.
-const PROGRAMS: [(&str, &str); 2] = [
-    ("koyo", "usage: koyo "),
-    ("koyo-agent-host", "usage: koyo-agent-host "),
+/// The programs a version holds, what each is run with, and what it says then, which shows it
+/// runs here: Koyo's and the agent host's usage, run with nothing, and the version of the Node
+/// the Editor's server runs in.
+const PROGRAMS: [(&str, &[&str], Says); 3] = [
+    ("koyo", &[], Says::Usage("usage: koyo ")),
+    ("koyo-agent-host", &[], Says::Usage("usage: koyo-agent-host ")),
+    ("editor-server/lib/node", &["--version"], Says::Version),
 ];
+
+/// What a program of a version says that shows it runs.
+#[derive(Clone, Copy)]
+enum Says {
+    /// Its usage, somewhere in what it says.
+    Usage(&'static str),
+    /// Its version, `v` and its number, first.
+    Version,
+}
+
+impl Says {
+    /// Whether `said` shows it.
+    fn shown(self, said: &str) -> bool {
+        match self {
+            Says::Usage(usage) => said.contains(usage),
+            Says::Version => said.trim_start().starts_with('v'),
+        }
+    }
+
+    /// What it was to say.
+    fn what(self) -> &'static str {
+        match self {
+            Says::Usage(_) => "its usage",
+            Says::Version => "its version",
+        }
+    }
+}
 
 /// The path of this program that stays the same across versions.
 pub fn program() -> io::Result<PathBuf> {
@@ -221,19 +250,20 @@ pub fn install(root: &Root, version: &str, may: Blocking<'_>) -> Result<(), Stri
     flip(root, version, may).map_err(failed)
 }
 
-/// Checks each of the programs in `folder` runs here: run with nothing, each says its usage.
-/// Why one doesn't, a sentence.
+/// Checks each of the programs in `folder` runs here: each says what shows it does. Why one
+/// doesn't, a sentence.
 fn runs(folder: &Path, _: Blocking<'_>) -> Result<(), String> {
-    for (name, usage) in PROGRAMS {
+    for (name, args, says) in PROGRAMS {
         let ran = Command::new(folder.join(name))
+            .args(args)
             .stdin(Stdio::null())
             .output()
             .map_err(|error| format!("{name} won't start: {error}."))?;
         let said = [ran.stdout, ran.stderr].concat();
         let said = String::from_utf8_lossy(&said);
-        if !said.contains(usage) {
+        if !says.shown(&said) {
             let first = said.lines().next().unwrap_or("nothing");
-            return Err(format!("{name} answered {first:?}, not its usage."));
+            return Err(format!("{name} answered {first:?}, not {}.", says.what()));
         }
     }
     Ok(())
