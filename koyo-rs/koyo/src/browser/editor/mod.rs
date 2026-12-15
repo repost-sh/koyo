@@ -3,18 +3,48 @@
 //! started with the first Editor's view and ended with the last one (`service`); each tab
 //! shows its worktree's folder in a page of the engine, kept apart from the person's pages
 //! (`view`). A companion extension in the workbench links it to Koyo (`link`): Koyo tells it
-//! what to show, and it tells Koyo what it has open, as `koyo_daemon::editor::wire` has it.
+//! what to show, and it tells Koyo what it has open, as `koyo_daemon::editor::wire` has it. A
+//! worktree on another host has its Editor run there, shown here through the wire (`remote`,
+//! `tunnel`).
 
 mod link;
+mod remote;
 mod server;
 mod service;
+mod tunnel;
 mod view;
 
+use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 
 use gpui_kit::{App, Image, ImageFormat, Styled as _, Svg, px, svg};
 
 pub use view::{EditorEvent, EditorView};
+
+use crate::place::{Seat, WorktreeId};
+
+/// The worktree an Editor is of: one on this Mac, by its folder, whose server is the app's; or
+/// one on another host, where its server runs, by where it is, its project's main checkout there
+/// and its id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Opened {
+    Here(PathBuf),
+    On {
+        seat: Seat,
+        project: PathBuf,
+        worktree: WorktreeId,
+    },
+}
+
+impl Opened {
+    /// The worktree's folder where it is.
+    pub fn folder(&self) -> &std::path::Path {
+        match self {
+            Opened::Here(folder) => folder,
+            Opened::On { seat, .. } => &seat.path,
+        }
+    }
+}
 
 /// Pre-starts the Editor's server and browser engine in the background when a restored window
 /// already holds an Editor tab.

@@ -8,11 +8,12 @@
 
 use std::path::Path;
 
-use gpui_kit::{App, Context, Window};
+use gpui_kit::{App, Context, Task, Window};
 use koyo_agent::ids::ThreadId;
 use koyo_app_api::ops::shared::{OpenKind, PaneSpec};
 use koyo_app_api::{ControlError, ErrorCode};
 use koyo_term_control::Handle;
+use koyo_workspace_control::{ClientError, Code};
 use koyo_term_control::terminal::is_terminal_name;
 use koyo_term_control::{Naming, Program};
 
@@ -249,7 +250,15 @@ fn open(
             .ok_or_else(|| ControlError::not_found("No checkout is selected to open a page on.")),
         OpenKind::Editor => {
             if let Some(file) = &spec.file {
-                open_file(shell, seat, file, (spec.line, spec.column), shown, window, cx)
+                let (pane, said) =
+                    open_file(shell, seat, file, (spec.line, spec.column), shown, window, cx)?;
+                cx.spawn(async move |_, _| {
+                    if let Err(error) = refusal_of(said.await) {
+                        log::warn!("the Editor didn't show the file: {error}");
+                    }
+                })
+                .detach();
+                Ok(pane)
             } else {
                 let at = shell.place(shown);
                 (shell.editor_pane_at(at, cx)).ok_or_else(|| {
@@ -328,8 +337,8 @@ fn push(shell: &mut Shell, pane: Pane, beside: bool, cx: &mut Context<Shell>) ->
 /// Opens the file at `file`, relative to the selected checkout at `seat` unless it's
 /// absolute, at a line and a column counted from 1 (`Shell::open_file`): in the checkout's
 /// Editor, or a picture, a drawing or a PDF in a viewer's tab; shown with the keyboard when
-/// `shown`, else out of sight. Its pane. Files are opened on this machine's checkouts alone
-/// (`docs/remote.md` D8).
+/// `shown`, else out of sight. Its pane, and what showing it came to: a remote worktree's file
+/// opens in its Editor there, whose host checks it's there.
 pub(crate) fn open_file(
     shell: &mut Shell,
     seat: &Seat,
@@ -338,24 +347,37 @@ pub(crate) fn open_file(
     shown: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
-) -> Result<u64, ControlError> {
-    let root = seat.local().ok_or_else(|| {
-        ControlError::not_found("That's on another host: Koyo opens files on this machine's.")
-    })?;
-    let path = root.join(file);
+) -> Result<(u64, Task<Result<(), ClientError>>), ControlError> {
+    let path = seat.path.join(file);
+    let place = Place {
+        path: path.clone(),
+        at: line.map(|line| At { line, column }),
+    };
+    let at = shell.place(shown);
+    if seat.local().is_none() {
+        return (shell.edit_showing(Some(Show::File(place)), at, shown, window, cx))
+            .ok_or_else(|| ControlError::internal(format!("{} didn't open.", path.display())));
+    }
     if !path.is_file() {
         return Err(ControlError::not_found(format!(
             "No file is at {}.",
             path.display()
         )));
     }
-    let place = Place {
-        path: path.clone(),
-        at: line.map(|line| At { line, column }),
-    };
-    let at = shell.place(shown);
-    (shell.open_file_at(place, at, shown, window, cx))
-        .ok_or_else(|| ControlError::internal(format!("{} didn't open.", path.display())))
+    let pane = (shell.open_file_at(place, at, shown, window, cx))
+        .ok_or_else(|| ControlError::internal(format!("{} didn't open.", path.display())))?;
+    Ok((pane, Task::ready(Ok(()))))
+}
+
+/// What a remote worktree's host said of a file shown in its Editor, as a tool's refusal.
+pub(crate) fn refusal_of(said: Result<(), ClientError>) -> Result<(), ControlError> {
+    match said {
+        Ok(()) => Ok(()),
+        Err(ClientError::Failed(failure)) if failure.code == Code::NotFound => {
+            Err(ControlError::not_found(failure.message))
+        }
+        Err(error) => Err(ControlError::internal(error.to_string())),
+    }
 }
 
 /// Shows what the selected checkout changed in its Editor's Source Control: shown with the

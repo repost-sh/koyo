@@ -70,7 +70,7 @@ pub use search::{SearchEngine, SetSearchEngine};
 pub use extensions::pinned::icons as pinned_extensions;
 pub use site::{FADE as SITE_BUTTONS_FADE, buttons as site_buttons, shown as site_buttons_shown};
 pub(crate) use tabs::page_brought_back;
-pub use editor::{EditorEvent, EditorView};
+pub use editor::{EditorEvent, EditorView, Opened};
 pub use view::{BrowserEvent, BrowserView, Controls, Cookie, Leave, Visit, Workbench};
 
 use crate::place::Key;

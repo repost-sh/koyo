@@ -2,7 +2,8 @@
 //! started when the first Editor's view is made and ended once no Editor has been open for a
 //! while or the app quits; and each view's session, which is its workbench's link once the
 //! companion extension there has said hello, and what it's told while it has none. What comes up
-//! the links and from the server's process is heard on the main thread, one event at a time.
+//! the links and from the server's process is heard on the main thread, one event at a time. A
+//! remote worktree's Editor runs on its host instead (`remote`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -15,11 +16,14 @@ use gpui_kit::{App, AppContext as _, Context, Entity, EntityId, Global, Task};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 
 use super::link::{self, Event, Listener, Sink};
+use super::remote::Remote;
+use super::tunnel::Tunnel;
 use super::server::{self, Failed, Launch, Started};
 use koyo_daemon::editor::wire::Tell;
 use crate::blocking::{self, Blocking};
 use crate::browser::host::Browsers;
 use crate::browser::{Cookie, Workbench};
+use crate::place::Seat;
 use crate::settings;
 
 /// How long the server stays warm after the last Editor closes, so reopening one skips a cold
@@ -53,10 +57,15 @@ impl Running {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
     Starting,
+    /// A remote worktree's server waits for the worktree's container to run.
+    Waiting,
     /// It runs, since the start of this number, a view's page being of one start, and serves
     /// the workbench on the folder asked about.
     Running { start: u64, workbench: Workbench },
     Failed(String),
+    /// A remote worktree's host can't be reached, as these words say: it's followed again once it
+    /// comes back.
+    Unreached(String),
 }
 
 /// One view's workbench.
@@ -81,6 +90,10 @@ pub struct Editors {
     idle_stop: Option<Task<()>>,
     /// The previous server still stopping in the background, waited on before starting another.
     stopping: Option<oneshot::Receiver<()>>,
+    /// Each remote worktree's Editor, by where the worktree is (`remote`).
+    pub(super) remotes: HashMap<Seat, Remote>,
+    /// The listener remote workbenches' connections come to, once one runs (`tunnel`).
+    pub(super) tunnel: Option<Tunnel>,
     _events: Task<()>,
 }
 
@@ -110,6 +123,8 @@ impl Editors {
                 sessions: HashMap::new(),
                 idle_stop: None,
                 stopping: None,
+                remotes: HashMap::new(),
+                tunnel: None,
                 _events: heard,
             }
         });

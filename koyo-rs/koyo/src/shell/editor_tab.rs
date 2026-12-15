@@ -6,13 +6,15 @@
 //! (`one_tab`).
 
 use gpui_kit::{
-    AppContext as _, Context, Div, Entity, Focusable as _, InteractiveElement as _, Window,
+    AppContext as _, Context, Div, Entity, Focusable as _, InteractiveElement as _, Task, Window,
 };
 
 use super::Shell;
 use super::one_tab::Place;
 use crate::browser::profiles::By;
-use crate::browser::{EditorEvent, EditorView};
+use koyo_workspace_control::ClientError;
+
+use crate::browser::{EditorEvent, EditorView, Opened};
 use crate::editor::{Show, ShowChanges, ShowEditor};
 use crate::model::{Content, Pane, PaneKind, Tab};
 
@@ -73,7 +75,8 @@ impl Shell {
 
     /// The Editor of the checkout `place` names, at `place`, with `show` shown in it if
     /// anything is asked of it; with `focus` the person is in its pane and it takes the
-    /// keyboard. Its pane; `None` with no checkout to open it on.
+    /// keyboard. Its pane; `None` with no checkout to open it on. A show a remote worktree's host
+    /// refuses is logged.
     pub(crate) fn edit_at(
         &mut self,
         show: Option<Show>,
@@ -82,17 +85,38 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
+        let (pane, shown) = self.edit_showing(show, place, focus, window, cx)?;
+        cx.spawn(async move |_, _| {
+            if let Err(why) = shown.await {
+                log::warn!("the Editor didn't show what it was asked: {why}");
+            }
+        })
+        .detach();
+        Some(pane)
+    }
+
+    /// [`Self::edit_at`], with what showing `show` came to: done once it's sent or kept to
+    /// send, or why a remote worktree's host refused it.
+    pub(crate) fn edit_showing(
+        &mut self,
+        show: Option<Show>,
+        place: Place,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(u64, Task<Result<(), ClientError>>)> {
         let pane = self.editor_pane_at(place, cx)?;
         let view = self.editor_view(pane, window, cx)?;
-        if let Some(show) = show {
-            view.update(cx, |view, cx| view.show(show, cx));
-        }
+        let shown = match show {
+            Some(show) => view.update(cx, |view, cx| view.show(show, cx)),
+            None => Task::ready(Ok(())),
+        };
         if focus {
             self.enter_pane(pane, cx);
             window.focus(&view.focus_handle(cx), cx);
         }
         cx.notify();
-        Some(pane)
+        Some((pane, shown))
     }
 
     /// The Editor's pane on the checkout `place` names: the one it has, shown where `place`
@@ -120,7 +144,15 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<Entity<EditorView>> {
         let ((project, branch, _), _) = self.workspace.find_pane(|pane| pane.id == id)?;
-        let folder = (self.workspace.unit(project, branch)?).worktree.path.clone();
+        let unit = self.workspace.unit(project, branch)?;
+        let opened = match unit.local() {
+            Some(folder) => Opened::Here(folder.to_owned()),
+            None => Opened::On {
+                seat: unit.seat(),
+                project: (self.workspace.projects[project].part(&unit.host)?.seat.path).clone(),
+                worktree: unit.id.clone(),
+            },
+        };
         let pane = self.workspace.pane_mut(id)?;
         let Content::Editor(view) = &mut pane.content else {
             return None;
@@ -128,7 +160,7 @@ impl Shell {
         if let Some(view) = view {
             return Some(view.clone());
         }
-        let made = cx.new(|cx| EditorView::new(folder, window, cx));
+        let made = cx.new(|cx| EditorView::new(opened, window, cx));
         *view = Some(made.clone());
         cx.subscribe_in(&made, window, Self::editor_event).detach();
         Some(made)

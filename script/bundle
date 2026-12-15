@@ -44,8 +44,8 @@
 # builds a side-by-side dev bundle, Koyo Dev.app (codes.koyo.desktop.dev), at
 # koyo-rs/target/bundle-dev/Koyo Dev.app: no update feed, no default-browser handlers, and
 # LSEnvironment pointing its data, config and logs at their own folders apart from Koyo.app, and
-# its editor server at port 6275 (KOYO_EDITOR_PORT), apart from Koyo.app's 6274, so the two run
-# side by side.
+# its editor server at port 6275 (KOYO_EDITOR_PORT) and its remote Editors' door at 6285
+# (KOYO_EDITOR_REMOTE_PORT), apart from Koyo.app's 6274 and 6284, so the two run side by side.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -388,6 +388,7 @@ if [ "$dev" = yes ]; then
   plutil -insert LSEnvironment.KOYO_CONFIG_DIR -string "$dev_data" "$app/Contents/Info.plist"
   plutil -insert LSEnvironment.KOYO_LOG_DIR -string "$dev_logs" "$app/Contents/Info.plist"
   plutil -insert LSEnvironment.KOYO_EDITOR_PORT -string 6275 "$app/Contents/Info.plist"
+  plutil -insert LSEnvironment.KOYO_EDITOR_REMOTE_PORT -string 6285 "$app/Contents/Info.plist"
 fi
 if [ -n "$feed" ]; then
   plutil -insert KoyoUpdateFeed -string "$feed" "$app/Contents/Info.plist"

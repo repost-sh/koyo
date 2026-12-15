@@ -29,7 +29,8 @@ impl Shell {
     }
 
     /// Opens the file `place` names at `at` on the selected checkout, which notes it for Go
-    /// to File: in the Editor there, or, a picture, a drawing or a PDF, in its viewer's tab,
+    /// to File: in the Editor there, which a remote worktree's file always opens in, as its
+    /// workbench shows pictures itself; or, a picture, a drawing or a PDF, in its viewer's tab,
     /// shown or out of sight right after the tab shown, as what an agent opens is. A viewer's
     /// file has a tab of its own, beside no pane.
     pub(crate) fn open_file_at(
@@ -40,7 +41,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
-        let root = self.workspace.branch()?.worktree.path.clone();
+        let unit = self.workspace.branch()?;
+        let Some(root) = unit.local().map(std::path::Path::to_owned) else {
+            return self.edit_at(Some(Show::File(place)), at, focus, window, cx);
+        };
         go_to_file::opened(&root, &place.path, cx);
         let path = root.join(&place.path);
         if viewer::kind(&path).is_none() {

@@ -5,7 +5,7 @@ use gpui_kit::{AppContext as _, Entity, TestAppContext, px, size};
 
 use super::Editors;
 use koyo_daemon::editor::wire::Tell;
-use crate::browser::EditorView;
+use crate::browser::{EditorView, Opened};
 use crate::browser::editor::link::Event;
 use crate::editor::{At, Place, Show};
 use crate::test_support::in_window;
@@ -16,7 +16,7 @@ const FOLDER: &str = "/work/app";
 fn editor(cx: &mut TestAppContext) -> (Entity<EditorView>, Entity<Editors>) {
     cx.update(crate::test_support::init);
     let (_, view) = in_window(size(px(800.), px(600.)), cx, |window, cx| {
-        cx.new(|cx| EditorView::new(PathBuf::from(FOLDER), window, cx))
+        cx.new(|cx| EditorView::new(Opened::Here(PathBuf::from(FOLDER)), window, cx))
     });
     (view, cx.update(Editors::global))
 }
@@ -45,7 +45,7 @@ fn what_an_editor_is_asked_before_its_workbench_links_reaches_it_once_it_does(
             column: Some(7),
         }),
     };
-    view.update(cx, |view, cx| view.show(Show::File(place), cx));
+    drop(view.update(cx, |view, cx| view.show(Show::File(place), cx)));
     let told = link(&editors, 1, FOLDER, cx);
     let open = Tell::Open {
         path: "/work/app/src/main.rs".into(),
@@ -53,7 +53,7 @@ fn what_an_editor_is_asked_before_its_workbench_links_reaches_it_once_it_does(
         column: Some(7),
     };
     assert_eq!(told.try_iter().collect::<Vec<_>>(), [open]);
-    view.update(cx, |view, cx| view.show(Show::Changes, cx));
+    drop(view.update(cx, |view, cx| view.show(Show::Changes, cx)));
     assert_eq!(told.try_iter().collect::<Vec<_>>(), [Tell::Changes {}]);
 }
 
@@ -62,7 +62,7 @@ fn a_workbench_that_links_again_takes_the_place_of_the_one_that_closed(cx: &mut 
     let (view, editors) = editor(cx);
     let first = link(&editors, 1, FOLDER, cx);
     editors.update(cx, |editors, cx| editors.heard(Event::Closed { link: 1 }, cx));
-    view.update(cx, |view, cx| view.show(Show::Changes, cx));
+    drop(view.update(cx, |view, cx| view.show(Show::Changes, cx)));
     assert!(first.try_recv().is_err(), "a closed link is told nothing");
     let second = link(&editors, 2, FOLDER, cx);
     assert_eq!(second.try_iter().collect::<Vec<_>>(), [Tell::Changes {}]);
