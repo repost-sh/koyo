@@ -13,6 +13,8 @@
 //! through its door: a proxy Incus listens on in the container at `<data>/gateway/door.sock`
 //! (`koyo_daemon::gateway::door`), and connects to the door the server's gateway keeps for the
 //! container, `<data>/gateway/doors/<name>.sock`, which passes each call on as the container's.
+//! A proxy listening in the container needs its folder there as it starts, so the folder is made
+//! in each container as it's copied ([`make_door_folder`]), whatever its environment holds.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -20,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use koyo_daemon::harnesses::{Copies, copy, on_hosts};
 use koyo_gateway_control::GatewayDir;
-use koyo_incus::{Config, Devices};
+use koyo_incus::{Client, Config, Devices, Folder, IncusError};
 use koyo_place::{GID, UID};
 
 /// The device that shares the server's repository of the project.
@@ -108,4 +110,20 @@ fn settings<const N: usize>(pairs: [(&str, String); N]) -> Config {
         .into_iter()
         .map(|(key, value)| (key.to_owned(), value))
         .collect()
+}
+
+/// Makes, in the container `name`, the folder its door listens in, `<data>/gateway`, and each
+/// folder above it that isn't there, as root's: the door's proxy can't listen without it.
+///
+/// # Errors
+/// A folder Incus didn't make.
+pub fn make_door_folder(client: &Client, name: &str, data: &Path) -> Result<(), IncusError> {
+    let door = koyo_daemon::gateway::folder(data);
+    let mut folders: Vec<&Path> = door.ancestors().filter(|folder| folder.parent().is_some()).collect();
+    folders.reverse();
+    for folder in folders {
+        let path = folder.to_string_lossy();
+        client.make_folder(name, &Folder { path: &path, uid: 0, gid: 0, mode: 0o755 })?;
+    }
+    Ok(())
 }

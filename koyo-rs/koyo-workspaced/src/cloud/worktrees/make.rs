@@ -313,8 +313,8 @@ impl Service {
 
     /// Copies the container `copied` describes from its environment, a copy a step that failed
     /// left removed first: its project, its worktree and what that's called in its
-    /// configuration, whether the server's boot starts it, `install` due when it is, and its
-    /// devices; then has the gateway open its door.
+    /// configuration, whether the server's boot starts it, `install` due when it is, its
+    /// devices and the folder its door listens in; then has the gateway open its door.
     pub(crate) fn copy_container(&self, copied: &Copied<'_>) -> Result<(), String> {
         let client = self.cloud.client(WORKTREES);
         let incus = |error: koyo_incus::IncusError| error.to_string();
@@ -349,6 +349,7 @@ impl Service {
             devices: &devices,
         };
         client.create_instance(&new).map_err(incus)?;
+        devices::make_door_folder(&client, copied.name, &self.host.data_dir).map_err(incus)?;
         self.open_door(copied.name)
     }
 

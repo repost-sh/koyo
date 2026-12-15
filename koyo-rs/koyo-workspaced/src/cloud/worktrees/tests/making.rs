@@ -139,9 +139,8 @@ fn assert_container(server: &Server, name: &str, environment: &str, project: &Pa
 }
 
 /// Every exec the making ran: each container's first the wait for it to be up, as root only
-/// those waits and the folder of its door, the rest as koyo, and no secret on a command line.
+/// those waits, the rest as koyo, and no secret on a command line.
 fn assert_execs(server: &Server, name: &str, environment: &str) {
-    let doors = server.data.join("gateway");
     let execs = server.standin.execs();
     for instance in [environment, name] {
         let first = execs.iter().find(|exec| exec.instance == instance).unwrap();
@@ -150,9 +149,7 @@ fn assert_execs(server: &Server, name: &str, environment: &str) {
     let (as_root, as_koyo): (Vec<_>, Vec<_>) = execs.iter().partition(|exec| exec.user == 0);
     let (waits, made): (Vec<&Exec>, Vec<&Exec>) =
         as_root.iter().copied().partition(|exec| waits_for_up(&exec.argv));
-    let mkdir = ["mkdir", "-p", "--", doors.to_str().unwrap()];
-    assert_eq!(made.iter().map(|exec| &exec.argv[..]).collect::<Vec<_>>(), [mkdir]);
-    assert_eq!(made[0].instance, environment);
+    assert!(made.is_empty(), "{made:?}");
     for exec in waits {
         assert!([name, environment].contains(&exec.instance.as_str()), "{exec:?}");
     }

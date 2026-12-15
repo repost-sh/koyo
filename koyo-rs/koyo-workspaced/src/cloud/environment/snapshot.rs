@@ -5,18 +5,16 @@
 //!
 //! 1. a container left by a making that stopped part way removed;
 //! 2. a copy of the base's snapshot, with the server's repository of the project shared in;
-//! 3. as root, the folder of the agent host's socket made, where the proxy of every copy's CLI
-//!    chats' reports listens;
-//! 4. as `koyo`, the server's repository trusted by the container's git, as `koyo` there isn't
+//! 3. as `koyo`, the server's repository trusted by the container's git, as `koyo` there isn't
 //!    its owner;
-//! 5. the container's own repository, the commit fetched into it, and a checkout of it;
-//! 6. Koyo's profile written, then the project's environment made, which fetches the flake's
+//! 4. the container's own repository, the commit fetched into it, and a checkout of it;
+//! 5. Koyo's profile written, then the project's environment made, which fetches the flake's
 //!    tools, or the empty one for a commit with no `.koyo/koyo.yml` (`start::develop`);
-//! 7. `install` run in a login shell, when there's one;
-//! 8. the checkout removed, the repository, `/nix` and the caches kept; for a move's work, the
+//! 6. `install` run in a login shell, when there's one;
+//! 7. the checkout removed, the repository, `/nix` and the caches kept; for a move's work, the
 //!    move's tip kept in its place and nothing of the work left, so no worktree copied from the
 //!    environment carries it;
-//! 9. the container stopped and its snapshot `ready` taken.
+//! 8. the container stopped and its snapshot `ready` taken.
 //!
 //! When a step fails, the container goes.
 
@@ -93,11 +91,6 @@ fn make_steps(server: &Server<'_>, base: &Base<'_>, name: &str) -> Result<(), Sc
     };
     client.create_instance(&new).map_err(incus)?;
     let container = boot(client, server.layout, name)?;
-    let doors = koyo_daemon::gateway::folder(server.data).to_string_lossy().into_owned();
-    let ran = run::as_root(client, name, &["mkdir", "-p", "--", &doors], "/").map_err(incus)?;
-    if ran.status != 0 {
-        return Err(format!("mkdir exited with {}: {}", ran.status, ran.said).into());
-    }
     let trusted = repository.to_string_lossy();
     let safe = ["git", "config", "--global", "--add", "safe.directory", &trusted];
     plain(&container, &safe, container.home())?;
