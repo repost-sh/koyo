@@ -76,7 +76,9 @@ Read these before every run. Each one protects the owner's machine.
 
    This clones the dev bundle to `.superpowers/v/KoyoVerify.app`. The clone gets its own id and
    an `LSEnvironment` that sets `KOYO_DATA_DIR`, `KOYO_CONFIG_DIR`, `KOYO_LOG_DIR`,
-   `KOYO_NATIVE_PROBE` and `KOYO_AGENT_PROVIDER=fake`, which runs every chat on the fake agent.
+   `KOYO_NATIVE_PROBE`, the Editor's ports (`KOYO_EDITOR_PORT=6276` for this Mac's worktrees,
+   `KOYO_EDITOR_REMOTE_PORT=6286` for the door to other devices') and
+   `KOYO_AGENT_PROVIDER=fake`, which runs every chat on the fake agent.
    `--real-agents` leaves that out, so chats run on the harnesses this Mac has. `--bundle` clones
    a bundle `script/bundle --dev` made in place of the dev bundle: the one that carries Linux
    artifacts (`--host-artifacts`) and Koyo's version, which adding hosts over SSH needs; its

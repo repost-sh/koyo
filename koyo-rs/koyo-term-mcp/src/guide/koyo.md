@@ -137,10 +137,12 @@ chat stays `working` until they do. Tell them rather than wait on it.
 ## Files
 
 Each worktree has one Editor, VS Code's workbench in a tab of its own, where its files and
-its changes open. What it does with them, saving included, is the workbench's own.
+its changes open. What it does with them, saving included, is the workbench's own. A worktree on
+another device, a server or a Cloud container, has its Editor run there and shown here.
 
 - `file_open` opens a `path` in the worktree's Editor at a `line` and `column`; a picture, a
-  drawing or a PDF opens in a tab of its own instead, or the one it has. It answers the pane.
+  drawing or a PDF opens in a tab of its own instead, or the one it has. It answers the pane, or
+  `not_found` for a path that isn't there.
 - `changes_open` shows a worktree's changes in its Editor's Source Control, and answers the
   Editor's pane.
 
