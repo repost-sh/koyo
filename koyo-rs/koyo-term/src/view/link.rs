@@ -178,7 +178,7 @@ impl TerminalView {
         cx.spawn(async move |this, cx| {
             let attached = cx
                 .background_spawn(async move {
-                    client.attach(&handle, size, AttachMode::Control, since)
+                    client.attach(&handle, Some(size), AttachMode::Control, since)
                 })
                 .await;
             this.update(cx, |this, cx| this.attached(attached, heard, cx)).ok();

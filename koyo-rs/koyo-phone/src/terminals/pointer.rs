@@ -20,8 +20,8 @@ pub(super) fn wheel(
     rows: i32,
     cell: GridPoint,
 ) -> Result<(), PhoneError> {
-    let attached = taking(shared, host, terminal)?;
-    let (at, geometry) = over(&attached, cell);
+    let (attached, grid) = taking(shared, host, terminal)?;
+    let (at, geometry) = over(&attached, grid, cell);
     attached.vt.send(Command::Wheel { rows, at, geometry });
     Ok(())
 }
@@ -34,8 +34,8 @@ pub(super) fn click(
     terminal: &Handle,
     cell: GridPoint,
 ) -> Result<(), PhoneError> {
-    let attached = taking(shared, host, terminal)?;
-    let (at, geometry) = over(&attached, cell);
+    let (attached, grid) = taking(shared, host, terminal)?;
+    let (at, geometry) = over(&attached, grid, cell);
     for input in clicks(at) {
         attached.vt.send(Command::Mouse(input, geometry));
     }
@@ -52,9 +52,8 @@ pub(super) fn clicks(at: MouseInput) -> [MouseInput; 2] {
 }
 
 /// The pointer over `cell` of the grid drawn, its last frame's, or before its first the phone's
-/// own, and that grid's size, as `pointer` gives them.
-fn over(attached: &Attached, cell: GridPoint) -> (MouseInput, Geometry) {
-    let grid = *attached.grid.lock();
+/// own, `grid`, and that grid's size, as `pointer` gives them.
+fn over(attached: &Attached, grid: Size, cell: GridPoint) -> (MouseInput, Geometry) {
     let drawn = (attached.last.lock().as_ref()).map_or((grid.cols, grid.rows), |frame| {
         (frame.cols, frame.row_count())
     });

@@ -5,7 +5,7 @@ import SwiftUI
 /// One row of a chat's timeline, drawn as the Mac's timeline draws it (`chat/rows.rs`), from what
 /// the row shows of its chat and the words the core sends with it, which are the Mac's
 /// (`koyo_agent_wire::words`): the person's messages in bubbles on the trailing side, the agent's
-/// answers typeset from their markdown, its work as quiet lines marked by their kind, each
+/// answers typeset from their markdown and revealed word by word as they stream in, its work as quiet lines marked by their kind, each
 /// showing as much of what it gave back as the verbosity chose and opening on a touch, what a
 /// live run works on under a glow, the files a run changed and what an agent asks on cards of
 /// their own, and the rest as quiet lines; with the room the Mac leaves under it. It reads its
@@ -26,7 +26,7 @@ struct RowView: View {
             UserMessage(item: item)
         case .answer(let item):
             if case .assistantText(let text) = item.body {
-                MarkdownView(text: text).equatable()
+                AnswerView(text: text, streams: item.status == .running)
             }
         case .work(let steps, let folded):
             WorkGroup(line: words.line, steps: steps, folded: folded)

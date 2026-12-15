@@ -31,6 +31,9 @@ final class JourneyTests: XCTestCase {
     /// host it couldn't reach after twice as long each time, up to twelve heartbeats of five
     /// seconds.
     let reconnect: TimeInterval = 75
+    /// Where the repository's name stands on the home's list at its top, where the overview's
+    /// stands too.
+    var listedTitle = CGRect.zero
 
     override func setUp() async throws {
         continueAfterFailure = false
@@ -50,6 +53,7 @@ final class JourneyTests: XCTestCase {
         try terminals(look)
         try panes(look)
         try worktrees(look)
+        try appSwitcher()
 
         try reconnects()
         try devices()

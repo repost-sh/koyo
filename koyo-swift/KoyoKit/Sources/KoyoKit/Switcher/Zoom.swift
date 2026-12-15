@@ -1,9 +1,11 @@
 import CoreGraphics
 
 /// The overview and a tab's page as one space at two zooms: at 0 the tab's card fills the page,
-/// at 1 the grid stands at its own size. Between them the whole grid scales about the tab's card,
-/// its neighbours at the same scale around it, coming in from off the screen as it shrinks; the
-/// tab's card itself goes from the page's shape to its own, and rows under it keep clear of it.
+/// at 1 the grid stands at its own size. Between them the whole grid, laid out once at its own
+/// size, is one transform: scaled about the tab's card, its neighbours at the same scale around
+/// it, coming in from off the screen as it shrinks. The tab's card holds its page drawn at the
+/// page's size, shrunk to the card's width from where the card shows it (`crop`), and shows more
+/// of it the nearer the page it is, the whole page at 0 (`window`), over the cards around it.
 struct Zoom: Equatable {
     /// Where the tab's page is, filling the view.
     let page: CGRect
@@ -12,9 +14,9 @@ struct Zoom: Equatable {
     /// Where the page shows from in its card at the grid's own size (`OverviewGrid.crop`).
     let crop: CGFloat
 
-    /// A pinch closing past this, let go, opens the overview; less springs back.
+    /// A pinch closing past this, let go, zooms out a level (`SpaceLevel`); less springs back.
     static let closing: CGFloat = 0.85
-    /// A pinch opening past this on a card, let go, opens its tab; less springs back.
+    /// A pinch opening past this, let go, zooms in a level; less springs back.
     static let opening: CGFloat = 1.15
 
     /// How much larger the grid is drawn when the tab's card fills the page.
@@ -25,36 +27,31 @@ struct Zoom: Equatable {
         pageScale + (1 - pageScale) * progress
     }
 
-    /// Where the tab's card is at `progress`: the page, its card, or between.
-    func focus(_ progress: CGFloat) -> CGRect {
-        CGRect(
-            x: page.minX + (card.minX - page.minX) * progress,
-            y: page.minY + (card.minY - page.minY) * progress,
-            width: page.width + (card.width - page.width) * progress,
-            height: page.height + (card.height - page.height) * progress
-        )
-    }
-
-    /// Where another card's picture, at `picture` in the grid, is at `progress`: placed about the
-    /// tab's card at the grid's scale, a row under it moved down by how much taller the tab's
-    /// card stands than its own at that scale.
-    func place(_ picture: CGRect, at progress: CGFloat) -> CGRect {
+    /// The grid's one transform at `progress`: scaled by `scale(progress)` about the tab's card,
+    /// whose page, drawn in it from `crop`, fills the view at 0, the grid at its own size at 1.
+    func transform(_ progress: CGFloat) -> CGAffineTransform {
         let scale = scale(progress)
-        let focus = focus(progress)
-        var y = focus.minY + scale * (picture.minY - card.minY)
-        if picture.minY > card.minY { y += focus.height - scale * card.height }
-        return CGRect(
-            x: focus.minX + scale * (picture.minX - card.minX),
-            y: y,
-            width: picture.width * scale,
-            height: picture.height * scale
+        let x = page.minX + (card.minX - page.minX) * progress
+        let y = page.minY + crop + (card.minY - page.minY - crop) * progress
+        return CGAffineTransform(
+            a: scale,
+            b: 0,
+            c: 0,
+            d: scale,
+            tx: x - scale * card.minX,
+            ty: y - scale * card.minY
         )
     }
 
-    /// Where the tab's page shows from in its card at `progress`: from its top on the page, from
-    /// the grid's crop on the grid.
-    func crop(_ progress: CGFloat) -> CGFloat {
-        crop * progress.clamped(to: 0...1)
+    /// The part of its page the tab's card shows at `progress`, in the card's own terms at the
+    /// grid's size: the whole page at 0, which runs above and below the card, and the card at 1.
+    func window(_ progress: CGFloat) -> CGRect {
+        let progress = progress.clamped(to: 0...1)
+        let top = -crop / pageScale
+        let bottom = (page.height - crop) / pageScale
+        let shownTop = top * (1 - progress)
+        let shownBottom = bottom + (card.height - bottom) * progress
+        return CGRect(x: 0, y: shownTop, width: card.width, height: shownBottom - shownTop)
     }
 
     /// The progress of a pinch at `magnification` that began at progress `start`: the grid's
@@ -89,31 +86,23 @@ struct Zoom: Equatable {
         return -scale(start) * velocity / (pageScale - 1)
     }
 
-    /// How much a card's caption shows at `progress`: the tab's only once it's well on its way
-    /// to a card, from 0.3 to 0.6, so its page, up close or pinched a little, shows nothing of the
-    /// overview; the others' always, which are off the page.
-    static func caption(ringed: Bool, at progress: CGFloat) -> CGFloat {
-        ringed ? ((progress - 0.3) / 0.3).clamped(to: 0...1) : 1
+    /// How much the tab's card's caption shows at `progress`: only once it's well on its way to a
+    /// card, from 0.3 to 0.6, so its page, up close or pinched a little, shows nothing of the
+    /// overview.
+    static func caption(at progress: CGFloat) -> CGFloat {
+        ((progress - 0.3) / 0.3).clamped(to: 0...1)
     }
 
-    /// How much the page's `+` shows at `progress`: all of it on the page, fading out as the
-    /// page shrinks into its card, gone well before the grid.
-    static func strip(at progress: CGFloat) -> CGFloat {
-        1 - (progress / 0.4).clamped(to: 0...1)
-    }
-
-    /// How far the tab's outline has become the white ring at `progress`: slowly at first, so it
-    /// stays a thin grey outline while the card is large and is the ring only near the grid.
+    /// How far the tab's outline has become the ring at `progress`: slowly at first, so it stays
+    /// a thin grey outline while the card is large and is the ring only near the grid.
     static func ring(at progress: CGFloat) -> CGFloat {
         let progress = progress.clamped(to: 0...1)
         return progress * progress
     }
 
-    /// Where a pinch at `magnification` that began at `start` settles once let go: the overview
-    /// for one closed far enough on the page, the page for one opened far enough on the overview,
-    /// else where it began.
-    static func settles(pinch magnification: CGFloat, from start: CGFloat) -> CGFloat {
-        if start < 0.5 { return magnification < closing ? 1 : 0 }
-        return magnification > opening ? 0 : 1
+    /// How round the tab's card is at `progress`, at the grid's size: square up close, as the
+    /// page is, and the card's own a little way out.
+    static func corners(at progress: CGFloat) -> CGFloat {
+        Metrics.Overview.corners * (progress / 0.12).clamped(to: 0...1)
     }
 }

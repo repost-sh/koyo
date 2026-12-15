@@ -9,9 +9,8 @@ enum SpaceTab {
     case terminal(TerminalTab)
     case chat(ChatTab)
 
-    /// The session `route` leads to, and its tab, which follows it on `phone`; nil for the
-    /// overview.
-    static func opening(_ route: Route, phone: Phone) -> (focus: SessionID, tab: SpaceTab)? {
+    /// The session `route` leads to, and its tab, which follows it on `phone`.
+    static func opening(_ route: Route, phone: Phone) -> (focus: SessionID, tab: SpaceTab) {
         switch route {
         case .terminal(let host, let record):
             (
@@ -23,7 +22,6 @@ enum SpaceTab {
                 .chat(ChatKey(host: host, thread: chat.id)),
                 .chat(ChatTab(phone: phone, host: host, thread: chat.id, made: chat.made))
             )
-        case .overview: nil
         }
     }
 
@@ -43,6 +41,11 @@ enum SpaceTab {
         case .terminal(let tab): tab.background.isDark
         case .chat: scheme == .dark
         }
+    }
+
+    /// Its chat's tab; nil for a terminal's.
+    var chat: ChatTab? {
+        if case .chat(let tab) = self { tab } else { nil }
     }
 
     /// Whether its page scrolls under the space's header, a chat's does, so the header's soft

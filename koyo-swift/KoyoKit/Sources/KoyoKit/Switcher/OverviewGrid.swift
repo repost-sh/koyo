@@ -1,58 +1,96 @@
 import CoreGraphics
 
-/// The overview's cards at their own size, two by two, as Rex lays them out (`Metrics.Overview`),
-/// on a canvas that runs behind the header and under the screen's bottom edge: each card's picture,
-/// its caption under it, row after row from under the header, with room left at the bottom for the
-/// host and the worktree.
+/// A repository's page of the overview at its own size, on a canvas that runs behind the status
+/// bar and under the screen's bottom edge: under the repository's name, each of its worktrees a
+/// section, the worktree's name on the line the home's list gives it (`WorktreeHeader`), then its
+/// cards as Rex lays them out (`Metrics.Overview`), two by two, each card's picture with its
+/// caption under it, row after row; a worktree's name stands as far from the captions before it as
+/// from its cards, and a section folded away keeps its name alone; room is left at the bottom for
+/// the overview's bottom.
 struct OverviewGrid: Equatable {
     /// The width the cards are laid out across.
     let width: CGFloat
-    /// The header's bottom, which the first row stands under, and the room the screen keeps at its
-    /// bottom edge.
+    /// Where the first worktree's name starts, under the repository's.
     let top: CGFloat
+    /// The room the overview's bottom takes from the screen's bottom edge.
     let bottom: CGFloat
+    /// Where a session's page starts, under the header iOS draws over it up close, which a card
+    /// shows its page from (`crop`).
+    let page: CGFloat
+    /// How many cards each worktree's section shows, in order, none for one folded away.
+    var sections: [Int] = []
 
     var cardWidth: CGFloat {
         max(0, (width - 2 * Metrics.Overview.side - Metrics.Overview.gap) / 2)
     }
     var cardHeight: CGFloat { cardWidth / Metrics.Overview.aspect }
 
-    /// Where the picture of the card at `index` sits.
+    /// How many cards the page shows.
+    var count: Int { sections.reduce(0, +) }
+
+    /// Where section `section`'s name stands, over its cards, where the home's list puts a
+    /// worktree's name.
+    func header(of section: Int) -> CGRect {
+        CGRect(
+            x: Metrics.Home.side,
+            y: start(of: section),
+            width: max(0, width - 2 * Metrics.Home.side),
+            height: Metrics.Home.worktreeRow
+        )
+    }
+
+    /// Where the picture of the card at `index`, counting across the sections in their order,
+    /// sits.
     func picture(at index: Int) -> CGRect {
-        let column = CGFloat(index % 2)
-        let row = CGFloat(index / 2)
+        let spot = spot(of: index)
+        let column = CGFloat(spot.at % 2)
+        let row = CGFloat(spot.at / 2)
         return CGRect(
             x: Metrics.Overview.side + column * (cardWidth + Metrics.Overview.gap),
-            y: top + Metrics.Overview.top + row * (cardHeight + Metrics.Overview.caption),
+            y: header(of: spot.section).maxY + Metrics.Home.worktreeGap + row
+                * (cardHeight + Metrics.Overview.caption),
             width: cardWidth,
             height: cardHeight
         )
     }
 
-    /// How tall `count` cards stand, with the room under them.
-    func height(of count: Int) -> CGFloat {
-        let rows = CGFloat((count + 1) / 2)
-        return top + Metrics.Overview.top + rows * (cardHeight + Metrics.Overview.caption)
-            + Metrics.Overview.bottom + bottom
+    /// How tall the page stands, with the room under its cards.
+    var height: CGFloat {
+        end(of: sections.count - 1) + Metrics.Overview.bottomGap + bottom
     }
 
-    /// How far a page of `count` cards can be dragged up in a view `height` tall.
-    func room(for count: Int, in height: CGFloat) -> CGFloat {
-        max(0, self.height(of: count) - height)
+    /// How far the page can be dragged up in a view `height` tall.
+    func room(in height: CGFloat) -> CGFloat {
+        max(0, self.height - height)
     }
 
-    /// How far a page of `count` cards is dragged up so its card at `index` stands clear of the
-    /// overview's bottom in a view `height` tall.
-    func offset(revealing index: Int, of count: Int, in height: CGFloat) -> CGFloat {
+    /// How far the page is dragged up so its card at `index` stands clear of the overview's
+    /// bottom in a view `height` tall.
+    func offset(revealing index: Int, in height: CGFloat) -> CGFloat {
         let needed =
             picture(at: index).maxY + Metrics.Overview.caption
-            - (height - bottom - Metrics.Overview.bottom)
-        return needed.clamped(to: 0...room(for: count, in: height))
+            - (height - bottom - Metrics.Overview.bottomGap)
+        return needed.clamped(to: 0...room(in: height))
     }
 
-    /// The card under `location` on a page of `count` cards dragged up `offset`, each reaching half
-    /// a caption above and below its picture.
-    func card(at location: CGPoint, of count: Int, offset: CGFloat) -> Int? {
+    /// Whether any of the card at `index` is in sight on the page dragged up `offset` in a view
+    /// `height` tall: under the status bar, its bottom `top`, and over the overview's bottom.
+    func shows(_ index: Int, offset: CGFloat, in height: CGFloat, under top: CGFloat) -> Bool {
+        let shown = picture(at: index).offsetBy(dx: 0, dy: -offset)
+        return shown.maxY > top && shown.minY < height - bottom
+    }
+
+    /// How far the page is dragged up so section `section` starts under the status bar, its
+    /// bottom `status`, as the first stands under the repository's name: the first, from the
+    /// page's top.
+    func offset(showing section: Int, under status: CGFloat, in height: CGFloat) -> CGFloat {
+        guard section > 0 else { return 0 }
+        return (start(of: section) - status - Metrics.Home.top).clamped(to: 0...room(in: height))
+    }
+
+    /// The card under `location` on the page dragged up `offset`, each reaching half a caption
+    /// above and below its picture.
+    func card(at location: CGPoint, offset: CGFloat) -> Int? {
         (0..<count).first { index in
             picture(at: index).offsetBy(dx: 0, dy: -offset)
                 .insetBy(dx: 0, dy: -Metrics.Overview.caption / 2)
@@ -65,6 +103,37 @@ struct OverviewGrid: Equatable {
     /// `Metrics.Overview.miniatureTop` under the card's top.
     var crop: CGFloat {
         guard cardWidth > 0 else { return 0 }
-        return top + Metrics.Page.top - Metrics.Overview.miniatureTop * width / cardWidth
+        return page + Metrics.Page.top - Metrics.Overview.miniatureTop * width / cardWidth
+    }
+
+    /// Where section `section` starts: under the repository's name, or as far under the captions
+    /// of the section before as its cards stand under its name, or under the name of one folded
+    /// away as the list stands one worktree under another.
+    private func start(of section: Int) -> CGFloat {
+        guard section > 0 else { return top }
+        let shown = sections[section - 1] > 0
+        return end(of: section - 1) + (shown ? Metrics.Home.worktreeGap : Metrics.Home.hostGap)
+    }
+
+    /// Where section `section` ends: the bottom of its last row's captions, or of its name when
+    /// it shows no card.
+    private func end(of section: Int) -> CGFloat {
+        guard section >= 0 else { return top }
+        let header = header(of: section)
+        let rows = CGFloat((sections[section] + 1) / 2)
+        guard rows > 0 else { return header.maxY }
+        return header.maxY + Metrics.Home.worktreeGap + (rows - 1)
+            * (cardHeight + Metrics.Overview.caption) + cardHeight + Metrics.Overview.captionBand
+    }
+
+    /// The section the card at `index` is in, and its place there; past the last, the cards
+    /// after it.
+    private func spot(of index: Int) -> (section: Int, at: Int) {
+        var left = index
+        for (section, count) in sections.enumerated() {
+            if left < count { return (section, left) }
+            left -= count
+        }
+        return (sections.count, left)
     }
 }

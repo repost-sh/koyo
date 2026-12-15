@@ -36,11 +36,13 @@ extension JourneyTests {
 
         enter(keyed(code), over: keyed(refused))
         app.buttons[Shown.joinTypedCode].tap()
-        XCTAssertTrue(home.waitForExistence(timeout: wait))
+        try expectHome()
         XCTAssertTrue(
-            host("koyo-macbook").waitForExistence(timeout: wait),
-            "the home doesn't list the host"
+            app.descendants(matching: .any)["repo-koyo"].waitForExistence(timeout: wait),
+            "the home doesn't list the host's repository"
         )
+        XCTAssertTrue(app.descendants(matching: .any)["repo-site"].exists)
+        XCTAssertFalse(eye.isSelected, "the home doesn't start as its list")
         XCTAssertTrue(app.staticTexts["No sessions"].waitForExistence(timeout: wait))
         XCTAssertFalse(app.staticTexts[Shown.notice].exists, "joining said a device joined")
         try shoot("04-home")

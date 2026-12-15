@@ -10,32 +10,37 @@
 //! moment its stream ends until it's attached again it takes no keys, and the app is told both
 //! (`Update::TerminalLink`). The app turns its wheel as the Mac's wheel turns over a terminal,
 //! through the VT thread's own (`Command::Wheel`), and clicks a cell as the Mac's click does
-//! (`Command::Mouse`).
+//! (`Command::Mouse`). A terminal a card shows is watched: attached
+//! as an observer, which never sizes it nor types in it, its frames at the size another device
+//! leads; its page takes it in control and, let go while it's watched, gives control back, both
+//! on a stream attached anew from where its engine is.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
-use crossbeam_channel::{RecvTimeoutError, Sender, bounded, never};
-use futures::channel::mpsc::{UnboundedReceiver, unbounded};
-use futures::executor::block_on_stream;
+use crossbeam_channel::{RecvTimeoutError, bounded};
+use futures::channel::mpsc::unbounded;
 use koyo_app_api::TerminalColors;
 use koyo_pool_api::DeviceId;
 use koyo_term_api::client::REQUEST_TIMEOUT;
 use koyo_term_api::{
-    AttachMode, ClientError, ErrorCode, EventKind, Handle, Naming, OpenRequest, Place, Program,
-    Selector, Size, TerminalRecord, TerminalSummary, clamp_pin_cells,
+    AttachMode, Handle, Naming, OpenRequest, Place, Program, Selector, Size, TerminalRecord,
+    TerminalSummary, clamp_pin_cells,
 };
 use koyo_term_engine::{Frame, GridPoint, KeyAction, Rgb, chord};
-use koyo_term_session::{Colors, Command, OwnedKey, Update as VtUpdate, Vt};
+use koyo_term_session::{Colors, Command, OwnedKey, Vt};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::error::PhoneError;
-use crate::packed;
 use crate::shared::Shared;
-use crate::update::Update;
+
+mod following;
+mod pointer;
+
+use following::{follow, hand_on};
 use pointer::{click, wheel};
 
 /// The longest the phone waits between tries to attach a terminal again, in heartbeats.
@@ -69,8 +74,14 @@ pub enum Act {
     /// Draws its text and ground in `colors` from now on, where its program sets none: the pair
     /// of a Mac's look for the phone's appearance (`Update::Look`), tinted as the Mac draws it.
     Colors { colors: TerminalColors },
-    /// Lets it go; it runs on.
+    /// Lets it go; it runs on. Watched, it's watched still, and gives control back.
     Detach,
+    /// Watches it without taking control, as a card shows it: attached as an observer, which
+    /// never sizes it nor types in it, its screens at the size another device leads coming as
+    /// `Update::Frame`. Attached already, it stays as it is, and stays attached once let go.
+    Watch,
+    /// Watches it no more; let go unless it's attached in control.
+    Unwatch,
     /// Ends its process and forgets it, whatever runs in it.
     Close,
 }
@@ -99,6 +110,8 @@ pub fn act(
             Ok(())
         }
         Act::Detach => detach(shared, host, terminal),
+        Act::Watch => watch(shared, host, terminal),
+        Act::Unwatch => unwatch(shared, host, terminal),
         Act::Close => close(shared, host, terminal),
     }
 }
@@ -121,8 +134,11 @@ struct Attached {
     vt: Vt,
     /// Which of the terminal's views the client knows it as, which lets it go.
     view: Mutex<u64>,
-    /// The grid the phone shows it in, as it attached and last resized.
-    grid: Mutex<Size>,
+    /// The grid the phone shows it in, as it attached in control and last resized; `None` while
+    /// it's only watched.
+    grid: Mutex<Option<Size>>,
+    /// Whether a card watches it, which keeps it attached once its page lets it go.
+    watched: AtomicBool,
     /// The last frame the VT thread published, packed again when only the lead changed.
     last: Mutex<Option<Arc<Frame>>>,
     /// The frame that went to the app last and whether another device led it: the next packs
@@ -187,22 +203,55 @@ pub fn open(
     shared.answer(host, opened).map(|(terminal, _)| terminal)
 }
 
+/// How a view in `grid` attaches: in control, or, with none, as an observer.
+fn mode(grid: Option<Size>) -> AttachMode {
+    if grid.is_some() {
+        AttachMode::Control
+    } else {
+        AttachMode::Observe
+    }
+}
+
 /// Attaches `terminal` on `host` in control, in a `grid` of the phone's, and returns once its
 /// first screen is in, so what's typed after has a screen to go to: its frames go to the app
-/// from now on. One already attached is resized to `grid`.
+/// from now on. One already attached in control is resized to `grid`, and one watched taken in
+/// control.
 fn attach(
     shared: &Arc<Shared>,
     host: DeviceId,
     terminal: &Handle,
     grid: Size,
 ) -> Result<(), PhoneError> {
-    if shared.terminals_open.get(host, terminal).is_ok() {
-        return resize(shared, host, terminal, grid);
+    match shared.terminals_open.get(host, terminal) {
+        Ok(attached) if attached.grid.lock().is_some() => resize(shared, host, terminal, grid),
+        Ok(attached) => switch(shared, host, terminal, &attached, Some(grid)),
+        Err(_) => start(shared, host, terminal, Some(grid), false),
     }
+}
+
+/// Watches `terminal` on `host`, attaching it as an observer unless it's attached already, and
+/// returns once its first screen is in.
+fn watch(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle) -> Result<(), PhoneError> {
+    match shared.terminals_open.get(host, terminal) {
+        Ok(attached) => {
+            attached.watched.store(true, Ordering::Release);
+            Ok(())
+        }
+        Err(_) => start(shared, host, terminal, None, true),
+    }
+}
+
+/// Attaches `terminal` on `host` as `grid` says, in control or as an observer, `watched` or not,
+/// with a VT thread of its own, and returns once its first screen is in.
+fn start(
+    shared: &Arc<Shared>,
+    host: DeviceId,
+    terminal: &Handle,
+    grid: Option<Size>,
+    watched: bool,
+) -> Result<(), PhoneError> {
     let services = shared.services(host)?;
-    let attaching = services
-        .terminals
-        .attach(terminal, grid, AttachMode::Control, None);
+    let attaching = services.terminals.attach(terminal, grid, mode(grid), None);
     let attachment = shared.answer(host, attaching)?;
     let (updates, received) = unbounded();
     let base = koyo_term_look::DARK;
@@ -216,6 +265,7 @@ fn attach(
         vt,
         view: Mutex::new(attachment.view),
         grid: Mutex::new(grid),
+        watched: AtomicBool::new(watched),
         last: Mutex::new(None),
         sent: Mutex::new(None),
         detached: AtomicBool::new(false),
@@ -237,15 +287,46 @@ fn attach(
     }
 }
 
-/// `terminal` attached on `host`, taking input: refused while its stream is down and it's being
-/// attached again, as the Mac's terminal takes no keys while it can't reach its host: what's
-/// typed then would go nowhere.
-fn taking(shared: &Shared, host: DeviceId, terminal: &Handle) -> Result<Arc<Attached>, PhoneError> {
+/// Attaches `attached`, `terminal` on `host`, anew as `grid` says, in control or as an observer,
+/// from where its engine is, its VT thread going on with the new stream; the view it had is let
+/// go once the new one is in.
+fn switch(
+    shared: &Arc<Shared>,
+    host: DeviceId,
+    terminal: &Handle,
+    attached: &Attached,
+    grid: Option<Size>,
+) -> Result<(), PhoneError> {
+    let services = shared.services(host)?;
+    let since = attached.vt.offset();
+    let attaching = services.terminals.attach(terminal, grid, mode(grid), since);
+    let attachment = shared.answer(host, attaching)?;
+    let before = std::mem::replace(&mut *attached.view.lock(), attachment.view);
+    *attached.grid.lock() = grid;
+    attached.vt.send(Command::Reattach {
+        typist: attachment.typist,
+        stream: attachment.stream,
+    });
+    services.terminals.detach(terminal, before);
+    hand_on(shared, host, terminal, attached);
+    Ok(())
+}
+
+/// `terminal` attached on `host` in control, taking input, with the grid the phone shows it in:
+/// refused while it's only watched, and while its stream is down and it's being attached again,
+/// as the Mac's terminal takes no keys while it can't reach its host: what's typed then would go
+/// nowhere.
+fn taking(
+    shared: &Shared,
+    host: DeviceId,
+    terminal: &Handle,
+) -> Result<(Arc<Attached>, Size), PhoneError> {
     let attached = shared.terminals_open.get(host, terminal)?;
-    if !attached.linked.load(Ordering::Acquire) {
-        return Err(PhoneError::NotAttached(terminal.clone()));
+    let grid = *attached.grid.lock();
+    match grid {
+        Some(grid) if attached.linked.load(Ordering::Acquire) => Ok((attached, grid)),
+        _ => Err(PhoneError::NotAttached(terminal.clone())),
     }
-    Ok(attached)
 }
 
 /// Hands `command` to `terminal`'s VT thread: text, a key or a paste.
@@ -255,7 +336,7 @@ fn input(
     terminal: &Handle,
     command: Command,
 ) -> Result<(), PhoneError> {
-    taking(shared, host, terminal)?.vt.send(command);
+    taking(shared, host, terminal)?.0.vt.send(command);
     Ok(())
 }
 
@@ -273,9 +354,9 @@ fn key(written: &str) -> Result<Command, PhoneError> {
     }))
 }
 
-/// Shows `terminal` in `grid` from now on, as the phone turns or its keyboard comes and goes:
-/// its stream tells the daemon, which takes it when the phone leads the size. While the stream
-/// is down, the terminal is attached again in `grid`.
+/// Shows `terminal`, attached in control, in `grid` from now on, as the phone turns or its
+/// keyboard comes and goes: its stream tells the daemon, which takes it when the phone leads the
+/// size. While the stream is down, the terminal is attached again in `grid`.
 fn resize(
     shared: &Shared,
     host: DeviceId,
@@ -283,14 +364,42 @@ fn resize(
     grid: Size,
 ) -> Result<(), PhoneError> {
     let attached = shared.terminals_open.get(host, terminal)?;
-    *attached.grid.lock() = grid;
+    let mut held = attached.grid.lock();
+    if held.is_none() {
+        return Err(PhoneError::NotAttached(terminal.clone()));
+    }
+    *held = Some(grid);
+    drop(held);
     attached.vt.send(Command::Resize(grid));
     hand_on(shared, host, terminal, &attached);
     Ok(())
 }
 
-/// Lets `terminal` go; it keeps running on the host.
+/// Lets `terminal`'s control go: watched, it's watched still, as an observer; else it's let go,
+/// and keeps running on the host.
 fn detach(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle) -> Result<(), PhoneError> {
+    let attached = shared.terminals_open.get(host, terminal)?;
+    if attached.watched.load(Ordering::Acquire) {
+        if attached.grid.lock().is_none() {
+            return Ok(());
+        }
+        return switch(shared, host, terminal, &attached, None);
+    }
+    let_go(shared, host, terminal)
+}
+
+/// Watches `terminal` no more: let go unless it's attached in control.
+fn unwatch(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle) -> Result<(), PhoneError> {
+    let attached = shared.terminals_open.get(host, terminal)?;
+    attached.watched.store(false, Ordering::Release);
+    if attached.grid.lock().is_some() {
+        return Ok(());
+    }
+    let_go(shared, host, terminal)
+}
+
+/// Lets `terminal` go; it keeps running on the host.
+fn let_go(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle) -> Result<(), PhoneError> {
     let attached = (shared.terminals_open.attached.lock())
         .remove(&(host, terminal.clone()))
         .ok_or_else(|| PhoneError::NotAttached(terminal.clone()))?;
@@ -313,139 +422,5 @@ fn close(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle) -> Result<(), 
     shared.answer(host, closed)
 }
 
-/// Follows what `terminal`'s VT thread says until it's detached or the phone stops, and says
-/// on `shown` when its first screen is in.
-fn follow(
-    shared: &Weak<Shared>,
-    host: DeviceId,
-    terminal: &Handle,
-    attached: &Weak<Attached>,
-    updates: UnboundedReceiver<VtUpdate>,
-    shown: Sender<()>,
-) {
-    let mut shown = Some(shown);
-    for update in block_on_stream(updates) {
-        let (Some(shared), Some(attached)) = (shared.upgrade(), attached.upgrade()) else {
-            return;
-        };
-        match update {
-            VtUpdate::Frame => {
-                if let Some(frame) = attached.vt.take_frame() {
-                    *attached.last.lock() = Some(frame);
-                    hand_on(&shared, host, terminal, &attached);
-                    if let Some(shown) = shown.take() {
-                        let _ = shown.send(());
-                    }
-                }
-            }
-            VtUpdate::Event(event) if matches!(event.as_ref(), EventKind::Closed) => {
-                ended(&shared, host, terminal, &attached);
-                return;
-            }
-            VtUpdate::Disconnected => {
-                linked(&shared, host, terminal, &attached, false);
-                if !reattach(&shared, host, terminal, &attached) {
-                    return;
-                }
-            }
-            VtUpdate::Event(_) | VtUpdate::Lagging => {}
-        }
-    }
-}
-
-/// Hands the app `terminal`'s last frame, packed over the one that went before it, unless it's
-/// what went last. The frame that went is kept until this one is handed, so frames reach the
-/// app in the order they were packed over each other.
-fn hand_on(shared: &Shared, host: DeviceId, terminal: &Handle, attached: &Attached) {
-    let Some(frame) = attached.last.lock().clone() else {
-        return;
-    };
-    let grid = *attached.grid.lock();
-    let leads_elsewhere = frame.cols != grid.cols || frame.rows.len() != usize::from(grid.rows);
-    let mut sent = attached.sent.lock();
-    let before = match sent.as_ref() {
-        Some((went, led)) if Arc::ptr_eq(went, &frame) && *led == leads_elsewhere => return,
-        Some((went, _)) => Some(went.as_ref()),
-        None => None,
-    };
-    let packed = packed::pack(&host, terminal, &frame, leads_elsewhere, before);
-    *sent = Some((frame, leads_elsewhere));
-    shared.feed.update(Update::Frame {
-        host,
-        terminal: terminal.clone(),
-        packed,
-    });
-}
-
-/// Attaches `terminal` again from where its engine is, once its stream ended: the host is
-/// called again each heartbeat, then twice as long each time, until it takes the attach, the
-/// terminal is let go, or the phone stops; false when the host has no such terminal any more,
-/// closed while this phone was away.
-fn reattach(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle, attached: &Attached) -> bool {
-    let heartbeat = shared.config.heartbeat;
-    let mut wait = heartbeat;
-    while !attached.detached.load(Ordering::Acquire) && shared.pause(wait, &never()) {
-        let Ok(services) = shared.services(host) else {
-            return true;
-        };
-        let grid = *attached.grid.lock();
-        let since = attached.vt.offset();
-        let attaching = services
-            .terminals
-            .attach(terminal, grid, AttachMode::Control, since);
-        if let Err(ClientError::Protocol(error)) = &attaching
-            && error.code == ErrorCode::TerminalNotFound
-        {
-            ended(shared, host, terminal, attached);
-            return false;
-        }
-        match shared.answer(host, attaching) {
-            Ok(attachment) => {
-                *attached.view.lock() = attachment.view;
-                attached.vt.send(Command::Reattach {
-                    typist: attachment.typist,
-                    stream: attachment.stream,
-                });
-                linked(shared, host, terminal, attached, true);
-                return true;
-            }
-            Err(error) => log::debug!("couldn't attach {terminal} again: {error}"),
-        }
-        wait = (wait * 2).min(heartbeat * LONGEST_WAIT);
-    }
-    true
-}
-
-/// `terminal`'s stream is up, or isn't: the app is told, to say so over its screen and take no
-/// keys meanwhile.
-fn linked(shared: &Shared, host: DeviceId, terminal: &Handle, attached: &Attached, up: bool) {
-    attached.linked.store(up, Ordering::Release);
-    shared.feed.update(Update::TerminalLink {
-        host,
-        terminal: terminal.clone(),
-        attached: up,
-    });
-}
-
-/// `terminal` is closed on `host`, by another device or this one: it's let go here, and the
-/// app told, so its screen leaves as a tab of a terminal closed elsewhere closes (D13).
-fn ended(shared: &Shared, host: DeviceId, terminal: &Handle, attached: &Attached) {
-    attached.detached.store(true, Ordering::Release);
-    let key = (host, terminal.clone());
-    let mut open = shared.terminals_open.attached.lock();
-    if open
-        .get(&key)
-        .is_some_and(|kept| std::ptr::eq(kept.as_ref(), attached))
-    {
-        open.remove(&key);
-    }
-    drop(open);
-    shared.feed.update(Update::TerminalClosed {
-        host,
-        terminal: terminal.clone(),
-    });
-}
-
-mod pointer;
 #[cfg(test)]
 mod tests;

@@ -29,7 +29,8 @@ package final class TerminalSession {
 
     @ObservationIgnored private let phone: Phone
     @ObservationIgnored private var grid: Grid?
-    /// The act asked last, which the next waits for: acts reach the core in order.
+    /// What the act asked last came to, taken in, which the next's waits for: what each came to
+    /// is taken in the order they were asked.
     @ObservationIgnored private var last: Task<Void, Never>?
 
     /// The terminal `terminal` on `host`, showing `frame`, the last screen it showed on this
@@ -86,13 +87,13 @@ package final class TerminalSession {
         act(first ? .attach(grid) : .resize(grid))
     }
 
-    /// Does `act` to the terminal once every act before it is done.
+    /// Does `act` to the terminal once every act before it, its own and its cards', is done.
     func act(_ act: TerminalAct) {
+        let asked = phone.act(act, on: key)
         let previous = last
-        let request = PhoneRequest.terminal(host: key.host, terminal: key.terminal, act: act)
         last = Task {
             await previous?.value
-            switch await phone.ask(request) {
+            switch await asked.value {
             case .success:
                 failure = nil
             case .failure(let failed):
@@ -111,10 +112,8 @@ package final class TerminalSession {
     /// done; once the host has, it ended, and else it failed. The screen asked first where the
     /// Mac asks.
     package func close() async {
-        let previous = last
         grid = nil
-        await previous?.value
-        switch await phone.ask(.terminal(host: key.host, terminal: key.terminal, act: .close)) {
+        switch await phone.act(.close, on: key).value {
         case .success: end()
         case .failure(let failed): failure = failed
         case nil: break

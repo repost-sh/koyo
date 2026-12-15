@@ -21,6 +21,12 @@ final class ChatTab {
         self.made = made
     }
 
+    /// The chat `session` follows, as a card shows its page: not just made here.
+    init(session: ChatSession) {
+        self.session = session
+        made = false
+    }
+
     /// Whether it's closed: here, once its host has it closed, or on any other device, as its
     /// host says.
     var ended: Bool { closed || session.thread?.tabOpen == false }

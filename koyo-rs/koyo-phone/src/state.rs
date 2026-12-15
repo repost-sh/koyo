@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 
-use koyo_pool_api::{Build, DeviceId, Name};
+use koyo_pool_api::{Build, DeviceId, Name, System};
 use serde::{Deserialize, Serialize};
 
 use crate::services::{Service, ServiceState};
@@ -38,6 +38,8 @@ pub struct Device {
     /// The build it runs, as it last said: a host whose services lack a call this phone makes
     /// runs one behind this phone's.
     pub build: Build,
+    /// The system it runs, as its entry says: a Mac, a Linux server or a phone.
+    pub system: System,
     pub state: DeviceState,
     /// How a host's services stand, those the phone asked something of.
     pub services: BTreeMap<Service, ServiceState>,

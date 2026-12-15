@@ -15,7 +15,7 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// `handle` attached by `client` for a new view of its own, from `since`.
 fn attached(client: &TermClient, handle: &Handle, since: Option<u64>) -> Attachment {
     client
-        .attach(handle, Size::cells(80, 24), AttachMode::Control, since)
+        .attach(handle, Some(Size::cells(80, 24)), AttachMode::Control, since)
         .unwrap()
 }
 

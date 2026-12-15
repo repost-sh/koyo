@@ -112,7 +112,8 @@ struct WireTests {
         return [
             .attach(grid), .type("ls\n"), .key("ctrl+c"), .paste("pasted"), .click(col: 1, row: 2),
             .wheel(rows: -3, col: 4, row: 10), .resize(grid),
-            .colors(TerminalColors(foreground: 0xffffff, background: 0x1c1a2b)), .detach, .close,
+            .colors(TerminalColors(foreground: 0xffffff, background: 0x1c1a2b)), .detach, .watch,
+            .unwatch, .close,
         ]
     }
 
@@ -164,6 +165,7 @@ struct WireTests {
         let host = try #require(devices.first { $0.state == .connected })
         #expect(host.name == "koyo-macbook")
         #expect(host.address?.hasPrefix("127.0.0.1:") == true)
+        #expect(host.system == .macOS)
         #expect(devices.contains { $0.state == .thisDevice && $0.address == nil })
     }
 
@@ -198,6 +200,9 @@ struct WireTests {
         )
         let older = Build(release: "1.9.0", commit: "0123456789abcdef0123456789abcdef01234567")
         #expect(devices[1].build == older)
+        #expect(
+            devices.map(\.system) == [.iOS, .macOS, .macOS, .linux, .iOS, .macOS, .macOS]
+        )
         #expect(
             devices[1].services == [
                 .terminals: .online, .chats: .offline, .workspace: .behind(build: older),

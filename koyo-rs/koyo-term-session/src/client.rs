@@ -258,18 +258,19 @@ impl TermClient {
 
     /// Attaches `handle` for a view of `size`, on a stream of the view's own: it starts with a
     /// snapshot, or with the output from `since` on when it's a view that showed the terminal
-    /// up to there and the daemon still holds it. Blocks like a call.
+    /// up to there and the daemon still holds it. An observer, which never sizes the terminal,
+    /// says no size. Blocks like a call.
     pub fn attach(
         &self,
         handle: &Handle,
-        size: Size,
+        size: Option<Size>,
         mode: AttachMode,
         since: Option<u64>,
     ) -> Result<Attachment, ClientError> {
         let (connection, routes) = self.with_live(|live| {
             Ok((Arc::clone(&live.connection), Arc::clone(&live.routes)))
         })?;
-        let attached = connection.attach(handle, Some(size), mode, since)?;
+        let attached = connection.attach(handle, size, mode, since)?;
         let (tx, events) = crossbeam_channel::unbounded();
         let view = self.next_view.fetch_add(1, Ordering::Relaxed);
         routes.lock().show(handle, view, tx);

@@ -11,6 +11,10 @@ enum Metrics {
         static let subtitle = Font.system(size: 13)
         /// The room between the badge and the title.
         static let badgeGap: CGFloat = 10
+        /// The room iOS's navigation bar takes under the status bar on an iPhone held upright,
+        /// measured on iOS 26: what a session's page keeps clear for its header, whether the header
+        /// shows yet or not, as the overview and the deck show none.
+        static let height: CGFloat = 54
     }
 
     /// A terminal's page under the header.
@@ -33,13 +37,13 @@ enum Metrics {
     enum Overview {
         static let side: CGFloat = 24
         static let gap: CGFloat = 16.7
-        /// From the header's bottom to the first row of cards.
-        static let top: CGFloat = 24
         /// A card's width over its height.
         static let aspect: CGFloat = 0.751
         static let corners: CGFloat = 22
-        /// From a card's bottom to the next row's top: its caption and the room after it.
+        /// From a card's bottom to the next row's top: its caption and the room after it; and to
+        /// its caption's bottom.
         static let caption: CGFloat = 68.3
+        static let captionBand: CGFloat = 36
         static let ring: CGFloat = 3
         static let ringGap: CGFloat = 4
         /// A caption's badge of one pane: a tab of several stacks a card beside it.
@@ -51,24 +55,10 @@ enum Metrics {
         /// The page's first line under a card's top, at the grid's own size, its letters' tops 15
         /// under it, as Rex's: the page shows in its card from a little above the header's bottom.
         static let miniatureTop: CGFloat = 13
-        /// What the overview's bottom floats over: the host, the worktree's name, the dots.
-        static let bottom: CGFloat = 170
-        static let pillHeight: CGFloat = 40
-        /// From the pill's ends to its glyph and its chevron: with the symbols' own margins, 16.3
-        /// and 15.7 to what they draw, as Rex's.
-        static let pillLeading: CGFloat = 14.3
-        static let pillTrailing: CGFloat = 14.7
-        static let pillFont = Font.system(size: 15, weight: .medium)
-        static let pillGlyph = Font.system(size: 15)
-        /// From the glyph to the name, and from the name to the chevron: with the symbols' and
-        /// letters' own margins, 11.7 and 9.9 between what they draw, as Rex's.
-        static let pillGlyphGap: CGFloat = 8.4
-        static let pillChevron = Font.system(size: 12, weight: .semibold)
-        static let pillChevronGap: CGFloat = 7.5
-        /// The most of the pill a host's name takes before it ends under a fade.
-        static let pillName: CGFloat = 220
+        /// Between a page's last row and the overview's bottom, the host, the repository's name and
+        /// the dots, and the home's bar under them in the home's own overview.
+        static let bottomGap: CGFloat = 8
         static let worktree = Font.system(size: 17, weight: .semibold)
-        static let worktreeTop: CGFloat = 14
         /// Under the dots, to the safe area's bottom.
         static let chromeBottom: CGFloat = 12
         /// The host popover: its width, its rows' font, glyph and check, and where they sit: with
@@ -93,6 +83,32 @@ enum Metrics {
         static let addHostPlusOut: CGFloat = 2
         static let dot: CGFloat = 8
         static let dotTop: CGFloat = 14.4
+    }
+
+    /// The deck of every repository, as iOS's app switcher lays out its apps, measured from it
+    /// on an iPhone 17 Simulator (402 × 874): each card the page shrunk, the one in the middle
+    /// 0.6878 of it, each a place to the right 1.0152 times larger and lying over the one before;
+    /// a card `r` places from the middle stands with its leading edge at `lead + reach × spread^r`
+    /// of the page's width, so the card before the middle shows a strip of it and the next lies
+    /// over its trailing side; every card's middle `middle` of the page's height down; each with
+    /// the screen's own corners, shrunk, and its name over it.
+    enum Deck {
+        static let scale: CGFloat = 0.6878
+        static let growth: CGFloat = 1.0152
+        static let lead: CGFloat = -0.04
+        static let reach: CGFloat = 0.268
+        static let spread: CGFloat = 3
+        static let middle: CGFloat = 0.49
+        /// The screen's corners, which a card has at the page's size.
+        static let corners: CGFloat = 55
+        /// The line over a card that its name stands on, at the page's size, and its name's font
+        /// and inset there; the name shows over the card in the middle and fades a place away.
+        static let label: CGFloat = 60
+        static let labelFont = Font.system(size: 22, weight: .semibold)
+        static let labelInset: CGFloat = 34
+        /// How far a card's shadow reaches, and how much darker each place to the left goes.
+        static let shadow: CGFloat = 24
+        static let dim: CGFloat = 0.08
     }
 
     /// The key bar's capsules and what they show.
@@ -143,15 +159,27 @@ enum Metrics {
         /// How far from a chat's end its timeline may stop and still count as at it: as far as
         /// that button and its room reach over the timeline.
         static let toEndReach: CGFloat = toEnd + toEndGap
+        /// An answer revealed as it streams in (`AnswerReveal`, `RevealPace`): the fewest of its
+        /// letters a second it shows while it has some to show, about a word every two refreshes
+        /// at 120 Hz; the furthest behind what came it falls, in seconds; and how long a word it
+        /// reveals takes to fade in.
+        static let revealPace: Double = 400
+        static let revealLag: Double = 0.25
+        static let fadeIn: Double = 0.15
     }
 
     /// The home's hosts, worktrees and rows.
     enum Home {
         static let hostName = Font.system(size: 18, weight: .semibold)
-        static let hostGlyph = Font.system(size: 19)
         static let hostMore = Font.system(size: 18, weight: .medium)
         static let worktree = Font.system(size: 16, weight: .semibold)
+        /// The machine a worktree lives on, in the column of the glyphs before its name.
+        static let hostBadge = Font.system(size: 14)
         static let side: CGFloat = 16
+        /// A repository's name's line, as tall as its menu's room, and a worktree's, as tall as its
+        /// buttons'.
+        static let titleRow: CGFloat = 44
+        static let worktreeRow: CGFloat = 40
         /// From a card's edge to a row's badge, which the host's glyph and the worktree's name
         /// line up with too.
         static let inset: CGFloat = 17.5

@@ -10,7 +10,8 @@ extension JourneyTests {
     /// and the button touched, the end in sight again and the button gone;
     /// the chat made Quiet in Settings, its turn's work folding into one line and what a command
     /// printed going; then pinched into the overview, its card ringed among the others, and
-    /// opened again; and closed, the home showing.
+    /// opened again, its page over the whole screen with its composer; and closed, the home
+    /// showing.
     func readsAChat(_ look: String) throws {
         try make("New Chat")
         let composer = app.textFields[Shown.composer]
@@ -91,7 +92,7 @@ extension JourneyTests {
         try chooseVerbosity("Normal")
         XCTAssertTrue(printed.waitForExistence(timeout: wait), "Normal didn't come back")
 
-        timeline.pinch(withScale: 0.4, velocity: -2)
+        app.pinch(withScale: 0.4, velocity: -2)
         let card = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "card-" + Shown.chatPrefix)
         ).firstMatch
@@ -100,15 +101,13 @@ extension JourneyTests {
         try shoot("07-chat-read-overview")
         card.tap()
         XCTAssertTrue(card.waitForNonExistence(timeout: wait), "the chat's card didn't open")
-        XCTAssertTrue(
-            app.buttons["close-switcher"].waitForNonExistence(timeout: wait),
-            "the chat's page isn't at rest"
-        )
+        XCTAssertTrue(homeBack.waitForExistence(timeout: wait), "the chat's page isn't at rest")
+        try expect(fullScreen: composer, "the chat's card touched")
         try shoot("07-chat-read-back")
 
         app.buttons["session-menu"].tap()
         app.buttons["Close Chat"].tap()
-        XCTAssertTrue(home.waitForExistence(timeout: wait))
+        try expectHome()
     }
 
     /// Sets how much of an agent's work a chat shows to the verbosity called `name`, in Settings

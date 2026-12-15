@@ -40,7 +40,13 @@ package enum TerminalAct: Encodable, Hashable, Sendable {
     /// Its text and ground where its program sets none, from now on: the pair of a Mac's look
     /// for the phone's appearance.
     case colors(TerminalColors)
+    /// Lets it go; watched, it's watched still, and gives control back.
     case detach
+    /// Watches it without taking control, as a card shows it: its screens come as frames, at
+    /// the size another device leads, and it takes no keys.
+    case watch
+    /// Watches it no more.
+    case unwatch
     case close
 
     package func encode(to encoder: any Encoder) throws {
@@ -55,6 +61,8 @@ package enum TerminalAct: Encodable, Hashable, Sendable {
         case .resize(let grid): try encoder.variant("resize", ["grid": grid])
         case .colors(let colors): try encoder.variant("colors", ["colors": colors])
         case .detach: try encoder.variant("detach")
+        case .watch: try encoder.variant("watch")
+        case .unwatch: try encoder.variant("unwatch")
         case .close: try encoder.variant("close")
         }
     }

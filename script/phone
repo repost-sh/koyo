@@ -6,6 +6,7 @@
 #   script/phone engine
 #   script/phone app
 #   script/phone test
+#   script/phone release
 #
 # `core` builds koyo-phone, the phone's core: its key, joining with a code, a control
 # connection to every host, the pool, and each host's projects, chats and terminals, the last
@@ -28,6 +29,16 @@
 # makes writes the commit the checkout is at in the app's Info.plist, where the core reads the
 # build it runs.
 #
+# `release` builds the core optimised, cargo's release profile, for both targets, and makes the
+# XCFramework of those libraries in the same place, for a Release build of the app for an iPhone,
+# which a person signs for their own:
+#
+#   xcodebuild -project koyo-swift/Koyo.xcodeproj -scheme Koyo -configuration Release \
+#     -destination 'generic/platform=iOS' -derivedDataPath koyo-rs/target/phone/derived/device-release \
+#     DEVELOPMENT_TEAM=<team> -allowProvisioningUpdates build
+#
+# `app` and `test` make it of the debug core again.
+#
 # `test` builds the core and the XCFramework the same way, builds the app for the Simulator
 # and runs its tests on an iPhone Simulator of the script's own, made in a device set of its
 # own, .artifacts/phone/simulators, which xcodebuild is pointed at and which is deleted when the
@@ -47,14 +58,21 @@ TARGETS="aarch64-apple-ios aarch64-apple-ios-sim"
 DEVICE_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-17
 
 usage() {
-  echo "usage: script/phone core|engine|app|test" >&2
+  echo "usage: script/phone core|engine|app|test|release" >&2
   exit 2
 }
+
+# The cargo profile the core is built in, `debug` unless `release` asks for `release`.
+PROFILE=debug
 
 build_core() {
   script/zig >/dev/null
   for target in $TARGETS; do
-    script/cargo build -p koyo-phone --lib --target "$target"
+    if [ "$PROFILE" = release ]; then
+      script/cargo build -p koyo-phone --lib --target "$target" --release
+    else
+      script/cargo build -p koyo-phone --lib --target "$target"
+    fi
   done
 }
 
@@ -79,8 +97,8 @@ make_xcframework() {
   cp koyo-rs/koyo-phone/include/koyo_phone.h "$headers/"
   printf 'module KoyoPhoneCore {\n  header "koyo_phone.h"\n  export *\n}\n' >"$headers/module.modulemap"
   xcodebuild -create-xcframework \
-    -library koyo-rs/target/aarch64-apple-ios/debug/libkoyo_phone.a -headers "$headers" \
-    -library koyo-rs/target/aarch64-apple-ios-sim/debug/libkoyo_phone.a -headers "$headers" \
+    -library "koyo-rs/target/aarch64-apple-ios/$PROFILE/libkoyo_phone.a" -headers "$headers" \
+    -library "koyo-rs/target/aarch64-apple-ios-sim/$PROFILE/libkoyo_phone.a" -headers "$headers" \
     -output "$PHONE/KoyoPhoneCore.xcframework" >/dev/null
   echo "The core's XCFramework: $PHONE/KoyoPhoneCore.xcframework"
 }
@@ -210,5 +228,10 @@ case "$1" in
     ;;
   app) build_app ;;
   test) test_app ;;
+  release)
+    PROFILE=release
+    build_core
+    make_xcframework
+    ;;
   *) usage ;;
 esac

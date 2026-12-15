@@ -34,7 +34,7 @@ struct Program {
 fn fed(host: &Host) -> (Arc<TermClient>, Typist, Program, Feed) {
     let client = TermClient::over(host.connector(), "0");
     let attached = client
-        .attach(&Handle::generate(), Size::cells(80, 24), AttachMode::Control, None)
+        .attach(&Handle::generate(), Some(Size::cells(80, 24)), AttachMode::Control, None)
         .unwrap();
     let (frames, brought) = crossbeam_channel::unbounded();
     let (session, events) = crossbeam_channel::unbounded();

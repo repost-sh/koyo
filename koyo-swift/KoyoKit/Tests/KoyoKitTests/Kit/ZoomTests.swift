@@ -3,11 +3,13 @@ import Testing
 
 @testable import KoyoKit
 
-/// The overview and a tab's page as one space: the grid's cards two by two under the header, and
-/// the zoom between the page and the grid about the tab's card, following a pinch, giving past
-/// either end, and settling on either side.
+/// The space's three zooms: a repository's page of cards, each worktree a section of them two by
+/// two under its name, as the home's list heads it; the zoom between the tab's page and the page
+/// of cards as one transform about the tab's card, following a pinch and giving past either end;
+/// the deck of every repository, laid out as iOS's app switcher lays out its apps, and the page
+/// zooming into its card; and where a pinch settles, one level out or in.
 struct ZoomTests {
-    private let grid = OverviewGrid(width: 402, top: 116, bottom: 34)
+    private let grid = OverviewGrid(width: 402, top: 111, bottom: 34, page: 116, sections: [6])
     private var zoom: Zoom {
         Zoom(
             page: CGRect(x: 0, y: 0, width: 402, height: 874),
@@ -16,105 +18,103 @@ struct ZoomTests {
         )
     }
 
-    @Test func cardsSitTwoByTwoUnderEachOtherAtRexsMeasures() {
+    @Test func cardsSitTwoByTwoUnderTheirWorktreesNameAtRexsMeasures() {
         let width = (402 - 2 * Metrics.Overview.side - Metrics.Overview.gap) / 2
         #expect(abs(grid.cardWidth - width) < 0.001)
         #expect(abs(grid.cardHeight - width / Metrics.Overview.aspect) < 0.001)
         #expect(
-            grid.picture(at: 0).origin
-                == CGPoint(x: Metrics.Overview.side, y: 116 + Metrics.Overview.top)
+            grid.header(of: 0)
+                == CGRect(
+                    x: Metrics.Home.side,
+                    y: 111,
+                    width: 402 - 2 * Metrics.Home.side,
+                    height: 40
+                )
         )
+        let first = 111 + Metrics.Home.worktreeRow + Metrics.Home.worktreeGap
+        #expect(grid.picture(at: 0).origin == CGPoint(x: Metrics.Overview.side, y: first))
         #expect(
             abs(grid.picture(at: 1).minX - (Metrics.Overview.side + width + Metrics.Overview.gap))
                 < 0.001
         )
         #expect(grid.picture(at: 1).minY == grid.picture(at: 0).minY)
         #expect(
-            abs(
-                grid.picture(at: 2).minY
-                    - (116 + Metrics.Overview.top + grid.cardHeight + Metrics.Overview.caption)
-            ) < 0.001
+            abs(grid.picture(at: 2).minY - (first + grid.cardHeight + Metrics.Overview.caption))
+                < 0.001
         )
-        let tall =
-            116 + Metrics.Overview.top + 2 * (grid.cardHeight + Metrics.Overview.caption)
-            + Metrics.Overview.bottom + 34
-        #expect(abs(grid.height(of: 3) - tall) < 0.001)
+        let three = OverviewGrid(width: 402, top: 111, bottom: 34, page: 116, sections: [3])
+        let captions =
+            first + grid.cardHeight + Metrics.Overview.caption + grid.cardHeight
+            + Metrics.Overview.captionBand
+        #expect(abs(three.height - (captions + Metrics.Overview.bottomGap + 34)) < 0.001)
+    }
+
+    @Test func eachWorktreesNameStandsAsFarFromTheCaptionsAboveAsFromItsCards() {
+        let page = OverviewGrid(width: 402, top: 111, bottom: 34, page: 116, sections: [3, 2])
+        let captions = page.picture(at: 2).maxY + Metrics.Overview.captionBand
+        let above = page.header(of: 1).minY - captions
+        let below = page.picture(at: 3).minY - page.header(of: 1).maxY
+        #expect(page.count == 5)
+        #expect(abs(above - below) < 0.001)
+        #expect(page.picture(at: 4).minY == page.picture(at: 3).minY)
+        let end = page.picture(at: 3).maxY + Metrics.Overview.captionBand
+        #expect(abs(page.height - (end + Metrics.Overview.bottomGap + 34)) < 0.001)
+        #expect(page.card(at: CGPoint(x: 60, y: page.picture(at: 3).midY), offset: 0) == 3)
+        #expect(page.card(at: CGPoint(x: 60, y: page.header(of: 1).minY + 2), offset: 0) == nil)
+        let shown = page.offset(showing: 1, under: 62, in: 400)
+        #expect(
+            abs(shown - min(page.room(in: 400), page.header(of: 1).minY - 62 - Metrics.Home.top))
+                < 0.001
+        )
+        #expect(page.offset(showing: 0, under: 62, in: 400) == 0)
+        let folded = OverviewGrid(width: 402, top: 111, bottom: 34, page: 116, sections: [0, 2])
+        #expect(folded.header(of: 1).minY == folded.header(of: 0).maxY + Metrics.Home.hostGap)
+        #expect(folded.picture(at: 0).minY == folded.header(of: 1).maxY + Metrics.Home.worktreeGap)
     }
 
     @Test func aCardShowsItsPageFromUnderTheHeaderTheFirstLineWhereRexsIs() {
         let line = (116 + Metrics.Page.top - grid.crop) * grid.cardWidth / 402
         #expect(abs(line - Metrics.Overview.miniatureTop) < 0.0001)
-        #expect(
-            zoom.crop(0) == 0 && zoom.crop(1) == grid.crop && zoom.crop(1.05) == grid.crop
-                && zoom.crop(-0.05) == 0
-        )
-        #expect(abs(zoom.crop(0.5) - grid.crop / 2) < 0.0001)
     }
 
-    @Test func atZeroTheTabsCardIsThePageAndAtOneTheGridStandsAtItsOwnSize() {
-        let card = zoom.focus(1)
-        #expect(zoom.focus(0) == zoom.page)
-        #expect(
-            abs(card.minX - zoom.card.minX) < 0.0001 && abs(card.minY - zoom.card.minY) < 0.0001
+    @Test func atZeroTheTabsCardShowsItsWholePageFillingTheViewAndAtOneTheGridIsAsItIs() {
+        let page = zoom.window(0).applying(zoom.transform(0)).offsetBy(
+            dx: zoom.card.minX * zoom.scale(0),
+            dy: zoom.card.minY * zoom.scale(0)
         )
-        #expect(
-            abs(card.width - zoom.card.width) < 0.0001
-                && abs(card.height - zoom.card.height) < 0.0001
-        )
+        #expect(abs(page.minX - zoom.page.minX) < 0.001 && abs(page.minY - zoom.page.minY) < 0.001)
+        #expect(abs(page.width - 402) < 0.001 && abs(page.height - 874) < 0.001)
+        #expect(zoom.transform(1) == .identity)
+        #expect(zoom.window(1) == CGRect(origin: .zero, size: zoom.card.size))
         #expect(abs(zoom.scale(0) - 402 / grid.cardWidth) < 0.0001 && zoom.scale(1) == 1)
-        for at in 1...2 {
-            let placed = zoom.place(grid.picture(at: at), at: 1)
-            #expect(
-                abs(placed.minX - grid.picture(at: at).minX) < 0.0001
-                    && abs(placed.minY - grid.picture(at: at).minY) < 0.0001
-            )
-        }
+        let line = CGPoint(x: zoom.card.minX, y: zoom.card.minY - zoom.crop / zoom.pageScale)
+        let drawn = line.applying(zoom.transform(0))
+        #expect(abs(drawn.x) < 0.001 && abs(drawn.y) < 0.001)
     }
 
-    @Test func neighboursStayAroundTheTabsCardAtTheGridsScaleAndRowsUnderItClearIt() {
-        let right = zoom.place(grid.picture(at: 1), at: 0)
+    @Test func neighboursStayAroundTheTabsCardAtTheGridsScaleAsOneTransform() {
+        let right = grid.picture(at: 1).applying(zoom.transform(0))
         #expect(abs(right.minX - (402 + Metrics.Overview.gap * zoom.scale(0))) < 0.0001)
         #expect(abs(right.width - 402) < 0.0001)
-        let under = zoom.place(grid.picture(at: 2), at: 0)
-        #expect(under.minY > zoom.page.maxY)
-        let halfway = zoom.place(grid.picture(at: 2), at: 0.5)
-        #expect(halfway.minY > zoom.focus(0.5).maxY)
+        for progress in [0.0, 0.3, 0.7, 1.0] {
+            let transform = zoom.transform(progress)
+            let tab = grid.picture(at: 0).applying(transform)
+            let next = grid.picture(at: 1).applying(transform)
+            let gap = (next.minX - tab.maxX) / zoom.scale(progress)
+            #expect(abs(gap - Metrics.Overview.gap) < 0.0001)
+        }
     }
 
-    @Test func upCloseThePageShowsNothingOfTheOverview() {
-        for count in 1...6 {
-            for focus in 0..<count {
-                let zoom = Zoom(
-                    page: CGRect(x: 0, y: 0, width: 402, height: 874),
-                    card: grid.picture(at: focus),
-                    crop: grid.crop
-                )
-                for other in 0..<count where other != focus {
-                    let placed = zoom.place(grid.picture(at: other), at: 0)
-                    #expect(
-                        !placed.intersects(zoom.page),
-                        "card \(other) shows on the page of \(focus)"
-                    )
-                    let caption = placed.maxY + Metrics.Overview.captionInset.height * zoom.scale(0)
-                    #expect(
-                        caption >= zoom.page.maxY || placed.maxX <= 0
-                            || placed.minX >= zoom.page.maxX || placed.maxY <= zoom.page.minY
-                    )
-                }
-            }
-        }
-        #expect(Zoom.caption(ringed: true, at: 0) == 0)
-        #expect(Zoom.caption(ringed: true, at: 0.25) == 0)
-        #expect(Zoom.caption(ringed: true, at: 1) == 1)
-        #expect(Zoom.caption(ringed: false, at: 0) == 1)
+    @Test func theTabsCardGrowsOutOfItsSlotOnlyUpAndDownAndIsRingedAtTheGrid() {
+        let halfway = zoom.window(0.5)
+        #expect(halfway.minX == 0 && halfway.width == zoom.card.width)
+        #expect(halfway.minY < 0 && halfway.maxY > zoom.card.height)
+        #expect(Zoom.caption(at: 0) == 0 && Zoom.caption(at: 0.25) == 0 && Zoom.caption(at: 1) == 1)
         #expect(
             Zoom.ring(at: 0) == 0 && Zoom.ring(at: 1) == 1 && Zoom.ring(at: 0.5) < 0.5
                 && Zoom.ring(at: 1.05) == 1
         )
-        #expect(
-            Zoom.strip(at: 0) == 1 && Zoom.strip(at: 0.2) == 0.5 && Zoom.strip(at: 0.4) == 0
-                && Zoom.strip(at: 1) == 0
-        )
+        #expect(Zoom.corners(at: 0) == 0 && Zoom.corners(at: 1) == Metrics.Overview.corners)
     }
 
     @Test func aPinchMovesTheZoomWithTheFingersAndSettlesPastItsThresholds() {
@@ -126,10 +126,50 @@ struct ZoomTests {
             zoom.progressVelocity(pinch: -1, from: 0) > 0
                 && zoom.progressVelocity(pinch: 1, from: 1) < 0
         )
-        #expect(Zoom.settles(pinch: 0.8, from: 0) == 1)
-        #expect(Zoom.settles(pinch: 0.9, from: 0) == 0)
-        #expect(Zoom.settles(pinch: 1.2, from: 1) == 0)
-        #expect(Zoom.settles(pinch: 1.1, from: 1) == 1)
+    }
+
+    @Test func aPinchSettlesOneLevelOutOrInPastItsThresholdsElseWhereItBegan() {
+        #expect(SpaceLevel.session.settles(pinch: 0.8) == .repo)
+        #expect(SpaceLevel.session.settles(pinch: 0.9) == .session)
+        #expect(SpaceLevel.repo.settles(pinch: 0.8) == .deck)
+        #expect(SpaceLevel.repo.settles(pinch: 1.2) == .session)
+        #expect(SpaceLevel.repo.settles(pinch: 1.1) == .repo)
+        #expect(SpaceLevel.deck.settles(pinch: 1.2) == .repo)
+        #expect(SpaceLevel.deck.settles(pinch: 0.5) == .deck)
+        #expect(SpaceLevel(progress: 0, deck: 0) == .session)
+        #expect(SpaceLevel(progress: 1, deck: 0) == .repo)
+        #expect(SpaceLevel(progress: 1, deck: 0.6) == .deck)
+    }
+
+    @Test func theDeckStandsItsCardsAsIOSsAppSwitcherDoes() {
+        let deck = DeckLayout(page: CGSize(width: 402, height: 874))
+        let measured = [
+            (-2.0, CGRect(x: -3.4, y: 136.8, width: 268.2, height: 583.1)),
+            (-1.0, CGRect(x: 19.5, y: 132.2, width: 272.4, height: 592.2)),
+            (0.0, CGRect(x: 91.7, y: 127.7, width: 276.5, height: 601.2)),
+            (1.0, CGRect(x: 307.3, y: 123.2, width: 280.7, height: 610.2)),
+        ]
+        for (places, frame) in measured {
+            let slot = deck.slot(places)
+            #expect(abs(slot.minX - frame.minX) < 1.5, "x of \(places)")
+            #expect(abs(slot.minY - frame.minY) < 1.5, "y of \(places)")
+            #expect(abs(slot.width - frame.width) < 1.5, "width of \(places)")
+            #expect(abs(slot.height - frame.height) < 1.5, "height of \(places)")
+        }
+        #expect(deck.card(at: CGPoint(x: 320, y: deck.middle.midY)) == 1)
+        #expect(deck.card(at: CGPoint(x: 200, y: deck.middle.midY)) == 0)
+        #expect(deck.card(at: CGPoint(x: 50, y: deck.middle.midY)) == -1)
+        #expect(deck.card(at: CGPoint(x: 200, y: 40)) == nil)
+        #expect(abs(deck.places(at: 2 * deck.step)) < 0.0001)
+        #expect(abs(deck.places(at: 3 * deck.step) - 1) < 0.0001)
+        #expect(
+            deck.frame(toward: deck.slot(1), at: 0) == CGRect(x: 0, y: 0, width: 402, height: 874)
+        )
+        #expect(deck.frame(toward: deck.slot(1), at: 1) == deck.slot(1))
+        #expect(deck.progress(pinch: 1, from: 0) == 0)
+        #expect(abs(deck.progress(pinch: Metrics.Deck.scale, from: 0) - 1) < 0.0001)
+        #expect(abs(deck.progress(pinch: 1 / Metrics.Deck.scale, from: 1)) < 0.0001)
+        #expect(deck.progress(pinch: 0.1, from: 0) == 1 && deck.progress(pinch: 3, from: 1) == 0)
     }
 
     @Test func pastEitherEndThePinchGivesLessAndLessAndNeverFar() {

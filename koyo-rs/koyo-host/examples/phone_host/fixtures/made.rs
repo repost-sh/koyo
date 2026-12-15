@@ -12,7 +12,7 @@ use koyo_agent::requests::{Decision, PlanDecision, Response};
 use koyo_agent::verbosity::Preset;
 use koyo_app_api::TerminalColors;
 use koyo_app_api::ops::shared::Edge;
-use koyo_gateway_control::{Build, DeviceId};
+use koyo_gateway_control::{Build, DeviceId, System};
 use koyo_phone::{
     Act, Device, DeviceState, FileToSend, NewWorktree, On, PaneAct, PaneWith, PhoneError,
     Request, Service, ServiceState, State, Update,
@@ -299,6 +299,8 @@ fn acts() -> Vec<Request> {
             },
         },
         Act::Detach,
+        Act::Watch,
+        Act::Unwatch,
         Act::Close,
     ];
     (acts.into_iter())
@@ -374,6 +376,11 @@ pub fn every_state() -> Result<Update, Failed> {
             name: name.parse()?,
             address: address.map(str::parse).transpose()?,
             build: build.clone(),
+            system: match at {
+                1 | 6 => System::Ios,
+                4 => System::Linux,
+                _ => System::MacOs,
+            },
             state,
             services: BTreeMap::new(),
         })

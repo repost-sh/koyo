@@ -1,15 +1,21 @@
+import KoyoPhone
+import KoyoWire
 import SwiftUI
 
 /// The home's bar, floating at the bottom as Rex's does (`Metrics.Home`): Settings on a round glass
-/// button on the left; on the right search and the filter on one glass capsule, then the overview
-/// on a round one. Search turns the bar into a glass field, its words narrowing the home as they're
-/// typed, and a round close that clears them.
+/// button on the left; on the right search and the filter on one glass capsule, then the eye on a
+/// round one, which shows the home's sessions as the overview's live cards, or as a list again, in
+/// place. The filter keeps a kind of session, and the host shown: All Hosts, or one of the pool's,
+/// beside its badge; and offers Add Host. Search turns the bar into a glass field, its words
+/// narrowing the home as they're typed, and a round close that clears them.
 struct HomeBar: View {
     @Binding var query: String
     @Binding var searching: Bool
     @Binding var shown: Directory.Shown
+    @Binding var display: HomeDisplay
     @FocusState private var typing: Bool
     @Environment(Navigator.self) private var navigator
+    @Environment(Phone.self) private var phone
 
     var body: some View {
         GlassEffectContainer(spacing: Metrics.Home.barGap) {
@@ -60,9 +66,10 @@ struct HomeBar: View {
                             Text(Words.shown(shown)).tag(shown)
                         }
                     }
+                    hosts
                 } label: {
                     Image(
-                        systemName: shown == .all
+                        systemName: shown == .all && navigator.host == nil
                             ? "line.3.horizontal.decrease"
                             : "line.3.horizontal.decrease.circle.fill"
                     )
@@ -78,14 +85,33 @@ struct HomeBar: View {
             }
             .glassCapsule(interactive: true)
             Button {
-                navigator.open(.overview)
+                display = display == .overview ? .list : .overview
             } label: {
-                Image(systemName: "eye")
+                Image(systemName: display == .overview ? "eye.fill" : "eye")
                     .font(.system(size: 20))
+                    .contentTransition(.symbolEffect(.replace))
                     .glassCircle(side: Metrics.Home.barButton)
             }
-            .accessibilityLabel(Words.allSessions)
-            .accessibilityIdentifier("switcher")
+            .accessibilityLabel(Words.cards)
+            .accessibilityAddTraits(display == .overview ? .isSelected : [])
+            .accessibilityIdentifier("home-display")
+        }
+    }
+
+    /// The host shown: every host, or one of the pool's, each beside its badge; then Add Host.
+    private var hosts: some View {
+        @Bindable var navigator = navigator
+        return Section(Words.hosts) {
+            Picker(Words.hosts, selection: $navigator.host) {
+                Label(Words.allHosts, systemImage: "square.stack.3d.up")
+                    .tag(DeviceKey?.none)
+                ForEach(phone.hosts) { host in
+                    Label(host.name, systemImage: host.glyph).tag(Optional(host.key))
+                }
+            }
+            .pickerStyle(.inline)
+            Button(Words.addHost, systemImage: "plus") { navigator.joining = true }
+                .accessibilityIdentifier("add-host")
         }
     }
 

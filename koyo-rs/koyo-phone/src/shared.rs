@@ -145,6 +145,7 @@ impl Shared {
                 name: entry.name().clone(),
                 address: entry.address(),
                 build: entry.build().clone(),
+                system: entry.system(),
                 state: if *device == me {
                     DeviceState::ThisDevice
                 } else if entry.address().is_none() {

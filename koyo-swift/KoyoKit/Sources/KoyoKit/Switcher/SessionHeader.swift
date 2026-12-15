@@ -3,13 +3,14 @@ import SwiftUI
 /// What heads a tab's page and the overview, shared by both and still as one turns into the
 /// other: the session's badge, stacked for a tab of several panes; its title, the folder it works
 /// in after it, quieter; and under them the worktree it's open in, which opens a glass popover of
-/// the host's worktrees under their projects, to switch to, then every session, in the overview.
+/// the worktrees with sessions open under their repositories, to switch to, then every session,
+/// in the overview.
 struct SessionHeader: View {
     let session: Session
     var stacked = false
-    /// The host's worktrees with sessions open, and the one the session is in; nil while it's in
-    /// none the pool lists.
-    let host: Directory.Host?
+    /// The repositories shown with sessions open, and the worktree the session is in; nil while
+    /// it's in none the pool lists.
+    let repos: [Directory.Repo]
     let place: Directory.Place?
     let choose: (Directory.Place) -> Void
     let overview: () -> Void
@@ -26,7 +27,7 @@ struct SessionHeader: View {
                 FittedTitle(title: session.title, place: session.place)
                     .font(Metrics.Header.title)
                     .accessibilityAddTraits(.isHeader)
-                if let place, let host {
+                if let place {
                     Button {
                         listing = true
                     } label: {
@@ -45,7 +46,7 @@ struct SessionHeader: View {
                     .accessibilityHint(Words.worktreesHere)
                     .accessibilityIdentifier("worktree-menu")
                     .popover(isPresented: $listing) {
-                        WorktreeSwitcher(host: host, current: place.id) { chosen in
+                        WorktreeSwitcher(repos: repos, current: place.id) { chosen in
                             listing = false
                             choose(chosen)
                         } overview: {

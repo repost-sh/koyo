@@ -3,7 +3,8 @@ import XCTest
 /// What the journey finds the app's elements by, as the app names them, and what it reads on them
 /// in more than one stage.
 enum Shown {
-    static let hostMenu = "host-menu-koyo-macbook"
+    /// The menu of the repository the host's project is, on the home's list.
+    static let repoMenu = "repo-menu-koyo"
     static let composer = "composer"
     /// The composer's chips for what a chat is set to.
     static let chatModel = "chat-model"
@@ -40,18 +41,44 @@ extension JourneyTests {
     /// The home, by its Settings button.
     var home: XCUIElement { app.buttons["settings"] }
 
-    /// The header of the host `name` on the home, saying `standing` after it while it isn't
-    /// connected, and nothing after it while it is.
-    func host(_ name: String, _ standing: String? = nil) -> XCUIElement {
-        let label = standing.map { "\(name), \($0)" } ?? name
-        return app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label))
+    /// The button back to the home from a session up close.
+    var homeBack: XCUIElement { app.buttons["home-back"] }
+
+    /// The eye, which shows the home as its list or as the overview, selected for the overview.
+    var eye: XCUIElement { app.buttons["home-display"] }
+
+    /// Waits until the home shows, its list or its overview, no session up close.
+    func expectHome() throws {
+        XCTAssertTrue(homeBack.waitForNonExistence(timeout: wait), "a session stays up close")
+        XCTAssertTrue(home.waitForExistence(timeout: wait))
+    }
+
+    /// Back to the home from a session up close.
+    func goHome() {
+        XCTAssertTrue(homeBack.waitForExistence(timeout: wait))
+        homeBack.tap()
+    }
+
+    /// The home's list, the eye let go when it shows the overview.
+    func showList() throws {
+        try expectHome()
+        if eye.isSelected { eye.tap() }
+        XCTAssertTrue(app.descendants(matching: .any)["repo-koyo"].waitForExistence(timeout: wait))
+    }
+
+    /// The line under a repository on the home that says the host `name` isn't connected, and how
+    /// it stands, `standing`.
+    func host(_ name: String, _ standing: String) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "\(name), \(standing)"))
             .firstMatch
     }
 
-    /// A session of `kind`, New Chat or New Terminal, made from the host's menu in the main
-    /// worktree of its project.
+    /// A session of `kind`, New Chat or New Terminal, made from the repository's menu in its main
+    /// worktree on the host, from the home's list.
     func make(_ kind: String) throws {
-        let menu = app.buttons[Shown.hostMenu]
+        try showList()
+        let menu = app.buttons[Shown.repoMenu]
         XCTAssertTrue(menu.waitForExistence(timeout: wait))
         menu.tap()
         app.buttons[kind].firstMatch.tap()

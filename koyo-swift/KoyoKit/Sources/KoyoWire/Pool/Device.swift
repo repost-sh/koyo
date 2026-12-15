@@ -68,6 +68,14 @@ package enum DeviceState: Decodable, Hashable, Sendable {
     }
 }
 
+/// The system a device of the pool runs, as it says in its entry: a computer's, macOS or Linux,
+/// or a phone's.
+package enum System: String, Decodable, Hashable, Sendable {
+    case macOS
+    case linux = "Linux"
+    case iOS
+}
+
 /// A device of the pool.
 package struct Device: Decodable, Hashable, Sendable, Identifiable {
     package let key: DeviceKey
@@ -77,6 +85,8 @@ package struct Device: Decodable, Hashable, Sendable, Identifiable {
     package let address: String?
     /// The build it runs, as it last said.
     package let build: Build
+    /// The system it runs, a Mac's, a Linux server's or a phone's, as its entry says.
+    package let system: System
     package let state: DeviceState
     /// How a host's services stand, those the phone asked something of.
     package let services: [Service: ServiceState]

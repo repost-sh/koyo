@@ -13,10 +13,18 @@ import SwiftUI
 /// above the composer, which takes no room of the composer's bar, takes it back to its end. A
 /// touch on the chat, or a drag down it, lets the keyboard go. While its host isn't connected a
 /// line says so and nothing is sent, what's written staying, as the Mac keeps a draft. It follows
-/// its chat while it shows, and asks what the chat's agent offers once it knows the agent.
+/// its chat while it shows and `follows`, and keeps what it shows while it doesn't. The same page
+/// is its card in the overview, shrunk, its composer showing `composer` of itself, fading as it
+/// zooms out and gone on a card, where it still takes its room, so the rows stand where they
+/// stand on the page and nothing reflows as it zooms; a card, its composer gone, keeps its newest
+/// rows at its bottom as they come, and the button back to the end goes with the composer; what
+/// the chat's agent offers the composer is asked for once the composer shows and the agent is
+/// known, and again as the agent changes.
 struct ChatPage: View {
     let tab: ChatTab
     let insets: EdgeInsets
+    let composer: CGFloat
+    let follows: Bool
     @Environment(Phone.self) private var phone
     /// Whether the prompt has the keyboard.
     @FocusState private var keyboard: Bool
@@ -25,6 +33,11 @@ struct ChatPage: View {
     /// Whether the timeline shows its end, as it does while its rows are no taller than the room
     /// for them.
     @State private var atEnd = true
+    /// How tall the composer's bar stands, which a chat's card leaves under its newest rows
+    /// (`ComposerRoom`).
+    @State private var composerHeight: CGFloat = 0
+    /// Whether the page follows its chat now.
+    @State private var following = false
 
     /// What the line over the chat says while its host isn't connected; nil while it's
     /// connected, or the pool doesn't list it.
@@ -37,7 +50,7 @@ struct ChatPage: View {
         timeline
             .overlay(alignment: .bottom) {
                 VStack {
-                    if !atEnd {
+                    if !atEnd, composer == 1 {
                         toEnd.padding(.bottom, Metrics.Chat.toEndGap)
                     }
                 }
@@ -60,23 +73,47 @@ struct ChatPage: View {
                     sends: hostLine == nil,
                     focused: $keyboard
                 )
+                .opacity(composer)
+                .animation(.easeOut(duration: 0.2), value: composer)
+                .allowsHitTesting(composer == 1)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { composerHeight = $0 }
             }
+            .preference(key: ComposerRoom.self, value: composerHeight)
             .safeAreaPadding(.bottom, insets.bottom)
             .overlay(alignment: .top) {
                 FailureBanner(failure: session.failure, host: phone.device(session.key.host))
                     .padding(.top, insets.top)
             }
             .background(Palette.chat)
-            .task { await session.open() }
-            .task(id: session.thread?.provider) { await session.offer() }
-            .onDisappear { Task { await session.leave() } }
+            .onAppear { follow(follows) }
+            .onChange(of: follows) { _, now in follow(now) }
+            .onDisappear { follow(false) }
+            .task(id: session.thread?.provider) {
+                if composer > 0 { await session.offer() }
+            }
+            .onChange(of: composer > 0) { _, shows in
+                if shows, session.catalog == nil { Task { await session.offer() } }
+            }
             .onChange(of: keyboard) { _, now in tab.keyboard = now }
             .onChange(of: tab.keyboard) { _, now in keyboard = now }
     }
 
+    /// Follows the chat from now on, or stops, keeping what it shows.
+    private func follow(_ now: Bool) {
+        guard now != following else { return }
+        following = now
+        let session = tab.session
+        Task {
+            if now { await session.open() } else { await session.leave() }
+        }
+    }
+
     /// The rows, newest at the bottom, over the composer when they're fewer than fill the
-    /// screen, opening at their end and kept there while it shows, as they grow or shrink and as
-    /// the room for them does.
+    /// screen, opening at their end. While its end shows, and always on a card, which no one
+    /// scrolls, it stays at its end as they grow or shrink and as the room for them does: the
+    /// anchor keeps it there as a row grows, and once their height has changed it's taken to
+    /// its end, since rows laid out lazily, many come at once, find heights the anchor didn't
+    /// reckon with. Scrolled away from it, what shows stays where it is as they grow.
     private var timeline: some View {
         ScrollView {
             ChatRows(session: tab.session)
@@ -84,24 +121,21 @@ struct ChatPage: View {
                 .padding(.vertical, 12)
         }
         .scrollPosition($position)
-        .defaultScrollAnchor(.bottom)
-        .onScrollGeometryChange(for: Bool.self, of: Self.showsEnd) { _, shows in
-            atEnd = shows
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .defaultScrollAnchor(.bottom, for: .alignment)
+        .defaultScrollAnchor(atEnd || composer < 1 ? .bottom : nil, for: .sizeChanges)
+        .onScrollGeometryChange(for: TimelineEnd.self, of: TimelineEnd.init) { before, now in
+            if now.height != before.height, before.shown || composer < 1 {
+                position.scrollTo(edge: .bottom)
+            } else {
+                atEnd = now.shown
+            }
         }
         .scrollDismissesKeyboard(.interactively)
         .simultaneousGesture(TapGesture().onEnded { keyboard = false })
         .scrollEdgeEffectHidden(false, for: .all)
         .scrollEdgeEffectStyle(.soft, for: .all)
         .accessibilityIdentifier("chat-timeline")
-    }
-
-    /// Whether a timeline scrolled as `geometry` says shows its end over what's at its bottom
-    /// edge, the composer's bar and the room under it: its visible rect, less those insets, ends
-    /// no farther from its rows' end than the button over the composer reaches, which would
-    /// cover what's left.
-    nonisolated private static func showsEnd(_ geometry: ScrollGeometry) -> Bool {
-        let shown = geometry.visibleRect.maxY - geometry.contentInsets.bottom
-        return shown >= geometry.contentSize.height - Metrics.Chat.toEndReach
     }
 
     /// The round glass button over the composer that takes the timeline back to its end.
@@ -132,5 +166,20 @@ private struct ChatRows: View {
                 RowView(row: row, session: session)
             }
         }
+    }
+}
+
+/// How tall a chat's timeline's rows stand, and whether it shows their end over what's at its
+/// bottom edge, the composer's bar and the room under it: its visible rect, less those insets,
+/// ends no farther from their end than the button over the composer reaches, which would cover
+/// what's left.
+private struct TimelineEnd: Equatable {
+    let height: CGFloat
+    let shown: Bool
+
+    nonisolated init(_ geometry: ScrollGeometry) {
+        height = geometry.contentSize.height
+        let visible = geometry.visibleRect.maxY - geometry.contentInsets.bottom
+        shown = visible >= height - Metrics.Chat.toEndReach
     }
 }

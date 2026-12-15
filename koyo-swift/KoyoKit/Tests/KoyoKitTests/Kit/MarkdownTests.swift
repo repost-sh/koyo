@@ -105,7 +105,8 @@ struct MarkdownTests {
             Issue.record("not a paragraph: \(blocks)")
             return
         }
-        let styled = MarkdownBlocks(blocks: blocks, em: 16, quoted: false).styled(words)
+        let block = MarkdownBlockView(block: .paragraph(words), em: 16, quoted: false, tail: nil)
+        let styled = block.styled(words)
         let links = styled.runs.compactMap(\.link)
         #expect(links == [URL(string: "https://example.com/run.png")])
     }

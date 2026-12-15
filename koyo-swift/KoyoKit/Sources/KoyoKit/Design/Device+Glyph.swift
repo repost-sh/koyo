@@ -1,7 +1,13 @@
 import KoyoWire
 
 extension Device {
-    /// The symbol a host is drawn with beside its name: a computer, for every host, since the
-    /// pool doesn't say which kind of computer a host is.
-    var glyph: String { "desktopcomputer" }
+    /// The symbol a device is drawn with by its system: a laptop for a Mac, a server for a Linux
+    /// host, a phone for a phone.
+    var glyph: String {
+        switch system {
+        case .macOS: "laptopcomputer"
+        case .linux: "server.rack"
+        case .iOS: "iphone"
+        }
+    }
 }

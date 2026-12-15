@@ -3,7 +3,10 @@ import XCTest
 /// The sessions: followed from another device, chats, and terminals.
 extension JourneyTests {
     /// The home follows its host: a chat and a terminal another device makes there appear under
-    /// the host and their worktree, and leave as that device closes them.
+    /// their repository and their worktree, beside its host's badge, and leave as that device
+    /// closes them. The eye shows the same sessions as the overview's live cards, in place, the
+    /// repository's name where the list's stands, and the home stays so once the app starts
+    /// again; the eye shows the list again.
     func follows() throws {
         let thread = try ask("make-chat")
         let chat = app.buttons[Shown.chatPrefix + thread]
@@ -18,7 +21,26 @@ extension JourneyTests {
             app.buttons["new-koyo-main"].exists,
             "the worktree with sessions open isn't listed"
         )
+        XCTAssertTrue(
+            app.descendants(matching: .any)["badge-koyo-macbook"].exists,
+            "the worktree has no badge of its machine"
+        )
         try shoot("06-home-sessions")
+        listedTitle = repoTitle.frame
+        eye.tap()
+        let card = app.buttons["card-" + Shown.chatPrefix + thread]
+        XCTAssertTrue(card.waitForExistence(timeout: wait), "the eye shows no card of the chat")
+        XCTAssertEqual(repoTitle.frame, listedTitle, "the overview's title stands off the list's")
+        XCTAssertTrue(eye.isSelected)
+        XCTAssertFalse(homeBack.exists, "the eye's overview offers a way back")
+        try shoot("06-home-overview")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(card.waitForExistence(timeout: wait), "the home's overview wasn't kept")
+        XCTAssertTrue(eye.isSelected)
+        try shoot("06-home-overview-kept")
+        eye.tap()
+        XCTAssertTrue(chat.waitForExistence(timeout: wait), "the eye didn't show the list again")
         XCTAssertEqual(try ask("close-chat \(thread)"), "closed")
         XCTAssertEqual(try ask("close-terminal \(handle)"), "closed")
         XCTAssertTrue(
@@ -53,7 +75,7 @@ extension JourneyTests {
         try shoot("07-chat")
         app.buttons["session-menu"].tap()
         app.buttons["Close Chat"].tap()
-        XCTAssertTrue(home.waitForExistence(timeout: wait))
+        try expectHome()
         let first = app.buttons.matching(NSPredicate(format: "label == %@", said)).firstMatch
         XCTAssertFalse(first.exists, "the chat closed here is still listed")
 
@@ -62,7 +84,7 @@ extension JourneyTests {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: wait))
         let written = "kept \(look)"
         composer.typeText(written)
-        app.navigationBars.buttons.firstMatch.tap()
+        goHome()
         let listed = listed(Shown.chatPrefix)
             .firstMatch
         XCTAssertTrue(listed.waitForExistence(timeout: wait))
@@ -75,7 +97,7 @@ extension JourneyTests {
             composer.waitForNonExistence(timeout: wait),
             "the chat closed elsewhere stays on screen"
         )
-        XCTAssertTrue(home.waitForExistence(timeout: wait))
+        try expectHome()
         XCTAssertTrue(
             listed.waitForNonExistence(timeout: wait),
             "the chat closed elsewhere is still listed"
@@ -158,25 +180,12 @@ extension JourneyTests {
         screen.typeText("echo back-$((6*7))-\(look)\n")
         try expect(screen, shows: "back-42-\(look)")
         screen.typeText("sleep 600\n")
-        app.navigationBars.buttons.firstMatch.tap()
+        goHome()
+        try showList()
         let made = listed.element(boundBy: before)
         XCTAssertTrue(made.waitForExistence(timeout: wait))
         let handle = named(made, after: Shown.terminalPrefix)
-        app.buttons["switcher"].tap()
-        let card = app.buttons["card-" + Shown.terminalPrefix + handle]
-        XCTAssertTrue(
-            card.waitForExistence(timeout: wait),
-            "the switcher has no card of the terminal"
-        )
-        XCTAssertTrue(card.isSelected, "the terminal shown last isn't ringed")
-        try shoot("09-switcher")
-        app.buttons["host-picker"].tap()
-        XCTAssertTrue(app.buttons["add-host"].waitForExistence(timeout: wait))
-        try shoot("09-switcher-hosts")
-        app.buttons.matching(
-            NSPredicate(format: "label == %@ AND identifier != 'host-picker'", "koyo-macbook")
-        ).firstMatch.tap()
-        card.tap()
+        try findsInOverview(handle).tap()
         XCTAssertTrue(screen.waitForExistence(timeout: wait))
         try expect(screen, shows: "back-42-\(look)")
         app.buttons["session-menu"].tap()
@@ -185,7 +194,7 @@ extension JourneyTests {
         XCTAssertTrue(confirm.waitForExistence(timeout: wait))
         try shoot("10-close-busy-terminal")
         confirm.tap()
-        XCTAssertTrue(home.waitForExistence(timeout: wait))
+        try showList()
         XCTAssertTrue(
             made.waitForNonExistence(timeout: wait),
             "the terminal closed is still listed"
@@ -193,7 +202,7 @@ extension JourneyTests {
 
         try make("New Terminal")
         XCTAssertTrue(screen.waitForExistence(timeout: wait))
-        app.navigationBars.buttons.firstMatch.tap()
+        goHome()
         let other = listed.element(boundBy: before)
         XCTAssertTrue(other.waitForExistence(timeout: wait))
         let closing = named(other, after: Shown.terminalPrefix)
@@ -204,11 +213,35 @@ extension JourneyTests {
             screen.waitForNonExistence(timeout: wait),
             "the terminal closed elsewhere stays on screen"
         )
-        XCTAssertTrue(home.waitForExistence(timeout: wait))
+        try expectHome()
         XCTAssertTrue(
             other.waitForNonExistence(timeout: wait),
             "the terminal closed elsewhere is still listed"
         )
+    }
+
+    /// The terminal `handle` found ringed in the home's overview, as the eye shows it, on every host
+    /// and on the one picked in the filter, then on every host again: its card.
+    func findsInOverview(_ handle: String) throws -> XCUIElement {
+        eye.tap()
+        let card = app.buttons["card-" + Shown.terminalPrefix + handle]
+        XCTAssertTrue(
+            card.waitForExistence(timeout: wait),
+            "the switcher has no card of the terminal"
+        )
+        XCTAssertTrue(card.isSelected, "the terminal shown last isn't ringed")
+        try shoot("09-switcher")
+        app.buttons["filter"].tap()
+        XCTAssertTrue(app.buttons["Add Host"].waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["All Hosts"].isSelected, "All Hosts isn't the host shown")
+        try shoot("09-switcher-hosts")
+        app.buttons["koyo-macbook"].firstMatch.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: wait), "one host shows none of its cards")
+        try shoot("09-switcher-one-host")
+        app.buttons["filter"].tap()
+        XCTAssertTrue(app.buttons["koyo-macbook"].firstMatch.isSelected, "the host isn't picked")
+        app.buttons["All Hosts"].tap()
+        return card
     }
 
     /// The terminal's output printed past its screen, then a finger dragging the screen down,

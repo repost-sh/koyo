@@ -2,22 +2,31 @@ import KoyoPhone
 import KoyoWire
 import Observation
 
-/// Where the app is over the home: the session's screen it shows, or the overview, if any; the
-/// session shown last, which the overview rings; the pane shown of each tab of the Macs' layouts
-/// (`panes`); and whether Settings shows. A session opened from another's screen takes its place,
-/// as choosing another tab does, so screens of sessions never stack. New chats and terminals are
-/// made here, then opened.
+/// Where the app is: whether the zoom space shows a session up close, which the home's list gives
+/// way to, and the session it's asked to open; the pane shown of each tab of the Macs' layouts
+/// (`panes`); what the home and the overview keep, the host shown, one picked or every host, the
+/// filter and the search, and the worktrees folded away; and whether Settings or a host's code
+/// shows. A session opened takes the place of the one up close, as choosing another tab does. New
+/// chats and terminals are made here, then opened.
 @MainActor
 @Observable
 final class Navigator {
-    /// The screens over the home: a session's or the overview, or none.
-    var path: [Route] = []
-    /// The session shown last.
-    private(set) var current: SessionID?
+    /// Whether the space shows a session up close, or zooms toward one.
+    var upClose = false
+    /// The session the space is asked to open up close, until it has.
+    var opening: Route?
     /// What the phone does to the Macs' layouts, and the pane it shows of each of their tabs.
     let panes: PaneKeeper
-    /// Whether Settings shows, over everything.
+    /// The host the home and the overview show, picked in either; nil for every host.
+    var host: DeviceKey?
+    /// What the home and the overview keep of the sessions, and the words searched for.
+    var shown = Directory.Shown.all
+    var query = ""
+    /// The worktrees whose sessions are folded away, by id, in the list and the overview alike.
+    var folded: Set<String> = []
+    /// Whether Settings shows, over everything, and the code of a host to add.
     var settings = false
+    var joining = false
     /// New Worktree or Delete Worktree, over the home.
     var worktree: WorktreeSheet?
 
@@ -31,19 +40,9 @@ final class Navigator {
         panes = PaneKeeper(phone: phone)
     }
 
-    /// Shows `route`'s session, or the overview, in place of what's showing.
+    /// Has the space show `route`'s session up close, in place of what's showing.
     func open(_ route: Route) {
-        path = [route]
-    }
-
-    /// Back to the home.
-    func home() {
-        path = []
-    }
-
-    /// `session`'s screen shows.
-    func showing(_ session: SessionID) {
-        current = session
+        opening = route
     }
 
     /// Opens a chat in `made`, a worktree this phone made, once it's ready, as the Mac does: at
@@ -85,6 +84,14 @@ final class Navigator {
     /// `checkout`.
     func deleteWorktree(_ doomed: Worktree, of checkout: Worktree) {
         worktree = .delete(DeleteWorktreeAsk(phone: phone, worktree: doomed, checkout: checkout))
+    }
+
+    /// A new session of `kind` in `worktree`, opened. Its failure, if it failed.
+    func make(_ kind: SessionKind, in worktree: Worktree) async -> PhoneFailure? {
+        switch kind {
+        case .terminal: await makeTerminal(in: worktree)
+        case .chat: await makeChat(in: worktree)
+        }
     }
 
     /// A new terminal running its host's shell in `worktree`, opened attached. Its failure, if

@@ -61,6 +61,13 @@ public final class Phone {
     @ObservationIgnored private let pause: @Sendable (Duration) -> @Sendable () async throws -> Void
     @ObservationIgnored private var chats: [ChatKey: Weak<ChatSession>] = [:]
     @ObservationIgnored private var terminals: [TerminalKey: Weak<TerminalSession>] = [:]
+    /// The act asked last of each terminal, from its page or a card, which the next waits for:
+    /// a terminal's acts reach the core in order.
+    @ObservationIgnored private var acting:
+        [TerminalKey: Task<Result<Answer, PhoneFailure>?, Never>] =
+            [:]
+    /// How many cards show each terminal, which the core watches while one does.
+    @ObservationIgnored private var watchers: [TerminalKey: Int] = [:]
     @ObservationIgnored private var resetting = false
     /// The pool as the last member state listed it, which the next is compared with; nil before
     /// the first, and while this phone is in no pool.
@@ -74,6 +81,8 @@ public final class Phone {
     @ObservationIgnored private var pausing: Task<Void, Never>?
     /// The drafts written last, which the next waits for: they reach the folder in order.
     @ObservationIgnored private var keeping: Task<Void, Never>?
+    /// What the cards hold back while a zoom goes; nil while they follow their sessions.
+    @ObservationIgnored private var held: CardHold?
 
     /// A phone keeping its state in `folder`, called `name` on every device, of the build of Koyo
     /// `release` made from `commit`: the core's in a folder of its own there, and the chats'
@@ -292,6 +301,65 @@ public final class Phone {
         terminals[session.key] = Weak(session)
     }
 
+    /// Asks the core `act` of the terminal `key` once every act asked of it before, by its page
+    /// or a card, is answered: what it came to, nil when no core ran to ask.
+    @discardableResult
+    package func act(
+        _ act: TerminalAct,
+        on key: TerminalKey
+    ) -> Task<Result<Answer, PhoneFailure>?, Never> {
+        let previous = acting[key]
+        let request = PhoneRequest.terminal(host: key.host, terminal: key.terminal, act: act)
+        let asked = Task {
+            _ = await previous?.value
+            return await ask(request)
+        }
+        acting[key] = asked
+        return asked
+    }
+
+    /// A card shows the terminal `key`: the core watches it, its screens coming to `screens`,
+    /// while any card does.
+    package func watch(_ key: TerminalKey) {
+        let count = watchers[key, default: 0] + 1
+        watchers[key] = count
+        if count == 1 { act(.watch, on: key) }
+    }
+
+    /// A card showing the terminal `key` went: the core watches it no more once none does.
+    package func unwatch(_ key: TerminalKey) {
+        let count = watchers[key, default: 0] - 1
+        watchers[key] = count > 0 ? count : nil
+        if count == 0 { act(.unwatch, on: key) }
+    }
+
+    /// The cards hold still while a zoom goes: each terminal's screen, and each chat but
+    /// `following`, the one up close, keep what they show, and what changes meanwhile waits.
+    package func holdCards(following: ChatKey?) {
+        guard held == nil else { return }
+        held = CardHold(following: following)
+    }
+
+    /// The cards follow their sessions again, showing at once what changed while they held still.
+    package func letCardsGo() {
+        guard let hold = held else { return }
+        held = nil
+        for frame in hold.screens.values { keepScreen(frame) }
+        for (key, chat) in hold.chats {
+            if let session = chats[key]?.value { chat.show(in: session) }
+        }
+    }
+
+    /// Keeps `frame` as its terminal's last screen: in the place it holds, which redraws what
+    /// reads that terminal alone, or, its first, in a place of its own.
+    private func keepScreen(_ frame: TerminalFrame) {
+        if let last = screens.holder(of: frame.key) {
+            last.frame = frame
+        } else {
+            screens.hold(frame)
+        }
+    }
+
     func take(_ delivery: Delivery) {
         switch delivery {
         case .update(.state(let state)):
@@ -309,15 +377,28 @@ public final class Phone {
             let kept = Set(listed.map { TerminalKey(host: host, terminal: $0.record.handle) })
             let gone = screens.held(on: host, besides: kept)
             if !gone.isEmpty { screens.forget(gone) }
+            held?.forget(on: host, besides: kept)
         case .update(.thread(let host, let view)):
-            chats[ChatKey(host: host, thread: view.id)]?.value?.show(view)
+            let key = ChatKey(host: host, thread: view.id)
+            if held?.holds(key) == true {
+                held?.hold(view, of: key)
+            } else {
+                chats[key]?.value?.show(view)
+            }
         case .update(.threadAppended(let grown)):
-            chats[ChatKey(host: grown.host, thread: grown.thread)]?.value?.append(grown)
+            let key = ChatKey(host: grown.host, thread: grown.thread)
+            if held?.holds(key) == true {
+                held?.hold(grown, of: key)
+            } else {
+                chats[key]?.value?.append(grown)
+            }
         case .update(.terminalLink(let host, let terminal, let attached)):
             terminals[TerminalKey(host: host, terminal: terminal)]?.value?.link(attached)
         case .update(.terminalClosed(let host, let terminal)):
             let key = TerminalKey(host: host, terminal: terminal)
             if screens[key] != nil { screens.forget([key]) }
+            held?.forget(key)
+            acting[key] = nil
             terminals[key]?.value?.end()
         case .update(.layout(let host, let worktree, let layout)):
             layouts[LayoutKey(host: host, worktree: worktree)] = layout
@@ -327,10 +408,10 @@ public final class Phone {
             looks[host] = look
         case .frames(let frames):
             for frame in frames {
-                if let held = screens.holder(of: frame.key) {
-                    held.frame = frame
+                if held != nil {
+                    held?.hold(frame)
                 } else {
-                    screens.hold(frame)
+                    keepScreen(frame)
                 }
                 terminals[frame.key]?.value?.show(frame)
             }
@@ -364,8 +445,11 @@ public final class Phone {
         threads = [:]
         terminalLists = [:]
         screens = Screens()
+        held = nil
         chats = [:]
         terminals = [:]
+        acting = [:]
+        watchers = [:]
         drafts = [:]
         pausing?.cancel()
         pausing = nil

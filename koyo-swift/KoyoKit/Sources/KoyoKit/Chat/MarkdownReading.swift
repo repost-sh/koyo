@@ -1,4 +1,5 @@
 import Foundation
+import QuartzCore
 
 /// An agent's markdown read as it streams in (`MarkdownView`): the text grows at its end, so what
 /// is finished is read once, into sections kept as they are, and only what comes after them is
@@ -11,11 +12,21 @@ import Foundation
 /// list and goes on with nothing before the blank line, however it goes on, so the blocks before
 /// it are closed for good. A link's definition counts wherever it is, so a text that has one is
 /// read whole each time.
+///
+/// It also tells, while an answer is revealed word by word, when each word of the last block that
+/// came lately shows (`fresh`), the block's words read last time and their steps kept for it.
 final class MarkdownReading {
     /// The sections read and kept, which nothing the text grows by can change.
     private var kept: [MarkdownSection] = []
     /// The text the kept sections were read from, which the text starts with while it grows.
     private var read = ""
+    /// The words of the last block read last time, how many letters they are, the steps they
+    /// grew by lately, word by word, and where the word the stream cut short starts, while it
+    /// waits.
+    private var tail = ""
+    private var letters = 0
+    private var steps: [TailFade.Step] = []
+    private var cut: Int?
 
     /// The sections of `text`: those kept as long as `text` starts with what they were read from,
     /// and what follows them read now, its finished blocks kept for next time.
@@ -38,6 +49,82 @@ final class MarkdownReading {
         }
         let blocks = MarkdownBlock.blocks(of: open)
         return blocks.isEmpty ? kept : kept + [section(blocks)]
+    }
+
+    /// When the words of `block`, the last block of the text read last, that came lately show:
+    /// nil unless `reveal` reveals the answer. Read each time the text is, revealed or not, so a
+    /// reveal starts from what showed. Each word the block's words grew by at their end since
+    /// they were read last is a step that shows when `reveal` gives it to; the words of a block
+    /// other than the last one read, or whose words changed other than at their end, all came
+    /// then. A word the stream cut short, at the end while the answer streams, waits for the rest
+    /// of it, and shows once the lag passes if none comes; with more of it, it's given its time
+    /// again with the rest, unless it showed already. A step a fade ago has faded in and is let
+    /// go.
+    @MainActor
+    func fresh(_ block: MarkdownBlock?, reveal: AnswerReveal?) -> TailFade? {
+        let words = block?.growing ?? ""
+        let count = words.count
+        defer {
+            tail = words
+            letters = count
+        }
+        guard let reveal else {
+            steps = []
+            cut = nil
+            return nil
+        }
+        var from = letters
+        if !words.hasPrefix(tail) {
+            steps = []
+            cut = nil
+            from = 0
+        } else if count > letters, let waiting = cut, let step = steps.last,
+            step.at > CACurrentMediaTime()
+        {
+            steps.removeLast()
+            from = waiting
+        }
+        if count > from {
+            let characters = Array(words)
+            give(
+                Self.words(of: characters, from: from),
+                cutShort: reveal.streams && characters.last?.isWhitespace == false,
+                times: reveal
+            )
+        }
+        steps.removeAll { $0.at <= reveal.now - Metrics.Chat.fadeIn }
+        return TailFade(steps: steps)
+    }
+
+    /// Gives each of `words`, by the places of their letters, the time `reveal` shows it at; the
+    /// last, `cutShort`, the time it shows at if no more of it comes.
+    @MainActor
+    private func give(_ words: [Range<Int>], cutShort: Bool, times reveal: AnswerReveal) {
+        let paced = cutShort ? words.dropLast() : words[...]
+        for (word, at) in zip(paced, reveal.times(for: paced.map(\.count))) {
+            steps.append(TailFade.Step(from: word.lowerBound, upTo: word.upperBound, at: at))
+        }
+        cut = nil
+        if cutShort, let last = words.last {
+            steps.append(
+                TailFade.Step(from: last.lowerBound, upTo: last.upperBound, at: reveal.held())
+            )
+            cut = last.lowerBound
+        }
+    }
+
+    /// The words of `characters` from the place `from` on, by the places of their letters: each
+    /// with the spaces after it.
+    static func words(of characters: [Character], from: Int) -> [Range<Int>] {
+        var words: [Range<Int>] = []
+        var start = from
+        for at in from..<characters.count
+        where at > start && !characters[at].isWhitespace && characters[at - 1].isWhitespace {
+            words.append(start..<at)
+            start = at
+        }
+        if start < characters.count { words.append(start..<characters.count) }
+        return words
     }
 
     /// `blocks` as the section after those kept.

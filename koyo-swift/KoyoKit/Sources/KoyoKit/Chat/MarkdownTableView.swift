@@ -31,6 +31,7 @@ struct MarkdownTableView: View {
             }
         }
         .scrollIndicators(.hidden)
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -43,7 +44,8 @@ struct MarkdownTableView: View {
         washed: Bool
     ) -> some View {
         let alignment = table.columns.indices.contains(column) ? table.columns[column] : .leading
-        return Text(styled(words))
+        return MarkdownWords.text(styled(words))
+            .textRenderer(MarkdownRenderer(em: em))
             .font(.system(size: em, weight: head ? .semibold : .regular))
             .multilineTextAlignment(alignment.text)
             .padding(Primer.cell)

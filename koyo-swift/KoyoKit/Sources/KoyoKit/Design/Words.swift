@@ -45,13 +45,18 @@ enum Words {
     static let search = "Search"
     static let filter = "Filter"
     static let allSessions = "All Sessions"
-    static let worktreesHere = "Lists this host's worktrees, to switch to"
+    static let worktreesHere = "Lists the worktrees with sessions open, to switch to"
     static let noSessions = "No sessions"
     static let collapse = "Collapse"
     static let expand = "Expand"
     static let newSession = "New Session"
     static let addHost = "Add Host"
     static let hosts = "Hosts"
+    static let allHosts = "All Hosts"
+    /// Back from a session to the home.
+    static let home = "Home"
+    /// The home's eye, which shows its sessions as live cards, or as a list again.
+    static let cards = "Cards"
     static let done = "Done"
 
     /// Which page of how many the switcher shows.
@@ -300,6 +305,12 @@ enum Words {
             question: "Remove \(device.name) from your devices?",
             detail: removing(device, among: devices)
         )
+    }
+
+    /// A host as its badge says it aloud: its name, then how it stands while it isn't
+    /// connected.
+    static func named(_ host: Device) -> String {
+        beside(host).map { "\(host.name), \($0)" } ?? host.name
     }
 
     /// What a host says beside its name: how it stands, and nothing when it's connected.

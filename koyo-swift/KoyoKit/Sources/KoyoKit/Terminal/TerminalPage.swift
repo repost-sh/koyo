@@ -7,8 +7,8 @@ import SwiftUI
 /// bottom edge, the keyboard while it's up; and over its bottom edge, while the keyboard is up,
 /// the key bar above it, with a `+` over the bar that opens another terminal in the same
 /// worktree, or holds the other sessions it can make; with the keyboard away, the `+` alone at
-/// the bottom, which the page's card, as it shrinks, keeps at its own bottom, `lift` higher, and
-/// fades (`strip`). Its chrome reads light or dark on its background.
+/// the bottom, showing `strip` of itself, as its card shows it only up close. Its chrome reads
+/// light or dark on its background.
 /// A terminal a tab of a Mac's layout shows is the page of that tab's panes (`TabPanes`), one at
 /// a time, another terminal of it becoming the space's tab as it's settled on (`show`); its `+`
 /// splits the pane shown, the pane strip beside it while there are several (`PaneStrip`). Once
@@ -20,7 +20,6 @@ struct TerminalPage: View {
     let title: String
     let worktree: Worktree?
     let insets: EdgeInsets
-    var lift: CGFloat = 0
     var strip: Double = 1
     let show: (Session) -> Void
     /// The tab of a Mac's layout that showed the page's terminal last, which the page stays on
@@ -71,7 +70,6 @@ struct TerminalPage: View {
                 } else {
                     more(paned)
                         .opacity(strip)
-                        .offset(y: -lift)
                         .padding(.bottom, Metrics.Page.plusBottom + insets.bottom)
                 }
             }

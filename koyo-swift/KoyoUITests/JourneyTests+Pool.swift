@@ -3,22 +3,22 @@ import XCTest
 
 /// The pool: its host lost and found, Your devices, the host set up again, and this phone leaving.
 extension JourneyTests {
-    /// The host's gateway stopped while the home shows: the host's header says it's reconnected
-    /// to, then offline once a call fails, the host still listed with its menu, and the host back
-    /// once the gateway is.
+    /// The host's gateway stopped while the home shows: its repositories say it's reconnected to,
+    /// then offline once a call fails, still listed with their menus, and the host back once the
+    /// gateway is.
     func reconnects() throws {
-        XCTAssertTrue(host("koyo-macbook").waitForExistence(timeout: wait))
+        try showList()
         XCTAssertEqual(try ask("stop"), "stopping")
         XCTAssertTrue(host("koyo-macbook", "Reconnecting").waitForExistence(timeout: wait))
         try shoot("11-host-reconnecting")
         XCTAssertTrue(host("koyo-macbook", "Offline").waitForExistence(timeout: wait))
         XCTAssertTrue(
-            app.buttons[Shown.hostMenu].exists,
+            app.buttons[Shown.repoMenu].exists,
             "a host that can't be reached left the home"
         )
         try shoot("12-host-offline")
         XCTAssertEqual(try ask("start"), "started")
-        XCTAssertTrue(host("koyo-macbook").waitForExistence(timeout: reconnect))
+        XCTAssertTrue(host("koyo-macbook", "Offline").waitForNonExistence(timeout: reconnect))
         XCTAssertFalse(app.staticTexts[Shown.notice].exists, "a device was said to join again")
     }
 
@@ -26,7 +26,7 @@ extension JourneyTests {
     /// host while the app is open, then joined again with a code typed and removed from its own
     /// list: each time the join screen comes back saying nothing but what to scan.
     func devices() throws {
-        openDevices()
+        try openDevices()
         let phone = app.cells.containing(.staticText, identifier: Shown.thisIPhone).firstMatch
         XCTAssertTrue(phone.waitForExistence(timeout: wait))
         XCTAssertTrue(
@@ -39,8 +39,8 @@ extension JourneyTests {
         try expectJoinScreenAlone("14-removed-by-host")
 
         joinTyping(try ask("code"))
-        XCTAssertTrue(home.waitForExistence(timeout: wait))
-        openDevices()
+        try expectHome()
+        try openDevices()
         XCTAssertTrue(phone.waitForExistence(timeout: wait))
         phone.swipeLeft()
         app.buttons["Remove"].firstMatch.tap()
@@ -57,13 +57,13 @@ extension JourneyTests {
     /// nothing is said to have joined: this phone joined the pool, not the pool this phone.
     func setUpAgain(_ look: String) throws {
         joinTyping(try ask("code"))
-        XCTAssertTrue(home.waitForExistence(timeout: wait))
-        XCTAssertTrue(host("koyo-macbook").waitForExistence(timeout: wait))
+        try expectHome()
+        XCTAssertTrue(app.descendants(matching: .any)["repo-koyo"].waitForExistence(timeout: wait))
         XCTAssertEqual(try ask("replace"), "replaced")
         XCTAssertTrue(host("koyo-macbook", "Set up again").waitForExistence(timeout: reconnect))
         try shoot("17-host-set-up-again")
 
-        openDevices()
+        try openDevices()
         let before = app.staticTexts["iPad \(look)"]
         XCTAssertTrue(before.waitForExistence(timeout: wait))
         XCTAssertTrue(app.staticTexts["Set up again"].waitForExistence(timeout: reconnect))
@@ -116,8 +116,8 @@ extension JourneyTests {
     }
 
     /// Your devices, from Settings.
-    func openDevices() {
-        XCTAssertTrue(home.waitForExistence(timeout: wait))
+    func openDevices() throws {
+        try expectHome()
         home.tap()
         let devices = app.buttons["devices"]
         XCTAssertTrue(devices.waitForExistence(timeout: wait))

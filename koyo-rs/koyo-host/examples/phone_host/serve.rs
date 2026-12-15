@@ -1,8 +1,8 @@
 //! A host for the app's UI tests to join and work (`phone_host serve`), a Mac whose app lays out
-//! its project's main checkout in two tabs (`mac`), driven over a control line on loopback, a
-//! command a connection: the UI tests, running in the Simulator, reach it there as they reach
-//! the host's gateway. It prints the line's address first, then runs until
-//! its standard input closes, and stops its daemons.
+//! its `koyo` project's main checkout in two tabs (`mac`), driven over a control line on
+//! loopback, a command a connection: the UI tests, running in the Simulator, reach it there as
+//! they reach the host's gateway. It prints the line's address first, then runs until its
+//! standard input closes, and stops its daemons.
 //!
 //! - `code`: a new code to join the host with, written as the Mac shows it, for a test to type.
 //! - `stop`: stops the host's gateway, so its devices can't reach it, answering `stopping`
@@ -16,8 +16,9 @@
 //!   person's devices does.
 //! - `remove <name>`: the device called `name` is removed from the pool by the host, as
 //!   `koyo remote remove` does.
-//! - `make-chat`, `open-terminal`: the phone that joined last makes a chat or opens a terminal
-//!   in the host's project, as another of the person's devices would, answering its id.
+//! - `make-chat [project]`, `open-terminal [project]`: the phone that joined last makes a chat or
+//!   opens a terminal in the host's project `project`, `koyo` unless named, as another of the
+//!   person's devices would, answering its id. The host has two projects, `koyo` and `site`.
 //! - `close-terminal <handle>`, `close-chat <thread>`: the phone that joined last closes the
 //!   terminal or the chat on every device.
 //! - `say-chat <thread> <text>`: the phone that joined last says `text` in the chat, which its
@@ -31,6 +32,7 @@
 //!
 //! Each is answered on a line, `failed: <why>` when it failed, and the connection closed.
 
+use std::collections::BTreeMap;
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -56,26 +58,28 @@ struct Served {
     port: u16,
     /// The phones that joined on a `join`, kept until the host stops.
     joined: Vec<Phone>,
-    /// The project the host has, where another device makes a chat or a terminal.
-    project: PathBuf,
-    /// The Mac's app, which lays the project's main checkout out.
+    /// The projects the host has, by name, where another device makes a chat or a terminal.
+    projects: BTreeMap<String, PathBuf>,
+    /// The Mac's app, which lays the `koyo` project's main checkout out.
     mac: MacApp,
 }
 
-/// Runs a host with a project, its new worktrees in a folder of its own rather than the person's
-/// home, answers the control line, and stops it all once standard input closes.
+/// Runs a host with two projects, its new worktrees in a folder of its own rather than the
+/// person's home, answers the control line, and stops it all once standard input closes.
 pub fn serve(folder: &Path, program: &Path, agent_host: &Path) -> Result<(), Failed> {
     let programs = (program, agent_host);
     let host = Host::start(folder, "koyo-macbook", programs, Machine::Mac)?;
     host.worktrees_in(&host.root().join("w"))?;
-    let project = host.project("koyo")?;
+    let koyo = host.project("koyo")?;
+    let site = host.project("site")?;
     let port = host.port()?;
-    let mac = MacApp::start(&host.data(), &project)?;
+    let mac = MacApp::start(&host.data(), &koyo)?;
+    let projects = BTreeMap::from([("koyo".to_owned(), koyo), ("site".to_owned(), site)]);
     let mut served = Served {
         host,
         port,
         joined: Vec::new(),
-        project,
+        projects,
         mac,
     };
     let control = TcpListener::bind("127.0.0.1:0")?;
@@ -139,20 +143,22 @@ impl Served {
             }
             Some(("join", name)) => self.join(name).map(|()| "joined".to_owned()),
             Some(("remove", name)) => self.remove(name).map(|()| "removed".to_owned()),
-            None if command == "make-chat" => {
+            None if command == "make-chat" => self.answer("make-chat koyo"),
+            Some(("make-chat", project)) => {
                 let made = self.as_another(Request::CreateThread {
                     host: self.host.device()?,
-                    cwd: self.project.display().to_string(),
+                    cwd: self.project(project)?.display().to_string(),
                 })?;
                 match made {
                     Answer::Thread(thread) => Ok(thread.id.0),
                     other => Err(format!("a new chat was answered {other:?}").into()),
                 }
             }
-            None if command == "open-terminal" => {
+            None if command == "open-terminal" => self.answer("open-terminal koyo"),
+            Some(("open-terminal", project)) => {
                 let opened = self.as_another(Request::OpenTerminal {
                     host: self.host.device()?,
-                    worktree: self.project.clone(),
+                    worktree: self.project(project)?,
                 })?;
                 match opened {
                     Answer::Terminal(record) => Ok(record.handle.0),
@@ -194,6 +200,12 @@ impl Served {
             }
             _ => Err(format!("no command {command:?}").into()),
         }
+    }
+
+    /// The folder of the project called `name`.
+    fn project(&self, name: &str) -> Result<PathBuf, Failed> {
+        let path = self.projects.get(name).ok_or_else(|| format!("no project {name}"))?;
+        Ok(path.clone())
     }
 
     /// Asks `request` of the phone that joined last, as another of the person's devices would.

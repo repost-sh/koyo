@@ -1,55 +1,34 @@
 import KoyoPhone
-import KoyoWire
 import SwiftUI
 
-/// A chat's picture on its card in the overview, while it isn't the tab: its timeline as its page
-/// draws it, at the page's size, `page`, for the overview to scale down, its last rows ending
-/// `seen` down the page, at the card's bottom. While `live`, as while the overview shows its
-/// page, it follows the chat, so what's said, and the glow of a turn at work, show as they come;
-/// off its page, nothing of it is drawn or followed.
+/// A chat's card: its page, as the page itself draws it (`ChatPage`), laid out at the page's size
+/// under the page's `insets`, for the card to shrink, its newest rows at the bottom; one view
+/// whether it's the tab's card or not, so a card looks the same ringed or not, and zooming into it
+/// only scales it, nothing swapped or reflowed. While it's the tab, it's the tab's live page,
+/// `tab`; else a page of its own, which follows the chat while it's drawn and `follows`, and keeps
+/// what it shows while it doesn't. Its composer shows `composer` of itself.
 struct ChatCard: View {
-    let page: CGSize
-    let seen: CGFloat
-    let live: Bool
-    @State private var session: ChatSession
-    /// Whether it follows the chat now.
-    @State private var following = false
+    let tab: ChatTab?
+    let insets: EdgeInsets
+    let composer: CGFloat
+    let follows: Bool
+    @State private var own: ChatTab
 
-    /// How many of its last rows it lays out: more than a card's picture holds.
-    private static let rows = 12
-
-    init(chat: ChatSession, page: CGSize, seen: CGFloat, live: Bool) {
-        _session = State(initialValue: chat)
-        self.page = page
-        self.seen = seen
-        self.live = live
+    init(
+        session: ChatSession,
+        tab: ChatTab?,
+        insets: EdgeInsets,
+        composer: CGFloat,
+        follows: Bool
+    ) {
+        _own = State(initialValue: ChatTab(session: session))
+        self.tab = tab
+        self.insets = insets
+        self.composer = composer
+        self.follows = follows
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(session.rows.suffix(Self.rows)) { row in
-                RowView(row: row, session: session)
-            }
-        }
-        .padding(.horizontal, 18)
-        .padding(.bottom, 12)
-        .frame(width: page.width, height: seen, alignment: .bottom)
-        .clipped()
-        .frame(width: page.width, height: page.height, alignment: .top)
-        .background(Palette.chat)
-        .allowsHitTesting(false)
-        .onAppear { follow(live) }
-        .onChange(of: live) { _, now in follow(now) }
-        .onDisappear { follow(false) }
-    }
-
-    /// Follows the chat from now on, or stops.
-    private func follow(_ now: Bool) {
-        guard now != following else { return }
-        following = now
-        let session = session
-        Task {
-            if now { await session.open() } else { await session.leave() }
-        }
+        ChatPage(tab: tab ?? own, insets: insets, composer: composer, follows: follows)
     }
 }

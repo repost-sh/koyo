@@ -2,9 +2,10 @@
 //! shell, attached with the phone's grid, typed into, read back from its packed screens, and
 //! resized; its wheel turned back through its output, which a paste or what's typed brings back
 //! to the bottom; a tap on a program that tracks the mouse told to it as a click at its cell; a
-//! second phone attached to it shows it at the first one's size, flagged as led
-//! elsewhere, on the terminal's own ground from its first screen, until it types; and closed on
-//! one phone, it's let go on the other.
+//! second phone attached to it shows it at the first one's size, flagged as led elsewhere, on the
+//! terminal's own ground from its first screen, until it types; watched, as a card shows it, it
+//! streams at the size another device leads and takes no keys, until attached in control, and
+//! gives control back once let go; and closed on one phone, it's let go on the other.
 
 use std::cell::Cell;
 
@@ -142,6 +143,63 @@ fn a_phone_types_into_a_hosts_terminal_reads_it_and_leads_its_size_once_it_types
         "the first phone told it's led elsewhere",
         |screen| (screen.cols, screen.rows) == (100, 30) && led_elsewhere(screen),
     );
+}
+
+#[test]
+fn a_watched_terminal_streams_without_sizing_it_until_taken_in_control_and_given_back() {
+    let alpha = started("alpha");
+    let first = TestPhone::new();
+    let (host, terminal) = first.opened(&alpha);
+    let typed = |text: &str| Act::Type {
+        text: text.to_owned(),
+    };
+    first.act(host, &terminal, typed("echo watched-$((40+2))\n"));
+    let watcher = TestPhone::new();
+    watcher.join(&alpha);
+    watcher.act(host, &terminal, Act::Watch);
+    let seen = watcher.screen(&terminal, "the watched terminal's first screen", |screen| {
+        shows(screen, "watched-42")
+    });
+    assert_eq!((seen.cols, seen.rows, led_elsewhere(&seen)), (80, 24, true));
+    let refused = watcher.phone().request(Request::Terminal {
+        host,
+        terminal: terminal.clone(),
+        act: typed("x"),
+    });
+    assert_eq!(refused, Err(PhoneError::NotAttached(terminal.clone())));
+    first.act(host, &terminal, typed("echo streamed-$((40+2))\n"));
+    watcher.screen(&terminal, "what's typed elsewhere, as it comes", |screen| {
+        shows(screen, "streamed-42")
+    });
+
+    watcher.act(
+        host,
+        &terminal,
+        Act::Attach {
+            grid: grid(100, 30),
+        },
+    );
+    watcher.act(host, &terminal, typed(" "));
+    watcher.screen(&terminal, "the watcher in control, leading", |screen| {
+        (screen.cols, screen.rows) == (100, 30) && !led_elsewhere(screen)
+    });
+
+    watcher.act(host, &terminal, Act::Detach);
+    watcher.screen(&terminal, "control given back, still watched", |screen| {
+        (screen.cols, screen.rows) == (80, 24) && led_elsewhere(screen)
+    });
+    first.act(host, &terminal, typed("echo still-$((40+2))\n"));
+    watcher.screen(&terminal, "what's typed elsewhere once given back", |screen| {
+        shows(screen, "still-42")
+    });
+
+    watcher.act(host, &terminal, Act::Unwatch);
+    let unwatched = watcher.phone().request(Request::Terminal {
+        host,
+        terminal: terminal.clone(),
+        act: Act::Unwatch,
+    });
+    assert_eq!(unwatched, Err(PhoneError::NotAttached(terminal)));
 }
 
 #[test]

@@ -2,150 +2,101 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// A card of the overview at the zoom: its picture, the tab's being its live page; the tab's
-/// outline, grey while it's large and brightening into the white ring as it shrinks, the others'
-/// none; and its caption under it, at the grid's scale. Zoomed out, it opens its session at a
-/// touch, and held, it offers to close it.
+/// A card of the overview, laid out at the grid's own size in its place, `picture`, the same view
+/// whether it's the tab's or not: its session's page drawn at the page's size and shrunk to the
+/// card's width from where the card shows it (`CardContext.crop`), a chat's the same page whether
+/// it's the tab's or not, so it only scales as the zoom goes; shown through its outline
+/// (`CardFrame`), the tab's ringed; its caption under it. The tab's card on its page, `zoom`
+/// about it, draws the tab's live page and goes with the zoom, reading it frame by frame, another
+/// session becoming the tab as a terminal's page settles on a pane of it (`take`). At rest on the
+/// overview it opens its session at a touch, and held, it offers to close it; and there every card
+/// reads the zoom (`readsZoom`), so the one a touch makes the tab follows the zoom that begins
+/// with it. While the space rests on the tab's page, every other card is kept as it stands but
+/// drawn and said aloud no more, its caption gone (`kept`), so zooming out shows it as it was.
 struct OverviewCard: View {
     let session: Session
-    /// Whether it's the tab's card, which the ring is around.
-    let ringed: Bool
-    /// Where its picture sits in the grid.
     let picture: CGRect
     let grid: OverviewGrid
-    /// The zoom about the tab's card, while the tab is on its page.
     let zoom: Zoom?
-    /// Where the space is, 0 the tab's page and 1 the overview.
-    let progress: CGFloat
-    /// The tab, whose card draws its live page.
-    let tab: SpaceTab?
-    /// The system's appearance, which a chat's page is drawn in.
-    let scheme: ColorScheme
-    /// The header's bottom and the room the screen keeps at its bottom edge, and what the tab's
-    /// page keeps clear at its bottom.
-    let insets: EdgeInsets
-    let pageBottom: CGFloat
-    /// The space's size, which a card off the tab's page is drawn at.
-    let viewport: CGSize
+    let context: CardContext
     let open: () -> Void
     let close: () -> Void
     /// Makes another session the tab, as the tab's page settles on a pane of it.
     let take: (Session) -> Void
-    @Environment(Phone.self) private var phone
+
+    /// Whether it's the tab's card, which the ring is around.
+    private var ringed: Bool { session.id == context.focus }
+
+    /// Whether it reads the zoom: as the tab's card on its page, which goes with it; and at rest on
+    /// the overview, where a touch makes it the tab as the zoom begins, in the same moment: a card
+    /// that starts reading the zoom only then reads where it was and misses where it goes, as
+    /// SwiftUI has what changed as the zoom begins drawn before the zoom moves.
+    private var readsZoom: Bool { zoom != nil || context.touchable }
+
+    /// Whether it's kept up close, another card than the tab's while the space rests on the tab's
+    /// page.
+    private var kept: Bool { context.upClose && !ringed }
 
     var body: some View {
-        let scale = zoom?.scale(progress) ?? 1
-        let frame =
-            zoom.map { ringed ? $0.focus(progress) : $0.place(picture, at: progress) } ?? picture
-        let corners = Metrics.Overview.corners * scale * (ringed ? min(1, progress / 0.12) : 1)
+        let page = context.viewport
+        let shrink = page.width > 0 ? picture.width / page.width : 1
+        let crop = context.crop(of: session, on: grid)
         ZStack(alignment: .topLeading) {
-            content(frame: frame)
-                .clipShape(.rect(cornerRadius: corners, style: .continuous))
-                .overlay {
-                    if ringed {
-                        let ring = Zoom.ring(at: progress)
-                        let out = (Metrics.Overview.ringGap + Metrics.Overview.ring) * ring
-                        RoundedRectangle(cornerRadius: corners + out, style: .continuous)
-                            .strokeBorder(
-                                .white.opacity(0.35 + 0.65 * ring),
-                                lineWidth: 0.75 + (Metrics.Overview.ring - 0.75) * ring
-                            )
-                            .padding(-out)
-                            .opacity(progress > 0 ? 1 : 0)
-                    }
-                }
-                .overlay {
-                    if progress == 1 {
-                        Button(action: open) {
-                            Color.clear.contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(session.title)
-                        .accessibilityAddTraits(ringed ? .isSelected : [])
-                        .accessibilityIdentifier("card-\(session.accessibilityID)")
-                        .contextMenu {
-                            Button(session.closing, systemImage: "xmark", role: .destructive) {
-                                close()
-                            }
-                        }
-                    }
-                }
-                .frame(width: frame.width, height: frame.height, alignment: .topLeading)
-                .offset(x: frame.minX, y: frame.minY)
-            caption
-                .frame(
-                    width: grid.cardWidth - Metrics.Overview.captionInset.width,
-                    alignment: .leading
+            CardFace(
+                session: session,
+                context: context,
+                live: zoom != nil,
+                shrink: shrink,
+                take: take
+            )
+            .frame(width: page.width, height: page.height)
+            .scaleEffect(shrink, anchor: .topLeading)
+            .offset(y: -crop * shrink)
+            .frame(width: picture.width, height: picture.height, alignment: .topLeading)
+            .modifier(
+                CardFrame(
+                    motion: context.motion,
+                    zoom: zoom,
+                    card: picture.size,
+                    ringed: ringed,
+                    reads: readsZoom
                 )
-                .scaleEffect(scale, anchor: .topLeading)
-                .offset(
-                    x: frame.minX + Metrics.Overview.captionInset.width * scale,
-                    y: frame.maxY + Metrics.Overview.captionInset.height * scale
-                )
-                .opacity(Zoom.caption(ringed: ringed, at: progress))
-                .accessibilityHidden(true)
+            )
+            .overlay { touch }
+            .opacity(kept ? 0 : 1)
+            .accessibilityHidden(kept)
+            if !kept {
+                caption
+                    .offset(y: picture.height)
+                    .modifier(
+                        CaptionShows(motion: context.motion, zoomed: zoom != nil, reads: readsZoom)
+                    )
+            }
         }
+        .offset(x: picture.minX, y: picture.minY)
     }
 
-    /// What it shows at the zoom, in `frame`: the tab's live page, drawn at the page's size and
-    /// scaled into the card, from its top on the page to the grid's crop in the overview, a
-    /// terminal's `+` kept at the card's bottom and fading as it shrinks, a chat's in the
-    /// system's appearance; or another session's picture at the grid's scale, from the grid's
-    /// crop, a chat's following it while the overview shows.
-    @ViewBuilder
-    private func content(frame: CGRect) -> some View {
-        if ringed, let tab, let zoom {
-            let shrink = frame.width / zoom.page.width
-            let crop = zoom.crop(progress)
-            let page = EdgeInsets(top: insets.top, leading: 0, bottom: pageBottom, trailing: 0)
-            Group {
-                switch tab {
-                case .terminal(let terminal):
-                    TerminalPage(
-                        tab: terminal,
-                        title: session.title,
-                        worktree: Directory(phone).place(of: session.id)?.place.worktree,
-                        insets: page,
-                        lift: max(0, zoom.page.height - crop - frame.height / shrink),
-                        strip: Zoom.strip(at: progress),
-                        show: take
-                    )
-                case .chat(let chat):
-                    ChatPage(tab: chat, insets: page)
-                        .environment(\.colorScheme, scheme)
+    /// What takes a touch at rest on the overview: the card opens its session, and held, offers to
+    /// close it.
+    @ViewBuilder private var touch: some View {
+        if context.touchable {
+            Button(action: open) {
+                Color.clear.contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(session.title)
+            .accessibilityAddTraits(ringed ? .isSelected : [])
+            .accessibilityIdentifier("card-\(session.accessibilityID)")
+            .contextMenu {
+                Button(session.closing, systemImage: "xmark", role: .destructive) {
+                    close()
                 }
             }
-            .frame(width: zoom.page.width, height: zoom.page.height)
-            .offset(y: -crop)
-            .scaleEffect(shrink, anchor: .topLeading)
-            .frame(width: frame.width, height: frame.height, alignment: .topLeading)
-            .allowsHitTesting(progress == 0)
-        } else {
-            let page = zoom?.page.size ?? viewport
-            let crop = OverviewGrid(width: page.width, top: insets.top, bottom: insets.bottom).crop
-            CardPreview(
-                session: session,
-                screen: screen,
-                page: page,
-                top: insets.top,
-                seen: crop + page.width / Metrics.Overview.aspect,
-                live: progress > 0,
-                scheme: scheme
-            )
-            .offset(y: -crop)
-            .scaleEffect(page.width > 0 ? frame.width / page.width : 1, anchor: .topLeading)
-            .frame(width: frame.width, height: frame.height, alignment: .topLeading)
         }
     }
 
-    /// The last screen the session showed on this phone, for a terminal attached here before.
-    private var screen: TerminalFrame? {
-        guard case .terminal(let host, let terminal) = session else { return nil }
-        return phone.screens[TerminalKey(host: host, terminal: terminal.record.handle)]
-    }
-
-    /// Its caption: its badge, and its title, bright and bold when ringed, a little quieter and
-    /// regular when not.
+    /// Its caption, under its picture: its badge, and its title, bold when ringed, a little
+    /// quieter and regular when not.
     private var caption: some View {
         HStack(spacing: Metrics.Overview.captionGap) {
             SessionBadge(kind: session.badge, size: Metrics.Overview.captionBadge)
@@ -159,5 +110,108 @@ struct OverviewCard: View {
             )
             Spacer(minLength: 0)
         }
+        .frame(width: grid.cardWidth - Metrics.Overview.captionInset.width, alignment: .leading)
+        .padding(.leading, Metrics.Overview.captionInset.width)
+        .padding(.top, Metrics.Overview.captionInset.height)
+        .accessibilityHidden(true)
+    }
+}
+
+/// What a card shows of its session at the page's size: a chat's page itself, the tab's chat's
+/// live, its composer showing only up close, and another chat's following its chat while the
+/// cards follow their sessions, kept as it stands while they don't; the tab's terminal's attached
+/// page, `live`, its `+` showing only up close, drawn at the scale the space last rested at; the
+/// tab's live page clear of the keyboard as it comes and goes (`SpaceMotion.bottom`); or another
+/// terminal's screen as its page draws it (`CardPreview`), drawn for the card's scale, `shrink`,
+/// and what holds the card. Only the tab's page up close is touched; what's drawn on the tab's
+/// live page moves on its own, and on another card only while the cards follow their sessions.
+private struct CardFace: View {
+    let session: Session
+    let context: CardContext
+    let live: Bool
+    let shrink: CGFloat
+    let take: (Session) -> Void
+    @Environment(Phone.self) private var phone
+    @Environment(\.terminalZoom) private var held
+    @Environment(\.liveAnimations) private var moving
+
+    var body: some View {
+        let insets = EdgeInsets(
+            top: context.header,
+            leading: 0,
+            bottom: live ? context.motion.bottom : context.pageBottom,
+            trailing: 0
+        )
+        Group {
+            switch (session, context.tab) {
+            case (.chat(let host, let thread), let tab):
+                ChatCard(
+                    session: phone.chat(ChatKey(host: host, thread: thread.id)),
+                    tab: live ? tab?.chat : nil,
+                    insets: insets,
+                    composer: live && context.upClose ? 1 : 0,
+                    follows: live || context.live
+                )
+            case (.terminal, .terminal(let terminal)?) where live:
+                TerminalPage(
+                    tab: terminal,
+                    title: session.title,
+                    worktree: Directory(phone).place(of: session.id)?.place.worktree,
+                    insets: insets,
+                    strip: context.upClose ? 1 : 0,
+                    show: take
+                )
+                .environment(\.terminalZoom, context.drawn)
+            case (.terminal(let host, let terminal), _):
+                CardPreview(
+                    key: TerminalKey(host: host, terminal: terminal.record.handle),
+                    preview: terminal.preview,
+                    page: context.viewport,
+                    top: context.header,
+                    live: context.live
+                )
+                .environment(\.terminalZoom, held * shrink)
+            }
+        }
+        .environment(\.liveAnimations, moving && (live || context.live))
+        .allowsHitTesting(live && context.upClose)
+    }
+}
+
+/// A card's outline at the zoom, the frame by frame part of it read from `motion` while it's the
+/// tab's card on its page, `zoom` about it (`RingedFrame`); else its card as it stands. It
+/// `reads` `motion` only while its card reads the zoom, so a frame of a pinch redraws no other
+/// card's outline.
+private struct CardFrame: ViewModifier {
+    let motion: SpaceMotion
+    let zoom: Zoom?
+    let card: CGSize
+    let ringed: Bool
+    let reads: Bool
+
+    func body(content: Content) -> some View {
+        let progress = reads ? motion.progress : 1
+        content.modifier(
+            RingedFrame(
+                zoom: zoom,
+                progress: zoom == nil ? 1 : progress,
+                card: card,
+                ringed: ringed
+            )
+        )
+    }
+}
+
+/// The tab's card's caption while it's on its page at the zoom, read from `motion`
+/// (`CaptionFade`); every other card's always. It `reads` `motion` only while its card reads the
+/// zoom.
+private struct CaptionShows: ViewModifier {
+    let motion: SpaceMotion
+    let zoomed: Bool
+    let reads: Bool
+
+    func body(content: Content) -> some View {
+        let progress = reads ? motion.progress : 1
+        content.modifier(CaptionFade(progress: zoomed ? progress : 1))
     }
 }

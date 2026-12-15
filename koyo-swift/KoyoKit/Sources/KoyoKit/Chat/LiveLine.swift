@@ -2,23 +2,24 @@ import SwiftUI
 
 /// What a live run is working on, as the Mac's live row says it (`chat/rows.rs`): its line,
 /// quiet and small, under a glow that goes over it while it works, and how long what it works
-/// on has taken, once it's taken a second.
+/// on has taken, once it's taken a second, counting on each second while what's drawn here moves
+/// (`liveAnimations`), and as it was when drawn while it doesn't.
 struct LiveLine: View {
     let line: String
     /// What it works on, by its item's id: the time is told from when that came.
     let working: String?
     @State private var since = Date.now
+    @Environment(\.liveAnimations) private var live
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Glowing(text: line)
-            TimelineView(.periodic(from: since, by: 1)) { context in
-                let seconds = Int(context.date.timeIntervalSince(since))
-                if seconds > 0 {
-                    Text(Words.taken(seconds: seconds))
-                        .monospacedDigit()
-                        .fixedSize()
+            if live {
+                TimelineView(.periodic(from: since, by: 1)) { context in
+                    taken(at: context.date)
                 }
+            } else {
+                taken(at: .now)
             }
         }
         .font(Metrics.Chat.work)
@@ -27,14 +28,27 @@ struct LiveLine: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("chat-live")
     }
+
+    /// How long what it works on has taken at `date`, once it's taken a second.
+    @ViewBuilder
+    private func taken(at date: Date) -> some View {
+        let seconds = Int(date.timeIntervalSince(since))
+        if seconds > 0 {
+            Text(Words.taken(seconds: seconds))
+                .monospacedDigit()
+                .fixedSize()
+        }
+    }
 }
 
 /// Text with a glow going over it, as what's at work shows on the Mac (`ShimmerText`): a band
 /// of light, as strong at its middle as the Mac's, a little over half as wide as the words,
-/// going across them every two seconds, drawn twenty times a second.
+/// going across them every two seconds, drawn twenty times a second while what's drawn here moves
+/// (`liveAnimations`), and still while it doesn't.
 struct Glowing: View {
     let text: String
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.liveAnimations) private var live
 
     /// How long the glow takes to go across.
     private static let sweep: TimeInterval = 2
@@ -44,7 +58,7 @@ struct Glowing: View {
     var body: some View {
         FittedTitle(title: text, titleStyle: AnyShapeStyle(Palette.muted))
             .overlay {
-                TimelineView(.animation(minimumInterval: 1 / 20)) { context in
+                TimelineView(.animation(minimumInterval: 1 / 20, paused: !live)) { context in
                     FittedTitle(title: text, titleStyle: AnyShapeStyle(Color.white))
                         .mask { band(at: phase(of: context.date)) }
                 }
