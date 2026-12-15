@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use koyo_gateway_control::DeviceId;
 use koyo_workspace_control::{
-    Added, Asked, Bases, Cloud, Copies, CreatedIn, Facts, Failure, Inspected, Key, Listing, Loss,
-    MoveId, Offered, Prefix, Project, Ref, Removed, Signature, Start, WorktreeId,
+    Added, Asked, Bases, Cloud, Copies, CreatedIn, EditorShow, Facts, Failure, Inspected, Key,
+    Listing, Loss, MoveId, Offered, Prefix, Project, Ref, Removed, Signature, Start, WorktreeId,
 };
 
 /// A call the stand-in was asked, with what it was asked with.
@@ -99,6 +99,15 @@ pub(crate) enum Call {
     DiscardParkedChanges {
         key: Key,
         worktree: WorktreeId,
+    },
+    FollowEditor {
+        project: PathBuf,
+        worktree: WorktreeId,
+    },
+    ShowInEditor {
+        project: PathBuf,
+        worktree: WorktreeId,
+        show: EditorShow,
     },
 }
 

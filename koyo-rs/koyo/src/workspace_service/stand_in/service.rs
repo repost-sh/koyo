@@ -20,7 +20,7 @@ use super::answers::{Answer, Answers, Call};
 
 /// What the stand-in sends on a follow, as the test tells it.
 pub(super) type Sender<T> = mpsc::UnboundedSender<Result<T, Status>>;
-type Stream<T> = mpsc::UnboundedReceiver<Result<T, Status>>;
+pub(super) type Stream<T> = mpsc::UnboundedReceiver<Result<T, Status>>;
 
 type Answered<T> = Result<Response<T>, Status>;
 
@@ -61,7 +61,7 @@ fn read<T>(read: Result<T, Invalid>) -> Result<T, Status> {
 }
 
 /// A follow's stream, its first state `first`, and what's sent on it after.
-fn opened<T>(first: Option<T>) -> (Sender<T>, Stream<T>) {
+pub(super) fn opened<T>(first: Option<T>) -> (Sender<T>, Stream<T>) {
     let (sender, stream) = mpsc::unbounded();
     if let Some(first) = first {
         let _ = sender.unbounded_send(Ok(first));

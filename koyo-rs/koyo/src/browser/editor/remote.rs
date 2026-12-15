@@ -2,13 +2,15 @@
 //! workspace service while this Mac follows it (`FollowEditor`), the follow being what keeps it
 //! running; its workbench is a page of `http://<worktree>.localhost:<port>/`, whose connections
 //! the app's listener carries to the host (`tunnel`); and what it's asked to show goes to the host,
-//! which keeps it for a workbench that hasn't loaded yet. A follow that ends with the connection
-//! is followed again once the host comes back.
+//! which keeps it for a workbench that hasn't loaded yet. A follow the host can't be reached for,
+//! or that ends with the connection, is followed again once the host can be.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui_kit::{Context, EntityId, Task};
+use futures::StreamExt as _;
+use futures::channel::mpsc;
+use gpui_kit::{AsyncApp, Context, EntityId, Task, WeakEntity};
 use koyo_workspace_control::{
     ClientError, EditorDown, EditorShow, EditorState, Following, Session, WorktreeId,
 };
@@ -27,7 +29,7 @@ use crate::place::{HostId, Seat};
 /// A remote worktree's Editor, as one view shows it.
 pub struct Remote {
     view: EntityId,
-    project: std::path::PathBuf,
+    project: PathBuf,
     worktree: WorktreeId,
     status: Status,
     /// The follow under way, which keeps the server running; dropping it lets go.
@@ -99,100 +101,64 @@ impl Editors {
     }
 
     /// Follows the Editor of the remote worktree at `seat` from now on, in place of a follow
-    /// under way: each state it's told becomes its status; once the connection ends, it's
-    /// followed again as soon as the host comes back.
+    /// under way: each state it's told becomes its status. While its host can't be reached, and
+    /// once the connection ends, the pane says so and it's followed again as soon as the host can
+    /// be: as the host comes back, or after a wait that grows.
     fn follow_remote(&mut self, seat: &Seat, cx: &mut Context<Self>) {
-        let session = session_of(&seat.host, cx);
-        let words = unreached(&seat.host, cx);
         let Some(remote) = self.remotes.get_mut(seat) else {
             return;
         };
         remote.following = None;
         remote.status = Status::Starting;
-        let (project, worktree) = (remote.project.clone(), remote.worktree.clone());
-        let seat = seat.clone();
+        let followed = (seat.clone(), remote.project.clone(), remote.worktree.clone());
         let mut retry = Retry::of(&seat.host, cx);
         remote._follow = cx.spawn(async move |this, cx| {
-            let Some(session) = session else {
-                let _ = this.update(cx, |editors, cx| editors.remote_is(&seat, Status::Unreached(words), cx));
-                return;
-            };
-            let background = cx.background_executor().clone();
-            let followed = blocking::spawn(&background, move |_| {
-                session.client()?.follow_editor(&project, &worktree)
-            })
-            .await;
-            let states = match followed {
-                Ok((states, following)) => {
-                    let kept = this.update(cx, |editors, _| {
-                        if let Some(remote) = editors.remotes.get_mut(&seat) {
-                            remote.following = Some(following);
-                        }
-                    });
-                    if kept.is_err() {
-                        return;
-                    }
-                    states
-                }
-                Err(error) => {
-                    let _ = this.update(cx, |editors, cx| {
-                        let status = refused(&seat.host, &error, cx);
-                        editors.remote_is(&seat, status, cx);
-                    });
+            while follow_once(&this, &followed, cx).await {
+                retry.wait(cx).await;
+                let shown = this.read_with(cx, |editors, _| editors.remotes.contains_key(&followed.0));
+                if !matches!(shown, Ok(true)) {
                     return;
                 }
-            };
-            loop {
-                let next = states.clone();
-                let state = blocking::spawn(&background, move |_| next.recv().ok()).await;
-                let went_on = this.update(cx, |editors, cx| editors.remote_said(&seat, state, cx));
-                if !matches!(went_on, Ok(true)) {
-                    break;
-                }
             }
-            retry.wait(cx).await;
-            let _ = this.update(cx, |editors, cx| {
-                if editors.remotes.contains_key(&seat) {
-                    editors.follow_remote(&seat, cx);
-                }
-            });
         });
         cx.notify();
     }
 
-    /// The remote worktree at `seat`'s Editor was said to stand at `state`, or its follow ended
-    /// with the connection, `None`: whether the follow goes on.
-    fn remote_said(&mut self, seat: &Seat, state: Option<EditorState>, cx: &mut Context<Self>) -> bool {
+    /// The remote worktree at `seat`'s Editor was said to stand at `state`: whether the follow
+    /// goes on, which it doesn't once no view shows it.
+    fn remote_said(&mut self, seat: &Seat, state: EditorState, cx: &mut Context<Self>) -> bool {
         let host = seat.host;
         let Some(worktree) = self.remotes.get(seat).map(|remote| remote.worktree.clone()) else {
             return false;
         };
         let status = match state {
-            None => {
-                self.unroute(&worktree);
-                let words = unreached(&host, cx);
-                self.remote_is(seat, Status::Unreached(words), cx);
-                return false;
-            }
-            Some(EditorState::Starting { waits_for_container }) => {
+            EditorState::Starting { waits_for_container } => {
                 if waits_for_container { Status::Waiting } else { Status::Starting }
             }
-            Some(EditorState::Running { start, secret }) => {
-                match self.route(&worktree, &host, cx) {
-                    Ok(port) => Status::Running {
-                        start,
-                        workbench: workbench(&worktree, (port, &seat.path), secret),
-                    },
-                    Err(failed) => Status::Failed(failed.to_string()),
-                }
-            }
-            Some(EditorState::Down(down)) => {
+            EditorState::Running { start, secret } => match self.route(&worktree, &host, cx) {
+                Ok(port) => Status::Running {
+                    start,
+                    workbench: workbench(&worktree, (port, &seat.path), secret),
+                },
+                Err(failed) => Status::Failed(failed.to_string()),
+            },
+            EditorState::Down(down) => {
                 self.unroute(&worktree);
                 Status::Failed(down_words(&down, &name_of(&host, cx)))
             }
         };
         self.remote_is(seat, status, cx);
         true
+    }
+
+    /// The remote worktree at `seat`'s host can't be reached: its page's route goes, and the pane
+    /// says so.
+    fn remote_unreached(&mut self, seat: &Seat, cx: &mut Context<Self>) {
+        if let Some(worktree) = self.remotes.get(seat).map(|remote| remote.worktree.clone()) {
+            self.unroute(&worktree);
+        }
+        let words = unreached(&seat.host, cx);
+        self.remote_is(seat, Status::Unreached(words), cx);
     }
 
     /// The remote worktree at `seat`'s Editor stands at `status` from now on.
@@ -221,6 +187,53 @@ impl Editors {
             tunnel.unroute(worktree);
         }
     }
+}
+
+/// A remote worktree's Editor as one follow names it: its seat, its project there and its id.
+type Followed = (Seat, PathBuf, WorktreeId);
+
+/// Follows the Editor `followed` names once, each state it's told its status, until the follow
+/// ends: whether to follow it again once its host can be reached, which is so when the host
+/// couldn't be reached or the connection ended, and not when the host refused the follow or no
+/// view shows the Editor now.
+async fn follow_once(this: &WeakEntity<Editors>, followed: &Followed, cx: &mut AsyncApp) -> bool {
+    let (seat, project, worktree) = followed;
+    let Some(session) = cx.update(|cx| session_of(&seat.host, cx)) else {
+        return this.update(cx, |editors, cx| editors.remote_unreached(seat, cx)).is_ok();
+    };
+    let (project, worktree) = (project.clone(), worktree.clone());
+    let (deliver, mut told) = mpsc::unbounded();
+    let asked = blocking::spawn(cx.background_executor(), move |_| {
+        let deliver = move |state| deliver.unbounded_send(state).is_ok();
+        session.client()?.editor_to(&project, &worktree, deliver)
+    });
+    match asked.await {
+        Ok(following) => {
+            let kept = this.update(cx, |editors, _| {
+                let remote = editors.remotes.get_mut(seat);
+                remote.map(|remote| remote.following = Some(following)).is_some()
+            });
+            if !matches!(kept, Ok(true)) {
+                return false;
+            }
+        }
+        Err(error) => {
+            let unreached = this.update(cx, |editors, cx| {
+                let said = refused(&seat.host, &error, cx);
+                let unreached = matches!(said, Status::Unreached(_));
+                editors.remote_is(seat, said, cx);
+                unreached
+            });
+            return matches!(unreached, Ok(true));
+        }
+    }
+    while let Some(state) = told.next().await {
+        let went_on = this.update(cx, |editors, cx| editors.remote_said(seat, state, cx));
+        if !matches!(went_on, Ok(true)) {
+            return false;
+        }
+    }
+    this.update(cx, |editors, cx| editors.remote_unreached(seat, cx)).is_ok()
 }
 
 /// The workbench of the remote worktree `worktree` at `path` there, served through the listener
@@ -280,29 +293,4 @@ fn down_words(down: &EditorDown, name: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_remote_workbench_is_its_worktrees_own_localhost_origin_with_its_folder_and_secret() {
-        let worktree = WorktreeId("01a27b8e-c4ee-76e8-bbc0-bd32b364befa".into());
-        let made = workbench(&worktree, (6284, Path::new("/var/lib/koyo/work/app")), "5ec2e7".into());
-        assert_eq!(made.server, "http://01a27b8e-c4ee-76e8-bbc0-bd32b364befa.localhost:6284/");
-        assert_eq!(made.url, format!("{}?folder=%2Fvar%2Flib%2Fkoyo%2Fwork%2Fapp", made.server));
-        assert_eq!(made.cookie.value, "5ec2e7");
-    }
-
-    #[test]
-    fn an_editor_down_on_a_host_says_why_in_the_hosts_name() {
-        let said = [
-            down_words(&EditorDown::Missing, "vmi"),
-            down_words(&EditorDown::Failed("it broke".into()), "vmi"),
-            down_words(&EditorDown::Ended, "vmi"),
-        ];
-        assert_eq!(said, [
-            "vmi's Koyo has no Editor. Update it in Settings › Devices.",
-            "The Editor couldn't start on vmi: it broke",
-            "The Editor's server on vmi stopped.",
-        ]);
-    }
-}
+mod tests;

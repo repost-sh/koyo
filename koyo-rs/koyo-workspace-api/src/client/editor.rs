@@ -26,19 +26,29 @@ impl Client {
         project: &Path,
         worktree: &WorktreeId,
     ) -> Result<(Receiver<EditorState>, Following), ClientError> {
+        received(|deliver| self.editor_to(project, worktree, deliver))
+    }
+
+    /// Follows the Editor of the worktree `worktree` of `project`, each state handed to
+    /// `deliver` on gRPC's runtime until it takes no more, or the follow ends with the
+    /// connection, when `deliver` is let go of; its server runs while anyone follows it.
+    pub fn editor_to(
+        &self,
+        project: &Path,
+        worktree: &WorktreeId,
+        deliver: impl FnMut(EditorState) -> bool + Send + 'static,
+    ) -> Result<Following, ClientError> {
         let request = pb::FollowEditorRequest {
             project: text(project),
             worktree: worktree.0.clone(),
         };
-        received(|deliver| {
-            self.follow_on(
-                self.editor.clone(),
-                request,
-                |mut rpc, request| async move { rpc.follow_editor(request).await },
-                EditorState::try_from,
-                deliver,
-            )
-        })
+        self.follow_on(
+            self.editor.clone(),
+            request,
+            |mut rpc, request| async move { rpc.follow_editor(request).await },
+            EditorState::try_from,
+            deliver,
+        )
     }
 
     /// Shows `show` in each workbench of the Editor of the worktree `worktree` of `project`, or

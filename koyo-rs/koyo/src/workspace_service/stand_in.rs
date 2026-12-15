@@ -1,12 +1,13 @@
 //! What a test reaches as a host's workspace service: a stand-in, served as every daemon's
 //! service is (`koyo_rpc::serve`), that answers each call as the test says (`answers`),
 //! remembers what it was asked, in order, and sends the host's projects, a followed project's
-//! worktrees, Cloud on the host or a followed worktree's environment when the test has it,
-//! running no git and keeping nothing (`service`); or, for a test that drives what the host does
-//! with git, the service itself, served in the test's process over a store of its own, as this
-//! machine's (`serve_here`) or a member's (`served_member`).
+//! worktrees, Cloud on the host, a followed worktree's environment or its Editor's state when the
+//! test has it, running no git and keeping nothing (`service`, `editor`); or, for a test that
+//! drives what the host does with git, the service itself, served in the test's process over a
+//! store of its own, as this machine's (`serve_here`) or a member's (`served_member`).
 
 mod answers;
+mod editor;
 mod service;
 
 use std::os::unix::net::UnixStream;
@@ -18,11 +19,12 @@ use std::time::{Duration, Instant};
 use gpui_kit::{App, Entity, TestAppContext};
 use koyo_gateway_control::{DeviceId, GatewayDir, System};
 use koyo_proto::workspace::v1 as pb;
+use koyo_proto::workspace::v1::editor_service_server::EditorServiceServer;
 use koyo_proto::workspace::v1::workspace_service_server::WorkspaceServiceServer;
 use koyo_rpc::Origin;
 use koyo_workspace_control::{
-    Added, Cloud, Facts, Followed, FollowedEnvironment, Head, Listing, OwnWorkspace, Project,
-    Projects, Readiness, Session, Unready, WorkspaceDir, Worktree, WorktreeId,
+    Added, Cloud, EditorState, Facts, Followed, FollowedEnvironment, Head, Listing, OwnWorkspace,
+    Project, Projects, Readiness, Session, Unready, WorkspaceDir, Worktree, WorktreeId,
 };
 use tonic::service::Routes;
 
@@ -33,6 +35,7 @@ use crate::shell::Shell;
 use crate::test_support::scratch;
 
 pub(crate) use answers::{Answers, ByWorktree, Call, Of};
+use editor::ServedEditor;
 use service::{Sender, Served};
 
 /// Has this machine's service be the service itself, served in this process over a store of its
@@ -233,6 +236,7 @@ struct Followers {
     worktrees: Vec<(PathBuf, Sender<pb::FollowWorktreesResponse>)>,
     cloud: Vec<Sender<pb::FollowCloudResponse>>,
     environments: Vec<((PathBuf, WorktreeId), Sender<pb::FollowEnvironmentResponse>)>,
+    editors: Vec<(WorktreeId, Sender<pb::FollowEditorResponse>)>,
 }
 
 /// The stand-in, and the connections it was given.
@@ -259,6 +263,7 @@ impl StandIn {
         let serving = Arc::clone(&state);
         let routes = move |_: &Origin| {
             Routes::new(WorkspaceServiceServer::new(Served(Arc::clone(&serving))))
+                .add_service(EditorServiceServer::new(ServedEditor(Arc::clone(&serving))))
         };
         let accepted = koyo_rpc::serve::standing(routes).unwrap();
         let connecting = Arc::clone(&state);
@@ -313,6 +318,15 @@ impl StandIn {
         followers.environments.retain(|(following, follower)| {
             *following != of || told(follower, environment.clone())
         });
+    }
+
+    /// Tells every connection that follows the Editor of the worktree `worktree` that it stands
+    /// at `state` now, as the service tells those that follow it.
+    pub(crate) fn tell_editor(&self, worktree: &WorktreeId, state: EditorState) {
+        let state = pb::FollowEditorResponse::from(state);
+        let mut followers = self.state.followers.lock().unwrap();
+        (followers.editors)
+            .retain(|(following, follower)| following != worktree || told(follower, state.clone()));
     }
 
     /// Ends every connection open now, as a service that went away does.
