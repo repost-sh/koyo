@@ -394,10 +394,11 @@ fn tools(bin: &Path, calls: &Path, release: &Path) {
     );
 }
 
-/// A version of Koyo's two programs in `folder`: Koyo's, whose `install` puts its build in its
-/// folder `build` and in place as the real one does, whose `remote on` says where it listens, and whose `remote join`
-/// switches remote access on first when it's off and says it joined, each call logged at
-/// `calls`, remote access on kept in its user's home; and the agent host's.
+/// A version of Koyo's three programs in `folder`: Koyo's, whose `install` puts its build in its
+/// folder `build` and in place as the real one does, whose `remote on` says where it listens, and
+/// whose `remote join` switches remote access on first when it's off and says it joined, each call
+/// logged at `calls`, remote access on kept in its user's home; the agent host's; and the Node of
+/// the Editor's server, which says its version.
 pub fn programs(folder: &Path, (version, build): (&str, &str), calls: &Path) {
     let koyo = format!(
         "#!/bin/sh\n\
@@ -424,4 +425,5 @@ pub fn programs(folder: &Path, (version, build): (&str, &str), calls: &Path) {
         &folder.join("koyo-agent-host"),
         "#!/bin/sh\necho 'usage: koyo-agent-host' >&2\nexit 2\n",
     );
+    executable(&folder.join("editor-server/lib/node"), "#!/bin/sh\necho v22.20.0\n");
 }
