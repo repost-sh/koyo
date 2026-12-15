@@ -153,7 +153,7 @@ pub fn resolve(
                 .ok_or_else(|| not_found(&here.repo_main.display().to_string()))
         }
         Some(Selector::Path(path)) => {
-            let path = expand_home(path);
+            let path = expand_home(path).ok_or_else(|| not_found(&path.display().to_string()))?;
             discover(&path).ok_or_else(|| not_found(&path.display().to_string()))
         }
         Some(Selector::Branch(branch)) => pick(
@@ -214,11 +214,13 @@ fn not_found(wanted: &str) -> ProtocolError {
     )
 }
 
-fn expand_home(path: &Path) -> PathBuf {
+/// `path` with a `~` it starts with for the home folder; `None` for one that starts so where
+/// this user has no home folder, or a `HOME` that isn't absolute (`koyo_daemon::home_dir`).
+fn expand_home(path: &Path) -> Option<PathBuf> {
     let Ok(rest) = path.strip_prefix("~") else {
-        return path.to_path_buf();
+        return Some(path.to_path_buf());
     };
-    dirs::home_dir().map_or_else(|| path.to_path_buf(), |home| home.join(rest))
+    Some(koyo_daemon::home_dir().ok().flatten()?.join(rest))
 }
 
 #[cfg(test)]

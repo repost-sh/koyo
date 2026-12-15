@@ -36,12 +36,12 @@ impl Repo {
         files::make_folders(place, folder)?;
         let hookless = Hookless::read(place, folder)?;
         hookless
-            .git(folder)
+            .git(folder)?
             .args(["init", "--quiet", "--bare"])
             .run()?;
         if let Some(url) = origin {
             hookless
-                .git(folder)
+                .git(folder)?
                 .args(["remote", "add", "origin", url])
                 .run()?;
         }
@@ -64,7 +64,7 @@ impl Repo {
         let hookless = Hookless::read(&self.place, &self.path)?;
         let was = self.branch_free(&hookless, branch, &snapshot.tip)?;
         hookless
-            .git(&self.path)
+            .git(&self.path)?
             .args([
                 "update-ref",
                 &Ref::Local(branch.to_owned()).full(),
@@ -102,7 +102,7 @@ impl Repo {
     fn undo(&self, hookless: &Hookless, arrival: &Arrival) -> Result<()> {
         if self.lists(&arrival.path)? {
             hookless
-                .git(&self.path)
+                .git(&self.path)?
                 .args(["worktree", "remove", "--force", "--"])
                 .arg(real_path(&self.place, &arrival.path))
                 .run()?;
@@ -122,7 +122,7 @@ impl Repo {
         let was = self.tip(&Ref::Local(branch.to_owned()))?;
         if let Some(was) = &was {
             let ahead = hookless
-                .git(&self.path)
+                .git(&self.path)?
                 .args(["rev-list", "--count", &format!("{tip}..{was}")])
                 .read()?;
             if parse_count(&ahead)? > 0 {
@@ -147,7 +147,7 @@ impl Repo {
             return Ok(());
         }
         let full = branch.full();
-        let put_back = hookless.git(&self.path).arg("update-ref");
+        let put_back = hookless.git(&self.path)?.arg("update-ref");
         match &arrival.branch_was {
             Some(was) => put_back.args([&full, was, &arrival.tip]),
             None => put_back.args(["-d", &full, &arrival.tip]),
@@ -165,17 +165,17 @@ impl Repo {
         folder: &Path,
     ) -> Result<PathBuf> {
         hookless
-            .git(&self.path)
+            .git(&self.path)?
             .args(["worktree", "add", "--quiet", "--no-checkout", "--"])
             .arg(folder)
             .arg(branch)
             .run()?;
         hookless
-            .git(folder)
+            .git(folder)?
             .args(["read-tree", "--reset", "-u", &snapshot.work])
             .run()?;
         hookless
-            .git(folder)
+            .git(folder)?
             .args(["read-tree", "-m", snapshot.index()])
             .run()?;
         Ok(real_path(&self.place, folder))

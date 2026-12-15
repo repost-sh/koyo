@@ -86,14 +86,14 @@ impl Repo {
                 "“{branch}” can't be a branch name."
             )));
         }
-        let add = self.git().args(["worktree", "add", "--quiet"]);
+        let add = self.git()?.args(["worktree", "add", "--quiet"]);
         match &new.start {
             Start::NewBranch { base, .. } => {
                 add.args(["--no-track", "-b", &branch, "--"])
                     .arg(path)
                     .arg(tip)
                     .run()?;
-                (self.git())
+                (self.git()?)
                     .args(["config", &base_key(&branch), &base.to_string()])
                     .run()?;
             }
@@ -153,12 +153,12 @@ impl Repo {
                     )));
                 }
                 let path = new.parent.join(folder);
-                (self.git())
+                (self.git()?)
                     .args(["worktree", "add", "--no-track", "-b", &branch, "--"])
                     .arg(&path)
                     .arg(tip.map_or_else(|| base.full(), str::to_owned))
                     .run()?;
-                (self.git())
+                (self.git()?)
                     .args(["config", &base_key(&branch), &base.to_string()])
                     .run()
                     .ok();
@@ -169,7 +169,7 @@ impl Repo {
                 let path = new.parent.join(folder);
                 let branch = start.branch().to_owned();
                 let has_local = self.tip(&Ref::Local(branch.clone()))?.is_some();
-                let add = self.git().args(["worktree", "add"]);
+                let add = self.git()?.args(["worktree", "add"]);
                 if has_local {
                     add.arg("--").arg(&path).arg(&branch).run()?;
                 } else if let Some(tip) = tip {
@@ -200,10 +200,10 @@ impl Repo {
 
     /// Has the local branch `branch` track `remote`'s branch `name`, as `--track` does.
     fn track(&self, branch: &str, remote: &str, name: &str) -> Result<()> {
-        (self.git())
+        (self.git()?)
             .args(["config", &format!("branch.{branch}.remote"), remote])
             .run()?;
-        (self.git())
+        (self.git()?)
             .args(["config", &format!("branch.{branch}.merge")])
             .arg(format!("refs/heads/{name}"))
             .run()
@@ -239,7 +239,7 @@ impl Repo {
 
     /// Whether git takes `name` as a branch name.
     fn valid_branch(&self, name: &str) -> Result<bool> {
-        (self.git())
+        (self.git()?)
             .args(["check-ref-format", "--branch", name])
             .succeeds()
     }
@@ -264,7 +264,7 @@ pub(crate) fn fetch_remote_branch(
     remote: &str,
     branch: &str,
 ) -> Result<()> {
-    Git::at(place, dir)
+    Git::at(place, dir)?
         .args(["fetch", "--quiet", "--no-tags", "--no-auto-gc", remote])
         .arg(format!(
             "+refs/heads/{branch}:refs/remotes/{remote}/{branch}"

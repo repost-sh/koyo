@@ -63,6 +63,12 @@ fn a_harness_is_looked_for_in_koyos_setting_the_login_path_then_where_its_instal
 }
 
 #[test]
+fn a_relative_home_in_the_login_environment_has_no_place_a_harness_is_looked_for_in() {
+    let candidates = candidates(Harness::Claude, None, &login(Path::new("relative/home"), "/a"));
+    assert_eq!(candidates, [PathBuf::from("/a/claude")]);
+}
+
+#[test]
 fn a_harness_is_the_first_of_its_places_that_is_a_program_koyos_setting_first() {
     let root = scratch("found");
     let (home, data) = (root.join("home"), root.join("data"));

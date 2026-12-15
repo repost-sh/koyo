@@ -175,7 +175,7 @@ impl BrowserView {
                 .parent()
                 .filter(|parent| suggested.is_absolute() && parent.is_dir())
                 .map(PathBuf::from)
-                .or_else(dirs::download_dir)
+                .or_else(|| koyo_daemon::user_dir(dirs::download_dir).ok().flatten())
                 .unwrap_or_default();
             let name = suggested
                 .file_name()

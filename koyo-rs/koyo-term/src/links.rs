@@ -60,7 +60,7 @@ pub(crate) struct Links {
 impl Links {
     /// The link at `at` in `frame`.
     pub fn find(&mut self, frame: &Frame, at: GridPoint) -> Option<Found> {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = koyo_daemon::home_dir().ok().flatten();
         let Links { roots, files, .. } = self;
         find(frame, at, roots, home.as_deref(), &mut |path| {
             files.is_file(path)
@@ -127,7 +127,7 @@ pub(crate) fn find(
 /// absolute, from `~`, or relative to the first of `folders` it's in.
 pub fn link_target(target: &str, folders: &[PathBuf]) -> Option<LinkTarget> {
     let target = target.trim();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = koyo_daemon::home_dir().ok().flatten();
     let mut file = |shown: &str| {
         resolve(shown, None, folders, home.as_deref(), &mut |path| {
             path.is_file()

@@ -19,8 +19,6 @@ pub mod fixtures;
 
 /// Where Xcode is installed, and kept by the App Store.
 const APPLICATIONS: &str = "/Applications";
-/// The Command Line Tools alone, which have no simulators.
-const COMMAND_LINE_TOOLS: &str = "/Library/Developer/CommandLineTools";
 
 /// How Xcode stands for Koyo's simulators, by the versions found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,9 +135,9 @@ pub fn before_simctl(may: Blocking<'_>) -> Result<(), String> {
 
 /// Xcode's part of what the Mac has: the one in use, and its components when it'll do.
 fn xcode(may: Blocking<'_>) -> Found {
-    let (selected, developer) = selected(may);
-    let xcode = stands(selected, || installed(may));
-    let components = matches!(xcode, Xcode::Ready(_)) && components(&developer, may);
+    let selected = selected(may);
+    let xcode = stands(selected.as_ref().map(|(version, _)| version.clone()), || installed(may));
+    let components = matches!(xcode, Xcode::Ready(_)) && selected.is_some_and(|(_, developer)| components(&developer, may));
     Found {
         xcode,
         components,
@@ -180,18 +178,19 @@ fn installed(may: Blocking<'_>) -> Vec<String> {
         .collect()
 }
 
-/// The version of the Xcode in use, as the device's host finds it (`DEVELOPER_DIR`, else
-/// `xcode-select -p`), and its developer folder; `None` for the Command Line Tools or nothing.
-fn selected(may: Blocking<'_>) -> (Option<String>, PathBuf) {
-    let developer = std::env::var_os("DEVELOPER_DIR").filter(|dir| !dir.is_empty()).map(PathBuf::from).or_else(|| {
+/// The Xcode in use, as the device's host finds it (`koyo_device_wire::developer_dir`, else
+/// `xcode-select -p`): its version and its developer folder. `None` for the Command Line Tools or
+/// nothing, and for a `DEVELOPER_DIR` that isn't absolute, which the log says.
+fn selected(may: Blocking<'_>) -> Option<(String, PathBuf)> {
+    let named = koyo_device_wire::developer_dir().inspect_err(|refused| log::warn!("no Xcode is in use: {refused}")).ok()?;
+    let developer = named.or_else(|| {
         let mut command = Command::new("/usr/bin/xcode-select");
         command.arg("-p");
         let out = koyo_device_wire::process::output(command, QUICK).ok()?;
         Some(PathBuf::from(out.trim()))
-    });
-    let developer = developer.unwrap_or_else(|| PathBuf::from(COMMAND_LINE_TOOLS));
-    let app = developer.parent().and_then(Path::parent).filter(|app| app.extension().is_some_and(|ext| ext == "app"));
-    (app.and_then(|app| version(app, may)), developer)
+    })?;
+    let app = developer.parent().and_then(Path::parent).filter(|app| app.extension().is_some_and(|ext| ext == "app"))?;
+    Some((version(app, may)?, developer))
 }
 
 /// How Xcode stands, `installed` read only when the one in use won't do.

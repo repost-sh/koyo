@@ -2,20 +2,22 @@
 //! (`docs/cloud.md` 3.3): this machine, or the checkout's container, where it runs plain as
 //! `koyo` (`there`); its output read as text.
 
+mod installed;
 mod there;
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::fmt;
 use std::io::{self, Read, Write};
-use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::sync::OnceLock;
-use std::time::{Instant, SystemTime};
+use std::time::Instant;
 
 use koyo_place::Place;
 
 use crate::relay::relay;
+use installed::{git_on, installed, search_path};
+pub(crate) use installed::Installed;
 pub(crate) use there::There;
 
 pub type Result<T> = std::result::Result<T, GitError>;
@@ -120,57 +122,6 @@ impl From<Output> for Ended {
 /// it printed was all passed on, or that its streams weren't there to relay.
 type Served = (Status, Result<(io::Result<()>, String)>);
 
-/// Where programs are looked for: a person's `PATH`, then where they're usually installed, as an
-/// app started from the Finder has little of a `PATH`. Git's hooks run with it too.
-fn search_path() -> &'static OsString {
-    static SEARCH: OnceLock<OsString> = OnceLock::new();
-    SEARCH.get_or_init(|| {
-        let path = std::env::var_os("PATH");
-        let listed = path.iter().flat_map(std::env::split_paths);
-        let usual = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from);
-        std::env::join_paths(listed.chain(usual)).unwrap_or_default()
-    })
-}
-
-/// The program `name` where it's first found on the [`search_path`], in its folders named by an
-/// absolute path: a relative one would be looked in from wherever this process works. A program
-/// is run by its path, not looked up by its name as it starts: with a `PATH` of its own to look
-/// in, the standard library starts a named one by forking the app, whose child runs the app's
-/// own `atfork` handlers before it becomes the program. The app holds the browser engine, and a
-/// fork taken while one of the engine's threads held a lock left that child waiting on it for
-/// good, the thread that asked for git with it (`docs/native-pages.md` 11). By its path it's
-/// spawned, with no copy of the app in between.
-fn installed(name: &str) -> Option<PathBuf> {
-    std::env::split_paths(search_path())
-        .filter(|folder| folder.is_absolute())
-        .map(|folder| folder.join(name))
-        .find(|program| program.is_file())
-}
-
-/// A program as it's installed: where it's found on the [`search_path`], and that file as it is
-/// there, so that one installed over it, or found first in its place, tells apart.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Installed {
-    path: PathBuf,
-    inode: u64,
-    len: u64,
-    modified: Option<SystemTime>,
-}
-
-impl Installed {
-    /// The git installed now; none where none is found.
-    pub(crate) fn git() -> Option<Installed> {
-        let path = installed("git")?;
-        let file = std::fs::metadata(&path).ok()?;
-        Some(Installed {
-            inode: file.ino(),
-            len: file.len(),
-            modified: file.modified().ok(),
-            path,
-        })
-    }
-}
-
 impl Git {
     /// The GitHub CLI in place of git, run in `dir` on this machine, where it's installed.
     pub(crate) fn github_cli(dir: &Path) -> Result<Self> {
@@ -193,9 +144,12 @@ impl Git {
 
     /// Git in `dir`, in `place`: here, the git installed found on the [`search_path`]; in a
     /// container, the base's, run plain as `koyo` in `dir` ([`There`]).
-    pub fn at(place: &Place, dir: &Path) -> Self {
+    ///
+    /// # Errors
+    /// Here, where no git is installed ([`git_on`]).
+    pub fn at(place: &Place, dir: &Path) -> Result<Self> {
         let (runner, at) = match place {
-            Place::Here => (Runner::Here(here(dir)), dir.display().to_string()),
+            Place::Here => (Runner::Here(here(dir)?), dir.display().to_string()),
             Place::Container(container) => {
                 let mut there = There::new(container, vec!["git".to_owned()], spelled(dir));
                 for (key, value) in ENVIRONMENT {
@@ -205,11 +159,11 @@ impl Git {
                 (Runner::There(there), at)
             }
         };
-        Git {
+        Ok(Git {
             runner,
             at,
             line: "git".into(),
-        }
+        })
     }
 
     /// Sets `key` to `value` in the command's environment.
@@ -370,10 +324,19 @@ impl Git {
 }
 
 /// Git in `dir` on this machine: the one installed found on the [`search_path`], which its hooks
-/// run with too, in [`ENVIRONMENT`], reading nothing.
-fn here(dir: &Path) -> Command {
+/// run with too, in [`ENVIRONMENT`], reading nothing. The git found is kept; until one is, each
+/// command looks again.
+///
+/// # Errors
+/// Where no git is installed ([`git_on`]).
+fn here(dir: &Path) -> Result<Command> {
     static GIT: OnceLock<PathBuf> = OnceLock::new();
-    let git = GIT.get_or_init(|| installed("git").unwrap_or_else(|| "git".into()));
+    let git = if let Some(git) = GIT.get() {
+        git
+    } else {
+        let found = git_on(search_path())?;
+        GIT.get_or_init(|| found)
+    };
     let mut command = Command::new(git);
     command
         .arg("-C")
@@ -381,7 +344,7 @@ fn here(dir: &Path) -> Command {
         .stdin(Stdio::null())
         .env("PATH", search_path())
         .envs(ENVIRONMENT);
-    command
+    Ok(command)
 }
 
 /// Starts `command` here with its streams piped, and has it serve the connection `input` and
@@ -460,6 +423,7 @@ mod tests {
         unsafe { libc::pthread_atfork(Some(forking), None, None) };
         let here = std::env::current_dir().unwrap();
         Git::at(&koyo_place::Place::Here, &here)
+            .unwrap()
             .arg("--version")
             .read()
             .unwrap();

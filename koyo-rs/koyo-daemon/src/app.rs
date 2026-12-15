@@ -1,7 +1,7 @@
 //! The app's folder, where its daemons, its relays and the app itself agree to find its data:
 //! `~/Library/Application Support/codes.koyo.desktop` on macOS, or wherever `KOYO_DATA_DIR`
-//! points; and a path any variable of the environment names ([`env_path`]), taken by an
-//! absolute path alone.
+//! points; and a path any variable of the environment names ([`env_path`]), and a folder of this
+//! user's ([`user_dir`]), each taken by an absolute path alone.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -40,13 +40,43 @@ pub fn env_path(name: &str) -> io::Result<Option<PathBuf>> {
     ))
 }
 
+/// The home folder of the user this process runs as: `HOME`, or the user database's while
+/// `HOME` is unset or empty, as [`dirs::home_dir`] finds it, by an absolute path alone
+/// ([`user_dir`]).
+///
+/// # Errors
+/// `InvalidInput` when `HOME` is set to a path that isn't absolute.
+pub fn home_dir() -> io::Result<Option<PathBuf>> {
+    user_dir(dirs::home_dir)
+}
+
+/// The folder of the user this process runs as that `find` finds, `dirs::home_dir`,
+/// `dirs::data_dir` or another of `dirs`'s, each of them `HOME` or one under it; `None` where
+/// there's none. Only an absolute one is taken, for [`env_path`]'s reason: a relative `HOME`
+/// names none of them, never another folder in its place.
+///
+/// # Errors
+/// `InvalidInput` when the folder found isn't absolute, as under a `HOME` that isn't.
+pub fn user_dir(find: fn() -> Option<PathBuf>) -> io::Result<Option<PathBuf>> {
+    match find() {
+        Some(dir) if !dir.is_absolute() => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "this user's folder {} isn't an absolute path: HOME isn't one",
+                dir.display()
+            ),
+        )),
+        found => Ok(found),
+    }
+}
+
 /// The app's own data folder: [`app_folder`] in the platform's data folder (Application Support
 /// on macOS), the [`data_dir`] of a run no `KOYO_DATA_DIR` points elsewhere. A folder
 /// `KOYO_DATA_DIR` names is the app's own only when it is this one, as Chromium's own data
 /// directory is the default one and no other (`chrome::IsUsingDefaultDataDirectory`). `None`
-/// when the platform has no data folder for this user.
+/// when the platform has no data folder for this user, or `HOME` isn't absolute ([`user_dir`]).
 pub fn own_data_dir() -> Option<PathBuf> {
-    dirs::data_dir().map(|dir| app_folder(&dir))
+    user_dir(dirs::data_dir).ok()?.map(|dir| app_folder(&dir))
 }
 
 /// The app's folder in the platform's data folder `base`: [`APP_ID`]'s, or [`FORMER_APP_ID`]'s

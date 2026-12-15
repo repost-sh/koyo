@@ -59,12 +59,12 @@ fn keep_carried(
         return Ok(());
     }
     let own = OwnIndex::empty(hookless, worktree, &index_of(hookless, worktree)?);
-    own.git(hookless)
+    own.git(hookless)?
         .env("GIT_LITERAL_PATHSPECS", "1")
         .args(["add", "--force", "--"])
         .args(files)
         .run()?;
-    let tree = own.git(hookless).arg("write-tree").read()?;
+    let tree = own.git(hookless)?.arg("write-tree").read()?;
     let carried = commit(
         hookless,
         worktree,
@@ -73,7 +73,7 @@ fn keep_carried(
         "The ignored files that came along.",
     )?;
     hookless
-        .git(repository)
+        .git(repository)?
         .args(["update-ref", kept, &carried, ""])
         .run()
 }
@@ -86,7 +86,7 @@ impl Repo {
         let hookless = Hookless::read(&self.place, &self.path)?;
         let tree = format!("{}^{{tree}}", carried_ref(id));
         let Some(tree) = hookless
-            .git(&self.path)
+            .git(&self.path)?
             .args(["rev-parse", "--verify", "--quiet", &tree])
             .find()?
         else {
@@ -94,7 +94,7 @@ impl Repo {
         };
         let tree = tree.trim();
         let listed = hookless
-            .git(&self.path)
+            .git(&self.path)?
             .args(["ls-tree", "-r", "-z", "--name-only", tree])
             .read()?;
         let carried: Vec<&str> = crate::command::nul_fields(&listed)
@@ -108,8 +108,8 @@ impl Repo {
             return Ok(());
         }
         let own = OwnIndex::empty(&hookless, folder, &index_of(&hookless, folder)?);
-        own.git(&hookless).args(["read-tree", tree]).run()?;
-        own.git(&hookless)
+        own.git(&hookless)?.args(["read-tree", tree]).run()?;
+        own.git(&hookless)?
             .args(["checkout-index", "--"])
             .args(free)
             .run()
@@ -141,14 +141,14 @@ impl Repo {
     pub fn forget_sent(&self, id: &str) -> Result<()> {
         let hookless = Hookless::read(&self.place, &self.path)?;
         let kept = sent_ref(id);
-        let there = (hookless.git(&self.path))
+        let there = (hookless.git(&self.path)?)
             .args(["rev-parse", "--verify", "--quiet", &kept])
             .find()?;
         if there.is_none() {
             return Ok(());
         }
         hookless
-            .git(&self.path)
+            .git(&self.path)?
             .args(["update-ref", "-d", &kept])
             .run()
     }
@@ -170,13 +170,13 @@ impl Repo {
     fn files_under(&self, kept: &str) -> Result<Vec<CarriedFile>> {
         let hookless = Hookless::read(&self.place, &self.path)?;
         let tree = format!("{kept}^{{tree}}");
-        let Some(tree) = (hookless.git(&self.path))
+        let Some(tree) = (hookless.git(&self.path)?)
             .args(["rev-parse", "--verify", "--quiet", &tree])
             .find()?
         else {
             return Ok(Vec::new());
         };
-        let listed = (hookless.git(&self.path))
+        let listed = (hookless.git(&self.path)?)
             .args(["ls-tree", "-r", "-z", tree.trim()])
             .read()?;
         let entries = crate::command::nul_fields(&listed)
@@ -189,7 +189,7 @@ impl Repo {
             asked.push('\n');
         }
         let mut contents = Vec::new();
-        (hookless.git(&self.path))
+        (hookless.git(&self.path)?)
             .args(["cat-file", "--batch"])
             .serve(asked.as_bytes(), &mut contents)?;
         let mut contents = &contents[..];
@@ -281,7 +281,7 @@ fn write(place: &Place, path: &Path, bytes: &[u8], mode: u32) -> std::result::Re
 /// The index file of the checkout at `worktree`, which an index of Koyo's own goes beside.
 pub(crate) fn index_of(hookless: &Hookless, worktree: &Path) -> Result<PathBuf> {
     let index = hookless
-        .git(worktree)
+        .git(worktree)?
         .args(["rev-parse", "--path-format=absolute", "--git-path", "index"])
         .read()?;
     Ok(PathBuf::from(index.trim_end_matches('\n')))

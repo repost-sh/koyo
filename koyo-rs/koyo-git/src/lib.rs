@@ -79,7 +79,7 @@ pub fn version() -> Option<String> {
     {
         return Some(version.clone());
     }
-    let read = (Git::at(&Place::Here, Path::new("/")).arg("--version")).read_optional()?;
+    let read = (Git::at(&Place::Here, Path::new("/")).ok()?.arg("--version")).read_optional()?;
     let version = read.strip_prefix("git version ")?.to_owned();
     *said = Some((installed, version.clone()));
     Some(version)
@@ -88,7 +88,7 @@ pub fn version() -> Option<String> {
 /// The remote the repository at `dir`, in `place`, goes by: `origin`, or the first there is;
 /// `None` with no remote.
 pub fn default_remote(place: &Place, dir: &Path) -> Option<String> {
-    let remotes = Git::at(place, dir).arg("remote").read_optional()?;
+    let remotes = Git::at(place, dir).ok()?.arg("remote").read_optional()?;
     let origin = remotes.lines().find(|remote| *remote == "origin");
     origin.or_else(|| remotes.lines().next()).map(str::to_owned)
 }
@@ -99,7 +99,7 @@ pub fn default_remote(place: &Place, dir: &Path) -> Option<String> {
 /// `git remote get-url` gives it: every remote's read in one `git remote -v`. An error when `dir`
 /// is in no repository.
 pub fn remote_url(place: &Place, dir: &Path) -> Result<Option<String>> {
-    let listed = Git::at(place, dir).args(["remote", "-v"]).read()?;
+    let listed = Git::at(place, dir)?.args(["remote", "-v"]).read()?;
     let remotes: Vec<(&str, &str)> =
         (listed.lines()).filter_map(|line| line.split_once('\t')).collect();
     let chosen = (remotes.iter().find(|&&(name, _)| name == "origin")).or(remotes.first());
@@ -139,7 +139,7 @@ impl Repo {
     /// The repository `path`, in `place`, belongs to, as [`Repo::open`] finds it, and its
     /// checkouts, as [`Repo::worktrees`] lists them, from one listing.
     pub fn open_listing(place: &Place, path: &Path) -> Result<(Repo, Vec<Worktree>)> {
-        let list = Git::at(place, path)
+        let list = Git::at(place, path)?
             .args(["worktree", "list", "--porcelain", "-z"])
             .read()
             .map_err(|error| {
@@ -170,8 +170,8 @@ impl Repo {
         &self.path
     }
 
-    /// Git in the repository.
-    fn git(&self) -> Git {
+    /// Git in the repository; an error where no git is installed ([`Git::at`]).
+    fn git(&self) -> Result<Git> {
         Git::at(&self.place, &self.path)
     }
 
@@ -187,7 +187,7 @@ impl Repo {
 
     /// Every checkout but those whose folder is gone.
     pub fn worktrees(&self) -> Result<Vec<Worktree>> {
-        let output = (self.git())
+        let output = (self.git()?)
             .args(["worktree", "list", "--porcelain", "-z"])
             .read()?;
         Ok(worktree::parse_list(&output))
@@ -198,7 +198,7 @@ impl Repo {
     /// folder there of each linked worktree, with that worktree's `HEAD` and where it is. Folders
     /// of this machine's, which its watcher follows.
     pub fn metadata_dirs(&self) -> Result<Vec<PathBuf>> {
-        let common = (self.git())
+        let common = (self.git()?)
             .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
             .read()?;
         let common = real_path(&self.place, Path::new(common.trim_end_matches('\n')));
@@ -219,7 +219,7 @@ impl Repo {
 
     /// Local and remote-tracking branches, most recently committed to first.
     pub fn branches(&self) -> Result<Vec<Ref>> {
-        let output = (self.git())
+        let output = (self.git()?)
             .args([
                 "for-each-ref",
                 "--sort=-committerdate",
@@ -234,7 +234,7 @@ impl Repo {
     /// The branch among `branches` that new worktrees start from unless the user picks
     /// another.
     pub fn default_base(&self, branches: &[Ref]) -> Option<Ref> {
-        let origin_head = (self.git())
+        let origin_head = (self.git().ok()?)
             .args(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"])
             .read_optional();
         refs::default_base(origin_head.as_deref(), branches)
@@ -248,20 +248,20 @@ impl Repo {
 
     /// Has the repository commit as `name` and `email`, in its own config.
     pub fn set_identity(&self, name: &str, email: &str) -> Result<()> {
-        (self.git()).args(["config", "user.name", name]).run()?;
-        (self.git()).args(["config", "user.email", email]).run()
+        (self.git()?).args(["config", "user.name", name]).run()?;
+        (self.git()?).args(["config", "user.email", email]).run()
     }
 
     /// The value git's config has for `key`, if any.
     fn config(&self, key: &str) -> Option<String> {
-        (self.git())
+        (self.git().ok()?)
             .args(["config", "--get", key])
             .read_optional()
     }
 
     /// The commit `branch` points at here; `None` when it isn't here.
     pub fn tip(&self, branch: &Ref) -> Result<Option<String>> {
-        let tip = (self.git())
+        let tip = (self.git()?)
             .args(["rev-parse", "--verify", "--quiet"])
             .arg(branch.full())
             .find()?;
@@ -271,7 +271,7 @@ impl Repo {
     /// Whether `commit` is here and `tip` is it or comes after it: a branch at `commit`
     /// somewhere else has no commits `tip` lacks.
     pub fn contains(&self, tip: &str, commit: &str) -> Result<bool> {
-        (self.git())
+        (self.git()?)
             .args(["merge-base", "--is-ancestor", commit, tip])
             .succeeds()
     }

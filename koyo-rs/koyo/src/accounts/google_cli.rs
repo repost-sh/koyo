@@ -65,7 +65,7 @@ struct UsageBucket {
 /// not Koyo's data folder, where the app works.
 pub fn fetch_usage(executable: &Path, _: Blocking<'_>) -> Option<Vec<GoogleQuotaWindow>> {
     let output = Command::new(executable)
-        .current_dir(dirs::home_dir()?)
+        .current_dir(koyo_daemon::home_dir().ok().flatten()?)
         .args([
             "--print",
             "/usage",

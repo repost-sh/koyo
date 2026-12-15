@@ -19,8 +19,6 @@ path = "src/main.rs"
 base64 = "0.22"
 # A followed project's wake-ups; the version the terminals use.
 crossbeam-channel = "0.5"
-# The user's home folder: the version the app already uses.
-dirs = "6"
 # The host's agent host, which holds, hands over, takes in and forgets a moving worktree's chats,
 # and which the service only connects to.
 koyo-agent-wire = { path = "../koyo-agent-wire" }

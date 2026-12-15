@@ -41,8 +41,6 @@ bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # The session thread selects over its PTY, its commands and its timers.
 crossbeam-channel = "0.5"
-# The home folder, for `path:~/...` selectors.
-dirs = "6"
 # Waiting on its socket and signals to the child's process group.
 libc = "0.2"
 log = "0.4"

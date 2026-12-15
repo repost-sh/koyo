@@ -24,7 +24,7 @@ impl Hookless {
     /// The settings for an operation on the repository at `dir`, in `place`, from the hooks its
     /// config defines; an error when that can't be read.
     pub(crate) fn read(place: &Place, dir: &Path) -> Result<Hookless> {
-        let defined = Git::at(place, dir)
+        let defined = Git::at(place, dir)?
             .args([
                 "config",
                 "--name-only",
@@ -52,15 +52,16 @@ impl Hookless {
         &self.place
     }
 
-    /// Git in `dir`, where the repository is, with these settings.
-    pub(crate) fn git(&self, dir: &Path) -> Git {
-        let git = (Git::at(&self.place, dir))
+    /// Git in `dir`, where the repository is, with these settings; an error where no git is
+    /// installed ([`Git::at`]).
+    pub(crate) fn git(&self, dir: &Path) -> Result<Git> {
+        let git = (Git::at(&self.place, dir)?)
             .env("GIT_CONFIG_COUNT", self.settings.len().to_string());
-        (self.settings.iter())
+        Ok((self.settings.iter())
             .enumerate()
             .fold(git, |git, (n, (key, value))| {
                 git.env(&format!("GIT_CONFIG_KEY_{n}"), key)
                     .env(&format!("GIT_CONFIG_VALUE_{n}"), value)
-            })
+            }))
     }
 }

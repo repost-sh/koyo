@@ -48,8 +48,8 @@ impl Checkout {
         if message.is_empty() {
             return Err(GitError::refused("A commit needs a message."));
         }
-        Git::at(&Place::Here, self.root()).args(["add", "--all"]).run()?;
-        Git::at(&Place::Here, self.root())
+        Git::at(&Place::Here, self.root())?.args(["add", "--all"]).run()?;
+        Git::at(&Place::Here, self.root())?
             .args(["commit", "--message", message])
             .run()
     }
@@ -59,6 +59,7 @@ impl Checkout {
         let upstream = self.upstream();
         let counts = upstream.as_ref().and_then(|_| {
             Git::at(&Place::Here, self.root())
+                .ok()?
                 .args(["rev-list", "--left-right", "--count", "@{upstream}...HEAD"])
                 .read_optional()
         });
@@ -80,6 +81,7 @@ impl Checkout {
     /// The branch its branch tracks.
     fn upstream(&self) -> Option<Ref> {
         let full = Git::at(&Place::Here, self.root())
+            .ok()?
             .args(["rev-parse", "--symbolic-full-name", "@{upstream}"])
             .read_optional()?;
         Ref::from_full(&full)
@@ -87,25 +89,22 @@ impl Checkout {
 
     /// Whether it's on the branch new worktrees start from, as pull requests go into that.
     fn on_default(&self) -> bool {
-        let dir = self.root();
-        let Some(branch) = Git::at(&Place::Here, dir)
-            .args(["branch", "--show-current"])
-            .read_optional()
-        else {
+        let read = |words: &[&str]| {
+            (Git::at(&Place::Here, self.root()).ok()?)
+                .args(words)
+                .read_optional()
+        };
+        let Some(branch) = read(&["branch", "--show-current"]) else {
             return false;
         };
-        let origin_head = Git::at(&Place::Here, dir)
-            .args(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"])
-            .read_optional();
-        let listed = Git::at(&Place::Here, dir)
-            .args([
-                "for-each-ref",
-                "--format=%(refname)",
-                "refs/heads",
-                "refs/remotes",
-            ])
-            .read_optional()
-            .unwrap_or_default();
+        let origin_head = read(&["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
+        let listed = read(&[
+            "for-each-ref",
+            "--format=%(refname)",
+            "refs/heads",
+            "refs/remotes",
+        ])
+        .unwrap_or_default();
         refs::default_base(origin_head.as_deref(), &refs::parse_refs(&listed))
             .is_some_and(|base| base.branch() == branch)
     }
@@ -127,7 +126,7 @@ impl Checkout {
                 "This repository has no remote to push to.",
             ));
         };
-        let push = Git::at(&Place::Here, self.root()).arg("push");
+        let push = Git::at(&Place::Here, self.root())?.arg("push");
         if self.upstream().is_some() {
             push.run()
         } else {
@@ -137,7 +136,7 @@ impl Checkout {
 
     /// Brings in what's new on its upstream, only if that needs no merge.
     pub fn pull(&self) -> Result<()> {
-        Git::at(&Place::Here, self.root()).args(["pull", "--ff-only"]).run()
+        Git::at(&Place::Here, self.root())?.args(["pull", "--ff-only"]).run()
     }
 
     /// Its branch's pull request, if it has one. It's an error if GitHub can't be asked, which is

@@ -173,7 +173,9 @@ impl Place {
 impl Home {
     /// The folders of `harnesses` as the environment `environment` of the user this process
     /// runs as says: `HOME`, `OPENCODE_CONFIG_DIR`, `XDG_CONFIG_HOME`, `GEMINI_CLI_HOME` and
-    /// Claude Code's variables.
+    /// Claude Code's variables. An error when `HOME`, Claude Code's folder or the variable that
+    /// names the folder of one of `harnesses` isn't an absolute path: a harness started where
+    /// it's set finds a relative one from the folder it starts in, so it names no one folder.
     pub fn of(environment: &[(OsString, OsString)], harnesses: &[Harness]) -> Result<Home, String> {
         let var = |name: &str| {
             (environment.iter())
@@ -190,22 +192,29 @@ impl Home {
             .ok_or("the login environment's HOME isn't a folder")?;
         env.home = canonical(&home);
         let home = env.home.clone();
-        let opencode = var("OPENCODE_CONFIG_DIR").unwrap_or_else(|| {
-            let config = var("XDG_CONFIG_HOME").filter(|dir| dir.is_absolute());
-            config.unwrap_or_else(|| home.join(".config")).join("opencode")
-        });
-        let gemini = var("GEMINI_CLI_HOME").unwrap_or_else(|| home.clone());
+        let absolute = |name: &str| match var(name) {
+            Some(dir) if !dir.is_absolute() => Err(format!(
+                "the login environment's {name}, {}, isn't an absolute path",
+                dir.display()
+            )),
+            named => Ok(named),
+        };
         let folder = |harness: &Harness| {
             let folder = match harness {
                 Harness::Claude => paths::claude_config_home(&env),
-                Harness::Opencode => opencode.clone(),
+                Harness::Opencode => absolute("OPENCODE_CONFIG_DIR")?.unwrap_or_else(|| {
+                    let config = var("XDG_CONFIG_HOME").filter(|dir| dir.is_absolute());
+                    config.unwrap_or_else(|| home.join(".config")).join("opencode")
+                }),
                 Harness::Antigravity => home.join(".gemini"),
-                Harness::Gemini => gemini.join(".gemini"),
+                Harness::Gemini => absolute("GEMINI_CLI_HOME")?
+                    .unwrap_or_else(|| home.clone())
+                    .join(".gemini"),
             };
-            (*harness, canonical(&folder))
+            Ok((*harness, canonical(&folder)))
         };
         let list = List {
-            folders: harnesses.iter().map(folder).collect(),
+            folders: harnesses.iter().map(folder).collect::<Result<_, String>>()?,
         };
         Ok(Home { list, env })
     }
@@ -278,6 +287,19 @@ mod tests {
                 folder(Harness::Gemini, ".gemini"),
                 folder(Harness::Opencode, ".config/opencode"),
             ],
+        }
+    }
+
+    #[test]
+    fn a_relative_opencode_or_gemini_folder_in_the_environment_is_refused() {
+        for (name, harness) in [
+            ("OPENCODE_CONFIG_DIR", Harness::Opencode),
+            ("GEMINI_CLI_HOME", Harness::Gemini),
+        ] {
+            let environment = [("HOME", "/h"), (name, "relative/folder")]
+                .map(|(key, value)| (OsString::from(key), OsString::from(value)));
+            let home = Home::of(&environment, &[harness]);
+            assert!(home.is_err(), "{name} was taken relative");
         }
     }
 

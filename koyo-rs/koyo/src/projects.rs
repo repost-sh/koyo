@@ -209,7 +209,8 @@ pub fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
 
 /// `path` as the user would type it, with `~` for their home folder.
 pub fn display_path(path: &Path) -> String {
-    match dirs::home_dir().and_then(|home| path.strip_prefix(home).ok().map(Path::to_owned)) {
+    let home = koyo_daemon::home_dir().ok().flatten();
+    match home.and_then(|home| path.strip_prefix(home).ok().map(Path::to_owned)) {
         Some(rest) => format!("~/{}", rest.display()),
         None => path.display().to_string(),
     }

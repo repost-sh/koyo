@@ -90,9 +90,11 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let (Some(checkout), Some(repository), None) = (args.next(), args.next(), args.next()) else {
         return Err(format!("usage: {READ} <checkout> <repository>"));
     };
-    let home = std::env::var_os("HOME").ok_or("HOME isn't set")?;
+    let home = koyo_daemon::env_path("HOME")
+        .map_err(|refused| refused.to_string())?
+        .ok_or("HOME isn't set")?;
     let mut out = io::stdout().lock();
-    let place = (Path::new(&checkout), Path::new(&repository), Path::new(&home));
+    let place = (Path::new(&checkout), Path::new(&repository), home.as_path());
     read(place, &mut |written| say(&mut out, written))
 }
 

@@ -112,7 +112,7 @@ pub(crate) struct State {
 impl State {
     /// The checkout at `worktree` as it is now.
     pub(crate) fn read(hookless: &Hookless, worktree: &Path) -> Result<State> {
-        let answer = asking_under_way(hookless.git(worktree))
+        let answer = asking_under_way(hookless.git(worktree)?)
             .args(["--git-path", "index", "HEAD^{commit}", "HEAD^{tree}", "--"])
             .read()?;
         let lines: Vec<&str> = answer.lines().collect();
@@ -144,9 +144,9 @@ pub(crate) struct Held {
 /// changes.
 pub(crate) fn held(hookless: &Hookless, worktree: &Path, state: &State) -> Result<Held> {
     let index = OwnIndex::copied(hookless, worktree, &state.index)?;
-    let staged = index.git(hookless).arg("write-tree").read()?;
-    index.git(hookless).args(["add", "--all"]).run()?;
-    let work = index.git(hookless).arg("write-tree").read()?;
+    let staged = index.git(hookless)?.arg("write-tree").read()?;
+    index.git(hookless)?.args(["add", "--all"]).run()?;
+    let work = index.git(hookless)?.arg("write-tree").read()?;
     Ok(Held {
         staged: staged.trim().to_owned(),
         work: work.trim().to_owned(),
@@ -155,7 +155,7 @@ pub(crate) fn held(hookless: &Hookless, worktree: &Path, state: &State) -> Resul
 
 /// The operation under way in the checkout at `worktree`, whatever it has checked out.
 pub(crate) fn under_way(hookless: &Hookless, worktree: &Path) -> Result<Option<Operation>> {
-    let paths = asking_under_way(hookless.git(worktree)).read()?;
+    let paths = asking_under_way(hookless.git(worktree)?).read()?;
     under_way_at(hookless, worktree, &paths.lines().collect::<Vec<_>>())
 }
 
@@ -180,21 +180,19 @@ fn under_way_at(hookless: &Hookless, worktree: &Path, paths: &[&str]) -> Result<
 pub(crate) fn keep(hookless: &Hookless, dir: &Path, refs: &str, snapshot: &Snapshot) -> Result<()> {
     let work = format!("{refs}/work");
     hookless
-        .git(dir)
+        .git(dir)?
         .args(["update-ref", &work, &snapshot.work, ""])
         .run()?;
     let Some(staged) = &snapshot.staged else {
         return Ok(());
     };
     hookless
-        .git(dir)
+        .git(dir)?
         .args(["update-ref", &format!("{refs}/staged"), staged, ""])
         .run()
         .inspect_err(|_| {
-            hookless
-                .git(dir)
-                .args(["update-ref", "-d", &work, &snapshot.work])
-                .run()
+            (hookless.git(dir))
+                .and_then(|git| git.args(["update-ref", "-d", &work, &snapshot.work]).run())
                 .ok();
         })
 }
@@ -202,7 +200,7 @@ pub(crate) fn keep(hookless: &Hookless, dir: &Path, refs: &str, snapshot: &Snaps
 /// The snapshot kept under `refs`, the work commit's parent being its tip; `None` when none is.
 pub(crate) fn kept(hookless: &Hookless, dir: &Path, refs: &str) -> Result<Option<Snapshot>> {
     let listed = hookless
-        .git(dir)
+        .git(dir)?
         .args([
             "for-each-ref",
             "--format=%(refname:lstrip=-1) %(objectname) %(parent)",
@@ -223,19 +221,19 @@ pub(crate) fn kept(hookless: &Hookless, dir: &Path, refs: &str) -> Result<Option
 /// Removes every ref under `refs`.
 pub(crate) fn forget(hookless: &Hookless, dir: &Path, refs: &str) -> Result<()> {
     let listed = hookless
-        .git(dir)
+        .git(dir)?
         .args(["for-each-ref", "--format=%(refname)", refs])
         .read()?;
     listed
         .lines()
-        .try_for_each(|name| hookless.git(dir).args(["update-ref", "-d", name]).run())
+        .try_for_each(|name| hookless.git(dir)?.args(["update-ref", "-d", name]).run())
 }
 
 /// Whether the checkout at `worktree` has a file Git LFS stores, tracked or untracked: asked
 /// before anything is staged, which would run LFS's filter on it.
 fn has_lfs_files(hookless: &Hookless, worktree: &Path) -> Result<bool> {
     let files = hookless
-        .git(worktree)
+        .git(worktree)?
         .args([
             "ls-files",
             "-z",
@@ -268,14 +266,14 @@ fn stops(hookless: &Hookless, worktree: &Path) -> Result<Option<Refusal>> {
 /// whole, its name ending in `/`.
 fn has_submodules(hookless: &Hookless, worktree: &Path) -> Result<bool> {
     let staged = hookless
-        .git(worktree)
+        .git(worktree)?
         .args(["ls-files", "-z", "--stage"])
         .read()?;
     if nul_fields(&staged).any(|entry| entry.starts_with("160000 ")) {
         return Ok(true);
     }
     let untracked = hookless
-        .git(worktree)
+        .git(worktree)?
         .args(["ls-files", "-z", "--others", "--exclude-standard"])
         .read()?;
     Ok(nul_fields(&untracked).any(|path| path.ends_with('/')))
@@ -292,7 +290,7 @@ pub(crate) fn commit(
     let (name, email) = IDENTITY;
     let parents = parent.into_iter().flat_map(|parent| ["-p", parent]);
     let made = hookless
-        .git(worktree)
+        .git(worktree)?
         .env("GIT_AUTHOR_NAME", name)
         .env("GIT_AUTHOR_EMAIL", email)
         .env("GIT_COMMITTER_NAME", name)
@@ -341,11 +339,10 @@ impl OwnIndex {
         }
     }
 
-    /// Git in the checkout, with `hookless`'s settings, staging into this index.
-    pub(crate) fn git(&self, hookless: &Hookless) -> Git {
-        hookless
-            .git(&self.worktree)
-            .env("GIT_INDEX_FILE", &self.path)
+    /// Git in the checkout, with `hookless`'s settings, staging into this index; an error where
+    /// no git is installed ([`Git::at`]).
+    pub(crate) fn git(&self, hookless: &Hookless) -> Result<Git> {
+        Ok((hookless.git(&self.worktree)?).env("GIT_INDEX_FILE", &self.path))
     }
 }
 

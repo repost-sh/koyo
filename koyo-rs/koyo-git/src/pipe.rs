@@ -56,7 +56,7 @@ impl Repo {
         input: impl Read + Send,
         output: impl Write + Send,
     ) -> Result<()> {
-        let upload = Hookless::read(&self.place, &self.path)?.git(&self.path);
+        let upload = Hookless::read(&self.place, &self.path)?.git(&self.path)?;
         let upload = match protocol {
             Some(protocol) => upload.env(PROTOCOL.0, protocol),
             None => upload,
@@ -83,7 +83,7 @@ impl Repo {
     pub fn take_move(&self, from: &Path, id: &str) -> Result<()> {
         let refs = move_refs(id);
         Hookless::read(&self.place, &self.path)?
-            .git(&self.path)
+            .git(&self.path)?
             .args(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-gc"])
             .arg(spelled(from))
             .args([format!("+{refs}/*:{refs}/*"), format!("^{}", carried_ref(id))])
@@ -120,7 +120,7 @@ impl Repo {
         self.fetch_branch(branch)?;
         let hookless = Hookless::read(&self.place, &self.path)?;
         hookless
-            .git(&self.path)
+            .git(&self.path)?
             .args(["update-ref", &base_ref(id), &branch.full(), ""])
             .run()?;
         self.base(id)
@@ -132,7 +132,7 @@ impl Repo {
     pub fn take_base(&self, from: &Path, id: &str) -> Result<String> {
         let base = base_ref(id);
         Hookless::read(&self.place, &self.path)?
-            .git(&self.path)
+            .git(&self.path)?
             .args(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-gc"])
             .arg(spelled(from))
             .arg(format!("+{base}:{base}"))
@@ -153,7 +153,7 @@ impl Repo {
     /// The tip kept under the ref of the fetch `id`.
     fn base(&self, id: &str) -> Result<String> {
         let tip = Hookless::read(&self.place, &self.path)?
-            .git(&self.path)
+            .git(&self.path)?
             .args(["rev-parse", "--verify"])
             .arg(base_ref(id))
             .read()?;
@@ -163,7 +163,7 @@ impl Repo {
     /// Lets go of the base [`Repo::fetch_base_through`] fetched for the fetch `id`.
     pub fn forget_base(&self, id: &str) -> Result<()> {
         Hookless::read(&self.place, &self.path)?
-            .git(&self.path)
+            .git(&self.path)?
             .args(["update-ref", "-d", &base_ref(id)])
             .run()
     }
@@ -172,7 +172,7 @@ impl Repo {
     /// objects as its own (`objects/info/alternates`), so a fetch into it brings only what
     /// neither has: a worktree's making's own, which the files it takes along are fetched into.
     pub fn init_beside(&self, folder: &Path) -> Result<Repo> {
-        let objects = (self.git())
+        let objects = (self.git()?)
             .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
             .read()?;
         let objects = PathBuf::from(objects.trim_end_matches('\n')).join("objects");
@@ -232,7 +232,7 @@ impl Repo {
     /// in this machine's repository; the pipe's address and the refspecs to follow.
     fn fetching(&self) -> Result<Git> {
         Ok(Hookless::read(&Place::Here, &self.path)?
-            .git(&self.path)
+            .git(&self.path)?
             .env(PROTOCOL.0, PROTOCOL.1)
             .args([
                 "-c",

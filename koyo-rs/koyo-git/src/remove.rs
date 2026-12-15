@@ -146,7 +146,7 @@ impl Repo {
             }
         }
         for kept in there {
-            (self.git()).args(["update-ref", "-d", kept, tip]).run()?;
+            (self.git()?).args(["update-ref", "-d", kept, tip]).run()?;
         }
         Ok(())
     }
@@ -160,12 +160,12 @@ impl Repo {
     /// Lets go of the commit this repository, a server's, held for the removal of the container
     /// of the worktree `id`.
     pub fn forget_held(&self, id: &str) -> Result<()> {
-        (self.git()).args(["update-ref", "-d", &held_head(id)]).run()
+        (self.git()?).args(["update-ref", "-d", &held_head(id)]).run()
     }
 
     /// The commit the ref `full`, named in full, points at; none when there's no such ref.
     fn tip_of(&self, full: &str) -> Result<Option<String>> {
-        let tip = (self.git())
+        let tip = (self.git()?)
             .args(["rev-parse", "--verify", "--quiet", "--end-of-options"])
             .arg(format!("{full}^{{commit}}"))
             .find()?;
@@ -183,7 +183,7 @@ impl Repo {
                     "The worktree changed since you were asked. Look again before deleting it.",
                 ));
             }
-            let mut remove = self.git().args(["worktree", "remove"]);
+            let mut remove = self.git()?.args(["worktree", "remove"]);
             if !shown.changes.is_empty() {
                 remove = remove.arg("--force");
             }
@@ -202,7 +202,7 @@ impl Repo {
             Some(current) if current != tip => Err(GitError::refused(format!(
                 "{branch} has new commits, so it was kept."
             ))),
-            Some(_) => (self.git())
+            Some(_) => (self.git()?)
                 .args(["branch", "-D", "--", branch])
                 .run(),
             None => Ok(()),
@@ -220,7 +220,7 @@ impl Repo {
     /// branch, remote branch or tag, nor a branch of a container kept, which
     /// stays when its container goes.
     pub fn commits_only_in(&self, tip: &str, except: &[String]) -> Result<usize> {
-        let mut count = self.git().args(["rev-list", "--count", tip, "--not"]);
+        let mut count = self.git()?.args(["rev-list", "--count", tip, "--not"]);
         let branches = except.iter().filter_map(|full| full.strip_prefix("refs/heads/"));
         for branch in branches {
             count = count.arg(format!("--exclude={branch}"));
@@ -243,9 +243,9 @@ impl Repo {
 /// What the worktree at `path`, in `place`, has checked out now, which the last listing may not
 /// know yet, and the commit that is.
 pub(crate) fn worktree_head(place: &Place, path: &Path) -> Result<(Head, String)> {
-    let tip = Git::at(place, path).args(["rev-parse", "HEAD"]).read()?;
+    let tip = Git::at(place, path)?.args(["rev-parse", "HEAD"]).read()?;
     let tip = tip.trim().to_owned();
-    let branch = Git::at(place, path)
+    let branch = Git::at(place, path)?
         .args(["symbolic-ref", "--quiet", "HEAD"])
         .read_optional();
     let head = match branch.as_deref().and_then(Ref::from_full) {
@@ -257,7 +257,7 @@ pub(crate) fn worktree_head(place: &Place, path: &Path) -> Result<(Head, String)
 
 /// The uncommitted files of the checkout at `path`, in `place`, and its ignored ones.
 pub(crate) fn status(place: &Place, path: &Path) -> Result<(Vec<String>, Vec<String>)> {
-    Git::at(place, path)
+    Git::at(place, path)?
         .args(["status", "--porcelain", "-z", "--untracked-files=all"])
         .arg("--ignored=matching")
         .read()

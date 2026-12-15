@@ -311,7 +311,7 @@ fn style(_: Blocking<'_>) -> Option<Style> {
     type Kept = Option<(Option<SystemTime>, Option<Style>)>;
     static KEPT: Mutex<Kept> = Mutex::new(None);
     static SAID: Once = Once::new();
-    let store = std::env::home_dir()?
+    let store = koyo_daemon::home_dir().ok().flatten()?
         .join("Library/Application Support/com.apple.wallpaper/Store/Index.plist");
     let modified = std::fs::metadata(&store)
         .and_then(|file| file.modified())

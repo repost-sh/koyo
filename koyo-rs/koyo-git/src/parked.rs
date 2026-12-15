@@ -112,7 +112,7 @@ impl Repo {
         let hookless = Hookless::read(&self.place, &self.path)?;
         let parked = self.parked(&hookless, copy)?;
         if let Some(operation) = under_way(&hookless, folder)? {
-            (hookless.git(folder))
+            (hookless.git(folder)?)
                 .args([operation.command(), "--quit"])
                 .run()?;
         }
@@ -144,7 +144,7 @@ fn holds(hookless: &Hookless, folder: &Path, branch: &str, parked: &Snapshot) ->
     }
     let held = held(hookless, folder, &state)?;
     let trees = hookless
-        .git(folder)
+        .git(folder)?
         .arg("rev-parse")
         .arg(format!("{}^{{tree}}", parked.index()))
         .arg(format!("{}^{{tree}}", parked.work))
@@ -161,12 +161,12 @@ fn holds(hookless: &Hookless, folder: &Path, branch: &str, parked: &Snapshot) ->
 fn restore(hookless: &Hookless, folder: &Path, branch: &str, parked: &Snapshot) -> Result<()> {
     let git = || hookless.git(folder);
     let full = Ref::Local(branch.to_owned()).full();
-    git().args(["update-ref", &full, &parked.tip]).run()?;
-    git().args(["symbolic-ref", "HEAD", &full]).run()?;
-    git()
+    git()?.args(["update-ref", &full, &parked.tip]).run()?;
+    git()?.args(["symbolic-ref", "HEAD", &full]).run()?;
+    git()?
         .args(["read-tree", "--reset", "-u", &parked.work])
         .run()?;
-    git().args(["clean", "--force", "-d", "--quiet"]).run()?;
+    git()?.args(["clean", "--force", "-d", "--quiet"]).run()?;
     index(hookless, folder, parked.index())
 }
 
@@ -199,14 +199,14 @@ fn switch(
         files(hookless, folder, &to.work, &from.work)
     })?;
     let was = onto.was.unwrap_or("");
-    let moved = git().args(["update-ref", &full, &to.tip, was]).run();
+    let moved = git()?.args(["update-ref", &full, &to.tip, was]).run();
     taken.then(moved, || match onto.was {
-        Some(was) => git().args(["update-ref", &full, was, &to.tip]).run(),
-        None => git().args(["update-ref", "-d", &full, &to.tip]).run(),
+        Some(was) => git()?.args(["update-ref", &full, was, &to.tip]).run(),
+        None => git()?.args(["update-ref", "-d", &full, &to.tip]).run(),
     })?;
-    let checked_out = git().args(["symbolic-ref", "HEAD", &full]).run();
+    let checked_out = git()?.args(["symbolic-ref", "HEAD", &full]).run();
     taken.then(checked_out, || {
-        git().args(["symbolic-ref", "HEAD", &home]).run()
+        git()?.args(["symbolic-ref", "HEAD", &home]).run()
     })?;
     taken.last(index(hookless, folder, to.index()))
 }
@@ -243,11 +243,11 @@ impl<'a> Taken<'a> {
 /// what it knows of the files that stay the same and learning it of the rest.
 fn index(hookless: &Hookless, folder: &Path, commit: &str) -> Result<()> {
     hookless
-        .git(folder)
+        .git(folder)?
         .args(["read-tree", "--reset", commit])
         .run()?;
     hookless
-        .git(folder)
+        .git(folder)?
         .args(["update-index", "-q", "--refresh"])
         .run()
 }
@@ -257,7 +257,7 @@ fn index(hookless: &Hookless, folder: &Path, commit: &str) -> Result<()> {
 /// untracked or ignored one is.
 fn files(hookless: &Hookless, folder: &Path, from: &str, to: &str) -> Result<()> {
     hookless
-        .git(folder)
+        .git(folder)?
         .args(["read-tree", "-m", "-u", from, to])
         .run()
 }

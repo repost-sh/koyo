@@ -44,7 +44,7 @@ pub(crate) fn author(place: &Place, dir: &Path) -> Result<(String, String)> {
 /// Who `git var` says `var`, an ident, is in the checkout `dir`, in `place`: refused in the line
 /// git ends on, where it says what stopped it after its advice on telling it who commits.
 fn said(place: &Place, dir: &Path, var: &str) -> Result<(String, String)> {
-    let said = Git::at(place, dir).args(["var", var]).read().map_err(|refused| ended(&refused))?;
+    let said = Git::at(place, dir)?.args(["var", var]).read().map_err(|refused| ended(&refused))?;
     ident(&said)
 }
 

@@ -70,14 +70,15 @@ pub(crate) const fn places(harness: Harness) -> &'static [&'static str] {
 }
 
 /// Where `harness` may be, in the order it's looked for: `setting`, the login `PATH` of `login`,
-/// then where its own installer puts it under `login`'s home.
+/// then where its own installer puts it under `login`'s home, when it has one ([`home`]).
 pub fn candidates(
     harness: Harness,
     setting: Option<&Path>,
     login: &[(OsString, OsString)],
 ) -> Vec<PathBuf> {
     let home = home(login);
-    let installed = places(harness).iter().map(|place| home.join(place));
+    let installed = (home.iter())
+        .flat_map(|home| places(harness).iter().map(move |place| home.join(place)));
     let mut candidates: Vec<PathBuf> = Vec::new();
     let on_path = path_dirs(login).map(|dir| dir.join(program(harness)));
     for candidate in setting.map(Path::to_owned).into_iter().chain(on_path).chain(installed) {
@@ -172,13 +173,25 @@ fn var<'a>(login: &'a [(OsString, OsString)], name: &str) -> Option<&'a OsStr> {
         .map(|(_, value)| value.as_os_str())
 }
 
-/// The person's home: the login environment's `HOME`, else this user's.
-pub fn home(login: &[(OsString, OsString)]) -> PathBuf {
-    var(login, "HOME")
-        .filter(|home| !home.is_empty())
-        .map(PathBuf::from)
-        .or_else(dirs::home_dir)
-        .unwrap_or_default()
+/// The person's home: the login environment's `HOME`, else this user's ([`crate::home_dir`]).
+/// `None` where there's none, or where the one that names it isn't an absolute path, which the
+/// log says: never another home in its place.
+pub fn home(login: &[(OsString, OsString)]) -> Option<PathBuf> {
+    let Some(home) = var(login, "HOME").filter(|home| !home.is_empty()) else {
+        return (crate::home_dir())
+            .inspect_err(|refused| log::warn!("no home to look for harnesses in: {refused}"))
+            .ok()
+            .flatten();
+    };
+    let home = PathBuf::from(home);
+    if home.is_absolute() {
+        return Some(home);
+    }
+    log::warn!(
+        "no home to look for harnesses in: the login environment's HOME, {}, isn't an absolute path",
+        home.display()
+    );
+    None
 }
 
 /// The folders of the login `PATH`, in order.

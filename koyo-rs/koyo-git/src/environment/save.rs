@@ -39,7 +39,7 @@ impl Repo {
         by: &Signature,
     ) -> Result<EnvironmentCommit> {
         let hookless = Hookless::read(&self.place, &self.path)?;
-        let head = (hookless.git(checkout))
+        let head = (hookless.git(checkout)?)
             .args(["rev-parse", "HEAD^{commit}", "HEAD^{tree}"])
             .read()?;
         let (Some(tip), Some(tip_tree)) = (head.lines().next(), head.lines().nth(1)) else {
@@ -49,21 +49,21 @@ impl Repo {
             )));
         };
         let own = OwnIndex::empty(&hookless, checkout, &index_of(&hookless, checkout)?);
-        own.git(&hookless).args(["read-tree", tip]).run()?;
-        (own.git(&hookless))
+        own.git(&hookless)?.args(["read-tree", tip]).run()?;
+        (own.git(&hookless)?)
             .args(["add", "--all", "--", FOLDER])
             .run()?;
-        let tree = own.git(&hookless).arg("write-tree").read()?;
+        let tree = own.git(&hookless)?.arg("write-tree").read()?;
         let tree = tree.trim();
         let commit = if tree == tip_tree {
             tip.to_owned()
         } else {
-            let made = (by.on(hookless.git(checkout)))
+            let made = (by.on(hookless.git(checkout)?))
                 .args(["commit-tree", tree, "-p", tip, "-m", message])
                 .read()?;
             made.trim().to_owned()
         };
-        (hookless.git(&self.path))
+        (hookless.git(&self.path)?)
             .args(["update-ref", &base_ref(id), &commit])
             .run()?;
         Ok(EnvironmentCommit {
@@ -85,10 +85,10 @@ impl Repo {
     ) -> Result<()> {
         let hookless = Hookless::read(&self.place, &self.path)?;
         let full = Ref::Local(branch.to_owned()).full();
-        (hookless.git(checkout))
+        (hookless.git(checkout)?)
             .args(["update-ref", &full, &saved.commit, &saved.on])
             .run()?;
-        (hookless.git(checkout))
+        (hookless.git(checkout)?)
             .args(["reset", "--quiet", &saved.commit, "--", FOLDER])
             .run()
     }
@@ -101,7 +101,7 @@ impl Repo {
     pub fn take_branch(&self, id: &str, branch: &str) -> Result<()> {
         let taken = Ref::Local(branch.to_owned()).full();
         Hookless::read(&self.place, &self.path)?
-            .git(&self.path)
+            .git(&self.path)?
             .args(["fetch", "--no-tags", "--no-write-fetch-head", "--no-auto-gc", "."])
             .arg(format!("{}:{taken}", base_ref(id)))
             .run()

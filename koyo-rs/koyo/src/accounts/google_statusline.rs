@@ -215,7 +215,7 @@ fn forward_chained(raw: &[u8], chain_path: &Path, may: Blocking<'_>) {
 
 /// Path to `agy`'s CLI settings file (`~/.gemini/antigravity-cli/settings.json`).
 pub fn agy_settings_path() -> Option<PathBuf> {
-    dirs::home_dir().map(|home| {
+    koyo_daemon::home_dir().ok().flatten().map(|home| {
         home.join(".gemini")
             .join("antigravity-cli")
             .join("settings.json")

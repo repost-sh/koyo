@@ -25,7 +25,9 @@ impl Host {
     /// job says whether it was loaded with nobody at the screen. A job the service manager
     /// can't be asked about is taken for one that doesn't wait, and logged.
     pub fn read(dir: &WorkspaceDir) -> Result<Host, String> {
-        let home = dirs::home_dir().ok_or("no home folder: set HOME")?;
+        let home = koyo_daemon::home_dir()
+            .map_err(|refused| refused.to_string())?
+            .ok_or("no home folder: set HOME")?;
         let shell = koyo_daemon::user_shell(std::env::var_os("SHELL"))
             .ok_or("no shell: SHELL is unset and the user database has none")?;
         let data_dir = koyo_daemon::data_dir().ok_or("no data folder: set KOYO_DATA_DIR")?;

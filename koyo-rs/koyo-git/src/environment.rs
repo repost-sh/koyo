@@ -79,7 +79,7 @@ fn tracked_of(
     worktree: &Path,
     specs: impl Iterator<Item = String>,
 ) -> Result<Vec<String>> {
-    let listed = (Git::at(place, worktree))
+    let listed = (Git::at(place, worktree)?)
         .args(["ls-files", "-z", "--"])
         .args(specs)
         .read()?;
@@ -99,7 +99,7 @@ impl Repo {
     /// Git's empty tree, in this repository's hash: the environment of a commit without
     /// `.koyo/koyo.yml`, which the project's empty environment is known by.
     pub fn empty_tree(&self) -> Result<String> {
-        let tree = (self.git())
+        let tree = (self.git()?)
             .args(["hash-object", "-t", "tree", "/dev/null"])
             .read()?;
         Ok(tree.trim().to_owned())
@@ -114,10 +114,10 @@ impl Repo {
         }
         let hookless = Hookless::read(&self.place, &self.path)?;
         let own = OwnIndex::empty(&hookless, checkout, &index_of(&hookless, checkout)?);
-        (own.git(&hookless))
+        (own.git(&hookless)?)
             .args(["add", "--all", "--", FOLDER])
             .run()?;
-        let tree = (own.git(&hookless))
+        let tree = (own.git(&hookless)?)
             .arg("write-tree")
             .arg(format!("--prefix={FOLDER}/"))
             .read()?;
@@ -128,16 +128,16 @@ impl Repo {
     /// `.koyo/koyo.yml`.
     pub fn environment_at(&self, commit: &str) -> Result<Option<Environment>> {
         let yml = format!("{commit}:{FILE}");
-        let Some(blob) = (self.git())
+        let Some(blob) = (self.git()?)
             .args(["rev-parse", "--verify", "--quiet", &yml])
             .find()?
         else {
             return Ok(None);
         };
-        let tree = (self.git())
+        let tree = (self.git()?)
             .args(["rev-parse", "--verify", &format!("{commit}:{FOLDER}")])
             .read()?;
-        let yml = (self.git())
+        let yml = (self.git()?)
             .args(["cat-file", "blob", blob.trim()])
             .read()?;
         Ok(Some(Environment {
@@ -160,7 +160,7 @@ impl Repo {
             asked.push('\n');
         }
         let mut answered = Vec::new();
-        (self.git())
+        (self.git()?)
             .args(["cat-file", "--batch-check=%(objecttype)"])
             .serve(asked.as_bytes(), &mut answered)?;
         let answered = String::from_utf8_lossy(&answered);
@@ -176,12 +176,12 @@ impl Repo {
     pub fn take_environment(&self, from: &Path, kept: Kept<'_>) -> Result<String> {
         let hookless = Hookless::read(&self.place, &self.path)?;
         hookless
-            .git(&self.path)
+            .git(&self.path)?
             .args(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-gc"])
             .arg(spelled(from))
             .arg(format!("+{}:{ENVIRONMENT}", kept.reference()))
             .run()?;
-        let tip = (hookless.git(&self.path))
+        let tip = (hookless.git(&self.path)?)
             .args(["rev-parse", "--verify", ENVIRONMENT])
             .read()?;
         Ok(tip.trim().to_owned())
@@ -197,10 +197,10 @@ impl Repo {
             Kept::Move(_) => {
                 let hookless = Hookless::read(&self.place, &self.path)?;
                 let tip = format!("{ENVIRONMENT}^");
-                (hookless.git(&self.path))
+                (hookless.git(&self.path)?)
                     .args(["update-ref", ENVIRONMENT, &tip])
                     .run()?;
-                (hookless.git(&self.path))
+                (hookless.git(&self.path)?)
                     .args(["gc", "--quiet", "--prune=now"])
                     .run()
             }
@@ -211,7 +211,7 @@ impl Repo {
     /// checkout that's only for the environment's making.
     pub fn check_out_environment(&self, folder: &Path) -> Result<()> {
         Hookless::read(&self.place, &self.path)?
-            .git(&self.path)
+            .git(&self.path)?
             .args(["worktree", "add", "--quiet", "--detach", "--"])
             .arg(folder)
             .arg(ENVIRONMENT)
@@ -222,7 +222,7 @@ impl Repo {
     /// holds: the repository keeps the commit.
     pub fn remove_environment_checkout(&self, folder: &Path) -> Result<()> {
         Hookless::read(&self.place, &self.path)?
-            .git(&self.path)
+            .git(&self.path)?
             .args(["worktree", "remove", "--force", "--"])
             .arg(folder)
             .run()

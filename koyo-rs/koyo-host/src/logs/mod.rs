@@ -95,16 +95,20 @@ fn destination() -> io::Result<Option<PathBuf>> {
     if cfg!(debug_assertions) || io::stderr().is_terminal() {
         return Ok(None);
     }
-    Ok(logs_dir().map(|dir| dir.join(NAME)))
+    Ok(logs_dir()?.map(|dir| dir.join(NAME)))
 }
 
-/// Where the platform keeps apps' logs.
-pub fn logs_dir() -> Option<PathBuf> {
-    if cfg!(target_os = "macos") {
-        dirs::home_dir().map(|home| home.join("Library/Logs/Koyo"))
+/// Where the platform keeps apps' logs, in this user's folders; none where it has none.
+///
+/// # Errors
+/// A `HOME` that isn't absolute, which names none of this user's folders
+/// (`koyo_daemon::user_dir`).
+pub fn logs_dir() -> io::Result<Option<PathBuf>> {
+    Ok(if cfg!(target_os = "macos") {
+        koyo_daemon::home_dir()?.map(|home| home.join("Library/Logs/Koyo"))
     } else {
-        dirs::data_local_dir().map(|dir| dir.join("Koyo/logs"))
-    }
+        koyo_daemon::user_dir(dirs::data_local_dir)?.map(|dir| dir.join("Koyo/logs"))
+    })
 }
 
 /// Logs a panic before it's reported as usual, so the log says how the app ended.

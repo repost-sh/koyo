@@ -34,7 +34,9 @@ pub fn of_user() -> Result<Vec<(OsString, OsString)>, String> {
 /// The environment `shell` has as a login shell started in the home folder, each variable
 /// `NAME=value`; an error says why it couldn't be read, as when it has no `PATH`.
 pub fn environment(shell: &Path) -> Result<Vec<(OsString, OsString)>, String> {
-    let home = dirs::home_dir().ok_or("no home folder: HOME is unset and the user database has none")?;
+    let home = crate::home_dir()
+        .map_err(|refused| refused.to_string())?
+        .ok_or("no home folder: HOME is unset and the user database has none")?;
     let mut command = Command::new(shell);
     command.args(["-l", "-c", "env -0"]).current_dir(home);
     let printed = output(command, LOGIN_LIMIT)

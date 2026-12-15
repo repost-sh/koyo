@@ -19,7 +19,7 @@ pub(super) const COMMAND: (&str, &[&str]) = ("systemctl", &["--user"]);
 /// `$XDG_CONFIG_HOME/systemd/user`, `~/.config/systemd/user` by default.
 #[cfg(target_os = "linux")]
 pub(super) fn jobs_folder() -> io::Result<PathBuf> {
-    let config = dirs::config_dir()
+    let config = crate::user_dir(dirs::config_dir)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "this user has no config folder"))?;
     Ok(config.join("systemd").join("user"))
 }

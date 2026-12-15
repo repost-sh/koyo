@@ -228,7 +228,7 @@ fn opened_in<T: Holds>(
 /// the sheet says it.
 pub(crate) fn this_mac(cx: &App) -> Result<(Arc<TermClient>, PathBuf), SharedString> {
     let client = Hosts::global(cx).get(&HostId::This).and_then(Host::terminals).cloned();
-    match (client, dirs::home_dir()) {
+    match (client, koyo_daemon::home_dir().ok().flatten()) {
         (Some(client), Some(home)) => Ok((client, home)),
         _ => Err("Koyo's terminals aren't running on this Mac.".into()),
     }

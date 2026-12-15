@@ -27,7 +27,7 @@ impl Repo {
         let hookless = Hookless::read(&self.place, &self.path)?;
         let tip = |name: &str| {
             let full = format!("{}^{{commit}}", Ref::Local(name.to_owned()).full());
-            let found = (hookless.git(&self.path))
+            let found = (hookless.git(&self.path)?)
                 .args(["rev-parse", "--verify", "--quiet", &full])
                 .find()?;
             let found = found.map(|tip| tip.trim().to_owned());
@@ -35,7 +35,7 @@ impl Repo {
         };
         let (theirs, ours) = (tip(branch)?, tip(into)?);
         let follows = |later: &str, earlier: &str| {
-            (hookless.git(&self.path))
+            (hookless.git(&self.path)?)
                 .args(["merge-base", "--is-ancestor", earlier, later])
                 .succeeds()
         };
@@ -53,13 +53,13 @@ impl Repo {
                 )));
             }
             let full = Ref::Local(into.to_owned()).full();
-            (hookless.git(&self.path))
+            (hookless.git(&self.path)?)
                 .args(["update-ref", &full, &theirs, &ours])
                 .run()?;
             return Ok(Merged::Forward);
         };
         let at = &checkout.path;
-        let changes = (hookless.git(at))
+        let changes = (hookless.git(at)?)
             .args(["status", "--porcelain", "--untracked-files=no"])
             .read()?;
         if !changes.trim().is_empty() {
@@ -69,12 +69,12 @@ impl Repo {
             )));
         }
         if forward {
-            (hookless.git(at))
+            (hookless.git(at)?)
                 .args(["merge", "--quiet", "--ff-only", &theirs])
                 .run()?;
             return Ok(Merged::Forward);
         }
-        let (clean, said) = (hookless.git(&self.path))
+        let (clean, said) = (hookless.git(&self.path)?)
             .args(["merge-tree", "--write-tree", "--name-only", &ours, &theirs])
             .answered()?;
         if !clean {
@@ -83,7 +83,7 @@ impl Repo {
             return Err(GitError::refused(conflict));
         }
         let message = format!("Merge branch '{branch}'");
-        (by.on(hookless.git(at)))
+        (by.on(hookless.git(at)?))
             .args(["merge", "--quiet", "--no-ff", "--no-edit", "-m", &message, branch])
             .run()?;
         Ok(Merged::Commit)

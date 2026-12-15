@@ -27,7 +27,7 @@ const GONE_WAIT: Duration = Duration::from_secs(25);
 /// `~/Library/LaunchAgents`.
 #[cfg(target_os = "macos")]
 pub(super) fn jobs_folder() -> io::Result<PathBuf> {
-    let home = dirs::home_dir()
+    let home = crate::home_dir()?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "this user has no home folder"))?;
     Ok(home.join("Library").join("LaunchAgents"))
 }

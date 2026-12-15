@@ -31,11 +31,14 @@ pub fn move_logs(may: Blocking<'_>) {
         return;
     }
     let former = if cfg!(target_os = "macos") {
-        dirs::home_dir().map(|home| home.join("Library/Logs/Colosso"))
+        let home = koyo_daemon::home_dir().ok().flatten();
+        home.map(|home| home.join("Library/Logs/Colosso"))
     } else {
-        dirs::data_local_dir().map(|dir| dir.join("Colosso/logs"))
+        let data = koyo_daemon::user_dir(dirs::data_local_dir).ok().flatten();
+        data.map(|dir| dir.join("Colosso/logs"))
     };
-    if let (Some(former), Some(logs)) = (former, koyo_host::logs::logs_dir()) {
+    let logs = koyo_host::logs::logs_dir().ok().flatten();
+    if let (Some(former), Some(logs)) = (former, logs) {
         let _ = move_log_folder(&former, &logs, may);
     }
 }
@@ -45,7 +48,7 @@ pub fn move_data(may: Blocking<'_>) {
     if pointed_elsewhere() {
         return;
     }
-    let Some(base) = dirs::data_dir() else {
+    let Ok(Some(base)) = koyo_daemon::user_dir(dirs::data_dir) else {
         return;
     };
     match move_newest(&base, older_koyo_runs, stop_daemons, may) {

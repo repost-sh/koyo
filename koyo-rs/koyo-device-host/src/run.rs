@@ -120,18 +120,21 @@ fn record_path(state: &Path, udid: &str) -> PathBuf {
     state.join(format!("{udid}.host"))
 }
 
-fn developer_dir() -> String {
-    if let Ok(dir) = std::env::var("DEVELOPER_DIR")
-        && !dir.is_empty()
-    {
-        return dir;
+/// The developer folder of the Xcode in use: `DEVELOPER_DIR` (`koyo_device_wire::developer_dir`),
+/// else `xcode-select -p`, else the Applications folder's Xcode.
+///
+/// # Errors
+/// A `DEVELOPER_DIR` that isn't an absolute path.
+fn developer_dir() -> Result<String, String> {
+    if let Some(dir) = koyo_device_wire::developer_dir()? {
+        return Ok(dir.to_string_lossy().into_owned());
     }
     let mut command = std::process::Command::new("/usr/bin/xcode-select");
     command.arg("-p");
-    simctl::output(command, Duration::from_secs(10)).map_or_else(
+    Ok(simctl::output(command, Duration::from_secs(10)).map_or_else(
         |_| "/Applications/Xcode.app/Contents/Developer".to_owned(),
         |dir| dir.trim().to_owned(),
-    )
+    ))
 }
 
 /// The app's hello: its mach service, once its token is the one this host was started with.
@@ -279,7 +282,8 @@ fn turns(host: &mut Host, link: &Link, stats: bool) {
 fn host(args: &Args, teller: Teller, ring: Ring) -> Result<Host, (Missing, String)> {
     match &args.kind {
         Kind::Simulator { set } => {
-            let sim = Simulator::find(&developer_dir(), set, &args.udid, teller.clone()).map_err(|why| (Missing::Simulator, why))?;
+            let developer = developer_dir().map_err(|why| (Missing::Xcode, why))?;
+            let sim = Simulator::find(&developer, set, &args.udid, teller.clone()).map_err(|why| (Missing::Simulator, why))?;
             let (first, booted) = (!sim.booted_before(), sim.booted());
             let phase = Phase::Booting {
                 done: start::boot(set, &args.udid, booted),

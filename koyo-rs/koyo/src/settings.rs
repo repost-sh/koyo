@@ -237,12 +237,16 @@ impl Settings {
     }
 
     /// The folder downloads go to without asking: `downloads_dir`, unless the file names it by a
-    /// path that isn't absolute, else the Downloads folder; none with no home folder.
+    /// path that isn't absolute, else the Downloads folder; none with no home folder, or a `HOME`
+    /// that isn't absolute (`koyo_daemon::user_dir`).
     pub fn downloads_folder(&self) -> Option<PathBuf> {
         (self.downloads_dir.clone())
             .filter(|dir| dir.is_absolute())
-            .or_else(dirs::download_dir)
-            .or_else(|| dirs::home_dir().map(|home| home.join("Downloads")))
+            .or_else(|| koyo_daemon::user_dir(dirs::download_dir).ok().flatten())
+            .or_else(|| {
+                let home = koyo_daemon::home_dir().ok().flatten();
+                home.map(|home| home.join("Downloads"))
+            })
     }
 
     /// The sidebar's width, kept within its limits even if the file says otherwise.
@@ -322,7 +326,7 @@ pub fn data_dir() -> Option<PathBuf> {
 pub fn work_in_data_folder(_: Blocking<'_>) {
     let Some(data) = data_dir() else {
         log::error!(
-            "no data folder to work in: KOYO_DATA_DIR is set to a path that isn't absolute, or this system has none for this user"
+            "no data folder to work in: KOYO_DATA_DIR or HOME is set to a path that isn't absolute, or this system has none for this user"
         );
         return;
     };
@@ -357,13 +361,16 @@ impl Global for Store {}
 /// Where the settings file is, read once as the app starts: in `KOYO_CONFIG_DIR` when it's set,
 /// else in the app's folder. None, said in the log, when `KOYO_CONFIG_DIR` is set to a path that
 /// isn't absolute (`koyo_daemon::env_path`), never the app's own file in place of the one it
-/// names; a test keeps none.
+/// names, or when `HOME` is (`koyo_daemon::user_dir`); a test keeps none.
 pub fn file_path() -> Option<PathBuf> {
-    let asked = (koyo_daemon::env_path("KOYO_CONFIG_DIR"))
-        .inspect_err(|error| log::error!("keeping the settings in no file: {error}"))
-        .ok()?;
+    let said = |error: &std::io::Error| log::error!("keeping the settings in no file: {error}");
+    let asked = (koyo_daemon::env_path("KOYO_CONFIG_DIR")).inspect_err(said).ok()?;
+    let own = || {
+        let data = koyo_daemon::user_dir(dirs::data_dir).inspect_err(said).ok()?;
+        data.map(|dir| koyo_daemon::app_folder(&dir))
+    };
     asked
-        .or_else(|| dirs::data_dir().map(|dir| koyo_daemon::app_folder(&dir)))
+        .or_else(own)
         .map(|dir| dir.join(FILE))
         .filter(|_| !cfg!(test))
 }
