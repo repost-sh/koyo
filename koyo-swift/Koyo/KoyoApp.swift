@@ -16,7 +16,8 @@ struct KoyoApp: App {
         name: UIDevice.current.name,
         release: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
             ?? "",
-        commit: Bundle.main.object(forInfoDictionaryKey: "KoyoCommit") as? String ?? ""
+        commit: Bundle.main.object(forInfoDictionaryKey: "KoyoCommit") as? String ?? "",
+        clock: ContinuousClock()
     )
 
     var body: some Scene {

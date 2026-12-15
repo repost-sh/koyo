@@ -78,7 +78,7 @@ custom_rules:
     message: Log with os.Logger instead.
   no_blocking_sleep:
     name: No blocking sleep
-    regex: '(?<![.\w])(sleep|usleep)\s*\(|\bThread\.sleep\b'
+    regex: '(?<![.\w])(?<!func )(sleep|usleep)\s*\(|\bThread\.sleep\b'
     message: Await Task.sleep, or what is awaited, instead.
   no_ui_below_screens:
     name: No UI below the screens

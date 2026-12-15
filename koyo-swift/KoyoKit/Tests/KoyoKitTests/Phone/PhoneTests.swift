@@ -16,11 +16,25 @@ struct PhoneTests {
         directoryHint: .isDirectory
     )
     private let phone: Phone
+    /// The clock the phone's drafts wait on, which only the tests move.
+    private let clock = SteppedClock()
     /// The commit the tests' phones say they were built from.
     private static let commit = String(repeating: "0", count: 40)
 
     init() {
-        phone = Phone(folder: folder, name: "iPhone", release: "0.1.0", commit: Self.commit)
+        phone = Phone(
+            folder: folder,
+            name: "iPhone",
+            release: "0.1.0",
+            commit: Self.commit,
+            clock: clock
+        )
+    }
+
+    /// The phone started again on the tests' folder, as after a restart, its drafts waiting on
+    /// the tests' clock.
+    private func restarted() -> Phone {
+        Phone(folder: folder, name: "iPhone", release: "0.1.0", commit: Self.commit, clock: clock)
     }
 
     @Test func aMembersHostsAreTheDevicesThatListenAndThisPhoneIsListedFirst() throws {
@@ -254,12 +268,15 @@ struct PhoneTests {
             text: "half a thought",
             photos: [FileToSend(path: "/tmp/photo.jpg", name: "photo-1.jpg", mime: "image/jpeg")]
         )
-        await phone.keep(draft, for: chat)?.value
-        let again = Phone(folder: folder, name: "iPhone", release: "0.1.0", commit: Self.commit)
+        let kept = phone.keep(draft, for: chat)
+        clock.advance(by: Phone.draftPause)
+        await kept?.value
+        let again = restarted()
         #expect(again.draft(for: chat) == draft)
-        await again.keep(Draft(), for: chat)?.value
-        let afresh = Phone(folder: folder, name: "iPhone", release: "0.1.0", commit: Self.commit)
-        #expect(afresh.draft(for: chat) == Draft())
+        let emptied = again.keep(Draft(), for: chat)
+        clock.advance(by: Phone.draftPause)
+        await emptied?.value
+        #expect(restarted().draft(for: chat) == Draft())
     }
 
     /// What's typed reaches the folder once the typing pauses, not at every key, and at once as
@@ -269,15 +286,15 @@ struct PhoneTests {
             host: DeviceKey(hex: String(repeating: "07", count: 32)),
             thread: "thread-1"
         )
-        let kept = {
-            Phone(folder: folder, name: "iPhone", release: "0.1.0", commit: Self.commit)
-                .draft(for: chat)
-        }
+        let kept = { self.restarted().draft(for: chat) }
         let half = phone.keep(Draft(text: "half"), for: chat)
+        clock.advance(by: Phone.draftPause / 2)
         let thought = phone.keep(Draft(text: "half a thought"), for: chat)
-        #expect(kept() == Draft())
         await half?.value
         #expect(kept() == Draft())
+        clock.advance(by: Phone.draftPause / 2)
+        #expect(kept() == Draft())
+        clock.advance(by: Phone.draftPause / 2)
         await thought?.value
         #expect(kept() == Draft(text: "half a thought"))
         phone.keep(Draft(text: "a whole thought"), for: chat)

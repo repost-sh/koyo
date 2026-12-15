@@ -57,6 +57,8 @@ public final class Phone {
     @ObservationIgnored private let name: String
     @ObservationIgnored private let release: String
     @ObservationIgnored private let commit: String
+    /// A wait of the given length from now, by the phone's clock, for a pause in the typing.
+    @ObservationIgnored private let pause: @Sendable (Duration) -> @Sendable () async throws -> Void
     @ObservationIgnored private var chats: [ChatKey: Weak<ChatSession>] = [:]
     @ObservationIgnored private var terminals: [TerminalKey: Weak<TerminalSession>] = [:]
     @ObservationIgnored private var resetting = false
@@ -75,13 +77,23 @@ public final class Phone {
 
     /// A phone keeping its state in `folder`, called `name` on every device, of the build of Koyo
     /// `release` made from `commit`: the core's in a folder of its own there, and the chats'
-    /// drafts beside it.
-    public init(folder: URL, name: String, release: String, commit: String) {
+    /// drafts beside it, written once `clock` says the typing paused.
+    public init<C: Clock<Duration>>(
+        folder: URL,
+        name: String,
+        release: String,
+        commit: String,
+        clock: C
+    ) {
         self.folder = folder
         drafts = Self.drafts(in: folder)
         self.name = name
         self.release = release
         self.commit = commit
+        pause = { duration in
+            let deadline = clock.now.advanced(by: duration)
+            return { try await clock.sleep(until: deadline, tolerance: nil) }
+        }
     }
 
     /// Starts the core with the key the Keychain keeps, made now on first launch.
@@ -169,16 +181,17 @@ public final class Phone {
     /// Keeps `draft` as what's written in `chat`'s composer, there again when the chat next
     /// opens, after a restart too, as the Mac keeps a chat's draft, a chat closed on another
     /// device included; an empty one is forgotten. The folder has it once the typing pauses for
-    /// `draftPause`, so what's typed is written once rather than at every key, or at once when
-    /// the drafts are written (`writeDrafts`). The writing that waits for the pause, done once it's
-    /// in the folder.
+    /// `draftPause` from now, by the phone's clock, so what's typed is written once rather than
+    /// at every key, or at once when the drafts are written (`writeDrafts`). The writing that
+    /// waits for the pause, done once it's in the folder.
     @discardableResult
     package func keep(_ draft: Draft, for chat: ChatKey) -> Task<Void, Never>? {
         guard drafts[chat.kept] ?? Draft() != draft else { return pausing }
         drafts[chat.kept] = draft.isEmpty ? nil : draft
         pausing?.cancel()
+        let typingPaused = pause(Self.draftPause)
         pausing = Task { [weak self] in
-            guard (try? await Task.sleep(for: Self.draftPause)) != nil else { return }
+            guard (try? await typingPaused()) != nil else { return }
             await self?.writeDrafts()?.value
         }
         return pausing
@@ -216,7 +229,7 @@ public final class Phone {
 
     /// How long the drafts wait after they last changed before they're written: a pause in the
     /// typing.
-    private static let draftPause = Duration.milliseconds(500)
+    package static let draftPause = Duration.milliseconds(500)
 
     private nonisolated static let draftsFile = "drafts.json"
     private nonisolated static let log = Diagnostics.logger("drafts")
