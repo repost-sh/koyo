@@ -1,6 +1,6 @@
 //! The last pool the phone read, in its folder as `pool.json` (`docs/remote.md` 4: "it keeps the
 //! last list it read to know where to connect"), kept as a device keeps its files
-//! (`koyo_gateway_wire::kept`).
+//! (`koyo_pool_api::kept`).
 
 use std::fs;
 use std::io::{self, ErrorKind};

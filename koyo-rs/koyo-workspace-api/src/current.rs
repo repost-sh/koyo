@@ -128,7 +128,7 @@ pub fn one_list<'a, At: Copy + Ord, W: Listed>(
 mod tests {
     use std::path::PathBuf;
 
-    use koyo_gateway_wire::DeviceId;
+    use koyo_pool_api::DeviceId;
 
     use super::*;
     use crate::model::Head;

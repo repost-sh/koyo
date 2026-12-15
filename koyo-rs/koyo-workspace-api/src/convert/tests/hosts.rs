@@ -3,7 +3,7 @@
 
 use koyo_agent_wire::protocol::ids::ThreadId;
 use koyo_agent_wire::protocol::moves::Chat;
-use koyo_gateway_wire::{DeviceId, System};
+use koyo_pool_api::{DeviceId, System};
 use koyo_proto::workspace::v1 as pb;
 use serde_json::json;
 

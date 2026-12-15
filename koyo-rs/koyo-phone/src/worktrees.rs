@@ -16,7 +16,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use koyo_gateway_wire::{DeviceId, Name};
+use koyo_pool_api::{DeviceId, Name};
 use koyo_workspace_api::new_worktree::{
     self, Preview, environment_branch, environment_offered, no_environment, ticked_at_first,
     unready,

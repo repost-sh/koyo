@@ -1,0 +1,191 @@
+syntax = "proto3";
+
+package koyo.pool.v1;
+
+// A Koyo build: the release it is of and the commit it was built from. Two builds differ when
+// either differs, and have no order: two builds of one release are told apart by their commit
+// alone, so a device that runs another build than the one asking can be updated to it.
+message Build {
+  // The release, as `1.9.0`: at most 64 bytes of printable ASCII, with no spaces.
+  string release = 1;
+  // The commit it was built from: its full hash, 40 or 64 lowercase hexadecimal digits.
+  string commit = 2;
+}
+
+// A device as it last described itself, signed by its own key. Anyone may pass an entry on; only
+// the device can make one, as a merge takes an entry only where its signature verifies for the
+// key it is added under. Of two entries of one device the later wins, by its own clock.
+message Entry {
+  // The name it gives itself: shown, never trusted. At most 255 bytes, with no control characters.
+  string name = 1;
+  // Where its gateway listens, as `100.101.102.103:6278` or `[fd7a:115c:a1e0::1]:6278`; none for
+  // a phone, or for a computer that hasn't listened yet. A merge takes no entry at an address its
+  // network doesn't admit.
+  optional string address = 2;
+  // The system it runs.
+  System system = 3;
+  // The build it runs.
+  Build build = 4;
+  // When it said so: milliseconds since the Unix epoch, by its own clock.
+  uint64 at = 5;
+  // Its Ed25519 signature of the rest, 64 bytes, over a message of the pool's own that holds each
+  // field in a fixed order and form, never over these bytes, which aren't canonical.
+  bytes signature = 6;
+}
+
+// A system Koyo runs on.
+enum System {
+  // Not said; no entry holds with it.
+  SYSTEM_UNSPECIFIED = 0;
+  // A Mac's.
+  SYSTEM_MACOS = 1;
+  // A server's.
+  SYSTEM_LINUX = 2;
+  // A phone's.
+  SYSTEM_IOS = 3;
+}
+
+// The pool of the person's devices: two sets of keys that only grow, the devices added, each with
+// its entry, and the devices removed. A member is a device added and not removed, and a device
+// removed is never a member again. Two copies merge by taking the union of both, whatever order
+// they meet in, so every device that hears every change agrees with no clock and no version. A
+// pool holds at most 1024 keys, added and removed together.
+message Pool {
+  // The devices added, removed since or not, each with its entry.
+  repeated Added added = 1;
+  // The devices removed, each by its key's 32 bytes.
+  repeated bytes removed = 2;
+}
+
+// A device added to the pool.
+message Added {
+  // Its key, Ed25519's 32 bytes, which is its id.
+  bytes device = 1;
+  // Its word on itself.
+  Entry entry = 2;
+}
+
+// What a record is of: a kind, which the records' users choose, and a name within it. A pool holds
+// one record of a key at a time.
+message Key {
+  // What the record is about, as `file` or `account`: at most 64 bytes, with no control
+  // characters.
+  string kind = 1;
+  // Its name within its kind, as `claude/skills/x/SKILL.md`: at most 1024 bytes, with no control
+  // characters.
+  string name = 2;
+}
+
+// A value of a key, as a device of the pool wrote it, signed by its key. Of two records of one
+// key the later wins; of two of one time the greater device, then the greater value, so every copy
+// picks the same one. A pool's devices take a record only from a member, signed by it.
+message Record {
+  // What it's of.
+  Key key = 1;
+  // What it says of its key.
+  Value value = 2;
+  // When it was written: milliseconds since the Unix epoch, by its device's clock.
+  uint64 at = 3;
+  // The device that wrote it, by its key's 32 bytes.
+  bytes device = 4;
+  // The device's Ed25519 signature of the rest, 64 bytes, over a message of the pool's own.
+  bytes signature = 5;
+}
+
+// Some of the pool's records, at most 128, which go in one message whatever they hold.
+message RecordsPage {
+  // The records.
+  repeated Record records = 1;
+  // Whether it's the last page of a whole set, as an exchange or a follow begins with; each change
+  // after is a page of its own, and last.
+  bool last = 2;
+}
+
+// What a record says of its key.
+message Value {
+  // Which.
+  oneof kind {
+    // A few bytes, at most 4096.
+    bytes bytes = 1;
+    // Contents kept apart, named by their hash.
+    Contents contents = 2;
+    // The key is removed: nothing is there, and an older value doesn't come back.
+    Removed removed = 3;
+  }
+}
+
+// Contents a record names: too many bytes for a record, a file's, kept apart by their SHA-256 and
+// fetched from a device that keeps them (`PoolService.ReadContents`).
+message Contents {
+  // Their SHA-256, 32 bytes.
+  bytes sha256 = 1;
+  // How many bytes they are.
+  uint64 size = 2;
+  // Whether they're a file that runs as a program, as a skill's script is.
+  bool executable = 3;
+}
+
+// A key removed.
+message Removed {}
+
+// Why a call to a gateway failed, carried among its status's details beside gRPC's own code and
+// the message a person reads.
+message Failure {
+  // What kind of failure, each of one gRPC code.
+  ErrorCode code = 1;
+  // Whether the same call may succeed later without a change by the caller.
+  bool retryable = 2;
+  // What the failure names, when its code alone doesn't tell the caller what to do.
+  oneof details {
+    // Of `ERROR_CODE_WRONG_KEY`: the key the host at the member's address proved, 32 bytes.
+    bytes found = 3;
+    // Of `ERROR_CODE_UNREACHABLE`: the address that didn't answer.
+    string address = 4;
+    // Of `ERROR_CODE_SERVICE_DOWN`: the package whose daemon refused the call, as
+    // `koyo.term.v1`.
+    string package = 5;
+  }
+}
+
+// The kinds of failure, each with the gRPC code a call fails with for it.
+enum ErrorCode {
+  // Not said.
+  ERROR_CODE_UNSPECIFIED = 0;
+  // The gateway listens nowhere: Tailscale's interface isn't there. `FAILED_PRECONDITION`.
+  ERROR_CODE_NO_NETWORK = 1;
+  // Remote access is off here: the gateway is on no network, shows no code, calls no one and
+  // keeps nothing awake. `FAILED_PRECONDITION`.
+  ERROR_CODE_OFF = 2;
+  // The device named is a member with no address, a phone or a computer that never listened, and
+  // takes no calls. `FAILED_PRECONDITION`.
+  ERROR_CODE_NOT_A_HOST = 3;
+  // The host at the member's address proved another key, which `found` names: it was set up again,
+  // or it's another machine. `FAILED_PRECONDITION`.
+  ERROR_CODE_WRONG_KEY = 4;
+  // The system has no option to stay awake while plugged in: it's a Mac's.
+  // `FAILED_PRECONDITION`.
+  ERROR_CODE_NO_STAY_AWAKE = 5;
+  // The gateway shows no code now: none was made, or the one shown ended. `FAILED_PRECONDITION`.
+  ERROR_CODE_NO_CODE = 6;
+  // No device of the pool has that key. `NOT_FOUND`.
+  ERROR_CODE_UNKNOWN_DEVICE = 7;
+  // The gateway keeps no contents by that hash. `NOT_FOUND`.
+  ERROR_CODE_NO_CONTENTS = 8;
+  // The member's address, which `address` names, didn't answer. `UNAVAILABLE`.
+  ERROR_CODE_UNREACHABLE = 9;
+  // The daemon that serves the package `package` names didn't take the call: it isn't running.
+  // `UNAVAILABLE`.
+  ERROR_CODE_SERVICE_DOWN = 10;
+  // The caller isn't a member of the pool: it may only join. `PERMISSION_DENIED`.
+  ERROR_CODE_NOT_IN_POOL = 11;
+  // The code wasn't the one the gateway shows, or its caller is out of tries. `PERMISSION_DENIED`.
+  ERROR_CODE_CODE_REFUSED = 12;
+  // The pool would hold more than its most keys. `RESOURCE_EXHAUSTED`.
+  ERROR_CODE_POOL_FULL = 13;
+  // The gateway couldn't save the change, so it doesn't hold it either. `INTERNAL`.
+  ERROR_CODE_NOT_SAVED = 14;
+  // The gateway failed at its own part. `INTERNAL`.
+  ERROR_CODE_INTERNAL = 15;
+  // The host is updating already. `ALREADY_EXISTS`.
+  ERROR_CODE_UPDATING = 16;
+}

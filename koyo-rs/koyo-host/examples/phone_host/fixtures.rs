@@ -44,7 +44,7 @@ struct Recorder {
 
 impl Recorder {
     fn start(folder: PathBuf) -> Result<Recorder, Failed> {
-        let config = Config::new(folder, "iPhone".parse()?, crate::host::RELEASE.parse()?);
+        let config = Config::new(folder, "iPhone".parse()?, crate::build()?);
         let (sent, updates) = channel();
         let screens: Arc<Mutex<HashMap<String, Screen>>> = Arc::default();
         let shown = Arc::clone(&screens);

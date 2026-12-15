@@ -9,11 +9,11 @@ use std::net::SocketAddr;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-use koyo_gateway_wire::contents::{self, ReceiveError};
-use koyo_gateway_wire::framing::{self, FrameError};
-use koyo_gateway_wire::records::{Bytes, Key, Kind, PAGE, Record};
-use koyo_gateway_wire::update::{self, Said};
-use koyo_gateway_wire::{DeviceId, Secret, Service, Sha256};
+use koyo_pool_api::contents::{self, ReceiveError};
+use koyo_pool_api::framing::{self, FrameError};
+use koyo_pool_api::records::{Bytes, Key, Kind, PAGE, Record};
+use koyo_pool_api::update::{self, Said};
+use koyo_pool_api::{DeviceId, Secret, Service, Sha256};
 use serde::de::DeserializeOwned;
 
 use crate::paths::GatewayDir;

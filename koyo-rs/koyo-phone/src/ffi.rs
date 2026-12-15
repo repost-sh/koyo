@@ -1,6 +1,6 @@
 //! The C boundary the iPhone app links (`include/koyo_phone.h`, which says what each function
-//! asks of its caller): a phone started with its key's seed, its folder, its name and its
-//! release, and a callback handed each update; one function that takes a request as JSON and
+//! asks of its caller): a phone started with its key's seed, its folder, its name and its build,
+//! and a callback handed each update; one function that takes a request as JSON and
 //! answers as JSON; one that frees what the library gave; and one that stops the phone.
 //! Updates cross as JSON, a terminal's screen as its packed bytes (`packed`). Three more draw
 //! nothing of the phone's: the cell a font makes, a sprite's shapes in a cell, and the colours a
@@ -9,6 +9,7 @@
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::PathBuf;
 
+use koyo_pool_api::Build;
 use serde::Serialize;
 
 use crate::error::PhoneError;
@@ -82,7 +83,7 @@ fn given(text: String) -> *mut c_char {
 /// Starts a phone. See `koyo_phone_start` in `include/koyo_phone.h`.
 ///
 /// # Safety
-/// As the header says: `seed` points to 32 bytes; `folder`, `name` and `release` to
+/// As the header says: `seed` points to 32 bytes; `folder`, `name`, `release` and `commit` to
 /// zero-terminated UTF-8; `error` is null or writable; the callback may be called with
 /// `context` from the phone's feed thread until `koyo_phone_stop` returns.
 #[unsafe(no_mangle)]
@@ -91,12 +92,13 @@ pub unsafe extern "C" fn koyo_phone_start(
     folder: *const c_char,
     name: *const c_char,
     release: *const c_char,
+    commit: *const c_char,
     updated: Updated,
     context: *mut c_void,
     error: *mut *mut c_char,
 ) -> *mut KoyoPhone {
     // SAFETY: the caller's promise for each argument, passed on.
-    let started = unsafe { start(seed, folder, name, release) };
+    let started = unsafe { start(seed, folder, name, release, commit) };
     let callback = Callback { updated, context };
     match started.and_then(|(seed, config)| {
         Phone::start(&seed, config, move |update: &Update| callback.hand(update))
@@ -113,7 +115,7 @@ pub unsafe extern "C" fn koyo_phone_start(
     }
 }
 
-/// The seed and the configuration the arguments give.
+/// The seed and the configuration the arguments give, the build as its release and its commit.
 ///
 /// # Safety
 /// As `koyo_phone_start`'s.
@@ -122,6 +124,7 @@ unsafe fn start(
     folder: *const c_char,
     name: *const c_char,
     release: *const c_char,
+    commit: *const c_char,
 ) -> Result<([u8; 32], Config), String> {
     if seed.is_null() {
         return Err("no seed".to_owned());
@@ -129,14 +132,19 @@ unsafe fn start(
     // SAFETY: the caller's promise: `seed` points to 32 bytes.
     let seed = unsafe { seed.cast::<[u8; 32]>().read_unaligned() };
     // SAFETY: the caller's promise for each string.
-    let (folder, name, release) = unsafe {
+    let (folder, name, release, commit) = unsafe {
         (
             text(folder, "folder")?,
             text(name, "name")?,
             text(release, "release")?,
+            text(commit, "commit")?,
         )
     };
-    let config = Config::new(PathBuf::from(folder), name.parse()?, release.parse()?);
+    let build = Build {
+        release: release.parse()?,
+        commit: commit.parse()?,
+    };
+    let config = Config::new(PathBuf::from(folder), name.parse()?, build);
     Ok((seed, config))
 }
 

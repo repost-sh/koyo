@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use koyo_gateway_wire::DeviceId;
+use koyo_pool_api::DeviceId;
 use koyo_proto::workspace::v1 as pb;
 
 use super::{Client, ClientError};

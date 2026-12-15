@@ -27,7 +27,7 @@ fn a_gateway_listens_on_loopback_and_is_a_pool_of_one() {
             device: status.device,
             name: "alpha".into(),
             address: Some(alpha.address()),
-            system: Some(System::THIS),
+            system: System::THIS,
             connected: false,
             this_device: true,
             behind: None,

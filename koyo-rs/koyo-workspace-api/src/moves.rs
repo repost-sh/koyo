@@ -8,7 +8,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use koyo_agent_wire::protocol::moves::Chat;
-use koyo_gateway_wire::{DeviceId, System};
+use koyo_pool_api::{DeviceId, System};
 use serde::{Deserialize, Serialize};
 
 use crate::cloud::Readiness;

@@ -11,9 +11,9 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crossbeam_channel::{Sender, bounded};
-use koyo_gateway_wire::{
-    Admission, Ask, DeviceId, Entry, HEARTBEAT, Intent, JoinCode, KeyPair, Name, Pool, Release,
-    Service, Signer as _, System, kept,
+use koyo_pool_api::{
+    Admission, Ask, Build, Description, DeviceId, Entry, HEARTBEAT, Intent, JoinCode, KeyPair,
+    Name, Pool, Service, Signer as _, System, kept,
 };
 
 use crate::calls;
@@ -33,19 +33,21 @@ pub struct Config {
     pub folder: PathBuf,
     /// The name it gives itself, shown on every device.
     pub name: Name,
-    /// The Koyo release it came with, said in every hello.
-    pub release: Release,
+    /// The build it came with: its release, said in every hello, and the commit it was built
+    /// from, which the app's Info.plist says as `script/phone` wrote it there. With the release it
+    /// is what the phone says it runs in its entry of the pool.
+    pub build: Build,
     /// How often it beats on each control connection: the wire's [`HEARTBEAT`], unless the
     /// hosts it calls are told another, as a test's are.
     pub heartbeat: Duration,
 }
 
 impl Config {
-    pub fn new(folder: PathBuf, name: Name, release: Release) -> Config {
+    pub fn new(folder: PathBuf, name: Name, build: Build) -> Config {
         Config {
             folder,
             name,
-            release,
+            build,
             heartbeat: HEARTBEAT,
         }
     }
@@ -73,8 +75,13 @@ impl Phone {
         let key = KeyPair::from_seed(seed)?;
         fs::create_dir_all(&config.folder)?;
         let pool: Pool = kept::load(&saved::file(&config.folder))?;
-        let last = pool.entry(&key.device());
-        let own = Entry::renewed(&key, &config.name, None, System::THIS, last);
+        let description = Description {
+            name: config.name.clone(),
+            address: None,
+            system: System::THIS,
+            build: config.build.clone(),
+        };
+        let own = Entry::renewed(&key, description, pool.entry(&key.device()));
         let (stop_sender, stop) = bounded(0);
         let shared = Shared::new(key, config, own, pool, stop);
         let feed = std::thread::Builder::new()

@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use koyo_gateway_wire::kinds::{ACCOUNT, ACCOUNT_IN_USE, ACCOUNT_IN_USE_NAME, USAGE};
-use koyo_gateway_wire::{Key, Kind};
+use koyo_pool_api::kinds::{ACCOUNT, ACCOUNT_IN_USE, ACCOUNT_IN_USE_NAME, USAGE};
+use koyo_pool_api::{Key, Kind};
 
 use super::{Email, PoolUsage, SetupToken};
 

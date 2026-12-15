@@ -11,7 +11,7 @@ description = "Claude Code accounts with no UI: the pool's accounts and their us
 # features the app already builds.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # The pool's records' keys and their kinds (`pool`).
-koyo-gateway-wire = { path = "../koyo-gateway-wire" }
+koyo-pool-api = { path = "../koyo-pool-api" }
 # The atomic writer's fsync; the version the app already uses.
 libc = "0.2"
 log = { version = "0.4", features = ["std"] }

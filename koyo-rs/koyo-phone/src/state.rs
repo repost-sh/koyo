@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 
-use koyo_gateway_wire::{Behind, DeviceId, Name, Service};
+use koyo_pool_api::{Behind, DeviceId, Name, Service};
 use serde::{Deserialize, Serialize};
 
 use crate::services::ServiceState;

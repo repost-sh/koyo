@@ -89,7 +89,7 @@ pub fn update(
 ) -> Result<TcpStream, Failure> {
     let address = address_of(gateway, host)?;
     let stream = connect(gateway, address)?;
-    let release = &gateway.config.release;
+    let release = &gateway.config.build.release;
     let asked = update::call(
         &stream,
         Call {
@@ -221,7 +221,7 @@ fn call(
     let stream = connect(gateway, address)?;
     let hello = Dial {
         signer: &gateway.key,
-        release: &gateway.config.release,
+        release: &gateway.config.build.release,
         intent,
         entry: gateway.own_entry(),
         expect,

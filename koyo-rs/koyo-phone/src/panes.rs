@@ -13,7 +13,7 @@ use koyo_app_api::ops::pane::{PaneClose, PaneSplit, PaneSplitInput};
 use koyo_app_api::ops::shared::{Closed, Edge, OpenKind, PaneId, PanePlace};
 use koyo_app_api::ops::tab::{CloseInput, TabClose, TabMove, TabMoveInput, TabReopen, TabReopenInput};
 use koyo_app_api::rpc::Rpc;
-use koyo_gateway_wire::DeviceId;
+use koyo_pool_api::DeviceId;
 use koyo_term_api::Handle;
 use serde::{Deserialize, Serialize};
 

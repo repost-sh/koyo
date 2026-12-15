@@ -1,0 +1,380 @@
+syntax = "proto3";
+
+package koyo.gateway.v1;
+
+import "koyo/pool/v1/records.proto";
+
+// The gateway of this machine, for its user's processes: the app, `koyo remote`, the daemons.
+// Served only on its own socket, `gateway/gateway.sock`, never on its TLS port. It keeps the pool
+// and its records for this machine, shows the code a device joins by, joins another's pool, and
+// passes on what this machine's processes write of the pool's records. A refusal carries a
+// `koyo.pool.v1.Failure` among its status's details; a call the gateway lacks answers
+// `UNIMPLEMENTED`.
+service GatewayService {
+  // The gateway's state: who this device is, and where it listens.
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+  // Status, members, joins and admitted now, then the whole again at each change, until the
+  // client lets go.
+  rpc FollowGateway(FollowGatewayRequest) returns (stream FollowGatewayResponse);
+  // A code a device joins the pool by, once, for as long as it lives: it ends the one shown
+  // before, as a gateway holds one at a time, and the feed says so. Refused `FAILED_PRECONDITION`
+  // `ERROR_CODE_NO_NETWORK` while it listens nowhere, `ERROR_CODE_OFF` while remote access is
+  // off.
+  rpc MintCode(MintCodeRequest) returns (MintCodeResponse);
+  // Joins the pool of the gateway at `address` with `secret`, as its code says: the gateway runs
+  // the joiner's half of `koyo.pool.v1.PoolService.Join` there, and the two pools merge. With
+  // `follows`, as `koyo remote join` does, this machine records that it follows the device that
+  // showed the code. Refused `PERMISSION_DENIED` `ERROR_CODE_CODE_REFUSED` when the code isn't
+  // that gateway's, `UNAVAILABLE` `ERROR_CODE_UNREACHABLE` when its address doesn't answer.
+  rpc JoinPool(JoinPoolRequest) returns (JoinPoolResponse);
+  // The members of the pool.
+  rpc ListMembers(ListMembersRequest) returns (ListMembersResponse);
+  // Removes a device from the pool for good: its connections end, and the change goes to every
+  // member. Removing this device leaves the pool, and ends the gateway. Refused `NOT_FOUND`
+  // `ERROR_CODE_UNKNOWN_DEVICE` for a key the pool doesn't hold.
+  rpc RemoveDevice(RemoveDeviceRequest) returns (RemoveDeviceResponse);
+  // Turns the option to keep the Mac awake while it is plugged in on or off. Refused
+  // `FAILED_PRECONDITION` `ERROR_CODE_NO_STAY_AWAKE` where the system has no such option.
+  rpc SetStayAwake(SetStayAwakeRequest) returns (SetStayAwakeResponse);
+  // Writes records, together: pages of writes, each followed by the contents its writes put, in
+  // order, a piece at a time, which the gateway keeps by their hash. Each record is signed by
+  // this device and stamped now, later than any record of its key the gateway knows of, unless
+  // the record it holds of the key says what its write says already, which it keeps. They're
+  // saved and passed on at once. Then it answers the record of each key held now, in the order
+  // written, a page at a time.
+  rpc WriteRecords(stream WriteRecordsRequest) returns (stream WriteRecordsResponse);
+  // The records of a kind held now, a page at a time.
+  rpc ListRecords(ListRecordsRequest) returns (stream ListRecordsResponse);
+  // Follows the records of some kinds: those held now, a page at a time to the last, then each
+  // change to them, in the order the gateway took them, until the client lets go.
+  rpc FollowRecords(FollowRecordsRequest) returns (stream FollowRecordsResponse);
+  // Contents a record names: their size, then their bytes in pieces of at most 512 KiB, in order.
+  // Refused `NOT_FOUND` `ERROR_CODE_NO_CONTENTS` when the gateway keeps none by that hash.
+  rpc ReadContents(ReadContentsRequest) returns (stream ReadContentsResponse);
+  // Opens a container's door: the gateway listens on it until it's closed, and again each time it
+  // starts.
+  rpc OpenDoor(OpenDoorRequest) returns (OpenDoorResponse);
+  // Closes a container's door, and stops listening on it. A door that isn't open is closed
+  // already.
+  rpc CloseDoor(CloseDoorRequest) returns (CloseDoorResponse);
+  // Stops the gateway, once it answered.
+  rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
+}
+
+// Asks for the gateway's state.
+message GetStatusRequest {}
+
+// The gateway's state.
+message GetStatusResponse {
+  // The state.
+  Status status = 1;
+}
+
+// Who this device is, and where its gateway listens.
+message Status {
+  // Its key, 32 bytes.
+  bytes device = 1;
+  // The name it gives itself.
+  string name = 2;
+  // Where it listens.
+  Listening listening = 3;
+  // Whether it keeps the Mac awake while it is plugged in; none where the system has no such
+  // option, as on Linux, and while remote access is off.
+  optional bool stay_awake = 4;
+}
+
+// Where the gateway listens.
+message Listening {
+  // Which.
+  oneof kind {
+    // On these addresses, the one a code carries first.
+    Addresses at = 1;
+    // Nowhere, as this says.
+    Plain plain = 2;
+    // Nowhere: the interface is there and the system wouldn't let the gateway listen on it, as
+    // when another install has the port. Why, in the system's words.
+    string failed = 3;
+  }
+
+  // Nowhere, as this says.
+  enum Plain {
+    // Not said.
+    PLAIN_UNSPECIFIED = 0;
+    // Tailscale's interface isn't there.
+    PLAIN_ABSENT = 1;
+    // Remote access is off here: the gateway is on no network, listens nowhere and calls no one,
+    // keeping the pool's records for this machine alone.
+    PLAIN_OFF = 2;
+  }
+}
+
+// Addresses a gateway listens on.
+message Addresses {
+  // Each, as `100.101.102.103:6278`.
+  repeated string addresses = 1;
+}
+
+// Follows the gateway's state.
+message FollowGatewayRequest {}
+
+// The gateway's state as a whole, as it is now. A member that joined since the message before is
+// one listed now and not then, under the same count of joins; a message under another count lists
+// the pool this device's own join brought, which nothing joined: a reader starts from it, as from
+// the first.
+message FollowGatewayResponse {
+  // Who this device is, and where it listens.
+  Status status = 1;
+  // The members of the pool.
+  repeated Member members = 2;
+  // How many times this device joined a pool with a code since its gateway started, raised with
+  // the pool the join merged in and kept in memory only: equal or not is all it says.
+  uint64 joins = 3;
+  // The device each code this gateway showed admitted, while the code's lifetime lasts, in the
+  // order they were admitted, each listed only once the pool lists its device.
+  repeated Admitted admitted = 4;
+  // The code this gateway shows now, while it lives; none once it ended, by its lifetime, by
+  // admitting a device or by a newer code.
+  optional uint64 code = 5;
+}
+
+// A device of the pool, as this gateway knows it.
+message Member {
+  // Its key, 32 bytes.
+  bytes device = 1;
+  // The name it gives itself.
+  string name = 2;
+  // Where its gateway listens, as it last said; none for a phone.
+  optional string address = 3;
+  // The system it runs, as it said it.
+  koyo.pool.v1.System system = 4;
+  // The build it runs, as it said it: one other than this device's can be updated to this one's.
+  koyo.pool.v1.Build build = 5;
+  // Whether a connection between this gateway and it is up, whichever end opened it.
+  bool connected = 6;
+  // Whether it is this gateway's own device.
+  bool this_device = 7;
+}
+
+// A device a code this gateway showed admitted.
+message Admitted {
+  // The code's id, as `Code.id` says it.
+  uint64 code = 1;
+  // The device, by its key's 32 bytes.
+  bytes device = 2;
+  // Whether it joined the pool with the code; false when it was a member already, as a host added
+  // again is.
+  bool joined = 3;
+}
+
+// Asks for a code.
+message MintCodeRequest {
+  // How long it lives, in milliseconds.
+  uint64 lifetime_ms = 1;
+}
+
+// The code made.
+message MintCodeResponse {
+  // The code.
+  Code code = 1;
+}
+
+// A code to join the pool by: the showing gateway's address and a one-time secret. A device shows
+// it as `100.101.102.103 · 4821 9937`, and draws it for a phone to scan as
+// `KOYO:100.101.102.103:6278/48219937`.
+message Code {
+  // Its id, drawn at random, which the feed names the device it admitted by.
+  uint64 id = 1;
+  // The address of the gateway that shows it, as `100.101.102.103:6278`.
+  string address = 2;
+  // Its secret, the eight digits, as `48219937`.
+  string secret = 3;
+  // How long it lives from when it was made, in milliseconds.
+  uint64 lifetime_ms = 4;
+}
+
+// Joins another gateway's pool.
+message JoinPoolRequest {
+  // The address of the gateway that shows the code, as `100.101.102.103:6278`.
+  string address = 1;
+  // The code's secret, the eight digits.
+  string secret = 2;
+  // Whether this machine follows the device that showed the code, as a host it was added to:
+  // `koyo remote join` does, Koyo's window doesn't.
+  bool follows = 3;
+}
+
+// What the join came to.
+message JoinPoolResponse {
+  // How many members the pool has once the two merged.
+  uint32 members = 1;
+  // Whether this device joined the pool with the code; false when it was a member already, as a
+  // host added again is.
+  bool joined = 2;
+}
+
+// Asks for the members of the pool.
+message ListMembersRequest {}
+
+// The members of the pool.
+message ListMembersResponse {
+  // Each member.
+  repeated Member members = 1;
+}
+
+// Removes a device from the pool.
+message RemoveDeviceRequest {
+  // Its key, 32 bytes.
+  bytes device = 1;
+}
+
+// The device is removed.
+message RemoveDeviceResponse {}
+
+// Sets the option to keep the Mac awake while it is plugged in.
+message SetStayAwakeRequest {
+  // Whether it's on.
+  bool on = 1;
+}
+
+// The option is set.
+message SetStayAwakeResponse {}
+
+// What the writer of `WriteRecords` sends, in order: a page of writes, then the contents its
+// writes put, in order, then the next page, until the last.
+message WriteRecordsRequest {
+  // Which.
+  oneof kind {
+    // Some of the writes.
+    Writes writes = 1;
+    // The next of the bytes of the contents the page before put, at most 512 KiB.
+    bytes piece = 2;
+  }
+}
+
+// Some of the records a `WriteRecords` writes, at most 128.
+message Writes {
+  // The writes.
+  repeated Write writes = 1;
+  // Whether it's the last page.
+  bool last = 2;
+}
+
+// A record to write: of a key, what it puts.
+message Write {
+  // What it's of.
+  koyo.pool.v1.Key key = 1;
+  // What it says of its key.
+  Put put = 2;
+}
+
+// What a write says of its key.
+message Put {
+  // Which.
+  oneof kind {
+    // A few bytes, at most 4096.
+    bytes bytes = 1;
+    // Contents, which follow its page.
+    PutContents contents = 2;
+    // The key is removed.
+    koyo.pool.v1.Removed removed = 3;
+  }
+}
+
+// Contents a write puts, whose bytes follow its page.
+message PutContents {
+  // How many bytes they are.
+  uint64 size = 1;
+  // Whether they're a file that runs as a program.
+  bool executable = 2;
+}
+
+// Some of the records held once the writes were taken, at most 128.
+message WriteRecordsResponse {
+  // The record of each key written, held now, in the order written.
+  repeated koyo.pool.v1.Record records = 1;
+}
+
+// Asks for the records of a kind.
+message ListRecordsRequest {
+  // The kind.
+  string kind = 1;
+}
+
+// Some of the records of the kind held now, at most 128.
+message ListRecordsResponse {
+  // The records.
+  repeated koyo.pool.v1.Record records = 1;
+}
+
+// Follows the records of some kinds.
+message FollowRecordsRequest {
+  // The kinds.
+  repeated string kinds = 1;
+}
+
+// What a follow of records hears.
+message FollowRecordsResponse {
+  // Which.
+  oneof kind {
+    // Some of the records of the kinds held as the follow began: pages up to the last, first.
+    koyo.pool.v1.RecordsPage held = 1;
+    // Records taken since, each newer than the one held of its key before, at most 128.
+    Taken taken = 2;
+    // Keys whose record went with its device, removed from the pool: nothing is said of them now.
+    // At most 128.
+    Dropped dropped = 3;
+  }
+}
+
+// Records taken.
+message Taken {
+  // The records.
+  repeated koyo.pool.v1.Record records = 1;
+}
+
+// Keys whose record went.
+message Dropped {
+  // The keys.
+  repeated koyo.pool.v1.Key keys = 1;
+}
+
+// Asks for contents.
+message ReadContentsRequest {
+  // Their SHA-256, 32 bytes.
+  bytes sha256 = 1;
+}
+
+// Some of the contents asked for.
+message ReadContentsResponse {
+  // Which: the first message says their size, each after a piece of them.
+  oneof kind {
+    // How many bytes they are.
+    uint64 size = 1;
+    // The next of their bytes, at most 512 KiB.
+    bytes piece = 2;
+  }
+}
+
+// Opens a container's door.
+message OpenDoorRequest {
+  // The container, by its name: letters, digits and dashes.
+  string container = 1;
+}
+
+// The door is open.
+message OpenDoorResponse {}
+
+// Closes a container's door.
+message CloseDoorRequest {
+  // The container, by its name.
+  string container = 1;
+}
+
+// The door is closed.
+message CloseDoorResponse {}
+
+// Stops the gateway.
+message ShutdownRequest {}
+
+// The gateway stops.
+message ShutdownResponse {}

@@ -1,6 +1,7 @@
 //! A channel to a service, which every generated client is made on ([`on`]): over one pipe,
 //! a connection to the service's socket on this machine or to another machine's, as whoever
-//! opened it hands it over. The channel lasts as long as that connection and never connects
+//! opened it hands it over, or a TLS connection to another device's gateway
+//! ([`crate::tls::dial`]). The channel lasts as long as that connection and never connects
 //! again, and says when the connection ended ([`Ended`]); reaching the service again is opening
 //! another pipe and another channel.
 
@@ -12,6 +13,7 @@ use std::time::Duration;
 use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::watch;
+use tokio_rustls::TlsStream;
 use tonic::transport::{Channel, Endpoint, Error};
 
 use crate::serve::{KEEPALIVE, KEEPALIVE_TIMEOUT};
@@ -23,16 +25,15 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// service, and what was read of it already, which comes first.
 #[derive(Debug)]
 pub struct Pipe {
-    stream: Joined<std::os::unix::net::UnixStream, std::net::TcpStream>,
+    stream: Joined,
     read: Vec<u8>,
 }
 
-/// A local socket's connection or a TCP one: as its opener hands it over, and as the channel
-/// reads and writes it on the runtime.
+/// A local socket's connection or a TCP one, as its opener hands it over.
 #[derive(Debug)]
-enum Joined<U, T> {
-    Unix(U),
-    Tcp(T),
+enum Joined {
+    Unix(std::os::unix::net::UnixStream),
+    Tcp(std::net::TcpStream),
 }
 
 impl Pipe {
@@ -48,12 +49,12 @@ impl Pipe {
         let stream = match self.stream {
             Joined::Unix(stream) => {
                 stream.set_nonblocking(true)?;
-                Joined::Unix(tokio::net::UnixStream::from_std(stream)?)
+                Stream::Unix(tokio::net::UnixStream::from_std(stream)?)
             }
             Joined::Tcp(stream) => {
                 stream.set_nonblocking(true)?;
                 stream.set_nodelay(true)?;
-                Joined::Tcp(tokio::net::TcpStream::from_std(stream)?)
+                Stream::Tcp(tokio::net::TcpStream::from_std(stream)?)
             }
         };
         Ok(PipeIo {
@@ -82,11 +83,31 @@ impl From<std::net::TcpStream> for Pipe {
     }
 }
 
+/// A pipe's stream on the runtime: a local socket's connection, a TCP one, or TLS over TCP
+/// between two devices of the pool, whose handshake is done.
+enum Stream {
+    Unix(tokio::net::UnixStream),
+    Tcp(tokio::net::TcpStream),
+    Tls(Box<TlsStream<tokio::net::TcpStream>>),
+}
+
 /// A pipe as a channel or a server reads and writes it, what was read of it already first.
 pub(crate) struct PipeIo {
-    stream: Joined<tokio::net::UnixStream, tokio::net::TcpStream>,
+    stream: Stream,
     read: Vec<u8>,
     at: usize,
+}
+
+impl PipeIo {
+    /// A TLS connection whose handshake is done, of which `read` was read already and comes
+    /// first.
+    pub(crate) fn tls(stream: TlsStream<tokio::net::TcpStream>, read: Vec<u8>) -> PipeIo {
+        PipeIo {
+            stream: Stream::Tls(Box::new(stream)),
+            read,
+            at: 0,
+        }
+    }
 }
 
 impl AsyncRead for PipeIo {
@@ -104,8 +125,9 @@ impl AsyncRead for PipeIo {
             return Poll::Ready(Ok(()));
         }
         match &mut pipe.stream {
-            Joined::Unix(stream) => Pin::new(stream).poll_read(cx, buf),
-            Joined::Tcp(stream) => Pin::new(stream).poll_read(cx, buf),
+            Stream::Unix(stream) => Pin::new(stream).poll_read(cx, buf),
+            Stream::Tcp(stream) => Pin::new(stream).poll_read(cx, buf),
+            Stream::Tls(stream) => Pin::new(stream.as_mut()).poll_read(cx, buf),
         }
     }
 }
@@ -117,22 +139,25 @@ impl AsyncWrite for PipeIo {
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         match &mut self.get_mut().stream {
-            Joined::Unix(stream) => Pin::new(stream).poll_write(cx, buf),
-            Joined::Tcp(stream) => Pin::new(stream).poll_write(cx, buf),
+            Stream::Unix(stream) => Pin::new(stream).poll_write(cx, buf),
+            Stream::Tcp(stream) => Pin::new(stream).poll_write(cx, buf),
+            Stream::Tls(stream) => Pin::new(stream.as_mut()).poll_write(cx, buf),
         }
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         match &mut self.get_mut().stream {
-            Joined::Unix(stream) => Pin::new(stream).poll_flush(cx),
-            Joined::Tcp(stream) => Pin::new(stream).poll_flush(cx),
+            Stream::Unix(stream) => Pin::new(stream).poll_flush(cx),
+            Stream::Tcp(stream) => Pin::new(stream).poll_flush(cx),
+            Stream::Tls(stream) => Pin::new(stream.as_mut()).poll_flush(cx),
         }
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         match &mut self.get_mut().stream {
-            Joined::Unix(stream) => Pin::new(stream).poll_shutdown(cx),
-            Joined::Tcp(stream) => Pin::new(stream).poll_shutdown(cx),
+            Stream::Unix(stream) => Pin::new(stream).poll_shutdown(cx),
+            Stream::Tcp(stream) => Pin::new(stream).poll_shutdown(cx),
+            Stream::Tls(stream) => Pin::new(stream.as_mut()).poll_shutdown(cx),
         }
     }
 }
@@ -216,18 +241,26 @@ impl Ended {
 /// A channel over `pipe`, connected now, and its connection's end: once the pipe's connection
 /// ends, every call on it fails, as nothing connects it again.
 pub async fn on(pipe: impl Into<Pipe>) -> Result<(Channel, Ended), Error> {
+    let pipe = pipe.into();
+    over(move || pipe.on_runtime()).await
+}
+
+/// A channel over the one pipe `open` makes on the runtime, connected now, and its connection's
+/// end, as [`on`] makes one.
+pub(crate) async fn over(
+    open: impl FnOnce() -> io::Result<PipeIo> + Send + 'static,
+) -> Result<(Channel, Ended), Error> {
     let (ending, ended) = watch::channel(false);
-    let mut pipe = Some((pipe.into(), ending));
+    let mut pipe = Some((open, ending));
     let channel = endpoint()
         .connect_with_connector(tower::service_fn(move |_| {
             let pipe = pipe.take();
             async move {
-                let (pipe, ending) = pipe.ok_or_else(|| {
+                let (open, ending) = pipe.ok_or_else(|| {
                     io::Error::new(io::ErrorKind::NotConnected, "the pipe's one connection ended")
                 })?;
-                let pipe = pipe.on_runtime()?;
                 Ok::<_, io::Error>(TokioIo::new(Watched {
-                    pipe,
+                    pipe: open()?,
                     ended: ending,
                 }))
             }

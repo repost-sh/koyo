@@ -16,7 +16,7 @@ koyo-agent-wire = { path = "../koyo-agent-wire" }
 # Which side is behind, when the service lacks a call.
 koyo-frame = { path = "../koyo-frame" }
 # A host of the pool a worktree moves to, by its device's key.
-koyo-gateway-wire = { path = "../koyo-gateway-wire" }
+koyo-pool-api = { path = "../koyo-pool-api" }
 koyo-proto = { path = "../koyo-proto" }
 koyo-rpc = { path = "../koyo-rpc" }
 # What a terminal that runs in a worktree is doing, in the terminal daemon's words.

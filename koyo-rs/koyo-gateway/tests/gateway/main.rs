@@ -47,8 +47,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use koyo_gateway_control::{
-    Admission, Client, Code, ControlMessage, DeviceId, Dialed, GatewayDir, Joined, Listening,
-    Member, Release, Secret, Service, Signer as _, Snapshot, Status, framing,
+    Admission, Build, Client, Code, ControlMessage, DeviceId, Dialed, GatewayDir, Joined,
+    Listening, Member, Release, Secret, Service, Signer as _, Snapshot, Status, framing,
 };
 
 /// How long anything a test waits for may take.
@@ -332,6 +332,14 @@ impl FakeService {
 /// The release the test's own devices say they came with.
 fn release() -> Release {
     "test".parse().unwrap()
+}
+
+/// The build the tests' phones run: [`release`], made from the commit the checkout is at.
+fn build() -> Build {
+    Build {
+        release: release(),
+        commit: env!("KOYO_COMMIT").parse().unwrap(),
+    }
 }
 
 /// A device beating on its control connection, as a phone that isn't suspended does, until

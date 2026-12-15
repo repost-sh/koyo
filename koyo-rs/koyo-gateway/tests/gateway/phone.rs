@@ -35,7 +35,11 @@ impl TestPhone {
     }
 
     fn start(seed: [u8; 32], folder: PathBuf) -> TestPhone {
-        let mut config = Config::new(folder.join("phone"), "phone".parse().unwrap(), release());
+        let mut config = Config::new(
+            folder.join("phone"),
+            "phone".parse().unwrap(),
+            super::build(),
+        );
         assert_eq!(config.heartbeat, HEARTBEAT);
         config.heartbeat = HOSTS_HEARTBEAT;
         let (sent, states) = channel();

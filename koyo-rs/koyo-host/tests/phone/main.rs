@@ -31,7 +31,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use koyo_gateway_control::{DeviceId, Service};
+use koyo_gateway_control::{Build, DeviceId, Service};
 use koyo_host::daemons::Machine;
 use koyo_phone::packed::{Unpacked, unpack};
 use koyo_phone::{Config, Phone, ServiceState, State, Update};
@@ -92,11 +92,11 @@ struct TestPhone {
 impl TestPhone {
     fn new() -> TestPhone {
         let root = scratch("phone");
-        let mut config = Config::new(
-            root.join("phone"),
-            "phone".parse().unwrap(),
-            "test".parse().unwrap(),
-        );
+        let build = Build {
+            release: "test".parse().unwrap(),
+            commit: env!("KOYO_COMMIT").parse().unwrap(),
+        };
+        let mut config = Config::new(root.join("phone"), "phone".parse().unwrap(), build);
         config.heartbeat = HEARTBEAT;
         let (sent, updates) = channel();
         let screens = Arc::new(Mutex::new(HashMap::new()));

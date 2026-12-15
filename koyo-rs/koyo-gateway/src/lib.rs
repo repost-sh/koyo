@@ -88,16 +88,18 @@ impl Ended {
 
 /// Runs the daemon with `args` (what follows the program or subcommand name) until it stops,
 /// and says how it ended. `release` is the Koyo release it came with, which it says in every
-/// hello on the wire; `updater` what updates this host when a member asks
+/// hello on the wire, and `commit` the commit it was built from, which with the release is the
+/// build this device says in its entry of the pool; `updater` what updates this host when a member asks
 /// (`docs/remote.md` 7.6), as the program that runs the gateway does for the install it is, or
 /// `None` where it doesn't update itself. Call it before anything else in the process sets a
 /// logger or starts a thread.
 pub fn main(
     release: &str,
+    commit: &str,
     updater: Option<Box<dyn Updater>>,
     args: impl IntoIterator<Item = String>,
 ) -> Ended {
-    let config = match Config::from_args(release, args) {
+    let config = match Config::from_args(release, commit, args) {
         Ok(config) => config,
         Err(error) => return fail(&format!("{error}; {USAGE}")),
     };

@@ -35,6 +35,10 @@ pub use koyo_gateway::{Report, Updater};
 use crate::blocking::{Blocking, at_launch};
 use crate::daemons::Daemon;
 
+/// The commit this program was built from, the checkout's HEAD as its build script read it: with
+/// the release, the build the gateway it runs says this device runs.
+pub const COMMIT: &str = env!("KOYO_COMMIT");
+
 /// A command of Koyo's program that runs with no window, the first word after the program's
 /// name: the same in the app's executable and in the headless host's (`docs/remote.md` 7.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,8 +112,8 @@ impl Command {
     }
 
     /// Runs it with `args`, the words after its own, as Koyo's `release`, which the program
-    /// that runs it knows, in an install that has the app when `app`, whose gateway updates this
-    /// host with `updater`, if it updates itself. Call it before anything else in the process
+    /// that runs it knows, built from [`COMMIT`], in an install that has the app when `app`, whose
+    /// gateway updates this host with `updater`, if it updates itself. Call it before anything else in the process
     /// sets a logger or starts a thread: a daemon sets its own.
     pub fn run(
         self,
@@ -145,7 +149,7 @@ impl Command {
                 }
                 Err(error) => fail(self, &format!("can't find its own program: {error}")),
             },
-            Command::Gateway => match koyo_gateway::main(release, updater, args) {
+            Command::Gateway => match koyo_gateway::main(release, COMMIT, updater, args) {
                 Ended::Removed(dir) => {
                     match at_launch("the removed gateway's job", |may| {
                         remote::removed(&dir, may)

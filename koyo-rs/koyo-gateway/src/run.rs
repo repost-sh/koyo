@@ -44,10 +44,10 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
     )?;
     log::info!(
         "========== koyo-gateway, Koyo {} in {} ==========",
-        config.release,
+        config.build,
         config.dir.root().display()
     );
-    let about = format!("release {}\n", config.release);
+    let about = format!("release {}\n", config.build.release);
     let daemon = koyo_gateway_control::protocol::DAEMON_VERSION;
     let claimed = koyo_daemon::claim(&config.dir.daemon(), "koyo-gateway", (daemon, &about))?;
     let (key, made) = key::load_or_make(&config.dir.key())?;

@@ -21,7 +21,8 @@ impl Gateway {
     ) -> Arc<Gateway> {
         let dir = root.join("gateway").to_string_lossy().into_owned();
         let args = ["--dir", &dir, "--name", name, "--network", "loopback"];
-        let config = Config::from_args("0.1.0", args.map(str::to_owned)).unwrap();
+        let config =
+            Config::from_args("0.1.0", env!("KOYO_COMMIT"), args.map(str::to_owned)).unwrap();
         std::fs::create_dir_all(config.dir.root()).unwrap();
         let key = KeyPair::from_seed(&koyo_gateway_control::random().unwrap()).unwrap();
         let records = Records::default();

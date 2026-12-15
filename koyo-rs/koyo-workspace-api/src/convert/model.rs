@@ -1,7 +1,7 @@
 //! A host's projects, their worktrees, what a new one starts from and what removing one would
 //! lose, as the wire says them.
 
-use koyo_gateway_wire::System;
+use koyo_pool_api::System;
 use koyo_proto::workspace::v1 as pb;
 
 use super::{Invalid, count, known, path, required, text};

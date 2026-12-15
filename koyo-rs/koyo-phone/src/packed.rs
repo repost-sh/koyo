@@ -28,7 +28,7 @@
 //!
 //! A color is 4 bytes: 0 for the default, then 3 ignored; or 1, then red, green and blue.
 
-use koyo_gateway_wire::DeviceId;
+use koyo_pool_api::DeviceId;
 use std::sync::Arc;
 
 use koyo_term_engine::{

@@ -227,14 +227,15 @@ typedef void (*koyo_phone_updated)(void *context, uint32_t kind, const uint8_t *
 
 /*
  * Starts a phone whose key `seed`, 32 bytes, makes, keeping its own state in `folder`, called
- * `name` on every device, of Koyo `release`. `updated`, which must not be NULL, is handed the
- * phone's state at once and every update after, with `context`, until koyo_phone_stop returns.
- * NULL when it can't start; then, if `error` isn't NULL, *error is why, to free with
- * koyo_phone_free. The strings are zero-terminated UTF-8, read during the call.
+ * `name` on every device, of the build of Koyo `release` made from `commit`, its full hash in
+ * lowercase hex. `updated`, which must not be NULL, is handed the phone's state at once and
+ * every update after, with `context`, until koyo_phone_stop returns. NULL when it can't start;
+ * then, if `error` isn't NULL, *error is why, to free with koyo_phone_free. The strings are
+ * zero-terminated UTF-8, read during the call.
  */
 KoyoPhone *koyo_phone_start(const uint8_t *seed, const char *folder, const char *name,
-                            const char *release, koyo_phone_updated updated, void *context,
-                            char **error);
+                            const char *release, const char *commit,
+                            koyo_phone_updated updated, void *context, char **error);
 
 /*
  * Does what `request`, a Request as zero-terminated JSON, asks, and answers as

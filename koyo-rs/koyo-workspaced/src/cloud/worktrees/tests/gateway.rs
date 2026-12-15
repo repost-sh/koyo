@@ -31,7 +31,7 @@ pub(super) fn join(servers: [&Server; 2]) -> [DeviceId; 2] {
                 device: devices[m],
                 name: format!("vmi-{m}"),
                 address: Some(SocketAddr::from(([127, 0, 0, 1], 4100))),
-                system: Some(System::Linux),
+                system: System::Linux,
                 connected: true,
                 this_device: m == n,
                 behind: None,

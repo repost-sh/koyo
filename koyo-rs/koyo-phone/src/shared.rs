@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, select};
-use koyo_gateway_wire::{
+use koyo_pool_api::{
     Admission, Behind, DeviceId, Entry, KeyPair, Name, Pool, Signer as _, System, kept,
 };
 use koyo_workspace_api::words::Named;
@@ -201,7 +201,7 @@ impl Shared {
     pub fn is_mac(&self, device: DeviceId) -> bool {
         let held = self.held.lock();
         let entry = held.pool.member(&device);
-        entry.is_some_and(|entry| entry.system() == Some(System::MacOs))
+        entry.is_some_and(|entry| entry.system() == System::MacOs)
     }
 
     /// The pool's Linux servers, which Cloud makes worktrees on: each member that says it runs
@@ -210,7 +210,7 @@ impl Shared {
         let held = self.held.lock();
         (held.pool.members())
             .filter(|(_, entry)| entry.address().is_some())
-            .filter(|(_, entry)| entry.system().is_some_and(System::serves))
+            .filter(|(_, entry)| entry.system().serves())
             .map(|(device, entry)| (*device, entry.name().clone()))
             .collect()
     }

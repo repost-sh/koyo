@@ -24,7 +24,7 @@ use koyo_agent_wire::protocol::methods::{
 use koyo_agent_wire::protocol::model::{Prompt, Thread};
 use koyo_agent_wire::replica::Replica;
 use koyo_agent_wire::verbosity::{Preset, Verbosity};
-use koyo_gateway_wire::DeviceId;
+use koyo_pool_api::DeviceId;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 

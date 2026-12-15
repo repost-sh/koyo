@@ -5,8 +5,8 @@
 
 use std::fmt;
 
-use koyo_gateway_wire::kinds::{ACCOUNT, USAGE};
-use koyo_gateway_wire::{KeyName, Kind};
+use koyo_pool_api::kinds::{ACCOUNT, USAGE};
+use koyo_pool_api::{KeyName, Kind};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 

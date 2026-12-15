@@ -1,6 +1,6 @@
 //! The phone's core (`docs/remote.md` 4, 5.3, 11): what an iPhone does to be one of the person's
 //! devices, in Rust, for the app to link as a static library. It speaks the gateway's wire
-//! (`koyo_gateway_wire`) to each host itself: a phone runs no gateway of its own.
+//! (`koyo_pool_api`) to each host itself: a phone runs no gateway of its own.
 //!
 //! A [`Phone`] is given its key's 32-byte seed, which the system's key store keeps, and a folder
 //! of its own, where it keeps the last pool it read to know where to connect. It joins a pool by

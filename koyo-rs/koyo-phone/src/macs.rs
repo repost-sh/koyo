@@ -23,7 +23,7 @@ use koyo_app_api::ops::settings::{BranchPrefix, SettingsGet};
 use koyo_app_api::ops::shared::NoInput;
 use koyo_app_api::ops::tab::{TabInfo, TabList, TabListInput, TabListOutput};
 use koyo_app_api::rpc::{Follow, FollowLook, Following};
-use koyo_gateway_wire::DeviceId;
+use koyo_pool_api::DeviceId;
 use koyo_workspace_api::{Prefix, WorktreeId};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};

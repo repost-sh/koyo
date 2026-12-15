@@ -51,13 +51,9 @@ mod tests {
         let path = root.join("pool.json");
         let missing: Pool = load(&path).unwrap();
         let key = KeyPair::from_seed(&[7; 32]).unwrap();
-        let entry = Entry::signed(
-            &key,
-            "studio".parse().unwrap(),
-            Some("100.64.0.1:6278".parse().unwrap()),
-            crate::System::Linux,
-            7,
-        );
+        let address = Some("100.64.0.1:6278".parse().unwrap());
+        let described = crate::pool::tests::describing("studio", address, crate::System::Linux);
+        let entry = Entry::signed(&key, described, 7);
         let mut pool = Pool::of_one(key.device(), entry);
         let mut removed = pool.clone();
         assert!(!removed.remove(key.device()).unwrap().is_empty());

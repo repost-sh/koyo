@@ -1,4 +1,4 @@
-use koyo_gateway_control::{DeviceId, Release};
+use koyo_gateway_control::{DeviceId, Release, System};
 
 use super::*;
 
@@ -16,7 +16,7 @@ fn keyed(key: u8, last: u8, name: &str, connected: bool, behind: Option<Behind>)
         device: DeviceId::from_bytes(bytes),
         name: name.to_owned(),
         address: None,
-        system: None,
+        system: System::Linux,
         connected,
         this_device: key == 0,
         behind,

@@ -2,7 +2,7 @@
 //! (`packed`), to prove the packing and to read a screen's text. A frame carries the rows that
 //! changed, so it reads over the screen read before it.
 
-use koyo_gateway_wire::DeviceId;
+use koyo_pool_api::DeviceId;
 
 use super::{HAS_CURSOR, VERSION, WIDE};
 

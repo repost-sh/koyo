@@ -1,5 +1,5 @@
 //! What this device is as a host (`docs/hosts.md` 5.2): the main machine it follows, as its own
-//! record of the pool says (`koyo_gateway_wire::kinds::FOLLOWS`), and what a process started on
+//! record of the pool says (`koyo_pool_api::kinds::FOLLOWS`), and what a process started on
 //! it is given of Koyo's copies there (`koyo_daemon::harnesses::CopiesGiven`), which follows from
 //! that alone. The gateway keeps it in its folder as its record changes: written as the device
 //! joins a pool from its command line, or follows another device, and gone only as it stops

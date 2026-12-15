@@ -18,7 +18,7 @@ use koyo_agent_wire::protocol::methods::{ClientKind, HelloParams};
 use koyo_app_api::rpc::{Client as AppClient, Session as AppSession};
 use koyo_app_api::{CallError, ClientInfo, Introduction};
 use koyo_frame::{Behind, Side};
-use koyo_gateway_wire::{DeviceId, Intent, Service};
+use koyo_pool_api::{DeviceId, Intent, Service};
 use koyo_term_api as terminals;
 use koyo_term_session::TermClient;
 use koyo_term_session::client::Notice as TermNotice;
@@ -142,7 +142,7 @@ impl Shared {
             return Ok(Arc::clone(made));
         }
         let weak = Arc::downgrade(self);
-        let release = self.config.release.to_string();
+        let release = self.config.build.release.to_string();
         let reaching = weak.clone();
         let workspace = workspace::Session::over(
             move || connect(&reaching, host, Service::Workspace),
@@ -160,12 +160,12 @@ impl Shared {
         let terminals = TermClient::over_as(
             terminals::ClientKind::Mobile,
             move || connect(&reaching, host, Service::Terminals),
-            &self.config.release.to_string(),
+            &self.config.build.release.to_string(),
         );
         let reaching = weak.clone();
         let introduction = Introduction::new(ClientInfo {
             name: self.config.name.to_string(),
-            version: self.config.release.to_string(),
+            version: self.config.build.release.to_string(),
         });
         let app = AppSession::over(
             move || connect(&reaching, host, Service::App),
@@ -208,7 +208,7 @@ impl Shared {
             Err(CallError::AppNotRunning { .. }) => ServiceState::Offline,
             Err(CallError::OtherBuild) => ServiceState::Behind(Behind {
                 side: Side::Host,
-                needs: self.config.release.to_string(),
+                needs: self.config.build.release.to_string(),
             }),
         };
         self.stands(host, Service::App, state);

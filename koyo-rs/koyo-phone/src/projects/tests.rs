@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use koyo_gateway_wire::DeviceId;
+use koyo_pool_api::DeviceId;
 use koyo_workspace_api::{self as workspace, Head, Key, WorktreeId};
 
 use super::{Held, Project, Worktree};

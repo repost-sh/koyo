@@ -13,7 +13,7 @@ pub mod deleting;
 mod environment;
 mod pace;
 
-use koyo_gateway_wire::DeviceId;
+use koyo_pool_api::DeviceId;
 
 use crate::cloud::Readiness;
 use crate::moves::{MoveState, Operation, Reason};

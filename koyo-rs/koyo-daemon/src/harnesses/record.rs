@@ -1,5 +1,5 @@
 //! What a device of the pool records of each harness (`docs/hosts.md` 5.2): a record of kind
-//! `harness` (`koyo_gateway_wire::kinds::HARNESS`), named `<device>/<harness>` ([`name`]), whose
+//! `harness` (`koyo_pool_api::kinds::HARNESS`), named `<device>/<harness>` ([`name`]), whose
 //! value is a JSON object ([`Had`]): the harness as the device has it, with its version, a main
 //! machine of its own and a host of Koyo's copy; and on a host, bringing its copy to its main
 //! machine's version, under way or stopped and why. A device that no longer has a harness records

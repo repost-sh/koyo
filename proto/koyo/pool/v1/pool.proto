@@ -1,0 +1,263 @@
+syntax = "proto3";
+
+package koyo.pool.v1;
+
+import "koyo/pool/v1/records.proto";
+
+// Between the devices of a pool, on a gateway's TLS port: each end proved its key in the
+// handshake, which names the caller. A member calls any of these; a stranger, a key the pool
+// doesn't list, calls `Join` alone, once, and its connection ends after it. A key the pool removed
+// fails the handshake with the alert `certificate_revoked`. A refusal carries a `Failure` among its
+// status's details; a call the gateway lacks answers `UNIMPLEMENTED`, which says the host is
+// behind the caller.
+service PoolService {
+  // The pool and its records, both ways, for as long as the connection lasts: the caller's
+  // `Opening` first, then each side's whole pool, then its records a page at a time where the
+  // caller keeps them, then each change. Merges are unions, so a change heard twice is nothing.
+  // Refused `PERMISSION_DENIED` `ERROR_CODE_NOT_IN_POOL` to a stranger.
+  rpc Exchange(stream ExchangeRequest) returns (stream ExchangeResponse);
+  // Joins the pool with a code, by SPAKE2 bound to this TLS session, whose exporter both ends draw:
+  // the joiner's `spake`, the host's `spake`, the joiner's `confirm`, the host's `confirm`, the
+  // joiner's `pool`, the host's `joined`, then the call ends. Refused `PERMISSION_DENIED`
+  // `ERROR_CODE_CODE_REFUSED` when the gateway shows no code, the caller's address is out of
+  // tries, or the joiner's confirmation is wrong; a run that started and didn't end with a good
+  // confirmation costs a try. A stranger's one call; 30 seconds at most.
+  rpc Join(stream JoinRequest) returns (stream JoinResponse);
+  // Removes a device from the pool for good, and answers the pool as it is now. The caller may
+  // name itself: it leaves. Every connection of the device removed ends within 2 seconds, and its
+  // next handshake is refused. Refused `NOT_FOUND` `ERROR_CODE_UNKNOWN_DEVICE` for a key the pool
+  // doesn't hold, `INTERNAL` `ERROR_CODE_NOT_SAVED` when the change couldn't be saved.
+  rpc RemoveDevice(RemoveDeviceRequest) returns (RemoveDeviceResponse);
+  // Contents a record names, to a caller that keeps records: their size, then their bytes in
+  // pieces of at most 512 KiB, in order. Refused `NOT_FOUND` `ERROR_CODE_NO_CONTENTS` when the
+  // gateway keeps none by that hash.
+  rpc ReadContents(ReadContentsRequest) returns (stream ReadContentsResponse);
+  // Updates this host to the caller's build: each step as the update takes it, then how it
+  // ended. A gateway that restarts into the build ends the stream; restarting the gateway was the
+  // last step said. Refused `ALREADY_EXISTS` `ERROR_CODE_UPDATING` while an update runs. No
+  // deadline once its first step has come.
+  rpc Update(UpdateRequest) returns (stream UpdateResponse);
+}
+
+// What the caller of `Exchange` says.
+message ExchangeRequest {
+  // Which.
+  oneof kind {
+    // Its first message, and only its first.
+    Opening opening = 1;
+    // A change to its pool, or its pool whole.
+    Pool pool = 2;
+    // Some of its records: the whole set a page at a time after its opening, when the host keeps
+    // records too, then each change.
+    RecordsPage records = 3;
+  }
+}
+
+// How the caller of `Exchange` opens it.
+message Opening {
+  // Its pool, whole.
+  Pool pool = 1;
+  // Whether it keeps the pool's records: a gateway does, a phone doesn't, and is sent none.
+  bool keeps_records = 2;
+}
+
+// What the host says on `Exchange`.
+message ExchangeResponse {
+  // Which.
+  oneof kind {
+    // Its pool whole first, then each change to it.
+    Pool pool = 1;
+    // Some of its records, to a caller that keeps them: the whole set a page at a time after its
+    // pool, then each change.
+    RecordsPage records = 2;
+  }
+}
+
+// What the joiner says on `Join`, in order.
+message JoinRequest {
+  // Which step.
+  oneof step {
+    // Its SPAKE2 message, side A, 33 bytes: the code's eight digits as the password, the joiner's
+    // and the host's keys as this session's certificates hold them as the identities.
+    bytes spake = 1;
+    // Its confirmation, 32 bytes: HMAC-SHA256 under the joiner's key drawn from SPAKE2's and the
+    // session's exporter, of the hash of both keys and both SPAKE2 messages.
+    bytes confirm = 2;
+    // Its pool, whole, its own entry in it: sent only once the host proved the code.
+    Pool pool = 3;
+  }
+}
+
+// What the host says on `Join`, in order.
+message JoinResponse {
+  // Which step.
+  oneof step {
+    // Its SPAKE2 message, side B, 33 bytes.
+    bytes spake = 1;
+    // Its confirmation, 32 bytes, as the joiner's under the host's own key.
+    bytes confirm = 2;
+    // The pool once the two merged; the last message.
+    Joined joined = 3;
+  }
+}
+
+// What a join came to.
+message Joined {
+  // The host's pool, the joiner in it, and the host's own entry under the key its session proved.
+  Pool pool = 1;
+  // Whether the joiner joined with the code; false when it was a member already, as a host added
+  // again is.
+  bool joined = 2;
+}
+
+// Removes a device from the pool.
+message RemoveDeviceRequest {
+  // Its key, 32 bytes.
+  bytes device = 1;
+}
+
+// The device is removed.
+message RemoveDeviceResponse {
+  // The pool as it is now.
+  Pool pool = 1;
+}
+
+// Asks for contents.
+message ReadContentsRequest {
+  // Their SHA-256, 32 bytes.
+  bytes sha256 = 1;
+}
+
+// Some of the contents asked for.
+message ReadContentsResponse {
+  // Which: the first message says their size, each after a piece of them.
+  oneof kind {
+    // How many bytes they are.
+    uint64 size = 1;
+    // The next of their bytes, at most 512 KiB.
+    bytes piece = 2;
+  }
+}
+
+// An update asked for: to the caller's build. A Linux host fetches its processor's artifact of
+// it; a Mac reads its own release's feed.
+message UpdateRequest {
+  // The build to update to.
+  Build build = 1;
+  // The Linux artifacts of the build, one for each processor, as the caller's release says them.
+  repeated Artifact artifacts = 2;
+  // Whether it may end the terminals and the chats at work on the host; without it, an update
+  // that would end them ends held, having done nothing.
+  bool end_terminals = 3;
+}
+
+// The Linux artifact of a build, for one processor.
+message Artifact {
+  // Its target, as `aarch64-unknown-linux-gnu` or `x86_64-unknown-linux-gnu`.
+  string target = 1;
+  // The `https://` address of the folder it is in.
+  string address = 2;
+  // Its SHA-256, in lowercase hex.
+  string sha256 = 3;
+  // What it weighs, in bytes.
+  uint64 bytes = 4;
+}
+
+// What the host says of an update, message after message.
+message UpdateResponse {
+  // Which.
+  oneof kind {
+    // A step it took.
+    Step step = 1;
+    // How it ended: the last message, unless restarting the gateway ended the stream first.
+    Outcome ended = 2;
+  }
+}
+
+// A step of an update.
+message Step {
+  // Which.
+  oneof kind {
+    // The build downloads.
+    Downloading downloading = 1;
+    // A step that says nothing more than itself.
+    Plain plain = 2;
+    // A daemon restarts into it. The gateway is the last, and its restart ends the stream.
+    Daemon restarting = 3;
+  }
+
+  // A step that says nothing more than itself.
+  enum Plain {
+    // Not said.
+    PLAIN_UNSPECIFIED = 0;
+    // It came whole, and is checked.
+    PLAIN_CHECKING = 1;
+    // It's taken out of what came.
+    PLAIN_UNPACKING = 2;
+    // It's put in place of the build that runs.
+    PLAIN_INSTALLING = 3;
+    // It's the build installed.
+    PLAIN_INSTALLED = 4;
+  }
+}
+
+// How much of a download has come.
+message Downloading {
+  // The bytes come so far.
+  uint64 received = 1;
+  // The bytes it weighs.
+  uint64 of = 2;
+}
+
+// A daemon an update restarts.
+enum Daemon {
+  // Not said.
+  DAEMON_UNSPECIFIED = 0;
+  // The terminal daemon.
+  DAEMON_TERMINALS = 1;
+  // The agent host, the chats'.
+  DAEMON_CHATS = 2;
+  // The workspace service.
+  DAEMON_WORKSPACE = 3;
+  // The gateway.
+  DAEMON_GATEWAY = 4;
+}
+
+// How an update ended.
+message Outcome {
+  // Which.
+  oneof kind {
+    // An end that says nothing more than itself.
+    Plain plain = 1;
+    // It would end these, and wasn't told it may: nothing was done.
+    Held held = 2;
+    // Why it couldn't, a sentence. What ran runs as it did.
+    string failed = 3;
+  }
+
+  // An end that says nothing more than itself.
+  enum Plain {
+    // Not said.
+    PLAIN_UNSPECIFIED = 0;
+    // The build asked for is the one installed, and its daemons run it.
+    PLAIN_UPDATED = 1;
+    // It ran already: nothing was done.
+    PLAIN_CURRENT = 2;
+  }
+}
+
+// What an update would end, and so didn't start.
+message Held {
+  // The terminals whose processes run on the host.
+  repeated Terminal terminals = 1;
+  // The chats at work there, by their titles.
+  repeated string chats = 2;
+}
+
+// A terminal whose process runs on the host.
+message Terminal {
+  // Its name.
+  string name = 1;
+  // Where its shell is, as it last said.
+  string folder = 2;
+}

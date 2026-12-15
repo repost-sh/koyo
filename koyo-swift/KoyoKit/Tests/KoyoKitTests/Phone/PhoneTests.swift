@@ -16,9 +16,11 @@ struct PhoneTests {
         directoryHint: .isDirectory
     )
     private let phone: Phone
+    /// The commit the tests' phones say they were built from.
+    private static let commit = String(repeating: "0", count: 40)
 
     init() {
-        phone = Phone(folder: folder, name: "iPhone", release: "0.1.0")
+        phone = Phone(folder: folder, name: "iPhone", release: "0.1.0", commit: Self.commit)
     }
 
     @Test func aMembersHostsAreTheDevicesThatListenAndThisPhoneIsListedFirst() throws {
@@ -253,10 +255,11 @@ struct PhoneTests {
             photos: [FileToSend(path: "/tmp/photo.jpg", name: "photo-1.jpg", mime: "image/jpeg")]
         )
         await phone.keep(draft, for: chat)?.value
-        let again = Phone(folder: folder, name: "iPhone", release: "0.1.0")
+        let again = Phone(folder: folder, name: "iPhone", release: "0.1.0", commit: Self.commit)
         #expect(again.draft(for: chat) == draft)
         await again.keep(Draft(), for: chat)?.value
-        #expect(Phone(folder: folder, name: "iPhone", release: "0.1.0").draft(for: chat) == Draft())
+        let afresh = Phone(folder: folder, name: "iPhone", release: "0.1.0", commit: Self.commit)
+        #expect(afresh.draft(for: chat) == Draft())
     }
 
     /// What's typed reaches the folder once the typing pauses, not at every key, and at once as
@@ -266,7 +269,10 @@ struct PhoneTests {
             host: DeviceKey(hex: String(repeating: "07", count: 32)),
             thread: "thread-1"
         )
-        let kept = { Phone(folder: folder, name: "iPhone", release: "0.1.0").draft(for: chat) }
+        let kept = {
+            Phone(folder: folder, name: "iPhone", release: "0.1.0", commit: Self.commit)
+                .draft(for: chat)
+        }
         let half = phone.keep(Draft(text: "half"), for: chat)
         let thought = phone.keep(Draft(text: "half a thought"), for: chat)
         #expect(kept() == Draft())

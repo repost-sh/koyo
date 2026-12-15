@@ -33,6 +33,13 @@ impl Secret {
     }
 }
 
+impl Secret {
+    /// Its eight digits, as ASCII, as a join's SPAKE2 takes it for its password: `48219937`.
+    pub fn digits(self) -> String {
+        format!("{:08}", self.0)
+    }
+}
+
 /// "4821 9937".
 impl fmt::Display for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

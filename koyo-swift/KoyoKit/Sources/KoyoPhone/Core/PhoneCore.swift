@@ -30,12 +30,14 @@ final class PhoneCore: Sendable {
     }
 
     /// Starts the core whose key `seed` makes, keeping its state in `folder`, called `name` on
-    /// every device, of Koyo `release`; `deliver` runs on the main queue for each update.
+    /// every device, of the build of Koyo `release` made from `commit`; `deliver` runs on the main
+    /// queue for each update.
     init(
         seed: Data,
         folder: URL,
         name: String,
         release: String,
+        commit: String,
         deliver: @escaping @MainActor @Sendable (Delivery) -> Void
     ) throws {
         let feed = Unmanaged.passRetained(Feed(deliver: deliver))
@@ -46,6 +48,7 @@ final class PhoneCore: Sendable {
                 folder.path,
                 name,
                 release,
+                commit,
                 feedCallback,
                 feed.toOpaque(),
                 &error

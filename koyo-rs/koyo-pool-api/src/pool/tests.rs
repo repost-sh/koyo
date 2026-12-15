@@ -1,7 +1,23 @@
 use super::*;
 use crate::device::{KeyPair, random};
-use crate::framing::{self, MAX_FRAME};
-use crate::wire::{ControlMessage, Verdict};
+
+/// The build the tests' devices run.
+pub(crate) fn build(commit: char) -> Build {
+    Build {
+        release: "1.9.0".parse().unwrap(),
+        commit: commit.to_string().repeat(40).parse().unwrap(),
+    }
+}
+
+/// What a device says of itself: `name`, at `address`, running `system` and [`build`] `a`.
+pub(crate) fn describing(name: &str, address: Option<SocketAddr>, system: System) -> Description {
+    Description {
+        name: name.parse().unwrap(),
+        address,
+        system,
+        build: build('a'),
+    }
+}
 
 /// A device's key, as a test holds it.
 impl KeyPair {
@@ -11,13 +27,8 @@ impl KeyPair {
 
     /// Its word on itself: `name`, listening at `port` of a tailnet address, on Linux, `at`.
     fn says(&self, name: &str, port: u16, at: u64) -> Entry {
-        Entry::signed(
-            self,
-            name.parse().unwrap(),
-            Some(SocketAddr::from(([100, 64, 0, 1], port))),
-            System::Linux,
-            at,
-        )
+        let address = Some(SocketAddr::from(([100, 64, 0, 1], port)));
+        Entry::signed(self, describing(name, address, System::Linux), at)
     }
 
     fn alone(&self, name: &str, port: u16, at: u64) -> Pool {
@@ -153,16 +164,18 @@ fn an_entry_whose_address_the_network_doesnt_admit_is_not_taken() {
     let mut pool = host.alone("host", 1, 10);
     let elsewhere = Entry::signed(
         &other,
-        "other".parse().unwrap(),
-        Some(SocketAddr::from(([192, 0, 2, 1], 6278))),
-        System::Linux,
+        describing(
+            "other",
+            Some(SocketAddr::from(([192, 0, 2, 1], 6278))),
+            System::Linux,
+        ),
         10,
     );
     let offer = Pool::of_one(other.device(), elsewhere.clone());
     assert!(!elsewhere.holds_for(&other.device(), &tailnet));
     assert!(pool.merge(&offer, &tailnet).unwrap().is_empty());
     assert!(pool.entry(&other.device()).is_none());
-    let phone = Entry::signed(&other, "phone".parse().unwrap(), None, System::Ios, 11);
+    let phone = Entry::signed(&other, describing("phone", None, System::Ios), 11);
     assert!(
         !pool
             .see(other.device(), phone, &tailnet)
@@ -201,73 +214,56 @@ fn a_merge_past_the_most_keys_is_refused_whole() {
     assert!(pool.merge(&host.alone("host", 4, 11), &anywhere).is_ok());
 }
 
-#[test]
-fn the_largest_pool_fits_one_frame_twice_over() {
-    let signer = KeyPair::new();
-    let address = SocketAddr::from(([0xffff; 8], u16::MAX));
-    let name: Name = "x".repeat(Name::MAX).parse().unwrap();
-    let entry = Entry::signed(&signer, name, Some(address), System::MacOs, u64::MAX);
-    let mut pool = Pool::default();
-    for device in (0..MAX_KEYS).map(numbered) {
-        pool.added.insert(device, entry.clone());
-        pool.removed.insert(device);
-    }
-    assert_eq!(pool.keys(), MAX_KEYS);
-    for frame in [
-        framing::encode(&ControlMessage::Merge(pool.clone())),
-        framing::encode(&ControlMessage::Answer {
-            id: u32::MAX,
-            answer: Ok(pool.clone()),
-        }),
-        framing::encode(&Verdict::Joined(pool)),
-    ] {
-        let len = frame.unwrap().len();
-        assert!(
-            len <= MAX_FRAME / 2,
-            "the largest pool takes {len} bytes of a frame"
-        );
-    }
-}
-
 /// The word on itself of the device whose key the seed `[7; 32]` makes, as its gateway signed it
-/// before devices said their system: "studio", at 100.64.0.1:6278, at 7.
-const BEFORE_SYSTEMS: &str = r#"{"name":"studio","address":"100.64.0.1:6278","at":7,"signature":"d0a425740465f458e588e1388a1781aa76a43c6910b7136b0da36ad59ed9c7ff9b1802b1047442b73a578f9d8fd3f143177b8b8f1880adc05968ae0db6926904"}"#;
+/// before entries said their build: "studio", at 100.64.0.1:6278, on Linux, at 7.
+const BEFORE_BUILDS: &str = r#"{"name":"studio","address":"100.64.0.1:6278","system":"Linux","at":7,"signature":"d0a425740465f458e588e1388a1781aa76a43c6910b7136b0da36ad59ed9c7ff9b1802b1047442b73a578f9d8fd3f143177b8b8f1880adc05968ae0db6926904"}"#;
 
 #[test]
-fn an_entry_from_before_systems_holds_and_its_device_renews_it_with_its_system() {
+fn an_entry_holds_for_the_build_it_was_signed_with_and_no_other() {
     let seven = KeyPair::from_seed(&[7; 32]).unwrap();
-    let before: Entry = serde_json::from_str(BEFORE_SYSTEMS).unwrap();
-    assert_eq!(before.system(), None);
-    assert!(before.holds_for(&seven.device(), &tailnet), "its signature holds as it was made");
-    let mut pool = Pool::of_one(seven.device(), before.clone());
+    let address = Some(SocketAddr::from(([100, 64, 0, 1], 6278)));
+    let signed = Entry::signed(&seven, describing("studio", address, System::Linux), 7);
+    assert_eq!(signed.build(), &build('a'));
+    assert!(signed.holds_for(&seven.device(), &tailnet));
 
-    let renewed = Entry::renewed(
-        &seven,
-        before.name(),
-        before.address(),
-        System::Linux,
-        Some(&before),
-    );
-    assert_eq!(renewed.system(), Some(System::Linux));
-    assert!(renewed.at() > before.at() && renewed.wins_over(&before));
+    let json = serde_json::to_string(&signed).unwrap();
+    let other = build('b');
+    let rebuilt = json.replace(build('a').commit.as_str(), other.commit.as_str());
+    let altered: Entry = serde_json::from_str(&rebuilt).unwrap();
+    assert_eq!(altered.build(), &other);
     assert!(
-        !pool.see(seven.device(), renewed.clone(), &tailnet).unwrap().is_empty(),
-        "the system said is news"
+        !altered.holds_for(&seven.device(), &tailnet),
+        "only the device says its build"
     );
-    assert_eq!(pool.member(&seven.device()).and_then(Entry::system), Some(System::Linux));
-    let again = Entry::renewed(
-        &seven,
-        renewed.name(),
-        renewed.address(),
-        System::Linux,
-        Some(&renewed),
+    let released: Entry = serde_json::from_str(&json.replace("1.9.0", "1.9.1")).unwrap();
+    assert!(
+        !released.holds_for(&seven.device(), &tailnet),
+        "nor its release"
     );
-    assert_eq!(again, renewed, "said again, it says nothing new");
+    assert!(
+        serde_json::from_str::<Entry>(BEFORE_BUILDS).is_err(),
+        "an entry signed before entries said their build doesn't read"
+    );
 
-    let json = serde_json::to_string(&renewed).unwrap();
-    let altered: Entry = serde_json::from_str(&json.replace("\"Linux\"", "\"macOS\"")).unwrap();
-    assert_eq!(altered.system(), Some(System::MacOs));
-    assert!(!altered.holds_for(&seven.device(), &tailnet), "only the device says its system");
-    let unsaid: Entry = serde_json::from_str(&json.replace(",\"system\":\"Linux\"", "")).unwrap();
-    assert!(!unsaid.holds_for(&seven.device(), &tailnet), "nor takes it back");
+    let mut pool = Pool::of_one(seven.device(), signed.clone());
+    let updated = Entry::renewed(
+        &seven,
+        Description {
+            build: other.clone(),
+            ..signed.description()
+        },
+        Some(&signed),
+    );
+    assert_eq!(updated.build(), &other);
+    assert!(updated.at() > signed.at() && updated.wins_over(&signed));
+    assert!(
+        !pool
+            .see(seven.device(), updated.clone(), &tailnet)
+            .unwrap()
+            .is_empty(),
+        "the build said is news"
+    );
+    assert_eq!(pool.member(&seven.device()).map(Entry::build), Some(&other));
+    let again = Entry::renewed(&seven, updated.description(), Some(&updated));
+    assert_eq!(again, updated, "said again, it says nothing new");
 }

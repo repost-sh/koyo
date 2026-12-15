@@ -11,10 +11,9 @@
 //! records takes one only where whoever holds the set admits it: on a gateway, a record whose
 //! signature its device made and whose device is a member of the pool.
 //!
-//! The records travel a page at a time, at most [`PAGE`] of them, which goes in one frame
-//! whatever they hold (`tests::the_largest_page_fits_one_frame`): on a control connection, the
-//! whole set when it opens and each change after; on the local socket, what a client reads and
-//! follows.
+//! The records travel a page at a time, at most [`PAGE`] of them, which goes in one message
+//! whatever they hold (`convert::tests`): between gateways, the whole set as their connection
+//! opens and each change after; to the gateway's own clients, what a client reads and follows.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -232,13 +231,13 @@ impl Value {
 /// A value of a key, as a device of the pool wrote it, signed by its key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Record {
-    key: Key,
-    value: Value,
+    pub(crate) key: Key,
+    pub(crate) value: Value,
     /// When it was written: milliseconds since the Unix epoch, by its device's clock.
-    at: u64,
-    device: DeviceId,
+    pub(crate) at: u64,
+    pub(crate) device: DeviceId,
     /// The device's signature of the rest ([`message`]).
-    signature: Signature,
+    pub(crate) signature: Signature,
 }
 
 impl Record {

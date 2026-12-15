@@ -1,7 +1,5 @@
 use super::*;
 use crate::device::{KeyPair, random};
-use crate::framing::{self, MAX_FRAME};
-use crate::wire::ControlMessage;
 
 fn device() -> KeyPair {
     KeyPair::from_seed(&random().unwrap()).unwrap()
@@ -216,30 +214,4 @@ fn a_key_and_a_value_are_bounded_where_they_are_made_and_where_they_are_decoded(
     assert!(ciborium::from_reader::<Bytes, _>(&over[..]).is_err());
     let hex = format!("\"{}\"", hex::encode(vec![0; MAX_VALUE + 1]));
     assert!(serde_json::from_str::<Bytes>(&hex).is_err());
-}
-
-#[test]
-fn the_largest_page_fits_one_frame() {
-    let one = device();
-    let largest: Vec<Record> = (0..PAGE)
-        .map(|n| {
-            let mut name = format!("{n:04}");
-            name.push_str(&"x".repeat(KeyName::MAX - name.len()));
-            Record::signed(
-                &one,
-                Key {
-                    kind: "k".repeat(Kind::MAX).parse().unwrap(),
-                    name: name.parse().unwrap(),
-                },
-                Value::Bytes(Bytes::try_from(vec![0xff; MAX_VALUE]).unwrap()),
-                u64::MAX,
-            )
-        })
-        .collect();
-    let frame = framing::encode(&ControlMessage::Records(largest)).unwrap();
-    assert!(
-        frame.len() < MAX_FRAME,
-        "a page of the largest records is {} bytes",
-        frame.len()
-    );
 }

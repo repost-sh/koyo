@@ -9,7 +9,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
 
-use koyo_gateway_wire::{DeviceId, Dial, DialError, Dialed, Intent, Refusal, Secret, dial};
+use koyo_pool_api::{DeviceId, Dial, DialError, Dialed, Intent, Refusal, Secret, dial};
 
 use crate::error::PhoneError;
 use crate::shared::{Differs, Shared};
@@ -47,7 +47,7 @@ pub fn call(
     })?;
     let hello = Dial {
         signer: &shared.key,
-        release: &shared.config.release,
+        release: &shared.config.build.release,
         intent,
         entry: shared.own.clone(),
         expect,

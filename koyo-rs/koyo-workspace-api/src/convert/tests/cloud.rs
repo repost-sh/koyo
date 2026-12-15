@@ -1,6 +1,6 @@
 //! Cloud on a host: followed, and said with the host's facts.
 
-use koyo_gateway_wire::System;
+use koyo_pool_api::System;
 use koyo_proto::workspace::v1 as pb;
 use serde_json::json;
 

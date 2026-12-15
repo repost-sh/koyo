@@ -24,7 +24,9 @@
 # `app` builds the core for both targets and makes of the two libraries and the header the
 # XCFramework the app links, koyo-rs/target/phone/KoyoPhoneCore.xcframework (koyo-swift's
 # KoyoKit package names it), then builds the app, koyo-swift/Koyo.xcodeproj, in its debug
-# configuration for any iPhone Simulator, and prints where the .app is.
+# configuration for any iPhone Simulator, and prints where the .app is. Every build of the app it
+# makes writes the commit the checkout is at in the app's Info.plist, where the core reads the
+# build it runs.
 #
 # `test` builds the core and the XCFramework the same way, builds the app for the Simulator
 # and runs its tests on an iPhone Simulator of the script's own, made in a device set of its
@@ -108,7 +110,7 @@ on_simulator() {
   results=$2
   shift 2
   rm -rf "$ROOT/.artifacts/phone/results/$results.xcresult"
-  xcodebuild "$@" -quiet \
+  xcodebuild "$@" -quiet "KOYO_COMMIT=$COMMIT" \
     "-DVTSimulatorSetLocation=$SET" \
     -destination "platform=iOS Simulator,id=$UDID" \
     -derivedDataPath "$ROOT/$PHONE/derived/$products" \
@@ -121,7 +123,8 @@ build_app() {
   build_core
   make_xcframework
   xcodebuild build -quiet -project koyo-swift/Koyo.xcodeproj -scheme Koyo -configuration Debug \
-    -destination "generic/platform=iOS Simulator" -derivedDataPath "$ROOT/$PHONE/derived/simulator"
+    -destination "generic/platform=iOS Simulator" -derivedDataPath "$ROOT/$PHONE/derived/simulator" \
+    "KOYO_COMMIT=$COMMIT"
   echo "The app for the Simulator: $PHONE/derived/simulator/Build/Products/Debug-iphonesimulator/Koyo.app"
 }
 
@@ -185,6 +188,9 @@ test_app() {
 
 ROOT=$PWD
 PHONE=koyo-rs/target/phone
+# The commit every build of the app is made from, which its Info.plist carries for the core to
+# say with its release (koyo-swift/KoyoApp.xcconfig).
+COMMIT=$(git rev-parse HEAD)
 
 [ $# -eq 1 ] || usage
 case "$1" in

@@ -1,6 +1,7 @@
-//! What a device says of itself in words, bounded where it is decoded and where it is set
-//! (`docs/remote.md` 4, 5.5): its name, shown and never trusted, and the release its hello comes
-//! with. Neither grows a frame past its bound, nor breaks a line of a log it is written to.
+//! What a device says of itself in words, bounded where it is decoded and where it is set: its
+//! name, shown and never trusted, and the build it runs, the release it is of and the commit it
+//! was built from. None grows a message past its bound, nor breaks a line of a log it is written
+//! to.
 
 use std::fmt;
 use std::str::FromStr;
@@ -54,9 +55,8 @@ impl FromStr for Name {
     }
 }
 
-/// A Koyo release as a hello says it, "1.9.0": at most [`Release::MAX`] bytes of printable
-/// ASCII, with no spaces.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// A Koyo release, "1.9.0": at most [`Release::MAX`] bytes of printable ASCII, with no spaces.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String")]
 pub struct Release(String);
 
@@ -101,6 +101,65 @@ impl FromStr for Release {
     }
 }
 
+/// The commit a build was made from: its full hash in lowercase hexadecimal, 40 digits of a
+/// SHA-1 repository's or 64 of a SHA-256 one's, as `git rev-parse HEAD` says it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Commit(String);
+
+impl Commit {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for Commit {
+    type Error = String;
+
+    fn try_from(commit: String) -> Result<Commit, String> {
+        let hex = commit
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+        if !matches!(commit.len(), 40 | 64) || !hex {
+            return Err(format!(
+                "a commit is its full hash, 40 or 64 lowercase hexadecimal digits, not {commit:?}"
+            ));
+        }
+        Ok(Commit(commit))
+    }
+}
+
+impl fmt::Display for Commit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl FromStr for Commit {
+    type Err = String;
+
+    fn from_str(commit: &str) -> Result<Commit, String> {
+        Commit::try_from(commit.to_owned())
+    }
+}
+
+/// A Koyo build: the release it is of, and the commit it was built from. Two builds of one
+/// release differ by their commit, and have no order: a device that runs another build than this
+/// one's can be updated to this one.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct Build {
+    pub release: Release,
+    pub commit: Commit,
+}
+
+/// "1.9.0 (3a1f2b3c)": the release, and the commit's first eight digits.
+impl fmt::Display for Build {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let short = self.commit.0.get(..8).unwrap_or(&self.commit.0);
+        write!(f, "{} ({short})", self.release)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,5 +195,29 @@ mod tests {
             assert!(refused.parse::<Release>().is_err(), "{refused:?} was taken");
             assert!(ciborium::from_reader::<Release, _>(&cbor(refused)[..]).is_err());
         }
+    }
+
+    #[test]
+    fn a_commit_is_a_full_hash_in_lowercase_hex() {
+        let sha1 = "3a1f2b3c4d5e6f708192a3b4c5d6e7f801234567";
+        assert_eq!(sha1.parse::<Commit>().unwrap().as_str(), sha1);
+        assert!(
+            "ab".repeat(32).parse::<Commit>().is_ok(),
+            "a SHA-256 repository's"
+        );
+        for refused in [
+            "3a1f2b3c",
+            &sha1.to_uppercase(),
+            &format!("{sha1} "),
+            &"g".repeat(40),
+        ] {
+            assert!(refused.parse::<Commit>().is_err(), "{refused:?} was taken");
+            assert!(serde_json::from_str::<Commit>(&format!("{refused:?}")).is_err());
+        }
+        let build = Build {
+            release: "1.9.0".parse().unwrap(),
+            commit: sha1.parse().unwrap(),
+        };
+        assert_eq!(build.to_string(), "1.9.0 (3a1f2b3c)");
     }
 }

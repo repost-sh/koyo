@@ -13,7 +13,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-use koyo_gateway_wire::DeviceId;
+use koyo_pool_api::DeviceId;
 use koyo_workspace_api::current::{Listing, Placed, Shown, one_list};
 use koyo_workspace_api::{self as workspace, Key, words};
 use serde::{Deserialize, Serialize};

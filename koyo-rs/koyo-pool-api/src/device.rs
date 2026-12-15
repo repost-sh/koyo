@@ -1,6 +1,7 @@
-//! A device is its key (`docs/remote.md` D4): its id is its Ed25519 public key, and what it
-//! signs anyone holding the id can check. The private half stays with whoever signs: the
-//! gateway's folder on a computer, the system's key store on a phone.
+//! A device is its key: its id is its Ed25519 public key, and what it signs anyone holding the id
+//! can check. The private half stays with whoever signs: the gateway's folder on a computer, the
+//! system's key store on a phone. Either is written as PKCS#8 for TLS, whose certificate the key
+//! signs ([`KeyPair::pkcs8`]).
 
 use std::fmt;
 use std::io;
@@ -179,36 +180,53 @@ pub trait Signer {
     fn sign(&self, message: &[u8]) -> Signature;
 }
 
+/// What RFC 8410's PKCS#8 v1 document of an Ed25519 key is, DER, before the key's 32-byte seed:
+/// a version 0, the algorithm `id-Ed25519`, and the seed as an octet string in an octet string.
+const PKCS8_V1_BEFORE_SEED: [u8; 16] = [
+    0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
+];
+
 /// A device's Ed25519 key pair, held whole: what signs for a computer, from the PKCS#8 its
 /// gateway keeps in its folder, and for a phone, from the 32-byte seed the system's key store
 /// keeps.
 pub struct KeyPair {
     pair: Ed25519KeyPair,
     device: DeviceId,
+    /// The key as PKCS#8: the document a computer's key came from, or a phone's seed written as
+    /// one.
+    pkcs8: Vec<u8>,
 }
 
 impl KeyPair {
     /// The key a PKCS#8 document holds.
     pub fn from_pkcs8(pkcs8: &[u8]) -> io::Result<KeyPair> {
         Ed25519KeyPair::from_pkcs8(pkcs8)
-            .map(KeyPair::of)
+            .map(|pair| KeyPair::of(pair, pkcs8.to_vec()))
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))
     }
 
     /// The key `seed` makes: the same seed, the same key.
     pub fn from_seed(seed: &[u8; 32]) -> io::Result<KeyPair> {
+        let pkcs8 = [PKCS8_V1_BEFORE_SEED.as_slice(), seed].concat();
         Ed25519KeyPair::from_seed_unchecked(seed)
-            .map(KeyPair::of)
+            .map(|pair| KeyPair::of(pair, pkcs8))
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))
     }
 
-    fn of(pair: Ed25519KeyPair) -> KeyPair {
+    fn of(pair: Ed25519KeyPair, pkcs8: Vec<u8>) -> KeyPair {
         let mut public = [0u8; 32];
         public.copy_from_slice(pair.public_key().as_ref());
         KeyPair {
             pair,
             device: DeviceId(public),
+            pkcs8,
         }
+    }
+
+    /// The key as a PKCS#8 document, what TLS signs with: a computer's as its gateway keeps it, a
+    /// phone's seed as RFC 8410's version 1 writes it.
+    pub fn pkcs8(&self) -> &[u8] {
+        &self.pkcs8
     }
 }
 
@@ -252,5 +270,18 @@ mod tests {
         assert!(key.device().verifies(b"hello", &signature));
         assert!(!key.device().verifies(b"other", &signature));
         assert!(!other.device().verifies(b"hello", &signature));
+    }
+
+    #[test]
+    fn a_seed_written_as_pkcs8_is_the_same_key_to_tls() {
+        let seed = random::<32>().unwrap();
+        let key = KeyPair::from_seed(&seed).unwrap();
+        let identity = koyo_rpc::tls::Identity::from_pkcs8(key.pkcs8()).unwrap();
+        assert_eq!(&identity.key(), key.device().as_bytes());
+        let generated = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+        let computer = KeyPair::from_pkcs8(generated.as_ref()).unwrap();
+        assert_eq!(computer.pkcs8(), generated.as_ref());
+        let identity = koyo_rpc::tls::Identity::from_pkcs8(computer.pkcs8()).unwrap();
+        assert_eq!(&identity.key(), computer.device().as_bytes());
     }
 }

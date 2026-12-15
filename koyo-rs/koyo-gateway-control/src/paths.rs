@@ -57,7 +57,7 @@ impl GatewayDir {
         self.root.join("pool.json")
     }
 
-    /// This host's copy of the pool's records (`koyo_gateway_wire::records`): a folder of a
+    /// This host's copy of the pool's records (`koyo_pool_api::records`): a folder of a
     /// JSON file per kind, named by the kind's bytes in hex, as a kind is any text a device
     /// writes.
     pub fn records(&self) -> PathBuf {
@@ -85,7 +85,7 @@ impl GatewayDir {
     }
 
     /// The folder of the contents the records name, a file each, named by its SHA-256 in hex
-    /// (`koyo_gateway_wire::contents`), readable by its user alone.
+    /// (`koyo_pool_api::contents`), readable by its user alone.
     pub fn contents(&self) -> PathBuf {
         self.root.join("contents")
     }

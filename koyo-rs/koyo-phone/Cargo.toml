@@ -24,7 +24,7 @@ koyo-agent-wire = { path = "../koyo-agent-wire" }
 koyo-app-api = { path = "../koyo-app-api" }
 # Which side is behind when a host's service speaks another protocol.
 koyo-frame = { path = "../koyo-frame" }
-koyo-gateway-wire = { path = "../koyo-gateway-wire" }
+koyo-pool-api = { path = "../koyo-pool-api" }
 # A host's terminals: the client of its daemon, a VT thread per terminal attached, and the
 # engine's frames, packed for a renderer.
 koyo-term-engine = { path = "../koyo-term-engine" }

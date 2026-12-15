@@ -56,6 +56,7 @@ public final class Phone {
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let name: String
     @ObservationIgnored private let release: String
+    @ObservationIgnored private let commit: String
     @ObservationIgnored private var chats: [ChatKey: Weak<ChatSession>] = [:]
     @ObservationIgnored private var terminals: [TerminalKey: Weak<TerminalSession>] = [:]
     @ObservationIgnored private var resetting = false
@@ -72,13 +73,15 @@ public final class Phone {
     /// The drafts written last, which the next waits for: they reach the folder in order.
     @ObservationIgnored private var keeping: Task<Void, Never>?
 
-    /// A phone keeping its state in `folder`, called `name` on every device, of Koyo `release`:
-    /// the core's in a folder of its own there, and the chats' drafts beside it.
-    public init(folder: URL, name: String, release: String) {
+    /// A phone keeping its state in `folder`, called `name` on every device, of the build of Koyo
+    /// `release` made from `commit`: the core's in a folder of its own there, and the chats'
+    /// drafts beside it.
+    public init(folder: URL, name: String, release: String, commit: String) {
         self.folder = folder
         drafts = Self.drafts(in: folder)
         self.name = name
         self.release = release
+        self.commit = commit
     }
 
     /// Starts the core with the key the Keychain keeps, made now on first launch.
@@ -89,7 +92,8 @@ public final class Phone {
                 seed: seed,
                 folder: folder.appending(path: "core"),
                 name: name,
-                release: release
+                release: release,
+                commit: commit
             ) { [weak self] delivery in
                 self?.take(delivery)
             }

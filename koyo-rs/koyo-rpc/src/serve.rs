@@ -6,13 +6,16 @@
 //! never looks it up ([`crate::Caller::of`]). Which listeners there are is each server's own: a
 //! daemon's are its socket, the gateway's and a container's door ([`Origin`]); the app's include
 //! pipes it dialed itself, each for whoever asked for it. A connection is handed as a pipe, so
-//! one whose first bytes its holder read already is served from them on. A daemon holds its
+//! one whose first bytes its holder read already is served from them on; a front door's TLS
+//! connection is handed with the peer its handshake proved, which each request on it carries
+//! among its extensions ([`Accepted::hand_inbound`], [`crate::tls::Peer`]). A daemon holds its
 //! server as a [`Server`], which it stops as it stops; a test's stand-in is handed a connection
 //! as one a listener took ([`Accepted::connect`]).
 
 use std::future::Future;
 use std::io;
 use std::pin::pin;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
@@ -21,10 +24,13 @@ use hyper_util::server::graceful::GracefulShutdown;
 use hyper_util::service::TowerToHyperService;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
+use tokio_rustls::TlsStream;
+use tonic::codegen::http;
 use tonic::service::Routes;
 
 use crate::channel::{Pipe, PipeIo};
 use crate::runtime::runtime;
+use crate::tls::{Inbound, Peer};
 
 /// How often an idle connection is pinged, and how long the ping's answer may take before the
 /// connection is taken for gone: HTTP/2's own keepalive, the same at both ends.
@@ -45,10 +51,11 @@ pub enum Origin {
 }
 
 /// A connection the server was handed, and the listener it came on, of the server's own
-/// listeners `O`.
+/// listeners `O`; and for a front door's, the peer its handshake proved.
 struct Conn<O> {
     io: PipeIo,
     origin: O,
+    peer: Option<Peer>,
 }
 
 /// The daemon's half: what its accept loops hand connections to.
@@ -82,8 +89,27 @@ impl<O> Accepted<O> {
     pub fn hand(&self, pipe: impl Into<Pipe>, origin: O) -> io::Result<()> {
         let _entered = runtime()?.enter();
         let io = pipe.into().on_runtime()?;
+        self.send(Conn {
+            io,
+            origin,
+            peer: None,
+        })
+    }
+
+    /// Hands `inbound`, a TLS connection a front door took on the listener `origin` names, to
+    /// the server, which hands the peer it proved to every request on it.
+    pub fn hand_inbound(&self, inbound: Inbound, origin: O) -> io::Result<()> {
+        let (stream, peer) = inbound.into_parts();
+        self.send(Conn {
+            io: PipeIo::tls(TlsStream::Server(stream), Vec::new()),
+            origin,
+            peer: Some(peer),
+        })
+    }
+
+    fn send(&self, conn: Conn<O>) -> io::Result<()> {
         self.tx
-            .send(Conn { io, origin })
+            .send(conn)
             .map_err(|_gone| io::Error::new(io::ErrorKind::BrokenPipe, "the server stopped"))
     }
 
@@ -145,7 +171,10 @@ pub async fn serve<O>(
         let Some(conn) = conn else {
             break;
         };
-        let served = routes(&conn.origin).add_service(health.clone()).prepare();
+        let served = Peered {
+            routes: routes(&conn.origin).add_service(health.clone()).prepare(),
+            peer: conn.peer,
+        };
         let connection = builder
             .serve_connection(TokioIo::new(conn.io), TowerToHyperService::new(served))
             .into_owned();
@@ -158,6 +187,34 @@ pub async fn serve<O>(
     }
     drop(conns);
     graceful.shutdown().await;
+}
+
+/// A connection's services, which hand each request the peer the connection's handshake
+/// proved, when it was a front door's.
+#[derive(Clone)]
+struct Peered {
+    routes: Routes,
+    peer: Option<Peer>,
+}
+
+impl<B> tower::Service<http::Request<B>> for Peered
+where
+    Routes: tower::Service<http::Request<B>>,
+{
+    type Response = <Routes as tower::Service<http::Request<B>>>::Response;
+    type Error = <Routes as tower::Service<http::Request<B>>>::Error;
+    type Future = <Routes as tower::Service<http::Request<B>>>::Future;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.routes.poll_ready(cx)
+    }
+
+    fn call(&mut self, mut request: http::Request<B>) -> Self::Future {
+        if let Some(peer) = self.peer {
+            request.extensions_mut().insert(peer);
+        }
+        self.routes.call(request)
+    }
 }
 
 /// A server of what `routes` makes for each connection, as [`serve`] serves it, serving on the

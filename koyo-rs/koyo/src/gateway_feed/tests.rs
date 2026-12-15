@@ -15,7 +15,7 @@ fn member(byte: u8, name: &str, host: bool, this: bool) -> Member {
         device: device(byte),
         name: name.to_owned(),
         address: host.then(|| "127.0.0.1:6278".parse().unwrap()),
-        system: None,
+        system: System::MacOs,
         connected: true,
         this_device: this,
         behind: None,
@@ -44,7 +44,7 @@ fn the_registry_takes_the_pools_hosts_but_this_device_and_a_phone_and_drops_one_
     let pool = snapshot(vec![
         member(1, "Studio", true, true),
         Member {
-            system: Some(System::Linux),
+            system: System::Linux,
             connected: false,
             ..member(2, "Box", true, false)
         },

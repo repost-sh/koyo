@@ -15,7 +15,7 @@ use std::sync::Arc;
 use koyo_agent_wire::protocol::ids::ThreadId;
 use koyo_agent_wire::protocol::methods::{Empty, ThreadsWatch};
 use koyo_agent_wire::protocol::model::ThreadSummary;
-use koyo_gateway_wire::DeviceId;
+use koyo_pool_api::DeviceId;
 use koyo_term_api::EventKind;
 use koyo_workspace_api::{self as workspace, Followed, Project, WorktreeId};
 use parking_lot::Mutex;

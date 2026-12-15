@@ -21,7 +21,7 @@ use crossbeam_channel::{RecvTimeoutError, Sender, bounded, never};
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use futures::executor::block_on_stream;
 use koyo_app_api::TerminalColors;
-use koyo_gateway_wire::DeviceId;
+use koyo_pool_api::DeviceId;
 use koyo_term_api::client::REQUEST_TIMEOUT;
 use koyo_term_api::{
     AttachMode, ClientError, ErrorCode, EventKind, Handle, Naming, OpenRequest, Place, Program,

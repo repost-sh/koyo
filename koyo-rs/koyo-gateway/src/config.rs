@@ -5,7 +5,7 @@ use std::ffi::CStr;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use koyo_gateway_control::{GatewayDir, HEARTBEAT, Name, Release, Service};
+use koyo_gateway_control::{Build, GatewayDir, HEARTBEAT, Name, Service};
 
 pub const USAGE: &str = "usage: koyo-gateway [--dir <folder>] [--name <name>] \
 [--network tailscale|loopback|none] [--service terminals|chats|workspace|app=<socket>, once each] \
@@ -23,8 +23,9 @@ pub enum NetworkKind {
 #[derive(Clone, Debug)]
 pub struct Config {
     pub dir: GatewayDir,
-    /// The release this gateway came with, said in every hello.
-    pub release: Release,
+    /// The build this gateway came with: its release, said in every hello, and the commit it was
+    /// built from, which with the release this device signs into its entry of the pool.
+    pub build: Build,
     /// The name this device gives itself.
     pub name: Name,
     /// The network it's on: Tailscale unless told another; none as a client starts it while
@@ -42,10 +43,12 @@ pub struct Config {
 }
 
 impl Config {
-    /// The configuration `args` give, the folder defaulting to the app's data folder plus
-    /// `gateway`, the name to the machine's host name.
+    /// The configuration `args` give to a gateway of the build of `release` and `commit`, the
+    /// folder defaulting to the app's data folder plus `gateway`, the name to the machine's host
+    /// name.
     pub fn from_args(
         release: &str,
+        commit: &str,
         args: impl IntoIterator<Item = String>,
     ) -> Result<Config, String> {
         let mut args = args.into_iter();
@@ -94,7 +97,10 @@ impl Config {
         };
         Ok(Config {
             dir,
-            release: release.parse()?,
+            build: Build {
+                release: release.parse()?,
+                commit: commit.parse()?,
+            },
             name,
             network,
             services,
@@ -130,18 +136,25 @@ mod tests {
         list.iter().map(|arg| (*arg).to_owned()).collect()
     }
 
+    fn config(list: &[&str]) -> Result<Config, String> {
+        Config::from_args("1.9", env!("KOYO_COMMIT"), args(list))
+    }
+
     #[test]
     fn the_network_is_tailscale_unless_said_and_arguments_that_wont_do_are_refused() {
-        let default = Config::from_args("1.9", args(&["--dir", "/d", "--name", "n"])).unwrap();
+        let default = config(&["--dir", "/d", "--name", "n"]).unwrap();
         assert_eq!(default.network, Some(NetworkKind::Tailscale));
+        assert_eq!(default.build.commit.as_str(), env!("KOYO_COMMIT"));
         let none = ["--dir", "/d", "--name", "n", "--network", "none"];
-        assert_eq!(Config::from_args("1.9", args(&none)).unwrap().network, None);
+        assert_eq!(config(&none).unwrap().network, None);
         assert_eq!(
-            Config::from_args("1.9", args(&["--dir", "/d", "--port", "7000"])).unwrap_err(),
+            config(&["--dir", "/d", "--port", "7000"]).unwrap_err(),
             "unknown argument --port"
         );
-        assert!(Config::from_args("1.9", args(&["--service", "files=/x"])).is_err());
+        assert!(config(&["--service", "files=/x"]).is_err());
         let long = "x".repeat(Name::MAX + 1);
-        assert!(Config::from_args("1.9", args(&["--dir", "/d", "--name", &long])).is_err());
+        assert!(config(&["--dir", "/d", "--name", &long]).is_err());
+        let unbuilt = Config::from_args("1.9", "HEAD", args(&["--dir", "/d", "--name", "n"]));
+        assert!(unbuilt.is_err(), "a build with no commit was taken");
     }
 }

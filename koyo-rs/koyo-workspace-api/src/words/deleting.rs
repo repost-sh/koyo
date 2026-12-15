@@ -4,7 +4,7 @@
 //! whether its branch goes along unless the person says otherwise. The Mac's Delete and the
 //! phone's say the same.
 
-use koyo_gateway_wire::DeviceId;
+use koyo_pool_api::DeviceId;
 
 use super::Named;
 use crate::model::{Head, Loss, Terminal};

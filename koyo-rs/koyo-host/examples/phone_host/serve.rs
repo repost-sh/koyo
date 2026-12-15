@@ -42,7 +42,7 @@ use koyo_host::daemons::Machine;
 use koyo_phone::{Act, Answer, Config, Phone, Request};
 use koyo_term_control::Handle;
 
-use crate::host::{Failed, Host, RELEASE};
+use crate::host::{Failed, Host};
 use crate::mac::MacApp;
 
 /// How long a code is good for: a whole run of the app's UI tests.
@@ -226,7 +226,7 @@ impl Served {
         let folder = (self.host.root())
             .join("joined")
             .join(self.joined.len().to_string());
-        let config = Config::new(folder, name.parse()?, RELEASE.parse()?);
+        let config = Config::new(folder, name.parse()?, crate::build()?);
         let seed = koyo_gateway_control::random::<32>()?;
         let phone = Phone::start(&seed, config, |_| {})?;
         phone.join(&self.host.code(CODE_LIFETIME)?)?;

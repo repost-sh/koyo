@@ -2,7 +2,7 @@
 //! a cell of the grid drawn, which the VT thread tells a program that tracks the mouse as it
 //! tells it of the Mac's.
 
-use koyo_gateway_wire::DeviceId;
+use koyo_pool_api::DeviceId;
 use koyo_term_api::{Handle, Size};
 use koyo_term_engine::{Geometry, GridPoint, Mods, MouseAction, MouseButton, MouseInput};
 use koyo_term_session::Command;

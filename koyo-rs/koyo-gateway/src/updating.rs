@@ -112,7 +112,7 @@ pub fn hear(
         &mut *wait,
         &Proven {
             wire: WIRE,
-            release: gateway.config.release.clone(),
+            release: gateway.config.build.release.clone(),
             key: gateway.device(),
             challenge,
             proof: gateway.key.sign(&transcript.message(

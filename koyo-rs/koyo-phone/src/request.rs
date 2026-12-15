@@ -9,7 +9,7 @@ use koyo_agent_wire::protocol::methods::{Catalog, RequestsRespond, RespondParams
 use koyo_agent_wire::protocol::model::{Thread, ThreadSummary};
 use koyo_agent_wire::verbosity::Preset;
 use koyo_app_api::ops::shared::{Closed, PanePlace};
-use koyo_gateway_wire::{DeviceId, JoinCode};
+use koyo_pool_api::{DeviceId, JoinCode};
 use koyo_term_api::{Handle, TerminalRecord, TerminalSummary};
 use koyo_workspace_api::new_worktree::Preview;
 use koyo_workspace_api::{Loss, Prefix, Start, WorktreeId};

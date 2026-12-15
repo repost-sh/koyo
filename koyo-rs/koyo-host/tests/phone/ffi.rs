@@ -83,6 +83,7 @@ fn the_c_boundary_starts_a_phone_joins_a_host_lists_its_devices_and_stops() {
     let folder = CString::new(root.0.join("phone").display().to_string()).unwrap();
     let name = CString::new("Felipe\u{2019}s iPhone").unwrap();
     let release = CString::new("test").unwrap();
+    let commit = CString::new(env!("KOYO_COMMIT")).unwrap();
     let mut error: *mut c_char = std::ptr::null_mut();
     // SAFETY: 32 bytes of seed, zero-terminated strings, a callback that takes the context the
     // test keeps alive until the phone stops, and a writable error.
@@ -92,6 +93,7 @@ fn the_c_boundary_starts_a_phone_joins_a_host_lists_its_devices_and_stops() {
             folder.as_ptr(),
             name.as_ptr(),
             release.as_ptr(),
+            commit.as_ptr(),
             heard,
             context.cast(),
             &raw mut error,

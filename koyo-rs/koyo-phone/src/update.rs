@@ -15,7 +15,7 @@ use koyo_agent_wire::timeline::{self, Row, RowKind, WorkFold};
 use koyo_agent_wire::verbosity::{Shows, Verbosity, chosen, stands_alone};
 use koyo_agent_wire::words::work_line;
 use koyo_app_api::Look;
-use koyo_gateway_wire::DeviceId;
+use koyo_pool_api::DeviceId;
 use koyo_term_api::{Handle, TerminalSummary};
 use koyo_workspace_api::{Prefix, WorktreeId};
 use serde::{Deserialize, Serialize};

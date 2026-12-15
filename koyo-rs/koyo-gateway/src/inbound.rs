@@ -273,7 +273,10 @@ fn answer(gateway: &Arc<Gateway>, stream: &TcpStream, place: InHello) -> Result<
             greeting.wire,
             greeting.release
         );
-        return framing::write(&mut hello_wait, &Greeting::this(&gateway.config.release));
+        return framing::write(
+            &mut hello_wait,
+            &Greeting::this(&gateway.config.build.release),
+        );
     }
     let hello: Hello = framing::decode(&payload)?;
     let challenge = Challenge::new()?;
@@ -287,7 +290,7 @@ fn answer(gateway: &Arc<Gateway>, stream: &TcpStream, place: InHello) -> Result<
         &mut hello_wait,
         &HelloBack {
             wire: WIRE,
-            release: gateway.config.release.clone(),
+            release: gateway.config.build.release.clone(),
             key: gateway.device(),
             challenge,
             proof: gateway.key.sign(&transcript.message(

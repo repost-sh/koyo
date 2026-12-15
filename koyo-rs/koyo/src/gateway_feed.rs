@@ -132,7 +132,7 @@ fn members_of(snapshot: &Snapshot, dir: &GatewayDir) -> Vec<Member> {
         .map(|member| Member {
             key: member.device,
             name: member.name.clone(),
-            system: member.system,
+            system: Some(member.system),
             connected: member.connected,
             behind: member.behind.clone(),
             terminals: terminals(dir.clone(), member.device),

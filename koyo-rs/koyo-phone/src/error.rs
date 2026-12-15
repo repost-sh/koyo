@@ -4,7 +4,7 @@ use std::fmt;
 use std::net::SocketAddr;
 
 use koyo_app_api::ControlError;
-use koyo_gateway_wire::{AskRefused, Behind, DeviceId, Refusal, Service};
+use koyo_pool_api::{AskRefused, Behind, DeviceId, Refusal, Service};
 use koyo_term_api::Handle;
 use serde::{Deserialize, Serialize};
 

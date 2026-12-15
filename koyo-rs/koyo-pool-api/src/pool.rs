@@ -1,22 +1,19 @@
-//! The pool of the person's devices (`docs/remote.md` 4): two sets of keys that only grow, the
-//! devices added and the devices removed. A member is one added and not removed; a removed key
+//! The pool of the person's devices: two sets of keys that only grow, the devices added and the
+//! devices removed. A member is one added and not removed; a removed key
 //! is never a member again. Two copies merge by taking the union of both sets, whatever order
 //! they meet in, so every host that hears every change agrees with no clock and no version.
 //!
-//! Each added device carries its entry: the name it gives itself, the system it runs and where
-//! its gateway listens, as it last said, stamped by its own clock and signed by its own key.
-//! Anyone may pass an entry on; only the device can make one, as a merge takes an entry only
-//! where its signature verifies for the key it sits under. So the stamps of one device's entries
-//! come from one clock, and the latest wins. Nor does a merge take an entry whose address the
-//! network doesn't admit: a gateway calls no one off it.
-//!
-//! An entry a device signed before devices said their system says none, and holds as it was
-//! signed, until the device renews it, as it does as it starts: the entry it says then has its
-//! system, and wins over the one before.
+//! Each added device carries its entry: the name it gives itself, where its gateway listens, the
+//! system it runs and the build it runs, as it last said, stamped by its own clock and signed by
+//! its own key. Anyone may pass an entry on; only the device can make one, as a merge takes an
+//! entry only where its signature verifies for the key it sits under. So the stamps of one
+//! device's entries come from one clock, and the latest wins. Nor does a merge take an entry whose
+//! address the network doesn't admit: a gateway calls no one off it. A device says its entry again
+//! as it starts, when any of it changed, as its build does with each update.
 //!
 //! A pool holds at most [`MAX_KEYS`] keys, added and removed together, and a name at most
-//! [`Name::MAX`] bytes, so the largest pool goes in one frame with more than half of it to
-//! spare (`tests::the_largest_pool_fits_one_frame_twice_over`).
+//! [`Name::MAX`] bytes, so the largest pool goes in one message of the wire with room to spare
+//! (`convert::tests`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -27,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::device::{DeviceId, Signature, Signer};
 use crate::system::System;
-use crate::text::Name;
+use crate::text::{Build, Name};
 
 /// The most keys a pool holds, added and removed together: every device that ever joined it.
 pub const MAX_KEYS: usize = 1024;
@@ -36,59 +33,69 @@ pub const MAX_KEYS: usize = 1024;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     /// Shown, never trusted.
-    name: Name,
+    pub(crate) name: Name,
     /// Where its gateway listens; `None` for a phone, or a computer that hasn't listened yet.
-    address: Option<SocketAddr>,
-    /// The system it runs; `None` in an entry it signed before devices said their system.
-    system: Option<System>,
+    pub(crate) address: Option<SocketAddr>,
+    /// The system it runs.
+    pub(crate) system: System,
+    /// The build it runs.
+    pub(crate) build: Build,
     /// When it said so: milliseconds since the Unix epoch, by its own clock.
-    at: u64,
+    pub(crate) at: u64,
     /// The device's signature of the rest ([`message`]).
-    signature: Signature,
+    pub(crate) signature: Signature,
+}
+
+/// What a device says of itself in its entry, beside when it said it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Description {
+    pub name: Name,
+    /// Where its gateway listens, if anywhere.
+    pub address: Option<SocketAddr>,
+    pub system: System,
+    pub build: Build,
 }
 
 impl Entry {
-    /// `signer`'s word on itself, running `system`.
-    pub fn signed(
-        signer: &dyn Signer,
-        name: Name,
-        address: Option<SocketAddr>,
-        system: System,
-        at: u64,
-    ) -> Entry {
-        let system = Some(system);
-        let signature = signer.sign(&message(&signer.device(), &name, address, system, at));
-        Entry {
+    /// `signer`'s word on itself, `description`, said at `at`.
+    pub fn signed(signer: &dyn Signer, description: Description, at: u64) -> Entry {
+        let Description {
             name,
             address,
             system,
+            build,
+        } = description;
+        let mut entry = Entry {
+            name,
+            address,
+            system,
+            build,
             at,
-            signature,
+            signature: Signature::from_bytes([0; 64]),
+        };
+        entry.signature = signer.sign(&message(&signer.device(), &entry));
+        entry
+    }
+
+    /// `signer`'s word on itself, `description`: `last`, what it said before, while that says the
+    /// same, so saying it again says nothing new; else signed anew, stamped later than `last`.
+    pub fn renewed(signer: &dyn Signer, description: Description, last: Option<&Entry>) -> Entry {
+        match last {
+            Some(entry) if entry.description() == description => entry.clone(),
+            _ => {
+                let after = last.map_or(0, |entry| entry.at.saturating_add(1));
+                Entry::signed(signer, description, now_ms().max(after))
+            }
         }
     }
 
-    /// `signer`'s word on itself, its name `name`, its address `address` and its system `system`:
-    /// `last`, what it said before, while that says the same, so saying it again says nothing new;
-    /// else signed anew, stamped later than `last`.
-    pub fn renewed(
-        signer: &dyn Signer,
-        name: &Name,
-        address: Option<SocketAddr>,
-        system: System,
-        last: Option<&Entry>,
-    ) -> Entry {
-        match last {
-            Some(entry)
-                if entry.name == *name
-                    && entry.address == address
-                    && entry.system == Some(system) =>
-            {
-                entry.clone()
-            }
-            _ => {
-                let after = last.map_or(0, |entry| entry.at.saturating_add(1));
-                Entry::signed(signer, name.clone(), address, system, now_ms().max(after))
-            }
+    /// What it says, beside when.
+    pub fn description(&self) -> Description {
+        Description {
+            name: self.name.clone(),
+            address: self.address,
+            system: self.system,
+            build: self.build.clone(),
         }
     }
 
@@ -100,9 +107,12 @@ impl Entry {
         self.address
     }
 
-    /// The system it said it runs; `None` from an entry signed before devices said theirs.
-    pub fn system(&self) -> Option<System> {
+    pub fn system(&self) -> System {
         self.system
+    }
+
+    pub fn build(&self) -> &Build {
+        &self.build
     }
 
     pub fn at(&self) -> u64 {
@@ -113,35 +123,41 @@ impl Entry {
     /// one `admits` takes.
     pub fn holds_for(&self, device: &DeviceId, admits: &dyn Fn(IpAddr) -> bool) -> bool {
         self.address.is_none_or(|address| admits(address.ip()))
-            && device.verifies(
-                &message(device, &self.name, self.address, self.system, self.at),
-                &self.signature,
-            )
+            && device.verifies(&message(device, self), &self.signature)
     }
 
     /// Whether this sighting wins over `other`: the later, and between two of the same time
     /// the greater, so every copy picks the same one.
     pub fn wins_over(&self, other: &Entry) -> bool {
-        (self.at, &self.address, self.system, &self.name)
-            > (other.at, &other.address, other.system, &other.name)
+        (self.at, &self.address, self.system, &self.build, &self.name)
+            > (
+                other.at,
+                &other.address,
+                other.system,
+                &other.build,
+                &other.name,
+            )
     }
 }
 
-/// What a device signs of its entry: a fixed label, its key, the time, the address, the system
-/// and, last, the name. The time is 8 bytes big-endian; the address a byte for its kind, 0 none,
-/// 4 IPv4 and 6 IPv6, then its bytes and its port, big-endian; the system a byte, 1 macOS,
-/// 2 Linux and 3 iOS, and nothing in an entry signed before devices said their system, whose
-/// message is the one it was signed with. No name starts with such a byte, having no control
-/// characters, so no two entries share a message.
-fn message(
-    device: &DeviceId,
-    name: &Name,
-    address: Option<SocketAddr>,
-    system: Option<System>,
-    at: u64,
-) -> Vec<u8> {
-    let mut out = Vec::with_capacity(97 + name.as_str().len());
-    out.extend_from_slice(b"koyo pool entry\0");
+/// What a device signs of its entry: a fixed label, its key, the time, the address, the system,
+/// the build and, last, the name. The time is 8 bytes big-endian; the address a byte for its kind,
+/// 0 none, 4 IPv4 and 6 IPv6, then its bytes and its port, big-endian; the system a byte, 1 macOS,
+/// 2 Linux and 3 iOS; the build its release and then its commit, each a byte for its length and
+/// its bytes. The label is one no entry signed before entries said their build has, so none of
+/// those is read as one of these, and every part before the name has a length of its own, so no
+/// two entries share a message.
+fn message(device: &DeviceId, entry: &Entry) -> Vec<u8> {
+    let Entry {
+        name,
+        address,
+        system,
+        build,
+        at,
+        signature: _,
+    } = entry;
+    let mut out = Vec::with_capacity(256 + name.as_str().len());
+    out.extend_from_slice(b"koyo pool entry with its build\0");
     out.extend_from_slice(device.as_bytes());
     out.extend_from_slice(&at.to_be_bytes());
     match address {
@@ -157,12 +173,14 @@ fn message(
             out.extend_from_slice(&address.port().to_be_bytes());
         }
     }
-    if let Some(system) = system {
-        out.push(match system {
-            System::MacOs => 1,
-            System::Linux => 2,
-            System::Ios => 3,
-        });
+    out.push(match system {
+        System::MacOs => 1,
+        System::Linux => 2,
+        System::Ios => 3,
+    });
+    for part in [build.release.as_str(), build.commit.as_str()] {
+        out.push(part.len() as u8);
+        out.extend_from_slice(part.as_bytes());
     }
     out.extend_from_slice(name.as_str().as_bytes());
     out
@@ -189,8 +207,8 @@ impl std::error::Error for Full {}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pool {
-    added: BTreeMap<DeviceId, Entry>,
-    removed: BTreeSet<DeviceId>,
+    pub(crate) added: BTreeMap<DeviceId, Entry>,
+    pub(crate) removed: BTreeSet<DeviceId>,
 }
 
 impl Pool {
@@ -309,4 +327,4 @@ impl Pool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -25,6 +25,14 @@ use koyo_host::daemons::Machine;
 
 use host::{Failed, Host};
 
+/// The build its phones run: this release, made from the commit the checkout is at.
+fn build() -> Result<koyo_gateway_control::Build, String> {
+    Ok(koyo_gateway_control::Build {
+        release: host::RELEASE.parse()?,
+        commit: env!("KOYO_COMMIT").parse()?,
+    })
+}
+
 fn main() -> Result<(), Failed> {
     let words: Vec<String> = std::env::args().skip(1).collect();
     match words.as_slice() {

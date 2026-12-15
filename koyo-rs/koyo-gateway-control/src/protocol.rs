@@ -17,17 +17,15 @@ use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use koyo_gateway_wire::records::{Bytes, Key, Kind, PAGE, Record};
-use koyo_gateway_wire::{
-    Behind, DeviceId, JoinCode, Refusal, Secret, Service, Sha256, System, random,
-};
-use koyo_gateway_wire::update;
+use koyo_pool_api::records::{Bytes, Key, Kind, PAGE, Record};
+use koyo_pool_api::update;
+use koyo_pool_api::{Behind, DeviceId, JoinCode, Refusal, Secret, Service, Sha256, System, random};
 use serde::{Deserialize, Serialize};
 
 /// The daemon's version, in [`Welcome::version`]: a client meets a daemon of its own build's
 /// version or has it replaced. Any change to what the daemon runs bumps it
 /// (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 26;
+pub const DAEMON_VERSION: u32 = 27;
 
 /// The client's first frame.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,7 +54,7 @@ pub enum Request {
     MintCode { lifetime: Duration },
     /// Presents `code` to the gateway at `address`, which showed it; the two pools merge. A join
     /// that `follows` makes this device a host following the device that showed the code, which
-    /// it records (`koyo_gateway_wire::kinds::FOLLOWS`): a host's command line joins so, Koyo's
+    /// it records (`koyo_pool_api::kinds::FOLLOWS`): a host's command line joins so, Koyo's
     /// window doesn't. Replies [`Joined`].
     Join {
         address: SocketAddr,
@@ -89,7 +87,7 @@ pub enum Request {
     },
     /// Writes records, together: those of the [`Writes`] frames that follow, a page each up to
     /// the last, each page followed by the contents its [`Put::Contents`] say, in order, in
-    /// [`Piece`](koyo_gateway_wire::contents::Piece) frames, which the gateway keeps by their
+    /// [`Piece`](koyo_pool_api::contents::Piece) frames, which the gateway keeps by their
     /// hash. Each record is signed by this device and stamped now, later than any record of its
     /// key the gateway knows of, so it wins over what it holds: unless the record it holds of the
     /// key says what its `put` says already, which it keeps, as saying it again says nothing new.
@@ -104,7 +102,7 @@ pub enum Request {
     /// gateway took them, until the connection ends. It takes no more requests.
     Follow { kinds: Vec<Kind> },
     /// Reads the contents named `sha256`. Replies their size, `u64`, then the contents in
-    /// [`Piece`](koyo_gateway_wire::contents::Piece) frames; [`Failure::NoContents`] when it
+    /// [`Piece`](koyo_pool_api::contents::Piece) frames; [`Failure::NoContents`] when it
     /// keeps none by that hash.
     Contents { sha256: Sha256 },
 }
@@ -135,7 +133,7 @@ pub enum Put {
 }
 
 /// Some of the records of a kind held as a read or a follow began, at most
-/// [`PAGE`](koyo_gateway_wire::records::PAGE); the last page says so.
+/// [`PAGE`](koyo_pool_api::records::PAGE); the last page says so.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Page {
     pub records: Vec<Record>,
@@ -160,10 +158,10 @@ impl Page {
 #[serde(rename_all = "snake_case")]
 pub enum Followed {
     /// Records taken, each newer than the one held of its key before, at most
-    /// [`PAGE`](koyo_gateway_wire::records::PAGE).
+    /// [`PAGE`](koyo_pool_api::records::PAGE).
     Taken(Vec<Record>),
     /// Keys whose record went with its device, removed from the pool: nothing is said of them
-    /// now. At most [`PAGE`](koyo_gateway_wire::records::PAGE).
+    /// now. At most [`PAGE`](koyo_pool_api::records::PAGE).
     Dropped(Vec<Key>),
 }
 
@@ -277,10 +275,8 @@ pub struct Member {
     pub name: String,
     /// Where its gateway listens, as it last said; `None` for a phone.
     pub address: Option<SocketAddr>,
-    /// The system it runs, as it said it, which the pool keeps while it's away; `None` while
-    /// the pool has only an entry it signed before devices said their system, until it next
-    /// starts and says it.
-    pub system: Option<System>,
+    /// The system it runs, as it said it, which the pool keeps while it's away.
+    pub system: System,
     /// Whether this gateway's control connection to it is up.
     pub connected: bool,
     /// Whether it is this gateway's own device.

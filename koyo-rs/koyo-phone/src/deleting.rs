@@ -9,7 +9,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use koyo_gateway_wire::DeviceId;
+use koyo_pool_api::DeviceId;
 use koyo_workspace_api::words::{Named, Naming, deleting};
 use koyo_workspace_api::{ClientError, Code, Copies, Inspected, Loss, WorktreeId};
 use serde::{Deserialize, Serialize};

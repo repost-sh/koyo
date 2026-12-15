@@ -34,7 +34,7 @@ fn requests(gateway: &Arc<Gateway>, stream: &UnixStream) -> Result<(), FrameErro
         stream,
         &Welcome {
             version: DAEMON_VERSION,
-            release: gateway.config.release.to_string(),
+            release: gateway.config.build.release.to_string(),
         },
     )?;
     loop {

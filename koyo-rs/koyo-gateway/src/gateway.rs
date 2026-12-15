@@ -30,8 +30,8 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
 use koyo_gateway_control::{
-    Admitted, Behind, Code, DeviceId, Entry, Failure, KeyPair, Listening, Member, Pool, Records,
-    Refusal, Service, Signer as _, Snapshot, Status, System,
+    Admitted, Behind, Code, Description, DeviceId, Entry, Failure, KeyPair, Listening, Member,
+    Pool, Records, Refusal, Service, Signer as _, Snapshot, Status, System,
 };
 use parking_lot::Mutex;
 
@@ -135,10 +135,15 @@ impl Gateway {
             records,
             contents,
         } = kept;
-        let own = pool
-            .entry(&key.device())
-            .cloned()
-            .unwrap_or_else(|| Entry::renewed(&key, &config.name, None, System::THIS, None));
+        let own = pool.entry(&key.device()).cloned().unwrap_or_else(|| {
+            let description = Description {
+                name: config.name.clone(),
+                address: None,
+                system: System::THIS,
+                build: config.build.clone(),
+            };
+            Entry::renewed(&key, description, None)
+        });
         let listening = match network {
             Some(_) => Listening::Absent,
             None => Listening::Off,

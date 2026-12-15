@@ -19,8 +19,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded};
-use koyo_gateway_wire::framing::{self, FrameError};
-use koyo_gateway_wire::{Ask, AskRefused, ControlMessage, DeviceId, Intent, Pool, SILENT_BEATS};
+use koyo_pool_api::framing::{self, FrameError};
+use koyo_pool_api::{Ask, AskRefused, ControlMessage, DeviceId, Intent, Pool, SILENT_BEATS};
 use parking_lot::Mutex;
 
 use crate::calls;
