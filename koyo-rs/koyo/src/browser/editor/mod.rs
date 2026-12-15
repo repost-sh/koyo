@@ -3,13 +3,12 @@
 //! started with the first Editor's view and ended with the last one (`service`); each tab
 //! shows its worktree's folder in a page of the engine, kept apart from the person's pages
 //! (`view`). A companion extension in the workbench links it to Koyo (`link`): Koyo tells it
-//! what to show, and it tells Koyo what it has open.
+//! what to show, and it tells Koyo what it has open, as `koyo_daemon::editor::wire` has it.
 
 mod link;
 mod server;
 mod service;
 mod view;
-mod wire;
 
 use std::sync::{Arc, LazyLock};
 

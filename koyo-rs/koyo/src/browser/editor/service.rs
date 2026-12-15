@@ -16,7 +16,7 @@ use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 
 use super::link::{self, Event, Listener, Sink};
 use super::server::{self, Failed, Launch, Started};
-use super::wire::Tell;
+use koyo_daemon::editor::wire::Tell;
 use crate::blocking::{self, Blocking};
 use crate::browser::host::Browsers;
 use crate::browser::{Cookie, Workbench};
@@ -352,7 +352,7 @@ fn workbench(server: &Started, folder: &Path) -> Workbench {
         url: format!("{address}?folder={}", utf8_percent_encode(&folder, NON_ALPHANUMERIC)),
         server: address,
         cookie: Cookie {
-            name: server::COOKIE,
+            name: koyo_daemon::editor::COOKIE,
             value: server.secret.clone(),
         },
     }
@@ -371,7 +371,7 @@ fn launch(start: (u64, Sink), may: Blocking<'_>) -> Result<Running, Failed> {
     };
     server::folder(&launch.dir, may)?;
     let socket = launch.dir.join("link.sock");
-    let link = link::listen(&socket, server::node_in(&launch.tree), start.1.clone(), may)?;
+    let link = link::listen(&socket, koyo_daemon::editor::node_in(&launch.tree), start.1.clone(), may)?;
     match server::start(&launch, &socket, start, may) {
         Ok(server) => Ok(Running { server, link }),
         Err(failed) => {

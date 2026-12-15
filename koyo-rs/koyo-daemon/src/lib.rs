@@ -10,7 +10,8 @@
 //! person's login environment (`login`) is read here once for everything that needs it, and
 //! where each harness is and its version (`harnesses`) found here for everything that installs
 //! or starts one, from the agent host's folder and what it says the machine runs
-//! (`agent_host`). A Cloud worktree's container reaches the server through its door, in the
+//! (`agent_host`). The Editor's server, code-server, is set up and started from what the app and
+//! the workspace service share (`editor`). A Cloud worktree's container reaches the server through its door, in the
 //! gateway's folder (`gateway`). The waits between attempts that keep failing (`backoff`) are one curve for
 //! every daemon and client, and a daemon's threads are started one way (`thread`).
 
@@ -25,6 +26,7 @@ pub mod agent_host;
 mod app;
 pub mod backoff;
 mod claim;
+pub mod editor;
 pub mod gateway;
 pub mod harnesses;
 pub mod logfile;

@@ -19,10 +19,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use koyo_browser_ipc::mach;
+use koyo_daemon::editor::{self, Listen};
 
 use super::link::{Event, Sink};
-use super::wire::ENV_LINK;
+use koyo_daemon::editor::wire::ENV_LINK;
 use crate::blocking::{self, Blocking};
 
 /// The port the server listens on unless the environment names another ([`ENV_PORT`]).
@@ -31,9 +31,6 @@ pub const PORT: u16 = 6274;
 /// one, as `KOYO_DATA_DIR` names its data: two Koyos on one Mac each need a port of their own
 /// (`script/bundle`).
 pub const ENV_PORT: &str = "KOYO_EDITOR_PORT";
-/// The cookie code-server knows a signed-in browser by.
-pub const COOKIE: &str = "code-server-session";
-
 /// How long the server may take to listen.
 const LISTENS_WITHIN: Duration = Duration::from_secs(30);
 /// How long the server may take to end: once asked, before it's killed; once killed, before
@@ -104,23 +101,7 @@ pub fn tree(_: Blocking<'_>) -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
-    let bundled = std::env::current_exe().ok().and_then(|executable| {
-        Some(executable.parent()?.parent()?.join("Resources/editor-server"))
-    });
-    let built = cfg!(debug_assertions)
-        .then(|| Path::new(env!("KOYO_TARGET_DIR")).join("editor-server"));
-    (bundled.into_iter().chain(built)).find(|tree| node_in(tree).is_file())
-}
-
-/// The Node the server and its extension hosts run in, which names their processes.
-pub fn node_in(tree: &Path) -> PathBuf {
-    tree.join("lib/node")
-}
-
-/// The single-process launcher built alongside the companion extension, which skips
-/// code-server's parent wrapper process to halve server RAM and startup time.
-fn launcher_in(tree: &Path) -> PathBuf {
-    tree.join("lib/vscode/extensions/koyo-editor/launch.js")
+    editor::tree(&std::env::current_exe().ok()?)
 }
 
 /// A server that runs.
@@ -157,7 +138,7 @@ pub fn start(
     may: Blocking<'_>,
 ) -> Result<Started, Failed> {
     let named = launch.dir.join("server.pid");
-    end_left_over(&named, &launch.tree, may);
+    editor::end_left_over(&named, &editor::node_in(&launch.tree), ENDS_WITHIN);
     if TcpListener::bind((Ipv4Addr::LOCALHOST, launch.port)).is_err() {
         return Err(Failed::PortTaken(launch.port));
     }
@@ -166,16 +147,9 @@ pub fn start(
     let config = launch.dir.join("config.yaml");
     write_config(&config, launch, &secret, may)?;
     let log = fs::File::create(launch.dir.join("server.log"))?;
-    let launcher = launcher_in(&launch.tree);
-    let mut command = Command::new(node_in(&launch.tree));
-    if launcher.is_file() {
-        command.arg(&launcher).arg(&launch.tree);
-    } else {
-        command.arg(&launch.tree);
-    }
-    let mut child = command
-        .arg("--config")
-        .arg(&config)
+    let argv = editor::argv(&launch.tree, &config);
+    let mut child = Command::new(&argv[0])
+        .args(&argv[1..])
         .env_clear()
         .envs(crate::login_shell::environment(may).iter().cloned())
         .env(ENV_LINK, socket)
@@ -237,8 +211,9 @@ fn warm_vscode(mut stream: TcpStream, port: u16, secret: String) {
     let _ = blocking::thread("editor-server-warm", move |_| {
         let _ = stream.set_read_timeout(Some(WARM_TIMEOUT));
         let _ = stream.set_write_timeout(Some(WARM_TIMEOUT));
+        let cookie = editor::COOKIE;
         let request = format!(
-            "GET /version HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: {COOKIE}={secret}\r\nConnection: close\r\n\r\n"
+            "GET /version HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: {cookie}={secret}\r\nConnection: close\r\n\r\n"
         );
         if stream.write_all(request.as_bytes()).is_ok() {
             let mut sink = [0u8; 512];
@@ -254,14 +229,8 @@ fn last_words(dir: &Path, _: Blocking<'_>) -> String {
     last.map_or_else(|| "its server stopped as it started.".to_owned(), str::to_owned)
 }
 
-/// The settings a workbench starts with, where an extension's defaults don't reach: the ones
-/// VS Code keeps to the person's own settings, and the ones it reads before any extension has
-/// said its defaults, which the first load would otherwise show without. No menu button, no
-/// AI chat and its side bar, no welcome page, no telemetry, and no asking before it closes:
-/// in a browser's tab the workbench asks "Leave site?" of whoever closes it with a key held,
-/// which a ⌘Q pressed in the Editor would meet. They're the person's settings from then on:
-/// the file is written only where there is none, with the folder the server keeps its own
-/// socket in, which it expects to find.
+/// Writes the settings a workbench starts with (`editor::settings`), only where there are
+/// none, with the folder the server keeps its own socket in, which it expects to find.
 fn seed_settings(dir: &Path, _: Blocking<'_>) -> io::Result<()> {
     let user = dir.join("user/User");
     fs::create_dir_all(&user)?;
@@ -269,44 +238,12 @@ fn seed_settings(dir: &Path, _: Blocking<'_>) -> io::Result<()> {
     if settings.exists() {
         return Ok(());
     }
-    let seeded = serde_json::json!({
-        "window.menuBarVisibility": "hidden",
-        "window.confirmBeforeClose": "never",
-        "chat.disableAIFeatures": true,
-        "workbench.secondarySideBar.defaultVisibility": "hidden",
-        "workbench.statusBar.visible": false,
-        "workbench.startupEditor": "none",
-        "telemetry.telemetryLevel": "off",
-    });
-    let text = serde_json::to_string_pretty(&seeded).map_err(io::Error::other)?;
-    fs::write(settings, text + "\n")
+    fs::write(settings, editor::settings())
 }
 
-/// The server's settings, which code-server reads from one file: where it listens, the
-/// secret, where its data goes (VS Code's shared data too, which it would keep in the
-/// person's home), and what it leaves out that Koyo has no use for. Only the person may read
-/// it.
+/// The server's settings (`editor::config`), on its port, in a file only the person may read.
 fn write_config(config: &Path, launch: &Launch, secret: &str, _: Blocking<'_>) -> io::Result<()> {
-    let quoted = |text: &str| serde_json::Value::from(text).to_string();
-    let path = |name: &str| quoted(&launch.dir.join(name).to_string_lossy());
-    let lines = [
-        format!("bind-addr: 127.0.0.1:{}", launch.port),
-        "auth: password".to_owned(),
-        format!("hashed-password: {}", quoted(secret)),
-        "cert: false".to_owned(),
-        format!("user-data-dir: {}", path("user")),
-        format!("extensions-dir: {}", path("extensions")),
-        "disable-telemetry: true".to_owned(),
-        "disable-update-check: true".to_owned(),
-        "disable-workspace-trust: true".to_owned(),
-        "disable-getting-started-override: true".to_owned(),
-        "disable-file-downloads: true".to_owned(),
-        "disable-proxy: true".to_owned(),
-        "ignore-last-opened: true".to_owned(),
-        "app-name: Koyo".to_owned(),
-        "vscode-option:".to_owned(),
-        format!("  - {}", quoted(&format!("shared-data-dir={}", launch.dir.join("shared").display()))),
-    ];
+    let text = editor::config(&Listen::Port(launch.port), secret, &launch.dir);
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -314,22 +251,7 @@ fn write_config(config: &Path, launch: &Launch, secret: &str, _: Blocking<'_>) -
         .mode(0o600)
         .open(config)?;
     file.set_permissions(fs::Permissions::from_mode(0o600))?;
-    file.write_all(lines.join("\n").as_bytes())?;
-    file.write_all(b"\n")
-}
-
-/// Ends the server the file `named` names, when it's one of this build's still running, and
-/// waits for it to be gone: a Koyo that crashed left it, and it holds the port.
-fn end_left_over(named: &Path, tree: &Path, _: Blocking<'_>) {
-    let pid = fs::read_to_string(named)
-        .ok()
-        .and_then(|pid| pid.trim().parse::<i32>().ok());
-    let _ = fs::remove_file(named);
-    let Some(pid) = pid.filter(|pid| mach::runs(*pid, &node_in(tree))) else {
-        return;
-    };
-    log::info!("ending the Editor's server an earlier Koyo left (process {pid})");
-    let _ = mach::end_and_wait(pid, || signal(pid, libc::SIGKILL), ENDS_WITHIN);
+    file.write_all(text.as_bytes())
 }
 
 impl Process {
@@ -359,7 +281,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_servers_settings_name_its_port_its_secret_and_its_folders() {
+    fn the_servers_settings_are_for_its_port_and_only_the_person_reads_them() {
         let dir = Path::new(env!("KOYO_TARGET_DIR")).join("tmp/editor-config");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("a scratch folder");
@@ -373,13 +295,7 @@ mod tests {
         blocking::in_test(|may| write_config(&config, &launch, "5ec2e7", may))
             .expect("the settings are written");
         let written = fs::read_to_string(&config).expect("the settings are read");
-        assert!(written.contains("bind-addr: 127.0.0.1:6299\n"));
-        assert!(written.contains("hashed-password: \"5ec2e7\"\n"));
-        assert!(written.contains("disable-proxy: true\n"));
-        assert!(written.contains("ignore-last-opened: true\n"));
-        let user = launch.dir.join("user");
-        let quoted = serde_json::Value::from(user.to_string_lossy()).to_string();
-        assert!(written.contains(&format!("user-data-dir: {quoted}\n")));
+        assert!(written.starts_with("bind-addr: 127.0.0.1:6299\n"));
         let mode = fs::metadata(&config).expect("the file is there").permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }

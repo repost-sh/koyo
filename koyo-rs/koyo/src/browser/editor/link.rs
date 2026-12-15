@@ -19,7 +19,7 @@ use futures::channel::mpsc;
 use koyo_frame::lines::{self as frame, FrameError};
 use koyo_browser_ipc::mach;
 
-use super::wire::{PROTOCOL, Said, Tell};
+use koyo_daemon::editor::wire::{PROTOCOL, Said, Tell};
 use crate::blocking::{self, Blocking};
 
 /// The most bytes a line of the link may be: what a workbench says, and what it's told, is a

@@ -14,7 +14,7 @@ use gpui_kit::{
     Subscription, Window, div,
 };
 use super::service::{self, Editors};
-use super::wire::Tell;
+use koyo_daemon::editor::wire::Tell;
 use crate::browser::{self, BrowserEvent, BrowserView, toolbar};
 use crate::checklist::{Line, Mark};
 use crate::editor::{Place, Show, WORKBENCH};

@@ -4,7 +4,7 @@ use std::sync::mpsc::{Receiver, channel};
 use gpui_kit::{AppContext as _, Entity, TestAppContext, px, size};
 
 use super::Editors;
-use super::super::wire::Tell;
+use koyo_daemon::editor::wire::Tell;
 use crate::browser::EditorView;
 use crate::browser::editor::link::Event;
 use crate::editor::{At, Place, Show};
