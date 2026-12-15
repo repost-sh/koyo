@@ -6,7 +6,8 @@ use std::ffi::CStr;
 use std::io;
 use std::sync::Arc;
 
-use koyo_gateway_control::{Failure, GatewayDir};
+use koyo_gateway_control::GatewayDir;
+use koyo_pool_api::failure::{ErrorCode, Failure};
 use parking_lot::Mutex;
 
 use super::iokit::{self, Assertion};
@@ -78,7 +79,9 @@ impl StayAwake {
             ..held.settings
         };
         (settings.save(&self.dir))
-            .map_err(|error| Failure::Failed(format!("couldn't keep the option: {error}")))?;
+            .map_err(|error| {
+                Failure::new(ErrorCode::NotSaved, format!("Couldn't keep the option: {error}"))
+            })?;
         held.settings = settings;
         held.follow();
         Ok(())

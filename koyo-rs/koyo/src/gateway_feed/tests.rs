@@ -3,6 +3,7 @@ use koyo_gateway_control::{DeviceId, GatewayDir, Listening, Member, Snapshot, St
 
 use super::{members_of, take};
 use crate::hosts::{Hosts, Own};
+use crate::remote_access::stand_in::this_build;
 use crate::place::HostId;
 
 fn device(byte: u8) -> DeviceId {
@@ -16,9 +17,9 @@ fn member(byte: u8, name: &str, host: bool, this: bool) -> Member {
         name: name.to_owned(),
         address: host.then(|| "127.0.0.1:6278".parse().unwrap()),
         system: System::MacOs,
+        build: this_build().unwrap(),
         connected: true,
         this_device: this,
-        behind: None,
     }
 }
 
@@ -33,6 +34,7 @@ fn snapshot(members: Vec<Member>) -> Snapshot {
         members,
         joins: 0,
         admitted: Vec::new(),
+        code: None,
     }
 }
 
@@ -60,7 +62,7 @@ fn the_registry_takes_the_pools_hosts_but_this_device_and_a_phone_and_drops_one_
     );
     assert_eq!(hosts.this().name(), "Studio", "as the gateway calls this device");
     assert_eq!(
-        hosts.get(&HostId::Member(device(2))).and_then(crate::hosts::Host::system),
+        hosts.get(&HostId::Member(device(2))).map(crate::hosts::Host::system),
         Some(System::Linux),
         "as the pool keeps it while the member is away"
     );

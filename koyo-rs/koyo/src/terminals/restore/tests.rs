@@ -9,6 +9,7 @@ use koyo_term_control::{
     TerminalRecord, TerminalSummary,
 };
 
+use crate::hosts::over_pipes;
 use crate::hosts::{self, Hosts, Link, Member};
 use crate::place::{HostId, Seat};
 use crate::remote_access::enrolment;
@@ -23,7 +24,7 @@ fn on_a_member(shell: &Entity<Shell>, root: &Path, cx: &mut TestAppContext) -> H
     let key = DeviceId::from_bytes([3; 32]);
     let (_, workspace) = StandIn::serve(keeping(&[root]));
     let studio = Member {
-        workspace,
+        workspace: over_pipes(workspace),
         ..Member::unreachable(key, "studio")
     };
     cx.update(|cx| hosts::set_members(cx, vec![studio]));

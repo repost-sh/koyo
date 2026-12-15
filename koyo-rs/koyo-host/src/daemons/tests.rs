@@ -34,17 +34,17 @@ fn job(dir: &DaemonDir, program: &str, arguments: &[&str]) -> Job {
 }
 
 #[test]
-fn the_gateway_forwards_to_the_sockets_of_the_other_three_on_no_network_as_a_client_starts_it() {
+fn the_gateway_passes_calls_to_the_other_threes_forwarded_sockets_as_a_client_starts_it() {
     let daemon = Daemon::gateway_of(Path::new(DATA), Path::new(KOYO), Machine::Server).unwrap();
     let dir = DaemonDir::new("/data/koyo/gateway", "gateway");
     let arguments = [
         "gateway",
-        "--service",
-        "terminals=/data/koyo/term/daemon.sock",
-        "--service",
-        "chats=/data/koyo/agents/host.sock",
-        "--service",
-        "workspace=/data/koyo/workspace/workspace.sock",
+        "--forward",
+        "koyo.term.v1=/data/koyo/term/daemon.forwarded.sock",
+        "--forward",
+        "koyo.chat.v1=/data/koyo/agents/host.forwarded.sock",
+        "--forward",
+        "koyo.workspace.v1=/data/koyo/workspace/workspace.forwarded.sock",
     ];
     assert_eq!(daemon.dir(), &dir);
     let started = [&arguments[..], &["--network", "none"]].concat();
@@ -56,7 +56,11 @@ fn the_gateway_forwards_to_the_sockets_of_the_other_three_on_no_network_as_a_cli
 fn a_macs_gateway_passes_the_devices_calls_to_the_apps_forwarded_socket_too() {
     let mac = Daemon::gateway_of(Path::new(DATA), Path::new(KOYO), Machine::Mac).unwrap();
     let server = Daemon::gateway_of(Path::new(DATA), Path::new(KOYO), Machine::Server).unwrap();
-    let app = ["--service", "app=/data/koyo/control/koyo-control.forwarded.sock"].map(str::to_owned);
+    let app = [
+        "--forward",
+        "koyo.app.v1=/data/koyo/control/koyo-control.forwarded.sock",
+    ]
+    .map(str::to_owned);
     let words = server.command().args;
     let (told, started) = words.split_at(words.len() - 2);
     assert_eq!(mac.command().args, [told, &app, started].concat());

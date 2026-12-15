@@ -9,13 +9,15 @@
 
 use std::fs::File;
 use std::io;
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use koyo_agent::client::stop_host;
 use koyo_daemon::service::{self, Job, Manager, OwnJob, Standing, System};
+use koyo_gateway_control::local::{Client, Status as GatewayStatus};
 use koyo_gateway_control::update::Daemon;
-use koyo_gateway_control::{Client, GatewayDir, Status as GatewayStatus};
+use koyo_gateway_control::{GatewayDir, own};
 use koyo_term_control::{ClientKind, Connection, Hello, OwnDaemon, Status};
 
 use super::{OFF, Remote};
@@ -88,8 +90,7 @@ impl<M: Manager> Remote<'_, M> {
         if !self.is_on(may)? {
             return Ok(State::Off);
         }
-        let status = (self.started_gateway(may)?.status())
-            .map_err(|error| format!("Koyo's gateway didn't answer: {error}."))?;
+        let status = (self.started_gateway(may)?.status()).map_err(|failure| unanswered(&failure))?;
         Ok(State::On(status))
     }
 
@@ -118,8 +119,7 @@ impl<M: Manager> Remote<'_, M> {
         #[cfg(target_os = "macos")]
         let until_logout = None;
         through_hang_up(|| self.keep(&registering, may))?;
-        let status = (self.started_gateway(may)?.status())
-            .map_err(|error| format!("Koyo's gateway didn't answer: {error}."))?;
+        let status = (self.started_gateway(may)?.status()).map_err(|failure| unanswered(&failure))?;
         Ok(On {
             status,
             until_logout,
@@ -234,24 +234,37 @@ impl<M: Manager> Remote<'_, M> {
         (self.daemons.job(daemon)).map_err(|error| cant(daemon, &error))
     }
 
-    /// A connection to the gateway when remote access is on; else the sentence that says it's
-    /// off.
+    /// A client of the gateway when remote access is on; else the sentence that says it's off.
     pub(super) fn gateway_client(&self, may: Blocking<'_>) -> Result<Client, String> {
-        if self.is_on(may)? {
-            self.started_gateway(may)
-        } else {
-            Err(OFF.to_owned())
+        if !self.is_on(may)? {
+            return Err(OFF.to_owned());
         }
+        self.started_gateway(may)
     }
 
-    /// A connection to the gateway, whose job is registered: the manager starts it when it
-    /// isn't running, as after a restart of a Mac with nobody at its screen.
-    fn started_gateway(&self, _: Blocking<'_>) -> Result<Client, String> {
-        let unanswered =
-            |error: &dyn std::fmt::Display| format!("Koyo's gateway didn't answer: {error}.");
+    /// A connection to the gateway's hosts socket, through which another host's services are
+    /// called, when remote access is on; else the sentence that says it's off.
+    pub(super) fn hosts_socket(&self, may: Blocking<'_>) -> Result<UnixStream, String> {
+        if !self.is_on(may)? {
+            return Err(OFF.to_owned());
+        }
+        self.start_gateway(may)?;
+        let hosts = self.daemons.gateway_dir().hosts();
+        koyo_daemon::connect(&hosts).map_err(|error| unanswered(&error))
+    }
+
+    /// A client of the gateway, whose job is registered ([`Self::start_gateway`]).
+    fn started_gateway(&self, may: Blocking<'_>) -> Result<Client, String> {
+        self.start_gateway(may)?;
+        let dir = self.daemons.gateway_dir();
+        koyo_gateway_control::connect(&dir).map_err(|error| unanswered(&error))
+    }
+
+    /// Has the manager start the gateway, whose job is registered, when it isn't running, as
+    /// after a restart of a Mac with nobody at its screen.
+    fn start_gateway(&self, _: Blocking<'_>) -> Result<(), String> {
         service::start(self.daemons.dir(Daemon::Gateway), self.manager)
-            .map_err(|error| unanswered(&error))?;
-        Client::connect(&self.daemons.gateway_dir()).map_err(|error| unanswered(&error))
+            .map_err(|error| unanswered(&error))
     }
 
     /// Nothing, when the act ends no terminal or `end_terminals` lets it; else the terminals
@@ -314,11 +327,7 @@ impl<M: Manager> Remote<'_, M> {
             Daemon::Workspace => koyo_daemon::stop(self.daemons.workspace().dir(), |_| false)
                 .map_err(|error| error.to_string()),
             Daemon::Gateway => {
-                let gateway = self.daemons.gateway_dir();
-                koyo_daemon::stop(&gateway.daemon(), |_| {
-                    Client::connect(&gateway).and_then(Client::stop).is_ok()
-                })
-                .map_err(|error| error.to_string())
+                own::stop(&self.daemons.gateway_dir()).map_err(|error| error.to_string())
             }
         };
         stopped.map_err(|error| format!("Koyo can't stop {}: {error}.", All::name(daemon)))
@@ -335,4 +344,9 @@ fn cant(daemon: Daemon, error: &io::Error) -> String {
         "The service manager failed with {}'s job: {error}.",
         All::name(daemon)
     )
+}
+
+/// What's said when the gateway didn't answer, as `error` says.
+fn unanswered(error: &dyn std::fmt::Display) -> String {
+    format!("Koyo's gateway didn't answer: {error}.")
 }

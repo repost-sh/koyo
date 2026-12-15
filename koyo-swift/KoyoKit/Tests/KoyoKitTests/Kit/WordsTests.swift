@@ -19,9 +19,7 @@ struct WordsTests {
         }
         #expect(
             devices.map(Words.beside) == [
-                nil, nil, "Offline", "Needs Koyo 1.9.0 or later", "Needs Koyo 2.0.0 or later", nil,
-                "Reconnecting",
-                "Set up again",
+                nil, nil, "Offline", nil, nil, "Reconnecting", "Set up again",
             ]
         )
         let failures = try JSONDecoder().decode([Outcome].self, from: Fixtures.data("errors.json"))
@@ -35,7 +33,7 @@ struct WordsTests {
         )
         #expect(JoinMessage(failures[2]).text == "That code didn't work.")
         let other = try #require(failures.first { $0.error == .badProof })
-        #expect(JoinMessage(other) == .codeRefused)
+        #expect(JoinMessage(other).text == "That host didn't know the code.")
         #expect(JoinMessage(typed: failures[0]) == .notACode)
         #expect(JoinMessage(typed: failures[1]) == JoinMessage(failures[1]))
         #expect(JoinMessage(typed: failures[2]) == .codeRefused)
@@ -43,7 +41,7 @@ struct WordsTests {
             Set(failures.map { JoinMessage($0).text }).isSubset(of: [
                 "That code didn't work.",
                 "Can't reach 127.0.0.1:1. Check that Tailscale is connected.",
-                "Needs Koyo 1.9.0 or later",
+                "That host didn't know the code.",
             ])
         )
     }

@@ -194,6 +194,7 @@ struct WorktreesTests {
             key: mac,
             name: "koyo-macbook",
             address: "100.1.1.2:6278",
+            build: Build(release: "1.0.0", commit: "c"),
             state: .connected,
             services: [:]
         )

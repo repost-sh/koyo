@@ -31,7 +31,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use koyo_agent::ids::ThreadId;
-use koyo_gateway_control::{Client, DeviceId};
+use koyo_gateway_control::DeviceId;
 use koyo_term_control::{Handle, Status};
 
 use super::control::holds;
@@ -207,7 +207,9 @@ fn select_checkout(drawn: &mut Drawn, at: &Seat, root: &Path) -> Result<()> {
 
 /// Draws until the app follows the second host, as the first gateway's feed lists it.
 fn registered(drawn: &mut Drawn, two: &Folder, said: &mut Vec<String>) -> Result<HostId> {
-    let key: DeviceId = (Client::connect(&two.gateway).and_then(|mut client| client.status()))
+    let status = (koyo_gateway_control::connect(&two.gateway).map_err(|error| error.to_string()))
+        .and_then(|client| client.status().map_err(|failure| failure.to_string()));
+    let key: DeviceId = status
         .map_err(|error| format!("the second gateway said nothing of itself: {error}"))?
         .device;
     let id = HostId::Member(key);

@@ -1,9 +1,10 @@
-//! The phone's core (`koyo_phone`, `docs/remote.md` 11) against a host's real daemons: the
-//! terminal daemon, the workspace service and the gateway as this crate's program runs them,
-//! the gateway on loopback, and the compiled agent host on its fake provider. The phone joins
-//! by a code and reaches each service through the gateway, as an iPhone does over Tailscale.
-//! No Tailscale, and no network beyond 127.0.0.1. Each host's folder, and the phone's, is
-//! under the checkout's `target/`, by a few digits of a hash, for a Unix socket's short path.
+//! The phone's core (`koyo_phone`) against a host's real daemons: the terminal daemon, the
+//! workspace service and the gateway as this crate's program runs them, the gateway on loopback,
+//! and the compiled agent host on its fake provider. The phone joins by a code and reaches each
+//! service through the gateway's front door, on its one connection to the host, as an iPhone
+//! does over Tailscale (`pool`). No Tailscale, and no network beyond 127.0.0.1. Each host's
+//! folder, and the phone's, is under the checkout's `target/`, by a few digits of a hash, for a
+//! Unix socket's short path.
 
 #![expect(
     clippy::unwrap_used,
@@ -18,6 +19,7 @@ mod host;
 mod layouts;
 #[path = "../../examples/phone_host/mac.rs"]
 mod mac;
+mod pool;
 mod projects;
 #[path = "../support/scratch.rs"]
 mod scratch;
@@ -31,10 +33,10 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use koyo_gateway_control::{Build, DeviceId, Service};
+use koyo_gateway_control::{Build, DeviceId};
 use koyo_host::daemons::Machine;
 use koyo_phone::packed::{Unpacked, unpack};
-use koyo_phone::{Config, Phone, ServiceState, State, Update};
+use koyo_phone::{Config, Phone, Service, ServiceState, State, Update};
 
 use host::{Host, repository};
 use scratch::scratch;
@@ -42,7 +44,7 @@ use scratch::scratch;
 const PROGRAM: &str = env!("CARGO_BIN_EXE_koyo-host");
 /// How long anything a test waits for may take.
 const WAIT: Duration = Duration::from_secs(30);
-/// The gateways' heartbeat, and the phone's.
+/// The phone's heartbeat: how long it waits to dial a host again once its connection ended.
 const HEARTBEAT: Duration = Duration::from_millis(250);
 
 /// The agent host `script/agent-host` builds, which `script/check` runs before the tests.
@@ -75,13 +77,15 @@ fn started(name: &str) -> Host {
 /// The host called `name`, a `machine`, in a folder of its own, with all four daemons running.
 fn started_as(name: &str, machine: Machine) -> Host {
     let programs = (Path::new(PROGRAM), agent_host());
-    Host::start(&scratch(name), name, (programs.0, &programs.1), HEARTBEAT, machine).unwrap()
+    Host::start(&scratch(name), name, (programs.0, &programs.1), machine).unwrap()
 }
 
 /// koyo-phone's phone, its folder under the checkout, removed when dropped, and what it hands
 /// the app read on a channel, so a test waits for each with a deadline.
 struct TestPhone {
     phone: Option<Phone>,
+    /// Its key's seed, which it starts again with.
+    seed: [u8; 32],
     root: PathBuf,
     updates: Receiver<Update>,
     /// Each terminal's screen, by its handle: every frame read over the screen before it as
@@ -91,7 +95,11 @@ struct TestPhone {
 
 impl TestPhone {
     fn new() -> TestPhone {
-        let root = scratch("phone");
+        TestPhone::start(koyo_gateway_control::random().unwrap(), scratch("phone"))
+    }
+
+    /// The phone whose key `seed` makes, its folder in `root`.
+    fn start(seed: [u8; 32], root: PathBuf) -> TestPhone {
         let build = Build {
             release: "test".parse().unwrap(),
             commit: env!("KOYO_COMMIT").parse().unwrap(),
@@ -101,7 +109,6 @@ impl TestPhone {
         let (sent, updates) = channel();
         let screens = Arc::new(Mutex::new(HashMap::new()));
         let shown = Arc::clone(&screens);
-        let seed = koyo_gateway_control::random().unwrap();
         let phone = Phone::start(&seed, config, move |update: &Update| {
             if let Update::Frame {
                 terminal, packed, ..
@@ -116,10 +123,17 @@ impl TestPhone {
         .unwrap();
         TestPhone {
             phone: Some(phone),
+            seed,
             root,
             updates,
             screens,
         }
+    }
+
+    /// Stops the phone: its key's seed and its folder, which it starts again with.
+    fn stop(mut self) -> ([u8; 32], PathBuf) {
+        drop(self.phone.take());
+        (self.seed, std::mem::take(&mut self.root))
     }
 
     fn phone(&self) -> &Phone {
@@ -156,6 +170,8 @@ impl TestPhone {
 impl Drop for TestPhone {
     fn drop(&mut self) {
         drop(self.phone.take());
-        let _ = std::fs::remove_dir_all(&self.root);
+        if !self.root.as_os_str().is_empty() {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
     }
 }

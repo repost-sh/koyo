@@ -1,7 +1,7 @@
 //! The daemon opening to its callers, in the test's own process: a gateway on a network whose
 //! first look is held back until the test lets it go.
 
-use std::io::{self, ErrorKind, Read as _};
+use std::io;
 use std::net::{IpAddr, TcpListener};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -10,10 +10,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
-use koyo_gateway_control::framing;
-use koyo_gateway_control::{
-    DAEMON_VERSION, Failure, Listening, LocalHello, Request, Status, Welcome,
-};
+use koyo_pool_api::local::{Listening, Status};
+use koyo_proto::gateway::v1 as gw;
+use koyo_proto::gateway::v1::gateway_service_client::GatewayServiceClient;
+use koyo_rpc::serve::ENDS_WITHIN;
 
 use super::open;
 use crate::gateway::Gateway;
@@ -69,39 +69,41 @@ fn a_local_caller_is_answered_once_the_network_was_looked_for_and_told_where_it_
     let gateway = Gateway::in_process(&root, "held", Box::new(network), None);
     let socket = gateway.config.dir.socket();
     let local = koyo_daemon::bind(&socket).unwrap();
+    let hosts = koyo_daemon::bind(&gateway.config.dir.hosts()).unwrap();
     let (stopper, stopping) = koyo_daemon::stopper().unwrap();
     let opening = std::thread::spawn({
         let gateway = Arc::clone(&gateway);
-        move || open(&gateway, local, stopping).unwrap()
+        move || open(&gateway, (local, hosts), stopping).unwrap()
+    });
+    std::thread::spawn({
+        let gateway = Arc::clone(&gateway);
+        move || crate::feed::run(&gateway)
     });
     began.recv_timeout(WAIT).unwrap();
 
+    let runtime = koyo_rpc::runtime().unwrap();
     let caller = UnixStream::connect(&socket).unwrap();
-    let hello = LocalHello {
-        version: DAEMON_VERSION,
-    };
-    framing::write(&caller, &hello).unwrap();
-    framing::write(&caller, &Request::Status).unwrap();
-    caller.set_read_timeout(Some(QUIET)).unwrap();
-    let heard = (&caller).read(&mut [0u8; 1]);
+    let mut asking = runtime.spawn(async move {
+        let (channel, _) = koyo_rpc::channel::on(caller).await.unwrap();
+        let mut client = GatewayServiceClient::new(channel);
+        client.get_status(gw::GetStatusRequest {}).await
+    });
+    let early = runtime.block_on(async { tokio::time::timeout(QUIET, &mut asking).await });
     assert!(
-        heard.as_ref().is_err_and(|error| matches!(
-            error.kind(),
-            ErrorKind::WouldBlock | ErrorKind::TimedOut
-        )),
-        "a local caller was answered before the network was looked for: {heard:?}"
+        early.is_err(),
+        "a local caller was answered before the network was looked for: {early:?}"
     );
 
     go.send(()).unwrap();
-    caller.set_read_timeout(Some(WAIT)).unwrap();
-    let _: Welcome = framing::read(&caller).unwrap();
-    let status: Result<Status, Failure> = framing::read(&caller).unwrap();
-    let mut listener = opening.join().unwrap();
-    let listening = status.unwrap().listening;
+    let status = runtime.block_on(async { tokio::time::timeout(WAIT, asking).await });
+    let status = status.unwrap().unwrap().unwrap().into_inner().status.unwrap();
+    let (mut listener, server) = opening.join().unwrap();
+    let listening = Status::try_from(status).unwrap().listening;
     stopper.stop();
-    if let Some(acceptor) = listener.acceptor.take() {
-        acceptor.stop();
+    if let Some(door) = listener.door.take() {
+        door.stop();
     }
+    server.stop_within(ENDS_WITHIN);
     let _ = std::fs::remove_dir_all(&root);
     assert!(
         matches!(&listening, Listening::At(at) if !at.is_empty() && at.iter().all(|address| address.ip().is_loopback())),

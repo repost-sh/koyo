@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use koyo_agent::methods::ClientKind;
-use koyo_gateway_control::{Client, GatewayDir};
+use koyo_gateway_control::GatewayDir;
 use koyo_host::daemons::Daemon;
 use koyo_term::OwnTerminals;
 use koyo_workspace_control::{OwnWorkspace, Project, WorkspaceDir};
@@ -182,9 +182,13 @@ pub(crate) fn stop_workspace(data: &Path, said: &mut Vec<String>) {
 
 /// `two`'s gateway joins `one`'s pool with a code `one`'s mints.
 pub(crate) fn join(one: &Folder, two: &Folder, said: &mut Vec<String>) -> Result<()> {
-    let code = (Client::connect(&one.gateway).and_then(|mut client| client.mint_code(CODE)))
+    let code = (koyo_gateway_control::connect(&one.gateway).map_err(|error| error.to_string()))
+        .and_then(|client| client.mint_code(CODE).map_err(|failure| failure.to_string()))
         .map_err(|error| format!("{}'s gateway minted no code: {error}", one.name))?;
-    (Client::connect(&two.gateway).and_then(|mut client| client.join(code.address, code.secret, false)))
+    (koyo_gateway_control::connect(&two.gateway).map_err(|error| error.to_string()))
+        .and_then(|client| {
+            (client.join_pool(code.join_code(), false)).map_err(|failure| failure.to_string())
+        })
         .map_err(|error| format!("{} didn't join: {error}", two.name))?;
     said.push(format!("{} joined {}'s pool with a code it minted", two.name, one.name));
     Ok(())

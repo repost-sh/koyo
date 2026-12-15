@@ -3,9 +3,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::TestAppContext;
-use koyo_gateway_control::{DeviceId, Service, System};
+use koyo_gateway_control::{DeviceId, System};
 
-use super::{Heard, Hosts, Link, Member, Own, REACHING, Retry, init, set_members};
+use super::{Daemon, Heard, Hosts, Link, Member, Own, REACHING, Retry, init, set_members};
 use crate::checklist::{Line, Mark};
 use crate::place::HostId;
 
@@ -25,19 +25,19 @@ fn a_members_link_follows_what_its_services_connections_did() {
     assert_eq!(link(&hosts, &id), Some(Link::Reconnecting), "being reached");
 
     let steps = [
-        (Service::Terminals, Heard::Up, Link::Online),
-        (Service::Chats, Heard::Up, Link::Online),
-        (Service::Terminals, Heard::Ended, Link::Reconnecting),
-        (Service::Terminals, Heard::Failed, Link::Offline),
-        (Service::Chats, Heard::Ended, Link::Offline),
-        (Service::Terminals, Heard::Up, Link::Reconnecting),
-        (Service::Chats, Heard::Up, Link::Online),
+        (Daemon::Terminals, Heard::Up, Link::Online),
+        (Daemon::Chats, Heard::Up, Link::Online),
+        (Daemon::Terminals, Heard::Ended, Link::Reconnecting),
+        (Daemon::Terminals, Heard::Failed, Link::Offline),
+        (Daemon::Chats, Heard::Ended, Link::Offline),
+        (Daemon::Terminals, Heard::Up, Link::Reconnecting),
+        (Daemon::Chats, Heard::Up, Link::Online),
     ];
-    for (service, word, then) in steps {
-        assert!(hosts.heard(&id, service, word), "{service} {word:?} is news");
-        assert_eq!(link(&hosts, &id), Some(then), "after {service} {word:?}");
+    for (daemon, word, then) in steps {
+        assert!(hosts.heard(&id, daemon, word), "{daemon:?} {word:?} is news");
+        assert_eq!(link(&hosts, &id), Some(then), "after {daemon:?} {word:?}");
     }
-    assert!(!hosts.heard(&id, Service::Chats, Heard::Up), "said again, it's no news");
+    assert!(!hosts.heard(&id, Daemon::Chats, Heard::Up), "said again, it's no news");
 }
 
 /// A worktree's row says nothing of this machine; a member's name, and how its link stands while
@@ -55,9 +55,9 @@ fn a_worktrees_row_names_its_host_and_how_its_link_stands() {
     assert_eq!(on_row(&hosts, &HostId::This), (None, None));
     let reconnecting = Some(Line::marked(Mark::Working, "Reconnecting"));
     assert_eq!(on_row(&hosts, &id), (studio.clone(), reconnecting), "beside a spinner, no \"…\"");
-    hosts.heard(&id, Service::Terminals, Heard::Up);
+    hosts.heard(&id, Daemon::Terminals, Heard::Up);
     assert_eq!(on_row(&hosts, &id), (studio.clone(), None));
-    hosts.heard(&id, Service::Terminals, Heard::Failed);
+    hosts.heard(&id, Daemon::Terminals, Heard::Failed);
     assert_eq!(on_row(&hosts, &id), (studio, Some(Line::said("Offline"))));
     let unlisted = HostId::Member(DeviceId::from_bytes([9; 32]));
     assert_eq!(on_row(&hosts, &unlisted), (None, Some(Line::said("Offline"))));
@@ -73,7 +73,7 @@ fn members_come_and_go_with_the_list_and_one_listed_again_keeps_its_client_and_l
     );
     let names: Vec<&str> = hosts.all().map(super::Host::name).collect();
     assert_eq!(names, ["This Mac", "studio", "box"]);
-    hosts.heard(&studio, Service::Terminals, Heard::Up);
+    hosts.heard(&studio, Daemon::Terminals, Heard::Up);
     let client = Arc::clone(hosts.get(&studio).and_then(super::Host::terminals).unwrap());
 
     hosts.set_members(vec![member(1, "Studio Mac")]);
@@ -94,31 +94,25 @@ fn a_members_system_is_read_while_it_is_offline_and_this_machine_says_its_own() 
     let mut hosts = Hosts::new(Own::default());
     let id = HostId::Member(DeviceId::from_bytes([1; 32]));
     let server = Member {
-        system: Some(System::Linux),
+        system: System::Linux,
         ..member(1, "server")
     };
     hosts.set_members(vec![server]);
-    hosts.heard(&id, Service::Workspace, Heard::Failed);
+    hosts.heard(&id, Daemon::Workspace, Heard::Failed);
     let host = hosts.get(&id).unwrap();
-    assert_eq!((host.link(), host.system()), (Some(Link::Offline), Some(System::Linux)));
-    hosts.set_members(vec![member(1, "server")]);
-    assert_eq!(
-        hosts.get(&id).and_then(super::Host::system),
-        None,
-        "listed from an entry from before devices said their system"
-    );
-    assert_eq!(hosts.this().system(), Some(System::THIS));
+    assert_eq!((host.link(), host.system()), (Some(Link::Offline), System::Linux));
+    assert_eq!(hosts.this().system(), System::THIS);
 }
 
 #[test]
 fn this_machine_has_no_link_and_hears_nothing() {
     let mut hosts = Hosts::new(Own::default());
     assert_eq!(hosts.this().link(), None);
-    assert!(!hosts.heard(&HostId::This, Service::Terminals, Heard::Failed));
+    assert!(!hosts.heard(&HostId::This, Daemon::Terminals, Heard::Failed));
     assert_eq!(hosts.this().link(), None);
     assert!(hosts.this().terminals().is_none(), "a test's machine runs no daemon");
     let stranger = HostId::Member(DeviceId::from_bytes([9; 32]));
-    assert!(!hosts.heard(&stranger, Service::Terminals, Heard::Up), "no such member");
+    assert!(!hosts.heard(&stranger, Daemon::Terminals, Heard::Up), "no such member");
 }
 
 #[gpui_kit::test]

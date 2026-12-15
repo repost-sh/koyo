@@ -1,13 +1,13 @@
-//! What the phone says of itself (`docs/remote.md` 5.4, 10.1, 10.3): whether it is in a pool,
-//! and the pool's devices with how each stands from here.
+//! What the phone says of itself: whether it is in a pool, and the pool's devices with the build
+//! each runs and how each stands from here.
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 
-use koyo_pool_api::{Behind, DeviceId, Name, Service};
+use koyo_pool_api::{Build, DeviceId, Name};
 use serde::{Deserialize, Serialize};
 
-use crate::services::ServiceState;
+use crate::services::{Service, ServiceState};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -35,6 +35,9 @@ pub struct Device {
     pub name: Name,
     /// Where its gateway listens, as it last said; `None` for a phone.
     pub address: Option<SocketAddr>,
+    /// The build it runs, as it last said: a host whose services lack a call this phone makes
+    /// runs one behind this phone's.
+    pub build: Build,
     pub state: DeviceState,
     /// How a host's services stand, those the phone asked something of.
     pub services: BTreeMap<Service, ServiceState>,
@@ -46,19 +49,16 @@ pub struct Device {
 pub enum DeviceState {
     /// This phone.
     ThisDevice,
-    /// A host whose control connection is up.
+    /// A host whose connection is up.
     Connected,
-    /// A host whose control connection ended, which this phone is calling again and hasn't yet
-    /// failed to reach.
+    /// A host whose connection ended, which this phone is dialing again and hasn't yet failed to
+    /// reach.
     Reconnecting,
-    /// A host this phone couldn't reach the last time it called, and is calling again.
+    /// A host this phone couldn't reach the last time it dialed, and is dialing again.
     Offline,
-    /// A host that speaks another wire number: which side is behind, and the release it needs.
-    /// It stays so until a call to it agrees.
-    Behind(Behind),
     /// A host whose address another key answers at: it was set up again, and a device it comes
-    /// back as is a new one (`docs/remote.md` 4), which this phone joins with its code. The
-    /// network is fine. It stays so until a call to it finds the key it had.
+    /// back as is a new one, which this phone joins with its code. The network is fine. It stays
+    /// so until a dial finds the key it had.
     SetUpAgain,
     /// A device that listens nowhere, another phone, which this one never calls.
     NotAHost,

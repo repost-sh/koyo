@@ -2,7 +2,7 @@
 # The daemons' versions: the terminal daemon's `DAEMON_VERSION` in
 # koyo-rs/koyo-term-api/src/protocol/hello.rs, the agent host's `HOST_VERSION`, the number in
 # koyo-js/koyo-agent-host/src/protocol/host-version.json, which the host and the app are both
-# built from, the gateway's `DAEMON_VERSION` in koyo-rs/koyo-gateway-control/src/protocol.rs,
+# built from, the gateway's `DAEMON_VERSION` in koyo-rs/koyo-pool-api/src/local.rs,
 # and the workspace service's `DAEMON_VERSION` in koyo-rs/koyo-workspace-api/src/lib.rs.
 # An app meeting a daemon of another version has it restarted, so a change to what a daemon
 # runs bumps its version, and an update then restarts it rather than leave the old one serving
@@ -33,7 +33,7 @@ RECORD=daemon-version.txt
 DAEMONS="termd host gateway workspace"
 # The Rust daemons, one a line: the name, the file its `DAEMON_VERSION` is in, and its crate.
 RUST_DAEMONS='termd koyo-term-api/src/protocol/hello.rs koyo-termd
-gateway koyo-gateway-control/src/protocol.rs koyo-gateway
+gateway koyo-pool-api/src/local.rs koyo-gateway
 workspace koyo-workspace-api/src/lib.rs koyo-workspaced'
 RUST_LINE='^pub const DAEMON_VERSION: u32 = \([0-9][0-9]*\);$'
 HOST_SOURCE=../koyo-js/koyo-agent-host/src/protocol/host-version.json

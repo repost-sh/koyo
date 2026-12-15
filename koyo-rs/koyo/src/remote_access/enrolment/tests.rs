@@ -4,7 +4,7 @@ use koyo_term_control::Program;
 use koyo_workspace_control::Check;
 
 use super::*;
-use crate::remote_access::stand_in::member;
+use crate::remote_access::stand_in::{member, this_build};
 use crate::updates::Unreleased;
 
 fn join() -> JoinCode {
@@ -107,7 +107,7 @@ fn a_destination_is_a_word_and_names_its_host() {
 
 /// The server buildbox, a member with an address.
 fn buildbox() -> Member {
-    member(3, "buildbox", true, None)
+    member(3, "buildbox", true, this_build().unwrap())
 }
 
 /// An enrolment whose command started, carrying a code.
@@ -154,7 +154,7 @@ fn an_enrolment_waits_for_the_host_then_says_cloud_there_and_whether_it_waits_fo
     assert_eq!(stage.code(), Some(code));
     let waiting = [marked(Mark::Working, "Waiting for buildbox to join")];
     assert_eq!(stage.lines(None), waiting);
-    stage.admitted(&member(2, "Felipe's iPhone", true, None), true);
+    stage.admitted(&member(2, "Felipe's iPhone", true, this_build().unwrap()), true);
     assert_eq!(stage.lines(None), waiting, "a phone isn't the host");
     stage.admitted(&buildbox(), true);
     let joined = marked(Mark::Done, "buildbox joined your devices");

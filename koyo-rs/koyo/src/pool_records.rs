@@ -1,5 +1,6 @@
 //! The pool's records of some kinds as this device's window follows them (`docs/hosts.md` 5.2):
-//! through its gateway's local API, every kind on one connection, on a thread of its own for as
+//! through its gateway's own socket (`koyo.gateway.v1.GatewayService.FollowRecords`), every kind
+//! in one call, on a thread of its own for as
 //! long as the app runs, connecting again after a wait that grows while it can't
 //! (`hosts::REACHING`), and at once when remote access is read as on (`remote_access::looks`).
 //! The gateway is this machine's own ([`own_gateway`]), started when none runs, whether remote
@@ -92,7 +93,9 @@ fn watch(
     let mut backoff = REACHING;
     let mut reached = false;
     loop {
-        match (gateway.connect()).and_then(|client| client.follow(kinds.to_vec())) {
+        let following = (gateway.connect().map_err(|error| error.to_string()))
+            .and_then(|client| client.follow_records(kinds).map_err(|failure| failure.to_string()));
+        match following {
             Ok((held, following)) => {
                 (backoff, reached) = (REACHING, true);
                 let held = held.iter().map(Said::of).collect();

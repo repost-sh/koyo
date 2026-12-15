@@ -1,9 +1,9 @@
-//! The gateway end to end (`docs/remote.md` 13): gateways on loopback, each a process of its own
-//! with its own folder and port, worked through their local sockets as the app works its own,
-//! the pool's records among it;
-//! the phone's own core (`koyo_phone`) joining them, as an iPhone does; and devices of the tests'
-//! own that speak the wire by hand (`by_hand`). No Tailscale, and no network beyond 127.0.0.1.
-//! Each gateway's folder, and each phone's, is under the checkout's `target/`.
+//! The gateway end to end: gateways on loopback, each a process of its own with its own folder
+//! and port, worked through their own sockets as the app works its own (`local`), the pool's
+//! records among it; devices of the tests' own that speak the front door by hand, as a phone
+//! does or as nothing should (`by_hand`); and a member whose gateway is the test's own (`fake`).
+//! No Tailscale, and no network beyond 127.0.0.1. Each gateway's folder is under the checkout's
+//! `target/`.
 
 #![expect(
     clippy::unwrap_used,
@@ -12,53 +12,43 @@
 )]
 
 mod accounts;
-mod app;
 mod awake;
 mod by_hand;
-mod callers;
 mod codes;
-mod duel;
+mod door;
 mod entries;
+mod fake;
 mod feed;
-mod forwarding;
+mod handshakes;
 mod harnesses;
-mod heartbeat;
-mod keys;
+mod hosts;
+mod keepalive;
 mod listening;
-mod own;
-mod phone;
+mod local;
 mod pool;
 mod records;
 mod rejoin;
+mod removal;
 mod systems;
+mod update;
 mod versions;
-mod wire;
 
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
-use std::io::{Read as _, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use koyo_gateway_control::{
-    Admission, Build, Client, Code, ControlMessage, DeviceId, Dialed, GatewayDir, Joined,
-    Listening, Member, Release, Secret, Service, Signer as _, Snapshot, Status, framing,
-};
+use koyo_gateway_control::{Build, DeviceId, GatewayDir, Release, Secret};
+use koyo_pool_api::local::{Code, Listening, Member, Snapshot, Status};
+
+use self::local::{Client, Joined};
 
 /// How long anything a test waits for may take.
 const WAIT: Duration = Duration::from_secs(20);
-/// The gateways' heartbeat: a peer silent for three of them is gone.
-const HEARTBEAT: Duration = Duration::from_millis(250);
-/// A heartbeat no test lasts two of. A gateway calls the hosts it has no link to every two
-/// beats, so gateways that beat this slowly never call one another on their own: each call
-/// between them is one a test's step makes, and a link dropped stays dropped.
-const STILL: Duration = Duration::from_secs(600);
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
@@ -87,8 +77,10 @@ struct Host {
     name: &'static str,
     root: PathBuf,
     dir: GatewayDir,
-    services: Vec<(Service, PathBuf)>,
-    heartbeat: Duration,
+    /// The socket each package's calls are passed on to.
+    forwards: Vec<(&'static str, PathBuf)>,
+    /// Its keepalive, when the test sets one.
+    keepalive: Option<Duration>,
     /// What its home's login profile sets, after the `PATH` ([`login_home`]).
     profile: String,
     /// The network it's on: loopback, or none, as a client starts it while remote access is off.
@@ -102,8 +94,8 @@ impl Host {
             name,
             dir: GatewayDir::at(root.join("gateway")),
             root,
-            services: Vec::new(),
-            heartbeat: HEARTBEAT,
+            forwards: Vec::new(),
+            keepalive: None,
             profile: String::new(),
             network: "loopback",
         }
@@ -124,20 +116,12 @@ impl Host {
         host
     }
 
-    /// A gateway on a port the system picks, beating [`STILL`].
-    fn still(name: &'static str) -> Host {
+    /// A gateway passing members' calls of `package` on to a socket of the test's own.
+    fn forwarding(name: &'static str, package: &'static str) -> (Host, FakeService) {
         let mut host = Host::new(name);
-        host.heartbeat = STILL;
-        host.launch(0);
-        host
-    }
-
-    /// A gateway offering its terminals: a fake service on a socket of its own.
-    fn serving(name: &'static str) -> (Host, FakeService) {
-        let mut host = Host::new(name);
-        let socket = host.root.join("terminals.sock");
+        let socket = host.root.join("daemon.forwarded.sock");
         let service = FakeService::at(&socket);
-        host.services.push((Service::Terminals, socket));
+        host.forwards.push((package, socket));
         host.launch(0);
         (host, service)
     }
@@ -177,28 +161,22 @@ impl Host {
         let mut kept: serde_json::Value = serde_json::from_str(&kept).unwrap();
         kept["port"] = port.into();
         std::fs::write(&settings, kept.to_string()).unwrap();
-        command
-            .args(["--network", self.network, "--name", self.name])
-            .args(["--heartbeat", &self.heartbeat.as_millis().to_string()]);
-        for (service, socket) in &self.services {
+        command.args(["--network", self.network, "--name", self.name]);
+        if let Some(keepalive) = self.keepalive {
+            command.args(["--keepalive", &keepalive.as_millis().to_string()]);
+        }
+        for (package, socket) in &self.forwards {
             command
-                .arg("--service")
-                .arg(format!("{service}={}", socket.display()));
+                .arg("--forward")
+                .arg(format!("{package}={}", socket.display()));
         }
         command
     }
 
-    /// Stops the gateway, and returns once nothing listens on its socket.
+    /// Stops the gateway as its clients do (`koyo_gateway_control::own::stop`), and returns once
+    /// nothing listens on its socket.
     fn stop(&self) {
-        let dir = self.dir.clone();
-        koyo_daemon::stop(&self.dir.daemon(), move |_| {
-            Client::connect(&dir).and_then(Client::stop).is_ok()
-        })
-        .unwrap();
-    }
-
-    fn is_running(&self) -> bool {
-        koyo_daemon::connect(&self.dir.socket()).is_ok()
+        koyo_gateway_control::own::stop(&self.dir).unwrap();
     }
 
     fn client(&self) -> Client {
@@ -290,19 +268,16 @@ fn login_home(home: &Path, profile: &str) {
     std::fs::write(home.join(".profile"), format!("{path}{profile}")).unwrap();
 }
 
+/// Stops the gateway as its clients do, whatever it's doing: one that stops of its own as the
+/// test ends, as a gateway removed from its pool does, is let go of its lock all the same.
 impl Drop for Host {
     fn drop(&mut self) {
-        if self.is_running() {
-            let dir = self.dir.clone();
-            let _ = koyo_daemon::stop(&self.dir.daemon(), move |_| {
-                Client::connect(&dir).and_then(Client::stop).is_ok()
-            });
-        }
+        let _ = koyo_gateway_control::own::stop(&self.dir);
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 
-/// A service's socket, whose connections the test takes as they come.
+/// A daemon's forwarded socket, whose connections the test takes as they come.
 struct FakeService {
     accepted: Receiver<UnixStream>,
 }
@@ -321,11 +296,11 @@ impl FakeService {
         FakeService { accepted }
     }
 
-    /// The next connection the gateway made to the service.
+    /// The next connection the gateway made to the daemon.
     fn next(&self) -> UnixStream {
         self.accepted
             .recv_timeout(WAIT)
-            .unwrap_or_else(|error| panic!("no connection reached the service: {error}"))
+            .unwrap_or_else(|error| panic!("no connection reached the daemon: {error}"))
     }
 }
 
@@ -334,49 +309,11 @@ fn release() -> Release {
     "test".parse().unwrap()
 }
 
-/// The build the tests' phones run: [`release`], made from the commit the checkout is at.
+/// The build the tests' devices run: [`release`], made from the commit the checkout is at.
 fn build() -> Build {
     Build {
         release: release(),
         commit: env!("KOYO_COMMIT").parse().unwrap(),
-    }
-}
-
-/// A device beating on its control connection, as a phone that isn't suspended does, until
-/// stopped or a beat can't be written.
-struct Beating {
-    on: Arc<AtomicBool>,
-    thread: JoinHandle<bool>,
-}
-
-impl Beating {
-    fn on(control: &TcpStream) -> Beating {
-        let on = Arc::new(AtomicBool::new(true));
-        let thread = std::thread::spawn({
-            let on = Arc::clone(&on);
-            let control = control.try_clone().unwrap();
-            move || {
-                while on.load(Ordering::Acquire) {
-                    if framing::write(&control, &ControlMessage::Beat).is_err() {
-                        return false;
-                    }
-                    std::thread::park_timeout(HEARTBEAT / 2);
-                }
-                true
-            }
-        });
-        Beating { on, thread }
-    }
-
-    /// Whether it still beats, no beat having failed.
-    fn is_running(&self) -> bool {
-        !self.thread.is_finished()
-    }
-
-    /// Stops beating; whether every beat until then went out.
-    fn stop(self) -> bool {
-        self.on.store(false, Ordering::Release);
-        self.thread.join().unwrap()
     }
 }
 
@@ -390,18 +327,10 @@ struct Feed {
 
 impl Feed {
     fn of(host: &Host) -> Feed {
-        let mut snapshots = host.client().watch().unwrap();
-        let first = snapshots.next().unwrap().unwrap();
-        let (sent, received) = channel();
-        std::thread::spawn(move || {
-            for snapshot in snapshots {
-                if sent.send(snapshot.unwrap()).is_err() {
-                    return;
-                }
-            }
-        });
+        let snapshots = host.client().watch().unwrap();
+        let first = snapshots.recv_timeout(WAIT).unwrap();
         Feed {
-            snapshots: received,
+            snapshots,
             last: first,
         }
     }
@@ -438,28 +367,6 @@ fn member_in(snapshot: &Snapshot, device: DeviceId) -> Option<&Member> {
         .find(|member| member.device == device)
 }
 
-/// Checks every snapshot of each of `feeds` from the latest read until one lists a device that
-/// joins `host` now: each shows its feed's peer connected.
-fn never_dropped(host: &Host, feeds: &mut [(&mut Feed, DeviceId)]) {
-    let marker = by_hand::Device::new();
-    drop(marker.join(host));
-    for (feed, peer) in feeds {
-        loop {
-            let connected = member_in(&feed.last, *peer).is_some_and(|member| member.connected);
-            assert!(connected, "the peer shows dropped: {:?}", feed.last);
-            if member_in(&feed.last, marker.device()).is_some() {
-                break;
-            }
-            feed.next("the marker's join");
-        }
-    }
-}
-
-/// Whether the host admitted the call for its code, rather than as a member's.
-fn joined_by_code(dialed: &Dialed) -> bool {
-    matches!(dialed.admission, Admission::Joined(_))
-}
-
 /// A secret no code of `live` has.
 fn wrong_secret(live: &[Secret]) -> Secret {
     ["0000 0000", "0000 0001", "0000 0002", "0000 0003"]
@@ -476,14 +383,6 @@ fn free_port() -> u16 {
         .local_addr()
         .unwrap()
         .port()
-}
-
-/// Sends a ping through `pipe` and reads it where it's served.
-fn ping(pipe: &mut impl Write, served: &mut UnixStream) {
-    pipe.write_all(b"ping").unwrap();
-    let mut ping = [0u8; 4];
-    served.read_exact(&mut ping).unwrap();
-    assert_eq!(&ping, b"ping");
 }
 
 fn wait_until(what: &str, mut condition: impl FnMut() -> bool) {

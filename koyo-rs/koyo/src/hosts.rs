@@ -1,36 +1,43 @@
 //! The hosts the window reaches (`docs/remote.md` 6.1, 6.8; `docs/hosts.md` 6.1): this machine,
 //! whose own daemons only the app starts, stops and replaces, and the pool's other members, whose
-//! daemons it only connects to, through what the gateway opens to them. Each is known by its
-//! `HostId`, with its name, its terminal client, and for a member how its link stands, which the
-//! rows of its worktrees and their tabs say (`Hosts::on_row`). A leaf beside `place`:
-//! what it needs of the app is given to it, and the app watches it for what changes.
+//! daemons it only connects to, through the gateway's hosts socket. Each is known by its `HostId`,
+//! with its name, its terminal client, and for a member how its link stands, which the rows of its
+//! worktrees and their tabs say (`Hosts::on_row`). A leaf beside `place`: what it needs of the app
+//! is given to it, and the app watches it for what changes.
 //!
 //! A host's services join it the same way: this machine's own type of each in `Own`, and in
-//! `Through` a member's client made from the connector the member was listed with, which can only
-//! connect.
+//! `Through` a member's client made on the channels the connector the member was listed with
+//! gives, which can only connect.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::sync::Arc;
 
 use gpui_kit::{App, Global, SharedString};
+use koyo_agent::client::{Client as ChatClient, ClientError as ChatError};
 use koyo_agent::methods::ClientKind;
 use koyo_agent::own::OwnHost;
 use koyo_agent::session::Session as ChatSession;
-use koyo_gateway_control::{Behind, DeviceId, Service, System};
+use koyo_gateway_control::{DeviceId, System};
 use koyo_term::{OwnTerminals, TermClient};
-use koyo_workspace_control::{OwnWorkspace, Session};
+use koyo_workspace_control::{
+    Client as WorkspaceClient, ClientError as WorkspaceError, OwnWorkspace, Session,
+};
 
 use crate::checklist::Line;
 use crate::place::HostId;
 
 mod link;
+mod member;
 mod pool;
 mod retry;
 #[cfg(test)]
 mod tests;
 
 pub use link::{Heard, Link};
+#[cfg(test)]
+pub use member::over_pipes;
+pub use member::{Connector, Daemon, Member};
 pub use pool::{Pool, follow_pool};
 pub use retry::{REACHING, Retry};
 use retry::Wake;
@@ -39,48 +46,8 @@ use retry::Wake;
 /// off.
 const THIS: &str = "This Mac";
 
-/// Reaches a member's agent host: what the gateway opens to it (`docs/remote.md` 5.1), a pipe
-/// the app's session with the host is made over, again each time it connects.
-pub type ChatConnector = koyo_term::Connector;
-
-/// One of the pool's other members that is a host, as the gateway lists it, with a connector for
-/// each of its services.
-pub struct Member {
-    pub key: DeviceId,
-    pub name: String,
-    /// The system it said it runs, which the pool keeps while it's away; none until a member
-    /// whose entry is from before devices said their system says it.
-    pub system: Option<System>,
-    /// Whether this device's gateway has a connection to its gateway.
-    pub connected: bool,
-    /// Which of it and this device is behind the other, and the release that one needs, as the
-    /// devices list says it (`docs/remote.md` 5.5).
-    pub behind: Option<Behind>,
-    pub terminals: koyo_term::Connector,
-    pub chats: ChatConnector,
-    /// Reaches its workspace service as `terminals` reaches its terminal daemon: a pipe the app's
-    /// session with the service is made over, again each time it connects.
-    pub workspace: koyo_term::Connector,
-}
-
-#[cfg(test)]
-impl Member {
-    /// The member `key`, called `name`, none of whose services can be reached, as a test's.
-    pub fn unreachable(key: DeviceId, name: &str) -> Member {
-        use std::io::{Error, ErrorKind};
-        let refused = || Error::new(ErrorKind::ConnectionRefused, "nobody listens");
-        Member {
-            key,
-            name: name.to_owned(),
-            system: None,
-            connected: false,
-            behind: None,
-            terminals: Box::new(move || Err(refused())),
-            chats: Box::new(move || Err(refused())),
-            workspace: Box::new(move || Err(refused())),
-        }
-    }
-}
+/// The release a member's clients say they are of.
+const RELEASE: &str = env!("CARGO_PKG_VERSION");
 
 /// What a worktree's row in the sidebar says of its host after its branch (`Hosts::on_row`).
 #[derive(Debug, Default)]
@@ -111,27 +78,43 @@ pub struct Through {
     /// Its agent host dialed again, for a window pipe.
     workspace: Arc<Session>,
     /// The system the gateway last listed it with.
-    system: Option<System>,
+    system: System,
     /// Whether the gateway last listed it connected, and its word to those who wait to reach it
     /// that it is again.
     connected: bool,
-    /// Which of it and this device is behind the other, as the devices list says it.
-    behind: Option<Behind>,
     wake: Wake,
-    heard: BTreeMap<Service, Heard>,
+    heard: BTreeMap<Daemon, Heard>,
 }
 
 impl Through {
-    /// The clients of `member`'s services; none if a client's thread couldn't be started.
+    /// The clients of `member`'s daemons, each made on the channels its connector gives; none if
+    /// a client's thread couldn't be started.
     fn of(member: Member) -> io::Result<Through> {
-        let chats = member.chats;
+        let Member {
+            terminals,
+            chats,
+            workspace,
+            ..
+        } = member;
+        let terminals = TermClient::on_channels(
+            koyo_term_control::ClientKind::App,
+            move || terminals().map(|(channel, _)| channel),
+            RELEASE,
+        );
+        let chats = ChatSession::new(move || {
+            let (channel, ended) = chats().map_err(ChatError::Offline)?;
+            ChatClient::on_channel(channel, ended, ClientKind::App, RELEASE)
+        })?;
+        let workspace = Session::new(move || {
+            let (channel, ended) = workspace().map_err(WorkspaceError::Offline)?;
+            Ok(WorkspaceClient::on_channel(channel, ended, RELEASE))
+        });
         Ok(Through {
-            terminals: TermClient::over(member.terminals, env!("CARGO_PKG_VERSION")),
-            chats: ChatSession::over(chats, ClientKind::App, env!("CARGO_PKG_VERSION"))?,
-            workspace: Arc::new(Session::over(member.workspace, env!("CARGO_PKG_VERSION"))),
+            terminals,
+            chats,
+            workspace: Arc::new(workspace),
             system: member.system,
             connected: member.connected,
-            behind: member.behind,
             wake: Wake::default(),
             heard: BTreeMap::new(),
         })
@@ -213,21 +196,11 @@ impl Host {
         }
     }
 
-    /// The system it runs: this machine's own, a member's as the pool keeps it, online or not;
-    /// none for a member whose entry is from before devices said their system, until it says it.
-    pub fn system(&self) -> Option<System> {
+    /// The system it runs: this machine's own, a member's as the pool keeps it, online or not.
+    pub fn system(&self) -> System {
         match &self.reach {
-            Reach::Own(_) => Some(System::THIS),
+            Reach::Own(_) => System::THIS,
             Reach::Through(through) => through.system,
-        }
-    }
-
-    /// Which of it and this machine is behind the other, as a member, and the release that one
-    /// needs, as the devices list says it.
-    pub fn behind(&self) -> Option<&Behind> {
-        match &self.reach {
-            Reach::Own(_) => None,
-            Reach::Through(through) => through.behind.as_ref(),
         }
     }
 
@@ -365,7 +338,8 @@ impl Hosts {
 
     /// The pool's other members that are hosts are `members` from now on: a member listed again
     /// keeps its clients, with their connections, and its link, as its connectors reach the same
-    /// host, and takes its name, its system and how it stands; one no longer listed goes. One the
+    /// host, and takes its name, its system and whether it's connected; one no longer listed
+    /// goes. One the
     /// gateway has a connection to again is reached at once by whatever waited to (`Retry`).
     pub fn set_members(&mut self, members: Vec<Member>) {
         let mut were = std::mem::take(&mut self.members);
@@ -375,7 +349,6 @@ impl Hosts {
                 if let Reach::Through(through) = &mut host.reach {
                     let was = std::mem::replace(&mut through.connected, member.connected);
                     through.system = member.system;
-                    through.behind = member.behind;
                     if member.connected && !was {
                         through.wake.came_back();
                     }
@@ -402,9 +375,9 @@ impl Hosts {
         }
     }
 
-    /// The connection to `service` of host `id` did as `word` says: whether that's news. This
+    /// The connection to `daemon` of host `id` did as `word` says: whether that's news. This
     /// machine has no link to change.
-    pub fn heard(&mut self, id: &HostId, service: Service, word: Heard) -> bool {
+    pub fn heard(&mut self, id: &HostId, daemon: Daemon, word: Heard) -> bool {
         let HostId::Member(key) = id else {
             return false;
         };
@@ -412,13 +385,13 @@ impl Hosts {
         else {
             return false;
         };
-        through.heard.insert(service, word) != Some(word)
+        through.heard.insert(daemon, word) != Some(word)
     }
 
-    /// Whether `word` of `service` of host `id` would be news.
-    fn news(&self, id: &HostId, service: Service, word: Heard) -> bool {
+    /// Whether `word` of `daemon` of host `id` would be news.
+    fn news(&self, id: &HostId, daemon: Daemon, word: Heard) -> bool {
         match self.get(id).map(Host::reach) {
-            Some(Reach::Through(through)) => through.heard.get(&service) != Some(&word),
+            Some(Reach::Through(through)) => through.heard.get(&daemon) != Some(&word),
             Some(Reach::Own(_)) | None => false,
         }
     }
@@ -460,10 +433,10 @@ pub fn set_members(cx: &mut App, members: Vec<Member>) {
     cx.global_mut::<Hosts>().set_members(members);
 }
 
-/// What a client following `service` of host `id` heard of its connection, `word`; those who
+/// What a client following `daemon` of host `id` heard of its connection, `word`; those who
 /// watch the hosts hear only news.
-pub fn heard(cx: &mut App, id: &HostId, service: Service, word: Heard) {
-    if Hosts::global(cx).news(id, service, word) {
-        cx.global_mut::<Hosts>().heard(id, service, word);
+pub fn heard(cx: &mut App, id: &HostId, daemon: Daemon, word: Heard) {
+    if Hosts::global(cx).news(id, daemon, word) {
+        cx.global_mut::<Hosts>().heard(id, daemon, word);
     }
 }

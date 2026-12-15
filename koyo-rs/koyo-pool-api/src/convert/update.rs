@@ -1,15 +1,39 @@
-//! What a host says of an update as it takes it: each step, and how it ended; and the artifacts
-//! an update to a Linux host fetches.
+//! An update: what a member asks a host to update to, the artifacts an update to a Linux host
+//! fetches, and what the host says of it as it takes it, each step and how it ended.
 
 use koyo_proto::pool::v1 as pb;
 use koyo_rpc::call::{Invalid, required};
 use koyo_rpc::said_as;
 
 use super::known;
-use crate::update::{Artifact, Daemon, Outcome, Step, Terminal};
+use crate::update::{Artifact, Daemon, Heard, Outcome, Request, Step, Terminal};
 
 said_as!(Terminal { name; folder } in Terminal);
 said_as!(Artifact { target; address; sha256; bytes } in Artifact);
+
+impl From<Request> for pb::UpdateRequest {
+    fn from(request: Request) -> Self {
+        pb::UpdateRequest {
+            build: Some(request.build.into()),
+            artifacts: request.artifacts.into_iter().map(Into::into).collect(),
+            end_terminals: request.end_terminals,
+        }
+    }
+}
+
+impl TryFrom<pb::UpdateRequest> for Request {
+    type Error = Invalid;
+
+    fn try_from(request: pb::UpdateRequest) -> Result<Self, Invalid> {
+        Ok(Request {
+            build: required(request.build, "the build to update to")?.try_into()?,
+            artifacts: (request.artifacts.into_iter())
+                .map(Artifact::try_from)
+                .collect::<Result<_, _>>()?,
+            end_terminals: request.end_terminals,
+        })
+    }
+}
 
 impl From<Daemon> for pb::Daemon {
     fn from(daemon: Daemon) -> Self {
@@ -115,5 +139,19 @@ impl TryFrom<pb::Outcome> for Outcome {
             },
             Kind::Failed(why) => Outcome::Failed(why),
         })
+    }
+}
+
+impl TryFrom<pb::UpdateResponse> for Heard {
+    type Error = Invalid;
+
+    fn try_from(said: pb::UpdateResponse) -> Result<Self, Invalid> {
+        use pb::update_response::Kind;
+        Ok(
+            match required(said.kind, "what the host said of the update")? {
+                Kind::Step(step) => Heard::Step(step.try_into()?),
+                Kind::Ended(outcome) => Heard::Ended(outcome.try_into()?),
+            },
+        )
     }
 }

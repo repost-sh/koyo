@@ -8,10 +8,11 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use koyo_daemon::service::Manager;
-use koyo_gateway_control::{Behind, ClientError, Code, Failure, JoinCode, Joined, Member, Refusal};
+use koyo_gateway_control::local::{Code, JoinedPool, Member};
+use koyo_gateway_control::{ErrorCode, Failure, JoinCode};
 
 use super::switch::Refused;
-use super::{Remote, THIS, written};
+use super::{NO_TAILSCALE, Remote, THIS, written};
 use crate::blocking::Blocking;
 
 /// How long a code shown works (`docs/remote.md` 10.1).
@@ -22,6 +23,8 @@ pub const CODE_NOTE: &str = "Good for 5 minutes. The device that uses it can con
                              included.";
 /// The fewest hex digits of a key that name a device: as many as `devices` shows.
 const KEY_START: usize = 8;
+/// What's said of a code the gateway at its address refused.
+const CODE_REFUSED: &str = "That code didn't work.";
 
 /// Why a join didn't happen.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,7 +47,7 @@ impl From<String> for NotJoined {
 impl fmt::Display for NotJoined {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            NotJoined::Code => write!(f, "{}", Refusal::CodeRefused),
+            NotJoined::Code => f.write_str(CODE_REFUSED),
             NotJoined::Unreachable(address) => write!(f, "Can't reach {}.", written(*address)),
             NotJoined::Failed(sentence) => f.write_str(sentence),
         }
@@ -56,7 +59,7 @@ impl fmt::Display for NotJoined {
 pub struct Listed {
     /// Its name, followed by the start of its key when another device shares the name.
     pub label: String,
-    /// "This Mac", "Connected", "Offline", or the release the side behind needs.
+    /// "This Mac", "Connected" or "Offline".
     pub state: String,
     pub member: Member,
 }
@@ -64,7 +67,8 @@ pub struct Listed {
 impl<M: Manager> Remote<'_, M> {
     /// A code for a device to join with, good for `lifetime`: [`CODE_LIFETIME`] for one shown.
     pub fn mint_code(&self, lifetime: Duration, may: Blocking<'_>) -> Result<Code, String> {
-        (self.gateway_client(may)?.mint_code(lifetime)).map_err(|error| told(error, "make a code"))
+        (self.gateway_client(may)?.mint_code(lifetime))
+            .map_err(|failure| told(&failure, "make a code"))
     }
 
     /// Joins the pool of the host that showed `code`, with remote access on, the device that
@@ -75,20 +79,19 @@ impl<M: Manager> Remote<'_, M> {
         code: JoinCode,
         follows: bool,
         may: Blocking<'_>,
-    ) -> Result<Joined, NotJoined> {
-        let joined = (self.gateway_client(may)?).join(code.address, code.secret, follows);
-        joined.map_err(|error| match error {
-            ClientError::Failed(Failure::Refused(Refusal::CodeRefused)) => NotJoined::Code,
-            ClientError::Failed(Failure::Unreachable { address, .. }) => {
-                NotJoined::Unreachable(address)
-            }
-            error => NotJoined::Failed(told(error, "join")),
+    ) -> Result<JoinedPool, NotJoined> {
+        let joined = (self.gateway_client(may)?).join_pool(code, follows);
+        joined.map_err(|failure| match failure.code {
+            ErrorCode::CodeRefused => NotJoined::Code,
+            ErrorCode::Unreachable { address } => NotJoined::Unreachable(address),
+            _ => NotJoined::Failed(told(&failure, "join")),
         })
     }
 
     /// The pool's devices.
     pub fn devices(&self, may: Blocking<'_>) -> Result<Vec<Member>, String> {
-        (self.gateway_client(may)?.pool()).map_err(|error| told(error, "list your devices"))
+        (self.gateway_client(may)?.members())
+            .map_err(|failure| told(&failure, "list your devices"))
     }
 
     /// Removes `member` from the pool for good. This device removed, its gateway forgets its
@@ -101,12 +104,12 @@ impl<M: Manager> Remote<'_, M> {
         end_terminals: bool,
         may: Blocking<'_>,
     ) -> Result<(), Refused> {
-        let mut client = self.gateway_client(may)?;
+        let client = self.gateway_client(may)?;
         if member.this_device {
             self.terminals_may_end(end_terminals, may)?;
         }
-        (client.remove(member.device))
-            .map_err(|error| told(error, &format!("remove {}", member.name)))?;
+        (client.remove_device(member.device))
+            .map_err(|failure| told(&failure, &format!("remove {}", member.name)))?;
         if member.this_device {
             self.off_once_removed(may)?;
         }
@@ -115,23 +118,22 @@ impl<M: Manager> Remote<'_, M> {
 
     /// Has the gateway keep the Mac awake while it's plugged in, or not.
     pub fn stay_awake(&self, on: bool, may: Blocking<'_>) -> Result<(), String> {
-        (self.gateway_client(may)?.stay_awake(on))
-            .map_err(|error| told(error, "change whether the Mac stays awake"))
+        (self.gateway_client(may)?.set_stay_awake(on))
+            .map_err(|failure| told(&failure, "change whether the Mac stays awake"))
     }
 }
 
-/// The sentence for what the gateway answered when asked to `what`.
-pub(super) fn told(error: ClientError, what: &str) -> String {
-    let failure = match error {
-        ClientError::Failed(failure) => failure,
-        ClientError::Frame(error) => return format!("Koyo's gateway didn't answer: {error}."),
-    };
-    match failure {
-        Failure::Unreachable { address, .. } => format!("Can't reach {}.", written(address)),
-        Failure::NoNetwork | Failure::Wire(_) | Failure::Refused(Refusal::CodeRefused) => {
-            failure.to_string()
-        }
-        other => format!("Koyo couldn't {what}: {other}."),
+/// The sentence for what the gateway answered when asked to `what`: an address that didn't
+/// answer, Tailscale not running and a code refused said as they are, else what stopped it.
+pub(super) fn told(failure: &Failure, what: &str) -> String {
+    match &failure.code {
+        ErrorCode::Unreachable { address } => format!("Can't reach {}.", written(*address)),
+        ErrorCode::NoNetwork => NO_TAILSCALE.to_owned(),
+        ErrorCode::CodeRefused => CODE_REFUSED.to_owned(),
+        _ => format!(
+            "Koyo couldn't {what}: {}.",
+            failure.message.trim_end_matches('.')
+        ),
     }
 }
 
@@ -160,17 +162,12 @@ pub fn listed(mut members: Vec<Member>) -> Vec<Listed> {
         .collect()
 }
 
-/// How a device is: this one, connected, offline, or on another wire number, which side
-/// behind needing the release named.
+/// How a device is: this one, connected or offline.
 fn state(member: &Member) -> String {
-    match (&member.behind, member.this_device, member.connected) {
-        (_, true, _) => THIS.to_owned(),
-        (Some(Behind::ThatDevice { needs }), false, _) => format!("Needs Koyo {needs} or later"),
-        (Some(Behind::ThisDevice { needs }), false, _) => {
-            format!("{THIS} needs Koyo {needs} or later")
-        }
-        (None, false, true) => "Connected".to_owned(),
-        (None, false, false) => "Offline".to_owned(),
+    match (member.this_device, member.connected) {
+        (true, _) => THIS.to_owned(),
+        (false, true) => "Connected".to_owned(),
+        (false, false) => "Offline".to_owned(),
     }
 }
 

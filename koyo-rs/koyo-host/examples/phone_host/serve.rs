@@ -37,7 +37,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use koyo_agent::ids::ThreadId;
-use koyo_gateway_control::{Client, HEARTBEAT};
 use koyo_host::daemons::Machine;
 use koyo_phone::{Act, Answer, Config, Phone, Request};
 use koyo_term_control::Handle;
@@ -67,7 +66,7 @@ struct Served {
 /// home, answers the control line, and stops it all once standard input closes.
 pub fn serve(folder: &Path, program: &Path, agent_host: &Path) -> Result<(), Failed> {
     let programs = (program, agent_host);
-    let host = Host::start(folder, "koyo-macbook", programs, HEARTBEAT, Machine::Mac)?;
+    let host = Host::start(folder, "koyo-macbook", programs, Machine::Mac)?;
     host.worktrees_in(&host.root().join("w"))?;
     let project = host.project("koyo")?;
     let port = host.port()?;
@@ -213,11 +212,11 @@ impl Served {
 
     /// Removes the device called `name` from the pool, as `koyo remote remove` does on a host.
     fn remove(&self, name: &str) -> Result<(), Failed> {
-        let mut client = Client::connect(&self.host.gateway_dir())?;
-        let member = (client.pool()?.into_iter())
+        let gateway = self.host.gateway()?;
+        let member = (gateway.members()?.into_iter())
             .find(|member| member.name == name && !member.this_device)
             .ok_or_else(|| format!("no device {name} in the pool"))?;
-        client.remove(member.device)?;
+        gateway.remove_device(member.device)?;
         Ok(())
     }
 

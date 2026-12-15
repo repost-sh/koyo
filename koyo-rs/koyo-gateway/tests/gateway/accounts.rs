@@ -16,8 +16,9 @@ use koyo_accounts::pool::{Email, PoolUsage, SetupToken, Window, Write};
 use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE, USAGE};
 use koyo_gateway_control::start::StartEnvironment;
-use koyo_gateway_control::{Bytes, DeviceId, Key, Kind, Writing};
+use koyo_gateway_control::{Bytes, DeviceId, Key, Kind};
 
+use super::local::Writing;
 use super::{Host, wait_until};
 
 const ANA_TOKEN: &str = "sk-ant-oat01-ana-stand-in";
@@ -65,7 +66,7 @@ impl Host {
 
     /// The reading of `account`'s usage this gateway holds, by whom, and when it was stamped.
     fn usage(&self, account: &str) -> Option<(PoolUsage, DeviceId, u64)> {
-        let records = self.client().records(USAGE).unwrap();
+        let records = self.client().records(&USAGE).unwrap();
         let record = records.into_iter().find(|record| record.key().name.as_str() == account)?;
         let reading = PoolUsage::decode(record.value().bytes()?)?;
         Some((reading, record.device(), record.at()))
@@ -213,7 +214,7 @@ fn the_accounts_and_the_account_in_use_outlive_the_device_that_added_them() {
 
 /// The devices that wrote the records of `kind` `host` holds, in its order.
 fn writers(host: &Host, kind: &Kind) -> Vec<DeviceId> {
-    let records = host.client().records(kind.clone()).unwrap();
+    let records = host.client().records(kind).unwrap();
     records.iter().map(koyo_gateway_control::Record::device).collect()
 }
 

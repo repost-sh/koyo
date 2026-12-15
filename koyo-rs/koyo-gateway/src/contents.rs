@@ -5,25 +5,26 @@
 //! (`gateway::records`), and so is anything else the folder holds when the gateway starts, which
 //! a crash left.
 //!
-//! The host's half of a contents connection (`koyo_gateway_control::contents`): the member that
-//! called is sent the contents it wants, one after another, until it ends the connection, falls
-//! silent for [`WAIT`], or is removed from the pool, which closes it with its other connections.
-//! The local socket's reads and writes of contents are here too.
+//! Contents go both ways in pieces of at most [`PIECE`] bytes, their size first: read out of the
+//! folder to a member's `PoolService.ReadContents` or a local client's
+//! `GatewayService.ReadContents` ([`pieces`]), and taken into it from a local client's
+//! `WriteRecords` or a fetch, checked against their hash as they come ([`take`]).
 
 use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io;
-use std::net::TcpStream;
+use std::io::{self, Read as _, Write as _};
 use std::os::fd::AsRawFd as _;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use koyo_gateway_control::contents::{self, Has, WAIT, Want};
-use koyo_gateway_control::framing::{self, FrameError};
-use koyo_gateway_control::{DeviceId, Failure, Records, Sha256, random};
+use bytes::Bytes;
+use koyo_gateway_control::contents::{Hashing, PIECE};
+use koyo_gateway_control::{Records, Sha256, random};
+use koyo_pool_api::failure::{ErrorCode, Failure};
+use koyo_pool_api::convert::refusal;
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
+use tonic::Status;
 
-use crate::forward::Ends;
 use crate::gateway::Gateway;
 
 /// The folder of the contents.
@@ -150,77 +151,76 @@ impl Store {
     }
 }
 
-/// Serves the contents connection `stream`, which `peer`, a member, called, until it ends.
-pub fn serve(gateway: &Arc<Gateway>, peer: DeviceId, stream: &TcpStream) {
-    let ends = match Ends::wire(stream) {
-        Ok(ends) => Arc::new(ends),
-        Err(error) => {
-            log::warn!("couldn't serve {peer} contents: {error}");
+/// What a reader of contents is sent, in order: their size, then each piece.
+pub enum Said {
+    Size(u64),
+    Piece(Bytes),
+}
+
+/// The contents `sha256`, read on a thread of the runtime's where it may block, as `message`
+/// makes each of what's said of them a message `T`: their size, then their pieces, each sent as
+/// the reader takes the one before. `NOT_FOUND` `ERROR_CODE_NO_CONTENTS` when the gateway keeps
+/// none by that hash. Called on the runtime.
+pub fn pieces<T: Send + 'static>(
+    gateway: &Gateway,
+    sha256: Sha256,
+    message: fn(Said) -> T,
+) -> Result<ReceiverStream<Result<T, Status>>, Status> {
+    let opened = (gateway.contents.read(&sha256)).map_err(|error| {
+        let failure = format!("Couldn't read the contents {sha256}: {error}");
+        refusal(&Failure::new(ErrorCode::Internal, failure))
+    })?;
+    let Some((mut file, size)) = opened else {
+        let failure = format!("This host keeps no contents {sha256}.");
+        return Err(refusal(&Failure::new(ErrorCode::NoContents, failure)));
+    };
+    let (sending, sent) = mpsc::channel(2);
+    tokio::task::spawn_blocking(move || {
+        if sending.blocking_send(Ok(message(Said::Size(size)))).is_err() {
             return;
         }
-    };
-    let Some(id) = gateway.enlist_forward(peer, ends) else {
-        return;
-    };
-    if let Err(error) = answer(gateway, stream) {
-        log::debug!("the contents connection of {peer} ended: {error}");
-    }
-    gateway.forwards.forget(&peer, id);
-}
-
-/// Answers each [`Want`] on `stream` until the caller ends the connection.
-fn answer(gateway: &Gateway, stream: &TcpStream) -> Result<(), FrameError> {
-    stream.set_read_timeout(Some(WAIT))?;
-    stream.set_write_timeout(Some(WAIT))?;
-    loop {
-        let Want(sha256) = match framing::read(stream) {
-            Ok(want) => want,
-            Err(FrameError::Closed) => return Ok(()),
-            Err(error) => return Err(error),
-        };
-        match gateway.contents.read(&sha256) {
-            Ok(Some((file, size))) => {
-                framing::write(stream, &Has::Contents { size })?;
-                contents::send(stream, file, size)?;
+        let mut left = size;
+        while left > 0 {
+            let length = usize::try_from(left).map_or(PIECE, |left| left.min(PIECE));
+            let mut piece = vec![0; length];
+            let next = match file.read_exact(&mut piece) {
+                Ok(()) => Ok(message(Said::Piece(piece.into()))),
+                Err(error) => Err(Status::internal(format!(
+                    "the contents {sha256} couldn't be read: {error}"
+                ))),
+            };
+            let ended = next.is_err();
+            if sending.blocking_send(next).is_err() || ended {
+                return;
             }
-            Ok(None) => framing::write(stream, &Has::Lacks)?,
-            Err(error) => {
-                log::error!("couldn't read the contents {sha256}: {error}");
-                framing::write(stream, &Has::Lacks)?;
-            }
+            left -= length as u64;
         }
-    }
+    });
+    Ok(ReceiverStream::new(sent))
 }
 
-/// Answers a local client's read of the contents `sha256` on `stream`: their size, then them.
-pub fn read_local(gateway: &Gateway, stream: &UnixStream, sha256: Sha256) -> Result<(), FrameError> {
-    let (file, size) = match gateway.contents.read(&sha256) {
-        Ok(Some(open)) => open,
-        Ok(None) => return framing::write(stream, &Err::<u64, _>(Failure::NoContents(sha256))),
-        Err(error) => {
-            let failure = Failure::Failed(format!("couldn't read the contents {sha256}: {error}"));
-            return framing::write(stream, &Err::<u64, _>(failure));
-        }
-    };
-    framing::write(stream, &Ok::<u64, Failure>(size))?;
-    contents::send(stream, file, size)
-}
-
-/// Takes the contents of `size` bytes a local client sends on `stream` into a file of their own:
-/// it, and their hash.
-pub fn take_local(
+/// Takes contents of `size` bytes, whose pieces `next` gives in turn, into a file of their own:
+/// it, and their hash. A piece that takes them past `size`, or an end before it, is refused.
+pub fn take(
     gateway: &Gateway,
-    stream: &UnixStream,
     size: u64,
+    mut next: impl FnMut() -> Result<Option<Bytes>, String>,
 ) -> Result<(Whole, Sha256), String> {
-    let mut temp = gateway
-        .contents
-        .temp()
+    let mut temp = (gateway.contents.temp())
         .map_err(|error| format!("couldn't keep contents: {error}"))?;
-    let sha256 = contents::receive(stream, size, &mut temp.file)
-        .map_err(|error| format!("the contents didn't come whole: {error}"))?;
+    let mut hashing = Hashing::new();
+    let mut taken = 0u64;
+    while taken < size {
+        let piece = next()?.ok_or_else(|| format!("the contents ended at {taken} of {size} bytes"))?;
+        taken += piece.len() as u64;
+        if taken > size {
+            return Err(format!("the contents ran past their {size} bytes"));
+        }
+        hashing.update(&piece);
+        (temp.file.write_all(&piece)).map_err(|error| format!("couldn't keep contents: {error}"))?;
+    }
     let whole = temp
         .whole()
         .map_err(|error| format!("couldn't keep contents: {error}"))?;
-    Ok((whole, sha256))
+    Ok((whole, hashing.finish()))
 }

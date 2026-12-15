@@ -1,10 +1,10 @@
 //! The daemon's life: it claims its folder, takes its key, pool, records, contents and settings,
-//! looks for the network and listens there, and only then answers on its local socket and says
-//! it's ready, follows the network's changes and, on a Mac, the power source's, feeds its state
-//! to the local clients watching it and the records to those following them, beats on every
-//! control connection, calls the hosts it has none to and fetches again the contents a fetch
-//! stopped short of, and stops on a signal, when asked, or once removed. On no network, as a
-//! client starts it while remote access is off, it does all of this but look for the network,
+//! looks for the network and listens there, and only then answers on its local socket and its
+//! hosts socket and says it's ready, follows the network's changes and, on a Mac, the power
+//! source's, feeds its state to the local clients following it and the records to those
+//! following them, keeps a connection to each of the pool's hosts, fetches again the contents a
+//! fetch stopped short of, and stops on a signal, when asked, or once removed. On no network, as
+//! a client starts it while remote access is off, it does all of this but look for the network,
 //! listen, call and keep the Mac awake. Stopped, it takes the signals that stop a process as any
 //! process does, so what its service manager does to its job once it stopped, a removed
 //! gateway's boot-out among them, ends the process.
@@ -18,7 +18,13 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use crossbeam_channel::{Receiver, Sender, select};
 use koyo_daemon::Stopping;
 use koyo_daemon::spawn;
-use koyo_gateway_control::{ControlMessage, Listening, Pool, Records, Signer as _, kept};
+use koyo_gateway_control::{Pool, Records, Signer as _, kept};
+use koyo_pool_api::local::Listening;
+use koyo_proto::gateway::v1::gateway_service_server::GatewayServiceServer;
+use koyo_rpc::Origin;
+use koyo_rpc::serve::{ENDS_WITHIN, Server};
+use koyo_rpc::tls::Identity;
+use tonic::service::Routes;
 
 use crate::Ended;
 use crate::accounts::Given;
@@ -26,14 +32,17 @@ use crate::accounts::Given;
 use crate::awake;
 use crate::config::Config;
 use crate::contents::Store;
+use crate::fetch::{self, RESUME_EVERY};
+use crate::front::out::Out;
+use crate::front::tls::Door;
+use crate::front::hosts;
 use crate::gateway::{Event, Gateway, Kept, Machine};
-use crate::{dialer, feed, fetch, following, harnesses, readings, record_files};
-use crate::inbound::Acceptor;
 use crate::key;
-use crate::local;
 use crate::net::{self, Place};
+use crate::served::local::Local;
 use crate::settings::Settings;
 use crate::updating::Updater;
+use crate::{feed, following, harnesses, readings, record_files};
 
 /// Runs the daemon until it stops, updating this host with `updater` when a member asks, and
 /// says how it ended.
@@ -48,9 +57,11 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
         config.dir.root().display()
     );
     let about = format!("release {}\n", config.build.release);
-    let daemon = koyo_gateway_control::protocol::DAEMON_VERSION;
+    let daemon = koyo_gateway_control::local::DAEMON_VERSION;
     let claimed = koyo_daemon::claim(&config.dir.daemon(), "koyo-gateway", (daemon, &about))?;
+    let hosts = claimed.listen_on(&config.dir.hosts())?;
     let (key, made) = key::load_or_make(&config.dir.key())?;
+    let identity = Identity::from_pkcs8(key.pkcs8())?;
     let (pool, mut records) = if made {
         log::info!("made this device's key: {}", key.device());
         (Pool::default(), Records::default())
@@ -77,7 +88,7 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
     let gateway = Gateway::new(
         config,
         settings.port,
-        key,
+        (key, identity),
         network,
         Kept {
             pool,
@@ -113,7 +124,7 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
         }))?;
     }
     let (stopper, stopping) = koyo_daemon::stopper()?;
-    let mut listener = open(&gateway, claimed.listener.try_clone()?, stopping)?;
+    let (mut listener, server) = open(&gateway, (claimed.listener.try_clone()?, hosts), stopping)?;
     let mut stdout = io::stdout();
     let _ = writeln!(stdout, "ready {}", gateway.config.dir.socket().display());
     let _ = stdout.flush();
@@ -122,9 +133,11 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
 
     given.stop();
     stopper.stop();
-    if let Some(acceptor) = listener.acceptor.take() {
-        acceptor.stop();
+    if let Some(door) = listener.door.take() {
+        door.stop();
     }
+    gateway.out.stop();
+    server.stop_within(ENDS_WITHIN);
     SIGNAL_FD.store(-1, Ordering::Relaxed);
     // SAFETY: `signal` takes a signal number and the system's own `SIG_DFL`, and touches no
     // memory of this process's.
@@ -133,32 +146,50 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
         libc::signal(libc::SIGINT, libc::SIG_DFL);
     }
     let _ = std::fs::remove_file(gateway.config.dir.socket());
+    let _ = std::fs::remove_file(gateway.config.dir.hosts());
     drop(claimed);
     log::info!("stopped");
     Ok(ended)
 }
 
 /// Opens the daemon to its callers: listens where the network is, then serves the local socket
-/// `local` until `stopping`. So a local caller is answered only once the gateway has looked for
-/// the network and listened there if it could, and where it says it listens is where it found
-/// it: [`Listening::Absent`] means it looked and the network isn't there. One that connects
-/// sooner waits in the socket's backlog.
-fn open(gateway: &Arc<Gateway>, local: UnixListener, stopping: Stopping) -> io::Result<Listener> {
+/// `local` and the hosts socket `hosts` until `stopping`. So a local caller is answered only
+/// once the gateway has looked for the network and listened there if it could, and where it says
+/// it listens is where it found it: [`Listening::Absent`] means it looked and the network isn't
+/// there. One that connects sooner waits in the socket's backlog.
+fn open(
+    gateway: &Arc<Gateway>,
+    (local, hosts): (UnixListener, UnixListener),
+    stopping: Stopping,
+) -> io::Result<(Listener, Server<Origin>)> {
     let mut listener = Listener::default();
     listener.relocate(gateway);
-    spawn("gateway-local", {
-        let gateway = Arc::clone(gateway);
-        move || koyo_daemon::serve(&local, &stopping, |stream| serve_local(&gateway, stream))
+    let routes = Routes::new(GatewayServiceServer::new(Local {
+        gateway: Arc::clone(gateway),
+    }));
+    let server = Server::start(move |_: &Origin| routes.clone())?;
+    let stopping = Arc::new(stopping);
+    spawn("gateway-hosts", {
+        let (gateway, stopping) = (Arc::clone(gateway), Arc::clone(&stopping));
+        move || koyo_daemon::serve(&hosts, &stopping, |stream| hosts::serve(&gateway, stream))
     })?;
-    Ok(listener)
+    spawn("gateway-local", {
+        let accepted = server.accepted().clone();
+        move || {
+            koyo_daemon::serve(&local, &stopping, |stream| {
+                if let Err(error) = accepted.hand(stream, Origin::Here) {
+                    log::warn!("couldn't serve a local connection: {error}");
+                }
+            });
+        }
+    })?;
+    Ok((listener, server))
 }
 
-/// Follows events until one stops the daemon, and says which. Meanwhile it beats on every
-/// control connection each heartbeat, and every second one calls the hosts with none and fetches
-/// again what a fetch stopped short of.
+/// Follows events until one stops the daemon, and says which. Meanwhile, every
+/// [`RESUME_EVERY`], it fetches again what a fetch stopped short of.
 fn follow(gateway: &Arc<Gateway>, inbox: &Receiver<Event>, listener: &mut Listener) -> Ended {
-    let heartbeat = crossbeam_channel::tick(gateway.config.heartbeat);
-    let mut beats = 0u64;
+    let resuming = crossbeam_channel::tick(RESUME_EVERY);
     loop {
         select! {
             recv(inbox) -> event => match event {
@@ -173,14 +204,7 @@ fn follow(gateway: &Arc<Gateway>, inbox: &Receiver<Event>, listener: &mut Listen
                 }
                 Err(_) => return Ended::Stopped,
             },
-            recv(heartbeat) -> _ => {
-                gateway.links.send_all(&ControlMessage::Beat, None);
-                beats += 1;
-                if beats.is_multiple_of(2) {
-                    dialer::keep_links(gateway);
-                    fetch::resume(gateway);
-                }
-            }
+            recv(resuming) -> _ => fetch::resume(gateway),
         }
     }
 }
@@ -189,7 +213,7 @@ fn follow(gateway: &Arc<Gateway>, inbox: &Receiver<Event>, listener: &mut Listen
 #[derive(Default)]
 struct Listener {
     place: Option<Place>,
-    acceptor: Option<Acceptor>,
+    door: Option<Door>,
 }
 
 impl Listener {
@@ -206,11 +230,11 @@ impl Listener {
                 return;
             }
         };
-        if place == self.place && (place.is_none() || self.acceptor.is_some()) {
+        if place == self.place && (place.is_none() || self.door.is_some()) {
             return;
         }
-        if let Some(acceptor) = self.acceptor.take() {
-            acceptor.stop();
+        if let Some(door) = self.door.take() {
+            door.stop();
         }
         self.place.clone_from(&place);
         let Some(place) = place else {
@@ -220,15 +244,15 @@ impl Listener {
         };
         let started = network
             .listen(&place, gateway.port)
-            .and_then(|listeners| Acceptor::start(gateway, listeners));
+            .and_then(|listeners| Door::start(gateway, listeners));
         match started {
-            Ok(acceptor) => {
-                let addresses = acceptor.addresses.clone();
+            Ok(door) => {
+                let addresses = door.addresses.clone();
                 log::info!("listening on {addresses:?}");
                 gateway.set_listening(Listening::At(addresses.clone()));
-                self.acceptor = Some(acceptor);
+                self.door = Some(door);
                 gateway.see_self(addresses.first().copied());
-                dialer::keep_links(gateway);
+                Out::keep_all(gateway);
             }
             Err(error) => {
                 log::error!("couldn't listen on {:?}: {error}", place.addresses);
@@ -246,16 +270,6 @@ fn in_login(gateway: &Arc<Gateway>) {
         Err(error) => return log::error!("couldn't read the login environment: {error}"),
     };
     harnesses::start(gateway, &login);
-}
-
-/// Serves a local connection of this user's on a thread of its own.
-fn serve_local(gateway: &Arc<Gateway>, stream: UnixStream) {
-    let serving = Arc::clone(gateway);
-    if let Err(error) = spawn("gateway-local-client", move || {
-        local::serve(&serving, &stream);
-    }) {
-        log::error!("couldn't start a thread for a local connection: {error}");
-    }
 }
 
 /// The write end of the pipe signals wake the daemon through; the handler can't reach it

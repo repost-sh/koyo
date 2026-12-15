@@ -5,24 +5,23 @@
 
 use std::path::Path;
 
-use koyo_frame::{Behind, Side};
-use koyo_gateway_control::Service;
 use koyo_host::daemons::Machine;
-use koyo_phone::{Answer, PhoneError, Request, ServiceState, Update};
+use koyo_phone::{Answer, PhoneError, Request, Service, ServiceState, State, Update};
 use koyo_rpc::Origin;
 use tonic::service::Routes;
 
-use super::{HEARTBEAT, Host, PROGRAM, TestPhone, agent_host, scratch, stands, started};
+use super::{Host, PROGRAM, TestPhone, agent_host, scratch, stands, started};
 
-/// Serves at `socket` as every daemon's server does, and none of the workspace service: a
-/// service of a release before the phone's, which lacks every call it makes.
+/// Serves at `socket`, a daemon's forwarded socket, as every daemon's server does, and none of
+/// the workspace service: a service of a build before the phone's, which lacks every call it
+/// makes.
 fn behind_at(socket: &Path) {
     std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
     let listener = koyo_daemon::bind(socket).unwrap();
     let (accepted, incoming) = koyo_rpc::serve::accepted();
     let serving = koyo_rpc::serve::serve(incoming, |_| Routes::default(), std::future::pending());
     koyo_rpc::runtime().unwrap().spawn(serving);
-    std::thread::spawn(move || accepted.hand_every(&listener, &Origin::Here));
+    std::thread::spawn(move || accepted.hand_every(&listener, &Origin::Forwarded));
 }
 
 #[test]
@@ -30,8 +29,8 @@ fn a_workspace_that_lacks_the_phones_calls_stands_behind_while_the_chats_work() 
     let program = Path::new(PROGRAM);
     let agents = agent_host();
     let programs = (program, agents.as_path());
-    let beta = Host::new(&scratch("beta"), "beta", programs, HEARTBEAT, Machine::Mac).unwrap();
-    behind_at(&beta.workspace_socket());
+    let beta = Host::new(&scratch("beta"), "beta", programs, Machine::Mac).unwrap();
+    behind_at(&beta.workspace().forwarded());
     beta.start_gateway(0).unwrap();
 
     let phone = TestPhone::new();
@@ -53,12 +52,15 @@ fn a_workspace_that_lacks_the_phones_calls_stands_behind_while_the_chats_work() 
         matches!(threads, Ok(Answer::Threads(_))),
         "the chats didn't work beside it: {threads:?}"
     );
-    let behind = ServiceState::Behind(Behind {
-        side: Side::Host,
-        needs: "test".to_owned(),
-    });
-    phone.until_state("the workspace behind, the chats online", |state| {
-        stands(state, host, Service::Workspace) == Some(behind.clone())
+    phone.until_state("the workspace behind, as of the host's build", |state| {
+        let State::Member { devices, .. } = state else {
+            return false;
+        };
+        let built = devices.iter().find(|device| device.key == host);
+        let behind = built.map(|device| ServiceState::Behind {
+            build: device.build.clone(),
+        });
+        stands(state, host, Service::Workspace) == behind
             && stands(state, host, Service::Chats) == Some(ServiceState::Online)
     });
 }

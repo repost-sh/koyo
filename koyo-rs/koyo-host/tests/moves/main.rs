@@ -61,8 +61,6 @@ const PROGRAM: &str = env!("CARGO_BIN_EXE_koyo-host");
 const RELEASE: &str = env!("CARGO_PKG_VERSION");
 /// How long anything a test waits for may take.
 const WAIT: Duration = Duration::from_secs(60);
-/// The gateways' heartbeat.
-const HEARTBEAT: Duration = Duration::from_millis(250);
 /// The remote both hosts' clones fetch from, which gives the project one key on both.
 const REMOTE: &str = "https://example.test/team/app.git";
 
@@ -189,8 +187,7 @@ impl Host {
         std::fs::create_dir_all(gateway.root()).unwrap();
         std::fs::write(gateway.settings(), format!(r#"{{"port": {port}}}"#)).unwrap();
         let mut command = self.daemons.gateway().command().command();
-        command.args(["--network", "loopback", "--name", &self.name, "--heartbeat"]);
-        command.arg(HEARTBEAT.as_millis().to_string());
+        command.args(["--network", "loopback", "--name", &self.name]);
         let home = self.home();
         login::login_home(&home).unwrap();
         command
@@ -208,9 +205,9 @@ impl Host {
     /// The port the host's gateway listens on, which it listens on again when it's started on
     /// it, the pool's other gateways reaching it where they did.
     fn gateway_port(&self) -> u16 {
-        let mut gateway = koyo_gateway_control::Client::connect(&self.gateway_dir()).unwrap();
+        let gateway = koyo_gateway_control::connect(&self.gateway_dir()).unwrap();
         match gateway.status().unwrap().listening {
-            koyo_gateway_control::Listening::At(addresses) => addresses[0].port(),
+            koyo_gateway_control::local::Listening::At(addresses) => addresses[0].port(),
             other => panic!("the gateway listens nowhere: {other:?}"),
         }
     }
@@ -231,7 +228,7 @@ impl Host {
 
     fn device(&self) -> DeviceId {
         *self.device.get_or_init(|| {
-            let mut gateway = koyo_gateway_control::Client::connect(&self.gateway_dir()).unwrap();
+            let gateway = koyo_gateway_control::connect(&self.gateway_dir()).unwrap();
             gateway.status().unwrap().device
         })
     }
@@ -320,11 +317,13 @@ fn pair() -> (Host, Host) {
 
 /// `a` and `b`, `b`'s gateway joined to `a`'s pool.
 fn joined(a: Host, b: Host) -> (Host, Host) {
-    let code = koyo_gateway_control::Client::connect(&a.gateway_dir())
-        .and_then(|mut gateway| gateway.mint_code(WAIT))
+    let code = koyo_gateway_control::connect(&a.gateway_dir())
+        .unwrap()
+        .mint_code(WAIT)
         .unwrap();
-    koyo_gateway_control::Client::connect(&b.gateway_dir())
-        .and_then(|mut gateway| gateway.join(code.address, code.secret, false))
+    koyo_gateway_control::connect(&b.gateway_dir())
+        .unwrap()
+        .join_pool(code.join_code(), false)
         .unwrap();
     (a, b)
 }

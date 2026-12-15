@@ -1,10 +1,12 @@
-//! The pool's values as the schema's messages, `koyo_proto::pool::v1`, and back. Into the wire
+//! The pool's values as the schema's messages, `koyo_proto::pool::v1`, and what a gateway says of
+//! itself to its machine's processes as `koyo_proto::gateway::v1`'s (`local`), and back. Into the wire
 //! nothing fails; out of it a message that leaves out what a value needs, or says what the value
 //! can't hold, is [`Invalid`]. A value that reads still holds only as it was signed: a merge takes
 //! an entry or a record only where its device's signature verifies (`pool`, `records`). A refusal
 //! is a status with a `Failure` among its details (`failure`).
 
 mod failure;
+mod local;
 mod pool;
 mod records;
 mod update;

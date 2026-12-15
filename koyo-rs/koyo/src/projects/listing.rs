@@ -19,7 +19,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use futures::StreamExt as _;
 use gpui_kit::{AsyncApp, Context, SharedString, WeakEntity};
-use koyo_gateway_control::Service;
 #[cfg(any(test, feature = "visual-check"))]
 use koyo_git::Worktree;
 use koyo_workspace_control::{
@@ -27,7 +26,7 @@ use koyo_workspace_control::{
 };
 
 use crate::blocking::{self, Blocking};
-use crate::hosts::{self, Host, Hosts, REACHING, Retry};
+use crate::hosts::{self, Daemon, Host, Hosts, REACHING, Retry};
 use crate::model;
 use crate::place::{HostId, Key, Listed, Seat, WorktreeId};
 use crate::settings;
@@ -147,7 +146,7 @@ impl Shell {
                         }
                         Some(Notice::Disconnected) => {
                             cx.update(|cx| {
-                                hosts::heard(cx, &host, Service::Workspace, hosts::Heard::Ended);
+                                hosts::heard(cx, &host, Daemon::Workspace, hosts::Heard::Ended);
                                 workspace_service::cloud_ended(&host, cx);
                             });
                             break;
@@ -381,12 +380,12 @@ async fn ask(
         Ok(heard) => heard,
         Err(error) => {
             log::warn!("couldn't list the projects: {error}");
-            cx.update(|cx| hosts::heard(cx, &host, Service::Workspace, hosts::Heard::Failed));
+            cx.update(|cx| hosts::heard(cx, &host, Daemon::Workspace, hosts::Heard::Failed));
             return Asked::Unreached;
         }
     };
     let taken = this.update(cx, |this, cx| {
-        hosts::heard(cx, &host, Service::Workspace, hosts::Heard::Up);
+        hosts::heard(cx, &host, Daemon::Workspace, hosts::Heard::Up);
         workspace_service::told_facts(host, heard.facts, cx);
         workspace_service::told_cloud(host, heard.cloud, cx);
         let seats: Vec<Seat> = (heard.projects.iter())

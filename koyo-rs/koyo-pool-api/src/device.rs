@@ -11,7 +11,6 @@ use ring::rand::{SecureRandom as _, SystemRandom};
 use ring::signature::{ED25519, Ed25519KeyPair, KeyPair as _, UnparsedPublicKey};
 use serde::de::{self, Deserializer, Visitor};
 use serde::{Deserialize, Serialize, Serializer};
-use serde_bytes::ByteArray;
 
 /// A device's public key, which is its id.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -57,7 +56,7 @@ impl FromStr for DeviceId {
     }
 }
 
-/// Hexadecimal where people read it (the pool's file), a byte string on the wire.
+/// Hexadecimal, as the pool's file and a phone's app read it.
 impl Serialize for DeviceId {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serialize_fixed(&self.0, serializer)
@@ -84,7 +83,7 @@ impl Signature {
     }
 }
 
-/// Hexadecimal where people read it, as a key is; a byte string on the wire.
+/// Hexadecimal, as a key is.
 impl Serialize for Signature {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serialize_fixed(&self.0, serializer)
@@ -97,16 +96,12 @@ impl<'de> Deserialize<'de> for Signature {
     }
 }
 
-/// `bytes` as hexadecimal where people read it, a byte string on the wire.
+/// `bytes` as hexadecimal.
 pub(crate) fn serialize_fixed<S: Serializer, const N: usize>(
     bytes: &[u8; N],
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
-    if serializer.is_human_readable() {
-        serializer.serialize_str(&hex::encode(bytes))
-    } else {
-        serializer.serialize_bytes(bytes)
-    }
+    serializer.serialize_str(&hex::encode(bytes))
 }
 
 /// `N` bytes [`serialize_fixed`] wrote, `expecting` them.
@@ -114,14 +109,10 @@ pub(crate) fn deserialize_fixed<'de, D: Deserializer<'de>, const N: usize>(
     deserializer: D,
     expecting: &'static str,
 ) -> Result<[u8; N], D::Error> {
-    if deserializer.is_human_readable() {
-        deserializer.deserialize_str(Fixed(expecting))
-    } else {
-        deserializer.deserialize_bytes(Fixed(expecting))
-    }
+    deserializer.deserialize_str(Fixed(expecting))
 }
 
-/// `N` bytes, as hexadecimal or as a byte string.
+/// `N` bytes, as hexadecimal.
 struct Fixed<const N: usize>(&'static str);
 
 impl<const N: usize> Visitor<'_> for Fixed<N> {
@@ -135,33 +126,6 @@ impl<const N: usize> Visitor<'_> for Fixed<N> {
         let mut bytes = [0u8; N];
         hex::decode_to_slice(text, &mut bytes).map_err(E::custom)?;
         Ok(bytes)
-    }
-
-    fn visit_bytes<E: de::Error>(self, bytes: &[u8]) -> Result<[u8; N], E> {
-        match <[u8; N]>::try_from(bytes) {
-            Ok(fixed) => Ok(fixed),
-            Err(_) => Err(E::invalid_length(bytes.len(), &self)),
-        }
-    }
-}
-
-/// The random bytes one side of a hello asks the other to sign.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Challenge(ByteArray<32>);
-
-impl Challenge {
-    /// A challenge no one could have guessed.
-    pub fn new() -> io::Result<Challenge> {
-        Ok(Challenge(ByteArray::new(random()?)))
-    }
-
-    pub const fn from_bytes(bytes: [u8; 32]) -> Challenge {
-        Challenge(ByteArray::new(bytes))
-    }
-
-    pub fn as_bytes(&self) -> &[u8; 32] {
-        &self.0
     }
 }
 
@@ -247,15 +211,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_key_is_hexadecimal_in_a_file_and_bytes_on_the_wire() {
+    fn a_key_is_hexadecimal_in_a_file() {
         let id = DeviceId::from_bytes([0xab; 32]);
         let json = serde_json::to_string(&id).unwrap();
         assert_eq!(json, format!("\"{}\"", "ab".repeat(32)));
         assert_eq!(serde_json::from_str::<DeviceId>(&json).unwrap(), id);
-        let mut cbor = Vec::new();
-        ciborium::into_writer(&id, &mut cbor).unwrap();
-        assert_eq!(cbor.len(), 2 + 32, "a 32-byte CBOR byte string");
-        assert_eq!(ciborium::from_reader::<DeviceId, _>(&cbor[..]).unwrap(), id);
         assert!("ab".parse::<DeviceId>().is_err());
     }
 

@@ -87,7 +87,7 @@ impl Device {
     /// What its gateway holds of `harness` as `of` has it.
     fn had(&self, of: &Device, harness: &str) -> Option<Had> {
         let name = format!("{}/{harness}", of.host.device());
-        let records = self.host.client().records(HARNESS).unwrap();
+        let records = self.host.client().records(&HARNESS).unwrap();
         let held = records.into_iter().find(|held| held.key().name.as_str() == name)?;
         match held.value() {
             Value::Bytes(bytes) => Had::of(bytes.as_slice()),
@@ -109,7 +109,7 @@ impl Device {
     /// Whom its gateway holds that `host` follows.
     fn holds_following(&self, host: &Device) -> Option<DeviceId> {
         let name = host.host.device().to_string();
-        let records = self.host.client().records(FOLLOWS).unwrap();
+        let records = self.host.client().records(&FOLLOWS).unwrap();
         let held = records.into_iter().find(|held| held.key().name.as_str() == name)?;
         std::str::from_utf8(held.value().bytes()?).ok()?.parse().ok()
     }

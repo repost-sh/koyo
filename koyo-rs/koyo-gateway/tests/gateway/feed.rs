@@ -1,6 +1,6 @@
-//! The feed (`docs/remote.md` 10.1): the gateway's whole state when a client starts watching it,
-//! then the whole again on every change, a member joining, connecting, dropping and being
-//! removed, and the option to stay awake; and the pool this device's own join with a code
+//! The feed (`GatewayService.FollowGateway`): the gateway's whole state when a client starts
+//! following it, then the whole again on every change, a member joining, connecting, dropping and
+//! being removed, and the option to stay awake; and the pool this device's own join with a code
 //! brought, listed under a new count of its joins, which nothing else raises.
 
 use super::{Feed, Host, member_in};
@@ -14,12 +14,10 @@ fn the_feed_sends_the_whole_state_then_again_on_every_change() {
     assert_eq!(feed.last.status, alpha.status());
     assert_eq!(feed.last.members, alpha.members());
 
-    beta.join(&alpha);
-    let joined = feed.next("beta's join");
-    assert!(
-        member_in(joined, beta_key).is_some(),
-        "the snapshot after the join lacks beta: {joined:?}"
-    );
+    let code = alpha.code();
+    feed.until("the code shown", |snapshot| snapshot.code == Some(code.id));
+    beta.client().join(code.address, code.secret, false).unwrap();
+    feed.until("beta's join", |snapshot| member_in(snapshot, beta_key).is_some());
     feed.until("beta connected", |snapshot| {
         member_in(snapshot, beta_key).is_some_and(|member| member.connected)
     });
@@ -30,11 +28,9 @@ fn the_feed_sends_the_whole_state_then_again_on_every_change() {
     });
 
     alpha.client().remove(beta_key).unwrap();
-    let removed = feed.next("beta's removal");
-    assert!(
-        member_in(removed, beta_key).is_none(),
-        "beta is still listed: {removed:?}"
-    );
+    let removed = feed.until("beta's removal", |snapshot| {
+        member_in(snapshot, beta_key).is_none()
+    });
     assert_eq!(removed.members, alpha.members());
 
     #[cfg(target_os = "macos")]

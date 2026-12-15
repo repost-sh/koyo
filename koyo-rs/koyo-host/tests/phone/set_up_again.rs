@@ -1,12 +1,13 @@
-//! A phone whose host was set up again (`docs/remote.md` 4: removed is for good, so a host that
-//! comes back is a new device): its gateway wiped and started again at the address and port it
-//! had, under a new key. The phone says so, not that the network is down; the host's new code
-//! gives it the host's new pool and nothing of the one it held, never read as the host joining
-//! the pool held; and with no host to tell, it still leaves.
+//! A phone whose host was set up again (removed is for good, so a host that comes back is a new
+//! device): its gateway wiped and started again at the address and port it had, under a new key,
+//! which the phone's handshake finds in place of the key it pinned. The phone says so, not that
+//! the network is down; the host's new code gives it the host's new pool and nothing of the one
+//! it held, never read as the host joining the pool held; and with no host to tell, it still
+//! leaves.
 
 use std::collections::BTreeSet;
 
-use koyo_gateway_control::{Client, DeviceId};
+use koyo_gateway_control::DeviceId;
 use koyo_phone::{DeviceState, State};
 
 use super::{TestPhone, started};
@@ -90,10 +91,7 @@ fn a_phone_with_no_host_to_tell_leaves_and_the_host_keeps_it_listed() {
     );
 
     host.start_gateway(port).unwrap();
-    let members = Client::connect(&host.gateway_dir())
-        .unwrap()
-        .pool()
-        .unwrap();
+    let members = host.gateway().unwrap().members().unwrap();
     assert!(
         members.iter().any(|member| member.device == me),
         "the host no longer lists the phone, though nothing could tell it"

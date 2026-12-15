@@ -4,35 +4,42 @@
 //! contents, so whoever sent one has them, unless it took a newer record of the key since and let
 //! them go, when the newer record comes too.
 //!
-//! One fetch runs from each such device at a time, on a thread of its own, over one contents
-//! connection (`koyo_gateway_control::contents`), asking for up to [`AHEAD`] contents before the
-//! first answer is read, so the host never waits on the next question, and reading the answers
-//! in the order asked, each written to a file of its own and checked against its hash; then, a
-//! [`BATCH`] of them at a time, they are put in place and the records waiting for them taken as
-//! any record is (`gateway::records`), so a first sync of thousands of files saves the records a
-//! few times, not once for each. A device that lacks them, or sends other bytes, is no longer
-//! asked for them; the record waits for another to send it. A fetch whose connection fails
-//! stops, and is tried again every two heartbeats while the control connection to its device is
-//! up ([`resume`]). Whatever waits is let go once a newer record of its key is held, or its
-//! device is removed.
+//! One fetch runs from each such device at a time, on a thread of its own, over this gateway's
+//! connection to it (`front::out`), each contents a `PoolService.ReadContents` of its own: up to
+//! [`AHEAD`] are asked for before the first answer is read, so the host never waits on the next
+//! question, and the answers are read in the order asked, each written to a file of its own and
+//! checked against its hash; then, a [`BATCH`] of them at a time, they are put in place and the
+//! records waiting for them taken as any record is (`gateway::records`), so a first sync of
+//! thousands of files saves the records a few times, not once for each. A device that lacks them,
+//! or sends other bytes, is no longer asked for them; the record waits for another to send it. A
+//! fetch whose connection fails stops, and is tried again every [`RESUME_EVERY`] while the
+//! connection to its device is up ([`resume`]). Whatever waits is let go once a newer record of
+//! its key is held, or its device is removed.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::net::TcpStream;
 use std::sync::Arc;
+use std::time::Duration;
 
-use koyo_gateway_control::contents::{self, FetchError, ReceiveError};
 use koyo_gateway_control::records::PAGE;
-use koyo_gateway_control::{DeviceId, Intent, Key, Record, Records, Sha256};
+use koyo_gateway_control::{DeviceId, Key, Record, Records, Sha256};
+use koyo_proto::pool::v1 as pb;
+use koyo_proto::pool::v1::pool_service_client::PoolServiceClient;
+use tokio::runtime::Runtime;
+use tokio::task::JoinHandle;
+use tonic::transport::Channel;
+use tonic::{Code, Status, Streaming};
 
-use crate::contents::Whole;
-use crate::dialer;
+use crate::contents::{self, Whole};
 use crate::gateway::Gateway;
+
+/// How often a fetch that stopped is tried again while the connection to its device is up.
+pub const RESUME_EVERY: Duration = Duration::from_secs(10);
 
 /// How many contents a fetch brings before the records waiting for them are taken, together.
 const BATCH: usize = PAGE;
 
-/// How many contents a fetch asks for before it reads the first answer: their questions, a few
-/// dozen bytes each, all fit what a connection holds unread.
+/// How many contents a fetch asks for before it reads the first answer: the first pieces of each
+/// come while the first is read.
 const AHEAD: usize = 16;
 
 /// The records waiting for their contents, and the fetches under way.
@@ -148,17 +155,12 @@ impl Pending {
         }
     }
 
-    /// The contents `asked` weren't answered, and are to be fetched again.
-    fn unanswered(&mut self, asked: impl IntoIterator<Item = Sha256>) {
-        for sha256 in asked {
-            self.fetching.remove(&sha256);
-        }
-    }
-
     /// The fetch from `peer` stopped, short of the contents `asked`, which are to be fetched
     /// again.
     fn stopped(&mut self, peer: DeviceId, asked: impl IntoIterator<Item = Sha256>) {
-        self.unanswered(asked);
+        for sha256 in asked {
+            self.fetching.remove(&sha256);
+        }
         self.fetchers.remove(&peer);
     }
 
@@ -199,10 +201,6 @@ impl Gateway {
         self.held_pending(|pending| pending.lacks(peer, sha256));
     }
 
-    fn fetch_unanswered(&self, asked: impl IntoIterator<Item = Sha256>) {
-        self.held_pending(|pending| pending.unanswered(asked));
-    }
-
     fn fetch_stopped(&self, peer: DeviceId, asked: impl IntoIterator<Item = Sha256>) {
         self.held_pending(|pending| pending.stopped(peer, asked));
     }
@@ -217,97 +215,96 @@ pub fn start(gateway: &Arc<Gateway>, peer: DeviceId) {
     }
 }
 
-/// Starts fetching again from every device records wait on whose control connection is up and
-/// that no fetch runs from.
+/// Starts fetching again from every device records wait on whose connection is up and that no
+/// fetch runs from.
 pub fn resume(gateway: &Arc<Gateway>) {
-    let idle = gateway.held_pending(|pending| pending.idle(&|peer| gateway.links.is_up(peer)));
+    let idle = gateway.held_pending(|pending| pending.idle(&|peer| gateway.out.is_up(peer)));
     for peer in idle {
         start(gateway, peer);
     }
 }
 
-/// How fetching on one contents connection ended.
-enum Ended {
-    /// Nothing is left to fetch from its device.
-    Done,
-    /// Its device sent other bytes than those asked for, so what comes after them on it is no
-    /// answer: whatever is left is fetched on another.
-    Astray,
-    /// It failed.
-    Failed,
+/// Why contents asked for didn't come.
+enum Missed {
+    /// The device lacks them, or sent other bytes than those asked for.
+    Lacks(String),
+    /// The call failed: the connection to the device went, or the device failed at its part.
+    Failed(String),
 }
 
+/// A question for contents, answered on the runtime: their stream.
+type Asking = JoinHandle<Result<Streaming<pb::ReadContentsResponse>, Status>>;
+
 /// Fetches from `peer` every contents it has that records wait on and no one else is fetching,
-/// on one connection, until none is left or the connection fails, taking the records waiting
-/// for them a [`BATCH`] at a time, and those of whatever came when it ends.
+/// until none is left or a call fails, taking the records waiting for them a [`BATCH`] at a time,
+/// and those of whatever came when it ends.
 fn run(gateway: &Arc<Gateway>, peer: DeviceId) {
-    let mut came = Vec::new();
-    while let Some(first) = gateway.next_fetch(peer, false) {
-        let stream = match dialer::reach(gateway, peer, Intent::Contents) {
-            Ok(stream) => stream,
-            Err(failure) => {
-                log::info!("couldn't reach {peer} for contents: {failure}");
-                gateway.fetch_stopped(peer, [first]);
-                break;
-            }
-        };
-        match fetch_on(gateway, peer, &stream, first, &mut came) {
-            Ended::Astray => {}
-            Ended::Done | Ended::Failed => break,
+    let runtime = match koyo_rpc::runtime() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            log::error!("couldn't fetch from {peer}: {error}");
+            return gateway.fetch_stopped(peer, []);
         }
-    }
+    };
+    let channel = match runtime.block_on(gateway.out.channel(gateway, peer)) {
+        Ok((channel, _)) => channel,
+        Err(failure) => {
+            log::info!("couldn't reach {peer} for contents: {failure}");
+            return gateway.fetch_stopped(peer, []);
+        }
+    };
+    let mut came = Vec::new();
+    fetch_on(gateway, (runtime, &channel), peer, &mut came);
     arrived(gateway, peer, came);
 }
 
-/// Fetches from `peer` on `stream`, `first` first, into `came`: asks for up to [`AHEAD`]
-/// contents before it reads the first answer, and for the next as each answer is read, taking
-/// the records waiting for those that came a [`BATCH`] at a time.
+/// Fetches from `peer` on `channel`, on `runtime`, into `came`: asks for up to [`AHEAD`]
+/// contents before it reads the first answer, and for the next as each answer is read, taking the
+/// records waiting for those that came a [`BATCH`] at a time.
 fn fetch_on(
     gateway: &Arc<Gateway>,
+    (runtime, channel): (&Runtime, &Channel),
     peer: DeviceId,
-    stream: &TcpStream,
-    first: Sha256,
     came: &mut Vec<(Sha256, Whole)>,
-) -> Ended {
-    let mut asked = VecDeque::new();
-    let mut ask = Some(first);
+) {
+    let client = PoolServiceClient::new(channel.clone());
+    let mut asked: VecDeque<(Sha256, Asking)> = VecDeque::new();
     loop {
-        while let Some(sha256) = ask {
-            if let Err(error) = contents::want(stream, sha256) {
-                log::info!("asking {peer} for the contents {sha256} failed: {error}");
-                gateway.fetch_stopped(peer, asked.into_iter().chain([sha256]));
-                return Ended::Failed;
-            }
-            asked.push_back(sha256);
-            ask = (asked.len() < AHEAD)
-                .then(|| gateway.next_fetch(peer, true))
-                .flatten();
+        while asked.len() < AHEAD {
+            let Some(sha256) = gateway.next_fetch(peer, !asked.is_empty()) else {
+                break;
+            };
+            let mut client = client.clone();
+            let question = pb::ReadContentsRequest {
+                sha256: sha256.as_bytes().to_vec().into(),
+            };
+            let asking = runtime.spawn(async move {
+                client.read_contents(question).await.map(tonic::Response::into_inner)
+            });
+            asked.push_back((sha256, asking));
         }
-        let Some(sha256) = asked.pop_front() else {
-            return Ended::Done;
+        let Some((sha256, asking)) = asked.pop_front() else {
+            return;
         };
-        match fetch(gateway, peer, stream, sha256) {
+        match fetch(gateway, runtime, sha256, asking) {
             Ok(whole) => came.push((sha256, whole)),
-            Err(FetchError::Lacks) => {
-                log::info!("{peer} lacks the contents {sha256}");
+            Err(Missed::Lacks(why)) => {
+                log::info!("{peer} lacks the contents {sha256}: {why}");
                 gateway.fetch_lacks(peer, sha256);
             }
-            Err(error @ (FetchError::Mismatch(_) | FetchError::Receive(ReceiveError::Overlong))) => {
-                log::warn!("{peer} sent other contents than {sha256}: {error}");
-                gateway.fetch_lacks(peer, sha256);
-                gateway.fetch_unanswered(asked);
-                return Ended::Astray;
-            }
-            Err(error) => {
-                log::info!("fetching {sha256} from {peer} stopped: {error}");
-                gateway.fetch_stopped(peer, asked.into_iter().chain([sha256]));
-                return Ended::Failed;
+            Err(Missed::Failed(why)) => {
+                log::info!("fetching {sha256} from {peer} stopped: {why}");
+                for (_, asking) in &asked {
+                    asking.abort();
+                }
+                let unanswered = asked.into_iter().map(|(sha256, _)| sha256);
+                gateway.fetch_stopped(peer, unanswered.chain([sha256]));
+                return;
             }
         }
         if came.len() == BATCH {
             arrived(gateway, peer, std::mem::take(came));
         }
-        ask = gateway.next_fetch(peer, !asked.is_empty());
     }
 }
 
@@ -322,20 +319,47 @@ fn arrived(gateway: &Arc<Gateway>, peer: DeviceId, came: Vec<(Sha256, Whole)>) {
     }
 }
 
-/// Reads the answer of `peer` on `stream` to the question for the contents `sha256`, the first
-/// not yet answered, into a file of their own: them, whole.
+/// Reads the answer `asking` brings to the question for the contents `sha256`, on `runtime`,
+/// into a file of their own: them, whole, as their hash says.
 fn fetch(
-    gateway: &Arc<Gateway>,
-    peer: DeviceId,
-    stream: &TcpStream,
+    gateway: &Gateway,
+    runtime: &Runtime,
     sha256: Sha256,
-) -> Result<Whole, FetchError> {
-    let mut temp = gateway
-        .contents
-        .temp()
-        .map_err(|error| FetchError::Receive(ReceiveError::Write(error)))?;
-    let size = contents::answer(stream, sha256, &mut temp.file)?;
-    log::debug!("fetched the contents {sha256} from {peer}, {size} bytes");
-    temp.whole()
-        .map_err(|error| FetchError::Receive(ReceiveError::Write(error)))
+    asking: Asking,
+) -> Result<Whole, Missed> {
+    let failed = |status: &Status| match status.code() {
+        Code::NotFound => Missed::Lacks(status.message().to_owned()),
+        _ => Missed::Failed(status.message().to_owned()),
+    };
+    let mut answer = (runtime.block_on(asking))
+        .map_err(|error| Missed::Failed(error.to_string()))?
+        .map_err(|status| failed(&status))?;
+    let mut next = || -> Result<Option<pb::read_contents_response::Kind>, Missed> {
+        let message = runtime.block_on(answer.message()).map_err(|status| failed(&status))?;
+        Ok(message.and_then(|message| message.kind))
+    };
+    let Some(pb::read_contents_response::Kind::Size(size)) = next()? else {
+        return Err(Missed::Lacks("its answer didn't start with their size".to_owned()));
+    };
+    let mut missed = None;
+    let taken = contents::take(gateway, size, || match next() {
+        Ok(Some(pb::read_contents_response::Kind::Piece(piece))) => Ok(Some(piece)),
+        Ok(Some(pb::read_contents_response::Kind::Size(_))) => {
+            Err("a second size came among the pieces".to_owned())
+        }
+        Ok(None) => Ok(None),
+        Err(failure) => {
+            missed = Some(failure);
+            Err("the call failed".to_owned())
+        }
+    });
+    if let Some(failure) = missed {
+        return Err(failure);
+    }
+    let (whole, hashed) = taken.map_err(Missed::Lacks)?;
+    if hashed != sha256 {
+        return Err(Missed::Lacks(format!("it sent other contents, {hashed}")));
+    }
+    log::debug!("fetched the contents {sha256}, {size} bytes");
+    Ok(whole)
 }

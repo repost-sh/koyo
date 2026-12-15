@@ -1,14 +1,16 @@
-//! The gateway's state, shared by its threads: its key, its copy of the pool and of the pool's
-//! records, the contents they name, the codes it showed and the devices they admitted, its
-//! control connections and forwards, where it listens, which members speak another wire number,
-//! the count of its own joins with a code, and the option to stay awake. The pool and the records are held under one
-//! lock, so a record is taken only from a device the pool holds as it's taken.
+//! The gateway's state, shared by its threads and its tasks: its key and the identity it proves
+//! it by, its copy of the pool and of the pool's records, the contents they name, the code it
+//! shows and the devices its codes admitted, its connections with other devices both ways
+//! (`front`), where it listens, the count of its own joins with a code, and the option to stay
+//! awake. The pool and the records are held under one lock, so a record is taken only from a
+//! device the pool holds as it's taken, and a connection is kept only for a key the pool holds as
+//! a member as it's kept.
 //!
 //! Every change to the pool goes through `Gateway::change` (`pool`), every change to the
 //! records through `Gateway::change_records` (`records`): each takes in only what its own
 //! device signed, saves the copy and only then holds it, acts on it, and passes the change on to
-//! every control connection. Every change to what [`Gateway::snapshot`] reads nudges the feed;
-//! every change to the records is told the local clients following them.
+//! every exchange. Every change to what [`Gateway::snapshot`] reads nudges the feed; every change
+//! to the records is told the local clients following them.
 //!
 //! What the gateway may do to the machine beyond its network, keep a Mac awake and update this
 //! host, it's given ([`Machine`]).
@@ -21,19 +23,18 @@ pub use records::{Over, Writing};
 #[cfg(test)]
 mod in_process;
 
-use std::collections::HashMap;
 use std::net::IpAddr;
-use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
-use koyo_gateway_control::{
-    Admitted, Behind, Code, Description, DeviceId, Entry, Failure, KeyPair, Listening, Member,
-    Pool, Records, Refusal, Service, Signer as _, Snapshot, Status, System,
-};
+use koyo_gateway_control::{Description, DeviceId, Entry, KeyPair, Pool, Records, Signer as _, System};
+use koyo_pool_api::failure::{ErrorCode, Failure};
+use koyo_pool_api::local::{Admitted, Code, CodeId, Listening, Member, Snapshot, Status};
+use koyo_rpc::tls::Identity;
 use parking_lot::Mutex;
+use tokio::sync::Notify;
 
 use crate::awake::StayAwake;
 use crate::codes::Codes;
@@ -42,8 +43,8 @@ use crate::contents::Store;
 use crate::feed::Feed;
 use crate::fetch::Pending;
 use crate::following::Following;
-use crate::forward::{Ends, Forwards};
-use crate::links::{Link, Links};
+use crate::front::out::Out;
+use crate::front::peers::{Peers, Queued};
 use crate::net::Network;
 use crate::updating::Updater;
 
@@ -78,11 +79,16 @@ pub struct Gateway {
     /// The TCP port it listens on, as its settings say.
     pub port: u16,
     pub key: KeyPair,
+    /// The certificate of its key it proves its key by in every handshake, made as it started.
+    pub identity: Identity,
     /// The network it listens on, hears callers from and calls the pool's hosts over; none
     /// while remote access is off here, when it does none of these.
     pub network: Option<Box<dyn Network>>,
-    pub links: Links,
-    pub forwards: Forwards,
+    /// Its connections with other devices: those that called its front door, and the exchanges
+    /// on them and on its own.
+    pub peers: Peers,
+    /// Its own connections to the pool's hosts.
+    pub out: Out,
     pub feed: Feed,
     /// The contents the records name.
     pub contents: Store,
@@ -107,9 +113,6 @@ struct Held {
     records: Records,
     /// The records newer than those held whose contents are being fetched (`fetch`).
     pending: Pending,
-    /// The members a call this gateway made found on another wire number, and which side is
-    /// behind, so a member removed takes its entry with it.
-    behind: HashMap<DeviceId, Behind>,
     /// How many times this device joined a pool with a code since the gateway started
     /// ([`Snapshot::joins`]), so no snapshot shows the pool a join merged in under the count
     /// before it.
@@ -124,7 +127,7 @@ impl Gateway {
     pub fn new(
         config: Config,
         port: u16,
-        key: KeyPair,
+        (key, identity): (KeyPair, Identity),
         network: Option<Box<dyn Network>>,
         kept: Kept,
         machine: Machine,
@@ -152,9 +155,10 @@ impl Gateway {
             config,
             port,
             key,
+            identity,
             network,
-            links: Links::default(),
-            forwards: Forwards::default(),
+            peers: Peers::default(),
+            out: Out::default(),
             feed: Feed::default(),
             contents,
             following: Following::default(),
@@ -176,12 +180,18 @@ impl Gateway {
         self.key.device()
     }
 
-    pub fn own_entry(&self) -> Entry {
-        self.own.lock().clone()
-    }
-
     pub fn pool(&self) -> Pool {
         self.held.lock().pool.clone()
+    }
+
+    /// Whether the pool lists `device` as a member.
+    pub fn is_member(&self, device: &DeviceId) -> bool {
+        self.held.lock().pool.is_member(device)
+    }
+
+    /// Whether the pool removed `device`, whose handshakes are refused from then on.
+    pub fn is_removed(&self, device: &DeviceId) -> bool {
+        self.held.lock().pool.is_removed(device)
     }
 
     pub fn send(&self, event: Event) {
@@ -220,19 +230,20 @@ impl Gateway {
                 name: entry.name().to_string(),
                 address: entry.address(),
                 system: entry.system(),
-                connected: self.links.is_up(device),
+                build: entry.build().clone(),
+                connected: self.peers.is_connected(device) || self.out.is_up(device),
                 this_device: *device == me,
-                behind: held.behind.get(device).cloned(),
             })
             .collect()
     }
 
     /// The state as a whole, as the feed sends it: the members, the count of this device's
-    /// joins and the members its codes admitted, while each code's lifetime lasts, read under
-    /// one lock of the pool.
+    /// joins, the members its codes admitted while each code's lifetime lasts, read under one
+    /// lock of the pool, and the code it shows.
     pub fn snapshot(&self) -> Snapshot {
         let status = self.status();
         let now = Instant::now();
+        let code = self.codes.lock().shows(now);
         let held = self.held.lock();
         let admitted = (held.admitted.iter())
             .filter(|(admitted, until)| now < *until && held.pool.is_member(&admitted.device))
@@ -243,22 +254,7 @@ impl Gateway {
             members: self.members_of(&held),
             joins: held.joins,
             admitted,
-        }
-    }
-
-    /// What a call between this gateway and `member` found of their wire numbers: which side is
-    /// behind when they differ, `None` when they agree.
-    pub fn heard(&self, member: DeviceId, behind: Option<Behind>) {
-        let changed = {
-            let mut held = self.held.lock();
-            match behind {
-                Some(_) if !held.pool.is_member(&member) => false,
-                Some(behind) => held.behind.insert(member, behind.clone()) != Some(behind),
-                None => held.behind.remove(&member).is_some(),
-            }
-        };
-        if changed {
-            self.feed.changed();
+            code,
         }
     }
 
@@ -271,34 +267,42 @@ impl Gateway {
     /// Switches the option to stay awake while plugged in, where the system has one, while the
     /// gateway is on a network: a sleeping Mac is off it all the same.
     pub fn set_stay_awake(&self, on: bool) -> Result<(), Failure> {
-        self.network.as_ref().ok_or(Failure::Off)?;
+        self.network.as_ref().ok_or_else(off)?;
         self.machine
             .stay_awake
             .as_deref()
-            .ok_or(Failure::NoStayAwake)?
+            .ok_or_else(|| {
+                Failure::new(
+                    ErrorCode::NoStayAwake,
+                    "Staying awake while plugged in is an option of a Mac's.",
+                )
+            })?
             .set(on)?;
         self.feed.changed();
         Ok(())
     }
 
-    /// A code for this gateway's address, good for `lifetime`.
+    /// A code for this gateway's address, good for `lifetime`, which ends the one shown before:
+    /// a gateway shows one at a time.
     pub fn mint(&self, lifetime: Duration) -> Result<Code, Failure> {
         let address = match &*self.listening.lock() {
             Listening::At(addresses) => addresses.first().copied(),
             Listening::Absent => None,
             Listening::Failed(detail) => {
-                return Err(Failure::Failed(format!(
-                    "this gateway listens nowhere: {detail}"
-                )));
+                return Err(Failure::new(
+                    ErrorCode::NoNetwork,
+                    format!("This gateway listens nowhere: {detail}"),
+                ));
             }
-            Listening::Off => return Err(Failure::Off),
+            Listening::Off => return Err(off()),
         }
-        .ok_or(Failure::NoNetwork)?;
+        .ok_or_else(|| Failure::new(ErrorCode::NoNetwork, "Tailscale isn't running here."))?;
         let (id, secret) = self
             .codes
             .lock()
             .mint(lifetime, Instant::now())
-            .map_err(|error| Failure::Failed(error.to_string()))?;
+            .map_err(|error| Failure::new(ErrorCode::Internal, error.to_string()))?;
+        self.feed.changed();
         Ok(Code {
             id,
             address,
@@ -307,46 +311,57 @@ impl Gateway {
         })
     }
 
-    /// Keeps `link` as the control connection to `peer` while `peer` is a member, checked
-    /// under the pool's lock: a removal either finds the link and closes it or comes first
-    /// and keeps it out. False when it isn't kept.
-    pub fn enlist_link(&self, peer: DeviceId, link: Link) -> bool {
+    /// Keeps the connection `cut` ends as one of `device`'s while `device` is a member, checked
+    /// under the pool's lock: a removal either finds it and ends it or comes first and keeps it
+    /// out. Its number, to forget it by; `None` when it isn't kept, its caller a stranger.
+    pub fn enlist(&self, device: DeviceId, cut: &Arc<Notify>) -> Option<u64> {
         let kept = {
             let held = self.held.lock();
-            held.pool.is_member(&peer) && self.links.register(peer, link)
+            held.pool
+                .is_member(&device)
+                .then(|| self.peers.enlist(device, Arc::clone(cut)))
         };
-        if kept {
+        if kept.is_some() {
             self.feed.changed();
         }
         kept
     }
 
-    /// Keeps `ends` as a forward of `device`'s while `device` is a member, as
-    /// [`enlist_link`](Gateway::enlist_link) does; its number, to forget it by.
-    pub fn enlist_forward(&self, device: DeviceId, ends: Arc<Ends>) -> Option<u64> {
+    /// The connection `id` of `device`'s ended.
+    pub fn unlist(&self, device: DeviceId, id: u64) {
+        self.peers.unlist(&device, id);
+        self.feed.changed();
+    }
+
+    /// Keeps an exchange with `peer` while it is a member, as [`Gateway::enlist`] does: its
+    /// number and what is queued for it from now on; `None` when `peer` isn't a member.
+    pub fn exchange_with(&self, peer: DeviceId, keeps_records: bool) -> Option<(u64, Queued)> {
         let held = self.held.lock();
         held.pool
-            .is_member(&device)
-            .then(|| self.forwards.insert(device, ends))
+            .is_member(&peer)
+            .then(|| self.peers.exchange(peer, keeps_records))
     }
 
-    /// The socket of `service` on this host, connected.
-    pub fn open_service(&self, service: Service) -> Result<UnixStream, Refusal> {
-        let socket = self
-            .config
-            .services
-            .get(&service)
-            .ok_or(Refusal::NotOffered(service))?;
-        koyo_daemon::connect(socket)
-            .map_err(|error| Refusal::ServiceDown(service, error.to_string()))
-    }
-
-    /// The call to `host` is over; a link to it that ended meanwhile goes now if the call didn't
-    /// replace it (`links`).
-    pub fn done_dialing(&self, host: DeviceId) {
-        if self.links.done_dialing(host) {
+    /// The code shown now, if it lives and still takes tries from `source`: one try, counted
+    /// now, and the code's id and secret.
+    pub fn try_code(&self, source: IpAddr) -> Option<(CodeId, koyo_gateway_control::Secret)> {
+        let tried = self.codes.lock().start_try(source, Instant::now());
+        if tried.is_some() {
             self.feed.changed();
         }
+        tried
     }
 
+    /// How the try of code `id` ended: `right` when its joiner proved it, which spends the code.
+    /// When the code it spent ends its lifetime, if it did.
+    pub fn tried(&self, id: CodeId, right: bool) -> Option<Instant> {
+        let spent = self.codes.lock().tried(id, right);
+        self.feed.changed();
+        spent
+    }
+}
+
+/// The failure of what a gateway on no network doesn't do.
+fn off() -> Failure {
+    Failure::new(ErrorCode::Off, "Remote access is off here.")
 }

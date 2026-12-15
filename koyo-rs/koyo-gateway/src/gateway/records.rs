@@ -2,7 +2,7 @@
 //! taken only from a device the pool holds as it's taken, and a device removed takes its records
 //! with it at once.
 //!
-//! Records come from three places: a control connection's peer ([`Gateway::take_records`]), this
+//! Records come from three places: an exchange's peer ([`Gateway::take_records`]), this
 //! user's processes on the local socket and the gateway's own keeping of the harnesses' files
 //! ([`Gateway::write_records`], many at once), and a fetch whose contents came
 //! ([`Gateway::arrived`]). Each is taken as `Gateway::take` says: only where its device
@@ -10,8 +10,8 @@
 //! of the records, whose kinds it changed are saved, each kind's file whole (`record_files`), and
 //! only then held, so the records held are the records saved;
 //! the contents no record names any more deleted; the followers told, in the order the records
-//! were taken; then what was taken is passed on to every control connection whose peer keeps
-//! records but the one it came on. A record whose contents this gateway lacks waits for them,
+//! were taken; then what was taken is passed on to every exchange whose peer keeps records but
+//! the one it came on. A record whose contents this gateway lacks waits for them,
 //! held by nothing, while they're fetched (`fetch`), so a gateway that holds a record has its
 //! contents.
 //!
@@ -24,20 +24,19 @@
 //! ([`Gateway::inherit`]), so they outlive the device that added them.
 
 use std::collections::BTreeSet;
-use std::io;
-use std::os::unix::net::UnixStream;
 use std::sync::Arc;
+use std::io;
 
 use crossbeam_channel::Receiver;
 use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE};
 use koyo_gateway_control::records::Change;
-use koyo_gateway_control::{
-    DeviceId, Failure, Followed, Key, Kind, Pool, Record, Records, Sha256, Value,
-};
+use koyo_gateway_control::{DeviceId, Key, Kind, Pool, Record, Records, Sha256, Value};
+use koyo_pool_api::failure::{ErrorCode, Failure};
 
 use super::{Gateway, Held};
 use crate::contents::Whole;
 use crate::fetch::{self, Pending};
+use crate::following::{Client, Followed};
 use crate::record_files;
 
 /// The kinds of record the device that removes another takes over from it: the pool's accounts
@@ -95,15 +94,14 @@ impl Gateway {
         self.held.lock().records.of_kind(kind).cloned().collect()
     }
 
-    /// Follows the records of `kinds` on `stream` from now on (`following`): those held now,
-    /// read under the lock every change is made under, so none comes between. Its number, to
-    /// stop by.
-    pub fn follow_records_to(&self, kinds: BTreeSet<Kind>, stream: UnixStream) -> io::Result<u64> {
+    /// Follows the records of `kinds` for `client`, a local client, from now on (`following`):
+    /// those held now, read under the lock every change is made under, so none comes between.
+    pub fn follow_records_for(&self, kinds: BTreeSet<Kind>, client: Client) {
         let held = self.held.lock();
         let now = (kinds.iter())
             .flat_map(|kind| held.records.of_kind(kind).cloned())
             .collect();
-        self.following.follow(kinds, stream, now)
+        self.following.follow(kinds, client, now);
     }
 
     /// Follows the records of `kinds` for a thread of the gateway's own (`following`): those
@@ -117,8 +115,8 @@ impl Gateway {
         (now, self.following.hear(kinds))
     }
 
-    /// Takes in the records the control connection to `from` sent; those whose contents this
-    /// gateway lacks wait while a fetch from `from` brings them.
+    /// Takes in the records an exchange with `from` sent; those whose contents this gateway lacks
+    /// wait while a fetch from `from` brings them.
     pub fn take_records(self: &Arc<Self>, from: DeviceId, records: Vec<Record>) -> io::Result<()> {
         let (taken, start) = {
             let mut held = self.held.lock();
@@ -160,7 +158,8 @@ impl Gateway {
                 if let (Some(whole), Some(sha256)) = (writing.contents, writing.value.contents()) {
                     if let Err(error) = self.contents.place(whole, &sha256) {
                         self.delete_unnamed(held, &placed);
-                        return Err(Failure::Failed(format!("couldn't keep contents: {error}")));
+                        let failure = format!("Couldn't keep contents: {error}");
+                        return Err(Failure::new(ErrorCode::NotSaved, failure));
                     }
                     placed.insert(sha256);
                 }
@@ -182,13 +181,15 @@ impl Gateway {
             }
             let taken = self.take(held, written);
             self.delete_unnamed(held, &placed);
-            let taken =
-                taken.map_err(|error| Failure::Failed(format!("couldn't save the records: {error}")))?;
+            let taken = taken.map_err(|error| {
+                Failure::new(ErrorCode::NotSaved, format!("Couldn't save the records: {error}"))
+            })?;
             let held_now = (keys.iter())
                 .map(|key| held.records.get(key).cloned())
                 .collect::<Option<Vec<Record>>>()
                 .ok_or_else(|| {
-                    Failure::Failed("this device isn't in the pool, so writes nothing".to_owned())
+                    let unheld = "This device isn't in the pool, so writes nothing.";
+                    Failure::new(ErrorCode::Internal, unheld)
                 })?;
             (held_now, taken)
         };
@@ -294,10 +295,9 @@ impl Gateway {
         Ok(change.taken)
     }
 
-    /// Passes the records `taken` on to every control connection whose peer keeps them but
-    /// `from`'s.
+    /// Passes the records `taken` on to every exchange whose peer keeps them but `from`'s.
     pub(super) fn pass_on(&self, from: Option<DeviceId>, taken: &[Record]) {
-        self.links.send_records(taken, from);
+        self.peers.send_records(taken, from);
     }
 }
 

@@ -26,12 +26,19 @@
 //!
 //! A run that started, the host having sent its message, and didn't end with a right confirmation
 //! counts as a wrong try: refused, stopped, or out of time ([`Attempt`]).
+//!
+//! SPAKE2 here is the `spake2` crate (`RustCrypto/PAKEs`) on Ed25519, pinned at `=0.4.0`: a risk
+//! the owner took on knowingly. The crate has never had an independent audit, and it says it is
+//! probably not constant-time; its scalar arithmetic is curve25519-dalek's. An attacker gets one
+//! guess an online run, and at most 100 runs a code over Tailscale, as the host's gateway counts
+//! them, which no timing makes useful.
 
 #[cfg(test)]
 mod tests;
 
 use std::fmt;
 use std::net::IpAddr;
+use std::time::Duration;
 
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
@@ -50,6 +57,10 @@ use crate::device::DeviceId;
 use crate::failure::{ErrorCode, Failure};
 use crate::pool::Pool;
 use crate::secret::Secret;
+
+/// How long a join takes at most, either end: the joiner's deadline, and how long a stranger's
+/// connection, which carries one join, lasts.
+pub const JOIN_WITHIN: Duration = Duration::from_secs(30);
 
 /// The TLS session a join runs in, as both its ends know it: the key each end's certificate
 /// proved, and the session's exporter.
@@ -147,7 +158,7 @@ pub async fn join(
     session: &Session,
     secret: Secret,
     pool: Pool,
-    admits: &dyn Fn(IpAddr) -> bool,
+    admits: &(dyn Fn(IpAddr) -> bool + Sync),
     requests: mpsc::Sender<pb::JoinRequest>,
     mut responses: impl Stream<Item = Result<pb::JoinResponse, Status>> + Unpin,
 ) -> Result<Joined, JoinError> {
@@ -199,7 +210,7 @@ pub async fn host(
     session: &Session,
     start: impl FnOnce() -> Option<Attempt>,
     take_in: impl FnOnce(Pool) -> Result<Joined, Failure>,
-    admits: &dyn Fn(IpAddr) -> bool,
+    admits: &(dyn Fn(IpAddr) -> bool + Sync),
     mut requests: impl Stream<Item = Result<pb::JoinRequest, Status>> + Unpin,
     responses: &mpsc::Sender<Result<pb::JoinResponse, Status>>,
 ) -> Result<Joined, Status> {
@@ -214,7 +225,7 @@ async fn hosting(
     session: &Session,
     start: impl FnOnce() -> Option<Attempt>,
     take_in: impl FnOnce(Pool) -> Result<Joined, Failure>,
-    admits: &dyn Fn(IpAddr) -> bool,
+    admits: &(dyn Fn(IpAddr) -> bool + Sync),
     requests: &mut (impl Stream<Item = Result<pb::JoinRequest, Status>> + Unpin),
     responses: &mpsc::Sender<Result<pb::JoinResponse, Status>>,
 ) -> Result<Joined, Status> {

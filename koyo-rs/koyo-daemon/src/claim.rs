@@ -30,7 +30,14 @@ impl Claimed {
     /// gateway passes calls from other devices to, made the user's alone (0600). A socket left by
     /// a daemon gone is replaced, as the daemon's own is.
     pub fn listen_forwarded(&self, dir: &DaemonDir) -> io::Result<UnixListener> {
-        listen(&dir.forwarded())
+        self.listen_on(&dir.forwarded())
+    }
+
+    /// Listens on `path` too, another socket of the folder this claim holds, as the gateway's
+    /// hosts socket is: made the user's alone (0600), a socket left by a daemon gone replaced, as
+    /// the daemon's own is.
+    pub fn listen_on(&self, path: &Path) -> io::Result<UnixListener> {
+        listen(path)
     }
 
     /// Stops listening: a client that connects from now on is refused at once rather than left

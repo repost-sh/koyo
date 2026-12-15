@@ -21,6 +21,7 @@ use koyo_gateway_control::DeviceId;
 pub(crate) use koyo_chat_api::stand_in::{Call, Reply};
 
 use crate::hosts::Member;
+use crate::hosts::over_pipes;
 use crate::test_support::scratch;
 
 /// The change the host tells of `summary`.
@@ -80,7 +81,7 @@ impl StandIn {
     pub(crate) fn member(&self, key: DeviceId, name: &str) -> Member {
         let socket = self.dir.socket();
         Member {
-            chats: Box::new(move || koyo_daemon::connect(&socket)),
+            chats: over_pipes(move || koyo_daemon::connect(&socket)),
             ..Member::unreachable(key, name)
         }
     }

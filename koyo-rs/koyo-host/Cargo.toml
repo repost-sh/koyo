@@ -61,8 +61,9 @@ koyo-accounts = { path = "../koyo-accounts" }
 koyo-chat-api = { path = "../koyo-chat-api", features = ["stand-in"] }
 # The fake service manager the tests keep the daemons' jobs with.
 koyo-daemon = { path = "../koyo-daemon", features = ["testing"] }
-# Which side is behind, as the phone says of a service of another protocol.
-koyo-frame = { path = "../koyo-frame" }
+# A host's gateway asked on its own socket, as the Mac's app asks its own: its key, the port it
+# listens on, a code, its members, and to remove a device.
+koyo-pool-api = { path = "../koyo-pool-api" }
 # The phone's core, which the phone tests join a host with and work its projects and chats
 # through.
 koyo-phone = { path = "../koyo-phone" }

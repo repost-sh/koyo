@@ -160,6 +160,19 @@ impl Connection {
         Ok((Arc::new(connection), events))
     }
 
+    /// Opens a session as `hello` says on `channel`, a connection to the daemon that other
+    /// clients may share, as a phone's connection to a host's gateway carries every client of
+    /// that host: the session, and every event it hears. The session lasts until it's closed,
+    /// here or by the daemon, or the channel's connection ends.
+    pub fn on_channel(
+        channel: Channel,
+        hello: &Hello,
+    ) -> Result<(Arc<Connection>, Receiver<Event>), ClientError> {
+        let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
+        let (connection, events) = runtime.block_on(Connection::opening(channel, hello))?;
+        Ok((Arc::new(connection), events))
+    }
+
     async fn opening(
         channel: Channel,
         hello: &Hello,

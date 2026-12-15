@@ -127,8 +127,7 @@ impl fmt::Display for Key {
     }
 }
 
-/// A record's few bytes, at most [`MAX_VALUE`]: hexadecimal in a file, a byte string on the
-/// wire.
+/// A record's few bytes, at most [`MAX_VALUE`]: hexadecimal in a file.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Bytes(Vec<u8>);
 
@@ -154,21 +153,13 @@ impl TryFrom<Vec<u8>> for Bytes {
 
 impl Serialize for Bytes {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        if serializer.is_human_readable() {
-            serializer.serialize_str(&hex::encode(&self.0))
-        } else {
-            serializer.serialize_bytes(&self.0)
-        }
+        serializer.serialize_str(&hex::encode(&self.0))
     }
 }
 
 impl<'de> Deserialize<'de> for Bytes {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Bytes, D::Error> {
-        if deserializer.is_human_readable() {
-            deserializer.deserialize_str(BytesVisitor)
-        } else {
-            deserializer.deserialize_byte_buf(BytesVisitor)
-        }
+        deserializer.deserialize_str(BytesVisitor)
     }
 }
 
@@ -183,14 +174,6 @@ impl Visitor<'_> for BytesVisitor {
 
     fn visit_str<E: de::Error>(self, text: &str) -> Result<Bytes, E> {
         Bytes::try_from(hex::decode(text).map_err(E::custom)?).map_err(E::custom)
-    }
-
-    fn visit_bytes<E: de::Error>(self, bytes: &[u8]) -> Result<Bytes, E> {
-        Bytes::try_from(bytes.to_vec()).map_err(E::custom)
-    }
-
-    fn visit_byte_buf<E: de::Error>(self, bytes: Vec<u8>) -> Result<Bytes, E> {
-        Bytes::try_from(bytes).map_err(E::custom)
     }
 }
 

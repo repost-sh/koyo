@@ -1,15 +1,14 @@
 //! **Move to** (`docs/cloud.md` 6.4): this Mac when the work is elsewhere, then Cloud, the
 //! person's Linux servers but the one the work is on, each dimmed with why it can't take the
 //! work, and never a Mac (C2); Cloud dimmed with where to add a server while there's none, and
-//! left out with none but the work's. Which of the work's host and a destination is behind the
-//! other, as this Mac's devices list says it (`docs/hosts.md` 4.6).
+//! left out with none but the work's.
 
 use gpui_kit::TestAppContext;
-use koyo_gateway_control::{Behind, DeviceId, Service, System};
+use koyo_gateway_control::{DeviceId, System};
 use koyo_workspace_control::{Check, Facts, Readiness, Step, Unready};
 
 use super::{Entry, Item, destinations};
-use crate::hosts::{self, Heard, Member, Pool};
+use crate::hosts::{self, Daemon, Heard, Member, Pool};
 use crate::place::HostId;
 use crate::test_support::init;
 use crate::workspace_service::stand_in::cloud;
@@ -26,7 +25,7 @@ fn key(byte: u8) -> DeviceId {
 /// The member `key` called `name`, a Linux server none of whose services is reached.
 fn server(key: DeviceId, name: &str) -> Member {
     Member {
-        system: Some(System::Linux),
+        system: System::Linux,
         ..Member::unreachable(key, name)
     }
 }
@@ -34,17 +33,8 @@ fn server(key: DeviceId, name: &str) -> Member {
 /// mini, a Mac host.
 fn mac() -> Member {
     Member {
-        system: Some(System::MacOs),
+        system: System::MacOs,
         ..Member::unreachable(MINI, "mini")
-    }
-}
-
-/// The server `key` called `name`, whose Koyo is behind this Mac's or ahead of it as `behind`
-/// says.
-fn standing(key: DeviceId, name: &str, behind: Behind) -> Member {
-    Member {
-        behind: Some(behind),
-        ..server(key, name)
     }
 }
 
@@ -103,11 +93,8 @@ fn move_to_offers_this_mac_when_the_work_is_elsewhere_then_cloud_s_servers_dimme
     cx: &mut TestAppContext,
 ) {
     cx.update(init);
-    let (attic, forge, lab, studio) = (key(4), key(5), key(6), key(7));
+    let (attic, forge, lab) = (key(4), key(5), key(6));
     let (vault, pier) = (key(8), key(9));
-    let older = Behind::ThatDevice {
-        needs: "1.9".parse().unwrap(),
-    };
     let cut_off = Unready::NoNetwork {
         bridge: "koyobr0".into(),
         failed: Check::Name,
@@ -127,7 +114,6 @@ fn move_to_offers_this_mac_when_the_work_is_elsewhere_then_cloud_s_servers_dimme
             (server(attic, "attic"), Some(Readiness::Ready)),
             (server(forge, "forge"), Some(preparing)),
             (server(lab, "lab"), Some(Readiness::Ready)),
-            (standing(studio, "studio", older), Some(Readiness::Ready)),
             (server(vault, "vault"), Some(cut_off)),
             (server(pier, "pier"), None),
             (mac(), Some(Readiness::Ready)),
@@ -135,7 +121,7 @@ fn move_to_offers_this_mac_when_the_work_is_elsewhere_then_cloud_s_servers_dimme
         cx,
     );
     cx.update(|cx| {
-        hosts::heard(cx, &HostId::Member(lab), Service::Workspace, Heard::Failed);
+        hosts::heard(cx, &HostId::Member(lab), Daemon::Workspace, Heard::Failed);
         told_facts(HostId::Member(attic), Facts { git: None, ..facts() }, cx);
     });
     let dimmed_each = |but_buildbox: bool| {
@@ -146,7 +132,6 @@ fn move_to_offers_this_mac_when_the_work_is_elsewhere_then_cloud_s_servers_dimme
             dimmed("forge · Preparing for Cloud"),
             dimmed("lab · Offline"),
             dimmed("pier · Reconnecting"),
-            dimmed("studio · Needs Koyo 1.9 or later"),
             dimmed("vault · Not ready for Cloud: its containers get no network."),
         ]);
         each
@@ -185,74 +170,5 @@ fn cloud_is_dimmed_with_no_server_and_left_out_with_none_but_the_work_s(
         listed(HostId::Member(BUILDBOX), cx),
         [Item::Entry(to("This Mac", HostId::This))],
         "no Cloud with none but the work's server"
-    );
-}
-
-#[gpui_kit::test]
-fn move_to_says_whether_the_destination_or_the_work_s_host_needs_a_newer_koyo(
-    cx: &mut TestAppContext,
-) {
-    cx.update(init);
-    let (studio, lab) = (key(4), key(6));
-    let release = |release: &str| release.parse().unwrap();
-    let older = Behind::ThatDevice {
-        needs: release("1.9"),
-    };
-    let newer = Behind::ThisDevice {
-        needs: release("2.0"),
-    };
-    pool(
-        vec![
-            (server(BUILDBOX, "buildbox"), Some(Readiness::Ready)),
-            (standing(studio, "studio", older), Some(Readiness::Ready)),
-            (standing(lab, "lab", newer), Some(Readiness::Ready)),
-        ],
-        cx,
-    );
-    let (this, buildbox, lab, studio) = (
-        HostId::This,
-        HostId::Member(BUILDBOX),
-        HostId::Member(lab),
-        HostId::Member(studio),
-    );
-    assert_eq!(
-        listed(this, cx),
-        [Item::Cloud(vec![
-            to("buildbox", buildbox),
-            dimmed("lab · This Mac needs Koyo 2.0 or later"),
-            dimmed("studio · Needs Koyo 1.9 or later"),
-        ])]
-    );
-    assert_eq!(
-        listed(studio, cx),
-        [
-            Item::Entry(dimmed("This Mac · studio needs Koyo 1.9 or later")),
-            Item::Cloud(vec![
-                dimmed("buildbox · studio needs Koyo 1.9 or later"),
-                dimmed("lab · studio needs Koyo 2.0 or later"),
-            ]),
-        ],
-        "the work's host behind each"
-    );
-    assert_eq!(
-        listed(lab, cx),
-        [
-            Item::Entry(dimmed("This Mac · Needs Koyo 2.0 or later")),
-            Item::Cloud(vec![
-                dimmed("buildbox · Needs Koyo 2.0 or later"),
-                dimmed("studio · Needs Koyo 2.0 or later"),
-            ]),
-        ],
-        "each behind the work's host"
-    );
-    assert_eq!(
-        listed(buildbox, cx),
-        [
-            Item::Entry(to("This Mac", this)),
-            Item::Cloud(vec![
-                dimmed("lab · buildbox needs Koyo 2.0 or later"),
-                dimmed("studio · Needs Koyo 1.9 or later"),
-            ]),
-        ]
     );
 }

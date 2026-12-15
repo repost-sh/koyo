@@ -8,7 +8,8 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-use crate::wire::DEFAULT_PORT;
+/// The port a gateway listens on unless told another, which a code leaves out.
+pub const DEFAULT_PORT: u16 = 6278;
 
 /// Eight decimal digits, as a number below 10⁸.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -4,7 +4,6 @@
 
 use std::fs;
 use std::io;
-use std::net::TcpStream;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -12,19 +11,23 @@ use std::time::Duration;
 
 use crossbeam_channel::{Sender, bounded};
 use koyo_pool_api::{
-    Admission, Ask, Build, Description, DeviceId, Entry, HEARTBEAT, Intent, JoinCode, KeyPair,
-    Name, Pool, Service, Signer as _, System, kept,
+    Build, Description, DeviceId, Entry, JoinCode, KeyPair, Name, Pool, Signer as _, System, kept,
 };
+use koyo_rpc::tls::Identity;
 
-use crate::calls;
 use crate::error::PhoneError;
 use crate::feed;
-use crate::links;
+use crate::host;
+use crate::joining;
 use crate::request::{self, Answer, Request};
 use crate::saved;
 use crate::shared::Shared;
 use crate::state::State;
 use crate::update::Update;
+
+/// How long the phone waits to dial a host again once its connection ended: one heartbeat, then
+/// twice as long each time the host can't be reached (`host`).
+pub const HEARTBEAT: Duration = Duration::from_secs(5);
 
 /// What a phone is told when it starts, its key's seed aside.
 #[derive(Clone, Debug)]
@@ -33,12 +36,12 @@ pub struct Config {
     pub folder: PathBuf,
     /// The name it gives itself, shown on every device.
     pub name: Name,
-    /// The build it came with: its release, said in every hello, and the commit it was built
-    /// from, which the app's Info.plist says as `script/phone` wrote it there. With the release it
-    /// is what the phone says it runs in its entry of the pool.
+    /// The build it came with: its release, and the commit it was built from, which the app's
+    /// Info.plist says as `script/phone` wrote it there. It is what the phone says it runs in its
+    /// entry of the pool.
     pub build: Build,
-    /// How often it beats on each control connection: the wire's [`HEARTBEAT`], unless the
-    /// hosts it calls are told another, as a test's are.
+    /// How long it waits to dial a host again once its connection ended: [`HEARTBEAT`], unless a
+    /// test sets less.
     pub heartbeat: Duration,
 }
 
@@ -64,8 +67,8 @@ pub struct Phone {
 }
 
 impl Phone {
-    /// Starts the phone whose key `seed` makes, with what `config` says, and calls every host
-    /// of the pool its folder keeps. `changed` is handed the phone's state now, again each time
+    /// Starts the phone whose key `seed` makes, with what `config` says, and dials every host of
+    /// the pool its folder keeps. `changed` is handed the phone's state now, again each time
     /// it changes, and every other update as it comes, from a thread of the phone's.
     pub fn start(
         seed: &[u8; 32],
@@ -73,6 +76,7 @@ impl Phone {
         changed: impl FnMut(&Update) + Send + 'static,
     ) -> io::Result<Phone> {
         let key = KeyPair::from_seed(seed)?;
+        let identity = Identity::from_pkcs8(key.pkcs8())?;
         fs::create_dir_all(&config.folder)?;
         let pool: Pool = kept::load(&saved::file(&config.folder))?;
         let description = Description {
@@ -83,20 +87,16 @@ impl Phone {
         };
         let own = Entry::renewed(&key, description, pool.entry(&key.device()));
         let (stop_sender, stop) = bounded(0);
-        let shared = Shared::new(key, config, own, pool, stop);
+        let shared = Shared::new((key, identity), config, own, pool, stop);
         let feed = std::thread::Builder::new()
             .name("phone-feed".into())
             .spawn({
                 let shared = Arc::clone(&shared);
                 move || feed::run(&shared, changed)
             })?;
-        spawn("phone-heartbeat", {
-            let shared = Arc::clone(&shared);
-            move || links::beat(&shared)
-        })?;
         shared.feed.changed();
         for host in shared.hosts() {
-            links::keep(&shared, host, None);
+            host::keep(&shared, host);
         }
         Ok(Phone {
             shared,
@@ -120,31 +120,19 @@ impl Phone {
         request::handle(self, &self.shared, request)
     }
 
-    /// Joins the pool of the host that showed `code`: calls it, proves this phone's key and
-    /// presents the code, then takes in its pool. Every other host of the pool is called from
-    /// there. From inside another pool too, under the same key: the host adds it, and this
-    /// phone's list is then that host's pool alone.
-    ///
-    /// The connection the call opened is the control connection to that host only when the
-    /// code made this phone a member, as the gateway rules it (`koyo-gateway`'s `links`): a
-    /// phone that was a member already gets its verdict and the host ends that connection,
-    /// leaving the link the two have as it was, so the keeper is told of none.
+    /// Joins the pool of the host that showed `code`: dials its address, proves the code to it
+    /// by SPAKE2 with this phone's key, then takes in its pool, the host's key pinned from then
+    /// on. Every other host of the pool is dialed from there. From inside another pool too, under
+    /// the same key: the host adds it, and this phone's list is then that host's pool alone. A
+    /// phone that was a member already takes the host's pool in as any it hears, under the same
+    /// count of its joins.
     pub fn join(&self, code: &JoinCode) -> Result<(), PhoneError> {
-        let (stream, dialed) = calls::call(
-            &self.shared,
-            code.address,
-            Intent::Control {
-                keeps_records: false,
-            },
-            None,
-            Some(code.secret),
-        )?;
-        match dialed.admission {
-            Admission::Joined(pool) => self.shared.joined(dialed.host, &pool, Some(stream)),
-            admission @ Admission::Member(_) => {
-                links::keep(&self.shared, dialed.host, None);
-                self.shared.take_in(dialed.host, admission);
-            }
+        let (host, joined) = joining::join(&self.shared, code)?;
+        if joined.joined {
+            self.shared.joined(host, &joined.pool);
+        } else {
+            self.shared.merge(&joined.pool);
+            host::keep(&self.shared, host);
         }
         Ok(())
     }
@@ -157,31 +145,25 @@ impl Phone {
             self.leave();
             return Ok(());
         }
-        let (_, link) = (self.shared.links.through(device)).ok_or(PhoneError::NoHost)?;
-        let pool = links::ask(&self.shared, &link, Ask::Remove(device))?;
+        let (host, up) = (self.shared.connections.through(device)).ok_or(PhoneError::NoHost)?;
+        let pool = host::remove(host, &up, device)?;
         self.shared.merge(&pool);
         Ok(())
     }
 
     /// This phone leaves the pool for good. A host it is connected to, when one is, is asked to
-    /// remove it, which tells the pool; a gateway closes the connections of a device it removes
-    /// before it answers, so no answer comes. Then, whatever came of asking, this phone forgets
-    /// its pool and stands removed, and the app forgets its key. Hosts that weren't told list
-    /// it until one of them removes it.
+    /// remove it, which tells the pool; a gateway ends the connections of a device it removes,
+    /// so no answer may come. Then, whatever came of asking, this phone forgets its pool and
+    /// stands removed, and the app forgets its key. Hosts that weren't told list it until one of
+    /// them removes it.
     fn leave(&self) {
         let me = self.device();
-        if let Some((host, link)) = self.shared.links.through(me)
-            && let Err(error) = links::ask(&self.shared, &link, Ask::Remove(me))
+        if let Some((host, up)) = self.shared.connections.through(me)
+            && let Err(error) = host::remove(host, &up, me)
         {
             log::debug!("{host} after this phone asked to leave: {error}");
         }
         self.shared.removed();
-    }
-
-    /// A connection to `service` on `host`, a host of the pool: once the host admits this phone,
-    /// the stream speaks the service's own protocol.
-    pub fn open(&self, host: DeviceId, service: Service) -> Result<TcpStream, PhoneError> {
-        calls::reach(&self.shared, host, Intent::Service(service))
     }
 }
 
@@ -198,11 +180,4 @@ impl Drop for Phone {
             let _ = feed.join();
         }
     }
-}
-
-fn spawn(name: &str, body: impl FnOnce() + Send + 'static) -> io::Result<()> {
-    std::thread::Builder::new()
-        .name(name.to_owned())
-        .spawn(body)
-        .map(drop)
 }

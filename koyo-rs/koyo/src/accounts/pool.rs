@@ -15,7 +15,7 @@ use futures::StreamExt as _;
 use futures::channel::oneshot;
 use gpui_kit::{Context, SharedString};
 use koyo_accounts::pool::{Email, PoolView, SetupToken, Write};
-use koyo_gateway_control::{Bytes, ClientError, OwnGateway, Writing, kinds};
+use koyo_gateway_control::{Bytes, OwnGateway, Writing, kinds};
 
 use super::model::Provider;
 use super::{Accounts, reading};
@@ -94,7 +94,7 @@ pub fn follow(data: &std::path::Path, cx: &mut Context<Accounts>) -> Option<Pool
 /// Writes `batch` to `gateway`, started if none runs, in order: done, or why not, the first
 /// write that wasn't taken saying, each logged by its key alone.
 fn write(gateway: &OwnGateway, batch: &[Write], _: Blocking<'_>) -> Result<(), SharedString> {
-    let mut client = gateway.connect().map_err(|error| {
+    let client = gateway.connect().map_err(|error| {
         log::warn!("the pool's accounts can't be written ({error}): {batch:?}");
         SharedString::from(format!("Koyo can't reach its gateway: {error}."))
     })?;
@@ -102,9 +102,13 @@ fn write(gateway: &OwnGateway, batch: &[Write], _: Blocking<'_>) -> Result<(), S
     for write in batch {
         let key = write.key.clone();
         let written = match write.value.clone().map(Bytes::try_from).transpose() {
-            Ok(Some(bytes)) => client.write(key, Writing::Bytes(&bytes)).map(drop),
-            Ok(None) => client.write(key, Writing::Removed).map(drop),
-            Err(error) => Err(ClientError::from(std::io::Error::other(error))),
+            Ok(Some(bytes)) => (client.write(key, Writing::Bytes(&bytes)))
+                .map(drop)
+                .map_err(|failure| failure.to_string()),
+            Ok(None) => (client.write(key, Writing::Removed))
+                .map(drop)
+                .map_err(|failure| failure.to_string()),
+            Err(error) => Err(error),
         };
         if let Err(error) = written {
             log::warn!("{write:?} couldn't be recorded in the pool: {error}");

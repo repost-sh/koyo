@@ -10,13 +10,13 @@ use std::rc::Rc;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, MenuItem, Pixels, TestAppContext, px};
 use koyo_agent::model::{Status, ThreadSummary};
-use koyo_gateway_control::{DeviceId, Service};
+use koyo_gateway_control::DeviceId;
 use koyo_workspace_control::Listing;
 
 use super::drag;
 use super::super::projects::Checkout;
 use crate::shell::elements::QUIET_GAP;
-use crate::hosts::{self, Heard, Host, Hosts, Member};
+use crate::hosts::{self, Daemon, Heard, Host, Hosts, Member};
 use crate::model::{Content, Pane, Tab};
 use crate::place::{HostId, Key, Seat};
 use crate::projects::{AddProject, WorktreeRead};
@@ -149,7 +149,7 @@ fn a_short_row_keeps_the_branch_the_link_and_the_hosts_name_before_checkout(
     cx: &mut TestAppContext,
 ) {
     let (window, shell, member, there) = main_on_both("Second Mac", cx);
-    cx.update(|cx| hosts::heard(cx, &member, Service::Workspace, Heard::Failed));
+    cx.update(|cx| hosts::heard(cx, &member, Daemon::Workspace, Heard::Failed));
     let bounds = |selector: &str, cx: &mut TestAppContext| {
         drawn(window, selector, cx).unwrap_or_else(|| panic!("{selector} is drawn"))
     };
@@ -239,7 +239,7 @@ fn a_worktrees_tabs_say_what_its_row_says_of_its_hosts_link(cx: &mut TestAppCont
             cx.notify();
         });
     };
-    cx.update(|cx| hosts::heard(cx, &member, Service::Workspace, Heard::Failed));
+    cx.update(|cx| hosts::heard(cx, &member, Daemon::Workspace, Heard::Failed));
     show(0, cx);
     assert!(!says("rail-tab", ours, cx), "nothing on this Mac's tab");
     assert!(!says("pane-header", ours, cx), "nor in its pane's header");
@@ -251,8 +251,8 @@ fn a_worktrees_tabs_say_what_its_row_says_of_its_hosts_link(cx: &mut TestAppCont
     assert!(says("sidebar-tab", theirs, cx), "and its tab down the sidebar");
     assert!(!says("sidebar-tab", ours, cx), "nothing on this Mac's there");
 
-    for service in Service::ALL {
-        cx.update(|cx| hosts::heard(cx, &member, service, Heard::Up));
+    for daemon in [Daemon::Terminals, Daemon::Chats, Daemon::Workspace] {
+        cx.update(|cx| hosts::heard(cx, &member, daemon, Heard::Up));
     }
     assert!(!row_says(cx), "back, its row says nothing");
     assert!(!says("sidebar-tab", theirs, cx), "nor its tab down the sidebar");

@@ -1,10 +1,10 @@
 //! A Linux host updated by another member of its pool (`docs/remote.md` 7.6), end to end: two
-//! gateways of this crate's program on loopback, the host's run from an install in a folder of
-//! its own, as `<root>/versions/<version>/koyo`; the caller asking through its local socket as
-//! the app does; the host's gateway carrying the update out with `koyo update`'s own code, which
+//! gateways of this crate's program on loopback, the host's run from an install in a folder of its
+//! own, as `<root>/versions/<version>/koyo`; the caller asking through its gateway's hosts socket
+//! as the app does; the host's gateway carrying the update out with `koyo update`'s own code, which
 //! fetches the release over HTTPS from a server of the test's own (`openssl s_server`, trusted
-//! through `CURL_CA_BUNDLE`), checks it and has its `koyo install`, a stand-in, put it in place.
-//! No job is registered, so nothing restarts and the update ends saying so.
+//! through `CURL_CA_BUNDLE`), checks it and has its `koyo install`, a stand-in, put it in place. No
+//! job is registered, so nothing restarts and the update ends saying so.
 #![cfg(target_os = "linux")]
 
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -12,8 +12,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use koyo_gateway_control::update::{Artifact, Outcome, Request, Said, Step};
-use koyo_gateway_control::{Client, GatewayDir, Listening};
+use koyo_gateway_control::local::{self, Listening};
+use koyo_gateway_control::update::{Artifact, Heard, Outcome, Request, Step};
+use koyo_gateway_control::{Build, GatewayDir};
 
 use super::{PROGRAM, WAIT, release, scratch};
 
@@ -119,7 +120,7 @@ fn gateway(program: &Path, data: &Path, home: &Path, name: &str, certificate: &P
     std::fs::write(dir.settings(), r#"{"port": 0}"#).unwrap();
     let mut command = Command::new(program);
     command
-        .args(["gateway", "--network", "loopback", "--heartbeat", "250"])
+        .args(["gateway", "--network", "loopback"])
         .args(["--name", name])
         .env("KOYO_DATA_DIR", data)
         .env("HOME", home)
@@ -133,18 +134,16 @@ fn gateway(program: &Path, data: &Path, home: &Path, name: &str, certificate: &P
 }
 
 fn stop(dir: &GatewayDir) {
-    let stopping = dir.clone();
-    let _ = koyo_daemon::stop(&dir.daemon(), move |_| {
-        Client::connect(&stopping).and_then(Client::stop).is_ok()
-    });
+    let _ = koyo_gateway_control::own::stop(dir);
 }
 
 /// `steps` with the downloads between the first and the last left out: how many come depends on
 /// how the bytes arrive.
-fn told(said: Vec<Said>) -> Vec<Said> {
+fn told(said: Vec<Heard>) -> Vec<Heard> {
     said.into_iter()
-        .filter(|said| {
-            !matches!(said, Said::Step(Step::Downloading { received, of }) if *received != 0 && received != of)
+        .filter(|said| match said {
+            Heard::Step(Step::Downloading { received, of }) => *received == 0 || received == of,
+            _ => true,
         })
         .collect()
 }
@@ -184,40 +183,44 @@ fn a_linux_host_asked_by_a_member_fetches_checks_and_installs_the_release() {
         "alpha",
         &served.certificate,
     );
-    let code = Client::connect(&host)
+    let code = koyo_gateway_control::connect(&host)
         .unwrap()
         .mint_code(Duration::from_secs(60))
         .unwrap();
-    let joined = Client::connect(&caller)
+    let joined = koyo_gateway_control::connect(&caller)
         .unwrap()
-        .join(code.address, code.secret, false);
+        .join_pool(code.join_code(), false);
     assert!(joined.is_ok(), "{joined:?}");
-    let beta = Client::connect(&host).unwrap().status().unwrap();
+    let beta = koyo_gateway_control::connect(&host)
+        .unwrap()
+        .status()
+        .unwrap();
     assert!(matches!(beta.listening, Listening::At(_)));
 
     let request = Request {
-        version: NEXT.parse().unwrap(),
+        build: Build {
+            release: NEXT.parse().unwrap(),
+            commit: "0123456789abcdef0123456789abcdef01234567".parse().unwrap(),
+        },
         artifacts: vec![artifact.clone()],
         end_terminals: false,
     };
-    let updating = Client::connect(&caller)
-        .unwrap()
-        .update(beta.device, request)
-        .unwrap();
-    let said: Vec<Said> = updating.map(Result::unwrap).collect();
+    let hosts = koyo_daemon::connect(&caller.hosts()).unwrap();
+    let updating = local::update(hosts, beta.device, request).unwrap();
+    let said: Vec<Heard> = updating.map(Result::unwrap).collect();
     stop(&caller);
     stop(&host);
     let of = artifact.bytes;
     assert_eq!(
         told(said),
         [
-            Said::Step(Step::Downloading { received: 0, of }),
-            Said::Step(Step::Downloading { received: of, of }),
-            Said::Step(Step::Checking),
-            Said::Step(Step::Unpacking),
-            Said::Step(Step::Installing),
-            Said::Step(Step::Installed),
-            Said::Ended(Outcome::Updated),
+            Heard::Step(Step::Downloading { received: 0, of }),
+            Heard::Step(Step::Downloading { received: of, of }),
+            Heard::Step(Step::Checking),
+            Heard::Step(Step::Unpacking),
+            Heard::Step(Step::Installing),
+            Heard::Step(Step::Installed),
+            Heard::Ended(Outcome::Updated),
         ]
     );
     assert_eq!(

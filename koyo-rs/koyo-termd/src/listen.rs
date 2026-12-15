@@ -1,8 +1,9 @@
-//! The daemon's life: it claims its folder, accepts connections on its own socket and on
-//! `contained.sock` (`contained`), each socket on the loop every daemon of the app's shares
-//! (`koyo_daemon::serve`), and hands each to its gRPC server with the socket it came on, which
-//! serves it with a `service` made for that socket; writes its registry out now and then; and stops on a signal or when asked, taking
-//! its programs with it.
+//! The daemon's life: it claims its folder, accepts connections on its own socket, on its
+//! forwarded socket, where the gateway passes the pool's devices' calls, and on `contained.sock`
+//! (`contained`), each socket on the loop every daemon of the app's shares (`koyo_daemon::serve`),
+//! and hands each to its gRPC server with the socket it came on, which serves it with a `service`
+//! made for that socket; writes its registry out now and then; and stops on a signal or when
+//! asked, taking its programs with it.
 
 use std::io::{self, Write as _};
 use std::sync::Arc;
@@ -41,6 +42,7 @@ pub fn run(
         dir.root().display()
     );
     let claimed = claim::claim(&dir, host.release)?;
+    let forwarded = claimed.listen_forwarded(&dir.daemon())?;
     let held = contained::listen(&dir)?;
     let registry = Registry::load(dir.registry());
     log::info!(
@@ -76,6 +78,16 @@ pub fn run(
                 });
                 accepting.stop();
             })?;
+        std::thread::Builder::new()
+            .name("termd-forwarded".into())
+            .spawn_scoped(scope, || {
+                koyo_daemon::serve(&forwarded, &stopping, |stream| {
+                    if let Err(error) = accepted.hand(stream, Origin::Forwarded) {
+                        log::warn!("couldn't serve a forwarded connection: {error}");
+                    }
+                });
+                accepting.stop();
+            })?;
         koyo_daemon::serve(&claimed.listener, &stopping, |stream| {
             if let Err(error) = accepted.hand(stream, Origin::Here) {
                 log::warn!("couldn't serve a connection: {error}");
@@ -85,7 +97,7 @@ pub fn run(
         io::Result::Ok(())
     })?;
     let claimed = claimed.close();
-    drop(held);
+    drop((held, forwarded));
 
     if daemon.is_stopping() {
         log::info!("shutting down");
@@ -97,6 +109,7 @@ pub fn run(
     daemon.persist();
     let _ = std::fs::remove_file(daemon.dir.socket());
     let _ = std::fs::remove_file(daemon.dir.contained());
+    let _ = std::fs::remove_file(daemon.dir.daemon().forwarded());
     drop(claimed);
     Ok(())
 }

@@ -63,8 +63,8 @@ fn draw() -> Result<Vec<String>> {
     });
     let mut saved = vec![drawn.save("off.png")?];
     for (snapshot, name) in [
-        (stand_in::no_tailscale(), "no-tailscale.png"),
-        (stand_in::alone(), "alone.png"),
+        (stand_in::no_tailscale()?, "no-tailscale.png"),
+        (stand_in::alone()?, "alone.png"),
         (stand_in::among_three()?, "devices.png"),
     ] {
         saved.push(fed(&mut drawn, &snapshot, name)?);
@@ -96,7 +96,7 @@ fn fed(drawn: &mut Drawn, snapshot: &Snapshot, name: &str) -> Result<PathBuf> {
     drawn.save(name)
 }
 
-/// The device that needs a newer Koyo updating, then failed to update, then asking whether to
+/// The device of another build updating, then failed to update, then asking whether to
 /// update though it ends a terminal and a chat at work; and the list as it was.
 fn updating(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
     let three = stand_in::among_three()?;

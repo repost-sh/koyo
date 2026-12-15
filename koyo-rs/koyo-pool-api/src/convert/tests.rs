@@ -17,7 +17,7 @@ use crate::pool::{Entry, MAX_KEYS, Pool};
 use crate::records::{Bytes, Key, KeyName, Kind, MAX_VALUE, PAGE, Record, Value};
 use crate::system::System;
 use crate::text::{Build, Name};
-use crate::update::{Artifact, Daemon, Outcome, Step, Terminal};
+use crate::update::{Artifact, Daemon, Outcome, Request, Step, Terminal};
 
 /// The most a gateway's services decode of a message: tonic's default.
 const DECODED_AT_MOST: usize = 4 * 1024 * 1024;
@@ -253,11 +253,17 @@ fn an_update_s_steps_and_ends_read_back_as_written() {
     ] {
         on_the_wire::<_, pb::Outcome>(&outcome);
     }
-    on_the_wire::<_, pb::Artifact>(&Artifact {
+    let artifact = Artifact {
         target: "aarch64-unknown-linux-gnu".into(),
         address: "https://example.com/1.9.0".into(),
         sha256: "ab".repeat(32),
         bytes: 1 << 26,
+    };
+    on_the_wire::<_, pb::Artifact>(&artifact);
+    on_the_wire::<_, pb::UpdateRequest>(&Request {
+        build: build('a'),
+        artifacts: vec![artifact],
+        end_terminals: true,
     });
     let unknown = pb::Step {
         kind: Some(pb::step::Kind::Restarting(99)),
@@ -295,4 +301,58 @@ fn a_refusal_reads_back_as_the_failure_it_was() {
         (bare.code, bare.message.as_str()),
         (ErrorCode::Internal, "it broke")
     );
+}
+
+#[test]
+fn what_a_gateway_says_of_itself_reads_back_as_written() {
+    use koyo_proto::gateway::v1 as gw;
+
+    use crate::local::{Admitted, Code, CodeId, Listening, Member, Snapshot, Status};
+
+    let at: SocketAddr = "100.64.0.1:6278".parse().unwrap();
+    for listening in [
+        Listening::At(vec![at, "[fd7a:115c:a1e0::1]:6278".parse().unwrap()]),
+        Listening::Absent,
+        Listening::Failed("the port is taken".into()),
+        Listening::Off,
+    ] {
+        on_the_wire::<_, gw::Listening>(&listening);
+    }
+    let status = Status {
+        device: numbered(1),
+        name: "studio".into(),
+        listening: Listening::At(vec![at]),
+        stay_awake: Some(true),
+    };
+    let member = |n, address| Member {
+        device: numbered(n),
+        name: format!("device {n}"),
+        address,
+        system: System::Ios,
+        build: build('b'),
+        connected: n % 2 == 0,
+        this_device: n == 1,
+    };
+    let snapshot = Snapshot {
+        status,
+        members: vec![member(1, Some(at)), member(2, None)],
+        joins: 3,
+        admitted: vec![Admitted {
+            code: CodeId(7),
+            device: numbered(2),
+            joined: true,
+        }],
+        code: Some(CodeId(8)),
+    };
+    on_the_wire::<_, gw::FollowGatewayResponse>(&snapshot);
+    on_the_wire::<_, gw::FollowGatewayResponse>(&Snapshot {
+        code: None,
+        ..snapshot
+    });
+    on_the_wire::<_, gw::Code>(&Code {
+        id: CodeId(9),
+        address: at,
+        secret: "48219937".parse().unwrap(),
+        lifetime: std::time::Duration::from_secs(300),
+    });
 }

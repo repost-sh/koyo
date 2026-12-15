@@ -13,6 +13,7 @@ struct DirectoryTests {
         key: DeviceKey(hex: "02"),
         name: "koyo-macbook",
         address: "100.1.1.2:6278",
+        build: Build(release: "1.0.0", commit: "c"),
         state: .connected,
         services: [:]
     )
@@ -20,6 +21,7 @@ struct DirectoryTests {
         key: DeviceKey(hex: "03"),
         name: "buildbox",
         address: "100.1.1.3:6278",
+        build: Build(release: "1.0.0", commit: "c"),
         state: .offline,
         services: [:]
     )

@@ -40,7 +40,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::App;
 use koyo_term::{OwnTerminals, ScrollPageUp, ScrollToBottom};
-use koyo_gateway_control::{Client, GatewayDir};
+use koyo_gateway_control::GatewayDir;
 use koyo_term_control::{ClientKind, DaemonCommand, Hello, OwnDaemon, TermDir};
 use koyo_workspace_control::{OwnWorkspace, Session, WorkspaceDir};
 
@@ -438,10 +438,7 @@ fn stop_daemon(dir: &TermDir) -> Result<()> {
 /// Stops the gateway in `dir` as the command line does, and returns once nothing listens on its
 /// socket.
 fn stop_gateway(dir: &GatewayDir) -> std::io::Result<()> {
-    let reached = dir.clone();
-    koyo_daemon::stop(&dir.daemon(), move |_| {
-        Client::connect(&reached).and_then(Client::stop).is_ok()
-    })
+    koyo_gateway_control::own::stop(dir)
 }
 
 /// A repository of one commit under a check's folder, `out`, made afresh, with `readme` as its

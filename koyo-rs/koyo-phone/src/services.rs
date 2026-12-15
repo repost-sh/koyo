@@ -1,14 +1,13 @@
-//! A host's services as the phone reaches them (`docs/remote.md` 5.3, 11): for each host it
-//! asks something of, the workspace service's client, the agent host's, the terminal daemon's
-//! and a session with its app, a Mac's, made on first use over service connections the phone
-//! opens itself, and how each service stands from here. A service of another protocol stands
-//! behind while the host's other services work (5.5); a host whose gateway offers no app, a
-//! server, or whose app doesn't run, has its app offline.
+//! A host's services as the phone reaches them (DESIGN 5.1): for each host it asks something of,
+//! the workspace service's client, the agent host's, the terminal daemon's and a session with its
+//! app, a Mac's, each made on first use on the host's one connection (`host`), which carries them
+//! all, and how each service stands from here. A service that lacks a call the phone makes, its
+//! host's build behind, stands behind while the host's other services work; a Mac whose app
+//! doesn't run has its app offline.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::io;
-use std::net::TcpStream;
 use std::sync::{Arc, Weak};
 
 use futures::executor::block_on_stream;
@@ -17,8 +16,7 @@ use koyo_app_api::{CallError, ClientInfo, Introduction};
 use koyo_chat_api::client as agent;
 use koyo_chat_api::methods::ClientKind;
 use koyo_chat_api::session::Session as ChatSession;
-use koyo_frame::{Behind, Side};
-use koyo_pool_api::{DeviceId, Intent, Service};
+use koyo_pool_api::{Build, DeviceId};
 use koyo_term_api as terminals;
 use koyo_term_session::TermClient;
 use koyo_term_session::client::Notice as TermNotice;
@@ -26,11 +24,36 @@ use koyo_workspace_api as workspace;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
-use crate::calls;
 use crate::chats;
 use crate::error::PhoneError;
+use crate::host::{self, Up};
 use crate::lists;
 use crate::shared::Shared;
+
+/// A host's service the phone reaches, by the package it calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Service {
+    /// The terminal daemon, `koyo.term.v1`.
+    Terminals,
+    /// The agent host, `koyo.chat.v1`.
+    Chats,
+    /// The workspace service, `koyo.workspace.v1`.
+    Workspace,
+    /// A Mac's app, `koyo.app.v1`: its layouts, panes and settings.
+    App,
+}
+
+impl fmt::Display for Service {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Service::Terminals => "terminals",
+            Service::Chats => "chats",
+            Service::Workspace => "workspace",
+            Service::App => "app",
+        })
+    }
+}
 
 /// How a host's service stands from this phone, once something was asked of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,8 +63,18 @@ pub enum ServiceState {
     Online,
     /// It couldn't be reached the last time it was asked.
     Offline,
-    /// It speaks another protocol: the side behind, and the release it needs.
-    Behind(Behind),
+    /// It lacks a call the phone makes: its host runs `build`, as the host's entry says, which
+    /// is behind this phone's.
+    Behind { build: Build },
+}
+
+/// How a service stood after a call to it failed, its host's build aside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stood {
+    Online,
+    Offline,
+    /// It lacks the call.
+    Behind,
 }
 
 /// A failure of a client of one of a host's services, as it tells how the service stands.
@@ -50,21 +83,21 @@ pub trait Failed: fmt::Display {
     const SERVICE: Service;
 
     /// How the service stands after it.
-    fn stands(&self) -> ServiceState;
+    fn stands(&self) -> Stood;
 }
 
 impl Failed for workspace::ClientError {
     const SERVICE: Service = Service::Workspace;
 
-    fn stands(&self) -> ServiceState {
+    fn stands(&self) -> Stood {
         match self {
-            workspace::ClientError::Behind(behind) => ServiceState::Behind(behind.clone()),
+            workspace::ClientError::Behind(_) => Stood::Behind,
             workspace::ClientError::Offline(_)
             | workspace::ClientError::Io(_)
             | workspace::ClientError::Closed
             | workspace::ClientError::Timeout
-            | workspace::ClientError::OtherBuild(_) => ServiceState::Offline,
-            workspace::ClientError::Failed(_) => ServiceState::Online,
+            | workspace::ClientError::OtherBuild(_) => Stood::Offline,
+            workspace::ClientError::Failed(_) => Stood::Online,
         }
     }
 }
@@ -72,15 +105,15 @@ impl Failed for workspace::ClientError {
 impl Failed for agent::ClientError {
     const SERVICE: Service = Service::Chats;
 
-    fn stands(&self) -> ServiceState {
+    fn stands(&self) -> Stood {
         match self {
-            agent::ClientError::Behind(behind) => ServiceState::Behind(behind.clone()),
+            agent::ClientError::Behind(_) => Stood::Behind,
             agent::ClientError::Offline(_)
             | agent::ClientError::Io(_)
             | agent::ClientError::Closed
             | agent::ClientError::Timeout
-            | agent::ClientError::OtherBuild => ServiceState::Offline,
-            agent::ClientError::Failed(_) => ServiceState::Online,
+            | agent::ClientError::OtherBuild => Stood::Offline,
+            agent::ClientError::Failed(_) => Stood::Online,
         }
     }
 }
@@ -88,15 +121,15 @@ impl Failed for agent::ClientError {
 impl Failed for terminals::ClientError {
     const SERVICE: Service = Service::Terminals;
 
-    fn stands(&self) -> ServiceState {
+    fn stands(&self) -> Stood {
         match self {
-            terminals::ClientError::Behind(behind) => ServiceState::Behind(behind.clone()),
+            terminals::ClientError::Behind(_) => Stood::Behind,
             terminals::ClientError::Io(_)
             | terminals::ClientError::Offline(_)
             | terminals::ClientError::Closed
             | terminals::ClientError::Timeout
-            | terminals::ClientError::OtherBuild(_) => ServiceState::Offline,
-            terminals::ClientError::Protocol(_) => ServiceState::Online,
+            | terminals::ClientError::OtherBuild(_) => Stood::Offline,
+            terminals::ClientError::Protocol(_) => Stood::Online,
         }
     }
 }
@@ -136,7 +169,7 @@ impl Hosts {
 }
 
 impl Shared {
-    /// `host`'s clients, made now if none were.
+    /// `host`'s clients, made now if none were, each connecting on the host's one connection.
     pub fn services(self: &Arc<Self>, host: DeviceId) -> Result<Arc<Services>, PhoneError> {
         self.address_of(host)?;
         if let Some(made) = self.reached.made.lock().get(&host) {
@@ -145,32 +178,33 @@ impl Shared {
         let weak = Arc::downgrade(self);
         let release = self.config.build.release.to_string();
         let reaching = weak.clone();
-        let workspace = workspace::Session::over(
-            move || connect(&reaching, host, Service::Workspace),
-            release.clone(),
-        );
+        let releasing = release.clone();
+        let workspace = workspace::Session::new(move || {
+            let up = connect(&reaching, host).map_err(workspace::ClientError::Offline)?;
+            Ok(workspace::Client::on_channel(up.channel, up.ended, releasing.clone()))
+        });
         let reaching = weak.clone();
-        let chats = ChatSession::over(
-            move || connect(&reaching, host, Service::Chats),
-            ClientKind::Mobile,
-            release,
-        )
+        let releasing = release.clone();
+        let chats = ChatSession::new(move || {
+            let up = connect(&reaching, host).map_err(agent::ClientError::Offline)?;
+            agent::Client::on_channel(up.channel, up.ended, ClientKind::Mobile, releasing.clone())
+        })
         .map_err(|error| PhoneError::Failed(error.to_string()))?;
         let reaching = weak.clone();
-        let terminals = TermClient::over_as(
+        let terminals = TermClient::on_channels(
             terminals::ClientKind::Mobile,
-            move || connect(&reaching, host, Service::Terminals),
-            &self.config.build.release.to_string(),
+            move || connect(&reaching, host).map(|up| up.channel),
+            &release,
         );
         let reaching = weak.clone();
         let introduction = Introduction::new(ClientInfo {
             name: self.config.name.to_string(),
-            version: self.config.build.release.to_string(),
+            version: release,
         });
-        let app = AppSession::over(
-            move || connect(&reaching, host, Service::App),
-            introduction,
-        );
+        let app = AppSession::new(move || {
+            let up = connect(&reaching, host).map_err(|error| CallError::unreached(&error))?;
+            AppClient::open_on(&up.channel, up.ended, introduction.clone())
+        });
         let services = Arc::new(Services {
             workspace,
             chats,
@@ -203,15 +237,12 @@ impl Shared {
     /// Notes what a call to `host`'s app found of it, and gives its answer: the app's refusal as
     /// it said it; the app out of reach, or of another build, as the service's failure.
     pub fn on_app<T>(&self, host: DeviceId, answer: Result<T, CallError>) -> Result<T, PhoneError> {
-        let state = match &answer {
-            Ok(_) | Err(CallError::Refused(_)) => ServiceState::Online,
-            Err(CallError::AppNotRunning { .. }) => ServiceState::Offline,
-            Err(CallError::OtherBuild) => ServiceState::Behind(Behind {
-                side: Side::Host,
-                needs: self.config.build.release.to_string(),
-            }),
+        let stood = match &answer {
+            Ok(_) | Err(CallError::Refused(_)) => Stood::Online,
+            Err(CallError::AppNotRunning { .. }) => Stood::Offline,
+            Err(CallError::OtherBuild) => Stood::Behind,
         };
-        self.stands(host, Service::App, state);
+        self.stands(host, Service::App, stood);
         answer.map_err(|error| match error {
             CallError::Refused(refused) => PhoneError::App(refused),
             CallError::AppNotRunning { .. } | CallError::OtherBuild => PhoneError::Service {
@@ -221,8 +252,17 @@ impl Shared {
         })
     }
 
-    /// What asking `host`'s `service` found of it.
-    pub fn stands(&self, host: DeviceId, service: Service, state: ServiceState) {
+    /// What asking `host`'s `service` found of it: behind, as of the build its entry says. A host
+    /// that is no member any more stands nowhere.
+    pub fn stands(&self, host: DeviceId, service: Service, stood: Stood) {
+        let state = match stood {
+            Stood::Online => ServiceState::Online,
+            Stood::Offline => ServiceState::Offline,
+            Stood::Behind => match self.build_of(host) {
+                Some(build) => ServiceState::Behind { build },
+                None => return,
+            },
+        };
         let changed = self
             .reached
             .stand
@@ -242,11 +282,8 @@ impl Shared {
         host: DeviceId,
         answer: Result<T, E>,
     ) -> Result<T, PhoneError> {
-        let state = answer
-            .as_ref()
-            .err()
-            .map_or(ServiceState::Online, E::stands);
-        self.stands(host, E::SERVICE, state);
+        let stood = answer.as_ref().err().map_or(Stood::Online, E::stands);
+        self.stands(host, E::SERVICE, stood);
         answer.map_err(|error| PhoneError::Service {
             service: E::SERVICE,
             detail: error.to_string(),
@@ -317,10 +354,10 @@ fn follow_terminals(
         .map_err(|error| PhoneError::Failed(error.to_string()))
 }
 
-/// A connection to `service` on `host`, admitted, for a client to speak its protocol over.
-fn connect(shared: &Weak<Shared>, host: DeviceId, service: Service) -> io::Result<TcpStream> {
+/// The connection up to `host`, dialed now if none is, for a client to be made on.
+fn connect(shared: &Weak<Shared>, host: DeviceId) -> io::Result<Up> {
     let shared = shared
         .upgrade()
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "the phone stopped"))?;
-    calls::reach(&shared, host, Intent::Service(service)).map_err(io::Error::other)
+    host::connect(&shared, host).map_err(io::Error::other)
 }

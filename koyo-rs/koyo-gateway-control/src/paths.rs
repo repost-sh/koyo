@@ -43,6 +43,13 @@ impl GatewayDir {
         self.daemon().socket()
     }
 
+    /// The socket this user's processes reach other hosts' services on, mode 0600: each call
+    /// names its host by the key in its `:authority`, and the gateway passes it on over its own
+    /// connection to that host (`koyo_rpc::channel::to_host`).
+    pub fn hosts(&self) -> PathBuf {
+        self.root.join("gateway.hosts.sock")
+    }
+
     pub fn log(&self) -> PathBuf {
         self.daemon().log()
     }

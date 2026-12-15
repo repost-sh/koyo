@@ -40,7 +40,8 @@ use std::time::{Duration, Instant};
 
 use koyo_daemon::service;
 use koyo_daemon::service::fake::{Fake, Runs};
-use koyo_gateway_control::{Client, DeviceId, Listening, Member, OwnGateway};
+use koyo_gateway_control::local::{Client, Listening, Member};
+use koyo_gateway_control::{DeviceId, OwnGateway};
 use koyo_host::blocking::Blocking;
 use koyo_host::daemons::{All, Machine};
 use koyo_place::Site;
@@ -140,7 +141,7 @@ impl Host {
     }
 
     fn gateway(&self) -> Client {
-        Client::connect(&self.daemons.gateway_dir()).unwrap()
+        koyo_gateway_control::connect(&self.daemons.gateway_dir()).unwrap()
     }
 
     /// Its gateway as the window reaches it, started with the command a client starts it with
@@ -186,7 +187,7 @@ impl Host {
 
     /// Waits until the pool as its gateway has it holds `what`.
     fn until(&self, what: &str, holds: impl Fn(&[Member]) -> bool) {
-        let snapshots = self.gateway().watch().unwrap();
+        let snapshots = self.gateway().follow().unwrap();
         let (sent, received) = channel();
         std::thread::spawn(move || {
             for snapshot in snapshots {
@@ -233,8 +234,6 @@ fn parts(root: &Path, name: &str) -> (All, Fake) {
         "gateway",
         "--network",
         "loopback",
-        "--heartbeat",
-        "250",
         "--name",
         name,
     ];

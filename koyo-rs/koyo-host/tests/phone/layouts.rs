@@ -1,20 +1,23 @@
-//! A Mac's layout as the phone reaches it through the Mac's gateway (`Service::App`), the Mac's
+//! A Mac's layout as the phone reaches it through the Mac's gateway (`koyo.app.v1`), the Mac's
 //! app a stand-in on the host's control folder (`mac`): the phone follows a worktree's tabs, the
 //! state now and then the Mac's own change; splits a pane with a terminal it opened on the host's
 //! daemon, closes a pane, refused first for a chat at work, brings it back, and moves a tab,
 //! each call heard by the app from the phone's own key; and sees the terminal it opened in a tab
 //! of its own once the Mac shows it so. With the app gone the worktree's
 //! sessions stand alone while the host's other services answer, and the layout comes back with
-//! the app; a server offers no app at all. A Mac's branch prefix and look are followed too.
+//! the app; a host whose gateway serves no app has it behind, as gRPC answers a package it hasn't.
+//! A Mac's branch prefix and look are followed too.
 
 use std::path::PathBuf;
 
 use koyo_app_api::ops::shared::Edge;
 use koyo_app_api::stand_in::Call;
 use koyo_app_api::{Details, ErrorCode};
-use koyo_gateway_control::{DeviceId, Service};
+use koyo_gateway_control::DeviceId;
 use koyo_host::daemons::Machine;
-use koyo_phone::{Answer, Layout, PaneAct, PaneWith, PhoneError, Request, ServiceState, Update};
+use koyo_phone::{
+    Answer, Layout, PaneAct, PaneWith, PhoneError, Request, Service, ServiceState, State, Update,
+};
 use koyo_rpc::Caller;
 use koyo_workspace_control::{Prefix, WorktreeId};
 use serde_json::json;
@@ -25,7 +28,7 @@ use super::{TestPhone, WAIT, started, started_as, stands};
 
 /// The host's project `koyo`, made now, and the id of its main checkout, once the pool's list
 /// the phone follows has it.
-fn main_checkout(phone: &TestPhone, host: &Host, device: DeviceId) -> (PathBuf, WorktreeId) {
+pub fn main_checkout(phone: &TestPhone, host: &Host, device: DeviceId) -> (PathBuf, WorktreeId) {
     let project = host.project("koyo").unwrap();
     phone.phone().request(Request::Projects { host: device }).unwrap();
     let id = phone.until("the project listed", |update| match update {
@@ -38,7 +41,7 @@ fn main_checkout(phone: &TestPhone, host: &Host, device: DeviceId) -> (PathBuf, 
 }
 
 /// The layout of `worktree` on `host` the phone hands on next where `holds` holds.
-fn layout_where(
+pub fn layout_where(
     phone: &TestPhone,
     (host, worktree): (DeviceId, &WorktreeId),
     what: &str,
@@ -229,7 +232,7 @@ fn with_the_macs_app_gone_its_sessions_stand_alone_and_its_layout_comes_back() {
 }
 
 #[test]
-fn a_server_offers_no_app_and_its_sessions_stand_alone() {
+fn a_host_that_serves_no_app_has_it_behind_and_its_sessions_stand_alone() {
     let server = started_as("server", Machine::Server);
     let phone = TestPhone::new();
     phone.join(&server);
@@ -242,8 +245,15 @@ fn a_server_offers_no_app_and_its_sessions_stand_alone() {
         } if *of == host => Some(()),
         _ => None,
     });
-    let offline = stands(&phone.phone().state(), host, Service::App);
-    assert_eq!(offline, Some(ServiceState::Offline), "found so as it was asked");
+    let state = phone.phone().state();
+    let State::Member { devices, .. } = &state else {
+        panic!("the phone left the pool: {state:?}");
+    };
+    let build = (devices.iter().find(|device| device.key == host))
+        .map(|device| device.build.clone())
+        .unwrap();
+    let unserved = stands(&state, host, Service::App);
+    assert_eq!(unserved, Some(ServiceState::Behind { build }), "found so as it was asked");
     let listed = Request::Terminals {
         host,
         worktree: None,

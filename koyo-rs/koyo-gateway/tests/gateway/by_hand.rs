@@ -1,39 +1,44 @@
-//! Devices of the tests' own that speak the wire by hand, to do what koyo-phone's `Phone` never
-//! does: claim a key they don't hold, say anything of any device, send a host any frame, fall
-//! silent on a connection, or answer a call as a gateway would, told what to answer, contents
-//! that aren't what was asked for among it.
+//! Devices of the tests' own that speak the front door by hand, to do what a gateway never does:
+//! say anything of any device, send a host any pool or records, keep no records as a phone does,
+//! or hold a connection open and let it go silent. Each proves its own key in the handshake, as
+//! every device does; what it says after is the test's.
 
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::SocketAddr;
 use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, Mutex};
 
-use koyo_gateway_control::contents::{self, Has, Want};
-use koyo_gateway_control::framing::{self, FrameError};
 use koyo_gateway_control::{
-    Challenge, Description, DeviceId, Dial, DialError, Dialed, Entry, Greeting, Hello, HelloBack,
-    Intent, KeyPair, Label, Proof, Secret, Side, Signature, Signer, System, Transcript, Verdict,
-    WIRE, dial, random,
+    Description, DeviceId, Entry, KeyPair, Pool, Record, Secret, Signature, Signer, System, random,
 };
+use koyo_pool_api::joining::{self, JoinError, Joined, Session};
+use koyo_proto::pool::v1 as pb;
+use koyo_proto::pool::v1::pool_service_client::PoolServiceClient;
+use koyo_rpc::channel::Ended;
+use koyo_rpc::tls::{self, DialError, Dialed, Expect, Identity};
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
+use tonic::Status;
+use tonic::transport::Channel;
 
-use super::{Host, WAIT, joined_by_code, release, wait_until};
+use super::{Host, WAIT};
 
-/// A device that speaks the wire as a phone does; or, `claiming` a key it doesn't hold, as an
-/// impostor would; or, `keeping_records`, as a gateway does; or, `listening_at` an address, as a
-/// gateway says it does.
+/// A device that speaks the front door as a phone does; or, `keeping_records`, as a gateway does;
+/// or, `listening_at` an address, as a gateway says it does.
 pub struct Device {
     key: KeyPair,
-    claims: Option<DeviceId>,
+    identity: Identity,
     /// Where it says its gateway listens; `None` for a phone.
     listens: Option<SocketAddr>,
-    /// Whether its control connections say it keeps the pool's records; a phone doesn't.
+    /// Whether its exchanges say it keeps the pool's records; a phone doesn't.
     keeps_records: bool,
 }
 
 impl Device {
     pub fn new() -> Device {
+        let key = KeyPair::from_seed(&random().unwrap()).unwrap();
+        let identity = Identity::from_pkcs8(key.pkcs8()).unwrap();
         Device {
-            key: KeyPair::from_seed(&random().unwrap()).unwrap(),
-            claims: None,
+            key,
+            identity,
             listens: None,
             keeps_records: false,
         }
@@ -48,13 +53,6 @@ impl Device {
         }
     }
 
-    pub fn claiming(device: DeviceId) -> Device {
-        Device {
-            claims: Some(device),
-            ..Device::new()
-        }
-    }
-
     pub fn listening_at(address: SocketAddr) -> Device {
         Device {
             listens: Some(address),
@@ -62,16 +60,8 @@ impl Device {
         }
     }
 
-    /// What its control connection is for, as its hello says.
-    pub fn control(&self) -> Intent {
-        Intent::Control {
-            keeps_records: self.keeps_records,
-        }
-    }
-
-    /// The device on itself, as its hello says.
-    pub fn entry(&self) -> Entry {
-        self.says(self.listens, 1)
+    pub fn identity(&self) -> &Identity {
+        &self.identity
     }
 
     /// Its word on itself, signed: listening at `address`, on this build's system, at `at`.
@@ -85,45 +75,79 @@ impl Device {
         Entry::signed(self, description, at)
     }
 
-    /// Joins `host`'s pool with a code it shows; the control connection the call opened, read
-    /// with a deadline.
-    pub fn join(&self, host: &Host) -> TcpStream {
-        let code = host.code();
-        let (control, joined) = self.call(host.address(), self.control(), Some(code.secret));
-        assert!(
-            joined.as_ref().is_ok_and(joined_by_code),
-            "the code didn't let the device join: {joined:?}"
-        );
-        control.set_read_timeout(Some(WAIT)).unwrap();
-        control
+    /// Its pool of one: itself, as it says it.
+    pub fn pool(&self) -> Pool {
+        Pool::of_one(self.device(), self.says(self.listens, 1))
     }
 
-    /// Calls the gateway at `address` for `intent`, presenting `code` if any.
-    pub fn call(
-        &self,
-        address: SocketAddr,
-        intent: Intent,
-        code: Option<Secret>,
-    ) -> (TcpStream, Result<Dialed, DialError>) {
-        let stream = TcpStream::connect(address).unwrap();
-        let dialed = dial(
-            &stream,
-            Dial {
-                signer: self,
-                release: &release(),
-                intent,
-                entry: self.entry(),
-                expect: None,
-                code,
-            },
-        );
-        (stream, dialed)
+    /// Joins `host`'s pool with a code it shows now.
+    pub fn join(&self, host: &Host) -> Joined {
+        let code = host.code();
+        self.join_at(code.address, code.secret).unwrap()
+    }
+
+    /// Joins the pool of the gateway at `address` with `secret`, as a phone joins.
+    pub fn join_at(&self, address: SocketAddr, secret: Secret) -> Result<Joined, JoinError> {
+        koyo_rpc::runtime().unwrap().block_on(async {
+            let dialed = tls::dial(address, &self.identity, Expect::Any).await;
+            let dialed =
+                dialed.map_err(|error| JoinError::Ended(Status::unavailable(error.to_string())))?;
+            let session = Session {
+                joiner: self.device(),
+                host: DeviceId::from_bytes(dialed.peer),
+                exporter: dialed.exporter,
+            };
+            let (requests, asked) = mpsc::channel(4);
+            let mut client = PoolServiceClient::new(dialed.channel);
+            let answered = client
+                .join(ReceiverStream::new(asked))
+                .await
+                .map_err(JoinError::Ended)?;
+            let anywhere = |_| true;
+            let joining = joining::join(
+                &session,
+                secret,
+                self.pool(),
+                &anywhere,
+                requests,
+                answered.into_inner(),
+            );
+            koyo_rpc::call::within(WAIT, joining).await.unwrap()
+        })
+    }
+
+    /// Dials `host`'s front door, pinning its key.
+    pub fn dial(&self, host: &Host) -> Result<Dialed, DialError> {
+        let expect = Expect::Key(*host.device().as_bytes());
+        koyo_rpc::runtime()
+            .unwrap()
+            .block_on(tls::dial(host.address(), &self.identity, expect))
+    }
+
+    /// Opens an exchange with the host whose key is `host` through `address`, which reaches it
+    /// another way than its own address, its opening saying its own pool.
+    pub fn exchange_through(&self, address: SocketAddr, host: DeviceId) -> Exchange {
+        let expect = Expect::Key(*host.as_bytes());
+        let dialing = tls::dial(address, &self.identity, expect);
+        let dialed = koyo_rpc::runtime().unwrap().block_on(dialing).unwrap();
+        Exchange::open(dialed, self.pool(), self.keeps_records)
+    }
+
+    /// Opens an exchange with `host` on a connection of its own, its opening saying `pool`.
+    pub fn exchange_with(&self, host: &Host, pool: Pool) -> Exchange {
+        let dialed = self.dial(host).unwrap();
+        Exchange::open(dialed, pool, self.keeps_records)
+    }
+
+    /// Opens an exchange with `host`, its opening saying its own pool.
+    pub fn exchange(&self, host: &Host) -> Exchange {
+        self.exchange_with(host, self.pool())
     }
 }
 
 impl Signer for Device {
     fn device(&self) -> DeviceId {
-        self.claims.unwrap_or_else(|| self.key.device())
+        self.key.device()
     }
 
     fn sign(&self, message: &[u8]) -> Signature {
@@ -131,154 +155,128 @@ impl Signer for Device {
     }
 }
 
-/// What a gateway of the tests' own answers a call with.
-#[derive(Clone)]
-pub enum Answer {
-    /// Its greeting alone: it speaks another wire number.
-    Greeting(Greeting),
-    /// The host's half of the hello, admitting the caller: it speaks this one.
-    Admit,
-    /// The host's half of the hello, admitting the caller, then these bytes for whatever
-    /// contents it wants, until it ends the connection.
-    Serve(Arc<Vec<u8>>),
+/// What a host said on an exchange.
+#[derive(Debug)]
+pub enum Heard {
+    Pool(Pool),
+    Records {
+        records: Vec<Record>,
+        last: bool,
+    },
+    /// The exchange ended, with what the host's last word said.
+    Ended(Result<(), Status>),
 }
 
-/// A member whose gateway is the test's own, answering each call as it's told to.
-pub struct FakeHost {
-    pub device: Arc<Device>,
-    answer: Arc<Mutex<Answer>>,
-    /// A word each time a call was answered and ended.
-    answered: Receiver<()>,
+/// An exchange a test device runs with a host, as the caller.
+pub struct Exchange {
+    requests: mpsc::Sender<pb::ExchangeRequest>,
+    heard: Receiver<Heard>,
+    pub channel: Channel,
+    pub ended: Ended,
 }
 
-impl FakeHost {
-    /// Joins `host`'s pool with a code, saying its gateway listens where the test's does.
-    pub fn join(host: &Host, answer: Answer) -> FakeHost {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let device = Arc::new(Device::listening_at(listener.local_addr().unwrap()));
-        let answer = Arc::new(Mutex::new(answer));
-        let (ended, answered) = channel();
-        std::thread::spawn({
-            let device = Arc::clone(&device);
-            let answer = Arc::clone(&answer);
-            move || {
-                for stream in listener.incoming().flatten() {
-                    let told = answer.lock().unwrap().clone();
-                    let _ = answer_call(&device, stream, told);
-                    let _ = ended.send(());
+impl Exchange {
+    fn open(dialed: Dialed, pool: Pool, keeps_records: bool) -> Exchange {
+        let runtime = koyo_rpc::runtime().unwrap();
+        let (requests, asked) = mpsc::channel(64);
+        let opening = pb::Opening {
+            pool: Some(pool.into()),
+            keeps_records,
+        };
+        let opening = pb::ExchangeRequest {
+            kind: Some(pb::exchange_request::Kind::Opening(opening)),
+        };
+        requests.try_send(opening).unwrap();
+        let mut client = PoolServiceClient::new(dialed.channel.clone());
+        let (told, heard) = channel();
+        runtime.spawn(async move {
+            let mut answers = match client.exchange(ReceiverStream::new(asked)).await {
+                Ok(answer) => answer.into_inner(),
+                Err(status) => return drop(told.send(Heard::Ended(Err(status)))),
+            };
+            loop {
+                let heard = match answers.message().await {
+                    Ok(Some(answer)) => match answer.kind.unwrap() {
+                        pb::exchange_response::Kind::Pool(pool) => {
+                            Heard::Pool(pool.try_into().unwrap())
+                        }
+                        pb::exchange_response::Kind::Records(page) => Heard::Records {
+                            records: page
+                                .records
+                                .into_iter()
+                                .map(|record| record.try_into().unwrap())
+                                .collect(),
+                            last: page.last,
+                        },
+                    },
+                    Ok(None) => Heard::Ended(Ok(())),
+                    Err(status) => Heard::Ended(Err(status)),
+                };
+                let ended = matches!(heard, Heard::Ended(_));
+                if told.send(heard).is_err() || ended {
+                    return;
                 }
             }
         });
-        let code = host.code();
-        let (control, joined) = device.call(host.address(), device.control(), Some(code.secret));
-        assert!(joined.is_ok_and(|dialed| joined_by_code(&dialed)));
-        drop(control);
-        FakeHost {
-            device,
-            answer,
-            answered,
+        Exchange {
+            requests,
+            heard,
+            channel: dialed.channel,
+            ended: dialed.ended,
         }
     }
 
-    /// Waits until a call to it was answered and ended.
-    pub fn answered(&self) {
-        self.answered
+    /// Sends `pool`, as a change.
+    pub fn send_pool(&self, pool: Pool) {
+        self.send(pb::exchange_request::Kind::Pool(pool.into()));
+    }
+
+    /// Sends `records`, as one page, the last of its set.
+    pub fn send_records(&self, records: Vec<Record>) {
+        let page = pb::RecordsPage {
+            records: records.into_iter().map(Into::into).collect(),
+            last: true,
+        };
+        self.send(pb::exchange_request::Kind::Records(page));
+    }
+
+    fn send(&self, kind: pb::exchange_request::Kind) {
+        let request = pb::ExchangeRequest { kind: Some(kind) };
+        koyo_rpc::runtime()
+            .unwrap()
+            .block_on(self.requests.send(request))
+            .unwrap();
+    }
+
+    /// What the host said next, within [`WAIT`].
+    pub fn next(&self) -> Heard {
+        self.heard
             .recv_timeout(WAIT)
-            .unwrap_or_else(|error| panic!("no call to the test's gateway ended: {error}"));
+            .unwrap_or_else(|error| panic!("the host said nothing more within {WAIT:?}: {error}"))
     }
 
-    pub fn key(&self) -> DeviceId {
-        self.device.device()
-    }
-
-    pub fn answer(&self, answer: Answer) {
-        *self.answer.lock().unwrap() = answer;
-    }
-}
-
-/// Answers the call on `stream` as `answer` says.
-fn answer_call(device: &Device, stream: TcpStream, answer: Answer) -> Result<(), FrameError> {
-    let held = Held::over(stream)?;
-    match answer {
-        Answer::Greeting(greeting) => framing::write(&held.stream, &greeting),
-        Answer::Admit => {
-            held.prove(device)?;
-            held.admit(device)
-        }
-        Answer::Serve(bytes) => {
-            held.prove(device)?;
-            held.admit(device)?;
+    /// The host's opening: its pool, then, when the caller keeps them, its records to the last
+    /// page.
+    pub fn opening(&self, keeps_records: bool) -> (Pool, Vec<Record>) {
+        let Heard::Pool(pool) = self.next() else {
+            panic!("the exchange didn't open with the host's pool");
+        };
+        let mut records = Vec::new();
+        if keeps_records {
             loop {
-                let _: Want = match framing::read(&held.stream) {
-                    Ok(want) => want,
-                    Err(FrameError::Closed) => return Ok(()),
-                    Err(error) => return Err(error),
+                let Heard::Records {
+                    records: page,
+                    last,
+                } = self.next()
+                else {
+                    panic!("the host's records didn't follow its pool");
                 };
-                let size = bytes.len() as u64;
-                framing::write(&held.stream, &Has::Contents { size })?;
-                contents::send(&held.stream, &bytes[..], size)?;
+                records.extend(page);
+                if last {
+                    break;
+                }
             }
         }
-    }
-}
-
-/// A call to a gateway of the test's own, held in its hello: the caller's hello read, nothing
-/// answered yet, so the test sets when each step of the rest happens.
-pub struct Held {
-    pub stream: TcpStream,
-    pub hello: Hello,
-}
-
-impl Held {
-    /// The next call `listener` takes, held.
-    pub fn take(listener: &TcpListener) -> Held {
-        listener.set_nonblocking(true).unwrap();
-        let mut taken = None;
-        wait_until("a call to the test's own gateway", || {
-            taken = listener.accept().ok();
-            taken.is_some()
-        });
-        let (stream, _) = taken.unwrap();
-        stream.set_nonblocking(false).unwrap();
-        stream.set_read_timeout(Some(WAIT)).unwrap();
-        Held::over(stream).unwrap()
-    }
-
-    /// The call on `stream`, held once its hello is read.
-    pub fn over(stream: TcpStream) -> Result<Held, FrameError> {
-        let hello = framing::read(&stream)?;
-        Ok(Held { stream, hello })
-    }
-
-    /// Proves `host`'s key to the caller, as the gateway it called, and reads the caller's
-    /// proof: all of the hello but its verdict.
-    pub fn prove(&self, host: &Device) -> Result<(), FrameError> {
-        let transcript = Transcript {
-            caller: self.hello.key,
-            caller_address: self.stream.peer_addr()?,
-            host: host.device(),
-            host_address: self.stream.local_addr()?,
-        };
-        framing::write(
-            &self.stream,
-            &HelloBack {
-                wire: WIRE,
-                release: release(),
-                key: host.device(),
-                challenge: Challenge::from_bytes([3; 32]),
-                proof: host.sign(&transcript.message(
-                    Label::Hello,
-                    Side::Host,
-                    &self.hello.challenge,
-                )),
-            },
-        )?;
-        let _proof: Proof = framing::read(&self.stream)?;
-        Ok(())
-    }
-
-    /// Admits the caller as a member, with `host`'s entry: the connection goes on.
-    pub fn admit(&self, host: &Device) -> Result<(), FrameError> {
-        framing::write(&self.stream, &Verdict::Admitted(host.entry()))
+        (pool, records)
     }
 }

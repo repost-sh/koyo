@@ -28,13 +28,13 @@ struct PhoneTests {
         phone.take(.update(every))
         #expect(
             phone.devices.map(\.name) == [
-                "iPhone", "buildbox", "buildbox-2", "iPad", "koyo-air", "koyo-macbook", "koyo-mini",
+                "iPhone", "buildbox", "buildbox-2", "iPad", "koyo-air", "koyo-macbook",
                 "koyo-studio",
             ]
         )
         #expect(
             phone.hosts.map(\.name) == [
-                "buildbox", "buildbox-2", "koyo-air", "koyo-macbook", "koyo-mini", "koyo-studio",
+                "buildbox", "buildbox-2", "koyo-air", "koyo-macbook", "koyo-studio",
             ]
         )
         phone.take(.update(.state(.alone)))

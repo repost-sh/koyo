@@ -1,23 +1,19 @@
-//! The pool's records across gateways (`docs/hosts.md` 5.2): a record written on one reaches the
-//! others and those following them; the later of two wins whichever order they meet in; a
-//! removal holds against an older value a gateway comes back with; contents too big for a frame
-//! reach a gateway that lacks them, checked against their hash; a record the pool doesn't admit
-//! is refused; records and contents outlive a restart; contents no record names are deleted; a
-//! device removed takes its records with it; and a control connection whose caller keeps no
-//! records, as a phone's, carries none either way.
-
-use std::net::TcpStream;
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, channel};
+//! The pool's records across gateways (`docs/hosts.md` 5.2), carried by the exchange both ways: a
+//! record written on one reaches the others and those following them; the later of two wins
+//! whichever order they meet in; a removal holds against an older value a gateway comes back
+//! with; contents of a few MiB reach a gateway that lacks them, fetched in pieces and checked
+//! against their hash; a record the pool doesn't admit is refused; records and contents outlive a
+//! restart; contents no record names are deleted; a device removed takes its records with it; and
+//! an exchange whose caller keeps no records, as a phone's, carries none either way.
 
 use koyo_gateway_control::{
-    Ask, Bytes, ControlMessage, Followed, Greeting, Key, Kind, Record, Sha256, Signer as _,
-    Value, WIRE, Writing, framing,
+    Bytes, DeviceId, Key, KeyPair, Kind, Record, Sha256, Signature, Signer, Value, random,
 };
 
-use super::by_hand::{Answer, Device, FakeHost};
-use super::{Beating, Host, WAIT, release, wait_until};
+use super::by_hand::{Device, Exchange, Heard};
+use super::fake::FakeHost;
+use super::local::{Followed, Writing};
+use super::{Host, WAIT, wait_until};
 
 fn kind() -> Kind {
     "file".parse().unwrap()
@@ -61,7 +57,7 @@ impl Host {
     }
 
     fn records(&self) -> Vec<Record> {
-        self.client().records(kind()).unwrap()
+        self.client().records(&kind()).unwrap()
     }
 
     /// What the record of `name` it holds says, if it holds one.
@@ -78,7 +74,7 @@ impl Host {
     }
 
     /// Where it keeps the contents `sha256`.
-    fn contents_file(&self, sha256: Sha256) -> PathBuf {
+    fn contents_file(&self, sha256: Sha256) -> std::path::PathBuf {
         self.dir.contents().join(sha256.to_string())
     }
 }
@@ -98,25 +94,26 @@ fn three() -> (Host, Host, Host) {
     (alpha, beta, gamma)
 }
 
-/// The changes to the records of [`kind`] `host` holds, read on a thread of their own so that a
-/// test waits for each with a deadline.
-fn follow(host: &Host) -> (Vec<Record>, Receiver<Followed>) {
-    let (now, following) = host.client().follow(vec![kind()]).unwrap();
-    let (sent, changes) = channel();
-    std::thread::spawn(move || {
-        for change in following {
-            if sent.send(change.unwrap()).is_err() {
-                return;
-            }
-        }
-    });
-    (now, changes)
+/// A signer that says it is `claims`, a device whose key it doesn't hold.
+struct Impostor {
+    claims: DeviceId,
+    key: KeyPair,
+}
+
+impl Signer for Impostor {
+    fn device(&self) -> DeviceId {
+        self.claims
+    }
+
+    fn sign(&self, message: &[u8]) -> Signature {
+        self.key.sign(message)
+    }
 }
 
 #[test]
 fn a_record_written_on_one_gateway_reaches_the_others_and_their_followers() {
     let (alpha, beta, gamma) = three();
-    let (now, changes) = follow(&gamma);
+    let (now, changes) = gamma.client().follow(&[kind()]).unwrap();
     assert!(now.is_empty());
     let written = alpha.write("claude/settings.json", Writing::Bytes(&bytes("one")));
     assert_eq!(written.device(), alpha.device());
@@ -134,25 +131,31 @@ fn a_record_written_on_one_gateway_reaches_the_others_and_their_followers() {
 
 #[test]
 fn the_later_record_wins_whichever_order_the_gateways_meet_them_in() {
-    let alpha = Host::still("alpha");
-    let beta = Host::still("beta");
+    let alpha = Host::start("alpha");
+    let beta = Host::start("beta");
     beta.join(&alpha);
     let device = Device::keeping_records();
-    let to_alpha = device.join(&alpha);
-    wait_until("beta holds the device", || beta.member(device.device()).is_some());
-    let (to_beta, admitted) = device.call(beta.address(), device.control(), None);
-    assert!(admitted.is_ok());
+    device.join(&alpha);
+    wait_until("beta holds the device", || {
+        beta.member(device.device()).is_some()
+    });
     let earlier = Record::signed(&device, key("a"), Value::Bytes(bytes("earlier")), 10);
     let later = Record::signed(&device, key("a"), Value::Bytes(bytes("later")), 20);
-    for (control, first, second) in [(&to_alpha, &later, &earlier), (&to_beta, &earlier, &later)] {
+    for (host, first, second) in [(&alpha, &later, &earlier), (&beta, &earlier, &later)] {
+        let exchange = device.exchange(host);
+        exchange.opening(true);
         for record in [first, second] {
-            framing::write(control, &ControlMessage::Records(vec![record.clone()])).unwrap();
+            exchange.send_records(vec![record.clone()]);
         }
-        let marker = Record::signed(&device, key("marker"), Value::Removed, 1);
-        framing::write(control, &ControlMessage::Records(vec![marker])).unwrap();
+        exchange.send_records(vec![Record::signed(
+            &device,
+            key("marker"),
+            Value::Removed,
+            1,
+        )]);
+        wait_until("the marker taken", || host.value_of("marker").is_some());
     }
     for host in [&alpha, &beta] {
-        wait_until("the marker taken", || host.value_of("marker").is_some());
         assert_eq!(host.value_of("a"), Some(Value::Bytes(bytes("later"))));
     }
 }
@@ -165,7 +168,9 @@ fn a_removal_made_while_a_gateway_was_stopped_holds_when_it_comes_back() {
     let Value::Contents { sha256, .. } = *written.value() else {
         panic!("contents written as {written:?}");
     };
-    wait_until("gamma holds the skill", || gamma.records() == vec![written.clone()]);
+    wait_until("gamma holds the skill", || {
+        gamma.records() == vec![written.clone()]
+    });
     assert_eq!(gamma.contents(sha256), skill);
 
     let port = gamma.address().port();
@@ -179,7 +184,9 @@ fn a_removal_made_while_a_gateway_was_stopped_holds_when_it_comes_back() {
     gamma.linked(&beta);
     gamma.write("marker", Writing::Removed);
     for host in [&alpha, &beta, &gamma] {
-        wait_until("the marker everywhere", || host.value_of("marker").is_some());
+        wait_until("the marker everywhere", || {
+            host.value_of("marker").is_some()
+        });
         wait_until("the removal everywhere", || {
             host.value_of("claude/skills/x/SKILL.md") == Some(Value::Removed)
         });
@@ -198,7 +205,6 @@ fn contents_of_a_few_mib_reach_a_gateway_that_lacks_them_in_pieces() {
     beta.join(&alpha);
     alpha.linked(&beta);
     let plugin = noise(3 * 1024 * 1024 + 123, 7);
-    assert!(plugin.len() > framing::MAX_FRAME, "the contents fit one frame");
     let written = alpha.write("claude/plugins/big.bin", file_of(&plugin));
     let sha256 = Sha256::of(&plugin);
     assert_eq!(
@@ -209,7 +215,9 @@ fn contents_of_a_few_mib_reach_a_gateway_that_lacks_them_in_pieces() {
             executable: false,
         }
     );
-    wait_until("beta holds the record", || beta.records() == vec![written.clone()]);
+    wait_until("beta holds the record", || {
+        beta.records() == vec![written.clone()]
+    });
     assert!(beta.contents(sha256) == plugin, "beta's contents differ");
     assert_eq!(
         std::fs::read(beta.contents_file(sha256)).unwrap().len(),
@@ -217,67 +225,66 @@ fn contents_of_a_few_mib_reach_a_gateway_that_lacks_them_in_pieces() {
     );
 }
 
-/// The member's gateway is the test's own. It answers the call alpha makes to it on its join
-/// with another wire number, so the control connection the test opens is the only one between
-/// them and carries the records; then it answers alpha's fetches with other bytes, then with the
-/// right ones.
+/// The member's gateway is the test's own: it answers alpha's read of the contents a record names
+/// with other bytes, so the record isn't taken; a later record of the key, whose contents it
+/// sends as they are, is.
 #[test]
 fn contents_that_dont_hash_to_their_name_are_refused() {
-    let alpha = Host::still("alpha");
-    let other_wire = Greeting {
-        wire: WIRE + 1,
-        release: release(),
-    };
-    let fake = FakeHost::join(&alpha, Answer::Greeting(other_wire));
-    fake.answered();
-    let (control, admitted) = fake.device.call(alpha.address(), fake.device.control(), None);
-    assert!(admitted.is_ok());
-    let right = noise(2 * 1024 * 1024, 3);
-    let sha256 = Sha256::of(&right);
-    let record = Record::signed(
-        &*fake.device,
-        key("claude/agents/a.md"),
-        Value::Contents {
-            sha256,
-            size: right.len() as u64,
+    let alpha = Host::start("alpha");
+    let (wrong, right) = (noise(2 * 1024 * 1024, 3), noise(2 * 1024 * 1024, 5));
+    let fake = FakeHost::join(&alpha, noise(wrong.len(), 4));
+    let names = |contents: &[u8], at| {
+        let value = Value::Contents {
+            sha256: Sha256::of(contents),
+            size: contents.len() as u64,
             executable: false,
-        },
-        10,
+        };
+        Record::signed(&fake.device, key("claude/agents/a.md"), value, at)
+    };
+    let exchange = fake.device.exchange(&alpha);
+    exchange.opening(true);
+    exchange.send_records(vec![names(&wrong, 10)]);
+    fake.read();
+    fake.serve(right.clone());
+    let later = names(&right, 20);
+    exchange.send_records(vec![later.clone()]);
+    wait_until(
+        "alpha takes the later record once its contents check",
+        || alpha.records() == vec![later.clone()],
     );
-
-    fake.answer(Answer::Serve(Arc::new(noise(right.len(), 4))));
-    framing::write(&control, &ControlMessage::Records(vec![record.clone()])).unwrap();
-    fake.answered();
-    assert_eq!(alpha.value_of("claude/agents/a.md"), None);
-    assert!(!alpha.contents_file(sha256).exists());
-
-    fake.answer(Answer::Serve(Arc::new(right.clone())));
-    framing::write(&control, &ControlMessage::Records(vec![record.clone()])).unwrap();
-    wait_until("alpha takes the record once its contents check", || {
-        alpha.records() == vec![record.clone()]
-    });
-    assert!(alpha.contents(sha256) == right, "alpha's contents differ");
+    assert!(
+        alpha.contents(Sha256::of(&right)) == right,
+        "alpha's contents differ"
+    );
+    assert!(
+        !alpha.contents_file(Sha256::of(&wrong)).exists(),
+        "alpha kept contents that didn't hash to their name"
+    );
 }
 
 #[test]
 fn a_record_the_pool_doesnt_admit_is_refused() {
-    let alpha = Host::still("alpha");
+    let alpha = Host::start("alpha");
     let member = Device::keeping_records();
-    let control = member.join(&alpha);
+    member.join(&alpha);
     let gone = Device::new();
-    drop(gone.join(&alpha));
+    gone.join(&alpha);
     alpha.client().remove(gone.device()).unwrap();
     let stranger = Device::new();
-    let impostor = Device::claiming(member.device());
-    let refused = [
+    let impostor = Impostor {
+        claims: member.device(),
+        key: KeyPair::from_seed(&random().unwrap()).unwrap(),
+    };
+    let mut sent = vec![
         Record::signed(&stranger, key("stranger"), Value::Removed, 10),
         Record::signed(&gone, key("removed"), Value::Removed, 10),
         Record::signed(&impostor, key("forged"), Value::Removed, 10),
     ];
     let marker = Record::signed(&member, key("marker"), Value::Removed, 10);
-    let mut sent = refused.to_vec();
     sent.push(marker.clone());
-    framing::write(&control, &ControlMessage::Records(sent)).unwrap();
+    let exchange = member.exchange(&alpha);
+    exchange.opening(true);
+    exchange.send_records(sent);
     wait_until("alpha takes the member's record", || {
         alpha.value_of("marker").is_some()
     });
@@ -300,7 +307,10 @@ fn records_and_contents_outlive_a_restart() {
     alpha.stop();
     alpha.launch(port);
     assert_eq!(alpha.records(), held);
-    assert!(alpha.contents(Sha256::of(&file)) == file, "alpha's contents differ after the restart");
+    assert!(
+        alpha.contents(Sha256::of(&file)) == file,
+        "alpha's contents differ after the restart"
+    );
 }
 
 #[test]
@@ -312,15 +322,23 @@ fn contents_no_record_names_are_deleted() {
     let (first, second) = (noise(1000, 1), noise(1000, 2));
     let (first_hash, second_hash) = (Sha256::of(&first), Sha256::of(&second));
     alpha.write("f", file_of(&first));
-    wait_until("beta has the first", || beta.contents_file(first_hash).exists());
+    wait_until("beta has the first", || {
+        beta.contents_file(first_hash).exists()
+    });
     alpha.write("f", file_of(&second));
-    wait_until("beta has the second", || beta.contents_file(second_hash).exists());
+    wait_until("beta has the second", || {
+        beta.contents_file(second_hash).exists()
+    });
     for host in [&alpha, &beta] {
-        wait_until("the first gone", || !host.contents_file(first_hash).exists());
+        wait_until("the first gone", || {
+            !host.contents_file(first_hash).exists()
+        });
     }
     alpha.write("f", Writing::Removed);
     for host in [&alpha, &beta] {
-        wait_until("the second gone", || !host.contents_file(second_hash).exists());
+        wait_until("the second gone", || {
+            !host.contents_file(second_hash).exists()
+        });
     }
 
     let port = alpha.address().port();
@@ -336,18 +354,19 @@ fn contents_no_record_names_are_deleted() {
 
 #[test]
 fn a_device_removed_takes_its_records_with_it() {
-    let alpha = Host::still("alpha");
-    let beta = Host::still("beta");
+    let alpha = Host::start("alpha");
+    let beta = Host::start("beta");
     beta.join(&alpha);
     let device = Device::keeping_records();
-    let control = device.join(&alpha);
-    let beating = Beating::on(&control);
+    device.join(&alpha);
+    let exchange = device.exchange(&alpha);
+    exchange.opening(true);
     let theirs = Record::signed(&device, key("theirs"), Value::Bytes(bytes("x")), 10);
-    framing::write(&control, &ControlMessage::Records(vec![theirs.clone()])).unwrap();
+    exchange.send_records(vec![theirs.clone()]);
     wait_until("beta holds the device's record", || {
         beta.records() == vec![theirs.clone()]
     });
-    let (now, changes) = follow(&beta);
+    let (now, changes) = beta.client().follow(&[kind()]).unwrap();
     assert_eq!(now, vec![theirs]);
 
     alpha.client().remove(device.device()).unwrap();
@@ -356,46 +375,60 @@ fn a_device_removed_takes_its_records_with_it() {
         Followed::Dropped(vec![key("theirs")])
     );
     for host in [&alpha, &beta] {
-        assert!(host.records().is_empty(), "{} kept a removed device's record", host.name);
+        assert!(
+            host.records().is_empty(),
+            "{} kept a removed device's record",
+            host.name
+        );
     }
-    beating.stop();
 }
 
-/// The records the gateway at the other end of `control` sent on it before it answers a
-/// question asked now, which it does after taking in all that came on it before.
-fn records_sent(control: &TcpStream) -> Vec<Record> {
-    let ask = ControlMessage::Ask {
-        id: 1,
-        ask: Ask::Pool,
-    };
-    framing::write(control, &ask).unwrap();
+/// The records `exchange` carried until the host's word that `marker` joined.
+fn records_until(exchange: &Exchange, marker: DeviceId) -> Vec<Record> {
     let mut records = Vec::new();
     loop {
-        match framing::read::<ControlMessage>(control).unwrap() {
-            ControlMessage::Records(page) => records.extend(page),
-            ControlMessage::Answer { id: 1, .. } => return records,
-            _ => {}
+        match exchange.next() {
+            Heard::Records { records: page, .. } => records.extend(page),
+            Heard::Pool(pool) if pool.is_member(&marker) => return records,
+            Heard::Pool(_) => {}
+            Heard::Ended(ended) => panic!("the exchange ended: {ended:?}"),
         }
     }
 }
 
-/// A phone keeps none of the pool's records, so its control connection carries none: neither
-/// the gateway's set as the connection opens, nor a record the gateway takes after; and the
-/// records it sends are let go. A device that keeps them, on the same gateway, is sent both.
+/// A phone keeps none of the pool's records, so its exchange carries none: neither the
+/// gateway's set as it opens, nor a record the gateway takes after; and the records it sends are
+/// let go. A device that keeps them, on the same gateway, is sent both.
 #[test]
-fn a_control_connection_whose_caller_keeps_no_records_carries_none() {
-    let alpha = Host::still("alpha");
+fn an_exchange_whose_caller_keeps_no_records_carries_none() {
+    let alpha = Host::start("alpha");
     let before = alpha.write("before", Writing::Bytes(&bytes("one")));
     let phone = Device::new();
-    let to_phone = phone.join(&alpha);
+    phone.join(&alpha);
+    let to_phone = phone.exchange(&alpha);
+    assert_eq!(to_phone.opening(false).1, vec![]);
     let keeper = Device::keeping_records();
-    let to_keeper = keeper.join(&alpha);
-    assert_eq!(records_sent(&to_keeper), vec![before.clone()]);
+    keeper.join(&alpha);
+    let to_keeper = keeper.exchange(&alpha);
+    assert_eq!(to_keeper.opening(true).1, vec![before.clone()]);
     let after = alpha.write("after", Writing::Bytes(&bytes("two")));
     let theirs = Record::signed(&phone, key("phone"), Value::Bytes(bytes("x")), 10);
-    framing::write(&to_phone, &ControlMessage::Records(vec![theirs])).unwrap();
+    to_phone.send_records(vec![theirs]);
+    let marker = Device::new();
+    marker.join(&alpha);
 
-    assert_eq!(records_sent(&to_phone), vec![], "the phone was sent records");
-    assert_eq!(records_sent(&to_keeper), vec![after.clone()]);
-    assert_eq!(alpha.records(), vec![after, before], "alpha took the phone's record");
+    assert_eq!(
+        records_until(&to_phone, marker.device()),
+        vec![],
+        "the phone was sent records"
+    );
+    assert_eq!(
+        records_until(&to_keeper, marker.device()),
+        vec![after.clone()]
+    );
+    assert_eq!(
+        alpha.records(),
+        vec![after, before],
+        "alpha took the phone's record"
+    );
 }

@@ -9,7 +9,7 @@ description = "A terminal as a client of the daemon runs it, drawing nothing: th
 [features]
 # The tests' own daemon, which koyo-term's view tests reach too; it serves in a folder as a
 # daemon does.
-test-host = ["dep:koyo-daemon", "dep:koyo-proto", "dep:tokio", "dep:tonic"]
+test-host = ["dep:koyo-daemon", "dep:koyo-proto", "dep:tokio", "tonic/codegen", "tonic/server", "tonic/router"]
 
 [dependencies]
 # The VT thread selects over the daemon's stream, the view's commands and its frame timer.
@@ -26,7 +26,9 @@ parking_lot = "0.12"
 # The tests' own daemon is a stand-in for the daemon's service, which it serves on gRPC's runtime.
 koyo-proto = { path = "../koyo-proto", optional = true }
 tokio = { version = "1", features = ["rt", "sync"], optional = true }
-tonic = { version = "0.14", default-features = false, features = ["codegen", "server", "router"], optional = true }
+# A host's sessions opened on a channel to it that other clients share: a phone's connection to
+# the host's gateway.
+tonic = { version = "0.14", default-features = false, features = ["transport", "channel"] }
 
 [dev-dependencies]
 # A daemon's socket in a folder, which the client's tests reach as a host's gateway hands it.

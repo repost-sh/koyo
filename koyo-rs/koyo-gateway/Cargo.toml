@@ -27,15 +27,27 @@ koyo-gateway-control = { path = "../koyo-gateway-control" }
 # And Claude Code's files as it keeps them, for the harnesses' files: where they are, its
 # global config one key at a time under its lock, and a file written whole through a link.
 koyo-accounts = { path = "../koyo-accounts" }
-# The daemon's events, and a link's writer shared with the heartbeat.
+# The daemon's events and its threads' nudges.
 crossbeam-channel = "0.5"
-# The app's calls passed on (`proxy`): HTTP/2 served to the device and spoken to the app, on the
-# runtime gRPC runs on beside the gateway's threads, the device named as a daemon reads its
-# caller; the versions koyo-rpc builds.
+# The pool's values, their form on the wire and joining with a code; what a gateway says of
+# itself to its machine's processes.
+koyo-pool-api = { path = "../koyo-pool-api" }
+koyo-proto = { path = "../koyo-proto" }
+# The front door, the hosts socket and the calls passed on to the daemons: TLS by the devices'
+# keys, HTTP/2 served and spoken on the runtime gRPC runs on beside the gateway's threads, the
+# gateway's own services in its own process (tonic `Routes`, health), each call passed on as it is;
+# the versions koyo-rpc builds.
+bytes = "1"
 hyper = { version = "1", features = ["client", "server", "http2"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 koyo-rpc = { path = "../koyo-rpc" }
-tokio = { version = "1", features = ["net", "macros"] }
+prost = "0.14"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+tokio = { version = "1", features = ["net", "macros", "rt", "sync", "time"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tonic = { version = "0.14", default-features = false, features = ["codegen", "router", "server", "channel"] }
+tonic-health = "0.14"
+tower = "0.5"
 # The system's interfaces, routing socket and netlink, and the daemon's signals.
 libc = "0.2"
 log = "0.4"
@@ -51,13 +63,11 @@ serde_json = "1"
 socket2 = { version = "0.6", features = ["all"] }
 
 [dev-dependencies]
-# The phone the tests join, remove and reach hosts with: the iPhone app's own core.
-koyo-phone = { path = "../koyo-phone" }
-# The app the tests pass calls to: a stand-in serving `koyo.app.v1` on a control folder, and the
-# generated client a test calls it with as a device that names a caller of its own.
+# The daemon the tests pass a member's calls to: a stand-in serving `koyo.app.v1` that says the
+# caller each call came as.
 koyo-app-api = { path = "../koyo-app-api", features = ["stand-in"] }
-koyo-proto = { path = "../koyo-proto" }
-tonic = { version = "0.14", default-features = false, features = ["codegen"] }
+# A client a field ahead of the schema, its messages its own.
+tonic-prost = "0.14"
 
 [lints]
 workspace = true

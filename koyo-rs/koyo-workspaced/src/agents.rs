@@ -1,7 +1,7 @@
 //! The host's agent host, as the service reaches it for a worktree's chats as the worktree moves
 //! (`docs/hosts.md` 4.3): which they are and which of them are at work, then held for the move,
 //! handed over piece by piece and forgotten on the host the worktree leaves; taken in on the host
-//! it moves to, through that host's gateway (`Service::Chats`), and forgotten there when the move
+//! it moves to, through this host's gateway's hosts socket, and forgotten there when the move
 //! is undone. A hold is the move's, by its id, and the agent host keeps it until the move releases
 //! it or the chats are forgotten, whatever becomes of the connection that asked or of either
 //! process: every end of a move releases or forgets, and a move asks again on a connection of its
@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use koyo_chat_api::client::{Client, ClientError, Pieces};
 use koyo_chat_api::methods::{ClientKind, MoveChats, MoveForget, MoveRelease, MoveTakeIn};
 use koyo_chat_api::moves::{Arrival, Chat, Folder, Handed, Holding, OfMove, TakeInParams};
-use koyo_gateway_control::{self as gateway, DeviceId, GatewayDir, Service};
+use koyo_gateway_control::{self as gateway, DeviceId, GatewayDir};
 use koyo_workspace_control::{Code, Failure, MoveId};
 use parking_lot::Mutex;
 
@@ -133,10 +133,9 @@ impl Taker {
     /// The agent host of `to`, reached through the gateway in `dir`.
     pub fn reach(dir: &GatewayDir, to: DeviceId, release: &str) -> Result<Taker, Failure> {
         let unreached = |error: &dyn Display| failed("Couldn't reach the chats there", error);
-        let stream = gateway::Client::connect(dir)
-            .and_then(|gateway| gateway.open(to, Service::Chats))
+        let (channel, ended) = gateway::to_host(dir, to).map_err(|error| unreached(&error))?;
+        let client = Client::on_channel(channel, ended, ClientKind::Koyo, release)
             .map_err(|error| unreached(&error))?;
-        let client = Client::on(stream, ClientKind::Koyo, release).map_err(|error| unreached(&error))?;
         Ok(Taker { client })
     }
 

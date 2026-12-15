@@ -1,9 +1,10 @@
 //! A host in a scratch folder, which `tests/phone` starts too: its data folder, the terminal
 //! daemon, the agent host on its fake provider, the workspace service, told an Incus socket in
 //! the folder where none listens, so it never prepares this machine's Incus, and the gateway on
-//! loopback on a port the system picks, passing the pool's devices' calls to the app's control
-//! folder on a Mac, where the Mac's app runs once it's started (`mac`), and to none on a server.
-//! Its daemons are stopped and its folder removed when it's dropped.
+//! loopback on a port the system picks, its front door passing the pool's devices' calls to each
+//! daemon's forwarded socket and, on a Mac, to the app's control folder, where the Mac's app runs
+//! once it's started (`mac`). Its gateway is asked on its own socket, as the Mac's app asks its
+//! own. Its daemons are stopped and its folder removed when it's dropped.
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -11,8 +12,9 @@ use std::process::Command;
 use std::time::Duration;
 
 use koyo_daemon::DaemonDir;
-use koyo_gateway_control::{Client, DeviceId, GatewayDir, JoinCode, Listening};
+use koyo_gateway_control::{DeviceId, GatewayDir, JoinCode};
 use koyo_host::daemons::{All, Machine};
+use koyo_pool_api::local::{Client, Listening};
 use koyo_place::Site;
 
 #[path = "../../tests/support/login.rs"]
@@ -27,21 +29,18 @@ pub struct Host {
     root: PathBuf,
     name: String,
     daemons: All,
-    heartbeat: Duration,
 }
 
 impl Host {
-    /// A host called `name` in `root`, emptied first, a `machine`, whose gateway beats every
-    /// `heartbeat`, with all four daemons running, run by `program` (koyo-host) and `agent_host`
-    /// (`script/agent-host`'s).
+    /// A host called `name` in `root`, emptied first, a `machine`, with all four daemons running,
+    /// run by `program` (koyo-host) and `agent_host` (`script/agent-host`'s).
     pub fn start(
         root: &Path,
         name: &str,
         (program, agent_host): (&Path, &Path),
-        heartbeat: Duration,
         machine: Machine,
     ) -> Result<Host, Failed> {
-        let host = Host::new(root, name, (program, agent_host), heartbeat, machine)?;
+        let host = Host::new(root, name, (program, agent_host), machine)?;
         host.start_workspace()?;
         host.start_gateway(0)?;
         Ok(host)
@@ -53,7 +52,6 @@ impl Host {
         root: &Path,
         name: &str,
         (program, agent_host): (&Path, &Path),
-        heartbeat: Duration,
         machine: Machine,
     ) -> Result<Host, Failed> {
         if root.exists() {
@@ -70,7 +68,6 @@ impl Host {
             root,
             name: name.to_owned(),
             daemons,
-            heartbeat,
         };
         host.run(
             host.daemons.terminal().dir(),
@@ -99,8 +96,7 @@ impl Host {
         let home = self.root.join("h");
         login::login_home(&home)?;
         let mut command = self.daemons.gateway().command().command();
-        command.args(["--network", "loopback", "--name", &self.name, "--heartbeat"]);
-        command.arg(self.heartbeat.as_millis().to_string());
+        command.args(["--network", "loopback", "--name", &self.name]);
         command
             .env("HOME", &home)
             .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
@@ -110,8 +106,8 @@ impl Host {
         self.run(self.daemons.gateway().dir(), command)
     }
 
-    /// Stops the gateway, and with it every connection it forwards: the host is unreachable
-    /// until it starts again.
+    /// Stops the gateway, and with it every connection to its front door: the host is
+    /// unreachable until it starts again.
     pub fn stop_gateway(&self) -> Result<(), Failed> {
         koyo_daemon::stop(self.daemons.gateway().dir(), |_| false)?;
         Ok(())
@@ -125,9 +121,15 @@ impl Host {
         self.start_gateway(port)
     }
 
+    /// A client of its gateway's own socket.
+    pub fn gateway(&self) -> Result<Client, Failed> {
+        let socket = koyo_daemon::connect(&self.gateway_dir().socket())?;
+        Ok(Client::on(socket)?)
+    }
+
     /// The port the gateway listens on.
     pub fn port(&self) -> Result<u16, Failed> {
-        match Client::connect(&self.gateway_dir())?.status()?.listening {
+        match self.gateway()?.status()?.listening {
             Listening::At(addresses) => Ok(addresses.first().ok_or("no address")?.port()),
             other => Err(format!("the gateway listens nowhere: {other:?}").into()),
         }
@@ -153,17 +155,19 @@ impl Host {
         self.root.join("d")
     }
 
-    pub fn workspace_socket(&self) -> PathBuf {
-        self.daemons.workspace().dir().socket()
+    /// The workspace service's folder: its socket, and the forwarded socket the gateway passes
+    /// the pool's devices' calls of `koyo.workspace.v1` on to.
+    pub fn workspace(&self) -> &DaemonDir {
+        self.daemons.workspace().dir()
     }
 
     pub fn device(&self) -> Result<DeviceId, Failed> {
-        Ok(Client::connect(&self.gateway_dir())?.status()?.device)
+        Ok(self.gateway()?.status()?.device)
     }
 
-    /// A code this host shows, good for `lifetime`.
+    /// A code this host shows, good for `lifetime`: the code it showed before ends.
     pub fn code(&self, lifetime: Duration) -> Result<JoinCode, Failed> {
-        let code = Client::connect(&self.gateway_dir())?.mint_code(lifetime)?;
+        let code = self.gateway()?.mint_code(lifetime)?;
         Ok(code.join_code())
     }
 
@@ -178,7 +182,7 @@ impl Host {
 
     /// Has the host's Mac add the repository at `path` as a project.
     pub fn add_project(&self, path: &Path) -> Result<(), Failed> {
-        let socket = self.workspace_socket();
+        let socket = self.workspace().socket();
         let local = koyo_workspace_control::Client::on(koyo_daemon::connect(&socket)?, RELEASE)?;
         local.add_project(path)?;
         Ok(())
@@ -187,7 +191,7 @@ impl Host {
     /// Has the host make new worktrees in `dir`, a folder of the caller's: none in the person's
     /// home, where a host puts them unless told otherwise.
     pub fn worktrees_in(&self, dir: &Path) -> Result<(), Failed> {
-        let socket = self.workspace_socket();
+        let socket = self.workspace().socket();
         let local = koyo_workspace_control::Client::on(koyo_daemon::connect(&socket)?, RELEASE)?;
         local.set_worktrees_dir(Some(dir))?;
         Ok(())

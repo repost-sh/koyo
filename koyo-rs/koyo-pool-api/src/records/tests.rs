@@ -195,9 +195,6 @@ fn a_set_is_its_records_in_a_file_and_on_the_wire() {
     let read: Records = serde_json::from_str(&json).unwrap();
     assert_eq!(read, set);
     assert!(read.names(&Sha256::of(b"b")));
-    let mut cbor = Vec::new();
-    ciborium::into_writer(&set, &mut cbor).unwrap();
-    assert_eq!(ciborium::from_reader::<Records, _>(&cbor[..]).unwrap(), set);
     assert!(read.iter().all(Record::holds));
 }
 
@@ -209,9 +206,6 @@ fn a_key_and_a_value_are_bounded_where_they_are_made_and_where_they_are_decoded(
     assert!("two\nlines".parse::<KeyName>().is_err());
     assert!(Bytes::try_from(vec![0; MAX_VALUE]).is_ok());
     assert!(Bytes::try_from(vec![0; MAX_VALUE + 1]).is_err());
-    let mut over = Vec::new();
-    ciborium::into_writer(&serde_bytes::ByteBuf::from(vec![0; MAX_VALUE + 1]), &mut over).unwrap();
-    assert!(ciborium::from_reader::<Bytes, _>(&over[..]).is_err());
     let hex = format!("\"{}\"", hex::encode(vec![0; MAX_VALUE + 1]));
     assert!(serde_json::from_str::<Bytes>(&hex).is_err());
 }

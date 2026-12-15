@@ -5,17 +5,18 @@
 //! replaces, until it's done and remote access is read after it ([`RemoteAccess::switching`]).
 //! Every act on it is `koyo remote`'s own (`koyo_host::remote`), worked off the main thread on this
 //! install's daemons and this user's service manager, so the page and the commands can't say
-//! different things. A device that joined is said once, from two of the feed's snapshots under
-//! the same count of this device's own joins ([`Event::Joined`]): the pool this device's own join
+//! different things. A device that joined is said once, from two of the feed's snapshots under the
+//! same count of this device's own joins ([`Event::Joined`]): the pool this device's own join
 //! brought is where it starts from, as from the first. The member a code of this Mac's admitted,
 //! the feed says by the code's id, as an enrolment follows it ([`RemoteAccess::admitted`]). On a
 //! Mac, the daemons' jobs loaded over SSH are taken over at launch, once the terminals they'd end
 //! may end ([`Event::TakeOver`]). Another device asked to update says each step it takes
-//! ([`Updating`]), until the feed shows it back on this Koyo's wire number. Read as on before the
-//! feed listed its devices, it says so ([`Event::On`]), and the gateway's followers reach it then,
-//! not at their next attempt ([`looks`]). It follows the pool's records of the harnesses too, by
-//! which a chat on a host says why Koyo couldn't put a harness there (`harnesses`). Who says
-//! these to the person is the crate root's affair: this module draws nothing and asks nothing.
+//! ([`Updating`]), until the feed shows it back, running this app's build ([`runs_this_build`]).
+//! Read as on before the feed listed its devices, it says so ([`Event::On`]), and the gateway's
+//! followers reach it then, not at their next attempt ([`looks`]). It follows the pool's records of
+//! the harnesses too, by which a chat on a host says why Koyo couldn't put a harness there
+//! (`harnesses`). Who says these to the person is the crate root's affair: this module draws
+//! nothing and asks nothing.
 
 pub mod enrolment;
 pub mod harnesses;
@@ -34,7 +35,7 @@ use koyo_daemon::harnesses::record::Had;
 use koyo_daemon::service::System;
 use koyo_gateway_control::update::Step;
 use koyo_gateway_control::{
-    Admitted, Code, DeviceId, JoinCode, Joined, Listening, Member, Snapshot, Status,
+    Admitted, Build, Code, DeviceId, JoinCode, JoinedPool, Listening, Member, Snapshot, Status,
 };
 use koyo_host::daemons::All;
 use koyo_host::remote::{self, NotJoined, Refused, Remote, Running, State};
@@ -46,6 +47,12 @@ pub use joining::{Listing, joined, joining};
 
 /// The release the app works remote access as.
 const RELEASE: &str = env!("CARGO_PKG_VERSION");
+
+/// Whether `build` is this app's own: its release, and the commit it was built from. A device of
+/// another build can be updated to this one's; two builds have no order.
+pub fn runs_this_build(build: &Build) -> bool {
+    build.release.as_str() == RELEASE && build.commit.as_str() == koyo_host::COMMIT
+}
 
 /// Remote access, as the page shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,7 +90,7 @@ pub enum Updating {
     Asked,
     /// It took this step.
     Step(Step),
-    /// It runs this Koyo's release, or ran it already, and its gateway comes back on it.
+    /// It runs this Koyo's build, or ran it already, and its gateway comes back on it.
     Reconnecting,
     /// It couldn't, and why, a sentence.
     Failed(String),
@@ -101,8 +108,8 @@ pub struct RemoteAccess {
     switching: Option<bool>,
     /// Why the last act failed, until the next.
     said: Option<String>,
-    /// The other devices asked to update, until the feed shows each back on this Koyo's wire
-    /// number.
+    /// The other devices asked to update, until the feed shows each back, running this app's
+    /// build.
     updating: HashMap<DeviceId, Updating>,
     /// What adding a server over SSH can add, as this Koyo's release says (`enrolment`).
     adds: Adds,
@@ -244,7 +251,7 @@ impl RemoteAccess {
         self.updating.retain(|device, updating| {
             let member = (snapshot.members.iter()).find(|member| member.device == *device);
             member.is_some_and(|member| {
-                let back = member.connected && member.behind.is_none();
+                let back = member.connected && runs_this_build(&member.build);
                 !(back && *updating == Updating::Reconnecting)
             })
         });
@@ -344,7 +351,7 @@ impl RemoteAccess {
     }
 
     /// Joins the pool of the host that showed `code`.
-    pub fn join(&self, code: JoinCode, cx: &App) -> Task<Result<Joined, NotJoined>> {
+    pub fn join(&self, code: JoinCode, cx: &App) -> Task<Result<JoinedPool, NotJoined>> {
         work(cx, move |remote, may| remote.join(code, false, may))
     }
 

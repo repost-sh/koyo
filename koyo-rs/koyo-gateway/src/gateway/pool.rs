@@ -1,11 +1,13 @@
-//! Changes to the pool (`docs/remote.md` 4). Every one goes through [`Gateway::change`], which
+//! Changes to the pool (DESIGN 2.2, 1.7). Every one goes through [`Gateway::change`], which
 //! takes in only entries their own devices signed at addresses the network admits, saves the pool
 //! and only then holds it, with the count raised when it's this device's own join, and acts on
-//! it: a device removed has its connections closed and its records dropped (`records`), but for
-//! the pool's accounts and the account in use, which the device that removes it takes over first;
-//! this device removed wipes its key, pool, records and contents and stops the daemon; then it
-//! passes the change on to every control connection, and calls a host added. A change that would
-//! fill the pool past its most, or can't be saved, is refused whole.
+//! it: it passes the change on to every exchange but the one it came on; then a device removed
+//! has its connections ended, which a removed phone hears the change on first, its handshakes
+//! refused from then on, and its records dropped (`records`), but for the pool's accounts and the
+//! account in use, which the device that removes it takes over first; this device removed wipes
+//! its key, pool, records and contents and stops the daemon; and the gateway calls a host added,
+//! or one that said something new of itself. A change that would fill the pool past its most, or
+//! can't be saved, is refused whole.
 
 use std::fmt;
 use std::io;
@@ -13,14 +15,13 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Instant;
 
-use koyo_gateway_control::{
-    Admission, Admitted, Ask, AskRefused, ControlMessage, Description, DeviceId, Entry, Failure,
-    Full, Hello, Pool, Refusal, Secret, System, Verdict, kept,
-};
+use koyo_gateway_control::{Description, DeviceId, Entry, Full, Pool, System, kept};
+use koyo_pool_api::failure::{ErrorCode, Failure};
+use koyo_pool_api::joining::Joined;
+use koyo_pool_api::local::{Admitted, CodeId};
 
 use super::{Event, Gateway};
-use crate::codes::Spent;
-use crate::dialer;
+use crate::front::out::Out;
 
 /// Why the pool took no change.
 #[derive(Debug)]
@@ -36,6 +37,16 @@ impl fmt::Display for Unchanged {
             Unchanged::Full(full) => write!(f, "{full}"),
             Unchanged::Unsaved(error) => write!(f, "couldn't save the pool: {error}"),
         }
+    }
+}
+
+impl From<Unchanged> for Failure {
+    fn from(unchanged: Unchanged) -> Self {
+        let code = match &unchanged {
+            Unchanged::Full(_) => ErrorCode::PoolFull,
+            Unchanged::Unsaved(_) => ErrorCode::NotSaved,
+        };
+        Failure::new(code, unchanged.to_string())
     }
 }
 
@@ -79,87 +90,45 @@ impl Gateway {
         self.change(None, Act::Taking, |pool, admits| pool.see(device, entry, admits))
     }
 
-    /// Who the caller of `hello` from `source`, its key proven, is to this host: a member, a
-    /// device its code lets join, or neither. A removed key is refused whatever it presents, and
-    /// an entry that doesn't hold for the key whoever presents it. A code presented is spent, a
-    /// member's too, and refused unless it's live: the feed says the device it admitted.
-    pub fn admit(self: &Arc<Self>, source: IpAddr, hello: &Hello, code: Option<Secret>) -> Verdict {
-        let (removed, member) = {
-            let held = self.held.lock();
-            let pool = &held.pool;
-            (pool.is_removed(&hello.key), pool.is_member(&hello.key))
-        };
-        if removed {
-            return Verdict::Refused(Refusal::Removed);
-        }
-        if !member && code.is_none() {
-            return Verdict::Refused(Refusal::NotInPool);
-        }
-        if !hello
-            .entry
-            .holds_for(&hello.key, &|ip| self.admits(ip))
-        {
-            return Verdict::Refused(Refusal::BadEntry);
-        }
-        let spent = match code {
-            Some(code) => {
-                let Some(spent) = self.codes.lock().spend(code, source, Instant::now()) else {
-                    return Verdict::Refused(Refusal::CodeRefused);
-                };
-                let how = if member { "presented" } else { "joined with" };
-                log::info!("{} ({}) {how} a code", hello.entry.name(), hello.key);
-                Some(spent)
-            }
-            None => None,
-        };
-        if let Err(error) = self.see(hello.key, hello.entry.clone()) {
-            log::error!("couldn't take {} in: {error}", hello.key);
-            return Verdict::Refused(Refusal::Unchanged(error.to_string()));
-        }
-        if let Some(spent) = spent {
-            self.admitted(spent, hello.key, !member);
-        }
-        self.heard(hello.key, None);
-        if member {
-            Verdict::Admitted(self.own_entry())
-        } else {
-            Verdict::Joined(self.pool())
-        }
-    }
-
-    /// Says in the feed that the code `spent` admitted `device`, which `joined` the pool with it
-    /// or was a member already, until the code's lifetime ends.
-    fn admitted(&self, spent: Spent, device: DeviceId, joined: bool) {
+    /// Says in the feed that code `code`, whose lifetime ends `until`, admitted `device`, which
+    /// `joined` the pool with it or was a member already, until the code's lifetime ends.
+    pub fn admitted(&self, code: CodeId, until: Instant, device: DeviceId, joined: bool) {
         {
             let mut held = self.held.lock();
             let now = Instant::now();
             held.admitted.retain(|(_, until)| now < *until);
             let admitted = Admitted {
-                code: spent.id,
+                code,
                 device,
                 joined,
             };
-            held.admitted.push((admitted, spent.until));
+            held.admitted.push((admitted, until));
         }
         self.feed.changed();
     }
 
-    /// Takes in what the gateway `host` admitted this device with: a member's entry, or, for this
-    /// device's code, its pool, which raises the count of this device's joins as it's merged.
-    pub fn take_in(
-        self: &Arc<Self>,
-        host: DeviceId,
-        admission: Admission,
-    ) -> Result<(), Unchanged> {
-        match admission {
-            Admission::Member(entry) => self.see(host, entry),
-            Admission::Joined(pool) => {
-                self.change(Some(host), Act::Joining, |mine, admits| mine.merge(&pool, admits))
-            }
-        }
+    /// Takes in `pool`, which `joiner` sent once it proved this gateway's code: what the join
+    /// came to, the pool as it is now and whether `joiner` joined with it, rather than being a
+    /// member already.
+    pub fn joined(self: &Arc<Self>, joiner: DeviceId, pool: &Pool) -> Result<Joined, Failure> {
+        let member = self.is_member(&joiner);
+        self.merge_from(pool, joiner)?;
+        log::info!("{joiner} {} with a code", if member { "joined again" } else { "joined" });
+        Ok(Joined {
+            pool: self.pool(),
+            joined: !member,
+        })
     }
 
-    /// Takes in the pool a gateway connected to sends.
+    /// Takes in the pool of `host`, whose code this device joined with: as this device's own
+    /// join, which raises the count of its joins, when it `joined`; as any merge when it was a
+    /// member already.
+    pub fn took_join(self: &Arc<Self>, host: DeviceId, joined: &Joined) -> Result<(), Unchanged> {
+        let act = if joined.joined { Act::Joining } else { Act::Taking };
+        self.change(Some(host), act, |mine, admits| mine.merge(&joined.pool, admits))
+    }
+
+    /// Takes in the pool an exchange with `from` sent.
     pub fn merge_from(self: &Arc<Self>, pool: &Pool, from: DeviceId) -> Result<(), Unchanged> {
         self.change(Some(from), Act::Taking, |mine, admits| mine.merge(pool, admits))
     }
@@ -168,11 +137,14 @@ impl Gateway {
     /// the account in use it wrote.
     pub fn remove(self: &Arc<Self>, device: DeviceId) -> Result<(), Failure> {
         if self.held.lock().pool.entry(&device).is_none() {
-            return Err(Failure::UnknownDevice(device));
+            return Err(Failure::new(
+                ErrorCode::UnknownDevice,
+                format!("No device {device} in the pool."),
+            ));
         }
         log::info!("removing {device} from the pool");
         self.change(None, Act::Removing, |pool, _| pool.remove(device))
-            .map_err(|error| Failure::Failed(error.to_string()))
+            .map_err(Failure::from)
     }
 
     /// A member said this device was removed.
@@ -183,21 +155,15 @@ impl Gateway {
         }
     }
 
-    /// A phone's request.
-    pub fn answer(self: &Arc<Self>, ask: &Ask) -> Result<Pool, AskRefused> {
-        match ask {
-            Ask::Pool => Ok(self.pool()),
-            Ask::Remove(device) => match self.remove(*device) {
-                Ok(()) => Ok(self.pool()),
-                Err(Failure::UnknownDevice(device)) => Err(AskRefused::UnknownDevice(device)),
-                Err(failure) => Err(AskRefused::Unchanged(failure.to_string())),
-            },
-        }
+    /// The address `host`, a member, listens at: `None` for a phone, or a device the pool doesn't
+    /// list.
+    pub fn address_of(&self, host: &DeviceId) -> Option<SocketAddr> {
+        self.held.lock().pool.member(host).and_then(Entry::address)
     }
 
     /// Changes the pool with `mutate`, given what the network admits, which returns the
-    /// change, as `act` says: a change that came from the control connection to `from` isn't
-    /// sent back there; one that is this device's own join with a code raises the count of its
+    /// change, as `act` says: a change that came from an exchange with `from` isn't sent back to
+    /// it; one that is this device's own join with a code raises the count of its
     /// joins as the pool is held; one that removes other devices takes over the pool's accounts
     /// and the account in use they wrote, passed on before the change, so every gateway holds
     /// them before it drops the devices' records. The pool held is the one saved: a change
@@ -226,7 +192,6 @@ impl Gateway {
             if act == Act::Joining {
                 held.joins += 1;
             }
-            held.behind.retain(|device, _| !change.is_removed(device));
             let others: Vec<DeviceId> =
                 (change.removed()).filter(|device| **device != me).copied().collect();
             let mut inherited = Vec::new();
@@ -240,22 +205,23 @@ impl Gateway {
         };
         self.pass_on(None, &inherited);
         self.feed.changed();
+        self.peers.send_pool(&change, from);
         for device in change.removed() {
             if *device == me {
                 log::warn!("this device was removed from the pool: its key and pool are gone");
                 self.send(Event::Removed);
             } else {
                 log::info!("{device} was removed from the pool");
-                self.links.close(device);
-                self.forwards.close(device);
+                self.peers.cut(device);
+                self.out.forget(device);
             }
         }
-        let new_host = change
-            .entries()
-            .any(|(device, entry)| *device != me && entry.address().is_some());
-        self.links.send_all(&ControlMessage::Merge(change), from);
-        if new_host {
-            dialer::keep_links(self);
+        let hosts: Vec<DeviceId> = (change.entries())
+            .filter(|(device, entry)| **device != me && entry.address().is_some())
+            .map(|(device, _)| *device)
+            .collect();
+        if !hosts.is_empty() {
+            Out::keep(self, &hosts);
         }
         Ok(())
     }

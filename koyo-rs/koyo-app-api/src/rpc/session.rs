@@ -21,19 +21,25 @@ pub struct Session {
 }
 
 impl Session {
+    /// A session with the app `connect` makes a client of each time it connects. Nothing
+    /// connects until the first call.
+    pub fn new(connect: impl Fn() -> Result<Client, CallError> + Send + Sync + 'static) -> Session {
+        Session {
+            connect: Box::new(connect),
+            live: Mutex::new(None),
+        }
+    }
+
     /// A session with the app at the other end of the pipes `connect` opens, each opened as
     /// `introduction` says. Nothing connects until the first call.
     pub fn over<P: Into<Pipe>>(
         connect: impl Fn() -> io::Result<P> + Send + Sync + 'static,
         introduction: Introduction,
     ) -> Session {
-        Session {
-            connect: Box::new(move || {
-                let pipe = connect().map_err(|error| CallError::unreached(&error))?;
-                Client::open(pipe, introduction.clone())
-            }),
-            live: Mutex::new(None),
-        }
+        Session::new(move || {
+            let pipe = connect().map_err(|error| CallError::unreached(&error))?;
+            Client::open(pipe, introduction.clone())
+        })
     }
 
     /// The client of the connection now, connected now if none is open or the last one ended:

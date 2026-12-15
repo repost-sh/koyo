@@ -4,27 +4,27 @@ use std::fmt;
 use std::net::SocketAddr;
 
 use koyo_app_api::ControlError;
-use koyo_pool_api::{AskRefused, Behind, DeviceId, Refusal, Service};
+use koyo_pool_api::{DeviceId, Failure};
 use koyo_term_api::Handle;
 use serde::{Deserialize, Serialize};
+
+use crate::services::Service;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PhoneError {
-    /// Nothing answered at the address in time, or the connection broke before its hello was
-    /// done: the host is off, or Tailscale isn't connected.
+    /// Nothing answered at the address in time, or the connection broke before its handshake
+    /// was done: the host is off, or Tailscale isn't connected.
     Unreachable { address: SocketAddr, detail: String },
-    /// The host speaks another wire number: which side is behind, and the release it needs.
-    Wire(Behind),
-    /// The host at the member's address proved another key.
+    /// The host at the member's address proved another key: it was set up again.
     WrongKey { expected: DeviceId, found: DeviceId },
-    /// The host's signature didn't prove the key it named.
+    /// The host at a code's address didn't prove it knew the code: whatever answers there
+    /// learned nothing of this phone.
     BadProof,
-    /// The host refused this phone. [`Refusal::Removed`] from a member means the phone was
-    /// removed, which its state says too.
-    Refused(Refusal),
-    /// The host refused what it was asked.
-    Asked(AskRefused),
+    /// The host refused, as it says: the code (`code_refused`, `no_code`), what it was asked of
+    /// the pool (`unknown_device`, `not_saved`), or this phone, which a member that refuses its
+    /// key removed (`not_in_pool`), as its state says too.
+    Refused(Failure),
     /// No device of the pool has that key.
     UnknownDevice(DeviceId),
     /// The device listens nowhere: it is another phone.
@@ -63,18 +63,11 @@ impl fmt::Display for PhoneError {
             PhoneError::Unreachable { address, detail } => {
                 write!(f, "can't reach {address}: {detail}")
             }
-            PhoneError::Wire(behind) => write!(f, "{behind}"),
             PhoneError::WrongKey { expected, found } => {
                 write!(f, "the host there is {found}, not {expected}")
             }
-            PhoneError::BadProof => f.write_str("the host didn't prove its key"),
-            PhoneError::Refused(refusal) => write!(f, "{refusal}"),
-            PhoneError::Asked(AskRefused::UnknownDevice(device)) => {
-                write!(f, "no device {device} in the pool")
-            }
-            PhoneError::Asked(AskRefused::Unchanged(detail)) => {
-                write!(f, "the host couldn't change its pool: {detail}")
-            }
+            PhoneError::BadProof => f.write_str("That host didn't know the code."),
+            PhoneError::Refused(failure) => f.write_str(&failure.message),
             PhoneError::UnknownDevice(device) => write!(f, "no device {device} in the pool"),
             PhoneError::NotAHost(device) => write!(f, "{device} isn't a host: it listens nowhere"),
             PhoneError::NoHost => f.write_str("no host of the pool is connected"),

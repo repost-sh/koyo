@@ -5,27 +5,24 @@
 //! thread of its own, connecting again after a wait that grows while it can't
 //! (`hosts::REACHING`), and at once when remote access is read as on (`remote_access::looks`),
 //! so the devices are listed as the switch goes on. The members that are hosts, those with an
-//! address, and not this device, are the registry's members, each service of each reached
-//! through the gateway, with what the devices list says of one behind; this machine is known by
-//! this device's key and called what the gateway calls it. While the gateway is on no network,
+//! address, and not this device, are the registry's members, each daemon of each reached
+//! through the gateway's hosts socket; this machine is known by this device's key and called
+//! what the gateway calls it. While the gateway is on no network,
 //! as remote access is off, or can't be reached, there are no members, and this machine is
 //! "This Mac"; which hosts the pool has is followed whenever the gateway answers, on the network
 //! or not, so a server removed from it leaves the window either way (`hosts::Pool`).
 
-use std::io;
 use std::path::Path;
 use std::sync::mpsc::Receiver;
 
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui_kit::App;
-use koyo_gateway_control::{
-    Client, DeviceId, GatewayDir, Listening, OwnGateway, Service, Snapshot,
-};
+use koyo_gateway_control::{DeviceId, GatewayDir, Listening, OwnGateway, Snapshot};
 use koyo_host::remote;
 
 use crate::blocking::{self, Blocking};
-use crate::hosts::{self, ChatConnector, Member, Pool, REACHING};
+use crate::hosts::{self, Connector, Member, Pool, REACHING};
 use crate::pool_records::{own_gateway, wait};
 use crate::remote_access::looks;
 
@@ -67,7 +64,9 @@ fn watch(
     let mut backoff = REACHING;
     let mut reached = false;
     loop {
-        match gateway.connect().and_then(Client::watch) {
+        let following = (gateway.connect().map_err(|error| error.to_string()))
+            .and_then(|client| client.follow().map_err(|failure| failure.to_string()));
+        match following {
             Ok(snapshots) => {
                 (backoff, reached) = (REACHING, true);
                 for snapshot in snapshots {
@@ -123,8 +122,8 @@ fn is_host(member: &koyo_gateway_control::Member) -> bool {
     !member.this_device && member.address.is_some()
 }
 
-/// The members of `snapshot` that are hosts ([`is_host`]), reached through the gateway in `dir`,
-/// each with which of it and this device is behind the other, if one is.
+/// The members of `snapshot` that are hosts ([`is_host`]), each of their daemons reached through
+/// the gateway in `dir`.
 fn members_of(snapshot: &Snapshot, dir: &GatewayDir) -> Vec<Member> {
     (remote::listed(snapshot.members.clone()).into_iter())
         .filter(|listed| is_host(&listed.member))
@@ -132,34 +131,16 @@ fn members_of(snapshot: &Snapshot, dir: &GatewayDir) -> Vec<Member> {
         .map(|member| Member {
             key: member.device,
             name: member.name.clone(),
-            system: Some(member.system),
+            system: member.system,
             connected: member.connected,
-            behind: member.behind.clone(),
-            terminals: terminals(dir.clone(), member.device),
-            chats: chats(dir.clone(), member.device),
-            workspace: opened(dir.clone(), member.device, Service::Workspace),
+            terminals: reaching(dir.clone(), member.device),
+            chats: reaching(dir.clone(), member.device),
+            workspace: reaching(dir.clone(), member.device),
         })
         .collect()
 }
 
-/// Reaches `host`'s terminal daemon through the gateway in `dir`.
-fn terminals(dir: GatewayDir, host: DeviceId) -> koyo_term::Connector {
-    opened(dir, host, Service::Terminals)
-}
-
-/// Reaches `service` on `host` through the gateway in `dir`: a stream that speaks its protocol,
-/// as the terminal and workspace clients take one.
-fn opened(dir: GatewayDir, host: DeviceId, service: Service) -> koyo_term::Connector {
-    Box::new(move || {
-        (Client::connect(&dir).and_then(|gateway| gateway.open(host, service)))
-            .map_err(io::Error::other)
-    })
-}
-
-/// Reaches `host`'s agent host through the gateway in `dir`.
-fn chats(dir: GatewayDir, host: DeviceId) -> ChatConnector {
-    Box::new(move || {
-        (Client::connect(&dir).and_then(|gateway| gateway.open(host, Service::Chats)))
-            .map_err(io::Error::other)
-    })
+/// Reaches `host`'s daemons through the hosts socket of the gateway in `dir`.
+fn reaching(dir: GatewayDir, host: DeviceId) -> Connector {
+    Box::new(move || koyo_gateway_control::to_host(&dir, host))
 }

@@ -51,7 +51,7 @@ fn a_host_switched_on_and_joined_from_its_command_line_never_records_the_persons
         }
     }
     for (_, text) in PERSONS {
-        let held = alpha.gateway().contents(Sha256::of(text.as_bytes()), &mut Vec::new());
+        let held = alpha.gateway().contents(Sha256::of(text.as_bytes()));
         assert!(held.is_err(), "alpha holds the contents {text:?}");
     }
     assert!(!beta.home().join("persons.log").exists(), "the person's Claude Code ran");
@@ -113,7 +113,7 @@ fn put(path: &Path, text: &str) {
 /// The records of `kind` that `of` wrote, as `host`'s gateway holds them, removed ones too.
 fn own(host: &Host, of: &Host, kind: &Kind) -> Vec<Record> {
     let device = format!("{}/", of.device());
-    let records = host.gateway().records(kind.clone()).unwrap();
+    let records = host.gateway().records(kind).unwrap();
     (records.into_iter())
         .filter(|record| record.key().name.as_str().starts_with(&device))
         .collect()

@@ -6,7 +6,8 @@
 use koyo_accounts::pool::{Email, SetupToken, Write};
 use koyo_gateway_control::kinds::ACCOUNT;
 use koyo_gateway_control::start::StartEnvironment;
-use koyo_gateway_control::{Bytes, Client, Listening, Writing};
+use koyo_gateway_control::Bytes;
+use koyo_gateway_control::local::{Client, Listening, Writing};
 
 use super::{Host, WAIT};
 
@@ -17,20 +18,20 @@ const ANA_TOKEN: &str = "sk-ant-oat01-ana-stand-in";
 fn off_the_gateway_its_clients_start_keeps_the_accounts_and_switching_keeps_them_too() {
     let alpha = Host::new("alpha");
     let own = alpha.own_gateway();
-    let mut client = own.connect().unwrap();
+    let client = own.connect().unwrap();
     assert_eq!(client.status().unwrap().listening, Listening::Off);
-    add_ana(&mut client);
+    add_ana(&client);
     let ana = StartEnvironment::new(Some((ANA, ANA_TOKEN)));
     until_given(&alpha, &ana);
 
     assert_eq!(alpha.said(&["on"]), format!("On at {}.\n", alpha.address()));
-    assert_eq!(accounts(&mut alpha.gateway()), [ANA]);
+    assert_eq!(accounts(&alpha.gateway()), [ANA]);
     until_given(&alpha, &ana);
 
     alpha.said(&["off"]);
-    let mut client = own.connect().unwrap();
+    let client = own.connect().unwrap();
     assert_eq!(client.status().unwrap().listening, Listening::Off);
-    assert_eq!(accounts(&mut client), [ANA]);
+    assert_eq!(accounts(&client), [ANA]);
     until_given(&alpha, &ana);
 }
 
@@ -39,23 +40,23 @@ fn a_device_removed_starts_over_with_a_key_of_its_own_and_none_of_the_pools_acco
     let (alpha, beta) = (Host::new("alpha"), Host::new("beta"));
     alpha.said(&["on"]);
     beta.join(&alpha);
-    add_ana(&mut alpha.gateway());
+    add_ana(&alpha.gateway());
     until_given(&beta, &StartEnvironment::new(Some((ANA, ANA_TOKEN))));
     let removed = beta.device();
 
     beta.said(&["remove", "beta"]);
     let given = beta.daemons.gateway_dir().start_environment();
     assert!(!given.exists(), "what the device was given outlived the pool it left");
-    let mut client = beta.own_gateway().connect().unwrap();
+    let client = beta.own_gateway().connect().unwrap();
     let status = client.status().unwrap();
     assert_eq!(status.listening, Listening::Off);
     assert_ne!(status.device, removed);
-    assert_eq!(accounts(&mut client), Vec::<String>::new());
+    assert_eq!(accounts(&client), Vec::<String>::new());
     until_given(&beta, &StartEnvironment::default());
 }
 
 /// Adds ana's account through `client` and makes it the one in use, as the window does.
-fn add_ana(client: &mut Client) {
+fn add_ana(client: &Client) {
     let ana = Email::new(ANA).unwrap();
     let token = SetupToken::new(ANA_TOKEN, 1_800_000_000.).unwrap();
     for write in [Write::account(&ana, Some(&token)), Write::in_use(Some(&ana))] {
@@ -65,8 +66,8 @@ fn add_ana(client: &mut Client) {
 }
 
 /// The accounts the gateway `client` reaches holds, by email.
-fn accounts(client: &mut Client) -> Vec<String> {
-    let records = client.records(ACCOUNT).unwrap();
+fn accounts(client: &Client) -> Vec<String> {
+    let records = client.records(&ACCOUNT).unwrap();
     (records.into_iter())
         .filter(|record| record.value().bytes().is_some())
         .map(|record| record.key().name.as_str().to_owned())

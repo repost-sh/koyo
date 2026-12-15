@@ -11,10 +11,9 @@ use std::time::Duration;
 use gpui_kit::{App, AppContext as _, Context, SharedString, WeakEntity};
 use koyo_agent::client::ClientError;
 use koyo_agent::model::ThreadSummary;
-use koyo_gateway_control::Service;
 
 use super::{Chats, ChatsEvent, Connection};
-use crate::hosts::{self, Heard, Host, Hosts, Retry};
+use crate::hosts::{self, Daemon, Heard, Host, Hosts, Retry};
 
 impl Chats {
     /// Reaches the host unless it's reached, or being reached.
@@ -76,7 +75,7 @@ impl Chats {
         cx: &mut Context<Self>,
     ) -> bool {
         let word = if listed.is_ok() { Heard::Up } else { Heard::Failed };
-        hosts::heard(cx, &self.on, Service::Chats, word);
+        hosts::heard(cx, &self.on, Daemon::Chats, word);
         let summaries = match listed {
             Ok(summaries) => summaries,
             Err(ClientError::OtherBuild) => {

@@ -14,7 +14,9 @@
 //! couldn't say, as when it dropped events, is sent as unknown. A path whose watch went with what
 //! it watched, removed or replaced, as a write through a new file and a rename replaces it on
 //! Linux, is watched again as the watch is next armed, which its user does after each look, as
-//! files, folders and links come and go.
+//! files, folders and links come and go. An arm that changes what's watched restarts the system's
+//! watch, which says nothing of a change made meanwhile, so it sends unknown: its user reads again
+//! what it watches, and arms it as it is then, which changes nothing more.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -98,6 +100,8 @@ pub struct Watch {
     watcher: RecommendedWatcher,
     armed: BTreeMap<PathBuf, RecursiveMode>,
     shared: Arc<Mutex<Shared>>,
+    /// Where what changed is sent.
+    changes: Sender<Changed>,
 }
 
 impl Watch {
@@ -105,6 +109,7 @@ impl Watch {
     pub fn new(changes: Sender<Changed>) -> notify::Result<Watch> {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let looking = Arc::clone(&shared);
+        let telling = changes.clone();
         let watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
             let said = match event {
                 Ok(event) if event.need_rescan() => Some(Changed::Unknown),
@@ -112,19 +117,21 @@ impl Watch {
                 Err(_) => Some(Changed::Unknown),
             };
             if let Some(said) = said {
-                let _ = changes.send(said);
+                let _ = telling.send(said);
             }
         })?;
         Ok(Watch {
             watcher,
             armed: BTreeMap::new(),
             shared,
+            changes,
         })
     }
 
     /// Watches `paths`, each alone, and `whole`, each folder with all under it, as they are now,
     /// a link as itself and as what it leads to ([`reported_at`]); a folder of `whole` that isn't
-    /// there is watched as a path, till it is.
+    /// there is watched as a path, till it is. When that changes what's watched, a change made
+    /// meanwhile may go unsaid, so it sends [`Changed::Unknown`].
     pub fn arm(&mut self, paths: &BTreeSet<PathBuf>, whole: &BTreeSet<PathBuf>) {
         let mut watches: BTreeMap<PathBuf, RecursiveMode> = BTreeMap::new();
         let mut shared = Shared::default();
@@ -147,9 +154,11 @@ impl Watch {
             }
         }
         let stale = std::mem::take(&mut self.shared.lock().stale);
+        let mut rearmed = false;
         self.armed.retain(|path, mode| {
             let keep = watches.get(path) == Some(mode) && !stale.contains(path);
             if !keep {
+                rearmed = true;
                 let _ = self.watcher.unwatch(path);
             }
             keep
@@ -158,6 +167,7 @@ impl Watch {
             if self.armed.contains_key(&path) {
                 continue;
             }
+            rearmed = true;
             match self.watcher.watch(&path, mode) {
                 Ok(()) => {
                     self.armed.insert(path, mode);
@@ -169,6 +179,10 @@ impl Watch {
         let mut now = self.shared.lock();
         shared.stale = std::mem::take(&mut now.stale);
         *now = shared;
+        drop(now);
+        if rearmed {
+            let _ = self.changes.send(Changed::Unknown);
+        }
     }
 }
 
@@ -228,6 +242,29 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     use super::*;
+
+    #[test]
+    fn an_arm_that_changes_whats_watched_says_a_change_may_have_gone_unsaid() {
+        let dir = Path::new(env!("KOYO_TARGET_DIR"))
+            .join("test-watch")
+            .join(format!("rearm-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let (one, two) = (dir.join("one"), dir.join("two"));
+        fs::write(&one, "1").unwrap();
+        fs::write(&two, "2").unwrap();
+        let (changes, seen) = crossbeam_channel::unbounded();
+        let mut watch = Watch::new(changes).unwrap();
+        let unknown = |seen: &Receiver<Changed>| matches!(seen.try_recv(), Ok(Changed::Unknown));
+
+        watch.arm(&BTreeSet::from([one.clone()]), &BTreeSet::new());
+        assert!(unknown(&seen), "the first arm watched what nothing did");
+        watch.arm(&BTreeSet::from([one.clone()]), &BTreeSet::new());
+        assert!(seen.try_recv().is_err(), "an arm that changed nothing said something");
+        watch.arm(&BTreeSet::from([one, two]), &BTreeSet::new());
+        assert!(unknown(&seen), "an arm that watched more said nothing");
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_link_moved_to_another_target_counts() {

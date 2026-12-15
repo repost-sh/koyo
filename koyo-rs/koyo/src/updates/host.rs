@@ -156,6 +156,7 @@ fn stage(
 #[cfg(test)]
 mod tests {
     use koyo_app_api::rpc::control_folder;
+    use koyo_gateway_control::Build;
     use koyo_gateway_control::update::{Outcome, Request};
 
     use super::{OPEN, update};
@@ -166,7 +167,10 @@ mod tests {
     fn a_mac_where_koyo_is_open_is_updated_there_and_not_by_another_device() {
         let data = scratch("uh");
         let request = Request {
-            version: "0.2.0".parse().unwrap(),
+            build: Build {
+                release: "0.2.0".parse().unwrap(),
+                commit: "0123456789abcdef0123456789abcdef01234567".parse().unwrap(),
+            },
             artifacts: Vec::new(),
             end_terminals: true,
         };

@@ -1,16 +1,14 @@
-//! The pool across gateways (`docs/remote.md` 4): joining merges two pools, a removal reaches
-//! every gateway and closes the removed device's connections, a removed key stays out, a
-//! removal that can't be saved changes nothing, and a member that moves is found where it is.
+//! The pool across gateways (DESIGN 2.2, 8.4): joining merges two pools, and the gateways then
+//! exchange the pool both ways until they agree, each connected to every other; a removal that
+//! can't be saved changes nothing; a removed key can't join again, and leaves the code it tried
+//! for another; and a member that moves is found where it is.
 
-use std::io::Read as _;
-
-use koyo_gateway_control::framing;
-use koyo_gateway_control::{
-    ClientError, ControlMessage, DialError, Failure, Intent, Refusal, Service, Signer as _,
-};
+use koyo_gateway_control::Signer as _;
+use koyo_pool_api::failure::ErrorCode;
+use koyo_pool_api::joining::JoinError;
 
 use super::by_hand::Device;
-use super::{Beating, Host, WAIT, free_port, joined_by_code, ping, wait_until};
+use super::{Host, free_port, wait_until};
 
 /// Whether every host of `hosts` counts `count` members and is connected to every other.
 fn agree(hosts: &[&Host], count: usize) -> bool {
@@ -24,7 +22,7 @@ fn agree(hosts: &[&Host], count: usize) -> bool {
 }
 
 #[test]
-fn joining_merges_two_pools() {
+fn joining_merges_two_pools_and_the_gateways_converge() {
     let alpha = Host::start("alpha");
     let beta = Host::start("beta");
     let gamma = Host::start("gamma");
@@ -56,57 +54,6 @@ fn joining_merges_two_pools() {
 }
 
 #[test]
-fn a_removal_reaches_every_gateway_and_closes_a_live_devices_connections() {
-    let (alpha, terminals) = Host::serving("alpha");
-    let beta = Host::start("beta");
-    beta.join(&alpha);
-    wait_until("alpha and beta agree", || agree(&[&alpha, &beta], 2));
-
-    let phone = Device::new();
-    let control = phone.join(&alpha);
-    let beating = Beating::on(&control);
-    let (mut pipe, admitted) =
-        phone.call(alpha.address(), Intent::Service(Service::Terminals), None);
-    assert!(admitted.is_ok());
-    let mut served = terminals.next();
-    pipe.set_read_timeout(Some(WAIT)).unwrap();
-    served.set_read_timeout(Some(WAIT)).unwrap();
-    ping(&mut pipe, &mut served);
-    wait_until("the phone in both pools", || {
-        [&alpha, &beta]
-            .iter()
-            .all(|host| host.member(phone.device()).is_some())
-    });
-
-    assert!(
-        beating.is_running(),
-        "the phone stopped beating before its removal"
-    );
-    beta.client().remove(phone.device()).unwrap();
-    let ended = loop {
-        match framing::read::<ControlMessage>(&control) {
-            Ok(ControlMessage::Merge(change)) if change.is_removed(&phone.device()) => {
-                panic!("alpha told the phone of its removal before closing its connections");
-            }
-            Ok(_) => {}
-            Err(error) => break error,
-        }
-    };
-    assert!(
-        !ended.is_timeout(),
-        "alpha kept the removed phone's control connection: {ended}"
-    );
-    assert_eq!(
-        pipe.read(&mut [0u8; 16]).unwrap(),
-        0,
-        "alpha kept the removed phone's service connection open"
-    );
-    assert_eq!(served.read(&mut [0u8; 16]).unwrap(), 0);
-    beating.stop();
-    assert!(alpha.member(phone.device()).is_none());
-}
-
-#[test]
 fn a_removal_that_cant_be_saved_fails_and_changes_nothing() {
     let alpha = Host::start("alpha");
     let beta = Host::start("beta");
@@ -116,7 +63,9 @@ fn a_removal_that_cant_be_saved_fails_and_changes_nothing() {
     std::fs::create_dir(&blocking).unwrap();
     let removed = alpha.client().remove(beta_key);
     assert!(
-        matches!(removed, Err(ClientError::Failed(Failure::Failed(_)))),
+        removed
+            .as_ref()
+            .is_err_and(|failure| failure.code == ErrorCode::NotSaved),
         "a removal that couldn't be saved was answered {removed:?}"
     );
     assert!(
@@ -129,25 +78,22 @@ fn a_removal_that_cant_be_saved_fails_and_changes_nothing() {
 }
 
 #[test]
-fn a_removed_key_cannot_rejoin() {
+fn a_removed_key_cannot_join_again_and_leaves_the_code_for_another() {
     let alpha = Host::start("alpha");
     let phone = Device::new();
-    let first = alpha.code();
-    let (control, joined) = phone.call(alpha.address(), phone.control(), Some(first.secret));
-    assert!(joined.is_ok_and(|dialed| joined_by_code(&dialed)));
-    drop(control);
+    phone.join(&alpha);
     alpha.client().remove(phone.device()).unwrap();
-    let second = alpha.code();
-    let (_stream, again) = phone.call(alpha.address(), phone.control(), Some(second.secret));
+    let code = alpha.code();
+    let again = phone.join_at(code.address, code.secret);
     assert!(
-        matches!(again, Err(DialError::Refused(Refusal::Removed))),
+        matches!(&again, Err(JoinError::Ended(status)) if status.message().contains("removed")),
         "a removed key came back with a new code: {again:?}"
     );
     let stranger = Device::new();
-    let (_stream, other) = stranger.call(alpha.address(), stranger.control(), Some(second.secret));
+    let joined = stranger.join_at(code.address, code.secret);
     assert!(
-        other.is_ok_and(|dialed| joined_by_code(&dialed)),
-        "the removed key spent the code it presented"
+        joined.is_ok_and(|joined| joined.joined),
+        "the removed key spent the code it tried"
     );
 }
 

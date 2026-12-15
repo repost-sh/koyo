@@ -172,7 +172,8 @@ impl Service {
     fn following_pool(self: &Arc<Self>) {
         let mut backoff = AGAIN;
         loop {
-            let watched = gateway::Client::connect(&self.gateway).and_then(gateway::Client::watch);
+            let watched = (gateway::connect(&self.gateway).map_err(|error| error.to_string()))
+                .and_then(|gateway| gateway.follow().map_err(|failure| failure.to_string()));
             match watched {
                 Ok(snapshots) => {
                     for snapshot in snapshots.map_while(Result::ok) {
@@ -222,7 +223,7 @@ impl Service {
     /// Tells each host among `members` that's online the removals owed to it, one host after
     /// the other, each over one session with it. A removal is owed no more to a host that took
     /// it, nor to one no longer in the pool, and is let go once it's owed to none.
-    fn tell_removals(&self, members: &[gateway::Member]) {
+    fn tell_removals(&self, members: &[gateway::local::Member]) {
         let _one = self.moves.telling.lock();
         let peers: HashMap<DeviceId, Option<Session>> = reach::other_hosts(members)
             .map(|(host, online)| {

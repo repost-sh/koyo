@@ -1,14 +1,15 @@
 //! Settings → Remote access (`docs/remote.md` 10.1): the switch, which shows where it goes while
 //! it switches, and alone then, beside a spinner; and while it's on, where the gateway listens,
 //! staying awake while plugged in, and your devices as the gateway's feed says them, each
-//! another's to remove, this Mac's with a code to show (`add_device`) and a pool to join (`join`). What it shows is `crate::remote_access`'s, and every act is `koyo remote`'s,
-//! asked first when it would end the terminals running here, as a quit asks. A device that
-//! needs a newer Koyo says so, with Update beside it (7.6), which asks first when the update
-//! would end its terminals or its chats at work (`update`) and shows each step in its row; this
-//! Mac, when it's the one behind, offers its own update as About does. Add Server over SSH
-//! installs Koyo on a Linux server and adds it (`add_host`), and a server's row says how Cloud
-//! stands there, as the app follows it, with Try Again while it isn't ready (`docs/cloud.md`
-//! 6.5). Nothing here is reachable by `settings_set`.
+//! another's to remove, this Mac's with a code to show (`add_device`) and a pool to join (`join`).
+//! What it shows is `crate::remote_access`'s, and every act is `koyo remote`'s, asked first when it
+//! would end the terminals running here, as a quit asks. Each other device's row says the build it
+//! runs after how it stands, and one of another build than this app's has Update beside it (7.6):
+//! two builds have no order, so Update brings it to this one's. It asks first when the update
+//! would end its terminals or its chats at work (`update`) and shows each step in its row. Add
+//! Server over SSH installs Koyo on a Linux server and adds it (`add_host`), and a server's row
+//! says how Cloud stands there, as the app follows it, with Try Again while it isn't ready
+//! (`docs/cloud.md` 6.5). Nothing here is reachable by `settings_set`.
 
 mod add_device;
 mod add_host;
@@ -25,19 +26,19 @@ mod why;
 
 use gpui_kit::{App, ElementId, SharedString, Window};
 use koyo_gateway_control::update::{Daemon, Step};
-use koyo_gateway_control::{Behind, Listening, Member, Status};
+use koyo_gateway_control::{Listening, Member, Status};
 use koyo_host::remote::{self, Listed, Running};
 use koyo_workspace_control::Readiness;
 
-use super::about;
 use super::components::{PillButton, SettingRow, SettingsSection};
 use crate::checklist::{Line, Mark};
 use crate::modal::{self, Confirm, Tone};
 use crate::place::HostId;
 use crate::remote_access::enrolment;
-use crate::remote_access::{Event, RemoteAccess, Shown, Updating, joining, remote_access};
+use crate::remote_access::{
+    Event, RemoteAccess, Shown, Updating, joining, remote_access, runs_this_build,
+};
 use crate::toggle::Toggle;
-use crate::updates;
 use crate::workspace_service;
 
 /// What the switch's row says while remote access is off.
@@ -161,7 +162,7 @@ fn says(row: SettingRow, line: Line) -> SettingRow {
 }
 
 /// Your devices, this Mac first, each with its state: this Mac's row shows a code and joins a
-/// pool, every other's removes it, and updates it when it's behind.
+/// pool, every other's removes it, and updates it when it runs another build.
 fn devices(access: &RemoteAccess, members: Option<&[Member]>, cx: &App) -> SettingsSection {
     let section = SettingsSection::new("Your devices");
     let Some(members) = members else {
@@ -220,18 +221,16 @@ fn row(device: Listed, alone: bool, updating: Option<&Updating>, cx: &App) -> Se
         Some(cloud) => format!("{stands} · {cloud}"),
         None => stands,
     };
-    let (words, row) = match (updating, &member.behind) {
-        (Some(failed @ Updating::Failed(_)), _) => {
+    let running = |state: String| said(format!("{state} · Koyo {}", member.build));
+    let (words, row) = match updating {
+        Some(failed @ Updating::Failed(_)) => {
             (said(updating_words(failed)), row.control(update_button(&member)))
         }
-        (Some(updating), _) => (said(updating_words(updating)), row),
-        (None, Some(Behind::ThatDevice { .. })) => {
-            (said(state), row.control(update_button(&member)))
+        Some(updating) => (said(updating_words(updating)), row),
+        None if !runs_this_build(&member.build) => {
+            (running(state), row.control(update_button(&member)))
         }
-        (None, Some(Behind::ThisDevice { .. })) => {
-            (said(state), about::updating(row, &updates::shown(cx), cx))
-        }
-        (None, None) => (said(state), row),
+        None => (running(state), row),
     };
     let row = row.stands(Line {
         words,
@@ -269,7 +268,7 @@ fn stands(updating: Option<&Updating>, cloud: Option<&Readiness>, member: &Membe
         return Some(Mark::Working);
     }
     let ready = matches!(cloud, Some(Readiness::Ready));
-    (ready && member.connected && member.behind.is_none()).then_some(Mark::Done)
+    (ready && member.connected && runs_this_build(&member.build)).then_some(Mark::Done)
 }
 
 /// What a server's row says of Cloud there, `readiness`, after how the server stands
@@ -306,7 +305,7 @@ fn try_again_button(host: HostId, member: &Member, cx: &App) -> PillButton {
         })
 }
 
-/// Update, beside a device behind this Mac.
+/// Update, beside a device of another build than this app's.
 fn update_button(member: &Member) -> PillButton {
     let id = ElementId::Name(SharedString::from(format!(
         "remote-access-update-{}",

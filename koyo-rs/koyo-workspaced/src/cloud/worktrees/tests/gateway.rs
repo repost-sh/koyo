@@ -1,22 +1,26 @@
 //! Two servers in one pool, as their gateways join them, for a move between them: each server's
-//! workspace service is served on its socket, as its daemon is, and a stand-in gateway on each
-//! server's gateway socket answers the pool, both servers online, and a connection to the other's
-//! workspace service, which it splices to that service's socket. A move's fetch goes over the
-//! stream its source opened (`crate::moves::pipe`), which this program's pipe joins on the
-//! fetching server: the stub's `pipe` says the socket, the fetch and the `GIT_PROTOCOL` git
-//! started it with at the gate `pipe`, and hands its input and output to the FIFOs
-//! `pipes/<fetch>/up` and `down`; the test joins the source's stream on that socket for it, as the
-//! pipe does, and relays the two.
+//! workspace service is served on its socket, as its daemon is, and a stand-in gateway in each
+//! server's gateway folder answers the pool on its own socket, both servers online, and on its
+//! hosts socket passes each connection on to the other server's workspace service, the one host
+//! the server reaches, as bytes, which carry the calls whatever host their `:authority` names. A
+//! move's fetch goes over the stream its source opened (`crate::moves::pipe`), which this
+//! program's pipe joins on the fetching server: the stub's `pipe` says the socket, the fetch and
+//! the `GIT_PROTOCOL` git started it with at the gate `pipe`, and hands its input and output to
+//! the FIFOs `pipes/<fetch>/up` and `down`; the test joins the source's stream on that socket for
+//! it, as the pipe does, and relays the two.
 
 use std::fs::{File, OpenOptions};
 use std::net::{Shutdown, SocketAddr};
 use std::os::unix::net::UnixStream;
+use std::pin::Pin;
 
-use koyo_gateway_control::{
-    DAEMON_VERSION, DeviceId, Failure as Refused, LocalHello, Member, Request, Service as Reached,
-    System, Welcome, framing,
-};
+use koyo_gateway_control::local::Member;
+use koyo_gateway_control::{Build, DeviceId, System};
 use koyo_git::relay;
+use koyo_proto::gateway::v1 as gw;
+use koyo_proto::gateway::v1::gateway_service_server::{GatewayService, GatewayServiceServer};
+use tonic::service::Routes;
+use tonic::{Request, Response, Status, Streaming};
 
 use super::*;
 
@@ -32,13 +36,15 @@ pub(super) fn join(servers: [&Server; 2]) -> [DeviceId; 2] {
                 name: format!("vmi-{m}"),
                 address: Some(SocketAddr::from(([127, 0, 0, 1], 4100))),
                 system: System::Linux,
+                build: Build {
+                    release: "1.0.0".parse().unwrap(),
+                    commit: "0".repeat(40).parse().unwrap(),
+                },
                 connected: true,
                 this_device: m == n,
-                behind: None,
             })
             .collect();
-        let peers: Vec<(DeviceId, PathBuf)> = devices.into_iter().zip(sockets.clone()).collect();
-        gateway(&server.service.gateway, members, peers);
+        gateway(&server.service.gateway, members, sockets[1 - n].clone());
         pipes(&server.root);
     }
     devices
@@ -53,41 +59,130 @@ fn serve(server: &Server) -> PathBuf {
     socket
 }
 
-/// A stand-in gateway in `dir`: it says `members` are the pool, and connects to the workspace
-/// service of each of them at its socket among `peers`.
-fn gateway(dir: &GatewayDir, members: Vec<Member>, peers: Vec<(DeviceId, PathBuf)>) {
+/// A stand-in gateway in `dir`: on its socket it says `members` are the pool; on its hosts
+/// socket it passes each connection on to the workspace service at `other`.
+fn gateway(dir: &GatewayDir, members: Vec<Member>, other: PathBuf) {
     fs::create_dir_all(dir.root()).unwrap();
     let listener = koyo_daemon::bind(&dir.socket()).unwrap();
+    let pool = StandIn {
+        members: members.into_iter().map(Into::into).collect(),
+    };
+    let server = koyo_rpc::serve::Server::start(move |_: &Origin| {
+        Routes::new(GatewayServiceServer::new(pool.clone()))
+    })
+    .unwrap();
+    std::thread::spawn(move || server.accepted().hand_every(&listener, &Origin::Here));
+    let hosts = koyo_daemon::bind(&dir.hosts()).unwrap();
     std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let (members, peers) = (members.clone(), peers.clone());
-            std::thread::spawn(move || answer_gateway(stream, &members, &peers));
+        for stream in hosts.incoming().flatten() {
+            let peer = koyo_daemon::connect(&other).unwrap();
+            std::thread::spawn(move || splice(stream, &peer));
         }
     });
 }
 
-fn answer_gateway(stream: UnixStream, members: &[Member], peers: &[(DeviceId, PathBuf)]) {
-    let _: LocalHello = framing::read(&stream).unwrap();
-    let welcome = Welcome {
-        version: DAEMON_VERSION,
-        release: "1.0.0".to_owned(),
-    };
-    framing::write(&stream, &welcome).unwrap();
-    while let Ok(request) = framing::read::<Request>(&stream) {
-        match request {
-            Request::Pool => framing::write(&stream, &Ok::<_, Refused>(members)).unwrap(),
-            Request::Connect {
-                host,
-                service: Reached::Workspace,
-            } => {
-                let (_, socket) = peers.iter().find(|(device, _)| *device == host).unwrap();
-                let peer = koyo_daemon::connect(socket).unwrap();
-                framing::write(&stream, &Ok::<(), Refused>(())).unwrap();
-                splice(stream, &peer);
-                return;
-            }
-            request => panic!("the gateway wasn't to be asked {request:?}"),
-        }
+/// A gateway that answers the pool's members, and nothing else.
+#[derive(Clone)]
+struct StandIn {
+    members: Vec<gw::Member>,
+}
+
+type Answer<T> = Result<Response<T>, Status>;
+type Answers<T> = Pin<Box<dyn tokio_stream::Stream<Item = Result<T, Status>> + Send>>;
+
+/// What the stand-in answers a call it wasn't to be asked.
+fn unasked<T>(call: &str) -> Result<T, Status> {
+    Err(Status::unimplemented(format!("the stand-in gateway wasn't to be asked {call}")))
+}
+
+#[tonic::async_trait]
+impl GatewayService for StandIn {
+    type FollowGatewayStream = Answers<gw::FollowGatewayResponse>;
+    type WriteRecordsStream = Answers<gw::WriteRecordsResponse>;
+    type ListRecordsStream = Answers<gw::ListRecordsResponse>;
+    type FollowRecordsStream = Answers<gw::FollowRecordsResponse>;
+    type ReadContentsStream = Answers<gw::ReadContentsResponse>;
+
+    async fn list_members(
+        &self,
+        _: Request<gw::ListMembersRequest>,
+    ) -> Answer<gw::ListMembersResponse> {
+        Ok(Response::new(gw::ListMembersResponse {
+            members: self.members.clone(),
+        }))
+    }
+
+    async fn get_status(&self, _: Request<gw::GetStatusRequest>) -> Answer<gw::GetStatusResponse> {
+        unasked("its status")
+    }
+
+    async fn follow_gateway(
+        &self,
+        _: Request<gw::FollowGatewayRequest>,
+    ) -> Answer<Self::FollowGatewayStream> {
+        unasked("to be followed")
+    }
+
+    async fn mint_code(&self, _: Request<gw::MintCodeRequest>) -> Answer<gw::MintCodeResponse> {
+        unasked("for a code")
+    }
+
+    async fn join_pool(&self, _: Request<gw::JoinPoolRequest>) -> Answer<gw::JoinPoolResponse> {
+        unasked("to join")
+    }
+
+    async fn remove_device(
+        &self,
+        _: Request<gw::RemoveDeviceRequest>,
+    ) -> Answer<gw::RemoveDeviceResponse> {
+        unasked("to remove a device")
+    }
+
+    async fn set_stay_awake(
+        &self,
+        _: Request<gw::SetStayAwakeRequest>,
+    ) -> Answer<gw::SetStayAwakeResponse> {
+        unasked("to stay awake")
+    }
+
+    async fn write_records(
+        &self,
+        _: Request<Streaming<gw::WriteRecordsRequest>>,
+    ) -> Answer<Self::WriteRecordsStream> {
+        unasked("to write records")
+    }
+
+    async fn list_records(
+        &self,
+        _: Request<gw::ListRecordsRequest>,
+    ) -> Answer<Self::ListRecordsStream> {
+        unasked("for records")
+    }
+
+    async fn follow_records(
+        &self,
+        _: Request<gw::FollowRecordsRequest>,
+    ) -> Answer<Self::FollowRecordsStream> {
+        unasked("to follow records")
+    }
+
+    async fn read_contents(
+        &self,
+        _: Request<gw::ReadContentsRequest>,
+    ) -> Answer<Self::ReadContentsStream> {
+        unasked("for contents")
+    }
+
+    async fn open_door(&self, _: Request<gw::OpenDoorRequest>) -> Answer<gw::OpenDoorResponse> {
+        unasked("to open a door")
+    }
+
+    async fn close_door(&self, _: Request<gw::CloseDoorRequest>) -> Answer<gw::CloseDoorResponse> {
+        unasked("to close a door")
+    }
+
+    async fn shutdown(&self, _: Request<gw::ShutdownRequest>) -> Answer<gw::ShutdownResponse> {
+        unasked("to stop")
     }
 }
 

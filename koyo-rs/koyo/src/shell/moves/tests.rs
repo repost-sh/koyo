@@ -19,6 +19,7 @@ use koyo_workspace_control::{
 use super::sheet::{CHECKING, MoveSheet};
 use super::words::sheet_lines;
 use super::{CancelMove, DiscardItsChanges};
+use crate::hosts::over_pipes;
 use crate::checklist::{Line, Mark};
 use crate::hosts::{self, Member, Pool};
 use crate::modal;
@@ -185,7 +186,7 @@ fn moves(name: &str, (here, there): (Answering, Answering), cx: &mut TestAppCont
     let (there_stand_in, connect) = StandIn::serve(there(keeping(&[])));
     cx.update(|cx| reach_here(client, cx));
     let member = Member {
-        workspace: Box::new(connect),
+        workspace: over_pipes(connect),
         ..Member::unreachable(BUILDBOX, "buildbox")
     };
     pool(vec![member], cx);

@@ -164,10 +164,8 @@ impl fmt::Display for Build {
 mod tests {
     use super::*;
 
-    fn cbor(text: &str) -> Vec<u8> {
-        let mut out = Vec::new();
-        ciborium::into_writer(&text, &mut out).unwrap();
-        out
+    fn json(text: &str) -> String {
+        serde_json::to_string(text).unwrap()
     }
 
     #[test]
@@ -177,10 +175,9 @@ mod tests {
         let over = "x".repeat(Name::MAX + 1);
         assert!(over.parse::<Name>().is_err());
         assert!("two\nlines".parse::<Name>().is_err());
-        assert!(ciborium::from_reader::<Name, _>(&cbor(&over)[..]).is_err());
-        assert!(ciborium::from_reader::<Name, _>(&cbor("forged\n2026 INFO")[..]).is_err());
-        assert!(serde_json::from_str::<Name>(&format!("\"{over}\"")).is_err());
-        let name: Name = ciborium::from_reader(&cbor("Felipe’s iPhone")[..]).unwrap();
+        assert!(serde_json::from_str::<Name>(&json(&over)).is_err());
+        assert!(serde_json::from_str::<Name>(&json("forged\n2026 INFO")).is_err());
+        let name: Name = serde_json::from_str(&json("Felipe’s iPhone")).unwrap();
         assert_eq!(name.to_string(), "Felipe’s iPhone");
     }
 
@@ -193,7 +190,7 @@ mod tests {
         assert!("1".repeat(Release::MAX + 1).parse::<Release>().is_err());
         for refused in ["1.9 beta", "1.9\n", "1.9\u{1b}[2J", "1.9é"] {
             assert!(refused.parse::<Release>().is_err(), "{refused:?} was taken");
-            assert!(ciborium::from_reader::<Release, _>(&cbor(refused)[..]).is_err());
+            assert!(serde_json::from_str::<Release>(&json(refused)).is_err());
         }
     }
 

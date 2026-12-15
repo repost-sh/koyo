@@ -62,9 +62,8 @@ use koyo_agent::session::{Mark, Notice, Session};
 
 use settle::Settling;
 
-use koyo_gateway_control::Service;
 
-use crate::hosts::{self, Heard, REACHING};
+use crate::hosts::{self, Daemon, Heard, REACHING};
 use crate::place::HostId;
 use status::Shown;
 use thread::{ChatThread, ThreadEvent};
@@ -474,7 +473,7 @@ impl Chats {
             self.cli.clear();
             self.held.clear();
             self.settling.clear();
-            hosts::heard(cx, &self.on, Service::Chats, Heard::Ended);
+            hosts::heard(cx, &self.on, Daemon::Chats, Heard::Ended);
             self.reach(REACHING.first(), cx);
         }
     }

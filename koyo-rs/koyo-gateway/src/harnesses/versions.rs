@@ -40,11 +40,11 @@ use koyo_daemon::harnesses::{
 };
 use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::kinds::{FOLLOWS, HARNESS};
-use koyo_gateway_control::{Bytes, DeviceId, Followed, Key, Record, Value};
+use koyo_gateway_control::{Bytes, DeviceId, Key, Record, Value};
 
 use super::install;
 use crate::follows;
-use crate::following::HeldRecords;
+use crate::following::{Followed, HeldRecords};
 use crate::gateway::{Gateway, Over, Writing};
 use crate::watch::{Changed, Watch, settle};
 

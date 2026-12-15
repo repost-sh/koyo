@@ -136,13 +136,13 @@ impl Updater for LinuxUpdater {
     }
 }
 
-/// The update of this install, Koyo `release`, that a member `asked` for, with the artifact it
-/// names for this processor, carried out in the gateway's own process, telling `told` each step.
-/// The version that runs needs none.
+/// The update of this install, Koyo `release` built from [`crate::COMMIT`], that a member
+/// `asked` for, with the artifact it names for this processor, carried out in the gateway's own
+/// process, telling `told` each step. The build that runs needs none.
 #[cfg(target_os = "linux")]
 fn linux(release: &str, asked: &Asked, told: &mut dyn FnMut(Step), may: Blocking<'_>) -> InGateway {
-    let version = asked.version.as_str();
-    if version == release {
+    let version = asked.build.release.as_str();
+    if version == release && asked.build.commit.as_str() == crate::COMMIT {
         return Outcome::Current.into();
     }
     let target = format!("{}-unknown-linux-gnu", std::env::consts::ARCH);

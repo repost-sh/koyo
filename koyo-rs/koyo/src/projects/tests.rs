@@ -15,6 +15,7 @@ use koyo_gateway_control::DeviceId;
 use koyo_workspace_control::{Followed, Head, Listing, Readiness, Session, Step, Unready};
 
 use super::read_worktrees;
+use crate::hosts::over_pipes;
 use crate::budget::{Built, built_after, ratchet};
 use crate::hosts::{self, Host, Hosts, Link, Member};
 use crate::place::{HostId, Key, Seat};
@@ -177,7 +178,7 @@ fn a_project_added_or_removed_on_a_member_elsewhere_comes_and_goes_unasked(
     let key = DeviceId::from_bytes([9; 32]);
     let member = HostId::Member(key);
     let reached = Member {
-        workspace,
+        workspace: over_pipes(workspace),
         ..Member::unreachable(key, "Studio")
     };
     cx.update(|cx| hosts::set_members(cx, vec![reached]));
@@ -220,8 +221,8 @@ fn a_members_link_follows_its_workspace_service(cx: &mut TestAppContext) {
     let key = DeviceId::from_bytes([8; 32]);
     let member = HostId::Member(key);
     let studio = Member {
-        terminals: Box::new(terminals.connector()),
-        workspace: Box::new(move || {
+        terminals: over_pipes(terminals.connector()),
+        workspace: over_pipes(move || {
             if opening.load(Ordering::SeqCst) { connect() } else { Err(refused()) }
         }),
         ..Member::unreachable(key, "Studio")
@@ -253,7 +254,7 @@ fn cloud_on_a_member_is_followed_and_followed_again_once_its_connection_ended(
     let key = DeviceId::from_bytes([7; 32]);
     let member = HostId::Member(key);
     let buildbox = Member {
-        workspace: Box::new(move || {
+        workspace: over_pipes(move || {
             if opening.load(Ordering::SeqCst) { connect() } else { Err(refused()) }
         }),
         ..Member::unreachable(key, "buildbox")

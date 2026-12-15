@@ -17,13 +17,12 @@ use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use gpui_kit::Context;
-use koyo_gateway_control::Service;
 use koyo_term::Source;
 use koyo_term_control::{ActorKind, Handle, NameFrom, TerminalRecord, TerminalSummary};
 
 use super::watch::Listed;
 use super::{Terminals, new_shell, open_request};
-use crate::hosts::{self, Heard, Hosts};
+use crate::hosts::{self, Daemon, Heard, Hosts};
 use crate::model::BranchUnit;
 use crate::place::{HostId, Seat};
 use crate::shell::Shell;
@@ -128,7 +127,7 @@ impl Shell {
         let fresh = self.fresh_checkouts(host);
         match listed {
             Listed::Terminals(terminals) => {
-                hosts::heard(cx, &host, Service::Terminals, Heard::Up);
+                hosts::heard(cx, &host, Daemon::Terminals, Heard::Up);
                 let records = terminals.iter().map(|summary| summary.record.clone());
                 self.terminals.of_mut(host).states.reset(records);
                 self.take_terminals(host, &fresh, terminals, cx);
@@ -141,12 +140,12 @@ impl Shell {
             }
             Listed::Behind(error) => {
                 log::warn!("couldn't list the terminals of {host:?}: {error}");
-                hosts::heard(cx, &host, Service::Terminals, Heard::Failed);
+                hosts::heard(cx, &host, Daemon::Terminals, Heard::Failed);
                 return false;
             }
             Listed::Failed(error) => {
                 log::warn!("couldn't list the terminals of {host:?}: {error}");
-                hosts::heard(cx, &host, Service::Terminals, Heard::Failed);
+                hosts::heard(cx, &host, Daemon::Terminals, Heard::Failed);
                 return true;
             }
         }

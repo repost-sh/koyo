@@ -1,14 +1,14 @@
 /*
- * koyo_phone.h: the C boundary of the phone's core, koyo-phone (docs/remote.md 11), which the
- * iPhone app links as a static library (script/phone core).
+ * koyo_phone.h: the C boundary of the phone's core, koyo-phone, which the iPhone app links as a
+ * static library (script/phone core).
  *
- * A phone is started with its key's seed, a folder of its own, its name and the Koyo release
- * it came with, and a callback. From then on it keeps a control connection to every host of
- * the pool it can reach, and hands the callback each update: its state, the pool's projects as
- * one list with the worktrees of each, a host's threads and terminals, an open thread, a
- * terminal's screen, and what it follows of the pool's Macs: a worktree's layout, a Mac's
- * branch prefix and its look. Whatever the app asks goes through one function, as JSON, and is answered
- * as JSON.
+ * A phone is started with its key's seed, a folder of its own, its name and the Koyo build it came
+ * with, and a callback. From then on it keeps one TLS connection to every host of the pool it can
+ * reach, pinned to the host's key, which carries the pool and every service of the host, and hands
+ * the callback each update: its state, the pool's projects as one list with the worktrees of each,
+ * a host's threads and terminals, an open thread, a terminal's screen, and what it follows of the
+ * pool's Macs: a worktree's layout, a Mac's branch prefix and its look. Whatever the app asks goes
+ * through one function, as JSON, and is answered as JSON.
  *
  * Requests, answers and updates are koyo-phone's Request, Answer, PhoneError and Update,
  * serialized with serde's defaults: an enum is its variant's name in snake_case, a unit
@@ -17,11 +17,19 @@
  *
  * The phone's state is "alone", "removed" (removed by a member, or it left: the app forgets
  * its key and starts again under a new one) or {"member": {"devices": [...]}}, each device with
- * its state: "this_device", "connected", "reconnecting", "offline" (a call to it failed),
- * {"behind": ...} (another wire number), "set_up_again" (another key answers at its address:
- * the host was set up again and is joined with its new code; the network is fine) or
- * "not_a_host" (another phone). Removing this phone ({"remove": {"device": "<its key>"}}) is
- * always done: it asks a host when one is connected, and leaves all the same when none is.
+ * the build it runs, {"release", "commit"}, and its state: "this_device", "connected",
+ * "reconnecting", "offline" (a dial of it failed), "set_up_again" (another key answers at its
+ * address: the host was set up again and is joined with its new code; the network is fine) or
+ * "not_a_host" (another phone). A host's service that lacks a call the phone makes stands
+ * {"behind": {"build"}}, the host's build.
+ *
+ * Joining ({"join": {"code"}}) runs SPAKE2 on the code with the host at its address. A host that
+ * refuses says why as {"refused": {"code", "message", "retryable"}}: "code_refused" for a wrong
+ * code or a caller out of tries ("That code didn't work."), "no_code" for a code that ended. The
+ * error "bad_proof" says whatever answered at that address didn't know the code. A host that
+ * refuses this phone's key ("not_in_pool") removed it, as the state says. Removing this phone
+ * ({"remove": {"device": "<its key>"}}) is always done: it asks a host when one is connected, and
+ * leaves all the same when none is.
  *
  * A terminal attached is acted on with {"terminal": {"host", "terminal", "act"}}, the act one of
  * koyo-phone's Act. Among them:

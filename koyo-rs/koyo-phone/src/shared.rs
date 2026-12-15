@@ -1,30 +1,29 @@
-//! The phone's state, shared by its threads: its key and its word on itself, the last pool it
-//! read and whether it was removed, which hosts differ from what it knows of them, and its
-//! control connections. Every change to the pool goes through [`Shared::merge`], which takes in an
+//! The phone's state, shared by its threads: its key, its identity in a handshake and its word on
+//! itself, the last pool it read and whether it was removed, which hosts were set up again, and
+//! its connections. Every change to the pool goes through [`Shared::merge`], which takes in an
 //! entry only where its own device signed it, keeps the pool in the folder, closes the connection
-//! to a host removed, calls a host it hears of, and nudges the feed; joining with a code goes
+//! to a host removed, dials a host it hears of, and nudges the feed; joining with a code goes
 //! through [`Shared::joined`], which does the same with the joined pool in place of the one held,
 //! under a new count of this phone's joins.
-//! A phone holds no copy of the pool to merge with the hosts' (`docs/remote.md` 4): it sends them
-//! nothing of it, and takes in what they admitted, the address of an entry included.
+//! A phone holds no copy of the pool to merge with the hosts': it sends them its own entry alone,
+//! and takes in what they send, the address of an entry included.
 
-use std::collections::HashMap;
-use std::net::{SocketAddr, TcpStream};
+use std::collections::HashSet;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, select};
-use koyo_pool_api::{
-    Admission, Behind, DeviceId, Entry, KeyPair, Name, Pool, Signer as _, System, kept,
-};
+use koyo_pool_api::{Build, DeviceId, Entry, KeyPair, Name, Pool, Signer as _, System, kept};
+use koyo_rpc::tls::Identity;
 use koyo_workspace_api::words::Named;
 use parking_lot::Mutex;
 
 use crate::chats;
 use crate::error::PhoneError;
 use crate::feed::Feed;
-use crate::links::{self, Link, Links};
+use crate::host::{self, Connections, Up};
 use crate::lists::{self, Lists};
 use crate::macs::Macs;
 use crate::phone::Config;
@@ -35,11 +34,13 @@ use crate::terminals::Terminals;
 
 pub struct Shared {
     pub key: KeyPair,
+    /// The key's certificate, which this phone proves itself with in every handshake.
+    pub identity: Identity,
     pub config: Config,
-    /// What this phone says of itself in every hello: its name, and no address.
+    /// What this phone says of itself to every host: its name, its build, and no address.
     pub own: Entry,
     held: Mutex<Held>,
-    pub links: Links,
+    pub connections: Connections,
     /// The hosts' service clients made so far, and how their services stand.
     pub reached: Hosts,
     /// The threads the app opened.
@@ -62,24 +63,14 @@ struct Held {
     pool: Pool,
     removed: bool,
     joins: u64,
-    /// The hosts a call found differ from what this phone knows of them, and how, so a host
-    /// removed takes its entry with it.
-    differs: HashMap<DeviceId, Differs>,
-}
-
-/// How a host that answered a call differs from the member this phone knows: what keeps the
-/// two apart though the network is fine.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Differs {
-    /// It speaks another wire number: which side is behind, and the release it needs.
-    Wire(Behind),
-    /// It proved another key: it was set up again, a new device.
-    Key,
+    /// The hosts a dial found another key at: each was set up again, a new device. A host removed
+    /// takes its place here with it.
+    set_up_again: HashSet<DeviceId>,
 }
 
 impl Shared {
     pub fn new(
-        key: KeyPair,
+        (key, identity): (KeyPair, Identity),
         config: Config,
         own: Entry,
         pool: Pool,
@@ -87,15 +78,16 @@ impl Shared {
     ) -> Arc<Shared> {
         Arc::new(Shared {
             key,
+            identity,
             config,
             own,
             held: Mutex::new(Held {
                 pool,
                 removed: false,
                 joins: 0,
-                differs: HashMap::new(),
+                set_up_again: HashSet::new(),
             }),
-            links: Links::default(),
+            connections: Connections::default(),
             reached: Hosts::default(),
             chats_open: chats::Open::default(),
             terminals_open: Terminals::default(),
@@ -123,7 +115,7 @@ impl Shared {
             let _held = self.held.lock();
             self.stopped.store(true, Ordering::Release);
         }
-        self.links.close_all();
+        self.connections.close_all();
     }
 
     /// Waits `wait`, or until `wake` says to go on at once; false once the phone stops.
@@ -152,20 +144,19 @@ impl Shared {
                 key: *device,
                 name: entry.name().clone(),
                 address: entry.address(),
+                build: entry.build().clone(),
                 state: if *device == me {
                     DeviceState::ThisDevice
                 } else if entry.address().is_none() {
                     DeviceState::NotAHost
-                } else if self.links.is_up(device) {
+                } else if self.connections.is_up(device) {
                     DeviceState::Connected
-                } else if self.links.is_reconnecting(device) {
+                } else if self.connections.is_reconnecting(device) {
                     DeviceState::Reconnecting
+                } else if held.set_up_again.contains(device) {
+                    DeviceState::SetUpAgain
                 } else {
-                    match held.differs.get(device) {
-                        Some(Differs::Wire(behind)) => DeviceState::Behind(behind.clone()),
-                        Some(Differs::Key) => DeviceState::SetUpAgain,
-                        None => DeviceState::Offline,
-                    }
+                    DeviceState::Offline
                 },
                 services: self.reached.stand(device),
             })
@@ -223,10 +214,22 @@ impl Shared {
         Named::as_is(name.unwrap_or("another host"))
     }
 
-    /// Whether `host`'s control connection is up, or this phone is calling it again and hasn't
-    /// yet failed to reach it: not offline.
+    /// Whether `host`'s connection is up, or this phone is dialing it again and hasn't yet failed
+    /// to reach it: not offline.
     pub fn reachable(&self, host: &DeviceId) -> bool {
-        self.links.is_up(host) || self.links.is_reconnecting(host)
+        self.connections.is_up(host) || self.connections.is_reconnecting(host)
+    }
+
+    /// The build `host` runs, as its entry says, while it's a member.
+    pub fn build_of(&self, host: DeviceId) -> Option<Build> {
+        let held = self.held.lock();
+        held.pool.member(&host).map(|entry| entry.build().clone())
+    }
+
+    /// What this phone says of itself to a host, on an exchange and as it joins: a pool of its
+    /// own entry alone.
+    pub fn own_pool(&self) -> Pool {
+        Pool::of_one(self.device(), self.own.clone())
     }
 
     /// Where `host`, a member, listens.
@@ -240,15 +243,17 @@ impl Shared {
             .ok_or(PhoneError::NotAHost(host))
     }
 
-    /// What a call to `member` found of it: how it differs from the member this phone knows,
-    /// `None` when it proved its key under this wire number.
-    pub fn heard(&self, member: DeviceId, differs: Option<Differs>) {
+    /// What a dial of `member` found of it: whether another key answered at its address, so it
+    /// was set up again, or the key it had.
+    pub fn heard(&self, member: DeviceId, set_up_again: bool) {
         let changed = {
             let mut held = self.held.lock();
-            match differs {
-                Some(_) if !held.pool.is_member(&member) => false,
-                Some(differs) => held.differs.insert(member, differs.clone()) != Some(differs),
-                None => held.differs.remove(&member).is_some(),
+            if !set_up_again {
+                held.set_up_again.remove(&member)
+            } else if held.pool.is_member(&member) {
+                held.set_up_again.insert(member)
+            } else {
+                false
             }
         };
         if changed {
@@ -256,22 +261,13 @@ impl Shared {
         }
     }
 
-    /// Takes in what the host `host` admitted this phone with: its own entry, or, for a code,
-    /// its whole pool, which makes this phone a member of that pool however it stood.
-    pub fn take_in(self: &Arc<Self>, host: DeviceId, admission: Admission) {
-        match admission {
-            Admission::Member(entry) => self.merge(&Pool::of_one(host, entry)),
-            Admission::Joined(pool) => self.joined(host, &pool, None),
-        }
-    }
-
     /// Takes in the pool of the host this phone joined with a code, in place of the one held:
     /// a phone holds no copy to merge (`docs/remote.md` 4), so joining from inside a pool leaves
     /// it for the joined one, and this phone's list is that host's, under a count of its joins
     /// raised with it. Of its entries, each that its own device signed; the members held that it
-    /// lacks are let go. Only then are the hosts' connections kept, `host`'s with `first`, the one
-    /// the join opened, so nothing a connection brings is read under the count before the join.
-    pub fn joined(self: &Arc<Self>, host: DeviceId, pool: &Pool, first: Option<TcpStream>) {
+    /// lacks are let go. Only then are the hosts' connections kept, so nothing a connection brings
+    /// is read under the count before the join.
+    pub fn joined(self: &Arc<Self>, host: DeviceId, pool: &Pool) {
         let mut fresh = Pool::default();
         if let Err(full) = fresh.merge(pool, &|_| true) {
             log::warn!("refused the pool a host joined this phone to: {full}");
@@ -289,7 +285,7 @@ impl Shared {
             held.pool = fresh;
             held.removed = false;
             held.joins += 1;
-            held.differs.retain(|device, _| !gone.contains(device));
+            held.set_up_again.retain(|device| !gone.contains(device));
             if let Err(error) = kept::save(&saved::file(&self.config.folder), &held.pool) {
                 log::warn!("couldn't keep the pool: {error}");
             }
@@ -299,9 +295,9 @@ impl Shared {
         for device in &gone {
             self.let_go(device);
         }
-        links::keep(self, host, first);
+        host::keep(self, host);
         for other in self.hosts().into_iter().filter(|other| *other != host) {
-            links::keep(self, other, None);
+            host::keep(self, other);
         }
     }
 
@@ -333,7 +329,7 @@ impl Shared {
             if let Err(error) = kept::save(&saved::file(&self.config.folder), &held.pool) {
                 log::warn!("couldn't keep the pool: {error}");
             }
-            held.differs.retain(|device, _| !change.is_removed(device));
+            held.set_up_again.retain(|device| !change.is_removed(device));
             change
         };
         self.feed.changed();
@@ -342,14 +338,14 @@ impl Shared {
         }
         for (device, entry) in change.entries() {
             if *device != me && entry.address().is_some() && !change.is_removed(device) {
-                links::keep(self, *device, None);
+                host::keep(self, *device);
             }
         }
     }
 
-    /// Lets `device` go: its control connection closes, and what was reached of it is forgotten.
+    /// Lets `device` go: its connection closes, and what was reached of it is forgotten.
     fn let_go(&self, device: &DeviceId) {
-        self.links.close(device);
+        self.connections.close(device);
         self.reached.forget(device);
         self.chats_open.forget(device);
         self.terminals_open.forget(device);
@@ -371,7 +367,7 @@ impl Shared {
     fn forget(&self, held: &mut Held) {
         held.removed = true;
         held.pool = Pool::default();
-        held.differs.clear();
+        held.set_up_again.clear();
         if let Err(error) = saved::forget(&self.config.folder) {
             log::error!("couldn't forget the pool kept: {error}");
         }
@@ -380,22 +376,22 @@ impl Shared {
     /// What follows forgetting the pool: every connection closes, and the feed says so.
     fn forgotten(&self) {
         log::warn!("this phone is out of the pool: its pool is forgotten");
-        self.links.close_all();
+        self.connections.close_all();
         for host in self.reached.all() {
             self.let_go(&host);
         }
         self.feed.changed();
     }
 
-    /// Keeps `link` as the control connection to `host` unless the phone was removed, stopped
-    /// or heard `host` removed, checked under the pool's lock: a removal either finds the link
-    /// and closes it or comes first and keeps it out. False when it isn't kept.
-    pub fn enlist(&self, host: DeviceId, link: &Arc<Link>) -> bool {
+    /// Keeps `up` as the connection to `host` unless the phone was removed, stopped or heard
+    /// `host` removed, checked under the pool's lock: a removal either finds the connection and
+    /// lets it go or comes first and keeps it out. False when it isn't kept.
+    pub fn enlist(&self, host: DeviceId, up: &Up) -> bool {
         let kept = {
             let held = self.held.lock();
             let open = !held.removed && !held.pool.is_removed(&host) && !self.is_stopped();
             if open {
-                self.links.register(host, Arc::clone(link));
+                self.connections.register(host, up.clone());
             }
             open
         };

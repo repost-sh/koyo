@@ -1,7 +1,7 @@
 //! A host on this Mac's loopback for the iPhone app's tests (`script/phone test`), started as
 //! koyo-host's phone tests start one (`tests/phone`): the terminal daemon, the agent host on its
-//! fake provider, the workspace service, and the gateway on `--network loopback`, all in a
-//! scratch folder the caller names, never the person's own.
+//! fake provider, the workspace service, and the gateway on `--network loopback`, its front door
+//! the phone's one way in, all in a scratch folder the caller names, never the person's own.
 //!
 //! - `phone_host serve <folder> <koyo-host> <agent-host>`: a Mac called koyo-macbook with a
 //!   project, its app's layout of the project's main checkout (`mac`), for the app's UI tests to
@@ -20,7 +20,6 @@ mod serve;
 
 use std::path::Path;
 
-use koyo_gateway_control::HEARTBEAT;
 use koyo_host::daemons::Machine;
 
 use host::{Failed, Host};
@@ -44,7 +43,6 @@ fn main() -> Result<(), Failed> {
                 Path::new(folder),
                 "koyo-macbook",
                 (Path::new(program), Path::new(agent_host)),
-                HEARTBEAT,
                 Machine::Mac,
             )?;
             fixtures::capture(&host, Path::new(out))

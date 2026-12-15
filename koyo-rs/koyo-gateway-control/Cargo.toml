@@ -8,8 +8,11 @@ publish.workspace = true
 [dependencies]
 # The gateway's folder and starting it, as the app's other daemons are.
 koyo-daemon = { path = "../koyo-daemon" }
-# What every device speaks to a gateway, re-exported whole; the local socket's frames are its.
+# What every device of a pool agrees on and the client of a gateway's own socket, re-exported whole.
 koyo-pool-api = { path = "../koyo-pool-api" }
+# Another host's services reached through the gateway's hosts socket, on a channel of gRPC's.
+koyo-rpc = { path = "../koyo-rpc" }
+tonic = { version = "0.14", default-features = false, features = ["transport"] }
 serde = { version = "1", features = ["derive"] }
 
 [lints]

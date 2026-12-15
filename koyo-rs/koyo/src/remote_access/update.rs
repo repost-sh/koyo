@@ -1,4 +1,4 @@
-//! Another device asked to update to this Koyo's release (`docs/remote.md` 7.6): each step it
+//! Another device asked to update to this Koyo's build (`docs/remote.md` 7.6): each step it
 //! takes said as it takes it ([`Updating`]), how it ended, and what it would end when that held it.
 
 use futures::StreamExt as _;
@@ -12,10 +12,9 @@ use super::{RemoteAccess, Updating, work};
 use crate::updates;
 
 impl RemoteAccess {
-    /// Asks `member` to update to this Koyo's release, ending what runs there if
-    /// `end_terminals`: where it stands is [`updating`](Self::updating) of it, until the feed
-    /// shows it back on this Koyo's wire number. Answers what it would end when it wasn't told it
-    /// may, and did nothing.
+    /// Asks `member` to update to this Koyo's build, ending what runs there if `end_terminals`:
+    /// where it stands is [`updating`](Self::updating) of it, until the feed shows it back,
+    /// running this build. Answers what it would end when it wasn't told it may, and did nothing.
     pub fn update(
         &mut self,
         member: Member,

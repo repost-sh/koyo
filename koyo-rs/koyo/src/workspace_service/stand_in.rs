@@ -26,7 +26,7 @@ use koyo_workspace_control::{
 };
 use tonic::service::Routes;
 
-use crate::hosts::{Hosts, Member};
+use crate::hosts::{Hosts, Member, over_pipes};
 use crate::place::{HostId, Seat};
 use crate::projects::WorktreeRead;
 use crate::shell::Shell;
@@ -91,7 +91,7 @@ pub(crate) fn reach_here(session: Session, cx: &mut App) {
 /// services can be reached.
 pub(crate) fn served_member(key: DeviceId, name: &str) -> Member {
     Member {
-        workspace: Box::new(in_process(&scratch(&format!("{name}-member")))),
+        workspace: over_pipes(in_process(&scratch(&format!("{name}-member")))),
         ..Member::unreachable(key, name)
     }
 }

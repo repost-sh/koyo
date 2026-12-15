@@ -1,12 +1,12 @@
-//! A blocking client of the workspace service, over one pipe to it (`koyo_rpc::channel`): the
-//! app's own through its socket (`koyo_workspace_control::OwnWorkspace`), a host's through the
-//! gateway, or a host's by a phone. The client only reaches the service, and never starts or
+//! A blocking client of the workspace service, over one pipe to it (`koyo_rpc::channel`): the app's
+//! own through its socket (`koyo_workspace_control::OwnWorkspace`), a host's through the gateway's
+//! hosts socket, or a host's by a phone. The client only reaches the service, and never starts or
 //! stops it; it lasts as long as the pipe's connection, which it says the end of
 //! ([`Client::is_closed`]), and reaching the service again once that ended is making another
-//! (`crate::session` does, for whoever keeps one). Each call is typed and has a deadline; a follow is a stream of states
-//! handed to a receiver until the caller lets go (`follow`); a fetch of commits is a stream of
-//! git's bytes each way (`pipe`). A call waits, so it's made where waiting is fine: a thread of
-//! the caller's own, or a blocking task, never a task of a runtime.
+//! (`crate::session` does, for whoever keeps one). Each call is typed and has a deadline; a follow
+//! is a stream of states handed to a receiver until the caller lets go (`follow`); a fetch of
+//! commits is a stream of git's bytes each way (`pipe`). A call waits, so it's made where waiting
+//! is fine: a thread of the caller's own, or a blocking task, never a task of a runtime.
 
 use std::future::Future;
 use std::io;
@@ -93,13 +93,20 @@ impl From<Invalid> for ClientError {
 impl ClientError {
     /// What a status a call ended with says, to a client of Koyo's `release`: the service's
     /// failure when it carries one; a call it lacks, the service behind; the connection gone,
-    /// closed.
+    /// closed; a call to another host the gateway in between couldn't reach, as its refusal says,
+    /// the service not reached.
     fn of(status: &Status, release: &str) -> ClientError {
         if timed_out(status) {
             return ClientError::Timeout;
         }
         if caused_by::<tonic::transport::Error>(status) {
             return ClientError::Closed;
+        }
+        if koyo_rpc::detail::of::<koyo_proto::pool::v1::Failure>(status).is_some() {
+            let refused = koyo_pool_api::convert::refused(status);
+            if host_unreached(&refused.code) {
+                return ClientError::Offline(io::Error::other(refused));
+            }
         }
         if koyo_rpc::detail::of::<pb::Failure>(status).is_some() {
             return ClientError::Failed(refused(status));
@@ -113,6 +120,22 @@ impl ClientError {
             _ => ClientError::Failed(refused(status)),
         }
     }
+}
+
+/// Whether a gateway's refusal of a call to another host, `code`, says it couldn't reach that
+/// host: it isn't a member that listens, it proved another key, or this machine isn't on the
+/// network. One whose daemon there didn't take the call is a connection that closed.
+fn host_unreached(code: &koyo_pool_api::ErrorCode) -> bool {
+    use koyo_pool_api::ErrorCode;
+    matches!(
+        code,
+        ErrorCode::Unreachable { .. }
+            | ErrorCode::UnknownDevice
+            | ErrorCode::NotAHost
+            | ErrorCode::WrongKey { .. }
+            | ErrorCode::NoNetwork
+            | ErrorCode::Off
+    )
 }
 
 type Rpc = WorkspaceServiceClient<Channel>;
@@ -146,14 +169,21 @@ impl Client {
         let (channel, ended) = runtime
             .block_on(koyo_rpc::channel::on(pipe))
             .map_err(|error| ClientError::Offline(io::Error::other(error)))?;
+        Ok(Client::on_channel(channel, ended, release))
+    }
+
+    /// A client of the service on `channel`, a connection whose end `ended` says, which other
+    /// clients may share: a phone's connection to a host's gateway carries every client of that
+    /// host. As Koyo's `release`.
+    pub fn on_channel(channel: Channel, ended: Ended, release: impl Into<String>) -> Client {
         let rpc = WorkspaceServiceClient::new(channel)
             .max_decoding_message_size(MAX_ANSWER)
             .max_encoding_message_size(MAX_CALL);
-        Ok(Client {
+        Client {
             rpc,
             release: release.into(),
             ended,
-        })
+        }
     }
 
     /// Whether its connection ended: every call on it fails from then on.

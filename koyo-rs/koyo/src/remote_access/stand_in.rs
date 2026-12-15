@@ -1,12 +1,12 @@
 //! A stand-in for the gateway's feed, for the tests and the visual check: remote access read as
 //! off, snapshots made up to show each state of the page, this Mac alone or among a phone that's
-//! connected, a computer that's offline and one that needs a newer Koyo, and an update of a
-//! device where it stands.
+//! connected, a computer that's offline and one that runs another build, and an update of a
+//! device where it stands. Each device runs this app's build unless it's said to run another.
 
 use std::net::SocketAddr;
 
 use gpui_kit::{App, Entity};
-use koyo_gateway_control::{Behind, DeviceId, Listening, Member, Snapshot, Status, System};
+use koyo_gateway_control::{Build, DeviceId, Listening, Member, Snapshot, Status, System};
 use koyo_host::remote::State;
 
 use super::{RemoteAccess, Updating};
@@ -16,8 +16,24 @@ pub fn address() -> SocketAddr {
     SocketAddr::from(([100, 101, 102, 103], koyo_gateway_control::DEFAULT_PORT))
 }
 
-/// A device whose key starts with the byte `key`, this Mac when it's 0.
-pub fn member(key: u8, name: &str, connected: bool, behind: Option<Behind>) -> Member {
+/// This app's build, which a device of the stand-in's runs unless it's said to run another.
+pub fn this_build() -> Result<Build, String> {
+    Ok(Build {
+        release: env!("CARGO_PKG_VERSION").parse()?,
+        commit: koyo_host::COMMIT.parse()?,
+    })
+}
+
+/// A build of Koyo 1.9.0, another than this app's.
+pub fn another_build() -> Result<Build, String> {
+    Ok(Build {
+        release: "1.9.0".parse()?,
+        commit: "3a1f2b3c4d5e6f708192a3b4c5d6e7f801234567".parse()?,
+    })
+}
+
+/// A device whose key starts with the byte `key`, this Mac when it's 0, running `build`.
+pub fn member(key: u8, name: &str, connected: bool, build: Build) -> Member {
     let mut bytes = [0x11; 32];
     bytes[0] = key;
     Member {
@@ -25,57 +41,57 @@ pub fn member(key: u8, name: &str, connected: bool, behind: Option<Behind>) -> M
         name: name.to_owned(),
         address: (key != 2).then(address),
         system: System::MacOs,
+        build,
         connected,
         this_device: key == 0,
-        behind,
     }
 }
 
 /// This Mac.
-pub fn this_mac() -> Member {
-    member(0, "koyo-macbook", true, None)
+pub fn this_mac() -> Result<Member, String> {
+    Ok(member(0, "koyo-macbook", true, this_build()?))
 }
 
 /// The gateway listening as `listening`, keeping the Mac awake, with `members`, this Mac having
-/// joined no pool with a code.
-pub fn snapshot(listening: Listening, members: Vec<Member>) -> Snapshot {
-    Snapshot {
+/// joined no pool with a code, showing none.
+pub fn snapshot(listening: Listening, members: Vec<Member>) -> Result<Snapshot, String> {
+    let this = this_mac()?;
+    Ok(Snapshot {
         status: Status {
-            device: this_mac().device,
-            name: this_mac().name,
+            device: this.device,
+            name: this.name,
             listening,
             stay_awake: Some(true),
         },
         members,
         joins: 0,
         admitted: Vec::new(),
-    }
+        code: None,
+    })
 }
 
 /// This Mac alone, listening at [`address`].
-pub fn alone() -> Snapshot {
-    snapshot(Listening::At(vec![address()]), vec![this_mac()])
+pub fn alone() -> Result<Snapshot, String> {
+    snapshot(Listening::At(vec![address()]), vec![this_mac()?])
 }
 
 /// This Mac with Tailscale's interface gone.
-pub fn no_tailscale() -> Snapshot {
-    snapshot(Listening::Absent, vec![this_mac()])
+pub fn no_tailscale() -> Result<Snapshot, String> {
+    snapshot(Listening::Absent, vec![this_mac()?])
 }
 
-/// This Mac, a phone that's connected, a computer that's offline, and one that needs Koyo 1.9.
+/// This Mac, a phone that's connected, a computer that's offline, and one that runs Koyo 1.9.0.
 pub fn among_three() -> Result<Snapshot, String> {
-    let needs = Behind::ThatDevice {
-        needs: "1.9".parse()?,
-    };
-    Ok(snapshot(
+    let ours = this_build()?;
+    snapshot(
         Listening::At(vec![address()]),
         vec![
-            member(3, "koyo-studio", true, Some(needs)),
-            this_mac(),
-            member(2, "Felipe's iPhone", true, None),
-            member(1, "buildbox", false, None),
+            member(3, "koyo-studio", true, another_build()?),
+            this_mac()?,
+            member(2, "Felipe's iPhone", true, ours.clone()),
+            member(1, "buildbox", false, ours),
         ],
-    ))
+    )
 }
 
 /// Remote access read as off.

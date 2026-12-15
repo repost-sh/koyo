@@ -14,6 +14,9 @@ enum Words {
     static let typeCode = "Type the code"
     static let writtenCode = "100.101.102.103 · 4821 9937"
     static let codeRefused = "That code didn't work."
+    /// What the join screen says when the host at the code's address didn't prove it knew the
+    /// code.
+    static let hostDidntKnowCode = "That host didn't know the code."
     /// What the join screen says when what was typed doesn't read as a code.
     static let notACode =
         "That isn't a code. Type the address and the eight digits Add Device shows."
@@ -285,8 +288,10 @@ enum Words {
         return untold
     }
 
-    static func needs(_ release: String) -> String {
-        "Needs Koyo \(release) or later"
+    /// What's said of a host's service that lacks a call the phone makes: the build the host
+    /// runs, behind this phone's, and what brings it up to it.
+    static func behind(_ build: Build) -> String {
+        "Runs Koyo \(build.release), which can't do this. Update it."
     }
 
     /// The question before removing `device` from the pool `devices` lists.
@@ -313,7 +318,6 @@ enum Words {
         case .connected: connected
         case .reconnecting: reconnecting
         case .offline: offline
-        case .behind(.thatDevice(let needs)), .behind(.thisDevice(let needs)): self.needs(needs)
         case .setUpAgain: setUpAgain
         case .notAHost: nil
         }
@@ -321,36 +325,31 @@ enum Words {
 
     /// What the line over a session says of `host` while it isn't connected, and whether the
     /// phone is calling it again, which a spinner beside the words says; nil while it's
-    /// connected. Out of reach once a call failed, or set up again; a side needing a newer Koyo;
-    /// or being called again.
+    /// connected. Out of reach once a call failed, or set up again; or being called again.
     static func hostLine(_ host: Device) -> (words: String, calling: Bool)? {
         switch host.state {
         case .connected, .thisDevice, .notAHost: nil
         case .offline, .setUpAgain: (unreached(host), false)
-        case .behind(.thatDevice(let needs)), .behind(.thisDevice(let needs)):
-            (self.needs(needs), false)
         case .reconnecting: (reconnecting, true)
         }
     }
 
     /// What a host's part of a screen says when asking it something failed: that it can't be
-    /// reached or was set up again, or that one side needs a newer Koyo, else what the core said,
+    /// reached or was set up again, or that its service needs an update, else what the core said,
     /// as it says it too of a host the pool doesn't list.
     static func failed(_ failure: PhoneFailure, host: Device?) -> String {
         guard let host else { return failure.says }
         switch failure.error {
-        case .unreachable, .noAnswer, .noHost, .refused(.serviceDown):
+        case .unreachable, .noAnswer, .noHost:
             return unreached(host)
         case .wrongKey:
             return wasSetUpAgain(host.name)
         case .service(let service, _):
             switch host.services[service] {
             case .offline: return unreached(host)
-            case .behind(let needs): return self.needs(needs)
+            case .behind(let build): return behind(build)
             case .online, nil: return failure.says
             }
-        case .wire(.thatDevice(let needs)), .wire(.thisDevice(let needs)):
-            return self.needs(needs)
         default:
             return failure.says
         }

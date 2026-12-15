@@ -1,54 +1,15 @@
 import Foundation
 
-/// Why a host refused this phone (`Refusal`).
-package enum Refusal: Decodable, Hashable, Sendable {
-    case notInPool, removed, codeRefused, badProof, badEntry
-    case unchanged(String)
-    case notOffered(Service)
-    case serviceDown(Service, String)
-
-    package init(from decoder: any Decoder) throws {
-        let tagged = try Tagged(from: decoder)
-        switch tagged.name {
-        case "not_in_pool": self = .notInPool
-        case "removed": self = .removed
-        case "code_refused": self = .codeRefused
-        case "bad_proof": self = .badProof
-        case "bad_entry": self = .badEntry
-        case "unchanged": self = .unchanged(try tagged.value())
-        case "not_offered": self = .notOffered(try tagged.value())
-        case "service_down":
-            var fields = try tagged.fields()
-            self = .serviceDown(try fields.decode(Service.self), try fields.decode(String.self))
-        default: throw tagged.unknown("refusal")
-        }
-    }
-}
-
-/// Why a host refused what it was asked to change in the pool (`AskRefused`).
-package enum AskRefused: Decodable, Hashable, Sendable {
-    case unknownDevice(DeviceKey)
-    case unchanged(String)
-
-    package init(from decoder: any Decoder) throws {
-        let tagged = try Tagged(from: decoder)
-        switch tagged.name {
-        case "unknown_device": self = .unknownDevice(try tagged.value())
-        case "unchanged": self = .unchanged(try tagged.value())
-        default: throw tagged.unknown("refusal to change the pool")
-        }
-    }
-}
-
 /// What stopped what the phone was asked to do (`koyo_phone::PhoneError`), by its case.
 package enum PhoneError: Decodable, Hashable, Sendable {
     /// Nothing answered at the address in time: the host is off, or Tailscale isn't connected.
     case unreachable(address: String, detail: String)
-    case wire(Behind)
+    /// The host at a member's address proved another key: it was set up again.
     case wrongKey(expected: DeviceKey, found: DeviceKey)
+    /// The host at a code's address didn't prove it knew the code.
     case badProof
-    case refused(Refusal)
-    case asked(AskRefused)
+    /// The host refused, as it says: the code, what it was asked of the pool, or this phone.
+    case refused(PoolFailure)
     case unknownDevice(DeviceKey)
     case notAHost(DeviceKey)
     case noHost
@@ -86,13 +47,11 @@ package enum PhoneError: Decodable, Hashable, Sendable {
         case "unreachable":
             let fields = try tagged.value(Unreachable.self)
             self = .unreachable(address: fields.address, detail: fields.detail)
-        case "wire": self = .wire(try tagged.value())
         case "wrong_key":
             let fields = try tagged.value(WrongKey.self)
             self = .wrongKey(expected: fields.expected, found: fields.found)
         case "bad_proof": self = .badProof
         case "refused": self = .refused(try tagged.value())
-        case "asked": self = .asked(try tagged.value())
         case "unknown_device": self = .unknownDevice(try tagged.value())
         case "not_a_host": self = .notAHost(try tagged.value())
         case "no_host": self = .noHost

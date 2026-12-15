@@ -1,13 +1,13 @@
-//! What the phone follows of the pool's Macs, each through its gateway's `app` (`koyo.app.v1`):
-//! a worktree's layout, its tabs as the app of the Mac that holds them lays them out; a Mac's
+//! What the phone follows of the pool's Macs, each through its gateway's `app` (`koyo.app.v1`): a
+//! worktree's layout, its tabs as the app of the Mac that holds them lays them out; a Mac's
 //! settings, what new branches go under there; and its look, the colours its terminals are drawn
 //! in. Each is handed on as it is now and each time it changes (`Update::Layout`,
 //! `Update::Settings`, `Update::Look`), and as none while it can't be followed: the app can't be
 //! reached, or no Mac holds a worktree's project, when the worktree's sessions stand alone. Then
-//! it's followed again after a heartbeat, and twice as long each time that fails, up to the
-//! longest the phone waits to call a host, and at once when a host's control connection is up
-//! again; until it's let go (a layout), or the phone stops. What the phone shows is its own:
-//! nothing here tells a Mac which pane the phone shows, or takes the Mac's focus.
+//! it's followed again after a heartbeat, and twice as long each time that fails, up to the longest
+//! the phone waits to dial a host, and at once when a host's connection is up again; until it's let
+//! go (a layout), or the phone stops. What the phone shows is its own: nothing here tells a Mac
+//! which pane the phone shows, or takes the Mac's focus.
 //!
 //! A worktree's layout is the app's of the Mac where its project lives: the worktree's own host
 //! when that's a Mac, else, for a worktree on a server, the first Mac, in the order of their
@@ -29,7 +29,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::error::PhoneError;
-use crate::links::LONGEST_WAIT;
+use crate::host::LONGEST_WAIT;
 use crate::lists;
 use crate::shared::Shared;
 use crate::update::Update;
@@ -85,8 +85,8 @@ pub fn look(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> {
     follow(shared, &Followed::Look(host))
 }
 
-/// A host's control connection is up again: everything followed of a Mac is followed again at
-/// once where it isn't now, the Mac's app reached anew.
+/// A host's connection is up again: everything followed of a Mac is followed again at once where
+/// it isn't now, the Mac's app reached anew.
 pub fn resume(shared: &Shared) {
     for wake in shared.macs.followed.lock().values() {
         let _ = wake.try_send(());

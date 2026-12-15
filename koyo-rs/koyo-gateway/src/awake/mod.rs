@@ -20,7 +20,7 @@ pub use linux::StayAwake;
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use koyo_gateway_control::Failure;
+    use koyo_pool_api::failure::Failure;
 
     /// The option, which Linux doesn't have: no value of this type is ever made.
     pub enum StayAwake {}

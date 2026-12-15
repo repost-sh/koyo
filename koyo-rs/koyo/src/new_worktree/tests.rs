@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
-use koyo_gateway_control::{Behind, DeviceId, System};
+use koyo_gateway_control::{DeviceId, System};
 use koyo_workspace_control::{
     Bases, Check, ContainerState, ContainerStep, CreatedIn, Followed, Head, Listing, Offered,
     OfferedFile, Readiness, Ref, Start, Step, Unready, Worktree,
@@ -17,6 +17,7 @@ use serde_json::Value;
 
 use super::NewWorktreeDialog;
 use super::cloud::{On, Primary};
+use crate::hosts::over_pipes;
 use crate::hosts::{self, Member, Pool};
 use crate::modal;
 use crate::model::{BranchUnit, PaneKind};
@@ -105,9 +106,9 @@ pub(super) fn server(
     }));
     let (terminals, _) = koyo_term_session::test_host::Host::new("");
     let member = Member {
-        system: Some(System::Linux),
-        terminals: Box::new(terminals.connector()),
-        workspace: Box::new(connect),
+        system: System::Linux,
+        terminals: over_pipes(terminals.connector()),
+        workspace: over_pipes(connect),
         ..Member::unreachable(key, name)
     };
     (stand_in, member)
@@ -161,15 +162,9 @@ fn server_lists_each_linux_server_by_name_dimmed_with_why_and_never_a_mac(
     this_mac(&root, true, cx);
     listed_by_service(&shell, cx);
     let key = |byte| DeviceId::from_bytes([byte; 32]);
-    let (attic, forge, studio, vault) = (key(4), key(5), key(6), key(7));
-    let behind = Member {
-        behind: Some(Behind::ThatDevice {
-            needs: "1.9".parse().unwrap(),
-        }),
-        ..idle((studio, "studio"), Readiness::Ready)
-    };
+    let (attic, forge, vault) = (key(4), key(5), key(7));
     let offline = Member {
-        system: Some(System::Linux),
+        system: System::Linux,
         ..Member::unreachable(attic, "attic")
     };
     let cut_off = Unready::NoNetwork {
@@ -186,7 +181,7 @@ fn server_lists_each_linux_server_by_name_dimmed_with_why_and_never_a_mac(
         failed: Some(Step::Network),
     };
     let mac = Member {
-        system: Some(System::MacOs),
+        system: System::MacOs,
         ..idle((MINI, "mini"), Readiness::Ready)
     };
     pool(
@@ -194,7 +189,6 @@ fn server_lists_each_linux_server_by_name_dimmed_with_why_and_never_a_mac(
             idle((BUILDBOX, "buildbox"), Readiness::Ready),
             offline,
             idle((forge, "forge"), preparing),
-            behind,
             idle((vault, "vault"), cut_off),
             mac,
         ],
@@ -209,7 +203,6 @@ fn server_lists_each_linux_server_by_name_dimmed_with_why_and_never_a_mac(
         named(attic, "attic", Some("Offline")),
         named(BUILDBOX, "buildbox", None),
         named(forge, "forge", Some("Preparing for Cloud")),
-        named(studio, "studio", Some("Needs Koyo 1.9 or later")),
         named(vault, "vault", Some("Not ready for Cloud: its containers get no network.")),
     ];
     until(cx, "each server heard", |cx| cx.read(|cx| servers(&HostId::This, cx)) == listed);
@@ -233,7 +226,7 @@ fn with_no_linux_server_cloud_is_dimmed_with_where_to_add_one(cx: &mut TestAppCo
     this_mac(&root, true, cx);
     listed_by_service(&shell, cx);
     let mac = Member {
-        system: Some(System::MacOs),
+        system: System::MacOs,
         ..idle((MINI, "mini"), Readiness::Ready)
     };
     pool(vec![mac], cx);

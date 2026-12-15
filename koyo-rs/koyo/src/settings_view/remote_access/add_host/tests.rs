@@ -12,13 +12,14 @@ use koyo_term_session::test_host::Host;
 use koyo_workspace_control::{Check, Readiness, Step, Unready};
 
 use super::{AddHost, open};
+use crate::hosts::over_pipes;
 use crate::accounts::tests::two_in_pool;
 use crate::checklist::{Line, Mark};
 use crate::hosts::{self, Hosts, Member};
 use crate::modal;
 use crate::place::HostId;
 use crate::remote_access::enrolment::{self, Stage};
-use crate::remote_access::stand_in::{self, address, alone, member, this_mac};
+use crate::remote_access::stand_in::{self, address, alone, member, this_build, this_mac};
 use crate::remote_access::took;
 use crate::settings_view::field_dialog::FieldDialog;
 use crate::shell::Shell;
@@ -35,7 +36,7 @@ fn a_terminal_the_sheet_let_go_of_before_its_daemon_answered_is_closed_there(
     daemon.hold_opens();
     let device = DeviceId::from_bytes([5; 32]);
     let buildbox = Member {
-        terminals: Box::new(daemon.connector()),
+        terminals: over_pipes(daemon.connector()),
         ..Member::unreachable(device, "buildbox")
     };
     cx.update(|cx| hosts::set_members(cx, vec![buildbox]));
@@ -109,11 +110,11 @@ fn admitted(
     cx: &mut TestAppContext,
 ) -> ((AnyWindowHandle, Entity<Shell>), Entity<AddHost>, StandIn, Snapshot) {
     let (window, shell, _) = shell_on(name, cx);
-    let buildbox = member(key, "buildbox", true, None);
+    let buildbox = member(key, "buildbox", true, this_build().unwrap());
     let device = buildbox.device;
     let (server, workspace) = StandIn::serve(keeping(&[]));
     let reached = Member {
-        workspace,
+        workspace: over_pipes(workspace),
         ..Member::unreachable(device, "buildbox")
     };
     cx.update(|cx| hosts::set_members(cx, vec![reached]));
@@ -128,8 +129,9 @@ fn admitted(
         server.tell_cloud(cloud(readiness.clone()));
         until(cx, "Cloud on buildbox as told", |cx| followed(cx) == Some(readiness.clone()));
     }
-    let pool = stand_in::snapshot(Listening::At(vec![address()]), vec![this_mac(), buildbox]);
-    let before = if joined { alone() } else { pool.clone() };
+    let members = vec![this_mac().unwrap(), buildbox];
+    let pool = stand_in::snapshot(Listening::At(vec![address()]), members).unwrap();
+    let before = if joined { alone().unwrap() } else { pool.clone() };
     take(&before, cx);
     let code = CodeId::new().unwrap();
     sheet.update(cx, |sheet, _| sheet.stage = Stage::started("felipe@buildbox", code, true));

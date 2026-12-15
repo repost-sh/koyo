@@ -40,8 +40,8 @@ fn owed(host: &Host) -> Vec<serde_json::Value> {
 
 /// Whether `host`'s gateway is connected to `other`'s.
 fn connected(host: &Host, other: DeviceId) -> bool {
-    let mut gateway = koyo_gateway_control::Client::connect(&host.gateway_dir()).unwrap();
-    (gateway.pool().unwrap().iter()).any(|member| member.device == other && member.connected)
+    let gateway = koyo_gateway_control::connect(&host.gateway_dir()).unwrap();
+    (gateway.members().unwrap().iter()).any(|member| member.device == other && member.connected)
 }
 
 /// Removes the worktree `id` of `project` on `host`, with its branch, as the window does once

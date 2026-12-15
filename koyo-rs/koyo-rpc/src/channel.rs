@@ -245,14 +245,36 @@ pub async fn on(pipe: impl Into<Pipe>) -> Result<(Channel, Ended), Error> {
     over(move || pipe.on_runtime()).await
 }
 
+/// A channel over `pipe`, a connection to a gateway's hosts socket, on which every call goes to
+/// the host of the pool whose key is `key`: each call names it in its `:authority`, the key in
+/// hex, and the gateway passes it on over its own connection to that host. The same generated
+/// client runs on it as on a service's socket here; the key never leaves the gateway. The channel
+/// lasts as long as its connection to the gateway, as [`on`]'s does, whatever becomes of the
+/// gateway's connection to the host, whose end a call answers as the gateway says.
+pub async fn to_host(pipe: impl Into<Pipe>, key: &[u8; 32]) -> Result<(Channel, Ended), Error> {
+    let pipe = pipe.into();
+    let host = Endpoint::from_shared(format!("http://{}", crate::tls::hex(key)))?;
+    let endpoint = endpoint().origin(host.uri().clone());
+    over_at(endpoint, move || pipe.on_runtime()).await
+}
+
 /// A channel over the one pipe `open` makes on the runtime, connected now, and its connection's
 /// end, as [`on`] makes one.
 pub(crate) async fn over(
     open: impl FnOnce() -> io::Result<PipeIo> + Send + 'static,
 ) -> Result<(Channel, Ended), Error> {
+    over_at(endpoint(), open).await
+}
+
+/// A channel set as `endpoint` says over the one pipe `open` makes on the runtime, connected now,
+/// and its connection's end.
+async fn over_at(
+    endpoint: Endpoint,
+    open: impl FnOnce() -> io::Result<PipeIo> + Send + 'static,
+) -> Result<(Channel, Ended), Error> {
     let (ending, ended) = watch::channel(false);
     let mut pipe = Some((open, ending));
-    let channel = endpoint()
+    let channel = endpoint
         .connect_with_connector(tower::service_fn(move |_| {
             let pipe = pipe.take();
             async move {

@@ -8,8 +8,9 @@
 //! running as a job alike ([`Daemon::job`]). A job has nothing of the environment of whoever
 //! registers it, so it's told its data folder, which the daemon and what it runs find it by.
 //! The four remote access keeps running are [`All`]. The gateway runs either way: a client starts
-//! it on no network, and its job, remote access on, keeps it on Tailscale. On a Mac it passes the
-//! pool's devices' calls to the app's control folder too, which a server hasn't ([`Machine`]).
+//! it on no network, and its job, remote access on, keeps it on Tailscale. It passes the pool's
+//! devices' calls of each daemon's package to that daemon's forwarded socket, and on a Mac those
+//! of the app's to the app's control folder too, which a server hasn't ([`Machine`]).
 
 use std::ffi::OsStr;
 use std::io;
@@ -23,8 +24,8 @@ use koyo_daemon::DaemonDir;
 #[cfg(target_os = "linux")]
 use koyo_daemon::service::{Manager, Standing};
 use koyo_daemon::service::{self, Job, System};
+use koyo_gateway_control::GatewayDir;
 use koyo_gateway_control::update::Daemon as Kept;
-use koyo_gateway_control::{GatewayDir, Service};
 use koyo_place::Site;
 use koyo_term_control::{DaemonCommand, TermDir};
 use koyo_workspace_control::WorkspaceDir;
@@ -44,8 +45,9 @@ const DATA_FOLDER_VARIABLE: &str = "KOYO_DATA_DIR";
 /// The word that tells the agent host a service manager keeps it running: it doesn't end for
 /// being idle.
 const SERVICE: &str = "--service";
-/// The word that gives the gateway a service's socket, as `<service>=<socket>`.
-const FORWARDED: &str = "--service";
+/// The word that gives the gateway the socket a package's calls are passed on to, as
+/// `<package>=<socket>`.
+const FORWARD: &str = "--forward";
 /// The word that gives the workspace service the terminal daemon's socket.
 const TERMINALS: &str = "--terminals";
 /// The word that gives the workspace service the agent host's socket.
@@ -120,10 +122,10 @@ impl Daemon {
         Daemon::workspace_of(data, &program()?, &Site::server())
     }
 
-    /// The gateway of the data folder `data`, `koyo gateway`, told the sockets of the services
-    /// it forwards to, the other three daemons of its data folder and, on this machine if it's a
-    /// Mac, the app's forwarded socket: on no network as a client starts it, on Tailscale as its
-    /// job runs it.
+    /// The gateway of the data folder `data`, `koyo gateway`, told the sockets it passes the
+    /// pool's devices' calls on to, the forwarded sockets of the other three daemons of its data
+    /// folder and, on this machine if it's a Mac, the app's: on no network as a client starts it,
+    /// on Tailscale as its job runs it.
     pub fn gateway(data: &Path) -> io::Result<Daemon> {
         Daemon::gateway_of(data, &program()?, Machine::THIS)
     }
@@ -163,18 +165,18 @@ impl Daemon {
     /// The gateway of the data folder `data` that Koyo's program `koyo` runs on `machine`.
     fn gateway_of(data: &Path, koyo: &Path, machine: Machine) -> io::Result<Daemon> {
         let dir = GatewayDir::at(data.join(GATEWAY_FOLDER)).daemon();
-        let mut services = vec![
-            (Service::Terminals, terminal_dir(data).socket()),
-            (Service::Chats, koyo_daemon::agent_host::dir(data).socket()),
-            (Service::Workspace, workspace_dir(data).socket()),
+        let mut forwards = vec![
+            ("koyo.term.v1", terminal_dir(data).forwarded()),
+            ("koyo.chat.v1", koyo_daemon::agent_host::dir(data).forwarded()),
+            ("koyo.workspace.v1", workspace_dir(data).forwarded()),
         ];
         if machine == Machine::Mac {
-            services.push((Service::App, control_folder(data).forwarded()));
+            forwards.push(("koyo.app.v1", control_folder(data).forwarded()));
         }
         let mut arguments = Vec::new();
-        for (service, socket) in services {
-            arguments.push(FORWARDED.to_owned());
-            arguments.push(format!("{}={}", service.name(), text(socket.as_os_str())?));
+        for (package, socket) in forwards {
+            arguments.push(FORWARD.to_owned());
+            arguments.push(format!("{package}={}", text(socket.as_os_str())?));
         }
         Ok(Daemon {
             started: ON_NO_NETWORK.map(str::to_owned).to_vec(),

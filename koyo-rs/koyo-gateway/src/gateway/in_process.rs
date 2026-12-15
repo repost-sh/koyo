@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use koyo_gateway_control::{KeyPair, Pool, Records};
+use koyo_rpc::tls::Identity;
 
 use super::{Gateway, Kept, Machine};
 use crate::config::Config;
@@ -25,6 +26,7 @@ impl Gateway {
             Config::from_args("0.1.0", env!("KOYO_COMMIT"), args.map(str::to_owned)).unwrap();
         std::fs::create_dir_all(config.dir.root()).unwrap();
         let key = KeyPair::from_seed(&koyo_gateway_control::random().unwrap()).unwrap();
+        let identity = Identity::from_pkcs8(key.pkcs8()).unwrap();
         let records = Records::default();
         let kept = Kept {
             pool: Pool::default(),
@@ -36,6 +38,6 @@ impl Gateway {
             updater,
         };
         let (events, _) = crossbeam_channel::unbounded();
-        Gateway::new(config, 0, key, Some(network), kept, machine, events)
+        Gateway::new(config, 0, (key, identity), Some(network), kept, machine, events)
     }
 }

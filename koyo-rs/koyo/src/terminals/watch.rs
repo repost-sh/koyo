@@ -21,14 +21,13 @@ use std::time::Duration;
 
 use futures::StreamExt as _;
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, WeakEntity};
-use koyo_gateway_control::Service;
 use koyo_term::{Notice, OwnTerminals, Source, TermClient};
 use koyo_term_control::{
     ActorKind, ClientError, Event, EventKind, TerminalRecord, TerminalSummary,
 };
 
 use super::states::Change;
-use crate::hosts::{self, Heard, Hosts, REACHING, Retry};
+use crate::hosts::{self, Daemon, Heard, Hosts, REACHING, Retry};
 use crate::place::{HostId, Seat};
 use crate::shell::Shell;
 
@@ -181,7 +180,7 @@ impl Shell {
             .filter(|id| matches!(self.terminals.terminal_of(*id), Some((on, _)) if on == host))
             .collect();
         self.terminals.unconfirmed.extend(waiting);
-        hosts::heard(cx, &host, Service::Terminals, Heard::Ended);
+        hosts::heard(cx, &host, Daemon::Terminals, Heard::Ended);
     }
 
     pub(super) fn terminal_notice(&mut self, host: HostId, event: &Event, cx: &mut Context<Self>) {

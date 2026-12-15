@@ -5,16 +5,16 @@ use gpui_kit::TestAppContext;
 use koyo_agent::harness::Harness;
 use koyo_daemon::harnesses::record::{self, Bringing};
 use koyo_gateway_control::update::Outcome;
-use koyo_gateway_control::{Behind, Key, kinds};
+use koyo_gateway_control::{Key, kinds};
 use koyo_host::remote::{Held, Refused, Running};
 
-use super::stand_in::{alone, among_three, member};
+use super::stand_in::{alone, among_three, member, this_build};
 use super::*;
 use crate::pool_records::{Heard, Said};
 
 #[test]
 fn a_device_that_joined_is_said_once_and_none_before_the_first_snapshot_or_of_this_device() {
-    let first = alone();
+    let first = alone().unwrap();
     assert_eq!(
         joined(None, &first),
         [],
@@ -33,8 +33,8 @@ fn a_device_that_joined_is_said_once_and_none_before_the_first_snapshot_or_of_th
         ]
     );
     assert_eq!(joined(Some(&Listing::of(&three)), &three), [], "said once");
-    let mut renewed = alone();
-    renewed.members = vec![member(9, "koyo-macbook", true, None)];
+    let mut renewed = alone().unwrap();
+    renewed.members = vec![member(9, "koyo-macbook", true, this_build().unwrap())];
     renewed.members[0].this_device = true;
     assert_eq!(
         joined(Some(&Listing::of(&first)), &renewed),
@@ -69,7 +69,7 @@ fn the_mac_that_joins_a_pool_says_none_of_its_devices_and_one_that_joins_after_o
     cx: &mut TestAppContext,
 ) {
     let (_, heard) = hearing(cx);
-    let first = alone();
+    let first = alone().unwrap();
     take(&first, cx);
     let mut joined = among_three().unwrap();
     joined.joins = first.joins + 1;
@@ -79,7 +79,7 @@ fn the_mac_that_joins_a_pool_says_none_of_its_devices_and_one_that_joins_after_o
         [],
         "the Mac said the devices of the pool it joined joined it"
     );
-    let ipad = member(4, "iPad", true, None);
+    let ipad = member(4, "iPad", true, this_build().unwrap());
     let mut with_ipad = joined;
     with_ipad.members.push(ipad.clone());
     take(&with_ipad, cx);
@@ -90,8 +90,8 @@ fn the_mac_that_joins_a_pool_says_none_of_its_devices_and_one_that_joins_after_o
 #[gpui_kit::test]
 fn a_feed_from_a_gateway_on_no_network_shows_remote_access_off(cx: &mut TestAppContext) {
     let (access, _) = hearing(cx);
-    take(&alone(), cx);
-    let mut off = alone();
+    take(&alone().unwrap(), cx);
+    let mut off = alone().unwrap();
     off.status.listening = Listening::Off;
     take(&off, cx);
     assert_eq!(access.read_with(cx, |access, _| access.shown().clone()), Shown::Off);
@@ -100,7 +100,7 @@ fn a_feed_from_a_gateway_on_no_network_shows_remote_access_off(cx: &mut TestAppC
 #[gpui_kit::test]
 fn remote_access_read_as_on_says_so_until_the_feed_lists_its_devices(cx: &mut TestAppContext) {
     let (access, heard) = hearing(cx);
-    let on = alone();
+    let on = alone().unwrap();
     let read = |cx: &mut TestAppContext| {
         let state = Ok(State::On(on.status.clone()));
         cx.update(|cx| access.update(cx, |access, cx| access.read_as(state, cx)));
@@ -149,7 +149,7 @@ fn a_device_asked_to_update_stands_as_it_ended_until_the_feed_shows_it_back(
     let three = among_three().unwrap();
     cx.update(|cx| took(Some(&three), cx));
     let studio = three.members[0].clone();
-    assert!(matches!(studio.behind, Some(Behind::ThatDevice { .. })));
+    assert!(!runs_this_build(&studio.build));
     let ended = |updated: Result<Outcome, String>, cx: &mut TestAppContext| {
         let device = studio.device;
         cx.update(|cx| access.update(cx, |access, cx| access.updated(device, updated, cx)))
@@ -178,10 +178,10 @@ fn a_device_asked_to_update_stands_as_it_ended_until_the_feed_shows_it_back(
     assert_eq!(
         standing(cx),
         Some(Updating::Reconnecting),
-        "still on another wire number"
+        "still on another build"
     );
     let mut back = three;
-    back.members[0].behind = None;
+    back.members[0].build = this_build().unwrap();
     back.members[0].connected = false;
     cx.update(|cx| took(Some(&back), cx));
     assert_eq!(

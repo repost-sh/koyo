@@ -1,10 +1,10 @@
 //! A client of a daemon: the app's own, which it starts when none runs (`koyo_term::OwnTerminals`),
-//! or a host's, which it only connects to, through its gateway or, from a phone, over TCP. One
-//! session at a time: a thread hands its events to whoever subscribed and to the views of the
-//! terminal each is of (`routes`). Every view is attached on a stream of its own, which it
-//! owns ([`Feed`]). Whatever asks once the session is gone opens another, each over a pipe of
-//! its own, and each new one is told as `Notice::Reachable`: the views attached through the one
-//! before attach again from where they were.
+//! or a host's, which it only connects to, through its gateway or, from a phone, on the phone's one
+//! connection to the host. One session at a time: a thread hands its events to whoever subscribed
+//! and to the views of the terminal each is of (`routes`). Every view is attached on a stream of
+//! its own, which it owns ([`Feed`]). Whatever asks once the session is gone opens another, each
+//! over a pipe of its own, and each new one is told as `Notice::Reachable`: the views attached
+//! through the one before attach again from where they were.
 
 use std::io;
 use std::sync::Arc;
@@ -20,6 +20,7 @@ use koyo_term_api::{
     LogKind, LogRead, Size, TerminalRecord, Theme, Welcome,
 };
 use parking_lot::Mutex;
+use tonic::transport::Channel;
 
 use routes::Routes;
 
@@ -143,6 +144,22 @@ impl TermClient {
         let connection: Connect = Box::new(move |hello| {
             let pipe = connect().map_err(ClientError::Offline)?;
             Connection::on(pipe, hello)
+        });
+        TermClient::reaching(connection, kind, release)
+    }
+
+    /// A client of a host's daemon, as [`over_as`](TermClient::over_as) makes one, whose every
+    /// session is opened on the channel `connect` gives: a connection to the host that other
+    /// clients share, as a phone's connection to a host's gateway carries every client of that
+    /// host.
+    pub fn on_channels(
+        kind: ClientKind,
+        connect: impl Fn() -> io::Result<Channel> + Send + Sync + 'static,
+        release: &str,
+    ) -> Arc<TermClient> {
+        let connection: Connect = Box::new(move |hello| {
+            let channel = connect().map_err(ClientError::Offline)?;
+            Connection::on_channel(channel, hello)
         });
         TermClient::reaching(connection, kind, release)
     }

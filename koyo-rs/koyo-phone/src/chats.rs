@@ -273,9 +273,8 @@ fn heard(shared: &Shared, host: DeviceId, event: Event) {
     }
 }
 
-/// Opens each thread open on `host` again from where it was, as its connection ended or the
-/// host's control connection is back: the request connects again, and the host sends what came
-/// since.
+/// Opens each thread open on `host` again from where it was, as its follow ended or the host's
+/// connection is back: the request connects again, and the host sends what came since.
 pub fn reopen(shared: &Arc<Shared>, host: DeviceId) {
     let open: Vec<(ThreadId, u64)> = (shared.chats_open.held.lock().threads.iter())
         .filter(|((on, _), _)| *on == host)

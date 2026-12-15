@@ -26,7 +26,8 @@ impl Inbound {
         self.peer
     }
 
-    pub(crate) fn into_parts(self) -> (TlsStream<TcpStream>, Peer) {
+    /// The connection, and who's at its other end: for a front door that serves it itself.
+    pub fn into_parts(self) -> (TlsStream<TcpStream>, Peer) {
         (self.stream, self.peer)
     }
 }

@@ -182,7 +182,7 @@ pub fn capture(host: &Host, out: &Path) -> Result<(), Failed> {
         .ok_or("the pool's list hasn't the project's main checkout")?;
     errors.extend(layouts::capture(host, &phone, out, device, (&project, &checkout))?);
     errors.extend(live_errors(&phone, device));
-    errors.extend(made::errors()?.into_iter().map(Err));
+    errors.extend(made::errors().into_iter().map(Err));
     let errors: Vec<String> = errors.iter().map(outcome).collect();
     put(
         out,

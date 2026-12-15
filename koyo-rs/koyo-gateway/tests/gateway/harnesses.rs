@@ -62,7 +62,7 @@ impl Device {
     }
 
     fn records(&self) -> Vec<Record> {
-        self.host.client().records(FILE).unwrap()
+        self.host.client().records(&FILE).unwrap()
     }
 
     /// The names of the files' records `of` wrote that its gateway holds, without `of`'s.

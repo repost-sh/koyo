@@ -192,15 +192,15 @@ struct WireTests {
         }
         #expect(
             devices.map(\.state) == [
-                .thisDevice, .connected, .offline,
-                .behind(.thatDevice(needs: "1.9.0")), .behind(.thisDevice(needs: "2.0.0")),
-                .notAHost,
-                .reconnecting, .setUpAgain,
+                .thisDevice, .connected, .offline, .connected, .notAHost, .reconnecting,
+                .setUpAgain,
             ]
         )
+        let older = Build(release: "1.9.0", commit: "0123456789abcdef0123456789abcdef01234567")
+        #expect(devices[1].build == older)
         #expect(
             devices[1].services == [
-                .terminals: .online, .chats: .offline, .workspace: .behind(needs: "1.9.0"),
+                .terminals: .online, .chats: .offline, .workspace: .behind(build: older),
                 .app: .offline,
             ]
         )
@@ -440,9 +440,19 @@ struct WireTests {
             return
         }
         #expect(address == "127.0.0.1:1")
-        #expect(errors[2] == .refused(.codeRefused))
-        #expect(errors.contains(.refused(.serviceDown(.chats, "the agent host isn't running"))))
-        #expect(errors.contains(.wire(.thatDevice(needs: "1.9.0"))))
+        guard case .refused(let refusal) = errors[2] else {
+            Issue.record("not refused: \(errors[2])")
+            return
+        }
+        #expect(refusal.code == .codeRefused && !refusal.retryable)
+        let codes = errors.compactMap { error -> PoolErrorCode? in
+            if case .refused(let refusal) = error { refusal.code } else { nil }
+        }
+        let found = DeviceKey(hex: String(repeating: "08", count: 32))
+        #expect(codes.contains(.notInPool))
+        #expect(codes.contains(.unknownDevice))
+        #expect(codes.contains(.wrongKey(found: found)))
+        #expect(errors.contains(.badProof))
         #expect(errors.contains(.notAttached("term_not_attached")))
         #expect(errors.contains(.noKey("no-such-key")))
         #expect(errors.contains(.noAnswer))

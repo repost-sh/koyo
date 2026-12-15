@@ -14,6 +14,7 @@ use koyo_workspace_control::{
 
 use super::row::said;
 use super::{Opening, RestartContainer, TryContainerAgain};
+use crate::hosts::over_pipes;
 use crate::checklist::{Line, Mark};
 use crate::hosts::{self, Member, Pool};
 use crate::model::{BranchUnit, Content, Pane, PaneKind, Tab};
@@ -208,8 +209,8 @@ fn failed_on_buildbox(
         ..keeping(&[&project])
     });
     let member = Member {
-        system: Some(System::Linux),
-        workspace: Box::new(connect),
+        system: System::Linux,
+        workspace: over_pipes(connect),
         ..Member::unreachable(BUILDBOX, "buildbox")
     };
     cx.update(|cx| hosts::follow_pool(cx, Some(Pool::On { this: (THIS, "Mac".to_owned()), members: vec![member] })));

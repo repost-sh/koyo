@@ -20,6 +20,7 @@ mod cloud;
 mod create;
 mod facts;
 mod follow;
+mod forwarded;
 mod hello;
 mod ids;
 mod moves;

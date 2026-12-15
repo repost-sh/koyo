@@ -194,10 +194,11 @@ pub(crate) struct Between {
 
 impl Between {
     /// A stand-in listening where `at` says, in front of the agent host in `behind`, holding
-    /// the `nth` take-in of a hand-over it's asked for.
+    /// the `nth` take-in of a hand-over it's asked for: on its socket, which this host's own
+    /// processes call, and on its forwarded socket, which the gateway passes another host's calls
+    /// on to, each passed on to the agent host's of the same kind.
     pub(crate) fn start(at: &DaemonDir, behind: &DaemonDir, nth: usize) -> Between {
         std::fs::create_dir_all(at.root()).unwrap();
-        let listener = koyo_daemon::bind(&at.socket()).unwrap();
         let (asked, heard) = std::sync::mpsc::channel();
         let (go, waiting) = std::sync::mpsc::channel();
         let hold = Arc::new(Hold {
@@ -206,9 +207,16 @@ impl Between {
             asked: Mutex::new(asked),
             go: Mutex::new(waiting),
         });
-        let server = Server::start(move |behind: &Channel| passing(behind, &hold)).unwrap();
-        let behind = behind.socket();
-        std::thread::spawn(move || pass(&listener, &server, &behind));
+        let server =
+            Arc::new(Server::start(move |behind: &Channel| passing(behind, &hold)).unwrap());
+        for (front, back) in [
+            (at.socket(), behind.socket()),
+            (at.forwarded(), behind.forwarded()),
+        ] {
+            let listener = koyo_daemon::bind(&front).unwrap();
+            let server = Arc::clone(&server);
+            std::thread::spawn(move || pass(&listener, &server, &back));
+        }
         Between {
             asked: heard,
             held: go,

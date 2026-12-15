@@ -2,8 +2,10 @@
 //! service's values (`koyo_workspace_control::convert`), carried out where it may block, as git,
 //! Incus and a checkout's files do, and its answer written back, a failure as a status with its
 //! `Failure` (`calls`, `cloud`, `moves`); each follow a stream of its own (`follows`); each fetch's
-//! two ends joined (`crate::moves::pipe`). Every call comes on the service's own socket, from this
-//! machine's user, or from another device through the gateway's pipe to it.
+//! two ends joined (`crate::moves::pipe`). A call comes on the service's own socket, from this
+//! machine's user, or on its forwarded socket, from another device of the pool through the
+//! gateway's front door, which names that device in `koyo-caller`: a call there that names no
+//! caller is refused.
 
 mod calls;
 mod cloud;
@@ -17,12 +19,13 @@ use koyo_proto::workspace::v1 as pb;
 use koyo_proto::workspace::v1::workspace_service_server::{
     WorkspaceService, WorkspaceServiceServer,
 };
-use koyo_rpc::Origin;
 use koyo_rpc::serve::Server;
+use koyo_rpc::{Caller, Origin};
 use koyo_workspace_control::client::{MAX_ANSWER, MAX_CALL};
 use koyo_workspace_control::convert::refusal;
 use koyo_workspace_control::{Cloud, Environment, Failure, Listing, Projects, Reception};
 use tonic::service::Routes;
+use tonic::service::interceptor::InterceptedService;
 use tonic::{Request, Response, Status, Streaming};
 
 use crate::moves::pipe;
@@ -38,18 +41,26 @@ pub struct Rpc {
 }
 
 /// The server of `service` on the process's gRPC runtime, serving now as every daemon's does
-/// (`koyo_rpc::serve::Server`). Who calls changes nothing it does, so every connection is served
-/// by the same routes.
+/// (`koyo_rpc::serve::Server`). Who calls changes nothing it does, but a call on the forwarded
+/// socket must name its caller ([`Caller::forwarded`]).
 pub fn server(service: &Arc<Service>) -> io::Result<Server<Origin>> {
     let served = WorkspaceServiceServer::new(Rpc {
         service: Arc::clone(service),
-    });
-    let routes = Routes::new(
-        served
-            .max_decoding_message_size(MAX_CALL)
-            .max_encoding_message_size(MAX_ANSWER),
-    );
-    Server::start(move |_: &Origin| routes.clone())
+    })
+    .max_decoding_message_size(MAX_CALL)
+    .max_encoding_message_size(MAX_ANSWER);
+    let here = Routes::new(served.clone());
+    let forwarded = Routes::new(InterceptedService::new(served, named));
+    Server::start(move |origin: &Origin| match origin {
+        Origin::Forwarded => forwarded.clone(),
+        Origin::Here | Origin::Door(_) => here.clone(),
+    })
+}
+
+/// `request`, which must name its caller, as a call the gateway passed on does.
+fn named(request: Request<()>) -> Result<Request<()>, Status> {
+    Caller::forwarded(request.metadata())?;
+    Ok(request)
 }
 
 impl Rpc {

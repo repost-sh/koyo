@@ -1,22 +1,24 @@
-//! The gateway: the machine's only face on the network (`docs/remote.md` 5). It holds the
-//! device's key and this host's copy of the pool, listens on Tailscale's interface alone,
-//! admits the pool's members and devices presenting a code it showed, keeps a control
-//! connection to every host of the pool it can reach, and forwards service connections to the
-//! daemons' sockets, knowing nothing of their protocols, but for the Mac's app, whose calls it
-//! passes on one by one, each naming the device it came from (`proxy`). Its local socket is how this user's
-//! processes work it, follow its state and reach other hosts' services
-//! (`koyo_gateway_control::protocol`). On a Mac, asked to, it holds off idle sleep while plugged
-//! in (`awake`). Asked by a member, whatever wire number either speaks, it updates this host with
-//! the [`Updater`] it's given (`updating`). Beside the pool it keeps the pool's records, which
-//! any device of it may write (`docs/hosts.md` 5.2), merged on every control connection as the
-//! pool is, and the contents they name, fetched from a device that has them (`fetch`) and
-//! served to members that lack them (`contents`); this user's processes write, read and follow
-//! them on its local socket (`following`), and keeps them a file for each kind (`record_files`).
-//! It keeps the harnesses' files of the user it runs as the same as the pool's, through those
-//! records, records the version of each harness the user has, and installs a harness the pool
-//! has a newer version of (`harnesses`); decides what a Claude Code or a terminal started on
-//! this machine is given of the pool's account in use (`accounts`); and records the usage of the
-//! pool's accounts this machine's chats hear (`readings`).
+//! The gateway: the machine's only face on the network (DESIGN 1). It holds the device's key and
+//! this host's copy of the pool, listens on Tailscale's interface alone, and is the TLS front
+//! door every other device of the pool reaches this host through: each end proves its key in the
+//! handshake, a member's calls of `koyo.pool.v1` are served here and every other package's passed
+//! on to the daemon that serves it, each naming the device it came from, and a stranger may only
+//! join, with the code this gateway shows (`front`, `served`). It keeps a connection to every
+//! host of the pool it can reach, on which the pool and its records go both ways, and which
+//! carries every call this machine's processes make of that host through its hosts socket
+//! (`front::out`, `front::hosts`). Its local socket is how this user's processes work it, follow
+//! its state, join another's pool and write, read and follow the pool's records
+//! (`koyo.gateway.v1`, `served::local`). On a Mac, asked to, it holds off idle sleep while
+//! plugged in (`awake`). Asked by a member, it updates this host with the [`Updater`] it's given
+//! (`updating`). Beside the pool it keeps the pool's records, which any device of it may write
+//! (`docs/hosts.md` 5.2), merged on every exchange as the pool is, and the contents they name,
+//! fetched from a device that has them (`fetch`) and served to members that lack them
+//! (`contents`); it keeps them a file for each kind (`record_files`). It keeps the harnesses'
+//! files of the user it runs as the same as the pool's, through those records, records the
+//! version of each harness the user has, and installs a harness the pool has a newer version of
+//! (`harnesses`); decides what a Claude Code or a terminal started on this machine is given of
+//! the pool's account in use (`accounts`); and records the usage of the pool's accounts this
+//! machine's chats hear (`readings`).
 //!
 //! It runs whether remote access is on or off. Off, its clients start it on no network
 //! (`--network none`): it keeps the records and decides what a process started here is given
@@ -25,31 +27,27 @@
 //!
 //! Run as `koyo-gateway [--dir <folder>] ...` (`config::USAGE`). The folder defaults to the
 //! app's data folder (`KOYO_DATA_DIR`) plus `gateway`; the port it listens on is a setting in
-//! it (`settings`); `--foreground` logs to stderr, not the file. Threads and blocking sockets throughout, as the terminal daemon.
+//! it (`settings`); `--foreground` logs to stderr, not the file. Threads and blocking files for
+//! what it keeps, and the gRPC runtime (`koyo_rpc::runtime`) for what it serves and calls.
 
 mod accounts;
 mod awake;
 mod codes;
 mod config;
 mod contents;
-mod dialer;
 mod feed;
 mod fetch;
 mod following;
 mod follows;
-mod forward;
+mod front;
 mod gateway;
 mod harnesses;
-mod inbound;
 mod key;
-mod links;
-mod local;
 mod net;
-mod outbound;
-mod proxy;
 mod readings;
 mod record_files;
 mod run;
+mod served;
 mod settings;
 mod updating;
 mod watch;
@@ -87,12 +85,11 @@ impl Ended {
 }
 
 /// Runs the daemon with `args` (what follows the program or subcommand name) until it stops,
-/// and says how it ended. `release` is the Koyo release it came with, which it says in every
-/// hello on the wire, and `commit` the commit it was built from, which with the release is the
-/// build this device says in its entry of the pool; `updater` what updates this host when a member asks
-/// (`docs/remote.md` 7.6), as the program that runs the gateway does for the install it is, or
-/// `None` where it doesn't update itself. Call it before anything else in the process sets a
-/// logger or starts a thread.
+/// and says how it ended. `release` is the Koyo release it came with and `commit` the commit it
+/// was built from, which together are the build this device says in its entry of the pool;
+/// `updater` what updates this host when a member asks, as the program that runs the gateway
+/// does for the install it is, or `None` where it doesn't update itself. Call it before anything
+/// else in the process sets a logger or starts a thread.
 pub fn main(
     release: &str,
     commit: &str,

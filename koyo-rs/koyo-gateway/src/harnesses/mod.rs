@@ -35,12 +35,12 @@ use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, select};
 use koyo_gateway_control::kinds::{FILE, FOLLOWS};
-use koyo_gateway_control::{DeviceId, Followed, Record};
+use koyo_gateway_control::{DeviceId, Record};
 
 use self::recording::Recording;
 use self::taking::Taking;
 use crate::follows;
-use crate::following::HeldRecords;
+use crate::following::{Followed, HeldRecords};
 use crate::gateway::Gateway;
 use crate::watch::{Changed, Watch, settle};
 

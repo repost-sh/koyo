@@ -205,11 +205,24 @@ impl Client {
         release: impl Into<String>,
     ) -> Result<Client, ClientError> {
         let pipe = pipe.into();
-        let release = release.into();
         let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
         let (channel, ended) = runtime
             .block_on(koyo_rpc::channel::on(pipe))
             .map_err(|error| ClientError::Offline(io::Error::other(error)))?;
+        Client::on_channel(channel, ended, kind, release)
+    }
+
+    /// A client of the host on `channel`, a connection whose end `ended` says, which other
+    /// clients may share: a phone's connection to a host's gateway carries every client of that
+    /// host. As a client of `kind` of Koyo's `release`, its session opened now.
+    pub fn on_channel(
+        channel: Channel,
+        ended: Ended,
+        kind: ClientKind,
+        release: impl Into<String>,
+    ) -> Result<Client, ClientError> {
+        let release = release.into();
+        let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
         let rpcs = Rpcs::on(channel);
         let opening = pb::OpenSessionRequest {
             kind: pb::ClientKind::from(kind).into(),

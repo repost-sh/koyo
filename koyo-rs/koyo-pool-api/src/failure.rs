@@ -1,15 +1,17 @@
 //! Why a call to a gateway failed: what kind, which each caller acts on and which names what it
 //! needs to, whether the same call may succeed later, and what went wrong as a person reads it.
 //! On the wire it's a status of gRPC's own code with a `Failure` among its details
-//! (`convert::failure`).
+//! (`convert::failure`); to a phone's app, JSON as serde writes it.
 
 use std::fmt;
 use std::net::SocketAddr;
 
+use serde::{Deserialize, Serialize};
+
 use crate::device::DeviceId;
 
 /// Why a call failed.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Failure {
     pub code: ErrorCode,
     /// What went wrong, as a person reads it.
@@ -39,7 +41,8 @@ impl fmt::Display for Failure {
 impl std::error::Error for Failure {}
 
 /// What kind of failure, and what it names.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
     /// The gateway listens nowhere: Tailscale's interface isn't there.
     NoNetwork,

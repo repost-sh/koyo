@@ -1,12 +1,11 @@
 //! The lists a phone shows, followed once asked for (`docs/remote.md` D13, one shared list per
 //! host): the pool's projects as one list (`projects`), each followed host's with the worktrees of
-//! every one, as the workspace service says a project was added or removed or a project's
-//! worktrees changed; a host's threads, watched as the agent host says each one changed or went;
-//! and its terminals, listed again whenever one opens, closes or is renamed there. Each is handed
-//! on whole as it changes (`Update::Projects`, `Update::Threads`, `Update::Terminals`), and asked
-//! for again when the connection that carried it is back, or the host's control connection is,
-//! so a list on screen is what its hosts list now. A host that can't be reached keeps what it
-//! listed last; one removed takes it along.
+//! every one, as the workspace service says a project was added or removed or a project's worktrees
+//! changed; a host's threads, watched as the agent host says each one changed or went; and its
+//! terminals, listed again whenever one opens, closes or is renamed there. Each is handed on whole
+//! as it changes (`Update::Projects`, `Update::Threads`, `Update::Terminals`), and asked for again
+//! when the host's connection, which carried it, is back, so a list on screen is what its hosts
+//! list now. A host that can't be reached keeps what it listed last; one removed takes it along.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -248,8 +247,8 @@ pub fn rewatch_threads(shared: &Arc<Shared>, host: DeviceId) {
     }
 }
 
-/// `host`'s control connection is up again: everything followed there is asked for anew, on a
-/// thread of its own, since a connection to one of its services may have ended meanwhile.
+/// `host`'s connection is up again: everything followed there is asked for anew, on a thread of
+/// its own, since the connection it was followed on ended.
 pub fn resume(shared: &Arc<Shared>, host: DeviceId) {
     let resuming = Arc::clone(shared);
     let spawned = std::thread::Builder::new()

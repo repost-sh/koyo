@@ -8,10 +8,10 @@
 
 use std::cell::Cell;
 
-use koyo_gateway_control::{DeviceId, Service};
+use koyo_gateway_control::DeviceId;
 use koyo_phone::ffi::koyo_phone_colors;
 use koyo_phone::packed::{LEADS_ELSEWHERE, MOUSE_TRACKING, Unpacked};
-use koyo_phone::{Act, Answer, PhoneError, Request, ServiceState, Update};
+use koyo_phone::{Act, Answer, PhoneError, Request, Service, ServiceState, Update};
 use koyo_term_control::{Handle, Size};
 
 use super::{Host, TestPhone, repository, stands, started};

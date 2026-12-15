@@ -4,14 +4,11 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "What the devices of a pool agree on: a device's key, the pool and its records, a build, a code and joining with it, their form on the wire (proto/koyo/pool/v1), and the old wire's messages and frames until the front door replaces them."
+description = "What the devices of a pool agree on: a device's key, the pool and its records, a build, a code and joining with it, their form on the wire (proto/koyo/pool/v1, proto/koyo/gateway/v1), and the client of a gateway's own socket."
 
 [dependencies]
 # Keys, hashes and contents as the wire carries them, without a copy.
 bytes = "1"
-# Every frame of the old wire is CBOR, as the terminal daemon's control frames are:
-# self-describing, so a field can be added, and compact for the phone.
-ciborium = "0.2"
 # A device's key written out in the pool's file.
 hex = "0.4"
 # A join's keys, drawn from SPAKE2's and the TLS session's exporter, and its confirmations: the
@@ -24,8 +21,6 @@ koyo-rpc = { path = "../koyo-rpc" }
 # Ed25519 and the system's randomness: the version the device host's TLS already builds.
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
-# Keys, challenges and signatures as CBOR byte strings.
-serde_bytes = "0.11"
 # The pool and settings a gateway or a phone keeps in a file.
 serde_json = "1"
 # Joining with a code: SPAKE2 on Ed25519 (RustCrypto/PAKEs), the scheme Magic Wormhole's Rust port
@@ -36,7 +31,8 @@ spake2 = "=0.4.0"
 # A join's two halves, each over a stream of the other's messages, on the gRPC runtime.
 tokio = { version = "1", features = ["sync"] }
 tokio-stream = "0.1"
-tonic = { version = "0.14", default-features = false, features = ["codegen"] }
+# The gateway's own socket asked by a blocking client, on a channel over a pipe to it.
+tonic = { version = "0.14", default-features = false, features = ["codegen", "transport", "channel"] }
 
 [dev-dependencies]
 # Each message encoded and decoded as the wire carries it.

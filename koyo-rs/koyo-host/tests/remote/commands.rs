@@ -7,10 +7,9 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use koyo_gateway_control::{
-    DeviceId, Greeting, Hello as WireHello, JoinCode, Listening, Member, Release, WIRE, framing,
-};
 use koyo_daemon::service::Standing;
+use koyo_gateway_control::local::{Listening, Member};
+use koyo_gateway_control::{DeviceId, JoinCode};
 use koyo_gateway_control::update::Daemon as Kept;
 use koyo_host::blocking::Blocking;
 use koyo_host::remote::{NotJoined, State};
@@ -297,22 +296,6 @@ fn a_join_that_fails_says_why_in_plain_words() {
     assert_eq!(said, "");
     assert_eq!(why, format!("Can't reach {closed}."));
 
-    let release = |text: &str| text.parse::<Release>().unwrap();
-    for (wire, theirs, told) in [
-        (WIRE + 1, "99.0", "Needs Koyo 99.0 or later.".to_owned()),
-        (
-            WIRE - 1,
-            "0.0.1",
-            format!("That device needs Koyo {} or later.", super::RELEASE),
-        ),
-    ] {
-        let elsewhere = answering(Greeting {
-            wire,
-            release: release(theirs),
-        });
-        let (_, why) = beta.refused(&["join", &elsewhere.to_string(), "4821 9937"]);
-        assert_eq!(why, told, "wire {wire}");
-    }
     assert_eq!(beta.said(&["devices"]), format!("beta  {THIS}\n"));
 }
 
@@ -373,17 +356,4 @@ fn a_switch_that_would_end_terminals_names_them_and_waits_for_the_word() {
 /// Whether `device` is among `members` and connected.
 fn connected(members: &[Member], device: DeviceId) -> bool {
     (members.iter()).any(|member| member.device == device && member.connected)
-}
-
-/// A port on loopback that answers the first hello it's given with `greeting` alone, as a
-/// gateway of another wire number does, and the address it's on.
-fn answering(greeting: Greeting) -> std::net::SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        let _: WireHello = framing::read(&stream).unwrap();
-        framing::write(&stream, &greeting).unwrap();
-    });
-    address
 }

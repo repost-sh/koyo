@@ -8,14 +8,14 @@ package enum Service: String, Codable, CodingKeyRepresentable, Hashable, Sendabl
     case app
 }
 
-/// Which side of a call speaks the older wire, and the release the side behind needs.
-package enum Behind: Decodable, Hashable, Sendable {
-    case thisDevice(needs: String)
-    case thatDevice(needs: String)
+/// A Koyo build: the release it is of, and the commit it was built from.
+package struct Build: Decodable, Hashable, Sendable {
+    package let release: String
+    package let commit: String
 
-    enum CodingKeys: String, CodingKey {
-        case thisDevice = "this_device"
-        case thatDevice = "that_device"
+    package init(release: String, commit: String) {
+        self.release = release
+        self.commit = commit
     }
 }
 
@@ -23,16 +23,17 @@ package enum Behind: Decodable, Hashable, Sendable {
 package enum ServiceState: Decodable, Hashable, Sendable {
     case online
     case offline
-    case behind(needs: String)
+    /// It lacks a call the phone makes: its host runs `build`, behind this phone's.
+    case behind(build: Build)
 
-    private struct Needs: Decodable { let needs: String }
+    private struct Built: Decodable { let build: Build }
 
     package init(from decoder: any Decoder) throws {
         let tagged = try Tagged(from: decoder)
         switch tagged.name {
         case "online": self = .online
         case "offline": self = .offline
-        case "behind": self = .behind(needs: try tagged.value(Needs.self).needs)
+        case "behind": self = .behind(build: try tagged.value(Built.self).build)
         default: throw tagged.unknown("service state")
         }
     }
@@ -47,7 +48,6 @@ package enum DeviceState: Decodable, Hashable, Sendable {
     case reconnecting
     /// A host this phone couldn't reach the last time it called, and is calling again.
     case offline
-    case behind(Behind)
     /// A host whose address another key answers at: it was set up again, and this phone joins it
     /// with its new code. The network is fine.
     case setUpAgain
@@ -61,7 +61,6 @@ package enum DeviceState: Decodable, Hashable, Sendable {
         case "connected": self = .connected
         case "reconnecting": self = .reconnecting
         case "offline": self = .offline
-        case "behind": self = .behind(try tagged.value())
         case "set_up_again": self = .setUpAgain
         case "not_a_host": self = .notAHost
         default: throw tagged.unknown("device state")
@@ -76,6 +75,8 @@ package struct Device: Decodable, Hashable, Sendable, Identifiable {
     package let name: String
     /// Where its gateway listens; nil for a phone.
     package let address: String?
+    /// The build it runs, as it last said.
+    package let build: Build
     package let state: DeviceState
     /// How a host's services stand, those the phone asked something of.
     package let services: [Service: ServiceState]

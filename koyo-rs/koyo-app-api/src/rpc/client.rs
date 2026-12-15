@@ -17,6 +17,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::task::AbortHandle;
 use tonic::metadata::AsciiMetadataValue;
+use tonic::transport::Channel;
 
 use super::{CALL_TIMEOUT, Clients, REQUEST_ID_HEADER, Rpc, SessionName, WELCOME_TIMEOUT, runtime};
 use crate::convert::refused;
@@ -61,6 +62,21 @@ impl Client {
         let (channel, ended) = runtime
             .block_on(koyo_rpc::channel::on(pipe))
             .map_err(|_unopened| CallError::connection_lost())?;
+        Client::open_on(&channel, ended, introduction)
+    }
+
+    /// A client of the app on `channel`, a connection whose end `ended` says, which other
+    /// clients may share, as a phone's connection to a Mac's gateway carries every client of that
+    /// Mac: its session opened as `introduction` says, as [`open`](Client::open) opens one.
+    ///
+    /// # Errors
+    /// As [`open`](Client::open)'s.
+    pub fn open_on(
+        channel: &Channel,
+        ended: Ended,
+        introduction: Introduction,
+    ) -> Result<Client, CallError> {
+        let runtime = runtime()?;
         let mut app = AppServiceClient::new(channel.clone());
         let asked = pb::OpenSessionRequest::from(introduction);
         let opening = async move {
@@ -87,7 +103,7 @@ impl Client {
             .spawn(async move { while let Ok(Some(_)) = stream.message().await {} })
             .abort_handle();
         Ok(Client {
-            clients: Clients::on(&channel, &SessionName(session)),
+            clients: Clients::on(channel, &SessionName(session)),
             grant,
             ended,
             holding,

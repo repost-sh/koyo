@@ -23,13 +23,13 @@ fn the_option_to_stay_awake_is_off_at_first_and_survives_a_restart() {
 #[cfg(target_os = "linux")]
 #[test]
 fn linux_has_no_option_to_stay_awake() {
-    use koyo_gateway_control::{ClientError, Failure};
+    use koyo_pool_api::failure::ErrorCode;
 
     let alpha = Host::start("alpha");
     assert_eq!(alpha.status().stay_awake, None);
     let refused = alpha.client().stay_awake(true);
     assert!(
-        matches!(&refused, Err(ClientError::Failed(Failure::NoStayAwake))),
+        refused.as_ref().is_err_and(|failure| failure.code == ErrorCode::NoStayAwake),
         "Linux took the option: {refused:?}"
     );
 }

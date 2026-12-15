@@ -10,13 +10,14 @@ use koyo_agent::methods::{RespondParams, UpdateParams};
 use koyo_agent::model::{Effort, Mode};
 use koyo_agent::requests::{Decision, PlanDecision, Response};
 use koyo_agent::verbosity::Preset;
-use koyo_gateway_control::{AskRefused, Behind, DeviceId, Refusal, Service};
 use koyo_app_api::TerminalColors;
 use koyo_app_api::ops::shared::Edge;
+use koyo_gateway_control::{Build, DeviceId};
 use koyo_phone::{
     Act, Device, DeviceState, FileToSend, NewWorktree, On, PaneAct, PaneWith, PhoneError,
-    Request, ServiceState, State, Update,
+    Request, Service, ServiceState, State, Update,
 };
+use koyo_pool_api::failure::{ErrorCode, Failure};
 use koyo_workspace_control::{Head, Key, Loss, Prefix, Ref, Start, WorktreeId};
 use koyo_term_control::{Handle, Size};
 
@@ -309,23 +310,36 @@ fn acts() -> Vec<Request> {
         .collect()
 }
 
+/// A build of an older release than this one's, made from another commit.
+fn older() -> Result<Build, Failed> {
+    Ok(Build {
+        release: "1.9.0".parse()?,
+        commit: "0123456789abcdef0123456789abcdef01234567".parse()?,
+    })
+}
+
 /// One of each error no live run of the fixtures meets.
-pub fn errors() -> Result<Vec<PhoneError>, Failed> {
-    let needs = "1.9.0".parse()?;
-    Ok(vec![
-        PhoneError::Wire(Behind::ThatDevice { needs }),
+pub fn errors() -> Vec<PhoneError> {
+    vec![
         PhoneError::WrongKey {
             expected: host(),
             found: DeviceId::from_bytes([8; 32]),
         },
         PhoneError::BadProof,
-        PhoneError::Refused(Refusal::Removed),
-        PhoneError::Refused(Refusal::ServiceDown(
-            Service::Chats,
-            "the agent host isn't running".to_owned(),
+        PhoneError::Refused(Failure::new(
+            ErrorCode::NotInPool,
+            "This device was removed from the pool.",
         )),
-        PhoneError::Asked(AskRefused::UnknownDevice(host())),
-        PhoneError::Asked(AskRefused::Unchanged("full".to_owned())),
+        PhoneError::Refused(Failure::new(
+            ErrorCode::UnknownDevice,
+            "No device of the pool has that key.",
+        )),
+        PhoneError::Refused(Failure::new(
+            ErrorCode::WrongKey {
+                found: DeviceId::from_bytes([8; 32]),
+            },
+            "Another key answers at that host's address.",
+        )),
         PhoneError::UnknownDevice(host()),
         PhoneError::NotAHost(host()),
         PhoneError::NoHost,
@@ -346,17 +360,20 @@ pub fn errors() -> Result<Vec<PhoneError>, Failed> {
             service: Service::App,
             detail: "Koyo's app couldn't be reached: app isn't running on that host.".to_owned(),
         },
-    ])
+    ]
 }
 
 /// A pool with a device in each state, and a host's services in each of theirs, as a phone that
-/// joined it once lists it.
+/// joined it once lists it: the connected Mac runs an older build, which its workspace service
+/// is behind as.
 pub fn every_state() -> Result<Update, Failed> {
+    let build = crate::build()?;
     let device = |at: u8, name: &str, address: Option<&str>, state| -> Result<Device, Failed> {
         Ok(Device {
             key: DeviceId::from_bytes([at; 32]),
             name: name.parse()?,
             address: address.map(str::parse).transpose()?,
+            build: build.clone(),
             state,
             services: BTreeMap::new(),
         })
@@ -367,16 +384,11 @@ pub fn every_state() -> Result<Update, Failed> {
         Some("100.101.102.103:6278"),
         DeviceState::Connected,
     )?;
+    connected.build = older()?;
     connected.services = BTreeMap::from([
         (Service::Terminals, ServiceState::Online),
         (Service::Chats, ServiceState::Offline),
-        (
-            Service::Workspace,
-            ServiceState::Behind(koyo_frame::Behind {
-                side: koyo_frame::Side::Host,
-                needs: "1.9.0".to_owned(),
-            }),
-        ),
+        (Service::Workspace, ServiceState::Behind { build: older()? }),
         (Service::App, ServiceState::Offline),
     ]);
     let devices = vec![
@@ -388,22 +400,7 @@ pub fn every_state() -> Result<Update, Failed> {
             Some("[fd7a:115c:a1e0::3]:6278"),
             DeviceState::Offline,
         )?,
-        device(
-            4,
-            "buildbox",
-            Some("100.64.0.4:6278"),
-            DeviceState::Behind(Behind::ThatDevice {
-                needs: "1.9.0".parse()?,
-            }),
-        )?,
-        device(
-            5,
-            "koyo-mini",
-            Some("100.64.0.5:6278"),
-            DeviceState::Behind(Behind::ThisDevice {
-                needs: "2.0.0".parse()?,
-            }),
-        )?,
+        device(4, "buildbox", Some("100.64.0.4:6278"), DeviceState::Connected)?,
         device(6, "iPad", None, DeviceState::NotAHost)?,
         device(
             7,

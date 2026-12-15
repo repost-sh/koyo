@@ -28,6 +28,7 @@ mod chat;
 mod contained;
 mod control;
 mod devices;
+mod forwarded;
 mod host;
 mod http;
 mod logs;

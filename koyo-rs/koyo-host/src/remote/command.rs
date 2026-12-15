@@ -6,7 +6,7 @@
 use std::io::Write;
 
 use koyo_daemon::service::Manager;
-use koyo_gateway_control::{Joined, Listening, Member};
+use koyo_gateway_control::local::{JoinedPool, Listening, Member};
 
 use super::gateway::{CODE_LIFETIME, CODE_NOTE, listed, named};
 use super::switch::Refused;
@@ -121,7 +121,7 @@ impl<M: Manager> Remote<'_, M> {
 }
 
 /// What `join` says of how it `joined`: that this device joined the pool, or was in it already.
-fn joined_said(joined: Joined) -> String {
+fn joined_said(joined: JoinedPool) -> String {
     let members = joined.members;
     if joined.joined {
         format!("Joined. {members} devices.")

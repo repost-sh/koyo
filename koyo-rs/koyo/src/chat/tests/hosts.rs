@@ -18,6 +18,7 @@ use serde_json::json;
 use super::drawing::shell_with_chat;
 use super::stand_in::{Call, Reply, StandIn, until};
 use super::{snapshot, summary};
+use crate::hosts::over_pipes;
 use crate::chat::view::ChatView;
 use crate::chat::{Chats, Connection};
 use crate::hosts;
@@ -179,7 +180,7 @@ fn refused() -> io::Error {
 fn behind(host: &StandIn, key: DeviceId, name: &str, network: &Arc<Mutex<Network>>) -> hosts::Member {
     let (socket, network) = (host.dir.socket(), Arc::clone(network));
     hosts::Member {
-        chats: Box::new(move || {
+        chats: over_pipes(move || {
             let mut network = network.lock().unwrap();
             if network.down {
                 return Err(refused());

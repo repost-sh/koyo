@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "The phone's core (docs/remote.md 11): its key, joining with a code, a control connection to every host of the pool, the pool's devices and their states, removing one, the pool's projects as one list, each host's chats and terminals, and the layouts, settings and look of the pool's Macs."
+description = "The phone's core: its key, joining with a code by SPAKE2, one TLS connection to every host of the pool carrying the pool and every service, the pool's devices and their states, removing one, the pool's projects as one list, each host's chats and terminals, and the layouts, settings and look of the pool's Macs."
 
 [lib]
 # An rlib for Rust and the gateway's tests, a static library for the iPhone app to link
@@ -16,15 +16,15 @@ crate-type = ["rlib", "staticlib"]
 crossbeam-channel = "0.5"
 # Following a host's chats: the notices its client sends, read as they come.
 futures = { version = "0.3", features = ["executor"] }
-# A host's chats, its projects and worktrees, over service connections the phone opens.
+# A host's chats, its projects and worktrees, over the one connection to each host.
 koyo-chat-api = { path = "../koyo-chat-api" }
 # A Mac's app, `koyo.app.v1`: the layout of a worktree's tabs, the operations that change it,
 # and the Mac's settings and look, through the Mac's gateway. Without the app's control folder,
 # which a phone hasn't.
 koyo-app-api = { path = "../koyo-app-api" }
-# Which side is behind when a host's service speaks another protocol.
-koyo-frame = { path = "../koyo-frame" }
 koyo-pool-api = { path = "../koyo-pool-api" }
+# The pool's calls a phone makes of a host: the exchange, a join and a removal.
+koyo-proto = { path = "../koyo-proto" }
 # A host's terminals: the client of its daemon, a VT thread per terminal attached, and the
 # engine's frames, packed for a renderer.
 koyo-term-engine = { path = "../koyo-term-engine" }
@@ -32,7 +32,8 @@ koyo-term-engine = { path = "../koyo-term-engine" }
 koyo-term-look = { path = "../koyo-term-look" }
 koyo-term-session = { path = "../koyo-term-session" }
 koyo-term-api = { path = "../koyo-term-api" }
-# The runtime gRPC runs on beside the phone's threads, where a follow's end is waited for.
+# The runtime gRPC runs on beside the phone's threads, where a follow's end is waited for, and
+# TLS to each host from the phone's own key.
 koyo-rpc = { path = "../koyo-rpc" }
 koyo-workspace-api = { path = "../koyo-workspace-api" }
 log = "0.4"
@@ -40,6 +41,12 @@ parking_lot = "0.12"
 serde = { version = "1", features = ["derive"] }
 # The requests, answers and updates that cross the C boundary as JSON.
 serde_json = "1"
+# A join's messages each way, and the end of a connection the phone lets go of, waited for with
+# a call's answer.
+tokio = { version = "1", features = ["macros", "sync"] }
+tokio-stream = "0.1"
+# The pool's generated client on a host's channel.
+tonic = { version = "0.14", default-features = false, features = ["codegen", "transport", "channel"] }
 
 [lints]
 workspace = true
