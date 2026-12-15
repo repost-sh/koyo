@@ -32,6 +32,26 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
+               BlueprintIdentifier = "KoyoKitTests"
+               BuildableName = "KoyoKitTests"
+               BlueprintName = "KoyoKitTests"
+               ReferencedContainer = "container:KoyoKit">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "6B0E00000000000000000503"
+               BuildableName = "KoyoScreenTests.xctest"
+               BlueprintName = "KoyoScreenTests"
+               ReferencedContainer = "container:Koyo.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
                BlueprintIdentifier = "6B0E00000000000000000502"
                BuildableName = "KoyoUITests.xctest"
                BlueprintName = "KoyoUITests"

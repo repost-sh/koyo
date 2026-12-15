@@ -1,0 +1,92 @@
+import Foundation
+import Testing
+
+@testable import KoyoKit
+@testable import KoyoPhone
+@testable import KoyoWire
+
+/// What the screens are shown: what the core said, as `script/phone` captured it from a scratch
+/// host (`phone_host fixtures`) in KOYO_FIXTURES, read with the scratch host's folder,
+/// KOYO_FIXTURE_HOST, said as a person's home is, so a path shows the same in every checkout; and
+/// a phone taking it as it takes what its core says, its core never started.
+@MainActor
+enum Given {
+    /// A phone that has taken `updates`, in order.
+    static func phone(taking updates: [Update]) -> Phone {
+        let phone = Phone(
+            folder: URL.temporaryDirectory.appending(path: UUID().uuidString),
+            name: "iPhone",
+            release: "0.1.0",
+            commit: String(repeating: "0", count: 40),
+            clock: ContinuousClock()
+        )
+        for update in updates {
+            phone.take(.update(update))
+        }
+        return phone
+    }
+
+    /// The pool of seven devices in every state.
+    static func pool() throws -> Update { try read(Update.self, "state-every") }
+
+    /// A phone in the pool of the scratch host, koyo-macbook, with its projects, its chat and its
+    /// terminal listed.
+    static func home() throws -> [Update] {
+        let host = try macbook()
+        guard case .threads(let threads) = try answer("answer-threads"),
+            case .terminals(let terminals) = try answer("answer-terminals")
+        else { throw Unexpected(file: "answer-threads or answer-terminals") }
+        return [
+            try read(Update.self, "state-member"),
+            try read(Update.self, "update-projects"),
+            .threads(host: host, threads: threads),
+            .terminals(host: host, terminals: terminals),
+        ]
+    }
+
+    /// The scratch host, as its projects' worktrees name it.
+    static func macbook() throws -> DeviceKey {
+        guard case .projects(let projects) = try read(Update.self, "update-projects"),
+            let host = projects.first?.worktrees.first?.host
+        else { throw Unexpected(file: "update-projects") }
+        return host
+    }
+
+    /// The scratch host's chat on `phone`, followed, its rows those of an agent's work.
+    static func chat(on phone: Phone) async throws -> ChatSession {
+        guard case .thread(let host, let view) = try read(Update.self, "update-thread-work") else {
+            throw Unexpected(file: "update-thread-work")
+        }
+        let session = phone.chat(ChatKey(host: host, thread: view.id))
+        await session.open()
+        phone.take(.update(.thread(host: host, view: view)))
+        return session
+    }
+
+    /// The answer captured as `name`.
+    static func answer(_ name: String) throws -> Answer {
+        try read(Outcome.self, name).result.get()
+    }
+
+    /// What was captured as `name`, read as `type`.
+    private static func read<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
+        let environment = ProcessInfo.processInfo.environment
+        let folder = try #require(
+            environment["KOYO_FIXTURES"],
+            "KOYO_FIXTURES names no folder: script/phone test captures the core's fixtures"
+        )
+        let scratch = try #require(
+            environment["KOYO_FIXTURE_HOST"],
+            "KOYO_FIXTURE_HOST names no folder: script/phone test names the scratch host's"
+        )
+        let file = URL(filePath: folder).appending(path: "\(name).json")
+        let text = try String(contentsOf: file, encoding: .utf8)
+            .replacingOccurrences(of: scratch, with: "/Users/me")
+        return try JSONDecoder().decode(T.self, from: Data(text.utf8))
+    }
+
+    /// A capture that holds another update or answer than its name says.
+    struct Unexpected: Error {
+        let file: String
+    }
+}

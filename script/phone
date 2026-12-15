@@ -6,6 +6,7 @@
 #   script/phone engine
 #   script/phone app
 #   script/phone test
+#   script/phone record
 #   script/phone release
 #
 # `core` builds koyo-phone, the phone's core: its key, joining with a code, a control
@@ -39,17 +40,21 @@
 #
 # `app` and `test` make it of the debug core again.
 #
-# `test` builds the core and the XCFramework the same way, builds the app for the Simulator
-# and runs its tests on an iPhone Simulator of the script's own, made in a device set of its
-# own, .artifacts/phone/simulators, which xcodebuild is pointed at and which is deleted when the
-# script ends; no other Simulator is touched. KoyoKit's unit tests read what the core says as
-# koyo-host's `phone_host` example captures it from a scratch host (`phone_host fixtures`); the
-# app's UI tests join, work and leave a host `phone_host serve` runs on this Mac's loopback, its
-# daemons in a scratch folder under koyo-rs/target/phone, which they drive over its control line
-# (codes, written as the Mac shows them for the tests to type, its gateway stopped and started,
-# the host set up again under a new key, another device joining), stopped when the script ends. They run twice, from a fresh install, the Simulator light and then dark, and keep a
-# screenshot of each screen in .artifacts/qa/phone. Build products and derived data go to
-# koyo-rs/target/phone, results to .artifacts/phone.
+# `test` builds the core and the XCFramework the same way, builds the app and its tests for the
+# Simulator once, and runs them all at once on an iPhone Simulator of the script's own, made in a
+# device set of its own, .artifacts/phone/simulators, which xcodebuild is pointed at and which is
+# deleted when the script ends; no other Simulator is touched. Its scheme holds three: KoyoKit's
+# unit tests, which read what the core says as koyo-host's `phone_host` example captures it from
+# a scratch host (`phone_host fixtures`); the screen tests (KoyoScreenTests), which run in the app
+# and draw each of its screens light and dark from that capture, checking each drawing against
+# the picture kept of it in koyo-swift/Screens and keeping it in .artifacts/qa/phone; and the UI
+# journey, which joins a host `phone_host serve` runs on this Mac's loopback by typing its code,
+# chats, types in a terminal and makes and deletes a worktree, from a fresh install, the host's
+# daemons in a scratch folder under koyo-rs/target/phone, stopped when the script ends.
+#
+# `record` draws the screens as `test` does and keeps each drawing as its picture in
+# koyo-swift/Screens, for a change that changes how a screen looks. Build products and derived
+# data go to koyo-rs/target/phone, results to .artifacts/phone.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -58,7 +63,7 @@ TARGETS="aarch64-apple-ios aarch64-apple-ios-sim"
 DEVICE_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-17
 
 usage() {
-  echo "usage: script/phone core|engine|app|test|release" >&2
+  echo "usage: script/phone core|engine|app|test|record|release" >&2
   exit 2
 }
 
@@ -146,7 +151,9 @@ build_app() {
   echo "The app for the Simulator: $PHONE/derived/simulator/Build/Products/Debug-iphonesimulator/Koyo.app"
 }
 
-test_app() {
+# Builds the core, the test host and the app with its tests, captures what the core says from a
+# scratch host, and makes the Simulator the tests run on, in a device set of the script's own.
+ready_tests() {
   build_core
   make_xcframework
   script/agent-host
@@ -155,29 +162,32 @@ test_app() {
   agent_host="$PWD/koyo-js/koyo-agent-host/dist/koyo-agent-host"
   launcher=koyo-rs/target/debug/examples/phone_host
 
-  rm -rf "$PHONE/fixtures"
-  "$launcher" fixtures "$PHONE/hf" "$host_program" "$agent_host" "$PHONE/fixtures"
-  echo "What the core says: $PHONE/fixtures"
-
   SET="$ROOT/.artifacts/phone/simulators"
   trap finish EXIT
   trap 'exit 1' INT TERM
   forget_set
-  rm -rf .artifacts/qa/phone .artifacts/phone/run
+  rm -rf .artifacts/qa/phone .artifacts/phone/run "$PHONE/fixtures"
   mkdir -p "$SET" .artifacts/qa/phone .artifacts/phone/run .artifacts/phone/results
   runtime=$(xcrun simctl list runtimes | awk '/^iOS / { id = $NF } END { print id }')
   [ -n "$runtime" ] || { echo "Xcode has no iOS Simulator runtime." >&2; exit 1; }
   UDID=$(xcrun simctl --set "$SET" create "Koyo Phone" "$DEVICE_TYPE" "$runtime")
   echo "The Simulator: $UDID ($runtime) in $SET"
-
-  (
-    cd koyo-swift/KoyoKit
-    export TEST_RUNNER_KOYO_FIXTURES="$ROOT/$PHONE/fixtures"
-    on_simulator kit unit test -scheme KoyoKit
-  )
-  echo "KoyoKit's unit tests passed."
-
+  # The Simulator boots, and the core's words are captured, while the app builds.
+  xcrun simctl --set "$SET" boot "$UDID"
+  "$launcher" fixtures "$PHONE/hf" "$host_program" "$agent_host" "$PHONE/fixtures" &
+  capture=$!
   on_simulator app build build-for-testing -project koyo-swift/Koyo.xcodeproj -scheme Koyo
+  wait "$capture" || { echo "The core's words weren't captured." >&2; exit 1; }
+  echo "What the core says: $PHONE/fixtures"
+  xcrun simctl --set "$SET" bootstatus "$UDID" -b >/dev/null
+
+  export TEST_RUNNER_KOYO_FIXTURES="$ROOT/$PHONE/fixtures" \
+    TEST_RUNNER_KOYO_FIXTURE_HOST="$ROOT/$PHONE/hf" \
+    TEST_RUNNER_KOYO_SHOTS="$ROOT/.artifacts/qa/phone"
+}
+
+test_app() {
+  ready_tests
   run=.artifacts/phone/run
   mkfifo "$run/host-in" "$run/host-out"
   "$launcher" serve "$PHONE/hs" "$host_program" "$agent_host" <"$run/host-in" >"$run/host-out" &
@@ -186,22 +196,17 @@ test_app() {
   exec 4<"$run/host-out"
   IFS= read -r control <&4 || { echo "The test host didn't start." >&2; exit 1; }
   echo "The test host runs; its control line is $control."
-  xcrun simctl --set "$SET" bootstatus "$UDID" -b >/dev/null
-  for look in light dark; do
-    # Each run starts as a phone does the first time: no app, no key.
-    if xcrun simctl --set "$SET" get_app_container "$UDID" codes.koyo.phone >/dev/null 2>&1; then
-      xcrun simctl --set "$SET" uninstall "$UDID" codes.koyo.phone
-    fi
-    xcrun simctl --set "$SET" keychain "$UDID" reset
-    xcrun simctl --set "$SET" ui "$UDID" appearance "$look"
-    (
-      export TEST_RUNNER_KOYO_HOST="$control" TEST_RUNNER_KOYO_LOOK="$look" \
-        TEST_RUNNER_KOYO_SHOTS="$ROOT/.artifacts/qa/phone"
-      on_simulator app "ui-$look" test-without-building -project koyo-swift/Koyo.xcodeproj -scheme Koyo
-    )
-    echo "The app's UI tests passed, $look."
-  done
-  echo "Its screens are in .artifacts/qa/phone."
+  # The host stops once its standard input closes: no other program holds it open.
+  TEST_RUNNER_KOYO_HOST="$control" on_simulator app test test-without-building \
+    -project koyo-swift/Koyo.xcodeproj -scheme Koyo 3>&- 4<&-
+  echo "The phone's tests passed. Its screens are in .artifacts/qa/phone."
+}
+
+record_screens() {
+  ready_tests
+  TEST_RUNNER_KOYO_RECORD=1 on_simulator app screens test-without-building \
+    -project koyo-swift/Koyo.xcodeproj -scheme Koyo -only-testing:KoyoScreenTests
+  echo "The screens' pictures are kept in koyo-swift/Screens."
 }
 
 ROOT=$PWD
@@ -228,6 +233,7 @@ case "$1" in
     ;;
   app) build_app ;;
   test) test_app ;;
+  record) record_screens ;;
   release)
     PROFILE=release
     build_core

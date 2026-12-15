@@ -3,10 +3,10 @@
 //! fake provider, the workspace service, and the gateway on `--network loopback`, its front door
 //! the phone's one way in, all in a scratch folder the caller names, never the person's own.
 //!
-//! - `phone_host serve <folder> <koyo-host> <agent-host>`: a Mac called koyo-macbook with a
-//!   project, its app's layout of the project's main checkout (`mac`), for the app's UI tests to
-//!   join and work, driven over a control line on loopback whose address it prints first
-//!   (`serve`); it runs until its standard input closes, and stops its daemons.
+//! - `phone_host serve <folder> <koyo-host> <agent-host>`: a Mac called koyo-macbook with two
+//!   projects, for the app's UI tests to join and work, driven over a control line on loopback
+//!   whose address it prints first (`serve`); it runs until its standard input closes, and stops
+//!   its daemons.
 //! - `phone_host fixtures <folder> <koyo-host> <agent-host> <out>`: what the phone's core says,
 //!   captured in `<out>` from a phone of the core's own that joins such a host and works its
 //!   projects, chats, terminals and its app's layout: each request, answer, error and update as the C boundary
@@ -14,7 +14,9 @@
 //!   reading of it. The app's unit tests decode these, so they never decode JSON written by hand.
 
 mod fixtures;
+#[expect(dead_code, reason = "tests/phone builds the rest of the host it shares")]
 mod host;
+#[expect(dead_code, reason = "tests/phone builds the rest of the Mac's app it shares")]
 mod mac;
 mod serve;
 
