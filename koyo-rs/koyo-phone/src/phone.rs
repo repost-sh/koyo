@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use crossbeam_channel::{Sender, bounded};
 use koyo_pool_api::{
-    Build, Description, DeviceId, Entry, JoinCode, KeyPair, Name, Pool, Signer as _, System, kept,
+    Build, Description, DeviceId, Entry, JoinCode, KeyPair, Name, Pool, Signer as _, System, pool_file,
 };
 use koyo_rpc::tls::Identity;
 
@@ -78,7 +78,17 @@ impl Phone {
         let key = KeyPair::from_seed(seed)?;
         let identity = Identity::from_pkcs8(key.pkcs8())?;
         fs::create_dir_all(&config.folder)?;
-        let pool: Pool = kept::load(&saved::file(&config.folder))?;
+        let pool = match pool_file::load(&saved::file(&config.folder))? {
+            pool_file::Kept::Pool(pool) => pool,
+            pool_file::Kept::Earlier(aside) => {
+                log::warn!(
+                    "the pool's file is from before entries signed their build, so this phone \
+                     left that pool and starts in none, to join it again; the file is kept as {}",
+                    aside.display()
+                );
+                Pool::default()
+            }
+        };
         let description = Description {
             name: config.name.clone(),
             address: None,

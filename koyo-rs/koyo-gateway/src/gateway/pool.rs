@@ -15,7 +15,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Instant;
 
-use koyo_gateway_control::{Description, DeviceId, Entry, Full, Pool, System, kept};
+use koyo_gateway_control::{Description, DeviceId, Entry, Full, Pool, System, pool_file};
 use koyo_pool_api::failure::{ErrorCode, Failure};
 use koyo_pool_api::joining::Joined;
 use koyo_pool_api::local::{Admitted, CodeId};
@@ -186,7 +186,7 @@ impl Gateway {
             if change.is_removed(&me) {
                 self.wipe();
             } else {
-                kept::save(&self.config.dir.pool(), &next).map_err(Unchanged::Unsaved)?;
+                pool_file::save(&self.config.dir.pool(), &next).map_err(Unchanged::Unsaved)?;
             }
             held.pool = next;
             if act == Act::Joining {

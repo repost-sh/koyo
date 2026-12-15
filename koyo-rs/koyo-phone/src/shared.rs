@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, select};
-use koyo_pool_api::{Build, DeviceId, Entry, KeyPair, Name, Pool, Signer as _, System, kept};
+use koyo_pool_api::{Build, DeviceId, Entry, KeyPair, Name, Pool, Signer as _, System, pool_file};
 use koyo_rpc::tls::Identity;
 use koyo_workspace_api::words::Named;
 use parking_lot::Mutex;
@@ -286,7 +286,7 @@ impl Shared {
             held.removed = false;
             held.joins += 1;
             held.set_up_again.retain(|device| !gone.contains(device));
-            if let Err(error) = kept::save(&saved::file(&self.config.folder), &held.pool) {
+            if let Err(error) = pool_file::save(&saved::file(&self.config.folder), &held.pool) {
                 log::warn!("couldn't keep the pool: {error}");
             }
             gone
@@ -326,7 +326,7 @@ impl Shared {
                 self.forgotten();
                 return;
             }
-            if let Err(error) = kept::save(&saved::file(&self.config.folder), &held.pool) {
+            if let Err(error) = pool_file::save(&saved::file(&self.config.folder), &held.pool) {
                 log::warn!("couldn't keep the pool: {error}");
             }
             held.set_up_again.retain(|device| !change.is_removed(device));

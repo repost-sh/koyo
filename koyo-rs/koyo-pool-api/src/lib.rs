@@ -17,6 +17,7 @@ pub mod kept;
 pub mod kinds;
 pub mod local;
 pub mod pool;
+pub mod pool_file;
 pub mod records;
 pub mod secret;
 pub mod system;

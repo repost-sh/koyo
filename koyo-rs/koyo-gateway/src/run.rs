@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use crossbeam_channel::{Receiver, Sender, select};
 use koyo_daemon::Stopping;
 use koyo_daemon::spawn;
-use koyo_gateway_control::{Pool, Records, Signer as _, kept};
+use koyo_gateway_control::{GatewayDir, Pool, Records, Signer as _, pool_file};
 use koyo_pool_api::local::Listening;
 use koyo_proto::gateway::v1::gateway_service_server::GatewayServiceServer;
 use koyo_rpc::Origin;
@@ -67,8 +67,7 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
         log::info!("made this device's key: {}", key.device());
         (Pool::default(), Records::default())
     } else {
-        let pool: Pool = kept::load(&config.dir.pool())?;
-        (pool, record_files::load(&config.dir.records())?)
+        kept(&config.dir)?
     };
     records.keep(&|device| pool.is_member(device));
     let contents = Store::open(config.dir.contents(), &records)?;
@@ -315,3 +314,19 @@ fn install_signals(events: Sender<Event>) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests;
+
+/// The pool and its records this device kept. A pool's file of an earlier format is one this
+/// build doesn't hold: the device left that pool, and starts in none, with no records of it.
+fn kept(dir: &GatewayDir) -> io::Result<(Pool, Records)> {
+    match pool_file::load(&dir.pool())? {
+        pool_file::Kept::Pool(pool) => Ok((pool, record_files::load(&dir.records())?)),
+        pool_file::Kept::Earlier(aside) => {
+            log::warn!(
+                "the pool's file is from before entries signed their build, so this device left \
+                 that pool and starts in none, to join it again; the file is kept as {}",
+                aside.display()
+            );
+            Ok((Pool::default(), Records::default()))
+        }
+    }
+}

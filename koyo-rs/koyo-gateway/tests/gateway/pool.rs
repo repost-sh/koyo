@@ -116,3 +116,28 @@ fn a_member_that_moves_is_found_at_its_new_address() {
         })
     });
 }
+
+#[test]
+fn a_gateway_whose_pool_file_is_from_before_entries_signed_their_build_starts_in_no_pool() {
+    let alpha = Host::start("alpha");
+    let beta = Host::start("beta");
+    beta.join(&alpha);
+    alpha.linked(&beta);
+    let me = alpha.device();
+    alpha.stop();
+    let path = alpha.dir.pool();
+    let mut file: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let written = file.as_object_mut().unwrap();
+    written.remove("format");
+    for entry in written["added"].as_object_mut().unwrap().values_mut() {
+        entry.as_object_mut().unwrap().remove("build");
+    }
+    let earlier = file.to_string();
+    std::fs::write(&path, &earlier).unwrap();
+    alpha.launch(0);
+    let members: Vec<_> = alpha.members().into_iter().map(|member| member.device).collect();
+    assert_eq!(members, vec![me], "alone, to join its pool again");
+    let aside = alpha.dir.root().join("pool.earlier.json");
+    assert_eq!(std::fs::read_to_string(aside).unwrap(), earlier);
+}
