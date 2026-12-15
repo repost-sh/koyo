@@ -1,0 +1,18 @@
+# What `script/buf generate` writes from the schema: the agent host's TypeScript for
+# koyo.chat.v1, and for gRPC's own health service, whose schema the host keeps a copy of, by
+# protoc-gen-es as koyo-js/bun.lock pins it, run on the pinned Bun. The output is committed, as
+# Bun has no build step to make it at, and script/lint fails when generating again would change
+# it. Rust makes its own as it builds (koyo-proto), and has gRPC's health from tonic-health.
+version: v2
+clean: true
+inputs:
+  - directory: .
+    paths:
+      - koyo/chat/v1
+  - directory: ../koyo-js/koyo-agent-host/proto
+plugins:
+  - local: ["../script/bun", "koyo-agent-host/node_modules/.bin/protoc-gen-es"]
+    out: ../koyo-js/koyo-agent-host/src/gen
+    opt:
+      - target=ts
+      - erasable_syntax=true

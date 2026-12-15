@@ -2,7 +2,7 @@
 //! in it, as the provider menu does (`visual::lane`).
 
 use gpui_kit::{App, Context, Window};
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 
 use super::ChatComposer;
 use super::notes::SetupNote;

@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use koyo_agent::protocol::ids::CliChatId;
+use koyo_agent::ids::CliChatId;
 pub use koyo_term_control::CliChat;
 use koyo_term_control::{Naming, OpenRequest, Place, Program, Selector};
 

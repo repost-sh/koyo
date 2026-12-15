@@ -5566,6 +5566,7 @@ dependencies = [
  "koyo-app-api",
  "koyo-browser-host",
  "koyo-browser-ipc",
+ "koyo-chat-api",
  "koyo-daemon",
  "koyo-desk-wire",
  "koyo-device-gestures",
@@ -5636,29 +5637,18 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "futures",
- "koyo-agent-wire",
+ "koyo-chat-api",
  "koyo-daemon",
  "koyo-frame",
+ "koyo-proto",
+ "koyo-rpc",
  "libc",
  "log",
  "parking_lot",
+ "prost",
  "serde_json",
-]
-
-[[package]]
-name = "koyo-agent-wire"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "chrono",
- "crossbeam-channel",
- "futures",
- "koyo-frame",
- "log",
- "parking_lot",
- "serde",
- "serde_json",
- "uuid",
+ "tonic",
+ "tonic-prost",
 ]
 
 [[package]]
@@ -5757,12 +5747,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "koyo-chat-api"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "crossbeam-channel",
+ "futures",
+ "koyo-frame",
+ "koyo-proto",
+ "koyo-rpc",
+ "log",
+ "parking_lot",
+ "prost-types",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "uuid",
+]
+
+[[package]]
 name = "koyo-daemon"
 version = "0.1.0"
 dependencies = [
  "chrono",
  "dirs 6.0.0",
- "koyo-agent-wire",
+ "koyo-chat-api",
  "libc",
  "log",
  "plist",
@@ -5857,8 +5869,8 @@ dependencies = [
  "hyper",
  "hyper-util",
  "koyo-accounts",
- "koyo-agent-wire",
  "koyo-app-api",
+ "koyo-chat-api",
  "koyo-daemon",
  "koyo-gateway-control",
  "koyo-phone",
@@ -5908,6 +5920,7 @@ dependencies = [
  "koyo-accounts",
  "koyo-agent",
  "koyo-app-api",
+ "koyo-chat-api",
  "koyo-daemon",
  "koyo-frame",
  "koyo-gateway",
@@ -5966,8 +5979,8 @@ version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "futures",
- "koyo-agent-wire",
  "koyo-app-api",
+ "koyo-chat-api",
  "koyo-frame",
  "koyo-pool-api",
  "koyo-rpc",
@@ -6049,6 +6062,7 @@ dependencies = [
  "prost-types",
  "rcgen",
  "rustls",
+ "serde_json",
  "time",
  "tokio",
  "tokio-rustls",
@@ -6142,8 +6156,8 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
- "koyo-agent-wire",
  "koyo-app-api",
+ "koyo-chat-api",
  "koyo-daemon",
  "koyo-proto",
  "koyo-rpc",
@@ -6184,8 +6198,8 @@ dependencies = [
  "chrono",
  "crossbeam-channel",
  "futures",
- "koyo-agent-wire",
  "koyo-app-api",
+ "koyo-chat-api",
  "koyo-daemon",
  "koyo-gateway-control",
  "koyo-incus",
@@ -6212,7 +6226,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "crossbeam-channel",
- "koyo-agent-wire",
+ "koyo-chat-api",
  "koyo-frame",
  "koyo-pool-api",
  "koyo-proto",
@@ -6244,7 +6258,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "crossbeam-channel",
- "koyo-agent-wire",
+ "koyo-chat-api",
  "koyo-daemon",
  "koyo-frame",
  "koyo-gateway",

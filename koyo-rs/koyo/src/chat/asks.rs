@@ -15,8 +15,8 @@ use gpui_kit::{
     Action, AnyElement, App, ClickEvent, Div, FontWeight, IntoElement, KeyBinding,
     ParentElement as _, SharedString, Styled as _, Window, actions, div, px,
 };
-use koyo_agent::protocol::ids::{ItemId, RequestId};
-use koyo_agent::protocol::requests::{Approval, Questions, Request, RequestPayload, RequestStatus};
+use koyo_agent::ids::{ItemId, RequestId};
+use koyo_agent::requests::{Approval, Questions, Request, RequestPayload, RequestStatus};
 use koyo_agent::timeline::RowId;
 use koyo_agent::words::{UNKNOWN_REQUEST, approval_line, plan_outcome, plan_parts, question_lines};
 
@@ -77,7 +77,7 @@ pub(super) fn request(
         RequestPayload::Plan { markdown } => {
             plan(drawing, request, markdown, item, row, index, cx)?
         }
-        RequestPayload::Unknown(_) => div()
+        RequestPayload::Unknown => div()
             .text_sm()
             .text_color(p.muted)
             .child(UNKNOWN_REQUEST)

@@ -4,7 +4,7 @@
 //! agent keeps a plan of its task, and how much of its work shows, its verbosity.
 
 use gpui_kit::{App, ParentElement as _, SharedString, Styled as _, div};
-use koyo_agent::protocol::model::Effort;
+use koyo_agent::model::Effort;
 use koyo_agent::words::effort_label;
 use koyo_agent::harness::Harness;
 use koyo_agent::verbosity::Step;

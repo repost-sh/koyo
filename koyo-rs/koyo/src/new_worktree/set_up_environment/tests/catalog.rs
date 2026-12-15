@@ -3,7 +3,7 @@
 //! what to do then: while it's made, Claude has nowhere to run there.
 
 use gpui_kit::TestAppContext;
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use koyo_workspace_control::ContainerState;
 use serde_json::Value;
 
@@ -11,7 +11,7 @@ use super::{MADE, Rig, started, until};
 
 /// What the agent host was asked of what a chat can choose from, with the folder's commands.
 fn asked_in_the_folder(rig: &Rig) -> Vec<Value> {
-    let asked = rig.agent.of("catalog").into_iter();
+    let asked = rig.agent.of("GetCatalog").into_iter();
     asked.filter(|params| params["commands"] != false).collect()
 }
 

@@ -13,7 +13,7 @@ import type { Places } from "../../src/place/place";
 import { projectName } from "../../src/place/transcripts";
 import type { Arrival } from "../../src/protocol/arrival";
 import { ATTACHMENT_PIECE_BYTES } from "../../src/protocol/model";
-import { Handed } from "../../src/protocol/moves";
+import type { Handed } from "../../src/protocol/moves";
 import { claudeConversations } from "../../src/providers/claude/conversations";
 import { FakeProvider } from "../../src/providers/fake";
 import type { Conversations } from "../../src/providers/provider";
@@ -25,6 +25,7 @@ import { PLACES } from "../support/places";
 import { thread } from "../support/records";
 import { removeScratch, scratch } from "../support/scratch";
 import { checkout, server } from "../support/server";
+import { overTheWire } from "../support/wire";
 
 const SESSION = "6d1f0c2a-35b7-4c9e-8f0a-2b1c3d4e5f60";
 const SUBAGENT = "a1b2c3d4e5f6a7b8c";
@@ -80,7 +81,7 @@ function kept(dir: string, conversations: Conversations, places: Places = PLACES
 async function handedOver(from: Kept, cwd: string): Promise<Handed[]> {
   const pieces: Handed[] = [];
   for await (const piece of handOver(from, cwd)) {
-    pieces.push(Handed.parse(JSON.parse(JSON.stringify(piece))));
+    pieces.push(overTheWire(piece));
   }
   return pieces;
 }

@@ -6,12 +6,12 @@ mod records;
 
 use std::collections::BTreeMap;
 
-use koyo_agent::protocol::ids::{MessageId, RunId, Time};
-use koyo_agent::protocol::methods::{Catalog, Model};
-use koyo_agent::protocol::model::{
+use koyo_agent::ids::{MessageId, RunId, Time};
+use koyo_agent::methods::{Catalog, Model};
+use koyo_agent::model::{
     Compaction, CompactionTrigger, Effort, Item, ItemBody, ItemStatus, Run, RunStatus, ToolFamily,
 };
-use koyo_agent::protocol::requests::{
+use koyo_agent::requests::{
     Answer, Approval, Decision, PlanDecision, Question, QuestionOption, Questions, Request,
     RequestPayload, RequestStatus, Response,
 };

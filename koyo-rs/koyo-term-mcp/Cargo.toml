@@ -16,7 +16,7 @@ koyo-term-control = { path = "../koyo-term-control" }
 # The pipe a session with the daemon is opened through: its socket here, or a container's door.
 koyo-rpc = { path = "../koyo-rpc" }
 # A container's door: the agent host's lines that open its pipes.
-koyo-agent-wire = { path = "../koyo-agent-wire" }
+koyo-chat-api = { path = "../koyo-chat-api" }
 # Reaching a terminal daemon a service manager keeps, by its socket.
 koyo-daemon = { path = "../koyo-daemon" }
 # The daemon connection's inbox, which the watcher reads.

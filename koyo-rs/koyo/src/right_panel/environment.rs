@@ -30,7 +30,7 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription,
     Task,
 };
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use koyo_workspace_control::{
     Environment, FollowedEnvironment, Pace, Save, SaveFailure, Setting, Signature,
 };

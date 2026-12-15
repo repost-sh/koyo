@@ -1,6 +1,6 @@
 //! A message's files going up to the host in pieces and coming back: against the compiled
-//! host, a file over two pieces long; against a stand-in host, the pieces as the client sends
-//! them.
+//! host, a file over two pieces long, which comes back the same; against a stand-in host, the
+//! pieces as the client sends them.
 
 #![expect(
     clippy::unwrap_used,
@@ -10,17 +10,16 @@
 #[path = "support/clients.rs"]
 #[expect(dead_code, reason = "each test crate builds what it needs of these")]
 mod clients;
+#[expect(dead_code, reason = "each test crate builds what it needs of these")]
 mod support;
 
 use std::io::Cursor;
-use std::sync::mpsc;
 
 use clients::{connecting, real};
-use koyo_agent::protocol::attachments::WriteParams;
-use koyo_agent::protocol::methods::{Empty, Shutdown};
-use koyo_agent::protocol::wire::{ATTACHMENT_PIECE_BYTES, HOST_VERSION};
+use koyo_agent::ATTACHMENT_PIECE_BYTES;
+use koyo_chat_api::stand_in::Reply;
 use serde_json::json;
-use support::{Host, scratch, stand_in};
+use support::{scratch, stand_in};
 
 const PIECE: usize = ATTACHMENT_PIECE_BYTES;
 
@@ -35,7 +34,7 @@ fn bytes_of(size: usize) -> Vec<u8> {
 fn a_file_of_nine_mib_goes_up_to_the_host_and_comes_back_the_same() {
     let dir = scratch();
     let own = real(&dir);
-    let client = own.client();
+    let client = own.session();
     let file = bytes_of(9 * 1024 * 1024);
 
     let attachment = (client.upload("failure.png", "image/png", &mut Cursor::new(&file))).unwrap();
@@ -58,44 +57,21 @@ fn a_file_of_nine_mib_goes_up_to_the_host_and_comes_back_the_same() {
 }
 
 /// The sizes of the pieces a file of `size` bytes goes up in, as a stand-in host receives
-/// them: one upload's, the last alone saying what the file is, and together the file. The
-/// client then asks the host to shut down on the same connection, as it was the test's.
+/// them: one upload's, the last alone saying what the file is.
 fn pieces_of(size: usize) -> Vec<usize> {
     let dir = scratch();
     let file = bytes_of(size);
-    let expected = file.clone();
-    let (heard, sizes) = mpsc::channel();
-    let host = stand_in(&dir, move |mut host: Host| {
-        host.greet("app", HOST_VERSION);
-        let (mut ids, mut came) = (Vec::new(), Vec::new());
-        loop {
-            let request = host.request();
-            assert_eq!(request["method"], "attachments.write");
-            let piece: WriteParams = serde_json::from_value(request["params"].clone()).unwrap();
-            heard.send(piece.data.len()).unwrap();
-            ids.push(piece.upload_id);
-            came.extend(piece.data);
-            let attachment = piece
-                .end
-                .as_ref()
-                .map(|end| json!({ "file": "kept.png", "name": end.name, "mime": end.mime }));
-            host.send(&json!({ "id": request["id"], "result": { "attachment": attachment } }));
-            if attachment.is_some() {
-                break;
-            }
-        }
-        assert!(ids.iter().all(|id| *id == ids[0]), "{ids:?}");
-        assert!(came == expected, "the pieces aren't the file");
-        host.answer_shutdown();
+    let host = stand_in(&dir, |call| {
+        let written = &call.params;
+        Reply::of(json!({ "file": "kept.png", "name": written["name"], "mime": written["mime"] }))
     });
-    let client = connecting(&dir);
+    let session = connecting(&dir);
 
-    let attachment = (client.upload("failure.png", "image/png", &mut Cursor::new(&file))).unwrap();
+    let attachment = (session.upload("failure.png", "image/png", &mut Cursor::new(&file))).unwrap();
 
-    client.request::<Shutdown>(&Empty {}).unwrap();
-    host.join().unwrap();
     assert_eq!(attachment.file, "kept.png");
-    sizes.try_iter().collect()
+    assert_eq!(host.methods(), ["WriteAttachment"]);
+    serde_json::from_value(host.of("WriteAttachment")[0]["pieces"].clone()).unwrap()
 }
 
 #[test]

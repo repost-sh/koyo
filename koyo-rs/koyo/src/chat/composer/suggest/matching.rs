@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use gpui_kit::SharedString;
-use koyo_agent::protocol::methods::{Command, ProviderCapabilities};
+use koyo_agent::methods::{Command, ProviderCapabilities};
 
 /// What's being completed, as far as it's typed.
 #[derive(Clone, Debug, PartialEq, Eq)]

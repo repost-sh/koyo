@@ -13,8 +13,8 @@ use gpui_kit::{
     ParentElement as _, Pixels, SharedString, Stateful, StatefulInteractiveElement as _,
     Styled as _, div, px,
 };
-use koyo_agent::protocol::ids::ItemId;
-use koyo_agent::protocol::model::Hunk;
+use koyo_agent::ids::ItemId;
+use koyo_agent::model::Hunk;
 use koyo_git::changed_words;
 
 use crate::theme::Palette;
@@ -333,7 +333,7 @@ fn diff_line(
 mod tests {
     use std::ops::Range;
 
-    use koyo_agent::protocol::model::Hunk;
+    use koyo_agent::model::Hunk;
 
     use super::{LineColours, patch_colours, patch_counts};
 

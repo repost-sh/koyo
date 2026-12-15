@@ -10,8 +10,8 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, div, px,
 };
 use koyo_agent::details::{self, Preview, call, opens, patch_of, printed};
-use koyo_agent::protocol::ids::ItemId;
-use koyo_agent::protocol::model::{Item, ItemBody, ItemStatus, Todo, TodoStatus, Tool, ToolFamily};
+use koyo_agent::ids::ItemId;
+use koyo_agent::model::{Item, ItemBody, ItemStatus, Todo, TodoStatus, Tool, ToolFamily};
 use koyo_agent::replica::Replica;
 use koyo_agent::timeline::RowId;
 use koyo_agent::verbosity::Shows;

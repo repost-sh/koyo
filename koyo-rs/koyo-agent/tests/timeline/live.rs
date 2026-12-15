@@ -2,10 +2,10 @@
 //! shows for itself, and the work it did beside it, grouped as each step's done, under ids that
 //! stay the same as the rows grow.
 
-use koyo_agent::protocol::ids::ItemId;
-use koyo_agent::protocol::model::{Item, ItemBody, ItemStatus, RunStatus, ToolFamily};
-use koyo_agent::protocol::requests::RequestStatus;
+use koyo_agent::ids::ItemId;
+use koyo_agent::model::{Item, ItemBody, ItemStatus, RunStatus, ToolFamily};
 use koyo_agent::replica::Replica;
+use koyo_agent::requests::RequestStatus;
 use koyo_agent::timeline::{RowId, RowKind, WorkFold, rows};
 
 use super::records::{answer, done, item, request, run, snapshot, tool_of};

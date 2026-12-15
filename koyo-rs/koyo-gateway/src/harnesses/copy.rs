@@ -12,7 +12,7 @@ use std::fs;
 use std::path::Path;
 
 use crossbeam_channel::{Receiver, select};
-use koyo_agent_wire::harness::Harness;
+use koyo_chat_api::harness::Harness;
 use koyo_daemon::harnesses::{Copies, on_hosts};
 
 use super::list::{Home, Place};

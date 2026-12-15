@@ -11,8 +11,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use gpui_kit::{Action, Context, Div, Entity, InteractiveElement as _, Window};
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::model::Prompt;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::model::Prompt;
 use koyo_workspace_control::ContainerState;
 
 use crate::chat::Chats;

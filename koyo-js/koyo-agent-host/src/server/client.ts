@@ -2,8 +2,9 @@ import type { Socket } from "bun";
 
 import { log } from "../log";
 import type { End, Heard } from "../pipes/pipe";
-import type { ClientKind, Method } from "../protocol/methods";
-import { MAX_LINE_BYTES, PROTOCOL, RELEASE } from "../protocol/wire";
+import { RELEASE } from "../protocol/build";
+import type { Method } from "../protocol/door";
+import { MAX_LINE_BYTES, PROTOCOL } from "../protocol/wire";
 import { LineReader } from "./lines";
 import { Outbox } from "./outbox";
 
@@ -13,26 +14,8 @@ const encoder = new TextEncoder();
 const MAX_WAITING = 4 * MAX_LINE_BYTES;
 
 /**
- * What a client on a container's socket may ask: a hello, then its CLI chats' reports and pipes
- * for its chats.
- */
-const CONTAINERS: ReadonlySet<Method> = new Set([
-  "hello",
-  "cli.report",
-  "pipe.terminals",
-  "pipe.window",
-]);
-const CONTAINERS_ONLY = "A container's socket takes its CLI chats' reports and its chats' pipes "
-  + "alone.";
-
-/** What only Koyo's app on a Mac asks: which chats its windows show, and their window pipes. */
-const APPS: ReadonlySet<Method> = new Set(["cli.open", "cli.close", "pipe.serve", "pipe.refuse"]);
-const APPS_ONLY = "Only Koyo's app on a Mac says which chats its windows show, and serves their "
-  + "window pipes.";
-
-/**
  * Where the client's hello left it: not said yet, of this protocol, or of another, with what each
- * of its requests but `shutdown` is told.
+ * of its requests is told.
  */
 type Greeting = { readonly kind: "none" }
   | { readonly kind: "agreed" }
@@ -54,20 +37,17 @@ function mismatch(protocol: number, release: string): string {
   const behind = protocol < PROTOCOL
     ? `This client is behind this host, and needs Koyo ${RELEASE} or later`
     : `This host is behind this client, and needs Koyo ${release} or later`;
-  return `${behind}; only \`shutdown\` is answered.`;
+  return `${behind}.`;
 }
 
+/** A client of a container's door: one of the container's processes. */
 export class Client {
-  /**
-   * The container whose socket the client came in on, which it may only report the CLI chats of
-   * that container's on; `null` for a client of the host's own socket.
-   */
-  readonly container: string | null;
+  /** The container whose door the client came in on, whose CLI chats alone it may report. */
+  readonly container: string;
   readonly #socket: Socket<Client>;
   readonly #reader = new LineReader(MAX_LINE_BYTES);
   readonly #outbox = new Outbox();
   #greeting: Greeting = { kind: "none" };
-  #kind: ClientKind | null = null;
   #reading: Reading = { kind: "lines" };
   /** What runs once the client is told the answer to the request that held it. */
   readonly #onAnswered: (() => void)[] = [];
@@ -76,14 +56,9 @@ export class Client {
   #closed = false;
   readonly #onClose: (() => void)[] = [];
 
-  constructor(socket: Socket<Client>, container: string | null) {
+  constructor(socket: Socket<Client>, container: string) {
     this.#socket = socket;
     this.container = container;
-  }
-
-  /** What the client said it is in its hello; `null` before it said hello. */
-  get kind(): ClientKind | null {
-    return this.#kind;
   }
 
   /** Whether the client is held for a pipe, its bytes unread (`hold`). */
@@ -179,9 +154,8 @@ export class Client {
     }
   }
 
-  /** The client said hello as a client of kind `kind`, speaking `protocol`, from `release`. */
-  greet(kind: ClientKind, protocol: number, release: string): void {
-    this.#kind = kind;
+  /** The client said hello, speaking `protocol`, from `release`. */
+  greet(protocol: number, release: string): void {
     this.#greeting = protocol === PROTOCOL
       ? { kind: "agreed" }
       : { kind: "mismatch", refusal: mismatch(protocol, release) };
@@ -189,9 +163,6 @@ export class Client {
 
   /** Why `method` isn't answered for this client now, if it isn't. */
   refusal(method: Method): string | undefined {
-    if (this.container !== null && !CONTAINERS.has(method)) {
-      return CONTAINERS_ONLY;
-    }
     if (method === "hello") {
       return undefined;
     }
@@ -201,10 +172,10 @@ export class Client {
         return "Say hello first.";
       }
       case "mismatch": {
-        return method === "shutdown" ? undefined : greeting.refusal;
+        return greeting.refusal;
       }
       case "agreed": {
-        return APPS.has(method) && this.#kind !== "app" ? APPS_ONLY : undefined;
+        return undefined;
       }
     }
   }

@@ -47,6 +47,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
+use koyo_chat_api::stand_in::StandIn;
 use koyo_gateway_control::GatewayDir;
 use koyo_incus::testing::{Container, Model, Standin};
 use koyo_incus::{Client, Config, Devices, Resources};
@@ -74,7 +75,7 @@ use crate::service::{Reach, Service};
 use crate::store::Store;
 use crate::terminals::Terminals;
 use served::{connect, start_service};
-use stubs::{Reads, agent_host, docker, guest, own_program, reader};
+use stubs::{Reads, agent_host, docker, forgotten, guest, own_program, reader};
 
 /// The server's name.
 const SERVER: &str = "vmi3823688";
@@ -113,14 +114,14 @@ struct Server {
     data: PathBuf,
     service: Arc<Service>,
     /// What the service's server is handed each connection to it.
-    served: koyo_rpc::serve::Server<koyo_rpc::Origin>,
+    served: koyo_rpc::serve::Server<Origin>,
     client: Workspace,
     /// The environment followed last (`Server::follow_environment`), and its follow.
     environment: Mutex<Option<(Receiver<Environment>, Following)>>,
     mac: PathBuf,
     dir: WorkspaceDir,
     /// The folders whose chats the agent host was asked to forget.
-    forgotten: Arc<Mutex<Vec<String>>>,
+    agents: StandIn,
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -202,7 +203,7 @@ impl Server {
         ));
         own_program(&root);
         fs::write(root.join("meminfo"), "MemTotal:        2097152 kB\n").unwrap();
-        let forgotten = agent_host(&root.join("a.sock"));
+        let agents = agent_host(&root.join("a.sock"));
         docker(&root);
         let bin = root.join("bin");
         let profile =
@@ -228,7 +229,7 @@ impl Server {
         let mac = mac(&root, &gates);
         Server {
             model, standin, root, layout, data, service, served, client, environment, mac, dir,
-            forgotten,
+            agents,
         }
     }
 
@@ -431,17 +432,17 @@ fn counted(step: ContainerStep, count: Count) -> impl Fn(&Worktree) -> bool {
 }
 
 /// A container whose `step` failed by the project's part `part`, which ended as `detail` says.
-fn failed_by(step: ContainerStep, part: ProjectPart, detail: &str) -> Option<ContainerState> {
+fn failed_by(step: ContainerStep, part: ProjectPart, detail: &str) -> ContainerState {
     let detail = detail.to_owned();
     let failure = ContainerFailure::Project { part, detail };
-    Some(ContainerState::Failed { step, failure })
+    ContainerState::Failed { step, failure }
 }
 
 /// A container whose `step` failed in Koyo's own work, as `why` says.
-fn failed_in_koyo(step: ContainerStep, why: &str) -> Option<ContainerState> {
+fn failed_in_koyo(step: ContainerStep, why: &str) -> ContainerState {
     let why = why.to_owned();
     let failure = ContainerFailure::Koyo { why };
-    Some(ContainerState::Failed { step, failure })
+    ContainerState::Failed { step, failure }
 }
 
 fn running(worktree: &Worktree) -> bool {

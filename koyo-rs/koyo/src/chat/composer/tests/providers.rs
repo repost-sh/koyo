@@ -2,8 +2,8 @@
 //! provider capability gating (`plan`, `compact`, `rewind`).
 
 use gpui_kit::{AppContext as _, TestAppContext};
-use koyo_agent::protocol::methods::{Catalog, ProviderCapabilities, ProviderState};
-use koyo_agent::protocol::model::Effort;
+use koyo_agent::methods::{Catalog, ProviderCapabilities, ProviderState};
+use koyo_agent::model::Effort;
 
 use super::super::model_menu::{SetModel, grouped_rows};
 use super::{catalog, chat, model, provider_status, providers_are, settings, updated};

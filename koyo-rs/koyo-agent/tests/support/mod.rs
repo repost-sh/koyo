@@ -1,26 +1,17 @@
 //! What the client's tests share: a host's folder of the test's own, and a stand-in host that
-//! answers line by line as the host does.
+//! serves the host's wire there as the test says (`koyo_chat_api::stand_in`).
 
-use std::io::{BufRead as _, BufReader, Write as _};
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::thread::JoinHandle;
 
-use koyo_agent::protocol::methods::{ClientKind, HelloParams};
-use koyo_agent::protocol::wire::PROTOCOL;
+use koyo_agent::HOST_VERSION;
+use koyo_chat_api::stand_in::{Call, Reply, StandIn};
 use koyo_daemon::DaemonDir;
-use serde_json::{Value, json};
 
 /// The release the tests' clients say they came with.
 pub const RELEASE: &str = "1.0.0";
 
 /// The release a stand-in host says it came with.
 pub const HOST_RELEASE: &str = "0.9.0";
-
-/// The hello of a test's client of `kind`, from [`RELEASE`].
-pub fn hello(kind: ClientKind) -> HelloParams {
-    HelloParams::new(kind, RELEASE)
-}
 
 /// A host's folder of the test's own, under the checkout's ignored `.superpowers/t`, its socket
 /// right in it: reached by the way from the package however deep the checkout is
@@ -37,85 +28,28 @@ pub fn scratch() -> DaemonDir {
     DaemonDir::new(root, "host")
 }
 
-/// One connection to the stand-in host, from its side.
-pub struct Host {
-    reader: BufReader<UnixStream>,
-    writer: UnixStream,
-}
-
-impl Host {
-    pub fn accept(listener: &UnixListener) -> Host {
-        let (stream, _) = listener.accept().unwrap();
-        Host {
-            reader: BufReader::new(stream.try_clone().unwrap()),
-            writer: stream,
-        }
-    }
-
-    /// The next request the client wrote.
-    pub fn request(&mut self) -> Value {
-        let mut line = String::new();
-        self.reader.read_line(&mut line).unwrap();
-        assert!(line.ends_with('\n'), "a request is a line: {line:?}");
-        serde_json::from_str(&line).unwrap()
-    }
-
-    pub fn send(&mut self, line: &Value) {
-        writeln!(self.writer, "{line}").unwrap();
-    }
-
-    /// Answers the hello the client says first, which says it's a client of `kind` from
-    /// [`RELEASE`] in this protocol, as a host of `version` from [`HOST_RELEASE`] speaking
-    /// `protocol`, busy or not.
-    pub fn greet_speaking(&mut self, kind: &str, protocol: u32, version: u32, busy: bool) {
-        let hello = self.request();
-        assert_eq!(hello["method"], "hello");
-        assert_eq!(
-            hello["params"],
-            json!({ "client": { "kind": kind }, "protocol": PROTOCOL, "release": RELEASE })
-        );
-        let result = json!({
-            "protocol": protocol, "release": HOST_RELEASE, "version": version, "pid": 4242,
-            "busy": busy,
-        });
-        self.send(&json!({ "id": hello["id"], "result": result }));
-    }
-
-    /// Answers the hello as a host of `version` in this protocol, busy or not.
-    pub fn greet_as(&mut self, kind: &str, version: u32, busy: bool) {
-        self.greet_speaking(kind, PROTOCOL, version, busy);
-    }
-
-    /// Answers the shutdown the client asks for next.
-    pub fn answer_shutdown(&mut self) {
-        let shutdown = self.request();
-        assert_eq!(shutdown["method"], "shutdown");
-        self.send(&json!({ "id": shutdown["id"], "result": {} }));
-    }
-
-    /// Answers the hello as an idle host.
-    pub fn greet(&mut self, kind: &str, version: u32) {
-        self.greet_as(kind, version, false);
-    }
-}
-
-/// A stand-in host listening in `dir`, serving one connection with `serve`, then gone.
-pub fn stand_in(dir: &DaemonDir, serve: impl FnOnce(Host) + Send + 'static) -> JoinHandle<()> {
-    stand_in_for(dir, vec![Box::new(serve)])
-}
-
-/// A stand-in host listening in `dir`, serving each of `connections` in turn, then gone.
-pub fn stand_in_for(
+/// A stand-in host of this build listening in `dir`, answering as `answer` says.
+pub fn stand_in(
     dir: &DaemonDir,
-    connections: Vec<Box<dyn FnOnce(Host) + Send>>,
-) -> JoinHandle<()> {
+    answer: impl Fn(&Call) -> Reply + Send + Sync + 'static,
+) -> StandIn {
+    stand_in_of(dir, HOST_VERSION, answer)
+}
+
+/// A stand-in host of the build `version` listening in `dir`, answering as `answer` says: it
+/// wrote its build beside its socket before it listened, as the host does.
+pub fn stand_in_of(
+    dir: &DaemonDir,
+    version: u32,
+    answer: impl Fn(&Call) -> Reply + Send + Sync + 'static,
+) -> StandIn {
+    let build = format!("daemon {version}\nrelease {HOST_RELEASE}\n");
+    std::fs::write(dir.version(), build).unwrap();
     let listener = koyo_daemon::bind(&dir.socket()).unwrap();
-    let socket = dir.socket();
-    std::thread::spawn(move || {
-        for serve in connections {
-            serve(Host::accept(&listener));
-        }
-        drop(listener);
-        let _ = std::fs::remove_file(socket);
-    })
+    StandIn::serve(listener, answer).unwrap()
+}
+
+/// Answers every call done, with nothing.
+pub fn done(_: &Call) -> Reply {
+    Reply::of(serde_json::json!({}))
 }

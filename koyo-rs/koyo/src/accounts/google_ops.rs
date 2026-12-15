@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::Context;
-use koyo_agent::protocol::limits::AccountLimits;
-use koyo_agent::protocol::methods::{AntigravityProfileConfig, ProviderState, ProviderStatus};
+use koyo_agent::limits::AccountLimits;
+use koyo_agent::methods::{AntigravityProfileConfig, ProviderState, ProviderStatus};
 use serde::Serialize;
 
 use super::google::{GoogleAccount, GooglePaths, GoogleQuotaWindow, GoogleStore, GoogleUsageCache};

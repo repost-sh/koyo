@@ -30,8 +30,8 @@ export type Attachment = z.infer<typeof Attachment>;
 
 /**
  * The most bytes a piece of an attachment holds, as a client writes one to the host
- * (`attachments.write`) or reads one back (`attachments.read`): 4 MiB, which base64 makes
- * 5.6 MiB, under the longest line.
+ * (`WriteAttachment`) or reads one back (`ReadAttachment`): 4 MiB, under the largest message
+ * the host takes (`READ_MAX_BYTES`).
  */
 export const ATTACHMENT_PIECE_BYTES = 4 * 1024 * 1024;
 

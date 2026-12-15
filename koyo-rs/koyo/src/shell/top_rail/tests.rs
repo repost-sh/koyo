@@ -10,8 +10,8 @@ use gpui_kit::{
     px,
 };
 
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::model::{Beside, Status, ThreadSummary};
+use koyo_agent::ids::ThreadId;
+use koyo_agent::model::{Beside, Status, ThreadSummary};
 
 use crate::model::Edge;
 use crate::model::tests::chat;

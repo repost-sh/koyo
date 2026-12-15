@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { z } from "zod";
 
-import { events } from "../src/protocol/events";
 import { NOTHING_BESIDE } from "../src/protocol/model";
 import { Background } from "../src/providers/claude/background";
 import type { DriverEvent } from "../src/providers/provider";
@@ -12,11 +10,6 @@ import { backgroundTasks as listed } from "./fixtures/claude/tasks";
 import { closeHarnesses, harness, running } from "./support/actor";
 import { ended, started } from "./support/subagents";
 import { settle } from "./support/wait";
-
-const BesideLine = z.object({
-  event: z.literal("thread.beside"),
-  params: events["thread.beside"],
-});
 
 afterEach(closeHarnesses);
 afterEach(closeBenches);
@@ -124,10 +117,7 @@ describe("a chat's summary", () => {
     session.report({ type: "session.ended", error: null });
     await settle();
     expect(chats.summaries.at(-1)?.beside).toEqual(NOTHING_BESIDE);
-    const besides = chats.lines.flatMap((line) => {
-      const parsed = BesideLine.safeParse(line);
-      return parsed.success ? [parsed.data.params.beside] : [];
-    });
+    const besides = chats.events.flatMap((event) => event.kind === "beside" ? [event.beside] : []);
     expect(besides).toEqual([{ subagents: 0, tasks: 1 }, NOTHING_BESIDE]);
   });
 });

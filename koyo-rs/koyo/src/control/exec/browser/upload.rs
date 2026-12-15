@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::App;
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use koyo_app_api::ControlError;
 use koyo_app_api::ops::browser::PageOutput;
 use koyo_app_api::ops::browser::BrowserUploadInput;

@@ -18,15 +18,13 @@
 //! checkout's environment is the reader itself, run in this process ([`reader`]).
 
 use std::fs;
-use std::io::{BufRead as _, BufReader, Write as _};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use koyo_chat_api::stand_in::{Reply, StandIn};
 use koyo_incus::testing::{Exec, Model, Program};
-use parking_lot::Mutex;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::script;
 use crate::cloud::environment::reader::{self, READ};
@@ -185,44 +183,25 @@ esac
 "#));
 }
 
-/// A stand-in agent host on `socket`: it answers a hello, and each folder whose chats it's asked
-/// to forget, which it keeps.
-pub(super) fn agent_host(socket: &Path) -> Arc<Mutex<Vec<String>>> {
+/// A stand-in agent host on `socket`, whose worktrees have no chats to hold or hand over.
+pub(super) fn agent_host(socket: &Path) -> StandIn {
     let listener = UnixListener::bind(socket).unwrap();
-    let forgotten = Arc::new(Mutex::new(Vec::new()));
-    let keeping = Arc::clone(&forgotten);
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let keeping = Arc::clone(&keeping);
-            std::thread::spawn(move || answer_agents(&stream, &keeping));
-        }
-    });
-    forgotten
-}
-
-fn answer_agents(stream: &UnixStream, forgotten: &Mutex<Vec<String>>) {
-    use koyo_agent_wire::protocol::wire::{HOST_VERSION, PROTOCOL};
-    let mut answers = stream.try_clone().unwrap();
-    for line in BufReader::new(stream).lines() {
-        let Ok(line) = line else {
-            return;
-        };
-        let asked: Value = serde_json::from_str(&line).unwrap();
-        let result = match asked["method"].as_str() {
-            Some("hello") => json!({
-                "protocol": PROTOCOL, "release": "1.0.0", "version": HOST_VERSION, "pid": 1,
-                "busy": false,
-            }),
-            Some("move.chats") => json!({ "chats": [] }),
-            Some("move.hold") => json!({ "held": true }),
-            Some("move.handOver") => json!({ "piece": null }),
-            Some("move.release") => json!({}),
-            Some("move.forget") => {
-                forgotten.lock().push(asked["params"]["cwd"].as_str().unwrap().to_owned());
-                json!({})
-            }
+    StandIn::serve(listener, |call| {
+        let result = match call.method {
+            "ListMoveChats" => json!({ "chats": [] }),
+            "HoldFolder" => json!({ "held": true }),
+            "HandOver" => json!({ "piece": null }),
+            "ReleaseHold" | "ForgetChats" => json!({}),
             method => panic!("the agent host wasn't to be asked {method:?}"),
         };
-        writeln!(answers, "{}", json!({ "id": asked["id"], "result": result })).unwrap();
-    }
+        Reply::of(result)
+    })
+    .unwrap()
+}
+
+/// Each folder whose chats the agent host `agents` was asked to forget, in order.
+pub(super) fn forgotten(agents: &StandIn) -> Vec<String> {
+    (agents.of("ForgetChats").iter())
+        .map(|params| params["cwd"].as_str().unwrap().to_owned())
+        .collect()
 }

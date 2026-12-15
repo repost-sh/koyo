@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use gpui_kit::App;
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use koyo_term_control::Handle;
 
 use super::super::Caller;

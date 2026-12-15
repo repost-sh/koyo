@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::TestAppContext;
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use koyo_app_api::{ErrorCode, Scope};
 use serde_json::json;
 

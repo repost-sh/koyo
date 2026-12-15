@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::Task;
 use koyo_accounts::pace::WEEKLY_PERIOD_S;
-use koyo_agent::protocol::limits::AccountLimits;
-use koyo_agent::protocol::methods::{AntigravityAuthMethod, AntigravityProfileConfig};
+use koyo_agent::limits::AccountLimits;
+use koyo_agent::methods::{AntigravityAuthMethod, AntigravityProfileConfig};
 use serde::{Deserialize, Serialize};
 
 use super::google_cli::{row_for, windows_from_live};
@@ -282,7 +282,7 @@ impl GoogleState {
         true
     }
 
-    /// Updates the active Google account's email/plan from `providers.status`, seeding the default
+    /// Updates the active Google account's email/plan from `ListProviders`, seeding the default
     /// system profile when Antigravity is ready even before email or quota arrives.
     pub fn note_status(&mut self, email: Option<String>, plan: Option<String>) -> bool {
         let was_empty = self.store.accounts.is_empty();

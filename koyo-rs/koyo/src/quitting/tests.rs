@@ -1,7 +1,7 @@
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use koyo_agent::protocol::ids::{ThreadId, Time};
-use koyo_agent::protocol::model::{Beside, Status, ThreadSummary};
-use koyo_agent::protocol::requests::RequestKind;
+use koyo_agent::ids::{ThreadId, Time};
+use koyo_agent::model::{Beside, Status, ThreadSummary};
+use koyo_agent::requests::RequestKind;
 
 use super::{HEIGHT, Next, OnQuit, QuitDialog, WIDTH, next};
 use crate::test_support::{repo, select, shell_with};

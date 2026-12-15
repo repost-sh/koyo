@@ -12,11 +12,10 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::time::Duration;
 
-use koyo_agent::client::{self, Client, ClientError, Connected};
-use koyo_agent::protocol::cli::{Launch, LaunchParams, ReportParams};
-use koyo_agent::protocol::ids::CliChatId;
-use koyo_agent::protocol::methods::{CliLaunch, CliReport, ClientKind, HelloParams};
-use koyo_agent::protocol::wire::MAX_LINE_BYTES;
+use koyo_agent::cli::{Launch, LaunchParams, ReportParams};
+use koyo_agent::client::{self, Client, ClientError, MAX_CALL};
+use koyo_agent::ids::CliChatId;
+use koyo_agent::methods::{CliLaunch, CliReport, ClientKind};
 use koyo_place::{Place, Places, Shell};
 use koyo_term_control::CliChat;
 use serde_json::Value;
@@ -27,9 +26,9 @@ use crate::container::signals::{self, Held};
 use crate::container::{self, exec};
 use crate::daemons::Daemon;
 
-/// The most of what a CLI gives the reporter that's read, which leaves room for it in a
-/// request's line: past it, the host hears of the event alone.
-const MAX_PAYLOAD_BYTES: usize = MAX_LINE_BYTES / 2;
+/// The most of what a CLI gives the reporter that's read, which leaves room for it in a call:
+/// past it, the host hears of the event alone.
+const MAX_PAYLOAD_BYTES: usize = MAX_CALL / 2;
 
 /// How long the reporter waits for the host: the CLI waits on its hook meanwhile.
 const REPORT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -37,7 +36,6 @@ const REPORT_TIMEOUT: Duration = Duration::from_secs(2);
 /// Runs `koyo cli-chat` of Koyo's `release`, given the words after it. A run holds the signals
 /// a CLI in a container is passed first, before anything starts a thread.
 pub fn main(args: impl Iterator<Item = String>, release: &str, may: Blocking<'_>) -> ExitCode {
-    let hello = HelloParams::new(ClientKind::Cli, release);
     match super::parse(args) {
         Ok(Asked::Run {
             chat,
@@ -47,14 +45,14 @@ pub fn main(args: impl Iterator<Item = String>, release: &str, may: Blocking<'_>
         }) => {
             let held = signals::hold();
             let at = (Path::new(&data_dir), &site.places());
-            run(&chat, at, cwd, &hello, held, may)
+            run(&chat, at, cwd, release, held, may)
         }
         Ok(Asked::Report {
             provider,
             event,
             data_dir,
         }) => {
-            report(provider, event, Path::new(&data_dir), &hello, may);
+            report(provider, event, Path::new(&data_dir), release, may);
             ExitCode::SUCCESS
         }
         Err(usage) => fail(&usage),
@@ -73,7 +71,7 @@ fn run(
     chat: &CliChat,
     (data_dir, places): (&Path, &Places),
     cwd: Option<String>,
-    hello: &HelloParams,
+    release: &str,
     held: Held,
     may: Blocking<'_>,
 ) -> ExitCode {
@@ -81,7 +79,7 @@ fn run(
         Ok(cwd) => cwd,
         Err(message) => return fail(&message),
     };
-    match launch(chat, data_dir, &cwd, hello, may) {
+    match launch(chat, data_dir, &cwd, release, may) {
         Ok(launch) => start(launch, chat, &cwd, places, held, may),
         Err(message) => fail(&message),
     }
@@ -145,35 +143,31 @@ fn launch(
     chat: &CliChat,
     data_dir: &Path,
     cwd: &str,
-    hello: &HelloParams,
+    release: &str,
     may: Blocking<'_>,
 ) -> Result<Launch, String> {
-    let host = host(data_dir, hello, may)?;
+    let host = host(data_dir, release, may)?;
     let params = LaunchParams {
         provider: chat.provider.clone(),
         chat: CliChatId(chat.id.clone()),
         cwd: cwd.to_owned(),
     };
-    host.request::<CliLaunch>(&params)
+    host.call::<CliLaunch>(params)
         .map_err(|error| unanswered(&error))
 }
 
 /// A connection to the host in `data_dir`, started if it isn't running, as the app starts it
-/// (`AgentHost`). A host of another protocol is left alone, and said to be behind or
-/// ahead: only the app replaces a host, once nothing runs in it.
-fn host(data_dir: &Path, hello: &HelloParams, may: Blocking<'_>) -> Result<Client, String> {
+/// (`AgentHost`). A host that lacks the call is left alone, and said to be behind: only the app
+/// replaces a host, once nothing runs in it.
+fn host(data_dir: &Path, release: &str, may: Blocking<'_>) -> Result<Client, String> {
     let host = Daemon::agent_host(data_dir, may).map_err(|error| format!("{error}."))?;
-    (host
-        .connect_or_start(hello, may)
-        .and_then(Connected::agreed))
-    .map(|connected| connected.client)
-    .map_err(|error| unanswered(&error))
+    (host.connect_or_start(ClientKind::Cli, release, may)).map_err(|error| unanswered(&error))
 }
 
 fn unanswered(error: &ClientError) -> String {
     match error {
-        ClientError::Host(refusal) => refusal.message.clone(),
-        ClientError::Mismatch(_) => format!("Koyo can't start this chat: {error}."),
+        ClientError::Failed(refusal) => refusal.message.clone(),
+        ClientError::Behind(_) => format!("Koyo can't start this chat: {error}."),
         other => format!("Koyo's agent host didn't answer: {other}."),
     }
 }
@@ -186,7 +180,7 @@ fn report(
     provider: String,
     event: String,
     data_dir: &Path,
-    hello: &HelloParams,
+    release: &str,
     may: Blocking<'_>,
 ) {
     let Some(chat) = std::env::var_os(CliChat::ENV).and_then(|chat| chat.into_string().ok()) else {
@@ -194,10 +188,7 @@ fn report(
     };
     let payload = given(may);
     let dir = koyo_daemon::agent_host::dir(data_dir);
-    let Ok(Some(running)) = client::connect_if_running(&dir, hello) else {
-        return;
-    };
-    let Ok(host) = running.agreed() else {
+    let Ok(Some(host)) = client::connect_if_running(&dir, ClientKind::Cli, release) else {
         return;
     };
     let params = ReportParams {
@@ -206,7 +197,7 @@ fn report(
         event,
         payload,
     };
-    if let Ok(reported) = (host.client).request_within::<CliReport>(&params, REPORT_TIMEOUT) {
+    if let Ok(reported) = host.call_within::<CliReport>(params, REPORT_TIMEOUT) {
         let _ = io::stdout().write_all(reported.output.as_bytes());
     }
 }

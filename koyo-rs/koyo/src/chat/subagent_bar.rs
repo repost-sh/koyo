@@ -8,8 +8,8 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, div, px,
 };
-use koyo_agent::protocol::methods::Catalog;
-use koyo_agent::protocol::model::{ItemStatus, Run, RunStatus};
+use koyo_agent::methods::Catalog;
+use koyo_agent::model::{ItemStatus, Run, RunStatus};
 use koyo_agent::replica::Replica;
 use koyo_agent::words::{effort_label, model_called, subagent_line, subagent_status};
 

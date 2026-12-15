@@ -20,9 +20,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui_kit::{Entity, Keystroke};
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::{ClientKind, HelloParams};
-use koyo_agent::protocol::progress::{Plan, StepStatus};
+use koyo_agent::ids::ThreadId;
+use koyo_agent::progress::{Plan, StepStatus};
 
 use crate::chat::thread::ChatThread;
 use crate::model::{BranchUnit, Edge, Tab};
@@ -201,8 +200,8 @@ pub(super) fn draw() -> Result<Vec<String>> {
     saved.push(shot(&mut drawn, "settings-chat-progress.png")?);
     let data = settings::data_dir().ok_or("there's no data folder")?;
     let host = koyo_daemon::agent_host::dir(&data);
-    let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
-    koyo_agent::client::stop_host(&host, &hello).map_err(|error| error.to_string())?;
+    koyo_agent::client::stop_host(&host, env!("CARGO_PKG_VERSION"))
+        .map_err(|error| error.to_string())?;
     Ok((saved.iter())
         .map(|path| format!("saved {}", path.display()))
         .collect())

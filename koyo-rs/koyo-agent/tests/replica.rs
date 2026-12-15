@@ -9,13 +9,13 @@
 #[path = "support/records.rs"]
 mod records;
 
-use koyo_agent::protocol::events::{Appended, Changed};
-use koyo_agent::protocol::ids::{ItemId, RunId, ThreadId};
-use koyo_agent::protocol::methods::Rows;
-use koyo_agent::protocol::methods::ThreadSnapshot;
-use koyo_agent::protocol::model::{Beside, Item, Run, RunStatus};
-use koyo_agent::protocol::requests::RequestStatus;
+use koyo_agent::events::{Appended, Changed};
+use koyo_agent::ids::{ItemId, RunId, ThreadId};
+use koyo_agent::methods::Rows;
+use koyo_agent::methods::ThreadSnapshot;
+use koyo_agent::model::{Beside, Item, Run, RunStatus};
 use koyo_agent::replica::Replica;
+use koyo_agent::requests::RequestStatus;
 use koyo_agent::work::Work;
 use records::{THREAD, answer, item, message, request, run, snapshot, thread};
 

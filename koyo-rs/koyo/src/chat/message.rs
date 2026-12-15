@@ -11,8 +11,8 @@ use gpui_kit::{
     Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div,
 };
-use koyo_agent::protocol::ids::RunId;
-use koyo_agent::protocol::model::{Delivered, Item, ItemBody, Run};
+use koyo_agent::ids::RunId;
+use koyo_agent::model::{Delivered, Item, ItemBody, Run};
 use koyo_agent::timeline::RowId;
 use koyo_agent::words::clock;
 

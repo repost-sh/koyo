@@ -20,8 +20,8 @@ use crate::projects::MoveProjectToNewSpace;
 use crate::shell::spaces::NewSpace;
 use crate::shell::spaces::delete::DeleteSpace;
 use crate::shell::{CloseTab, Shell};
-use koyo_agent::protocol::model::{Status, ThreadSummary};
-use koyo_agent::protocol::requests::RequestKind;
+use koyo_agent::model::{Status, ThreadSummary};
+use koyo_agent::requests::RequestKind;
 use koyo_agent::work::Work;
 
 use crate::test_support::{
@@ -375,7 +375,7 @@ fn hear(
 /// chat seen: its pane.
 fn unseen_chat(shell: &Entity<Shell>, cx: &mut TestAppContext) -> u64 {
     shell.update(cx, |shell, cx| {
-        let thread = koyo_agent::protocol::ids::ThreadId("0001".into());
+        let thread = koyo_agent::ids::ThreadId("0001".into());
         let pane = Pane {
             title: "A chat".into(),
             ..Pane::of(Content::Chat(crate::model::ChatPane::of(thread, "claude")))

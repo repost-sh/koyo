@@ -8,7 +8,7 @@ use gpui_kit::{
     Action, App, Context, Div, Focusable as _, InteractiveElement as _, KeyBinding, SharedString,
     Window, actions,
 };
-use koyo_agent::protocol::methods::{Catalog, Model};
+use koyo_agent::methods::{Catalog, Model};
 use koyo_agent::words::row_name;
 
 use super::footer::COMPOSER;

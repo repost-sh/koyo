@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::model::{Status, ThreadSummary};
+use koyo_agent::ids::ThreadId;
+use koyo_agent::model::{Status, ThreadSummary};
 
 use super::super::{Chats, ChatsEvent};
 use super::{at, chats_of, summary};

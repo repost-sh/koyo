@@ -1,16 +1,16 @@
 //! This machine's agent host, as its clients reach it (`docs/chat.md` 4.1): the files in its
 //! folder (`koyo_daemon::agent_host`), the command that starts it, and connecting to it, starting
 //! it on demand when none listens, as the terminal daemon is (`koyo_daemon`), or only when it
-//! runs; on top of the client every device speaks (`koyo_agent_wire::client`), re-exported here
+//! runs; on top of the client every device speaks (`koyo_chat_api::client`), re-exported here
 //! whole.
 
 use std::path::Path;
 use std::process::Command;
 
 use koyo_daemon::DaemonDir;
-pub use koyo_agent_wire::client::*;
+pub use koyo_chat_api::client::*;
 
-use crate::protocol::methods::{Empty, HelloParams, Method, Shutdown};
+use crate::methods::{ClientKind, Empty, Shutdown};
 
 /// Whether the host in `dir` has its store, which it makes with the first chat.
 pub fn has_store(dir: &DaemonDir) -> bool {
@@ -52,52 +52,41 @@ pub fn host_command(
     command
 }
 
-/// Connects to the host in `dir`, starting it with `command` when none listens, and says
-/// `hello`.
+/// A client of the host in `dir`, as a client of `kind` of Koyo's `release`, starting it with
+/// `command` when none listens.
 pub fn connect_or_start(
     dir: &DaemonDir,
     command: impl FnOnce() -> Command,
-    hello: &HelloParams,
-) -> Result<Connected, ClientError> {
-    Client::over(koyo_daemon::connect_or_start(dir, command)?, hello)
+    kind: ClientKind,
+    release: &str,
+) -> Result<Client, ClientError> {
+    let stream = koyo_daemon::connect_or_start(dir, command).map_err(ClientError::Offline)?;
+    Client::on(stream, kind, release)
 }
 
-/// Says `hello` to the host in `dir` if one listens there, starting none: `None` when none
-/// does. The hello says whom it met, of whatever protocol. Blocks like `Client::request`.
+/// A client of the host in `dir` if one listens there, starting none: `None` when none does.
 pub fn connect_if_running(
     dir: &DaemonDir,
-    hello: &HelloParams,
-) -> Result<Option<Connected>, ClientError> {
+    kind: ClientKind,
+    release: &str,
+) -> Result<Option<Client>, ClientError> {
     let Ok(stream) = koyo_daemon::connect(&dir.socket()) else {
         return Ok(None);
     };
-    Client::over(stream, hello).map(Some)
+    Client::on(stream, kind, release).map(Some)
 }
 
-/// Asks the host in `dir`, after `hello`, for `M` if one listens there, starting none: `None`
-/// when none does, as there's then nothing of it to ask about. Blocks like `Client::request`.
-pub fn request_if_running<M: Method>(
-    dir: &DaemonDir,
-    hello: &HelloParams,
-    params: &M::Params,
-) -> Result<Option<M::Result>, ClientError> {
-    let Some(connected) = connect_if_running(dir, hello)? else {
-        return Ok(None);
-    };
-    connected.agreed()?.client.request::<M>(params).map(Some)
-}
-
-/// Stops the host in `dir` so another build's can start in its place: after `hello`, asked to
-/// shut down, which a host of any protocol answers, else signalled, then killed if it doesn't
-/// stop (`koyo_daemon::stop`). Returns once nothing listens in `dir`.
-pub fn stop_host(dir: &DaemonDir, hello: &HelloParams) -> Result<(), ClientError> {
+/// Stops the host in `dir` so another build's can start in its place: asked to shut down when it
+/// speaks this wire, else signalled, then killed if it doesn't stop (`koyo_daemon::stop`).
+/// Returns once nothing listens in `dir`.
+pub fn stop_host(dir: &DaemonDir, release: &str) -> Result<(), ClientError> {
     let ask = |stream| {
-        Client::over(stream, hello).is_ok_and(|connected| {
+        Client::on(stream, ClientKind::App, release).is_ok_and(|client| {
             matches!(
-                connected.client.request::<Shutdown>(&Empty {}),
+                client.call::<Shutdown>(Empty {}),
                 Ok(_) | Err(ClientError::Closed)
             )
         })
     };
-    Ok(koyo_daemon::stop(dir, ask)?)
+    koyo_daemon::stop(dir, ask).map_err(ClientError::Io)
 }

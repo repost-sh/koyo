@@ -2,10 +2,10 @@
 //! click, and what the card says while nothing runs the plan.
 
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, VisualTestContext, px};
-use koyo_agent::protocol::ids::Time;
-use koyo_agent::protocol::methods::ThreadSnapshot;
-use koyo_agent::protocol::progress::{Plan, PlanPhase, PlanStep, StepStatus};
-use koyo_agent::protocol::requests::RequestStatus;
+use koyo_agent::ids::Time;
+use koyo_agent::methods::ThreadSnapshot;
+use koyo_agent::progress::{Plan, PlanPhase, PlanStep, StepStatus};
+use koyo_agent::requests::RequestStatus;
 
 use super::super::view::ChatView;
 use super::AT;

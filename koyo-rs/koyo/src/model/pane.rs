@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use gpui_kit::{AnyView, App, Entity, Image, SharedString};
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use koyo_term_control::CliChat;
 
 use super::content::{CliChatPane, Content, Device, ViewerFile};

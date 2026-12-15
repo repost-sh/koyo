@@ -7,10 +7,10 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::UpdateParams;
-use koyo_agent::protocol::model::{Effort, Item, ItemBody, Mode, UserMessage};
-use koyo_agent::protocol::wire::ATTACHMENT_PIECE_BYTES;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::methods::UpdateParams;
+use koyo_agent::model::{Effort, Item, ItemBody, Mode, UserMessage};
+use koyo_agent::ATTACHMENT_PIECE_BYTES;
 use koyo_gateway_control::DeviceId;
 use koyo_phone::{Answer, FileToSend, Request, ThreadView, Update};
 

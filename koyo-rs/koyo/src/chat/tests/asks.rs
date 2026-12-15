@@ -5,10 +5,10 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, Entity, Focusable as _, Modifiers, TestAppContext,
     VisualTestContext,
 };
-use koyo_agent::protocol::events::Changed;
-use koyo_agent::protocol::ids::{ItemId, RequestId, RunId, ThreadId, Time};
-use koyo_agent::protocol::model::{Item, ItemBody, ItemStatus, RequestRef, ToolFamily};
-use koyo_agent::protocol::requests::{
+use koyo_agent::events::Changed;
+use koyo_agent::ids::{ItemId, RequestId, RunId, ThreadId, Time};
+use koyo_agent::model::{Item, ItemBody, ItemStatus, RequestRef, ToolFamily};
+use koyo_agent::requests::{
     AllowSession, Approval, Decision, Request, RequestPayload, RequestStatus, Response,
 };
 
@@ -32,7 +32,7 @@ pub(in crate::chat) fn request(
         thread_id: ThreadId("0001".into()),
         run_id: RunId("r".into()),
         status,
-        payload: RequestPayload::Approval(Approval {
+        payload: RequestPayload::Approval(Box::new(Approval {
             tool: "Bash".into(),
             family: ToolFamily::Command,
             title: "Run a command".into(),
@@ -44,7 +44,7 @@ pub(in crate::chat) fn request(
             allow_session: for_chat.then(|| AllowSession {
                 label: "Bash(cargo test:*)".into(),
             }),
-        }),
+        })),
         answer: None,
         created_at: Time(AT.into()),
         resolved_at: None,

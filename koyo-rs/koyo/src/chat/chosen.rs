@@ -4,9 +4,9 @@
 
 use std::path::Path;
 
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::{Catalog, CreateParams, Model, UpdateParams};
-use koyo_agent::protocol::model::{Effort, Mode, Thread, ThreadSummary};
+use koyo_agent::ids::ThreadId;
+use koyo_agent::methods::{Catalog, CreateParams, Model, UpdateParams};
+use koyo_agent::model::{Effort, Mode, Thread, ThreadSummary};
 
 /// What a chat is set to: what's `None` the person's and the agent's settings choose.
 #[derive(Clone, Debug, PartialEq, Eq)]

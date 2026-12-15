@@ -1,8 +1,8 @@
 import { errorMessage, log } from "../../log";
 import type { Place, Places } from "../../place/place";
+import { HostError } from "../../protocol/errors";
 import type { Catalog, Command, ProviderStatus } from "../../protocol/methods";
 import type { Mode, ProviderId } from "../../protocol/model";
-import { HostError } from "../../protocol/wire";
 import {
   type CliChat,
   cliEnv,

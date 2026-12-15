@@ -1,13 +1,12 @@
 import { chmodSync } from "node:fs";
 
 import { log } from "../log";
-import type { WireError } from "../protocol/errors";
-import type { Method } from "../protocol/methods";
+import type { Method } from "../protocol/door";
+import { HostError, type WireError } from "../protocol/errors";
 import {
   errorLine,
   handle,
   type Handlers,
-  HostError,
   MAX_LINE_BYTES,
   readLine,
   resultLine,
@@ -22,30 +21,16 @@ export interface Server {
   readonly stop: () => void;
 }
 
-/** Listens at `path`, for this user only, answering with `handlers`. */
-export function serve(path: string, handlers: Handlers<Client>): Server {
-  return listen(path, handlers, null);
-}
-
 /**
  * Listens at `path`, for this user only, for the processes of container `container`, which the
  * container's proxy device of Incus's reaches (docs/cloud.md 5): `handlers` answer its clients'
- * hellos, the reports of its CLI chats and the pipes of its chats alone (`Client.refusal`,
- * `Containers`).
+ * hellos, the reports of its CLI chats and the pipes of its chats alone (`Containers`).
  */
 export function serveContainer(
   path: string,
   handlers: Handlers<Client>,
   container: string,
 ): Server {
-  return listen(path, handlers, container);
-}
-
-/**
- * Listens at `path`, for this user only, answering with `handlers`, for clients of `container`'s
- * socket, or of the host's own for `null`.
- */
-function listen(path: string, handlers: Handlers<Client>, container: string | null): Server {
   const clients = new Set<Client>();
   const listener = Bun.listen<Client>({
     unix: socketAddress(path),

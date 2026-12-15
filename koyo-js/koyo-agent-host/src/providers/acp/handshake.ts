@@ -2,8 +2,8 @@ import { z } from "zod";
 
 import { log } from "../../log";
 import type { Place } from "../../place/place";
+import { HOST_VERSION } from "../../protocol/build";
 import type { Mode } from "../../protocol/model";
-import { HOST_VERSION } from "../../protocol/wire";
 import type { SessionChange } from "../provider";
 import type { Env } from "../shared/environment";
 import {

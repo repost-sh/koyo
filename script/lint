@@ -44,3 +44,15 @@ else
   script/cargo clippy -p koyo --all-targets --features visual-check -- -D warnings
 fi
 wait "$js_checks"
+# The TypeScript generated from the schema is what generating it again writes
+# (proto/buf.gen.yaml): written into the checkout's scratch, .superpowers/t, which it must
+# match file for file. Its generator is a package of koyo-js's, installed by the JS checks.
+generated="$PWD/.superpowers/t/buf-generate"
+rm -rf "$generated"
+trap 'rm -rf "$generated"' EXIT
+script/buf generate -o "$generated/proto"
+if ! diff -r "$generated/koyo-js/koyo-agent-host/src/gen" koyo-js/koyo-agent-host/src/gen; then
+  echo "script/lint: koyo-js/koyo-agent-host/src/gen isn't what script/buf generate writes." >&2
+  echo "Run script/buf generate." >&2
+  exit 1
+fi

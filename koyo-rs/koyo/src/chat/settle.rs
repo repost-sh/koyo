@@ -6,10 +6,11 @@
 //! the request's mark comes, behind every event the host sent before the answer.
 
 use gpui_kit::{Context, Task};
-use koyo_agent::client::{ClientError, Mark};
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::{CreateParams, TabParams, ThreadsCreate, ThreadsTab};
-use koyo_agent::protocol::model::Thread;
+use koyo_agent::client::ClientError;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::methods::{CreateParams, TabParams, ThreadsCreate, ThreadsTab};
+use koyo_agent::model::Thread;
+use koyo_agent::session::Mark;
 
 use super::{Chats, ChatsEvent, logged};
 
@@ -24,7 +25,7 @@ pub(super) struct Settling {
 }
 
 impl Chats {
-    /// Tells the host whether a tab shows thread `id` (`threads.tab`). The chat waits for the
+    /// Tells the host whether a tab shows thread `id` (`SetThreadTab`). The chat waits for the
     /// answer to settle before the panes follow what the host says of its tab again.
     pub(super) fn set_tab_open(&mut self, id: &ThreadId, open: bool, cx: &mut Context<Self>) {
         let Some(client) = self.client() else {

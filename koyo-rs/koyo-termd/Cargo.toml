@@ -52,7 +52,7 @@ serde_json = "1"
 
 [dev-dependencies]
 # The harnesses, by their words, whose copies a container's session is given.
-koyo-agent-wire = { path = "../koyo-agent-wire" }
+koyo-chat-api = { path = "../koyo-chat-api" }
 # The MCP server end to end over an in-memory pipe (`tests/daemon/mcp.rs`).
 tokio = { version = "1", features = ["rt-multi-thread", "io-util", "time"] }
 # The stand-in Incus whose containers are folders here, which the tests of a container's

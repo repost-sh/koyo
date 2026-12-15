@@ -1,5 +1,5 @@
 import { ItemId, MessageId, newId, RequestId, RunId, ThreadId } from "../../src/protocol/ids";
-import type { Params } from "../../src/protocol/methods";
+import type { CreateParams } from "../../src/protocol/methods";
 import type {
   Item,
   Request,
@@ -77,7 +77,7 @@ export function text(of: Run, ordinal: number, words = ""): TextItem {
 }
 
 /** What `threads.create` is asked for a chat in the ledger repository. */
-export const CREATE: Params<"threads.create"> = {
+export const CREATE: CreateParams = {
   cwd: "/Users/ana/code/ledger",
   provider: "fake",
   model: null,

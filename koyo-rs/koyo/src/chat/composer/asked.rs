@@ -10,11 +10,9 @@ use gpui_kit::{
     KeyBinding, ParentElement as _, SharedString, Styled as _, Window, actions, div, px,
 };
 use koyo_agent::client::ClientError;
-use koyo_agent::protocol::ids::RequestId;
-use koyo_agent::protocol::requests::{
-    Decision, PlanDecision, Questions, Request, RequestPayload, Response,
-};
-use koyo_agent::protocol::wire::{ErrorCode, WireError};
+use koyo_agent::failure::{Code, Failure};
+use koyo_agent::ids::RequestId;
+use koyo_agent::requests::{Decision, PlanDecision, Questions, Request, RequestPayload, Response};
 
 use super::question::{CHOOSING, ChooseOption, NextQuestion, QuestionDrawer, SkipQuestion};
 use super::{ChatComposer, ComposerEvent};
@@ -68,7 +66,7 @@ impl Asked {
                 live: true,
             }) => Asked::Question(QuestionDrawer::new(id, questions.clone())),
             RequestPayload::Plan { .. } => Asked::Plan(id),
-            RequestPayload::Question(_) | RequestPayload::Unknown(_) => Asked::Message(id),
+            RequestPayload::Question(_) | RequestPayload::Unknown => Asked::Message(id),
         }
     }
 
@@ -190,8 +188,8 @@ impl ChatComposer {
     ) {
         let settled = matches!(
             why,
-            ClientError::Host(WireError {
-                code: ErrorCode::Conflict | ErrorCode::RequestNotFound,
+            ClientError::Failed(Failure {
+                code: Code::Conflict | Code::RequestNotFound,
                 ..
             })
         );

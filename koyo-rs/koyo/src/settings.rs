@@ -152,9 +152,9 @@ pub struct Settings {
     /// The commands a person keeps for each project.
     pub project_scripts: ProjectScripts,
     /// How hard the agent works in a chat not set to anything else, as far as its model can.
-    pub chat_effort: koyo_agent::protocol::model::Effort,
+    pub chat_effort: koyo_agent::model::Effort,
     /// What a new chat may do without asking; with none, what Claude's own settings say.
-    pub chat_mode: Option<koyo_agent::protocol::model::Mode>,
+    pub chat_mode: Option<koyo_agent::model::Mode>,
     /// Which provider new chats start on (`"claude"`, `"antigravity"`, `"gemini"`, `"opencode"`).
     pub default_chat_provider: String,
     /// Where the `claude` program is; with none, it's looked for.
@@ -162,7 +162,7 @@ pub struct Settings {
     /// Where the `agy` program is; with none, it's looked for.
     pub antigravity_path: Option<String>,
     /// Default sign-in method for isolated Antigravity profiles.
-    pub antigravity_auth_method: Option<koyo_agent::protocol::methods::AntigravityAuthMethod>,
+    pub antigravity_auth_method: Option<koyo_agent::methods::AntigravityAuthMethod>,
     /// Where the `gemini` program is; with none, it's looked for.
     pub gemini_path: Option<String>,
     /// Whether the Enterprise / API-key Gemini CLI provider is shown in the model menu.
@@ -286,7 +286,7 @@ impl Default for Settings {
             chat_activity: ChatActivity::default(),
             chat_backdrop: ChatBackdrop::default(),
             project_scripts: ProjectScripts::default(),
-            chat_effort: koyo_agent::protocol::model::Effort::Xhigh,
+            chat_effort: koyo_agent::model::Effort::Xhigh,
             chat_mode: None,
             default_chat_provider: crate::providers::CLAUDE.to_owned(),
             claude_path: None,

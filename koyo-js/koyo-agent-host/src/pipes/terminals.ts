@@ -1,7 +1,7 @@
 import type { Socket } from "bun";
 
 import { errorMessage, log } from "../log";
-import { HostError } from "../protocol/wire";
+import { HostError } from "../protocol/errors";
 import type { Client } from "../server/client";
 import { socketAddress } from "../socket";
 import { ConnectionEnd, type Heard, Pipe } from "./pipe";

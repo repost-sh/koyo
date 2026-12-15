@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use gpui_kit::{Action, Modifiers, MouseButton, Pixels, Point, point, px};
 use image::imageops::{self, FilterType};
-use koyo_agent::protocol::ids::{ThreadId, Time};
-use koyo_agent::protocol::model::{Beside, Status, ThreadSummary};
+use koyo_agent::ids::{ThreadId, Time};
+use koyo_agent::model::{Beside, Status, ThreadSummary};
 
 use super::{OUT, titled, web_page};
 use crate::modal;

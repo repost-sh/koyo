@@ -11,7 +11,7 @@ use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
 
-use koyo_agent_wire::harness::Harness;
+use koyo_chat_api::harness::Harness;
 
 /// The name of `device`'s record of `harness`.
 pub fn name(device: &impl Display, harness: Harness) -> String {

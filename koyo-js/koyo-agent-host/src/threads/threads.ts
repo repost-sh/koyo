@@ -3,8 +3,10 @@ import { Readings } from "../daemon/readings";
 import { log } from "../log";
 import { Holds } from "../move/holds";
 import type { Places } from "../place/place";
+import { HostError } from "../protocol/errors";
+import type { ThreadsEvent, Watcher } from "../protocol/events";
 import type { RunId, ThreadId } from "../protocol/ids";
-import { type FilesBack, type Params, Preferences } from "../protocol/methods";
+import { type CreateParams, type FilesBack, Preferences } from "../protocol/methods";
 import {
   NOTHING_BESIDE,
   type Prompt,
@@ -12,7 +14,6 @@ import {
   type Thread,
   type ThreadSummary,
 } from "../protocol/model";
-import { eventLine, HostError } from "../protocol/wire";
 import {
   type ChatView,
   type Config,
@@ -30,7 +31,6 @@ import type { Context } from "./context";
 import { newThread, opening } from "./records";
 import { type Checkout, filesBack, rewind } from "./rewind";
 import { summary } from "./rules";
-import type { Subscriber } from "./state";
 
 /** How many sessions stay open at once (4.1). */
 const MAX_SESSIONS = 4;
@@ -62,7 +62,7 @@ export class Threads {
   readonly #options: Options;
   readonly #providers: ReadonlyMap<ProviderId, Provider>;
   readonly #actors = new Map<ThreadId, ThreadActor>();
-  readonly #watchers = new Set<Subscriber>();
+  readonly #watchers = new Set<Watcher>();
   /** The actors with a session open, the least recently used first. */
   #sessions: ThreadActor[] = [];
   /**
@@ -86,8 +86,8 @@ export class Threads {
     this.holds = new Holds({
       store: options.store,
       busy: (cwd) => this.#busyIn(cwd),
-      held: (line) => {
-        this.tell(line);
+      held: (cwd, held) => {
+        this.tell({ kind: "folderHeld", cwd, held });
       },
     });
   }
@@ -135,10 +135,10 @@ export class Threads {
     this.#config = this.#follow();
   }
 
-  /** Tells the clients that watch threads. */
-  tell(line: string): void {
+  /** Tells the clients that follow the threads. */
+  tell(event: ThreadsEvent): void {
     for (const watcher of this.#watchers) {
-      watcher.send(line);
+      watcher.tell(event);
     }
   }
 
@@ -164,14 +164,11 @@ export class Threads {
   /**
    * Every thread as lists show it, and from now on each change to what they show: not a
    * subagent's, which shows where it started. A thread no one has worked on since the host
-   * started is summed up from the store as it is. Each folder a move holds is told first, and
-   * from now on each hold as it's taken or ends.
+   * started is summed up from the store as it is. From now on each hold of a folder is told too,
+   * as it's taken or ends, until `unwatch`.
    */
-  watch(watcher: Subscriber): ThreadSummary[] {
+  watch(watcher: Watcher): ThreadSummary[] {
     this.#watchers.add(watcher);
-    for (const line of this.holds.lines()) {
-      watcher.send(line);
-    }
     const { store } = this.#options;
     return store.chats().map((thread) =>
       this.#actors.get(thread.id)?.summary() ?? stored(store, thread));
@@ -190,7 +187,7 @@ export class Threads {
   }
 
   /** A new chat, in a folder no move holds, with a brief only on a provider that tells it. */
-  create(params: Params<"threads.create">): Thread {
+  create(params: CreateParams): Thread {
     this.holds.refuse(params.cwd);
     const { id, chatView } = this.hosted(params.provider);
     if (params.brief !== null && !chatView.briefs) {
@@ -233,14 +230,14 @@ export class Threads {
     this.#actors.delete(id);
     this.#sessions = this.#sessions.filter((each) => each !== actor);
     removeAttachments(attachments, files);
-    this.tell(eventLine("thread.removed", { threadId: id }));
+    this.tell({ kind: "removed", threadId: id });
     this.holds.changed(actor.thread.cwd);
   }
 
   /** Tells the clients that watch threads what lists show of a chat now stored, not a subagent. */
   announce(thread: Thread): void {
     if (thread.parent === null) {
-      this.tell(eventLine("thread.summary", stored(this.#options.store, thread)));
+      this.tell({ kind: "summary", summary: stored(this.#options.store, thread) });
     }
   }
 
@@ -311,12 +308,9 @@ export class Threads {
     return [...this.#actors.values()].some((actor) => actor.busy());
   }
 
-  /** Forgets a client that went: it watches nothing and has nothing open. */
-  forget(client: Subscriber): void {
-    this.#watchers.delete(client);
-    for (const actor of this.#actors.values()) {
-      actor.close(client);
-    }
+  /** `watcher` follows the threads no more. */
+  unwatch(watcher: Watcher): void {
+    this.#watchers.delete(watcher);
   }
 
   /** Stops every live run as the host and closes every session (4.1). */
@@ -349,7 +343,7 @@ export class Threads {
       attachments: this.#options.attachments,
       now: this.#options.now,
       summarized: (shown) => {
-        this.tell(eventLine("thread.summary", shown));
+        this.tell({ kind: "summary", summary: shown });
       },
       changed: (changed) => {
         this.holds.changed(changed.cwd);
@@ -357,7 +351,7 @@ export class Threads {
       holds: this.holds,
       limited: (limits) => {
         this.#readings.heard(limits, this.#options.now());
-        this.tell(eventLine("account.limits", limits));
+        this.tell({ kind: "accountLimits", limits });
       },
       sessionUsed: (actor) => {
         this.#used(actor);
@@ -387,7 +381,7 @@ export class Threads {
 }
 
 /**
- * The person's preferences as the store has them, read as `preferences.set` reads them; the
+ * The person's preferences as the store has them, read as `SetPreferences` reads them; the
  * defaults where none were kept, or where what another build kept can't be read, until a client
  * sets them again.
  */

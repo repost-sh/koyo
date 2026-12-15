@@ -16,8 +16,8 @@ use gpui_kit::{
     AnyView, App, AppContext as _, Context, Div, Entity, InteractiveElement as _, SharedString,
     Subscription, Task,
 };
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::model::ThreadSummary;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::model::ThreadSummary;
 
 use super::view::details::{self, ToggleDetails, Workplace};
 use super::view::ChatView;
@@ -120,7 +120,6 @@ fn followed(host: HostId, chats: Entity<Chats>, cx: &mut Context<Shell>) -> OfHo
         ChatsEvent::Summaries => this.follow_chats(cx),
         ChatsEvent::Providers | ChatsEvent::Unreached => cx.notify(),
         ChatsEvent::Removed(id) => this.close_chat_tabs(host, id, cx),
-        ChatsEvent::PipeWanted(wanted) => this.pipe_wanted(host, wanted, cx),
         ChatsEvent::News { id, title, said } => {
             notifications::post(&notifications::chat(&named(host), &id.0), title, said);
         }

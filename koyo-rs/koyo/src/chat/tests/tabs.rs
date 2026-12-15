@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::sync::mpsc;
 
 use gpui_kit::TestAppContext;
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use serde_json::json;
 
 use super::stand_in::{Reply, StandIn, told, until};
@@ -49,21 +49,19 @@ fn a_tab_closed_then_opened_again_is_not_undone_by_word_of_its_closing(cx: &mut 
     let (cwd, id) = (root.clone(), ThreadId("0001".into()));
     let (go, gate) = mpsc::channel::<()>();
     let gate = Mutex::new(gate);
-    let host = StandIn::start("tabs-echo-host", move |request| {
-        match request["method"].as_str().unwrap_or_default() {
-            "threads.watch" => Reply::of(json!([summary("0001", &cwd, "Echoed", true)])),
-            "threads.tab" => {
-                let open = request["params"]["open"].as_bool().unwrap();
-                if open {
-                    gate.lock().unwrap().recv().unwrap();
-                }
-                Reply {
-                    events: vec![told(&summary("0001", &cwd, "Echoed", open))],
-                    result: Ok(json!({})),
-                }
+    let host = StandIn::start("tabs-echo-host", move |call| match call.method {
+        "FollowThreads" => Reply::of(json!([summary("0001", &cwd, "Echoed", true)])),
+        "SetThreadTab" => {
+            let open = call.params["open"].as_bool().unwrap();
+            if open {
+                gate.lock().unwrap().recv().unwrap();
             }
-            _ => Reply::of(json!({})),
+            Reply {
+                events: vec![told(&summary("0001", &cwd, "Echoed", open))],
+                result: Ok(json!({})),
+            }
         }
+        _ => Reply::of(json!({})),
     });
     let chats = chats_of(&shell, cx);
     chats.update(cx, |chats, cx| {
@@ -94,7 +92,7 @@ fn a_tab_closed_then_opened_again_is_not_undone_by_word_of_its_closing(cx: &mut 
     });
     draw(window, cx);
     assert_eq!(tabs(&shell, cx), ["Echoed"]);
-    assert_eq!(host.of("threads.tab").len(), 2);
+    assert_eq!(host.of("SetThreadTab").len(), 2);
 }
 
 #[gpui_kit::test]
@@ -106,18 +104,16 @@ fn a_chat_made_here_gets_one_tab_though_word_of_it_comes_before_the_answer(
     select(&shell, &root, cx);
     let made_id = "0193a2f0-6c1e-7b3a-9f21-000000000001";
     let cwd = root.clone();
-    let host = StandIn::start("tabs-made-host", move |request| {
-        match request["method"].as_str().unwrap_or_default() {
-            "threads.create" => {
-                let mut thread = snapshot(made_id, 1, Vec::new()).thread;
-                thread.cwd = cwd.to_string_lossy().into_owned();
-                Reply {
-                    events: vec![told(&summary(made_id, &cwd, "Made here", true))],
-                    result: Ok(serde_json::to_value(thread).unwrap()),
-                }
+    let host = StandIn::start("tabs-made-host", move |call| match call.method {
+        "CreateThread" => {
+            let mut thread = snapshot(made_id, 1, Vec::new()).thread;
+            thread.cwd = cwd.to_string_lossy().into_owned();
+            Reply {
+                events: vec![told(&summary(made_id, &cwd, "Made here", true))],
+                result: Ok(serde_json::to_value(thread).unwrap()),
             }
-            _ => Reply::of(json!({})),
         }
+        _ => Reply::of(json!({})),
     });
     let chats = chats_of(&shell, cx);
     chats.update(cx, |chats, cx| chats.use_over(host.connecting(), cx));
@@ -149,5 +145,8 @@ fn a_chat_made_here_gets_one_tab_though_word_of_it_comes_before_the_answer(
     });
     draw(window, cx);
     assert_eq!(tabs(&shell, cx), ["Made here"]);
-    assert!(host.of("threads.tab").is_empty(), "the host made it with its tab open");
+    assert!(
+        host.of("SetThreadTab").is_empty(),
+        "the host made it with its tab open"
+    );
 }

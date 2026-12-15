@@ -4,10 +4,10 @@
 use std::time::Duration;
 
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
-use koyo_agent::protocol::events::Changed;
-use koyo_agent::protocol::ids::{RunId, ThreadId};
-use koyo_agent::protocol::methods::Delivery;
-use koyo_agent::protocol::model::{Run, RunStatus};
+use koyo_agent::events::Changed;
+use koyo_agent::ids::{RunId, ThreadId};
+use koyo_agent::methods::Delivery;
+use koyo_agent::model::{Run, RunStatus};
 use serde_json::{Value, json};
 
 use super::super::composer::ChatComposer;
@@ -53,7 +53,7 @@ fn asked(chat: &Asking, cx: &TestAppContext) -> Vec<(&'static str, Value)> {
 }
 
 fn stop(force: bool) -> (&'static str, Value) {
-    ("turns.stop", json!({ "threadId": "0001", "force": force }))
+    ("StopTurn", json!({ "threadId": "0001", "force": force }))
 }
 
 fn queued_is_asked(method: &'static str, run: &str) -> (&'static str, Value) {
@@ -150,15 +150,15 @@ fn a_held_queue_goes_or_is_cleared_when_a_person_says(cx: &mut TestAppContext) {
     chat.composer.update(cx, ChatComposer::send_held_queue);
     assert_eq!(
         asked(&chat, cx),
-        [("queue.resume", json!({ "threadId": "0001" }))]
+        [("ResumeQueue", json!({ "threadId": "0001" }))]
     );
 
     chat.composer.update(cx, ChatComposer::clear_queue);
     assert_eq!(
         asked(&chat, cx)[1..],
         [
-            queued_is_asked("queue.remove", "q1"),
-            queued_is_asked("queue.remove", "q2")
+            queued_is_asked("RemoveQueued", "q1"),
+            queued_is_asked("RemoveQueued", "q2")
         ],
     );
 }
@@ -180,8 +180,8 @@ fn a_bubble_says_to_go_now_or_come_off_the_queue(cx: &mut TestAppContext) {
     assert_eq!(
         asked(&chat, cx),
         [
-            queued_is_asked("queue.sendNow", "q1"),
-            queued_is_asked("queue.remove", "q1")
+            queued_is_asked("SendQueuedNow", "q1"),
+            queued_is_asked("RemoveQueued", "q1")
         ],
     );
 }
@@ -222,7 +222,7 @@ fn a_queued_message_is_changed_where_it_shows(cx: &mut TestAppContext) {
     chat.keys("enter", cx);
 
     let edited = json!({ "threadId": "0001", "runId": "q1", "text": "Later!", "attachments": [] });
-    assert_eq!(asked(&chat, cx), [("queue.edit", edited)]);
+    assert_eq!(asked(&chat, cx), [("EditQueued", edited)]);
     chat.keys("!", cx);
     assert_eq!(
         chat.typed(cx),

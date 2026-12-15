@@ -9,8 +9,8 @@ import { errorMessage, log } from "../../log";
 import type { Place, Places } from "../../place/place";
 import { hasTurns, messageIds } from "../../place/transcripts";
 import type { CliStatus, Launch as CliLaunch } from "../../protocol/cli";
+import { HostError } from "../../protocol/errors";
 import type { Catalog } from "../../protocol/methods";
-import { HostError } from "../../protocol/wire";
 import { type CliChat, cliEnv, type ProviderCli, refused } from "../cli";
 import {
   ALL_CAPABILITIES,

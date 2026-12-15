@@ -117,7 +117,7 @@ fn restart_container_stops_and_starts_it_and_a_start_that_fails_is_tried_again()
         matches!(worktree.container, Some(ContainerState::Failed { .. }))
     });
     let start = failed_by(ContainerStep::Start, ProjectPart::Start, "start exited with 1");
-    assert_eq!(failed.container, start);
+    assert_eq!(failed.container, Some(start));
     let state = format!("/1.0/instances/{NAME}/state");
     let changes: Vec<Value> = (server.standin.changes().into_iter())
         .filter(|request| request.method == "PUT" && request.path() == state)

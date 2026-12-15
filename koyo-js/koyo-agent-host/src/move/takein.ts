@@ -1,9 +1,9 @@
 import { join } from "node:path";
 
 import type { Arrival } from "../protocol/arrival";
+import { HostError } from "../protocol/errors";
 import type { Thread } from "../protocol/model";
 import type { Handed } from "../protocol/moves";
-import { HostError } from "../protocol/wire";
 import { isPlainName, writeBytes } from "../threads/attachments";
 import type { Kept } from "./handover";
 

@@ -5,12 +5,12 @@ import { afterEach, expect, test } from "bun:test";
 import { z } from "zod";
 
 import { folder } from "../src/daemon/folder";
-import { events } from "../src/protocol/events";
+import { Delivery } from "../src/gen/koyo/chat/v1/chat_pb";
 import { KOYO_TOOLS_OFF, KOYO_TOOLS_TURN } from "../src/providers/fake-answer";
+import { readRows, wirePrompt } from "../src/rpc/convert/thread";
 import { LineReader } from "../src/server/lines";
 import { prompt } from "./support/actor";
-import { createdThread, LineClient } from "./support/line-client";
-import { CREATE } from "./support/records";
+import { type Clients, next, overSocket } from "./support/rpc";
 import { removeScratch, scratch } from "./support/scratch";
 
 afterEach(removeScratch);
@@ -22,8 +22,6 @@ const MAIN = join(import.meta.dir, "../src/main.ts");
  * the device follows, each second.
  */
 const GATEWAY_STEP_MS = 1_200;
-
-const Changed = z.object({ event: z.literal("thread.changed"), params: events["thread.changed"] });
 
 /** What the fake shows of the entry that starts Koyo's tools for its chat. */
 const Shown = z.strictObject({
@@ -45,24 +43,37 @@ async function firstLine(stdout: ReadableStream<Uint8Array>): Promise<string | u
   return undefined;
 }
 
+/** A chat `client` makes in `cwd`, on the host's first provider. */
+async function made(client: Clients, cwd: string): Promise<string> {
+  const { thread } = await client.chats.createThread({ cwd });
+  if (thread === undefined) {
+    throw new Error("No chat was made.");
+  }
+  return thread.id;
+}
+
 /**
- * What chat `threadId`'s answer to `text` says, sent by `client`, which has it open, as request
- * `id`: the text of the answer its turn completes with.
+ * What chat `threadId`'s answer to `text` says, sent by `client`: the text of the answer its turn
+ * completes with, as the chat, open, tells it.
  */
-async function answerTo(client: LineClient, id: number, threadId: string, text: string):
-Promise<unknown> {
-  client.request(id, "turns.send", { threadId, prompt: prompt(text), delivery: "auto" });
+async function answerTo(client: Clients, threadId: string, text: string): Promise<unknown> {
+  const ending = new AbortController();
+  const opened = client.chats.openThread({ threadId }, { signal: ending.signal });
+  const changes = opened[Symbol.asyncIterator]();
+  await changes.next();
+  const asked = { threadId, prompt: wirePrompt(prompt(text)), delivery: Delivery.AUTO };
+  await client.chats.sendTurn(asked);
   let answer: unknown;
   let completed = false;
   while (!completed) {
-    const received = await client.next();
-    const changed = Changed.safeParse(received.kind === "line" ? received.line : undefined);
-    if (changed.success && changed.data.params.threadId === threadId) {
-      const { items, runs } = changed.data.params;
+    const { kind } = await next(changes);
+    if (kind.case === "changed") {
+      const { items, runs } = readRows(kind.value.rows);
       answer = items.find((item) => item.kind === "assistant_text")?.payload ?? answer;
       completed = runs.some((run) => run.status === "completed");
     }
   }
+  ending.abort();
   return answer;
 }
 
@@ -77,15 +88,12 @@ test("starts in its folder, answers a message and exits once asked to stop", asy
   });
   expect(await firstLine(host.stdout)).toBe("ready");
 
-  const client = await LineClient.connect(folder(root).socket);
-  await client.hello();
-  client.request(1, "threads.create", { ...CREATE, provider: null });
-  const thread = createdThread(await client.next());
-  client.request(2, "threads.open", { threadId: thread.id, sinceSeq: null });
-  expect(await answerTo(client, 3, thread.id, "Find the ledger's rounding bug."))
+  const client = overSocket(folder(root).socket);
+  const thread = await made(client, "/Users/ana/code/ledger");
+  expect(await answerTo(client, thread, "Find the ledger's rounding bug."))
     .toStrictEqual({ text: "You said: Find the ledger's rounding bug." });
 
-  client.request(4, "shutdown", {});
+  await client.chats.shutdown({});
   expect(await host.exited).toBe(0);
 });
 
@@ -144,14 +152,12 @@ test("takes its containers' Incus and folders from its command line, a server's 
     });
     expect(await firstLine(host.stdout)).toBe("ready");
 
-    const client = await LineClient.connect(folder(root).socket);
-    await client.hello();
+    const client = overSocket(folder(root).socket);
     const cwd = join(work, "web", "repo");
     mkdirSync(cwd, { recursive: true });
-    client.request(1, "threads.create", { ...CREATE, cwd, provider: null });
-    createdThread(await client.next());
+    await made(client, cwd);
     expect(existsSync(join(folder(root).containers, "web.sock"))).toBe(true);
-    client.request(2, "shutdown", {});
+    await client.chats.shutdown({});
     expect(await host.exited).toBe(0);
   });
 
@@ -171,29 +177,24 @@ test("its fake chat shows what starts Koyo's tools for it, as its place runs the
   });
   expect(await firstLine(host.stdout)).toBe("ready");
 
-  const client = await LineClient.connect(folder(root).socket);
-  await client.hello();
+  const client = overSocket(folder(root).socket);
   const there = join(work, "web", "repo");
   mkdirSync(there, { recursive: true });
   const here = scratch();
   const chats = [];
-  for (const [id, cwd] of [there, there, here].entries()) {
-    client.request(id + 1, "threads.create", { ...CREATE, cwd, provider: null });
-    chats.push(createdThread(await client.next()).id);
+  for (const cwd of [there, there, here]) {
+    chats.push(await made(client, cwd));
   }
   const [off = "", inside = "", outside = ""] = chats;
-  for (const [id, threadId] of chats.entries()) {
-    client.request(id + 10, "threads.open", { threadId, sinceSeq: null });
-  }
-  expect(await answerTo(client, 20, off, KOYO_TOOLS_TURN)).toStrictEqual({ text: KOYO_TOOLS_OFF });
+  expect(await answerTo(client, off, KOYO_TOOLS_TURN)).toStrictEqual({ text: KOYO_TOOLS_OFF });
 
-  client.request(21, "preferences.set", { koyoTools: true });
+  await client.chats.setPreferences({ preferences: { koyoTools: true, instructions: true } });
   const Answer = z.object({ text: z.string() });
-  const shown = async (id: number, threadId: string): Promise<z.infer<typeof Shown>> => {
-    return Shown.parse(JSON.parse(Answer.parse(await answerTo(client, id, threadId,
+  const shown = async (threadId: string): Promise<z.infer<typeof Shown>> => {
+    return Shown.parse(JSON.parse(Answer.parse(await answerTo(client, threadId,
       KOYO_TOOLS_TURN)).text));
   };
-  const contained = await shown(22, inside);
+  const contained = await shown(inside);
   const given = contained.args[contained.args.indexOf("--environment") + 1] ?? "";
   expect(contained).toStrictEqual({
     command: koyo,
@@ -202,14 +203,14 @@ test("its fake chat shows what starts Koyo's tools for it, as its place runs the
     cwd: folder(root).data,
   });
   expect(readFileSync(given, "utf8")).toBe(`KOYO_CHAT=${inside}\0`);
-  expect(await shown(23, outside)).toStrictEqual({
+  expect(await shown(outside)).toStrictEqual({
     command: koyo,
     args: ["mcp"],
     cwd: here,
     env: { KOYO_CHAT: outside },
   });
 
-  client.request(24, "shutdown", {});
+  await client.chats.shutdown({});
   expect(await host.exited).toBe(0);
 });
 

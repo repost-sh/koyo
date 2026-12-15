@@ -5,9 +5,9 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, Entity, Modifiers, MouseButton, TestAppContext,
     VisualTestContext, point, px,
 };
-use koyo_agent::protocol::ids::{ItemId, RunId, ThreadId, Time};
-use koyo_agent::protocol::methods::ThreadSnapshot;
-use koyo_agent::protocol::model::{
+use koyo_agent::ids::{ItemId, RunId, ThreadId, Time};
+use koyo_agent::methods::ThreadSnapshot;
+use koyo_agent::model::{
     Delivered, Hunk, Item, ItemBody, ItemStatus, Run, RunStatus, Text, Tool, ToolFamily,
     UserMessage,
 };

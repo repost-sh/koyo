@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use gpui_kit::{App, Image, SharedString};
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 
 use super::Opens;
 use crate::history::{self, Place};

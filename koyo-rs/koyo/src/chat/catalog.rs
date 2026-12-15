@@ -4,7 +4,7 @@
 //! once the container runs, as its chat is told what to do then (`docs/cloud.md` 4.2): the host
 //! runs the provider there to answer. Held for as long as a tab shows it, and read as it's drawn,
 //! as it seldom changes. How the host's providers stand is asked with it, and again each time
-//! the host says it changed (`providers.changed`), as it does once the pool's account in use
+//! the host says it changed (`providers_changed`), as it does once the pool's account in use
 //! reaches it, so a chat that asks to sign in stops by itself; Check again asks for what a host
 //! can't tell of.
 
@@ -13,12 +13,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, Task, WeakEntity};
-use koyo_agent::agent_client::AgentClient;
 use koyo_agent::client::ClientError;
-use koyo_agent::protocol::methods::{
+use koyo_agent::methods::{
     Catalog, CatalogParams, GetCatalog, ProviderCapabilities, ProviderState, ProviderStatus,
     ProvidersStatus, StatusParams,
 };
+use koyo_agent::session::Session;
 
 use super::{Chats, ChatsEvent, Connection};
 use crate::{providers, settings};
@@ -35,7 +35,7 @@ pub(super) fn capabilities_in(statuses: &[ProviderStatus], provider: &str) -> Pr
         .map_or_else(ProviderCapabilities::all, |chat_view| chat_view.capabilities)
 }
 
-/// How asking the host how its providers stand goes (`providers.status`). One ask is out at a
+/// How asking the host how its providers stand goes (`ListProviders`). One ask is out at a
 /// time, as an answer may take the host a probe of a provider's CLI and answers come as they're
 /// ready: so what's held is always the answer to the ask made last, never an earlier one that
 /// came later. An ask made meanwhile is owed, and made once the one out is answered.
@@ -77,7 +77,7 @@ impl ProvidersAsk {
 }
 
 impl Chats {
-    /// What the host last said of every provider (`providers.status`), which the views that
+    /// What the host last said of every provider (`ListProviders`), which the views that
     /// show it observe: nothing before it said anything.
     pub fn providers(&self) -> &Entity<Vec<ProviderStatus>> {
         &self.providers
@@ -161,7 +161,7 @@ impl Chats {
         self.refresh_open_catalogs(cx);
     }
 
-    /// Refreshes every live catalog held by an open tab without re-querying `providers.status`,
+    /// Refreshes every live catalog held by an open tab without re-querying `ListProviders`,
     /// but those of checkouts whose container doesn't run yet.
     pub(super) fn refresh_open_catalogs(&mut self, cx: &mut Context<Self>) {
         let Some(client) = self.client() else {
@@ -226,9 +226,9 @@ impl Chats {
         cx.background_spawn(async move { client.request::<GetCatalog>(&params) })
     }
 
-    /// Asks the host for every provider's status (`providers.status`), once the ask out is
+    /// Asks the host for every provider's status (`ListProviders`), once the ask out is
     /// answered if one is ([`ProvidersAsk`]). Refreshes open catalogs when a previously non-ready
-    /// provider becomes ready, without re-entering `providers.status`.
+    /// provider becomes ready, without re-entering `ListProviders`.
     pub(super) fn ask_for_provider(&mut self, refresh: bool, cx: &mut Context<Self>) {
         let Some(client) = self.client() else {
             return;
@@ -299,7 +299,7 @@ fn wire_provider(provider: &str) -> Option<String> {
 /// Asks the host for the catalog of `provider` in `cwd`, on its own thread as a first answer takes
 /// a while. `held` only hears of an answer that says something new, as a menu open on it closes.
 fn ask_for_catalog(
-    client: &Arc<AgentClient>,
+    client: &Arc<Session>,
     provider: &str,
     cwd: &Path,
     held: Entity<Catalog>,

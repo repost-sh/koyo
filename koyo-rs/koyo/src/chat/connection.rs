@@ -10,8 +10,7 @@ use std::time::Duration;
 
 use gpui_kit::{App, AppContext as _, Context, SharedString, WeakEntity};
 use koyo_agent::client::ClientError;
-use koyo_agent::protocol::methods::{Empty, ThreadsWatch};
-use koyo_agent::protocol::model::ThreadSummary;
+use koyo_agent::model::ThreadSummary;
 use koyo_gateway_control::Service;
 
 use super::{Chats, ChatsEvent, Connection};
@@ -59,7 +58,7 @@ impl Chats {
             loop {
                 let asking = Arc::clone(&client);
                 let listed = cx
-                    .background_spawn(async move { asking.request::<ThreadsWatch>(&Empty {}) })
+                    .background_spawn(async move { asking.follow_threads() })
                     .await;
                 let again = this.update(cx, |this, cx| this.listed(listed, cx));
                 if !again.unwrap_or(false) {
@@ -86,7 +85,7 @@ impl Chats {
                 cx.notify();
                 return false;
             }
-            Err(error @ ClientError::Mismatch(_)) => {
+            Err(error @ ClientError::Behind(_)) => {
                 self.failed(&error, cx);
                 return false;
             }
@@ -121,7 +120,10 @@ impl Chats {
     /// it, the sockets and addresses being the log's; anything else, and all of this machine's
     /// host, in the error's own words.
     pub(super) fn why(&self, error: &ClientError, cx: &App) -> SharedString {
-        let lost = matches!(error, ClientError::Closed | ClientError::Io(_));
+        let lost = matches!(
+            error,
+            ClientError::Closed | ClientError::Offline(_) | ClientError::Io(_)
+        );
         let unreached = (Hosts::global(cx).get(&self.on))
             .filter(|_| lost)
             .and_then(Host::unreached);

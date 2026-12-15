@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import type { Launch } from "../../src/protocol/cli";
-import { HostError } from "../../src/protocol/wire";
+import { HostError } from "../../src/protocol/errors";
 import { cliConfig } from "../../src/providers/cli";
 import { FakeProvider } from "../../src/providers/fake";
 import { CONFIG_ENV, opencodeReport } from "../../src/providers/opencode/cli";

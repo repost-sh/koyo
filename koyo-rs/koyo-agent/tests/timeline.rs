@@ -9,13 +9,13 @@ mod live;
 
 use std::collections::HashSet;
 
-use koyo_agent::protocol::ids::{ItemId, RequestId, RunId};
-use koyo_agent::protocol::model::{
+use koyo_agent::ids::{ItemId, RequestId, RunId};
+use koyo_agent::model::{
     Compaction, CompactionTrigger, FileChange, Item, ItemBody, ItemStatus, Notice, NoticeLevel,
     RequestRef, Run, RunStatus, ToolFamily,
 };
-use koyo_agent::protocol::requests::{Request, RequestStatus};
 use koyo_agent::replica::Replica;
+use koyo_agent::requests::{Request, RequestStatus};
 use koyo_agent::timeline::{Row, RowId, RowKind, WorkFold, changed, rows};
 use records::{answer, done, message, request, run, snapshot, subagent, tool_of};
 

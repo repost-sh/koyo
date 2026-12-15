@@ -4,6 +4,7 @@ import type { Machine } from "../daemon/machine";
 import type { KoyoServer, Place } from "../place/place";
 import type { Brief } from "../protocol/brief";
 import type { CliConfig } from "../protocol/cli";
+import { HostError } from "../protocol/errors";
 import type {
   Catalog,
   FilesBack,
@@ -26,7 +27,6 @@ import type {
   SubagentUsage,
   Usage,
 } from "../protocol/model";
-import { HostError } from "../protocol/wire";
 import type { ProviderCli } from "./cli";
 
 export type Capabilities = Readonly<ProviderCapabilities>;
@@ -54,7 +54,7 @@ export const NO_CAPABILITIES: Capabilities = {
 };
 
 /**
- * What a provider reports for `providers.status`; the host adds how its chats run in Koyo's
+ * What a provider reports for `ListProviders`; the host adds how its chats run in Koyo's
  * chat view and in its own CLI.
  */
 export type ProviderReport = Omit<ProviderStatus, "chatView" | "cli">;
@@ -134,7 +134,7 @@ export interface TurnInput {
 }
 
 /**
- * What the providers follow: the person's preferences (`preferences.set`) on what the machine
+ * What the providers follow: the person's preferences (`SetPreferences`) on what the machine
  * runs (`machine.json`), with the host's own `koyo` for Koyo's tools while they're on.
  */
 export type Config = Readonly<

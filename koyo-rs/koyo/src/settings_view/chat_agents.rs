@@ -7,9 +7,9 @@ use std::path::Path;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{App, ParentElement as _, SharedString, Styled as _, div, px};
-use koyo_agent::protocol::cli::{CliStatus, Setup};
-use koyo_agent::protocol::methods::ProviderStatus;
+use koyo_agent::cli::{CliStatus, Setup};
 use koyo_agent::harness;
+use koyo_agent::methods::ProviderStatus;
 
 use super::components::{MenuButton, PillButton, SettingRow, SettingsSection};
 use super::details::{DetailRow, InlineField, Segmented, chips};

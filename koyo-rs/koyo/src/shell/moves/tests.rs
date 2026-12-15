@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::moves::Chat;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::moves::Chat;
 use koyo_gateway_control::DeviceId;
 use koyo_term_control::Status;
 use koyo_workspace_control::words::{Named, Naming};

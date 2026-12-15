@@ -1,8 +1,8 @@
 //! When a chat can go back to one of its messages (`docs/chat.md` C11).
 
-use koyo_agent::protocol::ids::{ItemId, ThreadId};
-use koyo_agent::protocol::methods::{FilesBack, ThreadSnapshot};
-use koyo_agent::protocol::model::{RunStatus, ThreadParent};
+use koyo_agent::ids::{ItemId, ThreadId};
+use koyo_agent::methods::{FilesBack, ThreadSnapshot};
+use koyo_agent::model::{RunStatus, ThreadParent};
 use koyo_agent::replica::Replica;
 
 use super::super::rewind::restoring;

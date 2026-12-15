@@ -2,8 +2,8 @@
 //! moves it, and the effort a message goes with.
 
 use gpui_kit::TestAppContext;
-use koyo_agent::protocol::methods::UpdateParams;
-use koyo_agent::protocol::model::Effort;
+use koyo_agent::methods::UpdateParams;
+use koyo_agent::model::Effort;
 
 use super::{chat, nothing, picking, press, set_to, type_in, updated};
 use crate::chat::tests::asks::Asking;

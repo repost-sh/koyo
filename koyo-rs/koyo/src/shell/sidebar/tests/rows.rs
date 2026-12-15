@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, VisualTestContext, point, px};
-use koyo_agent::protocol::model::{Status, ThreadSummary};
+use koyo_agent::model::{Status, ThreadSummary};
 
 use crate::model::NewPane;
 use crate::place::Seat;

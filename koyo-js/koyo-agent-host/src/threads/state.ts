@@ -1,5 +1,7 @@
 import { carriesNote } from "../move/note";
 import { updatePlan } from "../progress/tool";
+import { HostError } from "../protocol/errors";
+import type { Subscriber, ThreadEvent } from "../protocol/events";
 import type { MessageId, RequestId, RunId } from "../protocol/ids";
 import type { Delivered, Rows, ThreadSnapshot } from "../protocol/methods";
 import {
@@ -14,7 +16,6 @@ import {
   type Thread,
   type ThreadSummary,
 } from "../protocol/model";
-import { eventLine, HostError } from "../protocol/wire";
 import type { DriverEvent, ItemEvent, PlanAnswer } from "../providers/provider";
 import type { Change, Said, Store } from "../store/store";
 import type { Context } from "./context";
@@ -31,11 +32,6 @@ import {
 } from "./records";
 import { isLive, isSettled, summary } from "./rules";
 import { LiveTurn } from "./turn";
-
-/** Where a thread's changes go: a client that opened it. */
-export interface Subscriber {
-  readonly send: (line: string) => void;
-}
 
 /** What a thread's state tells beyond its subscribers, and the moves' holds it answers to. */
 export type Told = Pick<Context, "summarized" | "limited" | "changed" | "holds">;
@@ -160,7 +156,7 @@ export class ThreadState {
     const beside = { ...this.#beside, ...change };
     if (!Bun.deepEquals(beside, this.#beside)) {
       this.#beside = beside;
-      this.broadcast(eventLine("thread.beside", { threadId: this.#thread.id, beside }));
+      this.broadcast({ kind: "beside", beside });
       this.#summarize();
     }
   }
@@ -321,14 +317,16 @@ export class ThreadState {
       this.#turn = undefined;
     }
     if (this.#subscribers.size > 0) {
-      this.broadcast(eventLine("thread.changed", {
-        threadId: this.#thread.id,
+      this.broadcast({
+        kind: "changed",
         seq: committed.seq,
         thread: committed.thread,
-        runs: [...committed.runs],
-        items: [...committed.items],
-        requests: [...committed.requests],
-      }));
+        rows: {
+          runs: [...committed.runs],
+          items: [...committed.items],
+          requests: [...committed.requests],
+        },
+      });
     }
     this.#summarize();
   }
@@ -399,8 +397,7 @@ export class ThreadState {
       case "item.appended": {
         const grown = turn.append(event.key, event.text);
         if (grown !== undefined) {
-          const params = { threadId: live.threadId, itemId: grown.id, text: event.text };
-          this.broadcast(eventLine("item.appended", params));
+          this.broadcast({ kind: "appended", itemId: grown.id, text: event.text });
         }
         return;
       }
@@ -456,9 +453,9 @@ export class ThreadState {
     }
   }
 
-  broadcast(line: string): void {
+  broadcast(event: ThreadEvent): void {
     for (const subscriber of this.#subscribers) {
-      subscriber.send(line);
+      subscriber.tell(event);
     }
   }
 

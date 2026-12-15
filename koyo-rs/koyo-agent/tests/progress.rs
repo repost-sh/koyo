@@ -1,8 +1,8 @@
 //! How far a chat's plan has come and how its card says so, with no drawing.
 
-use koyo_agent::protocol::ids::Time;
-use koyo_agent::protocol::progress::StepStatus::{Blocked, Done, Pending, Running, Skipped};
-use koyo_agent::protocol::progress::{Plan, PlanPhase, PlanStep, StepStatus};
+use koyo_agent::ids::Time;
+use koyo_agent::progress::StepStatus::{Blocked, Done, Pending, Running, Skipped};
+use koyo_agent::progress::{Plan, PlanPhase, PlanStep, StepStatus};
 use koyo_agent::words::{percent, plan_count, plan_stale, plan_time, span, step_time};
 
 const AT: &str = "2026-11-03T18:00:00.000Z";

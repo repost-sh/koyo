@@ -1,5 +1,5 @@
+import { HostError } from "../protocol/errors";
 import type { ThreadId } from "../protocol/ids";
-import { eventLine, HostError } from "../protocol/wire";
 import type { Store } from "../store/store";
 
 /** Why nothing starts a turn of a chat whose worktree a move holds. */
@@ -9,7 +9,7 @@ function moving(): HostError {
 
 /** A client that waits for a hold of a worktree's chats, which is told what the hold waits for. */
 export interface Holder {
-  readonly send: (line: string) => void;
+  readonly waiting: (threads: readonly ThreadId[]) => void;
 }
 
 /** A client waiting for a hold to be taken, and its answer. */
@@ -36,8 +36,8 @@ export interface HoldsOptions {
    * background, in the order of their ids.
    */
   readonly busy: (cwd: string) => ThreadId[];
-  /** The chats of folder `cwd` are held from now on, or no longer: `line` says so. */
-  readonly held: (line: string) => void;
+  /** The chats of folder `cwd` are held from now on, or no longer, as `held` says. */
+  readonly held: (cwd: string, held: boolean) => void;
   /** Where the holds are kept, so that they outlast the host. */
   readonly store: Pick<Store, "moveHolds" | "keepMoveHold" | "dropMoveHold">;
 }
@@ -70,9 +70,9 @@ export class Holds {
     }
   }
 
-  /** What tells a client that watches threads of each folder a hold is taken of. */
-  lines(): string[] {
-    return [...this.#holds].filter(([, hold]) => hold.held).map(([cwd]) => heldLine(cwd, true));
+  /** The folders whose chats a hold is taken of. */
+  held(): string[] {
+    return [...this.#holds].filter(([, hold]) => hold.held).map(([cwd]) => cwd);
   }
 
   /**
@@ -91,7 +91,7 @@ export class Holds {
     const answered = Promise.withResolvers<boolean>();
     hold.waiters.push({ holder, answer: answered.resolve });
     if (hold.waiting.length > 0) {
-      holder.send(eventLine("move.waiting", { cwd, threads: hold.waiting }));
+      holder.waiting(hold.waiting);
     }
     this.changed(cwd);
     return await answered.promise;
@@ -110,14 +110,14 @@ export class Holds {
     if (busy.length === 0) {
       hold.held = true;
       this.#options.store.keepMoveHold({ cwd, move: hold.move, held: true });
-      this.#options.held(heldLine(cwd, true));
+      this.#options.held(cwd, true);
       for (const { answer } of hold.waiters.splice(0)) {
         answer(true);
       }
     } else if (!Bun.deepEquals(busy, hold.waiting)) {
       hold.waiting = busy;
       for (const { holder } of hold.waiters) {
-        holder.send(eventLine("move.waiting", { cwd, threads: busy }));
+        holder.waiting(busy);
       }
     }
   }
@@ -149,7 +149,7 @@ export class Holds {
     this.#holds.delete(cwd);
     this.#options.store.dropMoveHold(cwd);
     if (hold.held) {
-      this.#options.held(heldLine(cwd, false));
+      this.#options.held(cwd, false);
     }
     for (const { answer } of hold.waiters.splice(0)) {
       answer(false);
@@ -170,9 +170,4 @@ export class Holds {
     this.#options.store.keepMoveHold({ cwd, move, held: false });
     return hold;
   }
-}
-
-/** What tells a client that watches threads whether a hold of folder `cwd` is taken. */
-function heldLine(cwd: string, held: boolean): string {
-  return eventLine("folder.held", { cwd, held });
 }

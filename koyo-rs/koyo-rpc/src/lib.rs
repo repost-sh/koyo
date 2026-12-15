@@ -7,12 +7,13 @@
 //! either way it is the same generated client. Between the devices of a pool, the connection is
 //! TLS, each end pinned to the other's key ([`tls`]). A refusal carries a typed detail beside its
 //! status ([`detail`]). What a call's end says, and what a message lacks, every service reads
-//! alike ([`call`]).
+//! alike ([`call`]), and JSON as the wire carries it ([`json`]).
 
 pub mod call;
 pub mod caller;
 pub mod channel;
 pub mod detail;
+pub mod json;
 pub mod runtime;
 pub mod serve;
 pub mod tls;

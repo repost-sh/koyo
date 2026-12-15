@@ -20,7 +20,7 @@ path = "src/main.rs"
 [dependencies]
 # Its folder claimed, its log, as the app's other daemons have them.
 # The harnesses Koyo runs, by their words and names.
-koyo-agent-wire = { path = "../koyo-agent-wire" }
+koyo-chat-api = { path = "../koyo-chat-api" }
 koyo-daemon = { path = "../koyo-daemon" }
 koyo-gateway-control = { path = "../koyo-gateway-control" }
 # The pool's Claude accounts: the account in use, which it keeps in a file for the daemons.

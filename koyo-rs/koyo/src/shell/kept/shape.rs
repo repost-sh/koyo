@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::{App, Context};
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use koyo_browser_ipc::Session;
 use koyo_term_control::{CliChat, Handle, NameFrom};
 use serde::{Deserialize, Serialize};

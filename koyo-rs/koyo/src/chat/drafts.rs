@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui_kit::{App, Global};
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::model::Attachment;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::model::Attachment;
 use serde::{Deserialize, Serialize};
 
 use super::attachments;

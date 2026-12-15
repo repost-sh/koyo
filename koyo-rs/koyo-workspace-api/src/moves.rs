@@ -7,7 +7,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use koyo_agent_wire::protocol::moves::Chat;
+use koyo_chat_api::moves::Chat;
 use koyo_pool_api::{DeviceId, System};
 use serde::{Deserialize, Serialize};
 

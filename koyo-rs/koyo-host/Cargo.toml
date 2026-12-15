@@ -57,6 +57,8 @@ base64 = "0.22"
 koyo-app-api = { path = "../koyo-app-api", features = ["stand-in"] }
 # The pool's records of Claude's accounts, which the remote tests write as the window does.
 koyo-accounts = { path = "../koyo-accounts" }
+# A stand-in agent host, whose chats an update asks after.
+koyo-chat-api = { path = "../koyo-chat-api", features = ["stand-in"] }
 # The fake service manager the tests keep the daemons' jobs with.
 koyo-daemon = { path = "../koyo-daemon", features = ["testing"] }
 # Which side is behind, as the phone says of a service of another protocol.
@@ -83,7 +85,7 @@ koyo-proto = { path = "../koyo-proto" }
 koyo-rpc = { path = "../koyo-rpc" }
 tokio = { version = "1", features = ["rt"] }
 tokio-stream = "0.1"
-tonic = { version = "0.14", default-features = false, features = ["codegen", "server", "router"] }
+tonic = { version = "0.14", default-features = false, features = ["codegen", "server", "router", "transport"] }
 
 # `koyo container exec` holds its signals from the start of its process, before any thread, as
 # the command does, and each test runs this binary again as the command, so it is a binary of its

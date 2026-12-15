@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use serde_json::{Value, json};
 
 use super::super::{DraftOf, Drafts, FILE, open};

@@ -5,9 +5,10 @@
 use std::sync::{Arc, Mutex};
 
 use gpui_kit::TestAppContext;
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::{Account, ProviderCapabilities, ProviderState, ProviderStatus};
+use koyo_agent::events::Event;
 use koyo_agent::harness::Harness;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::methods::{Account, ProviderCapabilities, ProviderState, ProviderStatus};
 use koyo_daemon::harnesses::record::{self, Bringing, Had};
 use koyo_gateway_control::{DeviceId, Key, kinds};
 use serde_json::json;
@@ -140,12 +141,12 @@ impl PoolHost {
         let listed = chats.read_with(cx, |chats, _| chats.summary(&id).cloned().unwrap());
         let given = Arc::new(Mutex::new(None));
         let has = Arc::clone(&given);
-        let stand_in = StandIn::start(name, move |request| {
-            Reply::of(match request["method"].as_str().unwrap_or_default() {
-                "threads.watch" => json!([listed]),
-                "threads.open" => serde_json::to_value(settled("0001")).unwrap(),
-                "catalog" => serde_json::to_value(catalog()).unwrap(),
-                "providers.status" => json!([claude_as(*has.lock().unwrap())]),
+        let stand_in = StandIn::start(name, move |call| {
+            Reply::of(match call.method {
+                "FollowThreads" => json!([listed]),
+                "OpenThread" => serde_json::to_value(settled("0001")).unwrap(),
+                "GetCatalog" => serde_json::to_value(catalog()).unwrap(),
+                "ListProviders" => json!([claude_as(*has.lock().unwrap())]),
                 _ => json!({}),
             })
         });
@@ -166,12 +167,12 @@ impl PoolHost {
     /// its gateway gave it, and it tells its clients that how its providers stand changed.
     fn is_given(&self, account: Option<&'static str>) {
         self.has(account);
-        self.stand_in.tell(&json!({ "event": "providers.changed", "params": {} }));
+        self.stand_in.tell(Event::ProvidersChanged);
     }
 
     /// Whether each ask of how the host's providers stand had it look again, in order.
     fn asks(&self) -> Vec<bool> {
-        (self.stand_in.of("providers.status").iter())
+        (self.stand_in.of("ListProviders").iter())
             .map(|params| params["refresh"] == true)
             .collect()
     }

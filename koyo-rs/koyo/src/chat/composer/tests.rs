@@ -3,14 +3,14 @@
 //! what's looked at; what shows is what the thread says, as it does once the host answers.
 
 use gpui_kit::{AppContext as _, Entity, KeyUpEvent, Keystroke, PlatformInput, TestAppContext, px};
-use koyo_agent::protocol::events::Changed;
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::{
+use koyo_agent::events::Changed;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::methods::{
     Catalog, ChatViewStatus, Model, ProviderCapabilities, ProviderState, ProviderStatus,
     UpdateParams,
 };
-use koyo_agent::protocol::model::{Effort, Mode, Thread};
-use koyo_agent::protocol::requests::{Questions, RequestPayload, RequestStatus};
+use koyo_agent::model::{Effort, Mode, Thread};
+use koyo_agent::requests::{Questions, RequestPayload, RequestStatus};
 
 use super::footer::{ROOM_FOR_LABELS, SetPermission, labels_fitting};
 use crate::chat::Chats;
@@ -397,7 +397,7 @@ fn the_menu_has_the_keys_ahead_of_what_is_asked(cx: &mut TestAppContext) {
         questions: vec![question("Tabs?", false, &["Tabs", "Spaces"])],
         live: true,
     });
-    let pending = koyo_agent::protocol::requests::Request {
+    let pending = koyo_agent::requests::Request {
         payload: asked,
         ..request("q1", RequestStatus::Pending, false, 10)
     };

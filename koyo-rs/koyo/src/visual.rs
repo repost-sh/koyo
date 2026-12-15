@@ -19,8 +19,8 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Entity, KeyUpEvent, Keystroke, Pixels,
     PlatformInput, Point, ScrollDelta, ScrollEvent, VisualTestAppContext, Window, point, px, size,
 };
-use koyo_agent::protocol::ids::MessageId;
-use koyo_agent::protocol::model::Prompt;
+use koyo_agent::ids::MessageId;
+use koyo_agent::model::Prompt;
 use koyo_project::Feed;
 
 use crate::place::Seat;

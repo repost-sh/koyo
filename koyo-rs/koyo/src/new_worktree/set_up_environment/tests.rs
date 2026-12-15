@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
-use koyo_agent::protocol::ids::{ThreadId, Time};
-use koyo_agent::protocol::methods::{Catalog, CreateParams, Model, TabParams};
-use koyo_agent::protocol::model::{Effort, Mode, Status, Thread, ThreadSummary, TitleSource};
+use koyo_agent::ids::{ThreadId, Time};
+use koyo_agent::methods::{Catalog, CreateParams, Model, TabParams};
+use koyo_agent::model::{Effort, Mode, Status, Thread, ThreadSummary, TitleSource};
 use koyo_workspace_control::{
     ContainerState, ContainerStep, CreatedIn, Environment, Followed, FollowedEnvironment, Head,
     KoyoYml, Listing, Nix, Package, Part, Readiness, Save, Worktree, WorktreeId, Written,
@@ -111,14 +111,14 @@ fn listed(thread: &Thread, works: bool) -> ThreadSummary {
 /// its agent is at work when `works`, and done otherwise.
 fn agent_host(name: &str, works: bool, kept: Option<Thread>) -> AgentHost {
     let made = Arc::new(Mutex::new(kept));
-    AgentHost::start(name, move |request| {
-        let params = request["params"].clone();
+    AgentHost::start(name, move |call| {
+        let params = call.params.clone();
         let mut made = made.lock().unwrap();
         let telling: Vec<ThreadSummary> = made.iter().map(|thread| listed(thread, works)).collect();
-        match request["method"].as_str().unwrap_or_default() {
-            "threads.watch" => Reply::of(json(telling)),
-            "catalog" => Reply::of(json(catalog())),
-            "threads.create" => {
+        match call.method {
+            "FollowThreads" => Reply::of(json(telling)),
+            "GetCatalog" => Reply::of(json(catalog())),
+            "CreateThread" => {
                 let thread = thread_of(serde_json::from_value(params).unwrap());
                 *made = Some(thread.clone());
                 Reply {
@@ -126,17 +126,17 @@ fn agent_host(name: &str, works: bool, kept: Option<Thread>) -> AgentHost {
                     ..Reply::of(json(thread))
                 }
             }
-            "threads.tab" => {
+            "SetThreadTab" => {
                 let tab: TabParams = serde_json::from_value(params).unwrap();
                 if let Some(thread) = made.as_mut().filter(|thread| thread.id == tab.thread_id) {
                     thread.tab_open = tab.open;
                 }
                 Reply::of(json!({}))
             }
-            "threads.open" => {
+            "OpenThread" => {
                 Reply::of(json!({ "thread": *made, "runs": [], "items": [], "requests": [] }))
             }
-            "turns.send" => Reply {
+            "SendTurn" => Reply {
                 events: telling.iter().map(told).collect(),
                 ..Reply::of(json!({ "runId": "run-1", "delivered": "started" }))
             },
@@ -399,8 +399,10 @@ fn start_makes_the_worktree_and_starts_its_briefed_chat_told_once_the_container_
     until(cx, "the panel follows it", |_| rig.there.asked().contains(&followed));
     rig.tell(nothing_yet());
 
-    until(cx, "its chat made", |_| !rig.agent.of("threads.create").is_empty());
-    let made = rig.agent.of("threads.create").remove(0);
+    until(cx, "its chat made", |_| {
+        !rig.agent.of("CreateThread").is_empty()
+    });
+    let made = rig.agent.of("CreateThread").remove(0);
     assert_eq!(made["cwd"], rig.made.display().to_string());
     assert_eq!(made["provider"], "claude");
     assert_eq!(made["permission"], "full_access", "it touches nothing outside its container");
@@ -411,12 +413,19 @@ fn start_makes_the_worktree_and_starts_its_briefed_chat_told_once_the_container_
     };
     until(cx, "its chat shown", |cx| chat(cx).is_some());
     let made = making(&rig.name);
-    until(cx, "its container being made", |cx| rig.said(cx) == Some(made.clone()));
-    assert!(rig.agent.of("turns.send").is_empty(), "nothing told while its container is made");
+    until(cx, "its container being made", |cx| {
+        rig.said(cx) == Some(made.clone())
+    });
+    assert!(
+        rig.agent.of("SendTurn").is_empty(),
+        "nothing told while its container is made"
+    );
 
     rig.container(ContainerState::Running);
-    until(cx, "told once it runs", |_| !rig.agent.of("turns.send").is_empty());
-    let sent = rig.agent.of("turns.send").remove(0);
+    until(cx, "told once it runs", |_| {
+        !rig.agent.of("SendTurn").is_empty()
+    });
+    let sent = rig.agent.of("SendTurn").remove(0);
     assert_eq!(sent["threadId"], MADE);
     let first = format!("Set up {}'s environment.\n\n{WORDS}", rig.name);
     assert_eq!(sent["prompt"]["text"], Value::String(first));

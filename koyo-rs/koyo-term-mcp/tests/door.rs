@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use common::door::{FakeTerminals, Kind, StandInDoor, Window};
 use common::{App, answering, answers, call, connect, failure, legacy, scratch};
-use koyo_agent_wire::protocol::ids::ThreadId;
-use koyo_agent_wire::protocol::pipes::PipeParams;
+use koyo_chat_api::ids::ThreadId;
+use koyo_chat_api::pipes::PipeParams;
 use koyo_app_api::stand_in::Heard;
 use koyo_app_api::{APP_LAUNCH, CallError, ControlError, ErrorCode as AppCode, catalog};
 use koyo_term_control::catalog::{CATALOG, Scope};

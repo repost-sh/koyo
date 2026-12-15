@@ -3,7 +3,7 @@
 //! stand-in host whose new chats get Auto.
 
 use gpui_kit::TestAppContext;
-use koyo_agent::protocol::model::{Mode, ThreadSummary};
+use koyo_agent::model::{Mode, ThreadSummary};
 use koyo_app_api::ErrorCode;
 use serde_json::{Value, json};
 
@@ -59,11 +59,11 @@ fn a_chat_starts_no_chat_above_its_own_mode(cx: &mut TestAppContext) {
             refused.message
         );
     }
-    assert!(heard.of("threads.create").is_empty(), "nothing was started");
+    assert!(heard.of("CreateThread").is_empty(), "nothing was started");
 
     call_through_host(&dispatcher, "chat_create", create(Some("ask")), cx).unwrap();
     let left_out = call_through_host(&dispatcher, "chat_create", create(None), cx).unwrap();
-    let made = heard.of("threads.create");
+    let made = heard.of("CreateThread");
     assert_eq!(made[0]["permission"], json!("ask"));
     assert_eq!(
         made[1]["permission"],
@@ -88,14 +88,14 @@ fn a_chat_sets_no_chat_above_its_own_mode_its_own_included(cx: &mut TestAppConte
             refused.message
         );
     }
-    assert!(heard.of("threads.update").is_empty(), "nothing was changed");
+    assert!(heard.of("UpdateThread").is_empty(), "nothing was changed");
 
     let to_its_own = json!({ "chat": "other", "mode": "accept_edits" });
     call_through_host(&dispatcher, "chat_set", to_its_own, cx).unwrap();
     let itself_lower = json!({ "chat": "dispatcher", "mode": "ask" });
     let lowered = call_through_host(&dispatcher, "chat_set", itself_lower, cx).unwrap();
     assert_eq!(lowered["runsWith"]["mode"], json!("ask"));
-    let modes: Vec<Value> = (heard.of("threads.update").into_iter())
+    let modes: Vec<Value> = (heard.of("UpdateThread").into_iter())
         .map(|update| update["permission"].clone())
         .collect();
     assert_eq!(modes, [json!("accept_edits"), json!("ask")]);
@@ -114,7 +114,7 @@ fn a_chat_left_to_the_settings_is_held_to_what_they_give_it(cx: &mut TestAppCont
         refused.message
     );
     call_through_host(&dispatcher, "chat_create", create(Some("auto")), cx).unwrap();
-    assert_eq!(heard.of("threads.create")[0]["permission"], json!("auto"));
+    assert_eq!(heard.of("CreateThread")[0]["permission"], json!("auto"));
 }
 
 #[gpui_kit::test]
@@ -126,10 +126,10 @@ fn an_agent_outside_a_chat_is_held_to_no_chat(cx: &mut TestAppContext) {
     let asked = json!({ "chat": "other", "mode": "full_access" });
     call_through_host(&agent, "chat_set", asked, cx).unwrap();
     assert_eq!(
-        heard.of("threads.create")[0]["permission"],
+        heard.of("CreateThread")[0]["permission"],
         json!("full_access")
     );
-    let updates = heard.of("threads.update");
+    let updates = heard.of("UpdateThread");
     let other = updates.iter().find(|update| update["threadId"] == "other");
     assert_eq!(other.unwrap()["permission"], json!("full_access"));
 }

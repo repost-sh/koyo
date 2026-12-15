@@ -17,7 +17,7 @@ crossbeam-channel = "0.5"
 # Following a host's chats: the notices its client sends, read as they come.
 futures = { version = "0.3", features = ["executor"] }
 # A host's chats, its projects and worktrees, over service connections the phone opens.
-koyo-agent-wire = { path = "../koyo-agent-wire" }
+koyo-chat-api = { path = "../koyo-chat-api" }
 # A Mac's app, `koyo.app.v1`: the layout of a worktree's tabs, the operations that change it,
 # and the Mac's settings and look, through the Mac's gateway. Without the app's control folder,
 # which a phone hasn't.

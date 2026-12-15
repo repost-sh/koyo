@@ -1,6 +1,6 @@
 //! Official `agy --print /usage --output-format json` quota reader.
 //!
-//! Invokes only the resolved `agy` executable reported by `providers.status` with Antigravity
+//! Invokes only the resolved `agy` executable reported by `ListProviders` with Antigravity
 //! CLI's built-in `/usage` slash command (`num_turns: 0`, zero tokens). Never reads OAuth tokens
 //! or calls private Google endpoints.
 
@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 
 use koyo_accounts::pace::{SUPPRESS_AFTER_RESET_S, WEEKLY_PERIOD_S};
 use koyo_accounts::oauth::parse_reset_ts;
-use koyo_agent::protocol::limits::{AccountLimits, LimitWindow};
+use koyo_agent::limits::{AccountLimits, LimitWindow};
 use serde::Deserialize;
 
 use super::google::{GoogleAccount, GoogleQuotaWindow, GoogleUsageReading};

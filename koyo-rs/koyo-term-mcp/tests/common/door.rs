@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender};
 use futures::StreamExt as _;
-use koyo_agent_wire::protocol::wire::PROTOCOL;
+use koyo_chat_api::door::PROTOCOL;
 use koyo_daemon::DaemonDir;
 use koyo_proto::term::v1 as pb;
 use koyo_proto::term::v1::terminal_service_server::{TerminalService, TerminalServiceServer};

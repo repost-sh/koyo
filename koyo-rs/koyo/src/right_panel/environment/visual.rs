@@ -26,7 +26,7 @@ use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
     VisualTestAppContext, Window, div, px, size,
 };
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use koyo_workspace_control::{
     ComposeService, ContainerState, ContainerStep, Count, Dependency, Environment, KoyoYml, Nix,
     Package, Pace, Part, ProjectPart, Save, SaveFailure, SaveStep, WorktreeId, Written,

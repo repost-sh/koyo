@@ -5,8 +5,8 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use gpui_kit::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
-use koyo_agent::protocol::ids::ItemId;
-use koyo_agent::protocol::model::{Attachment, ItemBody};
+use koyo_agent::ids::ItemId;
+use koyo_agent::model::{Attachment, ItemBody};
 use serde_json::json;
 
 use super::super::thread::ChatThread;
@@ -170,9 +170,9 @@ fn a_picture_a_message_attached_is_read_from_the_host_once_and_opens(cx: &mut Te
     let picture = image::DynamicImage::ImageRgb8(image::RgbImage::new(8, 8));
     picture.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
     let data = STANDARD.encode(&png);
-    let host = StandIn::start("chat-said-host-picture-host", move |request| {
-        match request["method"].as_str().unwrap_or_default() {
-            "attachments.read" => Reply::of(json!({ "data": data, "end": true })),
+    let host = StandIn::start("chat-said-host-picture-host", move |call| {
+        match call.method {
+            "ReadAttachment" => Reply::of(json!({ "data": data, "end": true })),
             _ => Reply::of(json!({})),
         }
     });
@@ -193,6 +193,9 @@ fn a_picture_a_message_attached_is_read_from_the_host_once_and_opens(cx: &mut Te
     let path = viewer.read_with(cx, |viewer, _| viewer.path().to_owned());
     assert_eq!(path, read_into.join("0042.png"));
     assert_eq!(std::fs::read(&path).unwrap(), png);
-    assert_eq!(crate::blocking::in_test(|may| file.here(may)).unwrap(), path);
-    assert_eq!(host.of("attachments.read").len(), 1, "what's read is kept");
+    assert_eq!(
+        crate::blocking::in_test(|may| file.here(may)).unwrap(),
+        path
+    );
+    assert_eq!(host.of("ReadAttachment").len(), 1, "what's read is kept");
 }

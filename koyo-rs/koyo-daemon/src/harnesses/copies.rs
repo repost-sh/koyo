@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use koyo_agent_wire::harness::Harness;
+use koyo_chat_api::harness::Harness;
 
 use super::places;
 

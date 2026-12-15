@@ -12,28 +12,20 @@
 
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
-use crossbeam_channel::Receiver;
-use koyo_agent_wire::client::{Client, ClientError, Connected, Heard};
-use koyo_agent_wire::protocol::events::Event;
-use koyo_agent_wire::protocol::methods::{
-    ClientKind, HelloParams, MoveChats, MoveForget, MoveHandOver, MoveHold, MoveRelease,
-    MoveTakeIn,
-};
-use koyo_agent_wire::protocol::moves::{
-    Arrival, Chat, Folder, Handed, Holding, OfMove, TakeInParams,
-};
-use koyo_frame::Stream;
+use koyo_chat_api::client::{Client, ClientError, Pieces};
+use koyo_chat_api::methods::{ClientKind, MoveChats, MoveForget, MoveRelease, MoveTakeIn};
+use koyo_chat_api::moves::{Arrival, Chat, Folder, Handed, Holding, OfMove, TakeInParams};
 use koyo_gateway_control::{self as gateway, DeviceId, GatewayDir, Service};
 use koyo_workspace_control::{Code, Failure, MoveId};
+use parking_lot::Mutex;
 
 /// The host's agent host.
 #[derive(Clone, Debug)]
 pub struct Agents {
     /// The socket it listens on.
     socket: PathBuf,
-    /// The release this service came with, said in its hello.
+    /// The release this service came with, which its session says.
     release: String,
 }
 
@@ -48,7 +40,7 @@ impl Agents {
     pub fn chats(&self, path: &Path) -> Result<Vec<Chat>, Failure> {
         let client = self.connect()?;
         let folder = Folder { cwd: cwd(path) };
-        (client.request::<MoveChats>(&folder))
+        (client.call::<MoveChats>(folder))
             .map(|chats| chats.chats)
             .map_err(|error| failed("Couldn't read this host's chats", error))
     }
@@ -56,14 +48,13 @@ impl Agents {
     /// The move `id`'s hold of the chats in the worktree at `path`, asked on a connection of its
     /// own, not waited for yet ([`Hold::take`]).
     pub fn hold(&self, path: &Path, id: &MoveId) -> Result<Hold, Failure> {
-        let connected = self.connected()?;
         Ok(Hold {
-            client: connected.client,
-            heard: connected.events,
+            client: self.connect()?,
             holding: Holding {
                 cwd: cwd(path),
                 r#move: id.0.clone(),
             },
+            pieces: Mutex::new(None),
         })
     }
 
@@ -74,7 +65,7 @@ impl Agents {
         let of = OfMove {
             r#move: id.0.clone(),
         };
-        (client.request::<MoveRelease>(&of))
+        (client.call::<MoveRelease>(of))
             .map(drop)
             .map_err(|error| failed("Couldn't release the chats", error))
     }
@@ -85,21 +76,16 @@ impl Agents {
     pub fn forget(&self, path: &Path) -> Result<(), Failure> {
         let client = self.connect()?;
         let folder = Folder { cwd: cwd(path) };
-        (client.request::<MoveForget>(&folder))
+        (client.call::<MoveForget>(folder))
             .map(drop)
             .map_err(|error| failed("Couldn't forget the chats", error))
     }
 
-    /// A connection to it, welcomed.
+    /// A connection to it, its session open.
     fn connect(&self) -> Result<Client, Failure> {
-        Ok(self.connected()?.client)
-    }
-
-    /// A connection to it, welcomed, with what it sends besides its answers.
-    fn connected(&self) -> Result<Connected, Failure> {
         let unreached = |error: &dyn Display| failed("Couldn't reach this host's chats", error);
         let stream = koyo_daemon::connect(&self.socket).map_err(|error| unreached(&error))?;
-        over(stream, &self.release).map_err(|error| unreached(&error))
+        Client::on(stream, ClientKind::Koyo, self.release.clone()).map_err(|error| unreached(&error))
     }
 }
 
@@ -108,9 +94,9 @@ impl Agents {
 /// or forgets the chats, no turn of them starts, whatever becomes of the connection.
 pub struct Hold {
     client: Client,
-    /// What the agent host sends on the connection besides its answers.
-    heard: Receiver<Heard>,
     holding: Holding,
+    /// The hand-over under way, from its first piece until its last.
+    pieces: Mutex<Option<Pieces>>,
 }
 
 impl Hold {
@@ -118,39 +104,23 @@ impl Hold {
     /// `waits` how many it waits for as they finish: whether it was taken, not when the move
     /// released it first ([`Agents::release`]).
     pub fn take(&self, waits: impl Fn(usize)) -> Result<bool, Failure> {
-        let (answered, answer) = crossbeam_channel::bounded(1);
-        let held = std::thread::scope(|scope| {
-            scope.spawn(move || {
-                let held = (self.client).request_within::<MoveHold>(&self.holding, Duration::MAX);
-                let _ = answered.send(held);
-            });
-            loop {
-                crossbeam_channel::select! {
-                    recv(answer) -> held => break held,
-                    recv(self.heard) -> heard => match heard {
-                        Ok(Heard::Event(event)) => {
-                            if let Event::MoveWaiting(waiting) = *event
-                                && waiting.cwd == self.holding.cwd
-                            {
-                                waits(waiting.threads.len());
-                            }
-                        }
-                        Ok(Heard::Answered(_)) => {}
-                        Err(_) => break answer.recv(),
-                    },
-                }
-            }
-        });
-        let held = held.map_err(|error| failed("Couldn't hold the chats", error))?;
-        held.map(|held| held.held)
+        (self.client.hold_folder(&self.holding, |waiting| waits(waiting.len())))
             .map_err(|error| failed("Couldn't hold the chats", error))
     }
 
-    /// The next piece of the chats, held; none after the last.
+    /// The next piece of the chats, held; none after the last, and the next starts over.
     pub fn hand_over(&self) -> Result<Option<Handed>, Failure> {
-        (self.client.request::<MoveHandOver>(&self.holding))
-            .map(|handed| handed.piece)
-            .map_err(|error| failed("Couldn't hand the chats over", error))
+        let handing = |error: ClientError| failed("Couldn't hand the chats over", error);
+        let mut pieces = self.pieces.lock();
+        if pieces.is_none() {
+            *pieces = Some(self.client.hand_over(&self.holding).map_err(handing)?);
+        }
+        let next = (pieces.as_mut()).map_or(Ok(None), Pieces::next_piece);
+        let next = next.map_err(handing)?;
+        if next.is_none() {
+            *pieces = None;
+        }
+        Ok(next)
     }
 }
 
@@ -166,10 +136,8 @@ impl Taker {
         let stream = gateway::Client::connect(dir)
             .and_then(|gateway| gateway.open(to, Service::Chats))
             .map_err(|error| unreached(&error))?;
-        let connected = over(stream, release).map_err(|error| unreached(&error))?;
-        Ok(Taker {
-            client: connected.client,
-        })
+        let client = Client::on(stream, ClientKind::Koyo, release).map_err(|error| unreached(&error))?;
+        Ok(Taker { client })
     }
 
     /// Writes `piece` of the chats arriving as `arrival` says.
@@ -178,16 +146,10 @@ impl Taker {
             arrival: arrival.clone(),
             piece,
         };
-        (self.client.request::<MoveTakeIn>(&params))
+        (self.client.call::<MoveTakeIn>(params))
             .map(drop)
             .map_err(|error| failed("Couldn't take the chats in there", error))
     }
-}
-
-/// A connection to an agent host over `stream`, welcomed in this build's protocol.
-fn over(stream: impl Stream, release: &str) -> Result<Connected, ClientError> {
-    let hello = HelloParams::new(ClientKind::Koyo, release);
-    Client::over(stream, &hello)?.agreed()
 }
 
 /// The folder of the checkout at `path`, as the chats in it name their `cwd`.

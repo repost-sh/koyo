@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use gpui_kit::TestAppContext;
-use koyo_agent::protocol::ids::RequestId;
-use koyo_agent::protocol::requests::{
+use koyo_agent::ids::RequestId;
+use koyo_agent::requests::{
     PlanDecision, Question, Questions, Request, RequestPayload, RequestStatus, Response,
 };
 
@@ -233,7 +233,7 @@ fn a_plan_shows_in_its_place_and_copies_whole(cx: &mut TestAppContext) {
     let timeline = chat
         .view
         .read_with(cx, |view, _| view.showing().unwrap().timeline.clone());
-    let item = koyo_agent::protocol::ids::ItemId("asks-q1".into());
+    let item = koyo_agent::ids::ItemId("asks-q1".into());
 
     let text = chat
         .thread

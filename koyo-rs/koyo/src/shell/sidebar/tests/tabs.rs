@@ -3,8 +3,8 @@
 //! person.
 
 use gpui_kit::{Modifiers, TestAppContext, VisualTestContext, point, px};
-use koyo_agent::protocol::model::{Beside, Status, ThreadSummary};
-use koyo_agent::protocol::requests::RequestKind;
+use koyo_agent::model::{Beside, Status, ThreadSummary};
+use koyo_agent::requests::RequestKind;
 
 use super::{drawn, hear, sidebar_shell, unseen_chat};
 use crate::model::Edge;

@@ -10,6 +10,11 @@ use crate::language::Language;
 /// Where Koyo's source is, as git's pathspecs.
 pub const SOURCES: [&str; 4] = ["koyo-rs/koyo", "koyo-rs/koyo-*", "koyo-js", "koyo-swift"];
 
+/// What among them `script/buf generate` writes from the wire's schema, as git's pathspec to
+/// leave it out: the schema is what is held to Koyo's rules, and `script/lint` holds the
+/// generated code to what generating it again writes.
+pub const GENERATED: &str = ":(exclude)koyo-js/koyo-agent-host/src/gen";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Presence {
     MayBeGone,
@@ -40,6 +45,7 @@ pub fn listed_by_git(root: &Path) -> Result<Vec<Source>, Failure> {
         "--",
     ];
     arguments.extend(SOURCES);
+    arguments.push(GENERATED);
     let listing = git(Some(root), &arguments)?;
     let sources = listing
         .split(|&byte| byte == 0)

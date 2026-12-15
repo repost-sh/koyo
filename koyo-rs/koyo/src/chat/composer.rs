@@ -51,14 +51,14 @@ use gpui_kit::{
     SharedString, Styled as _, Subscription, Task, Window, div, px,
 };
 #[cfg(test)]
-use koyo_agent::protocol::ids::RequestId;
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::{Catalog, ProviderCapabilities};
+use koyo_agent::ids::RequestId;
+use koyo_agent::ids::ThreadId;
 #[cfg(test)]
-use koyo_agent::protocol::methods::UpdateParams;
-#[cfg(test)]
-use koyo_agent::protocol::requests::Response;
+use koyo_agent::methods::UpdateParams;
+use koyo_agent::methods::{Catalog, ProviderCapabilities};
 use koyo_agent::replica::Replica;
+#[cfg(test)]
+use koyo_agent::requests::Response;
 
 use self::activity::{Activity, Placement};
 use self::asked::Asked;
@@ -183,7 +183,7 @@ pub(super) struct ChatComposer {
     pub(super) updated: Vec<UpdateParams>,
     /// How it asked messages to go.
     #[cfg(test)]
-    pub(super) sent_as: Vec<koyo_agent::protocol::methods::Delivery>,
+    pub(super) sent_as: Vec<koyo_agent::methods::Delivery>,
     /// What it asked the host of the turn and the queue.
     #[cfg(test)]
     pub(super) asked_host: Vec<(&'static str, serde_json::Value)>,

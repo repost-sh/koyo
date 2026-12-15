@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use koyo_agent_wire::protocol::ids::ThreadId;
+use koyo_chat_api::ids::ThreadId;
 use koyo_app_api::ops::pane::{PaneClose, PaneSplit, PaneSplitInput};
 use koyo_app_api::ops::shared::{Closed, Edge, OpenKind, PaneId, PanePlace};
 use koyo_app_api::ops::tab::{CloseInput, TabClose, TabMove, TabMoveInput, TabReopen, TabReopenInput};

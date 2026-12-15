@@ -4,9 +4,9 @@
 
 use std::path::Path;
 
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::UpdateParams;
-use koyo_agent::protocol::model::Mode;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::methods::UpdateParams;
+use koyo_agent::model::Mode;
 use koyo_agent::timeline::RowKind;
 use koyo_agent::verbosity::Preset;
 use koyo_gateway_control::DeviceId;

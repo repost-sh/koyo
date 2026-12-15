@@ -27,7 +27,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use gpui_kit::{AnyWindowHandle, Entity, Focusable as _};
-use koyo_agent::protocol::cli::{CliChatState, CliChatSummary};
+use koyo_agent::cli::{CliChatState, CliChatSummary};
 use koyo_term::TerminalView;
 use koyo_agent::harness;
 

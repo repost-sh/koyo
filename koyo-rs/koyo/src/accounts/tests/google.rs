@@ -4,8 +4,8 @@
 use std::path::Path;
 
 use gpui_kit::{Modifiers, TestAppContext, VisualTestContext};
-use koyo_agent::protocol::ids::Time;
-use koyo_agent::protocol::limits::{AccountLimits, LimitStatus, LimitWindow, LimitWindowName};
+use koyo_agent::ids::Time;
+use koyo_agent::limits::{AccountLimits, LimitStatus, LimitWindow, LimitWindowName};
 use serde_json::{Value, json};
 
 use super::super::button::AccountsButton;
@@ -367,13 +367,13 @@ fn system_profile_without_email_matches_email_keyed_usage_and_upgrades_statuslin
     cx.run_until_parked();
     accounts.update(cx, |accounts, cx| {
         accounts.providers_status_google(
-            &[koyo_agent::protocol::methods::ProviderStatus {
+            &[koyo_agent::methods::ProviderStatus {
                 provider: "antigravity".into(),
                 name: "Google Antigravity".into(),
-                state: koyo_agent::protocol::methods::ProviderState::Ready,
+                state: koyo_agent::methods::ProviderState::Ready,
                 executable: Some("/usr/local/bin/agy".into()),
                 version: Some("1.5.19".into()),
-                account: Some(koyo_agent::protocol::methods::Account {
+                account: Some(koyo_agent::methods::Account {
                     email: None,
                     plan: Some("Google AI Ultra".into()),
                 }),
@@ -381,8 +381,8 @@ fn system_profile_without_email_matches_email_keyed_usage_and_upgrades_statuslin
                 auth_method: Some("oauth-personal".into()),
                 install_command: None,
                 sign_in_command: None,
-                chat_view: Some(koyo_agent::protocol::methods::ChatViewStatus {
-                    capabilities: koyo_agent::protocol::methods::ProviderCapabilities::all(),
+                chat_view: Some(koyo_agent::methods::ChatViewStatus {
+                    capabilities: koyo_agent::methods::ProviderCapabilities::all(),
                     instructions: None,
                 }),
                 cli: None,

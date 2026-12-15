@@ -12,8 +12,8 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{AnyWindowHandle, Entity, Modifiers};
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::model::ThreadSummary;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::model::ThreadSummary;
 use koyo_workspace_control::MoveState;
 
 use super::super::drive::act;

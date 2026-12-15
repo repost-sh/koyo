@@ -15,10 +15,8 @@ use gpui_kit::{
     Styled as _, Window, actions, div, px,
 };
 use koyo_agent::client::ClientError;
-use koyo_agent::protocol::methods::{
-    Catalog, ThreadParams, ThreadsUpdate, TurnsCompact, UpdateParams,
-};
-use koyo_agent::protocol::model::Mode;
+use koyo_agent::methods::{Catalog, ThreadParams, ThreadsUpdate, TurnsCompact, UpdateParams};
+use koyo_agent::model::Mode;
 use koyo_agent::words::{mode_label, model_name};
 
 use super::ChatComposer;

@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { z } from "zod";
 
-import { events } from "../src/protocol/events";
 import { Thread } from "../src/protocol/model";
 import { SHOWN_PLAN } from "../src/providers/fake-answer";
 import { Board } from "./progress/board";
@@ -24,11 +22,6 @@ const PLAN = {
   now: "running the ledger suite",
 };
 
-const ChangedLine = z.object({
-  event: z.literal("thread.changed"),
-  params: events["thread.changed"],
-});
-
 describe("a call of the progress tool", () => {
   test("is the chat's plan: sent with the thread, stored, and kept by a host that starts over",
     async () => {
@@ -43,11 +36,8 @@ describe("a call of the progress tool", () => {
         .toEqual([["1", "running", 1], ["2", "pending", 0]]);
       expect(plan?.now).toBe("running the ledger suite");
       expect(chats.actor.thread.updatedAt).toBe(before.updatedAt);
-      const sent = chats.lines.flatMap((line) => {
-        const parsed = ChangedLine.safeParse(line);
-        return parsed.success && parsed.data.params.thread !== null
-          ? [parsed.data.params.thread.progress]
-          : [];
+      const sent = chats.events.flatMap((event) => {
+        return event.kind === "changed" && event.thread !== null ? [event.thread.progress] : [];
       });
       expect(sent.at(-1)).toEqual(plan ?? null);
       expect(Thread.parse(chats.store.thread(chats.id)).progress).toEqual(plan ?? null);
@@ -59,12 +49,12 @@ describe("a call of the progress tool", () => {
     await running(chats);
     await chats.provider.session.plan(PLAN);
     const thread = chats.actor.thread;
-    const lines = chats.lines.length;
+    const told = chats.events.length;
     const refused = await chats.provider.session.plan({ steps: [{ id: "1", status: "done" }] });
     expect(refused.refused).toBe(true);
     expect(refused.text).toStartWith("Phase 1 has open sub-steps 1.1,");
     expect(chats.actor.thread).toBe(thread);
-    expect(chats.lines).toHaveLength(lines);
+    expect(chats.events).toHaveLength(told);
   });
 
   test("from a session that was closed is refused, the plan as it was", async () => {

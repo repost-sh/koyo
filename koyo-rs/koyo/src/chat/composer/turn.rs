@@ -13,12 +13,12 @@ use gpui_kit::{
     div, px,
 };
 use koyo_agent::client::ClientError;
-use koyo_agent::protocol::ids::{RunId, ThreadId};
-use koyo_agent::protocol::methods::{
+use koyo_agent::ids::{RunId, ThreadId};
+use koyo_agent::methods::{
     EditParams, Method, QueueEdit, QueueRemove, QueueResume, QueueSendNow, RunParams, StopParams,
     ThreadParams, TurnsStop,
 };
-use koyo_agent::protocol::model::{Attachment, RunStatus};
+use koyo_agent::model::{Attachment, RunStatus};
 use koyo_agent::replica::Replica;
 
 use super::ChatComposer;

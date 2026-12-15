@@ -2,8 +2,8 @@
 //! needs them or finishes while Koyo isn't frontmost, which opens the chat when clicked.
 
 use gpui_kit::Context;
-use koyo_agent::protocol::model::{Status, ThreadSummary};
-use koyo_agent::protocol::requests::RequestKind;
+use koyo_agent::model::{Status, ThreadSummary};
+use koyo_agent::requests::RequestKind;
 
 use super::{Chats, ChatsEvent};
 use crate::beat::is_frontmost;
@@ -43,8 +43,8 @@ fn news(was: &ThreadSummary, now: &ThreadSummary) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use koyo_agent::protocol::model::{Status, ThreadSummary};
-    use koyo_agent::protocol::requests::RequestKind;
+    use koyo_agent::model::{Status, ThreadSummary};
+    use koyo_agent::requests::RequestKind;
 
     use super::news;
     use crate::chat::tests::summary as tests_summary;

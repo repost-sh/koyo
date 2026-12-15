@@ -1,162 +1,80 @@
-import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { CliChats } from "../src/cli/chats";
-import { Containers } from "../src/containers";
-import { folder } from "../src/daemon/folder";
-import { handlers } from "../src/host";
-import { Moves } from "../src/move/moves";
-import { HANDSHAKE_LIMIT, Windows } from "../src/pipes/window";
-import { newId, RunId } from "../src/protocol/ids";
+import {
+  ClientKind,
+  Delivery,
+  type FollowThreadsResponse,
+  type OpenThreadResponse,
+  WriteAttachmentRequestSchema,
+} from "../src/gen/koyo/chat/v1/chat_pb";
+import { Brief, Mode } from "../src/gen/koyo/chat/v1/records_pb";
+import { newId, RunId, ThreadId } from "../src/protocol/ids";
 import type { Thread } from "../src/protocol/model";
 import { FakeProvider } from "../src/providers/fake";
 import { GeminiCliProvider } from "../src/providers/gemini/provider";
 import { OpencodeProvider } from "../src/providers/opencode/provider";
-import type { Provider } from "../src/providers/provider";
-import { serve, type Server } from "../src/server/server";
-import { Store } from "../src/store/store";
-import { Uploads } from "../src/threads/attachments";
-import { Threads } from "../src/threads/threads";
+import { wirePrompt } from "../src/rpc/convert/thread";
 import { prompt } from "./support/actor";
 import { running } from "./support/chat";
-import { ignore } from "./support/handlers";
 import { nowhere } from "./support/harness";
-import { createdThread, LineClient, type Received } from "./support/line-client";
+import { assemble, KOYO, stopAssembled } from "./support/host";
 import { PLACES } from "./support/places";
 import { CREATE } from "./support/records";
-import { removeScratch, scratch } from "./support/scratch";
-import { settle, until as eventually } from "./support/wait";
+import { type Clients, inProcess, next, sent, session } from "./support/rpc";
+import { removeScratch } from "./support/scratch";
+import { until as eventually } from "./support/wait";
 
-interface Running {
-  readonly server: Server;
-  readonly store: Store;
-  readonly threads: Threads;
-  readonly provider: FakeProvider;
-  readonly dir: string;
-  readonly socket: string;
-  readonly attachments: string;
-  readonly clients: LineClient[];
-}
-
-const hosts: Running[] = [];
 afterEach(() => {
-  for (const started of hosts.splice(0)) {
-    for (const connected of started.clients) {
-      connected.close();
-    }
-    started.server.stop();
-    started.store.close();
-  }
+  stopAssembled();
   removeScratch();
 });
 
-/** The `koyo` the hosts here are started with. */
-const KOYO = "/Applications/Koyo.app/Contents/MacOS/koyo";
+/** `CREATE` as the wire asks it. */
+const CREATING = { cwd: CREATE.cwd, provider: "fake", fast: false, plan: false };
 
-/** A host serving a scratch folder, `extraProviders` after its fake one, on a host if `onHost`. */
-function host(extraProviders: readonly Provider[] = [], onHost = false): Running {
-  const dir = scratch();
-  const { socket, attachments, database } = folder(dir);
-  mkdirSync(attachments);
-  const store = Store.open(database);
-  const provider = new FakeProvider();
-  const providers = [provider, ...extraProviders];
-  const { containers: sockets, terminals } = folder(dir);
-  const windows = new Windows(HANDSHAKE_LIMIT);
-  const containers = new Containers({
-    folder: sockets, terminals, places: PLACES, store, windows, answers: () => answers,
-  });
-  const threads = new Threads({
-    store,
-    providers,
-    attachments,
-    koyo: KOYO,
-    machine: folder(dir).machine,
-    readings: folder(dir).readings,
-    places: PLACES,
-    door: (cwd) => {
-      containers.open(cwd);
-    },
-    now: () => new Date().toISOString(),
-  });
-  const koyo = { program: KOYO, dataDir: folder(dir).data };
-  const cli = new CliChats({ store, threads, files: folder(dir).cli, koyo });
-  const answers = handlers({
-    threads,
-    cli,
-    containers,
-    windows,
-    providers,
-    attachments,
-    uploads: Uploads.open(folder(dir).uploads, attachments),
-    moves: new Moves({ store, threads, cli, providers, attachments, places: PLACES }),
-    shutdown: ignore,
-    onHost,
-  });
-  const server = serve(socket, answers);
-  const started = { server, store, threads, provider, dir, socket, attachments, clients: [] };
-  hosts.push(started);
-  return started;
+/** The code a refusal of `call` came with, and its message. */
+async function refusal(call: Promise<unknown>): Promise<[Code, string]> {
+  try {
+    await call;
+  } catch (error) {
+    const refused = ConnectError.from(error);
+    return [refused.code, refused.rawMessage];
+  }
+  throw new Error("The call was answered.");
 }
 
-/** A client that said hello to `to`. */
-async function client(to: Running): Promise<LineClient> {
-  const connected = await LineClient.connect(to.socket);
-  to.clients.push(connected);
-  expect(await connected.hello()).toMatchObject({ line: { id: 0 } });
-  return connected;
-}
-
-/** What the next line is: `result`, `error` or the event's name. */
-function kind(received: Received): string {
-  if (received.kind === "closed") {
-    return "closed";
+/** The chat a `CreateThread` answer carries. */
+async function made(clients: Clients, asked = {}): Promise<{ id: string; tabOpen: boolean }> {
+  const { thread } = await clients.chats.createThread({ ...CREATING, ...asked });
+  if (thread === undefined) {
+    throw new Error("No chat was made.");
   }
-  const { line } = received;
-  if (typeof line !== "object" || line === null) {
-    return "?";
-  }
-  if ("event" in line && typeof line.event === "string") {
-    return line.event;
-  }
-  return "result" in line ? "result" : "error";
-}
-
-/** The next line of kind `wanted`, the ones before it skipped. */
-async function until(from: LineClient, wanted: string): Promise<Received> {
-  for (;;) {
-    const received = await from.next();
-    if (kind(received) === wanted || received.kind === "closed") {
-      return received;
-    }
-  }
-}
-
-async function kinds(from: LineClient, count: number): Promise<string[]> {
-  const seen: string[] = [];
-  for (let index = 0; index < count; index += 1) {
-    seen.push(kind(await from.next()));
-  }
-  return seen;
+  return thread;
 }
 
 describe("the host", () => {
   test("hands the person's preferences to its providers, on what the machine runs, and answers "
     + "the catalog with them", async () => {
-    const chats = host();
+    const chats = assemble();
     const machine = { cli: { fake: { arguments: ["--verbose"] } } };
-    writeFileSync(folder(chats.dir).machine, JSON.stringify(machine));
-    const app = await client(chats);
-    app.request(1, "machine.reload", {});
-    expect(await app.next()).toMatchObject({ line: { id: 1, result: {} } });
-    const catalog = { provider: "fake", cwd: chats.dir };
+    writeFileSync(chats.dir.machine, JSON.stringify(machine));
+    const app = inProcess(chats.served);
+    await app.chats.reloadMachine({});
+    const catalog = { provider: "fake", cwd: chats.dir.root };
     chats.provider.settingsMode = "accept_edits";
-    app.request(2, "catalog", catalog);
-    expect(await app.next()).toMatchObject({ line: { result: { defaultMode: "accept_edits" } } });
-    app.request(3, "preferences.set", { defaultMode: "auto", koyoTools: true, progress: true });
-    expect(await app.next()).toMatchObject({ line: { id: 3, result: {} } });
+    expect((await app.chats.getCatalog(catalog)).catalog?.defaultMode).toBe(Mode.ACCEPT_EDITS);
+    const preferences = {
+      defaultMode: Mode.AUTO,
+      koyoTools: true,
+      progress: true,
+      instructions: true,
+    };
+    await app.chats.setPreferences({ preferences });
     expect(chats.provider.config).toStrictEqual({
       antigravityProfile: null,
       defaultMode: "auto",
@@ -167,19 +85,17 @@ describe("the host", () => {
         fake: { model: null, effort: null, mode: null, arguments: ["--verbose"], environment: {} },
       },
     });
-    app.request(4, "catalog", catalog);
-    expect(await app.next()).toMatchObject({ line: { result: { defaultMode: "auto" } } });
+    expect((await app.chats.getCatalog(catalog)).catalog?.defaultMode).toBe(Mode.AUTO);
   });
 
   test("opens a chat that names no mode in Koyo's default, with Koyo's tools and the progress tool",
     async () => {
-      const chats = host();
-      const app = await client(chats);
-      const preferences = { defaultMode: "accept_edits", koyoTools: true, progress: true };
-      app.request(1, "preferences.set", preferences);
-      await app.next();
-      const thread = chats.threads.create(CREATE);
-      chats.threads.actor(thread.id).send(prompt("Find the flaky test."), "auto");
+      const chats = assemble();
+      const app = inProcess(chats.served);
+      const preferences = { defaultMode: Mode.ACCEPT_EDITS, koyoTools: true, progress: true };
+      await app.chats.setPreferences({ preferences });
+      const thread = chats.host.threads.create(CREATE);
+      chats.host.threads.actor(thread.id).send(prompt("Find the flaky test."), "auto");
       expect(chats.provider.session.spec).toMatchObject({
         threadId: thread.id,
         permission: "accept_edits",
@@ -190,188 +106,166 @@ describe("the host", () => {
     });
 
   test("keeps the brief a chat is created with, which its summary carries", async () => {
-    const chats = host();
-    const app = await client(chats);
-    app.request(1, "threads.create", { ...CREATE, brief: "environment" });
-    const made = createdThread(await app.next());
-    expect(made.brief).toBe("environment");
-    expect(chats.store.thread(made.id)?.brief).toBe("environment");
-    app.request(2, "threads.watch", {});
-    expect(await app.next()).toMatchObject({ line: { id: 2, result: [{ brief: "environment" }] } });
+    const chats = assemble();
+    const app = inProcess(chats.served);
+    const { thread } = await app.chats.createThread({ ...CREATING, brief: Brief.ENVIRONMENT });
+    expect(thread?.brief).toBe(Brief.ENVIRONMENT);
+    expect(chats.store.threads().map(({ brief }) => brief)).toStrictEqual(["environment"]);
+    const following = app.chats.followThreads({})[Symbol.asyncIterator]();
+    expect(await next(following)).toMatchObject({
+      kind: { case: "threads", value: { summaries: [{ brief: Brief.ENVIRONMENT }] } },
+    });
+    await following.return?.();
   });
 
   test("refuses a brief on a provider that can't tell its agent one, and makes no chat",
     async () => {
       const gemini = new GeminiCliProvider({ onHost: false, harness: nowhere, places: PLACES });
-      const chats = host([gemini]);
-      const app = await client(chats);
-      app.request(1, "threads.create", { ...CREATE, provider: "gemini", brief: "environment" });
+      const chats = assemble([gemini]);
+      const app = inProcess(chats.served);
+      const asked = { ...CREATING, provider: "gemini", brief: Brief.ENVIRONMENT };
       const message = "`gemini` can't tell its agent what a chat was created to do, so it can't "
         + "take a chat with a brief.";
-      const refused = { id: 1, error: { code: "provider_unavailable", message } };
-      expect(await app.next()).toMatchObject({ line: refused });
+      expect(await refusal(app.chats.createThread(asked)))
+        .toStrictEqual([Code.FailedPrecondition, message]);
       expect(chats.store.threads()).toStrictEqual([]);
     });
 
   test("leaves Koyo's tools and the progress tool off while the preferences don't name them",
     async () => {
-      const chats = host();
-      const app = await client(chats);
-      app.request(1, "preferences.set", { defaultMode: null });
-      await app.next();
-      const thread = chats.threads.create(CREATE);
-      chats.threads.actor(thread.id).send(prompt("Find the flaky test."), "auto");
+      const chats = assemble();
+      const app = inProcess(chats.served);
+      await app.chats.setPreferences({ preferences: {} });
+      const thread = chats.host.threads.create(CREATE);
+      chats.host.threads.actor(thread.id).send(prompt("Find the flaky test."), "auto");
       expect(chats.provider.session.spec).toMatchObject({ koyoTools: null, progress: false });
     });
 
-  test("tells a thread's changes in step order, each before the answer that made it", async () => {
-    const chats = host();
-    const app = await client(chats);
-    app.request(1, "threads.watch", {});
-    expect(await app.next()).toMatchObject({ line: { id: 1, result: [] } });
-    app.request(2, "threads.create", CREATE);
-    expect(await kinds(app, 2)).toStrictEqual(["thread.summary", "result"]);
-    const [thread] = chats.store.threads();
-    if (thread === undefined) {
-      throw new Error("The thread is stored.");
-    }
-    app.request(3, "threads.open", { threadId: thread.id, sinceSeq: null });
-    expect(await app.next()).toMatchObject({ line: { id: 3, result: { runs: [] } } });
-    app.request(4, "turns.send", {
-      threadId: thread.id,
-      prompt: prompt("Find the flaky test."),
-      delivery: "auto",
+  test("follows the chats: those now first, then each change in step order, each counted before "
+    + "the answer that made it", async () => {
+    const chats = assemble();
+    const app = inProcess(chats.served);
+    const kept = await session(app, ClientKind.APP);
+    const following = app.chats.followThreads({}, { headers: kept.header })[Symbol.asyncIterator]();
+    expect(await next(following))
+      .toMatchObject({ kind: { case: "threads", value: { summaries: [] } } });
+    const { told } = await app.chats.createThread(CREATING, { headers: kept.header });
+    expect(told).toBe(1n);
+    const created: FollowThreadsResponse = await next(following);
+    expect(created)
+      .toMatchObject({ kind: { case: "event", value: { kind: { case: "summary" } } } });
+    await following.return?.();
+    kept.close();
+  });
+
+  test("opens a chat: its snapshot, then each change, in step order", async () => {
+    const chats = assemble();
+    const app = inProcess(chats.served);
+    const thread = await made(app);
+    const opened = app.chats.openThread({ threadId: thread.id })[Symbol.asyncIterator]();
+    expect(await next(opened)).toMatchObject({
+      kind: { case: "snapshot", value: { thread: { id: thread.id }, rows: { runs: [] } } },
     });
-    expect(await kinds(app, 3)).toStrictEqual(["thread.changed", "thread.summary", "result"]);
+    await app.chats.sendTurn({
+      threadId: thread.id,
+      prompt: wirePrompt(prompt("Find the flaky test.")),
+      delivery: Delivery.AUTO,
+    });
+    const told: OpenThreadResponse["kind"]["case"][] = [(await next(opened)).kind.case];
     chats.provider.session.started();
     chats.provider.session.startsText("m1:0");
     chats.provider.session.report({ type: "item.appended", key: "m1:0", text: "Found it." });
-    expect(await kinds(app, 3))
-      .toStrictEqual(["thread.changed", "thread.changed", "item.appended"]);
+    for (let count = 0; count < 3; count += 1) {
+      told.push((await next(opened)).kind.case);
+    }
+    expect(told).toStrictEqual(["changed", "changed", "changed", "appended"]);
+    await opened.return?.();
   });
 
   test("refuses an attachment outside its folder", async () => {
-    const chats = host();
-    const app = await client(chats);
-    const thread = chats.threads.create(CREATE);
-    writeFileSync(join(chats.dir, "secret"), "");
-    symlinkSync(join(chats.dir, "secret"), join(chats.attachments, "link.png"));
-    const outside: [number, string][] = [[1, "../secret"], [2, "link.png"], [3, "missing.png"]];
-    for (const [id, file] of outside) {
-      app.request(id, "turns.send", {
+    const chats = assemble();
+    const app = inProcess(chats.served);
+    const thread = chats.host.threads.create(CREATE);
+    writeFileSync(join(chats.dir.root, "secret"), "");
+    symlinkSync(join(chats.dir.root, "secret"), join(chats.dir.attachments, "link.png"));
+    for (const file of ["../secret", "link.png", "missing.png"]) {
+      const looking = app.chats.sendTurn({
         threadId: thread.id,
-        prompt: { ...prompt("Look."), attachments: [{ file, name: file, mime: "image/png" }] },
-        delivery: "auto",
+        prompt: wirePrompt({
+          ...prompt("Look."),
+          attachments: [{ file, name: file, mime: "image/png" }],
+        }),
+        delivery: Delivery.AUTO,
       });
-      expect(await app.next()).toMatchObject({ line: { id, error: { code: "bad_request" } } });
+      expect((await refusal(looking))[0]).toBe(Code.InvalidArgument);
     }
   });
 
   test("refuses a message with neither words nor files", async () => {
-    const chats = host();
-    const app = await client(chats);
-    const thread = chats.threads.create(CREATE);
-    app.request(1, "turns.send", { threadId: thread.id, prompt: prompt(" \n"), delivery: "auto" });
-    expect(await app.next()).toMatchObject({ line: { id: 1, error: { code: "bad_request" } } });
-    const runId = newId(RunId);
-    app.request(2, "queue.edit", { threadId: thread.id, runId, text: "", attachments: [] });
-    expect(await app.next()).toMatchObject({ line: { id: 2, error: { code: "bad_request" } } });
-  });
-
-  test("forgets a client that went", async () => {
-    const chats = host();
-    const thread = chats.threads.create(CREATE);
-    const gone = await client(chats);
-    gone.request(1, "threads.open", { threadId: thread.id, sinceSeq: null });
-    await gone.next();
-    gone.close();
-    await settle();
-    const app = await client(chats);
-    app.request(1, "turns.send", {
+    const chats = assemble();
+    const app = inProcess(chats.served);
+    const thread = chats.host.threads.create(CREATE);
+    const blank = app.chats.sendTurn({
       threadId: thread.id,
-      prompt: prompt("Find the flaky test."),
-      delivery: "auto",
+      prompt: wirePrompt(prompt(" \n")),
+      delivery: Delivery.AUTO,
     });
-    expect(await kinds(app, 1)).toStrictEqual(["result"]);
-  });
-
-  test("counts another client as busy: two builds don't take turns stopping it", async () => {
-    const chats = host();
-    await client(chats);
-    const second = await LineClient.connect(chats.socket);
-    chats.clients.push(second);
-    expect(await second.hello()).toMatchObject({ line: { result: { busy: true } } });
-    const third = await LineClient.connect(chats.socket);
-    chats.clients.push(third);
-    second.close();
-    expect(await third.hello()).toMatchObject({ line: { result: { busy: true } } });
+    expect((await refusal(blank))[0]).toBe(Code.InvalidArgument);
+    const edited = app.chats.editQueued({ threadId: thread.id, runId: newId(RunId), text: "" });
+    expect((await refusal(edited))[0]).toBe(Code.InvalidArgument);
   });
 
   test("is told which chats have a tab, and lists it with them", async () => {
-    const chats = host();
-    const app = await client(chats);
-    app.request(1, "threads.watch", {});
-    await until(app, "result");
-    app.request(2, "threads.create", { ...CREATE, cwd: chats.dir });
-    const thread = createdThread(await until(app, "result"));
+    const chats = assemble();
+    const app = inProcess(chats.served);
+    const thread = await made(app, { cwd: chats.dir.root });
     expect(thread.tabOpen).toBe(true);
-    app.request(3, "threads.tab", { threadId: thread.id, open: false });
-    expect(await until(app, "thread.summary")).toMatchObject({
-      line: { params: { id: thread.id, tabOpen: false } },
+    await app.chats.setThreadTab({ threadId: thread.id, open: false });
+    const following = app.chats.followThreads({})[Symbol.asyncIterator]();
+    expect(await next(following)).toMatchObject({
+      kind: { case: "threads", value: { summaries: [{ id: thread.id, tabOpen: false }] } },
     });
-    app.request(4, "threads.watch", {});
-    expect(await until(app, "result")).toMatchObject({ line: { id: 3, result: {} } });
-    expect(await until(app, "result")).toMatchObject({
-      line: { id: 4, result: [{ id: thread.id, tabOpen: false }] },
-    });
+    await following.return?.();
   });
 
   test("takes a tab's coming and going as no work, and what already holds as nothing", async () => {
-    const chats = host();
-    const app = await client(chats);
-    app.request(1, "threads.create", { ...CREATE, cwd: chats.dir });
-    const thread = createdThread(await until(app, "result"));
-    const now = (): Thread => chats.threads.actor(thread.id).thread;
-    app.request(2, "threads.tab", { threadId: thread.id, open: true });
-    expect(await until(app, "result")).toMatchObject({ line: { id: 2, result: {} } });
+    const chats = assemble();
+    const app = inProcess(chats.served);
+    const id = ThreadId.parse((await made(app, { cwd: chats.dir.root })).id);
+    const thread = chats.host.threads.actor(id).thread;
+    const now = (): Thread => chats.host.threads.actor(id).thread;
+    await app.chats.setThreadTab({ threadId: id, open: true });
     expect(now().seq).toBe(thread.seq);
-    app.request(3, "threads.tab", { threadId: thread.id, open: false });
-    expect(await until(app, "result")).toMatchObject({ line: { id: 3, result: {} } });
+    await app.chats.setThreadTab({ threadId: id, open: false });
     expect(now()).toMatchObject({ tabOpen: false, updatedAt: thread.updatedAt });
     expect(now().seq).not.toBe(thread.seq);
   });
 
   test("answers a tab's closing at once, while the chat it stops takes its time", async () => {
-    const chats = host();
-    const app = await client(chats);
-    const thread = chats.threads.create(CREATE);
-    await running({ ...chats, thread });
-    app.request(1, "threads.tab", { threadId: thread.id, open: false });
-    expect(await until(app, "result")).toMatchObject({ line: { id: 1, result: {} } });
+    const chats = assemble();
+    const app = inProcess(chats.served);
+    const thread = chats.host.threads.create(CREATE);
+    await running({ ...chats, threads: chats.host.threads, thread });
+    await app.chats.setThreadTab({ threadId: thread.id, open: false });
     expect(chats.store.latest(thread.id, 1).runs.at(0)?.status).toBe("stopping");
-    const { session } = chats.provider;
-    session.finished("interrupted");
-    expect(await eventually(() => session.closed, 1_000)).toBe(true);
+    const { session: live } = chats.provider;
+    live.finished("interrupted");
+    expect(await eventually(() => live.closed, 1_000)).toBe(true);
   });
 
   test("puts a chat that names no provider on its first", async () => {
-    const chats = host();
-    const app = await client(chats);
-    app.request(1, "threads.create", { ...CREATE, cwd: chats.dir, provider: null });
-    expect(createdThread(await until(app, "result")).provider).toBe("fake");
-    app.request(2, "catalog", { provider: null, cwd: chats.dir });
-    expect((await until(app, "result")).kind).toBe("line");
+    const chats = assemble();
+    const app = inProcess(chats.served);
+    const { thread } = await app.chats.createThread({ cwd: chats.dir.root });
+    expect(thread?.provider).toBe("fake");
+    expect((await app.chats.getCatalog({ cwd: chats.dir.root })).catalog).toBeDefined();
   });
 
   test("says a thread it doesn't have isn't there", async () => {
-    const chats = host();
-    const app = await client(chats);
-    app.request(1, "threads.open", {
-      threadId: "0193a2f0-6c1e-7b3a-9f21-4d5e6f708192",
-      sinceSeq: null,
-    });
-    const refused = { line: { id: 1, error: { code: "thread_not_found" } } };
-    expect(await app.next()).toMatchObject(refused);
+    const chats = assemble();
+    const app = inProcess(chats.served);
+    const opened = app.chats.openThread({ threadId: "0193a2f0-6c1e-7b3a-9f21-4d5e6f708192" });
+    expect((await refusal(opened[Symbol.asyncIterator]().next()))[0]).toBe(Code.NotFound);
   });
 
   test("routes status, catalog and threads across multiple providers", async () => {
@@ -382,39 +276,30 @@ describe("the host", () => {
       clientMintsSessionId: false,
     });
     agy.settingsModel = "gemini-4-neon";
-    const chats = host([agy]);
-    const app = await client(chats);
-    app.request(1, "providers.status", { refresh: false });
-    expect(await app.next()).toMatchObject({
-      line: {
-        id: 1,
-        result: [
-          {
-            provider: "fake",
-            name: "Fake",
-            chatView: { capabilities: { plan: true, rewind: true } },
-          },
-          {
-            provider: "antigravity",
-            name: "Google Antigravity",
-            chatView: { capabilities: { plan: false, compact: false, rewind: false } },
-          },
-        ],
-      },
+    const chats = assemble([agy]);
+    const app = inProcess(chats.served);
+    expect(await app.chats.listProviders({ refresh: false })).toMatchObject({
+      providers: [
+        {
+          provider: "fake",
+          name: "Fake",
+          chatView: { capabilities: { plan: true, rewind: true } },
+        },
+        {
+          provider: "antigravity",
+          name: "Google Antigravity",
+          chatView: { capabilities: { plan: false, compact: false, rewind: false } },
+        },
+      ],
     });
-    app.request(2, "catalog", { provider: "antigravity", cwd: chats.dir });
-    expect(await app.next()).toMatchObject({
-      line: { id: 2, result: { defaultModel: "gemini-4-neon" } },
-    });
-    app.request(3, "threads.create", { ...CREATE, cwd: chats.dir, provider: "antigravity" });
-    const thread = createdThread(await until(app, "result"));
-    expect(thread.provider).toBe("antigravity");
-    app.request(4, "turns.send", {
+    const catalog = await app.chats.getCatalog({ provider: "antigravity", cwd: chats.dir.root });
+    expect(catalog.catalog?.defaultModel).toBe("gemini-4-neon");
+    const thread = await made(app, { cwd: chats.dir.root, provider: "antigravity" });
+    await app.chats.sendTurn({
       threadId: thread.id,
-      prompt: prompt("Hello Gemini."),
-      delivery: "auto",
+      prompt: wirePrompt(prompt("Hello Gemini.")),
+      delivery: Delivery.AUTO,
     });
-    expect(await until(app, "result")).toMatchObject({ line: { id: 4, result: {} } });
     expect(agy.session.spec.sessionId).toBeNull();
     expect(chats.provider.sessions).toHaveLength(0);
   });
@@ -428,56 +313,70 @@ describe("a provider's status", () => {
         onHost: true,
         harness: nowhere,
       });
-      const app = await client(host([opencode], true));
-      app.request(1, "providers.status", { refresh: false });
-      const offersNone = { installCommand: null, signInCommand: null };
-      expect(await app.next()).toMatchObject({
-        line: {
-          id: 1,
-          result: [
-            { provider: "fake", ...offersNone },
-            { provider: "opencode", state: "missing", ...offersNone },
-          ],
-        },
-      });
+      const app = inProcess(assemble([opencode], true).served);
+      const { providers } = await app.chats.listProviders({ refresh: false });
+      expect(providers.map(({ provider, installCommand, signInCommand }) => ({
+        provider,
+        installCommand,
+        signInCommand,
+      }))).toStrictEqual([
+        { provider: "fake", installCommand: undefined, signInCommand: undefined },
+        { provider: "opencode", installCommand: undefined, signInCommand: undefined },
+      ]);
     });
 });
 
 describe("attachments", () => {
-  const UPLOAD = "0193a2f0-7a10-7b20-8c30-0d4e5f607182";
-  const piece = Buffer.from("half a picture,").toString("base64");
+  test("go up in pieces, named once the last comes, and come back the same", async () => {
+    const chats = assemble();
+    const app = inProcess(chats.served);
+    const bytes = Buffer.from("a picture, whole");
+    const pieces = sent(
+      create(WriteAttachmentRequestSchema, { data: bytes.subarray(0, 5) }),
+      create(WriteAttachmentRequestSchema, {
+        data: bytes.subarray(5),
+        end: { name: "picture.png", mime: "image/png" },
+      }),
+    );
+    const { attachment } = await app.chats.writeAttachment(pieces);
+    expect(attachment?.name).toBe("picture.png");
+    const read: Uint8Array[] = [];
+    for await (const { data } of app.chats.readAttachment({ file: attachment?.file ?? "" })) {
+      read.push(data);
+    }
+    expect(Buffer.concat(read)).toStrictEqual(bytes);
+  });
 
-  test("an unfinished one goes with its client", async () => {
-    const chats = host();
-    const app = await client(chats);
-    const uploads = folder(chats.dir).uploads;
-    app.request(1, "attachments.write", { uploadId: UPLOAD, data: piece, end: null });
-    expect(await app.next()).toMatchObject({ line: { id: 1, result: { attachment: null } } });
-    expect(readdirSync(uploads)).toStrictEqual([UPLOAD]);
-    app.close();
-    expect(await eventually(() => readdirSync(uploads).length === 0, 1_000)).toBe(true);
+  test("an unfinished one goes with its stream", async () => {
+    const chats = assemble();
+    const app = inProcess(chats.served);
+    const data = Buffer.from("half a picture,");
+    const half = sent(create(WriteAttachmentRequestSchema, { data }));
+    expect((await refusal(app.chats.writeAttachment(half)))[0]).toBe(Code.InvalidArgument);
+    expect(readdirSync(chats.dir.uploads)).toStrictEqual([]);
   });
 });
 
 describe("a move's hold", () => {
-  test("of a worktree's chats is the move's: it outlasts its client, and ends with the move's "
+  test("of a worktree's chats is the move's: it outlasts its stream, and ends with the move's "
     + "release", async () => {
-    const chats = host();
-    const thread = chats.threads.create(CREATE);
-    const service = await client(chats);
+    const chats = assemble();
+    const thread = chats.host.threads.create(CREATE);
+    const service = inProcess(chats.served);
     const hold = { cwd: CREATE.cwd, move: "01a2525e-7a10-7c3e-9d1f-6b2a3c4d5e6f" };
-    service.request(1, "move.hold", hold);
-    expect(await service.next()).toMatchObject({ line: { id: 1, result: { held: true } } });
-
-    service.close();
-    const again = await client(chats);
-    again.request(1, "move.hold", hold);
-
-    expect(await again.next()).toMatchObject({ line: { id: 1, result: { held: true } } });
-    expect(() => chats.threads.actor(thread.id).send(prompt("Go on."), "auto")).toThrow("moving");
-    again.request(2, "move.release", { move: hold.move });
-    expect(await again.next()).toMatchObject({ line: { id: 2, result: {} } });
-    expect(chats.threads.actor(thread.id).send(prompt("Go on."), "auto").delivered)
-      .toBe("started");
+    const said = [];
+    for await (const { kind } of service.moves.holdFolder(hold)) {
+      said.push(kind);
+    }
+    expect(said).toStrictEqual([{ case: "held", value: true }]);
+    const again = [];
+    for await (const { kind } of service.moves.holdFolder(hold)) {
+      again.push(kind);
+    }
+    expect(again).toStrictEqual([{ case: "held", value: true }]);
+    const actor = chats.host.threads.actor(thread.id);
+    expect(() => actor.send(prompt("Go on."), "auto")).toThrow("moving");
+    await service.moves.releaseHold({ move: hold.move });
+    expect(actor.send(prompt("Go on."), "auto").delivered).toBe("started");
   });
 });

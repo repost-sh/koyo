@@ -4,8 +4,8 @@
 //! settings as Settings > Chat keeps, the agent new chats are on and where its chats run.
 
 use gpui_kit::{App, Context};
-use koyo_agent::protocol::methods::ProviderStatus;
 use koyo_agent::harness;
+use koyo_agent::methods::ProviderStatus;
 
 use super::Kind;
 use super::view::Launcher;

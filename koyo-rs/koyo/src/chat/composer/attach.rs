@@ -12,7 +12,7 @@ use gpui_kit::{
     InteractiveElement as _, ParentElement as _, PathPromptOptions, Styled as _, Task, Window, div,
     px,
 };
-use koyo_agent::protocol::model::Attachment;
+use koyo_agent::model::Attachment;
 
 use super::ChatComposer;
 use crate::blocking;

@@ -23,8 +23,8 @@ use gpui_kit::{
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::{DynamicImage, Frame, ImageFormat, ImageReader, RgbaImage};
-use koyo_agent::protocol::ids::MessageId;
-use koyo_agent::protocol::model::Attachment;
+use koyo_agent::ids::MessageId;
+use koyo_agent::model::Attachment;
 
 use super::host_files::HostFile;
 use crate::blocking::{self, Blocking};

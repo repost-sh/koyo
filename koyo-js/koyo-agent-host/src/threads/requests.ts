@@ -1,6 +1,6 @@
+import { HostError } from "../protocol/errors";
 import type { RequestId } from "../protocol/ids";
 import type { Request, RequestPayload, Response, Run } from "../protocol/model";
-import { HostError } from "../protocol/wire";
 import { answered, cancelled, newRequest, orphaned } from "./records";
 import type { ThreadState } from "./state";
 

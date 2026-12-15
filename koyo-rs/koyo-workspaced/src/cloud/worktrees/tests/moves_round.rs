@@ -114,7 +114,7 @@ fn a_worktree_leaves_its_container_parked_and_comes_back_to_it_without_installin
     assert!(!listed(&a, &project, &made.id));
     let record = a.service.container_record(&made.id).unwrap().unwrap();
     assert_eq!(record.state, State::Parked { branch: "fix-login".into() });
-    assert!(a.forgotten.lock().contains(&checkout.display().to_string()));
+    assert!(forgotten(&a.agents).contains(&checkout.display().to_string()));
     a.model.reboot();
     assert!(parked(&a, NAME));
 

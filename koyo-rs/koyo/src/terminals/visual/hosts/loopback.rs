@@ -9,7 +9,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use koyo_agent::protocol::methods::{ClientKind, HelloParams};
+use koyo_agent::methods::ClientKind;
 use koyo_gateway_control::{Client, GatewayDir};
 use koyo_host::daemons::Daemon;
 use koyo_term::OwnTerminals;
@@ -127,11 +127,13 @@ pub(crate) fn start_daemons(data: &Path) -> Result<()> {
     let release = env!("CARGO_PKG_VERSION");
     let daemon = crate::terminals::own_daemon(data).map_err(|error| error.to_string())?;
     let terminals = OwnTerminals::new(daemon, release);
-    (terminals.client.reach()).map_err(|error| format!("the terminal daemon didn't start: {error}"))?;
-    let hello = HelloParams::new(ClientKind::App, release);
+    (terminals.client.reach())
+        .map_err(|error| format!("the terminal daemon didn't start: {error}"))?;
     blocking::in_test(|may| {
         let host = Daemon::agent_host(data, may).map_err(|error| error.to_string())?;
-        (host.connect_or_start(&hello, may)).map(drop).map_err(|error| error.to_string())
+        (host.connect_or_start(ClientKind::App, release, may))
+            .map(drop)
+            .map_err(|error| error.to_string())
     })
     .map_err(|error| format!("the agent host didn't start: {error}"))?;
     let workspace = workspace(data)?;
@@ -162,10 +164,12 @@ pub(crate) fn stop_daemons(data: &Path, said: &mut Vec<String>) {
         Err(error) => said.push(format!("no terminal daemon of {}: {error}", data.display())),
     }
     stop_workspace(data, said);
-    let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
     let dir = koyo_daemon::agent_host::dir(data);
-    if let Err(error) = koyo_agent::client::stop_host(&dir, &hello) {
-        said.push(format!("couldn't stop the agent host of {}: {error}", data.display()));
+    if let Err(error) = koyo_agent::client::stop_host(&dir, env!("CARGO_PKG_VERSION")) {
+        said.push(format!(
+            "couldn't stop the agent host of {}: {error}",
+            data.display()
+        ));
     }
 }
 

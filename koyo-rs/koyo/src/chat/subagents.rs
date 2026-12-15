@@ -7,7 +7,7 @@ use gpui_kit::{
     AnyElement, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, Svg, div, px, rgb, svg,
 };
-use koyo_agent::protocol::model::{Item, ItemBody, ItemStatus, Subagent};
+use koyo_agent::model::{Item, ItemBody, ItemStatus, Subagent};
 use koyo_agent::replica::Replica;
 use koyo_agent::timeline::RowId;
 use koyo_agent::words::{subagent_detail, subagent_line, subagent_status};

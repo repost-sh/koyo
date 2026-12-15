@@ -9,10 +9,10 @@ use std::path::Path;
 use futures::future::{OptionFuture, join_all};
 use gpui_kit::{App, AppContext as _, AsyncApp, Entity};
 use koyo_agent::client::ClientError;
-use koyo_agent::protocol::ids::{MessageId, ThreadId};
-use koyo_agent::protocol::methods::{Catalog, Delivery, Rows, UpdateParams};
-use koyo_agent::protocol::model::{Effort, ItemBody, Mode, Prompt, Status, ThreadSummary};
-use koyo_agent::protocol::requests::RequestKind;
+use koyo_agent::ids::{MessageId, ThreadId};
+use koyo_agent::methods::{Catalog, Delivery, Rows, UpdateParams};
+use koyo_agent::model::{Effort, ItemBody, Mode, Prompt, Status, ThreadSummary};
+use koyo_agent::requests::RequestKind;
 use koyo_app_api::ControlError;
 use koyo_app_api::ops::chat::{
     ChatChanged, ChatChoicesInput, ChatCreateInput, ChatCreated, ChatInfo, ChatInput, ChatStopped,

@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use koyo_agent_wire::protocol::moves::{Arrival, Place};
+use koyo_chat_api::moves::{Arrival, Place};
 use koyo_gateway_control::{DeviceId, System};
 use koyo_workspace_control::Failure;
 

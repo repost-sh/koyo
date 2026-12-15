@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::{Entity, Focusable as _};
-use koyo_agent::protocol::model::{Item, ItemBody};
+use koyo_agent::model::{Item, ItemBody};
 
 use crate::chat::Connection;
 use crate::chat::view::ChatView;

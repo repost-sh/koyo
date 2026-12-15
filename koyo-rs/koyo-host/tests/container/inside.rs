@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
 
-use koyo_agent::protocol::cli::Launch;
+use koyo_agent::cli::Launch;
 use koyo_host::blocking::Blocking;
 use koyo_host::cli_chat;
 use koyo_host::container::{self, signals};

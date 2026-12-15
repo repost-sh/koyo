@@ -2,8 +2,8 @@
 //! already or in a new tab.
 
 use gpui_kit::{SharedString, TestAppContext};
-use koyo_agent::protocol::ids::{ThreadId, Time};
-use koyo_agent::protocol::model::ThreadSummary;
+use koyo_agent::ids::{ThreadId, Time};
+use koyo_agent::model::ThreadSummary;
 use serde_json::json;
 
 use super::stand_in::{Reply, StandIn, told, until};
@@ -57,18 +57,16 @@ fn a_recent_chat_opens_in_a_new_tab_and_a_shown_one_where_it_is(cx: &mut TestApp
     let (window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
     let cwd = root.clone();
-    let host = StandIn::start("chat-open-host", move |request| {
-        match request["method"].as_str().unwrap_or_default() {
-            "threads.watch" => Reply::of(json!([summary("0001", &cwd, "No tab yet", false)])),
-            "threads.tab" => {
-                let open = request["params"]["open"].as_bool().unwrap();
-                Reply {
-                    events: vec![told(&summary("0001", &cwd, "No tab yet", open))],
-                    result: Ok(json!({})),
-                }
+    let host = StandIn::start("chat-open-host", move |call| match call.method {
+        "FollowThreads" => Reply::of(json!([summary("0001", &cwd, "No tab yet", false)])),
+        "SetThreadTab" => {
+            let open = call.params["open"].as_bool().unwrap();
+            Reply {
+                events: vec![told(&summary("0001", &cwd, "No tab yet", open))],
+                result: Ok(json!({})),
             }
-            _ => Reply::of(json!({})),
         }
+        _ => Reply::of(json!({})),
     });
     let chats = chats_of(&shell, cx);
     chats.update(cx, |chats, cx| {

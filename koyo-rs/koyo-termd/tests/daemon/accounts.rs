@@ -10,7 +10,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::Command;
 
-use koyo_agent_wire::harness::Harness;
+use koyo_chat_api::harness::Harness;
 use koyo_daemon::harnesses::Copies;
 use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::start::StartEnvironment;

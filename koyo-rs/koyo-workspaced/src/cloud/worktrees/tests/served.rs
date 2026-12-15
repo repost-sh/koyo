@@ -10,7 +10,7 @@ pub(super) fn start_service(
     dir: &WorkspaceDir,
     standin: &Standin,
     layout: &Layout,
-) -> (Arc<Service>, koyo_rpc::serve::Server<koyo_rpc::Origin>) {
+) -> (Arc<Service>, koyo_rpc::serve::Server<Origin>) {
     let host = Host {
         name: SERVER.to_owned(),
         home: root.join("host-home"),
@@ -49,12 +49,12 @@ pub(super) fn start_service(
 
 /// The server of `service`, in this process, as the daemon serves it: what each connection to
 /// it is handed to.
-fn serving(service: &Arc<Service>) -> koyo_rpc::serve::Server<koyo_rpc::Origin> {
+fn serving(service: &Arc<Service>) -> koyo_rpc::serve::Server<Origin> {
     crate::rpc::server(service).unwrap()
 }
 
 /// A client of the service `served` serves, over a connection of its own.
-pub(super) fn connect(served: &koyo_rpc::serve::Server<koyo_rpc::Origin>) -> Workspace {
+pub(super) fn connect(served: &koyo_rpc::serve::Server<Origin>) -> Workspace {
     let client = served.accepted().connect(Origin::Here).unwrap();
     Workspace::on(client, "1.0.0").unwrap()
 }

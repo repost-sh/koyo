@@ -10,7 +10,7 @@ use gpui_kit::{
     AnyElement, ClickEvent, ClipboardItem, Context, Div, InteractiveElement as _,
     IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
 };
-use koyo_agent::protocol::methods::{ProviderState, ProviderStatus};
+use koyo_agent::methods::{ProviderState, ProviderStatus};
 use koyo_daemon::harnesses::record::Bringing;
 
 use super::ChatComposer;
@@ -204,7 +204,7 @@ impl ChatComposer {
 
 #[cfg(test)]
 mod tests {
-    use koyo_agent::protocol::methods::{ProviderState, ProviderStatus};
+    use koyo_agent::methods::{ProviderState, ProviderStatus};
     use koyo_daemon::harnesses::record::Bringing;
 
     use super::SetupNote;

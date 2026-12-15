@@ -92,7 +92,7 @@ fn with_no_terminal_daemon_the_start_fails_saying_so_and_runs_them_once_tried_ag
         matches!(worktree.container, Some(ContainerState::Failed { .. }))
     });
     let down = failed_in_koyo(ContainerStep::Start, "the terminals aren't running");
-    assert_eq!(failed.container, down);
+    assert_eq!(failed.container, Some(down));
     let checkout = server.checkout(NAME);
     assert_eq!(fs::read_to_string(checkout.join("started")).unwrap(), "services\nstarted\n");
 

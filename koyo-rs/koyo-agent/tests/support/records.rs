@@ -1,12 +1,12 @@
 //! The records the tests of what's made of a thread build it from.
 
-use koyo_agent::protocol::ids::{ItemId, MessageId, RequestId, RunId, ThreadId, Time};
-use koyo_agent::protocol::methods::ThreadSnapshot;
-use koyo_agent::protocol::model::{
+use koyo_agent::ids::{ItemId, MessageId, RequestId, RunId, ThreadId, Time};
+use koyo_agent::methods::ThreadSnapshot;
+use koyo_agent::model::{
     Beside, Delivered, Item, ItemBody, ItemStatus, Prompt, Run, RunStatus, Subagent, Text, Thread,
     TitleSource, Tool, ToolFamily, UserMessage,
 };
-use koyo_agent::protocol::requests::{Request, RequestPayload, RequestStatus};
+use koyo_agent::requests::{Request, RequestPayload, RequestStatus};
 use serde_json::json;
 
 pub const THREAD: &str = "t1";

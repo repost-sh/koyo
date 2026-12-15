@@ -36,7 +36,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use koyo_gateway_control::{Client, HEARTBEAT};
 use koyo_host::daemons::Machine;
 use koyo_phone::{Act, Answer, Config, Phone, Request};

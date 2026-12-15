@@ -2,9 +2,9 @@
 //! saying where the worktree goes beside a spinner, while the move holds the chats of its folder.
 
 use gpui_kit::{TestAppContext, VisualTestContext};
-use koyo_agent::agent_client::Notice;
-use koyo_agent::protocol::events::Event;
-use koyo_agent::protocol::moves::FolderHeld;
+use koyo_agent::events::Event;
+use koyo_agent::moves::FolderHeld;
+use koyo_agent::session::Notice;
 
 use super::chat;
 use crate::checklist::{Line, Mark};

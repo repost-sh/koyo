@@ -12,7 +12,7 @@ bytes = "1"
 # A follow's states and a fetch's bytes, which the caller drains on its threads.
 crossbeam-channel = "0.5"
 # The chats of a worktree a move waits for, by the agent host's ids for them.
-koyo-agent-wire = { path = "../koyo-agent-wire" }
+koyo-chat-api = { path = "../koyo-chat-api" }
 # Which side is behind, when the service lacks a call.
 koyo-frame = { path = "../koyo-frame" }
 # A host of the pool a worktree moves to, by its device's key.

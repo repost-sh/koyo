@@ -6,10 +6,10 @@ use std::path::PathBuf;
 
 use gpui_kit::{Context, Entity, Window};
 use koyo_agent::client::ClientError;
-use koyo_agent::protocol::ids::{MessageId, ThreadId};
-use koyo_agent::protocol::methods::Delivery;
-use koyo_agent::protocol::model::{Attachment, Prompt};
-use koyo_agent::protocol::requests::{Decision, Response};
+use koyo_agent::ids::{MessageId, ThreadId};
+use koyo_agent::methods::Delivery;
+use koyo_agent::model::{Attachment, Prompt};
+use koyo_agent::requests::{Decision, Response};
 
 use super::asked::Asked;
 use super::{ChatComposer, ComposerEvent};

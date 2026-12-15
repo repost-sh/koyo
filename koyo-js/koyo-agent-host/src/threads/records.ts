@@ -2,7 +2,7 @@ import type { UUID } from "node:crypto";
 import { join } from "node:path";
 
 import { ItemId, MessageId, newId, RequestId, RunId, ThreadId } from "../protocol/ids";
-import type { Params } from "../protocol/methods";
+import type { CreateParams, ThreadChange } from "../protocol/methods";
 import type {
   Answer,
   Failure,
@@ -45,11 +45,11 @@ export function runningRun(thread: Thread, prompt: Prompt, at: string): Run {
 export type SubagentRow = Extract<Item, { kind: "subagent" }>;
 
 /**
- * A new chat on `provider`, as `threads.create` asks, with the brief it's asked with; its title
+ * A new chat on `provider`, as `CreateThread` asks, with the brief it's asked with; its title
  * comes with its first prompt.
  */
 export function newThread(
-  params: Params<"threads.create">,
+  params: CreateParams,
   provider: ProviderId,
   at: string,
 ): Thread {
@@ -418,8 +418,6 @@ export function answeredByNextMessage(request: Request): boolean {
     }
   }
 }
-
-export type ThreadChange = Omit<Params<"threads.update">, "threadId">;
 
 /** `thread` with what `change` names changed; a title given is the person's. */
 export function updatedThread(thread: Thread, change: ThreadChange, at: string): Thread {

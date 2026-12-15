@@ -6,11 +6,9 @@ use gpui_kit::{
     AnyWindowHandle, Entity, ListOffset, Modifiers, Pixels, ScrollDelta, ScrollEvent,
     TestAppContext, VisualTestContext, point, px,
 };
-use koyo_agent::protocol::ids::{ItemId, RunId, ThreadId, Time};
-use koyo_agent::protocol::methods::ThreadSnapshot;
-use koyo_agent::protocol::model::{
-    Delivered, Item, ItemBody, ItemStatus, RunStatus, Text, UserMessage,
-};
+use koyo_agent::ids::{ItemId, RunId, ThreadId, Time};
+use koyo_agent::methods::ThreadSnapshot;
+use koyo_agent::model::{Delivered, Item, ItemBody, ItemStatus, RunStatus, Text, UserMessage};
 
 use super::super::view::ChatView;
 use super::super::view::floating::{floating, hidden_after, pushed};
@@ -128,7 +126,7 @@ fn said(id: &str, run: &str, ordinal: u64, text: &str, delivered: Delivered) -> 
         run_id: RunId(run.into()),
         status: ItemStatus::Completed,
         body: ItemBody::UserMessage(UserMessage {
-            message_id: koyo_agent::protocol::ids::MessageId(format!("m-{id}")),
+            message_id: koyo_agent::ids::MessageId(format!("m-{id}")),
             text: text.into(),
             attachments: Vec::new(),
             delivered,
@@ -171,7 +169,7 @@ fn three_runs(id: &str) -> ThreadSnapshot {
             }),
             ..answer(&format!("a{at}"), ordinal + 2, "", ordinal + 2)
         });
-        runs.push(koyo_agent::protocol::model::Run {
+        runs.push(koyo_agent::model::Run {
             thread_id: ThreadId(id.into()),
             started_at: Some(Time(AT.into())),
             ended_at: Some(Time(AT.into())),

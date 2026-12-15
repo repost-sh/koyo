@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use koyo_workspace_control::{
     ComposeService, Count, Dependency, Environment, KoyoYml, Nix, Package, Pace,
     Part, ProjectPart, Save, SaveFailure, SaveStep, Written,

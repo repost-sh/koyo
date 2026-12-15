@@ -136,6 +136,8 @@ koyo-seam = { path = "../koyo-seam", features = ["testing"] }
 koyo-term-session = { path = "../koyo-term-session", features = ["test-host"] }
 # The workspace service served in the test's own process, in place of the daemon.
 koyo-workspaced = { path = "../koyo-workspaced", features = ["testing"] }
+# A stand-in agent host, serving the host's wire as a chat's test says.
+koyo-chat-api = { path = "../koyo-chat-api", features = ["stand-in"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Browser pages (browser/native/): the browser host as a library, run in the app's own process.

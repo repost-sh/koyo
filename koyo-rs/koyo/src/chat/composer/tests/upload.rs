@@ -7,24 +7,19 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use gpui_kit::{AppContext as _, TestAppContext};
-use koyo_agent::protocol::ids::RunId;
-use koyo_agent::protocol::methods::{DeliveredAs, Sent};
+use koyo_agent::ids::RunId;
+use koyo_agent::methods::{DeliveredAs, Sent};
 use serde_json::{Value, json};
 
 use super::attach::{attaching, kept_files, picture, send, tiles};
 use super::type_in;
 use crate::chat::tests::asks::Asking;
-use crate::chat::tests::stand_in::{Reply, StandIn, until};
+use crate::chat::tests::stand_in::{Call, Reply, StandIn, until};
 
-/// The host's answer to an upload's piece: the file it named, with the last.
-fn written(request: &Value) -> Reply {
-    let end = &request["params"]["end"];
-    if end.is_null() {
-        return Reply::of(json!({ "attachment": null }));
-    }
-    Reply::of(json!({
-        "attachment": { "file": "0042.png", "name": end["name"], "mime": end["mime"] },
-    }))
+/// The host's answer to a file sent up: the file it named it as.
+fn written(call: &Call) -> Reply {
+    let written = &call.params;
+    Reply::of(json!({ "file": "0042.png", "name": written["name"], "mime": written["mime"] }))
 }
 
 fn sent() -> Reply {
@@ -58,12 +53,10 @@ fn with_a_picture(
 fn a_message_names_its_files_as_the_host_has_them_and_the_drafts_copies_go(
     cx: &mut TestAppContext,
 ) {
-    let host = StandIn::start("chat-upload-host", |request| {
-        match request["method"].as_str().unwrap_or_default() {
-            "attachments.write" => written(request),
-            "turns.send" => sent(),
-            _ => Reply::of(json!({})),
-        }
+    let host = StandIn::start("chat-upload-host", |call| match call.method {
+        "WriteAttachment" => written(call),
+        "SendTurn" => sent(),
+        _ => Reply::of(json!({})),
     });
     let (chat, folder) = with_a_picture("chat-upload", &host, cx);
 
@@ -77,11 +70,17 @@ fn a_message_names_its_files_as_the_host_has_them_and_the_drafts_copies_go(
     });
     assert!(waits.unwrap(), "the next message waits for the files to go up");
 
-    until(cx, "the message goes", |_| !host.of("turns.send").is_empty());
-    let uploaded = &host.of("attachments.write")[0];
-    assert_eq!(STANDARD.decode(uploaded["data"].as_str().unwrap()).unwrap(), picture());
-    assert_eq!(uploaded["end"], json!({ "name": "Pasted image", "mime": "image/png" }));
-    let prompt = &host.of("turns.send")[0]["prompt"];
+    until(cx, "the message goes", |_| !host.of("SendTurn").is_empty());
+    let uploaded = &host.of("WriteAttachment")[0];
+    assert_eq!(
+        STANDARD.decode(uploaded["data"].as_str().unwrap()).unwrap(),
+        picture()
+    );
+    assert_eq!(
+        (&uploaded["name"], &uploaded["mime"]),
+        (&json!("Pasted image"), &json!("image/png"))
+    );
+    let prompt = &host.of("SendTurn")[0]["prompt"];
     assert_eq!(prompt["text"], "Look");
     assert_eq!(
         prompt["attachments"],
@@ -94,15 +93,13 @@ fn a_message_names_its_files_as_the_host_has_them_and_the_drafts_copies_go(
 #[gpui_kit::test]
 fn a_message_sent_again_sends_its_files_again_under_the_same_id(cx: &mut TestAppContext) {
     let sends = AtomicUsize::new(0);
-    let host = StandIn::start("chat-upload-again-host", move |request| {
-        match request["method"].as_str().unwrap_or_default() {
-            "attachments.write" => written(request),
-            "turns.send" if sends.fetch_add(1, Ordering::SeqCst) == 0 => {
-                Reply::refused("The chat is busy.")
-            }
-            "turns.send" => sent(),
-            _ => Reply::of(json!({})),
+    let host = StandIn::start("chat-upload-again-host", move |call| match call.method {
+        "WriteAttachment" => written(call),
+        "SendTurn" if sends.fetch_add(1, Ordering::SeqCst) == 0 => {
+            Reply::refused("The chat is busy.")
         }
+        "SendTurn" => sent(),
+        _ => Reply::of(json!({})),
     });
     let (chat, folder) = with_a_picture("chat-upload-again", &host, cx);
 
@@ -113,8 +110,12 @@ fn a_message_sent_again_sends_its_files_again_under_the_same_id(cx: &mut TestApp
 
     send(&chat, cx);
     until(cx, "the draft's copy goes", |_| kept_files(&folder) == 0);
-    assert_eq!(host.of("attachments.write").len(), 2, "a host started since has let go of it");
-    let ids: Vec<Value> = (host.of("turns.send").iter())
+    assert_eq!(
+        host.of("WriteAttachment").len(),
+        2,
+        "a host started since has let go of it"
+    );
+    let ids: Vec<Value> = (host.of("SendTurn").iter())
         .map(|params| params["prompt"]["messageId"].clone())
         .collect();
     assert_eq!(ids.len(), 2);

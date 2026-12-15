@@ -8,11 +8,11 @@
 use std::path::Path;
 
 use koyo_agent::client::ClientError;
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::ThreadSnapshot;
-use koyo_agent::protocol::moves::Chat;
-use koyo_agent::protocol::model::{ItemBody, Status, ThreadSummary};
-use koyo_agent::protocol::wire::ErrorCode;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::methods::ThreadSnapshot;
+use koyo_agent::moves::Chat;
+use koyo_agent::model::{ItemBody, Status, ThreadSummary};
+use koyo_agent::failure::Code;
 use koyo_workspace_control::{Asked, MoveState};
 
 use crate::agents::{Between, Chats};
@@ -238,7 +238,7 @@ fn a_waiting_move_counts_the_chats_it_waits_for_as_they_finish() {
 
 /// Whether the chat `id` refuses a turn because its worktree is moving.
 fn held(chats: &Chats, id: &ThreadId) -> bool {
-    matches!(chats.say(id, "now"), Err(ClientError::Host(error)) if error.code == ErrorCode::Conflict)
+    matches!(chats.say(id, "now"), Err(ClientError::Failed(failure)) if failure.code == Code::Conflict)
 }
 
 #[test]

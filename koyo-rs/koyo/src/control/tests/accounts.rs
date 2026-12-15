@@ -66,13 +66,13 @@ fn agents_list_google_accounts_and_note_when_no_quota_reading_yet(cx: &mut TestA
     let _rig = controlled("control-google-accounts", &[&root], cx);
     cx.update(|cx| {
         accounts::providers_status_heard(
-            &[koyo_agent::protocol::methods::ProviderStatus {
+            &[koyo_agent::methods::ProviderStatus {
                 provider: "antigravity".into(),
                 name: "Google Antigravity".into(),
-                state: koyo_agent::protocol::methods::ProviderState::Ready,
+                state: koyo_agent::methods::ProviderState::Ready,
                 executable: Some("/usr/local/bin/agy".into()),
                 version: Some("1.5.19".into()),
-                account: Some(koyo_agent::protocol::methods::Account {
+                account: Some(koyo_agent::methods::Account {
                     email: None,
                     plan: Some("Google AI Ultra".into()),
                 }),
@@ -80,8 +80,8 @@ fn agents_list_google_accounts_and_note_when_no_quota_reading_yet(cx: &mut TestA
                 auth_method: Some("oauth-personal".into()),
                 install_command: None,
                 sign_in_command: None,
-                chat_view: Some(koyo_agent::protocol::methods::ChatViewStatus {
-                    capabilities: koyo_agent::protocol::methods::ProviderCapabilities::all(),
+                chat_view: Some(koyo_agent::methods::ChatViewStatus {
+                    capabilities: koyo_agent::methods::ProviderCapabilities::all(),
                     instructions: None,
                 }),
                 cli: None,

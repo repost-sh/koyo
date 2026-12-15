@@ -11,8 +11,8 @@ use gpui_kit::{
     Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div, px,
     relative,
 };
-use koyo_agent::protocol::ids::RunId;
-use koyo_agent::protocol::model::{Attachment, Run};
+use koyo_agent::ids::RunId;
+use koyo_agent::model::{Attachment, Run};
 use koyo_agent::timeline::RowId;
 
 use super::asks::says;

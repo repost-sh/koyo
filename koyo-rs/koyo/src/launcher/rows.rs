@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, Image, SharedString};
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 
 use super::Kind;
 use super::here::{Here, OpenTab};

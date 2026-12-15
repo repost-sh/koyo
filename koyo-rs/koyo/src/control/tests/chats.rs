@@ -5,9 +5,9 @@
 use std::path::Path;
 
 use gpui_kit::TestAppContext;
-use koyo_agent::protocol::ids::{ThreadId, Time};
-use koyo_agent::protocol::model::{Beside, Mode, Status, ThreadSummary};
-use koyo_agent::protocol::requests::RequestKind;
+use koyo_agent::ids::{ThreadId, Time};
+use koyo_agent::model::{Beside, Mode, Status, ThreadSummary};
+use koyo_agent::requests::RequestKind;
 use koyo_app_api::{ErrorCode, Scope};
 use serde_json::{Value, json};
 
@@ -181,7 +181,7 @@ fn a_chat_starts_on_the_model_effort_and_mode_asked_for_and_says_so(cx: &mut Tes
     });
     let started = call_through_host(&agent, "chat_create", asked, cx).unwrap();
 
-    let made = heard.of("threads.create");
+    let made = heard.of("CreateThread");
     assert_eq!(made.len(), 1);
     assert_eq!(
         (
@@ -201,7 +201,7 @@ fn a_chat_starts_on_the_model_effort_and_mode_asked_for_and_says_so(cx: &mut Tes
     (told["fast"], told["plan"]) = (json!(true), json!(true));
     assert_eq!(started["runsWith"], told);
     assert_eq!(
-        heard.of("turns.send")[0]["prompt"]["text"],
+        heard.of("SendTurn")[0]["prompt"]["text"],
         json!("Implement it end to end.")
     );
 }
@@ -218,7 +218,7 @@ fn a_chat_that_asks_for_nothing_says_the_model_its_settings_run_not_the_first(
 
     let started = call_through_host(&agent, "chat_create", json!({ "text": "Go." }), cx).unwrap();
 
-    let made = &heard.of("threads.create")[0];
+    let made = &heard.of("CreateThread")[0];
     assert_eq!(
         made["model"],
         Value::Null,
@@ -288,7 +288,7 @@ fn what_a_model_cant_run_with_is_refused_naming_what_it_can(cx: &mut TestAppCont
             refused.message
         );
     }
-    assert!(heard.of("threads.create").is_empty(), "no chat was made");
+    assert!(heard.of("CreateThread").is_empty(), "no chat was made");
 }
 
 #[gpui_kit::test]
@@ -330,11 +330,11 @@ fn a_listed_chat_says_what_it_runs_with_and_a_message_takes_the_effort_shown(
     .unwrap();
     let methods: Vec<String> = heard.methods();
     let (update, turn) = (
-        methods.iter().position(|m| m == "threads.update").unwrap(),
-        methods.iter().position(|m| m == "turns.send").unwrap(),
+        methods.iter().position(|m| m == "UpdateThread").unwrap(),
+        methods.iter().position(|m| m == "SendTurn").unwrap(),
     );
     assert!(update < turn, "{methods:?}");
-    assert_eq!(heard.of("threads.update")[0]["effort"], json!("xhigh"));
+    assert_eq!(heard.of("UpdateThread")[0]["effort"], json!("xhigh"));
 }
 
 /// The owner's words to a chat: "dispatch a worktree from main with opus 5.5 xhigh full access".
@@ -362,7 +362,7 @@ fn a_chat_dispatched_on_opus_xhigh_in_full_access_gets_it_without_asking(cx: &mu
     });
     let started = call_through_host(&dispatcher, "chat_create", asked, cx).unwrap();
 
-    let made = &heard.of("threads.create")[0];
+    let made = &heard.of("CreateThread")[0];
     assert_eq!(
         (&made["model"], &made["effort"], &made["permission"]),
         (&json!("opus"), &json!("xhigh"), &json!("full_access"))
@@ -404,7 +404,10 @@ fn chat_create_and_cross_thread_send_work_across_providers(cx: &mut TestAppConte
         cx,
     )
     .unwrap();
-    assert_eq!(heard.of("threads.create")[0]["provider"], json!("antigravity"));
+    assert_eq!(
+        heard.of("CreateThread")[0]["provider"],
+        json!("antigravity")
+    );
     assert_eq!(created["chat"], json!(MADE));
 
     let sent = call_through_host(

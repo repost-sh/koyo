@@ -1,12 +1,14 @@
-//! The shapes a CLI chat's messages take beside the fixtures' (`tests/fixtures.rs`): the
-//! refusal, and what a side that says less than this build knows reads as.
+//! The shapes a CLI chat's values take as the app keeps them and a chat's CLI reads them: the
+//! refusal, and what a side that says less than this build knows reads as; and a CLI chat's
+//! summary as the host tells it.
 
-use koyo_agent::protocol::cli::{CliChatState, CliChatSummary, Launch};
-use koyo_agent::protocol::events::Event;
-use koyo_agent::protocol::ids::CliChatId;
-use koyo_agent::protocol::methods::{Machine, Preferences, ProviderStatus};
-use koyo_agent::protocol::model::Beside;
-use koyo_agent::protocol::wire::{self, Inbound};
+use koyo_agent::cli::{CliChatState, CliChatSummary, Launch};
+use koyo_agent::convert::events::threads_event;
+use koyo_agent::events::Event;
+use koyo_agent::ids::CliChatId;
+use koyo_agent::methods::{Machine, Preferences, ProviderStatus};
+use koyo_agent::model::Beside;
+use koyo_proto::chat::v1 as pb;
 use serde_json::json;
 
 #[test]
@@ -56,26 +58,21 @@ fn a_status_that_says_nothing_of_a_cli_has_none() {
 #[test]
 fn a_cli_chats_summary_is_an_event_of_its_own() {
     let chat = CliChatId::fresh();
-    let line = json!({
-        "event": "cli.summary",
-        "params": { "chat": chat, "provider": "claude", "state": "working", "title": null, "said": null,
-                    "beside": { "subagents": 1, "tasks": 2 } },
-    });
-    let Inbound::Event(Event::CliSummary(summary)) = wire::read(&line.to_string()).unwrap() else {
-        panic!("not a CLI chat's summary");
+    let summary = CliChatSummary {
+        chat,
+        provider: "claude".into(),
+        state: CliChatState::Working,
+        title: None,
+        said: None,
+        beside: Beside {
+            subagents: 1,
+            tasks: 2,
+        },
     };
-    assert_eq!(
-        summary,
-        CliChatSummary {
-            chat,
-            provider: "claude".into(),
-            state: CliChatState::Working,
-            title: None,
-            said: None,
-            beside: Beside {
-                subagents: 1,
-                tasks: 2
-            },
-        }
+    let told = threads_event(Event::CliSummary(summary.clone())).unwrap();
+    assert!(
+        matches!(&told.kind, Some(pb::threads_event::Kind::CliSummary(_))),
+        "{told:?}"
     );
+    assert_eq!(Event::try_from(told).unwrap(), Event::CliSummary(summary));
 }

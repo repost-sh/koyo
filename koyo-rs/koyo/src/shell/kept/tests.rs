@@ -203,7 +203,7 @@ fn the_file_reads_back_what_was_written() {
         name_from: koyo_term_control::NameFrom::Made,
     });
     let chat = KeptTree::Pane(KeptPane::Chat {
-        thread: koyo_agent::protocol::ids::ThreadId("0001".into()),
+        thread: koyo_agent::ids::ThreadId("0001".into()),
         title: "Plan".into(),
         provider: None,
     });

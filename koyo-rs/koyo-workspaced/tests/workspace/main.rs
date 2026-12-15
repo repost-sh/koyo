@@ -136,8 +136,8 @@ impl Host {
     }
 
     /// A stand-in agent host, listening where the service is told the host's does.
-    fn agent_host(&self) -> agents::StandIn {
-        agents::StandIn::start(&self.agents)
+    fn agent_host(&self) -> koyo_chat_api::stand_in::StandIn {
+        agents::start(&self.agents)
     }
 
     /// The client of the host's session, connected now if it isn't, which starts the service

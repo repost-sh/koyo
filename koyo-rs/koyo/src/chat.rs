@@ -47,19 +47,18 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription, Task,
     WeakEntity,
 };
-use koyo_agent::agent_client::{AgentClient, Notice};
-use koyo_agent::client::{ClientError, Mark};
-use koyo_agent::protocol::cli::{CliChatSummary, ForgetParams};
-use koyo_agent::protocol::events::Event;
-use koyo_agent::protocol::ids::{CliChatId, RequestId, RunId, ThreadId};
-use koyo_agent::protocol::methods::{
+use koyo_agent::cli::{CliChatSummary, ForgetParams};
+use koyo_agent::client::ClientError;
+use koyo_agent::events::Event;
+use koyo_agent::ids::{CliChatId, RequestId, RunId, ThreadId};
+use koyo_agent::methods::{
     Catalog, CliForget, Delivery, Empty, HistoryParams, Machine, Method, OpenParams, Preferences,
     ProviderStatus, RequestsRespond, RespondParams, Rows, SendParams, Sent, StopParams,
-    ThreadParams, ThreadsClose, ThreadsHistory, ThreadsOpen, ThreadsUpdate, TurnsSend, TurnsStop,
-    UpdateParams,
+    ThreadsHistory, ThreadsUpdate, TurnsSend, TurnsStop, UpdateParams,
 };
-use koyo_agent::protocol::model::{Prompt, Status, Thread, ThreadSummary};
-use koyo_agent::protocol::requests::Response;
+use koyo_agent::model::{Prompt, Status, Thread, ThreadSummary};
+use koyo_agent::requests::Response;
+use koyo_agent::session::{Mark, Notice, Session};
 
 use settle::Settling;
 
@@ -82,7 +81,6 @@ pub use sign::Sign;
 pub use spinner::spinner;
 pub use subagent_bar::OpenParent;
 pub(crate) use host::own_host;
-pub(crate) use pipes::{Served, serve_pipes_with};
 pub use tabs::{ChatTabs, heard_at_window};
 pub use view::details::ToggleDetails;
 
@@ -114,8 +112,6 @@ pub enum ChatsEvent {
     Unreached,
     /// A thread was deleted: its tabs go.
     Removed(ThreadId),
-    /// A container's process asks for a window pipe of one of the host's chats, of this window.
-    PipeWanted(koyo_agent::protocol::pipes::Wanted),
     /// A person who isn't looking should hear what a chat says.
     News {
         id: ThreadId,
@@ -128,7 +124,7 @@ pub struct Chats {
     /// The host they're of, as the hosts registry knows it (`crate::hosts`).
     on: HostId,
     /// The host's client; none where the app has none to reach, as the connection says why.
-    client: Option<Arc<AgentClient>>,
+    client: Option<Arc<Session>>,
     summaries: HashMap<ThreadId, ThreadSummary>,
     /// What each chat that runs in its provider's own CLI last said of itself, by the chat's
     /// id, as far as the host this connection reached has heard.
@@ -211,7 +207,7 @@ impl Chats {
     }
 
     /// The app's client of the agent host, when it has one.
-    pub fn client(&self) -> Option<Arc<AgentClient>> {
+    pub fn client(&self) -> Option<Arc<Session>> {
         self.client.clone()
     }
 
@@ -271,10 +267,14 @@ impl Chats {
             .is_some_and(|thread| thread.upgrade().is_none())
         {
             self.threads.remove(id);
-            let params = ThreadParams {
-                thread_id: id.clone(),
-            };
-            logged(self.ordered::<ThreadsClose>(params), "closing a chat", cx);
+            if let Some(client) = self.client() {
+                let closing = id.clone();
+                let closed = client.ordered_with(move |session| {
+                    session.close_thread(&closing);
+                    Ok(Empty {})
+                });
+                logged(closed, "closing a chat", cx);
+            }
         }
     }
 
@@ -284,10 +284,11 @@ impl Chats {
             return;
         };
         let opened = thread.update(cx, |thread, _| {
-            client.ordered::<ThreadsOpen>(OpenParams {
+            let params = OpenParams {
                 thread_id: thread.id().clone(),
                 since_seq: thread.opening(),
-            })
+            };
+            client.ordered_with(move |session| session.open_thread(&params))
         });
         cx.spawn(async move |_, cx| {
             let opened = opened.await;
@@ -372,7 +373,7 @@ impl Chats {
         cx.background_spawn(async move { client.request::<ThreadsHistory>(&params) })
     }
 
-    /// Asks the host for `M` in its place in the queue (`AgentClient::ordered`).
+    /// Asks the host for `M` in its place in the queue (`Session::ordered`).
     fn ordered<M>(
         &self,
         params: M::Params,
@@ -439,7 +440,7 @@ impl Chats {
                     cx.emit(ChatsEvent::Removed(removed.thread_id));
                 }
                 Event::HostNotice(notice) => log::info!("the agent host: {}", notice.message),
-                Event::ProvidersChanged(_) => self.ask_for_provider(false, cx),
+                Event::ProvidersChanged => self.ask_for_provider(false, cx),
                 Event::AccountLimits(limits) => {
                     crate::accounts::limits_heard(&limits, self.on == HostId::This, cx);
                 }
@@ -458,9 +459,6 @@ impl Chats {
                         cx.notify();
                     }
                 }
-                Event::MoveWaiting(_) => {}
-                Event::PipeWanted(wanted) => cx.emit(ChatsEvent::PipeWanted(wanted)),
-                Event::Unknown { event, .. } => log::debug!("an event of a newer host: {event}"),
             }
         }
         for (id, events) in touched {

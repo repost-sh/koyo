@@ -32,8 +32,8 @@ use gpui_kit::{
     AnyView, AnyWindowHandle, App, AppContext as _, Context, Entity, EventEmitter, Global,
     SharedString, Window,
 };
-use koyo_agent::protocol::limits::AccountLimits;
-use koyo_agent::protocol::methods::{AntigravityProfileConfig, ProviderStatus};
+use koyo_agent::limits::AccountLimits;
+use koyo_agent::methods::{AntigravityProfileConfig, ProviderStatus};
 
 use crate::menu::Trigger;
 use crate::settings;
@@ -131,7 +131,7 @@ pub fn active_antigravity_profile(cx: &App) -> Option<AntigravityProfileConfig> 
     Some(profile)
 }
 
-/// Updates account metadata from the host's `providers.status` response.
+/// Updates account metadata from the host's `ListProviders` response.
 pub fn providers_status_heard(statuses: &[ProviderStatus], cx: &mut App) {
     if let Some(entity) = try_accounts(cx) {
         entity.update(cx, |accounts, cx| accounts.providers_status_google(statuses, cx));

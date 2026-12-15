@@ -6,7 +6,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use koyo_agent_wire::harness::Harness;
+use koyo_chat_api::harness::Harness;
 use koyo_pool_api::System;
 use koyo_term_api::Status;
 use serde::{Deserialize, Serialize};

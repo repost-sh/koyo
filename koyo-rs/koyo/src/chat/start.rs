@@ -8,8 +8,8 @@ use std::path::Path;
 
 use gpui_kit::{AsyncApp, Entity};
 use koyo_agent::client::ClientError;
-use koyo_agent::protocol::methods::{Catalog, CreateParams};
-use koyo_agent::protocol::model::{Brief, Thread};
+use koyo_agent::methods::{Catalog, CreateParams};
+use koyo_agent::model::{Brief, Thread};
 
 use super::Chats;
 use super::chosen::Settings;

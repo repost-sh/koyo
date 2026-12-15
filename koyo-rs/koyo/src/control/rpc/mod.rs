@@ -17,7 +17,6 @@ use koyo_app_api::convert::refusal;
 use koyo_app_api::rpc::{SESSION_HEADER, request_id, session_named};
 use tonic::{Request, Response, Status};
 
-use super::caller::Piped;
 use super::exec::Run;
 use super::pipeline::Pending;
 use super::{Answer as Reply, Caller, Request as Asked};
@@ -29,9 +28,6 @@ pub(crate) use services::routes;
 pub(crate) enum Reached {
     /// The app's socket, which only this machine's user reaches: a session is who it says.
     Socket,
-    /// A window pipe the app dialed for a chat on another host: a session is that chat, as its
-    /// host named it.
-    Window(Piped),
     /// The app's forwarded socket, which only the gateway reaches, passing on the calls of one
     /// device of the pool on each connection: a session is the person on the device the gateway
     /// names in `koyo-caller`.

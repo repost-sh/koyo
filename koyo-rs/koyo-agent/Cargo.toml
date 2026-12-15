@@ -4,13 +4,13 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "This machine's agent host, as the app reaches, starts and stops it, on top of koyo-agent-wire, re-exported whole."
+description = "This machine's agent host, as the app reaches, starts and stops it, on top of koyo-chat-api, re-exported whole."
 
 [dependencies]
 # Starting and stopping the host, as the terminal daemon is.
 koyo-daemon = { path = "../koyo-daemon" }
 # What every device speaks to a host, re-exported whole.
-koyo-agent-wire = { path = "../koyo-agent-wire" }
+koyo-chat-api = { path = "../koyo-chat-api" }
 log = "0.4"
 parking_lot = "0.12"
 
@@ -19,11 +19,19 @@ parking_lot = "0.12"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # Awaiting what the client answers in order.
 futures = "0.3"
-# Which side is behind when a host speaks another protocol.
+# A stand-in host, serving the host's wire as a test says.
+koyo-chat-api = { path = "../koyo-chat-api", features = ["stand-in"] }
+# Which side is behind when a host lacks a call.
 koyo-frame = { path = "../koyo-frame" }
+# A call of a schema ahead of the host's, made by hand.
+koyo-proto = { path = "../koyo-proto" }
+koyo-rpc = { path = "../koyo-rpc" }
+prost = "0.14"
+tonic = { version = "0.14", default-features = false, features = ["codegen", "transport"] }
+tonic-prost = "0.14"
 # Blocking signals as the app's background threads do, to start a host from such a thread.
 libc = "0.2"
-# The host's lines and fixtures, as the tests read and write them.
+# What a stand-in host is asked and answers, as the tests read and write it.
 serde_json = { version = "1", features = ["raw_value"] }
 
 [lints]

@@ -5,8 +5,8 @@
 use std::path::PathBuf;
 
 use gpui_kit::TestAppContext;
-use koyo_agent::protocol::methods::CreateParams;
-use koyo_agent::protocol::model::{Brief, Mode, Thread};
+use koyo_agent::methods::CreateParams;
+use koyo_agent::model::{Brief, Mode, Thread};
 use koyo_workspace_control::{
     ContainerState, Environment, Listing, Project, ProjectPart, Readiness, Save, SaveFailure,
     SaveStep, WorktreeId,
@@ -109,8 +109,10 @@ fn a_window_opened_again_finds_the_setup_chat_by_its_brief(cx: &mut TestAppConte
     until(cx, "Send to Agent", |cx| failed(cx) == Some(Offer::SendToAgent));
     let panel = rig.panel(cx).unwrap();
     panel.update(cx, EnvironmentPanel::send_to_agent);
-    until(cx, "sent to the setup's chat", |_| !rig.agent.of("turns.send").is_empty());
-    let sent = rig.agent.of("turns.send").remove(0);
+    until(cx, "sent to the setup's chat", |_| {
+        !rig.agent.of("SendTurn").is_empty()
+    });
+    let sent = rig.agent.of("SendTurn").remove(0);
     assert_eq!(sent["threadId"], MADE);
     let text = to_agent("start exited with 1", output);
     assert_eq!(sent["prompt"]["text"], serde_json::Value::String(text));

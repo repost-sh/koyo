@@ -1,4 +1,4 @@
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 
 use crate::model::tests::{chat, workspace};
 use crate::model::{ClosedFrom, ClosedTab, Content, NewPane, Pane, SplitAxis, Tab, Workspace};

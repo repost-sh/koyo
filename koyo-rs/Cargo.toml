@@ -124,7 +124,7 @@ opt-level = 3
 [profile.dev.package.koyo-phone]
 opt-level = 3
 
-[profile.dev.package.koyo-agent-wire]
+[profile.dev.package.koyo-chat-api]
 opt-level = 3
 
 [profile.dev.package.koyo-term-session]

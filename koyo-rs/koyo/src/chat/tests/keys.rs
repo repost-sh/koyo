@@ -2,7 +2,7 @@
 //! puts it there, and out of it again when they press anything but the prompt's box.
 
 use gpui_kit::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
-use koyo_agent::protocol::model::ItemBody;
+use koyo_agent::model::ItemBody;
 
 use super::super::view::ChatView;
 use super::drawing::{settled, shell_with_chat, shown_chat};

@@ -1,18 +1,20 @@
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { create } from "@bufbuild/protobuf";
 import { afterEach, describe, expect, jest, test } from "bun:test";
 
 import { run } from "../src/daemon/daemon";
 import { folder } from "../src/daemon/folder";
-import { HANDSHAKE_LIMIT } from "../src/pipes/window";
+import { Delivery, WriteAttachmentRequestSchema } from "../src/gen/koyo/chat/v1/chat_pb";
+import { HOST_VERSION } from "../src/protocol/build";
 import { FakeProvider } from "../src/providers/fake";
+import { wirePrompt } from "../src/rpc/convert/thread";
 import { Store } from "../src/store/store";
 import { prompt } from "./support/actor";
-import { ignore } from "./support/handlers";
-import { createdThread, LineClient, type Received } from "./support/line-client";
 import { PLACES } from "./support/places";
 import { CREATE } from "./support/records";
+import { type Clients, next, overSocket, sent } from "./support/rpc";
 import { removeScratch, scratch } from "./support/scratch";
 
 afterEach(removeScratch);
@@ -20,9 +22,16 @@ afterEach(removeScratch);
 /** The `koyo` a host is started with. */
 const KOYO = "/Applications/Koyo.app/Contents/MacOS/koyo";
 
-/** A host of no providers in `root`, which a service manager keeps if `service`. */
-async function bare(root: string, service: boolean): ReturnType<typeof run> {
-  return await run({
+/**
+ * A host of no providers in `root`, which a service manager keeps if `service`: what it comes to,
+ * and word once it's ready.
+ */
+function bare(root: string, service: boolean): {
+  outcome: ReturnType<typeof run>;
+  ready: Promise<undefined>;
+} {
+  const ready = Promise.withResolvers<undefined>();
+  const outcome = run({
     root,
     koyo: KOYO,
     foreground: true,
@@ -31,16 +40,18 @@ async function bare(root: string, service: boolean): ReturnType<typeof run> {
     onHost: false,
     providers: [],
     places: PLACES,
-    handshake: HANDSHAKE_LIMIT,
-    ready: ignore,
+    ready: () => {
+      ready.resolve(undefined);
+    },
   });
+  return { outcome, ready: ready.promise };
 }
 
 /** A host serving `root`, a scratch folder unless given, once it said it's ready. */
 async function started(provider = new FakeProvider(), root = scratch()): Promise<{
   root: string;
   outcome: Promise<unknown>;
-  client: LineClient;
+  client: Clients;
 }> {
   const ready = Promise.withResolvers<undefined>();
   const outcome = run({
@@ -52,43 +63,46 @@ async function started(provider = new FakeProvider(), root = scratch()): Promise
     onHost: false,
     providers: [provider],
     places: PLACES,
-    handshake: HANDSHAKE_LIMIT,
     ready: () => {
       ready.resolve(undefined);
     },
   });
   await ready.promise;
-  const client = await LineClient.connect(folder(root).socket);
-  await client.hello();
-  return { root, outcome, client };
+  return { root, outcome, client: overSocket(folder(root).socket) };
 }
 
-test("serves until asked to stop, then takes its socket away", async () => {
-  const { root, outcome, client } = await started();
-  client.request(1, "shutdown", {});
-  expect(await client.next()).toMatchObject({ line: { id: 1, result: {} } });
-  expect(await outcome).toBe("stopped");
-  expect(existsSync(folder(root).socket)).toBe(false);
-});
+test("writes its build beside its sockets, serves until asked to stop, then takes them away",
+  async () => {
+    const { root, outcome, client } = await started();
+    const { socket, forwarded, version } = folder(root);
+    expect(await Bun.file(version).text()).toStartWith(`daemon ${String(HOST_VERSION)}\n`);
+    expect([existsSync(socket), existsSync(forwarded)]).toStrictEqual([true, true]);
+    expect(await client.chats.shutdown({})).toMatchObject({});
+    expect(await outcome).toBe("stopped");
+    expect([socket, forwarded, version].map((path) => existsSync(path)))
+      .toStrictEqual([false, false, false]);
+  });
 
 test("leaves its folder to the host that serves it", async () => {
   const { root, outcome, client } = await started();
-  const another = bare(root, false);
-  expect(await another).toBe("another");
-  client.request(1, "shutdown", {});
+  expect(await bare(root, false).outcome).toBe("another");
+  await client.chats.shutdown({});
   await outcome;
 });
 
 test("stopping ends a live run as the host", async () => {
   const provider = new FakeProvider();
   const { root, outcome, client } = await started(provider);
-  client.request(1, "threads.create", CREATE);
-  const { id } = createdThread(await client.next());
-  client.request(2, "turns.send", { threadId: id, prompt: prompt("Find it."), delivery: "auto" });
-  await client.next();
+  const created = await client.chats.createThread({ cwd: CREATE.cwd, provider: "fake" });
+  const id = created.thread?.id ?? "";
+  await client.chats.sendTurn({
+    threadId: id,
+    prompt: wirePrompt(prompt("Find it.")),
+    delivery: Delivery.AUTO,
+  });
   const { session } = provider;
   session.started();
-  client.request(3, "shutdown", {});
+  await client.chats.shutdown({});
   while (session.interrupts === 0) {
     await Bun.sleep(5);
   }
@@ -119,21 +133,18 @@ test("sweeps what no message names before it serves, and nothing a client sends 
       onHost: false,
       providers: [],
       places: PLACES,
-      handshake: HANDSHAKE_LIMIT,
       ready: () => {
         ready.resolve(readdirSync(attachments));
       },
     });
     expect(await ready.promise).toStrictEqual([]);
-    const client = await LineClient.connect(socket);
-    await client.hello();
+    const client = overSocket(socket);
     const end = { name: "shot.png", mime: "image/png" };
-    const piece = { uploadId: crypto.randomUUID(), data: btoa("png"), end };
-    client.request(1, "attachments.write", piece);
-    const sent = await client.next();
-    client.request(2, "shutdown", {});
+    const piece = sent(create(WriteAttachmentRequestSchema, { data: Buffer.from("png"), end }));
+    const written = await client.chats.writeAttachment(piece);
+    await client.chats.shutdown({});
     await outcome;
-    expect(sent).toMatchObject({ line: { id: 1, result: { attachment: end } } });
+    expect(written.attachment).toMatchObject(end);
     expect(readdirSync(attachments)).toHaveLength(1);
   });
 
@@ -151,13 +162,13 @@ const FIRST_KEPT_MS = 250;
  */
 const LEAVING_MS = 20;
 
-test("tells the clients that watch threads each time what its processes are given of the "
+test("tells the clients that follow the threads each time what its processes are given of the "
   + "account in use becomes another, in the gateway's folder, there or not as it starts",
 async () => {
   const root = join(scratch(), "agents");
   const { outcome, client } = await started(new FakeProvider(), root);
-  client.request(1, "threads.watch", {});
-  expect(await client.next()).toMatchObject({ line: { id: 1, result: [] } });
+  const following = client.chats.followThreads({})[Symbol.asyncIterator]();
+  expect((await next(following)).kind.case).toBe("threads");
   const { given } = folder(root);
   /** The gateway keeps `account` as the one in use, or none, through a new file and a rename. */
   const give = (account: string | null): void => {
@@ -165,23 +176,23 @@ async () => {
     writeFileSync(`${given}.new`, JSON.stringify({ vars, account }));
     renameSync(`${given}.new`, given);
   };
-  const changed: Received = {
-    kind: "line",
-    line: { event: "providers.changed", params: {} },
+  const changed = async (): Promise<string | undefined> => {
+    const { kind } = await next(following);
+    return kind.case === "event" ? kind.value.kind.case : undefined;
   };
 
   await Bun.sleep(FIRST_KEPT_MS);
   give("ana@example.com");
-  expect(await client.next()).toStrictEqual(changed);
+  expect(await changed()).toBe("providersChanged");
   give("bo@example.com");
-  expect(await client.next()).toStrictEqual(changed);
+  expect(await changed()).toBe("providersChanged");
   give(null);
-  expect(await client.next()).toStrictEqual(changed);
+  expect(await changed()).toBe("providersChanged");
   await Bun.sleep(LEAVING_MS);
   rmSync(given);
-  expect(await client.next()).toStrictEqual(changed);
-  client.request(2, "shutdown", {});
-  expect(await client.next()).toMatchObject({ line: { id: 2, result: {} } });
+  expect(await changed()).toBe("providersChanged");
+  await following.return?.();
+  await client.chats.shutdown({});
   await outcome;
 });
 
@@ -203,7 +214,8 @@ describe("with nothing to do for eleven minutes", () => {
   test("a host its starter started stops", async () => {
     jest.useFakeTimers();
     const root = scratch();
-    const outcome = bare(root, false);
+    const { outcome, ready } = bare(root, false);
+    await ready;
     jest.advanceTimersByTime(ELEVEN_MINUTES_MS);
     expect(await outcome).toBe("stopped");
   });
@@ -211,15 +223,13 @@ describe("with nothing to do for eleven minutes", () => {
   test("a host a service manager keeps serves on", async () => {
     jest.useFakeTimers();
     const root = scratch();
-    const outcome = bare(root, true);
+    const { outcome, ready } = bare(root, true);
+    await ready;
     jest.advanceTimersByTime(ELEVEN_MINUTES_MS);
     await settle();
     expect(await Promise.race([outcome, Promise.resolve("serving")])).toBe("serving");
     jest.useRealTimers();
-    const client = await LineClient.connect(folder(root).socket);
-    await client.hello();
-    client.request(1, "shutdown", {});
-    expect(await client.next()).toMatchObject({ line: { id: 1, result: {} } });
+    await overSocket(folder(root).socket).chats.shutdown({});
     expect(await outcome).toBe("stopped");
   });
 });

@@ -1,16 +1,17 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 
 import { CliChats } from "../cli/chats";
 import { Containers } from "../containers";
-import { handlers } from "../host";
+import { doorHandlers, type Host } from "../host";
 import { log, logTo } from "../log";
 import { Moves } from "../move/moves";
-import { Windows } from "../pipes/window";
+import { Showing } from "../pipes/showing";
 import type { Places } from "../place/place";
-import { eventLine, HOST_VERSION } from "../protocol/wire";
+import { HOST_VERSION, RELEASE } from "../protocol/build";
 import type { Provider } from "../providers/provider";
 import { stampOf } from "../providers/shared/files";
-import { serve } from "../server/server";
+import { serveRpc } from "../rpc/server";
+import { Sessions } from "../rpc/sessions";
 import { Store } from "../store/store";
 import { Uploads } from "../threads/attachments";
 import { Threads } from "../threads/threads";
@@ -55,11 +56,6 @@ export interface Options {
   readonly providers: readonly Provider[];
   /** The place of each folder, where a chat there runs and its files are. */
   readonly places: Places;
-  /**
-   * How long a window pipe waits for the app it's asked of to serve it or refuse it, in
-   * milliseconds (`HANDSHAKE_LIMIT`).
-   */
-  readonly handshake: number;
   /** Says the host listens: the `ready` line on stdout its starter waits for. */
   readonly ready: () => void;
 }
@@ -81,14 +77,12 @@ export async function run(options: Options): Promise<Served> {
   mkdirSync(dir.attachments, { recursive: true, mode: 0o700 });
   const uploads = Uploads.open(dir.uploads, dir.attachments);
   const store = Store.open(dir.database);
-  const windows = new Windows(options.handshake);
   const containers = new Containers({
     folder: dir.containers,
     terminals: dir.terminals,
     places: options.places,
     store,
-    windows,
-    answers: () => answers,
+    answers: () => doorHandlers(host),
   });
   const threads = new Threads({
     store,
@@ -124,11 +118,11 @@ export async function run(options: Options): Promise<Served> {
     log.info(`Stopping: ${why}.`);
     stopped.resolve(undefined);
   };
-  const answers = handlers({
+  const host: Host = {
     threads,
     cli,
     containers,
-    windows,
+    showing: new Showing(),
     providers: options.providers,
     attachments: dir.attachments,
     uploads,
@@ -137,19 +131,27 @@ export async function run(options: Options): Promise<Served> {
       stop("a client asked");
     },
     onHost: options.onHost,
-  });
+  };
+  const sessions = new Sessions();
+  const ending = new AbortController();
   threads.recover();
   const unfollowGiven = followFile(dir.given, () => {
-    threads.tell(eventLine("providers.changed", {}));
+    threads.tell({ kind: "providersChanged" });
   });
-  const server = serve(dir.socket, answers);
+  writeFileSync(dir.version, `daemon ${String(HOST_VERSION)}\nrelease ${RELEASE}\n`);
+  const served = { host, sessions, stopping: ending.signal };
+  const servers = [
+    await serveRpc(dir.socket, "here", served),
+    await serveRpc(dir.forwarded, "forwarded", served),
+  ];
   containers.recover();
   const onSignal = (signal: NodeJS.Signals): void => {
     stop(signal);
   };
   process.on("SIGTERM", onSignal);
   process.on("SIGINT", onSignal);
-  const isIdle = (): boolean => server.clients() === 0 && !threads.busy();
+  const connected = (): number => servers.reduce((all, { connections }) => all + connections(), 0);
+  const isIdle = (): boolean => connected() === 0 && !threads.busy();
   const stopIdle = (): void => {
     stop("nothing to do for ten minutes");
   };
@@ -168,11 +170,15 @@ export async function run(options: Options): Promise<Served> {
   unfollowGiven();
   process.off("SIGTERM", onSignal);
   process.off("SIGINT", onSignal);
-  server.stop();
+  ending.abort();
+  sessions.closeAll();
+  await Promise.all(servers.map(async (server) => {
+    await server.stop();
+  }));
   containers.stop();
   await threads.shutdown();
   store.close();
-  rmSync(dir.socket, { force: true });
+  rmSync(dir.version, { force: true });
   log.info("Stopped.");
   return "stopped";
 }

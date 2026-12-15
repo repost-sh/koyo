@@ -5,10 +5,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use koyo_agent::protocol::ids::{RequestId, ThreadId};
-use koyo_agent::protocol::methods::{RespondParams, UpdateParams};
-use koyo_agent::protocol::model::{Effort, Mode};
-use koyo_agent::protocol::requests::{Decision, PlanDecision, Response};
+use koyo_agent::ids::{RequestId, ThreadId};
+use koyo_agent::methods::{RespondParams, UpdateParams};
+use koyo_agent::model::{Effort, Mode};
+use koyo_agent::requests::{Decision, PlanDecision, Response};
 use koyo_agent::verbosity::Preset;
 use koyo_gateway_control::{AskRefused, Behind, DeviceId, Refusal, Service};
 use koyo_app_api::TerminalColors;

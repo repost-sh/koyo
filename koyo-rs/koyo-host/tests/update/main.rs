@@ -25,7 +25,7 @@ mod terminals;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use koyo_agent::protocol::model::Status;
+use koyo_agent::model::Status;
 use koyo_daemon::service::fake::{Fake, Runs};
 use koyo_daemon::service::{self, OwnJob};
 use koyo_gateway_control::update::{Daemon, Outcome, Step};
@@ -320,10 +320,10 @@ fn an_update_holds_while_a_chat_is_at_work_and_not_for_one_done() {
         thread("Fix the login", Status::Working),
         thread("Rename the crate", Status::Idle),
     ];
-    let serving = agent_host(host.daemons.agent_host().dir(), 1, threads);
+    let serving = agent_host(host.daemons.agent_host().dir(), threads);
 
     let (_, ran) = host.update(&["0.2.0", ADDRESS, &sha256, &bytes]);
-    serving.join().unwrap();
+    serving.stop();
     assert_eq!(
         ran,
         Err(Halt::Held(
@@ -335,9 +335,9 @@ fn an_update_holds_while_a_chat_is_at_work_and_not_for_one_done() {
     assert_eq!(host.running(), "0.1.0");
 
     let done = vec![thread("Done", Status::Idle)];
-    let serving = agent_host(host.daemons.agent_host().dir(), 2, done);
+    let serving = agent_host(host.daemons.agent_host().dir(), done);
     let (said, ran) = host.update(&["0.2.0", ADDRESS, &sha256, &bytes]);
-    serving.join().unwrap();
+    serving.stop();
     assert_eq!(ran, Ok(()), "{said}");
 }
 

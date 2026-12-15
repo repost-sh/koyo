@@ -4,16 +4,16 @@
 use std::path::Path;
 
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
-use koyo_agent::agent_client::Notice;
 use koyo_agent::client::ClientError;
-use koyo_agent::protocol::events::{Appended, Changed, Event, Removed};
-use koyo_agent::protocol::ids::{ItemId, MessageId, RunId, ThreadId, Time};
-use koyo_agent::protocol::methods::ThreadSnapshot;
-use koyo_agent::protocol::model::{
-    Beside, Item, ItemBody, ItemStatus, Prompt, Run, RunStatus, Status, Text, Thread, ThreadSummary,
-    TitleSource,
+use koyo_agent::events::{Appended, Changed, Event, Removed};
+use koyo_agent::ids::{ItemId, MessageId, RunId, ThreadId, Time};
+use koyo_agent::methods::ThreadSnapshot;
+use koyo_agent::model::{
+    Beside, Item, ItemBody, ItemStatus, Prompt, Run, RunStatus, Status, Text, Thread,
+    ThreadSummary, TitleSource,
 };
-use koyo_agent::protocol::requests::{Question, QuestionOption};
+use koyo_agent::requests::{Question, QuestionOption};
+use koyo_agent::session::Notice;
 
 use super::Chats;
 use super::thread::{ChatThread, ThreadEvent};

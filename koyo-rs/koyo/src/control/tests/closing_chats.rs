@@ -1,14 +1,14 @@
 //! A chat's tab closing, as the host hears of it against a stand-in: a chat no pane shows any
-//! more is stopped by `threads.tab`, a person closing a chat at work is asked first, an agent
+//! more is stopped by `SetThreadTab`, a person closing a chat at work is asked first, an agent
 //! is refused unless it discards, the person on a device of the pool, who asked themself there,
 //! is asked nothing, and a window closing tells the host nothing.
 
 use std::path::PathBuf;
 
 use gpui_kit::{Entity, TestAppContext};
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::UpdateParams;
-use koyo_agent::protocol::model::{Status, ThreadSummary};
+use koyo_agent::ids::ThreadId;
+use koyo_agent::methods::UpdateParams;
+use koyo_agent::model::{Status, ThreadSummary};
 use koyo_app_api::{ErrorCode, Scope};
 use serde_json::json;
 
@@ -29,7 +29,7 @@ struct Told {
 }
 
 impl Told {
-    /// Each `threads.tab` the host heard, once it has answered all asked of it so far, which
+    /// Each `SetThreadTab` the host heard, once it has answered all asked of it so far, which
     /// asking it once more after waits for, as the client asks in order: the chat's id and
     /// whether a tab shows it.
     fn tabs(&self, cx: &mut TestAppContext) -> Vec<(String, bool)> {
@@ -38,7 +38,7 @@ impl Told {
             chats.change(UpdateParams::of(self.id.clone()))
         });
         futures::executor::block_on(asked).unwrap();
-        (self.heard.of("threads.tab").iter())
+        (self.heard.of("SetThreadTab").iter())
             .map(|tab| {
                 let id = tab["threadId"].as_str().unwrap().to_owned();
                 (id, tab["open"].as_bool().unwrap())

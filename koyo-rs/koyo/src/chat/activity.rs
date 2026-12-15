@@ -7,8 +7,8 @@ use std::iter::Sum;
 use std::ops::Add;
 
 use gpui_kit::Hsla;
-use koyo_agent::protocol::cli::{CliChatState, CliChatSummary};
-use koyo_agent::protocol::model::{Status, ThreadSummary};
+use koyo_agent::cli::{CliChatState, CliChatSummary};
+use koyo_agent::model::{Status, ThreadSummary};
 use koyo_agent::work::Work;
 
 use crate::theme::Palette;
@@ -111,8 +111,8 @@ impl Sum for Activity {
 
 #[cfg(test)]
 mod tests {
-    use koyo_agent::protocol::model::{Beside, Status, ThreadSummary};
-    use koyo_agent::protocol::requests::RequestKind;
+    use koyo_agent::model::{Beside, Status, ThreadSummary};
+    use koyo_agent::requests::RequestKind;
     use koyo_agent::work::Work;
 
     use super::{Activity, Attention};

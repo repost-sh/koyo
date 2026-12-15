@@ -2,9 +2,9 @@
 //! checkout by the rules the composer goes by (`chat::chosen`), so a caller is told what the
 //! window shows, which is what runs; and what a call asks for, checked against the same catalog.
 
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::{Catalog, Model, UpdateParams};
-use koyo_agent::protocol::model::{Effort, Mode};
+use koyo_agent::ids::ThreadId;
+use koyo_agent::methods::{Catalog, Model, UpdateParams};
+use koyo_agent::model::{Effort, Mode};
 use koyo_agent::words::{model_name, row_name};
 use koyo_app_api::ControlError;
 use koyo_app_api::ops::chat::{

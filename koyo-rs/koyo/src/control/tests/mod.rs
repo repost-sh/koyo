@@ -21,7 +21,6 @@ mod persons;
 mod persons_asked;
 mod persons_ends;
 mod pipeline;
-mod piped;
 mod projects;
 mod settings;
 mod served;

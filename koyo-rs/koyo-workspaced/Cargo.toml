@@ -21,7 +21,7 @@ base64 = "0.22"
 crossbeam-channel = "0.5"
 # The host's agent host, which holds, hands over, takes in and forgets a moving worktree's chats,
 # and which the service only connects to.
-koyo-agent-wire = { path = "../koyo-agent-wire" }
+koyo-chat-api = { path = "../koyo-chat-api" }
 # Its folder claimed, its connections taken, its log, as the app's other daemons have them.
 koyo-daemon = { path = "../koyo-daemon" }
 # Which side of a move is behind, when the host it goes to lacks a call of this one's.
@@ -77,6 +77,8 @@ tonic = { version = "0.14", default-features = false, features = ["codegen", "se
 uuid = { version = "1", features = ["v7"] }
 
 [dev-dependencies]
+# A stand-in agent host, whose hold and hand-over of a worktree's chats a move asks for.
+koyo-chat-api = { path = "../koyo-chat-api", features = ["stand-in"] }
 # The stand-in Incus the preparation for Cloud is tested against.
 koyo-incus = { path = "../koyo-incus", features = ["testing"] }
 # What the tests see of each exec in a container: its program and the environment its file gave

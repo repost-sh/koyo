@@ -23,7 +23,7 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
     StyleRefinement, Styled as _, Subscription, Task, Window, div, px,
 };
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 
 use super::Chats;
 use super::composer::{ChatComposer, ComposerEvent};

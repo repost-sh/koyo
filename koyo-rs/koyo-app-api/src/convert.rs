@@ -14,7 +14,6 @@ mod chats;
 mod desktop;
 mod devices;
 mod failure;
-mod json;
 mod projects;
 mod records;
 mod session;

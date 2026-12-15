@@ -14,7 +14,7 @@ use std::ffi::OsString;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
-use koyo_agent_wire::harness::Harness;
+use koyo_chat_api::harness::Harness;
 use koyo_daemon::harnesses::{Copies, on_hosts};
 use koyo_gateway_control::kinds::FILE;
 use koyo_gateway_control::{DeviceId, GatewayDir, Sha256, kept};

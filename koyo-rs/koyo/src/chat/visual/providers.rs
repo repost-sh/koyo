@@ -10,10 +10,10 @@ use gpui_kit::{
     Action, AnyView, AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _,
     Window, div, hsla, px, size,
 };
-use koyo_agent::protocol::methods::{
+use koyo_agent::methods::{
     Catalog, ChatViewStatus, Model, ProviderCapabilities, ProviderState, ProviderStatus,
 };
-use koyo_agent::protocol::model::Effort;
+use koyo_agent::model::Effort;
 
 use crate::chat::chosen::Settings;
 use crate::chat::composer::model_menu::grouped_rows;

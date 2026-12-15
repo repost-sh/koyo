@@ -1,0 +1,192 @@
+syntax = "proto3";
+
+package koyo.chat.v1;
+
+import "koyo/chat/v1/records.proto";
+
+// What a workspace service asks of the agent hosts as it moves a worktree: the source's holds the
+// worktree's chats for the move and hands them over, the destination's takes them in, and the
+// source then forgets them. A hold is the move's, kept until the move releases it or the chats are
+// forgotten, whichever client asks and whether the host restarted meanwhile. A refusal carries a
+// `Failure` among its status's details.
+service MoveService {
+  // Holds the chats of a folder for a move: `waiting` as the hold waits, each time the chats it
+  // waits for change, then `held` once none is at work, waits on its person or runs a task in the
+  // background, or once the move released it first; the stream then ends. From then on no turn of
+  // them starts until the move ends. Asked again for the same move it waits for the same hold.
+  // Refused with `CONFLICT` while another move holds the folder.
+  rpc HoldFolder(HoldFolderRequest) returns (stream HoldFolderResponse);
+  // Ends a move's hold, or its wait for one; nothing when it has neither.
+  rpc ReleaseHold(ReleaseHoldRequest) returns (ReleaseHoldResponse);
+  // The chats of a folder, not subagents', in the order of their ids, each with whether it's at
+  // work: what a move of the worktree takes, and waits for.
+  rpc ListMoveChats(ListMoveChatsRequest) returns (ListMoveChatsResponse);
+  // The chats of a folder a move holds, in pieces, in the order the taking host writes them: each
+  // chat, then its rows; each chat in a provider's own CLI; each file the messages attach; each
+  // file of a provider's conversation. A file's bytes, and a chat's rows, go in pieces of 4 MiB
+  // at most. The stream ends after the last; a hand-over goes with the caller's session.
+  rpc HandOver(HandOverRequest) returns (stream HandOverResponse);
+  // Writes a piece another host handed over, for the worktree arriving where the arrival says,
+  // which its chats live in from now on and which their agents are told of. Refused with
+  // `CONFLICT` for a chat the host has already.
+  rpc TakeIn(TakeInRequest) returns (TakeInResponse);
+  // Deletes the chats of a folder, with what they attach and their conversations' files, and
+  // ends any move's hold of them.
+  rpc ForgetChats(ForgetChatsRequest) returns (ForgetChatsResponse);
+}
+
+// Hold a folder's chats for a move.
+message HoldFolderRequest {
+  // The folder, as the chats name their `cwd`.
+  string cwd = 1;
+  // The move, by the id its workspace service gave it.
+  string move = 2;
+}
+
+// One message of a hold.
+message HoldFolderResponse {
+  // What it carries.
+  oneof kind {
+    // The chats the hold waits for, in the order of their ids.
+    Waiting waiting = 1;
+    // The last message: whether the hold was taken; false when the move released it first.
+    bool held = 2;
+  }
+}
+
+// The chats a hold waits for.
+message Waiting {
+  // Their ids.
+  repeated string threads = 1;
+}
+
+// End a move's hold.
+message ReleaseHoldRequest {
+  // The move.
+  string move = 1;
+}
+
+// Ended.
+message ReleaseHoldResponse {}
+
+// List a folder's chats.
+message ListMoveChatsRequest {
+  // The folder.
+  string cwd = 1;
+}
+
+// A folder's chats.
+message ListMoveChatsResponse {
+  // The chats.
+  repeated MoveChat chats = 1;
+}
+
+// A chat of a worktree, and whether it's at work: a turn running, a subagent or a task beside it,
+// or a question waiting on its person.
+message MoveChat {
+  // The chat.
+  string thread_id = 1;
+  // Whether it's at work.
+  bool at_work = 2;
+}
+
+// Hand over a held folder's chats.
+message HandOverRequest {
+  // The folder.
+  string cwd = 1;
+  // The move that holds it.
+  string move = 2;
+}
+
+// A piece of the chats handed over.
+message HandOverResponse {
+  // The piece.
+  Handed piece = 1;
+}
+
+// A piece of a worktree's chats as one host hands them over and another takes them in.
+message Handed {
+  // Which.
+  oneof kind {
+    // A chat as stored.
+    HandedThread thread = 1;
+    // Rows of a chat as stored.
+    HandedRows rows = 2;
+    // A chat in a provider's own CLI.
+    HandedCli cli = 3;
+    // Bytes of a file a message attaches.
+    HandedFile attachment = 4;
+    // Bytes of a file of a provider's conversation.
+    HandedConversation conversation = 5;
+  }
+}
+
+// A chat as stored.
+message HandedThread {
+  // The chat.
+  Thread thread = 1;
+  // Its latest change number, which a client catches up from.
+  uint64 head = 2;
+}
+
+// Rows of a chat as stored.
+message HandedRows {
+  // The chat.
+  string thread_id = 1;
+  // The rows.
+  Rows rows = 2;
+}
+
+// A chat in a provider's own CLI, and the conversation its CLI last said it's in.
+message HandedCli {
+  // The chat.
+  string chat = 1;
+  // Its provider.
+  string provider = 2;
+  // Its conversation.
+  optional string conversation = 3;
+}
+
+// Bytes of a file in the attachments folder.
+message HandedFile {
+  // The file.
+  string file = 1;
+  // Where the bytes start in it.
+  uint64 offset = 2;
+  // The bytes.
+  bytes data = 3;
+}
+
+// Bytes of a file of a provider's conversation.
+message HandedConversation {
+  // The provider.
+  string provider = 1;
+  // The conversation.
+  string id = 2;
+  // The file's path from the folder the provider keeps the worktree's conversations in.
+  string path = 3;
+  // Where the bytes start in it.
+  uint64 offset = 4;
+  // The bytes.
+  bytes data = 5;
+}
+
+// Take a piece in.
+message TakeInRequest {
+  // The move, as the chats' agents are told of it.
+  Arrival arrival = 1;
+  // The piece.
+  Handed piece = 2;
+}
+
+// Taken in.
+message TakeInResponse {}
+
+// Forget a folder's chats.
+message ForgetChatsRequest {
+  // The folder.
+  string cwd = 1;
+}
+
+// Forgotten.
+message ForgetChatsResponse {}

@@ -1,15 +1,15 @@
 //! What each row of an open thread says (`docs/chat.md` 5.3), in the words the Mac's timeline
-//! says it with (`koyo_agent_wire::words`), for the app to show beside what the row's items hold:
+//! says it with (`koyo_chat_api::words`), for the app to show beside what the row's items hold:
 //! a row of several items of work their summary, each item's own line going with it
 //! (`WorkShown`); a settled run's work the line it's folded behind; what each subagent is at; a
 //! request settled, a compaction, a notice, a failure, a stop and the files a run changed what
 //! became of them.
 
-use koyo_agent_wire::protocol::model::ItemBody;
-use koyo_agent_wire::protocol::requests::{RequestPayload, RequestStatus};
-use koyo_agent_wire::replica::Replica;
-use koyo_agent_wire::timeline::{Row, RowKind};
-use koyo_agent_wire::words::{
+use koyo_chat_api::model::ItemBody;
+use koyo_chat_api::requests::{RequestPayload, RequestStatus};
+use koyo_chat_api::replica::Replica;
+use koyo_chat_api::timeline::{Row, RowKind};
+use koyo_chat_api::words::{
     UNKNOWN_ITEM, UNKNOWN_REQUEST, approval_line, compaction_line, failure_line, files_line,
     fold_line, live_line, plan_outcome, question_lines, stopped_line, subagent_detail,
     work_summary,
@@ -80,7 +80,7 @@ pub fn said(row: &Row, replica: &Replica) -> Words {
                         line: plan_outcome(asked).map(str::to_owned),
                         lines: Vec::new(),
                     },
-                    RequestPayload::Unknown(_) => Words::line(UNKNOWN_REQUEST),
+                    RequestPayload::Unknown => Words::line(UNKNOWN_REQUEST),
                 })
         }
         RowKind::Compaction { item: at } => match item(at).map(|item| (&item.body, item.status)) {

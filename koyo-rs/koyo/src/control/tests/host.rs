@@ -1,59 +1,54 @@
-//! A stand-in agent host, for what a chat's operations ask of one: it answers each request line
-//! by its method as the host does, keeps the chat it was asked to make, tells of a kept chat's
-//! tab as it changes, and remembers every request, so a test reads what a chat was made with.
-//! It runs no agent.
+//! A stand-in agent host (`koyo_chat_api::stand_in`), for what a chat's operations ask of one: it
+//! answers each call by its name as the host does, keeps the chat it was asked to make, tells of
+//! a kept chat's tab as it changes, and remembers every call, so a test reads what a chat was
+//! made with. It runs no agent.
 
 use std::collections::HashMap;
-use std::io::{BufRead as _, BufReader, Write as _};
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui_kit::TestAppContext;
+use koyo_agent::HOST_VERSION;
+use koyo_agent::events::Event;
+use koyo_agent::ids::{ThreadId, Time};
+use koyo_agent::methods::{Catalog, CreateParams, Model, TabParams, ThreadSnapshot, UpdateParams};
+use koyo_agent::model::{Beside, Effort, Mode, Thread, ThreadSummary, TitleSource};
 use koyo_agent::own::OwnHost;
-use koyo_agent::protocol::ids::{ThreadId, Time};
-use koyo_agent::protocol::methods::{
-    Catalog, ClientKind, CreateParams, HelloParams, Model, TabParams, UpdateParams,
-};
-use koyo_agent::protocol::model::{Effort, Mode, Thread, ThreadSummary, TitleSource};
-use koyo_agent::protocol::wire::{HOST_VERSION, PROTOCOL};
 use koyo_app_api::ControlError;
+use koyo_chat_api::stand_in::{Call, Reply, StandIn as Serving};
 use koyo_daemon::DaemonDir;
-use koyo_gateway_control::DeviceId;
 use serde_json::{Value, json};
 
 use super::{Caller, Rig, Slot, op, read_shell, send, taken};
 use crate::chat::Connection;
 use crate::chat::chosen::Settings;
-use crate::hosts;
 
 /// The id the stand-in gives the chat it makes.
 pub(super) const MADE: &str = "0193a2f0-6c1e-7b3a-9f21-000000000001";
 const AT: &str = "2026-11-11T10:00:00.000Z";
 
-/// What the host was asked, request by request, as the stand-in heard it, and the chats it keeps,
-/// with what it lists of each.
-#[derive(Clone, Default)]
+/// What the host was asked, call by call, as the stand-in heard it, and the chats it keeps, with
+/// what it lists of each.
+#[derive(Clone)]
 pub(super) struct Heard {
-    asked: Arc<Mutex<Vec<Value>>>,
-    chats: Arc<Mutex<Chats>>,
-    summaries: Arc<Mutex<HashMap<ThreadId, ThreadSummary>>>,
-    /// Each watching connection's writing end, which what the host tells of its own goes to.
-    writers: Arc<Mutex<Vec<UnixStream>>>,
-    /// Whether it tells of each chat it makes, each of an id of its own, as a host does to the
-    /// clients that watch.
-    tells: bool,
-    /// The connections the app dialed back and made window pipes, once it was answered.
-    served: Arc<Mutex<Vec<UnixStream>>>,
+    serving: Arc<Serving>,
+    kept: Arc<Kept>,
+}
+
+/// The chats the stand-in keeps, and how it answers.
+struct Kept {
+    chats: Mutex<Chats>,
+    summaries: Mutex<HashMap<ThreadId, ThreadSummary>>,
+    catalog: Catalog,
 }
 
 impl Heard {
     /// Has the stand-in keep the chat `summary` lists, set as it says, as the host keeps the
     /// chats it lists.
     pub(super) fn keep(&self, summary: &ThreadSummary) {
-        (self.summaries.lock().unwrap()).insert(summary.id.clone(), summary.clone());
+        (self.kept.summaries.lock().unwrap()).insert(summary.id.clone(), summary.clone());
         let thread = Thread {
             id: summary.id.clone(),
             cwd: summary.cwd.clone(),
@@ -64,37 +59,21 @@ impl Heard {
             plan: summary.plan,
             ..thread_of(blank())
         };
-        self.chats.lock().unwrap().insert(thread.id.clone(), thread);
+        self.kept
+            .chats
+            .lock()
+            .unwrap()
+            .insert(thread.id.clone(), thread);
     }
 
-    /// Has the stand-in tell every connection `event`, as a host tells the window that acts of
-    /// a pipe wanted.
-    pub(super) fn tell(&self, event: &Value) {
-        for writer in self.writers.lock().unwrap().iter_mut() {
-            let _ = writeln!(writer, "{event}");
-        }
-    }
-
-    /// The connection the app dialed back for a window pipe, once it has.
-    pub(super) fn served(&self) -> Option<UnixStream> {
-        self.served.lock().unwrap().pop()
-    }
-
-    /// The method of every request, in order.
+    /// The name of every call, in order.
     pub(super) fn methods(&self) -> Vec<String> {
-        let heard = self.asked.lock().unwrap();
-        (heard.iter())
-            .filter_map(|request| request["method"].as_str().map(str::to_owned))
-            .collect()
+        self.serving.methods()
     }
 
-    /// The params of every request of `method`, in order.
+    /// The params of every call of `method`, in order.
     pub(super) fn of(&self, method: &str) -> Vec<Value> {
-        let heard = self.asked.lock().unwrap();
-        (heard.iter())
-            .filter(|request| request["method"] == method)
-            .map(|request| request["params"].clone())
-            .collect()
+        self.serving.of(method)
     }
 }
 
@@ -137,10 +116,9 @@ pub(super) fn claude_catalog() -> Catalog {
 /// ask; its socket is in the test's own scratch folder.
 pub(super) fn stand_in(rig: &Rig, cx: &mut TestAppContext) -> Heard {
     let root = rig.worktrees.join(".host");
-    let (dir, heard) = serving(&root, false);
-    let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
+    let (dir, heard) = serving(&root);
     let never = || Command::new("/nonexistent/koyo-agent-host");
-    let own = OwnHost::new(dir, hello, never).unwrap();
+    let own = OwnHost::new(dir, RELEASE, never).unwrap();
     let chats = read_shell(rig, cx, |shell, _| shell.chats().clone());
     chats.update(cx, |chats, cx| {
         chats.use_own(own, cx);
@@ -158,150 +136,107 @@ pub(super) fn stand_in(rig: &Rig, cx: &mut TestAppContext) -> Heard {
     heard
 }
 
-/// A stand-in host in `root`, serving each connection on a thread of its own, and what it hears.
-fn serving(root: &Path, tells: bool) -> (DaemonDir, Heard) {
-    let catalog = claude_catalog();
+/// The release of Koyo the app and its stand-in host came with.
+const RELEASE: &str = env!("CARGO_PKG_VERSION");
+
+/// A stand-in host of this build in `root`, and what it hears.
+fn serving(root: &Path) -> (DaemonDir, Heard) {
     std::fs::create_dir_all(root).unwrap();
     let dir = DaemonDir::new(root.to_owned(), "host");
+    std::fs::write(
+        dir.version(),
+        format!("daemon {HOST_VERSION}\nrelease {RELEASE}\n"),
+    )
+    .unwrap();
     let listener = koyo_daemon::bind(&dir.socket()).unwrap();
-    let heard = Heard {
-        tells,
-        ..Heard::default()
-    };
-    let hearing = heard.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { return };
-            let (hearing, catalog) = (hearing.clone(), catalog.clone());
-            std::thread::spawn(move || serve(stream, &hearing, &catalog));
-        }
+    let kept = Arc::new(Kept {
+        chats: Mutex::default(),
+        summaries: Mutex::default(),
+        catalog: claude_catalog(),
     });
-    (dir, heard)
-}
-
-/// The member `key`, whose agent host is a stand-in in `root` that tells of the chats it makes,
-/// its other services out of reach; and what its host hears.
-pub(super) fn member_host(key: DeviceId, root: &Path) -> (hosts::Member, Heard) {
-    let (dir, heard) = serving(root, true);
-    let socket = dir.socket();
-    let member = hosts::Member {
-        chats: Box::new(move || koyo_daemon::connect(&socket)),
-        ..hosts::Member::unreachable(key, "server")
+    let answering = Arc::clone(&kept);
+    let serving = Serving::serve(listener, move |call| answering.reply(call)).unwrap();
+    let heard = Heard {
+        serving: Arc::new(serving),
+        kept,
     };
-    (member, heard)
+    (dir, heard)
 }
 
 /// The chats the stand-in keeps, by id: one it didn't make is made when it's first asked of.
 type Chats = HashMap<ThreadId, Thread>;
 
-/// Answers one connection's requests until it ends.
-fn serve(stream: UnixStream, heard: &Heard, catalog: &Catalog) {
-    let mut writer = stream.try_clone().unwrap();
-    for line in BufReader::new(stream).lines() {
-        let Ok(line) = line else { return };
-        let request: Value = serde_json::from_str(&line).unwrap();
-        heard.asked.lock().unwrap().push(request.clone());
-        if request["method"] == "pipe.serve" {
-            let answered = json!({ "id": request["id"], "result": {} });
-            if writeln!(writer, "{answered}").is_ok() {
-                heard.served.lock().unwrap().push(writer);
-            }
-            return;
-        }
-        if request["method"] == "threads.watch" {
-            heard.writers.lock().unwrap().push(writer.try_clone().unwrap());
-        }
-        if let Some(event) = told(&request, &heard.summaries)
-            && writeln!(writer, "{event}").is_err()
-        {
-            return;
-        }
-        let result = answer(&request, catalog, &heard.chats, heard.tells);
-        if heard.tells
-            && request["method"] == "threads.create"
-            && let Some(summary) = summary_of(&result)
-        {
-            let event = json!({ "event": "thread.summary", "params": summary });
-            if writeln!(writer, "{event}").is_err() {
-                return;
-            }
-        }
-        let reply = json!({ "id": request["id"], "result": result });
-        if writeln!(writer, "{reply}").is_err() {
-            return;
+impl Kept {
+    /// What the stand-in says to `call`: what it tells first, then its answer.
+    fn reply(&self, call: &Call) -> Reply {
+        Reply {
+            events: self.told(call).into_iter().collect(),
+            result: Ok(self.answer(call)),
         }
     }
-}
 
-/// What the host tells of a kept chat as `request` changes it, before it answers: its tab, as
-/// `threads.tab` opens or closes it.
-fn told(request: &Value, summaries: &Mutex<HashMap<ThreadId, ThreadSummary>>) -> Option<Value> {
-    if request["method"] != "threads.tab" {
-        return None;
+    /// What the host tells of a kept chat as `call` changes it, before it answers: its tab, as
+    /// `SetThreadTab` opens or closes it.
+    fn told(&self, call: &Call) -> Option<Event> {
+        if call.method != "SetThreadTab" {
+            return None;
+        }
+        let tab: TabParams = serde_json::from_value(call.params.clone()).unwrap();
+        let mut summaries = self.summaries.lock().unwrap();
+        let summary = summaries.get_mut(&tab.thread_id)?;
+        summary.tab_open = tab.open;
+        Some(Event::ThreadSummary(summary.clone()))
     }
-    let tab: TabParams = serde_json::from_value(request["params"].clone()).unwrap();
-    let mut summaries = summaries.lock().unwrap();
-    let summary = summaries.get_mut(&tab.thread_id)?;
-    summary.tab_open = tab.open;
-    Some(json!({ "event": "thread.summary", "params": summary }))
-}
 
-/// What a chat `made` lists as, as a host tells it.
-fn summary_of(made: &Value) -> Option<ThreadSummary> {
-    let thread: Thread = serde_json::from_value(made.clone()).ok()?;
-    Some(super::chats::summary(&thread.id.0, Path::new(&thread.cwd), AT))
-}
-
-fn answer(request: &Value, catalog: &Catalog, made: &Mutex<Chats>, own_ids: bool) -> Value {
-    let params = request["params"].clone();
-    let mut made = made.lock().unwrap();
-    match request["method"].as_str().unwrap_or_default() {
-        "hello" => json!({
-            "protocol": PROTOCOL, "release": env!("CARGO_PKG_VERSION"), "version": HOST_VERSION,
-            "pid": 4242, "busy": false,
-        }),
-        "threads.watch" => json!([]),
-        "providers.status" => json!([{
-            "provider": "claude", "state": "ready", "executable": null, "version": null,
-            "account": null, "message": null,
-        }]),
-        "catalog" => serde_json::to_value(catalog).unwrap(),
-        "threads.create" => {
-            let mut thread = thread_of(serde_json::from_value(params).unwrap());
-            if own_ids {
-                thread.id = ThreadId(format!("{MADE}-{}", made.len()));
+    fn answer(&self, call: &Call) -> Value {
+        let params = call.params.clone();
+        let mut made = self.chats.lock().unwrap();
+        match call.method {
+            "ListProviders" => json!([{
+                "provider": "claude", "state": "ready", "executable": null, "version": null,
+                "account": null, "message": null,
+            }]),
+            "GetCatalog" => serde_json::to_value(&self.catalog).unwrap(),
+            "CreateThread" => {
+                let thread = thread_of(serde_json::from_value(params).unwrap());
+                let thread = made.entry(thread.id.clone()).insert_entry(thread);
+                serde_json::to_value(thread.get()).unwrap()
             }
-            let thread = made.entry(thread.id.clone()).insert_entry(thread);
-            serde_json::to_value(thread.get()).unwrap()
-        }
-        "threads.update" => {
-            let change: UpdateParams = serde_json::from_value(params).unwrap();
-            let thread = kept(&mut made, change.thread_id);
-            if let Some(model) = change.model {
-                thread.model = model;
+            "UpdateThread" => {
+                let change: UpdateParams = serde_json::from_value(params).unwrap();
+                let thread = kept(&mut made, change.thread_id);
+                if let Some(model) = change.model {
+                    thread.model = model;
+                }
+                if let Some(effort) = change.effort {
+                    thread.effort = effort;
+                }
+                if let Some(permission) = change.permission {
+                    thread.permission = permission;
+                }
+                thread.fast = change.fast.unwrap_or(thread.fast);
+                thread.plan = change.plan.unwrap_or(thread.plan);
+                serde_json::to_value(&*thread).unwrap()
             }
-            if let Some(effort) = change.effort {
-                thread.effort = effort;
+            "SetThreadTab" => {
+                let tab: TabParams = serde_json::from_value(params).unwrap();
+                kept(&mut made, tab.thread_id).tab_open = tab.open;
+                json!({})
             }
-            if let Some(permission) = change.permission {
-                thread.permission = permission;
+            "SendTurn" => json!({ "runId": "run-1", "delivered": "started" }),
+            "OpenThread" => {
+                let id = ThreadId(params["threadId"].as_str().unwrap().into());
+                let opened = ThreadSnapshot {
+                    thread: kept(&mut made, id).clone(),
+                    beside: Beside::default(),
+                    runs: Vec::new(),
+                    items: Vec::new(),
+                    requests: Vec::new(),
+                };
+                serde_json::to_value(opened).unwrap()
             }
-            thread.fast = change.fast.unwrap_or(thread.fast);
-            thread.plan = change.plan.unwrap_or(thread.plan);
-            serde_json::to_value(&*thread).unwrap()
+            _ => json!({}),
         }
-        "threads.tab" => {
-            let tab: TabParams = serde_json::from_value(params).unwrap();
-            kept(&mut made, tab.thread_id).tab_open = tab.open;
-            json!({})
-        }
-        "turns.send" => json!({ "runId": "run-1", "delivered": "started" }),
-        "threads.open" => {
-            let id = ThreadId(params["threadId"].as_str().unwrap().into());
-            let thread = kept(&mut made, id);
-            json!({ "thread": thread, "runs": [], "items": [], "requests": [] })
-        }
-        _ => json!({}),
     }
 }
 

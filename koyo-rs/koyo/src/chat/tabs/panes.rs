@@ -6,8 +6,8 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Window};
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::ProviderStatus;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::methods::ProviderStatus;
 use koyo_workspace_control::MoveState;
 
 use super::super::view::details::Workplace;

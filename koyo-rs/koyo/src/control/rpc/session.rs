@@ -56,12 +56,11 @@ impl Served {
     pub(super) async fn open(&self, request: Request<pb::OpenSessionRequest>) -> Answer<Session> {
         let came = match &self.reached {
             Reached::Socket => Came::Here,
-            Reached::Window(piped) => Came::Piped(piped.clone()),
             Reached::Gateway => match koyo_rpc::Caller::forwarded(request.metadata())? {
                 koyo_rpc::Caller::Device(key) => Came::Device(key),
                 koyo_rpc::Caller::Here | koyo_rpc::Caller::Container(_) => {
                     return Err(Status::permission_denied(
-                        "Koyo takes the calls the gateway passes on from the pool's devices alone; a Cloud chat's agent calls through its window pipe.",
+                        "Koyo takes the calls the gateway passes on from the pool's devices alone.",
                     ));
                 }
             },

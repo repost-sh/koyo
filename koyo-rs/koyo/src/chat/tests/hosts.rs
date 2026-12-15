@@ -9,14 +9,14 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
-use koyo_agent::agent_client::AgentClient;
 use koyo_agent::client::ClientError;
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::session::Session;
 use koyo_gateway_control::DeviceId;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::drawing::shell_with_chat;
-use super::stand_in::{Reply, StandIn, until};
+use super::stand_in::{Call, Reply, StandIn, until};
 use super::{snapshot, summary};
 use crate::chat::view::ChatView;
 use crate::chat::{Chats, Connection};
@@ -26,10 +26,10 @@ use crate::shell::Shell;
 use crate::test_support::{draw, repo, shell_with};
 
 /// A host that has the chat `0001`, called `title`, in the checkout at `cwd`, with its tab open.
-fn having(cwd: &Path, title: &'static str) -> impl Fn(&Value) -> Reply + Send + Sync + 'static {
+fn having(cwd: &Path, title: &'static str) -> impl Fn(&Call) -> Reply + Send + Sync + 'static {
     let cwd = cwd.to_owned();
-    move |request| match request["method"].as_str().unwrap_or_default() {
-        "threads.watch" => Reply::of(json!([summary("0001", &cwd, title, true)])),
+    move |call| match call.method {
+        "FollowThreads" => Reply::of(json!([summary("0001", &cwd, title, true)])),
         _ => Reply::of(json!({})),
     }
 }
@@ -251,12 +251,10 @@ fn a_members_chat_whose_connection_ends_says_only_that_it_cant_reach_it(cx: &mut
     let root = repo("chat-member-gone", &[("README.md", "hi\n")]);
     let (window, shell) = shell_with(&[&root], cx);
     let cwd = root.clone();
-    let host = StandIn::start("chat-member-gone-host", move |request| {
-        match request["method"].as_str().unwrap_or_default() {
-            "threads.watch" => Reply::of(json!([summary("0001", &cwd, "There", true)])),
-            "threads.open" => Reply::of(serde_json::to_value(snapshot("0001", 1, Vec::new())).unwrap()),
-            _ => Reply::of(json!({})),
-        }
+    let host = StandIn::start("chat-member-gone-host", move |call| match call.method {
+        "FollowThreads" => Reply::of(json!([summary("0001", &cwd, "There", true)])),
+        "OpenThread" => Reply::of(serde_json::to_value(snapshot("0001", 1, Vec::new())).unwrap()),
+        _ => Reply::of(json!({})),
     });
     let network = Arc::new(Mutex::new(Network::default()));
     let studio = behind(&host, DeviceId::from_bytes([7; 32]), "studio", &network);
@@ -279,7 +277,10 @@ fn this_machines_chat_that_cant_reach_its_host_says_why_in_its_own_words(cx: &mu
     let (window, shell, view, _) = shell_with_chat("chat-own-gone", snapshot("0001", 1, Vec::new()), cx);
     let mine = chats_on(&shell, HostId::This, cx);
     mine.update(cx, |chats, cx| {
-        chats.use_over(AgentClient::over(|| Err(ClientError::Io(refused()))).unwrap(), cx);
+        chats.use_over(
+            Session::new(|| Err(ClientError::Io(refused()))).unwrap(),
+            cx,
+        );
         chats.connect(cx);
     });
 

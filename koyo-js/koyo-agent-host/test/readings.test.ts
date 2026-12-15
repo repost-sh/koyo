@@ -3,10 +3,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { z } from "zod";
 
 import { Readings } from "../src/daemon/readings";
-import { AccountLimits } from "../src/protocol/model";
+import type { AccountLimits } from "../src/protocol/model";
 import { FakeProvider } from "../src/providers/fake";
 import { Store } from "../src/store/store";
 import { Threads } from "../src/threads/threads";
@@ -20,11 +19,18 @@ import { settle } from "./support/wait";
 /** The file the host keeps of a reading of ana's heard at noon, which `koyo-gateway` reads too. */
 const KEPT = fileURLToPath(new URL("fixtures/readings.json", import.meta.url));
 
-/** What a reply said of ana's limits (`account.limits`' fixture). */
-const ANAS = z.object({ params: AccountLimits }).parse(JSON.parse(readFileSync(
-  fileURLToPath(new URL("fixtures/protocol/events/account.limits.json", import.meta.url)),
-  "utf8",
-))).params;
+/** What a reply said of ana's limits. */
+const ANAS: AccountLimits = {
+  provider: "claude",
+  account: "ana@example.com",
+  status: "allowed_warning",
+  window: "seven_day",
+  utilization: 0.82,
+  resetsAt: "2026-11-15T08:00:00.000Z",
+  fiveHour: { utilization: 0.31, resetsAt: "2026-11-11T20:00:00.000Z", status: "allowed" },
+  sevenDay: { utilization: 0.82, resetsAt: "2026-11-15T08:00:00.000Z", status: "allowed_warning" },
+  sevenDayOverageIncluded: null,
+};
 
 const NOON = "2026-11-11T12:00:00.000Z";
 

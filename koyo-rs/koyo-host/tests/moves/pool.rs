@@ -10,7 +10,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use koyo_agent::protocol::model::Status;
+use koyo_agent::model::Status;
 use koyo_gateway_control::DeviceId;
 use koyo_workspace_control::{ClientError, Code, Copies, Failure, MoveState, WorktreeId};
 

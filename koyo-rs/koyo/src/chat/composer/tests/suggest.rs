@@ -3,8 +3,8 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::{Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
-use koyo_agent::protocol::methods::{Catalog, Command, UpdateParams};
-use koyo_agent::protocol::requests::{Questions, Request, RequestPayload, RequestStatus};
+use koyo_agent::methods::{Catalog, Command, UpdateParams};
+use koyo_agent::requests::{Questions, Request, RequestPayload, RequestStatus};
 use koyo_project::Feed;
 
 use super::{catalog, catalog_is, chat, nothing, picking, press, type_in, updated};

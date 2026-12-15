@@ -10,7 +10,7 @@ use gpui_kit::{
     App, ClickEvent, Context, Div, Hsla, InteractiveElement as _, ParentElement as _, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use koyo_agent::protocol::progress::{Plan, PlanPhase, PlanStep, StepStatus};
+use koyo_agent::progress::{Plan, PlanPhase, PlanStep, StepStatus};
 use koyo_agent::replica::Replica;
 use koyo_agent::words::{percent, plan_count, plan_stale, plan_time, step_time};
 

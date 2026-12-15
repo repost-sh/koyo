@@ -1,10 +1,10 @@
 import { basename, relative, resolve } from "node:path";
 
 import type { Place } from "../place/place";
+import { HostError } from "../protocol/errors";
 import type { RunId } from "../protocol/ids";
 import type { FilesBack } from "../protocol/methods";
 import type { Prompt, Thread } from "../protocol/model";
-import { HostError } from "../protocol/wire";
 import type { ChatView } from "../providers/provider";
 import type { ThreadActor } from "./actor";
 import { moved } from "./records";

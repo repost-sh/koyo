@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{Entity, TestAppContext};
-use koyo_agent::protocol::wire::HOST_VERSION;
+use koyo_agent::HOST_VERSION;
 use koyo_host::fetch::{AtMost, Fetch};
 
 use super::attempt::Attempt;

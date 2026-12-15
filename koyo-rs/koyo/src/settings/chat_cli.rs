@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{Action, App, SharedString};
-use koyo_agent::protocol::cli::{CliMachine, CliPreferences};
-use koyo_agent::protocol::model::{Effort, Mode};
+use koyo_agent::cli::{CliMachine, CliPreferences};
+use koyo_agent::model::{Effort, Mode};
 use koyo_agent::words::{effort_label, mode_label};
 use koyo_agent::harness;
 use serde::{Deserialize, Serialize};

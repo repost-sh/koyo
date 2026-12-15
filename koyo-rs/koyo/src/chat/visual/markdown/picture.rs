@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use gpui_kit::{Modifiers, Pixels, Point, point, px};
-use koyo_agent::protocol::model::Prompt;
+use koyo_agent::model::Prompt;
 
 use super::{Check, PARSED_IN, PATIENCE};
 use crate::visual::{Result, prompt};

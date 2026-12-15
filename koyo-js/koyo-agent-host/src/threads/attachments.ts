@@ -16,8 +16,8 @@ import { basename, dirname, join } from "node:path";
 
 import { randomUUIDv7 } from "bun";
 
+import { HostError } from "../protocol/errors";
 import { type Attachment, ATTACHMENT_PIECE_BYTES } from "../protocol/model";
-import { HostError } from "../protocol/wire";
 
 /**
  * Refuses a message with neither words nor files, and an attachment that isn't a plain file of

@@ -18,10 +18,10 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use koyo_agent::client::{Client, Connected};
+use koyo_agent::client::Client;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::methods::{ClientKind, TabParams, ThreadsTab};
 use koyo_daemon::agent_host;
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::{ClientKind, HelloParams, TabParams, ThreadsTab};
 
 use super::super::repository_at;
 use super::loopback::{
@@ -64,9 +64,8 @@ fn act(command: &str, root: &Path, given: &[String]) -> Result<Vec<String>> {
 
 /// Closes the chat `thread` of the agent host of the data folder `data` as another device closes
 /// one, the phone's way: a client of that host of its own tells it no tab shows the chat any more
-/// (`threads.tab`), which closes it on every device.
+/// (`SetThreadTab`), which closes it on every device.
 fn close_chat(data: &Path, thread: &str, said: &mut Vec<String>) -> Result<()> {
-    let hello = HelloParams::new(ClientKind::Test, env!("CARGO_PKG_VERSION"));
     let socket = agent_host::dir(data).socket();
     let params = TabParams {
         thread_id: ThreadId(thread.to_owned()),
@@ -74,12 +73,14 @@ fn close_chat(data: &Path, thread: &str, said: &mut Vec<String>) -> Result<()> {
     };
     blocking::in_test(|_may| {
         let stream = koyo_daemon::connect(&socket).map_err(|error| error.to_string())?;
-        let connected = Client::over(stream, &hello).and_then(Connected::agreed);
-        let connected = connected.map_err(|error| error.to_string())?;
-        (connected.client.request::<ThreadsTab>(&params)).map_err(|error| error.to_string())
+        let client = Client::on(stream, ClientKind::Test, env!("CARGO_PKG_VERSION"));
+        let client = client.map_err(|error| error.to_string())?;
+        (client.call::<ThreadsTab>(params))
+            .map(drop)
+            .map_err(|error| error.to_string())
     })?;
     said.push(format!(
-        "chat {thread} closed on {} by a client of its agent host of its own: threads.tab, open false",
+        "chat {thread} closed on {} by a client of its agent host of its own: SetThreadTab, open false",
         NAMES.1
     ));
     Ok(())

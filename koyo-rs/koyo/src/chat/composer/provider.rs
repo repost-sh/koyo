@@ -3,8 +3,8 @@
 //! catalogs for new chats, and switching providers cleanly.
 
 use gpui_kit::{Context, Entity, Subscription, Window};
-use koyo_agent::protocol::methods::{Catalog, ProviderCapabilities};
 use koyo_agent::harness::Harness;
+use koyo_agent::methods::{Catalog, ProviderCapabilities};
 
 use super::notes::SetupNote;
 use super::{ChatComposer, ComposerEvent};

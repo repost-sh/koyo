@@ -6,14 +6,14 @@
 
 use std::collections::HashMap;
 
-use koyo_agent_wire::details::{self, Preview, call, opens};
-use koyo_agent_wire::protocol::ids::{ItemId, RunId, ThreadId};
-use koyo_agent_wire::protocol::model::{Beside, Item, ItemBody, Run, Thread, ThreadSummary};
-use koyo_agent_wire::protocol::requests::Request;
-use koyo_agent_wire::replica::Replica;
-use koyo_agent_wire::timeline::{self, Row, RowKind, WorkFold};
-use koyo_agent_wire::verbosity::{Shows, Verbosity, chosen, stands_alone};
-use koyo_agent_wire::words::work_line;
+use koyo_chat_api::details::{self, Preview, call, opens};
+use koyo_chat_api::ids::{ItemId, RunId, ThreadId};
+use koyo_chat_api::model::{Beside, Item, ItemBody, Run, Thread, ThreadSummary};
+use koyo_chat_api::requests::Request;
+use koyo_chat_api::replica::Replica;
+use koyo_chat_api::timeline::{self, Row, RowKind, WorkFold};
+use koyo_chat_api::verbosity::{Shows, Verbosity, chosen, stands_alone};
+use koyo_chat_api::words::work_line;
 use koyo_app_api::Look;
 use koyo_pool_api::DeviceId;
 use koyo_term_api::{Handle, TerminalSummary};
@@ -123,7 +123,7 @@ pub struct Shown {
 
 /// An item of work a row shows, by its place in the thread's items: of a row of work, each it
 /// groups; of a settled run's fold, each its lines are of, in their order. With it, as the Mac's
-/// timeline has them (`koyo_agent_wire::details`): its line, whether it has anything to show
+/// timeline has them (`koyo_chat_api::details`): its line, whether it has anything to show
 /// under it, what an MCP tool was given, and the few lines of what it printed that show until
 /// it's opened, if those leave some out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

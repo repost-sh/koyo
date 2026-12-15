@@ -15,7 +15,7 @@
 # before the app, and it does nothing when the executable is newer than all it's built from:
 # the host's sources, the workspace's packages, the pinned Bun, and the Rust workspace's
 # manifest, whose version is the release the host says it came with (`RELEASE`,
-# src/protocol/wire.ts).
+# src/protocol/build.ts).
 set -eu
 cd "$(dirname "$0")/.."
 

@@ -1,7 +1,5 @@
-import { z } from "zod";
-
 import type { Place } from "../../src/place/place";
-import { events } from "../../src/protocol/events";
+import type { ThreadEvent } from "../../src/protocol/events";
 import type { ThreadId } from "../../src/protocol/ids";
 import type { Rows } from "../../src/protocol/methods";
 import type { AccountLimits, Item, ThreadSummary } from "../../src/protocol/model";
@@ -26,8 +24,8 @@ export class Harness {
   readonly used: ThreadActor[] = [];
   /** The actors of the subagents' threads. */
   readonly children: ThreadActor[] = [];
-  /** The lines the actor sent its subscriber, parsed. */
-  readonly lines: unknown[] = [];
+  /** What the actor told its subscriber. */
+  readonly events: ThreadEvent[] = [];
   readonly id: ThreadId;
   /** Koyo's settings, as the actor reads them. */
   config: Config = DEFAULT_CONFIG;
@@ -61,7 +59,7 @@ export class Harness {
       throw new Error("The thread isn't stored.");
     }
     const actor = ThreadActor.load(this.#context(), stored);
-    actor.open({ send: (line) => this.lines.push(JSON.parse(line)) }, null);
+    actor.open({ tell: (event) => this.events.push(event) }, null);
     this.#actor = actor;
     return actor;
   }
@@ -75,12 +73,9 @@ export class Harness {
     return this.rows().items;
   }
 
-  /** The text each `item.appended` line carried. */
+  /** The text each row grew by, as the subscriber was told it. */
   appends(): string[] {
-    return this.lines.flatMap((line) => {
-      const parsed = AppendedLine.safeParse(line);
-      return parsed.success ? [parsed.data.params.text] : [];
-    });
+    return this.events.flatMap((event) => event.kind === "appended" ? [event.text] : []);
   }
 
   close(): void {
@@ -118,11 +113,6 @@ export class Harness {
     };
   }
 }
-
-const AppendedLine = z.object({
-  event: z.literal("item.appended"),
-  params: events["item.appended"],
-});
 
 export const prompt = textPrompt;
 

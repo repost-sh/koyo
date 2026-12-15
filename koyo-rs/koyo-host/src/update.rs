@@ -32,9 +32,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use koyo_agent::client;
-use koyo_agent::protocol::methods::{ClientKind, Empty, HelloParams, ThreadsWatch};
-use koyo_agent::protocol::model::ThreadSummary;
+use koyo_agent::client::{self, ClientError};
+use koyo_agent::methods::ClientKind;
+use koyo_agent::model::ThreadSummary;
 use koyo_daemon::DaemonDir;
 use koyo_daemon::service::{Manager, OwnJob, System};
 use koyo_gateway_control::update::{Outcome, Step, Terminal};
@@ -386,10 +386,12 @@ fn put_in_place(folder: &Path, version: &str, _: Blocking<'_>) -> Result<(), Str
 /// The titles of the chats at work, or waiting for their person, in the agent host in `dir`,
 /// if one runs there: those a restart of it ends.
 fn chats_at_work(dir: &DaemonDir, release: &str, _: Blocking<'_>) -> Result<Vec<String>, String> {
-    let hello = HelloParams::new(ClientKind::Cli, release);
-    let threads = client::request_if_running::<ThreadsWatch>(dir, &hello, &Empty {})
-        .map_err(|error| format!("Koyo can't tell which chats are at work here: {error}."))?;
-    Ok((threads.unwrap_or_default().into_iter())
+    let unread = |error: ClientError| format!("Koyo can't tell which chats are at work here: {error}.");
+    let threads = match client::connect_if_running(dir, ClientKind::Cli, release).map_err(unread)? {
+        Some(host) => host.follow_threads(|_| false).map_err(unread)?.0.summaries,
+        None => Vec::new(),
+    };
+    Ok((threads.into_iter())
         .filter(ThreadSummary::at_work)
         .map(|thread| thread.title)
         .collect())

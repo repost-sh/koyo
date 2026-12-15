@@ -13,7 +13,7 @@ pub fn dir(data: &Path) -> DaemonDir {
 }
 
 /// What the machine runs, which the host in `dir` reads as it starts and as it's asked to
-/// (`machine.reload`): only someone on the machine writes it (`docs/remote.md` 6.5).
+/// (`ReloadMachine`): only someone on the machine writes it (`docs/remote.md` 6.5).
 pub fn machine_file(dir: &DaemonDir) -> PathBuf {
     dir.root().join("machine.json")
 }

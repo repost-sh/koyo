@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { HostError } from "../../src/protocol/wire";
+import { HostError } from "../../src/protocol/errors";
 import type { AcpLaunch } from "../../src/providers/acp/handshake";
 import {
   ANTIGRAVITY_APPEAL_URL,

@@ -13,17 +13,17 @@ use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
 use futures::executor::block_on_stream;
-use koyo_agent_wire::agent_client::Notice;
-use koyo_agent_wire::protocol::events::Event;
-use koyo_agent_wire::protocol::ids::{MessageId, ThreadId};
-use koyo_agent_wire::protocol::methods::{
+use koyo_chat_api::session::Notice;
+use koyo_chat_api::events::Event;
+use koyo_chat_api::ids::{MessageId, ThreadId};
+use koyo_chat_api::methods::{
     Catalog, CatalogParams, CreateParams, Delivery, GetCatalog, OpenParams, SendParams, StopParams,
-    TabParams, ThreadParams, ThreadsClose, ThreadsCreate, ThreadsOpen, ThreadsTab, ThreadsUpdate,
+    TabParams, ThreadsCreate, ThreadsTab, ThreadsUpdate,
     TurnsSend, TurnsStop, UpdateParams,
 };
-use koyo_agent_wire::protocol::model::{Prompt, Thread};
-use koyo_agent_wire::replica::Replica;
-use koyo_agent_wire::verbosity::{Preset, Verbosity};
+use koyo_chat_api::model::{Prompt, Thread};
+use koyo_chat_api::replica::Replica;
+use koyo_chat_api::verbosity::{Preset, Verbosity};
 use koyo_pool_api::DeviceId;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -100,7 +100,7 @@ pub fn open(shared: &Arc<Shared>, host: DeviceId, thread: ThreadId) -> Result<()
         thread_id: thread.clone(),
         since_seq: None,
     };
-    let snapshot = shared.answer(host, services.chats.request::<ThreadsOpen>(&params))?;
+    let snapshot = shared.answer(host, services.chats.open_thread(&params))?;
     let replica = Replica::new(snapshot);
     let mut held = shared.chats_open.held.lock();
     shared.feed.update(Update::Thread {
@@ -142,14 +142,11 @@ pub fn update(
 
 /// Stops following `thread` on `host`: it changes no more here.
 pub fn leave(shared: &Arc<Shared>, host: DeviceId, thread: ThreadId) -> Result<(), PhoneError> {
-    (shared.chats_open.held.lock())
-        .threads
-        .remove(&(host, thread.clone()));
+    let open = (host, thread);
+    shared.chats_open.held.lock().threads.remove(&open);
     let services = shared.services(host)?;
-    let params = ThreadParams { thread_id: thread };
-    shared
-        .answer(host, services.chats.request::<ThreadsClose>(&params))
-        .map(drop)
+    services.chats.close_thread(&open.1);
+    Ok(())
 }
 
 /// Closes `thread` on `host` on every device: no tab shows it any more, which stops it. It
@@ -295,7 +292,7 @@ pub fn reopen(shared: &Arc<Shared>, host: DeviceId) {
             thread_id: thread.clone(),
             since_seq: Some(seq),
         };
-        let Ok(snapshot) = shared.answer(host, services.chats.request::<ThreadsOpen>(&params))
+        let Ok(snapshot) = shared.answer(host, services.chats.open_thread(&params))
         else {
             continue;
         };

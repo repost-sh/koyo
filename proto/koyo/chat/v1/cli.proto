@@ -1,0 +1,132 @@
+syntax = "proto3";
+
+package koyo.chat.v1;
+
+import "google/protobuf/struct.proto";
+
+// The chats that run in a provider's own CLI, in one of Koyo's terminals: what starts one, what
+// its CLI reports of itself, and which of the app's windows shows one. A refusal carries a
+// `Failure` among its status's details.
+service CliChatService {
+  // What starts a chat's CLI in a folder, asked by `koyo cli-chat run` each time the chat's
+  // terminal starts its process: the program, or why nothing starts, in words for the person.
+  rpc LaunchCliChat(LaunchCliChatRequest) returns (LaunchCliChatResponse);
+  // What a chat's CLI said of itself, passed on by `koyo cli-chat report` as it came. Refused
+  // with `NOT_ALLOWED` to a container for a chat that isn't the container's.
+  rpc ReportCliChat(ReportCliChatRequest) returns (ReportCliChatResponse);
+  // Sets Koyo up in a provider's own CLI, or takes it out again: what gives the CLI's chats Koyo's
+  // tools and instructions is installed in the CLI itself, with its own command.
+  rpc SetUpCli(SetUpCliRequest) returns (SetUpCliResponse);
+  // What the person asked a chat as they opened it, before its CLI starts: the CLI starts with it
+  // as its first message, once.
+  rpc AskCliChat(AskCliChatRequest) returns (AskCliChatResponse);
+  // Forgets which conversation a chat was in: it can't come back.
+  rpc ForgetCliChat(ForgetCliChatRequest) returns (ForgetCliChatResponse);
+  // Says a pane of the caller's window shows a chat, until `CloseCliChat` or the session's end.
+  // Refused with `NOT_ALLOWED` to a session that isn't Koyo's app's.
+  rpc OpenCliChat(OpenCliChatRequest) returns (OpenCliChatResponse);
+  // Says no pane of the caller's window shows a chat any more. Refused with `NOT_ALLOWED` to a
+  // session that isn't Koyo's app's.
+  rpc CloseCliChat(CloseCliChatRequest) returns (CloseCliChatResponse);
+}
+
+// Ask what starts a chat's CLI.
+message LaunchCliChatRequest {
+  // The chat's provider.
+  string provider = 1;
+  // The chat.
+  string chat = 2;
+  // The folder it works in.
+  string cwd = 3;
+}
+
+// What starts a chat's CLI, or why nothing does.
+message LaunchCliChatResponse {
+  // Which.
+  oneof launch {
+    // What starts it.
+    Ready ready = 1;
+    // Why nothing does, in words for the person.
+    string refused = 2;
+  }
+}
+
+// What starts a chat's CLI.
+message Ready {
+  // The program.
+  string program = 1;
+  // Its arguments.
+  repeated string args = 2;
+  // The environment it starts in, under what its terminal sets.
+  map<string, string> env = 3;
+}
+
+// What a chat's CLI said of itself.
+message ReportCliChatRequest {
+  // The chat's provider.
+  string provider = 1;
+  // The chat.
+  string chat = 2;
+  // The hook or command that ran.
+  string event = 3;
+  // What the CLI gave it.
+  google.protobuf.Value payload = 4;
+}
+
+// Heard.
+message ReportCliChatResponse {
+  // What the reporter prints for the CLI to read.
+  string output = 1;
+}
+
+// Set Koyo up in a CLI, or take it out.
+message SetUpCliRequest {
+  // The provider whose CLI it is.
+  string provider = 1;
+  // Whether Koyo is set up in it from now on.
+  bool on = 2;
+}
+
+// Done.
+message SetUpCliResponse {}
+
+// Say what a chat was asked as it opened.
+message AskCliChatRequest {
+  // The chat.
+  string chat = 1;
+  // What the person asked.
+  string text = 2;
+}
+
+// Kept for its CLI.
+message AskCliChatResponse {}
+
+// Forget a chat's conversation.
+message ForgetCliChatRequest {
+  // The chat.
+  string chat = 1;
+}
+
+// Forgotten.
+message ForgetCliChatResponse {}
+
+// Say a pane shows a chat.
+message OpenCliChatRequest {
+  // The chat.
+  string chat = 1;
+  // Whether it shows again as the connection comes back or the window is restored, which is no
+  // act on it; else the person or an agent opened it, an act.
+  bool resume = 2;
+}
+
+// Noted.
+message OpenCliChatResponse {}
+
+// Say no pane shows a chat any more.
+message CloseCliChatRequest {
+  // The chat.
+  string chat = 1;
+}
+
+// Noted.
+message CloseCliChatResponse {}

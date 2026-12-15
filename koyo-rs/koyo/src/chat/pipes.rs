@@ -1,149 +1,30 @@
-//! Window pipes (`docs/cloud.md`): a host asks the window that acts for one of its chats to serve
-//! a pipe a container's process opened for it (`pipe.wanted`). The window dials the host back,
-//! one pipe at a time for each host, and hands the connection to app control (`Served`), which
-//! can't be reached from here, with the worktree the host named and the chat; app control
-//! welcomes the chat on it as it does a chat here. Which window acts the host tells from what the
-//! windows say they show: a CLI chat's pane is told it shows as it comes (`cli.open`), as it comes
-//! back with the connection or the window's launch (`resume`, no act), and as no pane does
-//! (`cli.close`).
+//! Which CLI chats the windows show (`docs/cloud.md`): a host hears which window acts for each of
+//! its chats from what the windows say they show. A CLI chat's pane is told it shows as it comes
+//! (`OpenCliChat`), as it comes back with the connection or the window's launch (`resume`, no
+//! act), and as no pane does (`CloseCliChat`).
 
-use std::collections::{HashSet, VecDeque};
-use std::path::PathBuf;
-use std::rc::Rc;
+use std::collections::HashSet;
 
-use gpui_kit::{App, AppContext as _, Context, Global};
-use koyo_agent::client;
-use koyo_agent::protocol::cli::ForgetParams;
-use koyo_agent::protocol::ids::CliChatId;
-use koyo_agent::protocol::methods::{ClientKind, CliClose, CliOpen, HelloParams, PipeRefuse, PipeServe};
-use koyo_agent::protocol::pipes::{CliOpenParams, PipeId, PipeParams, RefuseParams, Wanted};
-use koyo_agent::protocol::wire::{ErrorCode, WireError};
-use koyo_rpc::channel::Pipe;
+use gpui_kit::Context;
+use koyo_agent::cli::ForgetParams;
+use koyo_agent::ids::CliChatId;
+use koyo_agent::methods::{CliClose, CliOpen};
+use koyo_agent::pipes::CliOpenParams;
 
 use super::tabs::ChatTabs;
 use super::{Chats, logged};
-use crate::hosts::{Host, Hosts};
 use crate::model::Workspace;
-use crate::place::{HostId, Seat};
+use crate::place::HostId;
 use crate::shell::Shell;
 
-/// A window pipe dialed back: the connection, from what was read of it with the answer that
-/// made it a pipe on, and the seat and chat it's for.
-pub(crate) struct Served {
-    pub pipe: Pipe,
-    pub seat: Seat,
-    pub chat: PipeParams,
-}
-
-/// How a window pipe is served.
-type Serve = Rc<dyn Fn(Served, &mut App)>;
-
-/// What serves the window pipes: app control.
-struct Serving(Serve);
-
-impl Global for Serving {}
-
-/// Has `serve` serve every window pipe from now on.
-pub(crate) fn serve_pipes_with(cx: &mut App, serve: impl Fn(Served, &mut App) + 'static) {
-    cx.set_global(Serving(Rc::new(serve)));
-}
-
-/// What a host's chats keep of its window pipes and its CLI chats' panes.
+/// What a host's chats keep of its CLI chats' panes.
 #[derive(Default)]
 pub(super) struct Pipes {
-    /// The pipes asked for, waiting to be dialed, in turn.
-    waiting: VecDeque<(Wanted, Seat)>,
-    dialing: bool,
     /// The CLI chats the host was told a pane shows.
     shown: HashSet<String>,
 }
 
-impl Shell {
-    /// `host` asks for a window pipe: dialed in its turn.
-    pub(super) fn pipe_wanted(&mut self, host: HostId, wanted: &Wanted, cx: &mut Context<Self>) {
-        let Some(chats) = self.chat_tabs.of(&host).cloned() else {
-            return;
-        };
-        let seat = Seat {
-            host,
-            path: PathBuf::from(&wanted.worktree),
-        };
-        chats.update(cx, |chats, cx| chats.dial(wanted.clone(), seat, cx));
-    }
-}
-
-fn refusal(code: ErrorCode, message: impl Into<String>, retryable: bool) -> WireError {
-    WireError {
-        code,
-        message: message.into(),
-        retryable,
-    }
-}
-
 impl Chats {
-    /// Refuses the pipe `pipe`, for `error`.
-    fn refuse(&self, pipe: &str, error: WireError, cx: &mut Context<Self>) {
-        let params = RefuseParams {
-            pipe: pipe.to_owned(),
-            error,
-        };
-        logged(self.ordered::<PipeRefuse>(params), "refusing a window pipe", cx);
-    }
-
-    /// Dials the host back for `wanted`, of the worktree at `seat`, once the pipes before it are.
-    fn dial(&mut self, wanted: Wanted, seat: Seat, cx: &mut Context<Self>) {
-        self.pipes.waiting.push_back((wanted, seat));
-        self.next_dial(cx);
-    }
-
-    fn next_dial(&mut self, cx: &mut Context<Self>) {
-        if self.pipes.dialing {
-            return;
-        }
-        let Some((wanted, seat)) = self.pipes.waiting.pop_front() else {
-            return;
-        };
-        let Some(Serving(serve)) = cx.try_global::<Serving>() else {
-            log::error!("a window pipe was asked for, and nothing serves app control");
-            let unserved = "Koyo's window can't serve its tools.";
-            self.refuse(&wanted.pipe, refusal(ErrorCode::AppNotRunning, unserved, false), cx);
-            return self.next_dial(cx);
-        };
-        let serve = Rc::clone(serve);
-        let Some(dial) = Hosts::global(cx).get(&self.on).and_then(Host::dial_chats) else {
-            let unreached = "This Mac can't reach the server's agent host to serve the pipe.";
-            self.refuse(&wanted.pipe, refusal(ErrorCode::AppNotRunning, unreached, true), cx);
-            return self.next_dial(cx);
-        };
-        self.pipes.dialing = true;
-        let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
-        let pipe = PipeId {
-            pipe: wanted.pipe.clone(),
-        };
-        let dialing = cx.background_spawn(async move { client::piped::<PipeServe, _>(dial()?, &hello, &pipe) });
-        cx.spawn(async move |chats, cx| {
-            let piped = dialing.await;
-            chats
-                .update(cx, |chats, cx| {
-                    chats.pipes.dialing = false;
-                    match piped {
-                        Ok(piped) => serve(
-                            Served {
-                                pipe: Pipe::from(piped.stream).with_read(piped.read),
-                                seat,
-                                chat: wanted.chat,
-                            },
-                            cx,
-                        ),
-                        Err(error) => log::warn!("a window pipe wasn't served: {error}"),
-                    }
-                    chats.next_dial(cx);
-                })
-                .ok();
-        })
-        .detach();
-    }
-
     /// A pane shows CLI chat `chat` now, or none does: the host is told, as it comes back with
     /// the connection or the window's launch when `resume`, which is no act on it.
     pub(super) fn cli_shown(&mut self, chat: &str, shown: bool, resume: bool, cx: &mut Context<Self>) {

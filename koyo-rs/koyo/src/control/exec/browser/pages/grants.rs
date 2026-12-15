@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, AsyncApp, Entity, EntityId, Global, Task, WeakEntity};
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use koyo_app_api::Scope;
 
 use super::super::super::super::gate;

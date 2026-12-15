@@ -1,0 +1,694 @@
+syntax = "proto3";
+
+package koyo.chat.v1;
+
+import "koyo/chat/v1/records.proto";
+
+// The agent host's chats: the session every client keeps, its chats as lists show them and as a
+// chat's view follows one, and what the person asks of each. A refusal carries a `Failure` among
+// its status's details; a call the host lacks is `UNIMPLEMENTED`, the host being behind the
+// client.
+service ChatService {
+  // Opens a session: `Welcome` first, then nothing more until the session ends. Every other call
+  // names its session in the `koyo-session` metadata. The session lasts as long as the client
+  // keeps this stream: as it ends, the windows it showed show nothing, and the hand-overs and
+  // uploads it had under way go with it.
+  rpc OpenSession(OpenSessionRequest) returns (stream OpenSessionResponse);
+  // The host's build, and whether it's busy: a turn runs, a task runs in the background, a
+  // request waits, or a session other than the caller's is open. Another build waits for an idle
+  // host to replace it.
+  rpc GetHostStatus(GetHostStatusRequest) returns (GetHostStatusResponse);
+  // Stops the host once it has answered.
+  rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
+  // Sets the person's preferences for the agents, the last client to set them winning. The host
+  // keeps them, so one nobody has spoken to since starts with the last.
+  rpc SetPreferences(SetPreferencesRequest) returns (SetPreferencesResponse);
+  // Has the host read its `machine.json` again: the agents' programs and how each CLI starts,
+  // which only someone on the machine writes.
+  rpc ReloadMachine(ReloadMachineRequest) returns (ReloadMachineResponse);
+  // How each provider stands on the host.
+  rpc ListProviders(ListProvidersRequest) returns (ListProvidersResponse);
+  // What a provider offers a chat working in a folder: its models and their efforts, its
+  // commands, and what a chat that names none runs on and in. Refused with
+  // `PROVIDER_UNAVAILABLE` for a provider that can't run.
+  rpc GetCatalog(GetCatalogRequest) returns (GetCatalogResponse);
+  // The host's chats as lists show them: `threads` first, the chats now, the CLI chats heard from
+  // and the folders a move holds; then each change, as it comes, until the client lets go or its
+  // session ends.
+  rpc FollowThreads(FollowThreadsRequest) returns (stream FollowThreadsResponse);
+  // Makes a chat. Refused with `CONFLICT` in a folder a move holds.
+  rpc CreateThread(CreateThreadRequest) returns (CreateThreadResponse);
+  // Opens a chat: `snapshot` first, then each change, as it comes, until the client lets go or
+  // its session ends. While it's open, a session of Koyo's app shows it. Refused with
+  // `THREAD_NOT_FOUND` for a chat the host hasn't.
+  rpc OpenThread(OpenThreadRequest) returns (stream OpenThreadResponse);
+  // A page of a chat's turns, with their rows.
+  rpc GetThreadHistory(GetThreadHistoryRequest) returns (GetThreadHistoryResponse);
+  // Changes what a chat runs with, or its title, and answers it as it is then.
+  rpc UpdateThread(UpdateThreadRequest) returns (UpdateThreadResponse);
+  // Says whether a tab shows a chat, so its tab comes back with the app. A chat no tab shows is
+  // stopped, which the answer doesn't wait for: its turn as the person stops one, then its
+  // session, with what runs beside the turn.
+  rpc SetThreadTab(SetThreadTabRequest) returns (SetThreadTabResponse);
+  // Says the person has read a chat.
+  rpc MarkThreadRead(MarkThreadReadRequest) returns (MarkThreadReadResponse);
+  // Deletes a chat, with its rows and what it attaches.
+  rpc DeleteThread(DeleteThreadRequest) returns (DeleteThreadResponse);
+  // What going back to before a turn could do to the files the chat changed since.
+  rpc GetFilesBack(GetFilesBackRequest) returns (GetFilesBackResponse);
+  // Goes back to before a turn, the files too if asked, and says what the person said then.
+  rpc RewindThread(RewindThreadRequest) returns (RewindThreadResponse);
+  // Sends a message to a chat: it starts a turn, joins the running one or waits in the queue.
+  // Refused with `CONFLICT` while a move holds the chat.
+  rpc SendTurn(SendTurnRequest) returns (SendTurnResponse);
+  // Stops a chat's running turn.
+  rpc StopTurn(StopTurnRequest) returns (StopTurnResponse);
+  // Compacts a chat's conversation, as a turn of its own.
+  rpc CompactThread(CompactThreadRequest) returns (CompactThreadResponse);
+  // Takes a queued turn off the queue.
+  rpc RemoveQueued(RemoveQueuedRequest) returns (RemoveQueuedResponse);
+  // Changes what a queued turn will send.
+  rpc EditQueued(EditQueuedRequest) returns (EditQueuedResponse);
+  // Sends a queued turn now, joining the running one where the provider steers.
+  rpc SendQueuedNow(SendQueuedNowRequest) returns (SendQueuedNowResponse);
+  // Lets a held queue go on.
+  rpc ResumeQueue(ResumeQueueRequest) returns (ResumeQueueResponse);
+  // Answers a request of a chat's agent. Refused with `REQUEST_NOT_FOUND` for one that waits no
+  // more, and `CONFLICT` for an answer of another kind than the request's.
+  rpc RespondToRequest(RespondToRequestRequest) returns (RespondToRequestResponse);
+  // Sends a file a message attaches: its bytes in order, then its name and type with the last
+  // piece, which names it in the host's attachments folder. A stream that ends before that is
+  // dropped.
+  rpc WriteAttachment(stream WriteAttachmentRequest) returns (WriteAttachmentResponse);
+  // Reads a file a message attaches back, in pieces of 4 MiB at most, in order.
+  rpc ReadAttachment(ReadAttachmentRequest) returns (stream ReadAttachmentResponse);
+}
+
+// Open a session.
+message OpenSessionRequest {
+  // Who opens it.
+  ClientKind kind = 1;
+  // The release of Koyo the client came with, as `0.2.0`.
+  string release = 2;
+}
+
+// What a client of the host is.
+enum ClientKind {
+  // Not said: a client that is no app.
+  CLIENT_KIND_UNSPECIFIED = 0;
+  // Koyo's app on a Mac, the one kind whose windows show chats.
+  CLIENT_KIND_APP = 1;
+  // Koyo on a phone.
+  CLIENT_KIND_MOBILE = 2;
+  // A service of Koyo's own, as the workspace service moving a worktree's chats.
+  CLIENT_KIND_KOYO = 3;
+  // Koyo's command line, as `koyo cli-chat` starting a chat's CLI.
+  CLIENT_KIND_CLI = 4;
+  // A test.
+  CLIENT_KIND_TEST = 5;
+}
+
+// One message of a session's stream.
+message OpenSessionResponse {
+  // What it carries.
+  oneof kind {
+    // The first message: the session made.
+    Welcome welcome = 1;
+  }
+}
+
+// A session made.
+message Welcome {
+  // The session's id, which every other call names in `koyo-session`.
+  string session = 1;
+}
+
+// Read the host's status.
+message GetHostStatusRequest {}
+
+// The host's status.
+message GetHostStatusResponse {
+  // The release of Koyo it came with.
+  string release = 1;
+  // Its build's number, which it writes beside its socket too.
+  uint32 version = 2;
+  // Its process.
+  uint32 pid = 3;
+  // Whether it's busy.
+  bool busy = 4;
+}
+
+// Stop the host.
+message ShutdownRequest {}
+
+// The host stops.
+message ShutdownResponse {}
+
+// Set the person's preferences.
+message SetPreferencesRequest {
+  // The preferences.
+  Preferences preferences = 1;
+}
+
+// The preferences set.
+message SetPreferencesResponse {}
+
+// The person's preferences for the agents.
+message Preferences {
+  // The mode a chat that names none runs in; unspecified leaves it to the provider's settings.
+  Mode default_mode = 1;
+  // Whether a chat's session has Koyo's tools.
+  bool koyo_tools = 2;
+  // Whether a chat's agent keeps a plan with Koyo's progress tool.
+  bool progress = 3;
+  // Whether Koyo adds its own instructions to a chat's.
+  bool instructions = 4;
+  // What the person chose for each provider's own CLI, by the provider's id.
+  map<string, CliPreferences> cli = 5;
+}
+
+// What the person chose for one provider's own CLI. What's left unspecified is the CLI's to
+// choose, but the mode, which then follows `default_mode`.
+message CliPreferences {
+  // The model.
+  optional string model = 1;
+  // The effort.
+  Effort effort = 2;
+  // The mode.
+  Mode mode = 3;
+}
+
+// Read the machine's settings again.
+message ReloadMachineRequest {}
+
+// The settings read.
+message ReloadMachineResponse {}
+
+// List the providers.
+message ListProvidersRequest {
+  // Whether each is asked again rather than answered from what the host last heard.
+  bool refresh = 1;
+}
+
+// The providers.
+message ListProvidersResponse {
+  // How each stands, in the host's order.
+  repeated ProviderStatus providers = 1;
+}
+
+// Read a provider's catalog.
+message GetCatalogRequest {
+  // The provider; none is the host's first.
+  optional string provider = 1;
+  // The folder the chat works in.
+  string cwd = 2;
+  // Whether its commands are asked for, which may start the provider in the folder; false gives
+  // what's known of them, maybe none.
+  bool commands = 3;
+}
+
+// A provider's catalog.
+message GetCatalogResponse {
+  // The catalog.
+  Catalog catalog = 1;
+}
+
+// What a provider offers a chat.
+message Catalog {
+  // Its models, the one it recommends first.
+  repeated Model models = 1;
+  // Its commands.
+  repeated Command commands = 2;
+  // The mode a chat that names none runs in; unspecified leaves it to the provider.
+  Mode default_mode = 3;
+  // The model a chat that names none runs on, as the provider's settings name it; none runs the
+  // first.
+  optional string default_model = 4;
+}
+
+// A model a provider offers.
+message Model {
+  // Its id.
+  string id = 1;
+  // What its row in a list says.
+  string name = 2;
+  // What it goes by once chosen.
+  string label = 3;
+  // The id of what it runs, where its own id is another name for it.
+  optional string runs = 4;
+  // The efforts it takes, from the least.
+  repeated Effort efforts = 5;
+  // Whether it has a fast mode.
+  bool fast = 6;
+  // Whether it's the provider's choice of model, made as it runs.
+  bool auto = 7;
+}
+
+// A command a provider offers.
+message Command {
+  // Its name.
+  string name = 1;
+  // What it does.
+  string description = 2;
+  // What its argument is, as a hint.
+  optional string argument_hint = 3;
+}
+
+// Follow the chats as lists show them.
+message FollowThreadsRequest {}
+
+// One message of the chats followed.
+message FollowThreadsResponse {
+  // What it carries.
+  oneof kind {
+    // The first message: the chats now.
+    Threads threads = 1;
+    // A change after.
+    ThreadsEvent event = 2;
+  }
+}
+
+// The host's chats now.
+message Threads {
+  // Its chats, not subagents', as lists show them.
+  repeated ThreadSummary summaries = 1;
+  // The chats in a provider's own CLI the host has heard from.
+  repeated CliChatSummary cli_chats = 2;
+  // The folders whose chats a move holds.
+  repeated string held = 3;
+}
+
+// A change to the chats as lists show them.
+message ThreadsEvent {
+  // Which.
+  oneof kind {
+    // A chat as lists show it, as that changed.
+    ThreadSummary summary = 1;
+    // A chat deleted, by its id.
+    string removed = 2;
+    // Whether a move holds the chats of a folder: no turn of them starts, and no chat is made
+    // there, while it does.
+    FolderHeld folder_held = 3;
+    // How the providers stand may be other than the host last said: the account given to the
+    // processes it starts became another.
+    ProvidersChanged providers_changed = 4;
+    // What a chat's response said of an account's limits.
+    AccountLimits account_limits = 5;
+    // A chat in a provider's own CLI, as what it shows changed.
+    CliChatSummary cli_summary = 6;
+    // Something the host says.
+    HostNotice notice = 7;
+  }
+}
+
+// Whether a move holds the chats of a folder.
+message FolderHeld {
+  // The folder.
+  string cwd = 1;
+  // Whether it does.
+  bool held = 2;
+}
+
+// How the providers stand may have changed.
+message ProvidersChanged {}
+
+// Something the host says.
+message HostNotice {
+  // How much it matters.
+  NoticeLevel level = 1;
+  // What it says.
+  string message = 2;
+}
+
+// Make a chat.
+message CreateThreadRequest {
+  // The folder it works in.
+  string cwd = 1;
+  // Its provider; none is the host's first.
+  optional string provider = 2;
+  // Its model; none leaves it to the provider.
+  optional string model = 3;
+  // Its effort; unspecified leaves it to the provider.
+  Effort effort = 4;
+  // Whether it runs its model's fast mode.
+  bool fast = 5;
+  // Its mode; unspecified leaves it to the provider's settings.
+  Mode permission = 6;
+  // Whether its agent plans before it acts.
+  bool plan = 7;
+  // What it's made to do; unspecified for a plain chat.
+  Brief brief = 8;
+}
+
+// The chat made.
+message CreateThreadResponse {
+  // The chat.
+  Thread thread = 1;
+  // How many changes the caller's session was sent by `FollowThreads` before this answer: once it
+  // has taken that many in, it has every change the call made.
+  uint64 told = 2;
+}
+
+// Open a chat.
+message OpenThreadRequest {
+  // The chat.
+  string thread_id = 1;
+  // The change number the client has of it, to catch up from; none for its latest turns.
+  optional uint64 since_seq = 2;
+}
+
+// One message of a chat opened.
+message OpenThreadResponse {
+  // What it carries.
+  oneof kind {
+    // The first message: the chat now.
+    ThreadSnapshot snapshot = 1;
+    // The rows one step of its agent changed, whole.
+    ThreadChange changed = 2;
+    // What its agent runs beside its turn, as that changed.
+    Beside beside = 3;
+    // Text a streaming row grew by, after the change that made the row.
+    Appended appended = 4;
+  }
+}
+
+// A chat now: itself, with its latest turns' rows, or with the rows changed after the change
+// number named, and what its agent runs beside its turn.
+message ThreadSnapshot {
+  // The chat.
+  Thread thread = 1;
+  // What its agent runs beside its turn.
+  Beside beside = 2;
+  // Its rows.
+  Rows rows = 3;
+}
+
+// What one step of a chat's agent changed.
+message ThreadChange {
+  // The chat's change number after it, which a client catching up names.
+  uint64 seq = 1;
+  // The chat, when the step changed it.
+  Thread thread = 2;
+  // The rows it changed, whole.
+  Rows rows = 3;
+}
+
+// Text a streaming row grew by.
+message Appended {
+  // The row.
+  string item_id = 1;
+  // The text it grew by.
+  string text = 2;
+}
+
+// Read a page of a chat's turns.
+message GetThreadHistoryRequest {
+  // The chat.
+  string thread_id = 1;
+  // The page is the turns sent before this one; none is the latest.
+  optional string before = 2;
+  // How many turns.
+  uint32 runs = 3;
+}
+
+// A page of a chat's turns.
+message GetThreadHistoryResponse {
+  // The turns, with their rows.
+  Rows rows = 1;
+}
+
+// Change a chat. What's left out stays as it is.
+message UpdateThreadRequest {
+  // The chat.
+  string thread_id = 1;
+  // Its title.
+  optional string title = 2;
+  // Its model.
+  ModelChoice model = 3;
+  // Its effort.
+  EffortChoice effort = 4;
+  // Whether it runs its model's fast mode.
+  optional bool fast = 5;
+  // Its mode.
+  ModeChoice permission = 6;
+  // Whether its agent plans before it acts.
+  optional bool plan = 7;
+}
+
+// A chat's model, chosen.
+message ModelChoice {
+  // The model; none leaves it to the provider.
+  optional string model = 1;
+}
+
+// A chat's effort, chosen.
+message EffortChoice {
+  // The effort; unspecified leaves it to the provider.
+  Effort effort = 1;
+}
+
+// A chat's mode, chosen.
+message ModeChoice {
+  // The mode; unspecified leaves it to the provider's settings.
+  Mode mode = 1;
+}
+
+// The chat changed.
+message UpdateThreadResponse {
+  // The chat as it is now.
+  Thread thread = 1;
+}
+
+// Say whether a tab shows a chat.
+message SetThreadTabRequest {
+  // The chat.
+  string thread_id = 1;
+  // Whether a tab shows it now.
+  bool open = 2;
+}
+
+// Noted.
+message SetThreadTabResponse {
+  // How many changes the caller's session was sent by `FollowThreads` before this answer: once it
+  // has taken that many in, it has every change the call made.
+  uint64 told = 1;
+}
+
+// Say the person read a chat.
+message MarkThreadReadRequest {
+  // The chat.
+  string thread_id = 1;
+}
+
+// Noted.
+message MarkThreadReadResponse {}
+
+// Delete a chat.
+message DeleteThreadRequest {
+  // The chat.
+  string thread_id = 1;
+}
+
+// The chat deleted.
+message DeleteThreadResponse {}
+
+// Read what going back would do to the files.
+message GetFilesBackRequest {
+  // The chat.
+  string thread_id = 1;
+  // The turn it would go back to before.
+  string run_id = 2;
+}
+
+// What going back would do to the files.
+message GetFilesBackResponse {
+  // What it would do; none when nothing.
+  FilesBack files_back = 1;
+}
+
+// What going back to before a turn would do to the files the chat changed since.
+message FilesBack {
+  // The files, from the chat's folder.
+  repeated string files = 1;
+  // Lines it would add back.
+  uint64 insertions = 2;
+  // Lines it would take away.
+  uint64 deletions = 3;
+  // What stands in the way of it, if anything does.
+  optional string blocked = 4;
+}
+
+// Go back to before a turn.
+message RewindThreadRequest {
+  // The chat.
+  string thread_id = 1;
+  // The turn.
+  string run_id = 2;
+  // Whether the files go back too.
+  bool restore_files = 3;
+}
+
+// Gone back.
+message RewindThreadResponse {
+  // What the person said in the turn gone back past.
+  Prompt prompt = 1;
+}
+
+// Send a message.
+message SendTurnRequest {
+  // The chat.
+  string thread_id = 1;
+  // The message.
+  Prompt prompt = 2;
+  // How it goes.
+  Delivery delivery = 3;
+}
+
+// How a message goes.
+enum Delivery {
+  // Not said.
+  DELIVERY_UNSPECIFIED = 0;
+  // It starts a turn, or joins the running one.
+  DELIVERY_AUTO = 1;
+  // It waits for the running turn to end.
+  DELIVERY_QUEUE = 2;
+}
+
+// The message sent.
+message SendTurnResponse {
+  // Its turn.
+  string run_id = 1;
+  // How it went.
+  DeliveredAs delivered = 2;
+}
+
+// How a message went.
+enum DeliveredAs {
+  // Not said.
+  DELIVERED_AS_UNSPECIFIED = 0;
+  // It started its turn.
+  DELIVERED_AS_STARTED = 1;
+  // It waits in the queue.
+  DELIVERED_AS_QUEUED = 2;
+  // It joined the running turn.
+  DELIVERED_AS_STEERED = 3;
+}
+
+// Stop a chat's turn.
+message StopTurnRequest {
+  // The chat.
+  string thread_id = 1;
+  // Whether its process is ended rather than asked to stop.
+  bool force = 2;
+}
+
+// Asked to stop.
+message StopTurnResponse {}
+
+// Compact a chat's conversation.
+message CompactThreadRequest {
+  // The chat.
+  string thread_id = 1;
+}
+
+// The compaction queued.
+message CompactThreadResponse {
+  // Its turn.
+  string run_id = 1;
+}
+
+// Take a turn off the queue.
+message RemoveQueuedRequest {
+  // The chat.
+  string thread_id = 1;
+  // The turn.
+  string run_id = 2;
+}
+
+// Taken off.
+message RemoveQueuedResponse {}
+
+// Change a queued turn.
+message EditQueuedRequest {
+  // The chat.
+  string thread_id = 1;
+  // The turn.
+  string run_id = 2;
+  // Its text now.
+  string text = 3;
+  // What it attaches now.
+  repeated Attachment attachments = 4;
+}
+
+// Changed.
+message EditQueuedResponse {}
+
+// Send a queued turn now.
+message SendQueuedNowRequest {
+  // The chat.
+  string thread_id = 1;
+  // The turn.
+  string run_id = 2;
+}
+
+// Sent.
+message SendQueuedNowResponse {
+  // How it went.
+  DeliveredAs delivered = 1;
+}
+
+// Let a held queue go on.
+message ResumeQueueRequest {
+  // The chat.
+  string thread_id = 1;
+}
+
+// Going on.
+message ResumeQueueResponse {}
+
+// Answer a request.
+message RespondToRequestRequest {
+  // The chat.
+  string thread_id = 1;
+  // The request.
+  string request_id = 2;
+  // The answer.
+  Response response = 3;
+}
+
+// Answered.
+message RespondToRequestResponse {}
+
+// A piece of a file sent.
+message WriteAttachmentRequest {
+  // The next bytes of the file.
+  bytes data = 1;
+  // With the last piece alone: what the file is called and its type.
+  AttachmentEnd end = 2;
+}
+
+// What a file sent is.
+message AttachmentEnd {
+  // What it's called.
+  string name = 1;
+  // Its type.
+  string mime = 2;
+}
+
+// The file sent.
+message WriteAttachmentResponse {
+  // The file, as the host named it.
+  Attachment attachment = 1;
+}
+
+// Read a file back.
+message ReadAttachmentRequest {
+  // Its name in the host's attachments folder.
+  string file = 1;
+}
+
+// A piece of a file read back.
+message ReadAttachmentResponse {
+  // The next bytes.
+  bytes data = 1;
+}

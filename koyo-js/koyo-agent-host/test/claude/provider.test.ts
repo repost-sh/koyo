@@ -6,7 +6,7 @@ import { getSessionMessages, type RewindFilesResult } from "@anthropic-ai/claude
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { reportHere } from "../../src/host";
-import { HostError } from "../../src/protocol/wire";
+import { HostError } from "../../src/protocol/errors";
 import { CLAUDE_INSTALL, CLAUDE_NAME, CLAUDE_SIGN_IN } from "../../src/providers/claude/catalog";
 import type { ClaudeDeps, ClaudeProvider } from "../../src/providers/claude/provider";
 import { type Given, NOTHING } from "../../src/providers/shared/given";

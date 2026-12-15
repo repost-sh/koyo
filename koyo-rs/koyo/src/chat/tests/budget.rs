@@ -8,12 +8,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
-use koyo_agent::protocol::events::Changed;
-use koyo_agent::protocol::ids::{RunId, ThreadId, Time};
-use koyo_agent::protocol::methods::ThreadSnapshot;
-use koyo_agent::protocol::model::{
-    Item, ItemStatus, Run, RunStatus, Status, ThreadSummary, ToolFamily,
-};
+use koyo_agent::events::Changed;
+use koyo_agent::ids::{RunId, ThreadId, Time};
+use koyo_agent::methods::ThreadSnapshot;
+use koyo_agent::model::{Item, ItemStatus, Run, RunStatus, Status, ThreadSummary, ToolFamily};
 
 use super::super::Chats;
 use super::super::thread::{ChatThread, ThreadEvent};

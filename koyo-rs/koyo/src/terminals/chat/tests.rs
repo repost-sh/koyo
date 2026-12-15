@@ -2,10 +2,9 @@ use std::process::Command;
 
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 use koyo_agent::own::OwnHost;
-use koyo_agent::protocol::cli::{CliChatState, CliChatSummary};
-use koyo_agent::protocol::ids::CliChatId;
-use koyo_agent::protocol::methods::{ClientKind, HelloParams};
-use koyo_agent::protocol::model::Beside;
+use koyo_agent::cli::{CliChatState, CliChatSummary};
+use koyo_agent::ids::CliChatId;
+use koyo_agent::model::Beside;
 use koyo_daemon::DaemonDir;
 use koyo_term::Source;
 use koyo_term_control::{
@@ -293,9 +292,8 @@ fn a_chats_cli_waits_for_the_host_to_be_reached_and_no_longer_than_that(cx: &mut
     let (_, shell, _, id) = chatting("cli-chat-waits", cx);
     let root = repo("cli-chat-waits-host", &[]);
     let dir = DaemonDir::new(root, "host");
-    let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
     let never = || Command::new("/nonexistent/koyo-agent-host");
-    let own = OwnHost::new(dir, hello, never).unwrap();
+    let own = OwnHost::new(dir, env!("CARGO_PKG_VERSION"), never).unwrap();
     let source = |cx: &mut TestAppContext| {
         shell.update(cx, |shell, cx| shell.chat_source(id, cx).is_some())
     };

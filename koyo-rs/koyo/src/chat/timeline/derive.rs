@@ -1,7 +1,7 @@
 //! Pure row-derivation and inspection helpers for [`Timeline`](super::Timeline).
 
-use koyo_agent::protocol::ids::ItemId;
-use koyo_agent::protocol::model::{Delivered, ItemBody};
+use koyo_agent::ids::ItemId;
+use koyo_agent::model::{Delivered, ItemBody};
 use koyo_agent::replica::Replica;
 use koyo_agent::timeline::{Row, RowKind};
 

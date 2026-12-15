@@ -3,9 +3,9 @@
 use std::path::Path;
 
 use gpui_kit::Entity;
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::Delivery;
-use koyo_agent::protocol::model::Prompt;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::methods::Delivery;
+use koyo_agent::model::Prompt;
 
 use super::{Drawn, HOST_PATIENCE, Result, prompt};
 use crate::chat::Chats;

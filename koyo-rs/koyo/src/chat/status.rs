@@ -5,10 +5,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, Context};
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::{ThreadParams, ThreadsRead};
-use koyo_agent::protocol::cli::CliChatSummary;
-use koyo_agent::protocol::model::ThreadSummary;
+use koyo_agent::cli::CliChatSummary;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::methods::{ThreadParams, ThreadsRead};
+use koyo_agent::model::ThreadSummary;
 
 use super::activity::Activity;
 use super::spinner;
@@ -198,9 +198,9 @@ impl Chats {
     /// Takes `summaries` in as the host would say them.
     pub(crate) fn hear_summaries(&mut self, summaries: Vec<ThreadSummary>, cx: &mut Context<Self>) {
         let said = summaries.into_iter().map(|summary| {
-            koyo_agent::agent_client::Notice::Event(Box::new(
-                koyo_agent::protocol::events::Event::ThreadSummary(summary),
-            ))
+            koyo_agent::session::Notice::Event(Box::new(koyo_agent::events::Event::ThreadSummary(
+                summary,
+            )))
         });
         self.take_in(said.collect(), cx);
     }
@@ -216,7 +216,7 @@ impl Chats {
 mod tests {
     use std::path::Path;
 
-    use koyo_agent::protocol::model::{Beside, Status, ThreadSummary};
+    use koyo_agent::model::{Beside, Status, ThreadSummary};
     use koyo_agent::work::Work;
 
     use super::{CheckoutActivity, checkouts};

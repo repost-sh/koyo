@@ -1,0 +1,1113 @@
+syntax = "proto3";
+
+package koyo.chat.v1;
+
+import "google/protobuf/struct.proto";
+
+// A chat: the records the agent host keeps of one conversation with an agent, and what it runs
+// with. A time is ISO 8601 in UTC, to the millisecond, as `2026-12-15T09:30:00.000Z`.
+message Thread {
+  // Its id, a version 7 UUID the host made.
+  string id = 1;
+  // The folder it works in.
+  string cwd = 2;
+  // What it's called.
+  string title = 3;
+  // Where its title came from.
+  TitleSource title_source = 4;
+  // The provider that runs its agent, as `claude`.
+  string provider = 5;
+  // The model it chose; none leaves it to the provider.
+  optional string model = 6;
+  // The effort it chose; unspecified leaves it to the provider.
+  Effort effort = 7;
+  // Whether it runs its model's fast mode.
+  bool fast = 8;
+  // How much its agent may do without asking; unspecified leaves it to the provider's settings.
+  Mode permission = 9;
+  // Whether its agent plans before it acts.
+  bool plan = 10;
+  // The provider's conversation, once one was minted.
+  optional string session_id = 11;
+  // The entry of the conversation its next session goes on from, after the person went back to
+  // before its later turns, until a turn has gone on from there.
+  optional string resume_at = 12;
+  // When it last wrote files, as far as anyone knows: a later write is someone else's.
+  optional string files_settled_at = 13;
+  // Whether its queued turns wait for the person, after a stop, a failure or a restart.
+  bool queue_held = 14;
+  // Whether a tab shows it, and will again after a restart.
+  bool tab_open = 15;
+  // The row of the chat that started it, for a subagent's, which runs on its own.
+  ThreadParent parent = 16;
+  // The plan its agent keeps with Koyo's progress tool, once it declared one.
+  Plan progress = 17;
+  // The folders it worked in before this one, oldest first, none twice: a path a row names under
+  // one of them is the same file under `cwd`.
+  repeated string folders = 18;
+  // The move its agent is told of with the next turn it takes, until that turn starts.
+  Arrival arrival = 19;
+  // What it was made to do, which every session of it is told; unspecified for a plain chat.
+  Brief brief = 20;
+  // When it was made.
+  string created_at = 21;
+  // When it last changed.
+  string updated_at = 22;
+  // When the person last read it.
+  optional string read_at = 23;
+  // Its change number: each step of its agent's raises it, and a client catching up names the
+  // one it has.
+  uint64 seq = 24;
+}
+
+// Where a chat's title came from.
+enum TitleSource {
+  // Not said.
+  TITLE_SOURCE_UNSPECIFIED = 0;
+  // The start of its first message.
+  TITLE_SOURCE_SEED = 1;
+  // What the provider made of the conversation.
+  TITLE_SOURCE_GENERATED = 2;
+  // What the person named it.
+  TITLE_SOURCE_USER = 3;
+}
+
+// How much an agent may do without asking, each more than the one before.
+enum Mode {
+  // Not said: the provider's own settings decide.
+  MODE_UNSPECIFIED = 0;
+  // It asks before every change.
+  MODE_ASK = 1;
+  // It edits files without asking, and asks before anything else.
+  MODE_ACCEPT_EDITS = 2;
+  // It decides for itself what needs asking.
+  MODE_AUTO = 3;
+  // It asks for nothing.
+  MODE_FULL_ACCESS = 4;
+}
+
+// How hard a model thinks.
+enum Effort {
+  // Not said: the provider decides.
+  EFFORT_UNSPECIFIED = 0;
+  // The least.
+  EFFORT_LOW = 1;
+  // More.
+  EFFORT_MEDIUM = 2;
+  // More again.
+  EFFORT_HIGH = 3;
+  // Beyond high.
+  EFFORT_XHIGH = 4;
+  // The most.
+  EFFORT_MAX = 5;
+}
+
+// What a chat was made to do.
+enum Brief {
+  // A plain chat.
+  BRIEF_UNSPECIFIED = 0;
+  // Set up its project's environment for Koyo Cloud, and show it runs.
+  BRIEF_ENVIRONMENT = 1;
+}
+
+// The row of the chat that started a subagent's chat.
+message ThreadParent {
+  // The chat.
+  string thread_id = 1;
+  // Its row.
+  string item_id = 2;
+}
+
+// Where a worktree was or is, as a chat's agent is told of a move.
+message Place {
+  // The host, by the name the person knows it by.
+  string host = 1;
+  // Its system, as `macOS` or `Linux`.
+  string system = 2;
+  // The worktree's folder there.
+  string folder = 3;
+}
+
+// A move of a chat's worktree: where it was, where it is, and the files git ignores that came
+// along, by their paths in the worktree.
+message Arrival {
+  // Where it was.
+  Place from = 1;
+  // Where it is.
+  Place to = 2;
+  // The files that came along.
+  repeated string files = 3;
+}
+
+// The plan an agent keeps of a chat's task with Koyo's progress tool.
+message Plan {
+  // Its phases, in order.
+  repeated PlanPhase phases = 1;
+  // The agent's one line on what it's doing now.
+  optional string now = 2;
+  // When its first step started.
+  optional string started_at = 3;
+  // When it last changed.
+  string updated_at = 4;
+}
+
+// A milestone of a plan, and the steps it takes, one level deep: once one of them started, the
+// phase's status is theirs.
+message PlanPhase {
+  // The phase itself.
+  PlanStep step = 1;
+  // Its steps, in order.
+  repeated PlanStep steps = 2;
+}
+
+// A step of a plan.
+message PlanStep {
+  // Its id, the agent's.
+  string id = 1;
+  // What it delivers.
+  string title = 2;
+  // One sentence on what it covers and how the agent will know it's done.
+  optional string detail = 3;
+  // Where it stands.
+  StepStatus status = 4;
+  // When it first ran; a step put back to pending has neither time.
+  optional string started_at = 5;
+  // When it closed.
+  optional string ended_at = 6;
+}
+
+// Where a step of a plan stands.
+enum StepStatus {
+  // Not said.
+  STEP_STATUS_UNSPECIFIED = 0;
+  // Not started.
+  STEP_STATUS_PENDING = 1;
+  // Under way.
+  STEP_STATUS_RUNNING = 2;
+  // Done.
+  STEP_STATUS_DONE = 3;
+  // Waiting on the person.
+  STEP_STATUS_BLOCKED = 4;
+  // Dropped.
+  STEP_STATUS_SKIPPED = 5;
+}
+
+// A file the host keeps in its attachments folder, as a message attaches it.
+message Attachment {
+  // Its name in the folder.
+  string file = 1;
+  // What it was called.
+  string name = 2;
+  // Its type, as `image/png`.
+  string mime = 3;
+}
+
+// What a person sends: the text and what it attaches.
+message Prompt {
+  // The id the client gave the message, so a send repeated is answered from what it became.
+  string message_id = 1;
+  // The text.
+  string text = 2;
+  // The files it attaches, each already in the host's folder.
+  repeated Attachment attachments = 3;
+}
+
+// A chat's rows: turns, with their timeline entries and the requests they made.
+message Rows {
+  // The turns.
+  repeated Run runs = 1;
+  // Their timeline entries.
+  repeated Item items = 2;
+  // What their agents asked of the person.
+  repeated Request requests = 3;
+}
+
+// A turn: one prompt and the work it caused. A queued turn is its prompt alone.
+message Run {
+  // Its id.
+  string id = 1;
+  // Its chat.
+  string thread_id = 2;
+  // Where it stands.
+  RunStatus status = 3;
+  // What the person sent.
+  Prompt prompt = 4;
+  // The model it ran on, when one was named.
+  optional string model = 5;
+  // The effort it ran at; unspecified when none was named.
+  Effort effort = 6;
+  // The mode in force while it ran, as the provider reported it; unspecified when it didn't.
+  Mode permission = 7;
+  // Whether it planned before it acted.
+  bool plan = 8;
+  // When it was sent.
+  string requested_at = 9;
+  // When it started.
+  optional string started_at = 10;
+  // When it ended.
+  optional string ended_at = 11;
+  // Who asked it to stop, once someone did.
+  Stop stop = 12;
+  // Why it failed, when it did.
+  RunFailure failure = 13;
+  // What it used, once the provider said.
+  Usage usage = 14;
+  // The files it changed.
+  repeated FileChange files = 15;
+  // The chat's change number when it last changed.
+  uint64 seq = 16;
+}
+
+// Where a turn stands.
+enum RunStatus {
+  // Not said.
+  RUN_STATUS_UNSPECIFIED = 0;
+  // Waiting for the turn before it.
+  RUN_STATUS_QUEUED = 1;
+  // Its session is starting.
+  RUN_STATUS_STARTING = 2;
+  // At work.
+  RUN_STATUS_RUNNING = 3;
+  // Asked to stop.
+  RUN_STATUS_STOPPING = 4;
+  // Done.
+  RUN_STATUS_COMPLETED = 5;
+  // Stopped before it was done.
+  RUN_STATUS_INTERRUPTED = 6;
+  // Failed.
+  RUN_STATUS_FAILED = 7;
+  // Taken off the queue, or gone back past: shown no more.
+  RUN_STATUS_REMOVED = 8;
+}
+
+// Why a turn failed.
+message RunFailure {
+  // What kind of failure.
+  FailureKind kind = 1;
+  // In the provider's or the host's words.
+  string message = 2;
+  // When trying again may go otherwise, when that's known.
+  optional string retry_at = 3;
+  // Where the person can do something about it.
+  optional string action_url = 4;
+}
+
+// The kinds of a turn's failure.
+enum FailureKind {
+  // Not said.
+  FAILURE_KIND_UNSPECIFIED = 0;
+  // The provider's API refused or failed.
+  FAILURE_KIND_API = 1;
+  // The account reached its usage limit.
+  FAILURE_KIND_USAGE_LIMIT = 2;
+  // Signing in is needed.
+  FAILURE_KIND_AUTH = 3;
+  // The account is suspended.
+  FAILURE_KIND_SUSPENDED = 4;
+  // The provider is overloaded.
+  FAILURE_KIND_OVERLOADED = 5;
+  // The agent's process failed.
+  FAILURE_KIND_PROCESS = 6;
+  // The host failed.
+  FAILURE_KIND_HOST = 7;
+}
+
+// What a turn used.
+message Usage {
+  // Tokens in.
+  uint64 input_tokens = 1;
+  // Tokens out.
+  uint64 output_tokens = 2;
+  // Tokens read from the cache.
+  uint64 cache_read_tokens = 3;
+  // Tokens written to the cache.
+  uint64 cache_creation_tokens = 4;
+  // What it cost, in US dollars, when the provider said.
+  optional double cost_usd = 5;
+  // What the conversation holds now.
+  optional uint64 context_tokens = 6;
+  // What the model can hold.
+  optional uint64 context_window = 7;
+}
+
+// Who asked a turn to stop.
+message Stop {
+  // When.
+  string requested_at = 1;
+  // Who.
+  StoppedBy by = 2;
+  // Whether its process was killed rather than asked.
+  bool force = 3;
+}
+
+// Who asked a turn to stop.
+enum StoppedBy {
+  // Not said.
+  STOPPED_BY_UNSPECIFIED = 0;
+  // The person.
+  STOPPED_BY_PERSON = 1;
+  // The host, as a chat no tab shows stops.
+  STOPPED_BY_HOST = 2;
+}
+
+// A file a turn changed, and how many lines.
+message FileChange {
+  // Its path.
+  string path = 1;
+  // Lines added.
+  uint64 added = 2;
+  // Lines removed.
+  uint64 removed = 3;
+}
+
+// A timeline entry, in its turn, at its fixed place in the timeline.
+message Item {
+  // Its id.
+  string id = 1;
+  // Its chat.
+  string thread_id = 2;
+  // Its turn: every entry has one, so history pages by turn.
+  string run_id = 3;
+  // Its place in the timeline, fixed when it's first seen.
+  uint64 ordinal = 4;
+  // Where it stands.
+  ItemStatus status = 5;
+  // The chat's change number when it last changed.
+  uint64 seq = 6;
+  // What it is. A kind a client doesn't know is left out, and it's shown as an entry of a
+  // newer host.
+  oneof body {
+    // What the person said.
+    UserMessage user_message = 7;
+    // What the agent answered.
+    Text assistant_text = 8;
+    // What the agent thought.
+    Text reasoning = 9;
+    // A tool the agent used.
+    Tool tool = 10;
+    // The agent's list of things to do.
+    Todos todos = 11;
+    // Something the agent asked of the person, in its place.
+    RequestRef request = 12;
+    // A subagent the agent started.
+    Subagent subagent = 13;
+    // The conversation compacted.
+    Compaction compaction = 14;
+    // Something the host or the provider says.
+    Notice notice = 15;
+  }
+}
+
+// Where a timeline entry stands.
+enum ItemStatus {
+  // Not said.
+  ITEM_STATUS_UNSPECIFIED = 0;
+  // Not started.
+  ITEM_STATUS_PENDING = 1;
+  // Under way.
+  ITEM_STATUS_RUNNING = 2;
+  // Done.
+  ITEM_STATUS_COMPLETED = 3;
+  // Failed.
+  ITEM_STATUS_FAILED = 4;
+  // The person said no.
+  ITEM_STATUS_DECLINED = 5;
+  // Stopped before it was done.
+  ITEM_STATUS_INTERRUPTED = 6;
+}
+
+// What the person said.
+message UserMessage {
+  // The id the client gave it.
+  string message_id = 1;
+  // Its text.
+  string text = 2;
+  // What it attaches.
+  repeated Attachment attachments = 3;
+  // How it reached the agent.
+  Delivered delivered = 4;
+}
+
+// How a message reached its agent.
+enum Delivered {
+  // Not said.
+  DELIVERED_UNSPECIFIED = 0;
+  // It started its turn.
+  DELIVERED_TURN = 1;
+  // It joined a running one.
+  DELIVERED_STEER = 2;
+}
+
+// Text that streams: an answer, or the agent's thinking.
+message Text {
+  // The text so far.
+  string text = 1;
+}
+
+// A tool the agent used.
+message Tool {
+  // Its name, the provider's.
+  string name = 1;
+  // What kind of tool it is.
+  ToolFamily family = 2;
+  // What it's used on, as a line of work shows it.
+  string label = 3;
+  // What it was given.
+  google.protobuf.Value input = 4;
+  // The end of what it printed or returned, bounded.
+  optional string output = 5;
+  // A command's exit code.
+  optional int64 exit_code = 6;
+  // An edit's change, when the provider gave it.
+  Patch patch = 7;
+  // The files it touched.
+  repeated string files = 8;
+  // The MCP server, for an MCP tool.
+  optional string server = 9;
+}
+
+// An edit's change: its hunks.
+message Patch {
+  // The hunks, in order.
+  repeated Hunk hunks = 1;
+}
+
+// One hunk of a unified diff.
+message Hunk {
+  // Where it starts in the old file.
+  uint64 old_start = 1;
+  // How many lines of the old file it spans.
+  uint64 old_lines = 2;
+  // Where it starts in the new file.
+  uint64 new_start = 3;
+  // How many lines of the new file it spans.
+  uint64 new_lines = 4;
+  // Its lines, each starting with ` `, `+` or `-`.
+  repeated string lines = 5;
+}
+
+// What kind of tool an agent used.
+enum ToolFamily {
+  // Not said.
+  TOOL_FAMILY_UNSPECIFIED = 0;
+  // A command run.
+  TOOL_FAMILY_COMMAND = 1;
+  // A file read.
+  TOOL_FAMILY_READ = 2;
+  // A file edited.
+  TOOL_FAMILY_EDIT = 3;
+  // A search.
+  TOOL_FAMILY_SEARCH = 4;
+  // The web.
+  TOOL_FAMILY_WEB = 5;
+  // An MCP server's tool.
+  TOOL_FAMILY_MCP = 6;
+  // A subagent.
+  TOOL_FAMILY_AGENT = 7;
+  // The list of things to do.
+  TOOL_FAMILY_TODO = 8;
+  // A skill.
+  TOOL_FAMILY_SKILL = 9;
+  // Anything else.
+  TOOL_FAMILY_OTHER = 10;
+}
+
+// The agent's list of things to do.
+message Todos {
+  // The things, in order.
+  repeated Todo todos = 1;
+}
+
+// One thing to do.
+message Todo {
+  // What it is.
+  string text = 1;
+  // Where it stands.
+  TodoStatus status = 2;
+}
+
+// Where a thing to do stands.
+enum TodoStatus {
+  // Not said.
+  TODO_STATUS_UNSPECIFIED = 0;
+  // Not started.
+  TODO_STATUS_PENDING = 1;
+  // Under way.
+  TODO_STATUS_IN_PROGRESS = 2;
+  // Done.
+  TODO_STATUS_COMPLETED = 3;
+}
+
+// A request of the agent's, in its place in the timeline.
+message RequestRef {
+  // The request.
+  string request_id = 1;
+}
+
+// A subagent an agent started.
+message Subagent {
+  // What it was given to do.
+  string description = 1;
+  // Its kind, the provider's.
+  optional string agent_type = 2;
+  // What it reported as it ended.
+  optional string summary = 3;
+  // The chat of its own work, which a row from before subagents had one lacks.
+  optional string thread_id = 4;
+  // What it says it's doing, while it runs.
+  optional string progress = 5;
+  // What it used so far.
+  SubagentUsage usage = 6;
+  // When it started.
+  optional string started_at = 7;
+  // When it ended.
+  optional string ended_at = 8;
+}
+
+// What a subagent used so far.
+message SubagentUsage {
+  // Tokens.
+  uint64 tokens = 1;
+  // Tools run.
+  uint64 tools = 2;
+}
+
+// A conversation compacted.
+message Compaction {
+  // Who started it.
+  CompactionTrigger trigger = 1;
+  // Tokens before.
+  optional uint64 before = 2;
+  // Tokens after.
+  optional uint64 after = 3;
+}
+
+// Who started a compaction.
+enum CompactionTrigger {
+  // Not said.
+  COMPACTION_TRIGGER_UNSPECIFIED = 0;
+  // The person.
+  COMPACTION_TRIGGER_MANUAL = 1;
+  // The provider, as the conversation filled.
+  COMPACTION_TRIGGER_AUTO = 2;
+}
+
+// Something the host or a provider says in a chat's timeline.
+message Notice {
+  // How much it matters.
+  NoticeLevel level = 1;
+  // What it says.
+  string text = 2;
+}
+
+// How much a notice matters.
+enum NoticeLevel {
+  // Not said.
+  NOTICE_LEVEL_UNSPECIFIED = 0;
+  // For the record.
+  NOTICE_LEVEL_INFO = 1;
+  // Worth a look.
+  NOTICE_LEVEL_WARNING = 2;
+  // Something failed.
+  NOTICE_LEVEL_ERROR = 3;
+}
+
+// What an agent waits on the person for: an approval, a question or a proposed plan.
+message Request {
+  // Its id.
+  string id = 1;
+  // Its chat.
+  string thread_id = 2;
+  // Its turn.
+  string run_id = 3;
+  // Where it stands.
+  RequestStatus status = 4;
+  // What it asks. A kind a client doesn't know is left out, and the client can't answer it.
+  oneof payload {
+    // Whether the agent may use a tool.
+    Approval approval = 5;
+    // Questions for the person.
+    Questions question = 6;
+    // A plan the agent proposes. Never live: the agent stopped at it, and the next message
+    // refines it.
+    ProposedPlan plan = 7;
+  }
+  // How it was answered, once it was.
+  Answer answer = 8;
+  // When it was asked.
+  string created_at = 9;
+  // When it was answered, cancelled or expired.
+  optional string resolved_at = 10;
+  // The chat's change number when it last changed.
+  uint64 seq = 11;
+}
+
+// What an agent can ask of the person.
+enum RequestKind {
+  // Nothing asked.
+  REQUEST_KIND_UNSPECIFIED = 0;
+  // An approval.
+  REQUEST_KIND_APPROVAL = 1;
+  // Questions.
+  REQUEST_KIND_QUESTION = 2;
+  // A proposed plan.
+  REQUEST_KIND_PLAN = 3;
+}
+
+// Where a request stands.
+enum RequestStatus {
+  // Not said.
+  REQUEST_STATUS_UNSPECIFIED = 0;
+  // Waiting on the person.
+  REQUEST_STATUS_PENDING = 1;
+  // Answered.
+  REQUEST_STATUS_ANSWERED = 2;
+  // Its turn ended first.
+  REQUEST_STATUS_CANCELLED = 3;
+  // It waited too long.
+  REQUEST_STATUS_EXPIRED = 4;
+}
+
+// Whether an agent may use a tool.
+message Approval {
+  // The tool, the provider's name.
+  string tool = 1;
+  // What kind of tool.
+  ToolFamily family = 2;
+  // What's asked, as a heading.
+  string title = 3;
+  // What it's asked of, as a line of work goes by it once it has run.
+  string label = 4;
+  // What is asked, shown as it is: a command, a path, or else the input.
+  string detail = 5;
+  // An edit's change to the file `detail` names, when it has one.
+  Lines change = 6;
+  // What the tool was given.
+  google.protobuf.Value input = 7;
+  // Why the agent asks.
+  optional string reason = 8;
+  // What allowing for the rest of the chat adds, when the person can be offered it.
+  AllowSession allow_session = 9;
+}
+
+// Lines of a change, each starting with `+` or `-`.
+message Lines {
+  // The lines.
+  repeated string lines = 1;
+}
+
+// What allowing a tool for the rest of a chat adds.
+message AllowSession {
+  // How the person is offered it.
+  string label = 1;
+}
+
+// Questions for the person.
+message Questions {
+  // The questions, in order.
+  repeated Question questions = 1;
+  // Whether the agent waits for the answer; else the next message carries it.
+  bool live = 2;
+}
+
+// One question.
+message Question {
+  // Its id, which an answer names it by.
+  string id = 1;
+  // A short heading.
+  string header = 2;
+  // What's asked.
+  string question = 3;
+  // Whether more than one option may be chosen.
+  bool multi_select = 4;
+  // What may be chosen.
+  repeated QuestionOption options = 5;
+}
+
+// An option of a question.
+message QuestionOption {
+  // What it says.
+  string label = 1;
+  // What it means.
+  optional string description = 2;
+  // What it looks like, shown beside it.
+  optional string preview = 3;
+}
+
+// A plan an agent proposes.
+message ProposedPlan {
+  // The plan, as Markdown.
+  string markdown = 1;
+}
+
+// How the person answers a request where it's shown; its kind is the request's.
+message Response {
+  // Which kind.
+  oneof kind {
+    // To an approval.
+    ApprovalResponse approval = 1;
+    // To questions.
+    QuestionResponse question = 2;
+    // To a proposed plan.
+    PlanResponse plan = 3;
+  }
+}
+
+// An answer to an approval.
+message ApprovalResponse {
+  // What the person decided.
+  Decision decision = 1;
+  // What they told the agent with it.
+  optional string message = 2;
+}
+
+// What the person decides of a tool.
+enum Decision {
+  // Not said.
+  DECISION_UNSPECIFIED = 0;
+  // Use it, this once.
+  DECISION_ALLOW = 1;
+  // Use it, and the like for the rest of the chat.
+  DECISION_ALLOW_SESSION = 2;
+  // Don't.
+  DECISION_DENY = 3;
+  // Stop the turn.
+  DECISION_CANCEL = 4;
+}
+
+// Answers to questions: none at all is skipping them, which declines the tool.
+message QuestionResponse {
+  // The labels chosen, or the text typed, by the question's id.
+  map<string, Choices> answers = 1;
+}
+
+// What was chosen of one question.
+message Choices {
+  // The labels, or the text typed.
+  repeated string choices = 1;
+}
+
+// An answer to a proposed plan.
+message PlanResponse {
+  // What the person decided.
+  PlanDecision decision = 1;
+}
+
+// What the person decides of a proposed plan.
+enum PlanDecision {
+  // Not said.
+  PLAN_DECISION_UNSPECIFIED = 0;
+  // Carry it out.
+  PLAN_DECISION_IMPLEMENT = 1;
+  // Set it aside.
+  PLAN_DECISION_DISMISS = 2;
+}
+
+// How a request was answered: where it's shown, or by the message sent next.
+message Answer {
+  // Which.
+  oneof kind {
+    // Where it's shown, as the person responded.
+    Response response = 1;
+    // By the message sent next, by its id.
+    string message_id = 2;
+  }
+}
+
+// A chat as lists show it, with what it needs.
+message ThreadSummary {
+  // Its id.
+  string id = 1;
+  // The folder it works in.
+  string cwd = 2;
+  // What it's called.
+  string title = 3;
+  // The provider that runs its agent.
+  string provider = 4;
+  // The model it chose.
+  optional string model = 5;
+  // The effort it chose; unspecified leaves it to the provider.
+  Effort effort = 6;
+  // Whether it runs its model's fast mode.
+  bool fast = 7;
+  // The mode it chose; unspecified leaves it to the provider's settings.
+  Mode permission = 8;
+  // Whether its agent plans before it acts.
+  bool plan = 9;
+  // What it's doing.
+  ThreadStatus status = 10;
+  // What the oldest pending request asks of the person; unspecified when nothing waits.
+  RequestKind needs = 11;
+  // What its agent runs beside its turn: nothing while no session runs.
+  Beside beside = 12;
+  // How many turns wait in its queue.
+  uint64 queued = 13;
+  // Whether the person hasn't read what it said last.
+  bool unread = 14;
+  // Whether a tab shows it.
+  bool tab_open = 15;
+  // When it last changed.
+  string updated_at = 16;
+  // What it was made to do; unspecified for a plain chat.
+  Brief brief = 17;
+  // The start of what was said last in it, on one line, as a tab's row shows it.
+  optional string said = 18;
+}
+
+// What a chat is doing.
+enum ThreadStatus {
+  // Not said.
+  THREAD_STATUS_UNSPECIFIED = 0;
+  // Nothing.
+  THREAD_STATUS_IDLE = 1;
+  // A turn is at work.
+  THREAD_STATUS_WORKING = 2;
+  // Its last turn failed.
+  THREAD_STATUS_FAILED = 3;
+}
+
+// What an agent runs beside its turn: its subagents at work, and its tasks in the background,
+// which it goes on from as they end. The chat isn't done while there's any.
+message Beside {
+  // Subagents at work.
+  uint64 subagents = 1;
+  // Tasks in the background.
+  uint64 tasks = 2;
+}
+
+// A provider account's subscription limits, as a chat's last response said them.
+message AccountLimits {
+  // The provider they're of.
+  string provider = 1;
+  // The account the process that said them was started as, when it was given one.
+  optional string account = 2;
+  // How the account stands.
+  LimitStatus status = 3;
+  // The window it was measured against; unspecified when none was said.
+  LimitWindowName window = 4;
+  // The share of that window used.
+  optional double utilization = 5;
+  // When that window starts again.
+  optional string resets_at = 6;
+  // The five-hour window.
+  LimitWindow five_hour = 7;
+  // The seven-day window.
+  LimitWindow seven_day = 8;
+  // The per-model weekly bucket, on accounts whose responses carry one.
+  LimitWindow seven_day_overage_included = 9;
+}
+
+// One window of an account's limits.
+message LimitWindow {
+  // The share used: 0 to 1, past 1 when usage ran past its cap.
+  double utilization = 1;
+  // When it starts again.
+  string resets_at = 2;
+  // How it stands; unspecified when not said.
+  LimitStatus status = 3;
+}
+
+// How an account's limits stand.
+enum LimitStatus {
+  // Not said.
+  LIMIT_STATUS_UNSPECIFIED = 0;
+  // Within them.
+  LIMIT_STATUS_ALLOWED = 1;
+  // Close to one.
+  LIMIT_STATUS_ALLOWED_WARNING = 2;
+  // Past one.
+  LIMIT_STATUS_REJECTED = 3;
+}
+
+// A window of an account's limits, as Claude Code names it.
+enum LimitWindowName {
+  // Not said.
+  LIMIT_WINDOW_NAME_UNSPECIFIED = 0;
+  // Five hours.
+  LIMIT_WINDOW_NAME_FIVE_HOUR = 1;
+  // Seven days.
+  LIMIT_WINDOW_NAME_SEVEN_DAY = 2;
+  // Seven days of Opus.
+  LIMIT_WINDOW_NAME_SEVEN_DAY_OPUS = 3;
+  // Seven days of Sonnet.
+  LIMIT_WINDOW_NAME_SEVEN_DAY_SONNET = 4;
+  // The per-model weekly bucket.
+  LIMIT_WINDOW_NAME_SEVEN_DAY_OVERAGE_INCLUDED = 5;
+  // Usage past the plan's.
+  LIMIT_WINDOW_NAME_OVERAGE = 6;
+}
+
+// How a provider stands on the host.
+message ProviderStatus {
+  // Its id, as `claude`.
+  string provider = 1;
+  // What it's called.
+  string name = 2;
+  // Whether it can run.
+  ProviderState state = 3;
+  // Its program, when found.
+  optional string executable = 4;
+  // Its program's version.
+  optional string version = 5;
+  // The account it's signed in to.
+  Account account = 6;
+  // What the person should know of it.
+  optional string message = 7;
+  // How it's signed in.
+  optional string auth_method = 8;
+  // What installs it, where the person installs it.
+  optional string install_command = 9;
+  // What signs in to it, where the person signs in.
+  optional string sign_in_command = 10;
+  // How its chats run in Koyo's chat view; none for a provider whose chats run in its own CLI
+  // alone.
+  ChatViewStatus chat_view = 11;
+  // How its chats run in its own CLI; none while they can't.
+  CliStatus cli = 12;
+}
+
+// Whether a provider can run.
+enum ProviderState {
+  // Not said.
+  PROVIDER_STATE_UNSPECIFIED = 0;
+  // It can.
+  PROVIDER_STATE_READY = 1;
+  // It isn't installed.
+  PROVIDER_STATE_MISSING = 2;
+  // It isn't signed in.
+  PROVIDER_STATE_SIGNED_OUT = 3;
+  // It failed to say.
+  PROVIDER_STATE_ERROR = 4;
+}
+
+// The account a provider is signed in to.
+message Account {
+  // Its email.
+  optional string email = 1;
+  // Its plan.
+  optional string plan = 2;
+}
+
+// How a provider's chats run in Koyo's chat view.
+message ChatViewStatus {
+  // What they support.
+  ProviderCapabilities capabilities = 1;
+  // What Koyo adds to their instructions under its settings as they are; none when it adds none.
+  optional string instructions = 2;
+}
+
+// What a provider's conversations support.
+message ProviderCapabilities {
+  // A message joins a running turn.
+  bool steer = 1;
+  // A conversation goes on in a new session.
+  bool resume = 2;
+  // A message attaches images.
+  bool images = 3;
+  // A conversation compacts on demand.
+  bool compact = 4;
+  // An agent plans before it acts.
+  bool plan = 5;
+  // A chat goes back to before a turn.
+  bool rewind = 6;
+  // Going back restores the files too.
+  bool restore_files = 7;
+  // An agent starts subagents.
+  bool subagents = 8;
+}
+
+// How a provider's chats run in its own CLI under Koyo's settings as they are. A new chat starts
+// `program` with `adds`, Koyo's own arguments, then `arguments`, the person's settings as they'd
+// type them.
+message CliStatus {
+  // Its program.
+  string program = 1;
+  // Koyo's own arguments.
+  repeated string adds = 2;
+  // The person's settings, in the CLI's words, then their own arguments.
+  repeated string arguments = 3;
+  // Whether Koyo is set up in it; unspecified for a CLI that needs no setup.
+  CliSetup setup = 4;
+  // What Koyo adds to its instructions; none when Koyo has none for it or isn't set up in it.
+  optional string instructions = 5;
+  // Whether it leads the title it gives its terminal with a mark of what it's doing, which a
+  // chat's tab leaves out.
+  bool marks_title = 6;
+  // Whether it starts with the model, effort and mode Koyo's settings choose for it.
+  bool takes_choices = 7;
+}
+
+// Whether Koyo is set up in a CLI that takes Koyo's tools and instructions only from what's
+// installed in it.
+enum CliSetup {
+  // It needs no setup.
+  CLI_SETUP_UNSPECIFIED = 0;
+  // Not yet.
+  CLI_SETUP_NEEDED = 1;
+  // Done.
+  CLI_SETUP_DONE = 2;
+}
+
+// A chat that runs in a provider's own CLI, as lists show it.
+message CliChatSummary {
+  // Its id, which its terminal is stamped with.
+  string chat = 1;
+  // Its provider.
+  string provider = 2;
+  // What it's doing, as its CLI last reported.
+  CliChatState state = 3;
+  // Its conversation's title, when the CLI says one.
+  optional string title = 4;
+  // How its last reply opens.
+  optional string said = 5;
+  // What its CLI runs beside its turn.
+  Beside beside = 6;
+}
+
+// What a CLI chat is doing.
+enum CliChatState {
+  // Not said.
+  CLI_CHAT_STATE_UNSPECIFIED = 0;
+  // Nothing.
+  CLI_CHAT_STATE_IDLE = 1;
+  // A turn is at work.
+  CLI_CHAT_STATE_WORKING = 2;
+  // Its CLI waits on the person.
+  CLI_CHAT_STATE_NEEDS_YOU = 3;
+  // Its CLI said goodbye.
+  CLI_CHAT_STATE_ENDED = 4;
+}
+
+// Why the host refused a call, among the details of the call's status.
+message Failure {
+  // What kind of refusal.
+  Code code = 1;
+  // Whether asking again may go otherwise.
+  bool retryable = 2;
+
+  // The kinds of refusal.
+  enum Code {
+    // Not said.
+    CODE_UNSPECIFIED = 0;
+    // What the call gives doesn't read: `INVALID_ARGUMENT`.
+    CODE_BAD_REQUEST = 1;
+    // The chat named isn't the host's: `NOT_FOUND`.
+    CODE_THREAD_NOT_FOUND = 2;
+    // The turn named isn't the chat's: `NOT_FOUND`.
+    CODE_RUN_NOT_FOUND = 3;
+    // The request named isn't the chat's, or waits no more: `NOT_FOUND`.
+    CODE_REQUEST_NOT_FOUND = 4;
+    // What else the call names isn't there: `NOT_FOUND`.
+    CODE_NOT_FOUND = 5;
+    // What the call asks clashes with what is, as a chat the host has already: `ALREADY_EXISTS`.
+    CODE_CONFLICT = 6;
+    // The provider can't run, or can't do what's asked: `FAILED_PRECONDITION`.
+    CODE_PROVIDER_UNAVAILABLE = 7;
+    // No app on a Mac acts for the chat: `FAILED_PRECONDITION`.
+    CODE_APP_NOT_RUNNING = 8;
+    // The caller may not ask it: `PERMISSION_DENIED`.
+    CODE_NOT_ALLOWED = 9;
+    // The host failed; its log says why: `INTERNAL`.
+    CODE_INTERNAL = 10;
+  }
+}

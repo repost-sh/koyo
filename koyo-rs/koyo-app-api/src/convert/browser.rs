@@ -8,7 +8,6 @@ mod viewport;
 use koyo_proto::app::v1 as pb;
 use koyo_rpc::call::{Invalid, required};
 
-use crate::convert::json;
 use crate::convert::{all, chosen, enumerated, enumeration, given, number, read_all};
 use crate::ops::browser::{
     BrowserEvalInput, BrowserEvalOutput, BrowserListOutput, BrowserReadInput, BrowserReadOutput,
@@ -304,7 +303,7 @@ impl TryFrom<pb::EvaluateInPageRequest> for BrowserEvalInput {
 impl From<BrowserEvalOutput> for pb::EvaluateInPageResponse {
     fn from(value: BrowserEvalOutput) -> Self {
         pb::EvaluateInPageResponse {
-            value: Some(json::to_wire(value.value)),
+            value: Some(koyo_rpc::json::to_wire(value.value)),
         }
     }
 }
@@ -314,7 +313,7 @@ impl TryFrom<pb::EvaluateInPageResponse> for BrowserEvalOutput {
 
     fn try_from(value: pb::EvaluateInPageResponse) -> Result<Self, Invalid> {
         Ok(BrowserEvalOutput {
-            value: json::from_wire(required(value.value, "the script's value")?),
+            value: koyo_rpc::json::from_wire(required(value.value, "the script's value")?),
         })
     }
 }

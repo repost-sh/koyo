@@ -2,7 +2,7 @@
 
 use gpui_kit::Action;
 use gpui_kit::component::native_menu::NativeMenu;
-use koyo_agent::protocol::model::Mode;
+use koyo_agent::model::Mode;
 use koyo_agent::words::mode_label;
 
 use super::checked_menu;

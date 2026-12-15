@@ -2,11 +2,11 @@
 //! host is told, and this machine's settings, which only its own host reads, from its folder.
 
 use gpui_kit::TestAppContext;
-use koyo_agent::protocol::cli::{CliMachine, CliPreferences};
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::{Machine, Preferences};
-use koyo_agent::protocol::model::{Effort, Mode};
+use koyo_agent::cli::{CliMachine, CliPreferences};
 use koyo_agent::harness::Harness;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::methods::{Machine, Preferences};
+use koyo_agent::model::{Effort, Mode};
 use serde_json::json;
 
 use super::chats_of;
@@ -92,11 +92,19 @@ fn this_machines_settings_go_to_its_hosts_folder_and_its_cli_choices_to_both_hal
     until(cx, "the host is reached", |cx| {
         chats.read_with(cx, |chats, _| chats.knows(&ThreadId("none".into())).is_some())
     });
-    assert_eq!(host.methods()[..2], ["machine.reload", "preferences.set"]);
+    assert_eq!(host.methods()[..2], ["ReloadMachine", "SetPreferences"]);
     cx.update(|cx| settings::update(cx, |settings| settings.claude_path = None));
     until(cx, "the host reads the machine's settings again", |_| {
-        host.methods().iter().filter(|method| *method == "machine.reload").count() == 2
+        host.methods()
+            .iter()
+            .filter(|method| *method == "ReloadMachine")
+            .count()
+            == 2
     });
     assert_eq!(read().unwrap().claude_path, None);
-    assert_eq!(host.of("preferences.set").len(), 1, "the preferences didn't change");
+    assert_eq!(
+        host.of("SetPreferences").len(),
+        1,
+        "the preferences didn't change"
+    );
 }

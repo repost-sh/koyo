@@ -8,7 +8,7 @@ use gpui_kit::{
     AnyElement, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use koyo_agent::protocol::model::{FileChange, Item, ItemBody, NoticeLevel, Run};
+use koyo_agent::model::{FileChange, Item, ItemBody, NoticeLevel, Run};
 use koyo_agent::words::{UNKNOWN_ITEM, compaction_line, failure_line, files_line, stopped_line};
 
 use super::output::counts;

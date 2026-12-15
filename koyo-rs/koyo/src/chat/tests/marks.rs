@@ -2,7 +2,7 @@
 //! says wraps at the column's width, however long it is.
 
 use gpui_kit::{TestAppContext, VisualTestContext};
-use koyo_agent::protocol::model::{Failure, FailureKind, ItemBody, Notice, NoticeLevel, RunStatus};
+use koyo_agent::model::{Failure, FailureKind, ItemBody, Notice, NoticeLevel, RunStatus};
 use koyo_agent::timeline::RowKind;
 
 use super::drawing::{settled_with, shell_with_chat};

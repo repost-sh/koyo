@@ -15,9 +15,9 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use koyo_agent::client::{self, ClientError, Connected};
+use koyo_agent::client::{self, Client, ClientError};
+use koyo_agent::methods::ClientKind;
 use koyo_agent::own::OwnHost;
-use koyo_agent::protocol::methods::HelloParams;
 use koyo_app_api::rpc::control_folder;
 use koyo_daemon::DaemonDir;
 #[cfg(target_os = "linux")]
@@ -290,25 +290,25 @@ impl AgentHost {
         Job::of(&self.dir, &self.program, &arguments, &environment)
     }
 
-    /// This machine's host, which its client starts when none runs, replaces when an idle one
-    /// of another build runs, and stops for good (`OwnHost`), saying `hello` on each
-    /// connection: the app's.
-    pub fn own(&self, hello: HelloParams) -> io::Result<OwnHost> {
+    /// This machine's host, which its session starts when none runs, replaces when an idle one
+    /// of another build runs, and stops for good (`OwnHost`): the app's, of Koyo's `release`.
+    pub fn own(&self, release: &str) -> io::Result<OwnHost> {
         let host = self.clone();
-        OwnHost::new(self.dir.clone(), hello, move || {
+        OwnHost::new(self.dir.clone(), release, move || {
             client::host_command(&host.program, &host.koyo, &host.places, &host.dir)
         })
     }
 
-    /// A connection to it, saying `hello`, started if it isn't running: a client other than
-    /// the app's, which neither replaces nor stops it.
+    /// A client of it, of `kind` of Koyo's `release`, started if it isn't running: a client other
+    /// than the app's, which neither replaces nor stops it.
     pub fn connect_or_start(
         &self,
-        hello: &HelloParams,
+        kind: ClientKind,
+        release: &str,
         _: Blocking<'_>,
-    ) -> Result<Connected, ClientError> {
+    ) -> Result<Client, ClientError> {
         let start = || client::host_command(&self.program, &self.koyo, &self.places, &self.dir);
-        client::connect_or_start(&self.dir, start, hello)
+        client::connect_or_start(&self.dir, start, kind, release)
     }
 }
 

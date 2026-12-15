@@ -6,7 +6,7 @@ use gpui_kit::base::TextSelection;
 use gpui_kit::{
     AppContext as _, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px,
 };
-use koyo_agent::protocol::model::{ItemBody, Tool, ToolFamily};
+use koyo_agent::model::{ItemBody, Tool, ToolFamily};
 use koyo_agent::verbosity::Shows;
 
 use super::drawing::{settled, settled_with, shell_with_chat, shows_of};

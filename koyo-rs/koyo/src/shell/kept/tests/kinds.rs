@@ -4,7 +4,7 @@
 //! `DevTools`. A picture and the Editor not made yet are kept as what they will make.
 
 use gpui_kit::TestAppContext;
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use koyo_term_control::{Handle, NameFrom};
 
 use super::{file, launched, main_with, page, written};

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { HostError } from "../src/protocol/errors";
 import { Run } from "../src/protocol/model";
-import { HostError } from "../src/protocol/wire";
 import type { SubagentStart } from "../src/providers/provider";
 import { prompt } from "./support/actor";
 import { chat, closeChats, said, shown, stored } from "./support/chat";

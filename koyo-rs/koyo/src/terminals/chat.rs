@@ -7,10 +7,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui_kit::{AnyElement, Context, IntoElement as _};
-use koyo_agent::agent_client::AgentClient;
-use koyo_agent::protocol::cli::AskParams;
-use koyo_agent::protocol::ids::CliChatId;
-use koyo_agent::protocol::methods::CliAsk;
+use koyo_agent::cli::AskParams;
+use koyo_agent::ids::CliChatId;
+use koyo_agent::methods::CliAsk;
+use koyo_agent::session::Session;
 use koyo_term::Source;
 use koyo_term_control::{Handle, Naming};
 
@@ -142,7 +142,7 @@ impl Shell {
     fn tell_first_message(
         &mut self,
         id: u64,
-        (client, chat): (Option<Arc<AgentClient>>, CliChatId),
+        (client, chat): (Option<Arc<Session>>, CliChatId),
         cx: &mut Context<Self>,
     ) -> bool {
         let text = match self.terminals.asked.get(&id) {

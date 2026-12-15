@@ -17,7 +17,6 @@ mod exec;
 mod gate;
 mod follows;
 mod http;
-mod pipe;
 mod pipeline;
 mod policy;
 mod receipts;
@@ -247,7 +246,6 @@ fn install(cx: &mut App) -> std::io::Result<UnboundedReceiver<Request>> {
         }
     });
     let settings = follows::follow_settings(cx);
-    crate::chat::serve_pipes_with(cx, |served, cx| pipe::serve(served, cx));
     cx.set_global(Control {
         requests,
         server,

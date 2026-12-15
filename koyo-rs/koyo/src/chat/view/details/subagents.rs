@@ -7,8 +7,8 @@ use gpui_kit::{
     ClickEvent, Context, Div, InteractiveElement as _, ParentElement as _, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::model::{Item, ItemBody, ItemStatus, Subagent};
+use koyo_agent::ids::ThreadId;
+use koyo_agent::model::{Item, ItemBody, ItemStatus, Subagent};
 use koyo_agent::replica::Replica;
 use koyo_agent::words::{subagent_line, subagent_status};
 

@@ -3,7 +3,7 @@
 //! worked, "1m 42s"; and, once the last times say, how long what's left of it and the steps after
 //! it should take, "about 4 min left".
 
-use koyo_agent_wire::words::duration;
+use koyo_chat_api::words::duration;
 
 use crate::pace::{Count, Pace};
 

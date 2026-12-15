@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { HostError } from "../src/protocol/errors";
+import type { Subscriber } from "../src/protocol/events";
 import type { RequestId } from "../src/protocol/ids";
 import type { Item, Request, RequestPayload, Response } from "../src/protocol/model";
-import { HostError } from "../src/protocol/wire";
-import type { Subscriber } from "../src/threads/state";
 import { closeHarnesses, type Harness, harness, prompt, running } from "./support/actor";
 import { APPROVAL, request, run, thread } from "./support/records";
 import { settle } from "./support/wait";
@@ -13,7 +13,7 @@ afterEach(closeHarnesses);
 const TEXT: Item["kind"] = "assistant_text";
 
 /** A client that opened the thread and reads nothing. */
-const nobody: Subscriber = { send: () => true };
+const nobody: Subscriber = { tell: () => {} };
 
 function textOf(items: readonly Item[]): string | undefined {
   const item = items.find((each) => each.kind === TEXT);

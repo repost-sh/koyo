@@ -2,8 +2,8 @@
 //! writes as things change. A composer on a chat another has open starts empty and keeps nothing.
 
 use gpui_kit::{App, Context, Focusable as _, Window};
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::model::{Attachment, Prompt};
+use koyo_agent::ids::ThreadId;
+use koyo_agent::model::{Attachment, Prompt};
 
 use super::ChatComposer;
 use crate::chat::drafts::{self, Draft, DraftOf};

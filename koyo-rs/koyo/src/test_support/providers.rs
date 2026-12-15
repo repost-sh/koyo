@@ -1,11 +1,9 @@
 //! What a host says of the providers, for tests and the pictures taken off screen.
 
 use gpui_kit::App;
-use koyo_agent::protocol::cli::CliStatus;
-use koyo_agent::protocol::methods::{
-    ChatViewStatus, ProviderCapabilities, ProviderState, ProviderStatus,
-};
+use koyo_agent::cli::CliStatus;
 use koyo_agent::harness::Harness;
+use koyo_agent::methods::{ChatViewStatus, ProviderCapabilities, ProviderState, ProviderStatus};
 
 use crate::providers::Shown as _;
 

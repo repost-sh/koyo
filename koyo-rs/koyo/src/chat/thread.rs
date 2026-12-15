@@ -6,11 +6,11 @@ use std::collections::HashMap;
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::{AppContext as _, Context, Entity, SharedString};
 use koyo_agent::client::ClientError;
-use koyo_agent::protocol::events::{Appended, Changed};
-use koyo_agent::protocol::ids::{ItemId, ThreadId};
-use koyo_agent::protocol::methods::{Rows, ThreadSnapshot};
-use koyo_agent::protocol::model::{Beside, Item};
-use koyo_agent::protocol::wire::ErrorCode;
+use koyo_agent::events::{Appended, Changed};
+use koyo_agent::failure::Code;
+use koyo_agent::ids::{ItemId, ThreadId};
+use koyo_agent::methods::{Rows, ThreadSnapshot};
+use koyo_agent::model::{Beside, Item};
 use koyo_agent::replica::Replica;
 
 /// What the host said of an open thread.
@@ -82,8 +82,8 @@ impl ChatThread {
                 self.failed = None;
                 self.take_in(early, cx);
             }
-            Err(ClientError::Closed | ClientError::Io(_)) => {}
-            Err(ClientError::Host(error)) if error.code == ErrorCode::ThreadNotFound => {
+            Err(ClientError::Closed | ClientError::Offline(_) | ClientError::Io(_)) => {}
+            Err(ClientError::Failed(failure)) if failure.code == Code::ThreadNotFound => {
                 self.failed = Some("This chat is gone.".into());
             }
             Err(error) => {

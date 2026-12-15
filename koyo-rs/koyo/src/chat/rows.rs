@@ -17,11 +17,11 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px, relative,
 };
-use koyo_agent::protocol::ids::{ItemId, RunId};
-use koyo_agent::protocol::methods::Catalog;
-use koyo_agent::protocol::model::{Attachment, Item, ItemBody, Run, UserMessage};
-use koyo_agent::protocol::requests::{Request, RequestPayload};
+use koyo_agent::ids::{ItemId, RunId};
+use koyo_agent::methods::Catalog;
+use koyo_agent::model::{Attachment, Item, ItemBody, Run, UserMessage};
 use koyo_agent::replica::Replica;
+use koyo_agent::requests::{Request, RequestPayload};
 use koyo_agent::timeline::{Row, RowId, RowKind};
 use koyo_agent::verbosity::{Shows, Verbosity, chosen};
 use koyo_agent::words::{answer_meta, duration, fold_line, live_line, plan_parts};

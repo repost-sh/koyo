@@ -12,11 +12,11 @@ use std::net::TcpStream;
 use std::sync::{Arc, Weak};
 
 use futures::executor::block_on_stream;
-use koyo_agent_wire::agent_client::AgentClient;
-use koyo_agent_wire::client::{self as agent, Client as AgentConnection};
-use koyo_agent_wire::protocol::methods::{ClientKind, HelloParams};
 use koyo_app_api::rpc::{Client as AppClient, Session as AppSession};
 use koyo_app_api::{CallError, ClientInfo, Introduction};
+use koyo_chat_api::client as agent;
+use koyo_chat_api::methods::ClientKind;
+use koyo_chat_api::session::Session as ChatSession;
 use koyo_frame::{Behind, Side};
 use koyo_pool_api::{DeviceId, Intent, Service};
 use koyo_term_api as terminals;
@@ -74,12 +74,13 @@ impl Failed for agent::ClientError {
 
     fn stands(&self) -> ServiceState {
         match self {
-            agent::ClientError::Mismatch(behind) => ServiceState::Behind(behind.clone()),
-            agent::ClientError::Io(_)
+            agent::ClientError::Behind(behind) => ServiceState::Behind(behind.clone()),
+            agent::ClientError::Offline(_)
+            | agent::ClientError::Io(_)
             | agent::ClientError::Closed
             | agent::ClientError::Timeout
             | agent::ClientError::OtherBuild => ServiceState::Offline,
-            agent::ClientError::Host(_) | agent::ClientError::Json(_) => ServiceState::Online,
+            agent::ClientError::Failed(_) => ServiceState::Online,
         }
     }
 }
@@ -103,7 +104,7 @@ impl Failed for terminals::ClientError {
 /// One host's clients.
 pub struct Services {
     pub workspace: workspace::Session,
-    pub chats: Arc<AgentClient>,
+    pub chats: Arc<ChatSession>,
     pub terminals: Arc<TermClient>,
     /// Its app, a Mac's: the person on this phone, as the Mac's gateway names it.
     pub app: AppSession,
@@ -149,12 +150,11 @@ impl Shared {
             release.clone(),
         );
         let reaching = weak.clone();
-        let hello = HelloParams::new(ClientKind::Mobile, release);
-        let chats = AgentClient::over(move || {
-            let stream =
-                connect(&reaching, host, Service::Chats).map_err(agent::ClientError::Io)?;
-            AgentConnection::over(stream, &hello)?.agreed()
-        })
+        let chats = ChatSession::over(
+            move || connect(&reaching, host, Service::Chats),
+            ClientKind::Mobile,
+            release,
+        )
         .map_err(|error| PhoneError::Failed(error.to_string()))?;
         let reaching = weak.clone();
         let terminals = TermClient::over_as(

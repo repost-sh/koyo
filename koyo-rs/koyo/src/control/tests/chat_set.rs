@@ -2,7 +2,7 @@
 //! host: what the host hears, what the caller is told, and what's refused.
 
 use gpui_kit::TestAppContext;
-use koyo_agent::protocol::model::{Effort, Mode, ThreadSummary};
+use koyo_agent::model::{Effort, Mode, ThreadSummary};
 use koyo_app_api::ErrorCode;
 use serde_json::{Value, json};
 
@@ -42,7 +42,7 @@ fn another_chat_is_set_to_what_is_asked_and_the_rest_stays(cx: &mut TestAppConte
     let asked = json!({ "chat": "other", "effort": "xhigh", "mode": "full_access" });
     let set = call_through_host(&dispatcher, "chat_set", asked, cx).unwrap();
 
-    let update = &heard.of("threads.update")[0];
+    let update = &heard.of("UpdateThread")[0];
     assert_eq!(update["threadId"], json!("other"));
     assert_eq!(
         (&update["effort"], &update["permission"]),
@@ -67,7 +67,7 @@ fn another_model_keeps_only_what_it_can_do(cx: &mut TestAppContext) {
     let asked = json!({ "chat": "other", "model": "haiku" });
     let set = call_through_host(&dispatcher, "chat_set", asked, cx).unwrap();
 
-    let update = &heard.of("threads.update")[0];
+    let update = &heard.of("UpdateThread")[0];
     assert_eq!(update["model"], json!("haiku"));
     assert_eq!(update["effort"], Value::Null, "Haiku 5.5 has no efforts");
     assert_eq!(update["fast"], json!(false), "nor a fast mode");
@@ -124,5 +124,5 @@ fn what_another_chats_model_cant_run_with_is_refused(cx: &mut TestAppContext) {
             refused.message
         );
     }
-    assert!(heard.of("threads.update").is_empty(), "nothing changed");
+    assert!(heard.of("UpdateThread").is_empty(), "nothing changed");
 }

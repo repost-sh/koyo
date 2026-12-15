@@ -10,10 +10,10 @@ use base64::engine::general_purpose::STANDARD;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Context, Entity, TestAppContext, Window, px, size,
 };
-use koyo_agent::agent_client::Notice;
-use koyo_agent::protocol::events::{Event, Removed};
-use koyo_agent::protocol::ids::{MessageId, ThreadId};
-use koyo_agent::protocol::model::{Attachment, Prompt};
+use koyo_agent::events::{Event, Removed};
+use koyo_agent::ids::{MessageId, ThreadId};
+use koyo_agent::model::{Attachment, Prompt};
+use koyo_agent::session::Notice;
 use serde_json::json;
 
 use super::super::ChatComposer;
@@ -371,13 +371,13 @@ fn words_taken_back_go_after_whats_typed_with_their_files_read_back_from_the_hos
 ) {
     cx.executor().allow_parking();
     let place = Place::new("draft-take-back", cx);
-    let host = StandIn::start("draft-take-back-host", |request| {
-        let file = request["params"]["file"].as_str().unwrap_or_default();
-        match (request["method"].as_str().unwrap_or_default(), file) {
-            ("attachments.read", "0042.txt") => {
+    let host = StandIn::start("draft-take-back-host", |call| {
+        let file = call.params["file"].as_str().unwrap_or_default();
+        match (call.method, file) {
+            ("ReadAttachment", "0042.txt") => {
                 Reply::of(json!({ "data": STANDARD.encode("a note"), "end": true }))
             }
-            ("attachments.read", _) => Reply::refused("There's no such file."),
+            ("ReadAttachment", _) => Reply::refused("There's no such file."),
             _ => Reply::of(json!({})),
         }
     });

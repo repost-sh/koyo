@@ -3,18 +3,18 @@ import { join } from "node:path";
 
 import { log } from "./log";
 import { Terminals } from "./pipes/terminals";
-import type { Windows } from "./pipes/window";
 import type { Places } from "./place/place";
+import { HostError } from "./protocol/errors";
 import type { CliChatId } from "./protocol/ids";
-import type { Result } from "./protocol/methods";
 import { type PipeChat, pipeKey } from "./protocol/pipes";
-import { type Handlers, HostError } from "./protocol/wire";
+import type { Handlers } from "./protocol/wire";
 import type { Client } from "./server/client";
 import { serveContainer, type Server } from "./server/server";
 import type { Store } from "./store/store";
 
 const ANOTHER_CONTAINER = "That chat isn't one of this container's.";
-const OWN_SOCKET = "The host's own socket opens no pipe: a container's socket does, for its chats.";
+const NO_MAC = "No Mac can act for this chat's window tools from this server: Koyo's window "
+  + "tools act in a Mac's window that shows the chat. Its terminal tools work without one.";
 
 export interface ContainersOptions {
   /** The folder of the containers' sockets (`Folder.containers`). */
@@ -24,10 +24,8 @@ export interface ContainersOptions {
   /** The place of each folder: the container a chat's folder is in, if it's in one. */
   readonly places: Places;
   readonly store: Pick<Store, "cliChatFolders" | "thread">;
-  /** The window pipes of the chats, which a container's `pipe.window` asks for. */
-  readonly windows: Windows;
   /**
-   * What the containers' sockets answer with: the host's handlers, which are made with the
+   * What the containers' sockets answer with: the door's handlers, which are made with the
    * containers they answer for, and so after them.
    */
   readonly answers: () => Handlers<Client>;
@@ -36,8 +34,9 @@ export interface ContainersOptions {
 /**
  * The socket of each container on the host, `<name>.sock` in the folder for container `<name>`,
  * which the container's proxy device of Incus's makes the container's own
- * `<data>/agents/host.sock` (docs/cloud.md 5): its door. Its processes say hello on it, report
- * what their CLI chats say, and open pipes for its chats, the host holding each to that
+ * `<data>/agents/host.sock` (docs/cloud.md 5): its door, which speaks lines (`protocol/wire.ts`)
+ * until the gateway keeps the doors (part D). Its processes say hello on it, report what their CLI
+ * chats say, and open pipes to the terminal daemon for its chats, the host holding each to that
  * container. A container's opens as a session of a chat there is given its place, as a CLI chat
  * there launches, and as the host starts, for each container its CLI chats kept are in.
  */
@@ -82,8 +81,9 @@ export class Containers {
   }
 
   /**
-   * Refuses a report of chat `chat` that came in on container `from`'s socket when the chat isn't
-   * one of that container's: one on the host's own socket, `from` `null`, goes.
+   * Refuses a report of chat `chat` that came in from container `from`, on its door or naming it
+   * as a call's caller, when the chat isn't one of that container's: one of this machine's or a
+   * device's, `from` `null`, goes.
    */
   check(chat: CliChatId, from: string | null): void {
     if (from !== null && this.#containerOf({ cliChat: chat }) !== from) {
@@ -96,7 +96,7 @@ export class Containers {
    * whose socket it came on: the daemon is told the container's worktree, and holds the pipe to
    * it. The pipe the chat had before ends.
    */
-  async terminals(chat: PipeChat, client: Client): Promise<Result<"pipe.terminals">> {
+  async terminals(chat: PipeChat, client: Client): Promise<Record<string, never>> {
     const from = this.#asker(chat, client);
     const key = pipeKey(chat);
     this.#terminals.get(key)?.end();
@@ -116,14 +116,13 @@ export class Containers {
   }
 
   /**
-   * Makes `client` a window pipe of the chat `asked` names, which must be one of the container
-   * whose socket it came on: the window that acts for the chat is asked for it, and told the
-   * container's worktree (`Windows`).
+   * Refuses `client` a window pipe of the chat `asked` names, ending its connection: no Mac can
+   * act for a chat on a container's door until the gateway keeps the doors (part D). Another
+   * container's chat is refused as that.
    */
-  async window(asked: PipeChat, client: Client): Promise<Result<"pipe.window">> {
-    const from = this.#asker(asked, client);
-    await this.#options.windows.ask(asked, this.#options.places.worktree(from), client);
-    return {};
+  window(asked: PipeChat, client: Client): never {
+    this.#asker(asked, client);
+    throw new HostError("app_not_running", NO_MAC, { last: true });
   }
 
   /** Stops listening, and takes the sockets away; the pipes end with their clients. */
@@ -137,13 +136,10 @@ export class Containers {
 
   /**
    * The container whose socket `client` came on to ask for a pipe of `chat`, which must be one of
-   * that container's: refused on the host's own socket, and for another's chat.
+   * that container's.
    */
   #asker(chat: PipeChat, client: Client): string {
     const from = client.container;
-    if (from === null) {
-      throw new HostError("not_allowed", OWN_SOCKET);
-    }
     if (this.#containerOf(chat) !== from) {
       throw new HostError("not_allowed", ANOTHER_CONTAINER);
     }

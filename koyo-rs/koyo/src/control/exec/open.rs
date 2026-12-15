@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use gpui_kit::{App, Context, Window};
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use koyo_app_api::ops::shared::{OpenKind, PaneSpec};
 use koyo_app_api::{ControlError, ErrorCode};
 use koyo_term_control::Handle;

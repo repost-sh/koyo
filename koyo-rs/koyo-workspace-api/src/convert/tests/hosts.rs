@@ -1,8 +1,8 @@
 //! What the pool's hosts say to each other: a move's, and those of a worktree made or removed on
 //! one host for another.
 
-use koyo_agent_wire::protocol::ids::ThreadId;
-use koyo_agent_wire::protocol::moves::Chat;
+use koyo_chat_api::ids::ThreadId;
+use koyo_chat_api::moves::Chat;
 use koyo_pool_api::{DeviceId, System};
 use koyo_proto::workspace::v1 as pb;
 use serde_json::json;

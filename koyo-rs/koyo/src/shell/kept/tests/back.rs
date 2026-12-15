@@ -3,7 +3,7 @@
 //! whose chat was deleted while the window was closed.
 
 use gpui_kit::{AppContext as _, TestAppContext};
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use koyo_term_control::{Actor, ActorKind, Exit, Handle, NameFrom};
 
 use super::{

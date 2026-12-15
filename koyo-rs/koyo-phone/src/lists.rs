@@ -12,9 +12,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use koyo_agent_wire::protocol::ids::ThreadId;
-use koyo_agent_wire::protocol::methods::{Empty, ThreadsWatch};
-use koyo_agent_wire::protocol::model::ThreadSummary;
+use koyo_chat_api::ids::ThreadId;
+use koyo_chat_api::model::ThreadSummary;
 use koyo_pool_api::DeviceId;
 use koyo_term_api::EventKind;
 use koyo_workspace_api::{self as workspace, Followed, Project, WorktreeId};
@@ -177,7 +176,7 @@ fn follow_each(
 /// `host`'s threads, watched from now on.
 pub fn threads(shared: &Arc<Shared>, host: DeviceId) -> Result<Vec<ThreadSummary>, PhoneError> {
     let services = shared.services(host)?;
-    let threads = shared.answer(host, services.chats.request::<ThreadsWatch>(&Empty {}))?;
+    let threads = shared.answer(host, services.chats.follow_threads())?;
     shared.lists.threads.lock().insert(host, threads.clone());
     Ok(threads)
 }

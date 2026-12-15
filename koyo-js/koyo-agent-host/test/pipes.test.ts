@@ -6,7 +6,7 @@ import { afterEach, expect, test } from "bun:test";
 import { NOTHING } from "../src/providers/shared/given";
 import { chatIn, greeted, joined } from "./support/door";
 import { Listener, type Peer } from "./support/peer";
-import { asked, Running, socketOf } from "./support/running";
+import { Running, socketOf } from "./support/running";
 import { removeScratch } from "./support/scratch";
 import { checkout, type Server, server } from "./support/server";
 
@@ -43,7 +43,7 @@ async function serving(): Promise<{ on: Server; host: Running; terminals: Listen
 
 /** A client of container `name`'s socket, said hello. */
 async function inside(on: Server, name: string): Promise<Peer> {
-  const peer = await greeted(socketOf(on, name), "test");
+  const peer = await greeted(socketOf(on, name));
   done.push(() => {
     peer.close();
   });
@@ -85,7 +85,7 @@ test("a CLI chat of the container is piped too, and its client hanging up ends t
   + "end", async () => {
   const { on, host, terminals } = await serving();
   const params = { provider: "fake", chat: CLI_CHAT, cwd: checkout(on, "ledger-fix") };
-  expect(await asked(host.app, 1, "cli.launch", params)).toMatchObject({ result: {} });
+  expect((await host.app.cli.launchCliChat(params)).launch.case).toBe("ready");
   const client = await inside(on, "ledger-fix");
 
   client.request(1, "pipe.terminals", { cliChat: CLI_CHAT });
@@ -99,8 +99,7 @@ test("a CLI chat of the container is piped too, and its client hanging up ends t
   await host.stop();
 });
 
-test("a chat of another container, or of none, isn't piped, nor is any on the host's own "
-  + "socket", async () => {
+test("a chat of another container, or of none, isn't piped", async () => {
   const { on, host, terminals } = await serving();
   const ours = await chatIn(on, host, "ledger-fix");
   const theirs = await chatIn(on, host, "billing");
@@ -110,10 +109,6 @@ test("a chat of another container, or of none, isn't piped, nor is any on the ho
   expect(await client.line()).toMatchObject({ id: 1, ...REFUSED });
   client.request(2, "pipe.terminals", { cliChat: CLI_CHAT });
   expect(await client.line()).toMatchObject({ id: 2, ...REFUSED });
-  expect(await asked(host.app, 2, "pipe.terminals", { chat: ours }))
-    .toMatchObject({ id: 2, ...REFUSED });
-  expect(await asked(host.app, 3, "pipe.terminals", { chat: theirs }))
-    .toMatchObject({ id: 3, ...REFUSED });
 
   client.request(3, "pipe.terminals", { chat: ours });
   expect(await client.line()).toStrictEqual({ id: 3, result: {} });

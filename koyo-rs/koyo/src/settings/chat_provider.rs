@@ -3,8 +3,8 @@
 
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{Action, App};
-use koyo_agent::protocol::methods::AntigravityAuthMethod;
 use koyo_agent::harness::Harness;
+use koyo_agent::methods::AntigravityAuthMethod;
 
 use super::{Settings, checked_menu, update};
 

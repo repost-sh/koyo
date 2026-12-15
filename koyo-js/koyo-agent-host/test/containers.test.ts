@@ -4,8 +4,10 @@ import { afterEach, expect, test } from "bun:test";
 
 import { CliChatId } from "../src/protocol/ids";
 import { NOTHING } from "../src/providers/shared/given";
+import { CALLER_HEADER } from "../src/rpc/caller";
 import { Store } from "../src/store/store";
 import type { LineClient } from "./support/line-client";
+import { overSocket } from "./support/rpc";
 import { asked, folderOf, Running, socketOf } from "./support/running";
 import { removeScratch, scratch } from "./support/scratch";
 import { checkout, server } from "./support/server";
@@ -14,6 +16,8 @@ const OURS = "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11";
 const THEIRS = "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a12";
 const HERE = "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a13";
 const REFUSED = { error: { code: "not_allowed" } };
+const UNKNOWN = { error: { code: "unknown_method" } };
+const REPORTED = { provider: "fake", event: "idle" };
 
 afterEach(() => {
   removeScratch();
@@ -29,18 +33,22 @@ test("a container's socket opens as a chat in it starts, and takes the reports o
   + "container's CLI chats alone", async () => {
   const on = server(() => NOTHING);
   const host = await Running.start(on);
-  const launched = { result: { state: "ready" } };
   const chats = [{ chat: OURS, name: "ledger-fix" }, { chat: THEIRS, name: "billing" }];
   for (const { chat, name } of chats) {
     const params = { provider: "fake", chat, cwd: checkout(on, name) };
-    expect(await asked(host.app, 1, "cli.launch", params)).toMatchObject(launched);
+    expect((await host.app.cli.launchCliChat(params)).launch.case).toBe("ready");
   }
 
-  const inside = await host.client(socketOf(on, "ledger-fix"));
+  const inside = await host.door(socketOf(on, "ledger-fix"));
   expect(await report(inside, 1, OURS)).toMatchObject({ id: 1, result: { output: "" } });
   expect(await report(inside, 2, THEIRS)).toMatchObject({ id: 2, ...REFUSED });
-  expect(await asked(inside, 3, "threads.watch", {})).toMatchObject({ id: 3, ...REFUSED });
-  expect(await report(host.app, 2, THEIRS)).toMatchObject({ id: 2, result: { output: "" } });
+  expect(await asked(inside, 3, "threads.watch", {})).toMatchObject({ id: 3, ...UNKNOWN });
+  expect(await host.app.cli.reportCliChat({ ...REPORTED, chat: THEIRS }))
+    .toMatchObject({ output: "" });
+  const forwarded = overSocket(folderOf(on).forwarded);
+  const door = { headers: { [CALLER_HEADER]: "container billing" } };
+  expect(await forwarded.cli.reportCliChat({ ...REPORTED, chat: THEIRS }, door))
+    .toMatchObject({ output: "" });
 
   await host.stop();
   expect(existsSync(socketOf(on, "ledger-fix"))).toBe(false);
@@ -50,22 +58,12 @@ test("a container's socket opens as a session of a chat of Koyo's chat view is g
   + "there, whatever its provider", async () => {
   const on = server(() => NOTHING);
   const host = await Running.start(on);
-  const params = {
-    cwd: checkout(on, "ledger-fix"),
-    provider: "fake",
-    model: null,
-    effort: null,
-    fast: false,
-    permission: null,
-    plan: false,
-    brief: null,
-  };
   expect(existsSync(socketOf(on, "ledger-fix"))).toBe(false);
-  expect(await asked(host.app, 1, "threads.create", params)).toMatchObject({ id: 1, result: {} });
+  await host.app.chats.createThread({ cwd: checkout(on, "ledger-fix"), provider: "fake" });
 
   expect(readdirSync(folderOf(on).containers)).toStrictEqual(["ledger-fix.sock"]);
-  const inside = await host.client(socketOf(on, "ledger-fix"));
-  expect(await asked(inside, 1, "threads.watch", {})).toMatchObject({ id: 1, ...REFUSED });
+  const inside = await host.door(socketOf(on, "ledger-fix"));
+  expect(await asked(inside, 1, "threads.watch", {})).toMatchObject({ id: 1, ...UNKNOWN });
   await host.stop();
 });
 
@@ -82,7 +80,7 @@ test("a container's socket opens as the host starts, for the CLI chats kept in i
   expect(readdirSync(folderOf(on).containers).toSorted()).toStrictEqual(
     ["billing.sock", "ledger-fix.sock"],
   );
-  const inside = await host.client(socketOf(on, "ledger-fix"));
+  const inside = await host.door(socketOf(on, "ledger-fix"));
   expect(await report(inside, 1, OURS)).toMatchObject({ id: 1, result: { output: "" } });
   expect(await report(inside, 2, THEIRS)).toMatchObject({ id: 2, ...REFUSED });
   expect(await report(inside, 3, HERE)).toMatchObject({ id: 3, ...REFUSED });

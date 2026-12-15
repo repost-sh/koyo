@@ -9,14 +9,25 @@ export interface Folder {
   readonly root: string;
   /** Koyo's data folder, which the host's own `koyo` serves. */
   readonly data: string;
+  /** The host's own socket, this machine's user's. */
   readonly socket: string;
+  /**
+   * The socket only the gateway reaches, which passes calls on from the devices of the pool and
+   * the containers' doors, each naming its caller (`rpc/caller.ts`).
+   */
+  readonly forwarded: string;
+  /**
+   * The host's build, which it writes before it listens, as the daemons write theirs
+   * (`koyo_daemon::claim`): what an app reads before it says a word to it.
+   */
+  readonly version: string;
   readonly lock: string;
   readonly log: string;
   readonly database: string;
   readonly attachments: string;
   /** The attachments on their way in, a file each until its last piece names it. */
   readonly uploads: string;
-  /** What the machine runs, which only someone on it writes (`machine.reload`). */
+  /** What the machine runs, which only someone on it writes (`ReloadMachine`). */
   readonly machine: string;
   /**
    * The newest usage reading the chats heard of each of the pool's accounts, which the host
@@ -38,7 +49,7 @@ export interface Folder {
    * process keeps in Koyo's data folder across its stops and starts (docs/hosts.md 5.2;
    * `readGiven`); no file on a device that left the pool, or where none ever ran. The host
    * follows it (`followFile`), and tells its clients each time it becomes another
-   * (`providers.changed`).
+   * (`providersChanged`).
    */
   readonly given: string;
   /**
@@ -56,6 +67,8 @@ export function folder(root: string): Folder {
     root,
     data: dirname(root),
     socket: join(root, "host.sock"),
+    forwarded: join(root, "host.forwarded.sock"),
+    version: join(root, "host.version"),
     lock: join(root, "host.lock"),
     log: join(root, "host.log"),
     database: join(root, "chats.sqlite"),
@@ -77,15 +90,18 @@ export function folder(root: string): Folder {
  * when another host does.
  */
 export function claim(dir: Folder): Lock {
-  if (Buffer.byteLength(socketAddress(dir.socket)) > SOCKET_PATH_MAX) {
-    const where = `${dir.socket}, even from ${process.cwd()},`;
-    throw new Error(`The socket path ${where} is too long; use a shorter KOYO_DATA_DIR.`);
+  for (const socket of [dir.socket, dir.forwarded]) {
+    if (Buffer.byteLength(socketAddress(socket)) > SOCKET_PATH_MAX) {
+      const where = `${socket}, even from ${process.cwd()},`;
+      throw new Error(`The socket path ${where} is too long; use a shorter KOYO_DATA_DIR.`);
+    }
   }
   mkdirSync(dir.root, { recursive: true, mode: 0o700 });
   chmodSync(dir.root, 0o700);
   const lock = takeLock(dir.lock);
   if (lock.kind === "held") {
     rmSync(dir.socket, { force: true });
+    rmSync(dir.forwarded, { force: true });
   }
   return lock;
 }

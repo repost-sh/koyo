@@ -1,8 +1,9 @@
 import type { Socket } from "bun";
 import { z } from "zod";
 
+import { RELEASE } from "../../src/protocol/build";
 import { Thread } from "../../src/protocol/model";
-import { PROTOCOL, RELEASE } from "../../src/protocol/wire";
+import { PROTOCOL } from "../../src/protocol/wire";
 import { Queue } from "../../src/queue";
 import { LineReader } from "../../src/server/lines";
 import { Outbox } from "../../src/server/outbox";

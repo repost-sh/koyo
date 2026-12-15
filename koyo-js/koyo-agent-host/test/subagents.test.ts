@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import type { ThreadsEvent } from "../src/protocol/events";
 import type { Item, RequestPayload, Response, Thread } from "../src/protocol/model";
 import { FakeProvider, type FakeSession } from "../src/providers/fake";
 import type { ItemBody, ItemEvent, SubagentEvent } from "../src/providers/provider";
@@ -425,23 +426,23 @@ describe("the host's threads", () => {
 
   test("list what a person started, not their subagents'", async () => {
     const { threads, parent, session } = await family();
-    const lines: string[] = [];
+    const told: ThreadsEvent[] = [];
     const watcher = {
-      send: (line: string): void => {
-        lines.push(line);
+      tell: (event: ThreadsEvent): void => {
+        told.push(event);
       },
     };
     expect(threads.watch(watcher).map((each) => each.id)).toEqual([parent.id]);
     session().report({ type: "subagent.changed", key: CALL, change: { progress: "Running ls" } });
     session().report(ended());
     await settle();
-    expect(lines.join()).not.toContain("Count files");
+    expect(JSON.stringify(told)).not.toContain("Count files");
   });
 
   test("open a subagent's thread as any other", async () => {
     const { threads, child } = await family();
     const snapshot = threads.actor(child.id).open({
-      send: () => {},
+      tell: () => {},
     }, null);
     expect(snapshot.thread.parent?.threadId).toBeString();
     expect(snapshot.items.at(0)?.kind).toBe("user_message");

@@ -10,7 +10,7 @@ pub mod run;
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 
-use koyo_agent::protocol::ids::CliChatId;
+use koyo_agent::ids::CliChatId;
 use koyo_place::{HOME, INCUS, Site, WORK};
 use koyo_term_control::CliChat;
 

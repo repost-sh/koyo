@@ -11,7 +11,7 @@ import { ProviderId } from "../protocol/model";
  * What the machine runs, as its `machine.json` in the host's folder says (docs/remote.md 6.5):
  * the Antigravity profile in use, and how each provider's own CLI starts. Only someone on the
  * machine writes it, the Koyo there or a person by hand, as a host never knows which device
- * calls; `machine.reload` has the host read it again. Where each agent's program is, which it
+ * calls; `ReloadMachine` has the host read it again. Where each agent's program is, which it
  * says too, Koyo's own program reads as it finds each one (`koyo harnesses`), and the host
  * follows that (`Harnesses`).
  */

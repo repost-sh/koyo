@@ -4,10 +4,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use koyo_agent_wire::protocol::ids::ThreadId;
-use koyo_agent_wire::protocol::methods::{Catalog, RequestsRespond, RespondParams, UpdateParams};
-use koyo_agent_wire::protocol::model::{Thread, ThreadSummary};
-use koyo_agent_wire::verbosity::Preset;
+use koyo_chat_api::ids::ThreadId;
+use koyo_chat_api::methods::{Catalog, RequestsRespond, RespondParams, UpdateParams};
+use koyo_chat_api::model::{Thread, ThreadSummary};
+use koyo_chat_api::verbosity::Preset;
 use koyo_app_api::ops::shared::{Closed, PanePlace};
 use koyo_pool_api::{DeviceId, JoinCode};
 use koyo_term_api::{Handle, TerminalRecord, TerminalSummary};

@@ -1,10 +1,17 @@
 import { join } from "node:path";
 
-import type { CliChatSummary, CliStatus, Launch } from "../protocol/cli";
+import type {
+  AskParams,
+  CliChatSummary,
+  CliStatus,
+  Launch,
+  LaunchParams,
+  ReportParams,
+  SetupParams,
+} from "../protocol/cli";
+import { HostError } from "../protocol/errors";
 import type { CliChatId } from "../protocol/ids";
-import type { Params, Result } from "../protocol/methods";
 import { type Mode, NOTHING_BESIDE, type ProviderId } from "../protocol/model";
-import { eventLine, HostError } from "../protocol/wire";
 import { type CliReport, type Koyo, refused } from "../providers/cli";
 import type { Provider } from "../providers/provider";
 import type { CliChatRow, Store } from "../store/store";
@@ -25,7 +32,7 @@ export interface Options {
 
 /**
  * The chats that run in a provider's own CLI, in Koyo's terminals. The host starts none of
- * them: it says what starts one (`cli.launch`), keeps which conversation each is in, which the
+ * them: it says what starts one (`LaunchCliChat`), keeps which conversation each is in, which the
  * CLI says and may change under a running chat, and passes on what each reports of itself.
  * What a chat is doing is known only while this host runs: its CLI says it again as it goes on.
  */
@@ -42,13 +49,13 @@ export class CliChats {
     this.#options = options;
   }
 
-  /** How `provider`'s chats run in its own CLI now, for `providers.status`. */
+  /** How `provider`'s chats run in its own CLI now, for `ListProviders`. */
   async status(provider: Provider): Promise<CliStatus | null> {
     return await provider.cli?.status(this.#files(provider.id)) ?? null;
   }
 
   /** Chat `chat` starts with `text` as its first message, the next time its CLI starts. */
-  ask(params: Params<"cli.ask">): void {
+  ask(params: AskParams): void {
     this.#asked.set(params.chat, params.text);
   }
 
@@ -57,7 +64,7 @@ export class CliChats {
    * asked as it was opened, which is said once: as the person's preferences and the machine's
    * settings have it, which are the defaults on a host nobody has spoken to.
    */
-  async launch(params: Params<"cli.launch">): Promise<Launch> {
+  async launch(params: LaunchParams): Promise<Launch> {
     const { store, threads, koyo } = this.#options;
     const provider = threads.provider(params.provider);
     if (provider.cli === undefined) {
@@ -83,7 +90,7 @@ export class CliChats {
    * clients that watch when it changes what lists show. A chat that was forgotten, whose CLI is
    * still ending, is answered and nothing more.
    */
-  report(params: Params<"cli.report">): Result<"cli.report"> {
+  report(params: ReportParams): { readonly output: string } {
     const { store, threads } = this.#options;
     const mode = this.#modes.get(params.chat) ?? null;
     const cli = threads.provider(params.provider).cli;
@@ -96,7 +103,7 @@ export class CliChats {
   }
 
   /** Sets Koyo up in a provider's own CLI, or takes it out, for a CLI that takes a setup. */
-  async setup(params: Params<"cli.setup">): Promise<void> {
+  async setup(params: SetupParams): Promise<void> {
     const provider = this.#options.threads.provider(params.provider);
     if (provider.cli?.setup === undefined) {
       throw new HostError("bad_request", NO_SETUP);
@@ -167,7 +174,7 @@ export class CliChats {
       return;
     }
     this.#summaries.set(after.chat, after);
-    this.#options.threads.tell(eventLine("cli.summary", after));
+    this.#options.threads.tell({ kind: "cliSummary", summary: after });
   }
 }
 

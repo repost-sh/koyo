@@ -174,7 +174,7 @@ fn nothing_runs_in_a_worktree_s_container_until_its_system_says_it_runs() {
         matches!(worktree.container, Some(ContainerState::Failed { .. }))
     });
     let why = "The container stopped before its system said it was up.";
-    assert_eq!(failed.container, failed_in_koyo(ContainerStep::Container, why));
+    assert_eq!(failed.container, Some(failed_in_koyo(ContainerStep::Container, why)));
     let ran: Vec<Exec> = (server.standin.execs().into_iter())
         .filter(|exec| exec.instance == name)
         .collect();
@@ -239,8 +239,10 @@ fn a_second_worktree_of_the_same_koyo_reuses_its_environment_and_not_its_branch(
     let Some(ContainerState::Working { pace, .. }) = second.container else {
         panic!("{:?}", second.container);
     };
-    let (takes, after) = (pace.takes, pace.after);
-    assert!(takes.is_some() && after.is_some(), "as the first making took: {pace:?}");
+    assert!(
+        pace.takes.is_some() && pace.after.is_some(),
+        "as the first making took: {pace:?}"
+    );
     server.until(&project, &second, working(ContainerStep::Container));
     drop(looking);
     server.until(&project, &second, running);
@@ -307,7 +309,7 @@ fn try_again_after_install_failed_takes_the_making_from_install_without_a_second
         matches!(worktree.container, Some(ContainerState::Failed { .. }))
     });
     let install = failed_by(ContainerStep::Install, ProjectPart::Install, "install exited with 1");
-    assert_eq!(failed.container, install);
+    assert_eq!(failed.container, Some(install));
     fs::remove_file(&fail).unwrap();
     server.client.try_container_again(&project, &made.id).unwrap();
     server.until(&project, &made, running);
@@ -335,7 +337,7 @@ fn an_install_that_fails_as_the_environment_is_made_fails_the_making_as_install_
     });
     let install = "install exited with 1";
     let at_environment = failed_by(ContainerStep::Environment, ProjectPart::Install, install);
-    assert_eq!(failed.container, at_environment);
+    assert_eq!(failed.container, Some(at_environment));
     let sentence = failed.container.unwrap().sentence();
     assert_eq!(sentence.as_deref(), Some("Couldn't install dependencies"));
     assert!(!server.model.instances(ENVIRONMENTS).contains_key(&environment));

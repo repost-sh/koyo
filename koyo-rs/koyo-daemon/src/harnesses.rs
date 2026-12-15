@@ -3,7 +3,7 @@
 //! here, which the gateway, as it records and installs them, and the agent host, as it starts
 //! them, both follow. The gateway calls it; the agent host runs `koyo harnesses`
 //! (`koyo_host::Command::Harnesses`), which prints what it finds and where it looked
-//! ([`Lookup`]). Each harness, by its word and its name, is `koyo_agent_wire::harness`'s, which the
+//! ([`Lookup`]). Each harness, by its word and its name, is `koyo_chat_api::harness`'s, which the
 //! app names and shows each by, and the phone names each by.
 //!
 //! On a host a harness is Koyo's own copy and nothing else ([`Copies`]). On a main machine
@@ -24,8 +24,8 @@ use std::ffi::{OsStr, OsString};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
-use koyo_agent_wire::harness::Harness;
-use koyo_agent_wire::protocol::methods::Machine;
+use koyo_chat_api::harness::Harness;
+use koyo_chat_api::methods::Machine;
 use serde::{Deserialize, Serialize};
 
 use crate::agent_host;

@@ -4,11 +4,10 @@
 
 use std::path::PathBuf;
 
-use koyo_agent::protocol::pipes::PipeParams;
 use koyo_app_api::ops::activity::Caller as Logged;
 use koyo_app_api::{ClientInfo, Introduction};
 
-use crate::place::{HostId, Seat};
+use crate::place::HostId;
 
 /// The kinds of agent Koyo runs, as `Caller::key` names them: `chat:<id>`, `terminal:<handle>`;
 /// and the person on a device of the pool, `device:<key>`.
@@ -48,18 +47,9 @@ pub(crate) struct Caller {
 pub(crate) enum Came {
     /// On the app's socket: who it says it is.
     Here,
-    /// On a window pipe the app served: the chat it's for.
-    Piped(Piped),
     /// On the forwarded socket: the person on the device of the pool the gateway named, by its
     /// key in hex.
     Device(String),
-}
-
-/// A window pipe the app served: the worktree the chat's host named, and the chat.
-#[derive(Clone, Debug)]
-pub(crate) struct Piped {
-    pub seat: Seat,
-    pub chat: PipeParams,
 }
 
 impl Caller {
@@ -96,27 +86,6 @@ impl Caller {
             session,
             host: HostId::This,
             device: Some(key),
-        }
-    }
-
-    /// The caller of a window pipe the app served for `piped`, a chat-view chat on its host,
-    /// in the worktree its host named, in session `session`: what its introduction says of
-    /// where it runs isn't read.
-    pub fn piped(hello: &Introduction, piped: &Piped, session: u64) -> Caller {
-        let chat = match &piped.chat {
-            PipeParams::Chat(id) => Some(id.0.clone()),
-            PipeParams::CliChat(_) => None,
-        };
-        Caller {
-            client: hello.client.clone(),
-            terminal: None,
-            chat,
-            in_cli_chat: false,
-            worktree: Some(piped.seat.path.clone()),
-            cwd: None,
-            session,
-            host: piped.seat.host,
-            device: None,
         }
     }
 

@@ -2,24 +2,20 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, test } from "bun:test";
 
-import {
-  eventLine,
-  HOST_VERSION,
-  HostError,
-  MAX_LINE_BYTES,
-  PROTOCOL,
-  RELEASE,
-} from "../src/protocol/wire";
-import { serve, type Server } from "../src/server/server";
+import { HOST_VERSION, RELEASE } from "../src/protocol/build";
+import { HostError } from "../src/protocol/errors";
+import { MAX_LINE_BYTES, PROTOCOL } from "../src/protocol/wire";
+import { serveContainer, type Server } from "../src/server/server";
 import { handlers } from "./support/handlers";
 import { LineClient } from "./support/line-client";
 import { permissions, removeScratch, scratch } from "./support/scratch";
 
-const THREAD = "0193a2f0-6c1e-7b3a-9f21-4d5e6f708192";
+const CHAT = "0193a2f0-6c1e-7b3a-9f21-4d5e6f708192";
+const REPORT = { provider: "fake", chat: CHAT, event: "idle", payload: null };
 
 const greeted = handlers({
-  "hello": ({ client: { kind }, protocol, release }, client) => {
-    client.greet(kind, protocol, release);
+  "hello": ({ protocol, release }, client) => {
+    client.greet(protocol, release);
     return {
       protocol: PROTOCOL,
       release: RELEASE,
@@ -28,28 +24,13 @@ const greeted = handlers({
       busy: false,
     };
   },
-  "shutdown": () => ({}),
-  "threads.read": () => ({}),
-  "queue.resume": ({ threadId }, client) => {
-    queueMicrotask(() => {
-      client.send(eventLine("thread.removed", { threadId }));
-    });
-    return {};
+  "cli.report": ({ event }) => {
+    if (event === "refused") {
+      throw new HostError("not_allowed", "That chat isn't one of this container's.");
+    }
+    return { output: event === "long" ? "x".repeat(6 * 1024 * 1024) : "" };
   },
-  "threads.close": () => {
-    throw new HostError("thread_not_found", "There is no such thread.");
-  },
-  "threads.delete": async () => await Promise.reject(new Error("the disk is gone")),
-  "catalog": () => ({
-    models: [],
-    commands: Array.from({ length: 6 }, (_, index) => ({
-      name: `command-${String(index)}`,
-      description: "x".repeat(1024 * 1024),
-      argumentHint: null,
-    })),
-    defaultMode: null,
-    defaultModel: null,
-  }),
+  "pipe.terminals": async () => await Promise.reject(new Error("the disk is gone")),
 });
 
 const running: { server: Server; clients: LineClient[] }[] = [];
@@ -65,8 +46,8 @@ afterEach(() => {
 
 async function connected(): Promise<{ client: LineClient; socket: string }> {
   const dir = scratch();
-  const socket = join(dir, "host.sock");
-  const server = serve(socket, greeted);
+  const socket = join(dir, "door.sock");
+  const server = serveContainer(socket, greeted, "cl-w4-01");
   const client = await LineClient.connect(socket);
   running.push({ server, clients: [client] });
   return { client, socket };
@@ -85,7 +66,7 @@ async function refused(client: LineClient, id: number | null, code: string): Pro
   expect(await client.next()).toMatchObject({ kind: "line", line: { id, error: { code } } });
 }
 
-describe("serve", () => {
+describe("a container's door", () => {
   test("listens for this user only", async () => {
     const { socket } = await connected();
     expect(permissions(socket)).toBe("600");
@@ -93,37 +74,36 @@ describe("serve", () => {
 
   test("answers nothing but hello before a hello", async () => {
     const { client } = await connected();
-    client.request(1, "threads.read", { threadId: THREAD });
+    client.request(1, "cli.report", REPORT);
     await refused(client, 1, "not_allowed");
     await hello(client);
-    client.request(2, "threads.read", { threadId: THREAD });
-    expect(await client.next()).toStrictEqual({ kind: "line", line: { id: 2, result: {} } });
+    client.request(2, "cli.report", REPORT);
+    expect(await client.next())
+      .toStrictEqual({ kind: "line", line: { id: 2, result: { output: "" } } });
   });
 
   test.each<[number, string, string]>([
-    [PROTOCOL - 1, "0.0.1", `This client is behind this host, and needs Koyo ${RELEASE} or later`],
-    [PROTOCOL + 1, "9.9.0", "This host is behind this client, and needs Koyo 9.9.0 or later"],
+    [PROTOCOL - 1, "0.0.1", `This client is behind this host, and needs Koyo ${RELEASE} or later.`],
+    [PROTOCOL + 1, "9.9.0", "This host is behind this client, and needs Koyo 9.9.0 or later."],
   ])(
-    "tells a client of protocol %d which side is behind; answers it only shutdown",
-    async (protocol, release, behind) => {
+    "tells a client of protocol %d which side is behind, and answers it nothing more",
+    async (protocol, release, message) => {
       const { client } = await connected();
       await hello(client, protocol, release);
-      client.request(1, "threads.read", { threadId: THREAD });
-      const message = `${behind}; only \`shutdown\` is answered.`;
+      client.request(1, "cli.report", REPORT);
       expect(await client.next()).toStrictEqual({
         kind: "line",
         line: { id: 1, error: { code: "not_allowed", message } },
       });
-      client.request(2, "shutdown", {});
-      expect(await client.next()).toStrictEqual({ kind: "line", line: { id: 2, result: {} } });
     },
   );
 
   test("serves a client of its protocol from any release", async () => {
     const { client } = await connected();
     await hello(client, PROTOCOL, "0.0.1");
-    client.request(1, "threads.read", { threadId: THREAD });
-    expect(await client.next()).toStrictEqual({ kind: "line", line: { id: 1, result: {} } });
+    client.request(1, "cli.report", REPORT);
+    expect(await client.next())
+      .toStrictEqual({ kind: "line", line: { id: 1, result: { output: "" } } });
   });
 
   test("says why a line isn't a request it can answer", async () => {
@@ -133,31 +113,23 @@ describe("serve", () => {
     await refused(client, null, "bad_request");
     client.request(1, "threads.nope", {});
     await refused(client, 1, "unknown_method");
-    client.request(2, "threads.read", { threadId: "not an id" });
+    client.request(2, "cli.report", { ...REPORT, chat: "not an id" });
     await refused(client, 2, "bad_request");
   });
 
   test("keeps a refusal's code and calls any other failure internal", async () => {
     const { client } = await connected();
     await hello(client);
-    client.request(1, "threads.close", { threadId: THREAD });
-    await refused(client, 1, "thread_not_found");
-    client.request(2, "threads.delete", { threadId: THREAD });
+    client.request(1, "cli.report", { ...REPORT, event: "refused" });
+    await refused(client, 1, "not_allowed");
+    client.request(2, "pipe.terminals", { chat: CHAT });
     await refused(client, 2, "internal");
-  });
-
-  test("sends an answer had at once before what a later step sends", async () => {
-    const { client } = await connected();
-    await hello(client);
-    client.request(1, "queue.resume", { threadId: THREAD });
-    expect(await client.next()).toMatchObject({ kind: "line", line: { id: 1 } });
-    expect(await client.next()).toMatchObject({ kind: "line", line: { event: "thread.removed" } });
   });
 
   test("sends a result larger than the socket takes whole", async () => {
     const { client } = await connected();
     await hello(client);
-    client.request(1, "catalog", { provider: "claude", cwd: "/tmp" });
+    client.request(1, "cli.report", { ...REPORT, event: "long" });
     const received = await client.next();
     expect(received.kind).toBe("line");
     expect(JSON.stringify(received).length).toBeGreaterThan(6 * 1024 * 1024);

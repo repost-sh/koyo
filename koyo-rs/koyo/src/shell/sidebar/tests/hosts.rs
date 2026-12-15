@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, MenuItem, Pixels, TestAppContext, px};
-use koyo_agent::protocol::model::{Status, ThreadSummary};
+use koyo_agent::model::{Status, ThreadSummary};
 use koyo_gateway_control::{DeviceId, Service};
 use koyo_workspace_control::Listing;
 

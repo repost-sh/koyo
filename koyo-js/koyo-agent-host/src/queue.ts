@@ -4,6 +4,11 @@ export class Queue<T extends object> implements AsyncIterable<T> {
   #ended = false;
   #failure: Error | undefined;
 
+  /** How many values wait to be read. */
+  get waiting(): number {
+    return this.#queued.length;
+  }
+
   /** Gives `value`, or nothing once the queue ended. */
   push(value: T): void {
     if (this.#ended) {

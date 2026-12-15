@@ -24,7 +24,9 @@ use crate::test_support::{
 #[gpui_kit::test]
 fn save_saves_to_this_mac_by_whom_git_says_and_send_to_agent_says_what_failed(cx: &mut TestAppContext) {
     let rig = started("set-up-environment-save", false, cx);
-    until(cx, "its chat made", |_| !rig.agent.of("threads.create").is_empty());
+    until(cx, "its chat made", |_| {
+        !rig.agent.of("CreateThread").is_empty()
+    });
     let followed = Call::FollowEnvironment {
         project: rig.project.clone(),
         worktree: rig.id.clone(),
@@ -34,7 +36,9 @@ fn save_saves_to_this_mac_by_whom_git_says_and_send_to_agent_says_what_failed(cx
     let made = making(&rig.name);
     until(cx, "the panel", |cx| rig.said(cx) == Some(made.clone()));
     rig.container(ContainerState::Running);
-    until(cx, "told once it runs", |_| !rig.agent.of("turns.send").is_empty());
+    until(cx, "told once it runs", |_| {
+        !rig.agent.of("SendTurn").is_empty()
+    });
     let nothing = (None, None, Vec::new(), None, None);
     until(cx, "nothing written to save", |cx| rig.said(cx) == Some(nothing.clone()));
     rig.tell(Environment {
@@ -98,8 +102,10 @@ fn save_saves_to_this_mac_by_whom_git_says_and_send_to_agent_says_what_failed(cx
     );
     until(cx, "the save failed", |cx| rig.said(cx) == Some(failed.clone()));
     panel.update(cx, EnvironmentPanel::send_to_agent);
-    until(cx, "sent to the agent", |_| rig.agent.of("turns.send").len() == 2);
-    let sent = rig.agent.of("turns.send").remove(1);
+    until(cx, "sent to the agent", |_| {
+        rig.agent.of("SendTurn").len() == 2
+    });
+    let sent = rig.agent.of("SendTurn").remove(1);
     assert_eq!(sent["threadId"], MADE);
     let text = to_agent("install exited with 1", output);
     assert_eq!(sent["prompt"]["text"], Value::String(text));
@@ -112,10 +118,14 @@ fn save_saves_to_this_mac_by_whom_git_says_and_send_to_agent_says_what_failed(cx
 #[gpui_kit::test]
 fn save_and_send_to_agent_pressed_leave_the_keyboard_in_the_terminal(cx: &mut TestAppContext) {
     let rig = started("set-up-environment-save-keys", false, cx);
-    until(cx, "its chat made", |_| !rig.agent.of("threads.create").is_empty());
+    until(cx, "its chat made", |_| {
+        !rig.agent.of("CreateThread").is_empty()
+    });
     rig.tell(nothing_yet());
     rig.container(ContainerState::Running);
-    until(cx, "told once it runs", |_| !rig.agent.of("turns.send").is_empty());
+    until(cx, "told once it runs", |_| {
+        !rig.agent.of("SendTurn").is_empty()
+    });
     rig.tell(Environment {
         written: written(),
         save: Save::Unsaved,
@@ -144,7 +154,9 @@ fn save_and_send_to_agent_pressed_leave_the_keyboard_in_the_terminal(cx: &mut Te
     until(cx, "Send to Agent offered", |cx| offered(Offer::SendToAgent, cx));
     let said = ["the pointer over Send to Agent", "Send to Agent pressed"];
     left.extend(over_the_offer_and_pressed(&rig, terminal, said, cx));
-    until(cx, "sent to the agent", |_| rig.agent.of("turns.send").len() == 2);
+    until(cx, "sent to the agent", |_| {
+        rig.agent.of("SendTurn").len() == 2
+    });
 
     click_pane(rig.window, terminal, cx);
     let shows = |cx: &TestAppContext| {

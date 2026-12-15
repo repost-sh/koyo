@@ -13,7 +13,6 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use koyo_agent::client::stop_host;
-use koyo_agent::protocol::methods::{ClientKind as AgentClient, HelloParams};
 use koyo_daemon::service::{self, Job, Manager, OwnJob, Standing, System};
 use koyo_gateway_control::update::Daemon;
 use koyo_gateway_control::{Client, GatewayDir, Status as GatewayStatus};
@@ -309,8 +308,7 @@ impl<M: Manager> Remote<'_, M> {
             Daemon::Terminals => OwnDaemon::stop(&self.daemons.terminals(), &self.terminal_hello())
                 .map_err(|error| error.to_string()),
             Daemon::Chats => {
-                let hello = HelloParams::new(AgentClient::Cli, self.release);
-                stop_host(self.daemons.agent_host().dir(), &hello)
+                stop_host(self.daemons.agent_host().dir(), self.release)
                     .map_err(|error| error.to_string())
             }
             Daemon::Workspace => koyo_daemon::stop(self.daemons.workspace().dir(), |_| false)

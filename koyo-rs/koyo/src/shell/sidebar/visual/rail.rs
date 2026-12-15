@@ -6,7 +6,7 @@
 //! page's tab in hand. Each saved whole, and the rail again larger.
 
 use gpui_kit::{Modifiers, Pixels, Point, point, px};
-use koyo_agent::protocol::model::Status;
+use koyo_agent::model::Status;
 
 use super::acts::{Part, hear, save_with, settle};
 use super::pins::{carry, let_go, middle, remove_pins, take_up};

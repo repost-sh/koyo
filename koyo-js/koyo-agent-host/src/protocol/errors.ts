@@ -1,29 +1,50 @@
-import { z } from "zod";
+/** Why the host refuses a request: the code its client is told. */
+export type ErrorCode =
+  | "bad_request"
+  /** A door's line names no method the host has. */
+  | "unknown_method"
+  /** What the caller may not ask: a door's method before `hello`, or another session's act. */
+  | "not_allowed"
+  | "thread_not_found"
+  | "run_not_found"
+  | "request_not_found"
+  | "conflict"
+  | "provider_unavailable"
+  | "internal"
+  /** What a request names isn't there. */
+  | "not_found"
+  /** No app on a Mac acts for the chat. */
+  | "app_not_running";
 
-export const ErrorCode = z.enum([
-  "bad_request",
-  "unknown_method",
-  /** A method before `hello`, or one a client of another protocol may not call. */
-  "not_allowed",
-  "thread_not_found",
-  "run_not_found",
-  "request_not_found",
-  "conflict",
-  "provider_unavailable",
-  "internal",
-  /** What a request names isn't there: a window pipe that waits, or what the app looked for. */
-  "not_found",
-  /** No app on a Mac can serve a chat's window pipe: none shows the chat, or none answered. */
-  "app_not_running",
-  /** The app and the container's process serve different window tools. */
-  "daemon_version_mismatch",
-]);
-export type ErrorCode = z.infer<typeof ErrorCode>;
+/** A refusal as a container's door says it on its lines: `retryable` when it's so. */
+export interface WireError {
+  readonly code: ErrorCode;
+  readonly message: string;
+  readonly retryable?: boolean;
+}
 
-/** A refusal, as the wire has it: `retryable` when asking again may go otherwise, else left out. */
-export const WireError = z.object({
-  code: ErrorCode,
-  message: z.string(),
-  retryable: z.boolean().optional(),
-});
-export type WireError = z.infer<typeof WireError>;
+/** How a refusal is told. */
+export interface Refusal {
+  /** Asking again may go otherwise: the client is told so (`retryable`). */
+  readonly retryable?: boolean;
+  /**
+   * A door's connection ends once it's told, as one that asked for a pipe whose bytes past the
+   * request were the pipe's.
+   */
+  readonly last?: boolean;
+}
+
+/** A request the host refuses, with the code its client is told, as `Refusal` says. */
+export class HostError extends Error {
+  override readonly name = "HostError";
+  readonly code: ErrorCode;
+  readonly retryable: boolean;
+  readonly last: boolean;
+
+  constructor(code: ErrorCode, message: string, refusal: Refusal = {}) {
+    super(message);
+    this.code = code;
+    this.retryable = refusal.retryable ?? false;
+    this.last = refusal.last ?? false;
+  }
+}

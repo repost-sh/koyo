@@ -10,8 +10,8 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Focusable as _, IntoElement, ParentElement as _,
     Pixels, Render, Size, Styled as _, WeakEntity, Window, div, px, size,
 };
-use koyo_agent::protocol::methods::{Catalog, Model, UpdateParams};
-use koyo_agent::protocol::model::Effort;
+use koyo_agent::methods::{Catalog, Model, UpdateParams};
+use koyo_agent::model::Effort;
 use koyo_agent::words::effort_label;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;

@@ -12,9 +12,9 @@ use std::convert::Infallible;
 
 use gpui_kit::{AnyWindowHandle, App, Context, Entity};
 use koyo_agent::client::ClientError;
-use koyo_agent::protocol::ids::{MessageId, ThreadId};
-use koyo_agent::protocol::methods::{Catalog, Delivery};
-use koyo_agent::protocol::model::{Brief, Mode, Prompt, Status, Thread};
+use koyo_agent::ids::{MessageId, ThreadId};
+use koyo_agent::methods::{Catalog, Delivery};
+use koyo_agent::model::{Brief, Mode, Prompt, Status, Thread};
 use koyo_workspace_control::{ContainerState, ENVIRONMENT_BRANCH};
 
 use super::Opening;

@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::{App, Entity};
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use koyo_term_control::CliChat;
 
 use super::page::Browser;

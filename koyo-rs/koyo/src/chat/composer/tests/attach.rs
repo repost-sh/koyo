@@ -6,8 +6,8 @@ use gpui_kit::{
     AppContext as _, ClipboardEntry, ClipboardItem, ExternalPaths, FileDropEvent, Image,
     ImageFormat, Pixels, PlatformInput, Point, Size, TestAppContext, px,
 };
-use koyo_agent::protocol::model::ToolFamily;
-use koyo_agent::protocol::requests::{Approval, Request, RequestPayload, RequestStatus};
+use koyo_agent::model::ToolFamily;
+use koyo_agent::requests::{Approval, Request, RequestPayload, RequestStatus};
 
 use super::{catalog, catalog_is, chat, type_in};
 use crate::chat::attachments::Source;
@@ -188,7 +188,7 @@ fn files_let_go_over_the_glass_are_attached(cx: &mut TestAppContext) {
 
 /// A chat that waits on an approval, which keeps what's attached in a folder of the test's own.
 fn asked_to_approve(name: &str, cx: &mut TestAppContext) -> Asking {
-    let approval = RequestPayload::Approval(Approval {
+    let approval = RequestPayload::Approval(Box::new(Approval {
         tool: "Bash".into(),
         family: ToolFamily::Command,
         title: "Run".into(),
@@ -198,7 +198,7 @@ fn asked_to_approve(name: &str, cx: &mut TestAppContext) -> Asking {
         input: serde_json::Value::Null,
         reason: None,
         allow_session: None,
-    });
+    }));
     let pending = Request {
         payload: approval,
         ..request("a1", RequestStatus::Pending, true, 10)

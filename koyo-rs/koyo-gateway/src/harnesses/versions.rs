@@ -34,7 +34,7 @@ use crossbeam_channel::{Receiver, select};
 use koyo_daemon::agent_host;
 use koyo_daemon::backoff::Backoff;
 use koyo_daemon::harnesses::record::{self, Bringing, Had, Installed};
-use koyo_agent_wire::harness::Harness;
+use koyo_chat_api::harness::Harness;
 use koyo_daemon::harnesses::{
     self, Copies, Found, HostCopy, Installer, Lookup, Role, Versions, copy, on_path, path_dirs,
 };

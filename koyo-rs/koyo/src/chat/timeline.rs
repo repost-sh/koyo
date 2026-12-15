@@ -16,9 +16,9 @@ use gpui_kit::{
     Pixels, Render, StyleRefinement, Styled as _, Subscription, Task, Window,
 };
 use koyo_agent::details::patch_of;
-use koyo_agent::protocol::ids::{ItemId, RunId, ThreadId};
-use koyo_agent::protocol::methods::{Catalog, ProviderCapabilities, ProviderStatus};
-use koyo_agent::protocol::model::{Hunk, ItemBody, ItemStatus};
+use koyo_agent::ids::{ItemId, RunId, ThreadId};
+use koyo_agent::methods::{Catalog, ProviderCapabilities, ProviderStatus};
+use koyo_agent::model::{Hunk, ItemBody, ItemStatus};
 use koyo_agent::replica::Replica;
 use koyo_agent::timeline::{Row, RowId, WorkFold, changed, rows};
 use koyo_agent::verbosity::{Verbosity, stands_alone};

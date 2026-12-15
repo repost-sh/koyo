@@ -10,11 +10,11 @@ use std::time::Duration;
 
 use futures::StreamExt as _;
 use gpui_kit::{App, AppContext as _, Context, Global, Task};
-use koyo_agent::agent_client::AgentClient;
+use koyo_agent::cli::SetupParams;
 use koyo_agent::client;
+use koyo_agent::methods::{CliSetup, Preferences};
 use koyo_agent::own::OwnHost;
-use koyo_agent::protocol::cli::SetupParams;
-use koyo_agent::protocol::methods::{ClientKind, CliSetup, HelloParams, Preferences};
+use koyo_agent::session::Session;
 use koyo_host::daemons::{AgentHost, Daemon};
 
 use super::{Chats, Connection, catalog};
@@ -30,7 +30,7 @@ const READ_FILES: &str = "chat-attachments";
 
 /// The loop over what the host says: it takes one notice, then all that wait, applies them
 /// together and waits out the frame, so that nothing is applied more than once a frame.
-pub(super) fn follow(client: &AgentClient, cx: &mut Context<Chats>) -> Task<()> {
+pub(super) fn follow(client: &Session, cx: &mut Context<Chats>) -> Task<()> {
     let mut inbox = client.subscribe();
     cx.spawn(async move |this, cx| {
         while let Some(first) = inbox.next().await {
@@ -116,7 +116,7 @@ impl Chats {
     /// registry has as this machine's own.
     #[cfg(test)]
     pub(crate) fn use_own(&mut self, own: OwnHost, cx: &mut Context<Self>) {
-        let client = Arc::clone(own.client());
+        let client = Arc::clone(own.session());
         cx.global_mut::<Hosts>().use_own_chats(own);
         self.use_over(client, cx);
     }
@@ -129,7 +129,7 @@ impl Chats {
 
     /// Talks to the stand-in host `client` only connects to from now on.
     #[cfg(test)]
-    pub(crate) fn use_over(&mut self, client: Arc<AgentClient>, cx: &mut Context<Self>) {
+    pub(crate) fn use_over(&mut self, client: Arc<Session>, cx: &mut Context<Self>) {
         self._following = Some(follow(&client, cx));
         self.client = Some(client);
         self.connection = Connection::Idle;
@@ -172,7 +172,7 @@ impl Chats {
     /// that asked. It waits its turn behind nothing, and nothing behind it: the provider's own
     /// command may take a while, and the request says all the host needs.
     pub(crate) fn set_up_cli(&mut self, provider: &str, on: bool, cx: &mut Context<Self>) {
-        let Some(client) = self.own_host(cx).map(|own| Arc::clone(own.client())) else {
+        let Some(client) = self.own_host(cx).map(|own| Arc::clone(own.session())) else {
             return;
         };
         let params = SetupParams {
@@ -212,8 +212,7 @@ pub(super) fn init(cx: &mut App, may: Blocking<'_>) {
 /// hosts registry keeps for this machine (`crate::hosts`).
 pub(crate) fn own_host(cx: &App) -> Option<OwnHost> {
     let host = cx.try_global::<OwnAgentHost>()?.0.as_ref()?;
-    let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
-    (host.own(hello))
+    (host.own(env!("CARGO_PKG_VERSION")))
         .inspect_err(|error| log::error!("can't make the agent client: {error}"))
         .ok()
 }

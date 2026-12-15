@@ -7,8 +7,8 @@ use std::sync::mpsc::Receiver;
 
 use gpui_kit::{TestAppContext, VisualTestContext, px, size};
 use koyo_accounts::pool::{PoolUsage, Window, Write};
-use koyo_agent::protocol::ids::Time;
-use koyo_agent::protocol::limits::{AccountLimits, LimitStatus, LimitWindow};
+use koyo_agent::ids::Time;
+use koyo_agent::limits::{AccountLimits, LimitStatus, LimitWindow};
 use koyo_gateway_control::kinds::ACCOUNT_IN_USE;
 
 use self::pool::{ana_and_bob, given_back, pool_on};

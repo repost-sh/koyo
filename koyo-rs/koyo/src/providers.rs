@@ -5,8 +5,8 @@
 use std::sync::{Arc, LazyLock};
 
 use gpui_kit::{Image, ImageFormat, Img, Styled as _, img, px};
-use koyo_agent::protocol::methods::{ProviderState, ProviderStatus};
 use koyo_agent::harness::Harness;
+use koyo_agent::methods::{ProviderState, ProviderStatus};
 
 pub const CLAUDE: &str = Harness::Claude.word();
 pub const ANTIGRAVITY: &str = Harness::Antigravity.word();

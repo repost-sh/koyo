@@ -1,7 +1,9 @@
 import { errorMessage, log } from "../log";
 import { told } from "../move/note";
+import { HostError } from "../protocol/errors";
+import type { Subscriber } from "../protocol/events";
 import { PlainUUID, type RequestId, type RunId } from "../protocol/ids";
-import type { Delivered, Delivery, Rows, ThreadSnapshot } from "../protocol/methods";
+import type { Delivered, Delivery, Rows, ThreadChange, ThreadSnapshot } from "../protocol/methods";
 import type {
   Answer,
   Item,
@@ -12,7 +14,6 @@ import type {
   Thread,
   ThreadSummary,
 } from "../protocol/model";
-import { HostError } from "../protocol/wire";
 import {
   type DriverEvent,
   type Outcome,
@@ -31,7 +32,6 @@ import {
   settled,
   stopBy,
   textPrompt,
-  type ThreadChange,
   turnInput,
   updatedThread,
   userMessage,
@@ -39,7 +39,7 @@ import {
 import { Requests } from "./requests";
 import { compacts } from "./rules";
 import { SessionSlot, specFor } from "./session";
-import { type Subscriber, ThreadState } from "./state";
+import { ThreadState } from "./state";
 import { Subagents } from "./subagents";
 import { askForTitle } from "./title";
 

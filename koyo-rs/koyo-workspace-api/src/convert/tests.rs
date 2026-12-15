@@ -4,7 +4,7 @@
 
 use std::fmt::Debug;
 
-use koyo_agent_wire::harness::Harness;
+use koyo_chat_api::harness::Harness;
 use koyo_proto::workspace::v1 as pb;
 use serde::Serialize;
 use serde::de::DeserializeOwned;

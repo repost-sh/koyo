@@ -1,18 +1,18 @@
 //! `koyo mcp --in-container`: Koyo's MCP server for a chat that runs in a Cloud worktree's
 //! container. The container has one way out to Koyo, its door: the agent host's socket for that
-//! container, which a proxy device puts inside it. Both of the server's legs go through it, each
-//! a pipe of the chat this process serves (`KOYO_CHAT`, or `KOYO_CLI_CHAT` for a chat in its
-//! own CLI): `pipe.terminals` to the terminal daemon, which holds it to the container's
-//! worktree, and `pipe.window` to the app of the window that acts for the chat, which serves it
-//! as a chat. Outside a container nothing answers either on the door it's given.
+//! container, which a proxy device puts inside it (`koyo_chat_api::door`). Both of the server's
+//! legs go through it, each a pipe of the chat this process serves (`KOYO_CHAT`, or
+//! `KOYO_CLI_CHAT` for a chat in its own CLI): `pipe.terminals` to the terminal daemon, which
+//! holds it to the container's worktree, and `pipe.window` to the app of the window that acts for
+//! the chat, which the host refuses, as no Mac can act for a chat through a door until the
+//! gateway keeps the doors. Outside a container nothing answers either on the door it's given.
 
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
-use koyo_agent_wire::client::{ClientError, Piped, piped};
-use koyo_agent_wire::protocol::methods::{ClientKind, HelloParams, Method, PipeTerminals, PipeWindow};
-use koyo_agent_wire::protocol::pipes::PipeParams;
-use koyo_agent_wire::protocol::wire::{ErrorCode as WireCode, WireError};
+use koyo_chat_api::door::{self, DoorError, ErrorCode as WireCode, Pipe as DoorPipe, Piped, WireError};
+use koyo_chat_api::ids::{CliChatId, ThreadId};
+use koyo_chat_api::pipes::PipeParams;
 use koyo_app_api::{CallError, ControlError, ErrorCode};
 use koyo_rpc::channel::Pipe;
 use koyo_term_control::{CliChat, ProtocolError};
@@ -48,9 +48,9 @@ impl Door {
     pub fn chat_from_env() -> Option<PipeParams> {
         let var = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
         if let Some(id) = var(CliChat::ENV) {
-            return Some(PipeParams::CliChat(koyo_agent_wire::protocol::ids::CliChatId(id)));
+            return Some(PipeParams::CliChat(CliChatId(id)));
         }
-        var(CHAT_ENV).map(|id| PipeParams::Chat(koyo_agent_wire::protocol::ids::ThreadId(id)))
+        var(CHAT_ENV).map(|id| PipeParams::Chat(ThreadId(id)))
     }
 
     /// How the server reaches the terminals and the app through this door: both as a chat on a
@@ -66,7 +66,7 @@ impl Door {
 
     /// A pipe to the terminal daemon, held to the container's worktree.
     pub(crate) fn terminals(&self) -> Result<Piped<UnixStream>, ProtocolError> {
-        self.open::<PipeTerminals>(&self.chat).map_err(|error| {
+        self.open(DoorPipe::Terminals).map_err(|error| {
             let internal = koyo_term_control::ErrorCode::Internal;
             let (code, message, retryable) = said(error, "Koyo's terminals", internal);
             let mut refused = ProtocolError::new(code, message);
@@ -78,18 +78,14 @@ impl Door {
     /// A pipe to the app of the window that acts for the chat, which serves it as that chat.
     /// With no window acting, the host says the app isn't running.
     pub(crate) fn window(&self) -> Result<Pipe, CallError> {
-        let piped = self.open::<PipeWindow>(&self.chat).map_err(window_refused)?;
+        let piped = self.open(DoorPipe::Window).map_err(window_refused)?;
         Ok(Pipe::from(piped.stream).with_read(piped.read))
     }
 
-    /// Dials the door and asks it for the pipe `M` makes.
-    fn open<M>(&self, params: &M::Params) -> Result<Piped<UnixStream>, ClientError>
-    where
-        M: Method<Result = koyo_agent_wire::protocol::methods::Empty>,
-    {
+    /// Dials the door and asks it for `pipe` of the chat.
+    fn open(&self, pipe: DoorPipe) -> Result<Piped<UnixStream>, DoorError> {
         let stream = koyo_daemon::connect(&self.path)?;
-        let hello = HelloParams::new(ClientKind::Cli, self.release);
-        piped::<M, _>(stream, &hello, params)
+        door::piped(stream, self.release, pipe, &self.chat)
     }
 }
 
@@ -98,22 +94,22 @@ impl Door {
 /// as `not_found` when what they name isn't there, else `internal`; a host of another build says
 /// which side is behind; anything else is the door that couldn't be got through, which another
 /// try may get past.
-fn window_refused(error: ClientError) -> CallError {
+fn window_refused(error: DoorError) -> CallError {
     let (code, message, retryable) = match error {
-        ClientError::Host(WireError {
+        DoorError::Refused(WireError {
             code: WireCode::AppNotRunning,
             message,
             ..
         }) => return CallError::AppNotRunning { message },
-        ClientError::Host(WireError {
+        DoorError::Refused(WireError {
             code: WireCode::NotFound,
             message,
             retryable,
         }) => (ErrorCode::NotFound, message, retryable),
-        ClientError::Host(WireError {
+        DoorError::Refused(WireError {
             message, retryable, ..
         }) => (ErrorCode::Internal, message, retryable),
-        ClientError::Mismatch(behind) => (
+        DoorError::Mismatch(behind) => (
             ErrorCode::Internal,
             format!("Koyo's window can't be reached, as Koyo here and the server's differ: {behind}."),
             false,
@@ -132,9 +128,9 @@ fn window_refused(error: ClientError) -> CallError {
 /// one of the same name, else `internal`, with its words and its retry; a host of another build
 /// says which side is behind; anything else is the door that couldn't be got through, which
 /// another try may get past, as when the agent host restarts.
-fn said<C: DeserializeOwned>(error: ClientError, side: &str, internal: C) -> (C, String, bool) {
+fn said<C: DeserializeOwned>(error: DoorError, side: &str, internal: C) -> (C, String, bool) {
     match error {
-        ClientError::Host(WireError {
+        DoorError::Refused(WireError {
             code,
             message,
             retryable,
@@ -144,7 +140,7 @@ fn said<C: DeserializeOwned>(error: ClientError, side: &str, internal: C) -> (C,
                 .unwrap_or(internal);
             (code, message, retryable)
         }
-        ClientError::Mismatch(behind) => {
+        DoorError::Mismatch(behind) => {
             let code = serde_json::from_value(serde_json::json!("daemon_version_mismatch"))
                 .unwrap_or(internal);
             let message = format!("{side} can't be reached, as Koyo here and the server's differ: {behind}.");

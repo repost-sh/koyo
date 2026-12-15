@@ -1,8 +1,8 @@
 //! Chat panes on the checkouts: each shows a thread by its id once it has one, in a tab of its
 //! own or on a side of a split, and stays that thread wherever it moves.
 
-use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::model::ThreadSummary;
+use koyo_agent::ids::ThreadId;
+use koyo_agent::model::ThreadSummary;
 
 use koyo_term_control::CliChat;
 
@@ -212,7 +212,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use koyo_agent::protocol::ids::ThreadId;
+    use koyo_agent::ids::ThreadId;
     use crate::model::{NewPane, Pane, Tab, Workspace};
     use crate::place::Seat;
 

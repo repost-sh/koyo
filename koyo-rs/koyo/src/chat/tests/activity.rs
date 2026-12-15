@@ -2,7 +2,7 @@
 //! moves or fades and no longer.
 
 use gpui_kit::{Entity, TestAppContext};
-use koyo_agent::protocol::model::RunStatus;
+use koyo_agent::model::RunStatus;
 
 use super::super::composer::activity::Activity;
 use super::asks::Asking;

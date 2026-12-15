@@ -12,10 +12,10 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::Context;
-use koyo_agent::agent_client::AgentClient;
 use koyo_agent::client::ClientError;
-use koyo_agent::protocol::ids::MessageId;
-use koyo_agent::protocol::model::Attachment;
+use koyo_agent::ids::MessageId;
+use koyo_agent::model::Attachment;
+use koyo_agent::session::Session;
 
 use super::Chats;
 use super::attachments;
@@ -25,7 +25,7 @@ use crate::blocking::{self, Blocking};
 /// The files of a host's messages, and where this client keeps what it read of them.
 #[derive(Clone)]
 pub(super) struct HostFiles {
-    client: Arc<AgentClient>,
+    client: Arc<Session>,
     cache: PathBuf,
 }
 
@@ -89,7 +89,7 @@ fn one_file(file: &str) -> Result<&str, ClientError> {
 
 /// Reads the host's `file` into `path`, whole or not at all.
 fn read_into(
-    client: &AgentClient,
+    client: &Session,
     file: &str,
     path: &Path,
     _may: Blocking<'_>,
@@ -119,7 +119,7 @@ fn read_into(
 /// Sends the files of `attached`, kept in a draft's `folder`, to the host, and says what the host
 /// named each.
 pub(super) fn upload(
-    client: &AgentClient,
+    client: &Session,
     folder: &Path,
     attached: &[Attachment],
     _may: Blocking<'_>,
@@ -135,7 +135,7 @@ pub(super) fn upload(
 /// Reads the host's file of `attachment` into a draft's `folder`, under a name of its own, as the
 /// draft attaches it; or says why it can't, in the words of a file that can't be attached.
 pub(super) fn into_draft(
-    client: &AgentClient,
+    client: &Session,
     attachment: &Attachment,
     folder: &Path,
     may: Blocking<'_>,

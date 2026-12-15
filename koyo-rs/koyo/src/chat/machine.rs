@@ -5,7 +5,7 @@
 //! read them again. A host of another machine has that machine's.
 
 use gpui_kit::Context;
-use koyo_agent::protocol::methods::Machine;
+use koyo_agent::methods::Machine;
 
 use super::Chats;
 use crate::{kept_file, settings};

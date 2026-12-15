@@ -11,8 +11,8 @@ use gpui_kit::{
     Render, SharedString, Styled as _, Task, Window, div, px,
 };
 use koyo_agent::client::ClientError;
-use koyo_agent::protocol::ids::{RunId, ThreadId};
-use koyo_agent::protocol::methods::{
+use koyo_agent::ids::{RunId, ThreadId};
+use koyo_agent::methods::{
     FilesBack, FilesBackAnswer, Method, RewindParams, Rewound, RunParams, ThreadsFilesBack,
     ThreadsRewind,
 };

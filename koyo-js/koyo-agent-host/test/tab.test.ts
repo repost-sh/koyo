@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { z } from "zod";
 
-import { ThreadSummary } from "../src/protocol/model";
+import type { Watcher } from "../src/protocol/events";
 import type { FakeSession } from "../src/providers/fake";
-import type { Subscriber } from "../src/threads/state";
 import { prompt } from "./support/actor";
 import { chat, closeChats, running, stored } from "./support/chat";
 import { APPROVAL, CREATE } from "./support/records";
@@ -140,17 +138,14 @@ describe("a chat whose tab opens again", () => {
   });
 });
 
-const SummaryLine = z.object({ event: z.literal("thread.summary"), params: ThreadSummary });
-
 /** A client that watches the threads: what it heard of each thread's tab, in order. */
-function watcher(): Subscriber & { readonly tabs: [string, boolean][] } {
+function watcher(): Watcher & { readonly tabs: [string, boolean][] } {
   const tabs: [string, boolean][] = [];
   return {
     tabs,
-    send: (line) => {
-      const said = SummaryLine.safeParse(JSON.parse(line));
-      if (said.success) {
-        tabs.push([said.data.params.id, said.data.params.tabOpen]);
+    tell: (event) => {
+      if (event.kind === "summary") {
+        tabs.push([event.summary.id, event.summary.tabOpen]);
       }
     },
   };

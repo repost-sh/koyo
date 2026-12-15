@@ -14,9 +14,9 @@ use gpui_kit::{
     Action, AnyElement, App, ClickEvent, Context, Div, IntoElement, KeyBinding, ParentElement as _,
     Stateful, StatefulInteractiveElement as _, Styled, Task, Window, actions, div, px,
 };
-use koyo_agent::protocol::ids::RequestId;
-use koyo_agent::protocol::model::Answers;
-use koyo_agent::protocol::requests::{Question, QuestionOption, Response};
+use koyo_agent::ids::RequestId;
+use koyo_agent::model::Answers;
+use koyo_agent::requests::{Question, QuestionOption, Response};
 
 use super::ChatComposer;
 use super::asked::Asked;
@@ -387,8 +387,8 @@ impl ChatComposer {
 
 #[cfg(test)]
 mod tests {
-    use koyo_agent::protocol::ids::RequestId;
-    use koyo_agent::protocol::requests::Question;
+    use koyo_agent::ids::RequestId;
+    use koyo_agent::requests::Question;
 
     use super::QuestionDrawer;
     use crate::chat::tests::question;

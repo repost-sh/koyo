@@ -1,5 +1,5 @@
 use super::*;
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use koyo_gateway_control::DeviceId;
 use koyo_git::Head;
 use crate::browser::profiles::By;

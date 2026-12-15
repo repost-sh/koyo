@@ -10,9 +10,10 @@ import { Moves } from "../src/move/moves";
 import { note } from "../src/move/note";
 import { arrived } from "../src/move/takein";
 import type { Arrival } from "../src/protocol/arrival";
+import type { ThreadsEvent } from "../src/protocol/events";
 import { CliChatId, ItemId, MessageId, newId, ThreadId } from "../src/protocol/ids";
 import type { Prompt, Thread } from "../src/protocol/model";
-import { Handed } from "../src/protocol/moves";
+import type { Handed } from "../src/protocol/moves";
 import { FakeProvider } from "../src/providers/fake";
 import { Store } from "../src/store/store";
 import { Threads } from "../src/threads/threads";
@@ -22,6 +23,7 @@ import { PLACES } from "./support/places";
 import { APPROVAL, CREATE, thread as record } from "./support/records";
 import { removeScratch, scratch } from "./support/scratch";
 import { settle } from "./support/wait";
+import { overTheWire } from "./support/wire";
 
 const KOYO = "/Applications/Koyo.app/Contents/MacOS/koyo";
 const A = "/Users/ana/code/ledger";
@@ -32,7 +34,7 @@ const ARRIVAL: Arrival = {
   files: [".env"],
 };
 const MOVING = "This chat's worktree is moving";
-const HELD = { event: "folder.held", params: { cwd: A, held: true } };
+const HELD: ThreadsEvent = { kind: "folderHeld", cwd: A, held: true };
 const MOVE = "01a2525e-7a10-7c3e-9d1f-6b2a3c4d5e6f";
 const OTHER = "01a2525e-7b20-7a4c-8e2d-7c3b4d5e6f70";
 
@@ -84,28 +86,27 @@ function over(store: Store, attachments: string): Side {
   return { store, provider, threads, moves, attachments };
 }
 
-/** A workspace service, as the agent host sees a client: the lines it was sent, parsed. */
+/** A workspace service, as the agent host sees a client of a hold: what it was told. */
 class Service implements Holder {
-  readonly lines: unknown[] = [];
+  readonly #waited: { readonly cwd: string; readonly threads: readonly ThreadId[] }[] = [];
 
-  readonly send = (line: string): void => {
-    this.lines.push(JSON.parse(line));
+  readonly waiting = (threads: readonly ThreadId[]): void => {
+    this.#waited.push({ cwd: A, threads });
   };
 
-  /** The chats each `move.waiting` said the hold waits for. */
+  /** The chats the hold said it waits for, each time. */
   waited(): unknown[] {
-    return this.lines.flatMap((line) => {
-      const waiting = typeof line === "object" && line !== null && "event" in line
-        && line.event === "move.waiting" && "params" in line;
-      return waiting ? [line.params] : [];
-    });
+    return this.#waited;
   }
 }
 
-/** Where an opened thread's lines go: kept, parsed. */
-function subscriber(): { readonly lines: unknown[]; readonly send: (line: string) => void } {
-  const lines: unknown[] = [];
-  return { lines, send: (line) => lines.push(JSON.parse(line)) };
+/** A client that follows the threads: what it was told. */
+function subscriber(): {
+  readonly told: ThreadsEvent[];
+  readonly tell: (event: ThreadsEvent) => void;
+} {
+  const told: ThreadsEvent[] = [];
+  return { told, tell: (event) => told.push(event) };
 }
 
 /** Every piece of the chats of `A` that `from` hands over, each as the wire carries it. */
@@ -113,7 +114,7 @@ async function handedOver(from: Side, by: Holder): Promise<Handed[]> {
   const pieces: Handed[] = [];
   const next = async (): Promise<Handed | null> => await from.moves.handOver(A, MOVE, by);
   for (let piece = await next(); piece !== null; piece = await next()) {
-    pieces.push(Handed.parse(JSON.parse(JSON.stringify(piece))));
+    pieces.push(overTheWire(piece));
   }
   return pieces;
 }
@@ -129,9 +130,9 @@ async function move(from: Side, to: Side): Promise<void> {
   expect([heldFolders(from), heldFolders(restarted(from))]).toStrictEqual([[], []]);
 }
 
-/** What `on` tells a client that watches threads of the folders whose chats it holds, parsed. */
-function heldFolders(on: Side): unknown[] {
-  return on.threads.holds.lines().map((line): unknown => JSON.parse(line));
+/** The folders whose chats `on` holds, as a client that follows the threads is told them first. */
+function heldFolders(on: Side): string[] {
+  return on.threads.holds.held();
 }
 
 /** A chat that worked, and the picture its message attached. */
@@ -194,7 +195,7 @@ describe("a move of a worktree's chats", () => {
     expect(to.store.latest(thread.id, 100)).toStrictEqual(rows);
     expect(to.store.head(thread.id)).toBe(head);
     expect(readFileSync(join(to.attachments, file))).toStrictEqual(picture);
-    const opened = to.threads.actor(thread.id).open(subscriber(), null);
+    const opened = to.threads.actor(thread.id).open({ tell: () => {} }, null);
     expect(opened).toMatchObject({ thread: { folders: [A] } });
   });
 
@@ -323,10 +324,8 @@ describe("a hold of a worktree's chats", () => {
 
     expect(await on.threads.holds.hold(A, MOVE, service)).toBe(true);
 
-    expect(watching.lines).toStrictEqual([HELD]);
-    const later = subscriber();
-    on.threads.watch(later);
-    expect(later.lines).toStrictEqual([HELD]);
+    expect(watching.told).toStrictEqual([HELD]);
+    expect(heldFolders(on)).toStrictEqual([A]);
     expect(() => actor.send(prompt("Go on."), "auto")).toThrow(MOVING);
     expect(() => on.threads.create({ ...CREATE, cwd: A })).toThrow(MOVING);
     const [ran] = on.store.latest(thread.id, 1).runs;
@@ -347,7 +346,7 @@ describe("a hold of a worktree's chats", () => {
 
     on.moves.release(MOVE);
 
-    expect(watching.lines).toContainEqual({ ...HELD, params: { cwd: A, held: false } });
+    expect(watching.told).toContainEqual({ ...HELD, held: false });
     expect(actor.send(prompt("Go on."), "auto").delivered).toBe("started");
   });
 
@@ -466,7 +465,7 @@ describe("a hold of a worktree's chats", () => {
     expect(on.threads.holds.hold(A, OTHER, again)).rejects.toThrow("Another move holds");
     on.moves.release(OTHER);
     const after = restarted(on);
-    expect(heldFolders(after)).toStrictEqual([HELD]);
+    expect(heldFolders(after)).toStrictEqual([A]);
     expect(() => after.threads.actor(thread.id).send(prompt("Go on."), "auto")).toThrow(MOVING);
 
     after.moves.release(MOVE);

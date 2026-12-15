@@ -1,7 +1,7 @@
 //! A worktree moving between the hosts of a project (`docs/hosts.md` 3.2, 4.3): which copy the
 //! window lists while two hosts list it, and its tabs and chats through the move.
 
-use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::ids::ThreadId;
 use koyo_gateway_control::DeviceId;
 use koyo_git::Head;
 use koyo_workspace_control::{MoveState, Moving};

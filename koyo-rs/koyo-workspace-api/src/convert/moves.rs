@@ -1,8 +1,8 @@
 //! A move between hosts as the wire says it: how it stands and what stops it, what the window
 //! asks of the host a worktree is current on, and what that host asks of the one it moves to.
 
-use koyo_agent_wire::protocol::ids::ThreadId;
-use koyo_agent_wire::protocol::moves::Chat;
+use koyo_chat_api::ids::ThreadId;
+use koyo_chat_api::moves::Chat;
 use koyo_proto::workspace::v1 as pb;
 
 use super::model::{read_terminals, system, system_number, terminals};

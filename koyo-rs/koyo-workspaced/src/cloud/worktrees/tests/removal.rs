@@ -107,7 +107,7 @@ fn removing_a_container_counts_against_the_server_s_repository_deletes_it_and_ke
     assert_eq!(tip(&project, "refs/heads/fix-login"), Some(inspected.loss.tip));
     let spike = format!("refs/koyo/worktrees/{}/spike", made.id);
     assert_eq!(tip(&project, &spike), Some(s1.trim().to_owned()));
-    assert_eq!(*server.forgotten.lock(), [checkout.display().to_string()]);
+    assert_eq!(forgotten(&server.agents), [checkout.display().to_string()]);
     assert!(server.client.worktrees(&project).unwrap().worktrees.is_empty());
 
     with_main(&server, &project);
