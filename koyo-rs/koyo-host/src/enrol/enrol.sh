@@ -414,12 +414,13 @@ koyo_install() {
 	root=$HOME/.local/share/koyo
 	versions=$root/versions
 	rm -rf "$versions"/*.partial
-	if [ -d "$versions/$version" ]; then
-		say "Koyo $version is on $host already."
-		folder=$versions/$version
+	build=$version-$commit
+	if [ -d "$versions/$build" ]; then
+		say "This build of Koyo $version is on $host already."
+		folder=$versions/$build
 	else
 		command -v curl >/dev/null 2>&1 || fail "Koyo needs curl on $host to download itself."
-		folder=$versions/$version.partial
+		folder=$versions/$build.partial
 		download=$folder/download.tar.gz
 		mkdir -p "$folder"
 		say "Downloading Koyo $version"

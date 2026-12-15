@@ -226,3 +226,21 @@ fn an_update_writes_again_the_jobs_another_release_wrote_and_leaves_the_rest() {
     assert_eq!(chats.standing(&manager).unwrap(), Standing::Unregistered);
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn a_second_build_of_a_release_is_installed_beside_the_first_and_runs() {
+    let path = scratch("install-builds");
+    let root = Root::at(&path);
+    let may = Blocking::lent();
+    let first = folder("0.3.0", &"1".repeat(40));
+    let second = folder("0.3.0", &"2".repeat(40));
+    unpack(&root, &first, AGENT_USAGE);
+    assert_eq!(install(&root, &first, may), Ok(()));
+    unpack(&root, &second, AGENT_USAGE);
+    assert_eq!(install(&root, &second, may), Ok(()));
+    let running = root.running(may).unwrap();
+    let both = root.version(&first).is_dir() && root.version(&second).is_dir();
+    fs::remove_dir_all(&path).unwrap();
+    assert_eq!(running.as_deref(), Some(second.as_str()), "the second build runs");
+    assert!(both, "each build keeps a folder of its own");
+}

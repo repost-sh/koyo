@@ -15,6 +15,7 @@ fn facts() -> Facts {
     Facts {
         host: "buildbox".to_owned(),
         version: "0.3.0".to_owned(),
+        commit: "3a1f2b3c".repeat(5),
         linux: Some(Linux {
             artifacts: "https://github.com/koyo/koyo/releases/download/v0.3.0".to_owned(),
             aarch64: Artifact {
@@ -54,10 +55,11 @@ fn the_script_is_told_only_what_the_hosts_this_koyo_adds_need() {
     let mut macs = facts();
     macs.linux = None;
     let header = format!(
-        "host='buildbox'\nversion='0.3.0'\n\
+        "host='buildbox'\nversion='0.3.0'\ncommit='{commit}'\n\
          feed='https://releases.koyo.codes/aarch64-apple-darwin/feed.json'\n\
          requirement='{REQUIREMENT}'\n\
-         {joins}"
+         {joins}",
+        commit = "3a1f2b3c".repeat(5)
     );
     assert_eq!(script(&macs).unwrap(), header + TEMPLATE);
 
@@ -65,12 +67,13 @@ fn the_script_is_told_only_what_the_hosts_this_koyo_adds_need() {
     linux.mac = None;
     let sha256 = "0123456789abcdef".repeat(4);
     let header = format!(
-        "host='buildbox'\nversion='0.3.0'\n\
+        "host='buildbox'\nversion='0.3.0'\ncommit='{commit}'\n\
          artifacts='https://github.com/koyo/koyo/releases/download/v0.3.0'\n\
          aarch64_sha256='{}'\naarch64_bytes='52428800'\naarch64_glibc='2.36'\n\
          x86_64_sha256='{sha256}'\nx86_64_bytes='53000123'\nx86_64_glibc='2.36'\n\
          {joins}",
-        "a".repeat(64)
+        "a".repeat(64),
+        commit = "3a1f2b3c".repeat(5)
     );
     assert_eq!(script(&linux).unwrap(), header + TEMPLATE);
 }

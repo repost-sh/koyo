@@ -1,4 +1,5 @@
-//! `koyo update <version> <address> <sha256> <bytes> [--end-terminals]` (`docs/remote.md` 7.6):
+//! `koyo update <version> <commit> <address> <sha256> <bytes> [--end-terminals]`
+//! (`docs/remote.md` 7.6):
 //! the update as a command, saying each of its steps on the standard output, a line at a time,
 //! for whoever started it to pass on, and why it stopped on the standard error. Its exit:
 //! [`UPDATED`] once installed or when the version runs already, [`FAILED`], [`USAGE`] for words
@@ -32,15 +33,15 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Request, String> 
     let mut words: Vec<String> = args.into_iter().collect();
     let end_terminals = words.iter().any(|word| word == END_TERMINALS);
     words.retain(|word| word != END_TERMINALS);
-    let Ok([version, address, sha256, bytes]) = <[String; 4]>::try_from(words) else {
+    let Ok([version, commit, address, sha256, bytes]) = <[String; 5]>::try_from(words) else {
         return Err(format!(
-            "usage: koyo {UPDATE} <version> <address> <sha256> <bytes> [{END_TERMINALS}]"
+            "usage: koyo {UPDATE} <version> <commit> <address> <sha256> <bytes> [{END_TERMINALS}]"
         ));
     };
     let Ok(weighs) = bytes.parse::<u64>() else {
         return Err(format!("{bytes} isn't what an artifact of Koyo's weighs."));
     };
-    Request::new(&version, &address, &sha256, weighs, end_terminals)
+    Request::new((&version, &commit), &address, &sha256, weighs, end_terminals)
 }
 
 /// Runs `koyo update` as Koyo's `release`, given the words after it, on this install, its data

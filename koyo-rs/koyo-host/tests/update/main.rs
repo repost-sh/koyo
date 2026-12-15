@@ -44,6 +44,19 @@ const PROGRAM: &str = env!("CARGO_BIN_EXE_koyo-host");
 const RELEASE: &str = env!("CARGO_PKG_VERSION");
 /// Where the release is said to be.
 const ADDRESS: &str = "https://releases.test/v0.2.0";
+/// The commits 0.1.0 and 0.2.0 were built from.
+const OLD_COMMIT: &str = "1111111111111111111111111111111111111111";
+const NEW_COMMIT: &str = "2222222222222222222222222222222222222222";
+
+/// The folder Koyo 0.1.0 is installed in.
+fn old_build() -> String {
+    koyo_host::install::folder("0.1.0", OLD_COMMIT)
+}
+
+/// The folder Koyo 0.2.0 is installed in.
+fn new_build() -> String {
+    koyo_host::install::folder("0.2.0", NEW_COMMIT)
+}
 
 /// An install of Koyo 0.1.0, its data folder and home, the release of 0.2.0, and the service
 /// manager of its daemons' jobs. Removed when dropped, with the terminal daemon it started.
@@ -62,9 +75,10 @@ impl Host {
             std::fs::create_dir_all(root.join(folder)).unwrap();
         }
         let install = Root::at(root.join("i"));
-        let old = install.version("0.1.0");
-        programs(&old, "0.1.0");
-        std::os::unix::fs::symlink("versions/0.1.0", install.current()).unwrap();
+        let old = install.version(&old_build());
+        programs(&old, &old_build());
+        std::os::unix::fs::symlink(Path::new("versions").join(old_build()), install.current())
+            .unwrap();
         let daemons = All::run_by(
             &root.join("d"),
             &install.current().join("koyo"),
@@ -97,7 +111,7 @@ impl Host {
     /// Publishes 0.2.0's artifact for this processor: its SHA-256 and what it weighs.
     fn publish(&self) -> (String, u64) {
         let made = self.root.join("made");
-        programs(&made, "0.2.0");
+        programs(&made, &new_build());
         let name = update::artifact("0.2.0", std::env::consts::ARCH);
         release::artifact(&made, &self.root.join("r").join(name))
     }
@@ -210,7 +224,7 @@ fn an_update_puts_the_release_in_place_and_restarts_the_registered_daemons_the_g
     host.register(&[Daemon::Gateway, Daemon::Terminals, Daemon::Workspace]);
     let bytes = bytes.to_string();
 
-    let (said, ran) = host.update(&["0.2.0", ADDRESS, &sha256, &bytes]);
+    let (said, ran) = host.update(&["0.2.0", NEW_COMMIT, ADDRESS, &sha256, &bytes]);
     assert_eq!(ran, Ok(()), "{said}");
     assert_eq!(
         said,
@@ -228,15 +242,15 @@ fn an_update_puts_the_release_in_place_and_restarts_the_registered_daemons_the_g
         host.restarted(),
         [Daemon::Terminals, Daemon::Workspace, Daemon::Gateway]
     );
-    assert_eq!(host.running(), "0.2.0");
-    assert_eq!(host.versions(), ["0.1.0", "0.2.0"]);
+    assert_eq!(host.running(), new_build());
+    assert_eq!(host.versions(), [old_build(), new_build()]);
     assert_eq!(
-        names(&host.install().version("0.2.0")),
+        names(&host.install().version(&new_build())),
         ["koyo", "koyo-agent-host"],
         "the download is gone"
     );
 
-    let (said, ran) = host.update(&["0.2.0", ADDRESS, &sha256, &bytes]);
+    let (said, ran) = host.update(&["0.2.0", NEW_COMMIT, ADDRESS, &sha256, &bytes]);
     assert_eq!(
         (said.as_str(), ran),
         ("Koyo 0.2.0 is already installed.\n", Ok(()))
@@ -256,26 +270,26 @@ fn a_download_that_isnt_the_releases_changes_nothing() {
     let bytes = bytes.to_string();
     for (words, why) in [
         (
-            ["0.2.0", ADDRESS, other.as_str(), bytes.as_str()],
+            ["0.2.0", NEW_COMMIT, ADDRESS, other.as_str(), bytes.as_str()],
             "The download isn't Koyo's: its SHA-256 isn't the release's.".to_owned(),
         ),
         (
-            ["0.2.0", ADDRESS, sha256.as_str(), more.as_str()],
+            ["0.2.0", NEW_COMMIT, ADDRESS, sha256.as_str(), more.as_str()],
             format!(
                 "The download isn't Koyo's: it weighs {bytes} bytes, and the release's {more}."
             ),
         ),
         (
-            ["0.2.0", ADDRESS, sha256.as_str(), less.as_str()],
+            ["0.2.0", NEW_COMMIT, ADDRESS, sha256.as_str(), less.as_str()],
             "Can't reach the release: more came than the release weighs.".to_owned(),
         ),
     ] {
         let (said, ran) = host.update(&words);
         assert_eq!(ran, Err(Halt::Failed(why)), "{said}");
-        assert_eq!(host.running(), "0.1.0");
+        assert_eq!(host.running(), old_build());
         assert_eq!(
             host.versions(),
-            ["0.1.0"],
+            [old_build()],
             "nothing is left of the download"
         );
         assert!(host.restarted().is_empty());
@@ -289,7 +303,7 @@ fn an_update_holds_while_a_terminal_runs_unless_told_to_end_it() {
     let bytes = bytes.to_string();
     host.run_terminal("build");
 
-    let (said, ran) = host.update(&["0.2.0", ADDRESS, &sha256, &bytes]);
+    let (said, ran) = host.update(&["0.2.0", NEW_COMMIT, ADDRESS, &sha256, &bytes]);
     let home = host.root.join("h");
     assert_eq!(
         ran,
@@ -304,11 +318,11 @@ fn an_update_holds_while_a_terminal_runs_unless_told_to_end_it() {
         host.release.asked().is_empty(),
         "nothing is fetched while it holds"
     );
-    assert_eq!(host.running(), "0.1.0");
+    assert_eq!(host.running(), old_build());
 
-    let (_, ran) = host.update(&["0.2.0", ADDRESS, &sha256, &bytes, "--end-terminals"]);
+    let (_, ran) = host.update(&["0.2.0", NEW_COMMIT, ADDRESS, &sha256, &bytes, "--end-terminals"]);
     assert_eq!(ran, Ok(()));
-    assert_eq!(host.running(), "0.2.0");
+    assert_eq!(host.running(), new_build());
 }
 
 #[test]
@@ -322,7 +336,7 @@ fn an_update_holds_while_a_chat_is_at_work_and_not_for_one_done() {
     ];
     let serving = agent_host(host.daemons.agent_host().dir(), threads);
 
-    let (_, ran) = host.update(&["0.2.0", ADDRESS, &sha256, &bytes]);
+    let (_, ran) = host.update(&["0.2.0", NEW_COMMIT, ADDRESS, &sha256, &bytes]);
     serving.stop();
     assert_eq!(
         ran,
@@ -332,11 +346,11 @@ fn an_update_holds_while_a_chat_is_at_work_and_not_for_one_done() {
                 .to_owned()
         ))
     );
-    assert_eq!(host.running(), "0.1.0");
+    assert_eq!(host.running(), old_build());
 
     let done = vec![thread("Done", Status::Idle)];
     let serving = agent_host(host.daemons.agent_host().dir(), done);
-    let (said, ran) = host.update(&["0.2.0", ADDRESS, &sha256, &bytes]);
+    let (said, ran) = host.update(&["0.2.0", NEW_COMMIT, ADDRESS, &sha256, &bytes]);
     serving.stop();
     assert_eq!(ran, Ok(()), "{said}");
 }
@@ -348,7 +362,7 @@ fn an_update_as_a_value_tells_each_step_and_ends_with_what_came_of_it() {
     host.register(&[Daemon::Terminals, Daemon::Gateway]);
     host.manager.end_all();
     let weighs = bytes.to_string();
-    let words = ["0.2.0", ADDRESS, &sha256, &weighs];
+    let words = ["0.2.0", NEW_COMMIT, ADDRESS, &sha256, &weighs];
 
     let (steps, outcome) = host.steps(&words);
     assert_eq!(outcome, Outcome::Updated);

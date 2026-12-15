@@ -153,7 +153,7 @@ fn linux(release: &str, asked: &Asked, told: &mut dyn FnMut(Step), may: Blocking
         .into();
     };
     let request = Request::new(
-        version,
+        (version, asked.build.commit.as_str()),
         &artifact.address,
         &artifact.sha256,
         artifact.bytes,
@@ -246,15 +246,16 @@ impl<'a, M: Manager> Update<'a, M> {
         let cant = |error: io::Error| {
             Outcome::Failed(format!("Koyo {version} couldn't be put in place: {error}."))
         };
-        if self.root.running(may).map_err(cant)?.as_deref() == Some(version) {
+        let build = request.folder();
+        if self.root.running(may).map_err(cant)?.as_deref() == Some(build.as_str()) {
             return Err(Outcome::Current);
         }
         let end_terminals = request.end_terminals();
         let holds = || hold(self.daemons, self.manager, self.release, end_terminals, may);
         holds()?;
         self.root.remove_partials(may).map_err(cant)?;
-        let folder = if self.root.version(version).is_dir() {
-            self.root.version(version)
+        let folder = if self.root.version(&build).is_dir() {
+            self.root.version(&build)
         } else {
             let fetched = self.fetch_into(request, step, may);
             if fetched.is_err() {
@@ -280,7 +281,7 @@ impl<'a, M: Manager> Update<'a, M> {
         step: &mut dyn FnMut(Step),
         may: Blocking<'_>,
     ) -> Result<PathBuf, String> {
-        let partial = self.root.partial(request.version());
+        let partial = self.root.partial(&request.folder());
         let kept = |error: io::Error| format!("The download couldn't be kept: {error}.");
         fs::create_dir_all(&partial).map_err(kept)?;
         let download = partial.join(DOWNLOAD);

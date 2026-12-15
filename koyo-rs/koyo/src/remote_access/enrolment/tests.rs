@@ -55,6 +55,7 @@ fn the_command_is_the_enrolment_script_of_this_release_run_by_ssh_and_nothing_el
     let facts = Facts {
         host: "buildbox".to_owned(),
         version: "0.2.0".to_owned(),
+        commit: koyo_host::COMMIT.to_owned(),
         linux: given.linux,
         mac: Some(mac()),
         join: join(),

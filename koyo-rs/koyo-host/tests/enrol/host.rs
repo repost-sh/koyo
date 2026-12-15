@@ -32,7 +32,7 @@ impl Host {
         for folder in ["h", "release"] {
             std::fs::create_dir_all(root.join(folder)).unwrap();
         }
-        stand_ins::programs(&root.join("made"), "0.3.0", &root.join("calls"));
+        stand_ins::programs(&root.join("made"), ("0.3.0", super::BUILD), &root.join("calls"));
         let (sha256, bytes) = release::artifact(
             &root.join("made"),
             &root.join("release/koyo-0.3.0-x86_64-unknown-linux-gnu.tar.gz"),
@@ -108,6 +108,7 @@ impl Host {
         Facts {
             host: "buildbox".to_owned(),
             version: "0.3.0".to_owned(),
+            commit: super::COMMIT.to_owned(),
             linux: Some(Linux {
                 artifacts: ARTIFACTS.to_owned(),
                 aarch64: self.artifact.clone(),

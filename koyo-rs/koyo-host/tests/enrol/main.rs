@@ -46,6 +46,10 @@ const SANDBOX: &str =
 const REQUIREMENT: &str = "identifier \"codes.koyo.desktop\" and anchor apple generic";
 const FEED: &str = "https://releases.test/aarch64-apple-darwin/feed.json";
 const ARTIFACTS: &str = "https://releases.test/linux/v0.3.0";
+/// The commit the release was built from.
+const COMMIT: &str = "3a1f2b3c3a1f2b3c3a1f2b3c3a1f2b3c3a1f2b3c";
+/// The folder the build is installed in, under `versions`.
+const BUILD: &str = "0.3.0-3a1f2b3c3a1f2b3c3a1f2b3c3a1f2b3c3a1f2b3c";
 /// What the script says as it makes the user `koyo`.
 const MAKING: &str = "Making the user koyo, which Koyo runs as on buildbox\n";
 
@@ -60,7 +64,7 @@ fn linux_said(done: &str, fetched: bool) -> String {
     said.push_str(if fetched {
         "Downloading Koyo 0.3.0\n"
     } else {
-        "Koyo 0.3.0 is on buildbox already.\n"
+        "This build of Koyo 0.3.0 is on buildbox already.\n"
     });
     said + "Koyo 0.3.0 is installed.\nOn at 100.101.102.103.\nJoined. 2 devices.\n"
 }
@@ -116,11 +120,11 @@ fn a_clean_linux_server_makes_koyo_installs_koyo_as_it_and_a_rerun_changes_nothi
         let current = host.koyo_home().join(".local/share/koyo/current");
         assert_eq!(
             std::fs::read_link(current).unwrap(),
-            Path::new("versions/0.3.0")
+            Path::new("versions").join(BUILD)
         );
         assert_eq!(
             host.names(".local/share/koyo/versions"),
-            ["0.3.0"],
+            [BUILD],
             "{shell}"
         );
         assert!(
@@ -266,7 +270,7 @@ fn a_download_whose_hash_isnt_the_releases_is_refused_and_removed() {
         assert_eq!(ran.code, Some(1), "{shell}: {ran:?}");
         assert_eq!(ran.err, "The download isn't Koyo's.\n", "{shell}");
         let output = format!(
-            "--output {}/.local/share/koyo/versions/0.3.0.partial/download.tar.gz ",
+            "--output {}/.local/share/koyo/versions/{BUILD}.partial/download.tar.gz ",
             host.koyo_home().display()
         );
         assert!(

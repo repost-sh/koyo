@@ -99,6 +99,7 @@ pub fn command(
     let facts = Facts {
         host: host.to_owned(),
         version: release.to_owned(),
+        commit: koyo_host::COMMIT.to_owned(),
         linux: for_hosts.linux.clone(),
         mac: for_hosts.mac.clone().ok(),
         join,

@@ -1,6 +1,6 @@
 //! A Linux host updated by another member of its pool (`docs/remote.md` 7.6), end to end: two
 //! gateways of this crate's program on loopback, the host's run from an install in a folder of its
-//! own, as `<root>/versions/<version>/koyo`; the caller asking through its gateway's hosts socket
+//! own, as `<root>/versions/<release>-<commit>/koyo`; the caller asking through its gateway's hosts socket
 //! as the app does; the host's gateway carrying the update out with `koyo update`'s own code, which
 //! fetches the release over HTTPS from a server of the test's own (`openssl s_server`, trusted
 //! through `CURL_CA_BUNDLE`), checks it and has its `koyo install`, a stand-in, put it in place. No
@@ -20,6 +20,13 @@ use super::{PROGRAM, WAIT, release, scratch};
 
 /// The version the host is asked to update to: another than this crate's, which it runs.
 const NEXT: &str = "0.2.0";
+/// The commit [`NEXT`] was built from.
+const NEXT_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+/// The folder [`NEXT`] is installed in.
+fn next_build() -> String {
+    koyo_host::install::folder(NEXT, NEXT_COMMIT)
+}
 
 /// A server of HTTPS on loopback that serves the files of a folder, stopped when dropped.
 struct Served {
@@ -97,7 +104,7 @@ impl Drop for Served {
 /// weighs and hashes to, and its target.
 fn publish(folder: &Path, made: &Path) -> Artifact {
     std::fs::create_dir_all(folder).unwrap();
-    release::programs(made, NEXT);
+    release::programs(made, &next_build());
     let arch = std::env::consts::ARCH;
     let target = format!("{arch}-unknown-linux-gnu");
     let artifact = folder.join(format!("koyo-{NEXT}-{target}.tar.gz"));
@@ -152,11 +159,12 @@ fn told(said: Vec<Heard>) -> Vec<Heard> {
 fn a_linux_host_asked_by_a_member_fetches_checks_and_installs_the_release() {
     let root = scratch("update-linux");
     let install = root.join("i");
-    let runs = install.join("versions").join(env!("CARGO_PKG_VERSION"));
+    let running = koyo_host::install::folder(env!("CARGO_PKG_VERSION"), koyo_host::COMMIT);
+    let runs = install.join("versions").join(&running);
     std::fs::create_dir_all(&runs).unwrap();
     std::fs::copy(PROGRAM, runs.join("koyo")).unwrap();
     std::os::unix::fs::symlink(
-        Path::new("versions").join(env!("CARGO_PKG_VERSION")),
+        Path::new("versions").join(&running),
         install.join("current"),
     )
     .unwrap();
@@ -200,7 +208,7 @@ fn a_linux_host_asked_by_a_member_fetches_checks_and_installs_the_release() {
     let request = Request {
         build: Build {
             release: NEXT.parse().unwrap(),
-            commit: "0123456789abcdef0123456789abcdef01234567".parse().unwrap(),
+            commit: NEXT_COMMIT.parse().unwrap(),
         },
         artifacts: vec![artifact.clone()],
         end_terminals: false,
@@ -225,7 +233,7 @@ fn a_linux_host_asked_by_a_member_fetches_checks_and_installs_the_release() {
     );
     assert_eq!(
         std::fs::read_link(install.join("current")).unwrap(),
-        Path::new("versions").join(NEXT)
+        Path::new("versions").join(next_build())
     );
     let _ = std::fs::remove_dir_all(&root);
 }

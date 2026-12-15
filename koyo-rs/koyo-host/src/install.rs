@@ -3,13 +3,13 @@
 //! hooks and MCP command, a chat's command, a service manager's job), so the path handed them
 //! is one that stays the same across versions, and one rule gives it for Koyo's program and the
 //! agent host's alike ([`beside`]): on a Mac, in the bundle, which an update exchanges in place
-//! (`docs/updates.md` 3.2); on Linux, through the link `<root>/current` to the version that
-//! runs, `<root>/versions/<version>`, which holds `koyo` and `koyo-agent-host` and nothing
-//! else. No job ever names a version, so switching versions is one flip of that link and a
-//! restart. State is in the data folder the daemons use, never in a version.
+//! (`docs/updates.md` 3.2); on Linux, through the link `<root>/current` to the build that
+//! runs, `<root>/versions/<release>-<commit>` ([`folder`]), which holds `koyo` and
+//! `koyo-agent-host` and nothing else. No job ever names a build, so switching builds is one
+//! flip of that link and a restart. State is in the data folder the daemons use, never in a build.
 //!
-//! A version arrives unpacked as `<root>/versions/<version>.partial`. Its own `koyo install`
-//! checks that both its programs run, renames the folder to `<version>`, which marks the version
+//! A build arrives unpacked as `<root>/versions/<release>-<commit>.partial`. Its own `koyo install`
+//! checks that both its programs run, renames the folder to `<release>-<commit>`, which marks it
 //! complete (`docs/remote.md` 8.3), and flips `current` to it in one rename. Run again, from
 //! either folder, it does what's left and no more. The word is Linux's alone: a Mac's install is
 //! the bundle.
@@ -167,16 +167,18 @@ fn install_this(
     }
     let executable = std::env::current_exe()
         .map_err(|error| format!("Koyo can't tell where its own program is: {error}."))?;
-    let unpacked = Root::of(&executable)
-        .filter(|(_, folder)| *folder == release || folder.strip_suffix(PARTIAL) == Some(release));
+    let build = folder(release, crate::COMMIT);
+    let unpacked = Root::of(&executable).filter(|(_, unpacked)| {
+        *unpacked == build || unpacked.strip_suffix(PARTIAL) == Some(build.as_str())
+    });
     let Some((root, _)) = unpacked else {
         return Err(format!(
-            "koyo {INSTALL} puts in place a version unpacked as versions/{release}{PARTIAL}, \
+            "koyo {INSTALL} puts in place a build unpacked as versions/{build}{PARTIAL}, \
              and this one runs from {}.",
             executable.display()
         ));
     };
-    install(&root, release, may)?;
+    install(&root, &build, may)?;
     #[cfg(target_os = "linux")]
     rewrite_jobs(may)?;
     Ok(())
@@ -189,6 +191,12 @@ fn rewrite_jobs(may: Blocking<'_>) -> Result<(), String> {
     let (daemons, manager) = crate::daemons::All::of_this_user(may)?;
     (daemons.rewrite_stale(&manager, may))
         .map_err(|error| format!("Koyo couldn't write its daemons' jobs again: {error}."))
+}
+
+/// The folder, under `versions`, a build of Koyo `release` made from `commit` is installed in:
+/// two builds of one release are two folders, as an update between them needs.
+pub fn folder(release: &str, commit: &str) -> String {
+    format!("{release}-{commit}")
 }
 
 /// Puts `version` in place in `root`: its folder checked and marked complete, when it isn't

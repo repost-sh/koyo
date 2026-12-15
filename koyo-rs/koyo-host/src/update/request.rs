@@ -1,6 +1,6 @@
 //! What an update is asked, each word of it checked as it's made: a version that is dotted
-//! numbers, so it names a folder and nothing above it; an `https://` address; a SHA-256; and a
-//! size a release could weigh.
+//! numbers and a commit's full hash, which together name a folder and nothing above it; an
+//! `https://` address; a SHA-256; and a size a release could weigh.
 
 use crate::enrol;
 
@@ -12,6 +12,7 @@ const HEAVIEST: u64 = 8 * 1024 * 1024 * 1024;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     version: String,
+    commit: String,
     address: String,
     sha256: String,
     bytes: u64,
@@ -19,12 +20,12 @@ pub struct Request {
 }
 
 impl Request {
-    /// The update to `version`, as dotted numbers, from the folder at the `https://` address
+    /// The update to `version`, as dotted numbers, built from `commit`, from the folder at the `https://` address
     /// `address`, whose artifact for this host's processor weighs `bytes` and hashes to
     /// `sha256`, in lowercase hex; ending what runs here only when `end_terminals`. An error
     /// says which isn't one.
     pub fn new(
-        version: &str,
+        (version, commit): (&str, &str),
         address: &str,
         sha256: &str,
         bytes: u64,
@@ -32,6 +33,9 @@ impl Request {
     ) -> Result<Request, String> {
         if !enrol::dotted(version) {
             return Err(format!("{version} isn't a version of Koyo's."));
+        }
+        if !enrol::commit(commit) {
+            return Err(format!("{commit} isn't a commit's full hash."));
         }
         let https = address.strip_prefix("https://").is_some_and(|rest| {
             !rest.is_empty() && (rest.bytes()).all(|byte| byte.is_ascii_graphic() && byte != b'\'')
@@ -49,6 +53,7 @@ impl Request {
         }
         Ok(Request {
             version: version.to_owned(),
+            commit: commit.to_owned(),
             address: address.trim_end_matches('/').to_owned(),
             sha256: sha256.to_owned(),
             bytes,
@@ -58,6 +63,11 @@ impl Request {
 
     pub fn version(&self) -> &str {
         &self.version
+    }
+
+    /// The folder, under `versions`, the build is installed in ([`crate::install::folder`]).
+    pub fn folder(&self) -> String {
+        crate::install::folder(&self.version, &self.commit)
     }
 
     /// The folder's address, with no `/` after it.

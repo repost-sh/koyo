@@ -394,11 +394,11 @@ fn tools(bin: &Path, calls: &Path, release: &Path) {
     );
 }
 
-/// A version of Koyo's two programs in `folder`: Koyo's, whose `install` puts its version in
-/// place as the real one does, whose `remote on` says where it listens, and whose `remote join`
+/// A version of Koyo's two programs in `folder`: Koyo's, whose `install` puts its build in its
+/// folder `build` and in place as the real one does, whose `remote on` says where it listens, and whose `remote join`
 /// switches remote access on first when it's off and says it joined, each call logged at
 /// `calls`, remote access on kept in its user's home; and the agent host's.
-pub fn programs(folder: &Path, version: &str, calls: &Path) {
+pub fn programs(folder: &Path, (version, build): (&str, &str), calls: &Path) {
     let koyo = format!(
         "#!/bin/sh\n\
          printf '%s\\n' \"koyo $*\" >>'{calls}'\n\
@@ -407,8 +407,8 @@ pub fn programs(folder: &Path, version: &str, calls: &Path) {
          install)\n\
          here=$(cd \"$(dirname \"$0\")\" && pwd -P)\n\
          versions=$(dirname \"$here\")\n\
-         [ \"$here\" = \"$versions/{version}\" ] || mv \"$here\" \"$versions/{version}\"\n\
-         ln -sfn versions/{version} \"$(dirname \"$versions\")/current\"\n\
+         [ \"$here\" = \"$versions/{build}\" ] || mv \"$here\" \"$versions/{build}\"\n\
+         ln -sfn versions/{build} \"$(dirname \"$versions\")/current\"\n\
          echo 'Koyo {version} is installed.' ;;\n\
          remote)\n\
          if [ \"$2\" = on ] || [ ! -e \"$on\" ]; then\n\

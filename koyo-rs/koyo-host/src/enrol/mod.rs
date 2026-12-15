@@ -31,6 +31,9 @@ pub struct Facts {
     pub host: String,
     /// The release's version, as dotted numbers.
     pub version: String,
+    /// The commit the release was built from, its full hash: with the version it names the
+    /// folder the build is installed in ([`crate::install::folder`]).
+    pub commit: String,
     /// The release's Linux artifacts; none for a Koyo that carries none, which adds no Linux
     /// host: the script stops on one, saying so.
     pub linux: Option<Linux>,
@@ -102,6 +105,8 @@ enum Alphabet {
     Https,
     /// A SHA-256 in lowercase hex.
     Sha256,
+    /// A commit's full hash, in lowercase hex.
+    Commit,
     /// A designated requirement: words, quoted strings, brackets, comparisons and comments.
     Requirement,
     /// An IP address and port, as a socket address writes it.
@@ -127,6 +132,7 @@ impl Alphabet {
                     })
             }),
             Alphabet::Sha256 => sha256(value),
+            Alphabet::Commit => commit(value),
             Alphabet::Requirement => {
                 !bytes.is_empty()
                     && (bytes.iter()).all(|byte| {
@@ -151,6 +157,12 @@ pub(crate) fn dotted(value: &str) -> bool {
         .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
+/// Whether `value` is a commit's full hash, 40 or 64 digits of lowercase hex.
+pub(crate) fn commit(value: &str) -> bool {
+    matches!(value.len(), 40 | 64)
+        && (value.bytes()).all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 /// Whether `value` is a SHA-256 in lowercase hex.
 pub(crate) fn sha256(value: &str) -> bool {
     value.len() == 64
@@ -163,6 +175,7 @@ pub fn script(facts: &Facts) -> Result<String, Unfit> {
     let mut lines = vec![
         ("host", facts.host.clone(), Alphabet::Host),
         ("version", facts.version.clone(), Alphabet::Dotted),
+        ("commit", facts.commit.clone(), Alphabet::Commit),
     ];
     if let Some(linux) = &facts.linux {
         lines.push(("artifacts", linux.artifacts.clone(), Alphabet::Https));
