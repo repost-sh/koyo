@@ -44,7 +44,7 @@ use parking_lot::Mutex;
 use self::now::Now;
 use super::start::{self, STARTED};
 use super::{AUTOSTART, PROJECT_KEY, WORKTREE_ID, key_value};
-use crate::cloud::exec::{self, container};
+use crate::cloud::exec::container;
 use crate::cloud::prepare::WORKTREES;
 use crate::cloud::run;
 use crate::follow::{MOST_SETTLE, SETTLE};
@@ -281,7 +281,7 @@ impl Service {
         if instance.runs() {
             run::until_up(&client, &kept.name).map_err(|down| down.to_string())?;
         } else {
-            exec::boot(&client, &self.cloud.layout, &kept.name)?;
+            self.start_container(&kept.name)?;
             instance = client.instance(&kept.name).map_err(|error| error.to_string())?.0;
         }
         let ran = instance.config.get(STARTED) == Some(&instance.last_used_at);

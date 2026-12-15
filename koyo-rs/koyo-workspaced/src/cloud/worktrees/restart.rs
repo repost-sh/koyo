@@ -11,7 +11,6 @@ use std::time::Duration;
 use koyo_incus::StateChange;
 use koyo_workspace_control::{Code, Failure, WorktreeId};
 
-use crate::cloud::exec;
 use crate::cloud::prepare::WORKTREES;
 use crate::service::Service;
 
@@ -42,8 +41,7 @@ impl Service {
     /// Stops the container `name`, letting it shut down first, then starts it again.
     pub(super) fn restart(&self, name: &str) -> Result<(), String> {
         self.shut_down(name)?;
-        let client = self.cloud.client(WORKTREES);
-        exec::boot(&client, &self.cloud.layout, name).map(drop)
+        self.start_container(name)
     }
 
     /// Stops the container `name`, unless it's stopped: lets it shut down for [`SHUTDOWN`], then

@@ -14,7 +14,8 @@
 //! (`koyo_daemon::gateway::door`), and connects to the door the server's gateway keeps for the
 //! container, `<data>/gateway/doors/<name>.sock`, which passes each call on as the container's.
 //! A proxy listening in the container needs its folder there as it starts, so the folder is made
-//! in each container as it's copied ([`make_door_folder`]), whatever its environment holds.
+//! before Koyo starts the container ([`make_door_folder`]), whatever its environment held when
+//! it was copied.
 
 use std::collections::BTreeSet;
 use std::io;
