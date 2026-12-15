@@ -1,7 +1,9 @@
 //! The app's folder, where its daemons, its relays and the app itself agree to find its data:
 //! `~/Library/Application Support/codes.koyo.desktop` on macOS, or wherever `KOYO_DATA_DIR`
-//! points.
+//! points; and a path any variable of the environment names ([`env_path`]), taken by an
+//! absolute path alone.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// The app's id, its folder under the platform's data folder.
@@ -11,11 +13,31 @@ pub const APP_ID: &str = "codes.koyo.desktop";
 pub const FORMER_APP_ID: &str = "dev.koyo.desktop";
 
 /// The app's data folder: `KOYO_DATA_DIR` when set, else its own ([`own_data_dir`]); `None`
-/// when the platform has no data folder for this user.
+/// when `KOYO_DATA_DIR` is set to a path that isn't absolute ([`env_path`]), never the app's own
+/// in place of the one it names, or when the platform has no data folder for this user.
 pub fn data_dir() -> Option<PathBuf> {
-    std::env::var_os("KOYO_DATA_DIR")
-        .map(PathBuf::from)
-        .or_else(own_data_dir)
+    env_path("KOYO_DATA_DIR").ok()?.or_else(own_data_dir)
+}
+
+/// The path the environment variable `name` names, `None` when it isn't set. Only an absolute
+/// path is taken: a relative one would name one place from the folder the process starts in,
+/// another once it works in a folder of its own (`work_in`), as the app and each daemon do, and
+/// another again to each process it's handed to.
+///
+/// # Errors
+/// `InvalidInput` when the variable is set to a path that isn't absolute.
+pub fn env_path(name: &str) -> io::Result<Option<PathBuf>> {
+    let Some(value) = std::env::var_os(name) else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(value);
+    if path.is_absolute() {
+        return Ok(Some(path));
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("{name} is {}, not an absolute path", path.display()),
+    ))
 }
 
 /// The app's own data folder: [`app_folder`] in the platform's data folder (Application Support

@@ -60,9 +60,12 @@ struct UsageBucket {
 }
 
 /// Runs `<executable> --print /usage --output-format json` off the main thread and parses its
-/// structured quota windows.
+/// structured quota windows. It runs in the home folder, as `agy` typed in a new terminal does:
+/// it takes the folder it runs in as its workspace, and that is no project of the person's and
+/// not Koyo's data folder, where the app works.
 pub fn fetch_usage(executable: &Path, _: Blocking<'_>) -> Option<Vec<GoogleQuotaWindow>> {
     let output = Command::new(executable)
+        .current_dir(dirs::home_dir()?)
         .args([
             "--print",
             "/usage",

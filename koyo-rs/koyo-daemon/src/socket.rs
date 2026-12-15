@@ -1,9 +1,11 @@
 //! Reaching a socket whatever folder it's in. A socket's address holds at most 103 bytes of path
 //! on macOS, and a daemon's folder can be deeper than that leaves room for: a checkout's own
-//! scratch folder, or a long `KOYO_DATA_DIR`. The way there from the working directory is often
-//! short when the absolute path isn't, and the system takes it the same: a daemon runs in its
-//! folder (`start`), so it binds its socket by name alone, and a test runs in its package, inside
-//! the checkout, so the way to the checkout's scratch folder is short.
+//! scratch folder, a long user name, or a long `KOYO_DATA_DIR`. The way there from the working
+//! directory is often short when the absolute path isn't, and the system takes it the same: a
+//! daemon runs in its folder (`start`), so it binds its socket by name alone and reaches its
+//! neighbours' a folder up; the app works in its data folder ([`work_in`]), so it binds app
+//! control's sockets and reaches its daemons' by the folder they're in and their name; and a test
+//! runs in its package, inside the checkout, so the way to the checkout's scratch folder is short.
 
 use std::io;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -30,6 +32,14 @@ pub fn socket_address(path: &Path) -> PathBuf {
 pub fn way_from_here(path: &Path) -> Option<PathBuf> {
     let here = std::env::current_dir().ok()?;
     way(&here, &physical(path))
+}
+
+/// Makes `dir` this process's working directory, the folder made first if it isn't there yet,
+/// as a daemon's is its own folder (`start`): the sockets in it, and in the folders in it, are
+/// then reached by a short way from here, however deep `dir` is.
+pub fn work_in(dir: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    std::env::set_current_dir(dir)
 }
 
 /// Connects to the socket at `path`, however deep its folder.

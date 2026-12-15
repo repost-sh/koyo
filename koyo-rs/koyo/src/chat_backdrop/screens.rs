@@ -142,14 +142,15 @@ fn named(display: u64) -> Option<Named> {
         return Some(stand_in);
     }
     #[cfg(debug_assertions)]
-    if let Some(path) = std::env::var_os("KOYO_WALLPAPER") {
-        return Some(stand_in(path.into()));
+    if let Some(path) = koyo_daemon::env_path("KOYO_WALLPAPER").transpose() {
+        return path.ok().map(stand_in);
     }
     wallpaper::named(u32::try_from(display).ok()?, MainThreadMarker::new()?)
 }
 
-/// A debug build's wallpaper for every screen, from `KOYO_WALLPAPER`: a test Koyo on a desktop
-/// with no wallpaper still has one to show, and no one's wallpaper is changed for it.
+/// A debug build's wallpaper for every screen, from `KOYO_WALLPAPER`, by an absolute path (none
+/// for a relative one): a test Koyo on a desktop with no wallpaper still has one to show, and no
+/// one's wallpaper is changed for it.
 #[cfg(debug_assertions)]
 fn stand_in(path: std::path::PathBuf) -> Named {
     Named {

@@ -23,5 +23,5 @@ pub fn launch(cx: &mut App) -> crate::shell::KeptWindow {
 /// The settings started as the app starts them; a test's keep no file.
 #[cfg(test)]
 pub fn init_settings(cx: &mut App) {
-    in_test(|may| crate::settings::init(cx, &crate::place::before::Naming::default(), may));
+    in_test(|may| crate::settings::init(cx, None, &crate::place::before::Naming::default(), may));
 }

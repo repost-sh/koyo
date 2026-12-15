@@ -125,16 +125,13 @@ impl Downloads {
     }
 
     /// Where downloads go unless the person picks a place: the folder Settings names, else
-    /// their Downloads folder.
-    fn folder(&self, cx: &App) -> PathBuf {
+    /// their Downloads folder (`Settings::downloads_folder`); none with no home folder.
+    fn folder(&self, cx: &App) -> Option<PathBuf> {
         #[cfg(test)]
         if let Some(folder) = &self.folder {
-            return folder.clone();
+            return Some(folder.clone());
         }
-        (crate::settings::get(cx).downloads_dir.clone())
-            .or_else(dirs::download_dir)
-            .or_else(|| dirs::home_dir().map(|home| home.join("Downloads")))
-            .unwrap_or_default()
+        crate::settings::get(cx).downloads_folder()
     }
 
     /// Where downloads under way go: no other may go there.
@@ -168,7 +165,10 @@ impl Downloads {
         self.arrivals += 1;
         cx.notify();
         if ask {
-            let panel = cx.prompt_for_new_path(&self.folder(cx), Some(&name));
+            let Some(folder) = self.folder(cx) else {
+                return self.place(key, None, cx);
+            };
+            let panel = cx.prompt_for_new_path(&folder, Some(&name));
             cx.spawn(async move |this, cx| {
                 let picked = panel.await.ok().and_then(Result::ok).flatten();
                 let _ = this.update(cx, |this, cx| this.place(key, picked, cx));
@@ -179,9 +179,12 @@ impl Downloads {
         }
     }
 
-    /// Finds a free name for `key` in the Downloads folder, off the main thread.
+    /// Finds a free name for `key` in the Downloads folder, off the main thread; with none, it's
+    /// canceled.
     fn find_place(&mut self, key: Key, name: String, cx: &mut Context<Self>) {
-        let (folder, taken) = (self.folder(cx), self.taken());
+        let (Some(folder), taken) = (self.folder(cx), self.taken()) else {
+            return self.place(key, None, cx);
+        };
         let found = blocking::spawn(cx.background_executor(), move |may| {
             free_path(&folder, &name, &taken, may)
         });
@@ -266,9 +269,12 @@ impl Downloads {
     }
 
     /// Saves `pane`'s page, titled `title`, as a PDF where the person picks in the system's
-    /// save panel, the Downloads folder first.
+    /// save panel, the Downloads folder first; with none, nothing is asked.
     pub(super) fn save_pdf(&mut self, pane: PaneId, title: &str, cx: &mut Context<Self>) {
-        let panel = cx.prompt_for_new_path(&self.folder(cx), Some(&pdf_name(title)));
+        let Some(folder) = self.folder(cx) else {
+            return;
+        };
+        let panel = cx.prompt_for_new_path(&folder, Some(&pdf_name(title)));
         cx.spawn(async move |this, cx| {
             let Some(path) = panel.await.ok().and_then(Result::ok).flatten() else {
                 return;

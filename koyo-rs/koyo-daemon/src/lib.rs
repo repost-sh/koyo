@@ -3,15 +3,15 @@
 //! socket, trusted only while the lock beside it is held; the lock, holding the daemon's pid;
 //! a start lock, under which one client starts the daemon; and its log. What a client says
 //! once connected is its protocol's, not this crate's. A socket is reached however deep its
-//! folder is (`socket`), as a daemon runs in its folder. A daemon claims its folder (`claim`),
-//! accepts its connections (`serve`) and logs to its file (`logfile`) the same way whichever
-//! it is. A daemon whose job the service manager keeps (`service`) is started and restarted
-//! through the manager rather than by its clients. The person's login environment (`login`) is
-//! read here once for everything that needs it, and where each harness is and its version
-//! (`harnesses`) found here for everything that installs or starts one, from the agent host's
-//! folder and what it says the machine runs (`agent_host`). The waits between attempts that keep
-//! failing (`backoff`) are one curve for every daemon and client, and a daemon's threads are
-//! started one way (`thread`).
+//! folder is (`socket`), as a daemon runs in its folder and the app in its data folder. A daemon
+//! claims its folder (`claim`), accepts its connections (`serve`) and logs to its file
+//! (`logfile`) the same way whichever it is. A daemon whose job the service manager keeps
+//! (`service`) is started and restarted through the manager rather than by its clients. The
+//! person's login environment (`login`) is read here once for everything that needs it, and
+//! where each harness is and its version (`harnesses`) found here for everything that installs
+//! or starts one, from the agent host's folder and what it says the machine runs
+//! (`agent_host`). The waits between attempts that keep failing (`backoff`) are one curve for
+//! every daemon and client, and a daemon's threads are started one way (`thread`).
 
 use std::io::{self, BufRead as _, BufReader, Read as _};
 use std::os::unix::net::UnixStream;
@@ -33,10 +33,10 @@ mod socket;
 mod thread;
 mod user;
 
-pub use app::{APP_ID, FORMER_APP_ID, app_folder, data_dir, own_data_dir};
+pub use app::{APP_ID, FORMER_APP_ID, app_folder, data_dir, env_path, own_data_dir};
 pub use claim::{Claimed, Closed, claim, listening, other_build, running_daemon, same_user};
 pub use serve::{Stopper, Stopping, Woken, serve, stopper};
-pub use socket::{SOCKET_PATH_MAX, bind, connect, socket_address, way_from_here};
+pub use socket::{SOCKET_PATH_MAX, bind, connect, socket_address, way_from_here, work_in};
 pub use thread::spawn;
 pub use user::{user_name, user_shell};
 

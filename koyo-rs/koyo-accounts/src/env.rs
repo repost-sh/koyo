@@ -20,15 +20,25 @@ pub struct Vars {
 
 impl Vars {
     /// Claude Code's variables in the login environment `login`, each as it is there.
-    pub fn of_login(login: &[(OsString, OsString)]) -> Vars {
+    ///
+    /// # Errors
+    /// A `CLAUDE_CONFIG_DIR` set to a path that isn't absolute: each Claude Code finds that one
+    /// from the folder it starts in, so it names no one folder to read.
+    pub fn of_login(login: &[(OsString, OsString)]) -> crate::Result<Vars> {
         let var = |name: &str| {
             (login.iter())
                 .find(|(key, _)| key == name)
                 .and_then(|(_, value)| value.to_str())
                 .map(str::to_owned)
         };
-        Vars {
+        let vars = Vars {
             claude_config_dir: var("CLAUDE_CONFIG_DIR"),
+        };
+        match vars.config_dir() {
+            Some(dir) if !Path::new(dir).is_absolute() => Err(crate::AccountsError::Config(format!(
+                "the login environment's CLAUDE_CONFIG_DIR, {dir}, isn't an absolute path"
+            ))),
+            _ => Ok(vars),
         }
     }
 

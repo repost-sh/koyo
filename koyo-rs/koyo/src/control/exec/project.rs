@@ -1,7 +1,7 @@
 //! Projects in the sidebar: listed, added by a folder in their repository, selected, taken
 //! out and reordered.
 
-use std::path::PathBuf;
+use std::path::Path;
 
 use gpui_kit::{App, AsyncApp};
 use koyo_app_api::ControlError;
@@ -28,16 +28,23 @@ pub(crate) fn list(cx: &mut App) -> Result<ProjectListOutput, ControlError> {
 }
 
 /// Adds the repository the folder at `input`'s path is in, by its main checkout; a relative
-/// path is the caller's working folder's. Selected when `select` says, or as the person set
-/// what agents open to show.
+/// path is the caller's working folder's, and refused from a caller with none. Selected when
+/// `select` says, or as the person set what agents open to show.
 pub(crate) fn add(
     caller: &Caller,
     input: &ProjectAddInput,
     cx: &mut App,
 ) -> Result<Exec<ProjectOutput>, ControlError> {
+    let given = Path::new(&input.path);
     let folder = match &caller.cwd {
-        Some(cwd) => cwd.join(&input.path),
-        None => PathBuf::from(&input.path),
+        Some(cwd) => cwd.join(given),
+        None if given.is_absolute() => given.to_path_buf(),
+        None => {
+            return Err(ControlError::invalid_input(format!(
+                "`path` is absolute from a caller with no working folder: {} isn't.",
+                input.path
+            )));
+        }
     };
     let shown = policy::shows(input.select, cx);
     if !folder.is_dir() {

@@ -182,7 +182,9 @@ impl Home {
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from)
         };
-        let mut env = Env::system(Vars::of_login(environment)).map_err(|error| error.to_string())?;
+        let mut env = Vars::of_login(environment)
+            .and_then(Env::system)
+            .map_err(|error| error.to_string())?;
         let home = var("HOME")
             .filter(|home| home.is_absolute())
             .ok_or("the login environment's HOME isn't a folder")?;

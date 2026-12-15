@@ -10,7 +10,8 @@
 //! A dev build, or one run from a terminal, logs to the terminal. Otherwise the log is
 //! `~/Library/Logs/Koyo/Koyo.log`, which starts over once it reaches a megabyte and keeps
 //! the one before as `Koyo.log.old`. `KOYO_LOG_DIR` puts the file somewhere else, for any
-//! build.
+//! build, named by an absolute path: a relative one is refused, and the log goes to the
+//! terminal.
 //!
 //! Info and above is kept. `KOYO_LOG`, or else `RUST_LOG`, says otherwise: `debug`, or
 //! `koyo::changes=debug,gix=warn`.
@@ -23,7 +24,7 @@
 mod filter;
 mod sink;
 
-use std::io::IsTerminal as _;
+use std::io::{self, IsTerminal as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
@@ -48,13 +49,14 @@ pub fn init(version: &str) {
         },
         None => (Filter::default(), None),
     };
-    let (sink, unopened) = match destination().map(|path| LogFile::open(path, LIMIT)) {
-        None => (Sink::terminal(), None),
-        Some(Ok(file)) => {
+    let opened = destination().and_then(|path| path.map(|path| LogFile::open(path, LIMIT)).transpose());
+    let (sink, unopened) = match opened {
+        Ok(None) => (Sink::terminal(), None),
+        Ok(Some(file)) => {
             let _ = FILE.set(file.path().to_owned());
             (Sink::File(Mutex::new(file)), None)
         }
-        Some(Err(error)) => (Sink::terminal(), Some(error)),
+        Err(error) => (Sink::terminal(), Some(error)),
     };
     log::set_max_level(filter.most());
     if log::set_boxed_logger(Box::new(Logger { filter, sink })).is_err() {
@@ -77,11 +79,6 @@ pub fn file() -> Option<&'static Path> {
     FILE.get().map(PathBuf::as_path)
 }
 
-/// The folder `KOYO_LOG_DIR` asks the logs into.
-pub fn asked_dir() -> Option<PathBuf> {
-    std::env::var_os("KOYO_LOG_DIR").map(PathBuf::from)
-}
-
 /// The filter the environment asks for, and the variable it's in.
 fn env_filter() -> Option<(&'static str, String)> {
     ["KOYO_LOG", "RUST_LOG"]
@@ -89,15 +86,16 @@ fn env_filter() -> Option<(&'static str, String)> {
         .find_map(|name| Some((name, std::env::var(name).ok()?)))
 }
 
-/// The file to log to, or `None` for the terminal.
-fn destination() -> Option<PathBuf> {
-    if let Some(dir) = asked_dir() {
-        return Some(dir.join(NAME));
+/// The file to log to, or `None` for the terminal: in the folder `KOYO_LOG_DIR` asks the logs
+/// into, refused when it isn't absolute (`koyo_daemon::env_path`).
+fn destination() -> io::Result<Option<PathBuf>> {
+    if let Some(dir) = koyo_daemon::env_path("KOYO_LOG_DIR")? {
+        return Ok(Some(dir.join(NAME)));
     }
-    if cfg!(debug_assertions) || std::io::stderr().is_terminal() {
-        return None;
+    if cfg!(debug_assertions) || io::stderr().is_terminal() {
+        return Ok(None);
     }
-    logs_dir().map(|dir| dir.join(NAME))
+    Ok(logs_dir().map(|dir| dir.join(NAME)))
 }
 
 /// Where the platform keeps apps' logs.

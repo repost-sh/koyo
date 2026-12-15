@@ -5582,6 +5582,7 @@ dependencies = [
  "futures",
  "koyo-app-api",
  "koyo-daemon",
+ "koyo-gateway-control",
  "koyo-proto",
  "koyo-rpc",
  "koyo-term-control",

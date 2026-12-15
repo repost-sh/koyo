@@ -6,10 +6,10 @@
 //! With `KOYO_DESK_STATS` set, the host is asked to say every few seconds how many frames it
 //! sent, which lands in the log.
 //!
-//! Where the host is, in order: in a debug build, the loader app `KOYO_DESK_HOST` names (with
-//! `KOYO_DESK_HOST_ARGS`, one a line, put before the host's own arguments, for a loader that
-//! takes some); the running app's own bundle (`Contents/Frameworks`), and in a debug build
-//! the workspace's `target/desk-host`, where `script/desk-host` packages it.
+//! Where the host is, in order: in a debug build, the loader app `KOYO_DESK_HOST` names by an
+//! absolute path (with `KOYO_DESK_HOST_ARGS`, one a line, put before the host's own arguments,
+//! for a loader that takes some); the running app's own bundle (`Contents/Frameworks`), and in
+//! a debug build the workspace's `target/desk-host`, where `script/desk-host` packages it.
 
 use std::ffi::OsStr;
 use std::io;
@@ -53,10 +53,12 @@ pub fn loader() -> Result<Loader, String> {
     if cfg!(test) {
         return Err("the agent desktop's host isn't started under test".into());
     }
-    if let Some(app) = std::env::var_os("KOYO_DESK_HOST").filter(|_| cfg!(debug_assertions)) {
+    if cfg!(debug_assertions)
+        && let Some(app) = koyo_daemon::env_path("KOYO_DESK_HOST").map_err(|error| error.to_string())?
+    {
         let before = std::env::var("KOYO_DESK_HOST_ARGS").unwrap_or_default();
         return Ok(Loader {
-            app: PathBuf::from(app),
+            app,
             before: before.lines().map(str::to_owned).collect(),
         });
     }

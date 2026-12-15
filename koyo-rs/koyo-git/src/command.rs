@@ -132,15 +132,17 @@ fn search_path() -> &'static OsString {
     })
 }
 
-/// The program `name` where it's first found on the [`search_path`]. A program is run by its
-/// path, not looked up by its name as it starts: with a `PATH` of its own to look in, the
-/// standard library starts a named one by forking the app, whose child runs the app's own
-/// `atfork` handlers before it becomes the program. The app holds the browser engine, and a
+/// The program `name` where it's first found on the [`search_path`], in its folders named by an
+/// absolute path: a relative one would be looked in from wherever this process works. A program
+/// is run by its path, not looked up by its name as it starts: with a `PATH` of its own to look
+/// in, the standard library starts a named one by forking the app, whose child runs the app's
+/// own `atfork` handlers before it becomes the program. The app holds the browser engine, and a
 /// fork taken while one of the engine's threads held a lock left that child waiting on it for
 /// good, the thread that asked for git with it (`docs/native-pages.md` 11). By its path it's
 /// spawned, with no copy of the app in between.
 fn installed(name: &str) -> Option<PathBuf> {
     std::env::split_paths(search_path())
+        .filter(|folder| folder.is_absolute())
         .map(|folder| folder.join(name))
         .find(|program| program.is_file())
 }

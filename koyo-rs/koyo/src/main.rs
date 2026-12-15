@@ -98,7 +98,7 @@ fn init<'a>(cx: &mut App, may: Blocking<'a>) -> Naming<'a> {
     let settings_file = settings::file_path();
     let workspace = workspace_service::init(settings_file.as_deref(), cx, may);
     let naming = workspace_service::naming(workspace.as_ref(), may);
-    settings::init(cx, &naming, may);
+    settings::init(cx, settings_file, &naming, may);
     updates::init(cx, may);
     settings_view::init(cx);
     remote_access::init(cx);
@@ -363,6 +363,7 @@ fn main() -> ExitCode {
         former_name::move_logs(may);
         koyo_host::logs::init(env!("CARGO_PKG_VERSION"));
         former_name::move_data(may);
+        settings::work_in_data_folder(may);
     });
     #[cfg(feature = "visual-check")]
     if let Some(code) = visual_check() {

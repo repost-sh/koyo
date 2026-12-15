@@ -107,13 +107,13 @@ pub fn folder() -> Option<PathBuf> {
     settings::data_dir().map(|data| data.join("devices"))
 }
 
-/// Koyo's own device set; in a debug build, the one `KOYO_DEVICE_SET` names (QA keeps its
-/// simulators in the checkout).
+/// Koyo's own device set; in a debug build, the one `KOYO_DEVICE_SET` names by an absolute path
+/// (QA keeps its simulators in the checkout), and none for a relative one.
 pub(crate) fn set_dir() -> Option<PathBuf> {
     if cfg!(debug_assertions)
-        && let Some(named) = std::env::var_os("KOYO_DEVICE_SET")
+        && let Some(named) = koyo_daemon::env_path("KOYO_DEVICE_SET").transpose()
     {
-        return Some(named.into());
+        return named.ok();
     }
     folder().map(|folder| folder.join("set"))
 }

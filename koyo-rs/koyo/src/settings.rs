@@ -1,6 +1,6 @@
 //! The user's settings, kept in `settings.json` under the app's folder in Application Support
-//! (`KOYO_CONFIG_DIR` points elsewhere). Each module reads its part at startup and writes
-//! changes back through `update`, which saves once they settle.
+//! (`KOYO_CONFIG_DIR` points elsewhere, by an absolute path). Each module reads its part at
+//! startup and writes changes back through `update`, which saves once they settle.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -189,7 +189,8 @@ pub struct Settings {
     /// Whether a download asks where it goes, in the system's save panel; off, or for an
     /// agent's page, it goes to `downloads_dir`.
     pub downloads_ask: bool,
-    /// The folder downloads go to without asking; the Downloads folder when none.
+    /// The folder downloads go to without asking; the Downloads folder when none
+    /// ([`Settings::downloads_folder`]).
     pub downloads_dir: Option<PathBuf>,
     /// Whether a page that goes full screen, as a video does, takes the whole screen; off, it
     /// fills its pane (`browser/fullscreen.rs`).
@@ -233,6 +234,15 @@ impl Settings {
         } else {
             &mut self.light_theme
         }
+    }
+
+    /// The folder downloads go to without asking: `downloads_dir`, unless the file names it by a
+    /// path that isn't absolute, else the Downloads folder; none with no home folder.
+    pub fn downloads_folder(&self) -> Option<PathBuf> {
+        (self.downloads_dir.clone())
+            .filter(|dir| dir.is_absolute())
+            .or_else(dirs::download_dir)
+            .or_else(|| dirs::home_dir().map(|home| home.join("Downloads")))
     }
 
     /// The sidebar's width, kept within its limits even if the file says otherwise.
@@ -306,6 +316,24 @@ pub fn data_dir() -> Option<PathBuf> {
     koyo_daemon::data_dir()
 }
 
+/// Works in the data folder, as each daemon works in its own (`koyo_daemon::work_in`), so app
+/// control's sockets are bound, and the daemons' reached, however deep the folder is. Where it
+/// can't, the sockets that need it say so as they fail; with no data folder, it says so.
+pub fn work_in_data_folder(_: Blocking<'_>) {
+    let Some(data) = data_dir() else {
+        log::error!(
+            "no data folder to work in: KOYO_DATA_DIR is set to a path that isn't absolute, or this system has none for this user"
+        );
+        return;
+    };
+    if let Err(error) = koyo_daemon::work_in(&data) {
+        log::error!(
+            "couldn't work in the data folder {}: {error}",
+            data.display()
+        );
+    }
+}
+
 /// The settings, and their file's bookkeeping apart from them in a cell: noting a save or a
 /// read of the file tells none of the settings' observers anything changed.
 struct Store {
@@ -326,21 +354,24 @@ struct OnDisk {
 
 impl Global for Store {}
 
-/// Where the settings file is: in `KOYO_CONFIG_DIR` when it's set, else in the app's folder; a
-/// test keeps none.
+/// Where the settings file is, read once as the app starts: in `KOYO_CONFIG_DIR` when it's set,
+/// else in the app's folder. None, said in the log, when `KOYO_CONFIG_DIR` is set to a path that
+/// isn't absolute (`koyo_daemon::env_path`), never the app's own file in place of the one it
+/// names; a test keeps none.
 pub fn file_path() -> Option<PathBuf> {
-    std::env::var_os("KOYO_CONFIG_DIR")
-        .map(PathBuf::from)
+    let asked = (koyo_daemon::env_path("KOYO_CONFIG_DIR"))
+        .inspect_err(|error| log::error!("keeping the settings in no file: {error}"))
+        .ok()?;
+    asked
         .or_else(|| dirs::data_dir().map(|dir| koyo_daemon::app_folder(&dir)))
         .map(|dir| dir.join(FILE))
         .filter(|_| !cfg!(test))
 }
 
-/// Loads the settings, carried over with what `naming` names if they're kept as the builds before
-/// kept them, falling back to the defaults for a missing or unreadable file, and watches the file
-/// for an edit made outside the app.
-pub fn init(cx: &mut App, naming: &Naming<'_>, may: Blocking<'_>) {
-    let path = file_path();
+/// Loads the settings from the file at `path` ([`file_path`]), carried over with what `naming`
+/// names if they're kept as the builds before kept them, falling back to the defaults for a
+/// missing or unreadable file, and watches the file for an edit made outside the app.
+pub fn init(cx: &mut App, path: Option<PathBuf>, naming: &Naming<'_>, may: Blocking<'_>) {
     let mut settings: Settings = (path.as_deref())
         .map(|path| file::load(path, naming, may))
         .unwrap_or_default();

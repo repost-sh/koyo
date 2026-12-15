@@ -62,7 +62,7 @@
 //! ```
 
 use std::ffi::c_void;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use gpui_kit::{App, AsyncApp};
@@ -112,10 +112,15 @@ unsafe extern "C" {
     fn CFRelease(object: *const c_void);
 }
 
-/// Starts taking commands, where `KOYO_NATIVE_PROBE` names a folder for them.
+/// Starts taking commands, where `KOYO_NATIVE_PROBE` names a folder for them by an absolute path.
 pub fn start(cx: &mut App) {
-    let Some(folder) = std::env::var_os("KOYO_NATIVE_PROBE").map(PathBuf::from) else {
-        return;
+    let folder = match koyo_daemon::env_path("KOYO_NATIVE_PROBE") {
+        Ok(Some(folder)) => folder,
+        Ok(None) => return,
+        Err(error) => {
+            log::warn!("native pages: taking no commands: {error}");
+            return;
+        }
     };
     log::info!("native pages: taking commands from {}", folder.display());
     let mut commands = commands::arriving(folder.clone());

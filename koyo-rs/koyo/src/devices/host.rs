@@ -36,15 +36,16 @@ pub enum Kind {
 }
 
 /// The host's program: beside the app's own in a bundle, in the build's folder for a debug
-/// build, or (debug builds only) the one `KOYO_DEVICE_HOST` names. A test never starts one.
+/// build, or (debug builds only) the one `KOYO_DEVICE_HOST` names, by an absolute path. A test
+/// never starts one.
 pub fn program() -> Result<PathBuf, String> {
     if cfg!(test) {
         return Err("a device's host isn't started under test".into());
     }
     if cfg!(debug_assertions)
-        && let Some(named) = std::env::var_os("KOYO_DEVICE_HOST")
+        && let Some(named) = koyo_daemon::env_path("KOYO_DEVICE_HOST").map_err(|error| error.to_string())?
     {
-        return Ok(named.into());
+        return Ok(named);
     }
     let beside = std::env::current_exe()
         .ok()

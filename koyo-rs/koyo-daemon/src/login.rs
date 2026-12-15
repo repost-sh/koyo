@@ -4,8 +4,10 @@
 //! has a bare environment, and an app started from the Dock little more; the login shell has the
 //! person's. A login shell, not an interactive one, whose rc files would print, prompt or hang:
 //! as the agent host reads it (`koyo-agent-host/src/providers/shared/environment.ts`). The shell
-//! is the user's (`user_shell`); it runs in a process group of its own, which is killed if it
-//! takes longer than [`LOGIN_LIMIT`] or prints more than [`OUTPUT_LIMIT`].
+//! is the user's (`user_shell`), started in the home folder, as a login starts one, so what its
+//! rc files do there and the `PWD` it records are a person's shell's; it runs in a process group
+//! of its own, which is killed if it takes longer than [`LOGIN_LIMIT`] or prints more than
+//! [`OUTPUT_LIMIT`].
 
 use std::ffi::OsString;
 use std::io::{self, Read as _};
@@ -29,11 +31,12 @@ pub fn of_user() -> Result<Vec<(OsString, OsString)>, String> {
     environment(&shell)
 }
 
-/// The environment `shell` has as a login shell, each variable `NAME=value`; an error says why
-/// it couldn't be read, as when it has no `PATH`.
+/// The environment `shell` has as a login shell started in the home folder, each variable
+/// `NAME=value`; an error says why it couldn't be read, as when it has no `PATH`.
 pub fn environment(shell: &Path) -> Result<Vec<(OsString, OsString)>, String> {
+    let home = dirs::home_dir().ok_or("no home folder: HOME is unset and the user database has none")?;
     let mut command = Command::new(shell);
-    command.args(["-l", "-c", "env -0"]);
+    command.args(["-l", "-c", "env -0"]).current_dir(home);
     let printed = output(command, LOGIN_LIMIT)
         .map_err(|error| format!("{} -l -c 'env -0': {error}", shell.display()))?;
     let environment = parse(&printed);
@@ -158,11 +161,16 @@ mod tests {
     }
 
     #[test]
-    fn a_login_environment_is_what_the_shell_prints_and_one_without_a_path_or_in_time_is_an_error()
+    fn a_login_environment_is_what_the_shell_prints_in_the_home_folder_and_one_without_a_path_or_in_time_is_an_error()
      {
-        let printing = stub_shell("printing", "printf 'PATH=/p\\0CLAUDE_CONFIG_DIR=/c\\0'");
+        let printing = stub_shell(
+            "printing",
+            "printf 'PATH=/p\\0CLAUDE_CONFIG_DIR=/c\\0HERE=%s\\0' \"$(pwd -P)\"",
+        );
         let read = environment(&printing).unwrap();
         assert_eq!(read[1], ("CLAUDE_CONFIG_DIR".into(), "/c".into()));
+        let home = std::fs::canonicalize(dirs::home_dir().unwrap()).unwrap();
+        assert_eq!(read[2], ("HERE".into(), home.into()), "it starts in the home folder");
         let pathless = stub_shell("pathless", "printf 'HOME=/h\\0'");
         let error = environment(&pathless).unwrap_err();
         assert!(error.contains("no PATH"), "{error}");

@@ -186,7 +186,7 @@ fn search(cx: &App) -> SettingsSection {
 fn downloads(cx: &App) -> SettingsSection {
     let p = crate::theme::palette(cx);
     let current = settings::get(cx);
-    let folder = (current.downloads_dir.clone()).or_else(dirs::download_dir).unwrap_or_default();
+    let folder = current.downloads_folder().unwrap_or_default();
     let location = SettingRow::new("Location")
         .description("Downloads go here, with a number after a name a file here has already.")
         .control(div().max_w(px(220.)).cut().text_sm().text_color(p.muted).child(display_path(&folder)))

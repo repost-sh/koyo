@@ -46,6 +46,8 @@ tonic = { version = "0.14", default-features = false, features = ["codegen", "tr
 koyo-app-api = { path = ".", features = ["stand-in"] }
 # The terminals' catalog, which app tool names must not collide with.
 koyo-term-control = { path = "../koyo-term-control" }
+# The gateway's folder, where it works when it reaches the app's forwarded socket.
+koyo-gateway-control = { path = "../koyo-gateway-control" }
 
 [lints]
 workspace = true

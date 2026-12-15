@@ -81,4 +81,11 @@ fn a_project_that_isnt_there_is_refused(cx: &mut TestAppContext) {
     )
     .unwrap_err();
     assert_eq!(refused.code, ErrorCode::NotFound);
+    let refused = call(&agent, "project_add", json!({ "path": "missing" }), cx).unwrap_err();
+    assert_eq!(
+        refused.code,
+        ErrorCode::InvalidInput,
+        "a relative path from a caller with no folder: {}",
+        refused.message
+    );
 }
