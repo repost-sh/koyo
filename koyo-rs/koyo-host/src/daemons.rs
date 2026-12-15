@@ -33,6 +33,7 @@ use koyo_workspace_control::WorkspaceDir;
 use crate::blocking::Blocking;
 use crate::{Command, agent_host, install};
 
+mod kept;
 mod places;
 
 /// Each daemon's folder in its data folder.
@@ -329,16 +330,6 @@ pub struct All {
 impl All {
     /// The four, in the order they're started: the gateway last, as it forwards to the others.
     pub const ALL: [Kept; 4] = [Kept::Terminals, Kept::Chats, Kept::Workspace, Kept::Gateway];
-
-    /// What a sentence calls `daemon`.
-    pub fn name(daemon: Kept) -> &'static str {
-        match daemon {
-            Kept::Terminals => "the terminal daemon",
-            Kept::Chats => "the agent host",
-            Kept::Workspace => "the workspace service",
-            Kept::Gateway => "the gateway",
-        }
-    }
 
     /// This install's, of its data folder, and this user's service manager, which keeps them. An
     /// error is why they can't be found, a sentence.

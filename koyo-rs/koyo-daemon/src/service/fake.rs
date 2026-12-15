@@ -52,8 +52,9 @@ pub enum Runs {
     /// The daemon `Command` starts, as a client starts one.
     Daemon(Command),
     /// A socket that listens while the job runs, and is gone once it ends, for a daemon nothing
-    /// talks to.
-    Socket,
+    /// talks to: its build, daemon `version`, written beside it first, as a daemon writes its
+    /// own before it listens.
+    Socket(u32),
 }
 
 /// What a test does as the job of a daemon is registered, given the daemon's folder.
@@ -284,7 +285,8 @@ impl Fake {
                 let started = std::thread::spawn(move || start(&dir, command));
                 self.starting.borrow_mut().insert(label.to_owned(), started);
             }
-            Runs::Socket => {
+            Runs::Socket(version) => {
+                fs::write(job.dir.version(), format!("daemon {version}\n"))?;
                 let _ = fs::remove_file(job.dir.socket());
                 let listener = bind(&job.dir.socket())?;
                 (self.listening.borrow_mut()).insert(label.to_owned(), listener);
@@ -311,7 +313,7 @@ impl Fake {
         }
         match &job.runs {
             Runs::Daemon(_) => stop(&job.dir, |_| false),
-            Runs::Socket => {
+            Runs::Socket(_) => {
                 self.listening.borrow_mut().remove(label);
                 let _ = fs::remove_file(job.dir.socket());
                 Ok(())

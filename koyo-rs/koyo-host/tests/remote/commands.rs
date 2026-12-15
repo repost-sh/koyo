@@ -75,6 +75,27 @@ fn on_registers_again_a_job_another_release_wrote() {
     assert!(acted.iter().all(|command| command.contains(workspace.label())), "{ran:?}");
 }
 
+/// A daemon whose job is as this build writes it but that runs another build, as one does after
+/// `koyo install` of this build wrote its job again, is restarted as its job says, and the others
+/// are left as they are.
+#[test]
+fn on_restarts_a_daemon_running_another_build() {
+    let alpha = Host::new("alpha");
+    alpha.said(&["on"]);
+    let workspace = alpha.daemons.job(Kept::Workspace).unwrap();
+    let dir = alpha.daemons.dir(Kept::Workspace);
+    std::fs::write(dir.version(), "daemon 1\nrelease 0.0.1\n").unwrap();
+
+    alpha.manager.ran();
+    alpha.said(&["on"]);
+    let ran = alpha.manager.ran();
+    let restarts: Vec<&String> = (ran.iter())
+        .filter(|command| command.starts_with("kickstart -k") || command.starts_with("restart"))
+        .collect();
+    assert_eq!(restarts.len(), 1, "{ran:?}");
+    assert!(restarts[0].contains(workspace.label()), "{ran:?}");
+}
+
 #[test]
 fn on_gives_each_daemon_over_to_its_job_with_no_client_start_in_between() {
     let alpha = Host::new("alpha");

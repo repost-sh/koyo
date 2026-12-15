@@ -41,6 +41,7 @@ use std::time::{Duration, Instant};
 use koyo_daemon::service;
 use koyo_daemon::service::fake::{Fake, Runs};
 use koyo_gateway_control::local::{Client, Listening, Member};
+use koyo_gateway_control::update::Daemon as Kept;
 use koyo_gateway_control::{DeviceId, OwnGateway};
 use koyo_host::blocking::Blocking;
 use koyo_host::daemons::{All, Machine};
@@ -242,8 +243,14 @@ fn parts(root: &Path, name: &str) -> (All, Fake) {
             daemons.terminal().dir(),
             Runs::Daemon(program(root, &["termd"])),
         )
-        .running(daemons.agent_host().dir(), Runs::Socket)
-        .running(daemons.workspace().dir(), Runs::Socket)
+        .running(
+            daemons.agent_host().dir(),
+            Runs::Socket(All::version(Kept::Chats)),
+        )
+        .running(
+            daemons.workspace().dir(),
+            Runs::Socket(All::version(Kept::Workspace)),
+        )
         .running(
             daemons.gateway().dir(),
             Runs::Daemon(program(root, &gateway)),

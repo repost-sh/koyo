@@ -92,7 +92,7 @@ impl Host {
         .unwrap();
         let mut manager = Fake::new(root.join("j"), root.join("l"), true);
         for daemon in All::ALL {
-            manager = manager.running(daemons.dir(daemon), Runs::Socket);
+            manager = manager.running(daemons.dir(daemon), Runs::Socket(All::version(daemon)));
         }
         let release = Folder::at(&root.join("r"));
         Host {

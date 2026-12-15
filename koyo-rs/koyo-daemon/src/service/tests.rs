@@ -57,7 +57,7 @@ fn kept(name: &str) -> (PathBuf, DaemonDir, Fake) {
     let root = scratch(name);
     let dir = DaemonDir::new(root.join("data").join("workspace"), "workspace");
     let manager =
-        Fake::new(root.join("jobs"), root.join("loaded"), true).running(&dir, Runs::Socket);
+        Fake::new(root.join("jobs"), root.join("loaded"), true).running(&dir, Runs::Socket(1));
     let job = Job::of(&dir, Path::new("/opt/koyo/bin/koyo"), &["workspace"], &[]).unwrap();
     job.register(&manager).unwrap();
     manager.end_all();
@@ -88,7 +88,7 @@ fn a_client_spawns_a_daemon_with_no_job_itself() {
     let root = scratch("connect-unregistered");
     let dir = DaemonDir::new(root.join("data").join("workspace"), "workspace");
     let manager =
-        Fake::new(root.join("jobs"), root.join("loaded"), true).running(&dir, Runs::Socket);
+        Fake::new(root.join("jobs"), root.join("loaded"), true).running(&dir, Runs::Socket(1));
     let spawned = Cell::new(false);
     let spawn = || {
         spawned.set(true);

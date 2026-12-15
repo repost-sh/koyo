@@ -109,7 +109,9 @@ impl<M: Manager> Remote<'_, M> {
                 registering.push((daemon, standing));
             }
         }
-        if registering.iter().any(|(daemon, _)| *daemon == Daemon::Terminals) {
+        let other_builds = self.other_builds(&registering);
+        let ending = (registering.iter().map(|(daemon, _)| daemon)).chain(&other_builds);
+        if ending.into_iter().any(|daemon| *daemon == Daemon::Terminals) {
             self.terminals_may_end(end_terminals, may)?;
         }
         #[cfg(target_os = "linux")]
@@ -119,6 +121,7 @@ impl<M: Manager> Remote<'_, M> {
         #[cfg(target_os = "macos")]
         let until_logout = None;
         through_hang_up(|| self.keep(&registering, may))?;
+        through_hang_up(|| self.restart(&other_builds))?;
         let status = (self.started_gateway(may)?.status()).map_err(|failure| unanswered(&failure))?;
         Ok(On {
             status,
@@ -222,6 +225,30 @@ impl<M: Manager> Remote<'_, M> {
         })?;
         self.stop(daemon, may)?;
         self.register(daemon)
+    }
+
+    /// The daemons, of those whose jobs `registering` leaves as they are, that run another build:
+    /// a `koyo install` of this one writes their jobs again and leaves them running, and the
+    /// gateway of another build speaks another wire altogether.
+    fn other_builds(&self, registering: &[(Daemon, Standing)]) -> Vec<Daemon> {
+        (All::ALL.into_iter())
+            .filter(|daemon| !registering.iter().any(|(kept, _)| kept == daemon))
+            .filter(|daemon| {
+                let dir = self.daemons.dir(*daemon);
+                koyo_daemon::listening(dir)
+                    && koyo_daemon::other_build(dir, All::version(*daemon)).is_some()
+            })
+            .collect()
+    }
+
+    /// Has the manager restart each of `daemons`, in the order they're started, so each runs
+    /// this build as its job says.
+    fn restart(&self, daemons: &[Daemon]) -> Result<(), String> {
+        for daemon in daemons {
+            (service::restart(self.daemons.dir(*daemon), self.manager))
+                .map_err(|error| cant(*daemon, &error))?;
+        }
+        Ok(())
     }
 
     /// Registers `daemon`'s job, which starts its daemon, or restarts it as the job says.
