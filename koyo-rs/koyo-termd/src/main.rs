@@ -7,8 +7,12 @@ use std::io::Write as _;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    let mut args = std::env::args().skip(1).peekable();
+    if args.peek().map(String::as_str) == Some(koyo_termd::holder::WORD) {
+        return koyo_termd::holder::main(args.skip(1));
+    }
     match std::env::current_exe() {
-        Ok(itself) => koyo_termd::main(std::env::args().skip(1), env!("CARGO_PKG_VERSION"), itself),
+        Ok(itself) => koyo_termd::main(args, env!("CARGO_PKG_VERSION"), itself),
         Err(error) => {
             let _ = writeln!(std::io::stderr(), "koyo-termd: can't find itself: {error}");
             ExitCode::FAILURE

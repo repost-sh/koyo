@@ -11,6 +11,7 @@
 mod claim;
 mod connection;
 mod contained;
+pub mod holder;
 mod host;
 mod journal;
 mod listen;

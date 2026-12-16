@@ -226,14 +226,14 @@ fn here(start: &Start<'_>, host: &Host) -> io::Result<CommandBuilder> {
 
 /// A copy of `master`'s descriptor for the reader or the writer to own: it reads or writes and
 /// waits on it for as long as it runs, whatever happens to the master meanwhile.
-fn copy_of(master: &dyn MasterPty) -> io::Result<File> {
+pub(crate) fn copy_of(master: &dyn MasterPty) -> io::Result<File> {
     let fd = descriptor(master)?;
     // SAFETY: `master` holds `fd` open while it's borrowed here; the copy is the file's own.
     let fd = unsafe { BorrowedFd::borrow_raw(fd) }.try_clone_to_owned()?;
     Ok(File::from(fd))
 }
 
-fn pty_size(size: Size) -> PtySize {
+pub(crate) fn pty_size(size: Size) -> PtySize {
     PtySize {
         rows: size.rows.max(1),
         cols: size.cols.max(1),

@@ -45,6 +45,9 @@ pub const COMMIT: &str = env!("KOYO_COMMIT");
 pub enum Command {
     /// `koyo termd`: the terminal daemon (`docs/terminals.md` 5).
     Termd,
+    /// `koyo holder`: what keeps one terminal's program apart from the terminal daemon, which
+    /// starts it (`koyo_termd::holder`).
+    Holder,
     /// `koyo mcp`: the MCP server over stdio, for an agent: the terminals, and the app's tools
     /// where the install has the app.
     Mcp,
@@ -75,6 +78,7 @@ pub enum Command {
 impl Command {
     const ALL: &[Command] = &[
         Command::Termd,
+        Command::Holder,
         Command::Mcp,
         Command::CliChat,
         Command::Container,
@@ -97,6 +101,7 @@ impl Command {
     pub fn word(self) -> &'static str {
         match self {
             Command::Termd => "termd",
+            Command::Holder => koyo_termd::holder::WORD,
             Command::Mcp => "mcp",
             Command::CliChat => cli_chat::CLI_CHAT,
             Command::Container => container::CONTAINER,
@@ -123,6 +128,7 @@ impl Command {
         updater: Option<Box<dyn Updater>>,
     ) -> ExitCode {
         match self {
+            Command::Holder => koyo_termd::holder::main(args),
             Command::Termd => match install::program() {
                 Ok(koyo) => koyo_termd::main(args, release, koyo),
                 Err(error) => fail(self, &format!("can't find its own program: {error}")),

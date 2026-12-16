@@ -105,7 +105,7 @@ fn file_uri_path(uri: &str) -> Option<std::path::PathBuf> {
     ))
 }
 
-pub(super) fn signal_number(name: &str) -> i32 {
+pub(crate) fn signal_number(name: &str) -> i32 {
     match name {
         "SIGHUP" => 1,
         "SIGINT" => 2,

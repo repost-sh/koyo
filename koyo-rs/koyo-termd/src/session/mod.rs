@@ -40,16 +40,18 @@ use parking_lot::Mutex;
 use crate::journal::Journal;
 use crate::server::Daemon;
 pub use cmd::{Attached, Cmd};
-use effects::signal_number;
+pub(crate) use effects::signal_number;
 use handoff::{Handoff, LOOK_AGAIN};
+pub(crate) use input::Input;
 pub use persist::screen as kept_screen;
 pub use pin::sized;
 pub use spawning::{launch, start};
 use pty::Pty;
-use ring::Ring;
+pub(crate) use pty::{copy_of, pty_size};
+pub(crate) use ring::Ring;
 
 /// How much raw output a terminal keeps for catch-up and stream reads.
-const RING_BYTES: usize = 8 << 20;
+pub(crate) const RING_BYTES: usize = 8 << 20;
 /// How much history the engine keeps, in bytes of cells.
 const SCROLLBACK_BYTES: usize = 10_000 * 256;
 /// The most output taken in at once.
