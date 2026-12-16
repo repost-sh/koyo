@@ -90,7 +90,7 @@ fn on_restarts_a_daemon_running_another_build() {
     alpha.said(&["on"]);
     let ran = alpha.manager.ran();
     let restarts: Vec<&String> = (ran.iter())
-        .filter(|command| command.starts_with("kickstart -k") || command.starts_with("restart"))
+        .filter(|command| command.starts_with("bootout") || command.starts_with("restart"))
         .collect();
     assert_eq!(restarts.len(), 1, "{ran:?}");
     assert!(restarts[0].contains(workspace.label()), "{ran:?}");

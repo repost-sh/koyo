@@ -402,22 +402,21 @@ impl All {
     }
 
     /// Writes again each of the four daemons' jobs registered with `manager` as another program
-    /// or release wrote it. On Linux the manager reads it again, and its daemon runs as it says
-    /// from its next start, as an update's restart is: none is stopped or started here. On a Mac,
-    /// launchd reads a job's list only as it loads it, so it's loaded again, which restarts its
-    /// daemon: the terminal daemon's while it runs is left as it is, its terminals never ended
-    /// unasked, and written again at a launch it doesn't run, or as remote access is switched.
+    /// or release wrote it, for each daemon to run as it says from its next start, as an update's
+    /// restart is. None that runs is stopped or restarted here, so no terminal ends. On a Mac,
+    /// whose launchd reads a list only as it loads a job, one whose daemon doesn't run is loaded
+    /// again, which runs it as its list now says: started as launchd loaded it before, it would
+    /// run the program that list named.
     pub fn rewrite_stale(&self, manager: &impl Manager, _: Blocking<'_>) -> io::Result<()> {
         for daemon in All::ALL {
             let job = self.job(daemon)?;
             if job.standing(manager)? != Standing::Stale {
                 continue;
             }
-            #[cfg(target_os = "linux")]
             job.rewrite(manager)?;
             #[cfg(target_os = "macos")]
-            if daemon != Kept::Terminals || !koyo_daemon::listening(self.dir(daemon)) {
-                job.register(manager)?;
+            if !koyo_daemon::listening(self.dir(daemon)) {
+                service::reload(self.dir(daemon), manager)?;
             }
         }
         Ok(())

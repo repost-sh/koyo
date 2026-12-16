@@ -215,43 +215,67 @@ pub(super) fn unregister_own(label: &str, manager: &impl Manager) -> io::Result<
     command(manager, &[OsStr::new("bootout"), OsStr::new(&target)])
 }
 
-/// Has launchd run the job `label`, running already or not.
+/// Has launchd run the job `label`, running already or not: a job loaded already runs as launchd
+/// read its list as it loaded it. A job whose list is there but that isn't loaded, as one of the
+/// user's own domain may not be after the Mac restarts (`docs/remote.md` 8.5), is loaded instead,
+/// which runs it.
 pub(super) fn start(label: &str, manager: &impl Manager) -> io::Result<()> {
-    kickstart(label, manager, &["kickstart"])
+    let target = target_of(label, manager)?;
+    if !there(manager, &target)? {
+        let file = file(manager, label);
+        let session = recorded(&file)?.ok_or_else(|| unregistered(label))?;
+        return bootstrap(manager, &session.domain(manager.user()), &file);
+    }
+    command(manager, &[OsStr::new("kickstart"), OsStr::new(&target)])
 }
 
-/// Has launchd end the job `label`'s daemon and run it again: `kickstart -k` returns once the
-/// one running has ended and the next has started.
+/// Has launchd end the job `label`'s daemon and run it again as its list says now: loaded again,
+/// which returns once the one running has ended and the next has started.
 pub(super) fn restart(label: &str, manager: &impl Manager) -> io::Result<()> {
-    kickstart(label, manager, &["kickstart", "-k"])
+    reload(label, manager)
 }
 
 /// Has launchd restart the job `label` from inside its daemon: `kickstart -k`, which ends the
 /// daemon that asks and runs the job again once it has ended, and answers only then, so the
-/// daemon ends as it asks.
+/// daemon ends as it asks. A boot-out would end the daemon before it could load the job again.
 pub(super) fn restart_own(label: &str, manager: &impl Manager) -> io::Result<()> {
-    restart(label, manager)
+    let target = target_of(label, manager)?;
+    let args = [OsStr::new("kickstart"), OsStr::new("-k"), OsStr::new(&target)];
+    command(manager, &args)
 }
 
-/// Runs `kickstart` with `how` on the job `label`, in the domain its list names. A job whose list
-/// is there but that isn't loaded, as one of the user's own domain may not be after the Mac
-/// restarts (`docs/remote.md` 8.5), is loaded instead, which runs it.
-fn kickstart(label: &str, manager: &impl Manager, how: &[&str]) -> io::Result<()> {
+/// Writes `job`'s list over the one registered, in the session that list names, which another
+/// program or release wrote: launchd reads it as the job is next loaded, which each restart is;
+/// neither starts nor stops the daemon.
+pub(super) fn rewrite(job: &Job, manager: &impl Manager) -> io::Result<()> {
+    let file = file(manager, &job.label);
+    let session = recorded(&file)?.ok_or_else(|| unregistered(&job.label))?;
+    fs::write(&file, property_list(job, session)?)
+}
+
+/// Boots the job `label` out of the domain its list names, unless it's loaded nowhere, and loads
+/// its list there, which runs it as the list says now. A job of the user's own domain may be loaded nowhere after the
+/// Mac restarts (`docs/remote.md` 8.5).
+fn reload(label: &str, manager: &impl Manager) -> io::Result<()> {
     let file = file(manager, label);
-    let session = recorded(&file)?.ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("no job {label} is registered"),
-        )
-    })?;
+    let session = recorded(&file)?.ok_or_else(|| unregistered(label))?;
     let domain = session.domain(manager.user());
-    let target = format!("{domain}/{label}");
-    if !there(manager, &target)? {
-        return bootstrap(manager, &domain, &file);
-    }
-    let mut args: Vec<&OsStr> = how.iter().map(OsStr::new).collect();
-    args.push(OsStr::new(&target));
-    command(manager, &args)
+    boot_out(manager, &domain, label)?;
+    bootstrap(manager, &domain, &file)
+}
+
+/// The job `label` in the domain its list names.
+fn target_of(label: &str, manager: &impl Manager) -> io::Result<String> {
+    let session = recorded(&file(manager, label))?.ok_or_else(|| unregistered(label))?;
+    Ok(format!("{}/{label}", session.domain(manager.user())))
+}
+
+/// That no job `label` is registered.
+fn unregistered(label: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::NotFound,
+        format!("no job {label} is registered"),
+    )
 }
 
 /// Whether the job `label` is loaded into the user's own domain, as one loaded over SSH with

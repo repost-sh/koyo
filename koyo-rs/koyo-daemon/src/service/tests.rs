@@ -65,6 +65,19 @@ fn kept(name: &str) -> (PathBuf, DaemonDir, Fake) {
     (root, dir, manager)
 }
 
+/// What launchd is told to restart the job `label` registered in `root`'s jobs: loaded again, its
+/// list read as it is now.
+#[cfg(target_os = "macos")]
+fn reloaded(root: &Path, label: &str) -> [String; 4] {
+    let file = root.join("jobs").join(format!("{label}.plist"));
+    [
+        format!("print gui/501/{label}"),
+        format!("bootout gui/501/{label}"),
+        format!("print gui/501/{label}"),
+        format!("bootstrap gui/501 {}", file.display()),
+    ]
+}
+
 #[test]
 fn a_client_starts_a_daemon_whose_job_is_registered_through_its_manager() {
     let (root, dir, manager) = kept("connect-registered");
@@ -110,10 +123,7 @@ fn stopping_a_daemon_whose_job_is_registered_has_its_manager_restart_it() {
     stop_through(&dir, ask, &manager).unwrap();
     let label = label(&dir);
     #[cfg(target_os = "macos")]
-    let restarted = [
-        format!("print gui/501/{label}"),
-        format!("kickstart -k gui/501/{label}"),
-    ];
+    let restarted = reloaded(&root, &label);
     #[cfg(target_os = "linux")]
     let restarted = [format!("restart {label}.service")];
     assert_eq!(manager.ran(), restarted);

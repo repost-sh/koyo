@@ -125,11 +125,10 @@ impl Job {
         platform::standing(self, manager)
     }
 
-    /// Writes the job over the one registered, which another release wrote, and has `manager`
-    /// read it again, for its daemon to run as it says from its next start; neither starts nor
-    /// stops the daemon. On Linux, where an update writes its release's jobs before it restarts
-    /// their daemons.
-    #[cfg(target_os = "linux")]
+    /// Writes the job over the one registered, which another program or release wrote, for its
+    /// daemon to run as it says from its next start; neither starts nor stops the daemon. An
+    /// update on Linux, and a Mac's app as it launches, write their jobs so before the daemons
+    /// restart.
     pub fn rewrite(&self, manager: &impl Manager) -> io::Result<()> {
         platform::rewrite(self, manager)
     }
@@ -195,6 +194,14 @@ pub fn registered(dir: &DaemonDir, manager: &impl Manager) -> io::Result<bool> {
 pub fn start(dir: &DaemonDir, manager: &impl Manager) -> io::Result<()> {
     platform::start(&label(dir), manager)?;
     listening_within(dir, START_WAIT)
+}
+
+/// Has launchd load the job of the daemon in `dir`, which doesn't run, again, as its list says
+/// now, which runs it: a list written again ([`Job::rewrite`]) is read only as its job loads.
+/// Returns without waiting for it to listen, for a client to wait as it connects.
+#[cfg(target_os = "macos")]
+pub fn reload(dir: &DaemonDir, manager: &impl Manager) -> io::Result<()> {
+    platform::restart(&label(dir), manager)
 }
 
 /// Has `manager` restart the daemon in `dir`, whose job is registered and which isn't this

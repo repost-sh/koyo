@@ -105,7 +105,7 @@ fn a_job_restarted_by_its_own_daemon_is_kickstarted_and_ends_the_daemon_as_it_as
     let target = format!("gui/501/{}", job.label());
     assert_eq!(
         manager.ran(),
-        [format!("print {target}"), format!("kickstart -k {target}")]
+        [format!("kickstart -k {target}")]
     );
     fs::remove_dir_all(&root).unwrap();
 }
@@ -143,6 +143,38 @@ fn a_registered_job_not_loaded_is_loaded_to_start_it() {
         ]
     );
     assert_eq!(manager.loaded(), [target]);
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_list_written_again_runs_nothing_until_the_jobs_next_restart_loads_it() {
+    let root = scratch("launchd-rewrite");
+    let manager = Fake::new(&root, root.join("loaded"), true);
+    register(&job(), &manager).unwrap();
+    manager.ran();
+    let dir = DaemonDir::new("/data/koyo/workspace", "workspace");
+    let installed = Path::new("/data/koyo/install/current/Koyo.app/Contents/MacOS/koyo");
+    let environment = [("KOYO_DATA_DIR", OsStr::new("/data/koyo"))];
+    let moved = Job::of(&dir, installed, &["workspace"], &environment).unwrap();
+    assert_eq!(standing(&moved, &manager).unwrap(), Standing::Stale);
+
+    rewrite(&moved, &manager).unwrap();
+    assert!(manager.ran().is_empty(), "the daemon runs on as it was");
+    assert_eq!(standing(&moved, &manager).unwrap(), Standing::Current);
+    restart(moved.label(), &manager).unwrap();
+    let target = format!("gui/501/{}", moved.label());
+    let file = root.join(format!("{}.plist", moved.label()));
+    assert_eq!(
+        manager.ran(),
+        [
+            format!("print {target}"),
+            format!("bootout {target}"),
+            format!("print {target}"),
+            format!("bootstrap gui/501 {}", file.display()),
+        ]
+    );
+    let loaded = fs::read(&file).unwrap();
+    assert!(String::from_utf8_lossy(&loaded).contains("install/current/Koyo.app"));
     fs::remove_dir_all(&root).unwrap();
 }
 
