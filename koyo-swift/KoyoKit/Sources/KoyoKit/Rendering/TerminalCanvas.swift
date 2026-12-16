@@ -86,6 +86,8 @@ class TerminalCanvas: UIView {
         metalLayer.pixelFormat = TerminalGPU.format
         metalLayer.framebufferOnly = true
         metalLayer.isOpaque = true
+        metalLayer.contentsGravity = .topLeft
+        metalLayer.backgroundColor = RGB.terminalGround.cgColor
     }
 
     @available(*, unavailable)
@@ -179,11 +181,14 @@ class TerminalCanvas: UIView {
     private func draw() {
         guard let gpu = TerminalGPU.shared, bounds.width > 0, bounds.height > 0 else { return }
         let screen = traitCollection.displayScale
+        let contentsScale = max(0.01, screen * drawnZoom)
         let drawable = CGSize(
-            width: max(1, (bounds.width * screen * drawnZoom).rounded()),
-            height: max(1, (bounds.height * screen * drawnZoom).rounded())
+            width: max(1, (bounds.width * contentsScale).rounded()),
+            height: max(1, (bounds.height * contentsScale).rounded())
         )
+        if metalLayer.contentsScale != contentsScale { metalLayer.contentsScale = contentsScale }
         if metalLayer.drawableSize != drawable { metalLayer.drawableSize = drawable }
+        metalLayer.backgroundColor = (shown?.background ?? .terminalGround).cgColor
         guard let frame = shown else { return clear(gpu) }
         let size = fontSize(for: frame)
         guard let atlas = GlyphAtlas.of(pointSize: size, scale: screen, device: gpu.device) else {

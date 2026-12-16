@@ -89,13 +89,33 @@ struct OverviewGrid: Equatable {
     }
 
     /// The card under `location` on the page dragged up `offset`, each reaching half a caption
-    /// above and below its picture.
-    func card(at location: CGPoint, offset: CGFloat) -> Int? {
-        (0..<count).first { index in
-            picture(at: index).offsetBy(dx: 0, dy: -offset)
-                .insetBy(dx: 0, dy: -Metrics.Overview.caption / 2)
-                .contains(location)
+    /// above and below its picture, or the nearest card when a pinch's midpoint lands in a gap,
+    /// margin or header; nil only when the grid has no cards.
+    func nearestCard(at location: CGPoint, offset: CGFloat) -> Int? {
+        var best: (index: Int, distance: CGFloat)?
+        for index in 0..<count {
+            let distance = distanceSquared(
+                from: location,
+                to: cardBounds(at: index, offset: offset)
+            )
+            if distance == 0 { return index }
+            if best.map({ distance < $0.distance }) ?? true {
+                best = (index, distance)
+            }
         }
+        return best?.index
+    }
+
+    private func cardBounds(at index: Int, offset: CGFloat) -> CGRect {
+        picture(at: index)
+            .offsetBy(dx: 0, dy: -offset)
+            .insetBy(dx: 0, dy: -Metrics.Overview.caption / 2)
+    }
+
+    private func distanceSquared(from point: CGPoint, to rect: CGRect) -> CGFloat {
+        let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
+        let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
+        return dx * dx + dy * dy
     }
 
     /// Where a page, as wide as the grid, shows from in its card at the grid's own size: so far

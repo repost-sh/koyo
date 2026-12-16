@@ -16,7 +16,7 @@ extension Space {
         settled = nil
         hold()
         if deckShown {
-            pinch = .deck(from: motion.deck)
+            pinch = Pinch(kind: .deck(from: motion.deck), location: location)
             deckAtRest = false
             let layout = DeckLayout(page: viewport)
             let repos = directory.paged
@@ -24,34 +24,43 @@ extension Space {
             if repos.indices.contains(under) { stand(zoomingInto: repos[under]) }
             return false
         } else if motion.progress < 0.5 {
-            pinch = .page(from: motion.progress)
+            let start = motion.progress
             leavePage(revealing: true)
+            pinch = Pinch(kind: .page(from: start, zoom: currentZoom), location: location)
             return true
         } else if !opening {
             navigator.blurSearch()
-            beginDeck()
+            beginDeck(at: location)
             return false
         } else {
             navigator.blurSearch()
-            pinch = .page(from: motion.progress)
-            heading = 0
-            focusCard(at: location)
+            beginOverviewPage(from: motion.progress, at: location)
             return false
         }
     }
 
+    /// Begins a pinch from the overview into the card under or nearest to `location`.
+    private func beginOverviewPage(from start: CGFloat, at location: CGPoint) {
+        heading = 0
+        focusCard(at: location)
+        pinch = Pinch(kind: .page(from: start, zoom: currentZoom), location: location)
+    }
+
     /// Begins a pinch from the overview out to the deck, standing the deck on the page shown.
-    private func beginDeck() {
-        pinch = .deck(from: 0)
+    private func beginDeck(at location: CGPoint) {
+        pinch = Pinch(kind: .deck(from: 0), location: location)
         let repos = directory.paged
         guard !repos.isEmpty else { return }
         let positioned = position.viewID(type: Project.Key.self)
         let index =
             positioned.flatMap { id in repos.firstIndex { $0.id == id } }
-            ?? focus.flatMap { focus in
-                Directory(phone).place(of: focus).flatMap { found in
-                    repos.firstIndex { $0.id == found.repo.id }
+            ?? focus.flatMap { id in
+                repos.firstIndex { repo in
+                    repo.places.contains { $0.sessions.contains { $0.id == id } }
                 }
+                    ?? Directory(phone).place(of: id).flatMap { found in
+                        repos.firstIndex { $0.id == found.repo.id }
+                    }
             }
             ?? 0
         let shown = repos[index]
@@ -64,22 +73,34 @@ extension Space {
 
     /// The pinch moved to `magnification`.
     func change(to magnification: CGFloat) {
-        self.magnification = magnification
-        switch pinch {
-        case .page(let start)?:
-            if start >= 0.5, magnification < 0.99 {
-                motion.progress = 1
-                heading = 1
-                showZoomedOut(true)
-                beginDeck()
-                motion.deck = DeckLayout(page: viewport).progress(pinch: magnification, from: 0)
-                return
-            }
-            guard let zoom = currentZoom else { return }
-            motion.progress = zoom.progress(pinch: magnification, from: start)
+        guard let active = pinch else { return }
+        pinch?.magnification = magnification
+        switch active.kind {
+        case .page(let start, _) where start >= 0.5 && magnification < 1 - Zoom.pinchDeadzone:
+            motion.progress = 1
+            heading = 1
+            showZoomedOut(true)
+            beginDeck(at: active.location)
+            pinch?.magnification = magnification
+        case .deck(let start) where start < 0.5 && magnification > 1 + Zoom.pinchDeadzone:
+            motion.deck = 0
+            deckShown = false
+            hidden = nil
+            deckFrom = nil
+            beginOverviewPage(from: 1, at: active.location)
+            pinch?.magnification = magnification
+        default:
+            break
+        }
+        switch pinch?.kind {
+        case .page(let start, let zoom)?:
+            guard let zoom else { return }
+            let next = zoom.progress(pinch: magnification, from: start)
+            if motion.progress != next { motion.progress = next }
             if start >= 0.5 { showZoomedOut(motion.progress >= 0.5) }
         case .deck(let start)?:
-            motion.deck = DeckLayout(page: viewport).progress(pinch: magnification, from: start)
+            let next = DeckLayout(page: viewport).progress(pinch: magnification, from: start)
+            if motion.deck != next { motion.deck = next }
         case nil:
             break
         }
@@ -90,9 +111,9 @@ extension Space {
     func end(at magnification: CGFloat, velocity: CGFloat) {
         let begun = pinch
         pinch = nil
-        switch begun {
-        case .page(let start)?:
-            let speed = currentZoom?.progressVelocity(pinch: velocity, from: start) ?? 0
+        switch begun?.kind {
+        case .page(let start, let zoom)?:
+            let speed = zoom?.progressVelocity(pinch: velocity, from: start) ?? 0
             let level = SpaceLevel(progress: start, deck: 0).settles(pinch: magnification)
             settle(at: level == .session ? 0 : 1, speed: speed)
         case .deck(let start)?:
@@ -107,8 +128,8 @@ extension Space {
     /// The system took the pinch away before the fingers left, as it may: it settles from where
     /// the fingers last were, as a pinch let go there does.
     func pinchTakenAway() {
-        guard pinch != nil else { return }
-        end(at: magnification, velocity: 0)
+        guard let active = pinch else { return }
+        end(at: active.magnification, velocity: 0)
     }
 
     /// Pans the deck horizontally by `translation` across `count` repositories spaced by `step`.

@@ -63,8 +63,12 @@ struct ZoomTests {
         #expect(page.picture(at: 4).minY == page.picture(at: 3).minY)
         let end = page.picture(at: 3).maxY + Metrics.Overview.captionBand
         #expect(abs(page.height - (end + Metrics.Overview.bottomGap + 34)) < 0.001)
-        #expect(page.card(at: CGPoint(x: 60, y: page.picture(at: 3).midY), offset: 0) == 3)
-        #expect(page.card(at: CGPoint(x: 60, y: page.header(of: 1).minY + 2), offset: 0) == nil)
+        #expect(page.nearestCard(at: CGPoint(x: 60, y: page.picture(at: 3).midY), offset: 0) == 3)
+        let inGap = page.nearestCard(at: CGPoint(x: 201, y: page.picture(at: 3).midY), offset: 0)
+        #expect(inGap == 3 || inGap == 4)
+        #expect(
+            page.nearestCard(at: CGPoint(x: 340, y: page.header(of: 1).minY + 2), offset: 0) == 4
+        )
         let shown = page.offset(showing: 1, under: 62, in: 400)
         #expect(
             abs(shown - min(page.room(in: 400), page.header(of: 1).minY - 62 - Metrics.Home.top))
@@ -278,7 +282,7 @@ struct ZoomTests {
     }
 
     @MainActor
-    @Test func pinchingInFromOverviewTracksDeckLiveEvenAfterInitialOutwardWobble() {
+    private func overviewSpace() -> Space {
         let host = Device(
             key: DeviceKey(hex: "02"),
             name: "mac",
@@ -329,16 +333,30 @@ struct ZoomTests {
                 )
             )
         )
-        let navigator = Navigator(phone: phone)
-        let space = Space(phone: phone, navigator: navigator)
+        let space = Space(phone: phone, navigator: Navigator(phone: phone))
         space.viewport = CGSize(width: 402, height: 874)
-        _ = space.begin(at: CGPoint(x: 200, y: 400), opening: true)
-        space.change(to: 1.02)
-        #expect(!space.deckShown)
-        space.change(to: 0.85)
-        #expect(space.deckShown)
-        #expect(space.motion.deck > 0.4 && space.motion.deck < 0.6)
-        space.change(to: 0.7)
-        #expect(space.motion.deck > 0.9)
+        return space
+    }
+
+    @MainActor
+    @Test func pinchingInFromOverviewTracksDeckLiveEvenAfterInitialOutwardWobble() {
+        let center = CGPoint(x: 200, y: 400)
+        let outwardFirst = overviewSpace()
+        _ = outwardFirst.begin(at: center, opening: true)
+        outwardFirst.change(to: 1.02)
+        #expect(!outwardFirst.deckShown)
+        outwardFirst.change(to: 0.85)
+        #expect(outwardFirst.deckShown)
+        #expect(outwardFirst.motion.deck > 0.4 && outwardFirst.motion.deck < 0.6)
+        outwardFirst.change(to: 0.7)
+        #expect(outwardFirst.motion.deck > 0.9)
+
+        let inwardFirst = overviewSpace()
+        _ = inwardFirst.begin(at: center, opening: false)
+        inwardFirst.change(to: 0.98)
+        #expect(inwardFirst.deckShown)
+        inwardFirst.change(to: 1.3)
+        #expect(!inwardFirst.deckShown)
+        #expect(inwardFirst.focus != nil && inwardFirst.motion.progress < 1)
     }
 }

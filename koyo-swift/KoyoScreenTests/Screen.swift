@@ -27,7 +27,8 @@ enum Screen {
         }
     }
 
-    /// `screen` drawn in `look` once it has settled.
+    /// `screen` drawn in `look` once it has settled, waiting for any keyboard that rises on mount
+    /// to finish showing and dismissing it cleanly before the next window opens.
     private static func settled(
         _ screen: AnyView,
         look: UIUserInterfaceStyle
@@ -38,21 +39,115 @@ enum Screen {
             UIApplication.shared.connectedScenes.first { $0 is UIWindowScene } as? UIWindowScene,
             "the app has no window scene to draw in"
         )
+        let keyboard = KeyboardState()
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .normal + 1
         window.overrideUserInterfaceStyle = look
-        window.rootViewController = UIHostingController(rootView: screen)
         window.makeKeyAndVisible()
-        defer { window.isHidden = true }
+        window.rootViewController = UIHostingController(rootView: screen)
+        defer {
+            window.isHidden = true
+            keyboard.stop()
+        }
+        let settled = try await waitForSettled(in: window, keyboard: keyboard)
+        try await dismissKeyboard(in: window, keyboard: keyboard)
+        return settled
+    }
+
+    /// Polls `window` until any keyboard transition finishes and two consecutive frames match.
+    private static func waitForSettled(
+        in window: UIWindow,
+        keyboard: KeyboardState
+    ) async throws
+        -> UIImage
+    {
         var last = drawing(of: window)
         for _ in 0..<patience {
             try await Task.sleep(for: .milliseconds(16))
             let now = drawing(of: window)
-            if difference(between: last, and: now) <= allowed { return now }
+            let awaitingKeyboard =
+                keyboard.animating || (hasFirstResponder(in: window) && !keyboard.shown)
+            if !awaitingKeyboard, difference(between: last, and: now) <= allowed { return now }
             last = now
         }
         Issue.record("the screen didn't settle in \(patience) refreshes")
         return last
+    }
+
+    /// Resigns any first responder in `window` and waits for the software keyboard to finish
+    /// hiding so the next appearance or test starts with a clean keyboard state.
+    private static func dismissKeyboard(
+        in window: UIWindow,
+        keyboard: KeyboardState
+    ) async throws {
+        guard keyboard.shown || keyboard.animating || hasFirstResponder(in: window) else { return }
+        window.endEditing(true)
+        for _ in 0..<patience {
+            guard keyboard.shown || keyboard.animating else { return }
+            try await Task.sleep(for: .milliseconds(16))
+        }
+    }
+
+    /// Whether `view` or any of its descendants currently holds first responder status.
+    private static func hasFirstResponder(in view: UIView) -> Bool {
+        if view.isFirstResponder { return true }
+        return view.subviews.contains { hasFirstResponder(in: $0) }
+    }
+
+    /// Tracks system keyboard presentation and dismissal notifications for the duration of a
+    /// screen capture.
+    @MainActor
+    private final class KeyboardState {
+        var shown = false
+        var animating = false
+        private var tokens: [any NSObjectProtocol] = []
+
+        init() {
+            let center = NotificationCenter.default
+            tokens = [
+                center.addObserver(
+                    forName: UIResponder.keyboardWillShowNotification,
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.animating = true }
+                },
+                center.addObserver(
+                    forName: UIResponder.keyboardDidShowNotification,
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.animating = false
+                        self?.shown = true
+                    }
+                },
+                center.addObserver(
+                    forName: UIResponder.keyboardWillHideNotification,
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.animating = true }
+                },
+                center.addObserver(
+                    forName: UIResponder.keyboardDidHideNotification,
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.animating = false
+                        self?.shown = false
+                    }
+                },
+            ]
+        }
+
+        func stop() {
+            for token in tokens {
+                NotificationCenter.default.removeObserver(token)
+            }
+            tokens = []
+        }
     }
 
     /// What `window` shows now, a point to a pixel.

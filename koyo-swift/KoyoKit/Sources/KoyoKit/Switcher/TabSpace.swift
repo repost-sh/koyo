@@ -77,25 +77,11 @@ struct TabSpace: View {
             .animation(space.heading == 1 ? Zoom.coming : Zoom.going, value: space.heading)
             .ignoresSafeArea()
         }
-        .gesture(
-            SpacePinch(
-                enabled: !covered,
-                began: { location, scale in
-                    if space.begin(at: location, opening: scale > 1) {
-                        display = .overview
-                    }
-                },
-                changed: { scale in
-                    space.change(to: scale)
-                },
-                ended: { scale, velocity in
-                    space.end(at: scale, velocity: velocity)
-                },
-                cancelled: {
-                    space.pinchTakenAway()
-                }
-            )
-        )
+        .background {
+            SpacePinch(space: space, enabled: !covered, display: $display)
+                .equatable()
+                .ignoresSafeArea()
+        }
         .accessibilityAction(named: Words.allSessions) { space.settle(at: 1) }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(space.zoomedOut ? .hidden : .visible, for: .navigationBar)

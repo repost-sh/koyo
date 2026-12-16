@@ -14,10 +14,8 @@ final class Space {
     @ObservationIgnored let phone: Phone
     @ObservationIgnored let navigator: Navigator
     @ObservationIgnored let motion = SpaceMotion()
-    /// A pinch in flight, what it zooms between, and where its fingers last were; plus where the
-    /// deck stood as a horizontal swipe began.
+    /// A pinch in flight, plus where the deck stood as a horizontal swipe began.
     @ObservationIgnored var pinch: Pinch?
-    @ObservationIgnored var magnification: CGFloat = 1
     @ObservationIgnored var deckSwiped: CGFloat?
     var focus: SessionID?
     var tab: SpaceTab?
@@ -61,10 +59,17 @@ final class Space {
     /// The room the overview's bottom takes from the screen's bottom edge.
     var chrome: CGFloat { bottomBar + pageBottom }
 
-    /// What a pinch zooms between, from where it began.
-    enum Pinch {
-        case page(from: CGFloat)
-        case deck(from: CGFloat)
+    /// A pinch in flight: which level transition it drives, where the fingers touched down, and
+    /// their latest scale.
+    struct Pinch {
+        enum Kind {
+            case page(from: CGFloat, zoom: Zoom?)
+            case deck(from: CGFloat)
+        }
+
+        var kind: Kind
+        let location: CGPoint
+        var magnification: CGFloat = 1
     }
 
     init(phone: Phone, navigator: Navigator) {
@@ -195,10 +200,11 @@ final class Space {
         scrolls[found.repo.id] = ScrollPosition(y: offset)
     }
 
-    /// Makes the card under `location`, on the page showing, the tab, as a pinch opens on it.
+    /// Makes the card under or nearest to `location`, on the page showing, the tab, as a pinch
+    /// opens on it.
     func focusCard(at location: CGPoint) {
         guard let shown = page else { return }
-        let under = grid(of: shown).card(at: location, offset: offsets[shown.id] ?? 0)
+        let under = grid(of: shown).nearestCard(at: location, offset: offsets[shown.id] ?? 0)
         let cards = OverviewGrid.cards(of: shown, folded: navigator.folded)
         if let under, cards.indices.contains(under) { take(cards[under]) }
     }

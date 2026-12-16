@@ -18,6 +18,10 @@ struct Zoom: Equatable {
     static let closing: CGFloat = 0.85
     /// A pinch opening past this, let go, zooms in a level; less springs back.
     static let opening: CGFloat = 1.15
+    /// How far a pinch's scale must move from 1 before picking or reversing direction on the
+    /// overview: ignores touch-down finger pad squish on 120 Hz touchscreens while feeling
+    /// immediate.
+    static let pinchDeadzone: CGFloat = 0.015
 
     /// How much larger the grid is drawn when the tab's card fills the page.
     var pageScale: CGFloat { card.width > 0 ? max(1, page.width / card.width) : 1 }

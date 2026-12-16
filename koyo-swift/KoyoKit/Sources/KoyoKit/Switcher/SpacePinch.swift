@@ -1,62 +1,124 @@
 import SwiftUI
 import UIKit
 
-/// A two-finger pinch over the zoom space, backed by `UIPinchGestureRecognizer` so single-finger
-/// gestures beneath it (swiping the deck, scrolling a page, tapping a card) recognize immediately
-/// without waiting for a pinch to fail, while a real two-finger pinch begins on the first pixel of
-/// scale change and cancels underlying touches so lifting never opens a card.
-struct SpacePinch: UIGestureRecognizerRepresentable {
-    /// How far the scale must move from 1 before the pinch picks a direction and starts moving the
-    /// space: tiny enough to feel immediate, wide enough to ignore touch-down jitter.
-    private static let threshold: CGFloat = 0.005
-
+/// A two-finger pinch over the zoom space (`TabSpace`), attached directly to the enclosing view
+/// controller's UIKit view so two fingers over any surface — cards with buttons and context menus,
+/// scroll views, headers, empty canvas, or deck cards — recognize immediately, while single-finger
+/// touches pass straight through without delay or buffering.
+struct SpacePinch: UIViewRepresentable, Equatable {
+    let space: Space
     let enabled: Bool
-    let began: (CGPoint, CGFloat) -> Void
-    let changed: (CGFloat) -> Void
-    let ended: (CGFloat, CGFloat) -> Void
-    let cancelled: () -> Void
+    let display: Binding<HomeDisplay>
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
-        Coordinator()
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.space === rhs.space && lhs.enabled == rhs.enabled
     }
 
-    func makeUIGestureRecognizer(context: Context) -> UIPinchGestureRecognizer {
-        let recognizer = UIPinchGestureRecognizer()
-        recognizer.isEnabled = enabled
-        recognizer.delegate = context.coordinator
-        return recognizer
+    func makeUIView(context: Context) -> PinchAnchorView {
+        PinchAnchorView(pinch: self)
     }
 
-    func updateUIGestureRecognizer(_ recognizer: UIPinchGestureRecognizer, context: Context) {
-        recognizer.isEnabled = enabled
+    func updateUIView(_ view: PinchAnchorView, context: Context) {
+        view.update(self)
     }
 
-    func handleUIGestureRecognizerAction(
-        _ recognizer: UIPinchGestureRecognizer,
-        context: Context
-    ) {
-        let coordinator = context.coordinator
+    static func dismantleUIView(_ view: PinchAnchorView, coordinator: ()) {
+        view.detach()
+    }
+}
+
+/// Invisible full-space anchor view that owns `SpacePinch`'s `UIPinchGestureRecognizer`, attaches
+/// it to the enclosing `UIViewController`'s view so it sits above SwiftUI card buttons and context
+/// menus while staying isolated from presented sheets, and scopes hit-testing and coordinates to
+/// its own bounds.
+final class PinchAnchorView: UIView, UIGestureRecognizerDelegate {
+    private var pinch: SpacePinch
+    private let recognizer = UIPinchGestureRecognizer()
+    private var started = false
+    private var startLocation = CGPoint.zero
+
+    init(pinch: SpacePinch) {
+        self.pinch = pinch
+        super.init(frame: .zero)
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+        recognizer.addTarget(self, action: #selector(handle(_:)))
+        recognizer.delegate = self
+        recognizer.isEnabled = pinch.enabled
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    func update(_ pinch: SpacePinch) {
+        self.pinch = pinch
+        if recognizer.isEnabled != pinch.enabled {
+            recognizer.isEnabled = pinch.enabled
+        }
+        if recognizer.view == nil, window != nil {
+            attach(to: hostView)
+        }
+    }
+
+    func detach() {
+        recognizer.view?.removeGestureRecognizer(recognizer)
+        started = false
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        attach(to: hostView)
+    }
+
+    override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        if window != nil { attach(to: hostView) }
+    }
+
+    /// The nearest enclosing view controller's root view while in a window, scoping the pinch to
+    /// `TabSpace` without intercepting presented sheets or popovers.
+    private var hostView: UIView? {
+        guard window != nil else { return nil }
+        var responder: UIResponder? = next
+        while let current = responder {
+            if let controller = current as? UIViewController {
+                return controller.view
+            }
+            responder = current.next
+        }
+        return superview
+    }
+
+    private func attach(to view: UIView?) {
+        guard recognizer.view !== view else { return }
+        detach()
+        view?.addGestureRecognizer(recognizer)
+    }
+
+    @objc private func handle(_ recognizer: UIPinchGestureRecognizer) {
         switch recognizer.state {
         case .began:
-            coordinator.started = false
-            coordinator.startLocation = context.converter.location(in: .global)
+            started = false
+            startLocation = recognizer.location(in: self)
             fallthrough
         case .changed:
-            if !coordinator.started {
-                guard abs(recognizer.scale - 1) >= Self.threshold else { return }
-                coordinator.started = true
-                began(coordinator.startLocation, recognizer.scale)
+            if !started {
+                guard abs(recognizer.scale - 1) >= Zoom.pinchDeadzone else { return }
+                started = true
+                if pinch.space.begin(at: startLocation, opening: recognizer.scale > 1) {
+                    pinch.display.wrappedValue = .overview
+                }
             }
-            changed(recognizer.scale)
+            pinch.space.change(to: recognizer.scale)
         case .ended:
-            if coordinator.started {
-                coordinator.started = false
-                ended(recognizer.scale, recognizer.velocity)
+            if started {
+                started = false
+                pinch.space.end(at: recognizer.scale, velocity: recognizer.velocity)
             }
         case .cancelled, .failed:
-            if coordinator.started {
-                coordinator.started = false
-                cancelled()
+            if started {
+                started = false
+                pinch.space.pinchTakenAway()
             }
         case .possible:
             break
@@ -65,17 +127,24 @@ struct SpacePinch: UIGestureRecognizerRepresentable {
         }
     }
 
-    /// Lets the pinch recognize alongside scroll views so two fingers over the overview grid or a
-    /// session timeline start zooming even when they drift slightly.
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var started = false
-        var startLocation = CGPoint.zero
-
-        func gestureRecognizer(
-            _ gestureRecognizer: UIGestureRecognizer,
-            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
-        ) -> Bool {
-            otherGestureRecognizer.view is UIScrollView
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === recognizer else {
+            return super.gestureRecognizerShouldBegin(gestureRecognizer)
         }
+        return bounds.contains(gestureRecognizer.location(in: self))
+    }
+
+    /// Allows simultaneous recognition with child buttons, context menus, and scroll views while
+    /// excluding single-touch-only pans (`DeckSwipe`, `TerminalView`'s scroller).
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        if let pan = otherGestureRecognizer as? UIPanGestureRecognizer,
+            pan.maximumNumberOfTouches == 1
+        {
+            return false
+        }
+        return true
     }
 }
