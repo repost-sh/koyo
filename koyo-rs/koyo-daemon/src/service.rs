@@ -12,7 +12,7 @@ use std::fs;
 use std::io;
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use sha2::{Digest as _, Sha256};
@@ -23,6 +23,7 @@ use crate::{APP_ID, DaemonDir, connect, not_running, own_data_dir};
 pub mod fake;
 #[cfg(any(target_os = "macos", test))]
 mod launchd;
+mod ran;
 mod ready;
 #[cfg(any(target_os = "linux", test))]
 mod systemd;
@@ -367,20 +368,15 @@ impl Manager for System {
 
     fn run(&self, args: &[&OsStr]) -> io::Result<Ran> {
         let (program, first) = platform::COMMAND;
-        ran(Command::new(program).args(first).args(args))
+        let mut command = Command::new(program);
+        command.args(first).args(args);
+        ran::ran(&mut command, ran::ANSWERS_WITHIN).map_err(|error| ran::of(&command, &error))
     }
 
     fn logins(&self, args: &[&OsStr]) -> io::Result<Ran> {
-        ran(Command::new("loginctl").args(args))
+        let mut command = Command::new("loginctl");
+        command.args(args);
+        ran::ran(&mut command, ran::ANSWERS_WITHIN).map_err(|error| ran::of(&command, &error))
     }
 }
 
-/// How `command`, given nothing on its standard input, ended.
-fn ran(command: &mut Command) -> io::Result<Ran> {
-    let ran = command.stdin(Stdio::null()).output()?;
-    Ok(Ran {
-        code: ran.status.code(),
-        out: String::from_utf8_lossy(&ran.stdout).trim().to_owned(),
-        said: String::from_utf8_lossy(&ran.stderr).trim().to_owned(),
-    })
-}

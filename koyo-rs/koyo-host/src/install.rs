@@ -1,18 +1,19 @@
-//! Where this install of Koyo keeps its programs (`docs/remote.md` 7.5), and, on Linux, how a
-//! version is put in place: `koyo install`. Other programs keep a program's path (an agent's
-//! hooks and MCP command, a chat's command, a service manager's job), so the path handed them
-//! is one that stays the same across versions, and one rule gives it for Koyo's program and the
-//! agent host's alike ([`beside`]): on a Mac, in the bundle, which an update exchanges in place
-//! (`docs/updates.md` 3.2); on Linux, through the link `<root>/current` to the build that
-//! runs, `<root>/versions/<release>-<commit>` ([`folder`]), which holds `koyo` and
-//! `koyo-agent-host` and nothing else. No job ever names a build, so switching builds is one
-//! flip of that link and a restart. State is in the data folder the daemons use, never in a build.
+//! Where this install of Koyo keeps its programs (`docs/remote.md` 7.5), and how a version is put
+//! in place. Other programs keep a program's path (an agent's hooks and MCP command, a chat's
+//! command, a service manager's job), so the path handed them is one that stays the same across
+//! versions, and one rule gives it for Koyo's program and the agent host's alike ([`beside`]):
+//! through the link `<root>/current` to the build that runs, `<root>/versions/<release>-<commit>`
+//! ([`folder`]). On Linux that folder holds `koyo`, `koyo-agent-host` and the Editor's server,
+//! unpacked by an update; on a Mac it holds `Koyo.app`, a clone of the bundle the app runs from,
+//! in its data folder's `install` (`mac`), so no job names a place the person may move, delete
+//! or replace. No job ever names a build, so switching builds is one flip of that link and a
+//! restart. State is in the data folder the daemons use, never in a build.
 //!
-//! A build arrives unpacked as `<root>/versions/<release>-<commit>.partial`. Its own `koyo install`
-//! checks that both its programs run, renames the folder to `<release>-<commit>`, which marks it
-//! complete (`docs/remote.md` 8.3), and flips `current` to it in one rename. Run again, from
-//! either folder, it does what's left and no more. The word is Linux's alone: a Mac's install is
-//! the bundle.
+//! On Linux a build arrives unpacked as `<root>/versions/<release>-<commit>.partial`. Its own
+//! `koyo install` checks that its programs run, renames the folder to `<release>-<commit>`, which
+//! marks it complete (`docs/remote.md` 8.3), and flips `current` to it in one rename. Run again,
+//! from either folder, it does what's left and no more. The word is Linux's alone: a Mac's app
+//! keeps its install as it launches (`mac::at_launch`).
 
 use std::fs;
 use std::io::{self, Write};
@@ -70,12 +71,13 @@ pub fn program() -> io::Result<PathBuf> {
     let executable = std::env::current_exe()?;
     #[cfg(target_os = "linux")]
     let executable = linked(executable);
+    #[cfg(target_os = "macos")]
+    let executable = mac::installed(executable)?;
     Ok(executable)
 }
 
 /// The program called `name` that this install keeps beside its own, at the path that stays
-/// the same across versions: the agent host's, in a bundle's `Contents/MacOS` or a Linux
-/// install's `current`.
+/// the same across versions: the agent host's, through `current` on a Mac or Linux alike.
 pub fn beside(name: &str) -> io::Result<PathBuf> {
     Ok(program()?.with_file_name(name))
 }
@@ -271,7 +273,7 @@ fn runs(folder: &Path, _: Blocking<'_>) -> Result<(), String> {
 
 /// Points `current` at `version`, in one rename of a new link over it, so at every instant it
 /// names one whole version or the other.
-fn flip(root: &Root, version: &str, may: Blocking<'_>) -> io::Result<()> {
+pub(crate) fn flip(root: &Root, version: &str, may: Blocking<'_>) -> io::Result<()> {
     let target = Path::new(VERSIONS).join(version);
     if root.running(may)?.as_deref() == Some(version) {
         return Ok(());
@@ -288,5 +290,7 @@ fn flip(root: &Root, version: &str, may: Blocking<'_>) -> io::Result<()> {
     fs::rename(&next, root.current())
 }
 
+#[cfg(target_os = "macos")]
+pub mod mac;
 #[cfg(test)]
 mod tests;

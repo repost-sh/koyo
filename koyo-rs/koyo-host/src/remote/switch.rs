@@ -95,12 +95,14 @@ impl<M: Manager> Remote<'_, M> {
     }
 
     /// Turns remote access on, registering what of the four daemons' jobs is missing, or as another
-    /// release wrote it, and says what the gateway says of itself, where it listens among it. On
-    /// Linux it makes sure this user lingers, so the daemons run once they log out, and says
-    /// whether they do: where only an administrator can let them, remote access is on all the same,
-    /// for as long as the user is logged in. Refused while terminals run that it would end, unless
-    /// `end_terminals`.
+    /// program or release wrote it, a Mac's install of this build kept first (`install::mac`), and
+    /// says what the gateway says of itself, where it listens among it. On Linux it makes sure this
+    /// user lingers, so the daemons run once they log out, and says whether they do: where only an
+    /// administrator can let them, remote access is on all the same, for as long as the user is
+    /// logged in. Refused while terminals run that it would end, unless `end_terminals`.
     pub fn switch_on(&self, end_terminals: bool, may: Blocking<'_>) -> Result<On, Refused> {
+        #[cfg(target_os = "macos")]
+        crate::install::mac::keep(self.release, may)?;
         let mut registering = Vec::new();
         for daemon in All::ALL {
             let standing = (self.job(daemon)?.standing(self.manager))
@@ -145,6 +147,7 @@ impl<M: Manager> Remote<'_, M> {
     /// some run, unless `end_terminals`. Whether any moved.
     #[cfg(target_os = "macos")]
     pub fn take_over(&self, end_terminals: bool, may: Blocking<'_>) -> Result<bool, Refused> {
+        crate::install::mac::keep(self.release, may)?;
         let jobs = (All::ALL.into_iter())
             .map(|daemon| (self.daemons.job(daemon)).map_err(|error| cant(daemon, &error)))
             .collect::<Result<Vec<_>, String>>()?;

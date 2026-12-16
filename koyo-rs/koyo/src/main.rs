@@ -89,12 +89,24 @@ use gpui_kit::{
 use blocking::Blocking;
 use place::before::Naming;
 
+/// Keeps this build's install, which every daemon runs from (`koyo_host::install::mac`), before
+/// the first starts: why it couldn't goes to the log, and each daemon that can't start then says
+/// so where it's used.
+#[cfg(target_os = "macos")]
+fn keep_install(may: Blocking<'_>) {
+    if let Err(why) = koyo_host::install::mac::at_launch(env!("CARGO_PKG_VERSION"), may) {
+        log::error!("{why}");
+    }
+}
+
 /// What the app sets up before its first window, the visual check's included. This machine's
 /// workspace service is found first, so each kept file the builds before kept by host and path
 /// is carried over with what it names their projects and worktrees as its module reads it
 /// (`place::before`): what names them, for the window's file still to be read.
 fn init<'a>(cx: &mut App, may: Blocking<'a>) -> Naming<'a> {
     gpui_kit::init(cx);
+    #[cfg(target_os = "macos")]
+    keep_install(may);
     let settings_file = settings::file_path();
     let workspace = workspace_service::init(settings_file.as_deref(), cx, may);
     let naming = workspace_service::naming(workspace.as_ref(), may);

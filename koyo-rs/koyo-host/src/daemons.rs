@@ -21,9 +21,7 @@ use koyo_agent::methods::ClientKind;
 use koyo_agent::own::OwnHost;
 use koyo_app_api::rpc::control_folder;
 use koyo_daemon::DaemonDir;
-#[cfg(target_os = "linux")]
-use koyo_daemon::service::{Manager, Standing};
-use koyo_daemon::service::{self, Job, System};
+use koyo_daemon::service::{self, Job, Manager, Standing, System};
 use koyo_gateway_control::GatewayDir;
 use koyo_gateway_control::update::Daemon as Kept;
 use koyo_place::Site;
@@ -403,15 +401,23 @@ impl All {
         }
     }
 
-    /// Writes again each of the four daemons' jobs registered with `manager` as another release
-    /// wrote it, for each daemon to run as this release says from its next start, as an update's
-    /// restart is: none is stopped or started here.
-    #[cfg(target_os = "linux")]
+    /// Writes again each of the four daemons' jobs registered with `manager` as another program
+    /// or release wrote it. On Linux the manager reads it again, and its daemon runs as it says
+    /// from its next start, as an update's restart is: none is stopped or started here. On a Mac,
+    /// launchd reads a job's list only as it loads it, so it's loaded again, which restarts its
+    /// daemon: the terminal daemon's while it runs is left as it is, its terminals never ended
+    /// unasked, and written again at a launch it doesn't run, or as remote access is switched.
     pub fn rewrite_stale(&self, manager: &impl Manager, _: Blocking<'_>) -> io::Result<()> {
         for daemon in All::ALL {
             let job = self.job(daemon)?;
-            if job.standing(manager)? == Standing::Stale {
-                job.rewrite(manager)?;
+            if job.standing(manager)? != Standing::Stale {
+                continue;
+            }
+            #[cfg(target_os = "linux")]
+            job.rewrite(manager)?;
+            #[cfg(target_os = "macos")]
+            if daemon != Kept::Terminals || !koyo_daemon::listening(self.dir(daemon)) {
+                job.register(manager)?;
             }
         }
         Ok(())

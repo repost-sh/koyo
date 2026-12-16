@@ -7,7 +7,7 @@ use super::*;
 #[path = "../../tests/support/program.rs"]
 mod program;
 #[path = "../../tests/support/scratch.rs"]
-mod scratch;
+pub(super) mod scratch;
 
 use scratch::scratch;
 
