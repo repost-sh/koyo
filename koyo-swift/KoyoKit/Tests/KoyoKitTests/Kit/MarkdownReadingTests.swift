@@ -89,4 +89,12 @@ struct MarkdownReadingTests {
         let other = "Another text.\n\nWith *its* own words."
         #expect(reading.sections(of: other).flatMap(\.blocks) == MarkdownBlock.blocks(of: other))
     }
+
+    @Test func aLoadedMultiParagraphDocumentSplitsIntoSeparateSections() {
+        let reading = MarkdownReading()
+        let essay = "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n\nFourth paragraph."
+        let sections = reading.sections(of: essay)
+        #expect(sections.count == 4)
+        #expect(sections.flatMap(\.blocks) == MarkdownBlock.blocks(of: essay))
+    }
 }

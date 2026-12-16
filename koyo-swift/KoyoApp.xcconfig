@@ -10,8 +10,9 @@ INFOPLIST_KEY_UILaunchScreen_Generation = YES
 INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
 INFOPLIST_KEY_CADisableMinimumFrameDurationOnPhone = YES
 // The commit the app was built from, which with its release is the build the core says it runs:
-// KoyoApp-Info.plist carries it as KoyoCommit, beside the keys Xcode writes, and script/phone sets
-// KOYO_COMMIT to the checkout's HEAD for every build it makes. A build that isn't script/phone's
-// has none, and its core doesn't start.
+// script/phone writes KOYO_COMMIT to koyo-rs/target/phone/Build.xcconfig whenever it builds the
+// XCFramework so Xcode GUI builds and direct xcodebuild invocations inherit it automatically, and
+// koyo-phone also embeds its compiled commit as a fallback.
+#include? "../koyo-rs/target/phone/Build.xcconfig"
 INFOPLIST_FILE = KoyoApp-Info.plist
 LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks

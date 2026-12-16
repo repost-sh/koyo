@@ -10,6 +10,8 @@ struct PaneView: View {
     let input: TerminalInput
     let name: String
     let fontSize: Double
+    var active = true
+    var visible = true
     @Environment(Phone.self) private var phone
 
     var body: some View {
@@ -18,9 +20,16 @@ struct PaneView: View {
                 HostLine(words: hostLine.words, calling: hostLine.calling)
                     .accessibilityIdentifier("terminal-link")
             }
-            TerminalPane(session: session, input: input, name: name, fontSize: fontSize)
-                .padding(.horizontal, Metrics.Page.side)
-                .padding(.top, Metrics.Page.top)
+            TerminalPane(
+                session: session,
+                input: input,
+                name: name,
+                fontSize: fontSize,
+                active: active,
+                visible: visible
+            )
+            .padding(.horizontal, Metrics.Page.side)
+            .padding(.top, Metrics.Page.top)
         }
     }
 
@@ -40,15 +49,26 @@ private struct TerminalPane: UIViewRepresentable {
     let input: TerminalInput
     let name: String
     let fontSize: Double
+    let active: Bool
+    let visible: Bool
     @Environment(\.terminalZoom) private var zoom
 
     func makeUIView(context: Context) -> TerminalView {
-        TerminalView(session: session, input: input, name: name, pointSize: fontSize)
+        TerminalView(
+            session: session,
+            input: input,
+            name: name,
+            pointSize: fontSize,
+            active: active,
+            visible: visible
+        )
     }
 
     func updateUIView(_ view: TerminalView, context: Context) {
         view.accessibilityLabel = name
         view.size(fontSize)
+        view.setVisible(visible)
+        view.setActive(active)
         let animated = context.transaction.animation != nil && view.zoom != zoom
         view.zoom = zoom
         if animated {

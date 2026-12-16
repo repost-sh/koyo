@@ -11,41 +11,44 @@ import SwiftUI
 final class TerminalTab {
     let record: TerminalRecord
     let session: TerminalSession
-    let input = TerminalInput()
-    /// The terminal as it stands now, while the Mac's question before closing it is asked.
-    var busy: TerminalRecord?
-    var composing = false
-
-    @ObservationIgnored private let phone: Phone
+    let terminals: PaneTerminals
 
     init(phone: Phone, host: DeviceKey, record: TerminalRecord) {
-        self.phone = phone
         self.record = record
         let key = TerminalKey(host: host, terminal: record.handle)
-        session = TerminalSession(
-            phone: phone,
-            host: host,
-            terminal: record.handle,
-            showing: phone.screens[key]
-        )
+        let terminals = PaneTerminals(phone: phone, primary: key)
+        self.terminals = terminals
+        session = terminals.session(for: key)
     }
 
-    /// The terminal's ground: its screen's, once it has one here.
-    var background: RGB { session.background ?? .terminalGround }
+    var input: TerminalInput { terminals.input }
+
+    var busy: TerminalRecord? {
+        get { terminals.busy }
+        set { terminals.busy = newValue }
+    }
+
+    var composing: Bool {
+        get { terminals.composing }
+        set { terminals.composing = newValue }
+    }
+
+    /// The session for the currently active terminal pane of this tab.
+    var activeSession: TerminalSession {
+        terminals.activeSession ?? session
+    }
+
+    /// The terminal's ground: its active pane's screen's, once it has one here.
+    var background: RGB { activeSession.background ?? .terminalGround }
+
+    /// Detaches all live and watched sessions held by this tab when leaving the page.
+    func letGo() {
+        terminals.letGo()
+    }
 
     /// Asks first when its program is busy, as it stands on the host now; else closes it on
     /// every device, and its session ends.
     func askToClose() async {
-        let failed = await phone.perform(.terminals(host: session.key.host, worktree: nil)) {
-            answer in
-            guard case .terminals(let listed) = answer else { return }
-            let now = listed.map(\.record).first { $0.handle == record.handle }
-            if let now, now.busy {
-                busy = now
-            } else {
-                await session.close()
-            }
-        }
-        if let failed { session.failure = failed }
+        await terminals.askToClose()
     }
 }

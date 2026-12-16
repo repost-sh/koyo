@@ -41,8 +41,7 @@ struct RepoPager: View {
                         rested: { if space.offsets[repo.id] != $0 { space.offsets[repo.id] = $0 } },
                         measured: { if space.titles[repo.id] != $0 { space.titles[repo.id] = $0 } },
                         open: space.open,
-                        close: close,
-                        take: space.take
+                        close: close
                     )
                     .frame(width: size.width, height: size.height)
                     .id(repo.id)

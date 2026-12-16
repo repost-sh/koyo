@@ -9,6 +9,7 @@ struct WorktreeSection: View {
     let project: Project
     let made: (PhoneFailure?) -> Void
     @Environment(Navigator.self) private var navigator
+    @Environment(Phone.self) private var phone
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.Home.worktreeGap) {
@@ -33,7 +34,10 @@ struct WorktreeSection: View {
                         .padding(.leading, 61)
                         .padding(.trailing, 20)
                 }
-                SessionRow(session: session)
+                SessionRow(
+                    session: session,
+                    stacked: MacTab.isStacked(session.id, in: place.worktree, of: phone)
+                )
             }
         }
         .card(cornerRadius: Metrics.Home.corners)

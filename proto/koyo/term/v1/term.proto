@@ -206,6 +206,8 @@ message Resized {
   Size size = 1;
   // The pin it comes from, when it is pinned.
   Pinned pinned = 2;
+  // Who leads the terminal's size and theme, when a view does.
+  Actor lead = 3;
 }
 
 // A program asking for attention.
@@ -269,8 +271,13 @@ message AttachRequest {
     // The view's new size, which sizes the terminal while the view leads. What the daemon
     // refuses of it comes back as `Refused`.
     Size resize = 4;
+    // This view takes the terminal's size and theme lead.
+    Lead lead = 5;
   }
 }
+
+// A view taking the terminal's size and theme lead.
+message Lead {}
 
 // The terminal a client shows, and how.
 message AttachStart {

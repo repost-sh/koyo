@@ -343,6 +343,7 @@ impl From<TerminalRecord> for pb::Terminal {
             pinned: record.pinned.as_ref().map(Into::into),
             chat: record.chat.as_ref().map(Into::into),
             name_from: name_from.into(),
+            lead: record.lead.as_ref().map(Into::into),
         }
     }
 }
@@ -392,6 +393,7 @@ impl TryFrom<pb::Terminal> for TerminalRecord {
             pinned: terminal.pinned.map(TryInto::try_into).transpose()?,
             chat: terminal.chat.map(Into::into),
             name_from,
+            lead: terminal.lead.map(Into::into),
         })
     }
 }

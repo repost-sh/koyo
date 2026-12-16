@@ -151,9 +151,10 @@ impl From<&Event> for pb::Event {
                 change: Some(change.into()),
                 control: Some(control.into()),
             }),
-            EventKind::Size { size, pinned } => Kind::Resized(pb::Resized {
+            EventKind::Size { size, pinned, lead } => Kind::Resized(pb::Resized {
                 size: Some((*size).into()),
                 pinned: pinned.as_ref().map(Into::into),
+                lead: lead.as_ref().map(Into::into),
             }),
             EventKind::Notification { title, body } => Kind::Notification(pb::Notification {
                 title: title.clone(),
@@ -209,6 +210,7 @@ impl TryFrom<pb::Event> for Event {
             Kind::Resized(resized) => EventKind::Size {
                 size: required(resized.size, "size")?.try_into()?,
                 pinned: resized.pinned.map(TryInto::try_into).transpose()?,
+                lead: resized.lead.map(Into::into),
             },
             Kind::Notification(notification) => EventKind::Notification {
                 title: notification.title,

@@ -1,40 +1,101 @@
 import KoyoWire
 import SwiftUI
 
-/// The brand icon of the agent a chat runs, matching the Mac composer's model chip
-/// (`providers.rs`, `chat/claude.svg`, `chat/gemini.svg`).
+/// The brand icon of the agent a chat runs, matching the Mac composer's model chip and tabs
+/// (`providers.rs`, `chat/claude.svg`, `chat/gemini.svg`, `chat/opencode.svg`). Branded marks
+/// sit on a white background even in dark theme so every AI lab logo stays crisp and legible.
 struct ProviderMark: View {
     let provider: Provider?
     var size: CGFloat = 13
+    var monochrome = false
+    var framed = true
 
     var body: some View {
-        Group {
-            switch provider {
-            case .gemini, .antigravity:
+        let inset: CGFloat = (!monochrome && framed) ? max(1.5, size * 0.14) : 0
+        glyph
+            .padding(inset)
+            .frame(width: size, height: size)
+            .background {
+                if !monochrome, framed {
+                    Color.white
+                }
+            }
+            .clipShape(.rect(cornerRadius: max(2, size * 0.22), style: .continuous))
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var glyph: some View {
+        switch provider {
+        case .gemini, .antigravity:
+            if monochrome {
+                GeminiMark().fill(.primary)
+            } else {
                 GeminiMark()
                     .fill(
                         LinearGradient(
                             stops: [
-                                .init(color: Color(uiColor: UIColor(rgb: 0x1BA1E3)), location: 0),
+                                .init(
+                                    color: Color(uiColor: UIColor(rgb: 0x1BA1E3)),
+                                    location: 0
+                                ),
                                 .init(
                                     color: Color(uiColor: UIColor(rgb: 0x5489D6)),
                                     location: 0.45
                                 ),
-                                .init(color: Color(uiColor: UIColor(rgb: 0x9B72CB)), location: 0.8),
-                                .init(color: Color(uiColor: UIColor(rgb: 0xD96570)), location: 1),
+                                .init(
+                                    color: Color(uiColor: UIColor(rgb: 0x9B72CB)),
+                                    location: 0.8
+                                ),
+                                .init(
+                                    color: Color(uiColor: UIColor(rgb: 0xD96570)),
+                                    location: 1
+                                ),
                             ],
                             startPoint: UnitPoint(x: 28.0 / 248.0, y: 28.0 / 248.0),
                             endPoint: UnitPoint(x: 220.0 / 248.0, y: 220.0 / 248.0)
                         )
                     )
-            case .claude, .other, nil:
-                ClaudeMark()
-                    .fill(Color(uiColor: UIColor(rgb: 0xD97757)))
             }
+        case .opencode:
+            OpencodeMark(monochrome: monochrome)
+        case .claude, .other, nil:
+            ClaudeMark()
+                .fill(
+                    monochrome
+                        ? AnyShapeStyle(.primary)
+                        : AnyShapeStyle(Color(uiColor: UIColor(rgb: 0xD97757)))
+                )
         }
-        .frame(width: size, height: size)
-        .clipShape(.rect(cornerRadius: 2))
-        .accessibilityHidden(true)
+    }
+}
+
+/// OpenCode's nested square mark, traced from `koyo-rs/koyo/src/chat/opencode.svg` (512 × 512).
+private struct OpencodeMark: View {
+    let monochrome: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            let sx = size.width / 512
+            let sy = size.height / 512
+            let inner = CGRect(x: 192 * sx, y: 224 * sy, width: 128 * sx, height: 128 * sy)
+            context.fill(
+                Path(inner),
+                with: monochrome
+                    ? .style(.primary.opacity(0.4))
+                    : .color(Color(uiColor: UIColor(rgb: 0x9A9898)))
+            )
+            var frame = Path()
+            frame.addRect(CGRect(x: 128 * sx, y: 96 * sy, width: 256 * sx, height: 320 * sy))
+            frame.addRect(CGRect(x: 192 * sx, y: 160 * sy, width: 128 * sx, height: 192 * sy))
+            context.fill(
+                frame,
+                with: monochrome
+                    ? .style(.primary)
+                    : .color(Color(uiColor: UIColor(rgb: 0x131010))),
+                style: FillStyle(eoFill: true)
+            )
+        }
     }
 }
 

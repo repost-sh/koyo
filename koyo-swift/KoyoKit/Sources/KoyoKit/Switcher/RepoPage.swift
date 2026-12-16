@@ -28,8 +28,6 @@ struct RepoPage: View {
     let measured: (CGFloat) -> Void
     let open: (Session) -> Void
     let close: (Session) -> Void
-    /// Makes another session the tab, as the tab's page settles on a pane of it.
-    let take: (Session) -> Void
     /// The room the bars take at the scroll view's top and bottom, as it lays them out; and how
     /// many quarters of the view the page is scrolled down.
     @State private var bars = EdgeInsets()
@@ -59,8 +57,7 @@ struct RepoPage: View {
                     made: made,
                     measured: measured,
                     open: open,
-                    close: close,
-                    take: take
+                    close: close
                 )
             )
             .frame(width: size.width, height: size.height, alignment: .topLeading)
@@ -86,9 +83,14 @@ struct RepoPage: View {
         } action: { _, now in
             band = now
         }
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+        } action: { _, now in
+            if context.touchable { rested(now) }
+        }
         .onScrollPhaseChange { _, phase, scrolled in
             guard phase == .idle else { return }
-            rested(scrolled.geometry.contentOffset.y + scrolled.geometry.contentInsets.top)
+            rested(max(0, scrolled.geometry.contentOffset.y + scrolled.geometry.contentInsets.top))
         }
         .scrollDisabled(!context.touchable)
         .scrollDismissesKeyboard(.interactively)

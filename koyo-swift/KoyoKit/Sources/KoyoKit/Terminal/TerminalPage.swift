@@ -4,24 +4,16 @@ import SwiftUI
 
 /// A terminal tab's page, the whole screen: its grid edge to edge in its own background under the
 /// header, which floats over its top, `insets` the header's bottom and what it keeps clear at its
-/// bottom edge, the keyboard while it's up; and over its bottom edge, while the keyboard is up,
-/// the key bar above it, with a `+` over the bar that opens another terminal in the same
-/// worktree, or holds the other sessions it can make; with the keyboard away, the `+` alone at
-/// the bottom, showing `strip` of itself, as its card shows it only up close. Its chrome reads
-/// light or dark on its background.
-/// A terminal a tab of a Mac's layout shows is the page of that tab's panes (`TabPanes`), one at
-/// a time, another terminal of it becoming the space's tab as it's settled on (`show`); its `+`
-/// splits the pane shown, the pane strip beside it while there are several (`PaneStrip`). Once
-/// its pane leaves the tab, closed or moved away, here or on the Mac, the page stays the tab's,
-/// on the pane shown in its place, until the tab closes. A close is said at the top, with what
-/// brings it back, and a close the Mac refused for chats at work is asked about first.
+/// bottom edge, the keyboard while it's up; and over its bottom edge, `TerminalBottomBar` with the
+/// key bar or keyboard trigger and `+` popover. When the terminal belongs to a tab of a Mac's
+/// layout, delegates to `TabPanes` so terminals and chats in the same split tab share one
+/// full-bleed `PaneNavigator`, `PaneStrip`, and `LayoutMap`.
 struct TerminalPage: View {
     let tab: TerminalTab
     let title: String
     let worktree: Worktree?
     let insets: EdgeInsets
     var strip: Double = 1
-    let show: (Session) -> Void
     /// The tab of a Mac's layout that showed the page's terminal last, which the page stays on
     /// once its terminal's pane leaves it.
     @State private var shownTab: MacTab?
@@ -32,45 +24,60 @@ struct TerminalPage: View {
     @Environment(Phone.self) private var phone
 
     var body: some View {
-        @Bindable var tab = tab
-        @Bindable var panes = navigator.panes
         let showing = worktree.flatMap {
             MacTab.showing(.terminal(tab.session.key), in: $0, of: phone)
         }
         let paned = showing ?? shownTab.flatMap { MacTab.following($0, of: phone) }
-        screen(paned)
+        Group {
+            if let paned, let worktree {
+                TabPanes(
+                    tab: paned,
+                    worktree: worktree,
+                    terminals: tab.terminals,
+                    insets: insets,
+                    chrome: strip,
+                    follows: true,
+                    fontSize: fontSize,
+                    keys: keys
+                )
+            } else {
+                standalone
+            }
+        }
+        .onChange(of: showing, initial: true) { _, now in
+            if let now { shownTab = now }
+        }
+        .onAppear { tab.input.haptics = haptics }
+        .onChange(of: haptics) { _, haptics in tab.input.haptics = haptics }
+    }
+
+    private var standalone: some View {
+        @Bindable var tab = tab
+        let shownKeys = KeyBarKeys(stored: keys).shown
+        return PaneView(session: tab.session, input: tab.input, name: title, fontSize: fontSize)
             .overlay(alignment: .top) {
-                VStack(spacing: 8) {
-                    FailureBanner(
-                        failure: tab.session.failure,
-                        host: phone.device(tab.session.key.host)
-                    )
-                    if let failed = panes.failure {
-                        FailureBanner(failure: failed.said, host: phone.device(failed.mac))
-                    }
-                    if let closed = panes.closed {
-                        PaneClosedToast(closed: closed) { Task { await panes.undo() } }
-                    }
-                }
+                FailureBanner(
+                    failure: tab.activeSession.failure,
+                    host: phone.device(tab.activeSession.key.host)
+                )
             }
             .padding(.top, insets.top)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if tab.input.keyboard {
-                    VStack(spacing: 6) {
-                        more(paned)
-                        KeyBar(
-                            input: tab.input,
-                            keys: KeyBarKeys(stored: keys).shown,
-                            compose: { tab.composing = true }
-                        ) {
-                            ShortcutsMenu(input: tab.input)
-                        }
+                TerminalBottomBar(
+                    input: tab.input,
+                    keys: shownKeys,
+                    insets: insets,
+                    chrome: strip,
+                    compose: { tab.composing = true }
+                ) {
+                    PlusPicker(
+                        accessibilityLabel: Words.newTab,
+                        accessibilityID: "new-tab",
+                        disabled: worktree == nil
+                    ) { kind in
+                        guard let worktree else { return }
+                        Task { tab.session.failure = await navigator.make(kind, in: worktree) }
                     }
-                    .padding(.bottom, insets.bottom)
-                } else {
-                    more(paned)
-                        .opacity(strip)
-                        .padding(.bottom, Metrics.Page.plusBottom + insets.bottom)
                 }
             }
             .background(tab.background.color)
@@ -84,75 +91,48 @@ struct TerminalPage: View {
                 answer: Words.close,
                 answerID: "confirm-close"
             ) { _ in
-                Task { await tab.session.close() }
+                Task { await tab.activeSession.close() }
             }
-            .confirmation(
-                about: $panes.atWork,
-                asked: { Words.closeChatsAtWork($0.chats) },
-                answer: Words.close,
-                answerID: "confirm-close"
-            ) { refused in
-                Task {
-                    await panes.close(
-                        refused.pane,
-                        of: refused.tab,
-                        whole: refused.whole,
-                        discard: true
-                    )
+    }
+}
+
+/// Shared bottom bar for terminal panes (standalone or split): renders `accessory` above `KeyBar`
+/// while the keyboard is up, or beside a dedicated glass keyboard button while hidden.
+struct TerminalBottomBar<Accessory: View>: View {
+    let input: TerminalInput
+    let keys: [AccessoryKey]
+    let insets: EdgeInsets
+    let chrome: CGFloat
+    let compose: () -> Void
+    @ViewBuilder let accessory: () -> Accessory
+
+    var body: some View {
+        if input.keyboard {
+            VStack(spacing: 6) {
+                accessory()
+                KeyBar(input: input, keys: keys, compose: compose) {
+                    ShortcutsMenu(input: input)
                 }
             }
-            .onChange(of: showing, initial: true) { _, now in
-                if let now { shownTab = now }
-            }
-            .onAppear { tab.input.haptics = haptics }
-            .onChange(of: haptics) { _, haptics in tab.input.haptics = haptics }
-    }
-
-    /// The terminal's grid; in a tab of a Mac's layout, among the tab's panes.
-    @ViewBuilder
-    private func screen(_ paned: MacTab?) -> some View {
-        let live = PaneView(session: tab.session, input: tab.input, name: title, fontSize: fontSize)
-        if let paned {
-            TabPanes(tab: paned, live: tab.session.key, show: show) { live }
+            .padding(.bottom, insets.bottom)
         } else {
-            live
-        }
-    }
-
-    /// What's over the key bar: in a tab of a Mac's layout, the pane strip and the `+` that
-    /// splits the pane shown; else the `+` that makes another session.
-    @ViewBuilder
-    private func more(_ paned: MacTab?) -> some View {
-        if let paned, let worktree {
-            PaneStrip(panes: paned.panes, current: navigator.panes.shownPane(of: paned)) { kind in
-                let shown = navigator.panes.shown.shown(in: paned)
-                Task { await navigator.panes.split(shown, of: paned, with: kind, in: worktree) }
+            HStack(spacing: 8) {
+                accessory()
+                Button {
+                    input.showKeyboard()
+                } label: {
+                    Image(systemName: "keyboard")
+                        .font(Metrics.Keys.plusGlyph)
+                        .frame(width: Metrics.Keys.plus.width, height: Metrics.Keys.plus.height)
+                        .glassCapsule(interactive: true)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary)
+                .accessibilityLabel(Words.showKeyboard)
+                .accessibilityIdentifier("show-keyboard")
             }
-        } else {
-            newSession
+            .opacity(chrome)
+            .padding(.bottom, Metrics.Page.plusBottom + insets.bottom)
         }
-    }
-
-    /// The `+` over the key bar: another terminal in the worktree at a touch, and held, the other
-    /// sessions it can make there.
-    private var newSession: some View {
-        Menu {
-            Button(Words.makeChat, systemImage: SessionKind.chat.symbol) {
-                guard let worktree else { return }
-                Task { tab.session.failure = await navigator.makeChat(in: worktree) }
-            }
-        } label: {
-            Image(systemName: "plus")
-                .font(Metrics.Keys.plusGlyph)
-                .frame(width: Metrics.Keys.plus.width, height: Metrics.Keys.plus.height)
-                .glassCapsule(interactive: true)
-        } primaryAction: {
-            guard let worktree else { return }
-            Task { tab.session.failure = await navigator.makeTerminal(in: worktree) }
-        }
-        .buttonStyle(.plain)
-        .disabled(worktree == nil)
-        .accessibilityLabel(Words.newTab)
-        .accessibilityIdentifier("new-tab")
     }
 }

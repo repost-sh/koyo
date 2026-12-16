@@ -33,8 +33,13 @@ impl Thread {
             _ => None,
         };
         let _ = self.updates.unbounded_send(Update::Event(kind));
-        if let Some(size) = size
-            && let Some(engine) = &mut self.engine
+        if let Some(size) = size {
+            self.resize_engine(size);
+        }
+    }
+
+    pub(super) fn resize_engine(&mut self, size: koyo_term_api::Size) {
+        if let Some(engine) = &mut self.engine
             && (engine.cols(), engine.rows()) != (size.cols, size.rows)
         {
             let resized = Size {

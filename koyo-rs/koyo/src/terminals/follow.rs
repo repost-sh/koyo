@@ -53,7 +53,7 @@ impl Terminals {
     }
 
     /// The client of `host`'s daemon.
-    pub(super) fn client(&self, host: &HostId) -> Option<Arc<TermClient>> {
+    pub(crate) fn client(&self, host: &HostId) -> Option<Arc<TermClient>> {
         self.of(host)?.client.clone()
     }
 
@@ -63,7 +63,7 @@ impl Terminals {
     }
 
     /// What `host`'s daemon says of terminal `handle`.
-    pub(super) fn state(&self, host: &HostId, handle: &Handle) -> Option<&State> {
+    pub(crate) fn state(&self, host: &HostId, handle: &Handle) -> Option<&State> {
         self.states(host)?.get(handle)
     }
 

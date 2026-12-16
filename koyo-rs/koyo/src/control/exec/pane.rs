@@ -32,6 +32,25 @@ pub(crate) fn split(
     input: &PaneSplitInput,
     cx: &mut App,
 ) -> Result<Exec<PanePlace>, ControlError> {
+    let missing = if let SplitSource::New(spec) = input.source()? {
+        try_update_shell(cx, |shell, _, _| {
+            let (project, branch, _) = select::pane(&shell.workspace, input.pane)?;
+            Ok(open::missing_terminal(shell, (project, branch), &spec))
+        })?
+    } else {
+        None
+    };
+    let (caller, input) = (caller.clone(), input.clone());
+    Ok(open::with_terminal(missing, cx, move |cx| {
+        split_now(&caller, &input, cx)
+    }))
+}
+
+fn split_now(
+    caller: &Caller,
+    input: &PaneSplitInput,
+    cx: &mut App,
+) -> Result<PanePlace, ControlError> {
     let (source, target, side) = (input.source()?, input.pane, input.edge.into());
     let made_by = matches!(source, SplitSource::New(_)).then(|| caller.clone());
     let shown = policy::shows(input.select, cx);
@@ -53,28 +72,28 @@ pub(crate) fn split(
             }
         }
     })?;
-    Ok(Exec::Ready(try_update_shell(cx, |shell, window, cx| {
-            let (project, branch, _) = select::pane(&shell.workspace, target)?;
-            let unit = (shell.workspace.unit_mut(project, branch))
-                .ok_or_else(|| ControlError::not_found("The pane's worktree went away."))?;
-            if unit.tab_with(pane).is_none() {
-                return Err(ControlError::invalid_input(
-                    "That pane is open on another worktree, so it can't split this one.",
-                ));
-            }
-            let showing = unit.shown_tab().map(|tab| tab.first().id);
-            if !unit.move_pane(pane, target, side) {
-                return Err(ControlError::invalid_input("A pane can't split itself."));
-            }
-            if shown {
-                open::show_worktree(shell, (project, branch), window, cx);
-            } else if let Some(at) = showing.and_then(|first| unit.tab_with(first)) {
-                unit.show(at);
-            }
-            open::open_agents_page(shell, made_by.as_ref(), pane, window, cx);
-            cx.notify();
-            info::place(shell, pane)
-    })))
+    try_update_shell(cx, |shell, window, cx| {
+        let (project, branch, _) = select::pane(&shell.workspace, target)?;
+        let unit = (shell.workspace.unit_mut(project, branch))
+            .ok_or_else(|| ControlError::not_found("The pane's worktree went away."))?;
+        if unit.tab_with(pane).is_none() {
+            return Err(ControlError::invalid_input(
+                "That pane is open on another worktree, so it can't split this one.",
+            ));
+        }
+        let showing = unit.shown_tab().map(|tab| tab.first().id);
+        if !unit.move_pane(pane, target, side) {
+            return Err(ControlError::invalid_input("A pane can't split itself."));
+        }
+        if shown {
+            open::show_worktree(shell, (project, branch), window, cx);
+        } else if let Some(at) = showing.and_then(|first| unit.tab_with(first)) {
+            unit.show(at);
+        }
+        open::open_agents_page(shell, made_by.as_ref(), pane, window, cx);
+        cx.notify();
+        info::place(shell, pane)
+    })
 }
 
 /// Shows the tab holding a pane and gives the pane the keyboard.

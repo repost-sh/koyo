@@ -105,6 +105,7 @@ make_xcframework() {
     -library "koyo-rs/target/aarch64-apple-ios/$PROFILE/libkoyo_phone.a" -headers "$headers" \
     -library "koyo-rs/target/aarch64-apple-ios-sim/$PROFILE/libkoyo_phone.a" -headers "$headers" \
     -output "$PHONE/KoyoPhoneCore.xcframework" >/dev/null
+  printf 'KOYO_COMMIT = %s\n' "$COMMIT" >"$PHONE/Build.xcconfig"
   echo "The core's XCFramework: $PHONE/KoyoPhoneCore.xcframework"
 }
 

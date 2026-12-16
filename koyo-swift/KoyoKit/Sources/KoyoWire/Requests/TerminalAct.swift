@@ -21,6 +21,13 @@ package struct Grid: Codable, Hashable, Sendable {
     }
 }
 
+/// What a terminal text selection snaps to (`koyo_phone::SelectUnit`).
+package enum SelectUnit: String, Encodable, Hashable, Sendable {
+    case cell
+    case word
+    case line
+}
+
 /// What the app does to a terminal (`koyo_phone::Act`).
 package enum TerminalAct: Encodable, Hashable, Sendable {
     /// Attaches it in control, in the phone's grid; its screens come as frames.
@@ -36,6 +43,14 @@ package enum TerminalAct: Encodable, Hashable, Sendable {
     /// A click at the cell at `col` and `row` of the grid drawn, as a tap on a program that tracks
     /// the mouse makes, as the Mac's click over a terminal.
     case click(col: Int, row: Int)
+    /// Selects text from `(anchorCol, anchorRow)` to `(headCol, headRow)` snapped to `unit`.
+    case select(anchorCol: Int, anchorRow: Int, headCol: Int, headRow: Int, unit: SelectUnit)
+    /// Clears any active text selection on the terminal.
+    case clearSelection
+    /// Copies the active selection's unwrapped text, answered with `Answer.text`.
+    case copy
+    /// Makes this phone's view lead the terminal's size and theme without writing to its program.
+    case lead
     case resize(Grid)
     /// Its text and ground where its program sets none, from now on: the pair of a Mac's look
     /// for the phone's appearance.
@@ -49,6 +64,30 @@ package enum TerminalAct: Encodable, Hashable, Sendable {
     case unwatch
     case close
 
+    /// Whether this act runs purely on the local VT thread with no network RPC.
+    package var isLocal: Bool {
+        switch self {
+        case .select, .clearSelection, .copy, .colors: true
+        default: false
+        }
+    }
+
+    private struct Selection: Encodable {
+        let anchorCol: Int
+        let anchorRow: Int
+        let headCol: Int
+        let headRow: Int
+        let unit: SelectUnit
+
+        private enum CodingKeys: String, CodingKey {
+            case anchorCol = "anchor_col"
+            case anchorRow = "anchor_row"
+            case headCol = "head_col"
+            case headRow = "head_row"
+            case unit
+        }
+    }
+
     package func encode(to encoder: any Encoder) throws {
         switch self {
         case .attach(let grid): try encoder.variant("attach", ["grid": grid])
@@ -58,6 +97,20 @@ package enum TerminalAct: Encodable, Hashable, Sendable {
         case .wheel(let rows, let col, let row):
             try encoder.variant("wheel", ["rows": rows, "col": col, "row": row])
         case .click(let col, let row): try encoder.variant("click", ["col": col, "row": row])
+        case .select(let anchorCol, let anchorRow, let headCol, let headRow, let unit):
+            try encoder.variant(
+                "select",
+                Selection(
+                    anchorCol: anchorCol,
+                    anchorRow: anchorRow,
+                    headCol: headCol,
+                    headRow: headRow,
+                    unit: unit
+                )
+            )
+        case .clearSelection: try encoder.variant("clear_selection")
+        case .copy: try encoder.variant("copy")
+        case .lead: try encoder.variant("lead")
         case .resize(let grid): try encoder.variant("resize", ["grid": grid])
         case .colors(let colors): try encoder.variant("colors", ["colors": colors])
         case .detach: try encoder.variant("detach")

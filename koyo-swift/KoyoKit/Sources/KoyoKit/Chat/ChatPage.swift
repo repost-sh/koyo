@@ -20,26 +20,42 @@ import SwiftUI
 /// rows at its bottom as they come, and the button back to the end goes with the composer; what
 /// the chat's agent offers the composer is asked for once the composer shows and the agent is
 /// known, and again as the agent changes.
-struct ChatPage: View {
+struct ChatPage<PaneBar: View>: View {
     let tab: ChatTab
     let insets: EdgeInsets
     let composer: CGFloat
     let follows: Bool
+    var active = true
+    @ViewBuilder let paneBar: () -> PaneBar
     @Environment(Phone.self) private var phone
     /// Whether the prompt has the keyboard.
     @FocusState private var keyboard: Bool
-    /// Where the timeline is scrolled to, which the button over the composer takes to its end.
-    @State private var position = ScrollPosition(edge: .bottom)
     /// Whether the timeline shows its end, as it does while its rows are no taller than the room
     /// for them.
     @State private var atEnd = true
-    /// Whether the person's finger is actively dragging the timeline.
-    @State private var dragging = false
+    /// Incremented to ask the timeline to scroll back to its end when the person taps `toEnd`.
+    @State private var scrollToEndTick = 0
     /// How tall the composer's bar stands, which a chat's card leaves under its newest rows
     /// (`ComposerRoom`).
     @State private var composerHeight: CGFloat = 0
     /// Whether the page follows its chat now.
     @State private var following = false
+
+    init(
+        tab: ChatTab,
+        insets: EdgeInsets,
+        composer: CGFloat,
+        follows: Bool,
+        active: Bool = true,
+        @ViewBuilder paneBar: @escaping () -> PaneBar
+    ) {
+        self.tab = tab
+        self.insets = insets
+        self.composer = composer
+        self.follows = follows
+        self.active = active
+        self.paneBar = paneBar
+    }
 
     /// What the line over the chat says while its host isn't connected; nil while it's
     /// connected, or the pool doesn't list it.
@@ -52,9 +68,9 @@ struct ChatPage: View {
         ChatTimeline(
             session: session,
             composer: composer,
-            position: $position,
+            bottomInset: insets.bottom,
             atEnd: $atEnd,
-            dragging: $dragging,
+            scrollToEndTick: scrollToEndTick,
             keyboard: $keyboard
         )
         .overlay(alignment: .bottom) {
@@ -75,13 +91,19 @@ struct ChatPage: View {
             }
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            Composer(
-                session: session,
-                provider: session.thread?.provider,
-                typing: composer == 1 && tab.made,
-                sends: hostLine == nil,
-                focused: $keyboard
-            )
+            VStack(spacing: 6) {
+                if composer == 1 {
+                    paneBar()
+                }
+                Composer(
+                    session: session,
+                    provider: session.thread?.provider,
+                    typing: composer == 1 && active && tab.made,
+                    sends: hostLine == nil,
+                    focused: $keyboard,
+                    onSend: scrollToEnd
+                )
+            }
             .opacity(composer)
             .animation(.easeOut(duration: 0.2), value: composer)
             .disabled(composer < 1)
@@ -105,10 +127,18 @@ struct ChatPage: View {
             if shows, session.catalog == nil { Task { await session.offer() } }
         }
         .onChange(of: composer == 1) { _, upClose in
-            if upClose, tab.made {
+            if upClose, active, tab.made {
                 keyboard = true
             } else if !upClose {
                 keyboard = false
+            }
+        }
+        .onChange(of: active) { _, now in
+            if now, composer == 1, tab.made {
+                keyboard = true
+            } else if !now, keyboard {
+                keyboard = false
+                Keyboard.dismiss()
             }
         }
         .onChange(of: keyboard) { _, now in
@@ -126,11 +156,14 @@ struct ChatPage: View {
         }
     }
 
+    private func scrollToEnd() {
+        atEnd = true
+        scrollToEndTick += 1
+    }
+
     /// The round glass button over the composer that takes the timeline back to its end.
     private var toEnd: some View {
-        Button {
-            withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
-        } label: {
+        Button(action: scrollToEnd) {
             Image(systemName: "arrow.down")
                 .font(.body.weight(.semibold))
                 .glassCircle(side: Metrics.Chat.toEnd)
@@ -142,81 +175,116 @@ struct ChatPage: View {
     }
 }
 
+extension ChatPage where PaneBar == EmptyView {
+    init(tab: ChatTab, insets: EdgeInsets, composer: CGFloat, follows: Bool, active: Bool = true) {
+        self.init(tab: tab, insets: insets, composer: composer, follows: follows, active: active) {
+            EmptyView()
+        }
+    }
+}
+
 /// A chat's timeline, deferred until rows exist so `.defaultScrollAnchor(.bottom, for: .initialOffset)`
-/// mounts against the loaded `LazyVStack` instead of an empty one (preventing SwiftUI from laying
-/// out a long chat top-down and stranding the viewport when rows arrive asynchronously from the
-/// host). Kept in its own view so `ChatPage` and its `Composer` don't redraw when `session.rows`
-/// changes.
+/// mounts against the loaded `LazyVStack` instead of an empty one, and anchored with a concrete
+/// `ScrollViewReader` bottom sentinel so keyboard inset changes and new messages never overshoot
+/// past the stack or cull its visible rows. Kept in its own view so `ChatPage` and its `Composer`
+/// don't redraw when `session.rows` changes.
 private struct ChatTimeline: View {
+    private static let end = "chat-timeline-end"
+
     let session: ChatSession
     let composer: CGFloat
-    @Binding var position: ScrollPosition
+    let bottomInset: CGFloat
     @Binding var atEnd: Bool
-    @Binding var dragging: Bool
+    let scrollToEndTick: Int
     let keyboard: FocusState<Bool>.Binding
+    @State private var scrolling = false
 
     var body: some View {
         if session.rows.isEmpty {
             Color.clear
                 .contentShape(.rect)
-                .onTapGesture {
-                    if keyboard.wrappedValue {
-                        keyboard.wrappedValue = false
-                        Keyboard.dismiss()
-                    }
-                }
+                .onTapGesture { dismissKeyboard() }
                 .accessibilityIdentifier("chat-timeline")
         } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(session.rows) { row in
-                        RowView(row: row, session: session)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(session.rows) { row in
+                            RowView(row: row, session: session)
+                        }
+                        Color.clear
+                            .frame(height: 1)
+                            .id(Self.end)
+                    }
+                    .padding(.horizontal, Metrics.Chat.timelineHorizontal)
+                    .padding(.vertical, Metrics.Chat.timelineVertical)
+                }
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(.bottom, for: .alignment)
+                .onScrollPhaseChange { _, phase in
+                    scrolling = phase == .interacting || phase == .decelerating
+                }
+                .onScrollGeometryChange(for: TimelineEnd.self, of: TimelineEnd.init) {
+                    before,
+                    now in
+                    let layoutChanged =
+                        now.height != before.height || now.insetBottom != before.insetBottom
+                    if scrolling {
+                        atEnd = now.shown
+                    } else if layoutChanged {
+                        pinToEnd(proxy)
+                    } else if now.shown {
+                        atEnd = true
                     }
                 }
-                .padding(.horizontal, Metrics.Chat.timelineHorizontal)
-                .padding(.vertical, Metrics.Chat.timelineVertical)
-            }
-            .scrollPosition($position)
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .defaultScrollAnchor(.bottom, for: .alignment)
-            .defaultScrollAnchor(atEnd || composer < 1 ? .bottom : nil, for: .sizeChanges)
-            .onScrollPhaseChange { _, phase in
-                dragging = phase == .interacting
-            }
-            .onScrollGeometryChange(for: TimelineEnd.self, of: TimelineEnd.init) { before, now in
-                if now.height != before.height, !dragging, atEnd || before.shown || composer < 1 {
-                    position.scrollTo(edge: .bottom)
-                } else {
-                    atEnd = now.shown
+                .onChange(of: bottomInset) { _, _ in
+                    pinToEnd(proxy)
                 }
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .simultaneousGesture(
-                TapGesture().onEnded {
-                    if keyboard.wrappedValue {
-                        keyboard.wrappedValue = false
-                        Keyboard.dismiss()
+                .onChange(of: session.rows.last?.id) { _, _ in
+                    pinToEnd(proxy)
+                }
+                .onChange(of: scrollToEndTick) { _, _ in
+                    withAnimation(.snappy) {
+                        proxy.scrollTo(Self.end, anchor: .bottom)
                     }
                 }
-            )
-            .scrollEdgeEffectHidden(false, for: .all)
-            .scrollEdgeEffectStyle(.soft, for: .all)
-            .accessibilityIdentifier("chat-timeline")
+                .scrollDismissesKeyboard(.interactively)
+                .simultaneousGesture(
+                    TapGesture().onEnded { dismissKeyboard() }
+                )
+                .scrollEdgeEffectHidden(false, for: .all)
+                .scrollEdgeEffectStyle(.soft, for: .all)
+                .accessibilityIdentifier("chat-timeline")
+            }
+        }
+    }
+
+    private func pinToEnd(_ proxy: ScrollViewProxy) {
+        guard !scrolling, atEnd || composer < 1 else { return }
+        proxy.scrollTo(Self.end, anchor: .bottom)
+    }
+
+    private func dismissKeyboard() {
+        if keyboard.wrappedValue {
+            keyboard.wrappedValue = false
+            Keyboard.dismiss()
         }
     }
 }
 
-/// How tall a chat's timeline's rows stand, and whether it shows their end over what's at its
-/// bottom edge, the composer's bar and the room under it: its visible rect, less those insets,
-/// ends no farther from their end than the button over the composer reaches, which would cover
-/// what's left.
+/// How tall a chat's timeline's rows stand, how much bottom inset (composer + keyboard) covers it,
+/// and whether it shows their end over what's at its bottom edge: its visible rect, less those
+/// insets, ends no farther from their end than the button over the composer reaches, which would
+/// cover what's left.
 private struct TimelineEnd: Equatable {
     let height: CGFloat
+    let insetBottom: CGFloat
     let shown: Bool
 
     nonisolated init(_ geometry: ScrollGeometry) {
         height = geometry.contentSize.height
-        let visible = geometry.visibleRect.maxY - geometry.contentInsets.bottom
+        insetBottom = geometry.contentInsets.bottom
+        let visible = geometry.visibleRect.maxY - insetBottom
         shown = visible >= height - Metrics.Chat.toEndReach
     }
 }

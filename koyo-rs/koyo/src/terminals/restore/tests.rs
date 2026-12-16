@@ -198,10 +198,19 @@ fn a_terminal_koyo_opens_gets_a_tab_of_its_checkout(cx: &mut TestAppContext) {
         id: "human".into(),
         label: "you".into(),
     };
-    for event in [opened("web", Actor::system()), opened("elsewhere", person)] {
+    let phone = Actor {
+        kind: ActorKind::Human,
+        id: "mobile:1".into(),
+        label: "iPhone".into(),
+    };
+    for event in [
+        opened("web", Actor::system()),
+        opened("elsewhere", person),
+        opened("from-phone", phone),
+    ] {
         shell.update(cx, |shell, cx| shell.terminal_notice(HostId::This, &event, cx));
     }
-    assert_eq!(tabs_on(&shell, HostId::This, &root, cx), ["web"]);
+    assert_eq!(tabs_on(&shell, HostId::This, &root, cx), ["from-phone", "web"]);
 }
 
 /// The tabs of the checkout at `root` on this machine by their titles, in their order, and the

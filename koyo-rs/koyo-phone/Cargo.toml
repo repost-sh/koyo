@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 description = "The phone's core: its key, joining with a code by SPAKE2, one TLS connection to every host of the pool carrying the pool and every service, the pool's devices and their states, removing one, the pool's projects as one list, each host's chats and terminals, and the layouts, settings and look of the pool's Macs."
+# Stamped with the commit the checkout is at, as koyo-host and koyo-gateway are, so the phone's
+# core always carries its commit regardless of how the iPhone app was built.
+build = "../koyo-host/build.rs"
 
 [lib]
 # An rlib for Rust and the gateway's tests, a static library for the iPhone app to link

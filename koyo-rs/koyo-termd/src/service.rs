@@ -175,6 +175,7 @@ async fn type_into(
                     lane.refused(&ProtocolError::new(ErrorCode::InvalidArgument, invalid.0));
                 }
             },
+            Some(Kind::Lead(_)) => daemon.lead(client, (handle, lane)),
             Some(Kind::Start(_)) => {
                 lane.fail(Status::invalid_argument(
                     "an attach names its terminal once, in its first message",

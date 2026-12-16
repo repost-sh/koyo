@@ -23,11 +23,12 @@ struct RepoCanvas: View {
     let measured: (CGFloat) -> Void
     let open: (Session) -> Void
     let close: (Session) -> Void
-    /// Makes another session the tab, as the tab's page settles on a pane of it.
-    let take: (Session) -> Void
+    @Environment(Phone.self) private var phone
 
     var body: some View {
-        let sessions = OverviewGrid.cards(of: repo, folded: folded)
+        let cards = repo.places
+            .filter { !folded.contains($0.id) }
+            .flatMap { place in place.sessions.map { (worktree: place.worktree, session: $0) } }
         ZStack(alignment: .topLeading) {
             Color.clear
             if !context.upClose {
@@ -46,19 +47,21 @@ struct RepoCanvas: View {
                     }
                 }
             }
-            ForEach(Array(sessions.enumerated()), id: \.element.id) { at, session in
+            ForEach(Array(cards.enumerated()), id: \.element.session.id) { at, card in
+                let session = card.session
                 let picture = grid.picture(at: at)
                 let ringed = session.id == context.focus
                 if ringed || sight(of: picture).intersects(window) {
                     OverviewCard(
                         session: session,
+                        worktree: card.worktree,
                         picture: picture,
                         grid: grid,
                         zoom: ringed ? zoom : nil,
                         context: context,
+                        stacked: MacTab.isStacked(session.id, in: card.worktree, of: phone),
                         open: { open(session) },
-                        close: { close(session) },
-                        take: take
+                        close: { close(session) }
                     )
                     .zIndex(ringed ? 1 : 0)
                 }
@@ -100,8 +103,7 @@ struct RepoPicture: View {
             made: { _, _ in },
             measured: { _ in },
             open: { _ in },
-            close: { _ in },
-            take: { _ in }
+            close: { _ in }
         )
         .offset(y: -offset)
         .frame(width: size.width, height: size.height, alignment: .topLeading)

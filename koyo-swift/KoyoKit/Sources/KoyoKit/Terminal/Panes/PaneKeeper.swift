@@ -72,8 +72,16 @@ final class PaneKeeper {
             return
         }
         guard let with else { return }
-        await act(.split(pane: pane, edge: .right, with: with), on: tab.mac) { answer in
+        let splitAct = PaneAct.split(pane: pane, edge: .right, with: with)
+        let first = await act(splitAct, on: tab.mac) { answer in
             if case .pane(let place) = answer { show(place.pane, of: tab.key) }
+        }
+        if case .chat = kind, case .app(let refusal)? = first?.error, refusal.code == "not_found" {
+            failure = nil
+            try? await Task.sleep(for: .milliseconds(200))
+            await act(splitAct, on: tab.mac) { answer in
+                if case .pane(let place) = answer { show(place.pane, of: tab.key) }
+            }
         }
     }
 

@@ -116,6 +116,7 @@ pub unsafe extern "C" fn koyo_phone_start(
 }
 
 /// The seed and the configuration the arguments give, the build as its release and its commit.
+/// A null or empty `commit` defaults to the commit this library was compiled from (`crate::COMMIT`).
 ///
 /// # Safety
 /// As `koyo_phone_start`'s.
@@ -137,8 +138,17 @@ unsafe fn start(
             text(folder, "folder")?,
             text(name, "name")?,
             text(release, "release")?,
-            text(commit, "commit")?,
+            if commit.is_null() {
+                String::new()
+            } else {
+                text(commit, "commit")?
+            },
         )
+    };
+    let commit = if commit.is_empty() {
+        crate::COMMIT
+    } else {
+        commit.as_str()
     };
     let build = Build {
         release: release.parse()?,
@@ -383,5 +393,50 @@ mod tests {
         let room = (12.377_93 + 3.133_789) * koyo_term_look::LINE_HEIGHT;
         assert!((cell.height - room).abs() <= 0.5 / 3.);
         assert_eq!((cell.width_px, cell.height_px), (23, 56));
+    }
+
+    #[test]
+    fn start_uses_compiled_commit_when_commit_is_empty_or_null() {
+        let seed = [7u8; 32];
+        let folder = CString::new("/tmp/koyo-phone-test").unwrap();
+        let name = CString::new("Test Phone").unwrap();
+        let release = CString::new("0.1.0").unwrap();
+        let empty = CString::new("").unwrap();
+        let bogus = CString::new("not-a-hash").unwrap();
+        // SAFETY: valid 32-byte seed and zero-terminated strings.
+        let (_, from_empty) = unsafe {
+            start(
+                seed.as_ptr(),
+                folder.as_ptr(),
+                name.as_ptr(),
+                release.as_ptr(),
+                empty.as_ptr(),
+            )
+        }
+        .unwrap();
+        assert_eq!(from_empty.build.commit.as_str(), crate::COMMIT);
+        // SAFETY: valid 32-byte seed, zero-terminated strings, and null commit.
+        let (_, from_null) = unsafe {
+            start(
+                seed.as_ptr(),
+                folder.as_ptr(),
+                name.as_ptr(),
+                release.as_ptr(),
+                std::ptr::null(),
+            )
+        }
+        .unwrap();
+        assert_eq!(from_null.build.commit.as_str(), crate::COMMIT);
+        // SAFETY: valid 32-byte seed and zero-terminated strings.
+        let err = unsafe {
+            start(
+                seed.as_ptr(),
+                folder.as_ptr(),
+                name.as_ptr(),
+                release.as_ptr(),
+                bogus.as_ptr(),
+            )
+        };
+        assert!(err.is_err());
     }
 }

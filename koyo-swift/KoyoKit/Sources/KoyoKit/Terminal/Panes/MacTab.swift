@@ -61,6 +61,18 @@ struct MacTab: Hashable, Sendable {
         self.opened = opened
     }
 
+    /// Whether `session` belongs to a multi-pane tab of `worktree` in `phone`'s layout, without
+    /// building a `MacTab` or `PaneLayout` tree.
+    @MainActor
+    static func isStacked(_ session: SessionID, in worktree: Worktree, of phone: Phone) -> Bool {
+        guard session.host == worktree.host else { return false }
+        let key = LayoutKey(host: worktree.host, worktree: worktree.id)
+        guard let layout = phone.layouts[key] else { return false }
+        return layout.tabs.contains { tab in
+            tab.panes.count > 1 && tab.panes.contains { $0.shows(session) }
+        }
+    }
+
     /// The tab that shows `session`, open in `worktree`, in the layout `phone` follows of it; nil
     /// while it has none, when the worktree's sessions stand alone, and when no tab shows it.
     @MainActor
@@ -90,6 +102,29 @@ extension PaneInfo {
         case .terminal(let key): terminal == key.terminal
         case .chat(let key): chat == key.thread
         }
+    }
+
+    /// The live session this pane displays on `host`, if `phone` currently lists it.
+    @MainActor
+    func session(on host: DeviceKey, of phone: Phone) -> Session? {
+        if let handle = terminal,
+            let listed = phone.terminalLists[host]?.first(where: { $0.record.handle == handle })
+        {
+            return .terminal(host: host, listed)
+        }
+        if let thread = chat,
+            let listed = phone.threads[host]?.first(where: { $0.id == thread })
+        {
+            return .chat(host: host, listed)
+        }
+        return nil
+    }
+
+    /// The AI provider mark for this pane on `host` (for native chats and CLI-hosted chats).
+    @MainActor
+    func provider(on host: DeviceKey, of phone: Phone) -> Provider? {
+        guard case .chat(let provider) = session(on: host, of: phone)?.badge else { return nil }
+        return provider
     }
 }
 

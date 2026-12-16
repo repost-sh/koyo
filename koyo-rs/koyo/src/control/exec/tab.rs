@@ -166,17 +166,33 @@ pub(crate) fn open(
     cx: &mut App,
 ) -> Result<Exec<PanePlace>, ControlError> {
     let spec = input.spec();
+    let missing = try_update_shell(cx, |shell, _, _| {
+        let at = select::worktree(caller, &shell.workspace, input.worktree.as_deref(), None)?;
+        Ok(open::missing_terminal(shell, at, &spec))
+    })?;
+    let (caller, input) = (caller.clone(), input.clone());
+    Ok(open::with_terminal(missing, cx, move |cx| {
+        open_now(&caller, &input, cx)
+    }))
+}
+
+fn open_now(
+    caller: &Caller,
+    input: &TabOpenInput,
+    cx: &mut App,
+) -> Result<PanePlace, ControlError> {
+    let spec = input.spec();
     let shown = policy::shows(input.select, cx);
     let beside = input.place == Some(Place::Beside);
     let pane = try_update_shell(cx, |shell, window, cx| {
         let at = select::worktree(caller, &shell.workspace, input.worktree.as_deref(), None)?;
         open::open_on(shell, caller, at, &spec, (beside, shown), window, cx)
     })?;
-    Ok(Exec::Ready(try_update_shell(cx, |shell, window, cx| {
+    try_update_shell(cx, |shell, window, cx| {
         open::agents_page_made(shell, pane, cx);
         open::open_agents_page(shell, Some(caller), pane, window, cx);
         info::place(shell, pane)
-    })))
+    })
 }
 
 /// Shows the tab holding a pane, or the tab at an index of a worktree.

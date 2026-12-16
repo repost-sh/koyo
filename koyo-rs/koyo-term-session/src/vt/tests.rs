@@ -169,6 +169,7 @@ fn attached_again_the_engine_carries_on_from_where_it_was() {
     vt.send(Command::Reattach {
         typist,
         stream: feed,
+        size: Size::cells(80, 24),
     });
     again.frames.send(output(5, " second")).unwrap();
     assert!(

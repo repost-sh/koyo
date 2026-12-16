@@ -61,11 +61,16 @@ public final class Phone {
     @ObservationIgnored private let pause: @Sendable (Duration) -> @Sendable () async throws -> Void
     @ObservationIgnored private var chats: [ChatKey: Weak<ChatSession>] = [:]
     @ObservationIgnored private var terminals: [TerminalKey: Weak<TerminalSession>] = [:]
-    /// The act asked last of each terminal, from its page or a card, which the next waits for:
-    /// a terminal's acts reach the core in order.
-    @ObservationIgnored private var acting:
-        [TerminalKey: Task<Result<Answer, PhoneFailure>?, Never>] =
-            [:]
+    private typealias ActTask = Task<Result<Answer, PhoneFailure>?, Never>
+
+    private struct ActSlot: Hashable {
+        let key: TerminalKey
+        let local: Bool
+    }
+
+    /// The act asked last of each terminal per lane (network vs local VT), which the next waits
+    /// for so each lane reaches the core in order without blocking local selection on network RPCs.
+    @ObservationIgnored private var acting: [ActSlot: ActTask] = [:]
     /// How many cards show each terminal, which the core watches while one does.
     @ObservationIgnored private var watchers: [TerminalKey: Int] = [:]
     @ObservationIgnored private var resetting = false
@@ -301,20 +306,21 @@ public final class Phone {
         terminals[session.key] = Weak(session)
     }
 
-    /// Asks the core `act` of the terminal `key` once every act asked of it before, by its page
-    /// or a card, is answered: what it came to, nil when no core ran to ask.
+    /// Asks the core `act` of the terminal `key` once every prior act in the same lane (local VT
+    /// or network) is answered: what it came to, nil when no core ran to ask.
     @discardableResult
     package func act(
         _ act: TerminalAct,
         on key: TerminalKey
     ) -> Task<Result<Answer, PhoneFailure>?, Never> {
-        let previous = acting[key]
+        let slot = ActSlot(key: key, local: act.isLocal)
+        let previous = acting[slot]
         let request = PhoneRequest.terminal(host: key.host, terminal: key.terminal, act: act)
         let asked = Task {
             _ = await previous?.value
             return await ask(request)
         }
-        acting[key] = asked
+        acting[slot] = asked
         return asked
     }
 
@@ -398,7 +404,8 @@ public final class Phone {
             let key = TerminalKey(host: host, terminal: terminal)
             if screens[key] != nil { screens.forget([key]) }
             held?.forget(key)
-            acting[key] = nil
+            acting[ActSlot(key: key, local: false)] = nil
+            acting[ActSlot(key: key, local: true)] = nil
             terminals[key]?.value?.end()
         case .update(.layout(let host, let worktree, let layout)):
             layouts[LayoutKey(host: host, worktree: worktree)] = layout

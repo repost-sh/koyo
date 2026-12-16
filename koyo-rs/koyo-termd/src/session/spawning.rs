@@ -173,6 +173,7 @@ impl Session {
             record: TerminalRecord {
                 pid: None,
                 pinned: None,
+                lead: None,
                 ..record
             },
             live,

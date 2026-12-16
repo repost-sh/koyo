@@ -80,13 +80,14 @@ fn a_pin_sizes_the_terminal_over_its_clients_and_unpinning_gives_it_back() {
         (100, 30, ActorKind::Human)
     );
     let event = person.event_until(&handle, |kind| matches!(kind, EventKind::Size { .. }));
-    assert_eq!(
+    assert!(matches!(
         event,
         EventKind::Size {
-            size,
-            pinned: Some(pinned.clone()),
-        }
-    );
+            size: got,
+            pinned: Some(ref got_pinned),
+            ..
+        } if got == size && *got_pinned == pinned
+    ));
     assert_eq!(stty(&shown), "30 100");
     let screen = person.screen(&handle);
     assert_eq!((screen.cols, screen.rows), (100, 30));

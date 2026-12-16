@@ -26,17 +26,19 @@ struct SwitcherToolbar: ToolbarContent {
     /// Stops the tab's chat's turn; nil while none works.
     let stop: (() -> Void)?
     @Environment(Phone.self) private var phone
+    @Environment(Navigator.self) private var navigator
 
     var body: some ToolbarContent {
         if shown, let found {
             let paned = MacTab.showing(found.session.id, in: found.place.worktree, of: phone)
+            let shownSession = activeSession(in: paned, fallback: found.session)
             ToolbarItem(placement: .topBarLeading) {
                 Button(Words.home, systemImage: "chevron.backward", action: back)
                     .accessibilityIdentifier("home-back")
             }
             SessionToolbar(width: width) {
                 SessionHeader(
-                    session: found.session,
+                    session: shownSession,
                     stacked: (paned?.panes.count ?? 0) > 1,
                     repos: repos,
                     place: found.place
@@ -62,14 +64,20 @@ struct SwitcherToolbar: ToolbarContent {
                         Button(Words.stop, systemImage: "stop", action: stop)
                     }
                     Button(
-                        paned == nil ? found.session.closing : Words.closeSession,
+                        paned == nil ? shownSession.closing : Words.closeSession,
                         systemImage: "xmark"
                     ) {
-                        closeTab(found.session)
+                        closeTab(shownSession)
                     }
                 }
                 SettingsMenuSection()
             }
         }
+    }
+
+    private func activeSession(in paned: MacTab?, fallback: Session) -> Session {
+        guard let paned else { return fallback }
+        let current = navigator.panes.shown.shown(in: paned)
+        return paned.info(current)?.session(on: fallback.host, of: phone) ?? fallback
     }
 }

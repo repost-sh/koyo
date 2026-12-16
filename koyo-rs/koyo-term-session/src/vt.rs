@@ -67,6 +67,8 @@ pub enum Command {
     /// The view's new size, which sizes the terminal while the view leads. It goes on the
     /// view's stream from here, in order with what's typed around it.
     Resize(Size),
+    /// Makes this view lead the terminal's size and theme without writing to its program.
+    Lead,
     Focus(bool),
     /// The terminal's default colours from now on, as the view's look changed.
     Colors(Colors),
@@ -75,8 +77,8 @@ pub enum Command {
     /// and no frame is made of it; seen again, one goes out at once.
     Seen(bool),
     /// The terminal attached again, typed into through `typist`, its stream `stream` starting
-    /// where the engine is, or with a snapshot.
-    Reattach { typist: Typist, stream: Feed },
+    /// where the engine is, or with a snapshot, at `size`.
+    Reattach { typist: Typist, stream: Feed, size: Size },
 }
 
 /// What the VT thread tells its view.
@@ -213,10 +215,11 @@ impl Thread {
                     Err(_) => feed.events = never(),
                 },
                 recv(commands) -> command => match command {
-                    Ok(Command::Reattach { typist, stream }) => {
+                    Ok(Command::Reattach { typist, stream, size }) => {
                         log::debug!("{}: attached again", self.name);
                         self.typist = typist;
                         feed = stream;
+                        self.resize_engine(size);
                     }
                     Ok(command) => self.command(command),
                     Err(_) => return,
@@ -320,6 +323,11 @@ impl Thread {
                     log::warn!("couldn't resize the terminal: {error}");
                 }
             }
+            Command::Lead => {
+                if let Err(error) = self.typist.lead() {
+                    log::warn!("couldn't take terminal lead: {error}");
+                }
+            }
             Command::Copy(reply) => {
                 let text = self
                     .engine
@@ -414,6 +422,7 @@ fn drive(
         | Command::Copy(_)
         | Command::Paste(_)
         | Command::Resize(_)
+        | Command::Lead
         | Command::Reattach { .. } => Driven::default(),
     })
 }

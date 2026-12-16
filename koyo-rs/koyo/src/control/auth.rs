@@ -189,7 +189,7 @@ fn terminal_hello(caller: Caller, handle: String, reply: Answer<Welcome>, cx: &m
         };
         reply(cx.update(|cx| {
             if let Some((_, shell)) = main_shell(cx) {
-                shell.update(cx, |shell, cx| shell.terminal_heard(&record, cx));
+                shell.update(cx, |shell, cx| shell.terminal_heard(HostId::This, &record, cx));
             }
             welcomed(record.chat.is_some(), caller, cx)
         }));

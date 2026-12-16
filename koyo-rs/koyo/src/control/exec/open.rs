@@ -7,11 +7,13 @@
 //! Shown, or out of sight with the window kept where it was (`kept`).
 
 use std::path::Path;
+use std::sync::Arc;
 
-use gpui_kit::{App, Context, Task, Window};
+use gpui_kit::{App, AsyncApp, Context, Task, Window};
 use koyo_agent::ids::ThreadId;
 use koyo_app_api::ops::shared::{OpenKind, PaneSpec};
 use koyo_app_api::{ControlError, ErrorCode};
+use koyo_term::TermClient;
 use koyo_term_control::Handle;
 use koyo_workspace_control::{ClientError, Code};
 use koyo_term_control::terminal::is_terminal_name;
@@ -89,9 +91,73 @@ pub(crate) fn open_on(
         window,
         cx,
         |shell, seat, window, cx| {
-            open(shell, (seat, caller.host), spec, mode, (beside, shown), window, cx)
+            open(shell, seat, spec, mode, (beside, shown), window, cx)
         },
     )
+}
+
+/// If `spec` names an existing terminal on the worktree at `at` whose state the shell hasn't
+/// heard yet (because its `Opened` event hasn't arrived or the daemon wasn't being watched),
+/// returns its host, handle and client so the caller can fetch it off the main thread first.
+pub(crate) fn missing_terminal(
+    shell: &Shell,
+    at: (usize, usize),
+    spec: &PaneSpec,
+) -> Option<(HostId, Handle, Arc<TermClient>)> {
+    if spec.kind != OpenKind::Terminal {
+        return None;
+    }
+    let handle = Handle(spec.terminal.as_ref()?.clone());
+    let host = shell.workspace.projects.get(at.0)?.branches.get(at.1)?.host;
+    if shell.terminals.state(&host, &handle).is_some() {
+        return None;
+    }
+    let client = shell.terminals.client(&host)?;
+    Some((host, handle, client))
+}
+
+/// Runs `run` immediately when `missing` is `None`, or fetches the unknown terminal from its
+/// host's daemon first and then runs `run` on the app thread.
+pub(crate) fn with_terminal<T: 'static>(
+    missing: Option<(HostId, Handle, Arc<TermClient>)>,
+    cx: &mut App,
+    run: impl FnOnce(&mut App) -> Result<T, ControlError> + 'static,
+) -> super::Exec<T> {
+    let Some((host, handle, client)) = missing else {
+        return super::Exec::Ready(run(cx));
+    };
+    super::Exec::Later(cx.spawn(async move |cx| {
+        fetch_terminal(host, handle, client, cx).await;
+        cx.update(run)
+    }))
+}
+
+/// Fetches `handle` from `client` on a background thread and teaches the shell about it so a
+/// subsequent reveal finds it even before the daemon's `Opened` event lands.
+async fn fetch_terminal(
+    host: HostId,
+    handle: Handle,
+    client: Arc<TermClient>,
+    cx: &mut AsyncApp,
+) {
+    let found = cx
+        .background_executor()
+        .spawn(async move {
+            let session = client.connection_now().ok()?;
+            let listed = session.list_terminals(None, &[]).ok()?;
+            listed
+                .into_iter()
+                .map(|summary| summary.record)
+                .find(|record| record.handle == handle)
+        })
+        .await;
+    if let Some(record) = found {
+        cx.update(|cx| {
+            let _ = super::update_shell(cx, |shell, _, cx| {
+                shell.terminal_heard(host, &record, cx);
+            });
+        });
+    }
 }
 
 /// The responsive mode the page `spec` opens for `caller` starts in, in `window`: as its
@@ -199,14 +265,14 @@ fn check(spec: &PaneSpec) -> Result<(), ControlError> {
 }
 
 /// Opens the pane `spec` describes on the selected checkout, at `seat`, in a tab of its own, a
-/// terminal it names by its handle being one of `host`'s, the caller's: after the shown tab when
+/// terminal it names by its handle being one of `seat.host`'s: after the shown tab when
 /// `beside`, else after the last; a page starting in `mode`; the checkout's one Editor, or one
 /// viewer's tab for each file, where they are. Unless `shown`, a terminal's or the Editor's tab
 /// comes without being shown and without the keyboard, the window being put back by whoever
 /// opens it out of sight.
 fn open(
     shell: &mut Shell,
-    (seat, host): (&Seat, HostId),
+    seat: &Seat,
     spec: &PaneSpec,
     mode: Option<Responsive>,
     (beside, shown): (bool, bool),
@@ -217,7 +283,7 @@ fn open(
         OpenKind::Terminal => {
             if let Some(handle) = &spec.terminal {
                 return shell
-                    .reveal_terminal(host, &Handle(handle.clone()), cx)
+                    .reveal_terminal(seat.host, &Handle(handle.clone()), shown, cx)
                     .ok_or_else(|| {
                         ControlError::new(
                             ErrorCode::TerminalNotFound,
@@ -278,6 +344,15 @@ fn open(
                 let pane = shell.chat_pane(cx);
                 return Ok(push(shell, pane, beside, cx));
             };
+            let thread = ThreadId(chat.clone());
+            if let Some((_, existing)) = shell.workspace.find_chat_pane(seat.host, &thread)
+                && shell
+                    .workspace
+                    .branch()
+                    .is_some_and(|unit| unit.tab_with(existing).is_some())
+            {
+                return Ok(existing);
+            }
             let pane = shown_chat(shell, seat, chat, cx)?;
             let pane = push(shell, pane, beside, cx);
             shell.follow_chats(cx);

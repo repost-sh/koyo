@@ -56,6 +56,8 @@ message Terminal {
   CliChat chat = 25;
   // Where its name came from.
   NameFrom name_from = 26;
+  // Who leads the terminal's size and theme, when a view does.
+  Actor lead = 27;
 }
 
 // A checkout.

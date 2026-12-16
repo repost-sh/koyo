@@ -188,6 +188,8 @@ pub enum Answer {
     /// What a close of a pane or a tab of a Mac's layout took, which `PaneAct::Reopen` brings
     /// back.
     Closed(Closed),
+    /// Text copied from a terminal's active selection, or `None` when nothing is selected.
+    Text(Option<String>),
 }
 
 /// Does what `request` asks, blocking until it's done.
@@ -252,7 +254,7 @@ pub fn handle(
             host,
             terminal,
             act,
-        } => terminals::act(shared, host, &terminal, act).map(|()| Answer::Done),
+        } => terminals::act(shared, host, &terminal, act),
         Request::Branches {
             host,
             project,

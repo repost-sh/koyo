@@ -135,13 +135,14 @@ final class PinchAnchorView: UIView, UIGestureRecognizerDelegate {
     }
 
     /// Allows simultaneous recognition with child buttons, context menus, and scroll views while
-    /// excluding single-touch-only pans (`DeckSwipe`, `TerminalView`'s scroller).
+    /// excluding single-touch pans (`DeckSwipe`, `TerminalView`'s scroller, and single-finger
+    /// horizontal pane swipes) so swipes never contend with pinch.
     func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
         if let pan = otherGestureRecognizer as? UIPanGestureRecognizer,
-            pan.maximumNumberOfTouches == 1
+            pan.maximumNumberOfTouches == 1 || pan.numberOfTouches == 1
         {
             return false
         }

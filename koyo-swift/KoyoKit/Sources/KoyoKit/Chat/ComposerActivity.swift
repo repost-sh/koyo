@@ -22,6 +22,8 @@ struct ComposerActivity: View {
     static let pieces = 32
     /// Opacity of the steady rim under Reduce Motion.
     static let stillAlpha: Double = 0.14
+    /// Extra margin past `fadeIn`/`fadeOut` before pausing the settle timer.
+    private static let settleMargin: TimeInterval = 0.05
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -31,6 +33,7 @@ struct ComposerActivity: View {
     @State private var active = false
     @State private var fading = false
     @State private var settleTask: Task<Void, Never>?
+    @State private var track: ComposerTrack?
 
     var body: some View {
         Group {
@@ -42,6 +45,14 @@ struct ComposerActivity: View {
                     }
                 }
             }
+        }
+        .onGeometryChange(for: CGSize.self, of: \.size) { size in
+            guard size.width > 0, size.height > 0 else { return }
+            track = ComposerTrack(
+                rect: CGRect(origin: .zero, size: size),
+                cornerRadius: cornerRadius,
+                inset: Self.lineWidth / 2
+            )
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -69,14 +80,14 @@ struct ComposerActivity: View {
             active = true
             fading = true
             settleTask = Task {
-                try? await Task.sleep(for: .milliseconds(750))
+                try? await Task.sleep(for: .seconds(Self.fadeIn + Self.settleMargin))
                 guard !Task.isCancelled else { return }
                 fading = false
             }
         } else if active {
             fading = true
             settleTask = Task {
-                try? await Task.sleep(for: .milliseconds(1150))
+                try? await Task.sleep(for: .seconds(Self.fadeOut + Self.settleMargin))
                 guard !Task.isCancelled else { return }
                 fading = false
                 active = false
@@ -88,24 +99,26 @@ struct ComposerActivity: View {
         let level = fade.level(at: date)
         guard level > 0, size.width > 0, size.height > 0 else { return }
         let base = colorScheme == .dark ? Color.white : Color.black
-        let track = ComposerTrack(
-            rect: CGRect(origin: .zero, size: size),
-            cornerRadius: cornerRadius,
-            inset: Self.lineWidth / 2
-        )
+        let current =
+            track
+            ?? ComposerTrack(
+                rect: CGRect(origin: .zero, size: size),
+                cornerRadius: cornerRadius,
+                inset: Self.lineWidth / 2
+            )
         if reduceMotion {
             graphics.stroke(
-                track.path,
+                current.path,
                 with: .color(base.opacity(Self.stillAlpha * level)),
                 lineWidth: Self.lineWidth
             )
             return
         }
-        guard track.perimeter > 0 else { return }
+        guard current.perimeter > 0 else { return }
         let travelled = CGFloat(Self.speed * max(0, date.timeIntervalSince(setOff)))
-        let span = min(1, Self.lineLength / track.perimeter)
-        let direction: CGFloat = track.clockwise ? 1 : -1
-        let head = track.sendButtonFraction + direction * (travelled / track.perimeter)
+        let span = min(1, Self.lineLength / current.perimeter)
+        let direction: CGFloat = current.clockwise ? 1 : -1
+        let head = current.sendButtonFraction + direction * (travelled / current.perimeter)
         let pieceSpan = span / CGFloat(Self.pieces)
         let stroke = StrokeStyle(lineWidth: Self.lineWidth, lineCap: .butt, lineJoin: .round)
         for at in 0..<Self.pieces {
@@ -118,18 +131,18 @@ struct ComposerActivity: View {
             let high = ComposerTrack.wrap(max(start, end))
             if low <= high {
                 graphics.stroke(
-                    track.path.trimmedPath(from: low, to: high),
+                    current.path.trimmedPath(from: low, to: high),
                     with: .color(color),
                     style: stroke
                 )
             } else {
                 graphics.stroke(
-                    track.path.trimmedPath(from: low, to: 1),
+                    current.path.trimmedPath(from: low, to: 1),
                     with: .color(color),
                     style: stroke
                 )
                 graphics.stroke(
-                    track.path.trimmedPath(from: 0, to: high),
+                    current.path.trimmedPath(from: 0, to: high),
                     with: .color(color),
                     style: stroke
                 )
@@ -156,10 +169,7 @@ struct ComposerFade: Equatable, Sendable {
 
     func level(at now: Date) -> Double {
         guard let since = changedSince else { return 0 }
-        let progress =
-            span <= 0
-            ? 1.0
-            : max(0, min(1, now.timeIntervalSince(since) / span))
+        let progress = span <= 0 ? 1.0 : (now.timeIntervalSince(since) / span).clamped(to: 0...1)
         let eased = progress * progress * (3 - 2 * progress)
         let target = isOn ? 1.0 : 0.0
         return changedFrom + (target - changedFrom) * eased
@@ -192,7 +202,8 @@ struct ComposerTrack {
         let insetRect = rect.insetBy(dx: inset, dy: inset)
         let width = max(0, insetRect.width)
         let height = max(0, insetRect.height)
-        let radius = min(max(0, cornerRadius - inset), min(width, height) / 2)
+        let maxRadius = min(width, height) / 2
+        let radius = (cornerRadius - inset).clamped(to: 0...maxRadius)
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let path = shape.path(
             in: CGRect(origin: insetRect.origin, size: CGSize(width: width, height: height))

@@ -25,7 +25,7 @@ final class Space {
     /// far each was scrolled when it came to rest, which the zoom goes about; and how tall each
     /// page's name stands.
     var scrolls: [Project.Key: ScrollPosition] = [:]
-    var offsets: [Project.Key: CGFloat] = [:]
+    @ObservationIgnored var offsets: [Project.Key: CGFloat] = [:]
     var titles: [Project.Key: CGFloat] = [:]
     /// Where the space is going, 0 the tab's page and 1 zoomed out; whether the header is the
     /// session's, from a pinch closing on the page until the space is back at rest on it; and
@@ -116,10 +116,11 @@ final class Space {
         let cards = OverviewGrid.cards(of: repo, folded: navigator.folded)
         guard let at = cards.firstIndex(where: { $0.id == focus }) else { return nil }
         let grid = grid(of: repo)
+        let scrolled = (offsets[repo.id] ?? 0).clamped(to: 0...grid.room(in: viewport.height))
         return Zoom(
             page: CGRect(
                 x: 0,
-                y: offsets[repo.id] ?? 0,
+                y: scrolled,
                 width: viewport.width,
                 height: viewport.height
             ),

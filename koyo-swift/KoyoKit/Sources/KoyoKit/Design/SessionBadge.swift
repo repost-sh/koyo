@@ -43,10 +43,14 @@ struct SessionBadge: View {
         RoundedRectangle(cornerRadius: corners, style: .continuous)
     }
 
+    private var isChat: Bool {
+        if case .chat = kind { true } else { false }
+    }
+
     /// A card stacked behind the face.
     private var card: some View {
         shape
-            .fill(Palette.badge)
+            .fill(isChat ? Color.white.opacity(0.85) : Palette.badge)
             .overlay { edged }
             .frame(width: size.width, height: size.height)
     }
@@ -54,14 +58,18 @@ struct SessionBadge: View {
     private var face: some View {
         shape
             .fill(
-                LinearGradient(
-                    stops: [
-                        .init(color: Palette.badgeTop, location: 0),
-                        .init(color: Palette.badge, location: 0.5),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                isChat
+                    ? AnyShapeStyle(Color.white)
+                    : AnyShapeStyle(
+                        LinearGradient(
+                            stops: [
+                                .init(color: Palette.badgeTop, location: 0),
+                                .init(color: Palette.badge, location: 0.5),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
             )
             .overlay { edged }
             .overlay { glyph }
@@ -71,19 +79,24 @@ struct SessionBadge: View {
     /// The dark edge, and the light just inside it.
     private var edged: some View {
         ZStack {
-            shape.strokeBorder(Palette.badgeEdge, lineWidth: 0.7)
-            shape.inset(by: 0.7).strokeBorder(
-                LinearGradient(
-                    stops: [
-                        .init(color: Palette.badgeRimTop, location: 0),
-                        .init(color: Palette.badgeRim, location: 0.3),
-                        .init(color: Palette.badgeRimBottom, location: 1),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                ),
-                lineWidth: 0.5
+            shape.strokeBorder(
+                isChat ? Color.black.opacity(0.12) : Palette.badgeEdge,
+                lineWidth: 0.7
             )
+            if !isChat {
+                shape.inset(by: 0.7).strokeBorder(
+                    LinearGradient(
+                        stops: [
+                            .init(color: Palette.badgeRimTop, location: 0),
+                            .init(color: Palette.badgeRim, location: 0.3),
+                            .init(color: Palette.badgeRimBottom, location: 1),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 0.5
+                )
+            }
         }
     }
 
@@ -101,19 +114,7 @@ struct SessionBadge: View {
                     )
                 )
         case .chat(let provider):
-            Image(systemName: "sparkle")
-                .font(.system(size: size.height * 0.5, weight: .medium))
-                .foregroundStyle(Self.color(of: provider))
-        }
-    }
-
-    /// The colour of the agent a chat runs, as its maker shows it.
-    private static func color(of provider: Provider) -> Color {
-        switch provider {
-        case .claude: Color(red: 0.85, green: 0.47, blue: 0.34)
-        case .gemini: Color(red: 0.31, green: 0.55, blue: 1)
-        case .antigravity: Color(red: 0.62, green: 0.48, blue: 1)
-        case .other: Color.accentColor
+            ProviderMark(provider: provider, size: size.height * 0.62, framed: false)
         }
     }
 }

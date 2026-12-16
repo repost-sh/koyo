@@ -211,6 +211,7 @@ impl TerminalView {
                 vt.send(Command::Reattach {
                     typist: attachment.typist,
                     stream: attachment.stream,
+                    size: attachment.record.size,
                 });
                 vt.send(Command::Colors(self.colors()));
                 vt
@@ -420,6 +421,13 @@ impl TerminalView {
         }
     }
 
+    /// Makes this view lead the terminal's size and theme without writing to its program.
+    pub fn take_lead(&mut self) {
+        if let Link::Attached { vt, .. } = &self.link {
+            vt.send(Command::Lead);
+        }
+    }
+
     pub(super) fn on_update(&mut self, update: Update, cx: &mut Context<Self>) {
         log::trace!("{}: {update:?}", self.name);
         match update {
@@ -446,7 +454,7 @@ impl TerminalView {
                 EventKind::Closed => cx.emit(TerminalEvent::Closed),
                 EventKind::Bell => cx.emit(TerminalEvent::Bell),
                 EventKind::Title { title } => self.retitle(&title, cx),
-                EventKind::Size { size, pinned } => self.sized(size, pinned, cx),
+                EventKind::Size { size, pinned, .. } => self.sized(size, pinned, cx),
                 _ => {}
             },
             Update::Lagging => {}

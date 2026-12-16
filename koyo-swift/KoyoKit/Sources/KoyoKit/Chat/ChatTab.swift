@@ -9,18 +9,22 @@ import Observation
 @Observable
 final class ChatTab {
     let session: ChatSession
+    /// Sibling terminal panes if this chat tab is split with one or more terminals.
+    let terminals: PaneTerminals?
     /// Whether this phone just made it, cleared once it has taken the keyboard or been put away.
     var made: Bool
     private var closed = false
 
     init(phone: Phone, host: DeviceKey, thread: String, made: Bool) {
         session = phone.chat(ChatKey(host: host, thread: thread))
+        terminals = PaneTerminals(phone: phone)
         self.made = made
     }
 
     /// The chat `session` follows, as a card shows its page: not just made here.
     init(session: ChatSession) {
         self.session = session
+        terminals = nil
         made = false
     }
 
@@ -31,9 +35,20 @@ final class ChatTab {
     /// Whether a turn of it works now, which a person can stop.
     var working: Bool { session.isWorking }
 
-    /// Clears pending auto-focus when the chat leaves focus.
+    /// Clears pending auto-focus and puts away any split terminal's keyboard when leaving focus.
     func putAway() {
         if made { made = false }
+        terminals?.input.putAway()
+    }
+
+    /// Restores a split terminal's keyboard when returning from the overview.
+    func bringBack() {
+        terminals?.input.bringBack()
+    }
+
+    /// Detaches any sibling terminals watched for this chat's split tab.
+    func letGo() {
+        terminals?.letGo()
     }
 
     /// Closes it on every device, which stops it (D13).

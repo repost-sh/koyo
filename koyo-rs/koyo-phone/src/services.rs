@@ -199,8 +199,9 @@ impl Shared {
         })
         .map_err(|error| PhoneError::Failed(error.to_string()))?;
         let reaching = weak.clone();
-        let terminals = TermClient::on_channels(
+        let terminals = TermClient::on_channels_named(
             terminals::ClientKind::Mobile,
+            self.config.name.as_str(),
             move || connect(&reaching, host).map(|up| up.channel),
             &release,
         );

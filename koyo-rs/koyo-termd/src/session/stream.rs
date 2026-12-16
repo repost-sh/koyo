@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use koyo_proto::term::v1 as pb;
-use koyo_term_control::{ActorKind, AttachMode, ErrorCode, ProtocolError, Size};
+use koyo_term_control::{ActorKind, AttachMode, ClientKind, ErrorCode, ProtocolError, Size};
 use koyo_term_engine::snapshot_format;
 
 use super::cmd::{Attached, exited};
@@ -31,6 +31,7 @@ impl Session {
             return reply.err(error);
         }
         let client = Arc::clone(&reply.client);
+        let size_before = self.record.size;
         let missed = self.missed(since_offset);
         client.attach(lane);
         log::info!(
@@ -40,6 +41,8 @@ impl Session {
             lane.id
         );
         let since = self.stamp();
+        let typed = (mode == AttachMode::Control && client.hello.kind == ClientKind::Mobile)
+            .then_some(since);
         self.views.insert(
             lane.id,
             Attached {
@@ -49,13 +52,15 @@ impl Session {
                 size,
                 lagging: false,
                 since,
-                typed: None,
+                typed,
             },
         );
         self.refresh_observers();
         self.follow_lead();
         self.publish(false);
-        if let Some((since, bytes)) = missed {
+        if self.record.size == size_before
+            && let Some((since, bytes)) = missed
+        {
             lane.attached(&self.record, since);
             reply.ok(());
             if !bytes.is_empty() {

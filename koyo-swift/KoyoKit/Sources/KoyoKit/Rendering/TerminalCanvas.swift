@@ -65,6 +65,12 @@ class TerminalCanvas: UIView {
     private var settling: CADisplayLink?
     /// The font size a grid led elsewhere was last fitted at, for its columns and the width.
     private var fitted: Fitted?
+    /// Whether this canvas currently intersects the visible viewport of its pager.
+    private var visible = true
+    /// Whether a frame or layout update arrived while offscreen or while no drawable was ready.
+    private var needsDraw = false
+    /// Whether at least one real terminal frame has been presented to the Metal layer.
+    private var hasDrawnFrame = false
 
     /// The font size a grid led elsewhere was fitted at, and what it was fitted for.
     private struct Fitted {
@@ -85,6 +91,7 @@ class TerminalCanvas: UIView {
         metalLayer.device = TerminalGPU.shared?.device
         metalLayer.pixelFormat = TerminalGPU.format
         metalLayer.framebufferOnly = true
+        metalLayer.allowsNextDrawableTimeout = false
         metalLayer.isOpaque = true
         metalLayer.contentsGravity = .topLeft
         metalLayer.backgroundColor = RGB.terminalGround.cgColor
@@ -102,11 +109,22 @@ class TerminalCanvas: UIView {
     /// The cell the grid was last drawn in, at its own size; nil until a frame was drawn.
     var cell: CellMetrics? { renderer?.atlas.metrics }
 
-    /// Draws `frame` at once, unless it's the one it shows; off the screen, as it shows again.
+    /// Draws `frame` at once, unless it's the one it shows; off the screen, defers until visible
+    /// so offscreen Metal layers never exhaust their drawable pool or stall the main thread.
     func show(_ frame: TerminalFrame?) {
         guard frame != shown else { return }
         shown = frame
         if window != nil { draw() }
+    }
+
+    /// Updates whether this canvas is currently visible in its container; becoming visible flushes
+    /// any frame that arrived while offscreen immediately so swiping never flashes stale content.
+    func setVisible(_ now: Bool) {
+        guard now != visible else { return }
+        visible = now
+        if now, window != nil, needsDraw || !hasDrawnFrame {
+            draw()
+        }
     }
 
     /// An animation of the zoom starts, which its container tells, or ends: the zoom settles only
@@ -180,6 +198,10 @@ class TerminalCanvas: UIView {
 
     private func draw() {
         guard let gpu = TerminalGPU.shared, bounds.width > 0, bounds.height > 0 else { return }
+        if !visible, hasDrawnFrame {
+            needsDraw = true
+            return
+        }
         let screen = traitCollection.displayScale
         let contentsScale = max(0.01, screen * drawnZoom)
         let drawable = CGSize(
@@ -204,7 +226,11 @@ class TerminalCanvas: UIView {
             case .width: drawnZoom * bounds.width * screen / max(1, grid.width)
             }
         guard let target = metalLayer.nextDrawable(), let buffer = gpu.queue.makeCommandBuffer()
-        else { return }
+        else {
+            needsDraw = true
+            if visible { redraw() }
+            return
+        }
         let drawing = TerminalSignposts.drawing()
         renderer.encode(
             frame,
@@ -221,12 +247,18 @@ class TerminalCanvas: UIView {
         }
         buffer.present(target)
         buffer.commit()
+        needsDraw = false
+        hasDrawnFrame = true
     }
 
     /// The view before its terminal's first screen, on the terminal's own ground.
     private func clear(_ gpu: TerminalGPU) {
         guard let target = metalLayer.nextDrawable(), let buffer = gpu.queue.makeCommandBuffer()
-        else { return }
+        else {
+            needsDraw = true
+            if visible { redraw() }
+            return
+        }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target.texture
         pass.colorAttachments[0].loadAction = .clear
@@ -235,6 +267,7 @@ class TerminalCanvas: UIView {
         buffer.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
         buffer.present(target)
         buffer.commit()
+        needsDraw = false
     }
 
     /// The font size `frame`'s grid is drawn in: the view's own, or for a grid another device

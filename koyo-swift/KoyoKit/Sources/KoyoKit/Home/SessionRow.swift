@@ -4,6 +4,7 @@ import SwiftUI
 /// after it, quieter, its mark, and a chevron; it opens the session's screen.
 struct SessionRow: View {
     let session: Session
+    var stacked = false
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
@@ -11,7 +12,11 @@ struct SessionRow: View {
             navigator.open(session.route)
         } label: {
             HStack(spacing: Metrics.Home.badgeGap) {
-                SessionBadge(kind: session.badge, size: Metrics.Home.badge)
+                SessionBadge(
+                    kind: session.badge,
+                    size: Metrics.Home.badge,
+                    stack: stacked ? .above : nil
+                )
                 FittedTitle(title: session.title, place: session.place)
                     .font(Metrics.Home.title)
                 Spacer(minLength: 8)

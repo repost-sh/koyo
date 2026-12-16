@@ -118,10 +118,19 @@ impl Client {
 fn actor_for(hello: &Hello, id: u32) -> Actor {
     match hello.kind {
         ClientKind::Koyo => Actor::system(),
-        ClientKind::App | ClientKind::Mobile | ClientKind::Cli => Actor {
+        ClientKind::App | ClientKind::Cli => Actor {
             kind: ActorKind::Human,
             id: "human".into(),
             label: "you".into(),
+        },
+        ClientKind::Mobile => Actor {
+            kind: ActorKind::Human,
+            id: format!("mobile:{id:x}"),
+            label: if hello.name.is_empty() || hello.name == "koyo" {
+                "phone".into()
+            } else {
+                hello.name.clone()
+            },
         },
         ClientKind::Relay => Actor {
             kind: ActorKind::Agent,

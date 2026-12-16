@@ -448,5 +448,6 @@ pub fn terminal_record(
         pinned: None,
         chat: None,
         name_from: NameFrom::Given,
+        lead: None,
     }
 }

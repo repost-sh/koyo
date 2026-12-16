@@ -35,13 +35,16 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::error::PhoneError;
+use crate::panes;
+use crate::request::Answer;
 use crate::shared::Shared;
 
 mod following;
 mod pointer;
 
 use following::{follow, hand_on};
-use pointer::{click, wheel};
+pub use pointer::SelectUnit;
+use pointer::{clear_selection, click, copy, select, wheel};
 
 /// The longest the phone waits between tries to attach a terminal again, in heartbeats.
 const LONGEST_WAIT: u32 = 12;
@@ -69,6 +72,20 @@ pub enum Act {
     /// the mouse does: it's told of the left button pressed and let go there, as it asked to be,
     /// as the Mac's click tells it. A program that doesn't track the mouse is told nothing.
     Click { col: u16, row: u16 },
+    /// Selects text from `(anchor_col, anchor_row)` to `(head_col, head_row)` on the grid drawn.
+    Select {
+        anchor_col: u16,
+        anchor_row: u16,
+        head_col: u16,
+        head_row: u16,
+        unit: SelectUnit,
+    },
+    /// Clears any active text selection on the terminal's screen.
+    ClearSelection,
+    /// Copies the currently selected text from the terminal's engine; answered with `Answer::Text`.
+    Copy,
+    /// Makes this phone's view lead the terminal's size and theme without writing to its program.
+    Lead,
     /// Shows it in `grid` from now on, as the phone turns or its keyboard comes and goes.
     Resize { grid: Size },
     /// Draws its text and ground in `colors` from now on, where its program sets none: the pair
@@ -92,7 +109,10 @@ pub fn act(
     host: DeviceId,
     terminal: &Handle,
     act: Act,
-) -> Result<(), PhoneError> {
+) -> Result<Answer, PhoneError> {
+    if matches!(act, Act::Copy) {
+        return copy(shared, host, terminal).map(Answer::Text);
+    }
     match act {
         Act::Attach { grid } => attach(shared, host, terminal, within(grid)),
         Act::Type { text } => input(shared, host, terminal, Command::Text(text)),
@@ -102,6 +122,28 @@ pub fn act(
             wheel(shared, host, terminal, rows, GridPoint { col, row })
         }
         Act::Click { col, row } => click(shared, host, terminal, GridPoint { col, row }),
+        Act::Select {
+            anchor_col,
+            anchor_row,
+            head_col,
+            head_row,
+            unit,
+        } => select(
+            shared,
+            host,
+            terminal,
+            GridPoint {
+                col: anchor_col,
+                row: anchor_row,
+            },
+            GridPoint {
+                col: head_col,
+                row: head_row,
+            },
+            unit,
+        ),
+        Act::ClearSelection => clear_selection(shared, host, terminal),
+        Act::Lead => input(shared, host, terminal, Command::Lead),
         Act::Resize { grid } => resize(shared, host, terminal, within(grid)),
         Act::Colors { colors } => {
             let (foreground, background) = (rgb(colors.foreground), rgb(colors.background));
@@ -113,7 +155,9 @@ pub fn act(
         Act::Watch => watch(shared, host, terminal),
         Act::Unwatch => unwatch(shared, host, terminal),
         Act::Close => close(shared, host, terminal),
+        Act::Copy => Ok(()),
     }
+    .map(|()| Answer::Done)
 }
 
 /// `color`, 0xRRGGBB.
@@ -187,7 +231,9 @@ pub fn list(
     shared.answer(host, listed)
 }
 
-/// A new terminal in `worktree` on `host`: the host's shell, which the host names.
+/// A new terminal in `worktree` on `host`: the host's shell, which the host names. When a Mac
+/// manages `worktree` and is reachable, also asks its app to show a tab for the terminal out of
+/// sight so desktop reflects it even if it had not yet attached to `koyo-termd`.
 pub fn open(
     shared: &Arc<Shared>,
     host: DeviceId,
@@ -195,12 +241,22 @@ pub fn open(
 ) -> Result<TerminalRecord, PhoneError> {
     let services = shared.services(host)?;
     let request = OpenRequest::new(
-        Place::worktree(Selector::Path(worktree)),
+        Place::worktree(Selector::Path(worktree.clone())),
         Naming::Shell,
         Program::Shell,
     );
     let opened = (services.terminals.connection_now()).and_then(|daemon| daemon.open(&request));
-    shared.answer(host, opened).map(|(terminal, _)| terminal)
+    let record = shared.answer(host, opened).map(|(terminal, _)| terminal)?;
+    if let Some(mac) = crate::macs::mac_of_path(shared, host, &worktree) {
+        let shared = Arc::clone(shared);
+        let handle = record.handle.clone();
+        let _ = std::thread::Builder::new()
+            .name("phone-reveal-terminal".into())
+            .spawn(move || {
+                panes::reveal_terminal(&shared, mac, &worktree, &handle);
+            });
+    }
+    Ok(record)
 }
 
 /// How a view in `grid` attaches: in control, or, with none, as an observer.
@@ -306,6 +362,7 @@ fn switch(
     attached.vt.send(Command::Reattach {
         typist: attachment.typist,
         stream: attachment.stream,
+        size: attachment.record.size,
     });
     services.terminals.detach(terminal, before);
     hand_on(shared, host, terminal, attached);

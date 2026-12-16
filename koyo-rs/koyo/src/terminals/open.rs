@@ -102,18 +102,21 @@ impl Shell {
     }
 
     /// Shows `host`'s terminal `handle`: the tab showing it already, or a new tab on its
-    /// checkout. The pane showing it; `None` when the daemon hasn't said it runs such a
-    /// terminal.
+    /// checkout, selecting it only when `shown`. The pane showing it; `None` when the daemon
+    /// hasn't said it runs such a terminal.
     pub(crate) fn reveal_terminal(
         &mut self,
         host: HostId,
         handle: &Handle,
+        shown: bool,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
         if let Some(id) = self.terminals.tab_of(host, handle) {
             let (at, pane) = self.workspace.find_pane(|pane| pane.terminal() == Some(id))?;
-            self.workspace.select_tab(at.0, at.1, at.2);
-            cx.notify();
+            if shown {
+                self.workspace.select_tab(at.0, at.1, at.2);
+                cx.notify();
+            }
             return Some(pane);
         }
         let state = self.terminals.state(&host, handle)?;
@@ -128,7 +131,7 @@ impl Shell {
             host,
             path: worktree,
         };
-        let pane = self.workspace.add_terminal_tab(&seat, id, name.into(), true);
+        let pane = self.workspace.add_terminal_tab(&seat, id, name.into(), shown);
         cx.notify();
         pane
     }

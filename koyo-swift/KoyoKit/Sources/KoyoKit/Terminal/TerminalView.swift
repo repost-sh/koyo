@@ -14,14 +14,22 @@ import UIKit
 /// keyboard with it. A drag across, or of two fingers, goes on to what pages and pinches. Its
 /// frames are drawn on the GPU (`TerminalCanvas`); when another device leads the size, its grid
 /// is drawn in the font size that fits it to the view's width.
-final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate {
+final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
+    UIGestureRecognizerDelegate
+{
     let session: TerminalSession
     private let input: TerminalInput
     private var metrics: CellMetrics
     /// The font's size before Dynamic Type scales it.
     private var basePointSize: CGFloat
+    /// Whether this pane is the active pane taking control and sizing the terminal.
+    private var active: Bool
+    /// Single-tap recognizer that focuses the keyboard and clicks mouse-tracking TUIs.
+    private let tap = UITapGestureRecognizer()
     /// What a finger drags up and down: a scroll view of nothing, farther than any drag goes.
-    private let scroller = UIScrollView()
+    private let scroller = TerminalScroller()
+    /// Text selection gestures, grabber handles, and the native Copy/Paste edit menu.
+    private var selection: TerminalSelection?
     /// Where the scroller was last, which its next move turns the wheel from.
     private var scrolled: CGFloat = 0
     /// The wheel the drag under way or the glide after it turns.
@@ -30,19 +38,31 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate {
     /// How far the scroller goes, in points, from its middle, where it rests, to each end.
     private static let reach: CGFloat = 500_000
 
-    init(session: TerminalSession, input: TerminalInput, name: String, pointSize: CGFloat) {
+    init(
+        session: TerminalSession,
+        input: TerminalInput,
+        name: String,
+        pointSize: CGFloat,
+        active: Bool = true,
+        visible: Bool = true
+    ) {
         self.session = session
         self.input = input
+        self.active = active
         basePointSize = pointSize
         let font = Self.font(pointSize)
         metrics = CellMetrics(font: font, scale: UITraitCollection.current.displayScale)
         super.init(pointSize: font.pointSize, fit: .own)
+        setVisible(visible)
         isAccessibilityElement = true
         accessibilityIdentifier = "terminal"
         accessibilityLabel = name
         accessibilityTraits = [.allowsDirectInteraction, .updatesFrequently]
-        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
+        tap.addTarget(self, action: #selector(tapped(_:)))
+        tap.delegate = self
+        addGestureRecognizer(tap)
         scroller.delegate = self
+        scroller.delaysContentTouches = false
         scroller.showsVerticalScrollIndicator = false
         scroller.showsHorizontalScrollIndicator = false
         scroller.bounces = false
@@ -51,9 +71,12 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate {
         scroller.keyboardDismissMode = .interactive
         scroller.panGestureRecognizer.maximumNumberOfTouches = 1
         addSubview(scroller)
+        let selection = TerminalSelection(view: self, session: session, input: input)
+        self.selection = selection
+        scroller.allowsVerticalPan = { [weak selection] in !(selection?.dragging ?? false) }
         session.shown = { [weak self] _ in self?.showSession() }
         showSession()
-        input.shows(self)
+        input.shows(self, active: active)
         registerForTraitChanges([
             UITraitPreferredContentSizeCategory.self, UITraitDisplayScale.self,
         ]) {
@@ -75,6 +98,24 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate {
         fontChanged()
     }
 
+    /// Switches whether this pane holds control mode: becoming active attaches in control at its
+    /// laid-out grid; becoming inactive detaches back to observe mode so its VT stays warm.
+    func setActive(_ now: Bool) {
+        guard now != active else { return }
+        active = now
+        if now {
+            if bounds.width > 0, bounds.height > 0 {
+                session.layOut(
+                    metrics.grid(fitting: bounds.size, scale: traitCollection.displayScale)
+                )
+            }
+        } else {
+            settle()
+            selection?.clear(notifyEngine: false)
+            session.detach()
+        }
+    }
+
     private func fontChanged() {
         let font = Self.font(basePointSize)
         metrics = CellMetrics(font: font, scale: traitCollection.displayScale)
@@ -84,6 +125,7 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate {
 
     private func showSession() {
         show(session.frame)
+        selection?.sync()
     }
 
     /// The screen's text, made only when it's asked for, as VoiceOver and the UI tests ask: a
@@ -98,7 +140,8 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate {
         scroller.frame = bounds
         scroller.contentSize = CGSize(width: bounds.width, height: bounds.height + 2 * Self.reach)
         if !scroller.isTracking, !scroller.isDecelerating { rest() }
-        guard bounds.width > 0, bounds.height > 0 else { return }
+        selection?.sync()
+        guard active, bounds.width > 0, bounds.height > 0 else { return }
         session.layOut(metrics.grid(fitting: bounds.size, scale: traitCollection.displayScale))
     }
 
@@ -106,30 +149,50 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate {
     /// screen, it glides no more.
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window == nil { settle() }
-        if window != nil, input.takesKeyboard(session.key) { becomeFirstResponder() }
+        if window == nil {
+            settle()
+            selection?.clear(notifyEngine: false)
+        }
+        if window != nil, active, input.takesKeyboard(session.key) { becomeFirstResponder() }
     }
 
-    /// A tap: to a program that tracks the mouse, a click at the cell under it, the keyboard left
-    /// as it is, as the Mac's click goes to one; else it takes the keys and the keyboard.
+    /// A tap: clears any active text selection first; else focuses this pane for keyboard input
+    /// and, when the program tracks the mouse, also clicks the cell under the finger.
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
+        if selection?.active == true {
+            selection?.clear()
+            return
+        }
+        input.focus(on: self)
         guard let frame = session.frame, frame.flags.contains(.mouseTracking), let cell else {
-            return input.focus(on: self)
+            return
         }
         let at = cell.cell(under: tap.location(in: self), cols: frame.cols, rows: frame.rows)
         type(.click(col: at.col, row: at.row))
     }
 
-    /// `act`, typed into it: any glide stops, so what's typed shows at the bottom it brings the
-    /// screen back to.
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldReceive touch: UITouch
+    )
+        -> Bool
+    {
+        guard gestureRecognizer === tap else { return true }
+        return !(selection?.owns(touch.view) ?? false)
+    }
+
+    /// `act`, typed into it: any glide stops and any text selection clears, so what's typed shows
+    /// at the bottom it brings the screen back to.
     func type(_ act: TerminalAct) {
         settle()
+        selection?.clear(notifyEngine: false)
         session.input(act)
     }
 
     /// A drag setting out: the wheel over the cell it set out from, the way it went to begin with
     /// left out, as the scroller leaves it out.
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        selection?.dismissMenu()
         let drag = scrollView.panGestureRecognizer
         let moved = drag.translation(in: self)
         let from = drag.location(in: self)
@@ -206,6 +269,15 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate {
         input.press(.named(.backspace))
     }
 
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(copy(_:)) { return selection?.active == true }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    override func copy(_ sender: Any?) {
+        selection?.copySelection()
+    }
+
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         var unhandled: Set<UIPress> = []
         for press in presses {
@@ -219,5 +291,20 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate {
             super.pressesBegan(unhandled, with: event)
         }
     }
+}
 
+/// A vertical-only scroll view that declines horizontal drags and active text-selection drags so
+/// horizontal pane paging captures on the very first pixel without fighting vertical scroll.
+private final class TerminalScroller: UIScrollView {
+    var allowsVerticalPan: () -> Bool = { true }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === panGestureRecognizer else {
+            return super.gestureRecognizerShouldBegin(gestureRecognizer)
+        }
+        guard allowsVerticalPan() else { return false }
+        let velocity = panGestureRecognizer.velocity(in: self)
+        if abs(velocity.x) > abs(velocity.y) { return false }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
 }

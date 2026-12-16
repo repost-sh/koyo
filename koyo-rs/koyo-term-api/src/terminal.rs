@@ -170,6 +170,11 @@ impl Actor {
             label: "Koyo".into(),
         }
     }
+
+    /// Whether this actor is a person connected from a phone.
+    pub fn is_mobile(&self) -> bool {
+        self.kind == ActorKind::Human && self.id.starts_with("mobile:")
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -344,6 +349,9 @@ pub struct TerminalRecord {
     /// and keep their names.
     #[serde(default)]
     pub name_from: NameFrom,
+    /// Who leads the terminal's size and theme, when a view does.
+    #[serde(default)]
+    pub lead: Option<Actor>,
 }
 
 /// Where a terminal's name came from, which says what a new terminal for its tab on another

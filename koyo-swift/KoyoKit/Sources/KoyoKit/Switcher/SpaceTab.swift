@@ -77,9 +77,12 @@ enum SpaceTab {
     }
 
     /// Brings a terminal's keyboard back as the space settles on its page; a chat's composer
-    /// waits for a touch.
+    /// waits for a touch while any sibling terminal pane restores its keyboard.
     func bringBack() {
-        if case .terminal(let tab) = self { tab.input.bringBack() }
+        switch self {
+        case .terminal(let tab): tab.input.bringBack()
+        case .chat(let tab): tab.bringBack()
+        }
     }
 
     /// Closes it on every device, which stops what runs in it: its page goes once its host has
@@ -91,9 +94,11 @@ enum SpaceTab {
         }
     }
 
-    /// Lets it go, as another tab is taken or the space closes: a terminal's session detaches;
-    /// a chat's page lets its chat go as the page goes.
+    /// Lets it go, as another tab is taken or the space closes: terminal sessions detach.
     func letGo() {
-        if case .terminal(let tab) = self { tab.session.detach() }
+        switch self {
+        case .terminal(let tab): tab.letGo()
+        case .chat(let tab): tab.letGo()
+        }
     }
 }

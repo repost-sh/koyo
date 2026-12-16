@@ -76,6 +76,42 @@ package final class TerminalSession {
         self.act(act)
     }
 
+    /// Selects text on the terminal's local screen from `anchor` to `head`, snapped to `unit`.
+    package func select(
+        anchor: (col: Int, row: Int),
+        head: (col: Int, row: Int),
+        unit: SelectUnit
+    ) {
+        phone.act(
+            .select(
+                anchorCol: anchor.col,
+                anchorRow: anchor.row,
+                headCol: head.col,
+                headRow: head.row,
+                unit: unit
+            ),
+            on: key
+        )
+    }
+
+    /// Clears any active text selection on the terminal's local screen.
+    package func clearSelection() {
+        phone.act(.clearSelection, on: key)
+    }
+
+    /// Returns the currently selected text from the terminal engine, if any.
+    package func copy() async -> String? {
+        guard case .success(.text(let copied))? = await phone.act(.copy, on: key).value else {
+            return nil
+        }
+        return copied
+    }
+
+    /// Registers this session to receive live frames while watched before it attaches in control.
+    package func registerForFrames() {
+        phone.register(self)
+    }
+
     /// The view laid out `grid`: the first attaches the terminal in it, and its screens come
     /// here from then on, since SwiftUI may make a screen's session more than once and keep
     /// only the first, which is the one its view lays out; later ones resize it.

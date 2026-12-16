@@ -31,7 +31,7 @@ struct RowView: View {
         case .work(let steps, let folded):
             WorkGroup(line: words.line, steps: steps, folded: folded)
         case .subagents(let agents):
-            SubagentsCard(agents: agents)
+            SubagentsCard(agents: agents, provider: session.thread?.provider)
         case .live(let working):
             LiveLine(line: words.line ?? "", working: working)
         case .request(let request, let asking):

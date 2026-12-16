@@ -20,8 +20,11 @@ struct Composer: View {
     let sends: Bool
     /// Whether the keyboard is the prompt's, which the chat it floats over lets go of on a touch.
     let focused: FocusState<Bool>.Binding
+    /// Called once a message is sent so the timeline scrolls to the bottom to show it.
+    var onSend: () -> Void = {}
     @Environment(Phone.self) private var phone
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
     @State private var draft = ""
     @State private var picked: [PhotosPickerItem] = []
     @State private var attached: [FileToSend] = []
@@ -120,19 +123,23 @@ struct Composer: View {
     }
 
     /// The footer's last button: with something to send it sends, queued after the turn while
-    /// one works; with nothing, it stops the turn working, if one is.
+    /// one works; with nothing, it stops the turn working, if one is. Uses explicit plain white on
+    /// dark and plain black on light (avoiding semantic `.primary` so Liquid Glass vibrancy never
+    /// washes it out).
     @ViewBuilder
     private var sendOrStop: some View {
+        let fill = colorScheme == .dark ? Color.white : Color.black
+        let glyph = colorScheme == .dark ? Color.black : Color.white
         if canSend || !working {
             Button {
                 send()
             } label: {
                 Image(systemName: working ? "text.line.last.and.arrowtriangle.forward" : "arrow.up")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(canSend ? Color(uiColor: .systemBackground) : Palette.muted)
+                    .foregroundStyle(canSend ? glyph : fill.opacity(0.45))
                     .frame(width: 34, height: 34)
                     .background(
-                        canSend ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary),
+                        canSend ? fill : fill.opacity(0.16),
                         in: .circle
                     )
             }
@@ -144,10 +151,10 @@ struct Composer: View {
                 Task { await session.stop() }
             } label: {
                 RoundedRectangle(cornerRadius: 2.5)
-                    .fill(.primary)
+                    .fill(glyph)
                     .frame(width: 11, height: 11)
                     .frame(width: 34, height: 34)
-                    .background(.quaternary, in: .circle)
+                    .background(fill, in: .circle)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Words.stop)
@@ -161,6 +168,7 @@ struct Composer: View {
                 draft = ""
                 Outbox.forget(attached)
                 attached = []
+                onSend()
             }
             sending = false
         }

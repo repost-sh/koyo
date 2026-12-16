@@ -131,6 +131,11 @@ pub fn holders(shared: &Shared, id: &WorktreeId) -> Vec<DeviceId> {
     shared.lists.projects.lock().holders(id)
 }
 
+/// The id of the worktree at `path` on `host`, as last listed.
+pub fn worktree_id(shared: &Shared, host: DeviceId, path: &Path) -> Option<WorktreeId> {
+    shared.lists.projects.lock().worktree_id(host, path)
+}
+
 /// A project of `host`'s has other worktrees now, as `followed` says: the list is handed on.
 pub fn worktrees_changed(shared: &Shared, host: DeviceId, followed: Followed) {
     let mut held = shared.lists.projects.lock();

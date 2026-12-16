@@ -117,16 +117,27 @@ fn a_phone_types_into_a_hosts_terminal_reads_it_and_leads_its_size_once_it_types
             grid: grid(100, 30),
         },
     );
-    let seen = second.screen(&terminal, "the second phone's first screen", |_| true);
-    assert_eq!(
-        (seen.cols, seen.rows, led_elsewhere(&seen)),
-        (60, 20, true),
-        "attaching took the size before typing"
-    );
+    let seen = second.screen(&terminal, "the second phone taking the size on open", |screen| {
+        (screen.cols, screen.rows) == (100, 30) && !led_elsewhere(screen)
+    });
     assert_eq!(
         seen.background,
         koyo_phone_colors().dark.background,
         "the first screen after attaching isn't on the terminal's ground"
+    );
+    first.screen(
+        &terminal,
+        "the first phone told it's led elsewhere",
+        |screen| (screen.cols, screen.rows) == (100, 30) && led_elsewhere(screen),
+    );
+    first.act(host, &terminal, Act::Lead);
+    first.screen(&terminal, "the first phone taking lead back", |screen| {
+        (screen.cols, screen.rows) == (60, 20) && !led_elsewhere(screen)
+    });
+    second.screen(
+        &terminal,
+        "the second phone told it's led elsewhere",
+        |screen| (screen.cols, screen.rows) == (60, 20) && led_elsewhere(screen),
     );
     second.act(
         host,
@@ -135,12 +146,12 @@ fn a_phone_types_into_a_hosts_terminal_reads_it_and_leads_its_size_once_it_types
             text: " ".to_owned(),
         },
     );
-    second.screen(&terminal, "the second phone leading the size", |screen| {
+    second.screen(&terminal, "the second phone leading the size again", |screen| {
         (screen.cols, screen.rows) == (100, 30) && !led_elsewhere(screen)
     });
     first.screen(
         &terminal,
-        "the first phone told it's led elsewhere",
+        "the first phone told it's led elsewhere again",
         |screen| (screen.cols, screen.rows) == (100, 30) && led_elsewhere(screen),
     );
 }

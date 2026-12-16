@@ -101,6 +101,10 @@ extension Space {
     func closeFocus(_ session: Session, close: (Session) -> Void) {
         if case .terminal(let terminal) = tab, case .terminal = session {
             Task { await terminal.askToClose() }
+        } else if case .chat(let chat) = tab, case .terminal = session,
+            let terminals = chat.terminals
+        {
+            Task { await terminals.askToClose() }
         } else {
             close(session)
         }

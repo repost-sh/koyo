@@ -92,8 +92,24 @@ fn the_size_and_theme_follow_the_client_last_typed_on() {
     let at_phone = attach(&phone, &handle, 40, 20);
     assert_eq!(
         size(&mac, &handle),
-        (100, 30),
-        "a second attach doesn't resize"
+        (40, 20),
+        "opening on mobile resizes to mobile"
+    );
+    assert!(
+        mac.record(&handle)
+            .lead
+            .as_ref()
+            .is_some_and(koyo_term_control::Actor::is_mobile),
+        "mobile is reported as leading"
+    );
+
+    at_mac.typist.lead().unwrap();
+    wait_until("desktop taking lead restores its size", || {
+        size(&mac, &handle) == (100, 30)
+    });
+    assert!(
+        mac.record(&handle).lead.as_ref().is_some_and(|lead| !lead.is_mobile()),
+        "desktop is reported as leading after take_lead"
     );
 
     relay.connection.claim(&handle, false, None).unwrap();

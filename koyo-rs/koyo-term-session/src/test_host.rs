@@ -259,5 +259,6 @@ fn record(handle: Handle) -> TerminalRecord {
         pinned: None,
         chat: None,
         name_from: NameFrom::Given,
+        lead: None,
     }
 }

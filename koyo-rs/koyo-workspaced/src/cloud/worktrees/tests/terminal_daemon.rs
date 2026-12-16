@@ -297,5 +297,6 @@ fn record(open: &OpenRequest) -> Result<TerminalRecord, tonic::Status> {
         pinned: None,
         chat: None,
         name_from: NameFrom::Given,
+        lead: None,
     })
 }

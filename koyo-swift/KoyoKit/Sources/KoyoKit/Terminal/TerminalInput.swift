@@ -31,17 +31,47 @@ final class TerminalInput {
         focus.flatMap { panes[$0]?.value }
     }
 
-    /// `pane` shows; the first to show takes the keys.
-    func shows(_ pane: TerminalView) {
+    /// `pane` shows; an active pane or the first to show takes the keys.
+    func shows(_ pane: TerminalView, active: Bool = true) {
         panes[pane.session.key] = Weak(pane)
-        if focus == nil { focus = pane.session.key }
+        if active || focus == nil { focus = pane.session.key }
     }
 
     /// `pane` was touched: it takes the keys, and the keyboard.
     func focus(on pane: TerminalView) {
+        away = false
         panes[pane.session.key] = Weak(pane)
         focus = pane.session.key
         pane.becomeFirstResponder()
+    }
+
+    /// Moves key focus to the sibling pane `key` as the user swipes to it, keeping the soft
+    /// keyboard up without bouncing if it was already open.
+    func activate(_ key: TerminalKey) {
+        guard focus != key else { return }
+        let hadKeyboard = keyboard || (pane?.isFirstResponder == true)
+        focus = key
+        if hadKeyboard, !away {
+            panes[key]?.value?.becomeFirstResponder()
+        }
+    }
+
+    /// Dismisses the soft keyboard when moving to a non-terminal pane without locking `away`.
+    func resignKeyboard() {
+        pane?.resignFirstResponder()
+    }
+
+    /// Opens the soft keyboard for the focused terminal pane, falling back to any mounted pane.
+    func showKeyboard() {
+        away = false
+        if let pane, pane.window != nil {
+            pane.becomeFirstResponder()
+            return
+        }
+        if let mounted = panes.values.compactMap(\.value).first(where: { $0.window != nil }) {
+            focus = mounted.session.key
+            mounted.becomeFirstResponder()
+        }
     }
 
     /// Whether the pane of `key` takes the keyboard as it shows.

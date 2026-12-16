@@ -1,15 +1,40 @@
-//! The phone's pointer over a terminal: the wheel a finger turns and the click a tap makes, over
-//! a cell of the grid drawn, which the VT thread tells a program that tracks the mouse as it
-//! tells it of the Mac's.
+//! The phone's pointer over a terminal: the wheel a finger turns, the click a tap makes, and the
+//! text selection a long-press and drag make over cells of the grid drawn, which the VT thread
+//! handles locally or forwards to a program that tracks the mouse.
 
+use crossbeam_channel::{RecvTimeoutError, bounded};
 use koyo_pool_api::DeviceId;
+use koyo_term_api::client::REQUEST_TIMEOUT;
 use koyo_term_api::{Handle, Size};
-use koyo_term_engine::{Geometry, GridPoint, Mods, MouseAction, MouseButton, MouseInput};
+use koyo_term_engine::{
+    Geometry, GridPoint, Mods, MouseAction, MouseButton, MouseInput,
+    SelectUnit as EngineSelectUnit,
+};
 use koyo_term_session::Command;
+use serde::{Deserialize, Serialize};
 
 use super::{Attached, taking};
 use crate::error::PhoneError;
 use crate::shared::Shared;
+
+/// What a text selection snaps to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SelectUnit {
+    Cell,
+    Word,
+    Line,
+}
+
+impl From<SelectUnit> for EngineSelectUnit {
+    fn from(unit: SelectUnit) -> Self {
+        match unit {
+            SelectUnit::Cell => EngineSelectUnit::Cell,
+            SelectUnit::Word => EngineSelectUnit::Word,
+            SelectUnit::Line => EngineSelectUnit::Line,
+        }
+    }
+}
 
 /// Turns `terminal`'s wheel `rows` rows over `cell` of the grid drawn: the VT thread turns it
 /// as it turns the Mac's.
@@ -40,6 +65,51 @@ pub(super) fn click(
         attached.vt.send(Command::Mouse(input, geometry));
     }
     Ok(())
+}
+
+/// Selects cells from `anchor` to `head` on `terminal`'s local VT engine, snapped to `unit`.
+pub(super) fn select(
+    shared: &Shared,
+    host: DeviceId,
+    terminal: &Handle,
+    anchor: GridPoint,
+    head: GridPoint,
+    unit: SelectUnit,
+) -> Result<(), PhoneError> {
+    let attached = shared.terminals_open.get(host, terminal)?;
+    attached.vt.send(Command::Select {
+        anchor,
+        head,
+        unit: unit.into(),
+        rectangle: false,
+    });
+    Ok(())
+}
+
+/// Clears any active text selection on `terminal`'s local VT engine.
+pub(super) fn clear_selection(
+    shared: &Shared,
+    host: DeviceId,
+    terminal: &Handle,
+) -> Result<(), PhoneError> {
+    let attached = shared.terminals_open.get(host, terminal)?;
+    attached.vt.send(Command::ClearSelection);
+    Ok(())
+}
+
+/// Copies the active selection's unwrapped text from `terminal`'s local VT engine.
+pub(super) fn copy(
+    shared: &Shared,
+    host: DeviceId,
+    terminal: &Handle,
+) -> Result<Option<String>, PhoneError> {
+    let attached = shared.terminals_open.get(host, terminal)?;
+    let (tx, rx) = bounded(1);
+    attached.vt.send(Command::Copy(tx));
+    match rx.recv_timeout(REQUEST_TIMEOUT) {
+        Ok(text) => Ok(text),
+        Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => Err(PhoneError::NoAnswer),
+    }
 }
 
 /// A click where `at` points: the left button pressed, then let go.

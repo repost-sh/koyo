@@ -82,6 +82,11 @@ impl Typist {
         self.send(pb::attach_request::Kind::Resize(size.into()))
     }
 
+    /// Makes this view lead the terminal's size and theme without writing to its program.
+    pub fn lead(&self) -> Result<(), ClientError> {
+        self.send(pb::attach_request::Kind::Lead(pb::Lead {}))
+    }
+
     fn send(&self, kind: pb::attach_request::Kind) -> Result<(), ClientError> {
         let request = pb::AttachRequest { kind: Some(kind) };
         self.tx.try_send(request).map_err(|refused| match refused {

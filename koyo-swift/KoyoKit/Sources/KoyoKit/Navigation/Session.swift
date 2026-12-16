@@ -62,7 +62,8 @@ package enum Session: Hashable, Identifiable, Sendable {
     var badge: SessionBadge.Kind {
         switch self {
         case .chat(_, let thread): .chat(provider: thread.provider)
-        case .terminal: .terminal
+        case .terminal(_, let terminal):
+            terminal.record.chat.map { .chat(provider: $0.provider) } ?? .terminal
         }
     }
 

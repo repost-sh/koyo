@@ -213,6 +213,17 @@ impl Held {
             .collect()
     }
 
+    /// The id of the worktree at `path` on `host`, as last listed.
+    pub fn worktree_id(&self, host: DeviceId, path: &Path) -> Option<workspace::WorktreeId> {
+        let listed = self.hosts.get(&host)?;
+        listed
+            .worktrees
+            .values()
+            .flat_map(|worktrees| &worktrees.listed)
+            .find(|worktree| worktree.path == path)
+            .map(|worktree| worktree.id.clone())
+    }
+
     /// Forgets what `host` listed: it was removed, and its worktrees leave the list. Whether its
     /// projects were followed.
     pub fn forget(&mut self, host: &DeviceId) -> bool {

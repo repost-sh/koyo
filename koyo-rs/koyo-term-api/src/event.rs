@@ -53,11 +53,12 @@ pub enum EventKind {
         change: ControlChange,
         control: Control,
     },
-    /// The terminal's one size changed, or the pin it comes from, so other clients
-    /// letterbox and the app's views lay the pinned grid out.
+    /// The terminal's one size changed, or the pin or view leading it changed, so other clients
+    /// letterbox and the app's views lay the pinned grid out or offer to take control.
     Size {
         size: Size,
         pinned: Option<Pinned>,
+        lead: Option<Actor>,
     },
     /// OSC 9 or 777: a program asks for attention.
     Notification {

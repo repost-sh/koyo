@@ -15,14 +15,14 @@ import SwiftUI
 /// drawn and said aloud no more, its caption gone (`kept`), so zooming out shows it as it was.
 struct OverviewCard: View {
     let session: Session
+    let worktree: Worktree
     let picture: CGRect
     let grid: OverviewGrid
     let zoom: Zoom?
     let context: CardContext
+    var stacked = false
     let open: () -> Void
     let close: () -> Void
-    /// Makes another session the tab, as the tab's page settles on a pane of it.
-    let take: (Session) -> Void
 
     /// Whether it's the tab's card, which the ring is around.
     private var ringed: Bool { session.id == context.focus }
@@ -44,10 +44,10 @@ struct OverviewCard: View {
         ZStack(alignment: .topLeading) {
             CardFace(
                 session: session,
+                worktree: worktree,
                 context: context,
                 live: zoom != nil,
-                shrink: shrink,
-                take: take
+                shrink: shrink
             )
             .frame(width: page.width, height: page.height)
             .scaleEffect(shrink, anchor: .topLeading)
@@ -99,7 +99,11 @@ struct OverviewCard: View {
     /// quieter and regular when not.
     private var caption: some View {
         HStack(spacing: Metrics.Overview.captionGap) {
-            SessionBadge(kind: session.badge, size: Metrics.Overview.captionBadge)
+            SessionBadge(
+                kind: session.badge,
+                size: Metrics.Overview.captionBadge,
+                stack: stacked ? .above : nil
+            )
             FittedTitle(
                 title: session.title,
                 place: session.place,
@@ -127,10 +131,10 @@ struct OverviewCard: View {
 /// live page moves on its own, and on another card only while the cards follow their sessions.
 private struct CardFace: View {
     let session: Session
+    let worktree: Worktree
     let context: CardContext
     let live: Bool
     let shrink: CGFloat
-    let take: (Session) -> Void
     @Environment(Phone.self) private var phone
     @Environment(\.terminalZoom) private var held
     @Environment(\.liveAnimations) private var moving
@@ -152,23 +156,29 @@ private struct CardFace: View {
                         bottom: insets.bottom,
                         composer: context.composer
                     )
+                } else if live, let chatTab = tab?.chat {
+                    SplitChatPage(
+                        tab: chatTab,
+                        worktree: worktree,
+                        insets: insets,
+                        composer: context.upClose ? 1 : 0,
+                        follows: true
+                    )
+                    .environment(\.terminalZoom, context.drawn)
                 } else {
                     ChatCard(
                         session: phone.chat(ChatKey(host: host, thread: thread.id)),
-                        tab: live ? tab?.chat : nil,
                         insets: insets,
-                        composer: live && context.upClose ? 1 : 0,
-                        follows: live || context.live
+                        follows: context.live
                     )
                 }
             case (.terminal, .terminal(let terminal)?) where live:
                 TerminalPage(
                     tab: terminal,
                     title: session.title,
-                    worktree: Directory(phone).place(of: session.id)?.place.worktree,
+                    worktree: worktree,
                     insets: insets,
-                    strip: context.upClose ? 1 : 0,
-                    show: take
+                    strip: context.upClose ? 1 : 0
                 )
                 .environment(\.terminalZoom, context.drawn)
             case (.terminal(let host, let terminal), _):

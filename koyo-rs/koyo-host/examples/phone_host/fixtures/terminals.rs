@@ -154,6 +154,7 @@ pub fn capture(
         connected(state, device)
     })?;
     second.act(device, &terminal, Act::Attach { grid: grid(60, 20) })?;
+    phone.act(device, &terminal, Act::Lead)?;
     let led = second.screen(&terminal, "a screen led elsewhere", |read| {
         read.flags & koyo_phone::packed::LEADS_ELSEWHERE != 0
     })?;

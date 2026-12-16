@@ -110,6 +110,7 @@ fn reattach(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle, attached: &
                 attached.vt.send(Command::Reattach {
                     typist: attachment.typist,
                     stream: attachment.stream,
+                    size: attachment.record.size,
                 });
                 linked(shared, host, terminal, attached, true);
                 return true;

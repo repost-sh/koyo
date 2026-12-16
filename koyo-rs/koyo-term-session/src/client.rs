@@ -122,7 +122,7 @@ impl TermClient {
     /// The app's client of its own daemon, which `connection` connects to, starting it when
     /// none runs, as Koyo's `release`. Nothing connects until the first request.
     pub fn own(connection: Connect, release: &str) -> Arc<TermClient> {
-        TermClient::reaching(connection, ClientKind::App, release)
+        TermClient::reaching(connection, ClientKind::App, "koyo", release)
     }
 
     /// A client of a host's daemon, which it reaches through the pipe `connect` opens and never
@@ -145,7 +145,7 @@ impl TermClient {
             let pipe = connect().map_err(ClientError::Offline)?;
             Connection::on(pipe, hello)
         });
-        TermClient::reaching(connection, kind, release)
+        TermClient::reaching(connection, kind, "koyo", release)
     }
 
     /// A client of a host's daemon, as [`over_as`](TermClient::over_as) makes one, whose every
@@ -157,15 +157,25 @@ impl TermClient {
         connect: impl Fn() -> io::Result<Channel> + Send + Sync + 'static,
         release: &str,
     ) -> Arc<TermClient> {
+        TermClient::on_channels_named(kind, "koyo", connect, release)
+    }
+
+    /// Like [`on_channels`](TermClient::on_channels), naming the client as `name` in its hello.
+    pub fn on_channels_named(
+        kind: ClientKind,
+        name: &str,
+        connect: impl Fn() -> io::Result<Channel> + Send + Sync + 'static,
+        release: &str,
+    ) -> Arc<TermClient> {
         let connection: Connect = Box::new(move |hello| {
             let channel = connect().map_err(ClientError::Offline)?;
             Connection::on_channel(channel, hello)
         });
-        TermClient::reaching(connection, kind, release)
+        TermClient::reaching(connection, kind, name, release)
     }
 
-    fn reaching(connect: Connect, kind: ClientKind, release: &str) -> Arc<TermClient> {
-        let mut hello = Hello::new(kind, "koyo", release);
+    fn reaching(connect: Connect, kind: ClientKind, name: &str, release: &str) -> Arc<TermClient> {
+        let mut hello = Hello::new(kind, name, release);
         hello.snapshot_format = Some(koyo_term_engine::snapshot_format());
         Arc::new(TermClient {
             connect,

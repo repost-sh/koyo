@@ -69,8 +69,7 @@ struct ScreenTests {
             tab: TerminalTab(phone: phone, host: host, record: listed.record),
             title: listed.record.name,
             worktree: nil,
-            insets: EdgeInsets(),
-            show: { _ in }
+            insets: EdgeInsets()
         )
         try await Screen.check(
             "terminal",

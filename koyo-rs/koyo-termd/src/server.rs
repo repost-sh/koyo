@@ -451,6 +451,11 @@ impl Daemon {
         self.typed(client, handle, lane, sized);
     }
 
+    /// Makes the view of `client`'s on `lane` lead `handle`'s size and theme.
+    pub fn lead(&self, client: &Client, (handle, lane): (&Handle, &Lane)) {
+        self.typed(client, handle, lane, Cmd::Lead { lane: lane.id });
+    }
+
     /// Hands what the client typed or sized on `lane` to the terminal's session, when the
     /// client still reaches it, a terminal run again as a chat's being no held client's; else
     /// tells the client why not on `lane`.

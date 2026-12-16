@@ -325,5 +325,6 @@ fn record(name: &str, worktree: &Path, main: &Path) -> TerminalRecord {
         pinned: None,
         chat: None,
         name_from: NameFrom::Given,
+        lead: None,
     }
 }

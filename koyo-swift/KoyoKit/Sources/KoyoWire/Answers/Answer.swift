@@ -23,6 +23,8 @@ package enum Answer: Decodable, Hashable, Sendable {
     case pane(PanePlace)
     /// What a close of a pane or a tab of a Mac's layout took, which `reopen` brings back.
     case closed(PaneClosed)
+    /// Text copied from a terminal's active selection, or nil when nothing is selected.
+    case text(String?)
 
     private struct Deleted: Decodable {
         let branchKept: String?
@@ -50,6 +52,7 @@ package enum Answer: Decodable, Hashable, Sendable {
         case "deleted": self = .deleted(branchKept: try tagged.value(Deleted.self).branchKept)
         case "pane": self = .pane(try tagged.value())
         case "closed": self = .closed(try tagged.value())
+        case "text": self = .text(try tagged.value())
         default: throw tagged.unknown("answer")
         }
     }

@@ -34,6 +34,17 @@ impl Session {
         }
     }
 
+    /// The view on lane `lane` takes size and theme lead without writing to the program.
+    pub(super) fn take_lead(&mut self, lane: u64) {
+        let Some(attached) = self.views.get(&lane) else {
+            return;
+        };
+        if attached.mode != AttachMode::Control {
+            return;
+        }
+        self.typed_on(lane);
+    }
+
     /// Takes the lead's size and theme, after the views attached changed or one typed.
     pub(super) fn follow_lead(&mut self) {
         self.settle_size(false);
@@ -52,9 +63,12 @@ impl Session {
 
     /// Sizes the terminal: its pin while one is set, else the lead's size; observers never
     /// size it. The pty and the engine take the size, and every client is told when it
-    /// changed, or when `announce`, as a pin set or gone is news even at the same size.
+    /// changed, when who leads changed, or when `announce`, as a pin set or gone is news even at
+    /// the same size.
     pub(super) fn settle_size(&mut self, announce: bool) {
-        let lead = self.lead().and_then(|attached| attached.size);
+        let lead_view = self.lead();
+        let lead = lead_view.and_then(|attached| attached.size);
+        let lead_actor = lead_view.map(|attached| attached.client.actor.clone());
         let size = match &self.record.pinned {
             Some(pinned) => {
                 let cell = lead.unwrap_or(self.record.size);
@@ -68,6 +82,10 @@ impl Session {
             None => lead.unwrap_or(self.record.size),
         };
         let changed = size != self.record.size && size.cols != 0 && size.rows != 0;
+        let mobile_was = self.record.lead.as_ref().filter(|actor| actor.is_mobile());
+        let mobile_now = lead_actor.as_ref().filter(|actor| actor.is_mobile());
+        let lead_changed = mobile_was != mobile_now;
+        self.record.lead = lead_actor;
         if changed {
             if let Some(pty) = &self.pty
                 && let Err(error) = pty.resize(size)
@@ -82,13 +100,14 @@ impl Session {
             }
             self.record.size = size;
         }
-        if !changed && !announce {
+        if !changed && !lead_changed && !announce {
             return;
         }
         self.publish(true);
         let event = EventKind::Size {
             size: self.record.size,
             pinned: self.record.pinned.clone(),
+            lead: self.record.lead.clone(),
         };
         self.daemon.broadcast(&self.record, &event);
     }

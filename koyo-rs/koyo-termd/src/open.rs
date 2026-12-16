@@ -152,6 +152,7 @@ fn start(
         pinned: None,
         chat,
         name_from,
+        lead: None,
     };
     let handle = record.handle.clone();
     let record = run(daemon, client, record)?;

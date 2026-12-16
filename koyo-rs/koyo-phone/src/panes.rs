@@ -6,12 +6,15 @@
 //! them moves the Mac's focus or what its window shows, and the Mac asks no one: the phone asked
 //! its person.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use koyo_chat_api::ids::ThreadId;
 use koyo_app_api::ops::pane::{PaneClose, PaneSplit, PaneSplitInput};
 use koyo_app_api::ops::shared::{Closed, Edge, OpenKind, PaneId, PanePlace};
-use koyo_app_api::ops::tab::{CloseInput, TabClose, TabMove, TabMoveInput, TabReopen, TabReopenInput};
+use koyo_app_api::ops::tab::{
+    CloseInput, TabClose, TabMove, TabMoveInput, TabOpen, TabOpenInput, TabReopen, TabReopenInput,
+};
 use koyo_app_api::rpc::Rpc;
 use koyo_pool_api::DeviceId;
 use koyo_term_api::Handle;
@@ -138,6 +141,27 @@ fn move_tab(
     to: u32,
 ) -> Result<PanePlace, PhoneError> {
     call::<TabMove>(shared, host, TabMoveInput { pane, to })
+}
+
+/// Best-effort asks the Mac `host`'s app to reveal `handle` in a tab of `worktree` out of sight,
+/// without moving the Mac's focus.
+pub fn reveal_terminal(shared: &Arc<Shared>, host: DeviceId, worktree: &Path, handle: &Handle) {
+    let input = TabOpenInput {
+        worktree: Some(worktree.display().to_string()),
+        kind: OpenKind::Terminal,
+        url: None,
+        viewport: None,
+        file: None,
+        line: None,
+        column: None,
+        terminal: Some(handle.0.clone()),
+        name: None,
+        command: None,
+        chat: None,
+        place: None,
+        select: Some(false),
+    };
+    let _ = call::<TabOpen>(shared, host, input);
 }
 
 /// Calls `Op` with `input` on the Mac `host`'s app.

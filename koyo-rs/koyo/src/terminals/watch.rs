@@ -186,7 +186,8 @@ impl Shell {
     pub(super) fn terminal_notice(&mut self, host: HostId, event: &Event, cx: &mut Context<Self>) {
         match &event.kind {
             EventKind::Opened { terminal }
-                if matches!(terminal.created_by.kind, ActorKind::Agent | ActorKind::System) =>
+                if matches!(terminal.created_by.kind, ActorKind::Agent | ActorKind::System)
+                    || terminal.created_by.is_mobile() =>
             {
                 self.reveal(host, terminal, cx);
             }
@@ -216,11 +217,16 @@ impl Shell {
         }
     }
 
-    /// This machine's daemon runs `record`, a terminal the window hadn't heard of, which a
-    /// caller named: the window takes it in, and follows the daemon from now on.
-    pub(crate) fn terminal_heard(&mut self, record: &TerminalRecord, cx: &mut Context<Self>) {
-        self.terminals.of_mut(HostId::This).states.upsert(record);
-        self.list_terminals(HostId::This, cx);
+    /// `host`'s daemon runs `record`, a terminal the window hadn't heard of yet: takes it in and
+    /// follows the daemon from now on.
+    pub(crate) fn terminal_heard(
+        &mut self,
+        host: HostId,
+        record: &TerminalRecord,
+        cx: &mut Context<Self>,
+    ) {
+        self.terminals.of_mut(host).states.upsert(record);
+        self.list_terminals(host, cx);
         cx.notify();
     }
 }

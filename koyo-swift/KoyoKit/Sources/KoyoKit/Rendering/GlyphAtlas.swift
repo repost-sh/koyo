@@ -47,14 +47,18 @@ final class GlyphAtlas {
     }
 
     /// The atlas of the terminal's font, `pointSize` points at `scale` device pixels a point.
+    /// Kept in LRU order so swiping across terminals at differing font sizes never thrashes
+    /// CoreText rasterization.
     static func of(pointSize: CGFloat, scale: CGFloat, device: any MTLDevice) -> GlyphAtlas? {
-        if let found = made.first(where: { $0.size == pointSize && $0.scale == scale }) {
-            return found.atlas
+        if let index = made.firstIndex(where: { $0.size == pointSize && $0.scale == scale }) {
+            let entry = made.remove(at: index)
+            made.append(entry)
+            return entry.atlas
         }
         let font = UIFont.monospacedSystemFont(ofSize: pointSize, weight: .regular)
         guard let atlas = GlyphAtlas(font: font, scale: scale, device: device) else { return nil }
         made.append(Made(size: pointSize, scale: scale, atlas: atlas))
-        if made.count > 4 { made.removeFirst() }
+        if made.count > 16 { made.removeFirst() }
         return atlas
     }
     /// The mask atlas, tinted with each cell's colour.

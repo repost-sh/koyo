@@ -171,6 +171,8 @@ enum Words {
     /// The chat's menu and composer, as the Mac's say them.
     static let closeChat = "Close Chat"
     static let stop = "Stop"
+    static let copy = "Copy"
+    static let paste = "Paste"
     static let attach = "Attach files or images"
     static let photos = "Photos"
     static let model = "Model"
@@ -183,6 +185,7 @@ enum Words {
         switch provider {
         case .antigravity: "Ask Antigravity"
         case .gemini: "Ask Gemini"
+        case .opencode: "Ask OpenCode"
         case .claude, .other, nil: "Ask Claude"
         }
     }

@@ -303,6 +303,19 @@ fn mac_of(shared: &Shared, host: DeviceId, worktree: &WorktreeId) -> Option<Devi
     (lists::holders(shared, worktree).into_iter()).find(|holder| shared.is_mac(*holder))
 }
 
+/// The Mac whose app holds the worktree at `path` on `host`, if one is known.
+pub(crate) fn mac_of_path(
+    shared: &Shared,
+    host: DeviceId,
+    path: &std::path::Path,
+) -> Option<DeviceId> {
+    if shared.is_mac(host) {
+        return Some(host);
+    }
+    let id = lists::worktree_id(shared, host, path)?;
+    mac_of(shared, host, &id)
+}
+
 /// What new branches go under, as the Mac's settings say it, as New Worktree asks a host's
 /// workspace service with it.
 fn prefix(set: BranchPrefix) -> Prefix {

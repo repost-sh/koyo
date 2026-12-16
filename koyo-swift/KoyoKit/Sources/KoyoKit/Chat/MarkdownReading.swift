@@ -42,10 +42,17 @@ final class MarkdownReading {
             return kept + [section([.paragraph(AttributedString(rest))])]
         }
         var open = leaves[...]
-        if !links, let (cut, line) = Self.end(of: leaves, in: rest) {
-            kept.append(section(MarkdownBlock.blocks(of: leaves[..<cut])))
-            read += rest[..<rest.utf8.index(rest.startIndex, offsetBy: line)]
-            open = leaves[cut...]
+        if !links {
+            let cuts = Self.cuts(of: leaves, in: rest)
+            if let last = cuts.last {
+                var previous = 0
+                for cut in cuts {
+                    kept.append(section(MarkdownBlock.blocks(of: leaves[previous..<cut.leaf])))
+                    previous = cut.leaf
+                }
+                read += rest[..<rest.utf8.index(rest.startIndex, offsetBy: last.offset)]
+                open = leaves[previous...]
+            }
         }
         let blocks = MarkdownBlock.blocks(of: open)
         return blocks.isEmpty ? kept : kept + [section(blocks)]
@@ -132,13 +139,18 @@ final class MarkdownReading {
         MarkdownSection(id: kept.count, blocks: blocks, before: kept.last?.blocks.last)
     }
 
-    /// Where the last finished section of `text`, read as `leaves`, ends: the first leaf after it,
-    /// and the UTF-8 offset in `text` of the line that leaf starts on; nil when none ends in it.
-    private static func end(of leaves: [MarkdownLeaf], in text: String) -> (Int, Int)? {
+    /// Every finished section boundary of `text`, read as `leaves`: each pair names the first leaf
+    /// after a finished section and the UTF-8 offset in `text` of the line that leaf starts on.
+    private static func cuts(
+        of leaves: [MarkdownLeaf],
+        in text: String
+    ) -> [(
+        leaf: Int, offset: Int
+    )] {
         let bytes = Array(text.utf8)
         let starts = lineStarts(of: bytes)
         var reached = 0
-        var end: (Int, Int)?
+        var found: [(leaf: Int, offset: Int)] = []
         for (at, leaf) in leaves.enumerated() {
             defer { reached = max(reached, leaf.lines?.upperBound ?? reached) }
             guard at > 0, let line = leaf.lines?.lowerBound, line >= 2, line <= starts.count,
@@ -147,9 +159,9 @@ final class MarkdownReading {
                 isBlank(bytes[starts[line - 2]..<starts[line - 1]]),
                 startsAlone(bytes[starts[line - 1]...].first)
             else { continue }
-            end = (at, starts[line - 1])
+            found.append((leaf: at, offset: starts[line - 1]))
         }
-        return end
+        return found
     }
 
     /// The UTF-8 offset each line of `bytes` starts at, the first line's first; a line ends at a

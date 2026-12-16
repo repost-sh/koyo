@@ -6,6 +6,12 @@ package struct TerminalRecord: Decodable, Hashable, Sendable, Identifiable {
         package let path: String
     }
 
+    /// A chat hosted in a provider's CLI inside this terminal.
+    package struct CliChat: Decodable, Hashable, Sendable {
+        package let provider: Provider
+        package let id: String
+    }
+
     /// How its program stands, as the daemon says.
     package let status: TerminalStatus
     /// Why it stands so: `prompt` when the shell waits at its prompt.
@@ -15,11 +21,33 @@ package struct TerminalRecord: Decodable, Hashable, Sendable, Identifiable {
     package let name: String
     package let title: String?
     package let cwd: String
+    /// The CLI chat this terminal runs, if any.
+    package let chat: CliChat?
+
+    package init(
+        status: TerminalStatus,
+        statusReason: String,
+        handle: String,
+        worktree: Place?,
+        name: String,
+        title: String?,
+        cwd: String,
+        chat: CliChat? = nil
+    ) {
+        self.status = status
+        self.statusReason = statusReason
+        self.handle = handle
+        self.worktree = worktree
+        self.name = name
+        self.title = title
+        self.cwd = cwd
+        self.chat = chat
+    }
 
     package var id: String { handle }
 
     private enum CodingKeys: String, CodingKey {
-        case status, handle, worktree, name, title, cwd
+        case status, handle, worktree, name, title, cwd, chat
         case statusReason = "status_reason"
     }
 

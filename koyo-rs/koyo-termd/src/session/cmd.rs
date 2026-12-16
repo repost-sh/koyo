@@ -50,6 +50,10 @@ pub enum Cmd {
         lane: u64,
         size: Size,
     },
+    /// The view on lane `lane` takes the terminal's size and theme lead.
+    Lead {
+        lane: u64,
+    },
     /// Pins the terminal's cells for every viewer, or unpins it with `None`.
     Pin {
         reply: Reply<(Size, Option<Pinned>)>,
@@ -175,6 +179,7 @@ impl Session {
             Cmd::FollowTheme => self.follow_theme(),
             Cmd::Paste { lane, text } => self.paste(lane, &text),
             Cmd::Resize { lane, size } => self.resize(lane, size),
+            Cmd::Lead { lane } => self.take_lead(lane),
             Cmd::Pin { reply, cells } => self.pin(reply, cells),
             Cmd::Rename {
                 reply,
