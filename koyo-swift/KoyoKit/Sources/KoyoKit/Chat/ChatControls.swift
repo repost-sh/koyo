@@ -10,6 +10,7 @@ import SwiftUI
 /// order, from the top, wherever it opens. Each choice is handed to `change`, which sets the chat
 /// to it.
 struct ChatControls: View {
+    let provider: Provider?
     let catalog: ChatCatalog
     let settings: ChatSettings
     let change: (ChatSettings) -> Void
@@ -33,7 +34,9 @@ struct ChatControls: View {
                     }
                 }
             } label: {
-                Chip(symbol: "cpu", label: modelLabel, labelled: labelled >= 1)
+                Chip(label: modelLabel, labelled: labelled >= 1) {
+                    ProviderMark(provider: provider, size: 13)
+                }
             }
             .menuOrder(.fixed)
             .accessibilityIdentifier("chat-model")
@@ -119,21 +122,41 @@ struct ChatControls: View {
 
 /// One thing a chat is set to, on a small glass capsule: its mark, and its name while
 /// `labelled`, bright while `lit`.
-private struct Chip: View {
-    let symbol: String
+private struct Chip<Icon: View>: View {
     let label: String
     let labelled: Bool
     var lit = false
+    @ViewBuilder let icon: () -> Icon
+
+    init(symbol: String, label: String, labelled: Bool, lit: Bool = false)
+    where Icon == Image {
+        self.label = label
+        self.labelled = labelled
+        self.lit = lit
+        self.icon = { Image(systemName: symbol) }
+    }
+
+    init(label: String, labelled: Bool, lit: Bool = false, @ViewBuilder icon: @escaping () -> Icon)
+    {
+        self.label = label
+        self.labelled = labelled
+        self.lit = lit
+        self.icon = icon
+    }
 
     var body: some View {
-        Label(label, systemImage: symbol)
-            .labelStyle(Labelled(shown: labelled))
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(lit ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.muted))
-            .fixedSize()
-            .padding(.horizontal, labelled ? 10 : 8)
-            .frame(minWidth: 30, minHeight: 30)
-            .glassCapsule(interactive: true)
+        Label {
+            Text(label)
+        } icon: {
+            icon()
+        }
+        .labelStyle(Labelled(shown: labelled))
+        .font(.footnote.weight(.medium))
+        .foregroundStyle(lit ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.muted))
+        .fixedSize()
+        .padding(.horizontal, labelled ? 10 : 8)
+        .frame(minWidth: 30, minHeight: 30)
+        .glassCapsule(interactive: true)
     }
 }
 

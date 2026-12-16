@@ -69,7 +69,8 @@ struct Composer: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(Words.attach)
                 if let settings = session.settings, let catalog = session.catalog {
-                    ChatControls(catalog: catalog, settings: settings) { chosen in
+                    ChatControls(provider: provider, catalog: catalog, settings: settings) {
+                        chosen in
                         Task { await session.change(to: chosen) }
                     }
                 }
@@ -82,6 +83,9 @@ struct Composer: View {
         }
         .padding(12)
         .glassEffect(.regular, in: .rect(cornerRadius: 28, style: .continuous))
+        .overlay {
+            ComposerActivity(working: working, cornerRadius: 28)
+        }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
         .photosPicker(isPresented: $choosingPhotos, selection: $picked, matching: .images)
