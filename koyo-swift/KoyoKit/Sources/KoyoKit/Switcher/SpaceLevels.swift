@@ -3,29 +3,49 @@ import KoyoWire
 import SwiftUI
 
 /// The zoom space's two outer levels in a view of `size`, as `space` has them: the overview's
-/// pages (`RepoPager`), and once the deck is on its way, the deck over them (`RepoDeck`), the
-/// pages blurred and dimmed under it, as iOS's app switcher stands its apps over the home screen
-/// (`DeckBackdrop`), following nothing, touched and said aloud no more, and left as they stand
-/// for the deck to give way to; the page the deck came from shrinking into its card, and a card
-/// touched growing back into its page, as iOS's app switcher shrinks an app into its card; a touch
-/// off the cards zooms back into the one the deck came from.
+/// pages (`RepoPager`) transforming directly into the active repository's card on the deck
+/// (`DeckCard`) over a lightweight backdrop (`DeckBackdrop`), with neighbor repository cards
+/// (`RepoPicture` + `DeckCard`) interleaved in the same z-order once the deck opens. Swiping with
+/// one finger (`DeckSwipe`) pans the deck immediately without competing with a two-finger pinch.
 struct SpaceLevels: View {
     let space: Space
     let repos: [Directory.Repo]
+    let shown: Project.Key?
     let size: CGSize
     let failures: [DeviceKey: String]
     let made: (DeviceKey, PhoneFailure?) -> Void
     let close: (Session) -> Void
+    /// Defers mounting neighbor repository cards past frame 1 of entering the deck so the active
+    /// page begins shrinking immediately on the first pinch frame.
+    @State private var neighborsReady = false
 
     var body: some View {
         let layout = DeckLayout(page: size)
         let context = space.context
+        let liveID = space.deckFrom ?? shown
+        let liveIndex = repos.firstIndex { $0.id == liveID } ?? 0
+        let liveRepo = repos.indices.contains(liveIndex) ? repos[liveIndex] : nil
+        let liveInDeck = space.deckShown && (space.hidden == nil || space.hidden == space.deckFrom)
+        let liveMode: DeckCard.Mode =
+            if !space.deckShown {
+                .passthrough
+            } else if liveInDeck {
+                .deck(zooming: space.hidden == space.deckFrom, interactive: space.deckAtRest)
+            } else {
+                .hidden
+            }
         ZStack(alignment: .topLeading) {
+            DeckBackdrop(
+                motion: space.motion,
+                atRest: space.deckAtRest,
+                dismiss: space.dismissDeck
+            )
+            .zIndex(-1000)
             RepoPager(
                 space: space,
                 repos: repos,
                 size: size,
-                context: space.deckShown ? context.still : context,
+                context: space.deckAtRest ? context.still : context,
                 underHeader: space.heading == 0 && space.tab?.scrollsUnderHeader == true,
                 failures: failures,
                 made: made,
@@ -33,17 +53,73 @@ struct SpaceLevels: View {
             )
             .allowsHitTesting(!space.deckShown)
             .accessibilityHidden(space.deckShown)
-            if space.deckShown {
-                DeckBackdrop(motion: space.motion)
-                RepoDeck(
-                    space: space,
-                    repos: repos,
+            .modifier(
+                DeckCard(
+                    motion: space.motion,
                     layout: layout,
-                    context: context,
-                    open: space.zoomInto,
-                    dismiss: space.dismissDeck
+                    name: liveRepo?.name,
+                    index: liveIndex,
+                    mode: liveMode,
+                    open: { if let liveRepo { space.zoomInto(liveRepo) } }
                 )
-                .allowsHitTesting(space.deckAtRest)
+            )
+            .zIndex(space.deckShown ? Double(liveIndex) : 0)
+            if space.deckShown, neighborsReady, repos.count > 1 {
+                neighbors(layout: layout, context: context.inDeck, liveInDeck: liveInDeck)
+            }
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .gesture(
+            DeckSwipe(
+                enabled: space.deckAtRest,
+                changed: { translation in
+                    space.swipeDeck(translation: translation, step: layout.step, count: repos.count)
+                },
+                ended: { velocity in
+                    space.endDeckSwipe(velocity: velocity, step: layout.step, count: repos.count)
+                }
+            )
+        )
+        .task(id: space.deckShown) {
+            guard space.deckShown else {
+                neighborsReady = false
+                return
+            }
+            await Task.yield()
+            if space.deckShown { neighborsReady = true }
+        }
+    }
+
+    /// Neighbor repository cards in the same z-order as the live overview pager.
+    @ViewBuilder
+    private func neighbors(
+        layout: DeckLayout,
+        context: CardContext,
+        liveInDeck: Bool
+    ) -> some View {
+        ForEach(Array(repos.enumerated()), id: \.element.id) { index, repo in
+            let zooming = repo.id == space.hidden
+            let skipped = liveInDeck && repo.id == space.deckFrom
+            if !skipped, RepoDeck.shows(index: index, anchor: space.deckAnchor, zooming: zooming) {
+                RepoPicture(
+                    repo: repo,
+                    context: context,
+                    offset: space.offsets[repo.id] ?? 0,
+                    title: space.titles[repo.id] ?? Metrics.Home.titleRow,
+                    folded: space.navigator.folded
+                )
+                .modifier(
+                    DeckCard(
+                        motion: space.motion,
+                        layout: layout,
+                        name: repo.name,
+                        index: index,
+                        mode: .deck(zooming: zooming, interactive: space.deckAtRest),
+                        open: { space.zoomInto(repo) }
+                    )
+                )
+                .environment(\.terminalZoom, Metrics.Deck.scale)
+                .zIndex(Double(index))
             }
         }
     }
@@ -58,19 +134,26 @@ struct DeckShows: ViewModifier {
     }
 }
 
-/// What the deck stands on, as iOS's app switcher stands on the home screen: the overview's pages
-/// under it, under a thick blur and dimmed, coming as the deck does.
+/// What sits behind the deck's cards, fading in with `motion.deck` and taking touches off the
+/// cards to dismiss the deck when at rest.
 struct DeckBackdrop: View {
     let motion: SpaceMotion
+    let atRest: Bool
+    let dismiss: () -> Void
 
     var body: some View {
-        ZStack {
-            Rectangle().fill(.thickMaterial)
-            Color.black.opacity(0.18)
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .modifier(DeckShows(motion: motion))
+        Palette.deckBackdrop
+            .ignoresSafeArea()
+            .contentShape(.rect)
+            .onTapGesture {
+                if atRest { dismiss() }
+            }
+            .allowsHitTesting(atRest)
+            .accessibilityElement()
+            .accessibilityLabel(Words.close)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("deck-backdrop")
+            .accessibilityHidden(!atRest)
+            .modifier(DeckShows(motion: motion))
     }
 }

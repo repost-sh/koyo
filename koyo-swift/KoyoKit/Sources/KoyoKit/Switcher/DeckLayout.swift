@@ -63,4 +63,12 @@ struct DeckLayout: Equatable {
         let scale = (1 - shrink * start) * magnification
         return ((1 - scale) / shrink).clamped(to: 0...1)
     }
+
+    /// How fast the deck's progress moves for a pinch moving at `velocity`, its magnification's
+    /// change a second, begun at `start`.
+    func progressVelocity(pinch velocity: CGFloat, from start: CGFloat) -> CGFloat {
+        let shrink = 1 - Metrics.Deck.scale
+        guard shrink > 0 else { return 0 }
+        return -(1 - shrink * start) * velocity / shrink
+    }
 }

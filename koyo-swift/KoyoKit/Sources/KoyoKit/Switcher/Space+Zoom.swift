@@ -2,10 +2,10 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// How the space moves between its levels: a pinch, a card touched, the deck's backdrop touched,
-/// back. What changes besides `motion` changes once as a move begins, the cards around the tab
-/// coming and holding still (`Phone.holdCards`), and once as it lands, the cards following their
-/// sessions again and a terminal's page drawn for the scale it rests at.
+/// How the space moves between its levels: a pinch, a deck swipe, a card touched, the deck's
+/// backdrop touched, back. What changes besides `motion` changes once as a move begins, the cards
+/// around the tab coming and holding still (`Phone.holdCards`), and once as it lands, the cards
+/// following their sessions again and a terminal's page drawn for the scale it rests at.
 extension Space {
     /// A pinch begins, at `location`, its fingers going apart while `opening`: on the page,
     /// closing zooms out about the tab's card onto the home's overview, the keyboard away; on the
@@ -28,14 +28,11 @@ extension Space {
             leavePage(revealing: true)
             return true
         } else if !opening {
-            pinch = .deck(from: 0)
-            guard let shown = page else { return false }
-            motion.deckAt = CGFloat(directory.paged.firstIndex { $0.id == shown.id } ?? 0)
-            deckFrom = shown.id
-            hidden = shown.id
-            deckShown = true
+            navigator.blurSearch()
+            beginDeck()
             return false
         } else {
+            navigator.blurSearch()
             pinch = .page(from: motion.progress)
             heading = 0
             focusCard(at: location)
@@ -43,11 +40,41 @@ extension Space {
         }
     }
 
+    /// Begins a pinch from the overview out to the deck, standing the deck on the page shown.
+    private func beginDeck() {
+        pinch = .deck(from: 0)
+        let repos = directory.paged
+        guard !repos.isEmpty else { return }
+        let positioned = position.viewID(type: Project.Key.self)
+        let index =
+            positioned.flatMap { id in repos.firstIndex { $0.id == id } }
+            ?? focus.flatMap { focus in
+                Directory(phone).place(of: focus).flatMap { found in
+                    repos.firstIndex { $0.id == found.repo.id }
+                }
+            }
+            ?? 0
+        let shown = repos[index]
+        motion.deckAt = CGFloat(index)
+        if deckAnchor != index { deckAnchor = index }
+        deckFrom = shown.id
+        hidden = shown.id
+        deckShown = true
+    }
+
     /// The pinch moved to `magnification`.
     func change(to magnification: CGFloat) {
         self.magnification = magnification
         switch pinch {
         case .page(let start)?:
+            if start >= 0.5, magnification < 0.99 {
+                motion.progress = 1
+                heading = 1
+                showZoomedOut(true)
+                beginDeck()
+                motion.deck = DeckLayout(page: viewport).progress(pinch: magnification, from: 0)
+                return
+            }
             guard let zoom = currentZoom else { return }
             motion.progress = zoom.progress(pinch: magnification, from: start)
             if start >= 0.5 { showZoomedOut(motion.progress >= 0.5) }
@@ -69,8 +96,9 @@ extension Space {
             let level = SpaceLevel(progress: start, deck: 0).settles(pinch: magnification)
             settle(at: level == .session ? 0 : 1, speed: speed)
         case .deck(let start)?:
+            let speed = DeckLayout(page: viewport).progressVelocity(pinch: velocity, from: start)
             let level = SpaceLevel(progress: 1, deck: start).settles(pinch: magnification)
-            settleDeck(at: level == .deck ? 1 : 0)
+            settleDeck(at: level == .deck ? 1 : 0, speed: speed)
         case nil:
             break
         }
@@ -81,6 +109,36 @@ extension Space {
     func pinchTakenAway() {
         guard pinch != nil else { return }
         end(at: magnification, velocity: 0)
+    }
+
+    /// Pans the deck horizontally by `translation` across `count` repositories spaced by `step`.
+    func swipeDeck(translation: CGFloat, step: CGFloat, count: Int) {
+        let start = deckSwiped ?? motion.deckAt
+        deckSwiped = start
+        motion.deckAt = RepoDeck.swipeOffset(
+            from: start,
+            translation: translation,
+            step: step,
+            count: count
+        )
+        let anchor = deckMiddle(of: count)
+        if deckAnchor != anchor { deckAnchor = anchor }
+    }
+
+    /// Settles a horizontal deck swipe released at `velocity` across `count` repositories.
+    func endDeckSwipe(velocity: CGFloat, step: CGFloat, count: Int) {
+        let start = deckSwiped ?? motion.deckAt
+        deckSwiped = nil
+        let target = RepoDeck.settleTarget(
+            from: start,
+            current: motion.deckAt,
+            velocity: velocity,
+            step: step,
+            count: count
+        )
+        let anchor = Int(target)
+        if deckAnchor != anchor { deckAnchor = anchor }
+        withAnimation(Zoom.settling()) { motion.deckAt = target }
     }
 
     /// Settles the zoom on `target`, 0 the tab's page, 1 the overview, from moving at `speed`, its
@@ -94,6 +152,7 @@ extension Space {
         if target == 1 {
             leavePage(revealing: revealing)
         } else {
+            if !upClose { Keyboard.dismiss() }
             heading = 0
         }
         let away = target - motion.progress
@@ -115,10 +174,12 @@ extension Space {
             upClose = true
             settled = .session
             drawn = 1
+            navigator.dismissSearch()
             tab?.bringBack()
         } else {
             settled = .repo
             drawn = cardScale
+            tab?.putAway()
         }
     }
 
@@ -127,18 +188,21 @@ extension Space {
     private func leavePage(revealing: Bool) {
         showZoomedOut(true)
         heading = 1
+        tab?.putAway()
+        if !navigator.searching { Keyboard.dismiss() }
         guard upClose || motion.progress < 0.5 else { return }
         upClose = false
-        tab?.putAway()
         if revealing { reveal() }
     }
 
-    /// Settles the deck on `target`, 0 a repository's overview, 1 the deck: on the deck, the
-    /// page it stood in for gives way to its card; on the overview, the deck goes.
-    func settleDeck(at target: CGFloat) {
+    /// Settles the deck on `target`, 0 a repository's overview, 1 the deck, carrying `speed` (its
+    /// progress a second) into the spring.
+    func settleDeck(at target: CGFloat, speed: CGFloat = 0) {
         settled = nil
         hold()
-        withAnimation(Zoom.settling()) {
+        let away = target - motion.deck
+        let initial = away == 0 ? 0 : (speed / away).clamped(to: -10...10)
+        withAnimation(Zoom.settling(velocity: initial)) {
             motion.deck = target
         } completion: { [weak self] in
             self?.landDeck(at: target)
@@ -154,6 +218,7 @@ extension Space {
             deckAtRest = true
             settled = .deck
             drawn = cardScale * Metrics.Deck.scale
+            navigator.dismissSearch()
         } else {
             deckShown = false
             deckFrom = nil
@@ -163,8 +228,9 @@ extension Space {
     }
 
     /// Zooms from the deck into `repo`'s overview, its card growing from where it stands into its
-    /// page.
+    /// page. Ignored while a horizontal deck swipe is in flight.
     func zoomInto(_ repo: Directory.Repo) {
+        guard deckSwiped == nil else { return }
         stand(zoomingInto: repo)
         deckAtRest = false
         settleDeck(at: 0)

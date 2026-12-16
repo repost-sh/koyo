@@ -1,7 +1,11 @@
 import CoreGraphics
+import Foundation
+import SwiftUI
 import Testing
 
 @testable import KoyoKit
+@testable import KoyoPhone
+@testable import KoyoWire
 
 /// The space's three zooms: a repository's page of cards, each worktree a section of them two by
 /// two under its name, as the home's list heads it; the zoom between the tab's page and the page
@@ -170,6 +174,32 @@ struct ZoomTests {
         #expect(abs(deck.progress(pinch: Metrics.Deck.scale, from: 0) - 1) < 0.0001)
         #expect(abs(deck.progress(pinch: 1 / Metrics.Deck.scale, from: 1)) < 0.0001)
         #expect(deck.progress(pinch: 0.1, from: 0) == 1 && deck.progress(pinch: 3, from: 1) == 0)
+        #expect(
+            deck.progressVelocity(pinch: -1, from: 0) > 0
+                && deck.progressVelocity(pinch: 1, from: 1) < 0
+        )
+    }
+
+    @Test func repoDeckSwipePansClampsAndSettlesAtMostOneCardAlong() {
+        let step: CGFloat = 100
+        #expect(
+            abs(RepoDeck.swipeOffset(from: 0, translation: -50, step: step, count: 3) - 0.5)
+                < 0.0001
+        )
+        #expect(RepoDeck.swipeOffset(from: 0, translation: -500, step: step, count: 1) == 0.4)
+        #expect(RepoDeck.swipeOffset(from: 0, translation: 500, step: step, count: 3) == -0.4)
+        #expect(
+            RepoDeck.settleTarget(from: 0, current: 0.2, velocity: -500, step: step, count: 3) == 1
+        )
+        #expect(
+            RepoDeck.settleTarget(from: 0, current: 0.9, velocity: -5000, step: step, count: 3) == 1
+        )
+        #expect(
+            RepoDeck.settleTarget(from: 0, current: 0.4, velocity: -500, step: step, count: 1) == 0
+        )
+        #expect(RepoDeck.shows(index: 0, anchor: 2, zooming: false))
+        #expect(!RepoDeck.shows(index: 0, anchor: 3, zooming: false))
+        #expect(RepoDeck.shows(index: 0, anchor: 5, zooming: true))
     }
 
     @Test func pastEitherEndThePinchGivesLessAndLessAndNeverFar() {
@@ -182,5 +212,133 @@ struct ZoomTests {
         let opened = [1.2, 2, 4, 40].map { zoom.progress(pinch: zoom.pageScale * $0, from: 1) }
         #expect(opened.allSatisfy { $0 < 0 && $0 > -beyond * zoom.pageScale })
         #expect(zip(opened, opened.dropFirst()).allSatisfy { $0 > $1 })
+    }
+
+    @MainActor
+    @Test func deckTransformMatchesDeckLayoutAtEveryProgress() {
+        let deck = DeckLayout(page: CGSize(width: 402, height: 874))
+        var effect = DeckTransform(layout: deck, index: 0, zooming: true, deck: 0, deckAt: 0)
+        #expect(effect.effectValue(size: deck.page).isIdentity)
+        effect.animatableData = AnimatablePair(0.5, 0)
+        let mid = deck.frame(toward: deck.slot(0), at: 0.5)
+        let midTransform = effect.effectValue(size: deck.page)
+        #expect(abs(midTransform.m31 - mid.minX) < 0.01 && abs(midTransform.m32 - mid.minY) < 0.01)
+        #expect(abs(midTransform.m11 - mid.width / deck.page.width) < 0.0001)
+        effect.animatableData = AnimatablePair(1, 0)
+        let end = deck.slot(0)
+        let endTransform = effect.effectValue(size: deck.page)
+        #expect(abs(endTransform.m31 - end.minX) < 0.01 && abs(endTransform.m32 - end.minY) < 0.01)
+        #expect(abs(endTransform.m11 - end.width / deck.page.width) < 0.0001)
+    }
+
+    @MainActor
+    @Test func deckChatPreviewTrimsLongAnswersAtCleanBoundaries() {
+        let short = "First paragraph.\n\nSecond paragraph."
+        #expect(DeckChatPreview.trim(short, limit: 100) == short)
+        let body = (1...20).map { "Paragraph \($0) with enough words to fill a line." }
+            .joined(separator: "\n\n")
+        let trimmed = DeckChatPreview.trim(body, limit: 200)
+        #expect(trimmed.count <= 200)
+        #expect(trimmed.hasSuffix("Paragraph 20 with enough words to fill a line."))
+        #expect(trimmed.hasPrefix("Paragraph "))
+    }
+
+    @MainActor
+    private func scratchPhone() -> Phone {
+        Phone(
+            folder: URL.temporaryDirectory.appending(path: UUID().uuidString),
+            name: "iPhone",
+            release: "0.1.0",
+            commit: String(repeating: "0", count: 40),
+            clock: ContinuousClock()
+        )
+    }
+
+    @MainActor
+    @Test func searchBlurKeepsNonEmptyQueryAndClosesEmptySearchWhileDismissClearsBoth() {
+        let phone = scratchPhone()
+        let navigator = Navigator(phone: phone)
+        navigator.searching = true
+        navigator.blurSearch()
+        #expect(!navigator.searching)
+
+        navigator.searching = true
+        navigator.query = "koyo"
+        navigator.blurSearch()
+        #expect(navigator.searching && navigator.query == "koyo")
+
+        navigator.settings = true
+        #expect(!navigator.searching && navigator.query.isEmpty)
+        navigator.settings = false
+
+        navigator.searching = true
+        navigator.query = "koyo"
+        navigator.dismissSearch()
+        #expect(!navigator.searching && navigator.query.isEmpty)
+    }
+
+    @MainActor
+    @Test func pinchingInFromOverviewTracksDeckLiveEvenAfterInitialOutwardWobble() {
+        let host = Device(
+            key: DeviceKey(hex: "02"),
+            name: "mac",
+            address: "100.1.1.2:6278",
+            build: Build(release: "1.0.0", commit: "c"),
+            system: .macOS,
+            state: .connected,
+            services: [:]
+        )
+        let phone = scratchPhone()
+        phone.take(.update(.state(.member(devices: [host], joins: 0))))
+        phone.take(
+            .update(
+                .projects([
+                    Project(
+                        key: .minted("k"),
+                        name: "koyo",
+                        worktrees: [
+                            Worktree(
+                                id: "w1",
+                                host: host.key,
+                                path: "/w/koyo",
+                                head: .branch("main"),
+                                main: true,
+                                container: nil,
+                                said: nil
+                            )
+                        ]
+                    )
+                ])
+            )
+        )
+        phone.take(
+            .update(
+                .threads(
+                    host: host.key,
+                    threads: [
+                        ThreadSummary(
+                            id: "c1",
+                            cwd: "/w/koyo",
+                            title: "Chat",
+                            provider: .claude,
+                            status: .idle,
+                            unread: false,
+                            tabOpen: true
+                        )
+                    ]
+                )
+            )
+        )
+        let navigator = Navigator(phone: phone)
+        let space = Space(phone: phone, navigator: navigator)
+        space.viewport = CGSize(width: 402, height: 874)
+        _ = space.begin(at: CGPoint(x: 200, y: 400), opening: true)
+        space.change(to: 1.02)
+        #expect(!space.deckShown)
+        space.change(to: 0.85)
+        #expect(space.deckShown)
+        #expect(space.motion.deck > 0.4 && space.motion.deck < 0.6)
+        space.change(to: 0.7)
+        #expect(space.motion.deck > 0.9)
     }
 }

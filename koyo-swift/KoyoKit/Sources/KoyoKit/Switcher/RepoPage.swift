@@ -91,6 +91,7 @@ struct RepoPage: View {
             rested(scrolled.geometry.contentOffset.y + scrolled.geometry.contentInsets.top)
         }
         .scrollDisabled(!context.touchable)
+        .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .vertical)
         .scrollEdgeEffectHidden(context.upClose, for: .vertical)

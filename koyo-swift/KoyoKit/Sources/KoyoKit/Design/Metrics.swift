@@ -166,6 +166,11 @@ enum Metrics {
         static let revealPace: Double = 400
         static let revealLag: Double = 0.25
         static let fadeIn: Double = 0.15
+        /// How tall the chat composer's bar stands before a live chat measures it.
+        static let composerFallback: CGFloat = 102
+        /// Padding around the chat timeline's rows, shared with miniature deck previews.
+        static let timelineHorizontal: CGFloat = 18
+        static let timelineVertical: CGFloat = 12
     }
 
     /// The home's hosts, worktrees and rows.
@@ -209,7 +214,9 @@ enum Metrics {
         static let barPill = CGSize(width: 97, height: 49)
         static let barSide: CGFloat = 27.4
         static let barGap: CGFloat = 10.8
-        /// How far into the home indicator's room the bar sits.
+        /// How far into the home indicator's room the bar sits while the keyboard is away, and the
+        /// room it leaves over the keyboard while search is open.
         static let barSink: CGFloat = 5.3
+        static let searchKeyboardGap: CGFloat = 10
     }
 }

@@ -20,7 +20,6 @@ struct HomeView: View {
     let phone: Phone
     @State private var navigator: Navigator
     @State private var space: Space
-    @State private var searching = false
     @State private var failures: [DeviceKey: PhoneFailure] = [:]
     /// Why a deleted worktree's branch stayed, when it was to go and couldn't, until it's read.
     @State private var branchKept: String?
@@ -91,6 +90,9 @@ struct HomeView: View {
         .sheet(isPresented: $navigator.settings) {
             SettingsView()
         }
+        .onChange(of: display) { _, _ in
+            navigator.dismissSearch()
+        }
     }
 
     /// The list: each repository the home keeps, and the bar under it; its rows go under the
@@ -108,19 +110,20 @@ struct HomeView: View {
             .padding(.top, Metrics.Home.top)
             .padding(.bottom, 24)
         }
+        .scrollDismissesKeyboard(.interactively)
         .safeAreaBar(edge: .top, spacing: 0) {
             Color.clear.frame(height: space.status)
         }
         .ignoresSafeArea(.container, edges: .top)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .background(Palette.canvas)
+        .contentShape(.rect)
+        .simultaneousGesture(
+            TapGesture().onEnded { navigator.blurSearch() },
+            isEnabled: navigator.searching
+        )
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            HomeBar(
-                query: $navigator.query,
-                searching: $searching,
-                shown: $navigator.shown,
-                display: $display
-            )
+            HomeBar(display: $display)
         }
     }
 

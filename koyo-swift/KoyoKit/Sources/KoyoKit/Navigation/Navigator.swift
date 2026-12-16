@@ -19,16 +19,30 @@ final class Navigator {
     let panes: PaneKeeper
     /// The host the home and the overview show, picked in either; nil for every host.
     var host: DeviceKey?
-    /// What the home and the overview keep of the sessions, and the words searched for.
+    /// What the home and the overview keep of the sessions, the words searched for, and whether
+    /// the search field is open.
     var shown = Directory.Shown.all
     var query = ""
+    var searching = false
     /// The worktrees whose sessions are folded away, by id, in the list and the overview alike.
     var folded: Set<String> = []
     /// Whether Settings shows, over everything, and the code of a host to add.
-    var settings = false
-    var joining = false
+    var settings = false {
+        didSet {
+            if settings, !oldValue { dismissSearch() }
+        }
+    }
+    var joining = false {
+        didSet {
+            if joining, !oldValue { dismissSearch() }
+        }
+    }
     /// New Worktree or Delete Worktree, over the home.
-    var worktree: WorktreeSheet?
+    var worktree: WorktreeSheet? {
+        didSet {
+            if worktree != nil, oldValue == nil { dismissSearch() }
+        }
+    }
 
     @ObservationIgnored private let phone: Phone
     /// The worktree this phone made in Cloud, by its id, whose container is still being made: a
@@ -43,6 +57,21 @@ final class Navigator {
     /// Has the space show `route`'s session up close, in place of what's showing.
     func open(_ route: Route) {
         opening = route
+    }
+
+    /// Puts the home's search away, clears its words and ends keyboard editing.
+    func dismissSearch() {
+        guard searching || !query.isEmpty else { return }
+        if searching { searching = false }
+        if !query.isEmpty { query = "" }
+        Keyboard.dismiss()
+    }
+
+    /// Ends keyboard editing while searching, closing the search field too when it holds no words.
+    func blurSearch() {
+        guard searching else { return }
+        Keyboard.dismiss()
+        if query.isEmpty { searching = false }
     }
 
     /// Opens a chat in `made`, a worktree this phone made, once it's ready, as the Mac does: at

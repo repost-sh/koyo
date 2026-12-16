@@ -9,6 +9,8 @@ import UIKit
 enum Palette {
     /// What a screen is drawn on.
     static let canvas = Color(dark: 0x0A0D12, light: .systemGroupedBackground)
+    /// What sits behind the deck's cards, lifted slightly from the dark canvas and dimmed in light.
+    static let deckBackdrop = Color(dark: 0x181B21, light: .systemGray4)
     /// What a chat is drawn on: the canvas in the dark, and white in the light, as GitHub's
     /// markdown, which the chat sets its answers as, is drawn on.
     static let chat = Color(dark: 0x0A0D12, light: .systemBackground)

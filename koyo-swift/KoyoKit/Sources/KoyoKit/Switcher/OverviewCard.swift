@@ -139,19 +139,28 @@ private struct CardFace: View {
         let insets = EdgeInsets(
             top: context.header,
             leading: 0,
-            bottom: live ? context.motion.bottom : context.pageBottom,
+            bottom: live && context.upClose ? context.motion.bottom : context.pageBottom,
             trailing: 0
         )
         Group {
             switch (session, context.tab) {
             case (.chat(let host, let thread), let tab):
-                ChatCard(
-                    session: phone.chat(ChatKey(host: host, thread: thread.id)),
-                    tab: live ? tab?.chat : nil,
-                    insets: insets,
-                    composer: live && context.upClose ? 1 : 0,
-                    follows: live || context.live
-                )
+                if context.deck {
+                    DeckChatPreview(
+                        session: phone.chat(ChatKey(host: host, thread: thread.id)),
+                        page: context.viewport,
+                        bottom: insets.bottom,
+                        composer: context.composer
+                    )
+                } else {
+                    ChatCard(
+                        session: phone.chat(ChatKey(host: host, thread: thread.id)),
+                        tab: live ? tab?.chat : nil,
+                        insets: insets,
+                        composer: live && context.upClose ? 1 : 0,
+                        follows: live || context.live
+                    )
+                }
             case (.terminal, .terminal(let terminal)?) where live:
                 TerminalPage(
                     tab: terminal,

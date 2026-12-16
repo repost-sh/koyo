@@ -14,9 +14,11 @@ final class Space {
     @ObservationIgnored let phone: Phone
     @ObservationIgnored let navigator: Navigator
     @ObservationIgnored let motion = SpaceMotion()
-    /// A pinch in flight, and what it zooms between; and where its fingers last were.
+    /// A pinch in flight, what it zooms between, and where its fingers last were; plus where the
+    /// deck stood as a horizontal swipe began.
     @ObservationIgnored var pinch: Pinch?
     @ObservationIgnored var magnification: CGFloat = 1
+    @ObservationIgnored var deckSwiped: CGFloat?
     var focus: SessionID?
     var tab: SpaceTab?
     /// The repository's page the overview stands on.
@@ -42,6 +44,7 @@ final class Space {
     /// page the deck came from; and the one whose card zooms between its page and its place.
     var deckShown = false
     var deckAtRest = false
+    var deckAnchor = 0
     var deckFrom: Project.Key?
     var hidden: Project.Key?
     /// The status bar's bottom, the space's size, the room the overview's bottom takes, what a
@@ -50,10 +53,13 @@ final class Space {
     /// (`ComposerRoom`).
     var status: CGFloat = 0
     var viewport = CGSize.zero
-    var chrome: CGFloat = 0
+    var bottomBar: CGFloat = 0
     var pageBottom: CGFloat = 0
     var composer: CGFloat = 0
     var failure: PhoneFailure?
+
+    /// The room the overview's bottom takes from the screen's bottom edge.
+    var chrome: CGFloat { bottomBar + pageBottom }
 
     /// What a pinch zooms between, from where it began.
     enum Pinch {
@@ -195,6 +201,12 @@ final class Space {
         let under = grid(of: shown).card(at: location, offset: offsets[shown.id] ?? 0)
         let cards = OverviewGrid.cards(of: shown, folded: navigator.folded)
         if let under, cards.indices.contains(under) { take(cards[under]) }
+    }
+
+    /// Updates the discrete keyboard-visible flag from the current bottom safe-area insets.
+    func updateKeyboardUp() {
+        let up = motion.bottom > pageBottom + 1
+        if motion.keyboardUp != up { motion.keyboardUp = up }
     }
 
     /// Switches the header between the overview's, none, and the session's at once: they don't

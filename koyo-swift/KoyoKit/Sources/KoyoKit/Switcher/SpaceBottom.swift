@@ -13,7 +13,6 @@ struct SpaceBottom: View {
     let shown: Directory.Repo?
     let motion: SpaceMotion
     let away: Bool
-    @State private var searching = false
     @AppStorage(Preferences.homeDisplay) private var display: HomeDisplay
     @Environment(Navigator.self) private var navigator
 
@@ -30,15 +29,11 @@ struct SpaceBottom: View {
 
     /// The overview's bottom over the home's bar.
     private var strip: some View {
-        @Bindable var navigator = navigator
-        return VStack(spacing: Metrics.Overview.chromeBottom) {
-            OverviewBottom(repos: repos, shown: shown)
-            HomeBar(
-                query: $navigator.query,
-                searching: $searching,
-                shown: $navigator.shown,
-                display: $display
-            )
+        VStack(spacing: Metrics.Overview.chromeBottom) {
+            if !navigator.searching {
+                OverviewBottom(repos: repos, shown: shown)
+            }
+            HomeBar(display: $display, keyboardUp: navigator.searching && motion.keyboardUp)
         }
     }
 }

@@ -29,6 +29,7 @@ struct SessionHeader: View {
                     .accessibilityAddTraits(.isHeader)
                 if let place {
                     Button {
+                        Keyboard.dismiss()
                         listing = true
                     } label: {
                         HStack(spacing: 4) {

@@ -72,7 +72,7 @@ enum SpaceTab {
     func putAway() {
         switch self {
         case .terminal(let tab): tab.input.putAway()
-        case .chat(let tab): tab.keyboard = false
+        case .chat(let tab): tab.putAway()
         }
     }
 

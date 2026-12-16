@@ -10,8 +10,8 @@ import SwiftUI
 /// overview is a page a repository with sessions open among those the home keeps (`Navigator`),
 /// headed by its name and each worktree's as the home's list heads them (`RepoPager`), the tab
 /// ringed, the repository and the dots over the home's bar at the bottom; swiped across, the next
-/// repository. Shut once more, the page shrinks into its card on the deck (`RepoDeck`), from which
-/// a card touched or pinched open zooms back, and a touch off the cards closes. A card opened
+/// repository. Shut once more, the page shrinks into its card on the deck (`SpaceLevels`), from
+/// which a card touched or pinched open zooms back, and a touch off the cards closes. A card opened
 /// settles on its page; a page pinched shut lands on the overview, the home's own, whatever showed
 /// before. Less than a threshold springs back, carrying on as fast as the fingers went. Up close,
 /// iOS's navigation bar heads the session, its leading button back to the home as it shows, the
@@ -27,9 +27,6 @@ struct TabSpace: View {
     let failures: [DeviceKey: String]
     let made: (DeviceKey, PhoneFailure?) -> Void
     @State private var closing: Session?
-    /// Whether a pinch is under way, as the system has it, which goes back as it ends or is taken
-    /// away.
-    @GestureState private var pinchingNow = false
     @AppStorage(Preferences.homeDisplay) private var display: HomeDisplay
     @Environment(Navigator.self) private var navigator
     /// The system's appearance, which a chat's page is drawn in.
@@ -38,18 +35,34 @@ struct TabSpace: View {
     var body: some View {
         let repos = space.directory.paged
         let shown = space.page
-        GeometryReader { screen in
-            GeometryReader { safe in
-                GeometryReader { whole in
-                    if !covered {
-                        levels(repos, shown: shown, size: whole.size, bottom: safe.safeAreaInsets)
+        ZStack(alignment: .bottom) {
+            GeometryReader { screen in
+                GeometryReader { safe in
+                    GeometryReader { whole in
+                        if !covered {
+                            levels(
+                                repos,
+                                shown: shown?.id,
+                                size: whole.size,
+                                bottom: safe.safeAreaInsets
+                            )
+                        }
                     }
+                    .ignoresSafeArea()
                 }
-                .ignoresSafeArea()
+                .ignoresSafeArea(.keyboard)
+                .onAppear {
+                    space.motion.bottom = screen.safeAreaInsets.bottom
+                    space.updateKeyboardUp()
+                }
+                .onChange(of: screen.safeAreaInsets.bottom) { _, now in
+                    space.motion.bottom = now
+                    space.updateKeyboardUp()
+                }
             }
-            .ignoresSafeArea(.keyboard)
-            .onAppear { space.motion.bottom = screen.safeAreaInsets.bottom }
-            .onChange(of: screen.safeAreaInsets.bottom) { _, now in space.motion.bottom = now }
+            if !covered {
+                bottomChrome(repos: repos, shown: shown)
+            }
         }
         .background {
             ZStack {
@@ -64,10 +77,25 @@ struct TabSpace: View {
             .animation(space.heading == 1 ? Zoom.coming : Zoom.going, value: space.heading)
             .ignoresSafeArea()
         }
-        .highPriorityGesture(pinching, isEnabled: !covered)
-        .onChange(of: pinchingNow) { _, now in
-            if !now { space.pinchTakenAway() }
-        }
+        .gesture(
+            SpacePinch(
+                enabled: !covered,
+                began: { location, scale in
+                    if space.begin(at: location, opening: scale > 1) {
+                        display = .overview
+                    }
+                },
+                changed: { scale in
+                    space.change(to: scale)
+                },
+                ended: { scale, velocity in
+                    space.end(at: scale, velocity: velocity)
+                },
+                cancelled: {
+                    space.pinchTakenAway()
+                }
+            )
+        )
         .accessibilityAction(named: Words.allSessions) { space.settle(at: 1) }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(space.zoomedOut ? .hidden : .visible, for: .navigationBar)
@@ -100,36 +128,28 @@ struct TabSpace: View {
         }
     }
 
-    /// The levels in a view of `size`, whose safe area, the keyboard left out, is `bottom`; the
-    /// overview's bottom under them, and the banner of what failed over them.
+    /// The levels in a view of `size`, whose safe area, the keyboard left out, is `bottom`; and
+    /// the banner of what failed over them.
     private func levels(
         _ repos: [Directory.Repo],
-        shown: Directory.Repo?,
+        shown: Project.Key?,
         size: CGSize,
         bottom: EdgeInsets
     ) -> some View {
         SpaceLevels(
             space: space,
             repos: repos,
+            shown: shown,
             size: size,
             failures: failures,
             made: made,
             close: close
         )
-        .overlay(alignment: .bottom) {
-            SpaceBottom(
-                repos: repos,
-                shown: shown,
-                motion: space.motion,
-                away: space.upClose || space.deckAtRest
-            )
-            .padding(.bottom, bottom.bottom)
-            .onGeometryChange(for: CGFloat.self, of: \.size.height) { space.chrome = $0 }
-            .opacity(space.heading)
-            .animation(space.heading == 1 ? Zoom.coming : Zoom.going, value: space.heading)
-            .allowsHitTesting(space.settled == .repo)
-            .accessibilityHidden(space.heading < 1 || space.deckShown)
-        }
+        .contentShape(.rect)
+        .simultaneousGesture(
+            TapGesture().onEnded { navigator.blurSearch() },
+            isEnabled: navigator.searching && space.settled == .repo
+        )
         .overlay(alignment: .top) {
             FailureBanner(failure: space.failure, host: space.focused?.place.host)
                 .padding(.top, space.status + (space.zoomedOut ? 0 : Metrics.Header.height))
@@ -137,9 +157,32 @@ struct TabSpace: View {
         .onAppear {
             space.viewport = size
             space.pageBottom = bottom.bottom
+            space.updateKeyboardUp()
         }
         .onChange(of: size) { _, now in space.viewport = now }
-        .onChange(of: bottom.bottom) { _, now in space.pageBottom = now }
+        .onChange(of: bottom.bottom) { _, now in
+            space.pageBottom = now
+            space.updateKeyboardUp()
+        }
+    }
+
+    /// The overview's bottom and the home's bar, rising with the keyboard while searching and
+    /// resting at the screen's foot otherwise so a session's keyboard leaving doesn't move it.
+    private func bottomChrome(repos: [Directory.Repo], shown: Directory.Repo?) -> some View {
+        SpaceBottom(
+            repos: repos,
+            shown: shown,
+            motion: space.motion,
+            away: space.upClose || space.deckAtRest
+        )
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
+            if !navigator.searching, space.bottomBar != height { space.bottomBar = height }
+        }
+        .opacity(space.heading)
+        .animation(space.heading == 1 ? Zoom.coming : Zoom.going, value: space.heading)
+        .allowsHitTesting(space.settled == .repo)
+        .accessibilityHidden(space.heading < 1 || space.deckShown)
+        .ignoresSafeArea(.keyboard, edges: navigator.searching ? [] : .bottom)
     }
 
     /// The header up close: the tab's session, a button back to the home before it; zoomed out,
@@ -160,30 +203,6 @@ struct TabSpace: View {
             closeTab: { session in space.closeFocus(session, close: close) },
             stop: space.tab?.stop
         )
-    }
-
-    /// A pinch, which `Space` follows (`Space.begin`), from where it began on the screen, under the
-    /// status bar's bottom here; one that leaves the tab's page lands on the home's overview. It
-    /// goes before what its fingers touch, so a pinch over the overview's cards or the deck's opens
-    /// none of them as its fingers lift.
-    private var pinching: some Gesture {
-        MagnifyGesture(minimumScaleDelta: 0.02)
-            .updating($pinchingNow) { _, now, _ in now = true }
-            .onChanged { pinch in
-                if space.pinch == nil {
-                    let start = CGPoint(
-                        x: pinch.startLocation.x,
-                        y: pinch.startLocation.y + space.status
-                    )
-                    if space.begin(at: start, opening: pinch.magnification > 1) {
-                        display = .overview
-                    }
-                }
-                space.change(to: pinch.magnification)
-            }
-            .onEnded { pinch in
-                space.end(at: pinch.magnification, velocity: pinch.velocity)
-            }
     }
 
     /// Closes `session`, asking first when the Mac would.

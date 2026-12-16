@@ -1,7 +1,6 @@
 import KoyoPhone
 import KoyoWire
 import SwiftUI
-import UIKit
 
 /// The sessions the space opens, goes back from, switches between, makes and closes.
 extension Space {
@@ -11,17 +10,13 @@ extension Space {
     /// overview.
     func back(to display: HomeDisplay) {
         guard display == .list else { return settle(at: 1) }
-        UIApplication.shared.sendAction(
-            #selector(UIResponder.resignFirstResponder),
-            to: nil,
-            from: nil,
-            for: nil
-        )
         toList()
     }
 
-    /// To the list at once, nothing on the way animating, the tab let go.
+    /// To the list at once, nothing on the way animating, the tab and its keyboard let go.
     private func toList() {
+        tab?.putAway()
+        Keyboard.dismiss()
         withTransaction(\.disablesAnimations, true) {
             motion.progress = 1
             heading = 1
@@ -40,12 +35,18 @@ extension Space {
         navigator.opening = nil
         let taken = SpaceTab.opening(route, phone: phone)
         if taken.focus != focus || tab == nil {
+            tab?.putAway()
             tab?.letGo()
             focus = taken.focus
             tab = taken.tab
             stand(on: Directory(phone).place(of: taken.focus)?.repo)
         }
         guard covered || heading == 0 else { return settle(at: 0) }
+        if navigator.searching || !navigator.query.isEmpty {
+            navigator.dismissSearch()
+        } else {
+            Keyboard.dismiss()
+        }
         withTransaction(\.disablesAnimations, true) {
             motion.deck = 0
             motion.progress = 0
@@ -89,6 +90,7 @@ extension Space {
         if heading == 0 {
             if display == .list { toList() } else { settle(at: 1) }
         }
+        tab?.putAway()
         tab = nil
         focus = nil
         if motion.progress < 1 { settle(at: 1) }

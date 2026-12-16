@@ -9,18 +9,18 @@ import SwiftUI
 /// beside its badge; and offers Add Host. Search turns the bar into a glass field, its words
 /// narrowing the home as they're typed, and a round close that clears them.
 struct HomeBar: View {
-    @Binding var query: String
-    @Binding var searching: Bool
-    @Binding var shown: Directory.Shown
     @Binding var display: HomeDisplay
+    var keyboardUp = false
     @FocusState private var typing: Bool
     @Environment(Navigator.self) private var navigator
     @Environment(Phone.self) private var phone
 
     var body: some View {
+        let bottom =
+            (keyboardUp || typing) ? Metrics.Home.searchKeyboardGap : -Metrics.Home.barSink
         GlassEffectContainer(spacing: Metrics.Home.barGap) {
             HStack(spacing: Metrics.Home.barGap) {
-                if searching {
+                if navigator.searching {
                     field
                 } else {
                     buttons
@@ -29,12 +29,16 @@ struct HomeBar: View {
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
             .padding(.horizontal, Metrics.Home.barSide)
-            .padding(.bottom, -Metrics.Home.barSink)
+            .padding(.bottom, bottom)
+        }
+        .onChange(of: navigator.searching) { _, now in
+            if !now { typing = false }
         }
     }
 
     private var buttons: some View {
-        Group {
+        @Bindable var navigator = navigator
+        return Group {
             Button {
                 navigator.settings = true
             } label: {
@@ -47,8 +51,7 @@ struct HomeBar: View {
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 Button {
-                    searching = true
-                    typing = true
+                    navigator.searching = true
                 } label: {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 21))
@@ -61,7 +64,7 @@ struct HomeBar: View {
                 .accessibilityLabel(Words.search)
                 .accessibilityIdentifier("search")
                 Menu {
-                    Picker(Words.filter, selection: $shown) {
+                    Picker(Words.filter, selection: $navigator.shown) {
                         ForEach(Directory.Shown.allCases, id: \.self) { shown in
                             Text(Words.shown(shown)).tag(shown)
                         }
@@ -69,7 +72,7 @@ struct HomeBar: View {
                     hosts
                 } label: {
                     Image(
-                        systemName: shown == .all && navigator.host == nil
+                        systemName: navigator.shown == .all && navigator.host == nil
                             ? "line.3.horizontal.decrease"
                             : "line.3.horizontal.decrease.circle.fill"
                     )
@@ -116,25 +119,36 @@ struct HomeBar: View {
     }
 
     private var field: some View {
-        Group {
+        @Bindable var navigator = navigator
+        return Group {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(Palette.muted)
                     .accessibilityHidden(true)
-                TextField(Words.search, text: $query)
+                TextField(Words.search, text: $navigator.query)
                     .focused($typing)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
+                    .onSubmit {
+                        typing = false
+                        navigator.blurSearch()
+                    }
                     .accessibilityIdentifier("search-field")
             }
             .padding(.horizontal, 16)
             .frame(height: Metrics.Home.barButton)
+            .contentShape(.capsule)
+            .onTapGesture { typing = true }
             .glassCapsule(interactive: true)
+            .onAppear { typing = true }
+            .task {
+                await Task.yield()
+                if navigator.searching, !typing { typing = true }
+            }
             Button {
-                query = ""
-                searching = false
                 typing = false
+                navigator.dismissSearch()
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 17, weight: .semibold))

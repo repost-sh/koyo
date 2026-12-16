@@ -69,12 +69,13 @@ struct ChatPage: View {
                 Composer(
                     session: session,
                     provider: session.thread?.provider,
-                    typing: tab.made,
+                    typing: composer == 1 && tab.made,
                     sends: hostLine == nil,
                     focused: $keyboard
                 )
                 .opacity(composer)
                 .animation(.easeOut(duration: 0.2), value: composer)
+                .disabled(composer < 1)
                 .allowsHitTesting(composer == 1)
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { composerHeight = $0 }
             }
@@ -94,8 +95,16 @@ struct ChatPage: View {
             .onChange(of: composer > 0) { _, shows in
                 if shows, session.catalog == nil { Task { await session.offer() } }
             }
-            .onChange(of: keyboard) { _, now in tab.keyboard = now }
-            .onChange(of: tab.keyboard) { _, now in keyboard = now }
+            .onChange(of: composer == 1) { _, upClose in
+                if upClose, tab.made {
+                    keyboard = true
+                } else if !upClose {
+                    keyboard = false
+                }
+            }
+            .onChange(of: keyboard) { _, now in
+                if now, tab.made { tab.made = false }
+            }
     }
 
     /// Follows the chat from now on, or stops, keeping what it shows.
@@ -117,8 +126,8 @@ struct ChatPage: View {
     private var timeline: some View {
         ScrollView {
             ChatRows(session: tab.session)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
+                .padding(.horizontal, Metrics.Chat.timelineHorizontal)
+                .padding(.vertical, Metrics.Chat.timelineVertical)
         }
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -132,7 +141,14 @@ struct ChatPage: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .simultaneousGesture(TapGesture().onEnded { keyboard = false })
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                if keyboard {
+                    keyboard = false
+                    Keyboard.dismiss()
+                }
+            }
+        )
         .scrollEdgeEffectHidden(false, for: .all)
         .scrollEdgeEffectStyle(.soft, for: .all)
         .accessibilityIdentifier("chat-timeline")

@@ -26,6 +26,7 @@ struct CardContext {
     let touchable: Bool
     let drawn: CGFloat
     var live: Bool
+    var deck = false
 
     /// Where `session`'s page shows from in its card on `grid`: a terminal's from its first line,
     /// as Rex's (`OverviewGrid.crop`); a chat's so its newest rows, just over its composer's room,
@@ -36,11 +37,19 @@ struct CardContext {
         return max(0, viewport.height - pageBottom - composer - shown)
     }
 
-    /// The same, its cards following nothing: what shows them blurred behind the deck.
+    /// The same, its cards following nothing: frozen while the deck rests.
     var still: CardContext {
         var still = self
         still.live = false
         return still
+    }
+
+    /// The same, drawn for a neighbor card on the deck: following nothing, its chats rendered as
+    /// light previews so entering the deck never stalls mounting full chat pages.
+    var inDeck: CardContext {
+        var deck = still
+        deck.deck = true
+        return deck
     }
 }
 
