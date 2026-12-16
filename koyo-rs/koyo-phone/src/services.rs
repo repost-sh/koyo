@@ -63,6 +63,9 @@ pub enum ServiceState {
     Online,
     /// It couldn't be reached the last time it was asked.
     Offline,
+    /// Its host answered the last time it was asked, and the service isn't running there, as the
+    /// host's gateway said.
+    Down,
     /// It lacks a call the phone makes: its host runs `build`, as the host's entry says, which
     /// is behind this phone's.
     Behind { build: Build },
@@ -73,6 +76,8 @@ pub enum ServiceState {
 pub enum Stood {
     Online,
     Offline,
+    /// Its host answered, and it isn't running there.
+    Down,
     /// It lacks the call.
     Behind,
 }
@@ -92,6 +97,7 @@ impl Failed for workspace::ClientError {
     fn stands(&self) -> Stood {
         match self {
             workspace::ClientError::Behind(_) => Stood::Behind,
+            workspace::ClientError::Down(_) => Stood::Down,
             workspace::ClientError::Offline(_)
             | workspace::ClientError::Io(_)
             | workspace::ClientError::Closed
@@ -108,6 +114,7 @@ impl Failed for agent::ClientError {
     fn stands(&self) -> Stood {
         match self {
             agent::ClientError::Behind(_) => Stood::Behind,
+            agent::ClientError::Down(_) => Stood::Down,
             agent::ClientError::Offline(_)
             | agent::ClientError::Io(_)
             | agent::ClientError::Closed
@@ -124,6 +131,7 @@ impl Failed for terminals::ClientError {
     fn stands(&self) -> Stood {
         match self {
             terminals::ClientError::Behind(_) => Stood::Behind,
+            terminals::ClientError::Down(_) => Stood::Down,
             terminals::ClientError::Io(_)
             | terminals::ClientError::Offline(_)
             | terminals::ClientError::Closed
@@ -258,6 +266,7 @@ impl Shared {
         let state = match stood {
             Stood::Online => ServiceState::Online,
             Stood::Offline => ServiceState::Offline,
+            Stood::Down => ServiceState::Down,
             Stood::Behind => match self.build_of(host) {
                 Some(build) => ServiceState::Behind { build },
                 None => return,

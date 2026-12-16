@@ -54,6 +54,9 @@ pub enum ClientError {
     OtherBuild(String),
     /// Starting or stopping the daemon failed.
     Io(std::io::Error),
+    /// The host answered, and this service isn't running there: the words of the gateway the
+    /// call went through.
+    Down(String),
 }
 
 impl std::fmt::Display for ClientError {
@@ -66,6 +69,7 @@ impl std::fmt::Display for ClientError {
             ClientError::Behind(behind) => write!(f, "{behind}"),
             ClientError::OtherBuild(which) => f.write_str(which),
             ClientError::Io(error) => write!(f, "{error}"),
+            ClientError::Down(words) => f.write_str(words),
         }
     }
 }
@@ -102,6 +106,9 @@ impl ClientError {
         if caused_by::<tonic::transport::Error>(status) {
             return ClientError::Closed;
         }
+        if service_down(status) {
+            return ClientError::Down(status.message().to_owned());
+        }
         match status.code() {
             Code::Unimplemented if koyo_rpc::detail::of::<pb::Failure>(status).is_none() => {
                 ClientError::Behind(Behind {
@@ -113,6 +120,13 @@ impl ClientError {
             _ => ClientError::Protocol(refused(status)),
         }
     }
+}
+
+/// Whether `status` is the gateway's word that the host answered and the service isn't running
+/// there.
+fn service_down(status: &Status) -> bool {
+    use koyo_proto::pool::v1::{ErrorCode, Failure};
+    koyo_rpc::detail::of::<Failure>(status).is_some_and(|failure| failure.code() == ErrorCode::ServiceDown)
 }
 
 /// Names the session on every call.
@@ -279,4 +293,23 @@ async fn hear(
         }
     }
     closed.store(true, Ordering::Release);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_gateways_word_that_the_service_is_down_is_down_and_a_bare_end_is_closed() {
+        let failure = koyo_proto::pool::v1::Failure {
+            code: koyo_proto::pool::v1::ErrorCode::ServiceDown.into(),
+            retryable: true,
+            details: None,
+        };
+        let words = "the service isn't running on this host";
+        let down = koyo_rpc::detail::status(Code::Unavailable, words, &failure);
+        assert!(matches!(ClientError::of(&down, "0.1.0"), ClientError::Down(said) if said == words));
+        let gone = Status::unavailable("connection closed");
+        assert!(matches!(ClientError::of(&gone, "0.1.0"), ClientError::Closed));
+    }
 }

@@ -346,8 +346,9 @@ enum Words {
     }
 
     /// What a host's part of a screen says when asking it something failed: that it can't be
-    /// reached or was set up again, or that its service needs an update, else what the core said,
-    /// as it says it too of a host the pool doesn't list.
+    /// reached or was set up again, that its service isn't running there though the host
+    /// answered, or that its service needs an update, else what the core said, as it says it too
+    /// of a host the pool doesn't list.
     static func failed(_ failure: PhoneFailure, host: Device?) -> String {
         guard let host else { return failure.says }
         switch failure.error {
@@ -358,11 +359,23 @@ enum Words {
         case .service(let service, _):
             switch host.services[service] {
             case .offline: return unreached(host)
+            case .down: return notRunning(service, on: host)
             case .behind(let build): return behind(build)
             case .online, nil: return failure.says
             }
         default:
             return failure.says
+        }
+    }
+
+    /// What's said of `host`'s `service` when the host answered and the service isn't running
+    /// there: the network is fine.
+    static func notRunning(_ service: Service, on host: Device) -> String {
+        switch service {
+        case .terminals: "Koyo's terminal service isn't running on \(host.name)."
+        case .chats: "Koyo's chat service isn't running on \(host.name)."
+        case .workspace: "Koyo's workspace service isn't running on \(host.name)."
+        case .app: "Koyo isn't running on \(host.name)."
         }
     }
 

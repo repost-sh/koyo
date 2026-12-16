@@ -367,7 +367,7 @@ pub fn errors() -> Vec<PhoneError> {
 
 /// A pool with a device in each state, and a host's services in each of theirs, as a phone that
 /// joined it once lists it: the connected Mac runs an older build, which its workspace service
-/// is behind as.
+/// is behind as, and the connected server answers with its terminal service down.
 pub fn every_state() -> Result<Update, Failed> {
     let build = crate::build()?;
     let device = |at: u8, name: &str, address: Option<&str>, state| -> Result<Device, Failed> {
@@ -398,6 +398,8 @@ pub fn every_state() -> Result<Update, Failed> {
         (Service::Workspace, ServiceState::Behind { build: older()? }),
         (Service::App, ServiceState::Offline),
     ]);
+    let mut buildbox = device(4, "buildbox", Some("100.64.0.4:6278"), DeviceState::Connected)?;
+    buildbox.services = BTreeMap::from([(Service::Terminals, ServiceState::Down)]);
     let devices = vec![
         device(1, "iPhone", None, DeviceState::ThisDevice)?,
         connected,
@@ -407,7 +409,7 @@ pub fn every_state() -> Result<Update, Failed> {
             Some("[fd7a:115c:a1e0::3]:6278"),
             DeviceState::Offline,
         )?,
-        device(4, "buildbox", Some("100.64.0.4:6278"), DeviceState::Connected)?,
+        buildbox,
         device(6, "iPad", None, DeviceState::NotAHost)?,
         device(
             7,

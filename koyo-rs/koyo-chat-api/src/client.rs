@@ -65,6 +65,9 @@ pub enum ClientError {
     OtherBuild,
     /// Starting or stopping the host, or reading what's sent up, failed.
     Io(io::Error),
+    /// The host answered, and this service isn't running there: the words of the gateway the
+    /// call went through.
+    Down(String),
 }
 
 impl std::fmt::Display for ClientError {
@@ -77,11 +80,19 @@ impl std::fmt::Display for ClientError {
             ClientError::Timeout => f.write_str("the agent host didn't answer in time"),
             ClientError::OtherBuild => f.write_str("the agent host is another build's, in use"),
             ClientError::Io(error) => write!(f, "{error}"),
+            ClientError::Down(words) => f.write_str(words),
         }
     }
 }
 
 impl std::error::Error for ClientError {}
+
+/// Whether `status` is the gateway's word that the host answered and the service isn't running
+/// there.
+fn service_down(status: &Status) -> bool {
+    use koyo_proto::pool::v1::{ErrorCode, Failure};
+    koyo_rpc::detail::of::<Failure>(status).is_some_and(|failure| failure.code() == ErrorCode::ServiceDown)
+}
 
 impl From<io::Error> for ClientError {
     fn from(error: io::Error) -> Self {
@@ -110,6 +121,9 @@ impl ClientError {
         }
         if koyo_rpc::detail::of::<pb::Failure>(status).is_some() {
             return ClientError::Failed(refused(status));
+        }
+        if service_down(status) {
+            return ClientError::Down(status.message().to_owned());
         }
         match status.code() {
             Code::Unimplemented => ClientError::Behind(Behind {
@@ -353,4 +367,23 @@ pub(crate) async fn within<T>(step: impl Future<Output = T>) -> Result<T, Client
     koyo_rpc::call::within(REQUEST_TIMEOUT, step)
         .await
         .map_err(|_elapsed| ClientError::Timeout)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_gateways_word_that_the_service_is_down_is_down_and_a_bare_end_is_closed() {
+        let failure = koyo_proto::pool::v1::Failure {
+            code: koyo_proto::pool::v1::ErrorCode::ServiceDown.into(),
+            retryable: true,
+            details: None,
+        };
+        let words = "the service isn't running on this host";
+        let down = koyo_rpc::detail::status(Code::Unavailable, words, &failure);
+        assert!(matches!(ClientError::of(&down, "0.1.0"), ClientError::Down(said) if said == words));
+        let gone = Status::unavailable("connection closed");
+        assert!(matches!(ClientError::of(&gone, "0.1.0"), ClientError::Closed));
+    }
 }

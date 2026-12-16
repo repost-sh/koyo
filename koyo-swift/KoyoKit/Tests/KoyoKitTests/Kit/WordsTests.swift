@@ -46,6 +46,24 @@ struct WordsTests {
         )
     }
 
+    @Test func aServiceDownOnAHostThatAnsweredIsSaidSoAndNotThatTailscaleIsOff() throws {
+        guard
+            case .state(.member(let devices, _)) = try Fixtures.decode(
+                Update.self,
+                "state-every.json"
+            )
+        else {
+            Issue.record("not a member")
+            return
+        }
+        let server = try #require(devices.first { $0.services[.terminals] == .down })
+        let failed = PhoneFailure(.service(.terminals, detail: "term isn't running"), says: "")
+        #expect(
+            Words.failed(failed, host: server)
+                == "Koyo's terminal service isn't running on \(server.name)."
+        )
+    }
+
     @Test func aHostSetUpAgainIsSaidSoAndNotThatTailscaleIsOff() throws {
         guard
             case .state(.member(let devices, _)) = try Fixtures.decode(

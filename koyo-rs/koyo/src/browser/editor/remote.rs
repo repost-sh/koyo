@@ -277,6 +277,7 @@ fn refused(host: &HostId, error: &ClientError, cx: &gpui_kit::App) -> Status {
         ClientError::Offline(_) | ClientError::Closed | ClientError::Timeout => {
             Status::Unreached(format!("Can't reach {name}."))
         }
+        ClientError::Down(_) => Status::Unreached(format!("{name}'s workspace service isn't running.")),
         ClientError::Failed(failure) => Status::Failed(failure.message.clone()),
         ClientError::OtherBuild(why) => Status::Failed(why.clone()),
         ClientError::Io(error) => Status::Failed(error.to_string()),

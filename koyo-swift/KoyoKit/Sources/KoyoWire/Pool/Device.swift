@@ -23,6 +23,8 @@ package struct Build: Decodable, Hashable, Sendable {
 package enum ServiceState: Decodable, Hashable, Sendable {
     case online
     case offline
+    /// Its host answered, and the service isn't running there.
+    case down
     /// It lacks a call the phone makes: its host runs `build`, behind this phone's.
     case behind(build: Build)
 
@@ -33,6 +35,7 @@ package enum ServiceState: Decodable, Hashable, Sendable {
         switch tagged.name {
         case "online": self = .online
         case "offline": self = .offline
+        case "down": self = .down
         case "behind": self = .behind(build: try tagged.value(Built.self).build)
         default: throw tagged.unknown("service state")
         }

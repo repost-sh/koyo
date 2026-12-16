@@ -59,6 +59,9 @@ pub enum ClientError {
     OtherBuild(String),
     /// Starting or stopping the service failed.
     Io(io::Error),
+    /// The host answered, and this service isn't running there: the words of the gateway the
+    /// call went through.
+    Down(String),
 }
 
 impl std::fmt::Display for ClientError {
@@ -71,6 +74,7 @@ impl std::fmt::Display for ClientError {
             ClientError::Timeout => f.write_str("the workspace service didn't answer in time"),
             ClientError::OtherBuild(which) => f.write_str(which),
             ClientError::Io(error) => write!(f, "{error}"),
+            ClientError::Down(words) => f.write_str(words),
         }
     }
 }
@@ -108,6 +112,9 @@ impl ClientError {
             let refused = koyo_pool_api::convert::refused(status);
             if host_unreached(&refused.code) {
                 return ClientError::Offline(io::Error::other(refused));
+            }
+            if matches!(refused.code, koyo_pool_api::ErrorCode::ServiceDown { .. }) {
+                return ClientError::Down(refused.message);
             }
         }
         if koyo_rpc::detail::of::<pb::Failure>(status).is_some() {
@@ -243,4 +250,20 @@ async fn within<T>(step: impl Future<Output = T>) -> Result<T, ClientError> {
     koyo_rpc::call::within(REQUEST_TIMEOUT, step)
         .await
         .map_err(|_elapsed| ClientError::Timeout)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_gateways_word_that_the_service_is_down_is_down_and_a_bare_end_is_closed() {
+        let package = "koyo.workspace.v1".to_owned();
+        let words = "workspace isn't running on this host";
+        let failure = koyo_pool_api::Failure::new(koyo_pool_api::ErrorCode::ServiceDown { package }, words);
+        let down = koyo_pool_api::convert::refusal(&failure);
+        assert!(matches!(ClientError::of(&down, "0.1.0"), ClientError::Down(said) if said == words));
+        let gone = Status::unavailable("connection closed");
+        assert!(matches!(ClientError::of(&gone, "0.1.0"), ClientError::Closed));
+    }
 }
