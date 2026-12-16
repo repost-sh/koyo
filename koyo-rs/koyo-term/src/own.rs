@@ -49,15 +49,16 @@ impl OwnTerminals {
         connection.shutdown()
     }
 
-    /// Stops a daemon of another build, so the next request starts this build's in its place.
-    /// Its programs end; the registry keeps its terminals. A daemon of this build is left as it
-    /// is. Blocks like a call.
+    /// Stops a daemon of another build, so the next request starts this build's in its place,
+    /// which takes each program back from its holder. A daemon from before holders ends its
+    /// programs, the registry keeping its terminals. A daemon of this build is left as it is.
+    /// Blocks like a call.
     pub fn replace_daemon(&self) -> Result<(), ClientError> {
         match self.client.welcome() {
             Err(ClientError::OtherBuild(_)) => {}
             other => return other.map(drop),
         }
-        OwnDaemon::stop(self.daemon.dir(), self.client.hello())
+        OwnDaemon::stop(self.daemon.dir())
     }
 
     fn is_running(&self) -> bool {

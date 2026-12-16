@@ -51,7 +51,7 @@ struct Server {
 impl Drop for Server {
     fn drop(&mut self) {
         self.daemon.stop();
-        self.daemon.finish();
+        self.daemon.finish(crate::session::Programs::End);
     }
 }
 

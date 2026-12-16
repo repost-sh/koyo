@@ -16,7 +16,7 @@ use koyo_term_control::{ErrorCode, Handle, ProtocolError, TerminalRecord};
 use parking_lot::RwLockReadGuard;
 
 use super::Daemon;
-use crate::session::{Cmd, SessionHandle};
+use crate::session::{Cmd, Programs, SessionHandle};
 
 /// How long the stopping daemon waits for the requests being answered.
 pub(crate) const LAST_ANSWERS: Duration = Duration::from_millis(500);
@@ -102,8 +102,9 @@ impl Daemon {
     }
 
     /// Winds the daemon down once its accept loop ended: no request is taken from now on, the
-    /// ones being answered are, every program is ended, and every client's session let go.
-    pub fn finish(&self) {
+    /// ones being answered are, every program is ended or left to its holder as `programs` says,
+    /// and every client's session let go.
+    pub fn finish(&self, programs: Programs) {
         self.stopping.store(true, Ordering::Release);
         if self
             .answering
@@ -112,7 +113,7 @@ impl Daemon {
         {
             log::warn!("stopping with requests still being answered");
         }
-        self.end_sessions();
+        self.end_sessions(programs);
         self.end_connections();
     }
 
@@ -125,9 +126,9 @@ impl Daemon {
         }
     }
 
-    /// Lets no session start, waits for those starting, then ends every program and waits for
-    /// the sessions to go.
-    fn end_sessions(&self) {
+    /// Lets no session start, waits for those starting, then ends every program or leaves it,
+    /// as `programs` says, and waits for the sessions to go.
+    fn end_sessions(&self, programs: Programs) {
         let mut sessions = self.sessions.lock();
         sessions.ended = true;
         while sessions.starting > 0 {
@@ -136,7 +137,7 @@ impl Daemon {
         let live: Vec<Arc<SessionHandle>> = sessions.live.values().cloned().collect();
         drop(sessions);
         for session in &live {
-            let _ = session.tx.send(Cmd::Shutdown);
+            let _ = session.tx.send(Cmd::Shutdown(programs));
         }
         for session in live {
             if let Some(thread) = session.thread.lock().take() {
@@ -169,7 +170,7 @@ mod tests {
         let daemon = Arc::new(daemon("stopping-starts"));
         let starting = daemon.starting().unwrap();
         std::thread::scope(|scope| {
-            let finishing = scope.spawn(|| daemon.finish());
+            let finishing = scope.spawn(|| daemon.finish(Programs::End));
             while daemon.starting().is_ok() {
                 std::thread::park_timeout(Duration::from_millis(1));
             }

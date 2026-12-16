@@ -2,6 +2,7 @@
 //! keeps while none is attached, and its program's end.
 
 use std::ffi::OsString;
+use std::io::Read as _;
 use std::os::unix::net::UnixStream;
 use std::time::Instant;
 
@@ -107,8 +108,12 @@ fn a_manager_that_attaches_takes_the_place_of_the_one_before() {
     let held = holding("while read line; do echo said:$line; done");
     let (mut first, mut first_from, _) = connect(&held);
     ToHolder::Attach { from: 0 }.write(&mut first).unwrap();
+    ToHolder::Input(b"a\r".to_vec()).write(&mut first).unwrap();
+    let (said, _) = until(&mut first_from, "said:a");
+    assert!(said.contains("said:a"), "the first manager is attached: {said:?}");
     let (mut second, mut second_from, _) = connect(&held);
-    ToHolder::Attach { from: 0 }.write(&mut second).unwrap();
+    let seen = held.ring.lock().end();
+    ToHolder::Attach { from: seen }.write(&mut second).unwrap();
     ToHolder::Input(b"x\r".to_vec()).write(&mut second).unwrap();
     let (said, _) = until(&mut second_from, "said:x");
     assert!(said.contains("said:x"), "{said:?}");
@@ -116,4 +121,33 @@ fn a_manager_that_attaches_takes_the_place_of_the_one_before() {
     let _ = first_from.read_to_end(&mut rest);
     assert!(!String::from_utf8_lossy(&rest).contains("said:x"), "the first manager was let go");
     ToHolder::Signal(libc::SIGKILL).write(&mut second).unwrap();
+}
+
+/// A manager slower than the program has more queued for it than a frame holds, and is sent it
+/// in frames it reads.
+#[test]
+fn a_flood_reaches_a_slow_manager_whole_and_in_order() {
+    let held = holding("head -c 50000000 /dev/zero | tr '\\0' 'a'; echo; echo flood-done");
+    let (mut to, mut from, _) = connect(&held);
+    ToHolder::Attach { from: 0 }.write(&mut to).unwrap();
+    let started = Instant::now();
+    let mut next = 0;
+    let mut tail = String::new();
+    loop {
+        match ToManager::read(&mut from).unwrap() {
+            Some(ToManager::Output { offset, bytes }) => {
+                if next < 8_000_000 {
+                    std::thread::park_timeout(Duration::from_millis(2));
+                }
+                assert_eq!(offset, next, "the output's offsets run on");
+                next += bytes.len() as u64;
+                tail = String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(64)..]).into_owned();
+            }
+            Some(ToManager::Exited(_)) => break,
+            other => panic!("{other:?} in a flood"),
+        }
+        assert!(started.elapsed() < Duration::from_secs(60), "stalled at {next}");
+    }
+    assert!(next >= 50_000_000, "{next} bytes");
+    assert!(tail.contains("flood-done"), "{tail:?}");
 }

@@ -1,7 +1,8 @@
-//! A terminal's last screen and scrollback, kept on disk: written
-//! once the screen changed and 30 s went by, when the program exits and when the daemon
-//! stops, so after a restart the screen reads as it was and a terminal run again starts from
-//! it. Only the engine that wrote a file reads it; another's is removed.
+//! A terminal's last screen and scrollback, kept on disk with the offset in the program's output
+//! it shows the screen at: written once the screen changed and 30 s went by, when the program
+//! exits and when the daemon stops. A daemon started next takes a running program back from its
+//! holder at that offset (`taken`); a terminal whose program is gone reads as it was, and one run
+//! again starts from it. Only the engine that wrote a file reads it; another's is removed.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -54,19 +55,20 @@ impl Session {
         }
     }
 
-    /// Writes the screen now.
+    /// Writes the screen now, at the output's offset now.
     pub(super) fn keep(&mut self) {
         let path = path(&self.daemon.dir.terminal(&self.record.handle));
-        if let Err(error) = save(&path, &self.engine) {
+        if let Err(error) = save(&path, &self.engine, self.ring.end()) {
             log::warn!("{}: couldn't keep the screen: {error}", self.record.handle);
         }
         self.kept = Kept::default();
     }
 }
 
-/// The format line, then the engine's snapshot; the file is whole or absent.
-fn save(path: &Path, engine: &Engine) -> io::Result<()> {
+/// The format line, the offset, then the engine's snapshot; the file is whole or absent.
+fn save(path: &Path, engine: &Engine, offset: u64) -> io::Result<()> {
     let mut bytes = header();
+    bytes.extend(offset.to_be_bytes());
     bytes.extend(engine.snapshot().map_err(io::Error::other)?);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -76,14 +78,19 @@ fn save(path: &Path, engine: &Engine) -> io::Result<()> {
     std::fs::rename(&partial, path)
 }
 
-/// The engine the file holds, when this build's engine wrote it.
-pub fn load(path: &Path) -> Option<Engine> {
+/// The engine the file holds, and the offset it shows the screen at, when this build's engine
+/// wrote it.
+pub fn load(path: &Path) -> Option<(Engine, u64)> {
     let bytes = std::fs::read(path).ok()?;
     let restored = (bytes.strip_prefix(header().as_slice()))
+        .and_then(|rest| rest.split_first_chunk::<8>())
         .ok_or_else(|| "another engine wrote it".to_owned())
-        .and_then(|snapshot| Engine::restore(snapshot).map_err(|error| error.to_string()));
+        .and_then(|(offset, snapshot)| {
+            let engine = Engine::restore(snapshot).map_err(|error| error.to_string())?;
+            Ok((engine, u64::from_be_bytes(*offset)))
+        });
     match restored {
-        Ok(engine) => Some(engine),
+        Ok(restored) => Some(restored),
         Err(error) => {
             log::info!("discarding {}: {error}", path.display());
             let _ = std::fs::remove_file(path);
@@ -105,7 +112,7 @@ pub(super) fn engine(
             format!("couldn't make a terminal engine: {error}"),
         )
     };
-    let Some(mut engine) = load(&path(terminal_dir)) else {
+    let Some((mut engine, _)) = load(&path(terminal_dir)) else {
         return Engine::new(size, scrollback).map_err(|error| fresh(error.to_string()));
     };
     engine
@@ -120,10 +127,10 @@ pub fn screen(
     terminal_dir: &Path,
     record: &TerminalRecord,
 ) -> Option<koyo_term_control::ScreenRead> {
-    let mut engine = load(&path(terminal_dir))?;
+    let (mut engine, _) = load(&path(terminal_dir))?;
     super::send::screen_read(&mut engine, record).ok()
 }
 
 fn header() -> Vec<u8> {
-    format!("koyo-snapshot 1 ghostty {GHOSTTY_COMMIT}\n").into_bytes()
+    format!("koyo-snapshot 2 ghostty {GHOSTTY_COMMIT}\n").into_bytes()
 }

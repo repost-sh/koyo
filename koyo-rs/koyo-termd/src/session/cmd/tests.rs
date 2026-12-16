@@ -96,6 +96,6 @@ fn a_program_asked_to_start_again_twice_at_once_starts_once_and_both_are_answere
         (opened.existed, opened.terminal.incarnation)
     });
     daemon.stop();
-    daemon.finish();
+    daemon.finish(Programs::End);
     assert_eq!(answered, [(true, 2), (true, 2)]);
 }

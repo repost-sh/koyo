@@ -23,7 +23,7 @@ use koyo_term_control::{
     Selector, Status, TermDir, TerminalRecord,
 };
 
-use super::{DAEMON, StopOnDrop, WAIT, connect, hello, test_dir, wait_until};
+use super::{DAEMON, Shows as _, StopOnDrop, WAIT, connect, hello, test_dir, wait_until};
 
 /// A stand-in for a daemon of a release before every call of this one's: a server set as every
 /// daemon's is, serving none of the terminal service, on `socket`.
@@ -50,35 +50,48 @@ fn a_call_the_daemon_lacks_tells_the_client_the_daemon_is_behind_and_the_release
     }
 }
 
+/// A terminal's program outlives its daemon, stopped by a signal or killed: the daemon started
+/// next takes it back from its holder, the same process, what it printed while no daemon ran on
+/// its screen, and what's typed reaching it (`DESIGN` holders 4.1).
 #[test]
-fn a_terminal_says_whether_its_daemon_was_stopped_or_restarted_under_it() {
-    let dir = test_dir("upgrade-why");
+fn a_terminals_program_outlives_its_daemon_stopped_or_killed_and_is_taken_back() {
+    let dir = test_dir("upgrade-held");
     let _stop = StopOnDrop(dir.clone());
     let cwd = dir.root().parent().unwrap().to_path_buf();
-    let sleeping = ["/bin/sh", "-c", "sleep 30"];
+    let echoing = [
+        "/bin/sh",
+        "-c",
+        "echo ready; sleep 1; echo meanwhile; while read line; do echo said:$line; done",
+    ];
     let before = connect(&dir, ClientKind::App);
-    let (stopped, _) = before.open("stopped", &cwd, &sleeping, false);
+    let (stopped, _) = before.open("stopped", &cwd, &echoing, false);
+    let stopped_pid = before.record(&stopped.handle).pid;
     signal(&dir, libc::SIGTERM);
     wait_until("the stopped daemon to let go of its socket", || {
         !dir.socket().exists()
     });
+    std::thread::park_timeout(Duration::from_secs(2));
 
     let between = connect(&dir, ClientKind::App);
-    let (died, _) = between.open("died", &cwd, &sleeping, false);
+    let (killed, _) = between.open("killed", &cwd, &echoing, false);
+    let killed_pid = between.record(&killed.handle).pid;
+    let screen = |client: &super::Client, handle| client.screen(handle).lines.join("\n");
+    wait_until("the stopped daemon's program's output on its screen", || {
+        screen(&between, &stopped.handle).contains("meanwhile")
+    });
     signal(&dir, libc::SIGKILL);
     wait_until("the killed daemon to stop answering", || {
         koyo_daemon::connect(&dir.socket()).is_err()
     });
 
     let after = connect(&dir, ClientKind::App);
-    for (terminal, reason) in [
-        (stopped, "the daemon was stopped"),
-        (died, "the daemon restarted under it"),
-    ] {
+    for (terminal, pid) in [(&stopped, stopped_pid), (&killed, killed_pid)] {
         let record = after.record(&terminal.handle);
-        assert_eq!(record.status, Status::Exited);
-        assert_eq!(record.status_reason, reason);
-        assert!(record.exit.is_some_and(|exit| exit.daemon_restart));
+        assert_eq!((record.status, record.pid), (Status::Running, pid), "{record:?}");
+        assert!(record.exit.is_none(), "{record:?}");
+        let shown = after.attach(&terminal.handle, None);
+        shown.typist.input(b"again\r").unwrap();
+        shown.output_until("said:again");
     }
 }
 
@@ -98,9 +111,9 @@ fn a_daemon_that_takes_the_hello_is_asked_to_stop() {
     let dir = test_dir("upgrade-ask");
     let _stop = StopOnDrop(dir.clone());
     let _person = connect(&dir, ClientKind::App);
-    OwnDaemon::stop(&dir, &hello(ClientKind::App, None)).unwrap();
+    OwnDaemon::end(&dir, &hello(ClientKind::App, None)).unwrap();
     assert!(koyo_daemon::connect(&dir.socket()).is_err());
-    OwnDaemon::stop(&dir, &hello(ClientKind::App, None)).unwrap();
+    OwnDaemon::end(&dir, &hello(ClientKind::App, None)).unwrap();
 }
 
 /// The pipe at `path` to write, once something opened it to read.

@@ -23,11 +23,11 @@ use std::path::{Path, PathBuf};
 
 use koyo_place::container_exec::{self, Given};
 use koyo_place::{Config, Container, Exec, Place, Run};
-use portable_pty::CommandBuilder;
 
 use super::environment::{self, Resources};
 use super::integration::{self, BashVersion};
 use super::pty::{Command, Start};
+use crate::holder::spec::Spec;
 use crate::host::Host;
 
 /// Where Koyo's terminal resources are in a container, under its home.
@@ -48,8 +48,8 @@ pub(super) fn command(start: &Start<'_>, host: &Host, container: &Container) -> 
     let mut env = vec![("SHELL".to_owned(), shell.clone())];
     env.extend(environment::koyo_environment(start, host, &resources, std::iter::empty()));
     if start.chat.is_some() {
-        let builder = builder(start.command.to_vec(), env, host);
-        return Ok(Command { builder, given: None });
+        let spec = spec(start.command.to_vec(), env, host);
+        return Ok(Command { spec, given: None });
     }
     let asked = match start.command {
         [] => vec![shell],
@@ -66,26 +66,22 @@ pub(super) fn command(start: &Start<'_>, host: &Host, container: &Container) -> 
     let given = Given::write(&host.dir, &env.into_iter().collect())?;
     let site = host.places.site();
     let argv = container_exec::command(&host.koyo, &site, start.cwd, true, Some(&given), program);
-    let builder = builder(argv, Vec::new(), host);
+    let spec = spec(argv, Vec::new(), host);
     Ok(Command {
-        builder,
+        spec,
         given: Some(given),
     })
 }
 
 /// What starts `argv` in the data folder here, with the environment `env` alone.
-fn builder(argv: Vec<String>, env: Vec<(String, String)>, host: &Host) -> CommandBuilder {
-    let mut builder = CommandBuilder::from_argv(argv.into_iter().map(OsString::from).collect());
-    builder.env_clear();
-    for (key, value) in env {
-        builder.env(key, value);
+fn spec(argv: Vec<String>, env: Vec<(String, String)>, host: &Host) -> Spec {
+    Spec {
+        program: Some(argv.into_iter().map(OsString::from).collect()),
+        env: env.into_iter().map(|(key, value)| (key.into(), value.into())).collect(),
+        cwd: host.data_dir.as_os_str().to_owned(),
     }
-    builder.cwd(&host.data_dir);
-    builder
 }
 
-/// Whether the bash at `program` in `container` runs Ghostty's script at `script` there: it says
-/// it is 4.4 or later, and the script is there. What can't be asked is logged, and is no.
 fn runs_there(container: &Container, program: &str, script: &Path) -> bool {
     let printed = printed(container, &[program.to_owned(), "--version".to_owned()]);
     let version = match printed {

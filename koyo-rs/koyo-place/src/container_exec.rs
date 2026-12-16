@@ -97,6 +97,14 @@ impl Given {
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    /// Its path, the file handed on to the process that keeps the command, which removes it once
+    /// the command ended: a terminal's holder, which outlives the daemon that wrote it.
+    pub fn hand_on(self) -> PathBuf {
+        let given = std::mem::ManuallyDrop::new(self);
+        // SAFETY: `given` is never dropped nor used again, so its path is moved out of it once.
+        unsafe { std::ptr::read(&raw const given.path) }
+    }
 }
 
 impl Drop for Given {

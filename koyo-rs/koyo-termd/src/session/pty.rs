@@ -4,18 +4,19 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::File;
-use std::io;
+use std::io::{self, Read as _};
 use std::os::fd::{AsRawFd, BorrowedFd, RawFd};
 use std::path::{Path, PathBuf};
 
 use koyo_place::Place;
 use koyo_place::container_exec::Given;
 use koyo_term_control::{Account, CliChat, Handle, Size, WorktreeRef};
-use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use portable_pty::{Child, MasterPty, PtySize, native_pty_system};
 
 use super::contained;
 use super::input::Input;
 use super::environment::{self, inherits};
+use crate::holder::spec::Spec;
 use crate::host::Host;
 
 /// The program's terminal as the session holds it. Its reads are non-blocking (the reader
@@ -49,6 +50,59 @@ impl Pty {
     pub fn resize(&self, size: Size) -> io::Result<()> {
         self.input.caught_up();
         self.master.resize(pty_size(size)).map_err(io::Error::other)
+    }
+}
+
+/// A read at least this large filled what the kernel hands over (about a kilobyte on macOS):
+/// the program is writing as fast as it can.
+const FULL_READ: usize = 1000;
+/// How many times the reader reads again at once on an empty queue after a full read, before
+/// it waits in `poll`: Ghostty's 16; 64, 256 or more were no faster (measured).
+const SPIN_MOST: u32 = 16;
+
+/// Reads the program's output from `reader`, a copy of its terminal's descriptor that doesn't
+/// block, handing it to `take` a batch at a time, until the program's side closes. A macOS PTY
+/// gives a flood a kilobyte a read, and the program writing waits on each: one more call between
+/// reads slows it by about a quarter (measured), so the reader only reads, into one buffer, and
+/// hands it on once the terminal ran dry or the buffer is full, not at each read. Waiting in
+/// `poll` on each empty queue is slow too, as the program's next write has to wake it: once a
+/// read comes back full, the reader reads again at once on an empty queue, up to `SPIN_MOST`
+/// times, as Ghostty's reader does, and only then hands on what it read and waits. A short read,
+/// a keystroke's echo, is handed on at the next empty queue.
+pub fn read_spinning(mut reader: &File, mut take: impl FnMut(&[u8])) {
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut filled = 0;
+    let mut spins = SPIN_MOST;
+    loop {
+        match reader.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(n) => {
+                filled += n;
+                spins = if n >= FULL_READ { 0 } else { SPIN_MOST };
+                if filled == buf.len() {
+                    take(&buf[..filled]);
+                    filled = 0;
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                if spins < SPIN_MOST {
+                    spins += 1;
+                    continue;
+                }
+                if filled > 0 {
+                    take(&buf[..filled]);
+                    filled = 0;
+                }
+                if wait_for(reader.as_raw_fd(), libc::POLLIN).is_err() {
+                    break;
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    if filled > 0 {
+        take(&buf[..filled]);
     }
 }
 
@@ -88,15 +142,18 @@ fn set_nonblocking(fd: RawFd) -> io::Result<()> {
 }
 
 impl super::Session {
-    /// Hangs the program up and waits up to `grace` for it to end, then kills it.
+    /// Hangs the program up and waits up to `grace` for it to end, then kills it; once it ended,
+    /// its holder is let go.
     pub(super) fn end_program(&mut self, grace: std::time::Duration) {
-        let Some(pty) = &self.pty else { return };
-        let _ = pty.signal(libc::SIGHUP);
-        if self.exit_rx.recv_timeout(grace).is_err() {
-            let _ = pty.signal(libc::SIGKILL);
-            let _ = self.exit_rx.recv_timeout(std::time::Duration::from_secs(1));
+        let Some(link) = self.pty.take() else { return };
+        let _ = link.signal(libc::SIGHUP);
+        let ended = self.exit_rx.recv_timeout(grace).is_ok() || {
+            let _ = link.signal(libc::SIGKILL);
+            self.exit_rx.recv_timeout(std::time::Duration::from_secs(1)).is_ok()
+        };
+        if ended {
+            link.release();
         }
-        self.pty = None;
     }
 }
 
@@ -130,8 +187,8 @@ pub struct Start<'a> {
 /// What starts a terminal's program: the command, and the file of its environment it hands
 /// `koyo container exec` when it runs in a container, which goes with the program.
 pub struct Command {
-    pub(super) builder: CommandBuilder,
-    pub(super) given: Option<Given>,
+    pub(crate) spec: Spec,
+    pub(crate) given: Option<Given>,
 }
 
 /// What starts `start`'s program (or the login shell when it names none) where its terminal
@@ -143,7 +200,7 @@ pub fn command(start: &Start<'_>, host: &Host) -> io::Result<Command> {
     let start = Start { cwd: &cwd, ..*start };
     match place {
         Place::Here => Ok(Command {
-            builder: here(&start, host)?,
+            spec: here(&start, host)?,
             given: None,
         }),
         Place::Container(container) => contained::command(&start, host, &container),
@@ -162,7 +219,7 @@ pub fn open(command: Command, size: Size, of: &Handle, thread: String) -> io::Re
     let input = Input::start(writer, copy_of(pair.master.as_ref())?, of.clone(), thread)?;
     let child = pair
         .slave
-        .spawn_command(command.builder)
+        .spawn_command(command.spec.builder())
         .map_err(io::Error::other)?;
     drop(pair.slave);
     let pid = child.process_id().unwrap_or(0);
@@ -180,7 +237,7 @@ pub fn open(command: Command, size: Size, of: &Handle, thread: String) -> io::Re
 
 /// What starts `start`'s program here (or `host`'s login shell when it names none) in its
 /// folder, in the environment it gets on `host`.
-fn here(start: &Start<'_>, host: &Host) -> io::Result<CommandBuilder> {
+fn here(start: &Start<'_>, host: &Host) -> io::Result<Spec> {
     if !start.cwd.is_dir() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -199,41 +256,33 @@ fn here(start: &Start<'_>, host: &Host) -> io::Result<CommandBuilder> {
         .filter(|(key, _)| key.to_str().is_some_and(inherits))
         .collect();
     let (env, injection) = environment::here(start, &asked, &base, host);
-    let mut builder = match (injection.argv, start.command) {
-        (Some(injected), _) => {
-            CommandBuilder::from_argv(injected.into_iter().map(OsString::from).collect())
-        }
-        (None, []) => CommandBuilder::new_default_prog(),
-        (None, [program, args @ ..]) => {
-            let mut builder = CommandBuilder::new(program);
-            builder.args(args);
-            builder
-        }
+    let program = match (injection.argv, start.command) {
+        (Some(injected), _) => Some(injected.into_iter().map(OsString::from).collect()),
+        (None, []) => None,
+        (None, command) => Some(command.iter().map(OsString::from).collect()),
     };
-    builder.env_clear();
-    for (key, value) in base {
-        builder.env(key, value);
-    }
-    builder.cwd(start.cwd);
+    let mut spec = Spec {
+        program,
+        env: base,
+        cwd: start.cwd.as_os_str().to_owned(),
+    };
     if start.command.is_empty() {
-        builder.env("SHELL", &shell);
+        spec.env.push(("SHELL".into(), shell.into_os_string()));
     }
-    for (key, value) in env {
-        builder.env(key, value);
-    }
-    Ok(builder)
+    spec.env.extend(env.into_iter().map(|(key, value)| (key.into(), value.into())));
+    Ok(spec)
 }
 
 /// A copy of `master`'s descriptor for the reader or the writer to own: it reads or writes and
 /// waits on it for as long as it runs, whatever happens to the master meanwhile.
-pub(crate) fn copy_of(master: &dyn MasterPty) -> io::Result<File> {
+fn copy_of(master: &dyn MasterPty) -> io::Result<File> {
     let fd = descriptor(master)?;
     // SAFETY: `master` holds `fd` open while it's borrowed here; the copy is the file's own.
     let fd = unsafe { BorrowedFd::borrow_raw(fd) }.try_clone_to_owned()?;
     Ok(File::from(fd))
 }
 
-pub(crate) fn pty_size(size: Size) -> PtySize {
+fn pty_size(size: Size) -> PtySize {
     PtySize {
         rows: size.rows.max(1),
         cols: size.cols.max(1),

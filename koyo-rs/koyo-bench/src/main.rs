@@ -52,7 +52,11 @@ const PICTURE_RUNS: usize = 21;
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
-    if args.next().as_deref() == Some("termd") {
+    let first = args.next();
+    if first.as_deref() == Some(koyo_termd::holder::WORD) {
+        return koyo_termd::holder::main(args);
+    }
+    if first.as_deref() == Some("termd") {
         return match std::env::current_exe() {
             Ok(itself) => koyo_termd::main(args, env!("CARGO_PKG_VERSION"), itself),
             Err(error) => {

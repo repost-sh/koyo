@@ -432,7 +432,7 @@ fn after_restart(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 /// Stops the daemon as the command line does; the app's own client wouldn't start it again.
 fn stop_daemon(dir: &TermDir) -> Result<()> {
     let hello = Hello::new(ClientKind::Cli, "visual-check", "0");
-    OwnDaemon::stop(dir, &hello).map_err(|error| format!("the daemon didn't stop: {error}"))
+    OwnDaemon::end(dir, &hello).map_err(|error| format!("the daemon didn't stop: {error}"))
 }
 
 /// Stops the gateway in `dir` as the command line does, and returns once nothing listens on its

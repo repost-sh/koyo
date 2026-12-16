@@ -83,7 +83,7 @@ struct StopOnDrop(TermDir);
 
 impl Drop for StopOnDrop {
     fn drop(&mut self) {
-        let _ = OwnDaemon::stop(&self.0, &hello(ClientKind::Cli, None));
+        let _ = OwnDaemon::end(&self.0, &hello(ClientKind::Cli, None));
     }
 }
 

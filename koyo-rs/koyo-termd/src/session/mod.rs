@@ -11,6 +11,7 @@ mod due;
 mod effects;
 mod environment;
 mod handoff;
+mod held;
 mod input;
 pub mod integration;
 mod keys;
@@ -23,6 +24,7 @@ mod send;
 mod spawning;
 mod status;
 mod stream;
+mod taken;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -39,21 +41,20 @@ use parking_lot::Mutex;
 
 use crate::journal::Journal;
 use crate::server::Daemon;
-pub use cmd::{Attached, Cmd};
-pub(crate) use effects::signal_number;
+pub use cmd::{Attached, Cmd, Programs};
 use handoff::{Handoff, LOOK_AGAIN};
-pub(crate) use input::Input;
 pub use persist::screen as kept_screen;
 pub use pin::sized;
 pub use spawning::{launch, start};
-use pty::Pty;
-pub(crate) use pty::{copy_of, pty_size};
+pub use taken::take_back_all;
+
+pub(crate) use pty::{Command, Pty, open as open_pty, read_spinning};
 pub(crate) use ring::Ring;
 
 /// How much raw output a terminal keeps for catch-up and stream reads.
 pub(crate) const RING_BYTES: usize = 8 << 20;
 /// How much history the engine keeps, in bytes of cells.
-const SCROLLBACK_BYTES: usize = 10_000 * 256;
+pub(crate) const SCROLLBACK_BYTES: usize = 10_000 * 256;
 /// The most output taken in at once.
 pub(super) const FRAME_BYTES: usize = 64 * 1024;
 /// After a close, how long the program gets to end on SIGHUP before SIGKILL.
@@ -90,7 +91,7 @@ pub struct Session {
     journal: Journal,
     commands: commands::Commands,
     typing: Option<activity::Typing>,
-    pub(super) pty: Option<Pty>,
+    pub(super) pty: Option<held::Link>,
     /// The views attached, by their lanes' ids.
     pub(super) views: HashMap<u64, Attached>,
     /// The session whose pin `record.pinned` is, which takes it with it when it goes.
@@ -114,6 +115,8 @@ pub struct Session {
 pub enum Ended {
     Closed,
     Shutdown,
+    /// The daemon went down and left the program to its holder.
+    Left,
     /// The thread panicked; the terminal is kept, marked as exited.
     Crashed,
 }
@@ -195,7 +198,9 @@ impl Session {
 
     fn exited(&mut self, exit: Exit) {
         self.take_output();
-        self.pty = None;
+        if let Some(link) = self.pty.take() {
+            link.release();
+        }
         self.record.pid = None;
         self.record.exit = Some(exit);
         let reason = match (exit.code, exit.signal) {

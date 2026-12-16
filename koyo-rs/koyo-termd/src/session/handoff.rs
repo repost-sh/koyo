@@ -1,29 +1,20 @@
-//! The program's output from the PTY reader to the session thread.
-//! A macOS PTY gives a flood a kilobyte a read, and the program writing waits on each
-//! handoff: one more call by the reader between reads (a `poll`, an `ioctl`, waking the
-//! session thread) slows it by about a quarter (measured).
-//! So the reader only reads: it appends to a buffer the session thread takes, and wakes
-//! that thread only once it said it sleeps. While output flows the session thread doesn't
-//! sleep: it looks again `LOOK_AGAIN` later, so the reader never has to wake it.
-//!
-//! Waiting in a blocking read is slow too: the reader sleeps on each empty queue, and the
-//! program's next write has to wake it. Once a read comes back full, so the program writes as
-//! fast as it can, the reader reads again at once on an empty queue, up to `SPIN_MOST` times,
-//! as Ghostty's reader does; only then does it wait in `poll`.
+//! The program's output from the thread that relays it from the holder (`held::relay`) to the
+//! session thread. One more call by the relay between reads (waking the session thread, each
+//! time) slows a flood by about a quarter (measured, when the daemon read the PTY itself), so
+//! the relay only reads: it appends to a buffer the session thread takes, and wakes that thread
+//! only once it said it sleeps. While output flows the session thread doesn't sleep: it looks
+//! again `LOOK_AGAIN` later, so the relay never has to wake it. How the holder reads the PTY
+//! itself is `pty::read_spinning`'s.
 
-use std::fs::File;
-use std::io::{self, ErrorKind, Read};
-use std::os::fd::AsRawFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::thread::JoinHandle;
 use std::time::Duration;
 
 use bytes::Bytes;
 use crossbeam_channel::{Receiver, Sender, bounded, never};
 use parking_lot::Mutex;
 
-use super::{FRAME_BYTES, Session, pty};
+use super::{FRAME_BYTES, Session};
 
 /// How long the session thread waits before it looks for more output, while output flows.
 pub const LOOK_AGAIN: Duration = Duration::from_micros(500);
@@ -32,12 +23,6 @@ pub const LOOK_AGAIN: Duration = Duration::from_micros(500);
 const MOST: usize = 4 << 20;
 /// The reader's first buffer: a few reads of a flood.
 const FIRST: usize = 16 * 1024;
-/// A read at least this large filled what the kernel hands over (about a kilobyte on macOS):
-/// the program is writing as fast as it can.
-const FULL_READ: usize = 1000;
-/// How many times the reader reads again at once on an empty queue after a full read, before
-/// it waits in `poll`: Ghostty's 16; 64, 256 or more were no faster (measured).
-const SPIN_MOST: u32 = 16;
 /// How often a reader held back looks whether there's room again.
 const ROOM_AGAIN: Duration = Duration::from_millis(1);
 
@@ -78,43 +63,8 @@ impl Handoff {
         (handoff, woken)
     }
 
-    /// Reads `reader` to its end on a thread of its own named `name`, handing what it reads
-    /// over. Non-blocking, it reads again on an empty queue before it waits.
-    pub fn read(self: &Arc<Self>, reader: File, name: String) -> io::Result<JoinHandle<()>> {
-        let handoff = Arc::clone(self);
-        std::thread::Builder::new().name(name).spawn(move || {
-            handoff.read_all(&reader);
-            handoff.close();
-        })
-    }
-
-    fn read_all(&self, mut reader: &File) {
-        let mut buf = vec![0u8; 64 * 1024];
-        let mut spins = SPIN_MOST;
-        loop {
-            match reader.read(&mut buf) {
-                Ok(0) => return,
-                Ok(n) => {
-                    spins = if n >= FULL_READ { 0 } else { SPIN_MOST };
-                    if self.push(&buf[..n]) {
-                        self.wait_for_room();
-                    }
-                }
-                Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                    if spins < SPIN_MOST {
-                        spins += 1;
-                    } else if pty::wait_for(reader.as_raw_fd(), libc::POLLIN).is_err() {
-                        return;
-                    }
-                }
-                Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                Err(_) => return,
-            }
-        }
-    }
-
     /// Hands `bytes` over; whether the session thread has more than it should.
-    fn push(&self, bytes: &[u8]) -> bool {
+    pub(super) fn push(&self, bytes: &[u8]) -> bool {
         let kept = {
             let mut state = self.state.lock();
             state.bytes.extend_from_slice(bytes);
@@ -124,13 +74,13 @@ impl Handoff {
         kept > MOST
     }
 
-    fn wait_for_room(&self) {
+    pub(super) fn wait_for_room(&self) {
         while self.state.lock().bytes.len() > MOST / 2 {
             std::thread::park_timeout(ROOM_AGAIN);
         }
     }
 
-    fn close(&self) {
+    pub(super) fn close(&self) {
         self.state.lock().closed = true;
         self.wake_if_asleep();
     }

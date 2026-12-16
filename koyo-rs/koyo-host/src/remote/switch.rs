@@ -348,7 +348,7 @@ impl<M: Manager> Remote<'_, M> {
     /// Stops `daemon` if a client started it, as it's stopped for another build's to start.
     fn stop(&self, daemon: Daemon, _: Blocking<'_>) -> Result<(), String> {
         let stopped = match daemon {
-            Daemon::Terminals => OwnDaemon::stop(&self.daemons.terminals(), &self.terminal_hello())
+            Daemon::Terminals => OwnDaemon::stop(&self.daemons.terminals())
                 .map_err(|error| error.to_string()),
             Daemon::Chats => {
                 stop_host(self.daemons.agent_host().dir(), self.release)

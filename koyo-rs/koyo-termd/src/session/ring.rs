@@ -25,9 +25,15 @@ pub struct Ring {
 
 impl Ring {
     pub fn new(capacity: usize) -> Ring {
+        Ring::from(capacity, 0)
+    }
+
+    /// An empty ring whose next byte has the offset `start`: the output of a program taken back
+    /// from its holder, from where the screen shows it.
+    pub fn from(capacity: usize, start: u64) -> Ring {
         Ring {
             bytes: VecDeque::with_capacity(capacity.min(1 << 20)),
-            start: 0,
+            start,
             capacity,
         }
     }

@@ -126,12 +126,19 @@ impl OwnDaemon {
         self.ended.store(true, Ordering::Release);
     }
 
-    /// Stops the daemon serving `dir`, whichever build's, so another can start in its place:
-    /// asked to shut down when it takes `hello`, else signalled,
-    /// then killed if it doesn't stop (`koyo_daemon::stop`). Returns once nothing listens in
-    /// the folder. A daemon's folder is all stopping it needs: what would start one there
-    /// doesn't matter.
-    pub fn stop(dir: &TermDir, hello: &Hello) -> Result<(), ClientError> {
+    /// Stops the daemon serving `dir`, whichever build's, so another can start in its place: by
+    /// a signal, which leaves each terminal's program to its holder for the daemon started next to
+    /// take back, then killed if it doesn't stop (`koyo_daemon::stop`). A daemon from before
+    /// holders ends its programs as it stops. Returns once nothing listens in the folder. A
+    /// daemon's folder is all stopping it needs: what would start one there doesn't matter.
+    pub fn stop(dir: &TermDir) -> Result<(), ClientError> {
+        Ok(koyo_daemon::stop(&dir.daemon(), |_| false)?)
+    }
+
+    /// Ends the daemon serving `dir` and every program of its terminals: asked to shut down when
+    /// it takes `hello`, else signalled, then killed if it doesn't stop (`koyo_daemon::stop`).
+    /// Returns once nothing listens in the folder.
+    pub fn end(dir: &TermDir, hello: &Hello) -> Result<(), ClientError> {
         let ask = |stream: UnixStream| {
             Connection::on(stream, hello).is_ok_and(|(connection, _)| {
                 matches!(connection.shutdown(), Ok(()) | Err(ClientError::Closed))

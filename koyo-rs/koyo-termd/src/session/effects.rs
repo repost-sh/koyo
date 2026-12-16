@@ -105,21 +105,6 @@ fn file_uri_path(uri: &str) -> Option<std::path::PathBuf> {
     ))
 }
 
-pub(crate) fn signal_number(name: &str) -> i32 {
-    match name {
-        "SIGHUP" => 1,
-        "SIGINT" => 2,
-        "SIGQUIT" => 3,
-        "SIGABRT" => 6,
-        "SIGKILL" => 9,
-        "SIGSEGV" => 11,
-        "SIGPIPE" => 13,
-        "SIGALRM" => 14,
-        "SIGTERM" => 15,
-        _ => 0,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

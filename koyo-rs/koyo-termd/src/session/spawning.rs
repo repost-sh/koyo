@@ -15,13 +15,13 @@ use crossbeam_channel::{bounded, never, unbounded};
 use koyo_term_control::{
     Actor, ErrorCode, EventKind, Exit, ProtocolError, Status, TerminalRecord, Theme,
 };
-use koyo_term_engine::PromptScanner;
+use koyo_term_engine::{Engine, PromptScanner};
 use parking_lot::Mutex;
 
 use super::handoff::Handoff;
 use super::{
     Ended, Live, RING_BYTES, Ring, SCROLLBACK_BYTES, Session, SessionHandle, activity, commands,
-    engine_size, persist, pty, signal_number, status,
+    engine_size, held, persist, pty, status,
 };
 use crate::journal::Journal;
 use crate::server::{Daemon, Starting};
@@ -51,18 +51,31 @@ pub fn start(
     record: TerminalRecord,
     theme: Option<Theme>,
 ) -> Result<TerminalRecord, ProtocolError> {
+    let name = record.name.clone();
+    run(starting, &name, move |daemon, live| {
+        Session::new(daemon, record, live, theme, launch)
+    })
+}
+
+/// Starts the thread that owns a terminal named `name`, whose session `make` makes on it, with
+/// the daemon's leave, `starting`, which keeps the session once it's made. What the session keeps
+/// of the terminal is returned.
+pub(super) fn run(
+    starting: Starting<'_>,
+    name: &str,
+    make: impl FnOnce(Arc<Daemon>, Arc<Live>) -> Result<Session, ProtocolError> + Send + 'static,
+) -> Result<TerminalRecord, ProtocolError> {
     let daemon = starting.daemon();
     let (cmd_tx, cmd_rx) = unbounded();
     let (ready_tx, ready_rx) = bounded(1);
     let live = Arc::new(Live::default());
-    let handle = record.handle.clone();
     let thread = {
         let daemon = Arc::clone(daemon);
         let live = Arc::clone(&live);
         std::thread::Builder::new()
-            .name(format!("term-{}", record.name))
+            .name(format!("term-{name}"))
             .spawn(move || {
-                let session = match Session::new(daemon, record, live, theme, launch) {
+                let session = match make(daemon, live) {
                     Ok(session) => {
                         let _ = ready_tx.send(Ok(()));
                         session
@@ -99,7 +112,7 @@ pub fn start(
         Ok(Err(error)) => Err(error),
         Err(_) => Err(ProtocolError::new(
             ErrorCode::Internal,
-            format!("the thread for {handle} ended before it started"),
+            format!("the thread for {name} ended before it started"),
         )),
     }
 }
@@ -136,9 +149,26 @@ impl Session {
     ) -> Result<Session, ProtocolError> {
         let dir = daemon.dir.terminal(&record.handle);
         let engine = persist::engine(&dir, engine_size(record.size), SCROLLBACK_BYTES)?;
-        let journal = Journal::new(dir);
+        let mut session = Session::blank(daemon, record, live, engine, Ring::new(RING_BYTES));
+        if let Some(theme) = theme {
+            session.set_theme(theme);
+        }
+        session.spawn_with(launch)?;
+        Ok(session)
+    }
+
+    /// `record`'s session before any program of its runs: its screen `engine`, its output's
+    /// `ring`.
+    pub(super) fn blank(
+        daemon: Arc<Daemon>,
+        record: TerminalRecord,
+        live: Arc<Live>,
+        engine: Engine,
+        ring: Ring,
+    ) -> Session {
+        let journal = Journal::new(daemon.dir.terminal(&record.handle));
         let commands = commands::Commands::new(&journal);
-        let mut session = Session {
+        Session {
             daemon,
             record: TerminalRecord {
                 pid: None,
@@ -147,7 +177,7 @@ impl Session {
             },
             live,
             engine,
-            ring: Ring::new(RING_BYTES),
+            ring,
             scanner: PromptScanner::new(),
             status: status::Tracker::default(),
             taken: HashMap::new(),
@@ -165,62 +195,19 @@ impl Session {
             preview_due: None,
             kept: persist::Kept::default(),
             stamps: 0,
-        };
-        if let Some(theme) = theme {
-            session.set_theme(theme);
         }
-        session.spawn_with(launch)?;
-        Ok(session)
     }
 
-    /// Opens `launch`'s terminal and starts it there, replacing the PTY and the reader and
-    /// waiter threads.
+    /// Starts `launch` under a holder of its own (`held`), which opens its terminal and keeps it,
+    /// in place of the program before.
     pub(super) fn spawn_with(&mut self, launch: Launch) -> Result<(), ProtocolError> {
-        let name = self.record.name.clone();
-        let writer = format!("term-{name}-write");
-        let spawned = pty::open(launch.0, self.record.size, &self.record.handle, writer)
+        let folder = self.daemon.dir.terminal(&self.record.handle);
+        std::fs::create_dir_all(&folder).map_err(|error| unstarted(&error))?;
+        let socket = folder.join(format!("holder.{}.sock", self.record.incarnation));
+        let koyo = &self.daemon.host.koyo;
+        let linked = held::start(koyo, launch.0, self.record.size, &self.record.handle, &socket)
             .map_err(|error| unstarted(&error))?;
-        let pid = spawned.pty.pid;
-        let (handoff, woken) = Handoff::new();
-        let spawned_reader = handoff.read(spawned.reader, format!("term-{name}-read"));
-        let (exit_tx, exit_rx) = bounded::<Exit>(1);
-        let mut child = spawned.child;
-        let spawned_waiter = std::thread::Builder::new()
-            .name(format!("term-{name}-wait"))
-            .spawn(move || {
-                let exit = match child.wait() {
-                    Ok(status) => Exit {
-                        code: status
-                            .signal()
-                            .map_or(Some(status.exit_code() as i32), |_| None),
-                        signal: status.signal().map(signal_number),
-                        daemon_restart: false,
-                    },
-                    Err(error) => {
-                        log::warn!("couldn't wait for the program: {error}");
-                        Exit {
-                            code: None,
-                            signal: None,
-                            daemon_restart: false,
-                        }
-                    }
-                };
-                let _ = exit_tx.send(exit);
-            });
-        if let Err(error) = spawned_reader.and(spawned_waiter) {
-            return Err(ProtocolError::new(
-                ErrorCode::Internal,
-                format!("couldn't start the terminal's threads: {error}"),
-            ));
-        }
-        self.pty = Some(spawned.pty);
-        self.handoff = Some(handoff);
-        self.woken = woken;
-        self.flowing = false;
-        self.exit_rx = exit_rx;
-        self.record.pid = Some(pid);
-        self.record.exit = None;
-        self.status = status::Tracker::default();
+        let pid = self.hold(linked)?;
         self.set_status(Status::Running, "started");
         self.publish(true);
         self.daemon.broadcast(
@@ -232,6 +219,31 @@ impl Session {
         );
         self.log_spawn();
         Ok(())
+    }
+
+    /// Holds the program `linked` reaches through its holder: what it prints relayed to the
+    /// session, its end heard. Its pid.
+    pub(super) fn hold(&mut self, linked: held::Linked) -> Result<u32, ProtocolError> {
+        let held::Linked { link, from } = linked;
+        let pid = link.pid;
+        let (handoff, woken) = Handoff::new();
+        let (exit_tx, exit_rx) = bounded::<Exit>(1);
+        let name = format!("term-{}-read", self.record.name);
+        if let Err(error) = held::relay(&handoff, from, exit_tx, name) {
+            return Err(ProtocolError::new(
+                ErrorCode::Internal,
+                format!("couldn't start the terminal's threads: {error}"),
+            ));
+        }
+        self.pty = Some(link);
+        self.handoff = Some(handoff);
+        self.woken = woken;
+        self.flowing = false;
+        self.exit_rx = exit_rx;
+        self.record.pid = Some(pid);
+        self.record.exit = None;
+        self.status = status::Tracker::default();
+        Ok(pid)
     }
 
     /// The activity line for the program starting: opened by whoever opened the terminal,

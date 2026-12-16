@@ -18,7 +18,7 @@
 pub mod spec;
 pub mod wire;
 
-use std::io::{self, BufRead as _, Read as _, Write as _};
+use std::io::{self, BufRead as _, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -28,11 +28,11 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, bounded};
 use parking_lot::Mutex;
-use portable_pty::{Child, MasterPty, native_pty_system};
+use portable_pty::Child;
 
-use crate::session::{Input, RING_BYTES, Ring, copy_of, pty_size};
+use crate::session::{Command, Pty, RING_BYTES, Ring, open_pty, read_spinning};
 use spec::Start;
-use wire::{Cells, Ended, Hello, ToHolder, ToManager, VERSION};
+use wire::{Ended, Hello, ToHolder, ToManager, VERSION};
 
 /// The command's word: `koyo holder`.
 pub const WORD: &str = "holder";
@@ -66,10 +66,20 @@ fn run(socket: &Path) -> io::Result<()> {
     let mut line = String::new();
     io::stdin().lock().read_line(&mut line)?;
     let start: Start = serde_json::from_str(&line).map_err(io::Error::other)?;
-    let given = start.given.clone();
-    let (held, child, eof) = Held::open(&start)?;
-    let listener = koyo_daemon::bind(socket)?;
+    let held = hold(&start, socket)?;
     writeln!(io::stdout(), "ready {}", held.pid)?;
+    let _ = held.released.1.recv();
+    let _ = std::fs::remove_file(socket);
+    if let Some(given) = &start.given {
+        let _ = std::fs::remove_file(given);
+    }
+    Ok(())
+}
+
+/// Starts `start`'s program and serves its holder's managers on `socket`.
+fn hold(start: &Start, socket: &Path) -> io::Result<Arc<Held>> {
+    let (held, child, eof) = Held::open(start)?;
+    let listener = koyo_daemon::bind(socket)?;
     let waiting = Arc::clone(&held);
     std::thread::Builder::new()
         .name("holder-wait".into())
@@ -85,11 +95,19 @@ fn run(socket: &Path) -> io::Result<()> {
                     .spawn(move || serving.serve(stream));
             }
         })?;
-    let _ = held.released.1.recv();
-    let _ = std::fs::remove_file(socket);
-    if let Some(given) = given {
-        let _ = std::fs::remove_file(given);
-    }
+    Ok(held)
+}
+
+/// A holder of `start`'s program at `socket` in this process, for the library's own tests, which
+/// have no program of the daemon's to run one with: the holder's code, its process aside.
+#[cfg(test)]
+pub(crate) fn here(start: &Start, socket: &Path) -> io::Result<()> {
+    let held = hold(start, socket)?;
+    let socket = socket.to_owned();
+    std::thread::spawn(move || {
+        let _ = held.released.1.recv();
+        let _ = std::fs::remove_file(socket);
+    });
     Ok(())
 }
 
@@ -116,15 +134,29 @@ fn ended_of(pid: u32) -> Ended {
     }
 }
 
+/// Sends `bytes`, output from `offset` on, in frames of at most `CHUNK` each, which a frame's limit
+/// (`wire`) is far above.
+fn send(to: &mut UnixStream, offset: u64, bytes: &[u8]) -> io::Result<()> {
+    let mut at = offset;
+    for chunk in bytes.chunks(CHUNK) {
+        wire::write_output(to, at, chunk)?;
+        at += chunk.len() as u64;
+    }
+    Ok(())
+}
+
 /// A terminal just opened: its holder, the program to wait on, and word of the reader's end.
 type Opened = (Arc<Held>, Box<dyn Child + Send + Sync>, Receiver<()>);
 
-/// One terminal, held: its program, its output and the manager attached.
+/// One terminal, held: its program, its output and the manager attached. Its locks are taken in
+/// one order, `ring`, `manager`, `ended`, so the output a manager is sent is each byte once, in
+/// order: the reader sends what it read before it reads on, as the daemon's own reader did
+/// (a thread of its own for the sending was measured, and slower).
 struct Held {
     pid: u32,
-    master: Mutex<Box<dyn MasterPty + Send>>,
-    input: Input,
-    /// The program's output, numbered; locked before `manager`, which is before `ended`.
+    /// The program's terminal: its input, signals and size, in the order they're given.
+    pty: Mutex<Pty>,
+    /// The program's output, numbered.
     ring: Mutex<Ring>,
     manager: Mutex<Option<Manager>>,
     ended: Mutex<Option<Ended>>,
@@ -139,20 +171,17 @@ struct Manager {
 }
 
 impl Held {
-    /// Opens `start`'s terminal and starts its program, and the reader that takes its output.
+    /// Opens `start`'s terminal and starts its program, as the daemon did before holders
+    /// (`session::pty::open`), and the reader that takes its output.
     fn open(start: &Start) -> io::Result<Opened> {
-        let pair = native_pty_system().openpty(pty_size(start.size)).map_err(io::Error::other)?;
-        let child = pair.slave.spawn_command(start.spec.builder()).map_err(io::Error::other)?;
-        drop(pair.slave);
-        let pid = child.process_id().unwrap_or(0);
-        let mut reader = pair.master.try_clone_reader().map_err(io::Error::other)?;
-        let writer = pair.master.take_writer().map_err(io::Error::other)?;
-        let room = copy_of(pair.master.as_ref())?;
-        let input = Input::start(writer, room, start.handle.clone(), "holder-write".into())?;
+        let command = Command {
+            spec: start.spec.clone(),
+            given: None,
+        };
+        let spawned = open_pty(command, start.size, &start.handle, "holder-write".into())?;
         let held = Arc::new(Held {
-            pid,
-            master: Mutex::new(pair.master),
-            input,
+            pid: spawned.pty.pid,
+            pty: Mutex::new(spawned.pty),
             ring: Mutex::new(Ring::new(RING_BYTES)),
             manager: Mutex::new(None),
             ended: Mutex::new(None),
@@ -161,21 +190,14 @@ impl Held {
         });
         let (eof_tx, eof) = bounded(1);
         let reading = Arc::clone(&held);
+        let reader = spawned.reader;
         std::thread::Builder::new()
             .name("holder-read".into())
             .spawn(move || {
-                let mut buf = vec![0u8; CHUNK];
-                loop {
-                    match reader.read(&mut buf) {
-                        Ok(0) => break,
-                        Ok(n) => reading.output(&buf[..n]),
-                        Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                        Err(_) => break,
-                    }
-                }
+                read_spinning(&reader, |bytes| reading.output(bytes));
                 let _ = eof_tx.send(());
             })?;
-        Ok((held, child, eof))
+        Ok((held, spawned.child, eof))
     }
 
     /// Keeps `bytes`, the program's next output, and sends them to the manager attached.
@@ -184,9 +206,7 @@ impl Held {
         let offset = ring.end();
         ring.append(bytes);
         let mut manager = self.manager.lock();
-        let sent = (manager.as_mut()).map(|manager| {
-            ToManager::Output { offset, bytes: bytes.to_vec() }.write(&mut manager.to)
-        });
+        let sent = (manager.as_mut()).map(|manager| send(&mut manager.to, offset, bytes));
         if matches!(sent, Some(Err(_))) {
             *manager = None;
         }
@@ -210,6 +230,7 @@ impl Held {
 
     /// Serves one connection of a manager until it ends.
     fn serve(&self, stream: UnixStream) {
+        wire::widen(&stream);
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (Ok(mut to), mut from) = (stream.try_clone(), stream) else {
             return;
@@ -225,14 +246,17 @@ impl Held {
             let went = match asked {
                 ToHolder::Attach { from: offset } => self.attach(id, &to, offset),
                 ToHolder::Input(bytes) => {
-                    let _ = self.input.write(&bytes);
+                    let _ = self.pty.lock().write(&bytes);
                     Ok(())
                 }
-                ToHolder::Resize(cells) => {
-                    self.resize(cells);
+                ToHolder::Resize(size) => {
+                    let _ = self.pty.lock().resize(size);
                     Ok(())
                 }
-                ToHolder::Signal(signal) => self.signal(signal),
+                ToHolder::Signal(signal) => {
+                    let _ = self.pty.lock().signal(signal);
+                    Ok(())
+                }
                 ToHolder::Release => {
                     self.release();
                     Ok(())
@@ -267,27 +291,6 @@ impl Held {
         if let Some(before) = manager.replace(Manager { id, to: writer }) {
             let _ = before.to.shutdown(std::net::Shutdown::Both);
         }
-        Ok(())
-    }
-
-    /// Makes the terminal `cells`, once the input given before reached it.
-    fn resize(&self, cells: Cells) {
-        self.input.caught_up();
-        let size = portable_pty::PtySize {
-            rows: cells.rows,
-            cols: cells.cols,
-            pixel_width: cells.pixel_width,
-            pixel_height: cells.pixel_height,
-        };
-        let _ = self.master.lock().resize(size);
-    }
-
-    /// Sends `signal` to the program's process group, once the input given before reached it.
-    fn signal(&self, signal: i32) -> io::Result<()> {
-        self.input.caught_up();
-        let pid = libc::pid_t::try_from(self.pid).map_err(io::Error::other)?;
-        // SAFETY: `killpg` takes two integers and touches no memory.
-        unsafe { libc::killpg(pid, signal) };
         Ok(())
     }
 

@@ -7,6 +7,8 @@
 
 use std::io::{self, Read, Write};
 
+use koyo_term_control::Size;
+
 /// The protocol's version, which a holder says in its hello.
 pub const VERSION: u32 = 1;
 /// The most a frame's body may hold: more is a stream that isn't the protocol's.
@@ -39,15 +41,6 @@ pub struct Ended {
     pub signal: Option<i32>,
 }
 
-/// A terminal's size: its cells, and its pixels.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Cells {
-    pub rows: u16,
-    pub cols: u16,
-    pub pixel_width: u16,
-    pub pixel_height: u16,
-}
-
 /// What a holder sends its manager.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToManager {
@@ -57,6 +50,47 @@ pub enum ToManager {
     Exited(Ended),
 }
 
+/// Writes the program's output `bytes`, from `offset` on, as one frame: the head and the bytes
+/// in one vectored write, the bytes never copied.
+pub fn write_output(out: &mut impl Write, offset: u64, bytes: &[u8]) -> io::Result<()> {
+    let length = u32::try_from(8 + bytes.len()).map_err(io::Error::other)?;
+    let mut head = [0u8; 13];
+    head[0] = OUTPUT;
+    head[1..5].copy_from_slice(&length.to_be_bytes());
+    head[5..].copy_from_slice(&offset.to_be_bytes());
+    let mut parts = [io::IoSlice::new(&head), io::IoSlice::new(bytes)];
+    let mut parts = &mut parts[..];
+    while !parts.is_empty() {
+        match out.write_vectored(parts) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(written) => io::IoSlice::advance_slices(&mut parts, written),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+/// Makes `stream`'s buffers big enough for a flood's frames: a Unix socket's own are a few
+/// kilobytes on macOS, so a frame of output would cross in many steps, each waking the other side.
+pub fn widen(stream: &std::os::unix::net::UnixStream) {
+    use std::os::fd::AsRawFd as _;
+    let size: libc::c_int = 1 << 20;
+    for option in [libc::SO_SNDBUF, libc::SO_RCVBUF] {
+        // SAFETY: `setsockopt` reads the one integer it's handed, of the length it's told, on a
+        // socket `stream` holds open.
+        unsafe {
+            libc::setsockopt(
+                stream.as_raw_fd(),
+                libc::SOL_SOCKET,
+                option,
+                (&raw const size).cast(),
+                libc::socklen_t::try_from(size_of::<libc::c_int>()).unwrap_or(4),
+            );
+        }
+    }
+}
+
 /// What a manager sends a holder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToHolder {
@@ -64,7 +98,7 @@ pub enum ToHolder {
     /// one from now on.
     Attach { from: u64 },
     Input(Vec<u8>),
-    Resize(Cells),
+    Resize(Size),
     Signal(i32),
     /// The program's end was taken: the holder may go.
     Release,
@@ -81,7 +115,7 @@ impl ToManager {
                 body.extend_from_slice(&hello.ends.to_be_bytes());
                 frame(out, HELLO, &[&body])
             }
-            ToManager::Output { offset, bytes } => frame(out, OUTPUT, &[&offset.to_be_bytes(), bytes]),
+            ToManager::Output { offset, bytes } => write_output(out, *offset, bytes),
             ToManager::Exited(ended) => frame(out, EXITED, &[&ended_body(*ended)]),
         }
     }
@@ -118,10 +152,10 @@ impl ToHolder {
         match self {
             ToHolder::Attach { from } => frame(out, ATTACH, &[&from.to_be_bytes()]),
             ToHolder::Input(bytes) => frame(out, INPUT, &[bytes]),
-            ToHolder::Resize(cells) => {
-                let sizes = [cells.rows, cells.cols, cells.pixel_width, cells.pixel_height];
-                let body: Vec<u8> = sizes.iter().flat_map(|size| size.to_be_bytes()).collect();
-                frame(out, RESIZE, &[&body])
+            ToHolder::Resize(size) => {
+                let cells = [size.cols.to_be_bytes(), size.rows.to_be_bytes()].concat();
+                let pixels = [size.cell_width_px.to_be_bytes(), size.cell_height_px.to_be_bytes()];
+                frame(out, RESIZE, &[&cells, &pixels.concat()])
             }
             ToHolder::Signal(signal) => frame(out, SIGNAL, &[&signal.to_be_bytes()]),
             ToHolder::Release => frame(out, RELEASE, &[]),
@@ -137,11 +171,11 @@ impl ToHolder {
         let read = match kind {
             ATTACH => ToHolder::Attach { from: body.u64()? },
             INPUT => ToHolder::Input(body.rest()),
-            RESIZE => ToHolder::Resize(Cells {
-                rows: body.u16()?,
+            RESIZE => ToHolder::Resize(Size {
                 cols: body.u16()?,
-                pixel_width: body.u16()?,
-                pixel_height: body.u16()?,
+                rows: body.u16()?,
+                cell_width_px: body.u32()?,
+                cell_height_px: body.u32()?,
             }),
             SIGNAL => ToHolder::Signal(body.i32()?),
             RELEASE => ToHolder::Release,
@@ -267,7 +301,7 @@ mod tests {
         let to_holder = [
             ToHolder::Attach { from: 12 },
             ToHolder::Input(vec![0, 255, 3]),
-            ToHolder::Resize(Cells { rows: 40, cols: 120, pixel_width: 960, pixel_height: 800 }),
+            ToHolder::Resize(Size { cols: 120, rows: 40, cell_width_px: 8, cell_height_px: 20 }),
             ToHolder::Signal(2),
             ToHolder::Release,
         ];

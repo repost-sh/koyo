@@ -16,6 +16,7 @@ use koyo_rpc::serve::{ENDS_WITHIN, Server};
 use tonic::service::Routes;
 use koyo_term_control::{DAEMON_VERSION, TermDir};
 
+use crate::session::Programs;
 use crate::claim;
 use crate::host::Host;
 use crate::registry::Registry;
@@ -51,6 +52,7 @@ pub fn run(
     stopper.stop_on_signals()?;
     let accepting = stopper.clone();
     let daemon = Arc::new(Daemon::new(dir, registry, stopper, host));
+    crate::session::take_back_all(&daemon);
     let serving = Arc::clone(&daemon);
     let server = Server::start(move |origin: &Origin| {
         Routes::new(service::service(Arc::clone(&serving), origin.clone()))
@@ -89,12 +91,14 @@ pub fn run(
     let claimed = claimed.close();
     drop(forwarded);
 
-    if daemon.is_stopping() {
-        log::info!("shutting down");
+    let programs = if daemon.is_stopping() {
+        log::info!("shutting down, the programs with it");
+        Programs::End
     } else {
-        log::info!("stopping on a signal");
-    }
-    daemon.finish();
+        log::info!("stopping on a signal, the programs left to their holders");
+        Programs::Keep
+    };
+    daemon.finish(programs);
     server.stop_within(ENDS_WITHIN);
     daemon.persist();
     let _ = std::fs::remove_file(daemon.dir.socket());

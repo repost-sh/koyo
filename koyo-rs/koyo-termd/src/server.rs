@@ -418,6 +418,9 @@ impl Daemon {
                     registry.put(ended_by_daemon(record, exit, "the daemon was stopped"));
                 }
             }
+            Ended::Left => {
+                log::info!("{handle}: left to its holder");
+            }
         }
     }
 

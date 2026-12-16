@@ -100,8 +100,19 @@ pub enum Cmd {
     },
     /// A client's theme changed: the terminal takes it if a view of that client's leads.
     FollowTheme,
-    /// The daemon is going down: end the program and the thread.
-    Shutdown,
+    /// The daemon is going down: the thread ends, and the program with it or not, as `Programs`
+    /// says.
+    Shutdown(Programs),
+}
+
+/// What a daemon going down does with its terminals' programs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Programs {
+    /// Ends them: asked to, as the app quitting with its terminals stopped asks.
+    End,
+    /// Leaves them to their holders, for the daemon started next to take back: stopped by a
+    /// signal, as a service manager or a build replacing it stops it.
+    Keep,
 }
 
 /// A view attached to the terminal: a client's stream showing it.
@@ -185,10 +196,15 @@ impl Session {
             Cmd::Send { reply, send } => self.send(reply, &send),
             Cmd::ReadScreen { reply } => self.read_screen(reply),
             Cmd::Close { reply } => return self.close(reply),
-            Cmd::Shutdown => {
+            Cmd::Shutdown(Programs::End) => {
                 self.keep();
                 self.end_program(CLOSE_GRACE);
                 return Some(Ended::Shutdown);
+            }
+            Cmd::Shutdown(Programs::Keep) => {
+                self.keep();
+                self.pty = None;
+                return Some(Ended::Left);
             }
         }
         None

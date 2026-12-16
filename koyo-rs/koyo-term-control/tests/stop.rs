@@ -68,7 +68,7 @@ fn an_old_builds_daemon_is_known_by_its_version_file_and_killed_so_this_builds_c
     assert!(!root.join("heard").exists(), "the client spoke to it");
 
     let start = Instant::now();
-    let stopped = OwnDaemon::stop(&dir, &Hello::new(ClientKind::App, "test", "0"));
+    let stopped = OwnDaemon::stop(&dir);
     let took = start.elapsed();
     let alive = deaf.try_wait().expect("its state").is_none();
     if alive {

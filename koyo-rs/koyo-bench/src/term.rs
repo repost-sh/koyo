@@ -382,5 +382,5 @@ fn hello() -> Hello {
 
 /// Shuts down the daemon in `dir`, if one listens there, and waits for it to go.
 fn stop(dir: &TermDir) {
-    let _ = OwnDaemon::stop(dir, &hello());
+    let _ = OwnDaemon::end(dir, &hello());
 }
