@@ -27,15 +27,21 @@ pub fn take_back_all(daemon: &Arc<Daemon>) {
             continue;
         }
         let handle = record.handle.clone();
-        let taken = held::connect(&socket)
-            .map_err(|error| untaken(&error.to_string()))
-            .and_then(|connected| take_back(daemon, record, connected));
-        match taken {
-            Ok(_) => log::info!("{handle}: took its program back from its holder"),
-            Err(error) => {
-                log::warn!("{handle}: couldn't take its program back: {}", error.message);
+        let connected = match held::connect(&socket) {
+            Ok(connected) => connected,
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => {
+                log::info!("{handle}: its holder is gone");
                 let _ = std::fs::remove_file(&socket);
+                continue;
             }
+            Err(error) => {
+                log::warn!("{handle}: couldn't take its program back from its holder: {error}");
+                continue;
+            }
+        };
+        match take_back(daemon, record, connected) {
+            Ok(_) => log::info!("{handle}: took its program back from its holder"),
+            Err(error) => log::warn!("{handle}: couldn't take its program back: {}", error.message),
         }
     }
 }

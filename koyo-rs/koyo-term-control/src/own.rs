@@ -41,6 +41,10 @@ impl DaemonCommand {
     }
 }
 
+/// The first daemon whose terminals' programs are kept by holders (`koyo_termd::holder`), so its
+/// stop ends none of them.
+pub const HELD_SINCE: u32 = 33;
+
 /// The daemon in `dir`, started with `command` when none runs. Its clones share whether it
 /// was stopped for good.
 #[derive(Clone, Debug)]
@@ -77,16 +81,25 @@ impl OwnDaemon {
     }
 
     /// A session with it, started if need be, as `Connection::on` opens one, from this
-    /// build's daemon only: one whose version file names another build, or that lacks a call of
-    /// this build's, is `ClientError::OtherBuild`, which `OwnDaemon::stop` makes way for. Nothing
-    /// connected is `ClientError::Offline`.
+    /// build's daemon only. One of another build whose terminals' programs are held
+    /// ([`HELD_SINCE`]) is replaced by this build's at once, which takes them back: one host runs
+    /// one build. One from before holders, whose stop would end its programs, or one that lacks a
+    /// call of this build's, is `ClientError::OtherBuild`, which `OwnDaemon::stop` makes way for
+    /// once the person says so. Nothing connected is `ClientError::Offline`.
     pub fn connection(
         &self,
         hello: &Hello,
     ) -> Result<(Arc<Connection>, Receiver<Event>), ClientError> {
-        let pipe = self.connect().map_err(ClientError::Offline)?;
-        if let Some(other) = koyo_daemon::other_build(&self.dir.daemon(), DAEMON_VERSION) {
-            return Err(other_build(&other));
+        let mut pipe = self.connect().map_err(ClientError::Offline)?;
+        let daemon = self.dir.daemon();
+        if let Some(other) = koyo_daemon::other_build(&daemon, DAEMON_VERSION) {
+            let held = koyo_daemon::running_daemon(&daemon).is_some_and(|number| number >= HELD_SINCE);
+            if !held {
+                return Err(other_build(&other));
+            }
+            drop(pipe);
+            OwnDaemon::stop(&self.dir)?;
+            pipe = self.connect().map_err(ClientError::Offline)?;
         }
         match Connection::on(pipe, hello) {
             Err(ClientError::Behind(_)) => Err(other_build("lacking a call of this build's")),

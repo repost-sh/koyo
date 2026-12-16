@@ -95,6 +95,33 @@ fn a_terminals_program_outlives_its_daemon_stopped_or_killed_and_is_taken_back()
     }
 }
 
+/// A daemon of another build whose programs are held is replaced by this build's at once, as a
+/// client connects: one host runs one build, and the program runs on, taken back.
+#[test]
+fn a_daemon_of_another_held_build_is_replaced_at_once_its_programs_taken_back() {
+    let dir = test_dir("upgrade-replaced");
+    let _stop = StopOnDrop(dir.clone());
+    let cwd = dir.root().parent().unwrap().to_path_buf();
+    let echoing = ["/bin/sh", "-c", "while read line; do echo said:$line; done"];
+    let before = connect(&dir, ClientKind::App);
+    let (terminal, _) = before.open("held", &cwd, &echoing, false);
+    let pid = before.record(&terminal.handle).pid;
+    drop(before);
+    let written = std::fs::read_to_string(dir.daemon().version()).unwrap();
+    let ours = format!("daemon {}", koyo_term_control::DAEMON_VERSION);
+    let other = format!("daemon {}", koyo_term_control::DAEMON_VERSION + 1);
+    std::fs::write(dir.daemon().version(), written.replace(&ours, &other)).unwrap();
+
+    let after = connect(&dir, ClientKind::App);
+    let written = std::fs::read_to_string(dir.daemon().version()).unwrap();
+    assert!(written.contains(&ours), "this build's daemon serves: {written}");
+    let record = after.record(&terminal.handle);
+    assert_eq!((record.status, record.pid), (Status::Running, pid), "{record:?}");
+    let shown = after.attach(&terminal.handle, None);
+    shown.typist.input(b"on\r").unwrap();
+    shown.output_until("said:on");
+}
+
 /// Sends `signal` to the daemon in `dir`, by the pid its lock holds.
 fn signal(dir: &TermDir, signal: libc::c_int) {
     let pid: libc::pid_t = std::fs::read_to_string(dir.lock())
