@@ -218,7 +218,7 @@ enum Screen {
     }
 
     /// What `window` shows now, a point to a pixel.
-    private static func drawing(of window: UIWindow) -> UIImage {
+    static func drawing(of window: UIWindow) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in
@@ -263,7 +263,7 @@ enum Screen {
     }
 
     /// The RGBA bytes of `image`, a pixel to a point.
-    private static func pixels(of image: UIImage) -> [UInt8]? {
+    static func pixels(of image: UIImage) -> [UInt8]? {
         guard let cgImage = image.cgImage else { return nil }
         let width = cgImage.width
         let height = cgImage.height

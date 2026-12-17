@@ -335,8 +335,10 @@ struct ScreenTests {
         .map { $0.convert($0.bounds, to: window) }
     }
 
-    private struct SplitTabHarness {
+    struct SplitTabHarness {
+        let phone: Phone
         let host: DeviceKey
+        let terminalHandle: String
         let threadID: String
         let layoutKey: LayoutKey
         let layout: MacLayout
@@ -345,8 +347,7 @@ struct ScreenTests {
         let root: AnyView
     }
 
-    private func splitTabHarness(layout name: String, openTerminal: Bool) throws -> SplitTabHarness
-    {
+    func splitTabHarness(layout name: String, openTerminal: Bool) throws -> SplitTabHarness {
         let phone = Given.phone(taking: try Given.home())
         let host = try Given.macbook()
         let listedThread = try #require(phone.threads[host]?.first)
@@ -383,7 +384,9 @@ struct ScreenTests {
             .environment(phone)
         )
         return SplitTabHarness(
+            phone: phone,
             host: host,
+            terminalHandle: listedTerminal.record.handle,
             threadID: listedThread.id,
             layoutKey: LayoutKey(host: host, worktree: worktreeID),
             layout: layout,

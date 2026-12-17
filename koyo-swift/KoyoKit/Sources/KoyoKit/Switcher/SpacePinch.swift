@@ -23,7 +23,7 @@ struct SpacePinch: UIViewRepresentable, Equatable {
     }
 
     static func dismantleUIView(_ view: PinchAnchorView, coordinator: ()) {
-        view.detach()
+        view.teardown()
     }
 }
 
@@ -45,6 +45,7 @@ final class PinchAnchorView: UIView, UIGestureRecognizerDelegate {
         recognizer.addTarget(self, action: #selector(handle(_:)))
         recognizer.delegate = self
         recognizer.isEnabled = pinch.enabled
+        pinch.space.captureSnapshot = { [weak self] in self?.captureHost() }
     }
 
     @available(*, unavailable)
@@ -52,6 +53,7 @@ final class PinchAnchorView: UIView, UIGestureRecognizerDelegate {
 
     func update(_ pinch: SpacePinch) {
         self.pinch = pinch
+        pinch.space.captureSnapshot = { [weak self] in self?.captureHost() }
         if recognizer.isEnabled != pinch.enabled {
             recognizer.isEnabled = pinch.enabled
         }
@@ -63,6 +65,18 @@ final class PinchAnchorView: UIView, UIGestureRecognizerDelegate {
     func detach() {
         recognizer.view?.removeGestureRecognizer(recognizer)
         started = false
+    }
+
+    func teardown() {
+        pinch.space.captureSnapshot = nil
+        detach()
+    }
+
+    private func captureHost() -> SpaceSnapshot? {
+        guard let target = hostView, target.bounds.width > 0, target.bounds.height > 0,
+            let view = target.snapshotView(afterScreenUpdates: false)
+        else { return nil }
+        return SpaceSnapshot(view: view)
     }
 
     override func didMoveToWindow() {

@@ -32,6 +32,163 @@ extension ScreenTests {
         }
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func newTerminalBelowOverviewFoldOpensFully() async throws {
+        try await withHomeDisplay(.overview) {
+            let phone = Given.phone(taking: try Given.home())
+            let host = try Given.macbook()
+            let base = try #require(phone.terminalLists[host]?.first)
+            let existing = (1...8).map { terminal("term_\($0)", name: "zsh-\($0)", like: base) }
+            phone.take(.update(.terminals(host: host, terminals: existing)))
+            let created = terminal("term_made", name: "zsh-9", like: base)
+            let frame = try TerminalScreen.frame(
+                of: created.record.handle,
+                on: host,
+                cols: 40,
+                lines: ["-> colosso git:(main) "]
+            )
+            let list = Update.terminals(host: host, terminals: existing + [created])
+            let navigator = Navigator(phone: phone)
+            let space = Space(phone: phone, navigator: navigator)
+            let home = Home(space: space, navigator: navigator, display: .overview)
+                .environment(navigator)
+                .environment(phone)
+
+            try await Screen.host(home, look: .dark) { window in
+                try await Task.sleep(for: .milliseconds(200))
+                let route = Route.terminal(host, created.record)
+                navigator.open(route)
+                try await Task.sleep(for: .milliseconds(200))
+                phone.take(.update(list))
+                phone.take(.frames([frame]))
+                let settled = try await Screen.waitUntil(timeout: .seconds(3)) {
+                    space.settled == .session
+                }
+                #expect(settled, "never settled on new terminal")
+                #expect(space.upClose && !space.zoomedOut && space.motion.progress == 0)
+                try await Task.sleep(for: .milliseconds(250))
+                let image = Screen.drawing(of: window)
+                let bytes = try #require(Screen.pixels(of: image))
+                let width = Int(image.size.width)
+                let height = Int(image.size.height)
+                let midX = width / 2
+                var bright = 0
+                for y in 200..<max(200, height - 100) {
+                    let at = (y * width + midX) * 4
+                    if bytes[at] > 180, bytes[at + 1] > 180, bytes[at + 2] > 180 {
+                        bright += 1
+                    }
+                }
+                #expect(
+                    bright == 0,
+                    "terminal card stayed clipped with \(bright) bright ring/caption pixels"
+                )
+            }
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func newSessionFromUpCloseSpawnsThenSlidesIn() async throws {
+        try await withHomeDisplay(.overview) {
+            let phone = Given.phone(taking: try Given.home())
+            let host = try Given.macbook()
+            let before = try #require(phone.terminalLists[host])
+            let first = try #require(before.first)
+            let created = terminal("term_slide", name: "zsh-2", like: first)
+            let navigator = Navigator(phone: phone)
+            let space = Space(phone: phone, navigator: navigator)
+            let home = Home(space: space, navigator: navigator, display: .overview)
+                .environment(navigator)
+                .environment(phone)
+
+            try await Screen.host(home, look: .dark) { _ in
+                space.openUpClose(.terminal(host, first.record), covered: true)
+                let opened = try await Screen.waitUntil {
+                    space.settled == .session && space.captureSnapshot != nil
+                }
+                #expect(opened, "initial session never mounted snapshot anchor")
+
+                let route = Route.terminal(host, created.record)
+                navigator.open(route)
+                phone.take(.update(.terminals(host: host, terminals: before + [created])))
+
+                let startedSlide = try await Screen.waitUntil(timeout: .seconds(2)) {
+                    space.outgoingSlide != nil
+                }
+                #expect(startedSlide, "expected outgoing snapshot for up-close slide")
+
+                let landed = try await Screen.waitUntil(timeout: .seconds(3)) {
+                    space.settled == .session && space.outgoingSlide == nil
+                        && space.motion.slide == 0
+                }
+                #expect(landed, "up-close slide did not settle cleanly")
+                #expect(space.focus == route.session)
+            }
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func splitPaneSpawnsNewPaneThenSlidesToIt() async throws {
+        let harness = try splitTabHarness(layout: "update-layout", openTerminal: true)
+        let splitUpdate = try Given.layout(
+            "update-layout-split",
+            terminal: harness.terminalHandle,
+            chat: harness.threadID
+        )
+        guard case .layout(_, _, let splitLayout?) = splitUpdate else {
+            throw Given.Unexpected(file: "update-layout-split")
+        }
+        let newPane = try #require(
+            splitLayout.tabs.first?.panes.first { ![1, 2].contains($0.pane) }?.pane
+        )
+
+        try await Screen.host(harness.root, look: .dark) { window in
+            var pager: UIScrollView?
+            let ready = try await Screen.waitUntil {
+                pager = Screen.firstDescendant(of: UIScrollView.self, in: window) {
+                    $0.contentSize.width > $0.bounds.width + 50
+                }
+                return pager != nil
+            }
+            #expect(ready, "split pager did not mount")
+            let scroll = try #require(pager)
+            let width = scroll.bounds.width
+            #expect(scroll.contentOffset.x < 1, "expected pager at initial pane 0")
+
+            harness.navigator.panes.show(newPane, of: harness.layoutKey)
+            harness.phone.take(.update(splitUpdate))
+
+            var sawIntermediate = false
+            let landed = try await Screen.waitUntil(timeout: .seconds(3), poll: .milliseconds(8)) {
+                let x = scroll.contentOffset.x
+                if x > 10, x < width - 10 { sawIntermediate = true }
+                return abs(x - width) < 1 && !scroll.isDecelerating
+                    && scroll.contentSize.width > width * 2 + 50
+            }
+            #expect(landed, "pager did not land on newly split pane: x=\(scroll.contentOffset.x)")
+            #expect(sawIntermediate, "pager snapped without sliding to newly split pane")
+        }
+    }
+
+    private func terminal(
+        _ handle: String,
+        name: String,
+        like base: TerminalSummary
+    ) -> TerminalSummary {
+        TerminalSummary(
+            record: TerminalRecord(
+                status: .idle,
+                statusReason: "prompt",
+                handle: handle,
+                worktree: base.record.worktree,
+                name: name,
+                title: nil,
+                cwd: base.record.cwd
+            ),
+            preview: "colosso git:(main)"
+        )
+    }
+
     /// Makes a chat in the repository with no session, on a phone whose home shows as `display` and
     /// keeps `shown`, checks its prompt has the keyboard in sight, then runs `after`.
     private func made(
@@ -102,6 +259,14 @@ extension ScreenTests {
                     covered: display == .list && !navigator.upClose,
                     failures: [:]
                 ) { _, _ in }
+            }
+            .background {
+                GeometryReader { window in
+                    Color.clear
+                        .onChange(of: window.safeAreaInsets.top, initial: true) { _, now in
+                            space.status = now
+                        }
+                }
             }
         }
     }

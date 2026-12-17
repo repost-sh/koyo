@@ -15,6 +15,7 @@ extension Space {
 
     /// To the list at once, nothing on the way animating, the tab and its keyboard let go.
     private func toList() {
+        cancelPending()
         tab?.putAway()
         Keyboard.dismiss()
         withTransaction(\.disablesAnimations, true) {
@@ -29,39 +30,98 @@ extension Space {
         }
     }
 
-    /// Opens `route`'s session up close: it becomes the tab, at once over the list (`covered`),
-    /// over another session, or when the overview keeps no card of it to zoom from, nothing on the
-    /// way animating, else zooming in about its card.
+    /// Opens `route`'s session up close: it becomes the tab, at once over the list (`covered`) or
+    /// when the overview keeps no card of it to zoom from, sliding in from the right when switching
+    /// from another session already up close, else zooming in about its card.
     func openUpClose(_ route: Route, covered: Bool) {
         navigator.opening = nil
-        let carded = directory.place(of: route.session) != nil
+        cancelPending()
+        let found = directory.place(of: route.session)
+        let carded = found != nil
+        if let found, navigator.folded.contains(found.place.id) {
+            navigator.folded.remove(found.place.id)
+        }
         let taken = SpaceTab.opening(route, phone: phone)
+        let sliding =
+            !covered && heading == 0 && upClose && tab != nil && taken.focus != focus
+            && viewport.width > 0
+        let snapshot = sliding ? captureSnapshot?() : nil
         if taken.focus != focus || tab == nil {
             tab?.putAway()
             tab?.letGo()
             focus = taken.focus
             tab = taken.tab
-            stand(on: Directory(phone).place(of: taken.focus)?.repo)
+            stand(on: (found ?? Directory(phone).place(of: taken.focus))?.repo)
         }
-        guard covered || heading == 0 || !carded else { return settle(at: 0) }
+        guard covered || heading == 0 || !carded else {
+            settled = nil
+            pendingTransition = .zoom(taken.focus)
+            return
+        }
         if navigator.searching || !navigator.query.isEmpty {
             navigator.dismissSearch()
         } else {
             Keyboard.dismiss()
         }
         withTransaction(\.disablesAnimations, true) {
+            outgoingSlide = snapshot
             motion.deck = 0
             motion.progress = 0
+            motion.slide = snapshot != nil ? 1 : 0
             deckShown = false
             deckAtRest = false
             hidden = nil
             heading = 0
             upClose = true
-            settled = .session
+            settled = snapshot != nil ? nil : .session
             drawn = 1
             showZoomedOut(false)
         }
+        if snapshot != nil {
+            pendingTransition = .slide(taken.focus)
+        } else {
+            tab?.bringBack()
+        }
+    }
+
+    /// Starts a deferred zoom-in or up-close slide once the newly focused view has mounted.
+    func startPending(_ transition: PendingTransition) {
+        guard pendingTransition == transition else { return }
+        pendingTransition = nil
+        switch transition {
+        case .zoom(let session):
+            guard focus == session else { return }
+            settle(at: 0)
+        case .slide(let session):
+            guard focus == session else { return }
+            withAnimation(Zoom.settling()) {
+                motion.slide = 0
+            } completion: { [weak self] in
+                self?.landSlide()
+            }
+        }
+    }
+
+    /// Finishes an up-close slide once the newly spawned session rests in place.
+    private func landSlide() {
+        guard outgoingSlide != nil, motion.slide == 0, heading == 0, pendingTransition == nil else {
+            return
+        }
+        outgoingSlide = nil
+        settled = .session
+        drawn = 1
         tab?.bringBack()
+    }
+
+    /// Drops any pending deferred transition or in-flight up-close slide when another move takes
+    /// over.
+    func cancelPending() {
+        if pendingTransition != nil { pendingTransition = nil }
+        guard outgoingSlide != nil || motion.slide != 0 else { return }
+        withTransaction(\.disablesAnimations, true) {
+            outgoingSlide = nil
+            motion.slide = 0
+        }
     }
 
     /// Opens `session` from the overview: it becomes the tab, and the space zooms in about it.
@@ -89,6 +149,7 @@ extension Space {
     /// The tab was closed on its host, by any device: up close, the home shows as it did,
     /// `display`; the overview stays without it.
     func tabEnded(display: HomeDisplay) {
+        cancelPending()
         if heading == 0 {
             if display == .list { toList() } else { settle(at: 1) }
         }

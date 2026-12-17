@@ -15,6 +15,7 @@ final class SpaceMotion {
     var progress: CGFloat = 1
     var deck: CGFloat = 0
     var deckAt: CGFloat = 0
+    var slide: CGFloat = 0
     var bottom: CGFloat = 0
     /// Discrete threshold of `bottom` over the page's resting safe area, so bars that only care
     /// whether the keyboard is up don't re-evaluate on every frame of interactive dismissal.

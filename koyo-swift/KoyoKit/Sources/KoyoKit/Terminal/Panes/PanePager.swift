@@ -1,5 +1,4 @@
 import KoyoPhone
-import Observation
 import SwiftUI
 import UIKit
 
@@ -60,53 +59,6 @@ struct PanePager<
     }
 }
 
-/// Per-pane visibility box mutated only for panes whose visibility actually flips at swipe start
-/// or settle, keeping offscreen panes paused at rest without invalidating sibling panes.
-@MainActor
-@Observable
-private final class PaneVisibility {
-    var visible: Bool
-
-    init(_ visible: Bool) {
-        self.visible = visible
-    }
-}
-
-/// KoyoKit SwiftUI environment values bridged across `PanePagerController`'s child
-/// `UIHostingController` boundary so callers never forward them manually.
-struct HostedEnvironment {
-    let phone: Phone?
-    let navigator: Navigator?
-    let terminalZoom: CGFloat
-    let liveAnimations: Bool
-}
-
-/// Applies `HostedEnvironment` inside a child `UIHostingController` without type erasure.
-private struct HostedContent<Body: View>: View {
-    let environment: HostedEnvironment
-    let bodyView: Body
-
-    var body: some View {
-        bodyView
-            .environment(environment.phone)
-            .environment(environment.navigator)
-            .environment(\.terminalZoom, environment.terminalZoom)
-            .environment(\.liveAnimations, environment.liveAnimations)
-    }
-}
-
-/// Concrete child-controller root for one pane: observes only its own `PaneVisibility` box.
-private struct PaneSlot<Pane: Hashable & Sendable, Content: View>: View {
-    let pane: Pane
-    let visibility: PaneVisibility
-    let environment: HostedEnvironment
-    let content: (Pane, Bool) -> Content
-
-    var body: some View {
-        HostedContent(environment: environment, bodyView: content(pane, visibility.visible))
-    }
-}
-
 /// Horizontal `UIScrollView` that refuses `scrollRectToVisible` so descendant `UITextView` focus
 /// or keyboard frame changes can never yank the pager back to an offscreen pane.
 private final class PagingScrollView: UIScrollView {
@@ -140,6 +92,7 @@ final class PanePagerController<
     private var visibleRange = 0...0
     private var swiping = false
     private var lastSize = CGSize.zero
+    private var pendingSlide: Task<Void, Never>?
     private var onSwiping: (Bool) -> Void = { _ in }
     private var onLanded: (Pane) -> Void = { _ in }
 
@@ -230,6 +183,7 @@ final class PanePagerController<
         let size = view.bounds.size
         guard size.width > 0, size.height > 0, size != lastSize else { return }
         lastSize = size
+        cancelPendingSlide()
         scrollView.frame = view.bounds
         layoutPages(in: size, snapToCurrent: true)
         positionOverlaysForCurrentPage()
@@ -237,6 +191,7 @@ final class PanePagerController<
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        cancelPendingSlide()
         setSwiping(false)
     }
 
@@ -244,6 +199,8 @@ final class PanePagerController<
         _ pager: PanePager<Pane, Content, BottomBar, Toolbar>,
         environment: HostedEnvironment
     ) {
+        let previousCurrent = current
+        let hadPanes = !panes.isEmpty
         let panesChanged = pager.panes != panes
         let externalChange = pager.current != appliedCurrent
         appliedCurrent = pager.current
@@ -257,8 +214,19 @@ final class PanePagerController<
         scrollView.isScrollEnabled = pager.panes.count > 1
         scrollView.bounces = pager.panes.count > 1
 
+        let slideFromIndex: Int? =
+            if panesChanged, externalChange, !swiping, hadPanes,
+                !scrollView.isTracking, !scrollView.isDecelerating,
+                let previousCurrent, previousCurrent != pager.current
+            {
+                panes.firstIndex(of: previousCurrent)
+            } else {
+                nil
+            }
         let activeIndex = panes.firstIndex(of: current ?? pager.current) ?? 0
-        if panesChanged, !swiping {
+        if let fromIndex = slideFromIndex {
+            visibleRange = min(fromIndex, activeIndex)...max(fromIndex, activeIndex)
+        } else if panesChanged, !swiping {
             visibleRange = activeIndex...activeIndex
         }
         syncPaneHosts(
@@ -272,14 +240,46 @@ final class PanePagerController<
         toolbarHost?.rootView = toolbarContent
 
         let size = view.bounds.size
-        if size.width > 0, size.height > 0 {
-            if panesChanged {
-                layoutPages(in: size, snapToCurrent: !swiping)
-                if swiping { positionOverlaysForCurrentPage() }
-            } else if externalChange, !scrollView.isTracking, !scrollView.isDecelerating {
-                scrollTo(pager.current, in: size, animated: true)
-            }
+        guard size.width > 0, size.height > 0 else { return }
+        if let fromIndex = slideFromIndex {
+            prepareSlide(from: fromIndex, to: pager.current, in: size)
+        } else if panesChanged {
+            cancelPendingSlide()
+            layoutPages(in: size, snapToCurrent: !swiping)
+            if swiping { positionOverlaysForCurrentPage() }
+        } else if externalChange, !scrollView.isTracking, !scrollView.isDecelerating {
+            cancelPendingSlide()
+            scrollTo(pager.current, in: size, animated: true)
         }
+    }
+
+    /// Mounts and lays out a newly added pane while holding the scroll position on the previous
+    /// pane, then slides to `target` on the next turn so the new pane renders before moving in.
+    private func prepareSlide(from fromIndex: Int, to target: Pane, in size: CGSize) {
+        cancelPendingSlide()
+        layoutPages(in: size, snapToCurrent: false)
+        let fromX = CGFloat(fromIndex) * size.width
+        if abs(scrollView.contentOffset.x - fromX) > 0.5 {
+            scrollView.setContentOffset(CGPoint(x: fromX, y: 0), animated: false)
+        }
+        setPage(CGFloat(fromIndex))
+        pendingSlide = Task { @MainActor [weak self] in
+            await Task.yield()
+            guard !Task.isCancelled, let self,
+                self.current == target,
+                !self.scrollView.isTracking,
+                !self.scrollView.isDecelerating
+            else { return }
+            self.pendingSlide = nil
+            let bounds = self.view.bounds.size
+            guard bounds.width > 0, bounds.height > 0 else { return }
+            self.scrollTo(target, in: bounds, animated: true)
+        }
+    }
+
+    private func cancelPendingSlide() {
+        pendingSlide?.cancel()
+        pendingSlide = nil
     }
 
     private func syncPaneHosts(
@@ -449,6 +449,7 @@ final class PanePagerController<
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        cancelPendingSlide()
         if panes.count > 1 { setSwiping(true) }
     }
 

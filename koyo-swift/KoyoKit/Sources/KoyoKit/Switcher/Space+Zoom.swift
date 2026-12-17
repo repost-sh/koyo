@@ -13,6 +13,7 @@ extension Space {
     /// card on the deck; on the deck, opening grows the card under the fingers into its page.
     /// True when it leaves the tab's page, as the home then shows its overview.
     func begin(at location: CGPoint, opening: Bool) -> Bool {
+        cancelPending()
         settled = nil
         if deckShown {
             pinch = Pinch(kind: .deck(from: motion.deck), location: location)
@@ -156,6 +157,7 @@ extension Space {
     /// scrolled already, `revealing` false. With no tab on a page shown there's no page to settle
     /// on, and the overview stays.
     func settle(at target: CGFloat, speed: CGFloat = 0, revealing: Bool = true) {
+        cancelPending()
         guard focused != nil || target == 1 else { return settle(at: 1) }
         settled = nil
         if target == 1 {
@@ -206,6 +208,7 @@ extension Space {
     /// Settles the deck on `target`, 0 a repository's overview, 1 the deck, carrying `speed` (its
     /// progress a second) into the spring.
     func settleDeck(at target: CGFloat, speed: CGFloat = 0) {
+        cancelPending()
         settled = nil
         let away = target - motion.deck
         let initial = away == 0 ? 0 : (speed / away).clamped(to: -10...10)

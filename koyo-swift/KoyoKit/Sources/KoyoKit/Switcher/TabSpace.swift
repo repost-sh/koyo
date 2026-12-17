@@ -43,12 +43,25 @@ struct TabSpace: View {
                 GeometryReader { safe in
                     GeometryReader { whole in
                         if !covered {
-                            levels(
-                                repos,
-                                shown: shown?.id,
-                                size: whole.size,
-                                bottom: safe.safeAreaInsets
-                            )
+                            ZStack(alignment: .topLeading) {
+                                if let outgoing = space.outgoingSlide {
+                                    OutgoingSlide(snapshot: outgoing, motion: space.motion)
+                                        .frame(width: whole.size.width, height: whole.size.height)
+                                        .allowsHitTesting(false)
+                                }
+                                levels(
+                                    repos,
+                                    shown: shown?.id,
+                                    size: whole.size,
+                                    bottom: safe.safeAreaInsets
+                                )
+                                .modifier(
+                                    SpaceSlide(
+                                        motion: space.motion,
+                                        active: space.outgoingSlide != nil
+                                    )
+                                )
+                            }
                         }
                     }
                     .ignoresSafeArea()
@@ -85,6 +98,7 @@ struct TabSpace: View {
             SpacePinch(space: space, enabled: !covered, display: $display)
                 .equatable()
                 .ignoresSafeArea()
+            SpaceTransitionDriver(space: space)
         }
         .accessibilityAction(named: Words.allSessions) { space.settle(at: 1) }
         .navigationBarTitleDisplayMode(.inline)

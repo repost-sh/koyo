@@ -19,8 +19,13 @@ final class Space {
     @ObservationIgnored var pinch: Pinch?
     @ObservationIgnored private var holding = false
     @ObservationIgnored var deckSwiped: CGFloat?
+    @ObservationIgnored var captureSnapshot: (() -> SpaceSnapshot?)?
     var focus: SessionID?
     var tab: SpaceTab?
+    /// A newly opened session waiting one frame to mount before zooming in or sliding across.
+    var pendingTransition: PendingTransition?
+    /// Snapshot of the outgoing session sliding left while a newly spawned session slides in.
+    var outgoingSlide: SpaceSnapshot?
     /// The repository's page the overview stands on.
     var position = ScrollPosition(idType: Project.Key.self)
     /// Where each page is scrolled to, which the space scrolls the tab's to as it zooms out; how
@@ -80,6 +85,13 @@ final class Space {
 
     /// The room the overview's bottom takes from the screen's bottom edge.
     var chrome: CGFloat { bottomBar + pageBottom }
+
+    /// A deferred transition waiting one commit frame so newly mounted views can subscribe before
+    /// animating.
+    enum PendingTransition: Equatable {
+        case zoom(SessionID)
+        case slide(SessionID)
+    }
 
     /// A pinch in flight: which level transition it drives, where the fingers touched down, and
     /// their latest scale.
