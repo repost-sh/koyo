@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use koyo_git::{Change, Checkout, LineCounts, Status};
 
-use super::watch::Touched;
+use crate::touched::Touched;
 
 /// What tells a file's changes apart: whether it's staged, and its path. A file partly staged
 /// has a change on each side.
@@ -81,6 +81,8 @@ impl Stale {
 pub struct Read {
     pub listed: Vec<Change>,
     pub files: Vec<Arc<LineCounts>>,
+    /// The lines added and removed across `files`.
+    pub totals: (u32, u32),
 }
 
 /// Lists the changes again and counts the lines of the files that are new, changed in status,
@@ -103,8 +105,10 @@ pub fn read(
         started.elapsed()
     );
     let read = counted.into_iter().map(Arc::new).collect();
+    let files = merged(&changes, files, &reread, read);
     Ok(Read {
-        files: merged(&changes, files, &reread, read),
+        totals: totals(&files),
+        files,
         listed: changes,
     })
 }
@@ -141,6 +145,13 @@ fn merged(
         .iter()
         .filter_map(|change| files.remove(&key(change)))
         .collect()
+}
+
+/// The lines added and removed across `files`.
+fn totals(files: &[Arc<LineCounts>]) -> (u32, u32) {
+    files.iter().fold((0, 0), |(added, removed), file| {
+        (added + file.added, removed + file.removed)
+    })
 }
 
 #[cfg(test)]

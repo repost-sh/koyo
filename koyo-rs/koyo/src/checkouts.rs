@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use gpui_kit::{App, Global};
-use koyo_git::{Checkout as Git, HeadAt};
+use koyo_checkout::{CheckoutRoot, Opened};
 use koyo_project::{GitDirs, Options, Project};
 
 use crate::blocking::Blocking;
@@ -17,50 +17,21 @@ struct Checkouts(HashMap<PathBuf, Weak<Project>>);
 
 impl Global for Checkouts {}
 
-/// A checkout's root as the file system names it, its links followed, so two paths to one
-/// checkout open one project. Only [`open_git`] makes one.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CheckoutRoot(PathBuf);
-
-/// Git opened on a checkout, its folders as its project takes them, its root, and where its
-/// `HEAD` is, none where git can't say.
-pub struct Opened {
-    pub git: Git,
-    pub dirs: GitDirs,
-    pub root: CheckoutRoot,
-    pub head: Option<HeadAt>,
-}
-
 /// The project for the checkout at `root`, opened unless a window has it open already.
 pub fn project(root: &CheckoutRoot, git: GitDirs, cx: &mut App) -> Arc<Project> {
     let open = &mut cx.default_global::<Checkouts>().0;
     open.retain(|_, project| project.strong_count() > 0);
-    if let Some(project) = open.get(&root.0).and_then(Weak::upgrade) {
+    if let Some(project) = open.get(root.path()).and_then(Weak::upgrade) {
         return project;
     }
-    let project = Project::open(Options::new(root.0.clone(), Some(git)));
-    open.insert(root.0.clone(), Arc::downgrade(&project));
+    let project = Project::open(Options::new(root.path().to_owned(), Some(git)));
+    open.insert(root.path().to_owned(), Arc::downgrade(&project));
     project
 }
 
 /// Git opened on the checkout at `path`.
 pub fn open_git(path: &Path, _: Blocking<'_>) -> koyo_git::Result<Opened> {
-    let git = Git::open(path)?;
-    let (git_dir, common_dir) = git.git_dirs();
-    let dirs = GitDirs {
-        git_dir,
-        common_dir,
-    };
-    let root = CheckoutRoot(
-        std::fs::canonicalize(git.root()).unwrap_or_else(|_| git.root().to_owned()),
-    );
-    let head = git.head().ok();
-    Ok(Opened {
-        git,
-        dirs,
-        root,
-        head,
-    })
+    koyo_checkout::open(path)
 }
 
 #[cfg(test)]

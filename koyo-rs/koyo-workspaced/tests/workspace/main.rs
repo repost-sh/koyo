@@ -16,6 +16,7 @@
 
 mod agents;
 mod branches;
+mod checkout;
 mod cloud;
 mod create;
 mod facts;
@@ -29,6 +30,7 @@ mod projects;
 mod remove;
 mod terminals;
 
+use std::fmt::Debug;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -37,7 +39,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
 use koyo_workspace_control::{
-    Client, ClientError, Code, Listing, Notice, OwnWorkspace, Ref, Session, WorkspaceDir,
+    Client, ClientError, Code, Notice, OwnWorkspace, Ref, Session, WorkspaceDir,
 };
 
 /// How long anything a test waits for may take.
@@ -252,17 +254,17 @@ fn origin(branch: &str) -> Ref {
     }
 }
 
-/// The first list a follow of a project's worktrees hears that `wanted` takes, the lists before
-/// it skipped: a git command may be seen halfway. Fails on a follow that ended, or none within
-/// [`WAIT`].
-fn until(listings: &Receiver<Listing>, wanted: impl Fn(&Listing) -> bool) -> Listing {
+/// The first state a follow hears that `wanted` takes, the ones before it skipped: a git command
+/// may be seen halfway. Fails on a follow that ended, or none within [`WAIT`].
+fn until<T: Debug>(states: &Receiver<T>, wanted: impl Fn(&T) -> bool) -> T {
     let deadline = Instant::now() + WAIT;
+    let mut last = None;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
-        match listings.recv_timeout(left) {
-            Ok(listing) if wanted(&listing) => return listing,
-            Ok(_) => {}
-            Err(error) => panic!("no such list came: {error}"),
+        match states.recv_timeout(left) {
+            Ok(state) if wanted(&state) => return state,
+            Ok(state) => last = Some(state),
+            Err(error) => panic!("no such state came: {error}, after {last:?}"),
         }
     }
 }

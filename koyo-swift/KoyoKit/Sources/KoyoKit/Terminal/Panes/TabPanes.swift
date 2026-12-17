@@ -2,14 +2,16 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// A tab of a Mac's layout shown up close, whether opened from a terminal or from a chat: all
+/// A session's tab shown up close, whether opened from a terminal or from a chat, a tab of a Mac's
+/// layout or the session alone, and after its panes, always, its info (`InfoPage`): all
 /// terminal and chat panes stay mounted and live inside one persistent `PaneNavigator`, so swiping
 /// between split panes slides GPU surfaces and chat timelines at 120fps under a single persistent
 /// `SharedPaneBar`, `SharedKeyBar`, and top-right `LayoutMap`, while keeping an open soft keyboard
 /// seamlessly focused across terminal and chat panes.
 struct TabPanes: View {
-    let tab: MacTab
-    let worktree: Worktree
+    let tab: SessionTab
+    /// The worktree its sessions work in; nil while the pool's list has none.
+    let worktree: Worktree?
     let terminals: PaneTerminals
     var primaryChat: ChatTab?
     let insets: EdgeInsets
@@ -23,42 +25,44 @@ struct TabPanes: View {
     @Environment(Phone.self) private var phone
     @Environment(\.liveAnimations) private var liveAnimations
 
-    private var host: DeviceKey { worktree.host }
-
     private var focusContext: PaneFocus.Context {
-        PaneFocus.Context(tab: tab, host: host, terminals: terminals, upClose: chrome == 1)
+        PaneFocus.Context(tab: tab, terminals: terminals, upClose: chrome == 1)
     }
+
+    /// The pane shown, or shown last beside the info.
+    private var shownPane: UInt64 {
+        navigator.panes.shown.pane(of: tab)
+    }
+
+    private var current: TabPage { navigator.panes.shown.page(of: tab) }
 
     var body: some View {
         @Bindable var terminals = terminals
         @Bindable var panes = navigator.panes
-        let current = navigator.panes.shown.shown(in: tab)
-        let stripHeight = PaneStrip.height(for: tab.panes.count)
+        let current = current
         let insetBottom = insets.bottom
         let context = focusContext
         let toolbarSession =
             tab.info(current)?.terminal.map {
-                terminals.session(for: TerminalKey(host: host, terminal: $0))
+                terminals.session(for: TerminalKey(host: tab.host, terminal: $0))
             } ?? terminals.activeSession
         PaneNavigator(
-            layout: tab.layout,
-            current: navigator.panes.shownPane(of: tab),
+            layout: tab.layout.withInfo,
+            current: Binding(get: { self.current }, set: { navigator.panes.show($0, of: tab) }),
             mapTopInset: insets.top + 8,
-            barOffset: { [tab, terminals, focus] pane in
-                guard let info = tab.info(pane) else {
-                    return insetBottom + Metrics.Page.plusBottom
-                }
+            mapGlyph: { $0 == .info ? TabPage.infoSymbol : nil },
+            barOffset: { [tab, terminals, focus] page in
+                let info = tab.info(page)
                 return SharedPaneBar.bottomOffset(
                     for: info,
                     insetBottom: insetBottom,
                     keyboardUp: focus.keyboardUp(with: terminals.input),
-                    composerHeight: focus.composerHeights[pane]
+                    composerHeight: info.flatMap { focus.composerHeights[$0.pane] }
                 )
             },
-            toolbarOffset: { [tab, terminals, focus] pane in
-                guard let info = tab.info(pane) else { return nil }
-                return SharedKeyBar.bottomOffset(
-                    for: info,
+            toolbarOffset: { [tab, terminals, focus] page in
+                SharedKeyBar.bottomOffset(
+                    for: tab.info(page),
                     insetBottom: insetBottom,
                     keyboardUp: focus.keyboardUp(with: terminals.input)
                 )
@@ -68,12 +72,12 @@ struct TabPanes: View {
         ) { scroll in
             SharedPaneBar(
                 tab: tab,
-                host: host,
-                current: selectedPane,
+                beside: tab.session(shownPane),
+                current: selectedPage,
                 scroll: scroll,
                 terminals: terminals,
                 chrome: chrome,
-                split: splitPane
+                split: worktree.map { worktree in { add($0, in: worktree) } }
             )
         } toolbar: {
             SharedKeyBar(
@@ -82,17 +86,10 @@ struct TabPanes: View {
                 keys: keys,
                 chrome: chrome
             )
-        } content: { shownPane, visible in
-            if let info = tab.info(shownPane) {
-                paneBody(
-                    for: info,
-                    active: shownPane == current,
-                    visible: visible,
-                    stripHeight: stripHeight
-                )
+        } content: { page, visible in
+            pageBody(page, active: page == current, visible: visible)
                 .environment(\.liveAnimations, liveAnimations && visible)
-                .id(shownPane)
-            }
+                .id(page)
         }
         .background {
             ComposerRoomBridge(focus: focus)
@@ -129,16 +126,17 @@ struct TabPanes: View {
             }
         }
         .onAppear {
-            terminals.syncWatchers(for: tab, host: host)
+            terminals.syncWatchers(for: tab)
             syncChatTabs()
-            focus.activateInitial(current, in: tab, host: host, terminals: terminals)
+            focus.activateInitial(current, in: tab, terminals: terminals)
         }
         .onChange(of: tab.panes) { _, _ in
-            terminals.syncWatchers(for: tab, host: host)
+            terminals.syncWatchers(for: tab)
             syncChatTabs()
         }
+        .onDisappear { navigator.panes.leaveInfo(of: tab) }
         .onChange(of: current) { _, now in
-            if focus.lastPane != now {
+            if focus.lastPage != now {
                 focus.transition(to: now, in: focusContext, phase: .preparing)
             }
         }
@@ -147,7 +145,7 @@ struct TabPanes: View {
         }
     }
 
-    private func topBanners(current: UInt64) -> some View {
+    private func topBanners(current: TabPage) -> some View {
         VStack(spacing: 8) {
             if let activeTerminal = terminals.activeSession,
                 tab.info(current)?.terminal != nil
@@ -168,15 +166,27 @@ struct TabPanes: View {
     }
 
     @ViewBuilder
-    private func paneBody(
-        for info: PaneInfo,
-        active: Bool,
-        visible: Bool,
-        stripHeight: CGFloat
-    ) -> some View {
-        let spacer = Color.clear.frame(height: stripHeight).allowsHitTesting(false)
+    private func pageBody(_ page: TabPage, active: Bool, visible: Bool) -> some View {
+        if let info = tab.info(page) {
+            paneBody(for: info, active: active, visible: visible)
+        } else {
+            InfoPage(
+                worktree: worktree,
+                chat: tab.detailed(latest: navigator.panes.shown.panes(of: tab)).map {
+                    phone.chat($0)
+                },
+                insets: insets,
+                header: chrome,
+                follows: active && chrome == 1
+            )
+            .reading(as: tab.session(shownPane), of: terminals)
+        }
+    }
+
+    @ViewBuilder
+    private func paneBody(for info: PaneInfo, active: Bool, visible: Bool) -> some View {
         if let handle = info.terminal {
-            let key = TerminalKey(host: host, terminal: handle)
+            let key = TerminalKey(host: tab.host, terminal: handle)
             let session = terminals.session(for: key)
             TerminalSplitPane(
                 info: info,
@@ -186,12 +196,11 @@ struct TabPanes: View {
                 insets: insets,
                 focused: chrome == 1,
                 fontSize: fontSize,
-                stripHeight: stripHeight,
                 active: active,
                 visible: visible
             )
         } else if let thread = info.chat {
-            let key = ChatKey(host: host, thread: thread)
+            let key = ChatKey(host: tab.host, thread: thread)
             ChatSplitPane(
                 pane: info.pane,
                 tab: chatTab(for: key),
@@ -200,34 +209,34 @@ struct TabPanes: View {
                 chrome: chrome,
                 follows: follows,
                 active: active
-            ) {
-                spacer
-            }
+            )
         } else {
             PaneCard(info: info)
                 .padding(.top, insets.top)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    spacer
+                    Color.clear
+                        .frame(height: PaneStrip.height)
+                        .allowsHitTesting(false)
                         .padding(.bottom, Metrics.Page.plusBottom + insets.bottom)
                 }
         }
     }
 
-    private func splitPane(_ kind: SessionKind) {
-        let shown = navigator.panes.shown.shown(in: tab)
-        Task { await navigator.panes.split(shown, of: tab, with: kind, in: worktree) }
+    /// Opens a new session of `kind` in `worktree` right after the pane shown, before the info.
+    private func add(_ kind: SessionKind, in worktree: Worktree) {
+        Task { await navigator.panes.add(kind, beside: shownPane, of: tab, in: worktree) }
     }
 
     private func chatTab(for key: ChatKey) -> ChatTab {
         if let primaryChat, primaryChat.session.key == key { return primaryChat }
         if let cached = chatTabs[key] { return cached }
-        return ChatTab(session: phone.chat(key))
+        return ChatTab(phone: phone, session: phone.chat(key))
     }
 
     private func syncChatTabs() {
-        let wanted = Set(tab.panes.compactMap(\.chat).map { ChatKey(host: host, thread: $0) })
+        let wanted = Set(tab.panes.compactMap(\.chat).map { ChatKey(host: tab.host, thread: $0) })
         for key in wanted where chatTabs[key] == nil && primaryChat?.session.key != key {
-            chatTabs[key] = ChatTab(session: phone.chat(key))
+            chatTabs[key] = ChatTab(phone: phone, session: phone.chat(key))
         }
         for gone in Set(chatTabs.keys).subtracting(wanted) {
             chatTabs.removeValue(forKey: gone)
@@ -235,24 +244,17 @@ struct TabPanes: View {
         focus.prune(keeping: Set(tab.panes.map(\.pane)))
     }
 
-    private var selectedPane: Binding<UInt64> {
+    /// The page shown, as a touch on the strip changes it.
+    private var selectedPage: Binding<TabPage> {
         Binding(
-            get: { navigator.panes.shown.shown(in: tab) },
+            get: { current },
             set: { next in
-                let previous = navigator.panes.shown.shown(in: tab)
-                if next != previous {
+                if next != current {
                     focus.transition(to: next, in: focusContext, phase: .preparing)
                 }
-                navigator.panes.show(next, of: tab.key)
+                navigator.panes.show(next, of: tab)
             }
         )
-    }
-}
-
-extension PaneKeeper {
-    /// The pane shown of `tab`, which a swipe and the strip change.
-    func shownPane(of tab: MacTab) -> Binding<UInt64> {
-        Binding(get: { self.shown.shown(in: tab) }, set: { self.show($0, of: tab.key) })
     }
 }
 
@@ -269,7 +271,7 @@ private struct ComposerRoomBridge: View {
 
 /// One chat pane inside `TabPanes`: isolates `focus.focusedChat` reads to this pane's hosted view
 /// controller so chat focus handoffs never invalidate `TabPanes` or sibling panes.
-private struct ChatSplitPane<PaneBar: View>: View {
+private struct ChatSplitPane: View {
     let pane: UInt64
     let tab: ChatTab
     let focus: PaneFocus
@@ -277,7 +279,6 @@ private struct ChatSplitPane<PaneBar: View>: View {
     let chrome: CGFloat
     let follows: Bool
     let active: Bool
-    @ViewBuilder let paneBar: () -> PaneBar
 
     var body: some View {
         ChatPage(
@@ -290,8 +291,7 @@ private struct ChatSplitPane<PaneBar: View>: View {
                 get: { focus.focusedChat == pane },
                 set: { focus.setChatKeyboard(pane, up: $0) }
             ),
-            onComposerHeight: { focus.setComposerHeight($0, for: pane) },
-            paneBar: paneBar
+            onComposerHeight: { focus.setComposerHeight($0, for: pane) }
         )
     }
 }
@@ -307,7 +307,6 @@ private struct TerminalSplitPane: View {
     let insets: EdgeInsets
     let focused: Bool
     let fontSize: Double
-    let stripHeight: CGFloat
     let active: Bool
     let visible: Bool
 
@@ -331,7 +330,7 @@ private struct TerminalSplitPane: View {
         .padding(.top, insets.top)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Color.clear
-                .frame(height: stripHeight + bottomReserve)
+                .frame(height: PaneStrip.height + bottomReserve)
                 .allowsHitTesting(false)
         }
         .background(background.color)

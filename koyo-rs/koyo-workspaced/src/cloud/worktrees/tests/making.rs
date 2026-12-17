@@ -355,3 +355,11 @@ fn an_install_that_fails_as_the_environment_is_made_fails_the_making_as_install_
     assert_eq!(sentence.as_deref(), Some("Couldn't install dependencies"));
     assert!(!server.model.instances(ENVIRONMENTS).contains_key(&environment));
 }
+
+#[test]
+fn a_worktree_in_a_container_has_no_checkout_among_the_host_s_own_files_to_follow() {
+    let server = Server::new("cloud-no-checkout");
+    let (project, made) = server.create_from_mac("Fix Login", from_main(), &[]).unwrap();
+    let (states, _following) = server.client.follow_checkout(&project, &made.id).unwrap();
+    assert_eq!(states.recv_timeout(WAIT), Ok(None));
+}

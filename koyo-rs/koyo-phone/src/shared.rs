@@ -23,9 +23,9 @@ use parking_lot::Mutex;
 use crate::chats;
 use crate::error::PhoneError;
 use crate::feed::Feed;
+use crate::follows::Follows;
 use crate::host::{self, Connections, Up};
 use crate::lists::{self, Lists};
-use crate::macs::Macs;
 use crate::phone::Config;
 use crate::saved;
 use crate::services::Hosts;
@@ -49,8 +49,8 @@ pub struct Shared {
     pub terminals_open: Terminals,
     /// What's followed of each host's lists.
     pub lists: Lists,
-    /// What's followed of the pool's Macs.
-    pub macs: Macs,
+    /// What's kept followed of the pool's Macs, and the checkouts of its hosts.
+    pub follows: Follows,
     pub feed: Feed,
     stopped: AtomicBool,
     /// Never sent on: it disconnects once the phone is dropped, which ends every wait on it.
@@ -92,7 +92,7 @@ impl Shared {
             chats_open: chats::Open::default(),
             terminals_open: Terminals::default(),
             lists: Lists::default(),
-            macs: Macs::default(),
+            follows: Follows::default(),
             feed: Feed::default(),
             stopped: AtomicBool::new(false),
             stop,

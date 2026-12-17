@@ -18,6 +18,7 @@ use crate::model::{
 };
 use crate::moves::{MoveState, Moving, Reason};
 
+mod checkout;
 mod cloud;
 mod containers;
 mod environment;

@@ -78,8 +78,8 @@ struct Composer: View {
                     }
                 }
                 Spacer()
-                if let context = session.context {
-                    ContextRing(held: context.held, room: context.room)
+                if let context = session.info?.context {
+                    ContextRing(context: context)
                 }
                 sendOrStop
             }
@@ -191,21 +191,19 @@ struct Composer: View {
 /// How full the conversation is, as the Mac's composer shows it: a ring filled that far, red
 /// once it's nearly full, which says the numbers when touched.
 private struct ContextRing: View {
-    let held: Int
-    let room: Int
+    let context: ChatInfo.Context
     @State private var told = false
 
     var body: some View {
-        let percent = Words.contextPercent(held: held, room: room)
         Button {
             told = true
         } label: {
             ZStack {
                 Circle().stroke(.quaternary, lineWidth: 3)
                 Circle()
-                    .trim(from: 0, to: CGFloat(percent) / 100)
+                    .trim(from: 0, to: CGFloat(context.percent) / 100)
                     .stroke(
-                        percent >= Words.nearlyFull ? Palette.failed : Palette.muted,
+                        context.nearlyFull ? Palette.failed : Palette.muted,
                         style: StrokeStyle(lineWidth: 3, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
@@ -215,9 +213,9 @@ private struct ContextRing: View {
             .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Words.contextLine(held: held, room: room))
+        .accessibilityLabel(context.says)
         .popover(isPresented: $told) {
-            Text(Words.contextLine(held: held, room: room))
+            Text(context.says)
                 .font(.footnote)
                 .foregroundStyle(Palette.muted)
                 .padding()

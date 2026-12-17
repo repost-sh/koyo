@@ -7,8 +7,10 @@ import SwiftUI
 /// title, and under them its worktree. Its menu makes a terminal or a chat in the tab's worktree,
 /// stops a chat's turn while one works, closes it, and opens Settings; for a session a tab of a
 /// Mac's layout shows, it splits and closes the pane shown and moves and closes the tab too
-/// (`PaneMenu`), and closing the session is called so. Zoomed out there's none, as the home's
-/// list has none: the overview's page is headed by its repository's name as the list is.
+/// (`PaneMenu`), and closing the session is called so. On the tab's info, which is always there,
+/// nothing is offered to close, and it names the chat the info is about. Zoomed out there's none,
+/// as the home's list has none: the overview's page is headed by its repository's name as the list
+/// is.
 struct SwitcherToolbar: ToolbarContent {
     /// The tab's session where the pool lists it.
     let found: Directory.Found?
@@ -31,8 +33,11 @@ struct SwitcherToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         if shown, let found {
-            let paned = MacTab.showing(found.session.id, in: found.place.worktree, of: phone)
-            let shownSession = activeSession(in: paned, fallback: found.session)
+            let tab = navigator.panes.tab(showing: found.session.id, in: found.place.worktree)
+            let shownSession =
+                navigator.panes.headed(in: tab).flatMap { Session.open($0, on: phone) }
+                ?? found.session
+            let closes = navigator.panes.shown.page(of: tab) != .info
             if let back {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(Words.home, systemImage: "chevron.backward", action: back)
@@ -42,7 +47,7 @@ struct SwitcherToolbar: ToolbarContent {
             SessionToolbar(width: width) {
                 SessionHeader(
                     session: shownSession,
-                    stacked: (paned?.panes.count ?? 0) > 1,
+                    stacked: tab.panes.count > 1,
                     repos: repos,
                     place: found.place
                 ) { chosen in
@@ -51,8 +56,8 @@ struct SwitcherToolbar: ToolbarContent {
                     overview()
                 }
             } actions: {
-                if let paned {
-                    PaneMenu(tab: paned, worktree: found.place.worktree)
+                if let mac = tab.mac {
+                    PaneMenu(tab: tab, mac: mac, worktree: found.place.worktree)
                 }
                 Section {
                     Button(Words.newTab, systemImage: "plus") {
@@ -66,21 +71,17 @@ struct SwitcherToolbar: ToolbarContent {
                     if let stop {
                         Button(Words.stop, systemImage: "stop", action: stop)
                     }
-                    Button(
-                        paned == nil ? shownSession.closing : Words.closeSession,
-                        systemImage: "xmark"
-                    ) {
-                        closeTab(shownSession)
+                    if closes {
+                        Button(
+                            tab.mac == nil ? shownSession.closing : Words.closeSession,
+                            systemImage: "xmark"
+                        ) {
+                            closeTab(shownSession)
+                        }
                     }
                 }
                 SettingsMenuSection()
             }
         }
-    }
-
-    private func activeSession(in paned: MacTab?, fallback: Session) -> Session {
-        guard let paned else { return fallback }
-        let current = navigator.panes.shown.shown(in: paned)
-        return paned.info(current)?.session(on: fallback.host, of: phone) ?? fallback
     }
 }

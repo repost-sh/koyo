@@ -61,6 +61,18 @@ package struct PaneInfo: Decodable, Hashable, Sendable {
     package let chat: String?
     /// Whether it's the pane the person at the Mac is in.
     package let focused: Bool
+
+    /// A pane no Mac lays out, which shows the terminal or the chat named.
+    package init(pane: UInt64, kind: PaneKind, terminal: String?, chat: String?) {
+        self.pane = pane
+        self.kind = kind
+        title = ""
+        self.terminal = terminal
+        self.chat = chat
+        url = nil
+        file = nil
+        focused = false
+    }
 }
 
 /// What a pane shows.

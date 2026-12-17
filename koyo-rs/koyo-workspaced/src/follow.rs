@@ -10,7 +10,7 @@
 //! key is read again first (`Service::rekey`). A watch ends when its last follower lets go, or
 //! the project is removed. Cloud on the host changes as its preparation goes, and each change is
 //! sent to every follower of it as the service keeps it. A worktree's environment, on a server,
-//! is followed as `cloud::environment::follow` says. A move to the host is followed by its source
+//! is followed as `cloud::environment::follow` says, and its checkout as `checkouts` says. A move to the host is followed by its source
 //! while it's received (`FollowReception`): each time the environment it needs begins or ends
 //! being made, its followers are told, and as receiving ends, they're told how it ended and let
 //! go, which ends their streams.
@@ -28,6 +28,7 @@ use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use parking_lot::Mutex;
 use tokio::sync::mpsc;
 
+use crate::checkouts::CheckoutFollows;
 use crate::cloud::environment::follow::EnvironmentFollows;
 use crate::service::Service;
 use crate::store::Store;
@@ -83,6 +84,8 @@ pub struct Follows {
     followers: AtomicU64,
     /// The worktrees' environments followed.
     pub environments: EnvironmentFollows,
+    /// The worktrees' checkouts followed.
+    pub checkouts: CheckoutFollows,
 }
 
 /// A project's watch.
@@ -233,6 +236,7 @@ impl Follows {
 
     /// Ends every follow of `project`.
     pub fn end_project(&self, project: &Path) {
+        self.checkouts.end_project(project);
         if let Some(watch) = self.watches.lock().remove(project) {
             let _ = watch.wake.send(Wake::Stop);
         }
@@ -249,6 +253,7 @@ impl Follows {
         receptions.retain(|_, followers| !followers.is_empty());
         drop(receptions);
         self.environments.forget(id);
+        self.checkouts.forget(id);
         let mut watches = self.watches.lock();
         for watch in watches.values_mut() {
             watch.followers.retain(|known| known.id != id);

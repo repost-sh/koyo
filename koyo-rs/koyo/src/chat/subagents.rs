@@ -7,7 +7,7 @@ use gpui_kit::{
     AnyElement, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, Svg, div, px, rgb, svg,
 };
-use koyo_agent::model::{Item, ItemBody, ItemStatus, Subagent};
+use koyo_agent::model::{Item, ItemStatus, Subagent};
 use koyo_agent::replica::Replica;
 use koyo_agent::timeline::RowId;
 use koyo_agent::words::{subagent_detail, subagent_line, subagent_status};
@@ -40,10 +40,7 @@ pub(super) fn group(
 ) -> AnyElement {
     let agents: Vec<(&Item, &Subagent)> = (items.iter())
         .filter_map(|item| replica.items.get(*item))
-        .filter_map(|item| match &item.body {
-            ItemBody::Subagent(agent) => Some((item, &**agent)),
-            _ => None,
-        })
+        .filter_map(|item| Some((item, item.body.subagent()?)))
         .collect();
     let provider = replica.thread.provider.as_str();
     let moving = drawing.in_front && replica.live().is_some();

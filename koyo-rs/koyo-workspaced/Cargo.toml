@@ -22,6 +22,10 @@ base64 = "0.22"
 bytes = "1"
 # A followed project's wake-ups; the version the terminals use.
 crossbeam-channel = "0.5"
+# A followed checkout's writes, which its project says as a stream.
+futures = "0.3"
+# What a followed checkout changed and how its branch stands, read again as they change.
+koyo-checkout = { path = "../koyo-checkout" }
 # The host's agent host, which holds, hands over, takes in and forgets a moving worktree's chats,
 # and which the service only connects to.
 koyo-chat-api = { path = "../koyo-chat-api" }
@@ -35,6 +39,8 @@ koyo-gateway = { path = "../koyo-gateway" }
 # The host's gateway, through which a move reaches the host it goes to.
 koyo-gateway-control = { path = "../koyo-gateway-control" }
 koyo-git = { path = "../koyo-git" }
+# A followed checkout's files, watched while it's followed.
+koyo-project = { path = "../koyo-project" }
 # What a new worktree's folder and branch are named, and the slugs a project's repository and
 # container are named by.
 koyo-worktree-names = { path = "../koyo-worktree-names" }

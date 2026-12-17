@@ -195,21 +195,6 @@ enum Words {
         title.isEmpty ? untitledChat : title
     }
 
-    /// How full a conversation is, as far as it can be, from 0 to 100, as the Mac works it out
-    /// (`context_percent`).
-    static func contextPercent(held: Int, room: Int) -> Int {
-        guard room > 0 else { return 0 }
-        return min(100, held * 100 / room)
-    }
-
-    /// How full the conversation is, as the Mac says it (`context_line`): "42 % · 84k of 200k".
-    static func contextLine(held: Int, room: Int) -> String {
-        "\(contextPercent(held: held, room: room)) % · \(tokens(held)) of \(tokens(room))"
-    }
-
-    /// From how full a conversation is the Mac's ring warns (`NEARLY_FULL`).
-    static let nearlyFull = 90
-
     private static func tokens(_ count: Int) -> String {
         count < 1000 ? "\(count)" : "\(count / 1000)k"
     }

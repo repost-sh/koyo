@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use crate::events::{Appended, Changed};
 use crate::ids::{RequestId, RunId};
 use crate::methods::{Rows, ThreadSnapshot};
-use crate::model::{Beside, Item, ItemBody, Run, RunStatus, Thread};
+use crate::model::{Beside, Item, ItemBody, Run, RunStatus, Subagent, Thread};
 use crate::requests::{Request, RequestPayload, RequestStatus};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -73,6 +73,11 @@ impl Replica {
         (self.requests.iter())
             .filter(|request| request.status == RequestStatus::Pending)
             .min_by_key(|request| request.seq)
+    }
+
+    /// Its subagents, each with its item, in the order they started.
+    pub fn subagents(&self) -> impl Iterator<Item = (&Item, &Subagent)> {
+        (self.items.iter()).filter_map(|item| Some((item, item.body.subagent()?)))
     }
 
     /// How full the conversation is, as of the last run that said: what it holds and what it can.

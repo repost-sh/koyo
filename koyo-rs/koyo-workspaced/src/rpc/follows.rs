@@ -10,7 +10,7 @@ use std::task::{Context, Poll};
 
 use koyo_proto::workspace::v1 as pb;
 use koyo_workspace_control::convert::{path, worktree_of};
-use koyo_workspace_control::{Cloud, Environment, Listing, MoveId, Projects, Reception};
+use koyo_workspace_control::{CheckoutNow, Cloud, Environment, Listing, MoveId, Projects, Reception};
 use tokio::sync::mpsc;
 use tokio_stream::Stream;
 use tonic::Status;
@@ -109,6 +109,18 @@ pub async fn environment(
     let (follower, following) = open(service);
     let serving = Arc::clone(service);
     blocking(move || serving.follow_environment(&project, &worktree, follower)).await?;
+    Ok(following)
+}
+
+/// A worktree's checkout followed: its first state comes as soon as its changes are read.
+pub async fn checkout(
+    service: &Arc<Service>,
+    request: pb::FollowCheckoutRequest,
+) -> Result<Following<CheckoutNow, pb::FollowCheckoutResponse>, Status> {
+    let (project, worktree) = worktree_of(request.project, request.worktree);
+    let (follower, following) = open(service);
+    let serving = Arc::clone(service);
+    blocking(move || serving.follow_checkout(&project, &worktree, follower)).await?;
     Ok(following)
 }
 

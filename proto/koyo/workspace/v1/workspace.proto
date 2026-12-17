@@ -78,6 +78,11 @@ service WorkspaceService {
   // read, the cheap parts before the slow, then again each time either changes, until the client
   // lets go.
   rpc FollowEnvironment(FollowEnvironmentRequest) returns (stream FollowEnvironmentResponse);
+  // What the checkout of a worktree has changed since its last commit, how its branch stands
+  // against where it's published, and its pull request: as soon as what's changed is read, then
+  // again each time any of it changes, until the client lets go. While it's followed the host asks
+  // the branch's remote and GitHub again each minute, and as soon as `HEAD` moves. It only reads.
+  rpc FollowCheckout(FollowCheckoutRequest) returns (stream FollowCheckoutResponse);
   // Saves the environment the checkout of a worktree has in `.koyo/`: makes it from scratch, then
   // a container from it, where `install` and `start` run; when both succeed, commits `.koyo/` on
   // its branch and has the host that asked take that branch (`TakeBranch`). Its followers hear
@@ -428,6 +433,21 @@ message FollowEnvironmentResponse {
   Written written = 1;
   // Its save.
   Save save = 2;
+}
+
+// Follows a worktree's checkout.
+message FollowCheckoutRequest {
+  // The project.
+  string project = 1;
+  // The worktree's id.
+  string worktree = 2;
+}
+
+// What a followed checkout has changed and how its branch stands, as they are now.
+message FollowCheckoutResponse {
+  // The checkout; not said while the host has none of the worktree among its own files that reads:
+  // a worktree in a container has its own there, and one removed has none.
+  Checkout checkout = 1;
 }
 
 // Saves a worktree's environment.

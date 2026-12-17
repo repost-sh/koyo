@@ -178,7 +178,6 @@ private struct CardFace: View {
             case (.terminal, .terminal(let terminal)?) where live:
                 TerminalPage(
                     tab: terminal,
-                    title: session.title,
                     worktree: worktree,
                     insets: insets,
                     strip: context.upClose ? 1 : 0

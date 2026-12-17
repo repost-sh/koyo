@@ -2,11 +2,11 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// The pane strip of a tab of a Mac's layout, floating persistently at the bottom of `TabPanes`:
-/// while the tab has more than one pane, a glass capsule of a glyph for each, with a lighter pill
-/// that slides continuously with `scroll.page` across the slots without rebuilding the strip; and
-/// beside it the glass `+`, which pops out a centered menu above it to split the pane shown with a
-/// new terminal or chat.
+/// The strip of a session's tab, floating persistently at the bottom of `TabPanes`: a glass capsule
+/// of a glyph for each of its panes and, at the far right, its info's, with a lighter pill that
+/// slides continuously with `scroll.page` across the slots without rebuilding the strip; and beside
+/// it the glass `+`, which pops out a centered menu above it to open a new terminal or chat right
+/// after the pane shown.
 struct PaneStrip: View {
     fileprivate static let slotWidth: CGFloat = 30
     fileprivate static let slotHeight: CGFloat = 24
@@ -14,51 +14,62 @@ struct PaneStrip: View {
     private static let capsuleInset: CGFloat = 3
 
     /// Height reserved for the floating strip so pane content clears it without overlapping.
-    static func height(for count: Int) -> CGFloat {
-        count > 1 ? slotHeight + 2 * capsuleInset : Metrics.Keys.plus.height
-    }
+    static let height: CGFloat = slotHeight + 2 * capsuleInset
 
-    let panes: [PaneInfo]
-    let host: DeviceKey
-    @Binding var current: UInt64
+    let tab: SessionTab
+    @Binding var current: TabPage
     let scroll: PaneScroll
-    let split: (SessionKind) -> Void
+    /// What the `+` does; nil while there's no worktree to open a session in.
+    let split: ((SessionKind) -> Void)?
     @Environment(Phone.self) private var phone
 
     var body: some View {
         HStack(spacing: 8) {
-            if panes.count > 1 {
-                HStack(spacing: Self.slotGap) {
-                    ForEach(Array(panes.enumerated()), id: \.element.pane) { at, info in
-                        Button {
-                            current = info.pane
-                        } label: {
-                            PaneGlyph(
-                                kind: info.kind,
-                                provider: info.provider(on: host, of: phone),
-                                monochrome: true
-                            )
-                            .frame(width: Self.slotWidth, height: Self.slotHeight)
-                            .contentShape(.capsule)
-                        }
-                        .accessibilityLabel(Words.pane(at + 1, of: panes.count))
-                        .accessibilityAddTraits(info.pane == current ? .isSelected : [])
+            HStack(spacing: Self.slotGap) {
+                ForEach(Array(tab.panes.enumerated()), id: \.element.pane) { at, info in
+                    slot(.pane(info.pane), called: Words.pane(at + 1, of: tab.panes.count)) {
+                        PaneGlyph(
+                            kind: info.kind,
+                            provider: info.provider(on: tab.host, of: phone),
+                            monochrome: true
+                        )
                     }
                 }
-                .background(alignment: .leading) {
-                    PaneStripHighlight(count: panes.count, scroll: scroll)
+                slot(.info, called: Words.info) {
+                    Image(systemName: TabPage.infoSymbol)
+                        .font(Metrics.Info.stripGlyph)
                 }
-                .padding(Self.capsuleInset)
-                .glassCapsule()
+                .accessibilityIdentifier("show-info")
             }
+            .background(alignment: .leading) {
+                PaneStripHighlight(count: tab.panes.count + 1, scroll: scroll)
+            }
+            .padding(Self.capsuleInset)
+            .glassCapsule()
             PlusPicker(
                 accessibilityLabel: Words.splitPane,
                 accessibilityID: "split-pane",
-                pick: split
-            )
+                disabled: split == nil
+            ) { kind in split?(kind) }
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
+    }
+
+    private func slot(
+        _ page: TabPage,
+        called name: String,
+        @ViewBuilder glyph: () -> some View
+    ) -> some View {
+        Button {
+            current = page
+        } label: {
+            glyph()
+                .frame(width: Self.slotWidth, height: Self.slotHeight)
+                .contentShape(.capsule)
+        }
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(page == current ? .isSelected : [])
     }
 }
 

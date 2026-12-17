@@ -8,7 +8,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use koyo_agent::ids::ThreadId;
-use koyo_agent::model::{Item, ItemBody, ItemStatus, Subagent};
+use koyo_agent::model::{Item, ItemStatus, Subagent};
 use koyo_agent::replica::Replica;
 use koyo_agent::words::{subagent_line, subagent_status};
 
@@ -28,17 +28,11 @@ pub(super) fn section(
 ) -> Option<Div> {
     let replica = replica?;
     let provider = replica.thread.provider.as_str();
-    let agents: Vec<(&Item, &Subagent)> = (replica.items.iter())
-        .filter_map(|item| match &item.body {
-            ItemBody::Subagent(agent) => Some((item, &**agent)),
-            _ => None,
-        })
-        .collect();
-    if agents.is_empty() {
+    let (working, done): (Vec<_>, Vec<_>) =
+        (replica.subagents()).partition(|(item, _)| item.status.is_open());
+    if working.is_empty() && done.is_empty() {
         return None;
     }
-    let (working, done): (Vec<_>, Vec<_>) =
-        (agents.into_iter()).partition(|(item, _)| item.status.is_open());
     let open = view.details.previous;
     let line = row(IconName::Bot, p)
         .child(

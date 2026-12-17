@@ -25,21 +25,11 @@ enum SpaceTab {
         }
     }
 
-    /// The ground its page is drawn on, which shows through as the space zooms: a terminal's
-    /// screen's, a chat's own.
-    var ground: Color {
+    /// The terminals in its panes.
+    var terminals: PaneTerminals {
         switch self {
-        case .terminal(let tab): tab.background.color
-        case .chat: Palette.chat
-        }
-    }
-
-    /// Whether its page reads dark: a terminal's by its ground, a chat's as the system's
-    /// appearance, `scheme`, has it.
-    func isDark(in scheme: ColorScheme) -> Bool {
-        switch self {
-        case .terminal(let tab): tab.background.isDark
-        case .chat: scheme == .dark
+        case .terminal(let tab): tab.terminals
+        case .chat(let tab): tab.terminals
         }
     }
 
@@ -93,10 +83,8 @@ enum SpaceTab {
     func askToClose(_ session: Session, fallback: (Session) -> Void) {
         if case .terminal(let terminal) = self, case .terminal = session {
             Task { await terminal.askToClose() }
-        } else if case .chat(let chat) = self, case .terminal = session,
-            let terminals = chat.terminals
-        {
-            Task { await terminals.askToClose() }
+        } else if case .chat(let chat) = self, case .terminal = session {
+            Task { await chat.terminals.askToClose() }
         } else {
             fallback(session)
         }

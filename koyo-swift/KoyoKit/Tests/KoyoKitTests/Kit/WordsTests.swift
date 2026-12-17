@@ -131,4 +131,9 @@ struct WordsTests {
         }
         #expect(Words.joined(device) == "\(device.name) joined your devices.")
     }
+
+    @Test(arguments: [(30.4, "30s"), (59.9, "59s"), (8 * 60.0, "8m"), (65 * 60.0, "1h 05m")])
+    func aPlansTimeIsSaidAsTheMacSaysIt(length: TimeInterval, said: String) {
+        #expect(Words.span(length) == said)
+    }
 }

@@ -21,8 +21,8 @@ package final class ChatSession {
     package private(set) var isWorking = false
     /// Whether anything works for it, its turn or what its agent runs beside it.
     package private(set) var atWork = false
-    /// How full its conversation is, as of the last run that said.
-    package private(set) var context: ContextFill?
+    /// What its info page shows of it; nil until it opens.
+    package private(set) var info: ChatInfo?
     /// What its agent offers it to be set to; nil until the host says.
     package private(set) var catalog: ChatCatalog?
     /// What went wrong the last time something was asked of the chat.
@@ -82,7 +82,7 @@ package final class ChatSession {
         thread = view.thread
         isWorking = view.isWorking
         atWork = view.work.pace != nil
-        context = view.context
+        if info != view.info { info = view.info }
         let held = Dictionary(rows.map { ($0.id, $0) }) { kept, _ in kept }
         var streaming: [String: [ChatRow]] = [:]
         let shown = view.rows.map { row in

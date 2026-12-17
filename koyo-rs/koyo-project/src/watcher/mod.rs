@@ -21,8 +21,15 @@
 //! What the platform reports is copied off its thread at once and sorted on a thread of
 //! the hub's own: the platform drops reports it can't hand over, and sorting them waits on
 //! each checkout's listings, which its worker may be filing.
+//!
+//! On Linux the platform is inotify (`inotify`), which can't report what changed since a moment
+//! past, and is quick to start: there a checkout's first scan waits until its folders are watched
+//! (`Watching::before_scan`), and finds what was written until then.
 
+#[cfg(target_os = "macos")]
 mod fsevents;
+#[cfg(target_os = "linux")]
+mod inotify;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -32,7 +39,10 @@ use std::sync::{
     RwLockWriteGuard,
 };
 
+#[cfg(target_os = "macos")]
 use self::fsevents::Platform;
+#[cfg(target_os = "linux")]
+use self::inotify::Platform;
 use crate::places::Places;
 use crate::shared::{Counters, Shared};
 
@@ -41,6 +51,9 @@ use crate::shared::{Counters, Shared};
 /// the platform loses track itself.
 const MOST_WAITING: usize = 200_000;
 
+/// The moment of a report of a lost track whose moment isn't known: it counts whenever it was.
+const UNDATED: u64 = u64::MAX;
+
 /// One thing the platform reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Report<'a> {
@@ -48,7 +61,7 @@ pub(crate) struct Report<'a> {
     pub(crate) path: &'a str,
     /// The platform lost track of what changed under the path.
     pub(crate) lost: bool,
-    /// The moment of it, as [`Platform::now`] tells them.
+    /// The moment of it, as [`Platform::now`] tells them, or [`UNDATED`].
     pub(crate) at: u64,
 }
 
@@ -81,9 +94,14 @@ impl Batch {
 struct Target {
     places: Places,
     shared: Arc<Shared>,
-    /// The platform's moment when it was registered, or one a little before it
-    /// (`Hub::moment`): what's written from then on is reported.
-    since: u64,
+    /// The moment what's reported is the checkout's from. Where the platform tells what's past,
+    /// its moment when the checkout was registered, or one a little before it (`Hub::moment`);
+    /// elsewhere the moment its first scan began, and [`UNDATED`] until then, as that scan finds
+    /// what was written before it.
+    since: AtomicU64,
+    /// Whether the platform was asked to watch it, and does or can't.
+    asked: Mutex<bool>,
+    answered: Condvar,
 }
 
 struct Hub {
@@ -142,14 +160,36 @@ pub(crate) fn watch(shared: &Arc<Shared>, places: Places) -> Watching {
     let target = Arc::new(Target {
         places,
         shared: shared.clone(),
-        since: HUB.moment(),
+        since: AtomicU64::new(if Platform::TELLS_PAST { HUB.moment() } else { UNDATED }),
+        asked: Mutex::default(),
+        answered: Condvar::new(),
     });
     write(&HUB.targets).push(target.clone());
     match &HUB.unwatched {
-        Some(why) => shared.set_unwatched(why.clone()),
+        Some(why) => {
+            shared.set_unwatched(why.clone());
+            target.answer();
+        }
         None => HUB.registered(),
     }
     Watching { target }
+}
+
+impl Watching {
+    /// Called just before the checkout's first scan: where the platform can't tell what's past,
+    /// waits until it watches the checkout, or said it can't, so whatever the scan is too early
+    /// for is reported, and what's reported until now, the scan finds.
+    pub(crate) fn before_scan(&self) {
+        if Platform::TELLS_PAST {
+            return;
+        }
+        let mut asked = lock(&self.target.asked);
+        while !*asked {
+            asked = (self.target.answered.wait(asked)).unwrap_or_else(PoisonError::into_inner);
+        }
+        drop(asked);
+        self.target.since.store(HUB.moment(), Ordering::Release);
+    }
 }
 
 impl Drop for Watching {
@@ -217,8 +257,16 @@ impl Hub {
     /// covered by the next start, so checkouts opened together wait on one start, not one
     /// each. A checkout it can't watch is told so.
     fn cover(&self, platform: &mut Option<Platform>) {
+        let targets: Vec<Arc<Target>> = read(&self.targets).clone();
+        self.cover_all(&targets, platform);
+        for target in targets {
+            target.answer();
+        }
+    }
+
+    /// Has `platform` watch every folder of `targets`, as [`Hub::cover`] does.
+    fn cover_all(&self, targets: &[Arc<Target>], platform: &mut Option<Platform>) {
         let (folders, uncovered) = {
-            let targets = read(&self.targets);
             let watched = platform.as_ref().map_or(&[][..], Platform::folders);
             let within = |folder: &PathBuf| watched.iter().any(|outer| folder.starts_with(outer));
             let uncovered: Vec<Arc<Target>> = (targets.iter())
@@ -232,7 +280,7 @@ impl Hub {
             *platform = None;
             return;
         }
-        let Some(since) = uncovered.iter().map(|target| target.since).min() else {
+        let Some(since) = (uncovered.iter().map(|target| target.since.load(Ordering::Acquire))).min() else {
             return;
         };
         self.starting.store(Platform::now(), Ordering::Release);
@@ -264,7 +312,7 @@ impl Hub {
                 lost.push(Report {
                     path: "",
                     lost: true,
-                    at: 0,
+                    at: UNDATED,
                 });
                 batches = VecDeque::from([lost]);
             }
@@ -276,15 +324,20 @@ impl Hub {
 }
 
 impl Target {
-    /// Sorts what's about this checkout in `batches`, written since it was registered, and puts
-    /// what's worth taking up with what's waiting for its worker; a lost track counts whenever
-    /// it was, as what it lost isn't dated. Its listings are only looked at for a report about it.
+    /// Notes that the platform watches it, or can't.
+    fn answer(&self) {
+        *lock(&self.asked) = true;
+        self.answered.notify_all();
+    }
+
+    /// Sorts what's about this checkout in `batches`, from the moment it's the checkout's on
+    /// (`since`), and puts what's worth taking up with what's waiting for its worker. Its listings are only looked at for a report about it.
     fn take(&self, batches: &VecDeque<Batch>) {
         let (mut heard, mut dropped, mut lost_track, mut seen) = (0, 0, 0, Vec::new());
         let mut tree = None;
+        let since = self.since.load(Ordering::Acquire);
         for Report { path, lost, at } in batches.iter().flat_map(Batch::iter) {
-            let before = !lost && at < self.since;
-            if before || !self.places.hears(path, lost) {
+            if at < since || !self.places.hears(path, lost) {
                 continue;
             }
             heard += 1;
@@ -371,13 +424,16 @@ mod tests {
         let target = Target {
             places: Places::new(Path::new("/work/app"), None),
             shared: shared.clone(),
-            since: 5,
+            since: AtomicU64::new(5),
+            asked: Mutex::default(),
+            answered: Condvar::new(),
         };
         let mut batch = Batch::default();
-        batch.push(reported("/work/app/node_modules/react", true, 6));
+        batch.push(reported("/work/app/node_modules/react", true, UNDATED));
+        batch.push(reported("/work/app", true, 4));
         batch.push(reported("/work/app/src/written-before.rs", false, 4));
         batch.push(reported("/work/app/src/a.rs", false, 7));
-        batch.push(reported("/work/app", true, 0));
+        batch.push(reported("/work/app", true, UNDATED));
         target.take(&VecDeque::from([batch]));
         let stats = shared.stats();
         assert_eq!((stats.events, stats.dropped, stats.lost), (3, 1, 1));

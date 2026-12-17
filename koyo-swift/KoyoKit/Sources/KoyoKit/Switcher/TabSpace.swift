@@ -29,8 +29,6 @@ struct TabSpace: View {
     @State private var closing: Session?
     @AppStorage(Preferences.homeDisplay) private var display: HomeDisplay
     @Environment(Navigator.self) private var navigator
-    /// The system's appearance, which a chat's page is drawn in.
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let directory = covered ? nil : space.directory
@@ -89,19 +87,12 @@ struct TabSpace: View {
                 bottomChrome(repos: repos, shown: shown)
             }
         }
-        .background {
-            ZStack {
-                Palette.canvas
-                (space.tab?.ground ?? Palette.canvas)
-                    .opacity(1 - space.heading)
-                    .environment(
-                        \.colorScheme,
-                        space.tab?.isDark(in: scheme) == false ? .light : .dark
-                    )
-            }
-            .animation(space.heading == 1 ? Zoom.coming : Zoom.going, value: space.heading)
-            .ignoresSafeArea()
-        }
+        .sessionGround(
+            of: space.tab,
+            showing: space.focus,
+            in: found?.place.worktree,
+            shows: 1 - space.heading
+        )
         .background {
             SpacePinch(space: space, enabled: !covered, display: $display)
                 .equatable()
@@ -112,10 +103,6 @@ struct TabSpace: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(space.zoomedOut ? .hidden : .visible, for: .navigationBar)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        .toolbarColorScheme(
-            space.tab?.isDark(in: scheme) == false ? .light : .dark,
-            for: .navigationBar
-        )
         .toolbar { toolbar(repos, found: found) }
         .confirmation(
             about: $closing,

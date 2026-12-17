@@ -77,6 +77,11 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     case layout(host: DeviceKey, worktree: String)
     /// Lets go of the layout of the worktree `worktree` on `host`.
     case leaveLayout(host: DeviceKey, worktree: String)
+    /// Follows what the checkout of the worktree `worktree`, by its id, current on `host`, has
+    /// changed and how its branch stands, as updates, until `leaveCheckout`.
+    case checkout(host: DeviceKey, worktree: String)
+    /// Lets go of the checkout of the worktree `worktree` on `host`.
+    case leaveCheckout(host: DeviceKey, worktree: String)
     /// Does `act` to the layout of the Mac `host`, a layout's `mac`: the Mac's window stays where
     /// it is, and the Mac asks no one.
     case pane(host: DeviceKey, act: PaneAct)
@@ -118,6 +123,8 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
         case deleteWorktree = "delete_worktree"
         case layout
         case leaveLayout = "leave_layout"
+        case checkout
+        case leaveCheckout = "leave_checkout"
         case pane, settings, look
     }
 

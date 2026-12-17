@@ -45,6 +45,19 @@ struct PaneLayoutTests {
         )
     }
 
+    @Test func theInfoIsTheLastPageAtTheFarRightOfTheMap() {
+        let tab = PaneLayout.split(
+            .vertical,
+            [.init(share: 1, layout: .pane(UInt64(4))), .init(share: 1, layout: .pane(7))]
+        )
+        #expect(tab.withInfo.panes == [.pane(4), .pane(7), .info])
+        #expect(PaneLayout.pane(UInt64(4)).withInfo.panes == [.pane(4), .info])
+        let frames = tab.withInfo.frames(in: CGRect(x: 0, y: 0, width: 100, height: 40))
+        let info = frames[2].frame
+        #expect(info.maxX == 100 && info.height == 40, "the info isn't a column at the right")
+        #expect(frames.dropLast().allSatisfy { $0.frame.maxX <= info.minX })
+    }
+
     @Test func closingThePaneShowingShowsTheOneAfterElseTheOneBefore() {
         #expect(layout.shownAfterClosing("a") == "b")
         #expect(layout.shownAfterClosing("c") == "b")

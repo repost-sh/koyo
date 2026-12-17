@@ -12,8 +12,8 @@ use gpui_kit::{
 };
 use koyo_agent::replica::Replica;
 use koyo_agent::words::{NEARLY_FULL, context_line, context_percent};
+use koyo_workspace_control::words::checkout as words;
 use std::collections::HashMap;
-use std::fmt::Display;
 use std::path::PathBuf;
 
 mod card;
@@ -193,15 +193,6 @@ fn clickable(row: Div, id: impl Into<ElementId>, p: Palette) -> Stateful<Div> {
         .hover(move |row| row.bg(p.hover))
 }
 
-/// "1 file", or "3 files".
-fn counted<Count: Copy + Display + PartialEq + From<u8>>(count: Count, thing: &str) -> String {
-    if count == Count::from(1) {
-        format!("1 {thing}")
-    } else {
-        format!("{count} {thing}s")
-    }
-}
-
 fn meta(says: impl Into<SharedString>, color: Hsla) -> Div {
     div()
         .flex_shrink_0()
@@ -235,11 +226,7 @@ fn changes(view: &ChatView, p: Palette, cx: &Context<ChatView>) -> Option<Div> {
     let checkout = place.checkout.read(cx);
     let (added, removed) = checkout.totals();
     let files = checkout.files().len();
-    let says = if files == 0 {
-        "No changes".to_owned()
-    } else {
-        counted(files, "file")
-    };
+    let says = words::changes(files);
     let line = row(IconName::FileDiff, p).child(div().flex_1().min_w_0().child(says));
     let line = line
         .when(added > 0, |line| {

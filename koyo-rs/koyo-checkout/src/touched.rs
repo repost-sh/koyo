@@ -1,5 +1,5 @@
 //! What a checkout's writes mean for its diff. The checkout's project watches it, once however
-//! many windows hold it, and drops what's written inside ignored folders where the
+//! many hold it, and drops what's written inside ignored folders where the
 //! platform reports it; what reaches here is sorted into what each write means for the diff.
 
 use koyo_project::{Update, Written};
@@ -67,7 +67,7 @@ mod tests {
     use koyo_project::{Excludes, Feed, Git, GitDirs, Options, Project, Subscription};
 
     use super::*;
-    use crate::test_support::{git, scratch};
+    use crate::testing::{git, scratch};
 
     #[test]
     fn writes_are_named_by_file_by_folder_or_not_at_all() {
@@ -111,8 +111,8 @@ mod tests {
         root
     }
 
-    /// The repository at `root` opened as the app opens it, with what it writes followed as
-    /// the checkout follows it, once the first scan is done.
+    /// The repository at `root` opened as the app opens it, with what's written in it followed
+    /// as a checkout follows it, once the first scan is done.
     fn follow(root: &Path) -> (Arc<Project>, Subscription) {
         let project = Project::open(Options {
             excludes: Excludes::None,

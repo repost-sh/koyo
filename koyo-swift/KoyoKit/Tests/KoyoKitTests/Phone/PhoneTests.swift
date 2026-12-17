@@ -109,7 +109,7 @@ struct PhoneTests {
         let answer = try #require(rows.last)
         let changed = OSAllocatedUnfairLock<[String]>(initialState: [])
         withObservationTracking {
-            _ = (chat.rows, chat.thread, chat.isWorking, chat.context, chat.catalog)
+            _ = (chat.rows, chat.thread, chat.isWorking, chat.info, chat.catalog)
         } onChange: {
             changed.withLock { $0.append("the chat") }
         }

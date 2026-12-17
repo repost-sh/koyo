@@ -12,7 +12,9 @@ use gpui_kit::{
 };
 use koyo_agent::progress::{Plan, PlanPhase, PlanStep, StepStatus};
 use koyo_agent::replica::Replica;
-use koyo_agent::words::{percent, plan_count, plan_stale, plan_time, step_time};
+use koyo_agent::words::{
+    PlanNote, percent, phase_count, plan_count, plan_stale, plan_time, step_time,
+};
 
 use super::super::ChatView;
 use super::{clickable, gauge, meta};
@@ -121,11 +123,8 @@ fn lines(view: &ChatView, line: Line<'_>, at: At, p: Palette, cx: &Context<ChatV
         Line::SubStep(step) => (step, [].as_slice(), STEP_MARK, INDENT, 3.),
     };
     let count = match line {
-        Line::Phase(phase) if !sub_steps.is_empty() => {
-            let (done, counted) = phase.steps_done();
-            Some(format!("{done}/{counted}"))
-        }
-        Line::Phase(_) | Line::SubStep(_) => None,
+        Line::Phase(phase) => phase_count(phase),
+        Line::SubStep(_) => None,
     };
     let folds = !sub_steps.is_empty() || step.detail.is_some();
     let open = folds && opens(view, &step.id, step.status);
@@ -257,20 +256,16 @@ fn foot(plan: &Plan, replica: &Replica, at: At, p: Palette) -> Option<Div> {
             .debug_selector(|| name.into())
             .child(says)
     };
-    let lines: Vec<Div> = if at.working {
-        let now = (plan.now.as_ref())
-            .map(|now| note(format!("Now: {now}"), p.muted, "chat-details-progress-now"));
-        let stale = plan_stale(plan, at.now)
-            .map(|stale| note(stale, p.working, "chat-details-progress-stale"));
-        now.into_iter().chain(stale).collect()
-    } else if plan.is_closed() {
-        Vec::new()
-    } else if replica.asking().is_some() {
-        let says = "Waiting on you".to_owned();
-        vec![note(says, p.waiting, "chat-details-progress-waiting")]
-    } else {
-        let says = "Paused until the next message".to_owned();
-        vec![note(says, p.muted, "chat-details-progress-paused")]
-    };
+    let said = PlanNote::of(plan, replica).map(|said| {
+        let (color, name) = match said {
+            PlanNote::Now(_) => (p.muted, "chat-details-progress-now"),
+            PlanNote::Waiting => (p.waiting, "chat-details-progress-waiting"),
+            PlanNote::Paused => (p.muted, "chat-details-progress-paused"),
+        };
+        note(said.says(), color, name)
+    });
+    let stale = (plan_stale(plan, at.now).filter(|_| at.working))
+        .map(|stale| note(stale, p.working, "chat-details-progress-stale"));
+    let lines: Vec<Div> = said.into_iter().chain(stale).collect();
     (!lines.is_empty()).then(|| div().flex().flex_col().pb(px(4.)).children(lines))
 }

@@ -40,7 +40,7 @@ struct ActivitySign: View {
 /// size, in amber while an agent's at it and a faded amber while all there is is what one left
 /// running in the background. Each is as far round as every other, and stands still while what's
 /// drawn here doesn't move (`liveAnimations`).
-private struct Spinner: View {
+struct Spinner: View {
     let pace: Work.Pace
     @Environment(\.liveAnimations) private var live
 

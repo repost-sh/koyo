@@ -87,11 +87,6 @@ struct MacTab: Hashable, Sendable {
     static func following(_ last: MacTab, of phone: Phone) -> MacTab? {
         phone.layouts[last.key].flatMap { MacTab(following: last, in: $0) }
     }
-
-    /// The pane `pane` names, with what it holds; nil when the tab has none of that id.
-    func info(_ pane: UInt64) -> PaneInfo? {
-        panes.first { $0.pane == pane }
-    }
 }
 
 extension PaneInfo {
@@ -104,26 +99,12 @@ extension PaneInfo {
         }
     }
 
-    /// The live session this pane displays on `host`, if `phone` currently lists it.
-    @MainActor
-    func session(on host: DeviceKey, of phone: Phone) -> Session? {
-        if let handle = terminal,
-            let listed = phone.terminalLists[host]?.first(where: { $0.record.handle == handle })
-        {
-            return .terminal(host: host, listed)
-        }
-        if let thread = chat,
-            let listed = phone.threads[host]?.first(where: { $0.id == thread })
-        {
-            return .chat(host: host, listed)
-        }
-        return nil
-    }
-
     /// The AI provider mark for this pane on `host` (for native chats and CLI-hosted chats).
     @MainActor
     func provider(on host: DeviceKey, of phone: Phone) -> Provider? {
-        guard case .chat(let provider) = session(on: host, of: phone)?.badge else { return nil }
+        guard let session = session(on: host),
+            case .chat(let provider) = Session.open(session, on: phone)?.badge
+        else { return nil }
         return provider
     }
 }

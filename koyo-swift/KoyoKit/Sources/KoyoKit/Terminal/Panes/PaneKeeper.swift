@@ -3,10 +3,11 @@ import KoyoWire
 import Observation
 
 /// What the phone does to the Macs' layouts and keeps of them as its person moves through their
-/// panes: the pane it shows of each tab (`ShownPanes`), which no Mac is told; a pane split beside
-/// the one shown, with a terminal or a chat made first on the worktree's host, and shown; a pane
-/// or a tab closed, the one shown after it the next, else the one before, and the close said for
-/// a few seconds with what brings it back; a tab moved. The Mac asks no one: a close that would
+/// panes: the page it shows of each tab (`ShownPanes`), which no Mac is told; a pane split beside
+/// the one shown, with a terminal or a chat made first on the worktree's host, and shown, in a tab
+/// of the phone's own where no Mac lays the sessions out (`OwnTabs`); a pane or a tab closed, the
+/// one shown after it the next, else the one before, and the close said for a few seconds with
+/// what brings it back; a tab moved. The Mac asks no one: a close that would
 /// stop chats at work is asked here first, then closed discarding them.
 @MainActor
 @Observable
@@ -30,6 +31,11 @@ final class PaneKeeper {
     }
 
     private(set) var shown = ShownPanes()
+    /// The tabs of sessions no Mac lays out.
+    private var own = OwnTabs()
+    /// The tab of a Mac's layout that showed each session last, which a session's page stays on once
+    /// its pane leaves it.
+    private var followed: [SessionID: MacTab] = [:]
     private(set) var closed: Closed?
     var atWork: AtWork?
     /// What asking a Mac last failed with, and the Mac.
@@ -47,16 +53,85 @@ final class PaneKeeper {
 
     /// Shows `pane` of a tab of the worktree `key` names.
     func show(_ pane: UInt64, of key: LayoutKey) {
-        shown.show(pane, of: key)
+        shown.show(pane, of: .mac(key))
     }
 
-    /// Splits `pane` of `tab`, a new pane on its right showing a new session of `kind` made in
-    /// `worktree` on its host, and shows the new pane.
-    func split(_ pane: UInt64, of tab: MacTab, with kind: SessionKind, in worktree: Worktree) async
-    {
+    /// Shows `page` of `tab`.
+    func show(_ page: TabPage, of tab: SessionTab) {
+        shown.show(page, of: tab)
+    }
+
+    /// Puts the info of `tab` away, so it opens on a pane next.
+    func leaveInfo(of tab: SessionTab) {
+        shown.leaveInfo(of: tab)
+    }
+
+    /// The tab that shows `session`: a Mac's, as the phone follows its layout; the one that showed
+    /// it last there, once its pane left it; or the one the phone keeps of it.
+    func tab(showing session: SessionID, in worktree: Worktree?) -> SessionTab {
+        let showing = worktree.flatMap { MacTab.showing(session, in: $0, of: phone) }
+        let mac = showing ?? followed[session].flatMap { MacTab.following($0, of: phone) }
+        if let mac { return SessionTab(mac) }
+        return SessionTab(own.tab(of: session), showing: session, on: phone)
+    }
+
+    /// `tab`'s layout is the one its page stays on once the pane of `session` leaves it.
+    func stay(on tab: SessionTab, for session: SessionID) {
+        if let mac = tab.mac, followed[session] != mac,
+            mac.panes.contains(where: { $0.shows(session) })
+        {
+            followed[session] = mac
+        }
+    }
+
+    /// Whether `session`, open in `worktree`, shares its tab with others.
+    func isStacked(_ session: SessionID, in worktree: Worktree) -> Bool {
+        MacTab.isStacked(session, in: worktree, of: phone)
+            || own.tab(of: session).panes.count { Session.open($0.session, on: phone) != nil } > 1
+    }
+
+    /// The session the header names: that of the pane shown; on the info, the chat it's about, if
+    /// the tab has one; nil for a pane of none, as a page's.
+    func headed(in tab: SessionTab) -> SessionID? {
+        if shown.page(of: tab) == .info, let chat = tab.detailed(latest: shown.panes(of: tab)) {
+            return .chat(chat)
+        }
+        return tab.session(shown.pane(of: tab))
+    }
+
+    /// Opens a new session of `kind`, made in `worktree` on its host, right after `pane` of `tab`,
+    /// and shows it: a split of the Mac's tab, or another pane of the one the phone keeps, once the
+    /// host lists the session.
+    func add(
+        _ kind: SessionKind,
+        beside pane: UInt64,
+        of tab: SessionTab,
+        in worktree: Worktree
+    ) async {
+        if let mac = tab.mac {
+            return await split(pane, of: mac, with: kind, in: worktree)
+        }
+        guard let with = await make(kind, in: worktree) else { return }
+        let new: SessionID =
+            switch with {
+            case .terminal(let handle):
+                .terminal(TerminalKey(host: worktree.host, terminal: handle))
+            case .chat(let thread): .chat(ChatKey(host: worktree.host, thread: thread))
+            }
+        guard let beside = tab.session(pane) else { return }
+        for await listed in Observations({ [phone] in Session.open(new, on: phone) != nil })
+        where listed {
+            shown.show(own.add(new, beside: beside), of: tab.key)
+            return
+        }
+    }
+
+    /// A new session of `kind` in `worktree` on its host; nil when making it failed, which is kept
+    /// to say.
+    private func make(_ kind: SessionKind, in worktree: Worktree) async -> PaneWith? {
         failure = nil
         var with: PaneWith?
-        let made: PhoneFailure? =
+        let failed: PhoneFailure? =
             switch kind {
             case .terminal:
                 await phone.perform(.openTerminal(host: worktree.host, worktree: worktree.path)) {
@@ -67,11 +142,19 @@ final class PaneKeeper {
                     if case .thread(let thread) = $0 { with = .chat(thread.id) }
                 }
             }
-        if let made {
-            failure = (made, worktree.host)
-            return
-        }
-        guard let with else { return }
+        if let failed { failure = (failed, worktree.host) }
+        return with
+    }
+
+    /// Splits `pane` of `tab`, a new pane on its right showing a new session of `kind` made in
+    /// `worktree` on its host, and shows the new pane.
+    private func split(
+        _ pane: UInt64,
+        of tab: MacTab,
+        with kind: SessionKind,
+        in worktree: Worktree
+    ) async {
+        guard let with = await make(kind, in: worktree) else { return }
         let splitAct = PaneAct.split(pane: pane, edge: .right, with: with)
         let first = await act(splitAct, on: tab.mac) { answer in
             if case .pane(let place) = answer { show(place.pane, of: tab.key) }

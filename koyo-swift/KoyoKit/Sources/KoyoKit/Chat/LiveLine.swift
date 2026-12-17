@@ -1,3 +1,4 @@
+import KoyoWire
 import SwiftUI
 
 /// What a live run is working on, as the Mac's live row says it (`chat/rows.rs`): its line,
@@ -9,35 +10,17 @@ struct LiveLine: View {
     /// What it works on, by its item's id: the time is told from when that came.
     let working: String?
     @State private var since = Date.now
-    @Environment(\.liveAnimations) private var live
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Glowing(text: line)
-            if live {
-                TimelineView(.periodic(from: since, by: 1)) { context in
-                    taken(at: context.date)
-                }
-            } else {
-                taken(at: .now)
-            }
+            Elapsed(timed: Timed(from: since, until: nil)) { Words.taken(seconds: Int($0)) }
         }
         .font(Metrics.Chat.work)
         .foregroundStyle(Palette.muted)
         .onChange(of: working) { since = .now }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("chat-live")
-    }
-
-    /// How long what it works on has taken at `date`, once it's taken a second.
-    @ViewBuilder
-    private func taken(at date: Date) -> some View {
-        let seconds = Int(date.timeIntervalSince(since))
-        if seconds > 0 {
-            Text(Words.taken(seconds: seconds))
-                .monospacedDigit()
-                .fixedSize()
-        }
     }
 }
 

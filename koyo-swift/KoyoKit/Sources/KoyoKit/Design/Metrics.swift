@@ -193,6 +193,25 @@ enum Metrics {
         static let lead: CGFloat = 7
     }
 
+    /// A tab's info: its mark on the strip and on the map, and its sections' rows.
+    enum Info {
+        static let stripGlyph = Font.system(size: 13, weight: .semibold)
+        static let mapGlyph = Font.system(size: 10, weight: .semibold)
+        /// The column the marks at the head of a row stand in, and the room after it.
+        static let mark: CGFloat = 24
+        static let markGap: CGFloat = 10
+        static let rowMark = Font.system(size: 15)
+        /// Over and under a line that stands under another, closer than the list's own rows.
+        static let underInset: CGFloat = 6
+        /// A phase's mark and a sub-step's.
+        static let phaseMark = Font.system(size: 17)
+        static let stepMark = Font.system(size: 14)
+        /// How far the plan has come, the one number the page is read for.
+        static let percent = Font.system(.largeTitle, design: .rounded, weight: .semibold)
+        /// From the header to the first section, and from the last one to the strip.
+        static let top: CGFloat = 8
+    }
+
     /// The home's hosts, worktrees and rows.
     enum Home {
         static let hostName = Font.system(size: 18, weight: .semibold)

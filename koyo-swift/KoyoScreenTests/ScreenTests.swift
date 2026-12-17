@@ -33,7 +33,7 @@ struct ScreenTests {
         let phone = Given.phone(taking: try Given.home())
         let session = try await Given.chat(on: phone)
         let page = ChatPage(
-            tab: ChatTab(session: session),
+            tab: ChatTab(phone: phone, session: session),
             insets: EdgeInsets(),
             composer: 1,
             follows: true
@@ -67,7 +67,6 @@ struct ScreenTests {
         phone.take(.frames([screen]))
         let page = TerminalPage(
             tab: TerminalTab(phone: phone, host: host, record: listed.record),
-            title: listed.record.name,
             worktree: nil,
             insets: EdgeInsets()
         )
@@ -105,11 +104,13 @@ struct ScreenTests {
 
     @Test func splitPaneKeyboardHandoffFromChatToTerminalStaysOnTerminal() async throws {
         let harness = try splitTabHarness(layout: "update-layout", openTerminal: false)
-        let tab = try #require(
-            MacTab(
-                showing: .chat(ChatKey(host: harness.host, thread: harness.threadID)),
-                in: harness.layout,
-                key: harness.layoutKey
+        let tab = SessionTab(
+            try #require(
+                MacTab(
+                    showing: .chat(ChatKey(host: harness.host, thread: harness.threadID)),
+                    in: harness.layout,
+                    key: harness.layoutKey
+                )
             )
         )
         try await Screen.host(harness.root) { window in
@@ -131,7 +132,7 @@ struct ScreenTests {
             @MainActor
             func expectSettled(pane: UInt64, onTerminal: Bool, label: String) async throws {
                 _ = try await Screen.waitUntil {
-                    harness.navigator.panes.shown.shown(in: tab) == pane
+                    harness.navigator.panes.shown.pane(of: tab) == pane
                         && (onTerminal
                             ? scroll.contentOffset.x < 10 && terminal.isFirstResponder
                             : scroll.contentOffset.x > 100 && chatInput.isFirstResponder)
@@ -140,8 +141,8 @@ struct ScreenTests {
                     try await Task.sleep(for: .milliseconds(150))
                 }
                 let detail =
-                    "\(label): shown=\(harness.navigator.panes.shown.shown(in: tab)) x=\(scroll.contentOffset.x) termFR=\(terminal.isFirstResponder) textFR=\(chatInput.isFirstResponder) kb=\(harness.space.motion.bottom)"
-                #expect(harness.navigator.panes.shown.shown(in: tab) == pane, "\(detail)")
+                    "\(label): shown=\(harness.navigator.panes.shown.pane(of: tab)) x=\(scroll.contentOffset.x) termFR=\(terminal.isFirstResponder) textFR=\(chatInput.isFirstResponder) kb=\(harness.space.motion.bottom)"
+                #expect(harness.navigator.panes.shown.pane(of: tab) == pane, "\(detail)")
                 #expect(
                     onTerminal ? scroll.contentOffset.x < 10 : scroll.contentOffset.x > 100,
                     "\(detail)"

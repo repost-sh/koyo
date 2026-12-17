@@ -13,8 +13,7 @@ import SwiftUI
 final class PaneFocus {
     /// Context supplied to `transition(to:in:phase:)` describing the split tab being navigated.
     struct Context {
-        let tab: MacTab
-        let host: DeviceKey
+        let tab: SessionTab
         let terminals: PaneTerminals
         let upClose: Bool
     }
@@ -28,7 +27,7 @@ final class PaneFocus {
     var composerHeights: [UInt64: CGFloat] = [:]
     var focusedChat: UInt64?
     @ObservationIgnored private var pendingChatFocus: UInt64?
-    @ObservationIgnored var lastPane: UInt64?
+    @ObservationIgnored var lastPage: TabPage?
 
     /// Whether either a terminal or a chat pane in this split tab currently owns the soft keyboard.
     func keyboardUp(with input: TerminalInput) -> Bool {
@@ -71,37 +70,34 @@ final class PaneFocus {
     }
 
     /// Sets initial terminal focus on mount without popping the keyboard open.
-    func activateInitial(
-        _ pane: UInt64,
-        in tab: MacTab,
-        host: DeviceKey,
-        terminals: PaneTerminals
-    ) {
-        lastPane = pane
-        if let handle = tab.info(pane)?.terminal {
-            terminals.activate(TerminalKey(host: host, terminal: handle), keepKeyboard: false)
+    func activateInitial(_ page: TabPage, in tab: SessionTab, terminals: PaneTerminals) {
+        lastPage = page
+        if let handle = tab.info(page)?.terminal {
+            terminals.activate(TerminalKey(host: tab.host, terminal: handle), keepKeyboard: false)
         } else {
             terminals.input.resignKeyboard()
         }
     }
 
-    /// Transfers keyboard focus to `pane`: terminals take focus immediately so an outgoing chat
-    /// `UITextView` never fights the pager, while terminal-to-chat pill switches defer chat focus
-    /// until `phase == .landed` so `UITextView` focus doesn't interrupt the scroll animation.
-    func transition(to pane: UInt64, in context: Context, phase: Phase) {
-        lastPane = pane
-        let pending = phase == .landed && pendingChatFocus == pane
+    /// Transfers keyboard focus to `page`, whose info takes none: terminals take focus immediately
+    /// so an outgoing chat `UITextView` never fights the pager, while terminal-to-chat pill
+    /// switches defer chat focus until `phase == .landed` so `UITextView` focus doesn't interrupt
+    /// the scroll animation.
+    func transition(to page: TabPage, in context: Context, phase: Phase) {
+        lastPage = page
+        let info = context.tab.info(page)
+        let pending = phase == .landed && info != nil && pendingChatFocus == info?.pane
         pendingChatFocus = nil
         let hadKeyboard = context.terminals.input.hasKeyboard || focusedChat != nil || pending
-        if let handle = context.tab.info(pane)?.terminal {
+        if let info, let handle = info.terminal {
             if focusedChat != nil { focusedChat = nil }
             context.terminals.activate(
-                TerminalKey(host: context.host, terminal: handle),
+                TerminalKey(host: context.tab.host, terminal: handle),
                 keepKeyboard: hadKeyboard
             )
-        } else if context.tab.info(pane)?.chat != nil {
+        } else if let info, info.chat != nil {
             focusChat(
-                pane,
+                info.pane,
                 hadKeyboard: hadKeyboard,
                 deferFromTerminal: phase == .preparing,
                 in: context

@@ -246,6 +246,7 @@ stand_in! {
     type FollowProjectsStream = Answers<pb::FollowProjectsResponse>;
     type FollowWorktreesStream = Answers<pb::FollowWorktreesResponse>;
     type FollowEnvironmentStream = Answers<pb::FollowEnvironmentResponse>;
+    type FollowCheckoutStream = Answers<pb::FollowCheckoutResponse>;
     type FollowCloudStream = Answers<pb::FollowCloudResponse>;
     type FollowReceptionStream = Answers<pb::FollowReceptionResponse>;
     type PackStream = Answers<pb::PackResponse>;
@@ -288,6 +289,13 @@ stand_in! {
         &self,
         _: Request<pb::FollowEnvironmentRequest>,
     ) -> Result<Response<Self::FollowEnvironmentStream>, Status> {
+        lacks()
+    }
+
+    async fn follow_checkout(
+        &self,
+        _: Request<pb::FollowCheckoutRequest>,
+    ) -> Result<Response<Self::FollowCheckoutStream>, Status> {
         lacks()
     }
 

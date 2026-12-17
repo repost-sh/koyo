@@ -32,6 +32,19 @@ fn through_marker(checkout: &Checkout, written: &Subscription, marker: &str) -> 
     taken
 }
 
+/// Linux tells nothing of before it watches a checkout, so its first scan begins after, and finds
+/// it: nothing is read again for having been written before.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_checkout_just_opened_is_scanned_once() {
+    let checkout = Checkout::new("scanned-once");
+    checkout.write("src/deep/a.rs", "");
+    let (project, _updates) = checkout.open();
+    let written = project.subscribe(Feed::Written);
+    let taken = through_marker(&checkout, &written, "marker");
+    assert_eq!(project.stats().lost, 0, "{taken:?}");
+}
+
 #[test]
 fn created_removed_and_renamed_files_and_folders_update_their_listings() {
     let checkout = Checkout::new("updates");

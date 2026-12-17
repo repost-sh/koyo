@@ -20,7 +20,7 @@ import SwiftUI
 /// rows at its bottom as they come, and the button back to the end goes with the composer; what
 /// the chat's agent offers the composer is asked for once the composer shows and the agent is
 /// known, and again as the agent changes.
-struct ChatPage<PaneBar: View>: View {
+struct ChatPage: View {
     let tab: ChatTab
     let insets: EdgeInsets
     let composer: CGFloat
@@ -28,7 +28,6 @@ struct ChatPage<PaneBar: View>: View {
     var active = true
     var keyboardFocus: Binding<Bool>?
     var onComposerHeight: (CGFloat) -> Void = { _ in }
-    @ViewBuilder let paneBar: () -> PaneBar
     @Environment(Phone.self) private var phone
     @Environment(\.liveAnimations) private var liveAnimations
     /// Whether the prompt has the keyboard.
@@ -41,26 +40,6 @@ struct ChatPage<PaneBar: View>: View {
     /// How tall the composer's bar stands, which a chat's card leaves under its newest rows
     /// (`ComposerRoom`).
     @State private var composerHeight: CGFloat = 0
-
-    init(
-        tab: ChatTab,
-        insets: EdgeInsets,
-        composer: CGFloat,
-        follows: Bool,
-        active: Bool = true,
-        keyboardFocus: Binding<Bool>? = nil,
-        onComposerHeight: @escaping (CGFloat) -> Void = { _ in },
-        @ViewBuilder paneBar: @escaping () -> PaneBar
-    ) {
-        self.tab = tab
-        self.insets = insets
-        self.composer = composer
-        self.follows = follows
-        self.active = active
-        self.keyboardFocus = keyboardFocus
-        self.onComposerHeight = onComposerHeight
-        self.paneBar = paneBar
-    }
 
     /// What the line over the chat says while its host isn't connected; nil while it's
     /// connected, or the pool doesn't list it.
@@ -85,24 +64,7 @@ struct ChatPage<PaneBar: View>: View {
             }
             .animation(.snappy, value: atEnd)
         }
-        .overlay(alignment: .top) {
-            if composer > 0, insets.top > 0 {
-                ZStack(alignment: .top) {
-                    HeaderEdgeBlur(height: insets.top)
-                        .ignoresSafeArea()
-                    LinearGradient(
-                        stops: headerFadeStops,
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: insets.top)
-                    .ignoresSafeArea(edges: .top)
-                }
-                .allowsHitTesting(false)
-                .opacity(composer)
-                .animation(.easeOut(duration: 0.2), value: composer)
-            }
-        }
+        .headerShade(height: insets.top, ground: Palette.chat, shows: composer)
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 Color.clear.frame(height: insets.top)
@@ -115,7 +77,9 @@ struct ChatPage<PaneBar: View>: View {
         .safeAreaBar(edge: .bottom, spacing: 0) {
             VStack(spacing: 6) {
                 if composer == 1 {
-                    paneBar()
+                    Color.clear
+                        .frame(height: PaneStrip.height)
+                        .allowsHitTesting(false)
                 }
                 Composer(
                     session: session,
@@ -195,23 +159,6 @@ struct ChatPage<PaneBar: View>: View {
         .accessibilityLabel(Words.scrollToEnd)
         .accessibilityIdentifier("scroll-to-end")
         .transition(.scale.combined(with: .opacity))
-    }
-}
-
-/// Canvas-matched fade behind the chat header, bounded to `0 .. insets.top` so text behind the
-/// navigation title stays legible with zero spill under the header.
-private let headerFadeStops: [Gradient.Stop] = [
-    .init(color: Palette.chat.opacity(0.85), location: 0.0),
-    .init(color: Palette.chat.opacity(0.72), location: 0.68),
-    .init(color: Palette.chat.opacity(0.42), location: 0.86),
-    .init(color: .clear, location: 1.0),
-]
-
-extension ChatPage where PaneBar == EmptyView {
-    init(tab: ChatTab, insets: EdgeInsets, composer: CGFloat, follows: Bool, active: Bool = true) {
-        self.init(tab: tab, insets: insets, composer: composer, follows: follows, active: active) {
-            EmptyView()
-        }
     }
 }
 

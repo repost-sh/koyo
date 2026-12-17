@@ -14,11 +14,13 @@ use koyo_app_api::TerminalColors;
 use koyo_app_api::ops::shared::Edge;
 use koyo_gateway_control::{Build, DeviceId, System};
 use koyo_phone::{
-    Act, Device, DeviceState, FileToSend, NewWorktree, On, PaneAct, PaneWith, PhoneError,
-    Request, Service, ServiceState, State, Update,
+    Act, Checkout, Device, DeviceState, FileToSend, NewWorktree, Next, NextKind, On, PaneAct, PaneWith, PhoneError,
+    PullRequest, Request, Service, ServiceState, State, Update,
 };
 use koyo_pool_api::failure::{ErrorCode, Failure};
-use koyo_workspace_control::{Head, Key, Loss, Prefix, Ref, Start, WorktreeId};
+use koyo_workspace_control::{
+    Head, Key, Loss, Prefix, PullRequestState, Ref, Start, WorktreeId,
+};
 use koyo_term_control::{Handle, Size};
 
 use crate::host::Failed;
@@ -115,10 +117,38 @@ pub fn requests() -> Vec<Request> {
     requests
 }
 
-/// One of each request of a Mac's layout, settings and look.
+/// The worktree the requests of a layout and a checkout name.
+fn worktree() -> WorktreeId {
+    WorktreeId("0193b6a2-7c41-7d55-9f30-2a8c4e1d0b77".to_owned())
+}
+
+/// What's followed of a checkout with changes, commits to push and a pull request on GitHub.
+pub fn checkout() -> Update {
+    Update::Checkout {
+        host: host(),
+        worktree: worktree(),
+        checkout: Some(Checkout {
+            added: 128,
+            removed: 14,
+            changes: "3 files".to_owned(),
+            next: Some(Next {
+                kind: NextKind::Push,
+                says: "2 commits to push".to_owned(),
+            }),
+            pull_request: Some(PullRequest {
+                says: "#42 Settle the ledger under one lock".to_owned(),
+                stands: "Open".to_owned(),
+                state: PullRequestState::Open,
+                url: "https://github.com/koyo/koyo/pull/42".to_owned(),
+            }),
+        }),
+    }
+}
+
+/// One of each request of a worktree's layout and checkout, and a Mac's settings and look.
 fn layouts(thread: &ThreadId) -> Vec<Request> {
     let host = host();
-    let worktree = WorktreeId("0193b6a2-7c41-7d55-9f30-2a8c4e1d0b77".to_owned());
+    let worktree = worktree();
     let split = |with| PaneAct::Split {
         pane: 4,
         edge: Edge::Right,
@@ -143,7 +173,15 @@ fn layouts(thread: &ThreadId) -> Vec<Request> {
             host,
             worktree: worktree.clone(),
         },
-        Request::LeaveLayout { host, worktree },
+        Request::LeaveLayout {
+            host,
+            worktree: worktree.clone(),
+        },
+        Request::Checkout {
+            host,
+            worktree: worktree.clone(),
+        },
+        Request::LeaveCheckout { host, worktree },
     ];
     requests.extend(acts.into_iter().map(|act| Request::Pane { host, act }));
     requests.extend([Request::Settings { host }, Request::Look { host }]);

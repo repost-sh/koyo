@@ -13,6 +13,7 @@
 )]
 
 mod chats;
+mod checkouts;
 mod ffi;
 #[path = "../../examples/phone_host/host.rs"]
 mod host;

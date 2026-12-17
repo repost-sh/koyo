@@ -46,6 +46,8 @@ koyo-device-wire = { path = "../koyo-device-wire" }
 koyo-device-gestures = { path = "../koyo-device-gestures" }
 # Each checkout's files, scanned and watched once for every panel that shows it.
 koyo-project = { path = "../koyo-project" }
+# What each checkout changed and how its branch stands, read again as they change.
+koyo-checkout = { path = "../koyo-checkout" }
 # The browser panes' host process (koyo-rs/koyo-browser-host), talked to over this.
 koyo-browser-ipc = { path = "../koyo-browser-ipc" }
 koyo-frame = { path = "../koyo-frame" }

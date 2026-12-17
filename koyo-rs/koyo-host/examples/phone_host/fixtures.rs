@@ -192,6 +192,7 @@ pub fn capture(host: &Host, out: &Path) -> Result<(), Failed> {
         "errors.json",
         format!("[{}]", errors.join(",")).into_bytes(),
     )?;
+    put(out, "update-checkout.json", serde_json::to_vec(&made::checkout())?)?;
     put(out, "requests.json", serde_json::to_vec(&made::requests())?)?;
     put(
         out,

@@ -53,10 +53,16 @@ final class PaneTerminals {
         return made
     }
 
+    /// The ground of the terminal `session` names, as its screen has it; nil for any other session.
+    func ground(of session: SessionID?) -> RGB? {
+        guard case .terminal(let key) = session else { return nil }
+        return self.session(for: key).background ?? .terminalGround
+    }
+
     /// Keeps every terminal pane in `tab` watched as an observer while the split tab is open.
-    func syncWatchers(for tab: MacTab, host: DeviceKey) {
+    func syncWatchers(for tab: SessionTab) {
         let wanted = Set(
-            tab.panes.compactMap(\.terminal).map { TerminalKey(host: host, terminal: $0) }
+            tab.panes.compactMap(\.terminal).map { TerminalKey(host: tab.host, terminal: $0) }
         )
         for added in wanted.subtracting(watched) {
             _ = session(for: added)

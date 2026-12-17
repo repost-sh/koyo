@@ -1,6 +1,6 @@
 //! A chat through the phone (`phone_host fixtures`): made, listed, opened, set to a model, an
 //! effort and a mode its agent offers, said something to, its answer streaming in, and shown
-//! work, its work laid out quietly, then stopped and closed.
+//! work, its work laid out quietly, asked for a plan, then stopped and closed.
 
 use std::path::Path;
 
@@ -17,8 +17,8 @@ use super::{Recorder, put};
 use crate::host::Failed;
 
 /// A chat made, listed, opened, set to a model, an effort and a mode its agent offers, said
-/// something to, its answer streaming in, and shown work, its work laid out quietly, then
-/// stopped and closed.
+/// something to, its answer streaming in, and shown work, its work laid out quietly, asked for a
+/// plan, then stopped and closed.
 pub fn capture(phone: &Recorder, out: &Path, host: DeviceId, project: &Path) -> Result<(), Failed> {
     let cwd = project.display().to_string();
     let made = phone.ask(Request::CreateThread {
@@ -52,6 +52,7 @@ pub fn capture(phone: &Recorder, out: &Path, host: DeviceId, project: &Path) -> 
     set(phone, out, (host, &thread), cwd, provider)?;
     said(phone, out, (host, &thread))?;
     quiet(phone, out, &thread)?;
+    planned(phone, out, (host, &thread))?;
     let stop = Request::Stop {
         host,
         thread: thread.clone(),
@@ -148,6 +149,28 @@ fn quiet(phone: &Recorder, out: &Path, thread: &ThreadId) -> Result<(), Failed> 
     put(out, "update-thread-quiet.json", serde_json::to_vec(&folded)?)?;
     phone.ask(laid_out(Preset::Normal))?;
     Ok(())
+}
+
+/// `thread` on `host` asked for a plan of its task, kept once its agent stopped partway, a step of
+/// it still running.
+fn planned(phone: &Recorder, out: &Path, (host, thread): (DeviceId, &ThreadId)) -> Result<(), Failed> {
+    phone.ask(Request::Send {
+        host,
+        thread: thread.clone(),
+        text: "Show your plan, then stop".to_owned(),
+        files: Vec::new(),
+    })?;
+    let stopped = phone.until("the plan stopped partway", |update| match update {
+        Update::Thread { thread: view, .. }
+            if view.id == *thread
+                && view.thread.progress.is_some()
+                && view.runs.iter().all(|run| !run.status.is_live()) =>
+        {
+            Some(update.clone())
+        }
+        _ => None,
+    })?;
+    put(out, "update-thread-plan.json", serde_json::to_vec(&stopped)?)
 }
 
 /// `thread` on `host`, working in `cwd`, set as the composer's chips set it, from what its

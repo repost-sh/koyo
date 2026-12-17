@@ -1,8 +1,9 @@
 //! What the client follows: the host's projects, a project's worktrees, Cloud on the host, a
-//! worktree's environment, and how a move to the host is received. Each is a stream of its own, whose states, the first as it is now, are
-//! handed to a receiver the caller drains on its threads, until the caller lets go of the
-//! [`Following`], the service ends it, or the connection does: then the receiver ends. A session
-//! (`crate::session`) has each state handed to it as it comes instead.
+//! worktree's environment, what its checkout has, and how a move to the host is received. Each is a
+//! stream of its own, whose states, the first as it is now, are handed to a receiver the caller
+//! drains on its threads, until the caller lets go of the [`Following`], the service ends it, or
+//! the connection does: then the receiver ends. A session (`crate::session`) has each state
+//! handed to it as it comes instead.
 
 use std::future::Future;
 use std::path::Path;
@@ -13,6 +14,7 @@ use tokio::sync::watch;
 use tonic::{Request, Status, Streaming};
 
 use super::{Client, ClientError, Rpc, within};
+use crate::checkout::{Checkout, CheckoutNow};
 use crate::cloud::Cloud;
 use koyo_rpc::call::Invalid;
 
@@ -77,6 +79,28 @@ impl Client {
         worktree: &WorktreeId,
     ) -> Result<(Receiver<Environment>, Following), ClientError> {
         received(|deliver| self.environment_to(project, worktree, deliver))
+    }
+
+    /// What the checkout of the worktree `worktree` of `project` has changed and how its branch
+    /// stands, as soon as that's read, then again each time it changes: none while the host has no
+    /// checkout of it among its own files, as of a worktree in a container.
+    pub fn follow_checkout(
+        &self,
+        project: &Path,
+        worktree: &WorktreeId,
+    ) -> Result<(Receiver<Option<Checkout>>, Following), ClientError> {
+        let request = pb::FollowCheckoutRequest {
+            project: text(project),
+            worktree: worktree.0.clone(),
+        };
+        received(|deliver| {
+            self.follow(
+                request,
+                |mut rpc, request| async move { rpc.follow_checkout(request).await },
+                |said| CheckoutNow::try_from(said).map(|CheckoutNow(checkout)| checkout),
+                deliver,
+            )
+        })
     }
 
     /// Of a move to the host: how receiving the move `id` stands now, then again each time the

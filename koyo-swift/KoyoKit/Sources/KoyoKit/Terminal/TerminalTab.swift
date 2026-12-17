@@ -2,10 +2,10 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// A terminal shown as a tab, open on its host: its session, attached while its page shows, what
-/// it's typed into through, and what the page says: the question before closing it when its
-/// program is busy, its own background, and whether Compose shows. Its session starts on the last
-/// screen it showed on this phone, so its page first draws what its card drew.
+/// A terminal shown as a tab, open on its host: its session, attached while its page shows, and the
+/// terminals in the panes of its tab, its own among them, with what they're typed into through. Its
+/// session starts on the last screen it showed on this phone, so its page first draws what its card
+/// drew.
 @MainActor
 @Observable
 final class TerminalTab {
@@ -22,24 +22,6 @@ final class TerminalTab {
     }
 
     var input: TerminalInput { terminals.input }
-
-    var busy: TerminalRecord? {
-        get { terminals.busy }
-        set { terminals.busy = newValue }
-    }
-
-    var composing: Bool {
-        get { terminals.composing }
-        set { terminals.composing = newValue }
-    }
-
-    /// The session for the currently active terminal pane of this tab.
-    var activeSession: TerminalSession {
-        terminals.activeSession ?? session
-    }
-
-    /// The terminal's ground: its active pane's screen's, once it has one here.
-    var background: RGB { activeSession.background ?? .terminalGround }
 
     /// Detaches all live and watched sessions held by this tab when leaving the page.
     func letGo() {

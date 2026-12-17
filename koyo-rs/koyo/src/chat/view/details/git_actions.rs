@@ -3,66 +3,44 @@
 //! after a while. It's read as the card is drawn, which it is in the sidebar of a window seen, so
 //! a chat nobody's looking at asks nothing.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, InteractiveElement as _,
+    AnyElement, AppContext as _, AsyncApp, ClickEvent, Context, Div, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, Window, div, px,
+    Styled as _, Subscription, Task, WeakEntity, Window, div, px,
 };
-use koyo_git::{Checkout as Git, Published, PullRequest, PullRequestState};
+use koyo_checkout::{GOOD_FOR, Known, Moved, Step};
+use koyo_git::Checkout as Git;
+use koyo_workspace_control::words::checkout::{self as words, counted, diverged};
+use koyo_workspace_control::{Next, PullRequest, PullRequestState, Standing};
 
 use super::super::ChatView;
-use super::{clickable, commit_dialog, counted, meta, row};
+use super::{clickable, commit_dialog, meta, row};
 use crate::checkout::{Checkout, HeadMoved};
 use crate::modal;
 use crate::settings::{self, DetailsItem};
 use crate::shell::cut_to_fit;
 use crate::theme::Palette;
 
-/// How long what's known of the branch stays good.
-const GOOD_FOR: Duration = Duration::from_secs(60);
 /// How recent a read has to be for a window active again not to want another: a person may only
 /// have been in one of Koyo's own menus or dialogs, which are windows too.
 const RECENT: Duration = Duration::from_secs(10);
 
-/// What's known of the branch.
-struct Facts {
-    published: Published,
-    pull_request: Option<PullRequest>,
-    /// Whether GitHub answered, so a pull request can be opened.
-    on_github: bool,
-}
-
-/// What can be done with what's committed.
-#[derive(Debug, PartialEq, Eq)]
-enum Next {
-    Publish,
-    Push(u32),
-    Pull(u32),
-    /// Neither can be: its branch and its upstream each have what the other hasn't.
-    Diverged {
-        ahead: u32,
-        behind: u32,
-    },
-    CreatePullRequest,
-}
-
-/// What GitHub said of the branch, which it may not: that's also what a person offline or signed
-/// out gets, so what it said last holds.
-enum Asked {
-    NoAnswer,
-    Answered(Option<PullRequest>),
-}
-
 #[derive(Default)]
 pub(super) struct GitState {
-    facts: Option<Facts>,
+    /// What's known of the branch.
+    known: Known,
     /// Reads the branch and waits for that to go old; with nothing here, it's to be read.
     fresh: Option<Task<()>>,
     read_at: Option<Instant>,
+    /// Whether the branch has commits since that aren't read, which asks nobody.
+    committed: bool,
+    /// Reads them.
+    counting: Option<Task<()>>,
     /// What's being done now, which is all that's done at a time.
     doing: Option<&'static str>,
     error: Option<SharedString>,
@@ -72,56 +50,28 @@ pub(super) struct GitState {
 impl GitState {
     /// It's another branch: nothing known of the last one holds.
     pub(super) fn moved(&mut self, checkout: &Entity<Checkout>, cx: &mut Context<ChatView>) {
-        self.facts = None;
-        self.fresh = None;
-        self.read_at = None;
-        self.error = None;
-        self._head = Some(cx.subscribe(checkout, |view, _, _: &HeadMoved, cx| went_old(view, cx)));
-    }
-
-    fn heard(&mut self, published: Published, asked: Asked) {
-        let known = self.facts.take();
-        let (pull_request, on_github) = match asked {
-            Asked::Answered(pull_request) => (pull_request, true),
-            Asked::NoAnswer => {
-                known.map_or((None, false), |known| (known.pull_request, known.on_github))
-            }
+        *self = GitState {
+            doing: self.doing,
+            _head: Some(cx.subscribe(checkout, |view, _, HeadMoved(moved), cx| match moved {
+                Moved::Branch => went_old(view, cx),
+                Moved::Commit => {
+                    view.details.git.committed = true;
+                    view.card.update(cx, |_, cx| cx.notify());
+                }
+            })),
+            ..GitState::default()
         };
-        self.facts = Some(Facts {
-            published,
-            pull_request,
-            on_github,
-        });
-    }
-}
-
-fn next(facts: &Facts) -> Option<Next> {
-    let Published {
-        remote,
-        upstream,
-        ahead,
-        behind,
-        on_default,
-    } = &facts.published;
-    remote.as_ref()?;
-    if upstream.is_none() {
-        return Some(Next::Publish);
-    }
-    let lone = facts.on_github && facts.pull_request.is_none() && !on_default;
-    match (*ahead, *behind) {
-        (0, 0) => lone.then_some(Next::CreatePullRequest),
-        (ahead, 0) => Some(Next::Push(ahead)),
-        (0, behind) => Some(Next::Pull(behind)),
-        (ahead, behind) => Some(Next::Diverged { ahead, behind }),
     }
 }
 
 /// Reads the branch as the card is drawn, unless what's known of it is still good or nothing
-/// would show it: the card leaves its git out, or its window isn't seen. Each step runs on its
-/// own, so a read let go of takes none after the one it's on.
+/// would show it: the card leaves its git out, or its window isn't seen. Good, it's still read for
+/// the commits made since, asking nobody.
 pub(super) fn keep_fresh(view: &mut ChatView, window: &Window, cx: &mut Context<ChatView>) {
     let shown = settings::get(cx).chat_details.shows(DetailsItem::Git);
-    if view.details.git.fresh.is_some() || !shown || !crate::sight::window_seen(window) {
+    let state = &view.details.git;
+    let good = state.fresh.is_some() && !state.committed;
+    if good || !shown || !crate::sight::window_seen(window) {
         return;
     }
     let Some(git) = view
@@ -132,35 +82,34 @@ pub(super) fn keep_fresh(view: &mut ChatView, window: &Window, cx: &mut Context<
     else {
         return;
     };
-    view.details.git.fresh = Some(cx.spawn(async move |this, cx| {
-        let here = git.clone();
-        let published = cx.background_spawn(async move { here.published() }).await;
-        this.update(cx, |view, cx| {
-            view.details.git.heard(published, Asked::NoAnswer);
-            cx.notify();
-        })
-        .ok();
-        let fetching = git.clone();
-        cx.background_spawn(async move { fetching.fetch().ok() })
-            .await;
-        let (published, asked) = cx
-            .background_spawn(async move {
-                let published = git.published();
-                let asks = published.upstream.is_some() && !published.on_default;
-                let asked = (asks.then(|| git.pull_request().ok()).flatten())
-                    .map_or(Asked::NoAnswer, Asked::Answered);
-                (published, asked)
-            })
-            .await;
-        this.update(cx, |view, cx| {
-            view.details.git.heard(published, asked);
-            view.details.git.read_at = Some(Instant::now());
-            cx.notify();
-        })
-        .ok();
+    let state = &mut view.details.git;
+    state.committed = false;
+    if state.fresh.is_some() {
+        state.counting = Some(cx.spawn(async move |this, cx| {
+            take(&this, &git, Step::committed(), cx).await;
+        }));
+        return;
+    }
+    state.fresh = Some(cx.spawn(async move |this, cx| {
+        take(&this, &git, Step::round(), cx).await;
+        this.update(cx, |view, _| view.details.git.read_at = Some(Instant::now())).ok();
         cx.background_executor().timer(GOOD_FOR).await;
         this.update(cx, went_old).ok();
     }));
+}
+
+/// Takes `step` of reading the branch of `git`, and those after it, each shown as it's taken.
+async fn take(this: &WeakEntity<ChatView>, git: &Arc<Git>, step: Step, cx: &mut AsyncApp) {
+    let mut next = Some(step);
+    while let Some(step) = next {
+        let git = Arc::clone(git);
+        let found = cx.background_spawn(async move { step.run(&git) }).await;
+        let taken = this.update(cx, |view, cx| {
+            cx.notify();
+            view.details.git.known.take(found)
+        });
+        next = taken.ok().flatten();
+    }
 }
 
 /// What's known of the branch is to be read again, the next time the card is drawn: now where a
@@ -227,9 +176,9 @@ pub(super) fn rows(view: &ChatView, p: Palette, cx: &Context<ChatView>) -> Optio
     let place = view.details.place.as_ref()?;
     let state = &view.details.git;
     let files = place.checkout.read(cx).files().len();
-    let facts = state.facts.as_ref();
-    let pull_request = facts.and_then(|facts| facts.pull_request.as_ref());
-    let next = facts.and_then(next);
+    let standing = state.known.standing();
+    let pull_request = standing.and_then(|standing| standing.pull_request.as_ref());
+    let next = standing.and_then(Standing::next);
     let empty = pull_request.is_none() && files == 0 && next.is_none() && state.error.is_none();
     let section = div()
         .flex()
@@ -271,7 +220,7 @@ fn next_row(view: &ChatView, next: &Next, p: Palette, cx: &Context<ChatView>) ->
             Git::create_pull_request,
         ),
         Next::Diverged { ahead, behind } => {
-            let says = format!("{ahead} ahead, {behind} behind its upstream");
+            let says = diverged(*ahead, *behind);
             return row(IconName::GitBranch, p)
                 .child(cut_to_fit(says).flex_1())
                 .into_any_element();
@@ -316,105 +265,16 @@ pub(in crate::chat) fn commit_files(
 }
 
 fn pull_request_row(pull: &PullRequest, p: Palette) -> Stateful<Div> {
-    let (word, color) = match pull.state {
-        PullRequestState::Open => ("Open", p.added),
-        PullRequestState::Draft => ("Draft", p.muted),
-        PullRequestState::Merged => ("Merged", p.text),
-        PullRequestState::Closed => ("Closed", p.danger),
+    let color = match pull.state {
+        PullRequestState::Open => p.added,
+        PullRequestState::Draft => p.muted,
+        PullRequestState::Merged => p.text,
+        PullRequestState::Closed => p.danger,
     };
     let url = pull.url.clone();
     let line = row(IconName::GitPullRequest, p)
-        .child(cut_to_fit(format!("#{} {}", pull.number, pull.title)).flex_1())
-        .child(meta(word, color));
+        .child(cut_to_fit(words::pull_request(pull)).flex_1())
+        .child(meta(words::pull_request_stands(pull.state), color));
     clickable(line, "chat-details-pull-request", p)
         .on_click(move |_, window, cx| crate::chat::open_linked_page(&url, window, cx))
-}
-
-#[cfg(test)]
-mod tests {
-    use koyo_git::Ref;
-
-    use super::*;
-
-    fn facts(tracked: bool, (ahead, behind): (u32, u32)) -> Facts {
-        let upstream = Ref::Remote {
-            remote: "origin".to_owned(),
-            branch: "work".to_owned(),
-        };
-        Facts {
-            published: Published {
-                remote: Some("origin".to_owned()),
-                upstream: tracked.then_some(upstream),
-                ahead,
-                behind,
-                on_default: false,
-            },
-            pull_request: None,
-            on_github: true,
-        }
-    }
-
-    fn pull_request() -> PullRequest {
-        PullRequest {
-            number: 1,
-            title: "Title".to_owned(),
-            state: PullRequestState::Open,
-            url: "https://example.com".to_owned(),
-        }
-    }
-
-    #[test]
-    fn what_can_be_done_next_goes_by_how_the_branch_stands() {
-        assert_eq!(next(&facts(false, (0, 0))), Some(Next::Publish));
-        assert_eq!(next(&facts(true, (2, 0))), Some(Next::Push(2)));
-        assert_eq!(next(&facts(true, (0, 3))), Some(Next::Pull(3)));
-        assert_eq!(
-            next(&facts(true, (2, 3))),
-            Some(Next::Diverged {
-                ahead: 2,
-                behind: 3
-            })
-        );
-        assert_eq!(next(&facts(true, (0, 0))), Some(Next::CreatePullRequest));
-    }
-
-    #[test]
-    fn a_pull_request_is_only_offered_where_there_can_be_a_new_one() {
-        let settled = || facts(true, (0, 0));
-        let not_github = Facts {
-            on_github: false,
-            ..settled()
-        };
-        assert_eq!(next(&not_github), None);
-        let mut default_branch = settled();
-        default_branch.published.on_default = true;
-        assert_eq!(next(&default_branch), None);
-        assert_eq!(
-            next(&Facts {
-                pull_request: Some(pull_request()),
-                ..settled()
-            }),
-            None
-        );
-    }
-
-    #[test]
-    fn nothing_can_be_done_without_a_remote() {
-        let mut lone = facts(false, (0, 0));
-        lone.published.remote = None;
-        assert_eq!(next(&lone), None);
-    }
-
-    #[test]
-    fn what_github_said_holds_while_it_doesnt_answer() {
-        let published = facts(true, (0, 0)).published;
-        let mut state = GitState::default();
-        state.heard(published.clone(), Asked::Answered(Some(pull_request())));
-        state.heard(published.clone(), Asked::NoAnswer);
-        let known = state.facts.as_ref().unwrap();
-        assert!(known.on_github && known.pull_request == Some(pull_request()));
-        state.heard(published, Asked::Answered(None));
-        let known = state.facts.as_ref().unwrap();
-        assert!(known.on_github && known.pull_request.is_none());
-    }
 }

@@ -1,8 +1,8 @@
 //! What the phone hands the app as it changes: its state (`state`), the pool's projects and a
 //! host's lists followed, an open thread as it is now and the text that streams into it, an
 //! attached terminal's screen, and what's followed of the pool's Macs: a worktree's layout, a
-//! Mac's branch prefix and its look. Plain data that serializes, so it crosses a C boundary as
-//! JSON, a screen as its packed bytes.
+//! Mac's branch prefix and its look; and what's followed of a worktree's checkout. Plain data that
+//! serializes, so it crosses a C boundary as JSON, a screen as its packed bytes.
 
 use std::collections::HashMap;
 
@@ -22,6 +22,8 @@ use koyo_term_api::{Handle, TerminalSummary};
 use koyo_workspace_api::{Prefix, WorktreeId};
 use serde::{Deserialize, Serialize};
 
+use crate::checkouts::Checkout;
+use crate::info::Info;
 use crate::macs::Layout;
 use crate::projects::Project;
 use crate::said::{Words, said};
@@ -89,6 +91,15 @@ pub enum Update {
         worktree: WorktreeId,
         layout: Option<Layout>,
     },
+    /// What the checkout of the worktree `worktree` on `host` changed, how its branch stands and
+    /// its pull request, followed since `Request::Checkout`, as they are now: none while it can't
+    /// be followed, and while the host has no checkout of it among its own files, as of a worktree
+    /// in a container.
+    Checkout {
+        host: DeviceId,
+        worktree: WorktreeId,
+        checkout: Option<Checkout>,
+    },
     /// What new branches go under on the Mac `host`, followed since `Request::Settings`, as it
     /// is now: none while its app can't be reached, when New Worktree takes the default.
     Settings {
@@ -133,6 +144,8 @@ pub struct ThreadView {
     pub thread: Thread,
     /// What's at work for it, its turn and what runs beside it.
     pub work: Work,
+    /// What its info page shows of it.
+    pub info: Info,
     pub runs: Vec<Run>,
     pub items: Vec<Item>,
     pub requests: Vec<Request>,
@@ -200,6 +213,7 @@ impl ThreadView {
             id: replica.thread.id.clone(),
             thread: replica.thread.clone(),
             work: replica.work(),
+            info: Info::of(replica),
             runs: replica.runs.clone(),
             items,
             requests: replica.requests.clone(),

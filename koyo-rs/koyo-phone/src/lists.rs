@@ -25,7 +25,7 @@ use crate::projects::Held;
 use crate::services::Services;
 use crate::shared::Shared;
 use crate::update::{ListedThread, Update};
-use crate::{chats, macs};
+use crate::{chats, follows};
 
 pub mod terminals;
 
@@ -164,6 +164,11 @@ pub fn holders(shared: &Shared, id: &WorktreeId) -> Vec<DeviceId> {
 /// The id of the worktree at `path` on `host`, as last listed.
 pub fn worktree_id(shared: &Shared, host: DeviceId, path: &Path) -> Option<WorktreeId> {
     shared.lists.projects.lock().worktree_id(host, path)
+}
+
+/// The main checkout of the project of the worktree `id` on `host`, as last listed.
+pub fn project_of(shared: &Shared, host: DeviceId, id: &WorktreeId) -> Option<PathBuf> {
+    shared.lists.projects.lock().project_of(host, id)
 }
 
 /// A project of `host`'s has other worktrees now, as `followed` says: the list is handed on.
@@ -326,7 +331,7 @@ pub fn resume(shared: &Arc<Shared>, host: DeviceId) {
                 scope.spawn(|| relist_projects(&resuming, host));
                 scope.spawn(|| chats::recover(&resuming, host));
                 scope.spawn(|| terminals::relist(&resuming, host));
-                macs::resume(&resuming);
+                follows::resume(&resuming);
             });
         });
     if let Err(error) = spawned {

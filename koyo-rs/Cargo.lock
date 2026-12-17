@@ -5567,6 +5567,7 @@ dependencies = [
  "koyo-browser-host",
  "koyo-browser-ipc",
  "koyo-chat-api",
+ "koyo-checkout",
  "koyo-daemon",
  "koyo-desk-wire",
  "koyo-device-gestures",
@@ -5766,6 +5767,16 @@ dependencies = [
  "tokio-stream",
  "tonic",
  "uuid",
+]
+
+[[package]]
+name = "koyo-checkout"
+version = "0.1.0"
+dependencies = [
+ "koyo-git",
+ "koyo-project",
+ "koyo-workspace-api",
+ "log",
 ]
 
 [[package]]
@@ -6044,6 +6055,7 @@ dependencies = [
  "futures",
  "ignore",
  "log",
+ "notify",
  "nucleo-matcher",
  "objc2-core-foundation",
  "objc2-core-services",
@@ -6268,7 +6280,9 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "crossbeam-channel",
+ "futures",
  "koyo-chat-api",
+ "koyo-checkout",
  "koyo-daemon",
  "koyo-frame",
  "koyo-gateway",
@@ -6276,6 +6290,7 @@ dependencies = [
  "koyo-git",
  "koyo-incus",
  "koyo-place",
+ "koyo-project",
  "koyo-proto",
  "koyo-rpc",
  "koyo-term-control",

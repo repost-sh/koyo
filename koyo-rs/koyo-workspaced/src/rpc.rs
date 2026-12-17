@@ -26,7 +26,7 @@ use koyo_rpc::serve::Server;
 use koyo_rpc::{Caller, Origin};
 use koyo_workspace_control::client::{MAX_ANSWER, MAX_CALL};
 use koyo_workspace_control::convert::refusal;
-use koyo_workspace_control::{Cloud, Environment, Failure, Listing, Projects, Reception};
+use koyo_workspace_control::{CheckoutNow, Cloud, Environment, Failure, Listing, Projects, Reception};
 use tonic::service::Routes;
 use tonic::service::interceptor::InterceptedService;
 use tonic::{Request, Response, Status, Streaming};
@@ -105,6 +105,7 @@ impl WorkspaceService for Rpc {
     type FollowProjectsStream = Following<Projects, pb::FollowProjectsResponse>;
     type FollowWorktreesStream = Following<Listing, pb::FollowWorktreesResponse>;
     type FollowEnvironmentStream = Following<Environment, pb::FollowEnvironmentResponse>;
+    type FollowCheckoutStream = Following<CheckoutNow, pb::FollowCheckoutResponse>;
     type FollowCloudStream = Following<Cloud, pb::FollowCloudResponse>;
     type FollowReceptionStream = Following<Reception, pb::FollowReceptionResponse>;
     type PackStream = pipe::Packed;
@@ -237,6 +238,15 @@ impl WorkspaceService for Rpc {
         request: Request<pb::FollowEnvironmentRequest>,
     ) -> Answer<Self::FollowEnvironmentStream> {
         follows::environment(&self.service, request.into_inner())
+            .await
+            .map(Response::new)
+    }
+
+    async fn follow_checkout(
+        &self,
+        request: Request<pb::FollowCheckoutRequest>,
+    ) -> Answer<Self::FollowCheckoutStream> {
+        follows::checkout(&self.service, request.into_inner())
             .await
             .map(Response::new)
     }

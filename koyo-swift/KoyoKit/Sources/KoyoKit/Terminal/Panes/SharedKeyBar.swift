@@ -29,13 +29,14 @@ struct SharedKeyBar: View {
     }
 
     /// Distance from the bottom edge of `TabPanes` to the bottom of the floating key bar for
-    /// `info`: `insetBottom` for terminal panes while the keyboard is up, or `nil` otherwise.
+    /// the pane `info`, nil for the tab's info: `insetBottom` for terminal panes while the keyboard
+    /// is up, or `nil` otherwise.
     static func bottomOffset(
-        for info: PaneInfo,
+        for info: PaneInfo?,
         insetBottom: CGFloat,
         keyboardUp: Bool
     ) -> CGFloat? {
-        guard info.terminal != nil, keyboardUp else { return nil }
+        guard info?.terminal != nil, keyboardUp else { return nil }
         return insetBottom
     }
 }

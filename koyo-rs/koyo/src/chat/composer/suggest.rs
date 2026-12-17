@@ -179,7 +179,7 @@ impl ChatComposer {
             blocking::spawn(cx.background_executor(), move |may| checkouts::open_git(&root, may));
         let following = Arc::clone(&finder);
         let _following = cx.spawn(async move |this, cx| {
-            let checkouts::Opened { dirs, root, .. } = match opened.await {
+            let koyo_checkout::Opened { dirs, root, .. } = match opened.await {
                 Ok(opened) => opened,
                 Err(error) => {
                     log::warn!("the files a chat can name: {}", error.message);

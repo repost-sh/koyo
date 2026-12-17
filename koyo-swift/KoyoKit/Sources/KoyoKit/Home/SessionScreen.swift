@@ -20,7 +20,6 @@ struct SessionScreen: View {
     @State private var heldTab: SpaceTab?
     @Environment(Phone.self) private var phone
     @Environment(Navigator.self) private var navigator
-    @Environment(\.colorScheme) private var scheme
 
     init(
         route: Route,
@@ -40,7 +39,7 @@ struct SessionScreen: View {
 
     var body: some View {
         let tab = navigator.existingStackTab(for: route) ?? heldTab
-        let isDark = tab?.isDark(in: scheme) != false
+        let worktree = worktree(for: route)
         let insets = EdgeInsets(
             top: status + Metrics.Header.height,
             leading: 0,
@@ -49,7 +48,7 @@ struct SessionScreen: View {
         )
         Group {
             if let tab {
-                page(tab: tab, worktree: worktree(for: route), insets: insets)
+                page(tab: tab, worktree: worktree, insets: insets)
                     .ignoresSafeArea()
             } else {
                 Color.clear.ignoresSafeArea()
@@ -63,11 +62,7 @@ struct SessionScreen: View {
                     }
             }
         }
-        .background {
-            (tab?.ground ?? Palette.canvas)
-                .environment(\.colorScheme, isDark ? .dark : .light)
-                .ignoresSafeArea()
-        }
+        .sessionGround(of: tab, showing: route.session, in: worktree)
         .overlay(alignment: .top) {
             FailureBanner(failure: failure, host: phone.device(route.session.host))
                 .padding(.top, status + Metrics.Header.height)
@@ -75,7 +70,6 @@ struct SessionScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.visible, for: .navigationBar)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        .toolbarColorScheme(isDark ? .dark : .light, for: .navigationBar)
         .toolbar {
             SessionScreenToolbar(
                 route: route,
@@ -123,14 +117,8 @@ struct SessionScreen: View {
                 follows: true
             )
         case .terminal(let terminalTab):
-            let title =
-                phone.terminalLists[route.session.host]?
-                .first { $0.record.handle == terminalTab.record.handle }
-                .map { Session.terminal(host: route.session.host, $0).title }
-                ?? terminalTab.record.title ?? terminalTab.record.name
             TerminalPage(
                 tab: terminalTab,
-                title: title,
                 worktree: worktree,
                 insets: insets,
                 strip: 1

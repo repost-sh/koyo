@@ -23,7 +23,7 @@ use dispatch2::{
 use objc2_core_foundation::{CFArray, CFRetained, CFString};
 use objc2_core_services as fs;
 
-use super::{Batch, Report, report};
+use super::{Batch, Report, UNDATED, report};
 
 /// Reports that mean the platform lost track of what changed under the path: the folder
 /// must be read again, or its reports were dropped on the way.
@@ -57,6 +57,9 @@ pub(crate) struct Platform {
 }
 
 impl Platform {
+    /// A stream reports what was written before it started, from the moment it's given.
+    pub(crate) const TELLS_PAST: bool = true;
+
     /// The latest report's id: a stream started from it reports everything after.
     pub(crate) fn now() -> u64 {
         // SAFETY: takes nothing, and only reads the system's latest id.
@@ -181,7 +184,7 @@ unsafe extern "C-unwind" fn callback(
         batch.push(Report {
             path: &path.to_string_lossy(),
             lost,
-            at: id,
+            at: if lost { UNDATED } else { id },
         });
     }
     report(batch);

@@ -19,7 +19,10 @@ pub use marks::{
     UNKNOWN_ITEM, UNKNOWN_REQUEST, WORKING, compaction_line, failure_line, files_line, fold_line,
     stopped_line, subagent_detail,
 };
-pub use progress::{percent, plan_count, plan_stale, plan_time, span, step_time};
+pub use progress::{
+    PlanNote, percent, phase_count, plan_count, plan_doubted_at, plan_stale, plan_time, span,
+    step_time,
+};
 
 /// What shows under a final answer: "Opus 5.5 · High · 14:30", the model as `catalog` calls the
 /// one it ran on, which for a run that chose none is the one a chat that chose none says it runs

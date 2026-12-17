@@ -5,8 +5,8 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div, px,
 };
+use koyo_workspace_control::words::checkout::counted;
 
-use super::counted;
 use crate::checkout::Checkout;
 use crate::modal::{self, Button, FIELD, FOOTER, HEADING_LINE, PADDING, Tone};
 use crate::theme;

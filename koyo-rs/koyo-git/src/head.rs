@@ -12,6 +12,13 @@ pub struct HeadAt {
     commit: Option<gix::ObjectId>,
 }
 
+impl HeadAt {
+    /// The branch it's on; none when it's detached.
+    pub fn branch(&self) -> Option<&str> {
+        self.branch.as_deref()
+    }
+}
+
 impl Checkout {
     /// Where `HEAD` is now.
     pub fn head(&self) -> Result<HeadAt> {

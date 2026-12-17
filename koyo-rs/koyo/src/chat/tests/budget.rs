@@ -135,7 +135,7 @@ fn the_chats_checkout_read_again_unchanged_builds_nothing(cx: &mut TestAppContex
     let moved = Rc::new(Cell::new(false));
     let _heard = cx.update(|cx| {
         let moved = moved.clone();
-        cx.subscribe(&checkout, move |_, _: &HeadMoved, _| moved.set(true))
+        cx.subscribe(&checkout, move |_, HeadMoved(_), _| moved.set(true))
     });
     let lost = |cx: &mut TestAppContext| {
         checkout.update(cx, |checkout, cx| {

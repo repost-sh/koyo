@@ -15,6 +15,7 @@ struct PaneNavigator<
     let layout: PaneLayout<Pane>
     @Binding var current: Pane
     var mapTopInset: CGFloat = 8
+    var mapGlyph: (Pane) -> String? = { _ in nil }
     var barOffset: (Pane) -> CGFloat = { _ in 0 }
     var toolbarOffset: (Pane) -> CGFloat? = { _ in nil }
     var onSwiping: (Bool) -> Void = { _ in }
@@ -29,6 +30,7 @@ struct PaneNavigator<
         layout: PaneLayout<Pane>,
         current: Binding<Pane>,
         mapTopInset: CGFloat = 8,
+        mapGlyph: @escaping (Pane) -> String? = { _ in nil },
         barOffset: @escaping (Pane) -> CGFloat = { _ in 0 },
         toolbarOffset: @escaping (Pane) -> CGFloat? = { _ in nil },
         onSwiping: @escaping (Bool) -> Void = { _ in },
@@ -40,6 +42,7 @@ struct PaneNavigator<
         self.layout = layout
         _current = current
         self.mapTopInset = mapTopInset
+        self.mapGlyph = mapGlyph
         self.barOffset = barOffset
         self.toolbarOffset = toolbarOffset
         self.onSwiping = onSwiping
@@ -76,7 +79,7 @@ struct PaneNavigator<
         }
         .overlay(alignment: .topTrailing) {
             if panes.count > 1 {
-                LayoutMapOverlay(layout: layout, scroll: scroll)
+                LayoutMapOverlay(layout: layout, glyph: mapGlyph, scroll: scroll)
                     .padding(.top, mapTopInset)
                     .padding(.trailing, 14)
             }

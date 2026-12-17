@@ -62,21 +62,46 @@ enum Given {
         try read(Update.self, name, replacing: ["term_1": terminal, "thread-1": chat])
     }
 
-    /// The scratch host's chat on `phone`, followed, its rows those of an agent's work.
-    static func chat(on phone: Phone) async throws -> ChatSession {
-        let (host, view) = try threadUpdate("update-thread-work")
+    /// The scratch host's chat on `phone`, followed, its rows those of an agent's work, and its
+    /// info `info`, as the core writes it, in place of its own when it's given.
+    static func chat(on phone: Phone, info: String? = nil) async throws -> ChatSession {
+        let (host, view) = try threadUpdate("update-thread-work", info: info)
         let session = phone.chat(ChatKey(host: host, thread: view.id))
         await session.open()?.value
         phone.take(.update(.thread(host: host, view: view)))
         return session
     }
 
-    /// A captured `Update.thread` fixture, decoded with its host and view.
-    static func threadUpdate(_ name: String) throws -> (host: DeviceKey, view: ThreadView) {
+    /// A captured `Update.thread` fixture, decoded with its host and view, its info `info` in place
+    /// of its own when it's given.
+    static func threadUpdate(
+        _ name: String,
+        info: String? = nil
+    ) throws -> (host: DeviceKey, view: ThreadView) {
         guard case .thread(let host, let view) = try read(Update.self, name) else {
             throw Unexpected(file: name)
         }
-        return (host, view)
+        guard let info else { return (host, view) }
+        let given = try JSONDecoder().decode(ChatInfo.self, from: Data(info.utf8))
+        let shown = ThreadView(
+            id: view.id,
+            thread: view.thread,
+            work: view.work,
+            info: given,
+            runs: view.runs,
+            items: view.items,
+            requests: view.requests,
+            rows: view.rows
+        )
+        return (host, shown)
+    }
+
+    /// What's followed of the checkout of `worktree`: changes, commits to push and a pull request.
+    static func checkout(of worktree: Worktree) throws -> Update {
+        guard case .checkout(_, _, let checkout) = try read(Update.self, "update-checkout") else {
+            throw Unexpected(file: "update-checkout")
+        }
+        return .checkout(host: worktree.host, worktree: worktree.id, checkout: checkout)
     }
 
     /// The answer captured as `name`.

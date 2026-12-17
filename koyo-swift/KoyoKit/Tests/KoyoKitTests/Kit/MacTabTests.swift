@@ -76,21 +76,39 @@ struct MacTabTests {
             )
         )
         var shown = ShownPanes()
-        #expect(shown.shown(in: opened) == 2, "the Mac's current pane, 1, was shown")
-        shown.show(3, of: key)
-        #expect(shown.shown(in: opened) == 2, "a pane of another tab was shown")
-        shown.show(1, of: key)
-        #expect(shown.shown(in: opened) == 1)
-        let split = try #require(
-            try tab(
-                showing: terminal("term_1", in: "update-layout-split.json"),
-                in: "update-layout-split.json"
+        let tab = SessionTab(opened)
+        #expect(shown.pane(of: tab) == 2, "the Mac's current pane, 1, was shown")
+        shown.show(3, of: .mac(key))
+        #expect(shown.pane(of: tab) == 2, "a pane of another tab was shown")
+        shown.show(1, of: .mac(key))
+        #expect(shown.pane(of: tab) == 1)
+        let split = SessionTab(
+            try #require(
+                try self.tab(
+                    showing: terminal("term_1", in: "update-layout-split.json"),
+                    in: "update-layout-split.json"
+                )
             )
         )
         let new = try #require(split.panes.dropFirst().first?.pane)
-        shown.show(new, of: key)
-        #expect(shown.shown(in: split) == new)
-        #expect(shown.shown(in: opened) == 1, "a pane gone from the tab is still shown")
+        shown.show(new, of: .mac(key))
+        #expect(shown.pane(of: split) == new)
+        #expect(shown.pane(of: tab) == 1, "a pane gone from the tab is still shown")
+    }
+
+    /// The info shows in the place of the pane it was gone to from, until another pane is shown.
+    @Test func theInfoShowsUntilAnotherPaneIs() throws {
+        let (key, _) = try followed("update-layout.json")
+        let chat = SessionID.chat(ChatKey(host: key.host, thread: "thread-1"))
+        let tab = SessionTab(try #require(try tab(showing: chat, in: "update-layout.json")))
+        var shown = ShownPanes()
+        shown.show(.info, of: tab)
+        #expect(shown.page(of: tab) == .info && shown.pane(of: tab) == 2)
+        shown.show(1, of: tab.key)
+        #expect(shown.page(of: tab) == .pane(1))
+        shown.show(.info, of: tab)
+        shown.leaveInfo(of: tab)
+        #expect(shown.page(of: tab) == .pane(1))
     }
 
     @Test func aTabIsFollowedOnceThePaneItWasFoundByLeftIt() throws {
@@ -108,6 +126,18 @@ struct MacTabTests {
         let following = try #require(MacTab(following: left, in: closed))
         #expect(following.panes.map(\.pane) == [1, 2])
         #expect(following.opened == 2, "the pane after the one that left isn't shown in its place")
+    }
+
+    /// The info is about the chat the person was in last, as the Mac's details are, and about the
+    /// first of the tab's before they've been in any; a tab of terminals has none.
+    @Test func theInfoIsAboutTheChatShownLast() throws {
+        let (layout, _) = try followed("update-layout.json")
+        let chat = ChatKey(host: layout.host, thread: "thread-1")
+        let tab = SessionTab(
+            try #require(try tab(showing: .chat(chat), in: "update-layout.json"))
+        )
+        #expect(tab.detailed(latest: []) == chat)
+        #expect(tab.detailed(latest: [1, 2]) == chat, "a terminal was taken for a chat")
     }
 
     private func samplePanes() throws -> (terminal: PaneInfo, chat: PaneInfo) {

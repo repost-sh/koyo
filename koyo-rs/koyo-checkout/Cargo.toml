@@ -1,0 +1,19 @@
+[package]
+name = "koyo-checkout"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "A checkout's changes and its branch's standing, read again as they change: by the app for the one its window shows, and by the workspace service for those followed."
+
+[dependencies]
+# The changes, their lines and the branch, read from git and, for its pull request, GitHub's CLI.
+koyo-git = { path = "../koyo-git" }
+# What's written in the checkout, which says what to read again.
+koyo-project = { path = "../koyo-project" }
+# How a branch stands, as the service and its clients say it.
+koyo-workspace-api = { path = "../koyo-workspace-api" }
+log = "0.4"
+
+[lints]
+workspace = true

@@ -39,6 +39,7 @@ pub(crate) fn run(shared: Arc<Shared>, options: &Options) {
     let places = Places::new(&options.root, options.git.as_ref());
     let watching = watch(&shared, places);
     let mut worker = Worker::new(shared, options);
+    watching.before_scan();
     worker.first_scan();
     while let Some(batch) = worker.shared.next_batch(WINDOW, LONGEST) {
         worker.take_up(batch);

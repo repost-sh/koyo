@@ -123,6 +123,8 @@ struct WireTests {
         return [
             .layout(host: host, worktree: worktree),
             .leaveLayout(host: host, worktree: worktree),
+            .checkout(host: host, worktree: worktree),
+            .leaveCheckout(host: host, worktree: worktree),
             .pane(host: host, act: .split(pane: 4, edge: .right, with: .terminal("term_1"))),
             .pane(host: host, act: .split(pane: 4, edge: .right, with: .chat("thread-1"))),
             .pane(host: host, act: .close(pane: 4, discard: true)),

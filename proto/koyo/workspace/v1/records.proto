@@ -871,6 +871,69 @@ enum SaveStep {
   SAVE_STEP_BRANCH = 6;
 }
 
+// What a worktree's checkout has changed since its last commit, and how its branch stands.
+message Checkout {
+  // The files changed, one partly staged counted on each side.
+  uint32 files = 1;
+  // The lines added across them.
+  uint32 added = 2;
+  // The lines removed across them.
+  uint32 removed = 3;
+  // How its branch stands; not said until it's read.
+  Standing standing = 4;
+}
+
+// How a checkout's branch stands.
+message Standing {
+  // Against where it's published, as far as the host's git knows.
+  Branch branch = 1;
+  // Whether GitHub answered what's asked of the branch, so a pull request can be opened. What it
+  // said last holds while it doesn't answer.
+  bool on_github = 2;
+  // Its pull request, if it has one.
+  PullRequest pull_request = 3;
+}
+
+// A branch against where it's published.
+message Branch {
+  // Whether the repository has a remote it can go to.
+  bool remote = 1;
+  // Whether it tracks a branch there, as it does once it's been pushed.
+  bool published = 2;
+  // Its commits its upstream hasn't.
+  uint32 ahead = 3;
+  // Its upstream's commits it hasn't.
+  uint32 behind = 4;
+  // Whether it's the branch pull requests go into.
+  bool on_default = 5;
+}
+
+// A branch's pull request on GitHub.
+message PullRequest {
+  // Its number.
+  uint64 number = 1;
+  // Its title.
+  string title = 2;
+  // Where it stands.
+  State state = 3;
+  // Its page.
+  string url = 4;
+
+  // Where a pull request stands.
+  enum State {
+    // Not said.
+    STATE_UNSPECIFIED = 0;
+    // Open as a draft.
+    STATE_DRAFT = 1;
+    // Open.
+    STATE_OPEN = 2;
+    // Merged.
+    STATE_MERGED = 3;
+    // Closed without being merged.
+    STATE_CLOSED = 4;
+  }
+}
+
 // Why a call failed, carried among its status's details beside gRPC's own code and the message
 // a person reads.
 message Failure {

@@ -5,6 +5,7 @@
 //! response; a refusal is a status with a `Failure` among its details (`failure`).
 
 mod answers;
+mod checkout;
 mod cloud;
 mod editor;
 mod environment;

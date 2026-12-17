@@ -30,6 +30,8 @@ public final class Phone {
     /// Each worktree's layout followed, as the core last said: the Mac's tabs; none while it has
     /// none, when the worktree's sessions stand alone.
     package private(set) var layouts: [LayoutKey: MacLayout] = [:]
+    /// What each checkout followed has changed and how its branch stands, as the core last said.
+    package private(set) var checkouts: [LayoutKey: Checkout] = [:]
     /// What new branches go under on each Mac followed, as the core last said; none while its
     /// app can't be reached, when New Worktree takes the default.
     package private(set) var branchPrefixes: [DeviceKey: BranchPrefix] = [:]
@@ -414,6 +416,8 @@ public final class Phone {
         case .update(.layout(let host, let worktree, let layout)):
             let key = LayoutKey(host: host, worktree: worktree)
             holdOrApply({ $0.hold(layout, for: key) }, apply: { layouts[key] = layout })
+        case .update(.checkout(let host, let worktree, let checkout)):
+            checkouts[LayoutKey(host: host, worktree: worktree)] = checkout
         case .update(.settings(let host, let prefix)):
             branchPrefixes[host] = prefix
         case .update(.look(let host, let look)):

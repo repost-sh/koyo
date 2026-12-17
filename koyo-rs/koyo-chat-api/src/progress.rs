@@ -29,6 +29,13 @@ impl StepStatus {
     }
 }
 
+/// From when something went on, and until when, none while it goes on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Timed {
+    pub from: Time,
+    pub until: Option<Time>,
+}
+
 /// A sub-step of a phase: a unit of the work the phase delivers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,6 +47,16 @@ pub struct PlanStep {
     pub status: StepStatus,
     pub started_at: Option<Time>,
     pub ended_at: Option<Time>,
+}
+
+impl PlanStep {
+    /// When it ran: nothing before it starts.
+    pub fn timed(&self) -> Option<Timed> {
+        let until = self.ended_at.clone();
+        let from = (self.started_at.clone())
+            .filter(|_| until.is_some() || self.status != StepStatus::Pending)?;
+        Some(Timed { from, until })
+    }
 }
 
 /// An end-to-end milestone of the task and the sub-steps it takes: once one of them has
@@ -104,6 +121,16 @@ impl Plan {
     /// Whether every phase is over, and with it the task.
     pub fn is_closed(&self) -> bool {
         (self.phases.iter()).all(|phase| phase.step.status.is_closed())
+    }
+
+    /// When the task went on: from its first start to the last close once every step is over.
+    pub fn timed(&self) -> Option<Timed> {
+        let from = self.started_at.clone()?;
+        let over = self.steps().all(|step| step.status.is_closed());
+        let until = (self.steps().filter(|_| over))
+            .filter_map(|step| step.ended_at.clone())
+            .max();
+        Some(Timed { from, until })
     }
 
     /// Each phase's step, then its sub-steps.

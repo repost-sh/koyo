@@ -16,11 +16,18 @@ log = "0.4"
 nucleo-matcher = "0.3"
 # The pool those threads are, made once per finder; already in the lockfile.
 rayon = "1.12"
+
 # FSEvents driven directly, through the bindings `notify` builds on: notify hands reports over
 # one by one, which a burst outruns (see `src/watcher/fsevents.rs`).
+[target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-services = { version = "0.3", default-features = false, features = ["std", "FSEvents", "dispatch2"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFString"] }
 dispatch2 = { version = "0.3", default-features = false, features = ["std"] }
+
+# inotify, each folder watched by itself (see `src/watcher/inotify.rs`): the version and features
+# the workspace service already follows a repository's git folders with.
+[target.'cfg(target_os = "linux")'.dependencies]
+notify = "8.2"
 
 [lints]
 workspace = true

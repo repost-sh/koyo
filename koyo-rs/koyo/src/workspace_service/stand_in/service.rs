@@ -102,6 +102,7 @@ served! {
     type FollowProjectsStream = Stream<pb::FollowProjectsResponse>;
     type FollowWorktreesStream = Stream<pb::FollowWorktreesResponse>;
     type FollowEnvironmentStream = Stream<pb::FollowEnvironmentResponse>;
+    type FollowCheckoutStream = Stream<pb::FollowCheckoutResponse>;
     type FollowCloudStream = Stream<pb::FollowCloudResponse>;
     type FollowReceptionStream = Stream<pb::FollowReceptionResponse>;
     type PackStream = Stream<pb::PackResponse>;
@@ -316,6 +317,13 @@ served! {
         let (sender, stream) = opened(None);
         self.0.followers.lock().unwrap().environments.push(((project, worktree), sender));
         Ok(Response::new(stream))
+    }
+
+    async fn follow_checkout(
+        &self,
+        _: Request<pb::FollowCheckoutRequest>,
+    ) -> Answered<Self::FollowCheckoutStream> {
+        Err(refusal(&Failure::new(Code::Invalid, "the stand-in has no checkouts")))
     }
 
     async fn save_environment(

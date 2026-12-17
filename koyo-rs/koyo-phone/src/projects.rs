@@ -224,6 +224,13 @@ impl Held {
             .map(|worktree| worktree.id.clone())
     }
 
+    /// The main checkout of the project of the worktree `id` on `host`, as last listed.
+    pub fn project_of(&self, host: DeviceId, id: &workspace::WorktreeId) -> Option<PathBuf> {
+        (self.hosts.get(&host)?.worktrees.iter())
+            .find(|(_, worktrees)| worktrees.listed.iter().any(|worktree| worktree.id == *id))
+            .map(|(project, _)| project.clone())
+    }
+
     /// Forgets what `host` listed: it was removed, and its worktrees leave the list. Whether its
     /// projects were followed.
     pub fn forget(&mut self, host: &DeviceId) -> bool {

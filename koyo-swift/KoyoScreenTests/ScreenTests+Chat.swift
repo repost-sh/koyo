@@ -16,7 +16,7 @@ extension ScreenTests {
         let base = try Given.threadUpdate("update-thread-said")
         let initial = try longThread(from: base.view, turns: 16, liveAnswer: nil)
         let session = phone.chat(ChatKey(host: host, thread: initial.id))
-        let tab = ChatTab(session: session)
+        let tab = ChatTab(phone: phone, session: session)
         let page = ChatPage(
             tab: tab,
             insets: EdgeInsets(top: 104, leading: 0, bottom: 0, trailing: 0),
@@ -160,6 +160,7 @@ extension ScreenTests {
             "id": base.id,
             "thread": thread,
             "work": ["turn": false, "beside": ["subagents": 0, "tasks": 0]] as [String: Any],
+            "info": ["subagents": [] as [[String: Any]]] as [String: Any],
             "runs": runs,
             "items": items,
             "requests": [] as [[String: Any]],

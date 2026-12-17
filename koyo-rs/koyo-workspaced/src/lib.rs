@@ -3,7 +3,8 @@
 //! every other device. It keeps the host's list of projects, sent to each client that follows it as it
 //! changes, each with the key it's known by, and the folder new worktrees
 //! go in, keeps each checkout's id with the checkout (3.2), lists and follows each project's
-//! worktrees, lists what a new one starts from and makes it, says what removing one would lose
+//! worktrees, and what each one's checkout changed and how its branch stands (`checkouts`), lists
+//! what a new one starts from and makes it, says what removing one would lose
 //! and what runs in it, removes it with what runs in it, and says the host's facts. Its values
 //! and client are `koyo_workspace_control`'s, its schema `proto/koyo/workspace/v1`'s; git is
 //! `koyo_git`'s; what runs in a worktree is the host's terminal daemon's, which it only connects
@@ -30,6 +31,7 @@
 //! each call is handed to a thread that may block.
 
 mod agents;
+mod checkouts;
 mod cloud;
 mod config;
 mod editor;

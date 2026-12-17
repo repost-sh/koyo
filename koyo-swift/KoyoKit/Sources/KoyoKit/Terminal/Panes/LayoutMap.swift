@@ -5,23 +5,26 @@ import SwiftUI
 /// 120 Hz `scroll.page` read, which only `LayoutMapIndicator` observes.
 struct LayoutMapOverlay<Pane: Hashable>: View {
     let layout: PaneLayout<Pane>
+    let glyph: (Pane) -> String?
     let scroll: PaneScroll
 
     var body: some View {
         if scroll.mapped {
-            LayoutMap(layout: layout, scroll: scroll)
+            LayoutMap(layout: layout, glyph: glyph, scroll: scroll)
                 .transition(.opacity)
         }
     }
 }
 
 /// The tab's layout drawn to scale on a small Liquid Glass card at the top right: every pane slot
-/// in muted grey, with a blue highlight that slides and resizes continuously with `scroll.page`.
+/// in muted grey, with a blue highlight that slides and resizes continuously with `scroll.page`,
+/// and over them the symbol `glyph` gives a slot, if it gives it one.
 struct LayoutMap<Pane: Hashable>: View {
     let layout: PaneLayout<Pane>
+    let glyph: (Pane) -> String?
     let scroll: PaneScroll
 
-    private static var size: CGSize { CGSize(width: 76, height: 51) }
+    private static var size: CGSize { CGSize(width: 96, height: 51) }
     private static var outerCorner: CGFloat { 12 }
     private static var innerCorner: CGFloat { 4.5 }
     private static var inset: CGFloat { 4.5 }
@@ -29,7 +32,8 @@ struct LayoutMap<Pane: Hashable>: View {
 
     var body: some View {
         let room = CGRect(origin: .zero, size: Self.size).insetBy(dx: Self.inset, dy: Self.inset)
-        let slots = layout.frames(in: room).map { Self.slotRect($0.frame) }
+        let frames = layout.frames(in: room)
+        let slots = frames.map { Self.slotRect($0.frame) }
         ZStack(alignment: .topLeading) {
             ForEach(Array(slots.enumerated()), id: \.offset) { _, rect in
                 RoundedRectangle(cornerRadius: Self.innerCorner, style: .continuous)
@@ -38,6 +42,14 @@ struct LayoutMap<Pane: Hashable>: View {
                     .offset(x: rect.minX, y: rect.minY)
             }
             LayoutMapIndicator(slots: slots, corner: Self.innerCorner, scroll: scroll)
+            ForEach(Array(zip(frames, slots).enumerated()), id: \.offset) { _, slot in
+                if let symbol = glyph(slot.0.pane) {
+                    Image(systemName: symbol)
+                        .font(Metrics.Info.mapGlyph)
+                        .foregroundStyle(.white)
+                        .position(x: slot.1.midX, y: slot.1.midY)
+                }
+            }
         }
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
         .glassEffect(.regular, in: .rect(cornerRadius: Self.outerCorner, style: .continuous))

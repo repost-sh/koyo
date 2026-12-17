@@ -23,7 +23,8 @@
 //! others work.
 //! Through a host's workspace service it makes a worktree of a project there or in Cloud, as the
 //! Mac's New Worktree does (`worktrees`), and deletes one, as its Delete does (`deleting`), each
-//! in the Mac's own words. Through a Mac's app it follows a worktree's layout, the Mac's tabs and
+//! in the Mac's own words, and follows what a worktree's checkout changed and how its branch stands
+//! (`checkouts`). Through a Mac's app it follows a worktree's layout, the Mac's tabs and
 //! their panes, and the Mac's branch prefix and look (`macs`), and splits, closes, brings back
 //! and moves panes and tabs there (`panes`), as the person on the phone does; with no Mac's app
 //! to reach, a worktree's sessions stand alone.
@@ -35,11 +36,14 @@
 //! Threads throughout, each call waited for on gRPC's runtime.
 
 mod chats;
+mod checkouts;
 mod deleting;
 mod error;
 mod feed;
 pub mod ffi;
+mod follows;
 mod host;
+mod info;
 mod joining;
 mod lists;
 mod macs;
@@ -58,8 +62,10 @@ mod update;
 mod worktrees;
 
 pub use chats::FileToSend;
+pub use checkouts::{Checkout, Next, NextKind, PullRequest};
 pub use deleting::{BranchNote, Deleting, Said};
 pub use error::PhoneError;
+pub use info::Info;
 pub use macs::Layout;
 pub use panes::{PaneAct, PaneWith};
 pub use phone::{Config, HEARTBEAT, Phone};

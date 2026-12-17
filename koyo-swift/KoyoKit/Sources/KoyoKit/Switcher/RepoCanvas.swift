@@ -23,7 +23,7 @@ struct RepoCanvas: View {
     let measured: (CGFloat) -> Void
     let open: (Session) -> Void
     let close: (Session) -> Void
-    @Environment(Phone.self) private var phone
+    @Environment(Navigator.self) private var navigator
 
     var body: some View {
         let cards = repo.places
@@ -59,7 +59,7 @@ struct RepoCanvas: View {
                         grid: grid,
                         zoom: ringed ? zoom : nil,
                         context: context,
-                        stacked: MacTab.isStacked(session.id, in: card.worktree, of: phone),
+                        stacked: navigator.panes.isStacked(session.id, in: card.worktree),
                         open: { open(session) },
                         close: { close(session) }
                     )

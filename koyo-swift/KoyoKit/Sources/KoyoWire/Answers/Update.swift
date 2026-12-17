@@ -26,6 +26,10 @@ package enum Update: Decodable, Hashable, Sendable {
     /// was asked for, as it is now: the Mac's tabs, or nil while it has none (no Mac holds its
     /// project, or that Mac's app can't be reached), when its sessions stand alone.
     case layout(host: DeviceKey, worktree: String, layout: MacLayout?)
+    /// What the checkout of the worktree `worktree`, by its id, on `host` has changed and how its
+    /// branch stands, followed since it was asked for, as it is now: nil while it can't be
+    /// followed, as for a worktree in a container.
+    case checkout(host: DeviceKey, worktree: String, checkout: Checkout?)
     /// What new branches go under on the Mac `host`, as it is now: nil while its app can't be
     /// reached, when New Worktree takes the default.
     case settings(host: DeviceKey, branchPrefix: BranchPrefix?)
@@ -57,6 +61,11 @@ package enum Update: Decodable, Hashable, Sendable {
         let host: DeviceKey
         let worktree: String
         let layout: MacLayout?
+    }
+    private struct CheckedOut: Decodable {
+        let host: DeviceKey
+        let worktree: String
+        let checkout: Checkout?
     }
     private struct Settings: Decodable {
         let host: DeviceKey
@@ -100,6 +109,13 @@ package enum Update: Decodable, Hashable, Sendable {
         case "layout":
             let fields = try tagged.value(Layout.self)
             self = .layout(host: fields.host, worktree: fields.worktree, layout: fields.layout)
+        case "checkout":
+            let fields = try tagged.value(CheckedOut.self)
+            self = .checkout(
+                host: fields.host,
+                worktree: fields.worktree,
+                checkout: fields.checkout
+            )
         case "settings":
             let fields = try tagged.value(Settings.self)
             self = .settings(host: fields.host, branchPrefix: fields.branchPrefix)

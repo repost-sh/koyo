@@ -5,8 +5,10 @@
 //! readiness for Cloud is worded here too (`cloud`, `docs/cloud.md` 6.6), how a worktree's
 //! container stands on its row (`container`, 6.1), and an environment's setup on its row and in
 //! its panel, and its save in the panel (`environment`, 4.2, 6.3), and how a step under way goes
-//! beside it (`pace`). What deleting a worktree loses and does is worded here too (`deleting`).
+//! beside it (`pace`). What deleting a worktree loses and does is worded here too (`deleting`), and
+//! what a checkout changed and how its branch stands (`checkout`).
 
+pub mod checkout;
 mod cloud;
 pub mod container;
 pub mod deleting;

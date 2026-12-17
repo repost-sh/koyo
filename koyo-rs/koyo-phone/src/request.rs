@@ -16,6 +16,7 @@ use koyo_workspace_api::{Loss, Prefix, Start, WorktreeId};
 use serde::{Deserialize, Serialize};
 
 use crate::chats::{self, FileToSend};
+use crate::checkouts;
 use crate::deleting::{self, Deleting};
 use crate::error::PhoneError;
 use crate::lists;
@@ -164,6 +165,15 @@ pub enum Request {
     /// Does `act` to the layout of the Mac `host`, a layout's `mac`, as the phone's person does:
     /// the Mac's window stays where it is, and the Mac asks no one.
     Pane { host: DeviceId, act: PaneAct },
+    /// Follows what the checkout of the worktree `worktree`, by its id, current on `host`, as the
+    /// pool's list has it, changed since its last commit, how its branch stands and its pull
+    /// request: `Update::Checkout` as soon as the host reads them, then again each time they
+    /// change, and with none while it can't be followed, until `LeaveCheckout`. While it's
+    /// followed the host keeps asking the branch's remote and GitHub. Answered done.
+    Checkout { host: DeviceId, worktree: WorktreeId },
+    /// Lets go of the checkout of the worktree `worktree` on `host`, as what shows it leaves the
+    /// screen.
+    LeaveCheckout { host: DeviceId, worktree: WorktreeId },
     /// Follows what new branches go under on the Mac `host`, as its settings say:
     /// `Update::Settings` now and each time it changes, with none while its app can't be reached.
     /// Answered done.
@@ -279,6 +289,13 @@ pub fn handle(
             Ok(Answer::Done)
         }
         Request::Pane { host, act } => panes::act(shared, host, act),
+        Request::Checkout { host, worktree } => {
+            checkouts::follow(shared, host, worktree).map(|()| Answer::Done)
+        }
+        Request::LeaveCheckout { host, worktree } => {
+            checkouts::leave(shared, host, worktree);
+            Ok(Answer::Done)
+        }
         Request::Settings { host } => macs::settings(shared, host).map(|()| Answer::Done),
         Request::Look { host } => macs::look(shared, host).map(|()| Answer::Done),
         worktree => handle_worktree(shared, worktree),

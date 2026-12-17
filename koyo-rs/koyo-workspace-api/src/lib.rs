@@ -12,9 +12,11 @@
 //! it's ready for worktrees in containers, is said and followed here too (`cloud`), how a
 //! worktree's container stands (`container`), and a project's environment as an agent sets it
 //! up, followed and saved (`environment`), and how a step of a container's making or of a save
-//! goes as it's under way (`pace`). Why a call failed is `failure`. New Worktree's choices and
+//! goes as it's under way (`pace`). What a worktree's checkout changed and how its branch stands
+//! are followed here too (`checkout`). Why a call failed is `failure`. New Worktree's choices and
 //! sentences, the Mac's and the phone's alike, are `new_worktree`'s.
 
+pub mod checkout;
 pub mod client;
 pub mod cloud;
 pub mod container;
@@ -30,6 +32,9 @@ pub mod pace;
 pub mod session;
 pub mod words;
 
+pub use checkout::{
+    Branch, Checkout, CheckoutNow, Next, PullRequest, PullRequestState, Standing,
+};
 pub use client::{Client, ClientError, Following, Pack};
 pub use cloud::{Check, Cloud, Pool, Readiness, Step, Unready};
 pub use editor::{EditorDown, EditorShow, EditorState};
@@ -55,4 +60,4 @@ pub use session::{Followed, FollowedEnvironment, Notice, Session};
 /// (`koyo_daemon::claim`): the app has its own service of another build replaced by its own
 /// (`koyo_workspace_control::OwnWorkspace`); a host's is the host's. Any change to what the service
 /// runs bumps it (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 63;
+pub const DAEMON_VERSION: u32 = 64;

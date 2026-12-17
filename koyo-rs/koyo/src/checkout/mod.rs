@@ -1,13 +1,9 @@
 //! One checkout as the app holds it while it's in the sidebar: git opened on it, its project
-//! watching it, and its changes read again as it's written to (only what the watcher says was
-//! touched, `reread`; every other file keeps the counts it had), for how many files changed and
-//! the lines they add and remove. What's written is said ([`Written`]), so what shows one of
+//! watching it, and its changes read again as it's written to (`koyo_checkout::Kept`: only what
+//! the watcher says was touched; every other file keeps the counts it had), for how many files
+//! changed and the lines they add and remove. What's written is said ([`Written`]), so what shows one of
 //! its files reads it again; what shows the checkout observes it, and none reaches another.
 
-mod reread;
-mod watch;
-
-use std::mem;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -16,14 +12,13 @@ use gpui_kit::gpui::{
     App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
     Window,
 };
-use koyo_git::{Change, Checkout as Git, HeadAt, LineCounts};
+pub use koyo_checkout::Touched;
+use koyo_checkout::{Kept, Moved, Opened, Read, touched};
+use koyo_git::{Checkout as Git, LineCounts};
 use koyo_project::{Feed, Project};
 
 use crate::blocking;
 use crate::checkouts;
-use reread::{Read, Stale, read};
-pub use watch::Touched;
-use watch::touched;
 
 /// Why reading the changes waits, if it does; it catches up once nothing does.
 struct Waits {
@@ -40,8 +35,8 @@ impl Waits {
     }
 }
 
-/// `HEAD` moved: the checkout is on another branch or at another commit.
-pub struct HeadMoved;
+/// `HEAD` moved: the checkout is on another branch or at another commit, as this says.
+pub struct HeadMoved(pub Moved);
 
 impl EventEmitter<HeadMoved> for Checkout {}
 
@@ -64,25 +59,12 @@ impl EventEmitter<Written> for Checkout {}
 
 pub struct Checkout {
     root: PathBuf,
-    git: Option<Arc<Git>>,
-    /// Where `HEAD` was when it was read last, once git's open; none where git couldn't say,
-    /// as the changes then can't be read either, which says why.
-    head: Option<HeadAt>,
+    /// Its changes, once git's open on it.
+    kept: Option<Kept>,
     /// Reads `HEAD` again after it was touched ([`HeadMoved`]).
     reading_head: Option<Task<()>>,
     /// Its project once git's open, which the changes follow.
     project: Option<Arc<Project>>,
-    /// What status listed last, the files left out of `files` included.
-    listed: Vec<Change>,
-    files: Vec<Arc<LineCounts>>,
-    /// The lines added and removed across `files`.
-    totals: (u32, u32),
-    /// Why the checkout couldn't be read, if it couldn't, logged once rather than at each write.
-    error: Option<String>,
-    /// Whether the platform can't watch the checkout, so its changes are read once, which is
-    /// logged once.
-    unwatched: bool,
-    stale: Stale,
     waits: Waits,
     reading: Option<Task<()>>,
     _visibility: Subscription,
@@ -107,16 +89,9 @@ impl Checkout {
         });
         Checkout {
             root,
-            git: None,
-            head: None,
+            kept: None,
             reading_head: None,
             project: None,
-            listed: Vec::new(),
-            files: Vec::new(),
-            totals: (0, 0),
-            error: None,
-            unwatched: false,
-            stale: Stale::everything(),
             waits: Waits {
                 hidden: !crate::sight::window_seen(window),
                 unselected: false,
@@ -138,12 +113,12 @@ impl Checkout {
 
     /// The files changed, each with the lines it adds and removes.
     pub fn files(&self) -> &[Arc<LineCounts>] {
-        &self.files
+        self.kept.as_ref().map_or(&[], Kept::files)
     }
 
     /// The lines added and removed across the files.
     pub fn totals(&self) -> (u32, u32) {
-        self.totals
+        self.kept.as_ref().map_or((0, 0), Kept::totals)
     }
 
     /// Changes what reading the changes waits on, and reads them once nothing waits.
@@ -165,7 +140,7 @@ impl Checkout {
 
     /// Its git, once it's open.
     pub fn git(&self) -> Option<Arc<Git>> {
-        self.git.clone()
+        self.kept.as_ref().map(|kept| Arc::clone(kept.git()))
     }
 
     /// Runs `work`, which commits, pushes or pulls, in the background, then reads `HEAD` again
@@ -175,7 +150,7 @@ impl Checkout {
         work: impl FnOnce(&Git) -> koyo_git::Result<()> + Send + 'static,
         cx: &mut Context<Self>,
     ) -> Task<koyo_git::Result<()>> {
-        let Some(git) = self.git.clone() else {
+        let Some(git) = self.git() else {
             return Task::ready(Ok(()));
         };
         cx.spawn(async move |this, cx| {
@@ -188,11 +163,13 @@ impl Checkout {
 
     /// Starts following the checkout through its project, shared with every other window
     /// showing it, once git's open.
-    fn opened(&mut self, opened: koyo_git::Result<checkouts::Opened>, cx: &mut Context<Self>) {
+    fn opened(&mut self, opened: koyo_git::Result<Opened>, cx: &mut Context<Self>) {
         self.reading = None;
         match opened {
-            Err(error) => self.failed(error.message),
-            Ok(checkouts::Opened {
+            Err(error) => {
+                log::warn!("couldn't open the checkout at {}: {error}", self.root.display());
+            }
+            Ok(Opened {
                 git,
                 dirs,
                 root,
@@ -204,52 +181,34 @@ impl Checkout {
                 self._following =
                     Some(cx.spawn(async move |this, cx| follow(this, updates, cx).await));
                 self.project = Some(project);
-                self.git = Some(Arc::new(git));
-                self.head = head;
+                self.kept = Some(Kept::new(git, head));
             }
         }
         self.read(cx);
         cx.notify();
     }
 
-    /// Reads the changes once rather than as they happen: the platform can't watch the
-    /// checkout.
-    fn set_unwatched(&mut self, why: &str) {
-        if !mem::replace(&mut self.unwatched, true) {
-            log::warn!(
-                "can't follow the changes in {}, so they're read once: {why}",
-                self.root.display()
-            );
-        }
-    }
-
     /// What was `touched` in the checkout is said ([`Written`]) and read again.
     pub(crate) fn touched(&mut self, touched: Vec<Touched>, cx: &mut Context<Self>) {
-        if touched
-            .iter()
-            .any(|touched| matches!(touched, Touched::Head | Touched::Everything))
-        {
+        cx.emit(Written(touched.clone()));
+        if self.kept.as_mut().is_some_and(|kept| kept.touched(touched)) {
             self.read_head(cx);
         }
-        cx.emit(Written(touched.clone()));
-        self.stale.add(touched);
         self.read(cx);
     }
 
     /// Reads `HEAD` again, whether a person can see the checkout or not, and says it moved if
-    /// it's elsewhere now: a branch written, or the platform losing track of the checkout, may
-    /// have left it where it was. A read under way gives way to this one.
+    /// it's elsewhere now. A read under way gives way to this one.
     fn read_head(&mut self, cx: &mut Context<Self>) {
-        let Some(git) = self.git.clone() else {
+        let Some(git) = self.git() else {
             return;
         };
         self.reading_head = Some(cx.spawn(async move |this, cx| {
             let head = cx.background_spawn(async move { git.head().ok() }).await;
             this.update(cx, |this, cx| {
                 this.reading_head = None;
-                if this.head != head {
-                    this.head = head;
-                    cx.emit(HeadMoved);
+                if let Some(moved) = this.kept.as_mut().and_then(|kept| kept.head_at(head)) {
+                    cx.emit(HeadMoved(moved));
                 }
             })
             .ok();
@@ -258,69 +217,31 @@ impl Checkout {
 
     /// Reads what's stale, unless a read is under way, which reads again when it's done.
     fn read(&mut self, cx: &mut Context<Self>) {
-        if !self.waits.seen() || self.reading.is_some() || self.stale.is_empty() {
+        if !self.waits.seen() {
             return;
         }
-        let Some(git) = self.git.clone() else {
+        let Some(reading) = self.kept.as_mut().and_then(Kept::begin) else {
             return;
         };
-        let stale = mem::take(&mut self.stale);
-        let listed = mem::take(&mut self.listed);
-        let files = self.files.clone();
         self.reading = Some(cx.spawn(async move |this, cx| {
-            let read = cx
-                .background_spawn(async move {
-                    let read = read(&git, &stale, &listed, files)?;
-                    let totals = totals_of(&read.files);
-                    Ok::<_, koyo_git::GitError>((read, totals))
-                })
-                .await;
+            let read = cx.background_spawn(async move { reading.run() }).await;
             this.update(cx, |this, cx| this.read_done(read, cx)).ok();
         }));
     }
 
-    /// Shows why the changes couldn't be read, logging it once rather than again each time a
-    /// write is noticed.
-    fn failed(&mut self, error: String) {
-        if self.error.as_ref() != Some(&error) {
-            log::warn!(
-                "couldn't read the changes in {}: {error}",
-                self.root.display()
-            );
-        }
-        self.error = Some(error);
-    }
-
-    fn read_done(
-        &mut self,
-        read: koyo_git::Result<(Read, (u32, u32))>,
-        cx: &mut Context<Self>,
-    ) {
-        self.reading = None;
-        match read {
-            Ok((read, totals)) => {
-                self.listed = read.listed;
-                self.files = read.files;
-                if mem::replace(&mut self.totals, totals) != totals {
-                    cx.emit(TotalsChanged(totals));
-                }
-                self.error = None;
-            }
-            Err(error) => {
-                self.listed.clear();
-                self.failed(error.message);
-            }
+    fn read_done(&mut self, read: koyo_git::Result<Read>, cx: &mut Context<Self>) {
+        let Some(kept) = &mut self.kept else {
+            return;
+        };
+        let before = kept.totals();
+        kept.took(read);
+        let totals = kept.totals();
+        if totals != before {
+            cx.emit(TotalsChanged(totals));
         }
         cx.notify();
         self.read(cx);
     }
-}
-
-/// The lines added and removed across `files`.
-fn totals_of(files: &[Arc<LineCounts>]) -> (u32, u32) {
-    files.iter().fold((0, 0), |(added, removed), file| {
-        (added + file.added, removed + file.removed)
-    })
 }
 
 /// Passes on what the checkout's project reports, as it hands it over: the project gathers a
@@ -339,8 +260,8 @@ async fn follow(
             unwatched = more.unwatched.or(unwatched);
         }
         let passed = this.update(cx, |this, cx| {
-            if let Some(why) = unwatched {
-                this.set_unwatched(&why);
+            if let (Some(why), Some(kept)) = (unwatched, &mut this.kept) {
+                kept.unwatched(&why);
             }
             this.touched(burst, cx);
         });

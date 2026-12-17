@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use super::ids::{ItemId, MessageId, RequestId, RunId, ThreadId, Time};
 use super::moves::Arrival;
+use super::progress::Timed;
 pub use super::summary::{Beside, Status, ThreadSummary};
 
 /// How much the agent may do without asking (C12), each more than the one before; the plan toggle
@@ -352,6 +353,14 @@ pub enum ItemBody {
 }
 
 impl ItemBody {
+    /// The subagent it is, if it's one.
+    pub fn subagent(&self) -> Option<&Subagent> {
+        match self {
+            ItemBody::Subagent(agent) => Some(agent),
+            _ => None,
+        }
+    }
+
     /// The text of what streams: an answer, or the agent's thinking.
     pub fn text(&self) -> Option<&str> {
         match self {
@@ -426,6 +435,14 @@ pub struct Subagent {
     pub usage: Option<SubagentUsage>,
     pub started_at: Option<Time>,
     pub ended_at: Option<Time>,
+}
+
+impl Subagent {
+    /// When it worked: nothing before it starts.
+    pub fn timed(&self) -> Option<Timed> {
+        let until = self.ended_at.clone();
+        self.started_at.clone().map(|from| Timed { from, until })
+    }
 }
 
 /// What a subagent has used so far.
