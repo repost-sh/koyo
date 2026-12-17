@@ -54,6 +54,15 @@ pub fn serve(folder: &Path, program: &Path, agent_host: &Path) -> Result<(), Fai
     Ok(())
 }
 
+/// Tells a running `phone_host serve` listening at `address` to stop and drop its host.
+pub fn quit(address: &str) -> Result<(), Failed> {
+    let mut stream = TcpStream::connect(address)?;
+    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+    stream.write_all(b"quit\n")?;
+    stream.flush()?;
+    Ok(())
+}
+
 /// Waits for standard input to close, then says `quit` on the control line at `address`.
 fn quit_when_stdin_closes(address: SocketAddr) {
     let read = io::stdin().lock().read_to_end(&mut Vec::new());

@@ -40,9 +40,9 @@
 #
 # `app` and `test` make it of the debug core again.
 #
-# `test` builds the core and the XCFramework the same way, builds the app and its tests for the
-# Simulator once, and runs them all at once on an iPhone Simulator of the script's own, made in a
-# device set of its own, .artifacts/phone/simulators, which xcodebuild is pointed at and which is
+# `test` builds the Simulator core (`aarch64-apple-ios-sim`) and updates the XCFramework when
+# changed, builds the app and its tests for the Simulator once, and runs them all at once on an
+# iPhone Simulator of the script's own, made in a device set of its own, .artifacts/phone/simulators, which xcodebuild is pointed at and which is
 # deleted when the script ends; no other Simulator is touched. Its scheme holds three: KoyoKit's
 # unit tests, which read what the core says as koyo-host's `phone_host` example captures it from
 # a scratch host (`phone_host fixtures`); the screen tests (KoyoScreenTests), which run in the app
@@ -93,19 +93,43 @@ say_built() {
   done
 }
 
-# The XCFramework of the core for both targets, with the header and a module map naming it
-# KoyoPhoneCore, as Swift imports it.
+# Whether KoyoPhoneCore.xcframework already matches every target in $TARGETS and koyo_phone.h.
+xcframework_current() {
+  xc="$PHONE/KoyoPhoneCore.xcframework"
+  for target in $TARGETS; do
+    case $target in
+      aarch64-apple-ios) slice=ios-arm64 ;;
+      aarch64-apple-ios-sim) slice=ios-arm64-simulator ;;
+      *) return 1 ;;
+    esac
+    cmp -s "koyo-rs/target/$target/$PROFILE/libkoyo_phone.a" "$xc/$slice/libkoyo_phone.a" || return 1
+    cmp -s koyo-rs/koyo-phone/include/koyo_phone.h "$xc/$slice/Headers/koyo_phone.h" || return 1
+  done
+  return 0
+}
+
+# The XCFramework of the core for $TARGETS, with the header and a module map naming it
+# KoyoPhoneCore, as Swift imports it. Skipped when already up to date so Xcode keeps its build cache.
 make_xcframework() {
+  mkdir -p "$PHONE"
+  config="KOYO_COMMIT = $COMMIT"
+  if [ ! -f "$PHONE/Build.xcconfig" ] || [ "$(cat "$PHONE/Build.xcconfig")" != "$config" ]; then
+    printf '%s\n' "$config" >"$PHONE/Build.xcconfig"
+  fi
+  if xcframework_current; then
+    echo "The core's XCFramework is up to date: $PHONE/KoyoPhoneCore.xcframework"
+    return
+  fi
   headers=koyo-rs/target/phone/headers
   rm -rf "$headers" "$PHONE/KoyoPhoneCore.xcframework"
   mkdir -p "$headers"
   cp koyo-rs/koyo-phone/include/koyo_phone.h "$headers/"
   printf 'module KoyoPhoneCore {\n  header "koyo_phone.h"\n  export *\n}\n' >"$headers/module.modulemap"
-  xcodebuild -create-xcframework \
-    -library "koyo-rs/target/aarch64-apple-ios/$PROFILE/libkoyo_phone.a" -headers "$headers" \
-    -library "koyo-rs/target/aarch64-apple-ios-sim/$PROFILE/libkoyo_phone.a" -headers "$headers" \
-    -output "$PHONE/KoyoPhoneCore.xcframework" >/dev/null
-  printf 'KOYO_COMMIT = %s\n' "$COMMIT" >"$PHONE/Build.xcconfig"
+  set --
+  for target in $TARGETS; do
+    set -- "$@" -library "koyo-rs/target/$target/$PROFILE/libkoyo_phone.a" -headers "$headers"
+  done
+  xcodebuild -create-xcframework "$@" -output "$PHONE/KoyoPhoneCore.xcframework" >/dev/null
   echo "The core's XCFramework: $PHONE/KoyoPhoneCore.xcframework"
 }
 
@@ -113,18 +137,34 @@ make_xcframework() {
 forget_set() {
   if [ -d "$SET" ]; then
     xcrun simctl --set "$SET" shutdown all >/dev/null 2>&1 || true
-    xcrun simctl --set "$SET" delete all
+    xcrun simctl --set "$SET" delete all >/dev/null 2>&1 || true
     rm -rf "$SET"
   fi
 }
 
 # Ends what `test` started: the host, then the Simulator and its device set.
 finish() {
+  rc=$?
+  set +e
   if [ -n "${HOST_PID:-}" ]; then
+    if [ -n "${HOST_CONTROL:-}" ] && [ -x "${launcher:-}" ]; then
+      "$launcher" quit "$HOST_CONTROL" >/dev/null 2>&1 || true
+    fi
     exec 3>&- 4<&-
+    waited=0
+    while kill -0 "$HOST_PID" 2>/dev/null && [ "$waited" -lt 100 ]; do
+      sleep 0.1
+      waited=$((waited + 1))
+    done
+    if kill -0 "$HOST_PID" 2>/dev/null; then
+      kill -TERM "$HOST_PID" 2>/dev/null || true
+      sleep 1
+      kill -KILL "$HOST_PID" 2>/dev/null || true
+    fi
     wait "$HOST_PID" || echo "The test host ended with an error." >&2
   fi
   forget_set
+  exit "$rc"
 }
 
 # xcodebuild, at the device set of the script's own, keeping its products in koyo-rs/target, in
@@ -196,10 +236,15 @@ test_app() {
   exec 3>"$run/host-in"
   exec 4<"$run/host-out"
   IFS= read -r control <&4 || { echo "The test host didn't start." >&2; exit 1; }
+  HOST_CONTROL=$control
   echo "The test host runs; its control line is $control."
-  # The host stops once its standard input closes: no other program holds it open.
-  TEST_RUNNER_KOYO_HOST="$control" on_simulator app test test-without-building \
-    -project koyo-swift/Koyo.xcodeproj -scheme Koyo 3>&- 4<&-
+  # Close fds 3 and 4 permanently in a subshell before running xcodebuild so macOS /bin/sh never
+  # saves fd 3 onto a higher non-CLOEXEC descriptor inherited by xcodebuild or Simulator services.
+  (
+    exec 3>&- 4<&-
+    TEST_RUNNER_KOYO_HOST="$control" on_simulator app test test-without-building \
+      -project koyo-swift/Koyo.xcodeproj -scheme Koyo
+  )
   echo "The phone's tests passed. Its screens are in .artifacts/qa/phone."
 }
 
@@ -233,8 +278,14 @@ case "$1" in
     say_built engine libkoyo_term_engine.a
     ;;
   app) build_app ;;
-  test) test_app ;;
-  record) record_screens ;;
+  test)
+    TARGETS=aarch64-apple-ios-sim
+    test_app
+    ;;
+  record)
+    TARGETS=aarch64-apple-ios-sim
+    record_screens
+    ;;
   release)
     PROFILE=release
     build_core

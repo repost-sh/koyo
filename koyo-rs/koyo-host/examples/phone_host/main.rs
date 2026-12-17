@@ -7,6 +7,7 @@
 //!   projects, for the app's UI tests to join and work, driven over a control line on loopback
 //!   whose address it prints first (`serve`); it runs until its standard input closes, and stops
 //!   its daemons.
+//! - `phone_host quit <address>`: tells a running `phone_host serve` on `<address>` to stop.
 //! - `phone_host fixtures <folder> <koyo-host> <agent-host> <out>`: what the phone's core says,
 //!   captured in `<out>` from a phone of the core's own that joins such a host and works its
 //!   projects, chats, terminals and its app's layout: each request, answer, error and update as the C boundary
@@ -40,6 +41,7 @@ fn main() -> Result<(), Failed> {
         [command, folder, program, agent_host] if command == "serve" => {
             serve::serve(Path::new(folder), Path::new(program), Path::new(agent_host))
         }
+        [command, address] if command == "quit" => serve::quit(address),
         [command, folder, program, agent_host, out] if command == "fixtures" => {
             let host = Host::start(
                 Path::new(folder),
@@ -51,6 +53,7 @@ fn main() -> Result<(), Failed> {
         }
         _ => Err(
             "usage: phone_host serve <folder> <koyo-host> <agent-host>\n       \
+                  phone_host quit <address>\n       \
                   phone_host fixtures <folder> <koyo-host> <agent-host> <out>"
                 .into(),
         ),

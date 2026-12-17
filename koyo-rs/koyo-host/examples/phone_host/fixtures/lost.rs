@@ -61,5 +61,5 @@ pub fn capture(
     host.start_gateway(port)?;
     let up = phone.until("the terminal attached again", link(true))?;
     put(out, "update-terminal-up.json", serde_json::to_vec(&up)?)?;
-    phone.act(device, &terminal, Act::Detach)
+    phone.act(device, &terminal, Act::Close)
 }

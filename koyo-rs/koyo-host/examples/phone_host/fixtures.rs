@@ -30,6 +30,8 @@ mod worktrees;
 
 /// How long anything waited for may take.
 const WAIT: Duration = Duration::from_secs(30);
+/// How long the fixture phone waits to redial a host after a disconnect, matching `tests/phone`.
+const HEARTBEAT: Duration = Duration::from_millis(250);
 
 /// A terminal's frames as packed since it was attached, and the screen they read as.
 type Screen = (Vec<Vec<u8>>, Unpacked);
@@ -44,7 +46,8 @@ struct Recorder {
 
 impl Recorder {
     fn start(folder: PathBuf) -> Result<Recorder, Failed> {
-        let config = Config::new(folder, "iPhone".parse()?, crate::build()?);
+        let mut config = Config::new(folder, "iPhone".parse()?, crate::build()?);
+        config.heartbeat = HEARTBEAT;
         let (sent, updates) = channel();
         let screens: Arc<Mutex<HashMap<String, Screen>>> = Arc::default();
         let shown = Arc::clone(&screens);
