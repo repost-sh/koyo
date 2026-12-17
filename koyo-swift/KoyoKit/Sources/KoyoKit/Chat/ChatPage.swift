@@ -144,6 +144,7 @@ struct ChatPage<PaneBar: View>: View {
         }
         .background(Palette.chat)
         .followChat(session, when: follows)
+        .readsChat(session, while: composer == 1 && active)
         .task(id: session.thread?.provider) {
             if composer > 0 { await session.offer() }
         }

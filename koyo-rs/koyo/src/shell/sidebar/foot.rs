@@ -23,9 +23,10 @@ use gpui_kit::{
     MouseButton, MouseDownEvent, ParentElement as _, Pixels, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
+use koyo_agent::activity::Activity;
 
 use super::hover::Hovered;
-use crate::chat::{Activity, spinner};
+use crate::chat::spinner;
 use crate::pane::dot;
 use crate::projects::{AddProject, NewWorktree};
 use crate::settings;

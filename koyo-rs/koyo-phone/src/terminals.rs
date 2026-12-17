@@ -165,16 +165,11 @@ impl Terminals {
     }
 }
 
-/// `host`'s terminals, in `worktree` or in all of them, each with the worktree it's in.
-pub fn list(
-    shared: &Arc<Shared>,
-    host: DeviceId,
-    worktree: Option<PathBuf>,
-) -> Result<Vec<TerminalSummary>, PhoneError> {
+/// `host`'s terminals, each with the worktree it's in.
+pub fn list(shared: &Arc<Shared>, host: DeviceId) -> Result<Vec<TerminalSummary>, PhoneError> {
     let services = shared.services(host)?;
-    let worktree = worktree.map(Selector::Path);
     let listed = (services.terminals.connection_now())
-        .and_then(|daemon| daemon.list_terminals(worktree.as_ref(), &[]));
+        .and_then(|daemon| daemon.list_terminals(None, &[]));
     shared.answer(host, listed)
 }
 

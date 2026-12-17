@@ -82,10 +82,18 @@ package enum TerminalStatus: Hashable, Sendable, Decodable {
     }
 }
 
-/// A terminal in a list: its record, and the last of its screen.
+/// A terminal in a list (`ListedTerminal`): its record, the last of its screen, and what goes on
+/// in it.
 package struct TerminalSummary: Decodable, Hashable, Sendable {
     package let record: TerminalRecord
     package let preview: String
+    package let activity: Activity
+
+    package init(record: TerminalRecord, preview: String, activity: Activity = Activity()) {
+        self.record = record
+        self.preview = preview
+        self.activity = activity
+    }
 }
 
 extension TerminalRecord {

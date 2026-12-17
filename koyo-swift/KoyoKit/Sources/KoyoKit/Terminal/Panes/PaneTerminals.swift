@@ -92,8 +92,7 @@ final class PaneTerminals {
     /// Asks first when the active terminal's program is busy; else closes it on every device.
     func askToClose() async {
         guard let target = activeSession else { return }
-        let failed = await phone.perform(.terminals(host: target.key.host, worktree: nil)) {
-            answer in
+        let failed = await phone.perform(.terminals(host: target.key.host)) { answer in
             guard case .terminals(let listed) = answer else { return }
             let now = listed.map(\.record).first { $0.handle == target.key.terminal }
             if let now, now.busy {

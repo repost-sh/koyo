@@ -22,6 +22,8 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     case updateThread(host: DeviceKey, params: ThreadChange)
     /// Stops following a chat here; it stays as it is everywhere.
     case leaveThread(host: DeviceKey, thread: String)
+    /// The person has seen a chat, so what it has new isn't, on every device.
+    case readThread(host: DeviceKey, thread: String)
     /// Closes a chat on every device, which stops it (D13).
     case closeThread(host: DeviceKey, thread: String)
     case send(host: DeviceKey, thread: String, text: String, files: [FileToSend])
@@ -30,7 +32,7 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     /// again as it shows then.
     case chatVerbosity(preset: VerbosityPreset)
     case respond(host: DeviceKey, respond: Respond)
-    case terminals(host: DeviceKey, worktree: String?)
+    case terminals(host: DeviceKey)
     case openTerminal(host: DeviceKey, worktree: String)
     case terminal(host: DeviceKey, terminal: String, act: TerminalAct)
     /// What new worktrees of `project`, the main checkout on `host`, start from, a new branch
@@ -105,6 +107,7 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
         case catalog
         case updateThread = "update_thread"
         case leaveThread = "leave_thread"
+        case readThread = "read_thread"
         case closeThread = "close_thread"
         case chatVerbosity = "chat_verbosity"
         case openTerminal = "open_terminal"

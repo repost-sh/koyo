@@ -271,6 +271,7 @@ fn replay(replica: &mut Replica, pending: Vec<Event>) {
     for event in pending {
         match event {
             Event::ThreadChanged(changed) => replica.apply(*changed),
+            Event::ThreadBeside(told) => replica.beside = told.beside,
             Event::ItemAppended(appended) => {
                 let _ = replica.append(&appended);
             }

@@ -207,7 +207,6 @@ extension ScreenTests {
                 cwd: quiet.path,
                 title: "",
                 provider: .claude,
-                status: .idle,
                 unread: false,
                 tabOpen: true
             )

@@ -4,10 +4,12 @@
 //! client over one connection (`client`) and the calls it makes (`methods`), and the session the
 //! app and the phone keep with a host, which connects again once a connection ended and tells
 //! what it follows as it changes (`session`). An open thread's rows as they were last told are
-//! `replica`'s; how a chat's timeline reads, `timeline`'s, `words`' and `work`'s; the harnesses
-//! its providers are, by name, `harness`'. Nothing here draws, starts a host or knows its folder,
+//! `replica`'s; how a chat's timeline reads, `timeline`'s, `words`' and `work`'s; what a
+//! list's row says goes on in a chat, `activity`'s; the harnesses its providers are, by name,
+//! `harness`'. Nothing here draws, starts a host or knows its folder,
 //! so a phone builds it as the app does; this machine's own host is `koyo-agent`'s.
 
+pub mod activity;
 pub mod cli;
 pub mod client;
 pub mod convert;

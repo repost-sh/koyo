@@ -2,7 +2,7 @@ import SwiftUI
 
 /// What heads a tab's page and the overview, shared by both and still as one turns into the
 /// other: the session's badge, stacked for a tab of several panes; its title, the folder it works
-/// in after it, quieter; and under them the worktree it's open in, which opens a glass popover of
+/// in after it, quieter, and what goes on in it; and under them the worktree it's open in, which opens a glass popover of
 /// the worktrees with sessions open under their repositories, to switch to, then every session,
 /// in the overview.
 struct SessionHeader: View {
@@ -24,9 +24,12 @@ struct SessionHeader: View {
                 stack: stacked ? .above : nil
             )
             VStack(alignment: .leading, spacing: 1) {
-                FittedTitle(title: session.title, place: session.place)
-                    .font(Metrics.Header.title)
-                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: Metrics.Sign.lead) {
+                    FittedTitle(title: session.title, place: session.place)
+                        .font(Metrics.Header.title)
+                        .accessibilityAddTraits(.isHeader)
+                    ActivitySign(activity: session.activity)
+                }
                 if let place {
                     Button {
                         Keyboard.dismiss()

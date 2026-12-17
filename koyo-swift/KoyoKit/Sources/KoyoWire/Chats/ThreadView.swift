@@ -5,6 +5,8 @@ import Foundation
 package struct ThreadView: Decodable, Hashable, Sendable {
     package let id: String
     package let thread: ChatThread
+    /// What's at work for it, its turn and what runs beside it.
+    package let work: Work
     package let runs: [Run]
     package let items: [Item]
     package let requests: [AgentRequest]

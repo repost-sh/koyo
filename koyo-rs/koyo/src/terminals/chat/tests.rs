@@ -1,6 +1,7 @@
 use std::process::Command;
 
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
+use koyo_agent::activity::Attention;
 use koyo_agent::own::OwnHost;
 use koyo_agent::cli::{CliChatState, CliChatSummary};
 use koyo_agent::ids::CliChatId;
@@ -15,7 +16,6 @@ use koyo_agent::harness;
 
 use super::FirstMessage;
 use crate::terminals::watch::Listed;
-use crate::chat::Attention;
 use crate::cli_chat;
 use crate::model::{NewPane, PaneKind};
 use crate::place::HostId;

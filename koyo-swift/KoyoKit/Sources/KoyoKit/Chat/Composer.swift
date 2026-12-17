@@ -87,7 +87,7 @@ struct Composer: View {
         .padding(12)
         .glassEffect(.regular, in: .rect(cornerRadius: 28, style: .continuous))
         .overlay {
-            ComposerActivity(working: working, cornerRadius: 28)
+            ComposerActivity(working: session.atWork, cornerRadius: 28)
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)

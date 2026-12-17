@@ -253,10 +253,10 @@ public final class Phone {
         }
     }
 
-    /// Follows `host`'s terminals: as they are now, then as the core says one opens, closes or is
-    /// renamed. Its failure, if it failed.
+    /// Follows `host`'s terminals: as they are now, then as the core says they change. Its failure,
+    /// if it failed.
     package func followTerminals(on host: DeviceKey) async -> PhoneFailure? {
-        await perform(.terminals(host: host, worktree: nil)) { answer in
+        await perform(.terminals(host: host)) { answer in
             if case .terminals(let listed) = answer { terminalLists[host] = listed }
         }
     }

@@ -159,6 +159,7 @@ extension ScreenTests {
         let payload: [String: Any] = [
             "id": base.id,
             "thread": thread,
+            "work": ["turn": false, "beside": ["subagents": 0, "tasks": 0]] as [String: Any],
             "runs": runs,
             "items": items,
             "requests": [] as [[String: Any]],

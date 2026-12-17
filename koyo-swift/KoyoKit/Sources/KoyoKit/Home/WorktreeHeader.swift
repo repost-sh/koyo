@@ -5,7 +5,8 @@ import SwiftUI
 /// A worktree's name as it heads its sessions, one view on the home's list and on the overview's
 /// page alike, so the eye switching between them moves nothing: the badge of the machine it lives
 /// on, in a column of its own under the repository's name, where the rows' badges stand, and its
-/// name after it, as Rex names it; a `+` that makes another session or worktree there, and a
+/// name after it, as Rex names it; what goes on in it that the rows
+/// under it don't say, all of it while they're folded away; a `+` that makes another session or worktree there, and a
 /// chevron that folds its sessions away, in both. Held, a worktree that isn't the main checkout
 /// offers Delete Worktree.
 struct WorktreeHeader: View {
@@ -25,6 +26,8 @@ struct WorktreeHeader: View {
                 .font(Metrics.Home.worktree)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("section-\(place.name)")
+            ActivitySign(activity: folded ? place.activity : place.untold)
+                .padding(.leading, Metrics.Sign.lead)
             Spacer()
             Menu {
                 Button(Words.makeTerminal, systemImage: SessionKind.terminal.symbol) {

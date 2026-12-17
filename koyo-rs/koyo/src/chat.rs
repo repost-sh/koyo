@@ -4,7 +4,6 @@
 //! host is this machine's, which the app starts, replaces and stops, or another's, which it only
 //! connects to (`docs/remote.md` 6.8).
 
-mod activity;
 mod asks;
 mod attachments;
 mod catalog;
@@ -72,10 +71,7 @@ pub use asks::{AllowRequest, AllowRequestForChat, DenyRequest};
 pub use composer::{
     ImplementPlan, OpenModelMenu, RecallPrompt, SkipQuestion, StopTurn, TogglePlan,
 };
-pub use activity::Activity;
 pub use links::{OpenLinkedPage, open_linked_page};
-#[cfg(test)]
-pub use activity::Attention;
 pub use sign::Sign;
 pub use spinner::spinner;
 pub use subagent_bar::OpenParent;

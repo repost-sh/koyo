@@ -133,10 +133,7 @@ fn a_phones_services_ride_one_connection_that_ends_them_all_and_brings_them_all_
     layout_where(&phone, followed, "the Mac's layout", |layout| layout.is_some());
     let asked = |phone: &TestPhone| {
         let threads = phone.phone().request(Request::Threads { host });
-        let terminals = phone.phone().request(Request::Terminals {
-            host,
-            worktree: None,
-        });
+        let terminals = phone.phone().request(Request::Terminals { host });
         (threads, terminals)
     };
     let (threads, terminals) = asked(&phone);

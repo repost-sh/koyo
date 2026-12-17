@@ -2,11 +2,11 @@
 //! dot while something in it waits for the person, a spinner while something works.
 
 use gpui_kit::{TestAppContext, VisualTestContext};
+use koyo_agent::activity::{Activity, Attention};
 use koyo_agent::model::Status;
 use koyo_agent::requests::RequestKind;
 
 use super::{act, going_on, hear, sidebar_shell};
-use crate::chat::{Activity, Attention};
 use crate::place::Seat;
 use crate::projects::MoveProjectToNewSpace;
 use crate::test_support::draw;

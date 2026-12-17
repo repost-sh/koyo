@@ -9,8 +9,8 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
     Action, App, Context, Div, InteractiveElement as _, KeyBinding, Window, actions,
 };
+use koyo_agent::activity::Activity;
 
-use crate::chat::Activity;
 use crate::modal::rename;
 use crate::place::Key;
 use crate::projects::{MoveProject, MoveProjectToNewSpace};

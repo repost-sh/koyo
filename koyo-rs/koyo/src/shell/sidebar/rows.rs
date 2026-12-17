@@ -8,11 +8,12 @@ use gpui_kit::{
     AnyElement, App, Axis, Context, Div, ElementId, InteractiveElement as _, IntoElement as _,
     ParentElement as _, Stateful, Styled as _, Window, div, px,
 };
+use koyo_agent::activity::Activity;
 
 use super::pinned::takes_pins;
 use super::{Look, shown_on_hover};
 use crate::shell::noted;
-use crate::chat::{Activity, Sign};
+use crate::chat::Sign;
 use crate::checklist::Line;
 use crate::model::{BranchUnit, Tab};
 use crate::pane::{ROW_BUTTON, ROW_GLYPH, row_sized};

@@ -42,8 +42,11 @@ enum Palette {
     /// A line a change added, and one it removed.
     static let added = Color(uiColor: .systemGreen)
     static let removed = Color(uiColor: .systemRed)
-    /// A chat that has something new since it was last read.
-    static let unread = Color(uiColor: .systemBlue)
+    /// The Mac's dot for what waits for the person, and its spinner: an agent at work, and what one
+    /// left running in the background.
+    static let waiting = Color(dark: 0x767FF9, light: UIColor(rgb: 0x4640E7))
+    static let working = Color(dark: 0xFDAB21, light: UIColor(rgb: 0xE68505))
+    static let workingFaded = Color(dark: 0x7E6844, light: UIColor(rgb: 0xD3BB9C))
     /// A chat whose turn failed.
     static let failed = Color(uiColor: .systemRed)
 }

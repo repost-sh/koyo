@@ -1,20 +1,20 @@
 //! What goes on in a chat, as a tab, a checkout, a project or a space says it of the chats in it
 //! (`docs/activity.md`): the work, and what it has for the person, two things that are each said
-//! whatever the other is. Both are put together one way, so nothing read off a row is worked out
-//! anywhere but here.
+//! whatever the other is. Both are put together one way, so nothing the app or the phone reads
+//! off a row is worked out anywhere but here.
 
 use std::iter::Sum;
 use std::ops::Add;
 
-use gpui_kit::Hsla;
-use koyo_agent::cli::{CliChatState, CliChatSummary};
-use koyo_agent::model::{Status, ThreadSummary};
-use koyo_agent::work::Work;
+use serde::{Deserialize, Serialize};
 
-use crate::theme::Palette;
+use crate::cli::{CliChatState, CliChatSummary};
+use crate::model::{Status, ThreadSummary};
+use crate::work::Work;
 
 /// What a chat has for the person, least urgent first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Attention {
     /// It finished, and they haven't looked since.
     Unread,
@@ -36,20 +36,11 @@ impl Attention {
         };
         summary.unread.then_some(ended)
     }
-
-    /// Its dot's colour on a rail tab, which says which it is.
-    pub fn colour(self, p: Palette) -> Hsla {
-        match self {
-            Attention::NeedsYou => p.text,
-            Attention::Failed => p.danger,
-            Attention::Unread => p.muted,
-        }
-    }
 }
 
 /// What goes on in a chat, or in several put together: all their work, and the most urgent of what
 /// they have for the person.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Activity {
     pub work: Work,
     pub attention: Option<Attention>,
@@ -60,6 +51,18 @@ impl Activity {
         Activity {
             work: summary.work(),
             attention: Attention::of(summary),
+        }
+    }
+
+    /// What goes on in a chat as its checkout's row says it. Of one a person closed, in no tab,
+    /// there's less to say: it has nothing new to tell until it's opened, but its work goes on,
+    /// and it may wait for them.
+    pub fn in_checkout(summary: &ThreadSummary) -> Self {
+        let activity = Activity::of(summary);
+        let said = |attention: &Attention| summary.tab_open || *attention == Attention::NeedsYou;
+        Activity {
+            attention: activity.attention.filter(said),
+            ..activity
         }
     }
 
@@ -74,19 +77,11 @@ impl Activity {
     }
 
     /// This, with something that waits for the person too if `waits`, as a terminal does.
+    #[must_use]
     pub fn with_waiting(self, waits: bool) -> Self {
         let waiting = waits.then_some(Attention::NeedsYou);
         Activity {
             attention: self.attention.max(waiting),
-            ..self
-        }
-    }
-
-    /// What's left to say of a chat a person closed: it has nothing new to tell until it's opened,
-    /// but its work goes on, and it may wait for them.
-    pub(super) fn of_a_closed_chat(self) -> Self {
-        Activity {
-            attention: (self.attention).filter(|attention| *attention == Attention::NeedsYou),
             ..self
         }
     }
@@ -111,19 +106,32 @@ impl Sum for Activity {
 
 #[cfg(test)]
 mod tests {
-    use koyo_agent::model::{Beside, Status, ThreadSummary};
-    use koyo_agent::requests::RequestKind;
-    use koyo_agent::work::Work;
-
     use super::{Activity, Attention};
-    use crate::chat::tests::summary as tests_summary;
+    use crate::ids::{ThreadId, Time};
+    use crate::model::{Beside, Status, ThreadSummary};
+    use crate::requests::RequestKind;
+    use crate::work::Work;
 
     fn chat(status: Status, needs: Option<RequestKind>, unread: bool) -> ThreadSummary {
         ThreadSummary {
+            id: ThreadId("0001".into()),
+            cwd: "/work".into(),
+            title: "A chat".into(),
+            provider: "claude".into(),
+            model: None,
+            effort: None,
+            fast: false,
+            permission: None,
+            plan: false,
+            brief: None,
             status,
             needs,
+            beside: Beside::default(),
+            queued: 0,
             unread,
-            ..tests_summary("0001", "/work".as_ref(), "A chat", true)
+            tab_open: true,
+            updated_at: Time("2026-12-09T10:00:00.000Z".into()),
+            said: None,
         }
     }
 
@@ -167,6 +175,20 @@ mod tests {
         let activity = Activity::of(&asking);
         assert_eq!(activity.work, Work { turn: false, beside });
         assert_eq!(activity.attention, Some(Attention::NeedsYou));
+    }
+
+    #[test]
+    fn a_chat_in_no_tab_says_its_checkout_its_work_and_that_it_waits_but_nothing_new() {
+        let closed = |chat| ThreadSummary {
+            tab_open: false,
+            ..chat
+        };
+        let news = chat(Status::Working, None, true);
+        assert_eq!(Activity::in_checkout(&news), Activity::of(&news));
+        let said = Activity::in_checkout(&closed(news));
+        assert_eq!((said.work.turn, said.attention), (true, None));
+        let asks = closed(chat(Status::Working, Some(RequestKind::Plan), true));
+        assert_eq!(Activity::in_checkout(&asks).attention, Some(Attention::NeedsYou));
     }
 
     #[test]

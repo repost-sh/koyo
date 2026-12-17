@@ -1,12 +1,14 @@
 //! A host's chats through the phone (`docs/chat.md` 5): a thread made, opened and followed
 //! row by row as the agent answers, its answer streaming in as only its text, a message sent
 //! with a file larger than two of the pieces it goes up in (`docs/remote.md` 6.4), a chat set
-//! to a model, an effort and a mode its agent offers, and a chat closed on one phone told to
-//! another that has it open (D13).
+//! to a model, an effort and a mode its agent offers, what goes on in a chat said in the hosts'
+//! lists until a person has seen it, and a chat closed on one phone told to another that has it
+//! open (D13).
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
+use koyo_agent::activity::{Activity, Attention};
 use koyo_agent::ids::ThreadId;
 use koyo_agent::methods::UpdateParams;
 use koyo_agent::model::{Effort, Item, ItemBody, Mode, UserMessage};
@@ -123,6 +125,64 @@ fn a_phone_chats_with_a_hosts_agent_and_sends_a_large_file() {
     let on_host = kept(&alpha.data(), &attachment.file)
         .unwrap_or_else(|| panic!("the host keeps no {}", attachment.file));
     assert_eq!(std::fs::read(on_host).unwrap(), std::fs::read(big).unwrap());
+}
+
+#[test]
+fn a_chat_left_working_in_the_background_is_unread_on_every_phone_until_one_has_seen_it() {
+    let alpha = started("alpha");
+    let (first, second) = (TestPhone::new(), TestPhone::new());
+    first.join(&alpha);
+    second.join(&alpha);
+    let host = alpha.device().unwrap();
+    let cwd = alpha.root().display().to_string();
+    let made = first
+        .phone()
+        .request(Request::CreateThread { host, cwd })
+        .unwrap();
+    let Answer::Thread(thread) = made else {
+        panic!("a new thread was answered {made:?}");
+    };
+    for phone in [&first, &second] {
+        let listed = phone.phone().request(Request::Threads { host });
+        assert!(matches!(listed, Ok(Answer::Threads(_))), "{listed:?}");
+    }
+    open(&first, host, &thread.id);
+    let says = |phone: &TestPhone, what: &str, attention: Option<Attention>| -> Activity {
+        phone.until(what, |update| match update {
+            Update::Threads { threads, .. } => (threads.iter())
+                .find(|listed| listed.summary.id == thread.id)
+                .map(|listed| listed.activity)
+                .filter(|says| says.work.beside.tasks == 1 && !says.work.turn)
+                .filter(|says| says.attention == attention),
+            _ => None,
+        })
+    };
+
+    let send = Request::Send {
+        host,
+        thread: thread.id.clone(),
+        text: "Keep working in the background".to_owned(),
+        files: Vec::new(),
+    };
+    assert_eq!(first.phone().request(send).unwrap(), Answer::Done);
+    for phone in [&first, &second] {
+        says(phone, "the chat unread, its task running", Some(Attention::Unread));
+    }
+    first.until("the open chat at work beside its turn", |update| match update {
+        Update::Thread { thread: view, .. } => {
+            (view.work.beside.tasks == 1 && !view.work.turn).then_some(())
+        }
+        _ => None,
+    });
+
+    let read = Request::ReadThread {
+        host,
+        thread: thread.id.clone(),
+    };
+    assert_eq!(first.phone().request(read).unwrap(), Answer::Done);
+    for phone in [&first, &second] {
+        says(phone, "the chat seen, its task still running", None);
+    }
 }
 
 #[test]

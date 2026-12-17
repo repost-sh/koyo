@@ -5,12 +5,14 @@
 use std::iter::Sum;
 use std::ops::Add;
 
+use serde::{Deserialize, Serialize};
+
 use crate::cli::{CliChatState, CliChatSummary};
 use crate::model::{Beside, Status, ThreadSummary};
 use crate::replica::Replica;
 
 /// What's at work for a chat, or for several put together.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Work {
     /// A turn runs, and isn't waiting on a person.
     pub turn: bool,

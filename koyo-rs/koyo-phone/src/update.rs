@@ -6,14 +6,16 @@
 
 use std::collections::HashMap;
 
+use koyo_chat_api::activity::Activity;
 use koyo_chat_api::details::{self, Preview, call, opens, patch_counts, patch_of};
 use koyo_chat_api::ids::{ItemId, RunId, ThreadId};
-use koyo_chat_api::model::{Beside, Item, ItemBody, Run, Text, Thread, ThreadSummary, Tool};
+use koyo_chat_api::model::{Item, ItemBody, Run, Text, Thread, ThreadSummary, Tool};
 use koyo_chat_api::requests::Request;
 use koyo_chat_api::replica::Replica;
 use koyo_chat_api::timeline::{self, Row, RowKind, WorkFold};
 use koyo_chat_api::verbosity::{Shows, Verbosity, chosen, stands_alone};
 use koyo_chat_api::words::work_line;
+use koyo_chat_api::work::Work;
 use koyo_app_api::Look;
 use koyo_pool_api::DeviceId;
 use koyo_term_api::{Handle, TerminalSummary};
@@ -36,12 +38,12 @@ pub enum Update {
     /// `host`'s threads, watched since `Request::Threads`, as they are now.
     Threads {
         host: DeviceId,
-        threads: Vec<ThreadSummary>,
+        threads: Vec<ListedThread>,
     },
     /// `host`'s terminals, followed since `Request::Terminals`, as they are now.
     Terminals {
         host: DeviceId,
-        terminals: Vec<TerminalSummary>,
+        terminals: Vec<ListedTerminal>,
     },
     /// A thread open on `host` (`Request::OpenThread`), as it is now: as it opens, and again
     /// each time anything of it but the text streaming into an item changes, or the verbosity
@@ -98,13 +100,39 @@ pub enum Update {
     Look { host: DeviceId, look: Option<Look> },
 }
 
+/// A thread in its host's list, with what goes on in it as the Mac's row of it says.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ListedThread {
+    #[serde(flatten)]
+    pub summary: ThreadSummary,
+    pub activity: Activity,
+}
+
+impl From<ThreadSummary> for ListedThread {
+    fn from(summary: ThreadSummary) -> ListedThread {
+        ListedThread {
+            activity: Activity::in_checkout(&summary),
+            summary,
+        }
+    }
+}
+
+/// A terminal in its host's list, with what goes on in it as the Mac's row of it says.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedTerminal {
+    #[serde(flatten)]
+    pub summary: TerminalSummary,
+    pub activity: Activity,
+}
+
 /// An open thread as the phone shows it: what it holds, and its rows (`docs/chat.md` 5.3), which
 /// name the runs, items and requests by their places here, each with what it says.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ThreadView {
     pub id: ThreadId,
     pub thread: Thread,
-    pub beside: Beside,
+    /// What's at work for it, its turn and what runs beside it.
+    pub work: Work,
     pub runs: Vec<Run>,
     pub items: Vec<Item>,
     pub requests: Vec<Request>,
@@ -171,7 +199,7 @@ impl ThreadView {
         ThreadView {
             id: replica.thread.id.clone(),
             thread: replica.thread.clone(),
-            beside: replica.beside,
+            work: replica.work(),
             runs: replica.runs.clone(),
             items,
             requests: replica.requests.clone(),

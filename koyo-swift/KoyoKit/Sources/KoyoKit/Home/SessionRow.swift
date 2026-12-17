@@ -3,7 +3,7 @@ import KoyoWire
 import SwiftUI
 
 /// A session in its worktree's card on the home: its badge, its title, the folder it works in
-/// after it, quieter, its mark, and a chevron; it opens the session's screen.
+/// after it, quieter, what goes on in it, and a chevron; it opens the session's screen.
 struct SessionRow: View {
     let session: Session
     var stacked = false
@@ -23,7 +23,7 @@ struct SessionRow: View {
                 FittedTitle(title: session.title, place: session.place)
                     .font(Metrics.Home.title)
                 Spacer(minLength: 8)
-                SessionMark(mark: session.mark)
+                ActivitySign(activity: session.activity)
                 Image(systemName: "chevron.right")
                     .font(Metrics.Home.chevron)
                     .foregroundStyle(Palette.chevron)

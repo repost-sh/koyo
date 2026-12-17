@@ -341,8 +341,8 @@ fn follow_workspace(
         .map_err(|error| PhoneError::Failed(error.to_string()))
 }
 
-/// Lists `host`'s terminals again whenever one opens, closes or is renamed there, or its daemon
-/// is reached again, on a thread of its own, for as long as the phone lives.
+/// Takes in what `host`'s terminal daemon says of its terminals, and lists them again once it's
+/// reached again, on a thread of its own, for as long as the phone lives.
 fn follow_terminals(
     shared: &Weak<Shared>,
     host: DeviceId,
@@ -358,8 +358,8 @@ fn follow_terminals(
                     return;
                 };
                 match &notice {
-                    TermNotice::Event(event) => lists::terminal_event(&shared, host, &event.kind),
-                    TermNotice::Reachable => lists::relist_terminals(&shared, host),
+                    TermNotice::Event(event) => lists::terminals::heard(&shared, host, event),
+                    TermNotice::Reachable => lists::terminals::relist(&shared, host),
                     TermNotice::Disconnected => {}
                 }
             }

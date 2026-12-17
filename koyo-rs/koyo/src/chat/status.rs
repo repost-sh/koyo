@@ -1,16 +1,16 @@
 //! What goes on in each place that shows chats (`docs/activity.md`): a tab, a checkout, a project,
-//! a space, put together from the chats' summaries (`activity.rs`) and said in signs (`sign.rs`).
+//! a space, put together from the chats' summaries (`koyo_agent::activity`) and said in signs (`sign.rs`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, Context};
+use koyo_agent::activity::Activity;
 use koyo_agent::cli::CliChatSummary;
 use koyo_agent::ids::ThreadId;
 use koyo_agent::methods::{ThreadParams, ThreadsRead};
 use koyo_agent::model::ThreadSummary;
 
-use super::activity::Activity;
 use super::spinner;
 use super::{Chats, ChatsEvent, logged};
 use crate::model::{CliChatPane, Pane, Project, Tab};
@@ -92,12 +92,7 @@ fn checkouts<'a>(
 ) -> HashMap<PathBuf, CheckoutActivity> {
     let mut checkouts: HashMap<PathBuf, CheckoutActivity> = HashMap::new();
     for summary in summaries {
-        let activity = Activity::of(summary);
-        let activity = if summary.tab_open {
-            activity
-        } else {
-            activity.of_a_closed_chat()
-        };
+        let activity = Activity::in_checkout(summary);
         if activity == Activity::default() {
             continue;
         }
@@ -216,11 +211,11 @@ impl Chats {
 mod tests {
     use std::path::Path;
 
+    use koyo_agent::activity::Attention;
     use koyo_agent::model::{Beside, Status, ThreadSummary};
     use koyo_agent::work::Work;
 
     use super::{CheckoutActivity, checkouts};
-    use crate::chat::activity::Attention;
     use crate::chat::tests::summary as tests_summary;
 
     fn chat(cwd: &str, status: Status, unread: bool, tab_open: bool) -> ThreadSummary {

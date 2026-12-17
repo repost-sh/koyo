@@ -16,7 +16,7 @@ use koyo_chat_api::events::Event;
 use koyo_chat_api::ids::{ItemId, MessageId, ThreadId};
 use koyo_chat_api::methods::{
     Catalog, CatalogParams, CreateParams, Delivery, GetCatalog, OpenParams, SendParams, StopParams,
-    TabParams, ThreadsCreate, ThreadsTab, ThreadsUpdate, TurnsSend, TurnsStop, UpdateParams,
+    TabParams, ThreadParams, ThreadsCreate, ThreadsRead, ThreadsTab, ThreadsUpdate, TurnsSend, TurnsStop, UpdateParams,
 };
 use koyo_chat_api::model::{Item, Prompt, Thread};
 use koyo_chat_api::session::Notice;
@@ -202,6 +202,17 @@ pub fn leave(shared: &Arc<Shared>, host: DeviceId, thread: ThreadId) -> Result<(
     Ok(())
 }
 
+/// The person has seen `thread` on `host`: what it has new isn't, here at once, and on every
+/// other device as the host tells it.
+pub fn read(shared: &Arc<Shared>, host: DeviceId, thread: ThreadId) -> Result<(), PhoneError> {
+    lists::seen(shared, host, &thread);
+    let services = shared.services(host)?;
+    let params = ThreadParams { thread_id: thread };
+    shared
+        .answer(host, services.chats.request::<ThreadsRead>(&params))
+        .map(drop)
+}
+
 /// Closes `thread` on `host` on every device: no tab shows it any more, which stops it. It
 /// changes no more here either and leaves the local cache.
 pub fn close(shared: &Arc<Shared>, host: DeviceId, thread: ThreadId) -> Result<(), PhoneError> {
@@ -285,9 +296,15 @@ pub fn follow(
                         Event::ThreadRemoved(removed) => {
                             lists::removed(&shared, host, &removed.thread_id);
                         }
+                        Event::CliSummary(summary) => {
+                            lists::terminals::cli_said(&shared, host, summary);
+                        }
                         event => heard(&shared, host, event),
                     },
-                    Notice::Disconnected => recover(&shared, host),
+                    Notice::Disconnected => {
+                        lists::terminals::cli_unheard(&shared, host);
+                        recover(&shared, host);
+                    }
                     Notice::Answered(_) => {}
                 }
             }
@@ -303,6 +320,7 @@ pub fn follow(
 fn heard(shared: &Shared, host: DeviceId, event: Event) {
     let thread_id = match &event {
         Event::ThreadChanged(changed) => &changed.thread_id,
+        Event::ThreadBeside(told) => &told.thread_id,
         Event::ItemAppended(appended) => &appended.thread_id,
         _ => return,
     };
@@ -318,6 +336,10 @@ fn heard(shared: &Shared, host: DeviceId, event: Event) {
         Slot::Open(replica) => match event {
             Event::ThreadChanged(changed) => {
                 replica.apply(*changed);
+                publish_thread(&shared.feed, host, replica, *verbosity);
+            }
+            Event::ThreadBeside(told) => {
+                replica.beside = told.beside;
                 publish_thread(&shared.feed, host, replica, *verbosity);
             }
             Event::ItemAppended(appended) if replica.append(&appended) => {

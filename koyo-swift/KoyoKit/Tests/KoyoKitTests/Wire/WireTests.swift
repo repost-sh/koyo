@@ -28,6 +28,7 @@ struct WireTests {
                 .openThread(host: host, thread: "thread-1"),
             ] + composerRequests(in: project) + [
                 .leaveThread(host: host, thread: "thread-1"),
+                .readThread(host: host, thread: "thread-1"),
                 .closeThread(host: host, thread: "thread-1"),
                 .send(
                     host: host,
@@ -43,8 +44,7 @@ struct WireTests {
                 respond(.approval(.deny, message: "Not that one")),
                 respond(.question(answers: ["q1": ["Yes"]])),
                 respond(.plan(.implement)),
-                .terminals(host: host, worktree: project),
-                .terminals(host: host, worktree: nil),
+                .terminals(host: host),
                 .openTerminal(host: host, worktree: project),
             ] + terminalActs.map { .terminal(host: host, terminal: "term_1", act: $0) } + [
                 .branches(host: host, project: project, prefix: .githubUser),

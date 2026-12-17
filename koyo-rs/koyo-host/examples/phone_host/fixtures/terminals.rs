@@ -103,10 +103,7 @@ pub fn capture(
         return Err(format!("a new terminal was answered {opened:?}").into());
     };
     let terminal = record.handle;
-    let list = Request::Terminals {
-        host: device,
-        worktree: Some(project.to_owned()),
-    };
+    let list = Request::Terminals { host: device };
     put(
         out,
         "answer-terminals.json",
@@ -170,7 +167,7 @@ pub fn capture(
     )?;
     let listed = phone.until("the terminals' list without the one closed", |update| {
         matches!(update, Update::Terminals { terminals, .. }
-            if !terminals.iter().any(|listed| listed.record.handle == terminal))
+            if !terminals.iter().any(|listed| listed.summary.record.handle == terminal))
         .then(|| update.clone())
     })?;
     put(out, "update-terminals.json", serde_json::to_vec(&listed)?)

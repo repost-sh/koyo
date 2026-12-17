@@ -85,6 +85,7 @@ struct OverviewCard: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(session.title)
+            .accessibilityValue(Words.activity(session.activity) ?? "")
             .accessibilityAddTraits(ringed ? .isSelected : [])
             .accessibilityIdentifier("card-\(session.accessibilityID)")
             .contextMenu {
@@ -95,8 +96,8 @@ struct OverviewCard: View {
         }
     }
 
-    /// Its caption, under its picture: its badge, and its title, bold when ringed, a little
-    /// quieter and regular when not.
+    /// Its caption, under its picture: its badge, its title, bold when ringed, a little quieter and
+    /// regular when not, and what goes on in it.
     private var caption: some View {
         HStack(spacing: Metrics.Overview.captionGap) {
             SessionBadge(
@@ -112,6 +113,7 @@ struct OverviewCard: View {
             .font(
                 .system(size: Metrics.Overview.captionFont, weight: ringed ? .semibold : .regular)
             )
+            ActivitySign(activity: session.activity)
             Spacer(minLength: 0)
         }
         .frame(

@@ -1,0 +1,69 @@
+import KoyoWire
+import SwiftUI
+
+/// What goes on in a session or a worktree, in the Mac's signs (`chat/sign.rs`): a dot while
+/// something in it has something for the person, and after it a spinner while something works,
+/// with how many subagents work up and right of it once there's more than one. Each shows whatever
+/// the other does, nothing when there's nothing to say, and it says aloud what it shows.
+struct ActivitySign: View {
+    let activity: Activity
+
+    var body: some View {
+        if let said = Words.activity(activity) {
+            HStack(spacing: Metrics.Sign.gap) {
+                if activity.attention != nil {
+                    Circle()
+                        .fill(Palette.waiting)
+                        .frame(width: Metrics.Sign.dot, height: Metrics.Sign.dot)
+                }
+                if let pace = activity.work.pace {
+                    HStack(alignment: .top, spacing: 0) {
+                        Spinner(pace: pace)
+                        if activity.work.beside.subagents > 1 {
+                            Text("x\(activity.work.beside.subagents)")
+                                .font(Metrics.Sign.count)
+                                .foregroundStyle(Palette.muted)
+                                .offset(y: -Metrics.Sign.raised)
+                        }
+                    }
+                    .frame(height: Metrics.Sign.spinner, alignment: .top)
+                }
+            }
+            .fixedSize()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(said)
+        }
+    }
+}
+
+/// The Mac's spinner (`chat/spinner.rs`): a small ring with a gap in it, its line bold for its
+/// size, in amber while an agent's at it and a faded amber while all there is is what one left
+/// running in the background. Each is as far round as every other, and stands still while what's
+/// drawn here doesn't move (`liveAnimations`).
+private struct Spinner: View {
+    let pace: Work.Pace
+    @Environment(\.liveAnimations) private var live
+
+    /// How long a turn takes.
+    private static let turn: TimeInterval = 0.85
+    /// How much of the ring is drawn, the rest being its gap.
+    private static let drawn: CGFloat = 0.75
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: !live)) { context in
+            Circle()
+                .inset(by: Metrics.Sign.line / 2)
+                .trim(from: 0, to: Self.drawn)
+                .stroke(
+                    pace == .agent ? Palette.working : Palette.workingFaded,
+                    style: StrokeStyle(lineWidth: Metrics.Sign.line, lineCap: .round)
+                )
+                .rotationEffect(.degrees(live ? Self.angle(at: context.date) : 0))
+        }
+        .frame(width: Metrics.Sign.spinner, height: Metrics.Sign.spinner)
+    }
+
+    private static func angle(at date: Date) -> Double {
+        date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: turn) / turn * 360
+    }
+}

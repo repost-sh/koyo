@@ -77,10 +77,7 @@ fn a_phone_that_listed_a_hosts_lists_is_told_of_what_another_device_makes_there(
     assert_eq!(listed, Answer::Done);
     let listed = second.phone().request(Request::Threads { host }).unwrap();
     assert_eq!(listed, Answer::Threads(Vec::new()));
-    let listed = second.phone().request(Request::Terminals {
-        host,
-        worktree: None,
-    });
+    let listed = second.phone().request(Request::Terminals { host });
     assert_eq!(listed, Ok(Answer::Terminals(Vec::new())));
     second.until_state("the workspace service online", |state| {
         stands(state, host, Service::Workspace) == Some(ServiceState::Online)
@@ -113,7 +110,7 @@ fn a_phone_that_listed_a_hosts_lists_is_told_of_what_another_device_makes_there(
         "the new chat in the second phone's list",
         |update| match update {
             Update::Threads { threads, .. }
-                if threads.iter().any(|thread| thread.id == made.id) =>
+                if threads.iter().any(|thread| thread.summary.id == made.id) =>
             {
                 Some(())
             }
@@ -136,7 +133,7 @@ fn a_phone_that_listed_a_hosts_lists_is_told_of_what_another_device_makes_there(
             Update::Terminals { terminals, .. }
                 if terminals
                     .iter()
-                    .any(|terminal| terminal.record.handle == opened.handle) =>
+                    .any(|terminal| terminal.summary.record.handle == opened.handle) =>
             {
                 Some(())
             }

@@ -224,15 +224,25 @@ enum Words {
         }
     }
 
-    /// What the mark beside a session's title says aloud; nothing when there's no mark.
-    static func mark(_ mark: Session.Mark) -> String? {
-        switch mark {
-        case .settled: nil
-        case .working: "Working"
-        case .asking: "Needs input"
-        case .unread: "Unread"
-        case .failed: "Failed"
-        }
+    /// What the sign of `activity` says aloud: what it has for the person, then what works; nil when
+    /// there's no sign.
+    static func activity(_ activity: Activity) -> String? {
+        let waits: String? =
+            switch activity.attention {
+            case .needsYou: "Needs input"
+            case .failed: "Failed"
+            case .unread: "Unread"
+            case nil: nil
+            }
+        let subagents = activity.work.beside.subagents
+        let works: String? =
+            switch activity.work.pace {
+            case .agent: subagents > 1 ? "Working, \(subagents) subagents" : "Working"
+            case .background: "Working in the background"
+            case nil: nil
+            }
+        let said = [waits, works].compactMap(\.self)
+        return said.isEmpty ? nil : said.joined(separator: ", ")
     }
 
     /// The folder `path` names, by its own name, as a terminal's row says where it works.

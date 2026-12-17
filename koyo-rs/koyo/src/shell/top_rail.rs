@@ -13,10 +13,11 @@
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Axis, Context, Div, ElementId, InteractiveElement as _, IntoElement,
+    AnyElement, App, Axis, Context, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, div,
     px,
 };
+use koyo_agent::activity::Attention;
 
 use super::elements::pane_close_button;
 use super::tab_face::Face;
@@ -179,7 +180,7 @@ fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement 
 /// terminal's doing.
 fn sign(shell: &Shell, tab: &Tab, p: Palette, cx: &mut App) -> Option<Div> {
     let chats = shell.tab_chats_activity(tab, cx);
-    let chat = chats.attention.map(|attention| attention.colour(p));
+    let chat = chats.attention.map(|attention| attention_colour(attention, p));
     let dot = match shell.tab_terminal_colour(tab, p) {
         Some((colour, true)) => Some(colour),
         Some((colour, false)) => chat.or(Some(colour)),
@@ -187,6 +188,15 @@ fn sign(shell: &Shell, tab: &Tab, p: Palette, cx: &mut App) -> Option<Div> {
     };
     let name = || format!("tab-{}", tab.first().id);
     Sign::new(name, chats.work, dot, cx).map(Sign::in_line)
+}
+
+/// The colour of a rail tab's dot for what its chats have for the person, which says which it is.
+fn attention_colour(attention: Attention, p: Palette) -> Hsla {
+    match attention {
+        Attention::NeedsYou => p.text,
+        Attention::Failed => p.danger,
+        Attention::Unread => p.muted,
+    }
 }
 
 /// The widest a chip of a split gets in the strip.

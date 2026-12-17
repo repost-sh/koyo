@@ -32,10 +32,14 @@ struct Directory: Equatable {
         let host: Device
         let worktree: Worktree
         let sessions: [Session]
+        /// What goes on in its chats no tab shows, which no session of it says.
+        let untold: Activity
 
         var id: String { worktree.id }
         /// What a person calls it: its branch, or its commit.
         var name: String { worktree.head.shown }
+        /// What goes on in it, all of it.
+        var activity: Activity { sessions.map(\.activity).together + untold }
     }
 
     /// Which sessions it lists.
@@ -73,9 +77,8 @@ struct Directory: Equatable {
             }
             let places = here.compactMap { entry -> Place? in
                 let (worktree, host) = entry
-                let chats = (threads[host.key] ?? [])
-                    .filter { $0.tabOpen && worktree.holds($0.cwd) }
-                    .map { Session.chat(host: host.key, $0) }
+                let threads = (threads[host.key] ?? []).filter { worktree.holds($0.cwd) }
+                let chats = threads.filter(\.tabOpen).map { Session.chat(host: host.key, $0) }
                 let shells = (terminals[host.key] ?? [])
                     .filter { $0.record.worktree?.path == worktree.path }
                     .map { Session.terminal(host: host.key, $0) }
@@ -95,7 +98,8 @@ struct Directory: Equatable {
                         project: project.name,
                         host: host,
                         worktree: worktree,
-                        sessions: sessions
+                        sessions: sessions,
+                        untold: threads.filter { !$0.tabOpen }.map(\.activity).together
                     )
             }
             let shownHere = here.filter { listed.contains($0.host.key) }
@@ -106,7 +110,13 @@ struct Directory: Equatable {
                 ? shownHere.filter {
                     $0.worktree.said != nil && !placed.contains($0.worktree.id)
                 }.map {
-                    Place(project: project.name, host: $0.host, worktree: $0.worktree, sessions: [])
+                    Place(
+                        project: project.name,
+                        host: $0.host,
+                        worktree: $0.worktree,
+                        sessions: [],
+                        untold: Activity()
+                    )
                 } : []
             return Repo(
                 project: project,

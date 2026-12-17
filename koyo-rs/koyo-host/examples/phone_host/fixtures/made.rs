@@ -75,6 +75,10 @@ pub fn requests() -> Vec<Request> {
             host,
             thread: thread.clone(),
         },
+        Request::ReadThread {
+            host,
+            thread: thread.clone(),
+        },
         Request::CloseThread {
             host,
             thread: thread.clone(),
@@ -99,14 +103,7 @@ pub fn requests() -> Vec<Request> {
     ];
     requests.extend(responses(&thread));
     requests.extend([
-        Request::Terminals {
-            host,
-            worktree: Some(project.clone()),
-        },
-        Request::Terminals {
-            host,
-            worktree: None,
-        },
+        Request::Terminals { host },
         Request::OpenTerminal {
             host,
             worktree: project.clone(),

@@ -19,6 +19,8 @@ package final class ChatSession {
     package private(set) var thread: ChatThread?
     /// Whether a run of it is working now, which a person can stop.
     package private(set) var isWorking = false
+    /// Whether anything works for it, its turn or what its agent runs beside it.
+    package private(set) var atWork = false
     /// How full its conversation is, as of the last run that said.
     package private(set) var context: ContextFill?
     /// What its agent offers it to be set to; nil until the host says.
@@ -79,6 +81,7 @@ package final class ChatSession {
     private func apply(_ view: ThreadView) {
         thread = view.thread
         isWorking = view.isWorking
+        atWork = view.work.pace != nil
         context = view.context
         let held = Dictionary(rows.map { ($0.id, $0) }) { kept, _ in kept }
         var streaming: [String: [ChatRow]] = [:]
@@ -186,6 +189,20 @@ package final class ChatSession {
         guard let thread else { return }
         let change = ChatSettings(thread).changes(to: chosen, of: thread.id)
         await ask(.updateThread(host: key.host, params: change))
+    }
+
+    /// Whether it has something new, as its host's list says.
+    package var isUnread: Bool {
+        phone.threads[key.host]?.first { $0.id == key.thread }?.unread == true
+    }
+
+    /// The person has seen it, so what it has new isn't, on every device. A host that isn't told
+    /// lists it unread once it's reached again, which no one needs telling.
+    package func read() async {
+        let asked = PhoneRequest.readThread(host: key.host, thread: key.thread)
+        if case .failure(let failed)? = await phone.ask(asked) {
+            Self.log.warning("noting a chat was seen: \(failed.says, privacy: .public)")
+        }
     }
 
     /// Closes it on every device, which stops it (D13); true once the host has.

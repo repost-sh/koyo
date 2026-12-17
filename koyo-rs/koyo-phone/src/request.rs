@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use koyo_chat_api::ids::{ItemId, ThreadId};
 use koyo_chat_api::methods::{Catalog, RequestsRespond, RespondParams, UpdateParams};
-use koyo_chat_api::model::{Item, Thread, ThreadSummary};
+use koyo_chat_api::model::{Item, Thread};
 use koyo_chat_api::verbosity::Preset;
 use koyo_app_api::ops::shared::{Closed, PanePlace};
 use koyo_pool_api::{DeviceId, JoinCode};
-use koyo_term_api::{Handle, TerminalRecord, TerminalSummary};
+use koyo_term_api::{Handle, TerminalRecord};
 use koyo_workspace_api::new_worktree::Preview;
 use koyo_workspace_api::{Loss, Prefix, Start, WorktreeId};
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,7 @@ use crate::panes::{self, PaneAct};
 use crate::projects::Worktree;
 use crate::shared::Shared;
 use crate::terminals::{self, Act};
+use crate::update::{ListedTerminal, ListedThread};
 use crate::worktrees::{self, Bases, NewWorktree, OfferedFile, Server};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +73,8 @@ pub enum Request {
     /// Stops following `thread` on `host` here: it changes no more on this phone, and stays as
     /// it is everywhere.
     LeaveThread { host: DeviceId, thread: ThreadId },
+    /// The person has seen `thread` on `host`, so what it has new isn't, on every device.
+    ReadThread { host: DeviceId, thread: ThreadId },
     /// Closes `thread` on `host` on every device, as closing its tab does: a chat no tab shows
     /// any more is stopped (D13).
     CloseThread { host: DeviceId, thread: ThreadId },
@@ -93,13 +96,9 @@ pub enum Request {
         host: DeviceId,
         respond: RespondParams,
     },
-    /// `host`'s terminals, in `worktree` or in all of them, and each time one opens, closes or
-    /// is renamed there, all of them, `Update::Terminals`.
-    Terminals {
-        host: DeviceId,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        worktree: Option<PathBuf>,
-    },
+    /// `host`'s terminals, as they are now, and each time one opens, closes, is renamed or has
+    /// something else going on there, `Update::Terminals`.
+    Terminals { host: DeviceId },
     /// A new terminal in `worktree` on `host`, running the host's shell.
     OpenTerminal { host: DeviceId, worktree: PathBuf },
     /// Does `act` to `terminal` on `host`.
@@ -178,10 +177,10 @@ pub enum Request {
 #[serde(rename_all = "snake_case")]
 pub enum Answer {
     Done,
-    Threads(Vec<ThreadSummary>),
+    Threads(Vec<ListedThread>),
     Thread(Box<Thread>),
     Catalog(Box<Catalog>),
-    Terminals(Vec<TerminalSummary>),
+    Terminals(Vec<ListedTerminal>),
     Terminal(Box<TerminalRecord>),
     Branches(Box<Bases>),
     Preview(Option<Preview>),
@@ -242,6 +241,9 @@ pub fn handle(
         Request::LeaveThread { host, thread } => {
             chats::leave(shared, host, thread).map(|()| Answer::Done)
         }
+        Request::ReadThread { host, thread } => {
+            chats::read(shared, host, thread).map(|()| Answer::Done)
+        }
         Request::CloseThread { host, thread } => {
             chats::close(shared, host, thread).map(|()| Answer::Done)
         }
@@ -261,10 +263,8 @@ pub fn handle(
             let answered = services.chats.request::<RequestsRespond>(&respond);
             shared.answer(host, answered).map(|_| Answer::Done)
         }
-        Request::Terminals { host, worktree } => {
-            let listed = terminals::list(shared, host, worktree)?;
-            lists::follow_terminals(shared, host);
-            Ok(Answer::Terminals(listed))
+        Request::Terminals { host } => {
+            lists::terminals::follow(shared, host).map(Answer::Terminals)
         }
         Request::OpenTerminal { host, worktree } => terminals::open(shared, host, worktree)
             .map(|terminal| Answer::Terminal(Box::new(terminal))),

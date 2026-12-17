@@ -2,12 +2,12 @@
 //! host): the pool's projects as one list (`projects`), each followed host's with the worktrees of
 //! every one, as the workspace service says a project was added or removed or a project's worktrees
 //! changed; a host's threads, watched as the agent host says each one changed or went; and its
-//! terminals, listed again whenever one opens, closes or is renamed there. Each is handed on whole
+//! terminals (`terminals`). Each is handed on whole
 //! as it changes (`Update::Projects`, `Update::Threads`, `Update::Terminals`), and asked for again
 //! when the host's connection, which carried it, is back, so a list on screen is what its hosts
 //! list now. A host that can't be reached keeps what it listed last; one removed takes it along.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,7 +16,6 @@ use crossbeam_channel::{Receiver, Sender, bounded, select};
 use koyo_chat_api::ids::ThreadId;
 use koyo_chat_api::model::ThreadSummary;
 use koyo_pool_api::DeviceId;
-use koyo_term_api::EventKind;
 use koyo_workspace_api::{self as workspace, Followed, Project, WorktreeId};
 use parking_lot::Mutex;
 
@@ -25,8 +24,10 @@ use crate::host::LONGEST_WAIT;
 use crate::projects::Held;
 use crate::services::Services;
 use crate::shared::Shared;
-use crate::update::Update;
-use crate::{chats, macs, terminals};
+use crate::update::{ListedThread, Update};
+use crate::{chats, macs};
+
+pub mod terminals;
 
 /// A host's retry cancellation pair: dropping its sender disconnects every cloned receiver.
 type WakeChannel = (Sender<()>, Receiver<()>);
@@ -37,9 +38,9 @@ pub struct Lists {
     /// What each host whose projects are followed last listed of them.
     projects: Mutex<Held>,
     /// The hosts whose threads are watched, each with its list as last told.
-    threads: Mutex<HashMap<DeviceId, Vec<ThreadSummary>>>,
-    /// The hosts whose terminals are followed.
-    terminals: Mutex<HashSet<DeviceId>>,
+    threads: Mutex<HashMap<DeviceId, Vec<ListedThread>>>,
+    /// What each host last said of its terminals.
+    terminals: terminals::Terminals,
     /// Per-host cancellation channel for in-flight workspace/chat retry loops, dropped on resume
     /// or host removal so superseded loops exit immediately.
     wakes: Mutex<HashMap<DeviceId, WakeChannel>>,
@@ -65,7 +66,7 @@ impl Lists {
 /// Forgets what's followed of `host`: it was removed, and its projects leave the list.
 pub fn forget(shared: &Shared, host: &DeviceId) {
     shared.lists.threads.lock().remove(host);
-    shared.lists.terminals.lock().remove(host);
+    shared.lists.terminals.forget(host);
     let mut projects = shared.lists.projects.lock();
     if projects.forget(host) {
         shared.feed.update(Update::Projects(projects.list()));
@@ -224,73 +225,52 @@ fn follow_worktrees(
 }
 
 /// `host`'s threads, watched from now on.
-pub fn threads(shared: &Arc<Shared>, host: DeviceId) -> Result<Vec<ThreadSummary>, PhoneError> {
+pub fn threads(shared: &Arc<Shared>, host: DeviceId) -> Result<Vec<ListedThread>, PhoneError> {
     let services = shared.services(host)?;
     let threads = shared.answer(host, services.chats.follow_threads())?;
+    let threads: Vec<ListedThread> = threads.into_iter().map(Into::into).collect();
     shared.lists.threads.lock().insert(host, threads.clone());
     Ok(threads)
 }
 
-/// A thread of `host`'s changed, as `summary` says: its list is handed on, if it's watched.
+/// Changes the list of `host`'s threads as `change` does, and hands it on, if it's watched.
+fn change_threads(shared: &Shared, host: DeviceId, change: impl FnOnce(&mut Vec<ListedThread>)) {
+    let mut watched = shared.lists.threads.lock();
+    if let Some(threads) = watched.get_mut(&host) {
+        change(threads);
+        let threads = threads.clone();
+        shared.feed.update(Update::Threads { host, threads });
+    }
+}
+
+/// A thread of `host`'s changed, as `summary` says.
 pub fn summary(shared: &Shared, host: DeviceId, summary: ThreadSummary) {
-    let threads = {
-        let mut watched = shared.lists.threads.lock();
-        let Some(threads) = watched.get_mut(&host) else {
-            return;
-        };
-        match threads.iter_mut().find(|listed| listed.id == summary.id) {
-            Some(listed) => *listed = summary,
-            None => threads.insert(0, summary),
+    change_threads(shared, host, |threads| {
+        match threads.iter_mut().find(|listed| listed.summary.id == summary.id) {
+            Some(listed) => *listed = summary.into(),
+            None => threads.insert(0, summary.into()),
         }
-        threads.clone()
-    };
-    shared.feed.update(Update::Threads { host, threads });
+    });
 }
 
-/// A thread of `host`'s is no more: its list is handed on, if it's watched.
+/// A thread of `host`'s is no more.
 pub fn removed(shared: &Shared, host: DeviceId, thread: &ThreadId) {
-    let threads = {
-        let mut watched = shared.lists.threads.lock();
-        let Some(threads) = watched.get_mut(&host) else {
-            return;
-        };
-        threads.retain(|listed| listed.id != *thread);
-        threads.clone()
-    };
-    shared.feed.update(Update::Threads { host, threads });
+    change_threads(shared, host, |threads| {
+        threads.retain(|listed| listed.summary.id != *thread);
+    });
 }
 
-/// `host`'s terminals are followed from now on.
-pub fn follow_terminals(shared: &Shared, host: DeviceId) {
-    shared.lists.terminals.lock().insert(host);
-}
-
-/// Whether a terminal event changes what a list shows of it: one opened, closed or renamed.
-/// Terminal window title changes (`EventKind::Title`) are ignored so CLI spinner ticks never
-/// trigger relist RPCs or redundant list updates.
-fn lists_change(event: &EventKind) -> bool {
-    matches!(
-        event,
-        EventKind::Opened { .. } | EventKind::Closed | EventKind::Renamed { .. }
-    )
-}
-
-/// Handles a terminal daemon event on `host`, relisting terminals only when the list changed.
-pub fn terminal_event(shared: &Arc<Shared>, host: DeviceId, event: &EventKind) {
-    if lists_change(event) {
-        relist_terminals(shared, host);
-    }
-}
-
-/// Lists `host`'s terminals again and hands them on, if they're followed.
-pub fn relist_terminals(shared: &Arc<Shared>, host: DeviceId) {
-    if !shared.lists.terminals.lock().contains(&host) {
-        return;
-    }
-    match terminals::list(shared, host, None) {
-        Ok(terminals) => shared.feed.update(Update::Terminals { host, terminals }),
-        Err(error) => log::debug!("couldn't list {host}'s terminals again: {error}"),
-    }
+/// The person has seen `thread` on `host`, so what it says it has new isn't.
+pub fn seen(shared: &Shared, host: DeviceId, thread: &ThreadId) {
+    change_threads(shared, host, |threads| {
+        if let Some(listed) = threads.iter_mut().find(|listed| listed.summary.id == *thread) {
+            let summary = ThreadSummary {
+                unread: false,
+                ..listed.summary.clone()
+            };
+            *listed = summary.into();
+        }
+    });
 }
 
 /// Watches `host`'s threads again and hands them on, if they were watched; returns `true` when
@@ -345,31 +325,11 @@ pub fn resume(shared: &Arc<Shared>, host: DeviceId) {
             std::thread::scope(|scope| {
                 scope.spawn(|| relist_projects(&resuming, host));
                 scope.spawn(|| chats::recover(&resuming, host));
-                scope.spawn(|| relist_terminals(&resuming, host));
+                scope.spawn(|| terminals::relist(&resuming, host));
                 macs::resume(&resuming);
             });
         });
     if let Err(error) = spawned {
         log::warn!("couldn't follow {host} again: {error}");
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::lists_change;
-    use koyo_term_api::EventKind;
-    use std::collections::BTreeSet;
-
-    #[test]
-    fn title_events_do_not_trigger_full_terminal_relist() {
-        assert!(!lists_change(&EventKind::Title {
-            title: "⠋ thinking".to_owned(),
-        }));
-        assert!(lists_change(&EventKind::Closed));
-        assert!(lists_change(&EventKind::Renamed {
-            name: "shell".to_owned(),
-            title: None,
-            labels: BTreeSet::new(),
-        }));
     }
 }

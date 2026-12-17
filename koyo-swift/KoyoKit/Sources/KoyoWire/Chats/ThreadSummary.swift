@@ -29,44 +29,40 @@ package enum Provider: Hashable, Sendable, Decodable {
     }
 }
 
-/// Whether a chat is idle, working, or failed, as a list shows it.
-package enum ChatStatus: String, Decodable, Hashable, Sendable {
-    case idle, working, failed
-}
-
-/// A chat in a host's list (`ThreadSummary`).
+/// A chat in a host's list (`ListedThread`).
 package struct ThreadSummary: Decodable, Hashable, Sendable, Identifiable {
     package let id: String
     package let cwd: String
     package let title: String
     /// The agent it runs, which its badge shows.
     package let provider: Provider
-    package let status: ChatStatus
     /// Whether a turn ended since a person last looked at it.
     package let unread: Bool
     /// Whether a tab shows it: the chats open on every device (D13).
     package let tabOpen: Bool
     /// When the chat was last updated on its host, used to know when a preloaded snapshot is stale.
     package let updatedAt: String?
+    /// What goes on in it.
+    package let activity: Activity
 
     package init(
         id: String,
         cwd: String,
         title: String,
         provider: Provider,
-        status: ChatStatus,
         unread: Bool,
         tabOpen: Bool,
-        updatedAt: String? = nil
+        updatedAt: String? = nil,
+        activity: Activity = Activity()
     ) {
         self.id = id
         self.cwd = cwd
         self.title = title
         self.provider = provider
-        self.status = status
         self.unread = unread
         self.tabOpen = tabOpen
         self.updatedAt = updatedAt
+        self.activity = activity
     }
 }
 

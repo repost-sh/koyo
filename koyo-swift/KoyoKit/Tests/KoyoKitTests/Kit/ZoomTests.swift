@@ -325,7 +325,6 @@ struct ZoomTests {
                             cwd: "/w/koyo",
                             title: "Chat",
                             provider: .claude,
-                            status: .idle,
                             unread: false,
                             tabOpen: true
                         )

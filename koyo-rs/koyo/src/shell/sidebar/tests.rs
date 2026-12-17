@@ -9,7 +9,6 @@ use gpui_kit::{
 };
 
 use crate::browser::profiles::By;
-use crate::chat::{Activity, Attention};
 use crate::test_support::{dialog, tabs};
 use crate::launcher::Launcher;
 use crate::model::{Browser, Content, Edge, NewPane, Pane, Tab, Unloaded};
@@ -20,6 +19,7 @@ use crate::projects::MoveProjectToNewSpace;
 use crate::shell::spaces::NewSpace;
 use crate::shell::spaces::delete::DeleteSpace;
 use crate::shell::{CloseTab, Shell};
+use koyo_agent::activity::{Activity, Attention};
 use koyo_agent::model::{Status, ThreadSummary};
 use koyo_agent::requests::RequestKind;
 use koyo_agent::work::Work;

@@ -221,10 +221,7 @@ fn with_the_macs_app_gone_its_sessions_stand_alone_and_its_layout_comes_back() {
     phone.until_state("the app offline", |state| {
         stands(state, host, Service::App) == Some(ServiceState::Offline)
     });
-    let listed = Request::Terminals {
-        host,
-        worktree: None,
-    };
+    let listed = Request::Terminals { host };
     assert!(matches!(ask(&phone, listed), Answer::Terminals(_)), "the terminals answer alone");
 
     let _mac = MacApp::start(&alpha.data(), &project).unwrap();
@@ -254,10 +251,7 @@ fn a_host_that_serves_no_app_has_it_behind_and_its_sessions_stand_alone() {
         .unwrap();
     let unserved = stands(&state, host, Service::App);
     assert_eq!(unserved, Some(ServiceState::Behind { build }), "found so as it was asked");
-    let listed = Request::Terminals {
-        host,
-        worktree: None,
-    };
+    let listed = Request::Terminals { host };
     assert!(matches!(ask(&phone, listed), Answer::Terminals(_)));
 }
 

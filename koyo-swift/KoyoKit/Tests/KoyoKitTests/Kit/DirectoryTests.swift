@@ -104,6 +104,35 @@ struct DirectoryTests {
         #expect(repos[1].places[0].sessions.map(\.id) == [terminalID("t1")])
     }
 
+    @Test func aWorktreeSaysAllThatGoesOnInItAndApartWhatNoSessionOfItSays() throws {
+        let turn = Activity(work: Work(turn: true), attention: .unread)
+        let watched = Activity(work: Work(beside: Beside(subagents: 2, tasks: 1)))
+        let asks = Activity(attention: .needsYou)
+        let place = try #require(
+            Directory(
+                hosts: [macbook],
+                projects: projects,
+                threads: [
+                    macbook.key: [
+                        chat("c1", in: "/w/koyo", titled: "At work", activity: turn),
+                        chat("c2", in: "/w/koyo", titled: "Closed", open: false, activity: watched),
+                    ]
+                ],
+                terminals: [macbook.key: [terminal("t1", in: "/w/koyo", activity: asks)]]
+            ).repos.first?.places.first
+        )
+        #expect(place.sessions.map(\.activity) == [turn, asks])
+        #expect(place.untold == watched)
+        #expect(place.activity.work == Work(turn: true, beside: Beside(subagents: 2, tasks: 1)))
+        #expect(place.activity.attention == .needsYou)
+        #expect(Words.activity(place.activity) == "Needs input, Working, 2 subagents")
+        #expect(
+            Words.activity(Activity(work: Work(beside: Beside(tasks: 1))))
+                == "Working in the background"
+        )
+        #expect(Words.activity(Activity()) == nil)
+    }
+
     @Test func allHostsAreShownUntilOneIsPickedThenItsAloneWhileThePoolHasIt() {
         let alone = directory(host: buildbox.key).repos
         #expect(alone.map(\.name) == ["koyo"])
@@ -265,20 +294,25 @@ struct DirectoryTests {
         in cwd: String,
         titled title: String,
         unread: Bool = false,
-        open: Bool = true
+        open: Bool = true,
+        activity: Activity = Activity()
     ) -> ThreadSummary {
         ThreadSummary(
             id: id,
             cwd: cwd,
             title: title,
             provider: .claude,
-            status: .idle,
             unread: unread,
-            tabOpen: open
+            tabOpen: open,
+            activity: activity
         )
     }
 
-    private func terminal(_ handle: String, in worktree: String?) -> TerminalSummary {
+    private func terminal(
+        _ handle: String,
+        in worktree: String?,
+        activity: Activity = Activity()
+    ) -> TerminalSummary {
         let record = TerminalRecord(
             status: .idle,
             statusReason: "prompt",
@@ -288,7 +322,7 @@ struct DirectoryTests {
             title: nil,
             cwd: worktree ?? "/"
         )
-        return TerminalSummary(record: record, preview: "")
+        return TerminalSummary(record: record, preview: "", activity: activity)
     }
 
     private func chatID(_ id: String) -> SessionID {

@@ -180,6 +180,19 @@ enum Metrics {
         static let timelineVertical: CGFloat = 12
     }
 
+    /// What goes on in a session, the Mac's signs a third larger (`chat/sign.rs`).
+    enum Sign {
+        static let dot: CGFloat = 9
+        static let spinner: CGFloat = 13
+        static let line: CGFloat = 2.6
+        static let gap: CGFloat = 5
+        static let count = Font.system(size: 10)
+        /// How far up from the spinner's top the count is.
+        static let raised: CGFloat = 5
+        /// From a name to its sign.
+        static let lead: CGFloat = 7
+    }
+
     /// The home's hosts, worktrees and rows.
     enum Home {
         static let hostName = Font.system(size: 18, weight: .semibold)

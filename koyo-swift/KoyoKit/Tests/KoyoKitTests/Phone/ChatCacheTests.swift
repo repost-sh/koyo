@@ -16,7 +16,6 @@ import Testing
             cwd: "/src/app",
             title: "Chat \(id)",
             provider: .claude,
-            status: .idle,
             unread: false,
             tabOpen: tabOpen,
             updatedAt: updatedAt

@@ -82,7 +82,7 @@ pub fn capture(phone: &Recorder, out: &Path, host: DeviceId, project: &Path) -> 
     )?;
     let followed = phone.until("the chats' list without the one closed", |update| {
         matches!(update, Update::Threads { threads, .. }
-            if threads.iter().all(|listed| !listed.tab_open))
+            if threads.iter().all(|listed| !listed.summary.tab_open))
         .then(|| update.clone())
     })?;
     put(out, "update-threads.json", serde_json::to_vec(&followed)?)

@@ -156,7 +156,7 @@ struct PhoneTests {
             let said: String =
                 switch delivery {
                 case .update(.threadAppended(let grown)): "grown by \(grown.text)"
-                case .update(.thread): "whole"
+                case .thread, .update(.thread): "whole"
                 case .update, .frames: "other"
                 }
             delivered.withLock { $0.append(said) }

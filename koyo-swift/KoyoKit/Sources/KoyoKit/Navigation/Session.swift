@@ -97,17 +97,11 @@ package enum Session: Hashable, Identifiable, Sendable {
         }
     }
 
-    /// How it stands, as its row and card mark it beside its title.
-    var mark: Mark {
+    /// What goes on in it, as its row, its card and its header say it.
+    var activity: Activity {
         switch self {
-        case .chat(_, let thread):
-            switch thread.status {
-            case .working: .working
-            case .failed: .failed
-            case .idle: thread.unread ? .unread : .settled
-            }
-        case .terminal(_, let terminal):
-            terminal.record.status == .needsInput ? .asking : .settled
+        case .chat(_, let thread): thread.activity
+        case .terminal(_, let terminal): terminal.activity
         }
     }
 
@@ -119,29 +113,15 @@ package enum Session: Hashable, Identifiable, Sendable {
         case .terminal(let host, let terminal): .terminal(host, terminal.record)
         }
     }
-
-    /// How a session stands, as one mark beside its title says it.
-    enum Mark: Hashable, Sendable {
-        /// Nothing to say: idle, or a terminal at its prompt.
-        case settled
-        /// A turn works, or a terminal's program runs.
-        case working
-        /// A terminal's program waits for the person.
-        case asking
-        /// A chat's turn ended since a person last looked.
-        case unread
-        /// A chat's last turn failed.
-        case failed
-    }
 }
 
 extension Session {
     /// What's asked before closing it, as the Mac asks: of a terminal whose program is busy, of
-    /// a chat that's working; nil when it closes without asking.
+    /// a chat at work or waiting for the person; nil when it closes without asking.
     var askBeforeClosing: Confirmation? {
         switch self {
         case .chat(_, let thread):
-            thread.status == .working ? Words.closeWorkingChat(title) : nil
+            thread.activity.atWork ? Words.closeWorkingChat(title) : nil
         case .terminal(_, let terminal):
             terminal.record.busy
                 ? Words.closeBusyTerminal(terminal.record) : nil
