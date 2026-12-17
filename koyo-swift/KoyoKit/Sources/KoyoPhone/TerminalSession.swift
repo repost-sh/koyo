@@ -27,11 +27,22 @@ package final class TerminalSession {
     /// Whether it was closed on its host.
     package private(set) var ended = false
 
+    /// Trailing debounce for rapid resize bursts (such as keyboard animations) after attaching.
+    package static let resizeDebounce = Duration.milliseconds(60)
+
     @ObservationIgnored private let phone: Phone
     @ObservationIgnored private var grid: Grid?
+    @ObservationIgnored private var pendingGrid: Grid?
+    @ObservationIgnored private var resizeTask: Task<Void, Never>?
     /// What the act asked last came to, taken in, which the next's waits for: what each came to
     /// is taken in the order they were asked.
     @ObservationIgnored private var last: Task<Void, Never>?
+
+    /// Live terminal name from `phone.terminalLists`, read lazily (e.g. for accessibility) so views
+    /// do not observe host-wide terminal list updates.
+    package var liveName: String? {
+        phone.terminalLists[key.host]?.first { $0.record.handle == key.terminal }?.record.name
+    }
 
     /// The terminal `terminal` on `host`, showing `frame`, the last screen it showed on this
     /// phone, until its own come: what its view draws first is what its card drew.
@@ -50,7 +61,7 @@ package final class TerminalSession {
     func show(_ frame: TerminalFrame) {
         self.frame = frame
         shown(frame)
-        background = frame.background
+        if background != frame.background { background = frame.background }
     }
 
     /// Its connection went down, or came back: what failed while it was down failed for that,
@@ -66,6 +77,7 @@ package final class TerminalSession {
     func end() {
         guard !ended else { return }
         ended = true
+        cancelPendingResize()
         grid = nil
     }
 
@@ -112,15 +124,43 @@ package final class TerminalSession {
         phone.register(self)
     }
 
-    /// The view laid out `grid`: the first attaches the terminal in it, and its screens come
-    /// here from then on, since SwiftUI may make a screen's session more than once and keep
-    /// only the first, which is the one its view lays out; later ones resize it.
-    package func layOut(_ grid: Grid) {
-        guard grid != self.grid else { return }
-        let first = self.grid == nil
-        self.grid = grid
-        if first { phone.register(self) }
-        act(first ? .attach(grid) : .resize(grid))
+    /// The view laid out `grid`: the first attaches the terminal immediately in control mode, and
+    /// subsequent resizes coalesce across rapid layout bursts (such as keyboard animations) so the
+    /// daemon receives one final `SIGWINCH`.
+    @discardableResult
+    package func layOut(_ grid: Grid) -> Task<Void, Never>? {
+        if self.grid == nil {
+            cancelPendingResize()
+            self.grid = grid
+            phone.register(self)
+            act(.attach(grid))
+            return nil
+        }
+        if grid == self.grid {
+            cancelPendingResize()
+            return nil
+        }
+        guard grid != pendingGrid else { return resizeTask }
+        resizeTask?.cancel()
+        pendingGrid = grid
+        let wait = phone.wait(for: Self.resizeDebounce)
+        let task = Task { [weak self] in
+            try? await wait()
+            guard !Task.isCancelled, let self, self.grid != nil else { return }
+            self.pendingGrid = nil
+            self.resizeTask = nil
+            guard grid != self.grid else { return }
+            self.grid = grid
+            self.act(.resize(grid))
+        }
+        resizeTask = task
+        return task
+    }
+
+    private func cancelPendingResize() {
+        resizeTask?.cancel()
+        resizeTask = nil
+        pendingGrid = nil
     }
 
     /// Does `act` to the terminal once every act before it, its own and its cards', is done.
@@ -148,6 +188,7 @@ package final class TerminalSession {
     /// done; once the host has, it ended, and else it failed. The screen asked first where the
     /// Mac asks.
     package func close() async {
+        cancelPendingResize()
         grid = nil
         switch await phone.act(.close, on: key).value {
         case .success: end()
@@ -158,6 +199,7 @@ package final class TerminalSession {
 
     /// Lets the terminal go; it runs on the host.
     package func detach() {
+        cancelPendingResize()
         guard grid != nil else { return }
         grid = nil
         act(.detach)

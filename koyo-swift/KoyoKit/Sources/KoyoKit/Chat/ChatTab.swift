@@ -14,11 +14,14 @@ final class ChatTab {
     /// Whether this phone just made it, cleared once it has taken the keyboard or been put away.
     var made: Bool
     private var closed = false
+    @ObservationIgnored private var retainedFollow = false
 
     init(phone: Phone, host: DeviceKey, thread: String, made: Bool) {
         session = phone.chat(ChatKey(host: host, thread: thread))
         terminals = PaneTerminals(phone: phone)
         self.made = made
+        retainedFollow = true
+        session.open()
     }
 
     /// The chat `session` follows, as a card shows its page: not just made here.
@@ -46,9 +49,13 @@ final class ChatTab {
         terminals?.input.bringBack()
     }
 
-    /// Detaches any sibling terminals watched for this chat's split tab.
+    /// Detaches any sibling terminals watched for this chat's split tab and releases its chat hold.
     func letGo() {
         terminals?.letGo()
+        if retainedFollow {
+            retainedFollow = false
+            session.leave()
+        }
     }
 
     /// Closes it on every device, which stops it (D13).

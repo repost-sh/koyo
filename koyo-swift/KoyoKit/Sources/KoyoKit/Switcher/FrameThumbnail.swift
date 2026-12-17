@@ -12,18 +12,18 @@ struct FrameThumbnail: UIViewRepresentable {
     @Environment(\.terminalZoom) private var zoom
 
     func makeUIView(context: Context) -> ThumbnailView {
-        ThumbnailView(frame: frame, pointSize: fontSize)
+        ThumbnailView(frame: frame, pointSize: fontSize, zoom: zoom)
     }
 
     func updateUIView(_ view: ThumbnailView, context: Context) {
-        view.zoom = zoom
+        view.setZoom(zoom)
         view.show(frame)
     }
 }
 
 final class ThumbnailView: TerminalCanvas {
-    init(frame: TerminalFrame, pointSize: Double) {
-        super.init(pointSize: Self.scaled(pointSize), fit: .width)
+    init(frame: TerminalFrame, pointSize: Double, zoom: CGFloat = 1) {
+        super.init(pointSize: Self.scaled(pointSize), fit: .width, zoom: zoom)
         isUserInteractionEnabled = false
         show(frame)
     }

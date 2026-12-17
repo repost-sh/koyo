@@ -58,7 +58,7 @@ enum Given {
             throw Unexpected(file: "update-thread-work")
         }
         let session = phone.chat(ChatKey(host: host, thread: view.id))
-        await session.open()
+        await session.open()?.value
         phone.take(.update(.thread(host: host, view: view)))
         return session
     }

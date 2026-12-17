@@ -14,8 +14,10 @@ final class Space {
     @ObservationIgnored let phone: Phone
     @ObservationIgnored let navigator: Navigator
     @ObservationIgnored let motion = SpaceMotion()
-    /// A pinch in flight, plus where the deck stood as a horizontal swipe began.
+    /// A pinch in flight, whether this space currently holds phone updates, plus where the deck
+    /// stood as a horizontal swipe began.
     @ObservationIgnored var pinch: Pinch?
+    @ObservationIgnored private var holding = false
     @ObservationIgnored var deckSwiped: CGFloat?
     var focus: SessionID?
     var tab: SpaceTab?
@@ -33,9 +35,25 @@ final class Space {
     var heading: CGFloat = 1
     var zoomedOut = true
     var upClose = false
-    /// Where the space last came to rest, nil while it moves; and the scale the tab's page was
-    /// drawn at there, which its terminal's drawing follows once the space rests.
-    var settled: SpaceLevel? = .repo
+    /// Where the space last came to rest, nil while it moves; automatically holds phone updates
+    /// while moving (`nil`) and updates `cardsFollowing` whenever the space comes to rest.
+    var settled: SpaceLevel? = .repo {
+        didSet {
+            if settled == nil {
+                if !holding {
+                    holding = true
+                    phone.holdCards()
+                }
+            } else if let level = settled {
+                cardsFollowing = level == .repo
+                if holding {
+                    holding = false
+                    phone.letCardsGo()
+                }
+            }
+        }
+    }
+    private(set) var cardsFollowing = true
     var drawn: CGFloat = 1
     /// Whether the deck shows, from a pinch toward it until the space is back on the overview,
     /// the overview's pages giving way to it, and whether it's there at rest; the repository whose
@@ -97,7 +115,8 @@ final class Space {
             upClose: upClose,
             touchable: settled == .repo,
             drawn: drawn,
-            live: !upClose
+            live: cardsFollowing,
+            animating: settled != nil
         )
     }
 
@@ -129,10 +148,35 @@ final class Space {
         )
     }
 
+    /// The tab's session in `directory`, falling back to the unfiltered directory when filtered out.
+    func focusedPlace(in directory: Directory) -> Directory.Found? {
+        focus.flatMap { directory.place(of: $0) ?? Directory(phone).place(of: $0) }
+    }
+
+    /// The repository's page the overview stands on among `repos`: the one swiped to, else the
+    /// tab's, else the first.
+    func page(
+        in directory: Directory,
+        repos: [Directory.Repo],
+        focused: Directory.Found? = nil
+    ) -> Directory.Repo? {
+        if let swiped = position.viewID(type: Project.Key.self),
+            let matched = repos.first(where: { $0.id == swiped })
+        {
+            return matched
+        }
+        if let current = (focused ?? focusedPlace(in: directory))?.repo.id,
+            let matched = repos.first(where: { $0.id == current })
+        {
+            return matched
+        }
+        return repos.first
+    }
+
     /// The repository's page the overview stands on: the one swiped to, else the tab's.
     var page: Directory.Repo? {
-        let current = focus.flatMap(Directory(phone).place(of:))?.repo.id
-        return directory.page(position.viewID(type: Project.Key.self), current: current)
+        let directory = self.directory
+        return page(in: directory, repos: directory.paged)
     }
 
     /// The tab's session where the pool lists it among those shown, with its repository; nil

@@ -9,6 +9,7 @@ import SwiftUI
 final class PaneScroll {
     var page: CGFloat
     var mapped = false
+    @ObservationIgnored var swiping = false
 
     init(page: CGFloat) {
         self.page = page
@@ -24,6 +25,7 @@ struct PaneNavigator<Pane: Hashable & Sendable, Content: View>: View {
     let layout: PaneLayout<Pane>
     @Binding var current: Pane
     var mapTopInset: CGFloat = 8
+    var onSwiping: (Bool) -> Void = { _ in }
     @ViewBuilder let content: (Pane, Bool) -> Content
 
     @State private var position: ScrollPosition
@@ -38,11 +40,13 @@ struct PaneNavigator<Pane: Hashable & Sendable, Content: View>: View {
         layout: PaneLayout<Pane>,
         current: Binding<Pane>,
         mapTopInset: CGFloat = 8,
+        onSwiping: @escaping (Bool) -> Void = { _ in },
         @ViewBuilder content: @escaping (Pane, Bool) -> Content
     ) {
         self.layout = layout
         _current = current
         self.mapTopInset = mapTopInset
+        self.onSwiping = onSwiping
         self.content = content
         _position = State(initialValue: ScrollPosition(id: current.wrappedValue))
         let initial = layout.panes.firstIndex(of: current.wrappedValue) ?? 0
@@ -70,11 +74,13 @@ struct PaneNavigator<Pane: Hashable & Sendable, Content: View>: View {
         }
         .onScrollGeometryChange(for: CGFloat.self) { geo in
             let width = geo.containerSize.width
-            guard width > 0 else { return CGFloat(panes.firstIndex(of: current) ?? 0) }
+            guard panes.count > 1, width > 0 else {
+                return CGFloat(panes.firstIndex(of: current) ?? 0)
+            }
             return geo.contentOffset.x / width
         } action: { _, now in
+            guard panes.count > 1 else { return }
             scroll.page = now
-            guard !panes.isEmpty else { return }
             let last = panes.count - 1
             let clamped = now.clamped(to: 0...CGFloat(last))
             let range = Int(floor(clamped))...Int(ceil(clamped))
@@ -82,9 +88,13 @@ struct PaneNavigator<Pane: Hashable & Sendable, Content: View>: View {
         }
         .onScrollPhaseChange { oldPhase, newPhase, context in
             if newPhase != .idle {
-                if panes.count > 1 { showMap(fadingAfter: false) }
+                if panes.count > 1 {
+                    setSwiping(true)
+                    showMap(fadingAfter: false)
+                }
                 return
             }
+            setSwiping(false)
             guard oldPhase != .idle else { return }
             if panes.count > 1 { scheduleFade() }
             let width = context.geometry.containerSize.width
@@ -96,6 +106,7 @@ struct PaneNavigator<Pane: Hashable & Sendable, Content: View>: View {
             let landed = panes[index]
             if landed != current { current = landed }
         }
+        .onDisappear { setSwiping(false) }
         .overlay(alignment: .topTrailing) {
             if panes.count > 1 {
                 LayoutMapOverlay(layout: layout, scroll: scroll)
@@ -119,6 +130,12 @@ struct PaneNavigator<Pane: Hashable & Sendable, Content: View>: View {
             if newCount > 1, newCount != oldCount { showMap(fadingAfter: true) }
             scrollToCurrent(current)
         }
+    }
+
+    private func setSwiping(_ now: Bool) {
+        guard now != scroll.swiping else { return }
+        scroll.swiping = now
+        onSwiping(now)
     }
 
     private func scrollToCurrent(_ target: Pane) {
@@ -147,25 +164,26 @@ struct PaneNavigator<Pane: Hashable & Sendable, Content: View>: View {
     }
 }
 
-/// Reads `scroll.mapped` and `scroll.page` in its own view body so `LayoutMap` animates and fades
-/// at 120fps without invalidating `PaneNavigator` or any mounted terminal pane.
+/// Reads `scroll.mapped` in its own view body so fading `LayoutMap` in and out never invalidates
+/// `PaneNavigator`; `LayoutMap` itself keeps static slots and its Liquid Glass card outside the
+/// 120 Hz `scroll.page` read, which only `LayoutMapIndicator` observes.
 private struct LayoutMapOverlay<Pane: Hashable>: View {
     let layout: PaneLayout<Pane>
     let scroll: PaneScroll
 
     var body: some View {
         if scroll.mapped {
-            LayoutMap(layout: layout, page: scroll.page)
+            LayoutMap(layout: layout, scroll: scroll)
                 .transition(.opacity)
         }
     }
 }
 
 /// The tab's layout drawn to scale on a small Liquid Glass card at the top right: every pane slot
-/// in muted grey, with a blue highlight that slides and resizes continuously with `page`.
+/// in muted grey, with a blue highlight that slides and resizes continuously with `scroll.page`.
 struct LayoutMap<Pane: Hashable>: View {
     let layout: PaneLayout<Pane>
-    let page: CGFloat
+    let scroll: PaneScroll
 
     private static var size: CGSize { CGSize(width: 76, height: 51) }
     private static var outerCorner: CGFloat { 12 }
@@ -175,22 +193,15 @@ struct LayoutMap<Pane: Hashable>: View {
 
     var body: some View {
         let room = CGRect(origin: .zero, size: Self.size).insetBy(dx: Self.inset, dy: Self.inset)
-        let placed = layout.frames(in: room)
-        let active = indicatorRect(in: placed)
+        let slots = layout.frames(in: room).map { Self.slotRect($0.frame) }
         ZStack(alignment: .topLeading) {
-            ForEach(Array(placed.enumerated()), id: \.offset) { _, slot in
-                let rect = Self.slotRect(slot.frame)
+            ForEach(Array(slots.enumerated()), id: \.offset) { _, rect in
                 RoundedRectangle(cornerRadius: Self.innerCorner, style: .continuous)
                     .fill(.gray.opacity(0.42))
                     .frame(width: rect.width, height: rect.height)
                     .offset(x: rect.minX, y: rect.minY)
             }
-            if let active {
-                RoundedRectangle(cornerRadius: Self.innerCorner, style: .continuous)
-                    .fill(Color.blue)
-                    .frame(width: active.width, height: active.height)
-                    .offset(x: active.minX, y: active.minY)
-            }
+            LayoutMapIndicator(slots: slots, corner: Self.innerCorner, scroll: scroll)
         }
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
         .glassEffect(.regular, in: .rect(cornerRadius: Self.outerCorner, style: .continuous))
@@ -206,15 +217,32 @@ struct LayoutMap<Pane: Hashable>: View {
             height: max(frame.height - gap, 2)
         )
     }
+}
 
-    private func indicatorRect(in placed: [(pane: Pane, frame: CGRect)]) -> CGRect? {
-        guard !placed.isEmpty else { return nil }
-        let clamped = page.clamped(to: 0...CGFloat(placed.count - 1))
+/// The moving blue highlight inside `LayoutMap`: the sole observer of `scroll.page` so 120 Hz
+/// horizontal swipes move only this pill without re-evaluating static slots or Liquid Glass chrome.
+private struct LayoutMapIndicator: View {
+    let slots: [CGRect]
+    let corner: CGFloat
+    let scroll: PaneScroll
+
+    var body: some View {
+        if let active = indicatorRect {
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(Color.blue)
+                .frame(width: active.width, height: active.height)
+                .offset(x: active.minX, y: active.minY)
+        }
+    }
+
+    private var indicatorRect: CGRect? {
+        guard !slots.isEmpty else { return nil }
+        let clamped = scroll.page.clamped(to: 0...CGFloat(slots.count - 1))
         let low = Int(floor(clamped))
-        let high = min(low + 1, placed.count - 1)
+        let high = min(low + 1, slots.count - 1)
         let progress = clamped - CGFloat(low)
-        let from = Self.slotRect(placed[low].frame)
-        let to = Self.slotRect(placed[high].frame)
+        let from = slots[low]
+        let to = slots[high]
         return CGRect(
             x: from.minX + (to.minX - from.minX) * progress,
             y: from.minY + (to.minY - from.minY) * progress,

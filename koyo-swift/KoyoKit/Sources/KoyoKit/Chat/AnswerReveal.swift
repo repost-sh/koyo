@@ -27,12 +27,14 @@ final class AnswerReveal {
     /// The answer `streams` now, or no longer: while it does, what comes from now on is revealed.
     func take(streams: Bool) {
         self.streams = streams
+        guard streams || revealing else { return }
+        let time = CACurrentMediaTime()
         if streams, !revealing {
             revealing = true
             pace = RevealPace()
-            now = CACurrentMediaTime()
+            now = time
         }
-        settle()
+        settle(at: time)
     }
 
     /// When each of `words`, which came now, by how many letters each is, shows: in order, at
@@ -57,27 +59,28 @@ final class AnswerReveal {
     func finish() {
         link?.invalidate()
         link = nil
-        revealing = false
+        if revealing { revealing = false }
         last = 0
     }
 
-    /// A word is given `at` to show at, at `time`: the clock runs until it has faded in.
+    /// A word is given `at` to show at, at `time`: the clock runs until it has faded in without
+    /// mutating `@Observable` `now` synchronously inside a view body evaluation.
     private func reach(_ at: CFTimeInterval, at time: CFTimeInterval) {
         last = max(last, at)
-        now = time
-        settle()
+        settle(at: time)
     }
 
     /// A refresh of the display: the clock moves.
-    private func step() {
-        now = CACurrentMediaTime()
-        settle()
+    func step() {
+        let time = CACurrentMediaTime()
+        now = time
+        settle(at: time)
     }
 
     /// Runs a refresh at a time while a word is still to show or to fade in, and stops once none
     /// is; once the answer ended too, it reveals no more.
-    private func settle() {
-        let waits = now < last + Metrics.Chat.fadeIn
+    private func settle(at time: CFTimeInterval) {
+        let waits = last > 0 && time < last + Metrics.Chat.fadeIn
         if waits, link == nil {
             let link = CADisplayLink(
                 target: LinkTarget { [weak self] in self?.step() },

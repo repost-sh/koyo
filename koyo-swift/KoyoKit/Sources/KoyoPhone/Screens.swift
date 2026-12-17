@@ -15,6 +15,11 @@ package struct Screens {
     /// Where `key`'s last screen is held, once it showed one.
     func holder(of key: TerminalKey) -> LastScreen? { held[key] }
 
+    /// Whether it holds any screen of `host`.
+    func hasAny(on host: DeviceKey) -> Bool {
+        held.keys.contains { $0.host == host }
+    }
+
     /// The terminals of `host` it holds a screen of, other than `kept`.
     func held(on host: DeviceKey, besides kept: Set<TerminalKey>) -> [TerminalKey] {
         held.keys.filter { $0.host == host && !kept.contains($0) }

@@ -10,22 +10,25 @@ struct DeckChatPreview: View {
     let page: CGSize
     let bottom: CGFloat
     let composer: CGFloat
+    var maxRows: Int = Self.maxRows
 
     /// How many trailing rows are drawn for a miniature card, enough to fill its visible band.
     static let maxRows = 4
+    /// How many trailing rows an overview card shows so short messages fill its full band.
+    static let overviewRows = 10
     /// How many trailing characters of a long assistant answer are kept for the miniature band.
     static let textLimit = 1600
 
     var body: some View {
-        let composerRoom = composer > 0 ? composer : Metrics.Chat.composerFallback
+        let composerRoom = ComposerRoom.height(for: composer)
         let contentHeight = max(0, page.height - bottom - composerRoom)
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(session.rows.suffix(Self.maxRows))) { row in
+            ForEach(Array(session.rows.suffix(maxRows))) { row in
                 DeckChatRow(row: row, session: session)
             }
         }
         .padding(.horizontal, Metrics.Chat.timelineHorizontal)
-        .padding(.vertical, Metrics.Chat.timelineVertical)
+        .padding(.top, Metrics.Chat.timelineVertical)
         .fixedSize(horizontal: false, vertical: true)
         .frame(width: page.width, height: contentHeight, alignment: .bottomLeading)
         .clipped()

@@ -16,7 +16,12 @@ struct AnswerView: View {
         MarkdownView(text: text, reveal: reveal.revealing ? reveal : nil)
             .equatable()
             .onAppear { reveal.take(streams: streams && live) }
-            .onChange(of: streams && live) { _, now in reveal.take(streams: now) }
+            .onChange(of: streams) { _, now in
+                if live { reveal.take(streams: now) }
+            }
+            .onChange(of: live) { _, now in
+                if now { reveal.take(streams: streams) } else { reveal.finish() }
+            }
             .onDisappear { reveal.finish() }
     }
 }

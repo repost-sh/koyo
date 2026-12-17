@@ -38,17 +38,11 @@ class TerminalCanvas: UIView {
     override class var layerClass: AnyClass { CAMetalLayer.self }
 
     /// The scale a container draws the view at, 1 at its own size, as it was last told.
-    var zoom: CGFloat = 1 {
-        didSet {
-            guard zoom != oldValue else { return }
-            zoomedAt = CACurrentMediaTime()
-            watchZoom()
-        }
-    }
+    private(set) var zoom: CGFloat = 1
 
     /// How long the zoom holds still, no animation of it running, before it has settled: longer
     /// than a pinch's fingers take between two moves.
-    static let zoomSettles: CFTimeInterval = 0.15
+    static let zoomSettles = Duration.milliseconds(150)
 
     /// The font size the grid is drawn in, after Dynamic Type.
     private(set) var pointSize: CGFloat
@@ -57,12 +51,10 @@ class TerminalCanvas: UIView {
     private var renderer: FrameRenderer?
     /// The zoom its drawable is sized and its frames are drawn for: the zoom as it last settled.
     private var drawnZoom: CGFloat = 1
-    /// When the zoom last changed.
-    private var zoomedAt: CFTimeInterval = 0
-    /// How many animations of the zoom its container runs now (`zoomAnimating`).
+    /// How many animations of the zoom its container runs now (`beginZoomAnimation`).
     private var zoomAnimations = 0
-    /// What watches the zoom settle, a refresh at a time, while it hasn't.
-    private var settling: CADisplayLink?
+    /// Delayed settle scheduled after an animated zoom ends.
+    private var settleTask: Task<Void, Never>?
     /// The font size a grid led elsewhere was last fitted at, for its columns and the width.
     private var fitted: Fitted?
     /// Whether this canvas currently intersects the visible viewport of its pager.
@@ -71,6 +63,19 @@ class TerminalCanvas: UIView {
     private var needsDraw = false
     /// Whether at least one real terminal frame has been presented to the Metal layer.
     private var hasDrawnFrame = false
+    /// Last background colour written to `metalLayer.backgroundColor`.
+    private var drawnBackground: RGB = .terminalGround
+    /// Snapshot of the inputs last presented so redundant `display(_:)` passes skip drawing twice.
+    private var drawnState: DrawnState?
+
+    private struct DrawnState: Equatable {
+        let frameID: UInt64?
+        let bounds: CGSize
+        let screen: CGFloat
+        let zoom: CGFloat
+        let pointSize: CGFloat
+        let selection: SIMD4<UInt8>
+    }
 
     /// The font size a grid led elsewhere was fitted at, and what it was fitted for.
     private struct Fitted {
@@ -82,9 +87,11 @@ class TerminalCanvas: UIView {
 
     private var metalLayer: CAMetalLayer { unsafeDowncast(layer, to: CAMetalLayer.self) }
 
-    init(pointSize: CGFloat, fit: Fit) {
+    init(pointSize: CGFloat, fit: Fit, zoom: CGFloat = 1) {
         self.pointSize = pointSize
         self.fit = fit
+        self.zoom = zoom
+        self.drawnZoom = zoom
         super.init(frame: .zero)
         isOpaque = true
         clipsToBounds = true
@@ -127,11 +134,42 @@ class TerminalCanvas: UIView {
         }
     }
 
-    /// An animation of the zoom starts, which its container tells, or ends: the zoom settles only
-    /// once none runs.
-    func zoomAnimating(_ running: Bool) {
-        zoomAnimations += running ? 1 : -1
-        watchZoom()
+    /// Sets the zoom scale immediately when no zoom animation is running.
+    func setZoom(_ target: CGFloat) {
+        guard target != zoom else { return }
+        zoom = target
+        settleTask?.cancel()
+        settleTask = nil
+        if zoomAnimations == 0 { settle() }
+    }
+
+    /// Records an animated zoom to `target`, deferring drawable resizing until every overlapping
+    /// animation completes and the zoom rests for `zoomSettles`. Returns an idempotent completion
+    /// handler to invoke when the animation finishes.
+    func beginZoomAnimation(to target: CGFloat) -> @MainActor () -> Void {
+        zoom = target
+        settleTask?.cancel()
+        settleTask = nil
+        zoomAnimations += 1
+        var finished = false
+        return { [weak self] in
+            guard !finished else { return }
+            finished = true
+            self?.endZoomAnimation()
+        }
+    }
+
+    private func endZoomAnimation() {
+        zoomAnimations = max(0, zoomAnimations - 1)
+        guard zoomAnimations == 0, zoom != drawnZoom else { return }
+        guard window != nil else { return settle() }
+        settleTask?.cancel()
+        settleTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.zoomSettles)
+            guard !Task.isCancelled, let self, self.zoomAnimations == 0 else { return }
+            self.settleTask = nil
+            self.settle()
+        }
     }
 
     /// Draws in a font `pointSize` from now on.
@@ -155,38 +193,18 @@ class TerminalCanvas: UIView {
     /// again.
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        settling?.invalidate()
-        settling = nil
+        settleTask?.cancel()
+        settleTask = nil
         settle()
-        if window != nil { redraw() }
+        if window != nil {
+            drawnState = nil
+            redraw()
+        }
     }
 
     /// What the layer asks at the update it was marked for: the drawing.
     override func display(_ layer: CALayer) {
         draw()
-    }
-
-    /// Watches the zoom a refresh at a time until it settles; off the screen, it has settled.
-    private func watchZoom() {
-        guard window != nil else { return settle() }
-        guard settling == nil else { return }
-        let link = CADisplayLink(
-            target: LinkTarget { [weak self] in self?.refreshed() },
-            selector: #selector(LinkTarget.step)
-        )
-        link.add(to: .main, forMode: .common)
-        settling = link
-    }
-
-    /// A refresh passed: the zoom settled once no animation of it runs and it held still long
-    /// enough.
-    private func refreshed() {
-        guard zoomAnimations == 0, CACurrentMediaTime() - zoomedAt >= Self.zoomSettles else {
-            return
-        }
-        settling?.invalidate()
-        settling = nil
-        settle()
     }
 
     /// Draws for the zoom as it is now, if it isn't what it's drawn for.
@@ -203,15 +221,24 @@ class TerminalCanvas: UIView {
             return
         }
         let screen = traitCollection.displayScale
+        let selectionColor = selection
+        let state = DrawnState(
+            frameID: shown?.id,
+            bounds: bounds.size,
+            screen: screen,
+            zoom: drawnZoom,
+            pointSize: pointSize,
+            selection: selectionColor
+        )
+        if !needsDraw, state == drawnState { return }
         let contentsScale = max(0.01, screen * drawnZoom)
         let drawable = CGSize(
             width: max(1, (bounds.width * contentsScale).rounded()),
             height: max(1, (bounds.height * contentsScale).rounded())
         )
-        if metalLayer.contentsScale != contentsScale { metalLayer.contentsScale = contentsScale }
-        if metalLayer.drawableSize != drawable { metalLayer.drawableSize = drawable }
-        metalLayer.backgroundColor = (shown?.background ?? .terminalGround).cgColor
-        guard let frame = shown else { return clear(gpu) }
+        let background = shown?.background ?? .terminalGround
+        syncLayer(contentsScale: contentsScale, drawable: drawable, background: background)
+        guard let frame = shown else { return clear(gpu, state: state) }
         let size = fontSize(for: frame)
         guard let atlas = GlyphAtlas.of(pointSize: size, scale: screen, device: gpu.device) else {
             return
@@ -237,7 +264,7 @@ class TerminalCanvas: UIView {
             into: target.texture,
             on: buffer,
             scale: scale,
-            selection: selection
+            selection: selectionColor
         )
         TerminalSignposts.drawn(drawing)
         let (terminal, sequence) = (frame.terminal, frame.sequence)
@@ -249,10 +276,28 @@ class TerminalCanvas: UIView {
         buffer.commit()
         needsDraw = false
         hasDrawnFrame = true
+        drawnState = state
+    }
+
+    /// Updates `metalLayer` geometry and background only when changed, disabling implicit actions.
+    private func syncLayer(contentsScale: CGFloat, drawable: CGSize, background: RGB) {
+        let scaleChanged = metalLayer.contentsScale != contentsScale
+        let sizeChanged = metalLayer.drawableSize != drawable
+        let colorChanged = drawnBackground != background
+        guard scaleChanged || sizeChanged || colorChanged else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if scaleChanged { metalLayer.contentsScale = contentsScale }
+        if sizeChanged { metalLayer.drawableSize = drawable }
+        if colorChanged {
+            drawnBackground = background
+            metalLayer.backgroundColor = background.cgColor
+        }
+        CATransaction.commit()
     }
 
     /// The view before its terminal's first screen, on the terminal's own ground.
-    private func clear(_ gpu: TerminalGPU) {
+    private func clear(_ gpu: TerminalGPU, state: DrawnState) {
         guard let target = metalLayer.nextDrawable(), let buffer = gpu.queue.makeCommandBuffer()
         else {
             needsDraw = true
@@ -268,6 +313,7 @@ class TerminalCanvas: UIView {
         buffer.present(target)
         buffer.commit()
         needsDraw = false
+        drawnState = state
     }
 
     /// The font size `frame`'s grid is drawn in: the view's own, or for a grid another device

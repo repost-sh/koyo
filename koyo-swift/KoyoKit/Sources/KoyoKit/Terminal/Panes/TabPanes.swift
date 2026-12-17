@@ -19,6 +19,7 @@ struct TabPanes: View {
     @State private var chatTabs: [ChatKey: ChatTab] = [:]
     @Environment(Navigator.self) private var navigator
     @Environment(Phone.self) private var phone
+    @Environment(\.liveAnimations) private var liveAnimations
 
     private var host: DeviceKey { worktree.host }
 
@@ -30,7 +31,8 @@ struct TabPanes: View {
         PaneNavigator(
             layout: tab.layout,
             current: navigator.panes.shownPane(of: tab),
-            mapTopInset: insets.top + 8
+            mapTopInset: insets.top + 8,
+            onSwiping: { $0 ? phone.holdCards() : phone.letCardsGo() }
         ) { shownPane, visible in
             if let info = tab.info(shownPane) {
                 paneBody(
@@ -39,6 +41,7 @@ struct TabPanes: View {
                     visible: visible,
                     shownKeys: shownKeys
                 )
+                .environment(\.liveAnimations, liveAnimations && visible)
                 .id(shownPane)
             }
         }
@@ -113,30 +116,19 @@ struct TabPanes: View {
         if let handle = info.terminal {
             let key = TerminalKey(host: host, terminal: handle)
             let session = terminals.session(for: key)
-            let name = info.session(on: host, of: phone)?.title ?? info.title
-            let background = session.background ?? .terminalGround
-            PaneView(
+            TerminalSplitPane(
+                info: info,
                 session: session,
-                input: terminals.input,
-                name: name,
+                terminals: terminals,
+                insets: insets,
+                chrome: chrome,
                 fontSize: fontSize,
+                shownKeys: shownKeys,
                 active: active,
                 visible: visible
-            )
-            .padding(.top, insets.top)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                TerminalBottomBar(
-                    input: terminals.input,
-                    keys: shownKeys,
-                    insets: insets,
-                    chrome: chrome,
-                    compose: { terminals.composing = true }
-                ) {
-                    paneStrip
-                }
+            ) {
+                paneStrip
             }
-            .background(background.color)
-            .environment(\.colorScheme, background.isDark ? .dark : .light)
         } else if let thread = info.chat {
             let key = ChatKey(host: host, thread: thread)
             ChatPage(
@@ -199,5 +191,45 @@ extension PaneKeeper {
     /// The pane shown of `tab`, which a swipe and the strip change.
     func shownPane(of tab: MacTab) -> Binding<UInt64> {
         Binding(get: { self.shown.shown(in: tab) }, set: { self.show($0, of: tab.key) })
+    }
+}
+
+/// One terminal pane inside `TabPanes`: isolates `session.background` reads to this pane so
+/// terminal background updates never invalidate `TabPanes`, `PaneNavigator`, or sibling panes.
+private struct TerminalSplitPane<Accessory: View>: View {
+    let info: PaneInfo
+    let session: TerminalSession
+    let terminals: PaneTerminals
+    let insets: EdgeInsets
+    let chrome: CGFloat
+    let fontSize: Double
+    let shownKeys: [AccessoryKey]
+    let active: Bool
+    let visible: Bool
+    @ViewBuilder let accessory: () -> Accessory
+
+    var body: some View {
+        let background = session.background ?? .terminalGround
+        PaneView(
+            session: session,
+            input: terminals.input,
+            name: info.title,
+            fontSize: fontSize,
+            active: active,
+            visible: visible
+        )
+        .padding(.top, insets.top)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            TerminalBottomBar(
+                input: terminals.input,
+                keys: shownKeys,
+                insets: insets,
+                chrome: chrome,
+                compose: { terminals.composing = true },
+                accessory: accessory
+            )
+        }
+        .background(background.color)
+        .environment(\.colorScheme, background.isDark ? .dark : .light)
     }
 }

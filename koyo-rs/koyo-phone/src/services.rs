@@ -221,11 +221,18 @@ impl Shared {
             app,
         });
         let mut made = self.reached.made.lock();
-        let kept = Arc::clone(made.entry(host).or_insert(services));
+        let (kept, inserted) = match made.entry(host) {
+            std::collections::hash_map::Entry::Occupied(entry) => (Arc::clone(entry.get()), false),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                (Arc::clone(entry.insert(services)), true)
+            }
+        };
         drop(made);
-        chats::follow(&weak, host, &kept)?;
-        follow_workspace(&weak, host, &kept)?;
-        follow_terminals(&weak, host, &kept)?;
+        if inserted {
+            chats::follow(&weak, host, &kept)?;
+            follow_workspace(&weak, host, &kept)?;
+            follow_terminals(&weak, host, &kept)?;
+        }
         Ok(kept)
     }
 
@@ -350,13 +357,10 @@ fn follow_terminals(
                 let Some(shared) = following.upgrade() else {
                     return;
                 };
-                let relist = match &notice {
-                    TermNotice::Event(event) => lists::lists_change(&event.kind),
-                    TermNotice::Reachable => true,
-                    TermNotice::Disconnected => false,
-                };
-                if relist {
-                    lists::relist_terminals(&shared, host);
+                match &notice {
+                    TermNotice::Event(event) => lists::terminal_event(&shared, host, &event.kind),
+                    TermNotice::Reachable => lists::relist_terminals(&shared, host),
+                    TermNotice::Disconnected => {}
                 }
             }
         })

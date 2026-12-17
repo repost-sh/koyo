@@ -28,6 +28,7 @@ struct ChatPage<PaneBar: View>: View {
     var active = true
     @ViewBuilder let paneBar: () -> PaneBar
     @Environment(Phone.self) private var phone
+    @Environment(\.liveAnimations) private var liveAnimations
     /// Whether the prompt has the keyboard.
     @FocusState private var keyboard: Bool
     /// Whether the timeline shows its end, as it does while its rows are no taller than the room
@@ -38,8 +39,6 @@ struct ChatPage<PaneBar: View>: View {
     /// How tall the composer's bar stands, which a chat's card leaves under its newest rows
     /// (`ComposerRoom`).
     @State private var composerHeight: CGFloat = 0
-    /// Whether the page follows its chat now.
-    @State private var following = false
 
     init(
         tab: ChatTab,
@@ -68,7 +67,6 @@ struct ChatPage<PaneBar: View>: View {
         ChatTimeline(
             session: session,
             composer: composer,
-            bottomInset: insets.bottom,
             atEnd: $atEnd,
             scrollToEndTick: scrollToEndTick,
             keyboard: $keyboard
@@ -103,6 +101,7 @@ struct ChatPage<PaneBar: View>: View {
                     focused: $keyboard,
                     onSend: scrollToEnd
                 )
+                .environment(\.liveAnimations, liveAnimations && composer > 0)
             }
             .opacity(composer)
             .animation(.easeOut(duration: 0.2), value: composer)
@@ -117,9 +116,7 @@ struct ChatPage<PaneBar: View>: View {
                 .padding(.top, insets.top)
         }
         .background(Palette.chat)
-        .onAppear { follow(follows) }
-        .onChange(of: follows) { _, now in follow(now) }
-        .onDisappear { follow(false) }
+        .followChat(session, when: follows)
         .task(id: session.thread?.provider) {
             if composer > 0 { await session.offer() }
         }
@@ -143,16 +140,6 @@ struct ChatPage<PaneBar: View>: View {
         }
         .onChange(of: keyboard) { _, now in
             if now, tab.made { tab.made = false }
-        }
-    }
-
-    /// Follows the chat from now on, or stops, keeping what it shows.
-    private func follow(_ now: Bool) {
-        guard now != following else { return }
-        following = now
-        let session = tab.session
-        Task {
-            if now { await session.open() } else { await session.leave() }
         }
     }
 
@@ -183,17 +170,42 @@ extension ChatPage where PaneBar == EmptyView {
     }
 }
 
+extension View {
+    /// Follows `session` while mounted and `follows` is true, leaving when toggled off or removed.
+    func followChat(_ session: ChatSession, when follows: Bool) -> some View {
+        modifier(FollowChat(session: session, follows: follows))
+    }
+}
+
+private struct FollowChat: ViewModifier {
+    let session: ChatSession
+    let follows: Bool
+    @State private var following = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { sync(follows) }
+            .onChange(of: follows) { _, now in sync(now) }
+            .onDisappear { sync(false) }
+    }
+
+    private func sync(_ now: Bool) {
+        guard now != following else { return }
+        following = now
+        if now { session.open() } else { session.leave() }
+    }
+}
+
 /// A chat's timeline, deferred until rows exist so `.defaultScrollAnchor(.bottom, for: .initialOffset)`
-/// mounts against the loaded `LazyVStack` instead of an empty one, and anchored with a concrete
-/// `ScrollViewReader` bottom sentinel so keyboard inset changes and new messages never overshoot
-/// past the stack or cull its visible rows. Kept in its own view so `ChatPage` and its `Composer`
-/// don't redraw when `session.rows` changes.
+/// mounts against the loaded `LazyVStack` instead of an empty one, keeping cold opens O(visible)
+/// while `.defaultScrollAnchor(..., for: .sizeChanges)` pins the bottom through streaming growth
+/// and keyboard inset changes without calling `scrollTo` on every animation frame. Kept in its own
+/// view so `ChatPage` and its `Composer` don't redraw when `session.rows` changes.
 private struct ChatTimeline: View {
     private static let end = "chat-timeline-end"
 
     let session: ChatSession
     let composer: CGFloat
-    let bottomInset: CGFloat
     @Binding var atEnd: Bool
     let scrollToEndTick: Int
     let keyboard: FocusState<Bool>.Binding
@@ -208,7 +220,7 @@ private struct ChatTimeline: View {
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(session.rows) { row in
                             RowView(row: row, session: session)
                         }
@@ -217,28 +229,24 @@ private struct ChatTimeline: View {
                             .id(Self.end)
                     }
                     .padding(.horizontal, Metrics.Chat.timelineHorizontal)
-                    .padding(.vertical, Metrics.Chat.timelineVertical)
+                    .padding(.top, Metrics.Chat.timelineVertical)
                 }
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
                 .defaultScrollAnchor(.bottom, for: .alignment)
+                .defaultScrollAnchor(atEnd || composer < 1 ? .bottom : nil, for: .sizeChanges)
                 .onScrollPhaseChange { _, phase in
                     scrolling = phase == .interacting || phase == .decelerating
                 }
                 .onScrollGeometryChange(for: TimelineEnd.self, of: TimelineEnd.init) {
                     before,
                     now in
-                    let layoutChanged =
-                        now.height != before.height || now.insetBottom != before.insetBottom
                     if scrolling {
                         atEnd = now.shown
-                    } else if layoutChanged {
-                        pinToEnd(proxy)
-                    } else if now.shown {
+                    } else if now.height == before.height, now.insetBottom == before.insetBottom,
+                        now.shown
+                    {
                         atEnd = true
                     }
-                }
-                .onChange(of: bottomInset) { _, _ in
-                    pinToEnd(proxy)
                 }
                 .onChange(of: session.rows.last?.id) { _, _ in
                     pinToEnd(proxy)

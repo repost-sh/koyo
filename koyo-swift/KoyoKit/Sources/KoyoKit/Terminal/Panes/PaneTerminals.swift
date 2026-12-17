@@ -16,6 +16,7 @@ final class PaneTerminals {
 
     @ObservationIgnored private let phone: Phone
     @ObservationIgnored private var primaryKey: TerminalKey?
+    @ObservationIgnored private var retainedPrimary: TerminalKey?
     @ObservationIgnored private var sessions: [TerminalKey: TerminalSession] = [:]
     @ObservationIgnored private var watched: Set<TerminalKey> = []
 
@@ -24,6 +25,9 @@ final class PaneTerminals {
         if let primary {
             primaryKey = primary
             activeKey = primary
+            if phone.retainWatch(ifWatching: primary) {
+                retainedPrimary = primary
+            }
             _ = session(for: primary)
         }
     }
@@ -78,6 +82,10 @@ final class PaneTerminals {
         for key in watched { phone.unwatch(key) }
         watched.removeAll()
         for held in sessions.values { held.detach() }
+        if let retained = retainedPrimary {
+            retainedPrimary = nil
+            phone.unwatch(retained)
+        }
     }
 
     /// Asks first when the active terminal's program is busy; else closes it on every device.

@@ -359,4 +359,20 @@ struct ZoomTests {
         #expect(!inwardFirst.deckShown)
         #expect(inwardFirst.focus != nil && inwardFirst.motion.progress < 1)
     }
+
+    @MainActor
+    @Test func inFlightZoomPausesCardAnimationsAndDefersSiblingSubscriptions() {
+        let space = overviewSpace()
+        #expect(space.context.animating && space.context.live)
+        _ = space.begin(at: CGPoint(x: 200, y: 400), opening: true)
+        #expect(!space.context.animating)
+        space.upClose = true
+        space.settled = .session
+        space.motion.progress = 0
+        #expect(space.context.animating && !space.context.live)
+        _ = space.begin(at: CGPoint(x: 200, y: 400), opening: false)
+        #expect(!space.context.animating && !space.context.live)
+        space.settled = .repo
+        #expect(space.context.animating && space.context.live)
+    }
 }

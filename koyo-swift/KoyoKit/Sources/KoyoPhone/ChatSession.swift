@@ -71,20 +71,22 @@ package final class ChatSession {
         }
     }
 
-    /// A screen follows the chat: the first opens it, which the core hands on as it is now and
-    /// from then on as it changes (`show`, `append`).
-    package func open() async {
+    /// A screen follows the chat: increments the follower count synchronously so a handoff
+    /// between card and page never tears down the host subscription, opening on the first.
+    @discardableResult
+    package func open() -> Task<Void, Never>? {
         followers += 1
-        guard followers == 1 else { return }
-        await ask(.openThread(host: key.host, thread: key.thread))
+        guard followers == 1 else { return nil }
+        return Task { await ask(.openThread(host: key.host, thread: key.thread)) }
     }
 
-    /// A screen stops following the chat: once none does, it changes no more on this phone, and
-    /// stays as it is everywhere else.
-    package func leave() async {
+    /// A screen stops following the chat: decrements the follower count synchronously, leaving on
+    /// the host once no screen remains.
+    @discardableResult
+    package func leave() -> Task<Void, Never>? {
         followers -= 1
-        guard followers == 0 else { return }
-        await ask(.leaveThread(host: key.host, thread: key.thread))
+        guard followers == 0 else { return nil }
+        return Task { await ask(.leaveThread(host: key.host, thread: key.thread)) }
     }
 
     /// Asks what its agent offers it, for its composer's chips, once the core has said what it

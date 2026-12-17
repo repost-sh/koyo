@@ -8,4 +8,9 @@ struct ComposerRoom: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
     }
+
+    /// The room reserved for the composer, falling back to the default height before measurement.
+    static func height(for measured: CGFloat) -> CGFloat {
+        measured > 0 ? measured : Metrics.Chat.composerFallback
+    }
 }

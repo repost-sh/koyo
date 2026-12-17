@@ -34,6 +34,8 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
     private var scrolled: CGFloat = 0
     /// The wheel the drag under way or the glide after it turns.
     private var wheel: Wheel?
+    /// Fallback accessibility label when `session.liveName` is not yet listed.
+    private var fallbackName: String
 
     /// How far the scroller goes, in points, from its middle, where it rests, to each end.
     private static let reach: CGFloat = 500_000
@@ -43,20 +45,21 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
         input: TerminalInput,
         name: String,
         pointSize: CGFloat,
+        zoom: CGFloat = 1,
         active: Bool = true,
         visible: Bool = true
     ) {
         self.session = session
         self.input = input
         self.active = active
+        fallbackName = name
         basePointSize = pointSize
         let font = Self.font(pointSize)
         metrics = CellMetrics(font: font, scale: UITraitCollection.current.displayScale)
-        super.init(pointSize: font.pointSize, fit: .own)
+        super.init(pointSize: font.pointSize, fit: .own, zoom: zoom)
         setVisible(visible)
         isAccessibilityElement = true
         accessibilityIdentifier = "terminal"
-        accessibilityLabel = name
         accessibilityTraits = [.allowsDirectInteraction, .updatesFrequently]
         tap.addTarget(self, action: #selector(tapped(_:)))
         tap.delegate = self
@@ -126,6 +129,13 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
     private func showSession() {
         show(session.frame)
         selection?.sync()
+    }
+
+    /// The terminal's live name, resolved lazily so split panes do not observe host-wide list
+    /// updates solely for accessibility.
+    override var accessibilityLabel: String? {
+        get { session.liveName ?? fallbackName }
+        set { if let newValue { fallbackName = newValue } }
     }
 
     /// The screen's text, made only when it's asked for, as VoiceOver and the UI tests ask: a

@@ -59,6 +59,7 @@ private struct TerminalPane: UIViewRepresentable {
             input: input,
             name: name,
             pointSize: fontSize,
+            zoom: zoom,
             active: active,
             visible: visible
         )
@@ -69,14 +70,14 @@ private struct TerminalPane: UIViewRepresentable {
         view.size(fontSize)
         view.setVisible(visible)
         view.setActive(active)
-        let animated = context.transaction.animation != nil && view.zoom != zoom
-        view.zoom = zoom
-        if animated {
-            view.zoomAnimating(true)
+        if context.transaction.animation != nil, view.zoom != zoom {
+            let finish = view.beginZoomAnimation(to: zoom)
             context.animate {
             } completion: {
-                view.zoomAnimating(false)
+                finish()
             }
+        } else {
+            view.setZoom(zoom)
         }
     }
 }

@@ -71,7 +71,7 @@ struct PhoneTests {
         #expect(phone.project(shown.key) == shown)
     }
 
-    @Test func aChatIsOneSessionWhereverItShowsShownEachChangeOnceFollowed() async throws {
+    @Test func aChatIsOneSessionWhereverItShowsShownEachChangeOnceFollowed() throws {
         let update = try Fixtures.decode(Update.self, "update-thread-said.json")
         guard case .thread(let host, let view) = update else {
             Issue.record("not a thread update")
@@ -82,7 +82,7 @@ struct PhoneTests {
         #expect(phone.chat(key) === chat)
         phone.take(.update(update))
         #expect(chat.rows.isEmpty && chat.thread == nil)
-        await chat.open()
+        chat.open()
         phone.take(.update(update))
         #expect(chat.rows.map(\.row) == view.rows)
         #expect(chat.thread == view.thread && chat.isWorking == view.isWorking)
@@ -91,7 +91,7 @@ struct PhoneTests {
     /// Text streaming into an answer changes the answer's row and nothing else a screen reads of
     /// the chat: not which rows it has, its record, whether it works, nor any other row; and the
     /// chat whole again keeps every row it had.
-    @Test func textStreamingIntoAnAnswerChangesItsRowAlone() async throws {
+    @Test func textStreamingIntoAnAnswerChangesItsRowAlone() throws {
         let update = try Fixtures.decode(Update.self, "update-thread-said.json")
         guard case .thread(let host, let view) = update,
             case .threadAppended(let grown) = try Fixtures.decode(
@@ -103,7 +103,7 @@ struct PhoneTests {
             return
         }
         let chat = phone.chat(ChatKey(host: host, thread: view.id))
-        await chat.open()
+        chat.open()
         phone.take(.update(update))
         let rows = chat.rows
         let answer = try #require(rows.last)
@@ -130,7 +130,8 @@ struct PhoneTests {
         }
         #expect(text == "You said: Is it on?" + grown.text)
         phone.take(.update(update))
-        #expect(chat.rows.elementsEqual(rows, by: ===))
+        let keptRows = chat.rows.elementsEqual(rows, by: ===)
+        #expect(keptRows)
         #expect(answer.shows == RowShows(try #require(view.rows.last), in: view))
     }
 
@@ -346,5 +347,72 @@ struct PhoneTests {
         phone.take(.update(.state(.member(devices: Array(every.prefix(6)), joins: joined))))
         #expect(phone.arrival?.name == every[4].name)
         #expect(phone.arrivals == Array(every[4...5]))
+    }
+
+    /// While a screen transition holds updates, streaming terminal frames, chat deltas, and host
+    /// list updates wait without triggering observations, and flush once every hold releases.
+    @Test func transitionHoldFreezesStreamingUpdatesUntilReleased() throws {
+        let threadUpdate = try Fixtures.decode(Update.self, "update-thread-said.json")
+        guard case .thread(let host, let view) = threadUpdate,
+            case .threadAppended(let grown) = try Fixtures.decode(
+                Update.self,
+                "update-thread-appended.json"
+            ),
+            case .threads(_, let listedThreads) = try Fixtures.decode(
+                Update.self,
+                "update-threads.json"
+            )
+        else {
+            Issue.record("chat fixtures didn't read")
+            return
+        }
+        let frame = try Fixtures.screen("frame-echo")
+        let chat = phone.chat(ChatKey(host: host, thread: view.id))
+        chat.open()
+        phone.take(.update(threadUpdate))
+        let answer = try #require(chat.rows.last)
+        let terminal = TerminalSession(phone: phone, host: frame.host, terminal: frame.terminal)
+        var drawn: [TerminalFrame] = []
+        terminal.shown = { drawn.append($0) }
+        terminal.layOut(Grid(cols: 40, rows: 12, cellWidthPx: 24, cellHeightPx: 51))
+        phone.holdCards()
+        phone.holdCards()
+        let invalidated = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = (answer.shows, phone.threads[host], phone.screens[frame.key])
+        } onChange: {
+            invalidated.withLock { $0 = true }
+        }
+        phone.take(.frames([frame]))
+        phone.take(.update(.threadAppended(grown)))
+        phone.take(.update(.threadAppended(grown)))
+        phone.take(.update(.threads(host: host, threads: listedThreads)))
+        #expect(!invalidated.withLock { $0 })
+        #expect(drawn.isEmpty)
+        phone.letCardsGo()
+        #expect(drawn.isEmpty && phone.screens[frame.key] == nil)
+        phone.letCardsGo()
+        #expect(drawn == [frame] && phone.screens[frame.key] == frame)
+        #expect(phone.threads[host] == listedThreads)
+        if case .answer(let item) = answer.shows, case .assistantText(let text) = item.body {
+            #expect(text == "You said: Is it on?" + grown.text + grown.text)
+        } else {
+            Issue.record("expected answer row after release")
+        }
+    }
+
+    @Test func retainWatchOnlyIncrementsAnActiveOverviewWatch() {
+        let key = TerminalKey(
+            host: DeviceKey(hex: String(repeating: "02", count: 32)),
+            terminal: "term-1"
+        )
+        #expect(!phone.retainWatch(ifWatching: key))
+        phone.watch(key)
+        #expect(phone.retainWatch(ifWatching: key))
+        phone.unwatch(key)
+        #expect(phone.retainWatch(ifWatching: key))
+        phone.unwatch(key)
+        phone.unwatch(key)
+        #expect(!phone.retainWatch(ifWatching: key))
     }
 }

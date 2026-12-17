@@ -1,5 +1,8 @@
+import Foundation
+import Observation
 import QuartzCore
 import Testing
+import os
 
 @testable import KoyoKit
 
@@ -20,9 +23,44 @@ struct RevealTests {
     @Test func newLettersAreReadIntoWordsWithTheirSpaces() {
         let text = Array("The last line  of a fi")
         #expect(
-            MarkdownReading.words(of: text, from: 4).map { String(text[$0]) } == [
+            MarkdownReading.words(of: text[4...], offset: 4).map { String(text[$0]) } == [
                 "last ", "line  ", "of ", "a ", "fi",
             ]
         )
+    }
+
+    /// `MarkdownReading.fresh` must not subscribe its caller (`MarkdownView.body`) to
+    /// `AnswerReveal.now`, which advances at 120 Hz on a `CADisplayLink`.
+    @MainActor
+    @Test func freshDoesNotObserveRevealClock() {
+        let reading = MarkdownReading()
+        let reveal = AnswerReveal()
+        reveal.take(streams: true)
+        defer { reveal.finish() }
+        let block = MarkdownBlock.paragraph(AttributedString("Hello world "))
+        let observedClock = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = reading.fresh(block, reveal: reveal)
+        } onChange: {
+            observedClock.withLock { $0 = true }
+        }
+        reveal.step()
+        #expect(!observedClock.withLock { $0 })
+    }
+
+    /// Idle completed answers must not trigger `@Observable` writes when `take(streams: false)` or
+    /// `finish()` runs on appear or animation pause.
+    @MainActor
+    @Test func idleRevealDoesNotInvalidateWhenTakingCompletedOrFinishing() {
+        let reveal = AnswerReveal()
+        let changed = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = (reveal.revealing, reveal.now)
+        } onChange: {
+            changed.withLock { $0 = true }
+        }
+        reveal.take(streams: false)
+        reveal.finish()
+        #expect(!changed.withLock { $0 } && !reveal.revealing)
     }
 }

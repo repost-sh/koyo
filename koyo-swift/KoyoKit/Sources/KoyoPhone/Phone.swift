@@ -100,7 +100,7 @@ public final class Phone {
         clock: C
     ) {
         self.folder = folder
-        drafts = Self.drafts(in: folder)
+        drafts = Draft.read(in: folder)
         self.name = name
         self.release = release
         self.commit = commit
@@ -225,18 +225,7 @@ public final class Phone {
         let previous = keeping
         keeping = Task.detached {
             await previous?.value
-            do {
-                let written = try JSONEncoder().encode(drafts)
-                try FileManager.default.createDirectory(
-                    at: folder,
-                    withIntermediateDirectories: true
-                )
-                try written.write(to: folder.appending(path: Self.draftsFile), options: .atomic)
-            } catch {
-                Self.log.error(
-                    "couldn't keep the drafts: \(String(describing: error), privacy: .public)"
-                )
-            }
+            Draft.write(drafts, to: folder)
         }
         return keeping
     }
@@ -245,23 +234,7 @@ public final class Phone {
     /// typing.
     package static let draftPause = Duration.milliseconds(500)
 
-    private nonisolated static let draftsFile = "drafts.json"
-    private nonisolated static let log = Diagnostics.logger("drafts")
     private static let chatsLog = Diagnostics.logger("chats")
-
-    /// The drafts kept in `folder`; none when none were.
-    private static func drafts(in folder: URL) -> [String: Draft] {
-        let file = folder.appending(path: draftsFile)
-        guard FileManager.default.fileExists(atPath: file.path) else { return [:] }
-        do {
-            return try JSONDecoder().decode([String: Draft].self, from: Data(contentsOf: file))
-        } catch {
-            log.error(
-                "couldn't read the drafts kept: \(String(describing: error), privacy: .public)"
-            )
-            return [:]
-        }
-    }
 
     /// Tells the core how much of what an agent did each chat shows: it lays out each chat open
     /// again. A core that didn't start is told as it starts.
@@ -339,21 +312,57 @@ public final class Phone {
         if count == 0 { act(.unwatch, on: key) }
     }
 
-    /// The cards hold still while a zoom goes: each terminal's screen, and each chat but
-    /// `following`, the one up close, keep what they show, and what changes meanwhile waits.
-    package func holdCards(following: ChatKey?) {
-        guard held == nil else { return }
-        held = CardHold(following: following)
+    /// Keeps `key` watched across a card-to-page handoff only when a card is already watching it,
+    /// avoiding a tear-down and re-attach without issuing an extra watch RPC when opening cold.
+    package func retainWatch(ifWatching key: TerminalKey) -> Bool {
+        guard let count = watchers[key], count > 0 else { return false }
+        watchers[key] = count + 1
+        return true
     }
 
-    /// The cards follow their sessions again, showing at once what changed while they held still.
+    /// Returns a cancellable sleep closure for `duration` using the phone's clock.
+    func wait(for duration: Duration) -> @Sendable () async throws -> Void {
+        pause(duration)
+    }
+
+    /// Holds streaming frame, chat, and list updates while a screen transition is in flight so
+    /// animations run uninterrupted. Calls nest and flush once every caller releases via
+    /// `letCardsGo`.
+    package func holdCards() {
+        if let held {
+            held.depth += 1
+        } else {
+            held = CardHold()
+        }
+    }
+
+    /// Releases one transition hold; once no transition remains in flight, flushes every held
+    /// list, frame, and chat update in order.
     package func letCardsGo() {
         guard let hold = held else { return }
+        hold.depth -= 1
+        guard hold.depth == 0 else { return }
         held = nil
-        for frame in hold.screens.values { keepScreen(frame) }
+        if let projects = hold.projects { self.projects = projects }
+        for (host, listed) in hold.threads { threads[host] = listed }
+        for (host, listed) in hold.terminalLists { applyTerminals(listed, on: host) }
+        for (key, layout) in hold.layouts { layouts[key] = layout }
+        for frame in hold.screens.values {
+            keepScreen(frame)
+            terminals[frame.key]?.value?.show(frame)
+        }
         for (key, chat) in hold.chats {
             if let session = chats[key]?.value { chat.show(in: session) }
         }
+    }
+
+    /// Applies `host`'s newest terminal list and forgets cached screens of removed terminals.
+    private func applyTerminals(_ listed: [TerminalSummary], on host: DeviceKey) {
+        terminalLists[host] = listed
+        guard screens.hasAny(on: host) else { return }
+        let kept = Set(listed.map { TerminalKey(host: host, terminal: $0.record.handle) })
+        let gone = screens.held(on: host, besides: kept)
+        if !gone.isEmpty { screens.forget(gone) }
     }
 
     /// Keeps `frame` as its terminal's last screen: in the place it holds, which redraws what
@@ -366,6 +375,14 @@ public final class Phone {
         }
     }
 
+    private func holdOrApply(_ hold: (CardHold) -> Void, apply: () -> Void) {
+        if let held {
+            hold(held)
+        } else {
+            apply()
+        }
+    }
+
     func take(_ delivery: Delivery) {
         switch delivery {
         case .update(.state(let state)):
@@ -375,29 +392,20 @@ public final class Phone {
             known = listing
             if state == .removed { forgetAndStartAgain() }
         case .update(.projects(let listed)):
-            projects = listed
+            holdOrApply({ $0.hold(listed) }, apply: { projects = listed })
         case .update(.threads(let host, let listed)):
-            threads[host] = listed
+            holdOrApply({ $0.hold(threads: listed, on: host) }, apply: { threads[host] = listed })
         case .update(.terminals(let host, let listed)):
-            terminalLists[host] = listed
-            let kept = Set(listed.map { TerminalKey(host: host, terminal: $0.record.handle) })
-            let gone = screens.held(on: host, besides: kept)
-            if !gone.isEmpty { screens.forget(gone) }
-            held?.forget(on: host, besides: kept)
+            holdOrApply(
+                { $0.hold(terminals: listed, on: host) },
+                apply: { applyTerminals(listed, on: host) }
+            )
         case .update(.thread(let host, let view)):
             let key = ChatKey(host: host, thread: view.id)
-            if held?.holds(key) == true {
-                held?.hold(view, of: key)
-            } else {
-                chats[key]?.value?.show(view)
-            }
+            holdOrApply({ $0.hold(view, of: key) }, apply: { chats[key]?.value?.show(view) })
         case .update(.threadAppended(let grown)):
             let key = ChatKey(host: grown.host, thread: grown.thread)
-            if held?.holds(key) == true {
-                held?.hold(grown, of: key)
-            } else {
-                chats[key]?.value?.append(grown)
-            }
+            holdOrApply({ $0.hold(grown, of: key) }, apply: { chats[key]?.value?.append(grown) })
         case .update(.terminalLink(let host, let terminal, let attached)):
             terminals[TerminalKey(host: host, terminal: terminal)]?.value?.link(attached)
         case .update(.terminalClosed(let host, let terminal)):
@@ -408,20 +416,24 @@ public final class Phone {
             acting[ActSlot(key: key, local: true)] = nil
             terminals[key]?.value?.end()
         case .update(.layout(let host, let worktree, let layout)):
-            layouts[LayoutKey(host: host, worktree: worktree)] = layout
+            let key = LayoutKey(host: host, worktree: worktree)
+            holdOrApply({ $0.hold(layout, for: key) }, apply: { layouts[key] = layout })
         case .update(.settings(let host, let prefix)):
             branchPrefixes[host] = prefix
         case .update(.look(let host, let look)):
             looks[host] = look
         case .frames(let frames):
-            for frame in frames {
-                if held != nil {
-                    held?.hold(frame)
-                } else {
-                    keepScreen(frame)
+            holdOrApply(
+                { held in
+                    for frame in frames { held.hold(frame) }
+                },
+                apply: {
+                    for frame in frames {
+                        keepScreen(frame)
+                        terminals[frame.key]?.value?.show(frame)
+                    }
                 }
-                terminals[frame.key]?.value?.show(frame)
-            }
+            )
         }
     }
 

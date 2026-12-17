@@ -220,14 +220,20 @@ pub fn follow_terminals(shared: &Shared, host: DeviceId) {
 }
 
 /// Whether a terminal event changes what a list shows of it: one opened, closed or renamed.
-pub fn lists_change(event: &EventKind) -> bool {
+/// Terminal window title changes (`EventKind::Title`) are ignored so CLI spinner ticks never
+/// trigger relist RPCs or redundant list updates.
+fn lists_change(event: &EventKind) -> bool {
     matches!(
         event,
-        EventKind::Opened { .. }
-            | EventKind::Closed
-            | EventKind::Renamed { .. }
-            | EventKind::Title { .. }
+        EventKind::Opened { .. } | EventKind::Closed | EventKind::Renamed { .. }
     )
+}
+
+/// Handles a terminal daemon event on `host`, relisting terminals only when the list changed.
+pub fn terminal_event(shared: &Arc<Shared>, host: DeviceId, event: &EventKind) {
+    if lists_change(event) {
+        relist_terminals(shared, host);
+    }
 }
 
 /// Lists `host`'s terminals again and hands them on, if they're followed.
@@ -267,5 +273,25 @@ pub fn resume(shared: &Arc<Shared>, host: DeviceId) {
         });
     if let Err(error) = spawned {
         log::warn!("couldn't follow {host} again: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lists_change;
+    use koyo_term_api::EventKind;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn title_events_do_not_trigger_full_terminal_relist() {
+        assert!(!lists_change(&EventKind::Title {
+            title: "⠋ thinking".to_owned(),
+        }));
+        assert!(lists_change(&EventKind::Closed));
+        assert!(lists_change(&EventKind::Renamed {
+            name: "shell".to_owned(),
+            title: None,
+            labels: BTreeSet::new(),
+        }));
     }
 }

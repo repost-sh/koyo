@@ -50,28 +50,36 @@ struct RingedFrame: ViewModifier, Animatable {
     func body(content: Content) -> some View {
         let scale = max(zoom?.scale(progress) ?? 1, 0.01)
         let window = zoom?.window(progress) ?? CGRect(origin: .zero, size: card)
-        let corners = zoom == nil ? Metrics.Overview.corners : Zoom.corners(at: progress)
+        let corners = max(0, zoom == nil ? Metrics.Overview.corners : Zoom.corners(at: progress))
         let ring = ringed ? (zoom == nil ? 1 : Zoom.ring(at: progress)) : 0
         let line = 0.75 + (Metrics.Overview.ring - 0.75) * ring
         let out = ((Metrics.Overview.ringGap + Metrics.Overview.ring) * ring - line / 2) / scale
         let hairline = 1 / scale
+        let showsEdges = zoom == nil || progress > 0
         content
-            .clipShape(CardWindow(rect: window, corners: corners))
-            .overlay(alignment: .topLeading) {
-                CardWindow(
-                    rect: window.insetBy(dx: hairline / 2, dy: hairline / 2),
-                    corners: corners - hairline / 2
-                )
-                .stroke(Palette.hairline, lineWidth: hairline)
-                .opacity(zoom == nil ? 1 : progress.clamped(to: 0...1))
-            }
-            .overlay(alignment: .topLeading) {
-                if ringed {
-                    CardWindow(rect: window.insetBy(dx: -out, dy: -out), corners: corners + out)
-                        .stroke(Color.primary.opacity(0.35 + 0.65 * ring), lineWidth: line / scale)
-                        .opacity(progress > 0 ? 1 : 0)
+            .offset(x: -window.minX, y: -window.minY)
+            .frame(
+                width: max(0, window.width),
+                height: max(0, window.height),
+                alignment: .topLeading
+            )
+            .clipShape(.rect(cornerRadius: corners, style: .continuous))
+            .overlay {
+                if showsEdges {
+                    RoundedRectangle(cornerRadius: corners, style: .continuous)
+                        .strokeBorder(Palette.hairline, lineWidth: hairline)
+                        .opacity(zoom == nil ? 1 : progress.clamped(to: 0...1))
                 }
             }
+            .overlay {
+                if ringed, showsEdges {
+                    RoundedRectangle(cornerRadius: max(0, corners + out), style: .continuous)
+                        .stroke(Color.primary.opacity(0.35 + 0.65 * ring), lineWidth: line / scale)
+                        .padding(-out)
+                }
+            }
+            .offset(x: window.minX, y: window.minY)
+            .frame(width: max(0, card.width), height: max(0, card.height), alignment: .topLeading)
     }
 }
 
@@ -86,15 +94,5 @@ struct CaptionFade: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         content.opacity(Zoom.caption(at: progress))
-    }
-}
-
-/// The part of a card's picture that shows, `rect` in its own terms, rounded by `corners`.
-struct CardWindow: Shape {
-    let rect: CGRect
-    let corners: CGFloat
-
-    func path(in _: CGRect) -> Path {
-        Path(roundedRect: rect, cornerRadius: max(0, corners), style: .continuous)
     }
 }

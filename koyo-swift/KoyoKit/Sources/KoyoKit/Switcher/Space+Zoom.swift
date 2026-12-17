@@ -14,7 +14,6 @@ extension Space {
     /// True when it leaves the tab's page, as the home then shows its overview.
     func begin(at location: CGPoint, opening: Bool) -> Bool {
         settled = nil
-        hold()
         if deckShown {
             pinch = Pinch(kind: .deck(from: motion.deck), location: location)
             deckAtRest = false
@@ -49,21 +48,11 @@ extension Space {
     /// Begins a pinch from the overview out to the deck, standing the deck on the page shown.
     private func beginDeck(at location: CGPoint) {
         pinch = Pinch(kind: .deck(from: 0), location: location)
+        let directory = self.directory
         let repos = directory.paged
         guard !repos.isEmpty else { return }
-        let positioned = position.viewID(type: Project.Key.self)
-        let index =
-            positioned.flatMap { id in repos.firstIndex { $0.id == id } }
-            ?? focus.flatMap { id in
-                repos.firstIndex { repo in
-                    repo.places.contains { $0.sessions.contains { $0.id == id } }
-                }
-                    ?? Directory(phone).place(of: id).flatMap { found in
-                        repos.firstIndex { $0.id == found.repo.id }
-                    }
-            }
-            ?? 0
-        let shown = repos[index]
+        let shown = page(in: directory, repos: repos) ?? repos[0]
+        let index = repos.firstIndex { $0.id == shown.id } ?? 0
         motion.deckAt = CGFloat(index)
         if deckAnchor != index { deckAnchor = index }
         deckFrom = shown.id
@@ -169,11 +158,10 @@ extension Space {
     func settle(at target: CGFloat, speed: CGFloat = 0, revealing: Bool = true) {
         guard focused != nil || target == 1 else { return settle(at: 1) }
         settled = nil
-        hold()
         if target == 1 {
             leavePage(revealing: revealing)
         } else {
-            if !upClose { Keyboard.dismiss() }
+            if !upClose, motion.keyboardUp || navigator.searching { Keyboard.dismiss() }
             heading = 0
         }
         let away = target - motion.progress
@@ -189,7 +177,6 @@ extension Space {
     /// terminal's keyboard back; on the overview, its cards open at a touch.
     private func land(at target: CGFloat) {
         guard pinch == nil, motion.progress == target, heading == target else { return }
-        phone.letCardsGo()
         if target == 0 {
             showZoomedOut(false)
             upClose = true
@@ -210,7 +197,7 @@ extension Space {
         showZoomedOut(true)
         heading = 1
         tab?.putAway()
-        if !navigator.searching { Keyboard.dismiss() }
+        if !navigator.searching, motion.keyboardUp || tab?.chat != nil { Keyboard.dismiss() }
         guard upClose || motion.progress < 0.5 else { return }
         upClose = false
         if revealing { reveal() }
@@ -220,7 +207,6 @@ extension Space {
     /// progress a second) into the spring.
     func settleDeck(at target: CGFloat, speed: CGFloat = 0) {
         settled = nil
-        hold()
         let away = target - motion.deck
         let initial = away == 0 ? 0 : (speed / away).clamped(to: -10...10)
         withAnimation(Zoom.settling(velocity: initial)) {
@@ -233,7 +219,6 @@ extension Space {
     /// The deck came to rest on `target`, unless another move took it since.
     private func landDeck(at target: CGFloat) {
         guard pinch == nil, motion.deck == target else { return }
-        phone.letCardsGo()
         hidden = nil
         if target == 1 {
             deckAtRest = true
@@ -263,11 +248,5 @@ extension Space {
         let repos = directory.paged
         guard let from = repos.first(where: { $0.id == deckFrom }) ?? repos.first else { return }
         zoomInto(from)
-    }
-
-    /// The cards hold still for the move, the tab's chat's page going on.
-    private func hold() {
-        guard case .chat(let chat)? = tab else { return phone.holdCards(following: nil) }
-        phone.holdCards(following: chat.session.key)
     }
 }

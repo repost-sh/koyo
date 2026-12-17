@@ -26,6 +26,9 @@ struct CardContext {
     let touchable: Bool
     let drawn: CGFloat
     var live: Bool
+    /// Whether live animations (`TimelineView` glows, clocks, composer rim, word reveal) may run:
+    /// paused while any zoom or deck transition is in flight so animations never contend with it.
+    var animating = true
     var deck = false
 
     /// Where `session`'s page shows from in its card on `grid`: a terminal's from its first line,
@@ -33,14 +36,16 @@ struct CardContext {
     /// stand at the card's bottom, as its page keeps them at its end.
     func crop(of session: Session, on grid: OverviewGrid) -> CGFloat {
         guard case .chat = session, grid.cardWidth > 0 else { return grid.crop }
+        let composerRoom = ComposerRoom.height(for: composer)
         let shown = grid.cardHeight * viewport.width / grid.cardWidth
-        return max(0, viewport.height - pageBottom - composer - shown)
+        return max(0, viewport.height - pageBottom - composerRoom - shown)
     }
 
     /// The same, its cards following nothing: frozen while the deck rests.
     var still: CardContext {
         var still = self
         still.live = false
+        still.animating = false
         return still
     }
 

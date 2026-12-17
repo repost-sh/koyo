@@ -97,4 +97,14 @@ struct MarkdownReadingTests {
         #expect(sections.count == 4)
         #expect(sections.flatMap(\.blocks) == MarkdownBlock.blocks(of: essay))
     }
+
+    @Test func unchangedTextReusesEveryCachedSectionInstance() {
+        let reading = MarkdownReading()
+        let text = "First paragraph.\n\nSecond paragraph still streaming"
+        let first = reading.sections(of: text)
+        let second = reading.sections(of: text)
+        #expect(first.count == second.count)
+        let reused = first.elementsEqual(second, by: ===)
+        #expect(reused)
+    }
 }

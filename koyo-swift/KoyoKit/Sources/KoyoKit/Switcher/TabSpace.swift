@@ -33,8 +33,11 @@ struct TabSpace: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let repos = space.directory.paged
-        let shown = space.page
+        let directory = covered ? nil : space.directory
+        let repos = directory?.paged ?? []
+        let found =
+            (!covered && !space.zoomedOut) ? directory.flatMap(space.focusedPlace(in:)) : nil
+        let shown = directory.flatMap { space.page(in: $0, repos: repos, focused: found) }
         ZStack(alignment: .bottom) {
             GeometryReader { screen in
                 GeometryReader { safe in
@@ -93,7 +96,7 @@ struct TabSpace: View {
             space.tab?.isDark(in: scheme) == false ? .light : .dark,
             for: .navigationBar
         )
-        .toolbar { toolbar(repos) }
+        .toolbar { toolbar(repos, found: found) }
         .confirmation(
             about: $closing,
             asked: \.askBeforeClosing,
@@ -103,7 +106,9 @@ struct TabSpace: View {
             space.closeNow(session)
         }
         .onPreferenceChange(ComposerRoom.self) { room in space.composer = room }
-        .onAppear { space.stand(on: shown) }
+        .onChange(of: covered, initial: true) { _, isCovered in
+            if !isCovered { space.stand(on: space.page) }
+        }
         .onChange(of: navigator.opening, initial: true) { _, route in
             if let route { space.openUpClose(route, covered: covered) }
         }
@@ -173,9 +178,10 @@ struct TabSpace: View {
 
     /// The header up close: the tab's session, a button back to the home before it; zoomed out,
     /// none.
-    private func toolbar(_ repos: [Directory.Repo]) -> some ToolbarContent {
+    private func toolbar(_ repos: [Directory.Repo], found: Directory.Found?) -> some ToolbarContent
+    {
         SwitcherToolbar(
-            found: space.focus.flatMap(Directory(space.phone).place(of:)),
+            found: found,
             repos: repos,
             shown: !space.zoomedOut,
             width: max(

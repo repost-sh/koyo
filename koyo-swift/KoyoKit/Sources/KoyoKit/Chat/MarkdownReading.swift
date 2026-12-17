@@ -16,6 +16,9 @@ import QuartzCore
 /// It also tells, while an answer is revealed word by word, when each word of the last block that
 /// came lately shows (`fresh`), the block's words read last time and their steps kept for it.
 final class MarkdownReading {
+    /// The text last read into sections, and the sections produced for it, reused while unchanged.
+    private var lastText: String?
+    private var lastSections: [MarkdownSection] = []
     /// The sections read and kept, which nothing the text grows by can change.
     private var kept: [MarkdownSection] = []
     /// The text the kept sections were read from, which the text starts with while it grows.
@@ -31,13 +34,30 @@ final class MarkdownReading {
     /// The sections of `text`: those kept as long as `text` starts with what they were read from,
     /// and what follows them read now, its finished blocks kept for next time.
     func sections(of text: String) -> [MarkdownSection] {
-        let links = Self.definesLinks(text)
-        if links || !text.utf8.starts(with: read.utf8) {
+        if lastText == text { return lastSections }
+        let keptMatches = !read.isEmpty && text.utf8.starts(with: read.utf8)
+        let suffixStart =
+            keptMatches
+            ? text.utf8.index(text.startIndex, offsetBy: read.utf8.count) : text.startIndex
+        let links = Self.definesLinks(
+            in: text[suffixStart...],
+            precededByBracket: keptMatches && read.utf8.last == UInt8(ascii: "]")
+        )
+        let rest: String
+        if links || !keptMatches {
             kept = []
             read = ""
+            rest = text
+        } else {
+            rest = String(text[suffixStart...])
         }
-        let start = text.utf8.index(text.startIndex, offsetBy: read.utf8.count)
-        let rest = String(text[start...])
+        let result = parseSections(of: rest, links: links)
+        lastText = text
+        lastSections = result
+        return result
+    }
+
+    private func parseSections(of rest: String, links: Bool) -> [MarkdownSection] {
         guard let leaves = MarkdownLeaf.leaves(of: rest) else {
             return kept + [section([.paragraph(AttributedString(rest))])]
         }
@@ -80,26 +100,29 @@ final class MarkdownReading {
             cut = nil
             return nil
         }
+        let now = CACurrentMediaTime()
         var from = letters
         if !words.hasPrefix(tail) {
             steps = []
             cut = nil
             from = 0
-        } else if count > letters, let waiting = cut, let step = steps.last,
-            step.at > CACurrentMediaTime()
-        {
+        } else if count > letters, let waiting = cut, let step = steps.last, step.at > now {
             steps.removeLast()
             from = waiting
         }
         if count > from {
-            let characters = Array(words)
+            let start =
+                from <= count - from
+                ? words.index(words.startIndex, offsetBy: from)
+                : words.index(words.endIndex, offsetBy: from - count)
+            let trailing = Self.words(of: words[start...], offset: from)
             give(
-                Self.words(of: characters, from: from),
-                cutShort: reveal.streams && characters.last?.isWhitespace == false,
+                trailing,
+                cutShort: reveal.streams && words.last?.isWhitespace == false,
                 times: reveal
             )
         }
-        steps.removeAll { $0.at <= reveal.now - Metrics.Chat.fadeIn }
+        steps.removeAll { $0.at <= now - Metrics.Chat.fadeIn }
         return TailFade(steps: steps)
     }
 
@@ -120,17 +143,23 @@ final class MarkdownReading {
         }
     }
 
-    /// The words of `characters` from the place `from` on, by the places of their letters: each
-    /// with the spaces after it.
-    static func words(of characters: [Character], from: Int) -> [Range<Int>] {
+    /// The words of `characters`, numbered from `offset`: each with the spaces after it.
+    static func words<S: Collection>(of characters: S, offset: Int = 0) -> [Range<Int>]
+    where S.Element == Character {
         var words: [Range<Int>] = []
-        var start = from
-        for at in from..<characters.count
-        where at > start && !characters[at].isWhitespace && characters[at - 1].isWhitespace {
-            words.append(start..<at)
-            start = at
+        var start = offset
+        var position = offset
+        var previousWhitespace = false
+        for character in characters {
+            let whitespace = character.isWhitespace
+            if position > start, !whitespace, previousWhitespace {
+                words.append(start..<position)
+                start = position
+            }
+            previousWhitespace = whitespace
+            position += 1
         }
-        if start < characters.count { words.append(start..<characters.count) }
+        if start < position { words.append(start..<position) }
         return words
     }
 
@@ -205,9 +234,10 @@ final class MarkdownReading {
                 .contains(first)
     }
 
-    /// Whether `text` may define a link, `[name]: destination`, which counts wherever it is.
-    private static func definesLinks(_ text: String) -> Bool {
-        var after = false
+    /// Whether `text` may define a link, `[name]: destination`, which counts wherever it is;
+    /// `precededByBracket` carries a trailing `]` from an already-checked prefix.
+    private static func definesLinks(in text: Substring, precededByBracket: Bool) -> Bool {
+        var after = precededByBracket
         for byte in text.utf8 {
             if after && byte == UInt8(ascii: ":") { return true }
             after = byte == UInt8(ascii: "]")

@@ -114,7 +114,10 @@ struct OverviewCard: View {
             )
             Spacer(minLength: 0)
         }
-        .frame(width: grid.cardWidth - Metrics.Overview.captionInset.width, alignment: .leading)
+        .frame(
+            width: max(0, grid.cardWidth - Metrics.Overview.captionInset.width),
+            alignment: .leading
+        )
         .padding(.leading, Metrics.Overview.captionInset.width)
         .padding(.top, Metrics.Overview.captionInset.height)
         .accessibilityHidden(true)
@@ -149,14 +152,7 @@ private struct CardFace: View {
         Group {
             switch (session, context.tab) {
             case (.chat(let host, let thread), let tab):
-                if context.deck {
-                    DeckChatPreview(
-                        session: phone.chat(ChatKey(host: host, thread: thread.id)),
-                        page: context.viewport,
-                        bottom: insets.bottom,
-                        composer: context.composer
-                    )
-                } else if live, let chatTab = tab?.chat {
+                if !context.deck, live, let chatTab = tab?.chat {
                     SplitChatPage(
                         tab: chatTab,
                         worktree: worktree,
@@ -166,11 +162,16 @@ private struct CardFace: View {
                     )
                     .environment(\.terminalZoom, context.drawn)
                 } else {
-                    ChatCard(
-                        session: phone.chat(ChatKey(host: host, thread: thread.id)),
-                        insets: insets,
-                        follows: context.live
+                    let chat = phone.chat(ChatKey(host: host, thread: thread.id))
+                    DeckChatPreview(
+                        session: chat,
+                        page: context.viewport,
+                        bottom: insets.bottom,
+                        composer: context.composer,
+                        maxRows: context.deck
+                            ? DeckChatPreview.maxRows : DeckChatPreview.overviewRows
                     )
+                    .followChat(chat, when: context.live)
                 }
             case (.terminal, .terminal(let terminal)?) where live:
                 TerminalPage(
@@ -192,7 +193,7 @@ private struct CardFace: View {
                 .environment(\.terminalZoom, held * shrink)
             }
         }
-        .environment(\.liveAnimations, moving && (live || context.live))
+        .environment(\.liveAnimations, moving && context.animating && (live || context.live))
         .allowsHitTesting(live && context.upClose)
     }
 }

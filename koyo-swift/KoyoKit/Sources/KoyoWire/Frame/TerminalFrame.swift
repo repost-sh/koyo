@@ -23,6 +23,8 @@ package struct TerminalFrame: Hashable, Sendable {
 
     /// The stamp the next row read takes.
     private static let stamps = Atomic<UInt64>(0)
+    /// Monotonic identity per decoded frame so same-value equality short-circuits in O(1).
+    private static let ids = Atomic<UInt64>(0)
 
     package struct Flags: OptionSet, Hashable, Sendable {
         package let rawValue: UInt8
@@ -90,6 +92,8 @@ package struct TerminalFrame: Hashable, Sendable {
         package let stamp: UInt64
     }
 
+    /// Unique identity for this decoded instance; excluded from content equality/hashing.
+    package let id: UInt64
     package let host: DeviceKey
     package let terminal: String
     package let sequence: UInt64
@@ -146,6 +150,7 @@ package struct TerminalFrame: Hashable, Sendable {
         }
         let version = try bytes.u16()
         guard version == Self.version else { throw ReadError.version(version) }
+        id = Self.ids.add(1, ordering: .relaxed).newValue
         host = DeviceKey(hex: try bytes.hex(32))
         terminal = try bytes.text()
         sequence = try bytes.u64()
@@ -191,6 +196,32 @@ package struct TerminalFrame: Hashable, Sendable {
         self.lines = lines
         self.changed = changed
         guard bytes.left == 0 else { throw ReadError.trailing(bytes.left) }
+    }
+
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        if lhs.id == rhs.id { return true }
+        return lhs.sequence == rhs.sequence && lhs.cols == rhs.cols && lhs.rows == rhs.rows
+            && lhs.flags == rhs.flags && lhs.foreground == rhs.foreground
+            && lhs.background == rhs.background && lhs.cursorColor == rhs.cursorColor
+            && lhs.cursor == rhs.cursor && lhs.host == rhs.host
+            && lhs.terminal == rhs.terminal && lhs.title == rhs.title
+            && lhs.changed == rhs.changed && lhs.lines == rhs.lines
+    }
+
+    package func hash(into hasher: inout Hasher) {
+        hasher.combine(host)
+        hasher.combine(terminal)
+        hasher.combine(sequence)
+        hasher.combine(cols)
+        hasher.combine(rows)
+        hasher.combine(flags)
+        hasher.combine(foreground)
+        hasher.combine(background)
+        hasher.combine(cursorColor)
+        hasher.combine(cursor)
+        hasher.combine(title)
+        hasher.combine(lines)
+        hasher.combine(changed)
     }
 
     /// The screen's text, a line a row, a blank a space, each line's trailing blanks dropped:
