@@ -93,6 +93,7 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
         scroller.bounces = false
         scroller.scrollsToTop = false
         scroller.contentInsetAdjustmentBehavior = .never
+        scroller.hideEdgeEffects()
         scroller.keyboardDismissMode = .interactive
         scroller.panGestureRecognizer.maximumNumberOfTouches = 1
         addSubview(scroller)

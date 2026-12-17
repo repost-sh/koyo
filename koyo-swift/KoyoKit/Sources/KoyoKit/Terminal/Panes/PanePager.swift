@@ -171,6 +171,7 @@ final class PanePagerController<
         scrollView.alwaysBounceVertical = false
         scrollView.contentInsetAdjustmentBehavior = .never
         scrollView.automaticallyAdjustsScrollIndicatorInsets = false
+        scrollView.hideEdgeEffects()
         scrollView.delaysContentTouches = false
         scrollView.panGestureRecognizer.maximumNumberOfTouches = 1
         scrollView.backgroundColor = .clear

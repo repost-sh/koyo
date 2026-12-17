@@ -160,6 +160,11 @@ export function toolNameOf(call: ToolCallPayload): string | undefined {
   return typeof title === "string" && title !== "" ? title : undefined;
 }
 
+/** Whether `server` names Koyo's session MCP server (plain `koyo` or `agy acp`'s `koyo_<8hex>`). */
+export function isKoyoMcpServer(server: string): boolean {
+  return server === "koyo" || /^koyo_[0-9a-f]{8}$/u.test(server);
+}
+
 /** Extracts an MCP `{ server, tool }` pair from tool metadata or name, if it is an MCP call. */
 export function mcpTarget(
   call: ToolCallPayload,
@@ -174,8 +179,8 @@ export function mcpTarget(
     return { server: metaServer, tool: name };
   }
   const colon = /^([a-z0-9_-]+):([a-z0-9_-]+)$/u.exec(name);
-  return colon?.[1] === "koyo" && colon[2] !== undefined
-    ? { server: "koyo", tool: colon[2] }
+  return colon?.[1] !== undefined && isKoyoMcpServer(colon[1]) && colon[2] !== undefined
+    ? { server: colon[1], tool: colon[2] }
     : undefined;
 }
 

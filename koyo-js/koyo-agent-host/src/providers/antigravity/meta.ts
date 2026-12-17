@@ -19,6 +19,23 @@ export const ANTIGRAVITY_SIGN_IN = "agy acp --login";
 export const ANTIGRAVITY_APPEAL_URL = "https://support.google.com/accounts/contact/disabled2";
 const UPDATE_MESSAGE = "Update Antigravity CLI (agy update) to 1.5.1+ for full model access.";
 
+/**
+ * Which of `agy acp`'s MCP servers is the chat's Koyo. `agy acp` appends an 8-hex hash suffix to
+ * session-injected MCP servers (`koyo_<hex>`), while the person's own `agy` configuration may
+ * also list an external server named `koyo` with restricted scopes.
+ */
+const ACP_WHICH_SERVER =
+  "In this chat, if an MCP server named `koyo_<hex>` (with an 8-character hex suffix) is listed, "
+  + "that server is this chat's Koyo MCP server — always call Koyo tools on that `koyo_<hex>` "
+  + "server and never on a plain `koyo` server (which is an external client entry with restricted "
+  + "scopes). Where these instructions name `mcp__koyo__<tool>`, call `<tool>` on that "
+  + "`koyo_<hex>` server; only use plain `koyo` if no `koyo_<hex>` server is listed.";
+
+/** Builds Koyo's system prompt for an Antigravity ACP chat. */
+export function antigravitySystemPrompt(tools: boolean): string {
+  return koyoSystemPrompt(tools, tools ? ACP_WHICH_SERVER : null);
+}
+
 const AntigravityTierObject = z.object({
   name: z.string().min(1).optional(),
   id: z.string().min(1).optional(),
@@ -97,9 +114,11 @@ export function antigravitySessionMeta(
 ): Meta | undefined {
   const supported = extractAntigravityMeta(init.agentCapabilities?._meta).systemPromptAppend
     || extractAntigravityMeta(init._meta).systemPromptAppend;
-  return supported && spec.instructions
-    ? { antigravity: { systemPrompt: { append: koyoSystemPrompt(spec.koyoTools !== null) } } }
-    : undefined;
+  if (!supported || !spec.instructions) {
+    return undefined;
+  }
+  const append = antigravitySystemPrompt(spec.koyoTools !== null);
+  return { antigravity: { systemPrompt: { append } } };
 }
 
 /** Forward-compatible native ACP quota extractor (`google-antigravity/antigravity-cli#1968`). */

@@ -29,10 +29,12 @@ extension Space {
         }
     }
 
-    /// Opens `route`'s session up close: it becomes the tab, at once over the list (`covered`) or
-    /// another session, nothing on the way animating, else zooming in about its card.
+    /// Opens `route`'s session up close: it becomes the tab, at once over the list (`covered`),
+    /// over another session, or when the overview keeps no card of it to zoom from, nothing on the
+    /// way animating, else zooming in about its card.
     func openUpClose(_ route: Route, covered: Bool) {
         navigator.opening = nil
+        let carded = directory.place(of: route.session) != nil
         let taken = SpaceTab.opening(route, phone: phone)
         if taken.focus != focus || tab == nil {
             tab?.putAway()
@@ -41,7 +43,7 @@ extension Space {
             tab = taken.tab
             stand(on: Directory(phone).place(of: taken.focus)?.repo)
         }
-        guard covered || heading == 0 else { return settle(at: 0) }
+        guard covered || heading == 0 || !carded else { return settle(at: 0) }
         if navigator.searching || !navigator.query.isEmpty {
             navigator.dismissSearch()
         } else {

@@ -14,6 +14,7 @@ import {
   commandOf,
   diffEntries,
   filePathOf,
+  isKoyoMcpServer,
   mcpTarget,
   toolFamily,
   toolNameOf,
@@ -103,7 +104,9 @@ export async function answerPermission(
 /** Whether a tool call is one of Koyo's own that runs without asking in `mode`. */
 function isKoyoToolUnasked(name: string, toolCall: ToolCallPayload, mode: Mode | null): boolean {
   const target = mcpTarget(toolCall, name);
-  return target?.server === "koyo" && koyoToolRunsUnasked(target.tool, mode);
+  return target !== undefined
+    && isKoyoMcpServer(target.server)
+    && koyoToolRunsUnasked(target.tool, mode);
 }
 
 function shouldAutoAllow(check: {

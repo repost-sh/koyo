@@ -36,21 +36,23 @@ function agyWarning(option: PermissionOption): string | null {
 
 describe("ACP permission policy", () => {
   test("auto-allows Koyo read-only MCP tools even in ask mode", async () => {
-    const sink = new Sink();
-    const result = await answerPermission({
-      sessionId: "s1",
-      toolCall: { toolCallId: "tc-mcp", title: "mcp__koyo__tab_list", kind: "other" },
-      options: OPTIONS,
-    }, {
-      mode: "ask",
-      nativeAutoActive: false,
-      sink,
-      signal: new AbortController().signal,
-      onDeclined: () => {},
-      onCancel: () => {},
-    });
-    expect(result).toEqual({ outcome: { outcome: "selected", optionId: "once" } });
-    expect(sink.asked).toHaveLength(0);
+    for (const title of ["mcp__koyo__tab_list", "mcp__koyo_ebe301f1__device_list"]) {
+      const sink = new Sink();
+      const result = await answerPermission({
+        sessionId: "s1",
+        toolCall: { toolCallId: "tc-mcp", title, kind: "other" },
+        options: OPTIONS,
+      }, {
+        mode: "ask",
+        nativeAutoActive: false,
+        sink,
+        signal: new AbortController().signal,
+        onDeclined: () => {},
+        onCancel: () => {},
+      });
+      expect(result).toEqual({ outcome: { outcome: "selected", optionId: "once" } });
+      expect(sink.asked).toHaveLength(0);
+    }
   });
 
   test("runs any of Koyo's tools unasked in auto, and asks about one that changes in ask",

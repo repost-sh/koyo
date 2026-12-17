@@ -8,9 +8,10 @@ import KoyoWire
 /// open, on the hosts shown, every host or the one picked, in the project's order of them, each
 /// with the host it's on; then the chats and the terminals open in each, as their hosts list them.
 /// A chat is in the worktree its folder is in, a terminal in the worktree its host says. Narrowed
-/// to the sessions `shown` keeps whose words hold `query`. Apart, for the home, a repository's
-/// worktrees in Cloud with no session open whose container is being made, or failed to be, as the
-/// Mac's rows say them.
+/// to the sessions `shown` keeps whose words hold `query`, and the one `open` up close, whatever
+/// they keep and whichever host is picked, as its page is drawn from here. Apart, for the home, a
+/// repository's worktrees in Cloud with no session open whose container is being made, or failed
+/// to be, as the Mac's rows say them.
 struct Directory: Equatable {
     /// A repository on the hosts shown: the project, the hosts of those that hold it, its
     /// worktrees with sessions open, and those in Cloud with none whose container is being made
@@ -59,16 +60,17 @@ struct Directory: Equatable {
         terminals: [DeviceKey: [TerminalSummary]],
         host picked: DeviceKey? = nil,
         shown: Shown = .all,
-        query: String = ""
+        query: String = "",
+        open: SessionID? = nil
     ) {
         let query = query.trimmingCharacters(in: .whitespaces)
-        let hosts = Self.shown(hosts, picked: picked)
         let byKey = Dictionary(hosts.map { ($0.key, $0) }) { first, _ in first }
+        let hosts = Self.shown(hosts, picked: picked)
+        let listed = Set(hosts.map(\.key))
         repos = projects.compactMap { project in
             let here = project.worktrees.compactMap { worktree in
                 byKey[worktree.host].map { (worktree: worktree, host: $0) }
             }
-            guard !here.isEmpty else { return nil }
             let places = here.compactMap { entry -> Place? in
                 let (worktree, host) = entry
                 let chats = (threads[host.key] ?? [])
@@ -77,13 +79,15 @@ struct Directory: Equatable {
                 let shells = (terminals[host.key] ?? [])
                     .filter { $0.record.worktree?.path == worktree.path }
                     .map { Session.terminal(host: host.key, $0) }
+                let isListed = listed.contains(host.key)
                 let words = [host.name, project.name, worktree.head.shown]
                 let sessions = (chats + shells).filter { session in
-                    shown.keeps(session)
-                        && (query.isEmpty
-                            || (words + [session.title, session.place]).contains {
-                                $0.localizedStandardContains(query)
-                            })
+                    session.id == open
+                        || isListed && shown.keeps(session)
+                            && (query.isEmpty
+                                || (words + [session.title, session.place]).contains {
+                                    $0.localizedStandardContains(query)
+                                })
                 }
                 return sessions.isEmpty
                     ? nil
@@ -94,10 +98,14 @@ struct Directory: Equatable {
                         sessions: sessions
                     )
             }
-            let open = Set(places.map(\.id))
+            let shownHere = here.filter { listed.contains($0.host.key) }
+            guard !shownHere.isEmpty || !places.isEmpty else { return nil }
+            let placed = Set(places.map(\.id))
             let making =
                 query.isEmpty
-                ? here.filter { $0.worktree.said != nil && !open.contains($0.worktree.id) }.map {
+                ? shownHere.filter {
+                    $0.worktree.said != nil && !placed.contains($0.worktree.id)
+                }.map {
                     Place(project: project.name, host: $0.host, worktree: $0.worktree, sessions: [])
                 } : []
             return Repo(
@@ -109,9 +117,16 @@ struct Directory: Equatable {
         }
     }
 
-    /// The pool's sessions as `phone` last heard them, on the host `picked`, or on every host.
+    /// The pool's sessions as `phone` last heard them, on the host `picked`, or on every host, and
+    /// the one `open` up close.
     @MainActor
-    init(_ phone: Phone, host picked: DeviceKey? = nil, shown: Shown = .all, query: String = "") {
+    init(
+        _ phone: Phone,
+        host picked: DeviceKey? = nil,
+        shown: Shown = .all,
+        query: String = "",
+        open: SessionID? = nil
+    ) {
         self.init(
             hosts: phone.hosts,
             projects: phone.projects,
@@ -119,7 +134,8 @@ struct Directory: Equatable {
             terminals: phone.terminalLists,
             host: picked,
             shown: shown,
-            query: query
+            query: query,
+            open: open
         )
     }
 

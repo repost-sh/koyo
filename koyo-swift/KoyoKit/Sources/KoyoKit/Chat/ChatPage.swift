@@ -85,7 +85,25 @@ struct ChatPage<PaneBar: View>: View {
             }
             .animation(.snappy, value: atEnd)
         }
-        .safeAreaBar(edge: .top, spacing: 0) {
+        .overlay(alignment: .top) {
+            if composer > 0, insets.top > 0 {
+                ZStack(alignment: .top) {
+                    HeaderEdgeBlur(height: insets.top)
+                        .ignoresSafeArea()
+                    LinearGradient(
+                        stops: headerFadeStops,
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: insets.top)
+                    .ignoresSafeArea(edges: .top)
+                }
+                .allowsHitTesting(false)
+                .opacity(composer)
+                .animation(.easeOut(duration: 0.2), value: composer)
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 Color.clear.frame(height: insets.top)
                 if let hostLine {
@@ -178,6 +196,15 @@ struct ChatPage<PaneBar: View>: View {
         .transition(.scale.combined(with: .opacity))
     }
 }
+
+/// Canvas-matched fade behind the chat header, bounded to `0 .. insets.top` so text behind the
+/// navigation title stays legible with zero spill under the header.
+private let headerFadeStops: [Gradient.Stop] = [
+    .init(color: Palette.chat.opacity(0.85), location: 0.0),
+    .init(color: Palette.chat.opacity(0.72), location: 0.68),
+    .init(color: Palette.chat.opacity(0.42), location: 0.86),
+    .init(color: .clear, location: 1.0),
+]
 
 extension ChatPage where PaneBar == EmptyView {
     init(tab: ChatTab, insets: EdgeInsets, composer: CGFloat, follows: Bool, active: Bool = true) {
@@ -277,8 +304,9 @@ private struct ChatTimeline: View {
                 .simultaneousGesture(
                     TapGesture().onEnded { dismissKeyboard() }
                 )
-                .scrollEdgeEffectHidden(false, for: .all)
-                .scrollEdgeEffectStyle(.soft, for: .all)
+                .scrollEdgeEffectHidden(true, for: .top)
+                .scrollEdgeEffectHidden(false, for: .bottom)
+                .scrollEdgeEffectStyle(.soft, for: .bottom)
                 .accessibilityIdentifier("chat-timeline")
             }
         }

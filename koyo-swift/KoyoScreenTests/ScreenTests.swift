@@ -44,10 +44,9 @@ struct ScreenTests {
     @Test func overview() async throws {
         let phone = Given.phone(taking: try Given.home())
         _ = try await Given.chat(on: phone)
-        let defaults = UserDefaults.standard
-        defaults.set(HomeDisplay.overview.rawValue, forKey: Preferences.homeDisplay.key)
-        defer { defaults.removeObject(forKey: Preferences.homeDisplay.key) }
-        try await Screen.check("overview", HomeView(phone: phone).environment(phone))
+        try await withHomeDisplay(.overview) {
+            try await Screen.check("overview", HomeView(phone: phone).environment(phone))
+        }
     }
 
     @Test func settings() async throws {
@@ -225,6 +224,117 @@ struct ScreenTests {
         }
     }
 
+    @Test func overviewBlursStayActiveAcrossRowCountsAndScrollPositions() async throws {
+        try await withHomeDisplay(.overview) {
+            for (rows, scrollToBottom) in [(1, false), (3, false), (5, true)] {
+                let phone = Given.phone(taking: try Given.home())
+                let host = try Given.macbook()
+                let base = try #require(phone.terminalLists[host]?.first)
+                let terminals = (0..<(rows * 2)).map { idx in
+                    TerminalSummary(
+                        record: TerminalRecord(
+                            status: .idle,
+                            statusReason: "prompt",
+                            handle: "term_\(idx)",
+                            worktree: base.record.worktree,
+                            name: "row \(idx / 2 + 1) #\(idx + 1)",
+                            title: nil,
+                            cwd: base.record.cwd
+                        ),
+                        preview: "row \(idx / 2 + 1)"
+                    )
+                }
+                phone.take(.update(.terminals(host: host, terminals: terminals)))
+                phone.take(.update(.threads(host: host, threads: [])))
+
+                try await Screen.host(HomeView(phone: phone).environment(phone), look: .dark) {
+                    window in
+                    let ready = try await Screen.waitUntil {
+                        Self.activeEdgeEffects(in: window).count >= 2
+                    }
+                    #expect(ready, "expected active top and bottom overview blurs for \(rows) rows")
+                    if scrollToBottom,
+                        let gridScroll = Screen.firstDescendant(
+                            of: UIScrollView.self,
+                            in: window,
+                            where: {
+                                $0.isUserInteractionEnabled
+                                    && $0.contentSize.height > $0.bounds.height + 10
+                            }
+                        )
+                    {
+                        let maxY = max(0, gridScroll.contentSize.height - gridScroll.bounds.height)
+                        gridScroll.setContentOffset(CGPoint(x: 0, y: maxY), animated: false)
+                        window.layoutIfNeeded()
+                        try await Task.sleep(for: .milliseconds(100))
+                    }
+                    let effects = Self.activeEdgeEffects(in: window)
+                    let hasTop = effects.contains {
+                        $0.minY <= 1 && $0.height >= window.safeAreaInsets.top
+                    }
+                    let hasBottom = effects.contains { $0.maxY >= window.bounds.height - 1 }
+                    #expect(
+                        hasTop,
+                        "missing status-bar blur for \(rows) rows (bottom=\(scrollToBottom))"
+                    )
+                    #expect(
+                        hasBottom,
+                        "missing bottom blur for \(rows) rows (bottom=\(scrollToBottom))"
+                    )
+                }
+            }
+        }
+    }
+
+    @Test func splitTabTopBlurDoesNotCoverTerminalOrMinimap() async throws {
+        let harness = try splitTabHarness(layout: "update-layout", openTerminal: false)
+        try await Screen.host(harness.root, look: .dark) { window in
+            let chatReady = try await Screen.waitUntil {
+                Self.activeEdgeEffects(in: window).contains { $0.minY <= 1 }
+            }
+            #expect(chatReady, "expected chat header blur")
+
+            harness.navigator.panes.show(1, of: harness.layoutKey)
+            let landed = try await Screen.waitUntil {
+                guard
+                    let pager = Screen.firstDescendant(
+                        of: UIScrollView.self,
+                        in: window,
+                        where: { $0.contentSize.width > $0.bounds.width + 50 }
+                    )
+                else { return false }
+                return pager.contentOffset.x < 0.5 && !pager.isDecelerating
+            }
+            #expect(landed, "expected pager to settle on terminal pane")
+
+            let terminal = try #require(Screen.firstDescendant(of: TerminalView.self, in: window))
+            let terminalRect = terminal.convert(terminal.bounds, to: window)
+            let onScreenTopBlurs = Self.activeEdgeEffects(in: window).filter { rect in
+                rect.minY <= 1 && rect.minX < window.bounds.maxX - 1
+            }
+            #expect(
+                onScreenTopBlurs.isEmpty,
+                "terminal pane should have no active top blur covering row 1 (\(terminalRect)): \(onScreenTopBlurs)"
+            )
+        }
+    }
+
+    func withHomeDisplay(_ display: HomeDisplay, perform: () async throws -> Void) async throws {
+        let defaults = UserDefaults.standard
+        defaults.set(display.rawValue, forKey: Preferences.homeDisplay.key)
+        defer { defaults.removeObject(forKey: Preferences.homeDisplay.key) }
+        try await perform()
+    }
+
+    private static func activeEdgeEffects(in window: UIWindow) -> [CGRect] {
+        Screen.descendants(of: UIView.self, in: window) { view in
+            String(describing: type(of: view)).contains("ScrollEdgeEffectView")
+                && !view.isHidden
+                && view.alpha > 0.5
+        }
+        .map { $0.convert($0.bounds, to: window) }
+    }
+
     private struct SplitTabHarness {
         let host: DeviceKey
         let threadID: String
@@ -260,6 +370,14 @@ struct ScreenTests {
         let root = AnyView(
             NavigationStack {
                 TabSpace(space: space, covered: false, failures: [:]) { _, _ in }
+            }
+            .background {
+                GeometryReader { window in
+                    Color.clear
+                        .onChange(of: window.safeAreaInsets.top, initial: true) { _, now in
+                            space.status = now
+                        }
+                }
             }
             .environment(navigator)
             .environment(phone)

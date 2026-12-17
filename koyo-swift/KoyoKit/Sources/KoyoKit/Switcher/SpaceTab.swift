@@ -14,12 +14,12 @@ enum SpaceTab {
         switch route {
         case .terminal(let host, let record):
             (
-                .terminal(TerminalKey(host: host, terminal: record.handle)),
+                route.session,
                 .terminal(TerminalTab(phone: phone, host: host, record: record))
             )
         case .chat(let host, let chat):
             (
-                .chat(ChatKey(host: host, thread: chat.id)),
+                route.session,
                 .chat(ChatTab(phone: phone, host: host, thread: chat.id, made: chat.made))
             )
         }
@@ -46,12 +46,6 @@ enum SpaceTab {
     /// Its chat's tab; nil for a terminal's.
     var chat: ChatTab? {
         if case .chat(let tab) = self { tab } else { nil }
-    }
-
-    /// Whether its page scrolls under the space's header, a chat's does, so the header's soft
-    /// edge goes over its words as it did over a chat's screen's.
-    var scrollsUnderHeader: Bool {
-        if case .chat = self { true } else { false }
     }
 
     /// What stops its chat's turn while one works; nil for a terminal, or a chat at rest.

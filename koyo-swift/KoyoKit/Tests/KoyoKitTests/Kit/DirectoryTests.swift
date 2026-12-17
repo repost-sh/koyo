@@ -70,13 +70,21 @@ struct DirectoryTests {
         ]
     }
 
-    private func directory(host: DeviceKey? = nil) -> Directory {
+    private func directory(
+        host: DeviceKey? = nil,
+        shown: Directory.Shown = .all,
+        query: String = "",
+        open: SessionID? = nil
+    ) -> Directory {
         Directory(
             hosts: [buildbox, macbook],
             projects: projects,
             threads: threads,
             terminals: terminals,
-            host: host
+            host: host,
+            shown: shown,
+            query: query,
+            open: open
         )
     }
 
@@ -104,6 +112,26 @@ struct DirectoryTests {
         #expect(directory(host: macbook.key).repos.flatMap(\.places).map(\.id) == ["km", "sm"])
         let gone = directory(host: DeviceKey(hex: "09")).repos
         #expect(gone == directory().repos)
+    }
+
+    @Test func theSessionOpenIsListedWhateverNarrowsTheOthers() {
+        func ids(_ directory: Directory) -> [SessionID] {
+            directory.repos.flatMap(\.places).flatMap(\.sessions).map(\.id)
+        }
+        let far = SessionID.terminal(TerminalKey(host: buildbox.key, terminal: "t4"))
+        #expect(
+            ids(directory(shown: .terminals, open: chatID("c1")))
+                == [chatID("c1"), terminalID("t2"), far, terminalID("t1")]
+        )
+        #expect(
+            ids(directory(shown: .unread, open: terminalID("t1")))
+                == [chatID("c1"), terminalID("t1")]
+        )
+        #expect(ids(directory(query: "nothing", open: chatID("c1"))) == [chatID("c1")])
+        #expect(
+            ids(directory(host: buildbox.key, open: terminalID("t1"))) == [far, terminalID("t1")]
+        )
+        #expect(directory(host: buildbox.key, open: nil) == directory(host: buildbox.key))
     }
 
     @Test func aHostsBadgeIsItsSystemsAndSaysItsNameAndHowItStands() {

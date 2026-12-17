@@ -5,17 +5,14 @@ import SwiftUI
 /// The repositories' pages of the zoom space side by side (`RepoPage`), as `space` has them, one
 /// page a swipe while the overview rests, the tab's page zooming about the tab's card, standing on
 /// the page the space stands on as they come; on the deck the pager itself transforms into the
-/// active repository's card, its cards holding still at rest (`CardContext.still`). Up close at rest, only the tab's page is drawn. iOS's navigation bar, which shows up
-/// close, takes its edge from this scroll view, the outermost: a chat's page goes under the
-/// header's soft edge, as its words scroll under it, `underHeader`; a terminal's under none.
-/// Zoomed out it has no edge of its own, leaving its pages theirs, as the home's list has only
-/// its own.
+/// active repository's card, its cards holding still at rest (`CardContext.still`). Up close at
+/// rest, only the tab's page is drawn. System scroll edge effects are hidden on the pager itself
+/// so each surface bounds its own edge blurs cleanly.
 struct RepoPager: View {
     let space: Space
     let repos: [Directory.Repo]
     let size: CGSize
     let context: CardContext
-    let underHeader: Bool
     let failures: [DeviceKey: String]
     let made: (DeviceKey, PhoneFailure?) -> Void
     let close: (Session) -> Void
@@ -51,13 +48,10 @@ struct RepoPager: View {
         }
         .scrollTargetBehavior(.paging)
         .scrollPosition($space.position)
-        .onAppear { space.stand(on: space.page) }
         .scrollDisabled(!context.touchable)
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
-        .scrollEdgeEffectHidden(!underHeader, for: .top)
-        .scrollEdgeEffectHidden(true, for: [.bottom, .horizontal])
-        .scrollEdgeEffectStyle(.soft, for: .top)
+        .scrollEdgeEffectHidden(true, for: .all)
         .overlay {
             if repos.isEmpty, context.touchable {
                 Text(Words.noSessions).foregroundStyle(Palette.muted)

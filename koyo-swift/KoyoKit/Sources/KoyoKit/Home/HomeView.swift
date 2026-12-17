@@ -111,11 +111,16 @@ struct HomeView: View {
             .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaBar(edge: .top, spacing: 0) {
+        .safeAreaInset(edge: .top, spacing: 0) {
             Color.clear.frame(height: space.status)
         }
         .ignoresSafeArea(.container, edges: .top)
-        .scrollEdgeEffectStyle(.soft, for: .vertical)
+        .scrollEdgeEffectHidden(true, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
+        .overlay {
+            SystemBarBlur()
+                .ignoresSafeArea()
+        }
         .background(Palette.canvas)
         .contentShape(.rect)
         .simultaneousGesture(

@@ -46,6 +46,7 @@ final class Space {
                 }
             } else if let level = settled {
                 cardsFollowing = level == .repo
+                opened = level == .session
                 if holding {
                     holding = false
                     phone.letCardsGo()
@@ -54,6 +55,9 @@ final class Space {
         }
     }
     private(set) var cardsFollowing = true
+    /// Whether the tab's session is open: from when the space rests on its page until it's back at
+    /// rest zoomed out, while its page shows whatever the home keeps of the sessions.
+    private(set) var opened = false
     var drawn: CGFloat = 1
     /// Whether the deck shows, from a pinch toward it until the space is back on the overview,
     /// the overview's pages giving way to it, and whether it's there at rest; the repository whose
@@ -95,9 +99,25 @@ final class Space {
         self.navigator = navigator
     }
 
-    /// The sessions the space shows: those the home keeps, on the host shown.
+    /// The sessions the space shows: those the home keeps, on the host shown, and the tab's while
+    /// it's `opened`.
     var directory: Directory {
-        Directory(phone, host: navigator.host, shown: navigator.shown, query: navigator.query)
+        Directory(
+            phone,
+            host: navigator.host,
+            shown: navigator.shown,
+            query: navigator.query,
+            open: opened ? focus : nil
+        )
+    }
+
+    /// The session the space is asked to open (`Navigator.opening`), once the pool lists it: its
+    /// page is its card's, on its repository's page, so one this phone just made has nowhere to
+    /// show before its host's list names it.
+    var arriving: Route? {
+        navigator.opening.flatMap { route in
+            Directory(phone).place(of: route.session) == nil ? nil : route
+        }
     }
 
     /// What every card is drawn with now.

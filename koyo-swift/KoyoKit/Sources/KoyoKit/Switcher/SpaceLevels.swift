@@ -46,7 +46,6 @@ struct SpaceLevels: View {
                 repos: repos,
                 size: size,
                 context: space.deckAtRest ? context.still : context,
-                underHeader: space.heading == 0 && space.tab?.scrollsUnderHeader == true,
                 failures: failures,
                 made: made,
                 close: close

@@ -3,38 +3,40 @@ import SwiftUI
 /// The zoom space's bottom while it shows the overview, one strip, laid out as one: the overview's
 /// own (`OverviewBottom`), the page's repository and the dots; and under it the home's bar,
 /// Settings, search, the filter and the host shown, and the eye, which shows the home's list
-/// again. It goes as the deck comes, frame by frame (`motion`), as iOS's app switcher shows
-/// nothing around its apps; and while the space rests up close or on the deck, `away`, it's gone,
-/// touched and said aloud no more, still taking its room, which the overview's pages leave it.
-/// What reads the deck stands outside what goes, the one view through all of it, so it reads the
-/// deck from before a move begins and follows where the deck goes as the space leaves its rest.
+/// again. `EdgeBlurChrome` hosts the home's bar inside `UIScrollEdgeElementContainerInteraction`
+/// so the grid gets an always-present bottom blur while keeping `OverviewBottom` outside the
+/// interaction so its label and page dots never dim over dark cards. It goes as the deck comes,
+/// frame by frame (`motion`), and while the space rests up close or on the deck (`away`) it hides
+/// while keeping its measured height for the overview's layout.
 struct SpaceBottom: View {
     let repos: [Directory.Repo]
     let shown: Directory.Repo?
     let motion: SpaceMotion
+    let bottomInset: CGFloat
     let away: Bool
+    let onHeight: (CGFloat) -> Void
     @AppStorage(Preferences.homeDisplay) private var display: HomeDisplay
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
-        Group {
-            if away {
-                strip.hidden()
-            } else {
-                strip
-            }
-        }
-        .modifier(DeckFade(motion: motion))
-    }
-
-    /// The overview's bottom over the home's bar.
-    private var strip: some View {
-        VStack(spacing: Metrics.Overview.chromeBottom) {
+        EdgeBlurChrome(
+            spacing: Metrics.Overview.chromeBottom,
+            bottomInset: bottomInset,
+            showBottomBlur: !away && !(navigator.searching && motion.keyboardUp),
+            onHeight: onHeight
+        ) {
             if !navigator.searching {
                 OverviewBottom(repos: repos, shown: shown)
+                    .opacity(away ? 0 : 1)
+                    .accessibilityHidden(away)
             }
+        } bar: {
             HomeBar(display: $display, keyboardUp: navigator.searching && motion.keyboardUp)
+                .opacity(away ? 0 : 1)
+                .accessibilityHidden(away)
         }
+        .ignoresSafeArea()
+        .modifier(DeckFade(motion: motion))
     }
 }
 

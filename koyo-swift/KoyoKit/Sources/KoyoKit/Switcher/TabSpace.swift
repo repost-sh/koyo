@@ -64,6 +64,7 @@ struct TabSpace: View {
                 }
             }
             if !covered {
+                topStatusBlur
                 bottomChrome(repos: repos, shown: shown)
             }
         }
@@ -88,10 +89,7 @@ struct TabSpace: View {
         .accessibilityAction(named: Words.allSessions) { space.settle(at: 1) }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(space.zoomedOut ? .hidden : .visible, for: .navigationBar)
-        .toolbarBackgroundVisibility(
-            space.heading == 0 && space.tab?.scrollsUnderHeader == true ? .automatic : .hidden,
-            for: .navigationBar
-        )
+        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .toolbarColorScheme(
             space.tab?.isDark(in: scheme) == false ? .light : .dark,
             for: .navigationBar
@@ -109,7 +107,7 @@ struct TabSpace: View {
         .onChange(of: covered, initial: true) { _, isCovered in
             if !isCovered { space.stand(on: space.page) }
         }
-        .onChange(of: navigator.opening, initial: true) { _, route in
+        .onChange(of: space.arriving, initial: true) { _, route in
             if let route { space.openUpClose(route, covered: covered) }
         }
         .onChange(of: navigator.host) { _, _ in space.stand(on: space.page) }
@@ -157,23 +155,37 @@ struct TabSpace: View {
         }
     }
 
-    /// The overview's bottom and the home's bar, rising with the keyboard while searching and
-    /// resting at the screen's foot otherwise so a session's keyboard leaving doesn't move it.
+    /// Always-present top status-bar blur for the overview grid, fading out with the deck and
+    /// when zooming up close into a session.
+    private var topStatusBlur: some View {
+        let away = space.upClose || space.deckAtRest
+        return SystemBarBlur(active: !away)
+            .ignoresSafeArea()
+            .modifier(DeckFade(motion: space.motion))
+            .opacity(space.heading)
+            .animation(space.heading == 1 ? Zoom.coming : Zoom.going, value: space.heading)
+    }
+
+    /// The overview's bottom and the home's bar over the always-present bottom blur, rising with
+    /// the keyboard while searching and resting at the screen's foot otherwise so a session's
+    /// keyboard leaving doesn't move it.
     private func bottomChrome(repos: [Directory.Repo], shown: Directory.Repo?) -> some View {
-        SpaceBottom(
+        let away = space.upClose || space.deckAtRest
+        let bottomInset = navigator.searching ? space.motion.bottom : space.pageBottom
+        return SpaceBottom(
             repos: repos,
             shown: shown,
             motion: space.motion,
-            away: space.upClose || space.deckAtRest
+            bottomInset: bottomInset,
+            away: away,
+            onHeight: { height in
+                if !navigator.searching, space.bottomBar != height { space.bottomBar = height }
+            }
         )
-        .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
-            if !navigator.searching, space.bottomBar != height { space.bottomBar = height }
-        }
         .opacity(space.heading)
         .animation(space.heading == 1 ? Zoom.coming : Zoom.going, value: space.heading)
         .allowsHitTesting(space.settled == .repo)
         .accessibilityHidden(space.heading < 1 || space.deckShown)
-        .ignoresSafeArea(.keyboard, edges: navigator.searching ? [] : .bottom)
     }
 
     /// The header up close: the tab's session, a button back to the home before it; zoomed out,
