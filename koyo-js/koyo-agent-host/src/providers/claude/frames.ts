@@ -33,6 +33,11 @@ interface Compaction {
   open: boolean;
 }
 
+interface Reply {
+  readonly id: string;
+  state: "open" | "ended" | "disqualified";
+}
+
 const RETRYING = "Claude's API answered with an error; Claude Code is trying again.";
 const UNREACHABLE = "Claude's API can't be reached; Claude Code is trying again.";
 const UNSAVED = "Claude couldn't save this conversation: the disk is full.";
@@ -54,6 +59,7 @@ export class Frames {
   #overloaded = false;
   #limited: { retryAt: string | null } | null = null;
   #retried = false;
+  #reply: Reply | null = null;
   /**
    * The account the process the frames come from was started as, which its limits name and a
    * refusal of its token names.
@@ -87,6 +93,7 @@ export class Frames {
     this.#overloaded = false;
     this.#limited = null;
     this.#retried = false;
+    this.#reply = null;
     this.#texts.clear();
     this.#steps.begin(turn);
     this.#meter.begin();
@@ -98,6 +105,7 @@ export class Frames {
    * the turn waited for goes with it.
    */
   end(outcome: Outcome): void {
+    this.#reply = null;
     this.#texts.clear();
     this.#steps.clear();
     this.#compaction = undefined;
@@ -185,6 +193,8 @@ export class Frames {
       overloaded: this.#overloaded,
       limited: this.#limited,
       interrupted,
+      answered: this.#reply?.state === "ended" ? this.#texts.lastText(this.#reply.id) : null,
+      lastText: this.#texts.lastText(),
     };
   }
 
@@ -197,11 +207,20 @@ export class Frames {
     const { event } = frame;
     this.#texts.stream(event);
     if (event.type === "message_start") {
+      this.#reply = { id: event.message.id, state: "open" };
       this.#meter.start(event.message.id, event.message.usage);
       this.#emit({ type: "usage", usage: this.#meter.used() });
+    } else if (event.type === "content_block_start" && event.content_block.type === "tool_use") {
+      if (this.#reply !== null) {
+        this.#reply.state = "disqualified";
+      }
     } else if (event.type === "message_delta") {
       this.#meter.delta(event.usage);
       this.#emit({ type: "usage", usage: this.#meter.used() });
+      const stop = event.delta.stop_reason;
+      if (stop !== null && this.#reply !== null && this.#reply.state !== "disqualified") {
+        this.#reply.state = stop === "end_turn" ? "ended" : "open";
+      }
     }
   }
 
@@ -209,15 +228,28 @@ export class Frames {
     this.#sign(frame.error);
     const { message } = frame;
     if (message.model === "<synthetic>") {
+      this.#reply = null;
       const said = message.content.flatMap((block) => block.type === "text" ? [block.text] : []);
       this.#notice(frame.error === undefined ? "info" : "error", said.join("\n"));
       return;
     }
     this.#texts.snapshot(message);
+    let hasTools = false;
     for (const block of message.content) {
       if (block.type === "tool_use") {
+        hasTools = true;
         this.#steps.start(block.id, { name: block.name, input: block.input });
       }
+    }
+    let reply = this.#reply;
+    if (reply?.id !== message.id) {
+      reply = { id: message.id, state: "open" };
+      this.#reply = reply;
+    }
+    if (frame.error !== undefined || hasTools) {
+      reply.state = "disqualified";
+    } else if (message.stop_reason === "end_turn" && reply.state !== "disqualified") {
+      reply.state = "ended";
     }
   }
 
@@ -225,6 +257,7 @@ export class Frames {
     if ("isReplay" in frame) {
       return;
     }
+    this.#reply = null;
     const { content } = frame.message;
     if (typeof content === "string") {
       return;

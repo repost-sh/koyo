@@ -4,6 +4,7 @@ import type {
   TerminalReason,
 } from "@anthropic-ai/claude-agent-sdk";
 
+import { log } from "../../log";
 import type { Failure, Usage } from "../../protocol/model";
 import { failureOf, type Outcome } from "../provider";
 import type { ByWhose, Whose } from "../shared/whose";
@@ -21,6 +22,10 @@ export interface Signs {
   readonly limited: { readonly retryAt: string | null } | null;
   /** The person asked the turn to stop. */
   readonly interrupted: boolean;
+  /** The final non-error assistant reply already emitted on `end_turn`, if any. */
+  readonly answered: string | null;
+  /** The latest real assistant text already emitted in this turn, if any. */
+  readonly lastText: string | null;
 }
 
 export interface Ending {
@@ -91,7 +96,23 @@ export function classify(
   if (signs.authFailed || status === 401) {
     return { outcome: "failed", failure: failureOf("auth", signIn(given, whose)) };
   }
-  return { outcome: "failed", failure: failure(result, signs, status) };
+  const known = knownFailure(result, signs, status);
+  if (known !== null) {
+    return { outcome: "failed", failure: known };
+  }
+  if (
+    result.subtype === "success" && result.stop_reason === "end_turn"
+    && status === null && matchesText(result.result, signs.answered)
+  ) {
+    const why = `is_error=${String(result.is_error)}, `
+      + `terminal_reason=${result.terminal_reason ?? "none"}`;
+    log.warn(`Claude result flagged failing after a completed answer (${why}).`);
+    return { outcome: "completed", failure: null };
+  }
+  return {
+    outcome: "failed",
+    failure: failureOf("api", errorText(result, signs.lastText, status)),
+  };
 }
 
 /**
@@ -102,7 +123,11 @@ function signIn(given: string | null, whose: Whose): string {
   return given === null ? SIGN_IN[whose] : refusedToken(given);
 }
 
-function failure(result: SDKResultMessage, signs: Signs, status: number | null): Failure {
+function knownFailure(
+  result: SDKResultMessage,
+  signs: Signs,
+  status: number | null,
+): Failure | null {
   const reason = result.terminal_reason;
   if (signs.limited !== null || status === 429 || (reason !== undefined && LIMITING.has(reason))) {
     return failureOf("usage_limit", LIMITED, { retryAt: signs.limited?.retryAt ?? null });
@@ -110,12 +135,35 @@ function failure(result: SDKResultMessage, signs: Signs, status: number | null):
   if (signs.overloaded || status === 529) {
     return failureOf("overloaded", OVERLOADED);
   }
-  return failureOf("api", errorText(result));
+  return null;
 }
 
-/** What the result says went wrong, without the CLI's diagnostic lines. */
-function errorText(result: SDKResultMessage): string {
-  const lines = result.subtype === "success" ? [result.result] : result.errors;
+/** Whether `result` is non-empty and matches an assistant text already emitted in this turn. */
+function matchesText(result: string, emitted: string | null): boolean {
+  if (emitted === null) {
+    return false;
+  }
+  const trimmed = result.trim();
+  return trimmed !== "" && trimmed === emitted.trim();
+}
+
+function resultLines(
+  result: SDKResultMessage,
+  lastText: string | null,
+): readonly string[] {
+  if (result.subtype !== "success") {
+    return result.errors;
+  }
+  return matchesText(result.result, lastText) ? [] : [result.result];
+}
+
+/** What the result says went wrong, without the CLI's diagnostic lines or an echoed answer. */
+function errorText(
+  result: SDKResultMessage,
+  lastText: string | null,
+  status: number | null,
+): string {
+  const lines = resultLines(result, lastText);
   const said = lines
     .flatMap((line) => line.split("\n"))
     .filter((line) => !line.startsWith("[ede_diagnostic]") && line.trim() !== "")
@@ -123,8 +171,17 @@ function errorText(result: SDKResultMessage): string {
   if (said !== "") {
     return said;
   }
-  const reason = result.terminal_reason ?? result.subtype;
-  return `Claude stopped: ${reason.replaceAll("_", " ")}.`;
+  if (status !== null) {
+    return `Claude's API answered with HTTP ${String(status)}.`;
+  }
+  const reason = result.terminal_reason;
+  if (reason !== undefined && reason !== "completed") {
+    return `Claude stopped: ${reason.replaceAll("_", " ")}.`;
+  }
+  if (result.subtype !== "success") {
+    return `Claude stopped: ${result.subtype.replaceAll("_", " ")}.`;
+  }
+  return "Claude stopped with an error.";
 }
 
 /** The context window of the turn's model, less what's held back for compacting. */

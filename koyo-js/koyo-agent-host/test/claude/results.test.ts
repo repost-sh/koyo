@@ -9,7 +9,14 @@ import {
 } from "../../src/providers/claude/results";
 import { failed, MODEL, success, WINDOW } from "../fixtures/claude/frames";
 
-const QUIET: Signs = { authFailed: false, overloaded: false, limited: null, interrupted: false };
+const QUIET: Signs = {
+  authFailed: false,
+  overloaded: false,
+  limited: null,
+  interrupted: false,
+  answered: null,
+  lastText: null,
+};
 
 describe("a result", () => {
   test("that completed completes the turn", () => {
@@ -101,6 +108,39 @@ describe("a result", () => {
       retryAt: null,
       actionUrl: null,
     });
+  });
+
+  test("echoing a completed end_turn answer completes despite a stray is_error flag", () => {
+    const answer = "I recommend building Dismiss all.";
+    const result = success(["p1"], { isError: true, text: answer });
+    expect(classify(result, { ...QUIET, answered: answer, lastText: answer }, null, "person"))
+      .toEqual({ outcome: "completed", failure: null });
+    const withStatus = success(["p1"], { isError: true, apiStatus: 500, text: answer });
+    expect(classify(withStatus, { ...QUIET, answered: answer, lastText: answer }, null, "person"))
+      .toEqual({
+        outcome: "failed",
+        failure: {
+          kind: "api",
+          message: "Claude's API answered with HTTP 500.",
+          retryAt: null,
+          actionUrl: null,
+        },
+      });
+  });
+
+  test("failing mid-turn does not echo an earlier assistant text as the failure message", () => {
+    const interim = "I'll trace how matches are stored.";
+    const result = success(["p1"], { terminal: "prompt_too_long", text: interim });
+    expect(classify(result, { ...QUIET, lastText: interim }, null, "person"))
+      .toEqual({
+        outcome: "failed",
+        failure: {
+          kind: "api",
+          message: "Claude stopped: prompt too long.",
+          retryAt: null,
+          actionUrl: null,
+        },
+      });
   });
 });
 

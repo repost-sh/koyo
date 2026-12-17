@@ -20,6 +20,8 @@ import {
   textDelta,
   thinkingBlock,
   thinkingDelta,
+  toolResults,
+  toolUse,
 } from "../fixtures/claude/frames";
 import { SKY, textTurn } from "../fixtures/claude/sessions";
 import { mapped, ofType } from "./mapped";
@@ -336,5 +338,72 @@ describe("notices", () => {
     send(rateLimit({ status: "rejected", resetsAt: 1_793_865_600, overageStatus: "allowed" }));
     expect(events).toEqual([]);
     expect(frames.signs(false).limited).toBeNull();
+  });
+});
+
+describe("completed answer tracking", () => {
+  test("a streamed end_turn reply survives a stray is_error on the success result", () => {
+    const { frames, send } = mapped();
+    send(...textTurn("p1").filter((frame) => frame.type !== "result"));
+    expect(frames.result(success(["p1"], { isError: true, text: SKY }), false).ending)
+      .toEqual({ outcome: "completed", failure: null });
+  });
+
+  test("two-frame thinking then text snapshot with stop_reason end_turn records the answer", () => {
+    const { frames, send } = mapped();
+    const answer = "I recommend building Dismiss all.";
+    send(
+      assistant({ ...message("m1", [thinkingBlock("Checking.")]), stop_reason: "end_turn" }),
+      assistant({ ...message("m1", [textBlock(answer)]), stop_reason: "end_turn" }),
+    );
+    expect(frames.result(success(["p1"], { isError: true, text: answer }), false).ending)
+      .toEqual({ outcome: "completed", failure: null });
+  });
+
+  test("an interim text followed by a tool call is not treated as a completed answer", () => {
+    const { frames, send } = mapped();
+    const interim = "Checking the code.";
+    send(
+      stream(messageStart("m1")),
+      stream(blockStart(0, textBlock(""))),
+      stream(textDelta(0, interim)),
+      assistant(message("m1", [textBlock(interim)])),
+      stream(blockStop(0)),
+      stream(blockStart(1, toolUse("t1", "Bash", {}))),
+      assistant(message("m1", [toolUse("t1", "Bash", { command: "ls" })])),
+      stream(blockStop(1)),
+      stream(messageDelta(40, "tool_use")),
+      toolResults([{ id: "t1", content: "denied", isError: true }]),
+    );
+    expect(frames.result(success(["p1"], { isError: true, text: interim }), false).ending)
+      .toEqual({
+        outcome: "failed",
+        failure: {
+          kind: "api",
+          message: "Claude stopped with an error.",
+          retryAt: null,
+          actionUrl: null,
+        },
+      });
+  });
+
+  test("a synthetic error message after an answer clears the completed answer", () => {
+    const { frames, send } = mapped();
+    send(
+      ...textTurn("p1").filter((frame) => frame.type !== "result"),
+      assistant(message("m_err", [textBlock("API Error: 500")], "<synthetic>"), {
+        error: "server_error",
+      }),
+    );
+    expect(frames.result(success(["p1"], { isError: true, text: "API Error: 500" }), false).ending)
+      .toEqual({
+        outcome: "failed",
+        failure: {
+          kind: "api",
+          message: "API Error: 500",
+          retryAt: null,
+          actionUrl: null,
+        },
+      });
   });
 });

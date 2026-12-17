@@ -25,6 +25,8 @@ export class Texts {
   readonly #streamed = { text: 0, thinking: 0 };
   /** How many blocks of each kind each message's snapshots had so far. */
   readonly #snapshotted = new Map<string, { text: number; thinking: number }>();
+  #lastText: Block | null = null;
+  readonly #lastTextByMessage = new Map<string, Block>();
 
   constructor(emit: (event: ItemEvent) => void) {
     this.#emit = emit;
@@ -35,7 +37,17 @@ export class Texts {
     this.#blocks.clear();
     this.#streaming.clear();
     this.#snapshotted.clear();
+    this.#lastText = null;
+    this.#lastTextByMessage.clear();
     this.#message = "message";
+  }
+
+  /** The latest non-empty assistant text emitted in this turn, or for `messageId` alone. */
+  lastText(messageId?: string): string | null {
+    const block = messageId === undefined
+      ? this.#lastText
+      : this.#lastTextByMessage.get(messageId) ?? null;
+    return block?.text ?? null;
   }
 
   /** A stream event of the main conversation. */
@@ -87,10 +99,15 @@ export class Texts {
     this.#snapshotted.set(message.id, seen);
     for (const block of message.content) {
       if (block.type === "text") {
-        this.#settle(`${message.id}:text:${String(seen.text)}`, "text", block.text);
+        this.#settle(message.id, `${message.id}:text:${String(seen.text)}`, "text", block.text);
         seen.text += 1;
       } else if (block.type === "thinking") {
-        this.#settle(`${message.id}:thinking:${String(seen.thinking)}`, "thinking", block.thinking);
+        this.#settle(
+          message.id,
+          `${message.id}:thinking:${String(seen.thinking)}`,
+          "thinking",
+          block.thinking,
+        );
         seen.thinking += 1;
       }
     }
@@ -115,6 +132,10 @@ export class Texts {
       this.#emit({ type: "item.started", key, item: body(kind, "") });
     }
     block.text += text;
+    if (kind === "text" && text.trim() !== "") {
+      this.#lastText = block;
+      this.#lastTextByMessage.set(this.#message, block);
+    }
     this.#emit({ type: "item.appended", key, text });
   }
 
@@ -129,7 +150,7 @@ export class Texts {
   }
 
   /** A block as its snapshot has it, whole: it corrects what streamed, or shows unstreamed. */
-  #settle(key: string, kind: Kind, final: string): void {
+  #settle(messageId: string, key: string, kind: Kind, final: string): void {
     const block = this.#block(key, kind);
     if (!block.started) {
       if (final === "") {
@@ -138,6 +159,10 @@ export class Texts {
       block.started = true;
     }
     const text = final === "" ? block.text : final;
+    if (kind === "text" && text.trim() !== "") {
+      this.#lastText = block;
+      this.#lastTextByMessage.set(messageId, block);
+    }
     if (block.closed && text === block.text) {
       return;
     }

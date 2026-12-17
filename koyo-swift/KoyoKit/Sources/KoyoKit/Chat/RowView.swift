@@ -78,12 +78,12 @@ struct RowView: View {
             .foregroundStyle(Palette.muted)
     }
 
-    /// The room under a row of `kind` before the next, as the Mac leaves it (`gap_after`): none
-    /// between the pieces of one answer, a little after work, more after a message or an answer,
-    /// and most after the rest.
+    /// The room under a row of `kind` before the next, matching the Mac's spacing (`gap_after`)
+    /// except every piece of an answer keeps room below it because the phone renders no hover-meta
+    /// bar under answers: a little after work, more after a message or an answer, and most after
+    /// the rest.
     static func gap(after kind: RowKind) -> CGFloat {
         switch kind {
-        case .answer(_, _, last: false): 0
         case .work, .fold, .live, .subagents: 10
         case .user, .answer, .queued: 14
         default: 18
