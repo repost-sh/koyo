@@ -193,6 +193,8 @@ pub struct TerminalView {
     /// The title the view last said the terminal has, since it last said it opened.
     told_title: Option<String>,
     seen: bool,
+    /// Focus was received before the view attached; claim lead once the attach lands.
+    pub(crate) pending_lead: bool,
     blink: Option<Task<()>>,
     cursor_on: bool,
     pub(crate) marked: Option<String>,
@@ -261,6 +263,7 @@ impl TerminalView {
             waiting: None,
             told_title: None,
             seen: true,
+            pending_lead: false,
             blink: None,
             cursor_on: true,
             marked: None,
@@ -355,6 +358,11 @@ impl TerminalView {
     }
 
     fn focused(&mut self, focused: bool, cx: &mut Context<Self>) {
+        if focused {
+            self.claim_lead();
+        } else {
+            self.pending_lead = false;
+        }
         self.send(Command::Focus(focused));
         self.cursor_on = true;
         self.blink = focused.then(|| self.blinker(cx));

@@ -3,7 +3,7 @@
 //! programs again, and a worktree's selector scopes what's listed.
 
 use koyo_term_control::{
-    AttachMode, ClientError, ClientKind, DAEMON_VERSION, ErrorCode, EventKind, Selector, Signal,
+    AttachOptions, ClientError, ClientKind, DAEMON_VERSION, ErrorCode, EventKind, Selector, Signal,
     Status,
 };
 
@@ -109,7 +109,7 @@ fn the_registry_survives_a_restart_and_respawns() {
     assert_eq!(remembered.status, Status::Exited);
     assert!(remembered.exit.is_some_and(|exit| exit.daemon_restart));
     assert_eq!(remembered.pid, None);
-    let attached = b.connection.attach(&handle, None, AttachMode::Observe, None);
+    let attached = b.connection.attach(&handle, AttachOptions::observe(None));
     let error = attached.err().unwrap();
     assert!(
         matches!(error, ClientError::Protocol(ref e) if e.code == ErrorCode::Exited),

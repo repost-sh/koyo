@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use koyo_proto::term::v1 as pb;
-use koyo_term_control::{ActorKind, AttachMode, ClientKind, ErrorCode, ProtocolError, Size};
+use koyo_term_control::{
+    ActorKind, AttachMode, AttachOptions, ErrorCode, ProtocolError, Size,
+};
 use koyo_term_engine::snapshot_format;
 
 use super::cmd::{Attached, exited};
@@ -24,39 +26,37 @@ impl Session {
     pub(super) fn attach(
         &mut self,
         reply: Reply<()>,
-        (size, mode, since_offset): (Option<Size>, AttachMode, Option<u64>),
+        options: AttachOptions,
         lane: &Arc<Lane>,
     ) {
-        if let Some(Err(error)) = size.map(super::pin::sized) {
+        if let Some(Err(error)) = options.size.map(super::pin::sized) {
             return reply.err(error);
         }
         let client = Arc::clone(&reply.client);
         let size_before = self.record.size;
-        let missed = self.missed(since_offset);
+        let missed = self.missed(options.since);
         client.attach(lane);
         log::info!(
-            "{}: client {} attached on lane {}, {mode:?} at {size:?}",
+            "{}: client {} attached on lane {}, {:?} (lead={}) at {:?}",
             self.record.handle,
             client.id,
-            lane.id
+            lane.id,
+            options.mode,
+            options.lead,
+            options.size,
         );
-        let since = self.stamp();
-        let typed = (mode == AttachMode::Control && client.hello.kind == ClientKind::Mobile)
-            .then_some(since);
         self.views.insert(
             lane.id,
             Attached {
                 client,
                 lane: Arc::clone(lane),
-                mode,
-                size,
+                mode: options.mode,
+                size: options.size,
                 lagging: false,
-                since,
-                typed,
             },
         );
         self.refresh_observers();
-        self.follow_lead();
+        self.attached_view(lane.id, options.lead);
         self.publish(false);
         if self.record.size == size_before
             && let Some((since, bytes)) = missed
@@ -90,7 +90,7 @@ impl Session {
             );
             attached.lane.end();
             self.refresh_observers();
-            self.follow_lead();
+            self.detached_view(lane, &attached);
             self.publish(false);
         }
     }
@@ -149,7 +149,7 @@ impl Session {
             self.log_input(&client.actor, bytes);
         }
         if !control::is_passive(bytes) {
-            self.typed_on(lane);
+            self.take_lead(lane);
         }
         self.write_pty(bytes);
     }
@@ -186,7 +186,7 @@ impl Session {
         self.log_paste(&client.actor, text, Ok(()));
         let bytes = self.paste_bytes(text);
         self.status.input();
-        self.typed_on(lane);
+        self.take_lead(lane);
         self.write_pty(&bytes);
     }
 

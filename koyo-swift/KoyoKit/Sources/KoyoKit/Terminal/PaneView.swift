@@ -11,6 +11,7 @@ struct PaneView: View {
     let name: String
     let fontSize: Double
     var active = true
+    var focused = true
     var visible = true
     @Environment(Phone.self) private var phone
 
@@ -26,6 +27,7 @@ struct PaneView: View {
                 name: name,
                 fontSize: fontSize,
                 active: active,
+                focused: focused,
                 visible: visible
             )
             .padding(.horizontal, Metrics.Page.side)
@@ -50,8 +52,14 @@ private struct TerminalPane: UIViewRepresentable {
     let name: String
     let fontSize: Double
     let active: Bool
+    let focused: Bool
     let visible: Bool
     @Environment(\.terminalZoom) private var zoom
+
+    private var engagement: TerminalSession.Engagement {
+        if !active { return .inactive }
+        return focused ? .focused : .background
+    }
 
     func makeUIView(context: Context) -> TerminalView {
         TerminalView(
@@ -60,7 +68,7 @@ private struct TerminalPane: UIViewRepresentable {
             name: name,
             pointSize: fontSize,
             zoom: zoom,
-            active: active,
+            engagement: engagement,
             visible: visible
         )
     }
@@ -69,7 +77,7 @@ private struct TerminalPane: UIViewRepresentable {
         view.accessibilityLabel = name
         view.size(fontSize)
         view.setVisible(visible)
-        view.setActive(active)
+        view.setEngagement(engagement)
         if context.transaction.animation != nil, view.zoom != zoom {
             let finish = view.beginZoomAnimation(to: zoom)
             context.animate {

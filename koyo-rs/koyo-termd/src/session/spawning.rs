@@ -195,7 +195,7 @@ impl Session {
             closing: None,
             preview_due: None,
             kept: persist::Kept::default(),
-            stamps: 0,
+            lead: super::lead::Lead::Never,
         }
     }
 

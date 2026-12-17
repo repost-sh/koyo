@@ -7,8 +7,8 @@ use std::time::Instant;
 
 use bytes::Bytes;
 use koyo_term_control::{
-    Actor, ActorKind, AttachMode, CliChat, Control, ErrorCode, EventKind, Pinned, ProtocolError,
-    ScreenRead, SendRequest, Signal, Size, StreamRead,
+    Actor, ActorKind, AttachMode, AttachOptions, CliChat, Control, ErrorCode, EventKind, Pinned,
+    ProtocolError, ScreenRead, SendRequest, Signal, Size, StreamRead,
 };
 
 use super::spawning::Launch;
@@ -21,9 +21,7 @@ pub enum Cmd {
     /// Shows the terminal in a view of the client's, on `lane`.
     Attach {
         reply: Reply<()>,
-        size: Option<Size>,
-        mode: AttachMode,
-        since_offset: Option<u64>,
+        options: AttachOptions,
         lane: Arc<Lane>,
     },
     /// The view on lane `lane` let the terminal go.
@@ -127,9 +125,6 @@ pub struct Attached {
     pub size: Option<Size>,
     /// Behind by more than the queue allows; waiting to be resumed with a snapshot.
     pub lagging: bool,
-    /// When it attached, and when it last typed, by the session's stamps (`lead.rs`).
-    pub since: u64,
-    pub typed: Option<u64>,
 }
 
 impl Session {
@@ -137,11 +132,9 @@ impl Session {
         match cmd {
             Cmd::Attach {
                 reply,
-                size,
-                mode,
-                since_offset,
+                options,
                 lane,
-            } => self.attach(reply, (size, mode, since_offset), &lane),
+            } => self.attach(reply, options, &lane),
             Cmd::Detached { lane } => self.detach(lane),
             Cmd::ClientGone { client_id, actor } => {
                 self.detach_client(client_id);

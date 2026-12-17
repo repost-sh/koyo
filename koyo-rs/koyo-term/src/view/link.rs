@@ -14,7 +14,7 @@ use futures::StreamExt as _;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui_kit::{AppContext as _, Context};
 use koyo_term_control::{
-    AttachMode, ClientError, Connection, ErrorCode, EventKind, Handle, OpenRequest, Size,
+    AttachOptions, ClientError, Connection, ErrorCode, EventKind, Handle, OpenRequest, Size,
     TerminalRecord, clamp_pin_cells,
 };
 use koyo_term_session::client::{Attachment, Notice, TermClient};
@@ -166,8 +166,10 @@ impl TerminalView {
             return;
         };
         let since = vt.as_ref().and_then(Vt::offset);
+        let lead = std::mem::take(&mut self.pending_lead);
+        let options = AttachOptions::control(Some(size), since).with_lead(lead);
         log::debug!(
-            "{}: attaching {handle} at {}x{} from {since:?}",
+            "{}: attaching {handle} at {}x{} from {since:?} (lead={lead})",
             self.name,
             size.cols,
             size.rows
@@ -177,9 +179,7 @@ impl TerminalView {
         let heard = (handle.clone(), client.subscribe());
         cx.spawn(async move |this, cx| {
             let attached = cx
-                .background_spawn(async move {
-                    client.attach(&handle, Some(size), AttachMode::Control, since)
-                })
+                .background_spawn(async move { client.attach(&handle, options) })
                 .await;
             this.update(cx, |this, cx| this.attached(attached, heard, cx)).ok();
         })
@@ -228,6 +228,9 @@ impl TerminalView {
         };
         vt.send(Command::OptionAsAlt(self.option_as_alt));
         vt.send(Command::Seen(self.seen));
+        if std::mem::take(&mut self.pending_lead) {
+            vt.send(Command::Lead);
+        }
         self.link = Link::Attached { vt, view };
         cx.notify();
     }
@@ -421,10 +424,14 @@ impl TerminalView {
         }
     }
 
-    /// Makes this view lead the terminal's size and theme without writing to its program.
-    pub fn take_lead(&mut self) {
+    /// Claims the terminal's size and theme lead for this view: immediately once attached, or as
+    /// soon as the attach lands when focused before the stream is up.
+    pub(crate) fn claim_lead(&mut self) {
         if let Link::Attached { vt, .. } = &self.link {
+            self.pending_lead = false;
             vt.send(Command::Lead);
+        } else {
+            self.pending_lead = true;
         }
     }
 

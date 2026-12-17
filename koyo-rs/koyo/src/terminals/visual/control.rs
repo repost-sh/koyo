@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use koyo_term::TermClient;
 use koyo_term_control::client::{Attachment, Frame};
 use koyo_term_control::{
-    AttachMode, ClientKind, Connection, ErrorCode, Handle, Hello, LogKind, Naming, OpenRequest,
+    AttachOptions, ClientKind, Connection, ErrorCode, Handle, Hello, LogKind, Naming, OpenRequest,
     Place, Program, Selector, Status,
 };
 
@@ -200,7 +200,7 @@ fn agent_opens(
 /// it, which it shows for as long as this is kept.
 fn attach_and_claim(agent: &Connection, handle: &Handle) -> Result<Attachment> {
     let attached = agent
-        .attach(handle, None, AttachMode::Control, None)
+        .attach(handle, AttachOptions::control(None, None))
         .map_err(|error| format!("the agent's attach: {error}"))?;
     agent
         .claim(handle, false, None)

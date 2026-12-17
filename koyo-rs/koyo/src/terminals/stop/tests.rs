@@ -51,7 +51,6 @@ fn only_a_shell_at_its_prompt_or_a_program_that_ended_is_safe_to_end() {
         pid: None,
         chat: None,
         name_from: NameFrom::Made,
-        lead: None,
     };
     assert!(!busy(&state(Status::Idle, "prompt")));
     assert!(!busy(&state(Status::Exited, "exited 0")));

@@ -142,36 +142,23 @@ impl Shell {
 impl Shell {
     /// The pill at the foot of terminal pane `id`: Watching, with Take control, while an agent
     /// holds its terminal; You're in control, with Stop, which opens it to agents again, once
-    /// the person took it; or Controlled on the phone's name, with Take control, while a phone
-    /// leads the terminal's size.
+    /// the person took it.
     pub(super) fn terminal_held(&self, id: u64) -> Option<AnyElement> {
+        let state = self.terminal_state(id)?;
+        let (said, button_id, take) = if state.agent().is_some() {
+            (Said::Watching, "terminal-take-control", true)
+        } else if state.yours() {
+            (Said::InControl, "terminal-give-back", false)
+        } else {
+            return None;
+        };
         let (host, handle) = self.terminals.terminal_of(id)?;
         let handle = handle.clone();
-        let state = self.terminal_state(id)?;
-        if state.agent().is_some() || state.yours() {
-            let client = self.terminals.client(&host)?;
-            let (said, button_id, take) = if state.agent().is_some() {
-                (Said::Watching, "terminal-take-control", true)
-            } else {
-                (Said::InControl, "terminal-give-back", false)
-            };
-            let on_click: OnClick = Box::new(move |_, _, cx| control(&client, &handle, take, cx));
-            return Some(held::bar(Held {
-                said,
-                id: button_id,
-                on_click,
-            }));
-        }
-        let mobile = state.mobile_lead()?;
-        let view = self.terminals.view(id)?;
-        let on_click: OnClick = Box::new(move |_, _, cx| {
-            view.update(cx, |view, _| view.take_lead());
-        });
+        let client = self.terminals.client(&host)?;
+        let on_click: OnClick = Box::new(move |_, _, cx| control(&client, &handle, take, cx));
         Some(held::bar(Held {
-            said: Said::Mobile {
-                name: mobile.label.clone(),
-            },
-            id: "terminal-take-lead",
+            said,
+            id: button_id,
             on_click,
         }))
     }

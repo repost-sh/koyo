@@ -16,8 +16,8 @@ use koyo_frame::Behind;
 use koyo_rpc::channel::Pipe;
 use koyo_term_api::client::{Frame, Reading, Typist};
 use koyo_term_api::{
-    AttachMode, ClientError, ClientKind, Connection, Event, EventKind, Handle, Hello, LogFrom,
-    LogKind, LogRead, Size, TerminalRecord, Theme, Welcome,
+    AttachOptions, ClientError, ClientKind, Connection, Event, EventKind, Handle, Hello, LogFrom,
+    LogKind, LogRead, TerminalRecord, Theme, Welcome,
 };
 use parking_lot::Mutex;
 use tonic::transport::Channel;
@@ -266,21 +266,19 @@ impl TermClient {
         self.with_live(|live| Ok(Arc::clone(&live.connection)))
     }
 
-    /// Attaches `handle` for a view of `size`, on a stream of the view's own: it starts with a
+    /// Attaches `handle` as `options` says, on a stream of the view's own: it starts with a
     /// snapshot, or with the output from `since` on when it's a view that showed the terminal
     /// up to there and the daemon still holds it. An observer, which never sizes the terminal,
     /// says no size. Blocks like a call.
     pub fn attach(
         &self,
         handle: &Handle,
-        size: Option<Size>,
-        mode: AttachMode,
-        since: Option<u64>,
+        options: AttachOptions,
     ) -> Result<Attachment, ClientError> {
         let (connection, routes) = self.with_live(|live| {
             Ok((Arc::clone(&live.connection), Arc::clone(&live.routes)))
         })?;
-        let attached = connection.attach(handle, size, mode, since)?;
+        let attached = connection.attach(handle, options)?;
         let (tx, events) = crossbeam_channel::unbounded();
         let view = self.next_view.fetch_add(1, Ordering::Relaxed);
         routes.lock().show(handle, view, tx);

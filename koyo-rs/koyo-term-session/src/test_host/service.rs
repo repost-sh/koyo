@@ -142,6 +142,7 @@ impl TerminalService for StandIn {
             ));
         };
         let _ = self.state.attaches.send(start.since_offset);
+        let _ = self.state.attach_leads.0.send(start.lead);
         if self.state.ended.load(Ordering::Acquire) {
             return Err(refusal(&ProtocolError::new(
                 ErrorCode::Exited,
@@ -163,12 +164,20 @@ impl TerminalService for StandIn {
         let said = [Kind::Attached(attached), Kind::Output(output)]
             .map(|kind| Ok(pb::AttachResponse { kind: Some(kind) }));
         let sizes = self.state.sizes.0.clone();
+        let leads = self.state.leads.0.clone();
+        let led_handle = handle.clone();
         tokio::spawn(async move {
             while let Ok(Some(typed)) = typed.message().await {
-                if let Some(pb::attach_request::Kind::Resize(size)) = typed.kind
-                    && let Ok(size) = Size::try_from(size)
-                {
-                    let _ = sizes.send(size);
+                match typed.kind {
+                    Some(pb::attach_request::Kind::Resize(size)) => {
+                        if let Ok(size) = Size::try_from(size) {
+                            let _ = sizes.send(size);
+                        }
+                    }
+                    Some(pb::attach_request::Kind::Lead(_)) => {
+                        let _ = leads.send(led_handle.clone());
+                    }
+                    _ => {}
                 }
             }
         });

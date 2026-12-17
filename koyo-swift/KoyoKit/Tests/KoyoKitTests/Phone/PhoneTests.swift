@@ -415,4 +415,45 @@ struct PhoneTests {
         phone.unwatch(key)
         #expect(!phone.retainWatch(ifWatching: key))
     }
+
+    @Test func terminalEngagementDefersAttachCancelsPendingResizeAndFlushesOfflineLead() async {
+        let host = DeviceKey(hex: String(repeating: "02", count: 32))
+        let session = TerminalSession(phone: phone, host: host, terminal: "term-focus")
+        let initial = Grid(cols: 40, rows: 12, cellWidthPx: 24, cellHeightPx: 51)
+        let wider = Grid(cols: 50, rows: 16, cellWidthPx: 24, cellHeightPx: 51)
+        let tallest = Grid(cols: 50, rows: 24, cellWidthPx: 24, cellHeightPx: 51)
+
+        session.setEngagement(.background)
+        session.layOut(initial)
+        #expect(session.measured == initial && session.grid == nil)
+
+        session.setEngagement(.focused)
+        #expect(session.grid == initial && session.pendingGrid == nil)
+
+        let queued = session.layOut(wider)
+        #expect(session.grid == initial && session.pendingGrid == wider)
+
+        session.setEngagement(.background)
+        clock.advance(by: TerminalSession.resizeDebounce)
+        await queued?.value
+        #expect(session.grid == initial && session.pendingGrid == nil)
+
+        session.layOut(tallest)
+        #expect(session.grid == initial && session.measured == tallest)
+
+        session.link(false)
+        session.setEngagement(.focused)
+        #expect(session.grid == tallest && session.pendingLead)
+
+        session.setEngagement(.background)
+        #expect(!session.pendingLead)
+
+        session.setEngagement(.focused)
+        #expect(session.pendingLead)
+        session.link(true)
+        #expect(!session.pendingLead)
+
+        session.setEngagement(.inactive)
+        #expect(session.grid == nil)
+    }
 }

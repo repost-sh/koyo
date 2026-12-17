@@ -20,7 +20,7 @@ use std::time::Duration;
 use crossbeam_channel::Receiver;
 use koyo_term_control::client::Frame;
 use koyo_term_control::{
-    Account, AttachMode, ClientKind, Connection, DaemonCommand, Event, EventKind, Handle, Hello,
+    Account, AttachOptions, ClientKind, Connection, DaemonCommand, Event, EventKind, Handle, Hello,
     IfExists, Naming, OpenRequest, OwnDaemon, Place, Program, Selector, Size, TermDir,
 };
 use koyo_term_engine::{Engine, TextFormat};
@@ -163,7 +163,7 @@ fn attach(
     handle: &Handle,
 ) -> Result<(), Failure> {
     let size = window_size();
-    let attachment = connection.attach(handle, size, AttachMode::Control, None)?;
+    let attachment = connection.attach(handle, AttachOptions::leading(size, None))?;
     let typed = attachment.typist.clone();
     let _raw = RawMode::enable()?;
     let (detach_tx, detach_rx) = crossbeam_channel::bounded::<()>(1);

@@ -201,7 +201,11 @@ impl TerminalView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        window.focus(&self.focus, cx);
+        if self.focus.is_focused(window) && window.is_window_active() {
+            self.claim_lead();
+        } else {
+            window.focus(&self.focus, cx);
+        }
         let Some(pressed) = button(event.button) else {
             return;
         };

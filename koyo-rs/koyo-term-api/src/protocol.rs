@@ -13,13 +13,62 @@ pub use hello::{ClientKind, DAEMON_VERSION, Hello, Welcome};
 pub use open::{Account, IfExists, Naming, OpenRequest, Place, Program};
 pub use read::{Diagnostics, LogFrom};
 
-use crate::terminal::{Controller, Handle, Status, WorktreeRef};
+use crate::terminal::{Controller, Handle, Size, Status, WorktreeRef};
 
 /// How a client attaches: able to write (and to size the terminal) or only to watch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttachMode {
     Control,
     Observe,
+}
+
+/// How a view attaches to a terminal: its size, whether it may type or only watch, where its
+/// engine already is, and whether attaching claims the size and theme lead immediately.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AttachOptions {
+    pub size: Option<Size>,
+    pub mode: AttachMode,
+    pub since: Option<u64>,
+    pub lead: bool,
+}
+
+impl AttachOptions {
+    /// Attaches in control without claiming lead (unless no view has ever led the terminal).
+    #[must_use]
+    pub const fn control(size: Option<Size>, since: Option<u64>) -> Self {
+        Self {
+            size,
+            mode: AttachMode::Control,
+            since,
+            lead: false,
+        }
+    }
+
+    /// Attaches in control and claims the terminal's size and theme lead immediately, as a
+    /// focused view does.
+    #[must_use]
+    pub const fn leading(size: Option<Size>, since: Option<u64>) -> Self {
+        Self::control(size, since).with_lead(true)
+    }
+
+    /// Sets whether this control attach claims the terminal's size and theme lead immediately;
+    /// observers never lead.
+    #[must_use]
+    pub const fn with_lead(mut self, lead: bool) -> Self {
+        self.lead = lead && matches!(self.mode, AttachMode::Control);
+        self
+    }
+
+    /// Attaches as an observer: never types and never sizes the terminal.
+    #[must_use]
+    pub const fn observe(since: Option<u64>) -> Self {
+        Self {
+            size: None,
+            mode: AttachMode::Observe,
+            since,
+            lead: false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]

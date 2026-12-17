@@ -67,6 +67,10 @@ struct State {
     let_go: (Sender<Handle>, Receiver<Handle>),
     /// Each size a view asked for on its stream, as it asks.
     sizes: (Sender<Size>, Receiver<Size>),
+    /// Whether each attach asked to lead immediately.
+    attach_leads: (Sender<bool>, Receiver<bool>),
+    /// Each `Lead` message a view sent on its stream.
+    leads: (Sender<Handle>, Receiver<Handle>),
     /// The terminals opened and not closed yet.
     terminals: Mutex<Vec<TerminalRecord>>,
     /// Every terminal opened, closed since or not.
@@ -92,6 +96,8 @@ impl Host {
             attaches,
             let_go: crossbeam_channel::unbounded(),
             sizes: crossbeam_channel::unbounded(),
+            attach_leads: crossbeam_channel::unbounded(),
+            leads: crossbeam_channel::unbounded(),
             terminals: Mutex::default(),
             opened: Mutex::default(),
             holding: tokio::sync::watch::Sender::new(false),
@@ -208,6 +214,16 @@ impl Host {
     /// Each size a view asks for on its stream, as it asks.
     pub fn sizes(&self) -> Receiver<Size> {
         self.state.sizes.1.clone()
+    }
+
+    /// Whether each attach asked to lead immediately, in the order attaches arrived.
+    pub fn attach_leads(&self) -> Receiver<bool> {
+        self.state.attach_leads.1.clone()
+    }
+
+    /// Each `Lead` message a view sent on its stream, by terminal handle.
+    pub fn leads(&self) -> Receiver<Handle> {
+        self.state.leads.1.clone()
     }
 
     /// Every terminal it opened, closed since or not.

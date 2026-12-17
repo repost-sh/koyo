@@ -107,8 +107,8 @@ pub struct Session {
     /// When the preview is read again, after output came: a moment on, once for a burst.
     preview_due: Option<Instant>,
     kept: persist::Kept,
-    /// Counts attaches and keystrokes, which order who leads (`lead.rs`).
-    stamps: u64,
+    /// Who currently leads the terminal's size and theme (`lead.rs`).
+    lead: lead::Lead,
 }
 
 /// What ends the session's loop.

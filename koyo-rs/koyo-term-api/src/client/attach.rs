@@ -12,7 +12,7 @@ use super::{ClientError, Connection, within};
 use koyo_rpc::call::required;
 
 use crate::convert::from_failure;
-use crate::protocol::{AttachMode, ProtocolError};
+use crate::protocol::{AttachOptions, ProtocolError};
 use crate::terminal::{Handle, Size, TerminalRecord};
 
 /// What a client types may run this many messages ahead of the daemon taking them, past which
@@ -115,22 +115,17 @@ impl Drop for Reading {
 }
 
 impl Connection {
-    /// Shows `handle` in a view of `size`: its stream starts with a snapshot, or with the
-    /// output from `since` on when the view showed it up to there and the daemon still holds
+    /// Shows `handle` in a view as `options` says: its stream starts with a snapshot, or with
+    /// the output from `since` on when the view showed it up to there and the daemon still holds
     /// it. Every attach is a view of its own, however many of the session's show the terminal.
-    pub fn attach(
-        &self,
-        handle: &Handle,
-        size: Option<Size>,
-        mode: AttachMode,
-        since: Option<u64>,
-    ) -> Result<Attachment, ClientError> {
+    pub fn attach(&self, handle: &Handle, options: AttachOptions) -> Result<Attachment, ClientError> {
         let start = pb::AttachRequest {
             kind: Some(pb::attach_request::Kind::Start(pb::AttachStart {
                 handle: handle.0.clone(),
-                size: size.map(Into::into),
-                mode: pb::AttachMode::from(mode).into(),
-                since_offset: since,
+                size: options.size.map(Into::into),
+                mode: pb::AttachMode::from(options.mode).into(),
+                since_offset: options.since,
+                lead: options.lead,
             })),
         };
         let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;

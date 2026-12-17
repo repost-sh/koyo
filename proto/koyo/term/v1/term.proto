@@ -290,6 +290,9 @@ message AttachStart {
   // Where the client's view of the output ends, to be sent what it missed rather than a
   // snapshot when the daemon still holds it.
   optional uint64 since_offset = 4;
+  // Whether this view takes the terminal's size and theme lead as it attaches, as a focused view
+  // does; otherwise attaching keeps whoever led last.
+  bool lead = 5;
 }
 
 // How a client shows a terminal.

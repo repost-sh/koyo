@@ -305,6 +305,7 @@ private struct TerminalSplitPane<Accessory: View>: View {
             name: info.title,
             fontSize: fontSize,
             active: active,
+            focused: chrome == 1,
             visible: visible
         )
         .padding(.top, insets.top)

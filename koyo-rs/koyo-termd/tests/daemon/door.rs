@@ -119,7 +119,7 @@ fn a_size_out_of_range_is_answered_invalid_argument_for_any_client() {
 
     let (terminal, _) = person.open("sized", &cwd, &ECHOER, false);
     let handle = terminal.handle;
-    let attach = |size| person.connection.attach(&handle, Some(size), AttachMode::Control, None);
+    let attach = |size| person.connection.attach(&handle, AttachOptions::control(Some(size), None));
     let attached = attach(Size::cells(1, 1));
     assert_eq!(code(attached), Some(ErrorCode::InvalidArgument));
     let shown = attach(Size::cells(60, 12)).unwrap();

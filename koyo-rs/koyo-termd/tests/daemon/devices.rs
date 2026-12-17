@@ -1,12 +1,12 @@
-//! Several devices on one terminal: its size and theme are the client's last typed on, else
-//! the one attached first's. A second device attaching doesn't
-//! resize it; typing on it takes the size and the theme; its leaving, the stream it showed the
-//! terminal on let go, gives them back. Looking at it or scrolling it isn't typing, and a client
-//! that writes without attaching never leads. Closing it closes it for every client.
+//! Several devices on one terminal: its size and theme belong to the control view last focused
+//! or typed into, and stay at that view's last size and theme after it leaves until another view
+//! focuses or types into the terminal. An unfocused attach never steals lead, a reconnecting
+//! leader resumes unless another view took lead meanwhile, passive focus/wheel reports and a
+//! relay's `Send` never lead, and closing it closes it for every client.
 
 use koyo_term_control::client::Attachment;
 use koyo_term_control::{
-    AttachMode, ClientKind, EventKind, Handle, Hello, SendRequest, Size, TermDir, Theme,
+    AttachOptions, ClientKind, EventKind, Handle, Hello, SendRequest, Size, TermDir, Theme,
 };
 
 use super::{Client, Shows as _, StopOnDrop, connect, own, test_dir, wait_until};
@@ -47,11 +47,9 @@ fn said(client: &Client, theme: Theme) {
     client.connection.set_theme(theme).unwrap();
 }
 
-fn attach(client: &Client, handle: &Handle, cols: u16, rows: u16) -> Attachment {
-    let size = Some(Size::cells(cols, rows));
-    (client.connection)
-        .attach(handle, size, AttachMode::Control, None)
-        .unwrap()
+fn attach(client: &Client, handle: &Handle, cols: u16, rows: u16, lead: bool) -> Attachment {
+    let options = AttachOptions::control(Some(Size::cells(cols, rows)), None).with_lead(lead);
+    client.connection.attach(handle, options).unwrap()
 }
 
 fn size(client: &Client, handle: &Handle) -> (u16, u16) {
@@ -74,7 +72,7 @@ fn ask(writer: &Client, handle: &Handle) {
 }
 
 #[test]
-fn the_size_and_theme_follow_the_client_last_typed_on() {
+fn the_size_and_theme_follow_the_view_last_focused_and_stay_after_it_leaves() {
     let dir = test_dir("devices");
     let _stop = StopOnDrop(dir.clone());
     let mac = device(&dir, ClientKind::App);
@@ -86,15 +84,19 @@ fn the_size_and_theme_follow_the_client_last_typed_on() {
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let (terminal, _) = mac.open("devices", &cwd, &["/bin/sh", "-c", ASKS], false);
     let handle = terminal.handle;
-    let at_mac = attach(&mac, &handle, 100, 30);
+    let at_mac = attach(&mac, &handle, 100, 30, false);
     at_mac.ready();
     assert_eq!(size(&mac, &handle), (100, 30), "the first attached leads");
-    let at_phone = attach(&phone, &handle, 40, 20);
+
+    let at_phone = attach(&phone, &handle, 40, 20, false);
     assert_eq!(
         size(&mac, &handle),
-        (40, 20),
-        "opening on mobile resizes to mobile"
+        (100, 30),
+        "an unfocused attach doesn't steal lead"
     );
+
+    at_phone.typist.lead().unwrap();
+    wait_until("mobile focusing takes size", || size(&mac, &handle) == (40, 20));
     assert!(
         mac.record(&handle)
             .lead
@@ -103,53 +105,113 @@ fn the_size_and_theme_follow_the_client_last_typed_on() {
         "mobile is reported as leading"
     );
 
-    at_mac.typist.lead().unwrap();
-    wait_until("desktop taking lead restores its size", || {
-        size(&mac, &handle) == (100, 30)
+    drop(at_phone);
+    wait_until("departed leader clears active lead", || {
+        mac.record(&handle).lead.is_none()
     });
-    assert!(
-        mac.record(&handle).lead.as_ref().is_some_and(|lead| !lead.is_mobile()),
-        "desktop is reported as leading after take_lead"
-    );
-
-    relay.connection.claim(&handle, false, None).unwrap();
-    ask(&relay, &handle);
-    at_mac.output_until("scheme=[?997;2n size=30 100");
     assert_eq!(
         size(&mac, &handle),
-        (100, 30),
-        "a relay's send doesn't lead"
+        (40, 20),
+        "leaving keeps the departed leader's size instead of snapping back"
     );
-
-    at_phone
-        .typist
-        .input(b"\x1b[I\x1b[<64;5;5M\x1b[O")
-        .unwrap();
-    phone.screen(&handle);
-    assert_eq!(
-        size(&mac, &handle),
-        (100, 30),
-        "focus and the wheel aren't typing"
-    );
-
-    relay.connection.release(&handle).unwrap();
-    at_phone.typist.input(b"q").unwrap();
+    at_mac.typist.resize(Size::cells(120, 35)).unwrap();
+    ask(&cli, &handle);
     at_mac.output_until("scheme=[?997;1n size=20 40");
     assert_eq!(
         size(&mac, &handle),
         (40, 20),
-        "typing takes the size and the theme"
+        "resizing an unfocused view doesn't steal a kept size"
     );
 
-    drop(at_phone);
-    wait_until("leaving to give the size back", || {
-        size(&mac, &handle) == (100, 30)
+    at_mac.typist.lead().unwrap();
+    wait_until("desktop focusing restores its latest size", || {
+        size(&mac, &handle) == (120, 35)
     });
-    ask(&cli, &handle);
-    at_mac.output_until("scheme=[?997;2n size=30 100");
+    relay.connection.claim(&handle, false, None).unwrap();
+    ask(&relay, &handle);
+    at_mac.output_until("scheme=[?997;2n size=35 120");
+    assert_eq!(size(&mac, &handle), (120, 35), "a relay's send doesn't lead");
+    relay.connection.release(&handle).unwrap();
+
+    let at_phone = attach(&phone, &handle, 40, 20, true);
+    assert_eq!(
+        size(&mac, &handle),
+        (40, 20),
+        "attaching focused takes size immediately"
+    );
+    at_mac
+        .typist
+        .input(b"\x1b[I\x1b[<64;5;5M\x1b[O")
+        .unwrap();
+    mac.screen(&handle);
+    assert_eq!(
+        size(&mac, &handle),
+        (40, 20),
+        "passive focus and wheel reports aren't typing"
+    );
+
+    at_mac.typist.input(b"q").unwrap();
+    at_phone.output_until("scheme=[?997;2n size=35 120");
+    assert_eq!(
+        size(&mac, &handle),
+        (120, 35),
+        "typing takes size and theme"
+    );
 
     mac.connection.close_terminal(&handle).unwrap();
     for client in [&mac, &phone] {
         client.event_until(&handle, |event| matches!(event, EventKind::Closed));
     }
+}
+
+#[test]
+fn a_reconnecting_leader_resumes_unless_another_view_focused_meanwhile() {
+    let dir = test_dir("devices-reconnect");
+    let _stop = StopOnDrop(dir.clone());
+    let mac = device(&dir, ClientKind::App);
+    let phone = device(&dir, ClientKind::Mobile);
+    let cwd = dir.root().parent().unwrap().to_path_buf();
+    let (terminal, _) = mac.open("reconnect", &cwd, &["/bin/sh", "-c", ASKS], false);
+    let handle = terminal.handle;
+    let at_mac = attach(&mac, &handle, 100, 30, false);
+    at_mac.ready();
+    let at_phone = attach(&phone, &handle, 40, 20, true);
+    assert_eq!(size(&mac, &handle), (40, 20));
+
+    drop(at_phone);
+    wait_until("mobile detached", || mac.record(&handle).lead.is_none());
+    let at_phone = attach(&phone, &handle, 50, 22, false);
+    assert_eq!(
+        size(&mac, &handle),
+        (50, 22),
+        "same device reconnecting resumes its kept lead"
+    );
+    at_phone.typist.resize(Size::cells(55, 24)).unwrap();
+    wait_until("resumed leader can still resize", || {
+        size(&mac, &handle) == (55, 24)
+    });
+
+    mac.connection.pin(&handle, Some((70, 15))).unwrap();
+    assert_eq!(size(&mac, &handle), (70, 15));
+    drop(at_phone);
+    wait_until("mobile detached while pinned", || {
+        mac.record(&handle).lead.is_none()
+    });
+    mac.connection.pin(&handle, None).unwrap();
+    assert_eq!(
+        size(&mac, &handle),
+        (55, 24),
+        "unpinning restores the departed leader's kept size"
+    );
+
+    at_mac.typist.lead().unwrap();
+    wait_until("desktop focusing takes lead", || {
+        size(&mac, &handle) == (100, 30)
+    });
+    let _reconnected = attach(&phone, &handle, 40, 20, false);
+    assert_eq!(
+        size(&mac, &handle),
+        (100, 30),
+        "reconnecting unfocused doesn't steal lead from another device"
+    );
 }

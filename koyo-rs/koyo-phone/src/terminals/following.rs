@@ -97,7 +97,7 @@ fn reattach(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle, attached: &
         let since = attached.vt.offset();
         let attaching = services
             .terminals
-            .attach(terminal, grid, super::mode(grid), since);
+            .attach(terminal, super::attach_options(grid, since, false));
         if let Err(ClientError::Protocol(error)) = &attaching
             && error.code == ErrorCode::TerminalNotFound
         {

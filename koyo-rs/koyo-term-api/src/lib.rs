@@ -22,9 +22,9 @@ pub use log::{
     ActivityEntry, CommandRecord, HumanInput, KEPT_OUTPUT_BYTES, LogKind, LogRead, ScreenshotEntry,
 };
 pub use protocol::{
-    Account, AttachMode, ClientKind, DAEMON_VERSION, Diagnostics, ErrorCode, ErrorDetails, Hello,
-    IfExists, LogFrom, Naming, OpenRequest, Place, Program, ProtocolError, ScreenCursor,
-    ScreenRead, SendRequest, Signal, StreamRead, Welcome, WorktreeSummary,
+    Account, AttachMode, AttachOptions, ClientKind, DAEMON_VERSION, Diagnostics, ErrorCode,
+    ErrorDetails, Hello, IfExists, LogFrom, Naming, OpenRequest, Place, Program, ProtocolError,
+    ScreenCursor, ScreenRead, SendRequest, Signal, StreamRead, Welcome, WorktreeSummary,
 };
 pub use reach::ProgramReach;
 pub use terminal::{

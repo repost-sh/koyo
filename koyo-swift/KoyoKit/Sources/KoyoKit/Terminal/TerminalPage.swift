@@ -54,46 +54,52 @@ struct TerminalPage: View {
     private var standalone: some View {
         @Bindable var tab = tab
         let shownKeys = KeyBarKeys(stored: keys).shown
-        return PaneView(session: tab.session, input: tab.input, name: title, fontSize: fontSize)
-            .overlay(alignment: .top) {
-                FailureBanner(
-                    failure: tab.activeSession.failure,
-                    host: phone.device(tab.activeSession.key.host)
-                )
-            }
-            .padding(.top, insets.top)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                TerminalBottomBar(
-                    input: tab.input,
-                    keys: shownKeys,
-                    insets: insets,
-                    chrome: strip,
-                    keyboardUp: tab.input.keyboard,
-                    compose: { tab.composing = true }
-                ) {
-                    PlusPicker(
-                        accessibilityLabel: Words.newTab,
-                        accessibilityID: "new-tab",
-                        disabled: worktree == nil
-                    ) { kind in
-                        guard let worktree else { return }
-                        Task { tab.session.failure = await navigator.make(kind, in: worktree) }
-                    }
+        return PaneView(
+            session: tab.session,
+            input: tab.input,
+            name: title,
+            fontSize: fontSize,
+            focused: strip == 1
+        )
+        .overlay(alignment: .top) {
+            FailureBanner(
+                failure: tab.activeSession.failure,
+                host: phone.device(tab.activeSession.key.host)
+            )
+        }
+        .padding(.top, insets.top)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            TerminalBottomBar(
+                input: tab.input,
+                keys: shownKeys,
+                insets: insets,
+                chrome: strip,
+                keyboardUp: tab.input.keyboard,
+                compose: { tab.composing = true }
+            ) {
+                PlusPicker(
+                    accessibilityLabel: Words.newTab,
+                    accessibilityID: "new-tab",
+                    disabled: worktree == nil
+                ) { kind in
+                    guard let worktree else { return }
+                    Task { tab.session.failure = await navigator.make(kind, in: worktree) }
                 }
             }
-            .background(tab.background.color)
-            .environment(\.colorScheme, tab.background.isDark ? .dark : .light)
-            .sheet(isPresented: $tab.composing) {
-                ComposeSheet(input: tab.input)
-            }
-            .confirmation(
-                about: $tab.busy,
-                asked: Words.closeBusyTerminal,
-                answer: Words.close,
-                answerID: "confirm-close"
-            ) { _ in
-                Task { await tab.activeSession.close() }
-            }
+        }
+        .background(tab.background.color)
+        .environment(\.colorScheme, tab.background.isDark ? .dark : .light)
+        .sheet(isPresented: $tab.composing) {
+            ComposeSheet(input: tab.input)
+        }
+        .confirmation(
+            about: $tab.busy,
+            asked: Words.closeBusyTerminal,
+            answer: Words.close,
+            answerID: "confirm-close"
+        ) { _ in
+            Task { await tab.activeSession.close() }
+        }
     }
 }
 

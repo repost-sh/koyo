@@ -1,8 +1,9 @@
 //! A host's terminals as the phone shows them: listed by worktree, opened with the host's own
 //! shell, and attached in control with the phone's grid, each with a VT thread of its own
 //! (`koyo_term_session`) and a stream of its own, which carries its keys and its size. The
-//! terminal's size is the daemon's to decide: it follows the device that typed last (D13), and
-//! a frame says when that's another device, for the renderer to scale. Each frame the VT thread
+//! terminal's size is the daemon's to decide: it follows whichever view focused or typed into it
+//! last, keeping that size after the view leaves until another view focuses it, and a frame says
+//! when another size is active, for the renderer to scale. Each frame the VT thread
 //! publishes, at most once a display refresh and only when the screen changed, goes to the app
 //! packed (`packed`). When its stream ends, an attached terminal attaches again from where its
 //! engine is, calling the host again each heartbeat, then longer, until it can. One closed on
@@ -12,7 +13,7 @@
 //! through the VT thread's own (`Command::Wheel`), and clicks a cell as the Mac's click does
 //! (`Command::Mouse`). A terminal a card shows is watched: attached
 //! as an observer, which never sizes it nor types in it, its frames at the size another device
-//! leads; its page takes it in control and, let go while it's watched, gives control back, both
+//! leads; its page takes it in control and, let go while it's watched, returns to watching, both
 //! on a stream attached anew from where its engine is.
 
 use std::collections::HashMap;
@@ -22,86 +23,32 @@ use std::sync::Arc;
 
 use crossbeam_channel::{RecvTimeoutError, bounded};
 use futures::channel::mpsc::unbounded;
-use koyo_app_api::TerminalColors;
 use koyo_pool_api::DeviceId;
 use koyo_term_api::client::REQUEST_TIMEOUT;
 use koyo_term_api::{
-    AttachMode, Handle, Naming, OpenRequest, Place, Program, Selector, Size, TerminalRecord,
+    AttachOptions, Handle, Naming, OpenRequest, Place, Program, Selector, Size, TerminalRecord,
     TerminalSummary, clamp_pin_cells,
 };
 use koyo_term_engine::{Frame, GridPoint, KeyAction, Rgb, chord};
 use koyo_term_session::{Colors, Command, OwnedKey, Vt};
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
 
 use crate::error::PhoneError;
 use crate::panes;
 use crate::request::Answer;
 use crate::shared::Shared;
 
+mod act;
 mod following;
 mod pointer;
 
+pub use act::Act;
 use following::{follow, hand_on};
 pub use pointer::SelectUnit;
 use pointer::{clear_selection, click, copy, select, wheel};
 
 /// The longest the phone waits between tries to attach a terminal again, in heartbeats.
 const LONGEST_WAIT: u32 = 12;
-
-/// What the app does to a terminal.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Act {
-    /// Attaches it in control, in the phone's `grid`; its screens come as `Update::Frame`.
-    Attach { grid: Size },
-    /// Types `text`.
-    Type { text: String },
-    /// Presses the key `key` names, with the modifiers it names held: `esc`, `tab`, `up`,
-    /// `ctrl+c`, `alt+b`.
-    Key { key: String },
-    /// Pastes `text`, which the daemon brackets as the program asked, at the bottom of its
-    /// screen, as the Mac's paste is.
-    Paste { text: String },
-    /// Turns the wheel `rows` rows, negative being up, over the cell at `col` and `row` of the
-    /// grid drawn, as the Mac's wheel turns over a terminal: a program that tracks the mouse is
-    /// told of it at that cell, a full-screen one that doesn't is sent arrow keys, and otherwise
-    /// the screen scrolls through the history, back to the bottom once something is typed.
-    Wheel { rows: i32, col: u16, row: u16 },
-    /// Clicks the cell at `col` and `row` of the grid drawn, as a tap on a program that tracks
-    /// the mouse does: it's told of the left button pressed and let go there, as it asked to be,
-    /// as the Mac's click tells it. A program that doesn't track the mouse is told nothing.
-    Click { col: u16, row: u16 },
-    /// Selects text from `(anchor_col, anchor_row)` to `(head_col, head_row)` on the grid drawn.
-    Select {
-        anchor_col: u16,
-        anchor_row: u16,
-        head_col: u16,
-        head_row: u16,
-        unit: SelectUnit,
-    },
-    /// Clears any active text selection on the terminal's screen.
-    ClearSelection,
-    /// Copies the currently selected text from the terminal's engine; answered with `Answer::Text`.
-    Copy,
-    /// Makes this phone's view lead the terminal's size and theme without writing to its program.
-    Lead,
-    /// Shows it in `grid` from now on, as the phone turns or its keyboard comes and goes.
-    Resize { grid: Size },
-    /// Draws its text and ground in `colors` from now on, where its program sets none: the pair
-    /// of a Mac's look for the phone's appearance (`Update::Look`), tinted as the Mac draws it.
-    Colors { colors: TerminalColors },
-    /// Lets it go; it runs on. Watched, it's watched still, and gives control back.
-    Detach,
-    /// Watches it without taking control, as a card shows it: attached as an observer, which
-    /// never sizes it nor types in it, its screens at the size another device leads coming as
-    /// `Update::Frame`. Attached already, it stays as it is, and stays attached once let go.
-    Watch,
-    /// Watches it no more; let go unless it's attached in control.
-    Unwatch,
-    /// Ends its process and forgets it, whatever runs in it.
-    Close,
-}
 
 /// Does `act` to `terminal` on `host`.
 pub fn act(
@@ -259,19 +206,18 @@ pub fn open(
     Ok(record)
 }
 
-/// How a view in `grid` attaches: in control, or, with none, as an observer.
-fn mode(grid: Option<Size>) -> AttachMode {
-    if grid.is_some() {
-        AttachMode::Control
-    } else {
-        AttachMode::Observe
-    }
+/// How a view in `grid` attaches: in control (claiming lead when `lead`), or as an observer.
+fn attach_options(grid: Option<Size>, since: Option<u64>, lead: bool) -> AttachOptions {
+    grid.map_or_else(
+        || AttachOptions::observe(since),
+        |grid| AttachOptions::control(Some(grid), since).with_lead(lead),
+    )
 }
 
-/// Attaches `terminal` on `host` in control, in a `grid` of the phone's, and returns once its
-/// first screen is in, so what's typed after has a screen to go to: its frames go to the app
-/// from now on. One already attached in control is resized to `grid`, and one watched taken in
-/// control.
+/// Attaches `terminal` on `host` in control, in a `grid` of the phone's, claiming lead, and
+/// returns once its first screen is in, so what's typed after has a screen to go to: its frames
+/// go to the app from now on. One already attached in control is resized to `grid` and takes lead,
+/// and one watched is taken in control.
 fn attach(
     shared: &Arc<Shared>,
     host: DeviceId,
@@ -279,7 +225,10 @@ fn attach(
     grid: Size,
 ) -> Result<(), PhoneError> {
     match shared.terminals_open.get(host, terminal) {
-        Ok(attached) if attached.grid.lock().is_some() => resize(shared, host, terminal, grid),
+        Ok(attached) if attached.grid.lock().is_some() => {
+            resize(shared, host, terminal, grid)?;
+            input(shared, host, terminal, Command::Lead)
+        }
         Ok(attached) => switch(shared, host, terminal, &attached, Some(grid)),
         Err(_) => start(shared, host, terminal, Some(grid), false),
     }
@@ -307,7 +256,9 @@ fn start(
     watched: bool,
 ) -> Result<(), PhoneError> {
     let services = shared.services(host)?;
-    let attaching = services.terminals.attach(terminal, grid, mode(grid), None);
+    let attaching = services
+        .terminals
+        .attach(terminal, attach_options(grid, None, true));
     let attachment = shared.answer(host, attaching)?;
     let (updates, received) = unbounded();
     let base = koyo_term_look::DARK;
@@ -355,7 +306,9 @@ fn switch(
 ) -> Result<(), PhoneError> {
     let services = shared.services(host)?;
     let since = attached.vt.offset();
-    let attaching = services.terminals.attach(terminal, grid, mode(grid), since);
+    let attaching = services
+        .terminals
+        .attach(terminal, attach_options(grid, since, true));
     let attachment = shared.answer(host, attaching)?;
     let before = std::mem::replace(&mut *attached.view.lock(), attachment.view);
     *attached.grid.lock() = grid;

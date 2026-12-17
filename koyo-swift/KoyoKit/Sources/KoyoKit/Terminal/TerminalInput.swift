@@ -43,11 +43,12 @@ final class TerminalInput {
     }
 
     /// `pane` was touched: it takes the keys, and the keyboard.
-    func focus(on pane: TerminalView) {
+    @discardableResult
+    func focus(on pane: TerminalView) -> Bool {
         away = false
         panes[pane.session.key] = Weak(pane)
         focus = pane.session.key
-        pane.becomeFirstResponder()
+        return pane.becomeFirstResponder()
     }
 
     /// Moves key focus to the sibling pane `key` as the user swipes to it, keeping the soft

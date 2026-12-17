@@ -21,7 +21,9 @@ fn writing(name: &str, place: Place, file: &Path) -> OpenRequest {
 
 /// The terminal `handle` shown to `client`.
 fn attach(client: &Client, handle: &Handle) -> Attachment {
-    client.ask(|c| c.attach(handle, Some(Size::cells(60, 12)), AttachMode::Control, None)).unwrap()
+    client
+        .ask(|c| c.attach(handle, AttachOptions::control(Some(Size::cells(60, 12)), None)))
+        .unwrap()
 }
 
 /// What a client held to `web` is answered when it shows `handle` and types into it in the
@@ -33,6 +35,7 @@ fn in_anothers_session(server: &Server, session: &str, handle: &Handle) -> tonic
         size: None,
         mode: pb::AttachMode::Control.into(),
         since_offset: None,
+        lead: false,
     };
     let asked = [
         pb::attach_request::Kind::Start(start),

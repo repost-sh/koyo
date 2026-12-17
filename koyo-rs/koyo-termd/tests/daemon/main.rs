@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::Receiver;
 use koyo_term_control::client::{Attachment, Frame};
 use koyo_term_control::{
-    AttachMode, ClientError, ClientKind, Connection, Control, DaemonCommand, Event, EventKind,
+    AttachOptions, ClientError, ClientKind, Connection, Control, DaemonCommand, Event, EventKind,
     Handle, Hello, LogFrom, LogKind, LogRead, Naming, OpenRequest, OwnDaemon, Place, Program,
     ProtocolError, ScreenRead, Selector, Size, TermDir, TerminalRecord, TerminalSummary, Welcome,
 };
@@ -154,7 +154,7 @@ impl Client {
     fn attach(&self, handle: &Handle, since: Option<u64>) -> Attachment {
         let size = Some(Size::cells(60, 12));
         (self.connection)
-            .attach(handle, size, AttachMode::Control, since)
+            .attach(handle, AttachOptions::control(size, since))
             .unwrap()
     }
 

@@ -191,7 +191,10 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// A view of terminal `handle` of the host `client` reaches, drawn in a window of its own,
 /// which attaches it. Its host and its VT thread run outside the scheduler, which parks until
 /// they wake it.
-fn host_view(client: Arc<TermClient>, cx: &mut TestAppContext) -> Entity<TerminalView> {
+fn host_view(
+    client: Arc<TermClient>,
+    cx: &mut TestAppContext,
+) -> (AnyWindowHandle, Entity<TerminalView>) {
     cx.executor().allow_parking();
     let source = Source::Existing {
         handle: Handle::generate(),
@@ -201,7 +204,7 @@ fn host_view(client: Arc<TermClient>, cx: &mut TestAppContext) -> Entity<Termina
     let shown = cx.add_window(|window, cx| TerminalView::new(client, source, look(), window, cx));
     let view = shown.root(cx).unwrap();
     cx.run_until_parked();
-    view
+    (shown.into(), view)
 }
 
 /// Lets the view take in what its threads and its host send, looking again each time it
@@ -224,7 +227,7 @@ async fn until(
 async fn a_view_that_loses_its_host_carries_on_from_where_it_was(cx: &mut TestAppContext) {
     let (host, attaches) = Host::new("hello");
     let client = TermClient::over(host.connector(), "1.0.0");
-    let view = host_view(Arc::clone(&client), cx);
+    let (_, view) = host_view(Arc::clone(&client), cx);
     assert_eq!(
         attaches.recv_timeout(PATIENCE),
         Ok(None),
@@ -260,7 +263,7 @@ async fn a_view_whose_terminal_ended_with_its_daemon_follows_it_run_again(
 ) {
     let (host, attaches) = Host::new("hello");
     let client = TermClient::over(host.connector(), "1.0.0");
-    let view = host_view(Arc::clone(&client), cx);
+    let (_, view) = host_view(Arc::clone(&client), cx);
     assert_eq!(attaches.recv_timeout(PATIENCE), Ok(None), "the first attach");
     until(&view, |view| view.text().contains("hello"), cx).await;
 
@@ -299,15 +302,7 @@ async fn the_notice_of_a_host_away_lies_above_the_grid_and_covers_none_of_it(
 ) {
     let (host, attaches) = Host::new("hello");
     let client = TermClient::over(host.connector(), "1.0.0");
-    cx.executor().allow_parking();
-    let source = Source::Existing {
-        handle: Handle::generate(),
-        name: "zsh".into(),
-        name_from: NameFrom::Made,
-    };
-    let shown = cx.add_window(|window, cx| TerminalView::new(client, source, look(), window, cx));
-    let view = shown.root(cx).unwrap();
-    cx.run_until_parked();
+    let (window, view) = host_view(Arc::clone(&client), cx);
     assert_eq!(attaches.recv_timeout(PATIENCE), Ok(None));
     until(&view, |view| view.text().contains("hello"), cx).await;
     host.set_up(false);
@@ -315,7 +310,6 @@ async fn the_notice_of_a_host_away_lies_above_the_grid_and_covers_none_of_it(
     until(&view, TerminalView::is_offline, cx).await;
     let said = "Can't reach Studio. Offline";
     view.update(cx, |view, cx| view.set_unreached(Some(said.into()), cx));
-    let window: AnyWindowHandle = shown.into();
     (cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))).unwrap();
     cx.run_until_parked();
 
@@ -366,4 +360,64 @@ fn a_view_of_a_host_behind_says_what_the_host_needs(cx: &mut TestAppContext) {
     assert!(view.read_with(cx, |view, _| {
         matches!(&view.link, super::Link::Mismatch(Some(said)) if *said == needs)
     }));
+}
+
+/// An unfocused terminal attaches without claiming lead; focusing it, clicking it while already
+/// focused, or returning to its window claims lead, while reconnecting unfocused does not.
+#[gpui_kit::test]
+async fn focus_click_and_window_return_claim_lead_while_unfocused_attach_and_reconnect_do_not(
+    cx: &mut TestAppContext,
+) {
+    let (host, attaches) = Host::new("hello");
+    let attach_leads = host.attach_leads();
+    let leads = host.leads();
+    let client = TermClient::over(host.connector(), "1.0.0");
+    let (window, view) = host_view(Arc::clone(&client), cx);
+    let handle = view.read_with(cx, |view, _| view.handle().cloned()).unwrap();
+    assert_eq!(attaches.recv_timeout(PATIENCE), Ok(None));
+    assert_eq!(attach_leads.recv_timeout(PATIENCE), Ok(false), "unfocused attach doesn't lead");
+    until(&view, |view| view.text().contains("hello"), cx).await;
+    assert!(leads.try_recv().is_err(), "no lead while unfocused");
+
+    in_front(window, true, cx);
+    (cx.update_window(window, |_, window, cx| {
+        view.read(cx).focus.clone().focus(window, cx);
+    }))
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(leads.recv_timeout(PATIENCE), Ok(handle.clone()), "focus claims lead");
+
+    let click_at = view
+        .read_with(cx, |view, _| view.cell_bounds(0, 0).map(|bounds| bounds.center()))
+        .expect("the grid is laid out");
+    VisualTestContext::from_window(window, cx).simulate_click(click_at, gpui_kit::Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(
+        leads.recv_timeout(PATIENCE),
+        Ok(handle.clone()),
+        "clicking an already-focused view reclaims lead"
+    );
+
+    in_front(window, false, cx);
+    assert!(leads.try_recv().is_err(), "blurring doesn't claim lead");
+    in_front(window, true, cx);
+    assert_eq!(
+        leads.recv_timeout(PATIENCE),
+        Ok(handle),
+        "returning to the window claims lead for the focused terminal"
+    );
+
+    in_front(window, false, cx);
+    host.set_up(false);
+    host.cut();
+    until(&view, TerminalView::is_offline, cx).await;
+    host.set_up(true);
+    client.reach().unwrap();
+    cx.run_until_parked();
+    assert_eq!(attaches.recv_timeout(PATIENCE), Ok(Some(5)));
+    assert_eq!(
+        attach_leads.recv_timeout(PATIENCE),
+        Ok(false),
+        "reconnecting while unfocused doesn't steal lead"
+    );
 }

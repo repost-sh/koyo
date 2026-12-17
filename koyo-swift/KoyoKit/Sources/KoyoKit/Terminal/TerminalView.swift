@@ -22,8 +22,15 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
     private var metrics: CellMetrics
     /// The font's size before Dynamic Type scales it.
     private var basePointSize: CGFloat
-    /// Whether this pane is the active pane taking control and sizing the terminal.
-    private var active: Bool
+    /// How engaged the pane itself is in its tab/pager, independent of app foreground state.
+    private var paneEngagement: TerminalSession.Engagement
+    /// Whether the app is currently active in the foreground.
+    private var appActive: Bool
+    /// Combined pane and foreground engagement mirrored to `session`.
+    private var effectiveEngagement: TerminalSession.Engagement {
+        guard paneEngagement != .inactive else { return .inactive }
+        return paneEngagement == .focused && appActive ? .focused : .background
+    }
     /// Single-tap recognizer that focuses the keyboard and clicks mouse-tracking TUIs.
     private let tap = UITapGestureRecognizer()
     /// What a finger drags up and down: a scroll view of nothing, farther than any drag goes.
@@ -46,18 +53,33 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
         name: String,
         pointSize: CGFloat,
         zoom: CGFloat = 1,
-        active: Bool = true,
+        engagement: TerminalSession.Engagement = .focused,
         visible: Bool = true
     ) {
         self.session = session
         self.input = input
-        self.active = active
+        paneEngagement = engagement
+        appActive = UIApplication.shared.applicationState == .active
         fallbackName = name
         basePointSize = pointSize
         let font = Self.font(pointSize)
         metrics = CellMetrics(font: font, scale: UITraitCollection.current.displayScale)
         super.init(pointSize: font.pointSize, fit: .own, zoom: zoom)
         setVisible(visible)
+        session.setEngagement(effectiveEngagement)
+        let center = NotificationCenter.default
+        center.addObserver(
+            self,
+            selector: #selector(appDidBecomeActive),
+            name: UIApplication.didBecomeActiveNotification,
+            object: nil
+        )
+        center.addObserver(
+            self,
+            selector: #selector(appWillResignActive),
+            name: UIApplication.willResignActiveNotification,
+            object: nil
+        )
         isAccessibilityElement = true
         accessibilityIdentifier = "terminal"
         accessibilityTraits = [.allowsDirectInteraction, .updatesFrequently]
@@ -79,7 +101,7 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
         scroller.allowsVerticalPan = { [weak selection] in !(selection?.dragging ?? false) }
         session.shown = { [weak self] _ in self?.showSession() }
         showSession()
-        input.shows(self, active: active)
+        input.shows(self, active: engagement != .inactive)
         registerForTraitChanges([
             UITraitPreferredContentSizeCategory.self, UITraitDisplayScale.self,
         ]) {
@@ -101,22 +123,33 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
         fontChanged()
     }
 
-    /// Switches whether this pane holds control mode: becoming active attaches in control at its
-    /// laid-out grid; becoming inactive detaches back to observe mode so its VT stays warm.
-    func setActive(_ now: Bool) {
-        guard now != active else { return }
-        active = now
-        if now {
-            if bounds.width > 0, bounds.height > 0 {
-                session.layOut(
-                    metrics.grid(fitting: bounds.size, scale: traitCollection.displayScale)
-                )
-            }
-        } else {
+    /// Updates this pane's engagement, clearing local scroll/selection UI when leaving focus and
+    /// delegating attach, resize, and lead state transitions to `session`.
+    func setEngagement(_ next: TerminalSession.Engagement) {
+        guard next != paneEngagement else { return }
+        paneEngagement = next
+        syncEngagement()
+    }
+
+    @objc private func appDidBecomeActive() {
+        guard !appActive else { return }
+        appActive = true
+        syncEngagement()
+    }
+
+    @objc private func appWillResignActive() {
+        guard appActive else { return }
+        appActive = false
+        syncEngagement()
+    }
+
+    private func syncEngagement() {
+        let effective = effectiveEngagement
+        if effective != .focused {
             settle()
             selection?.clear(notifyEngine: false)
-            session.detach()
         }
+        session.setEngagement(effective)
     }
 
     private func fontChanged() {
@@ -151,7 +184,7 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
         scroller.contentSize = CGSize(width: bounds.width, height: bounds.height + 2 * Self.reach)
         if !scroller.isTracking, !scroller.isDecelerating { rest() }
         selection?.sync()
-        guard active, bounds.width > 0, bounds.height > 0 else { return }
+        guard bounds.width > 0, bounds.height > 0 else { return }
         session.layOut(metrics.grid(fitting: bounds.size, scale: traitCollection.displayScale))
     }
 
@@ -163,17 +196,20 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
             settle()
             selection?.clear(notifyEngine: false)
         }
-        if window != nil, active, input.takesKeyboard(session.key) { becomeFirstResponder() }
+        if window != nil, effectiveEngagement == .focused, input.takesKeyboard(session.key) {
+            becomeFirstResponder()
+        }
     }
 
-    /// A tap: clears any active text selection first; else focuses this pane for keyboard input
-    /// and, when the program tracks the mouse, also clicks the cell under the finger.
+    /// A tap: clears any active text selection first; else focuses this pane for keyboard input,
+    /// claims size and theme lead, and when the program tracks the mouse, also clicks the cell
+    /// under the finger.
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
         if selection?.active == true {
             selection?.clear()
             return
         }
-        input.focus(on: self)
+        if !input.focus(on: self) { session.lead() }
         guard let frame = session.frame, frame.flags.contains(.mouseTracking), let cell else {
             return
         }
@@ -251,7 +287,10 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
     @discardableResult
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
-        if became { input.keyboard(true, in: self) }
+        if became {
+            input.keyboard(true, in: self)
+            session.lead()
+        }
         return became
     }
 

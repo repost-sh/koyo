@@ -25,8 +25,6 @@ pub struct State {
     pub chat: Option<CliChat>,
     /// Where its name came from.
     pub name_from: NameFrom,
-    /// Who leads the terminal's size and theme, when a view does.
-    pub lead: Option<Actor>,
 }
 
 impl State {
@@ -43,7 +41,6 @@ impl State {
             pid: record.pid,
             chat: record.chat.clone(),
             name_from: record.name_from,
-            lead: record.lead.clone(),
         }
     }
 
@@ -58,11 +55,6 @@ impl State {
             Some(Controller::Agent { actor, .. }) => Some(actor),
             _ => None,
         }
-    }
-
-    /// The phone leading this terminal's size, when one is.
-    pub fn mobile_lead(&self) -> Option<&Actor> {
-        self.lead.as_ref().filter(|actor| actor.is_mobile())
     }
 }
 
@@ -161,13 +153,6 @@ impl States {
             }
             EventKind::Control { control, .. } => {
                 state.control = control.clone();
-                Change::Terminal
-            }
-            EventKind::Size { lead, .. } => {
-                if state.lead == *lead {
-                    return Change::Nothing;
-                }
-                state.lead.clone_from(lead);
                 Change::Terminal
             }
             _ => Change::Nothing,

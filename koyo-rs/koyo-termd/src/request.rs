@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use koyo_term_control::{
-    AttachMode, Control, Diagnostics, Handle, LogFrom, LogKind, LogRead, OpenRequest, Pinned,
+    AttachOptions, Control, Diagnostics, Handle, LogFrom, LogKind, LogRead, OpenRequest, Pinned,
     ProtocolError, ScreenRead, Selector, SendRequest, Signal, Size, Status, StreamRead,
     TerminalRecord, TerminalSummary, Theme, WorktreeSummary,
 };
@@ -61,12 +61,10 @@ pub enum RequestBody {
         reply: Reply<Opened>,
     },
     /// Shows the terminal on the stream whose queue `lane` is: `Attached` first, then a
-    /// snapshot (unless `since_offset` is still in the ring) and output from there on.
+    /// snapshot (unless `since` is still in the ring) and output from there on.
     Attach {
         handle: Handle,
-        size: Option<Size>,
-        mode: AttachMode,
-        since_offset: Option<u64>,
+        options: AttachOptions,
         lane: Arc<Lane>,
         reply: Reply<()>,
     },

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::Sender;
 use futures::channel::mpsc::UnboundedReceiver;
 use koyo_term_api::client::{Frame, Output, Typist};
-use koyo_term_api::{AttachMode, Handle, Size};
+use koyo_term_api::{AttachOptions, Handle, Size};
 
 use koyo_term_engine::{Attrs, GridPoint, Rgb, Scroll, SelectUnit};
 
@@ -34,7 +34,10 @@ struct Program {
 fn fed(host: &Host) -> (Arc<TermClient>, Typist, Program, Feed) {
     let client = TermClient::over(host.connector(), "0");
     let attached = client
-        .attach(&Handle::generate(), Some(Size::cells(80, 24)), AttachMode::Control, None)
+        .attach(
+            &Handle::generate(),
+            AttachOptions::control(Some(Size::cells(80, 24)), None),
+        )
         .unwrap();
     let (frames, brought) = crossbeam_channel::unbounded();
     let (session, events) = crossbeam_channel::unbounded();

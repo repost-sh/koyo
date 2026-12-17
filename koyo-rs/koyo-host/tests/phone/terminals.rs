@@ -196,7 +196,14 @@ fn a_watched_terminal_streams_without_sizing_it_until_taken_in_control_and_given
     });
 
     watcher.act(host, &terminal, Act::Detach);
-    watcher.screen(&terminal, "control given back, still watched", |screen| {
+    watcher.screen(&terminal, "control let go, still watched at its kept size", |screen| {
+        (screen.cols, screen.rows) == (100, 30) && led_elsewhere(screen)
+    });
+    first.act(host, &terminal, Act::Lead);
+    first.screen(&terminal, "first phone taking lead back restores its size", |screen| {
+        (screen.cols, screen.rows) == (80, 24) && !led_elsewhere(screen)
+    });
+    watcher.screen(&terminal, "watcher sees first phone's size", |screen| {
         (screen.cols, screen.rows) == (80, 24) && led_elsewhere(screen)
     });
     first.act(host, &terminal, typed("echo still-$((40+2))\n"));

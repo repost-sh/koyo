@@ -14,7 +14,7 @@ use koyo_rpc::{Caller, Origin};
 use koyo_term_control::client::{MAX_MESSAGE, SESSION_HEADER};
 use koyo_term_control::convert::{attach_mode, refusal};
 use koyo_term_control::{
-    DAEMON_VERSION, ErrorCode, Handle, Hello, ProtocolError, Size, Welcome,
+    AttachOptions, DAEMON_VERSION, ErrorCode, Handle, Hello, ProtocolError, Size, Welcome,
 };
 use tokio::sync::oneshot;
 use tonic::{Request, Status, Streaming};
@@ -132,8 +132,12 @@ impl Service {
             ));
         };
         let handle = Handle(start.handle);
-        let size = start.size.map(TryInto::try_into).transpose()?;
-        let mode = attach_mode(start.mode)?;
+        let options = AttachOptions {
+            size: start.size.map(TryInto::try_into).transpose()?,
+            mode: attach_mode(start.mode)?,
+            since: start.since_offset,
+            lead: start.lead,
+        };
         let (lane, mut stream) = outbound::lane(self.daemon.next_lane_id());
         let daemon = Arc::clone(&self.daemon);
         let (gone, shown, on) = (Arc::clone(&client), handle.clone(), Arc::clone(&lane));
@@ -142,9 +146,7 @@ impl Service {
         self.ask(Arc::clone(&client), |reply| {
             Ok(RequestBody::Attach {
                 handle: shown,
-                size,
-                mode,
-                since_offset: start.since_offset,
+                options,
                 lane: on,
                 reply,
             })

@@ -8,7 +8,7 @@ use koyo_incus::testing::Standin;
 use koyo_place::{Layout, Places};
 use koyo_rpc::{Accepted, Origin};
 use koyo_term_control::{
-    AttachMode, ClientError, ClientKind, Connection, ErrorCode, Event, EventKind, Handle, Hello,
+    AttachOptions, ClientError, ClientKind, Connection, ErrorCode, Event, EventKind, Handle, Hello,
     LogFrom, LogKind, Naming, OpenRequest, Place, Program, Selector, SendRequest, Signal, Size,
     TermDir, TerminalRecord, Theme, Welcome,
 };
@@ -265,7 +265,7 @@ fn of(selector: Selector) -> Place {
 /// Every call about one terminal, each with its name.
 fn about() -> [Call; 13] {
     [
-        ("attach", |c, h| c.attach(h, Some(Size::cells(60, 12)), AttachMode::Control, None).map(drop)),
+        ("attach", |c, h| c.attach(h, AttachOptions::control(Some(Size::cells(60, 12)), None)).map(drop)),
         ("pin", |c, h| c.pin(h, Some((60, 12))).map(drop)),
         ("rename", |c, h| c.rename(h, Some("mine".into()), None, None)),
         ("signal", |c, h| c.signal(h, Signal::Term)),

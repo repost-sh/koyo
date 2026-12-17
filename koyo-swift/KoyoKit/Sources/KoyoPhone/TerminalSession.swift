@@ -12,6 +12,17 @@ import Observation
 @MainActor
 @Observable
 package final class TerminalSession {
+    /// How engaged the user is with this terminal:
+    /// - `inactive`: not the active pane of its tab (detached back to observe mode).
+    /// - `background`: active pane, but zoomed out to the overview or app backgrounded (live stream
+    ///   kept warm, resizes paused, pending lead cleared).
+    /// - `focused`: active pane up close in the foreground (attaches, resizes, and claims lead).
+    package enum Engagement: Equatable {
+        case inactive
+        case background
+        case focused
+    }
+
     package let key: TerminalKey
     /// The newest screen.
     @ObservationIgnored package private(set) var frame: TerminalFrame?
@@ -31,8 +42,11 @@ package final class TerminalSession {
     package static let resizeDebounce = Duration.milliseconds(60)
 
     @ObservationIgnored private let phone: Phone
-    @ObservationIgnored private var grid: Grid?
-    @ObservationIgnored private var pendingGrid: Grid?
+    @ObservationIgnored package private(set) var engagement: Engagement = .focused
+    @ObservationIgnored package private(set) var grid: Grid?
+    @ObservationIgnored package private(set) var measured: Grid?
+    @ObservationIgnored package private(set) var pendingGrid: Grid?
+    @ObservationIgnored package private(set) var pendingLead = false
     @ObservationIgnored private var resizeTask: Task<Void, Never>?
     /// What the act asked last came to, taken in, which the next's waits for: what each came to
     /// is taken in the order they were asked.
@@ -69,7 +83,13 @@ package final class TerminalSession {
     func link(_ up: Bool) {
         guard up != linked else { return }
         linked = up
-        if up { failure = nil }
+        if up {
+            failure = nil
+            if pendingLead, engagement == .focused, grid != nil {
+                pendingLead = false
+                act(.lead)
+            }
+        }
     }
 
     /// It was closed on its host, by this phone or another device: nothing more is asked of it
@@ -78,6 +98,7 @@ package final class TerminalSession {
         guard !ended else { return }
         ended = true
         cancelPendingResize()
+        pendingLead = false
         grid = nil
     }
 
@@ -124,16 +145,50 @@ package final class TerminalSession {
         phone.register(self)
     }
 
-    /// The view laid out `grid`: the first attaches the terminal immediately in control mode, and
-    /// subsequent resizes coalesce across rapid layout bursts (such as keyboard animations) so the
-    /// daemon receives one final `SIGWINCH`.
+    /// Updates how engaged the user is with this terminal: leaving `active` (`.inactive`) detaches
+    /// back to observe mode; losing focus while staying mounted (`.background`) pauses resizes and
+    /// clears any offline lead request; gaining focus (`.focused`) attaches or immediately resizes
+    /// to the latest measured grid and claims the terminal's size and theme lead.
+    package func setEngagement(_ next: Engagement) {
+        guard next != engagement else { return }
+        engagement = next
+        switch next {
+        case .inactive:
+            detach()
+        case .background:
+            pendingLead = false
+            cancelPendingResize()
+        case .focused:
+            guard let measured else { return }
+            if grid == nil {
+                attach(measured)
+                return
+            }
+            cancelPendingResize()
+            if measured != grid {
+                grid = measured
+                act(.resize(measured))
+            }
+            requestLead()
+        }
+    }
+
+    /// Claims the terminal's size and theme lead while this session is focused and attached in
+    /// control; while offline, queues the claim until the stream reconnects.
+    package func lead() {
+        guard engagement == .focused, grid != nil else { return }
+        requestLead()
+    }
+
+    /// The view laid out `grid`: remembered regardless of engagement, attached immediately on the
+    /// first focused layout, and coalesced across rapid layout bursts (such as keyboard animations)
+    /// while focused so the daemon receives one final `SIGWINCH`.
     @discardableResult
     package func layOut(_ grid: Grid) -> Task<Void, Never>? {
+        measured = grid
+        guard engagement == .focused else { return nil }
         if self.grid == nil {
-            cancelPendingResize()
-            self.grid = grid
-            phone.register(self)
-            act(.attach(grid))
+            attach(grid)
             return nil
         }
         if grid == self.grid {
@@ -146,7 +201,9 @@ package final class TerminalSession {
         let wait = phone.wait(for: Self.resizeDebounce)
         let task = Task { [weak self] in
             try? await wait()
-            guard !Task.isCancelled, let self, self.grid != nil else { return }
+            guard !Task.isCancelled, let self, self.grid != nil, self.engagement == .focused else {
+                return
+            }
             self.pendingGrid = nil
             self.resizeTask = nil
             guard grid != self.grid else { return }
@@ -155,6 +212,23 @@ package final class TerminalSession {
         }
         resizeTask = task
         return task
+    }
+
+    private func attach(_ grid: Grid) {
+        cancelPendingResize()
+        pendingLead = false
+        self.grid = grid
+        phone.register(self)
+        act(.attach(grid))
+    }
+
+    private func requestLead() {
+        if linked {
+            pendingLead = false
+            act(.lead)
+        } else {
+            pendingLead = true
+        }
     }
 
     private func cancelPendingResize() {
@@ -189,6 +263,7 @@ package final class TerminalSession {
     /// Mac asks.
     package func close() async {
         cancelPendingResize()
+        pendingLead = false
         grid = nil
         switch await phone.act(.close, on: key).value {
         case .success: end()
@@ -200,6 +275,7 @@ package final class TerminalSession {
     /// Lets the terminal go; it runs on the host.
     package func detach() {
         cancelPendingResize()
+        pendingLead = false
         guard grid != nil else { return }
         grid = nil
         act(.detach)

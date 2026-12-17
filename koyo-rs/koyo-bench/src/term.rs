@@ -14,7 +14,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use crossbeam_channel::RecvTimeoutError;
 use koyo_term_control::client::{Attachment, Frame, Output};
 use koyo_term_control::{
-    Account, AttachMode, ClientKind, Connection, DaemonCommand, Hello, IfExists, Naming,
+    Account, AttachOptions, ClientKind, Connection, DaemonCommand, Hello, IfExists, Naming,
     OpenRequest, OwnDaemon, Place, Program, Selector, Size, TermDir,
 };
 use koyo_term_engine::{Engine, TextFormat};
@@ -257,7 +257,7 @@ impl Client {
         };
         let (terminal, _) = connection.open(&request).context("opening a terminal")?;
         let size = Some(Size::cells(COLS, ROWS));
-        let shown = (connection.attach(&terminal.handle, size, AttachMode::Control, None))
+        let shown = (connection.attach(&terminal.handle, AttachOptions::control(size, None)))
             .context("attaching to the terminal")?;
         let mut client = Client {
             _connection: connection,

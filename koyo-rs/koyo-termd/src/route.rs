@@ -75,8 +75,8 @@ pub fn route(body: RequestBody) -> Route {
             Route::Terminals { worktree, status, reply }
         }
         RequestBody::Open { open, reply } => Route::Open { open, reply },
-        RequestBody::Attach { handle, size, mode, since_offset, lane, reply } => {
-            session(handle, Cmd::Attach { reply, size, mode, since_offset, lane })
+        RequestBody::Attach { handle, options, lane, reply } => {
+            session(handle, Cmd::Attach { reply, options, lane })
         }
         RequestBody::Pin { handle, cells, reply } => session(handle, Cmd::Pin { reply, cells }),
         RequestBody::Rename { handle, name, title, labels, reply } => {

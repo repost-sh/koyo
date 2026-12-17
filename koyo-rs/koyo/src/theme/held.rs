@@ -28,9 +28,6 @@ pub enum Said {
     /// A device of the person's own, lent to `whom`: Watching while an agent `used` it, else
     /// that it's lent; and Take it back, which ends the lending.
     Lent { whom: String, used: bool },
-    /// A mobile device of the person's own leads the terminal's size: shows the device name and
-    /// Take control, which resizes the terminal back to this window's pane.
-    Mobile { name: String },
 }
 
 /// The pill: what it says, its button's id and what that does.
@@ -80,13 +77,6 @@ fn face(said: Said) -> (Option<IconName>, String, Hsla, &'static str, (Hsla, Hsl
         Said::Lent { whom, used: false } => {
             (None, format!("Lent to {whom}"), MUTED, "Take it back", TAKE)
         }
-        Said::Mobile { name } => (
-            Some(IconName::Smartphone),
-            format!("Controlled on {name}"),
-            MUTED,
-            "Take control",
-            TAKE,
-        ),
     }
 }
 

@@ -80,6 +80,7 @@ fn start(handle: &Handle) -> pb::AttachRequest {
         size: Some(Size::cells(80, 24).into()),
         mode: pb::AttachMode::Control.into(),
         since_offset: None,
+        lead: false,
     };
     pb::AttachRequest {
         kind: Some(pb::attach_request::Kind::Start(start)),
