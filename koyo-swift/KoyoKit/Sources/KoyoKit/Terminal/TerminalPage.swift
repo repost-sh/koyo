@@ -68,6 +68,7 @@ struct TerminalPage: View {
                     keys: shownKeys,
                     insets: insets,
                     chrome: strip,
+                    keyboardUp: tab.input.keyboard,
                     compose: { tab.composing = true }
                 ) {
                     PlusPicker(
@@ -97,42 +98,29 @@ struct TerminalPage: View {
 }
 
 /// Shared bottom bar for terminal panes (standalone or split): renders `accessory` above `KeyBar`
-/// while the keyboard is up, or beside a dedicated glass keyboard button while hidden.
+/// while the keyboard is up, or `accessory` alone at `Metrics.Page.plusBottom` while hidden.
 struct TerminalBottomBar<Accessory: View>: View {
     let input: TerminalInput
     let keys: [AccessoryKey]
     let insets: EdgeInsets
     let chrome: CGFloat
+    let keyboardUp: Bool
     let compose: () -> Void
     @ViewBuilder let accessory: () -> Accessory
 
     var body: some View {
-        if input.keyboard {
+        if keyboardUp {
             VStack(spacing: 6) {
                 accessory()
-                KeyBar(input: input, keys: keys, compose: compose) {
+                KeyBar(input: input, keys: keys, keyboardUp: keyboardUp, compose: compose) {
                     ShortcutsMenu(input: input)
                 }
             }
             .padding(.bottom, insets.bottom)
         } else {
-            HStack(spacing: 8) {
-                accessory()
-                Button {
-                    input.showKeyboard()
-                } label: {
-                    Image(systemName: "keyboard")
-                        .font(Metrics.Keys.plusGlyph)
-                        .frame(width: Metrics.Keys.plus.width, height: Metrics.Keys.plus.height)
-                        .glassCapsule(interactive: true)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.primary)
-                .accessibilityLabel(Words.showKeyboard)
-                .accessibilityIdentifier("show-keyboard")
-            }
-            .opacity(chrome)
-            .padding(.bottom, Metrics.Page.plusBottom + insets.bottom)
+            accessory()
+                .opacity(chrome)
+                .padding(.bottom, Metrics.Page.plusBottom + insets.bottom)
         }
     }
 }

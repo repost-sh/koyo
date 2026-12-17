@@ -109,4 +109,71 @@ struct MacTabTests {
         #expect(following.panes.map(\.pane) == [1, 2])
         #expect(following.opened == 2, "the pane after the one that left isn't shown in its place")
     }
+
+    @MainActor
+    @Test func sharedPaneBarInterpolatesOffsetsAcrossTerminalAndChatPanes() throws {
+        let (key, layout) = try followed("update-layout.json")
+        let tab = try #require(
+            MacTab(
+                showing: .chat(ChatKey(host: key.host, thread: "thread-1")),
+                in: layout,
+                key: key
+            )
+        )
+        let terminalPane = try #require(tab.panes.first { $0.terminal != nil })
+        let chatPane = try #require(tab.panes.first { $0.chat != nil })
+        let insetBottom: CGFloat = 34
+        let composerHeight: CGFloat = 120
+        let termClosed = SharedPaneBar.bottomOffset(
+            for: terminalPane,
+            insetBottom: insetBottom,
+            keyboardUp: false,
+            composerHeight: nil
+        )
+        let termOpen = SharedPaneBar.bottomOffset(
+            for: terminalPane,
+            insetBottom: insetBottom,
+            keyboardUp: true,
+            composerHeight: nil
+        )
+        let chatOffset = SharedPaneBar.bottomOffset(
+            for: chatPane,
+            insetBottom: insetBottom,
+            keyboardUp: true,
+            composerHeight: composerHeight
+        )
+        #expect(termClosed == insetBottom + Metrics.Page.plusBottom)
+        #expect(termOpen == insetBottom + Metrics.Keys.barHeight + 6)
+        #expect(chatOffset == insetBottom + composerHeight + 6)
+        let offsets = [termClosed, chatOffset]
+        #expect(PaneScroll.interpolate(offsets, at: 0) == termClosed)
+        #expect(PaneScroll.interpolate(offsets, at: 0.5) == (termClosed + chatOffset) / 2)
+        #expect(PaneScroll.interpolate(offsets, at: 1) == chatOffset)
+        #expect(PaneScroll.interpolate(offsets, at: -0.4) == termClosed)
+        #expect(PaneScroll.interpolate(offsets, at: 2.3) == chatOffset)
+        #expect(PaneScroll.interpolate([], at: 0.5) == 0)
+    }
+
+    @MainActor
+    @Test func paneFocusPrunesRemovedPanesAndTracksKeyboardOwnership() {
+        let focus = PaneFocus()
+        focus.setComposerHeight(110, for: 1)
+        focus.setComposerHeight(140, for: 2)
+        focus.setChatKeyboard(2, up: true)
+        let input = TerminalInput()
+        #expect(focus.keyboardUp(with: input))
+        focus.prune(keeping: [1])
+        #expect(focus.composerHeights == [1: 110])
+        #expect(focus.focusedChat == nil)
+        #expect(!focus.keyboardUp(with: input))
+
+        let host = DeviceKey(hex: String(repeating: "01", count: 32))
+        let first = TerminalKey(host: host, terminal: "t1")
+        input.activate(first)
+        #expect(input.focus == first)
+        input.putAway()
+        #expect(input.away)
+        input.showKeyboard()
+        #expect(!input.away && input.focus == first)
+    }
 }

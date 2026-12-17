@@ -114,6 +114,8 @@ enum Metrics {
     /// The key bar's capsules and what they show.
     enum Keys {
         static let height: CGFloat = 44
+        static let barPadding: CGFloat = 6
+        static let barHeight: CGFloat = height + 2 * barPadding
         /// A key of a side capsule, and of the middle one.
         static let side: CGFloat = 40.3
         static let middle: CGFloat = 40

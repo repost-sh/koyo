@@ -26,6 +26,11 @@ final class TerminalInput {
     @ObservationIgnored private var panes: [TerminalKey: Weak<TerminalView>] = [:]
     @ObservationIgnored private let feel = UIImpactFeedbackGenerator(style: .light)
 
+    /// Whether any terminal pane controlled by this input currently owns the soft keyboard.
+    var hasKeyboard: Bool {
+        keyboard || pane?.isFirstResponder == true
+    }
+
     /// The pane taking keys.
     private var pane: TerminalView? {
         focus.flatMap { panes[$0]?.value }
@@ -46,13 +51,12 @@ final class TerminalInput {
     }
 
     /// Moves key focus to the sibling pane `key` as the user swipes to it, keeping the soft
-    /// keyboard up without bouncing if it was already open.
-    func activate(_ key: TerminalKey) {
-        guard focus != key else { return }
-        let hadKeyboard = keyboard || (pane?.isFirstResponder == true)
-        focus = key
-        if hadKeyboard, !away {
-            panes[key]?.value?.becomeFirstResponder()
+    /// keyboard up without bouncing if it was already open in a terminal or chat pane.
+    func activate(_ key: TerminalKey, keepKeyboard: Bool = false) {
+        let hadKeyboard = keepKeyboard || hasKeyboard
+        if focus != key { focus = key }
+        if hadKeyboard, !away, let target = panes[key]?.value, !target.isFirstResponder {
+            target.becomeFirstResponder()
         }
     }
 
@@ -107,7 +111,7 @@ final class TerminalInput {
 
     /// `pane` took the keyboard or let it go.
     func keyboard(_ up: Bool, in pane: TerminalView) {
-        if pane.session.key == focus { keyboard = up }
+        if up || pane.session.key == focus, keyboard != up { keyboard = up }
     }
 
     /// `key`, with the modifiers held.

@@ -8,6 +8,7 @@ import SwiftUI
 struct KeyBar<Shortcuts: View>: View {
     let input: TerminalInput
     let keys: [AccessoryKey]
+    let keyboardUp: Bool
     let compose: () -> Void
     @ViewBuilder let shortcuts: () -> Shortcuts
 
@@ -33,9 +34,9 @@ struct KeyBar<Shortcuts: View>: View {
                 Button {
                     input.toggleKeyboard()
                 } label: {
-                    KeyFace(symbol: input.keyboard ? "keyboard.chevron.compact.down" : "keyboard")
+                    KeyFace(symbol: keyboardUp ? "keyboard.chevron.compact.down" : "keyboard")
                 }
-                .accessibilityLabel(input.keyboard ? Words.hideKeyboard : Words.showKeyboard)
+                .accessibilityLabel(keyboardUp ? Words.hideKeyboard : Words.showKeyboard)
                 .accessibilityIdentifier("key-keyboard")
             }
             .padding(.horizontal, Metrics.Keys.sideInset)
@@ -45,7 +46,7 @@ struct KeyBar<Shortcuts: View>: View {
         .foregroundStyle(.primary)
         .frame(height: KeyFace.height)
         .padding(.horizontal, Metrics.Keys.edge)
-        .padding(.vertical, 6)
+        .padding(.vertical, Metrics.Keys.barPadding)
     }
 }
 

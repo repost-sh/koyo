@@ -1,0 +1,401 @@
+import KoyoPhone
+import Observation
+import SwiftUI
+import UIKit
+
+/// UIKit bridge hosting a `PanePagerController` for native horizontal paging.
+struct PanePager<
+    Pane: Hashable & Sendable,
+    Content: View,
+    BottomBar: View
+>: UIViewControllerRepresentable {
+    let scroll: PaneScroll
+    let panes: [Pane]
+    let current: Pane
+    let bottomBar: BottomBar
+    let content: (Pane, Bool) -> Content
+    let onSwiping: (Bool) -> Void
+    let onLanded: (Pane) -> Void
+
+    @Environment(Phone.self) private var phone: Phone?
+    @Environment(Navigator.self) private var navigator: Navigator?
+    @Environment(\.terminalZoom) private var terminalZoom
+    @Environment(\.liveAnimations) private var liveAnimations
+
+    private var hostedEnvironment: HostedEnvironment {
+        HostedEnvironment(
+            phone: phone,
+            navigator: navigator,
+            terminalZoom: terminalZoom,
+            liveAnimations: liveAnimations
+        )
+    }
+
+    func makeUIViewController(context: Context) -> PanePagerController<Pane, Content, BottomBar> {
+        PanePagerController(scroll: scroll, bottomBar: bottomBar, environment: hostedEnvironment)
+    }
+
+    func updateUIViewController(
+        _ controller: PanePagerController<Pane, Content, BottomBar>,
+        context: Context
+    ) {
+        controller.apply(self, environment: hostedEnvironment)
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        uiViewController: PanePagerController<Pane, Content, BottomBar>,
+        context: Context
+    ) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
+    }
+}
+
+/// Per-pane visibility box mutated only for panes whose visibility actually flips at swipe start
+/// or settle, keeping offscreen panes paused at rest without invalidating sibling panes.
+@MainActor
+@Observable
+private final class PaneVisibility {
+    var visible: Bool
+
+    init(_ visible: Bool) {
+        self.visible = visible
+    }
+}
+
+/// KoyoKit SwiftUI environment values bridged across `PanePagerController`'s child
+/// `UIHostingController` boundary so callers never forward them manually.
+struct HostedEnvironment {
+    let phone: Phone?
+    let navigator: Navigator?
+    let terminalZoom: CGFloat
+    let liveAnimations: Bool
+}
+
+/// Applies `HostedEnvironment` inside a child `UIHostingController` without type erasure.
+private struct HostedContent<Body: View>: View {
+    let environment: HostedEnvironment
+    let bodyView: Body
+
+    var body: some View {
+        bodyView
+            .environment(environment.phone)
+            .environment(environment.navigator)
+            .environment(\.terminalZoom, environment.terminalZoom)
+            .environment(\.liveAnimations, environment.liveAnimations)
+    }
+}
+
+/// Concrete child-controller root for one pane: observes only its own `PaneVisibility` box.
+private struct PaneSlot<Pane: Hashable & Sendable, Content: View>: View {
+    let pane: Pane
+    let visibility: PaneVisibility
+    let environment: HostedEnvironment
+    let content: (Pane, Bool) -> Content
+
+    var body: some View {
+        HostedContent(environment: environment, bodyView: content(pane, visibility.visible))
+    }
+}
+
+/// Horizontal `UIScrollView` that refuses `scrollRectToVisible` so descendant `UITextView` focus
+/// or keyboard frame changes can never yank the pager back to an offscreen pane.
+private final class PagingScrollView: UIScrollView {
+    override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {}
+}
+
+/// Hosts each pane in its own isolated child `UIHostingController` inside a native paging
+/// `PagingScrollView` and positions the floating `bottomBar` directly via `UIView.transform` in
+/// `scrollViewDidScroll` for zero-overhead 120 Hz swipes.
+@MainActor
+final class PanePagerController<
+    Pane: Hashable & Sendable,
+    Content: View,
+    BottomBar: View
+>: UIViewController, UIScrollViewDelegate {
+    private struct PaneEntry {
+        let host: UIHostingController<PaneSlot<Pane, Content>>
+        let visibility: PaneVisibility
+    }
+
+    private let scrollView = PagingScrollView()
+    private let scroll: PaneScroll
+    private let barHost: UIHostingController<HostedContent<BottomBar>>
+    private var paneEntries: [Pane: PaneEntry] = [:]
+    private var panes: [Pane] = []
+    private var current: Pane?
+    private var appliedCurrent: Pane?
+    private var visibleRange = 0...0
+    private var swiping = false
+    private var lastSize = CGSize.zero
+    private var onSwiping: (Bool) -> Void = { _ in }
+    private var onLanded: (Pane) -> Void = { _ in }
+
+    init(scroll: PaneScroll, bottomBar: BottomBar, environment: HostedEnvironment) {
+        self.scroll = scroll
+        self.barHost = UIHostingController(
+            rootView: HostedContent(environment: environment, bodyView: bottomBar)
+        )
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        scrollView.delegate = self
+        scrollView.isPagingEnabled = true
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.alwaysBounceVertical = false
+        scrollView.contentInsetAdjustmentBehavior = .never
+        scrollView.automaticallyAdjustsScrollIndicatorInsets = false
+        scrollView.delaysContentTouches = false
+        scrollView.panGestureRecognizer.maximumNumberOfTouches = 1
+        scrollView.backgroundColor = .clear
+        view.addSubview(scrollView)
+
+        barHost.safeAreaRegions = []
+        barHost.sizingOptions = .intrinsicContentSize
+        barHost.view.backgroundColor = .clear
+        barHost.view.translatesAutoresizingMaskIntoConstraints = false
+        addChild(barHost)
+        view.addSubview(barHost.view)
+        NSLayoutConstraint.activate([
+            barHost.view.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            barHost.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            barHost.view.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor),
+        ])
+        barHost.didMove(toParent: self)
+        scroll.onBarOffsetsChanged = { [weak self] in self?.positionBarForCurrentPage() }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let size = view.bounds.size
+        guard size.width > 0, size.height > 0, size != lastSize else { return }
+        lastSize = size
+        scrollView.frame = view.bounds
+        layoutPages(in: size, snapToCurrent: true)
+        positionBarForCurrentPage()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        setSwiping(false)
+    }
+
+    func apply(
+        _ pager: PanePager<Pane, Content, BottomBar>,
+        environment: HostedEnvironment
+    ) {
+        let panesChanged = pager.panes != panes
+        let externalChange = pager.current != appliedCurrent
+        appliedCurrent = pager.current
+        panes = pager.panes
+        if panesChanged || externalChange {
+            current = pager.current
+        }
+        onSwiping = pager.onSwiping
+        onLanded = pager.onLanded
+
+        scrollView.isScrollEnabled = pager.panes.count > 1
+        scrollView.bounces = pager.panes.count > 1
+
+        let activeIndex = panes.firstIndex(of: current ?? pager.current) ?? 0
+        if panesChanged, !swiping {
+            visibleRange = activeIndex...activeIndex
+        }
+        syncPaneHosts(
+            panes: pager.panes,
+            panesChanged: panesChanged,
+            content: pager.content,
+            environment: environment
+        )
+        barHost.rootView = HostedContent(environment: environment, bodyView: pager.bottomBar)
+
+        let size = view.bounds.size
+        if size.width > 0, size.height > 0 {
+            if panesChanged {
+                layoutPages(in: size, snapToCurrent: !swiping)
+                if swiping { positionBarForCurrentPage() }
+            } else if externalChange, !scrollView.isTracking, !scrollView.isDecelerating {
+                scrollTo(pager.current, in: size, animated: true)
+            }
+        }
+    }
+
+    private func syncPaneHosts(
+        panes: [Pane],
+        panesChanged: Bool,
+        content: @escaping (Pane, Bool) -> Content,
+        environment: HostedEnvironment
+    ) {
+        if panesChanged {
+            let wanted = Set(panes)
+            for gone in Set(paneEntries.keys).subtracting(wanted) {
+                guard let entry = paneEntries.removeValue(forKey: gone) else { continue }
+                entry.host.willMove(toParent: nil)
+                entry.host.view.removeFromSuperview()
+                entry.host.removeFromParent()
+            }
+        }
+        for (index, pane) in panes.enumerated() {
+            if let existing = paneEntries[pane] {
+                let shouldShow = visibleRange.contains(index)
+                if existing.visibility.visible != shouldShow {
+                    existing.visibility.visible = shouldShow
+                }
+                existing.host.rootView = PaneSlot(
+                    pane: pane,
+                    visibility: existing.visibility,
+                    environment: environment,
+                    content: content
+                )
+            } else {
+                let visibility = PaneVisibility(visibleRange.contains(index))
+                let made = UIHostingController(
+                    rootView: PaneSlot(
+                        pane: pane,
+                        visibility: visibility,
+                        environment: environment,
+                        content: content
+                    )
+                )
+                made.safeAreaRegions = []
+                made.view.backgroundColor = .clear
+                addChild(made)
+                scrollView.addSubview(made.view)
+                made.didMove(toParent: self)
+                paneEntries[pane] = PaneEntry(host: made, visibility: visibility)
+            }
+        }
+    }
+
+    private func layoutPages(in size: CGSize, snapToCurrent: Bool) {
+        let totalWidth = size.width * CGFloat(max(1, panes.count))
+        if scrollView.contentSize != CGSize(width: totalWidth, height: size.height) {
+            scrollView.contentSize = CGSize(width: totalWidth, height: size.height)
+        }
+        for (index, pane) in panes.enumerated() {
+            guard let host = paneEntries[pane]?.host else { continue }
+            let target = CGRect(
+                x: CGFloat(index) * size.width,
+                y: 0,
+                width: size.width,
+                height: size.height
+            )
+            if host.view.frame != target {
+                host.view.frame = target
+            }
+        }
+        if snapToCurrent, let current {
+            scrollTo(current, in: size, animated: false)
+        }
+    }
+
+    private func scrollTo(_ target: Pane, in size: CGSize, animated: Bool) {
+        guard let index = panes.firstIndex(of: target), size.width > 0 else { return }
+        let targetX = CGFloat(index) * size.width
+        if animated, abs(scrollView.contentOffset.x - targetX) > 0.5 {
+            let from = Int((scrollView.contentOffset.x / size.width).rounded())
+                .clamped(to: 0...(max(0, panes.count - 1)))
+            updateVisibility(min(from, index)...max(from, index))
+            setSwiping(true)
+            scrollView.setContentOffset(CGPoint(x: targetX, y: 0), animated: true)
+            return
+        }
+        if abs(scrollView.contentOffset.x - targetX) > 0.5 {
+            scrollView.setContentOffset(CGPoint(x: targetX, y: 0), animated: false)
+        }
+        updateVisibility(index...index)
+        setPage(CGFloat(index))
+    }
+
+    private func updateVisibility(_ range: ClosedRange<Int>) {
+        guard range != visibleRange else { return }
+        visibleRange = range
+        for (index, pane) in panes.enumerated() {
+            guard let visibility = paneEntries[pane]?.visibility else { continue }
+            let shouldShow = range.contains(index)
+            if visibility.visible != shouldShow {
+                visibility.visible = shouldShow
+            }
+        }
+    }
+
+    private func setPage(_ raw: CGFloat) {
+        scroll.setPage(raw, count: panes.count)
+        positionBar(at: scroll.page)
+    }
+
+    private func positionBarForCurrentPage() {
+        let width = scrollView.bounds.width
+        let page: CGFloat =
+            if panes.count > 1, width > 0 {
+                scrollView.contentOffset.x / width
+            } else {
+                CGFloat(current.flatMap(panes.firstIndex(of:)) ?? 0)
+            }
+        positionBar(at: page)
+    }
+
+    private func positionBar(at page: CGFloat) {
+        let bottom = PaneScroll.interpolate(scroll.barOffsets, at: page)
+        let transform = CGAffineTransform(translationX: 0, y: -bottom)
+        if barHost.view.transform != transform {
+            barHost.view.transform = transform
+        }
+    }
+
+    private func setSwiping(_ now: Bool) {
+        guard now != swiping else { return }
+        swiping = now
+        onSwiping(now)
+        guard panes.count > 1 else { return }
+        if now {
+            scroll.showMap(fadingAfter: false)
+        } else {
+            scroll.scheduleFade()
+        }
+    }
+
+    private func finishScroll() {
+        setSwiping(false)
+        let width = scrollView.bounds.width
+        guard width > 0, !panes.isEmpty else { return }
+        let index = Int((scrollView.contentOffset.x / width).rounded())
+            .clamped(to: 0...(panes.count - 1))
+        setPage(CGFloat(index))
+        updateVisibility(index...index)
+        let landed = panes[index]
+        current = landed
+        onLanded(landed)
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        if panes.count > 1 { setSwiping(true) }
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        let width = scrollView.bounds.width
+        guard panes.count > 1, width > 0 else { return }
+        setPage(scrollView.contentOffset.x / width)
+        let page = scroll.page
+        updateVisibility(Int(floor(page))...Int(ceil(page)))
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { finishScroll() }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        finishScroll()
+    }
+
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        finishScroll()
+    }
+}

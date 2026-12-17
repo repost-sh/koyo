@@ -52,6 +52,12 @@ enum Given {
         return host
     }
 
+    /// The scratch host's layout update, holding a split `[terminal, chat]` tab bound to the
+    /// fixture home's terminal handle and chat thread ID so `TabSpace` resolves the tab in full.
+    static func layout(terminal: String, chat: String) throws -> Update {
+        try read(Update.self, "update-layout", replacing: ["term_1": terminal, "thread-1": chat])
+    }
+
     /// The scratch host's chat on `phone`, followed, its rows those of an agent's work.
     static func chat(on phone: Phone) async throws -> ChatSession {
         guard case .thread(let host, let view) = try read(Update.self, "update-thread-work") else {
@@ -69,7 +75,11 @@ enum Given {
     }
 
     /// What was captured as `name`, read as `type`.
-    private static func read<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
+    private static func read<T: Decodable>(
+        _ type: T.Type,
+        _ name: String,
+        replacing substitutions: [String: String] = [:]
+    ) throws -> T {
         let environment = ProcessInfo.processInfo.environment
         let folder = try #require(
             environment["KOYO_FIXTURES"],
@@ -80,8 +90,11 @@ enum Given {
             "KOYO_FIXTURE_HOST names no folder: script/phone test names the scratch host's"
         )
         let file = URL(filePath: folder).appending(path: "\(name).json")
-        let text = try String(contentsOf: file, encoding: .utf8)
+        var text = try String(contentsOf: file, encoding: .utf8)
             .replacingOccurrences(of: scratch, with: "/Users/me")
+        for (source, target) in substitutions {
+            text = text.replacingOccurrences(of: source, with: target)
+        }
         return try JSONDecoder().decode(T.self, from: Data(text.utf8))
     }
 

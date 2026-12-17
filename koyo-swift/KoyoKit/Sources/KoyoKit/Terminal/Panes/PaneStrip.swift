@@ -2,21 +2,33 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// The pane strip of a tab of a Mac's layout, at the bottom of its page where the page's `+`
-/// is: while the tab has more than one pane, a glass capsule of a glyph for each, what it holds,
-/// the one shown on a lighter pill, each jumping to its pane; and beside it the glass `+`, which
-/// pops out a centered menu above it to split the pane shown with a new terminal or chat.
+/// The pane strip of a tab of a Mac's layout, floating persistently at the bottom of `TabPanes`:
+/// while the tab has more than one pane, a glass capsule of a glyph for each, with a lighter pill
+/// that slides continuously with `scroll.page` across the slots without rebuilding the strip; and
+/// beside it the glass `+`, which pops out a centered menu above it to split the pane shown with a
+/// new terminal or chat.
 struct PaneStrip: View {
+    fileprivate static let slotWidth: CGFloat = 30
+    fileprivate static let slotHeight: CGFloat = 24
+    fileprivate static let slotGap: CGFloat = 2
+    private static let capsuleInset: CGFloat = 3
+
+    /// Height reserved for the floating strip so pane content clears it without overlapping.
+    static func height(for count: Int) -> CGFloat {
+        count > 1 ? slotHeight + 2 * capsuleInset : Metrics.Keys.plus.height
+    }
+
     let panes: [PaneInfo]
     let host: DeviceKey
     @Binding var current: UInt64
+    let scroll: PaneScroll
     let split: (SessionKind) -> Void
     @Environment(Phone.self) private var phone
 
     var body: some View {
         HStack(spacing: 8) {
             if panes.count > 1 {
-                HStack(spacing: 2) {
+                HStack(spacing: Self.slotGap) {
                     ForEach(Array(panes.enumerated()), id: \.element.pane) { at, info in
                         Button {
                             current = info.pane
@@ -26,18 +38,17 @@ struct PaneStrip: View {
                                 provider: info.provider(on: host, of: phone),
                                 monochrome: true
                             )
-                            .frame(width: 30, height: 24)
-                            .background {
-                                if info.pane == current {
-                                    Capsule().fill(.primary.opacity(0.2))
-                                }
-                            }
+                            .frame(width: Self.slotWidth, height: Self.slotHeight)
+                            .contentShape(.capsule)
                         }
                         .accessibilityLabel(Words.pane(at + 1, of: panes.count))
                         .accessibilityAddTraits(info.pane == current ? .isSelected : [])
                     }
                 }
-                .padding(3)
+                .background(alignment: .leading) {
+                    PaneStripHighlight(count: panes.count, scroll: scroll)
+                }
+                .padding(Self.capsuleInset)
                 .glassCapsule()
             }
             PlusPicker(
@@ -48,6 +59,41 @@ struct PaneStrip: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
+    }
+}
+
+/// The sliding selection pill inside `PaneStrip`: the sole observer of `scroll.page` inside the
+/// strip so 120 Hz horizontal swipes move only this capsule on the GPU without rebuilding glyphs
+/// or Liquid Glass chrome.
+private struct PaneStripHighlight: View {
+    let count: Int
+    let scroll: PaneScroll
+
+    var body: some View {
+        let clamped = scroll.page.clamped(to: 0...CGFloat(max(0, count - 1)))
+        Capsule()
+            .fill(.primary.opacity(0.2))
+            .frame(width: PaneStrip.slotWidth, height: PaneStrip.slotHeight)
+            .offset(x: clamped * (PaneStrip.slotWidth + PaneStrip.slotGap))
+    }
+}
+
+/// The glass keyboard trigger button retained for terminal panes if an explicit show-keyboard
+/// control is needed again later.
+struct KeyboardButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "keyboard")
+                .font(Metrics.Keys.plusGlyph)
+                .frame(width: Metrics.Keys.plus.width, height: Metrics.Keys.plus.height)
+                .glassCapsule(interactive: true)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .accessibilityLabel(Words.showKeyboard)
+        .accessibilityIdentifier("show-keyboard")
     }
 }
 

@@ -71,10 +71,11 @@ final class PaneTerminals {
         watched = wanted
     }
 
-    /// Moves active terminal focus to `key` inside this split tab.
-    func activate(_ key: TerminalKey) {
-        activeKey = key
-        input.activate(key)
+    /// Moves active terminal focus to `key` inside this split tab, keeping the keyboard up when
+    /// handing off from an open terminal or chat keyboard.
+    func activate(_ key: TerminalKey, keepKeyboard: Bool = false) {
+        if activeKey != key { activeKey = key }
+        input.activate(key, keepKeyboard: keepKeyboard)
     }
 
     /// Detaches all live and watched sessions held for this split tab.

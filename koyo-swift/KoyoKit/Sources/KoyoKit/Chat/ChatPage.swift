@@ -26,6 +26,8 @@ struct ChatPage<PaneBar: View>: View {
     let composer: CGFloat
     let follows: Bool
     var active = true
+    var keyboardFocus: Binding<Bool>?
+    var onComposerHeight: (CGFloat) -> Void = { _ in }
     @ViewBuilder let paneBar: () -> PaneBar
     @Environment(Phone.self) private var phone
     @Environment(\.liveAnimations) private var liveAnimations
@@ -46,6 +48,8 @@ struct ChatPage<PaneBar: View>: View {
         composer: CGFloat,
         follows: Bool,
         active: Bool = true,
+        keyboardFocus: Binding<Bool>? = nil,
+        onComposerHeight: @escaping (CGFloat) -> Void = { _ in },
         @ViewBuilder paneBar: @escaping () -> PaneBar
     ) {
         self.tab = tab
@@ -53,6 +57,8 @@ struct ChatPage<PaneBar: View>: View {
         self.composer = composer
         self.follows = follows
         self.active = active
+        self.keyboardFocus = keyboardFocus
+        self.onComposerHeight = onComposerHeight
         self.paneBar = paneBar
     }
 
@@ -102,6 +108,9 @@ struct ChatPage<PaneBar: View>: View {
                     onSend: scrollToEnd
                 )
                 .environment(\.liveAnimations, liveAnimations && composer > 0)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
+                    onComposerHeight(height)
+                }
             }
             .opacity(composer)
             .animation(.easeOut(duration: 0.2), value: composer)
@@ -133,13 +142,21 @@ struct ChatPage<PaneBar: View>: View {
         .onChange(of: active) { _, now in
             if now, composer == 1, tab.made {
                 keyboard = true
-            } else if !now, keyboard {
-                keyboard = false
-                Keyboard.dismiss()
+            }
+        }
+        .onChange(
+            of: keyboardFocus?.wrappedValue == true && active && composer == 1,
+            initial: true
+        ) { _, wants in
+            if wants, !keyboard {
+                keyboard = true
             }
         }
         .onChange(of: keyboard) { _, now in
             if now, tab.made { tab.made = false }
+            if let keyboardFocus, keyboardFocus.wrappedValue != now {
+                keyboardFocus.wrappedValue = now
+            }
         }
     }
 

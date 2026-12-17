@@ -27,6 +27,45 @@ enum Screen {
         }
     }
 
+    /// Mounts `screen` in an overlay `UIWindow`, runs `perform`, and dismisses any open soft
+    /// keyboard before tearing down the window so tests never leak keyboard state into each other.
+    static func host<Result>(
+        _ screen: some View,
+        look: UIUserInterfaceStyle = .unspecified,
+        perform: @MainActor (UIWindow) async throws -> Result
+    ) async throws -> Result {
+        try await hostWindow(screen, look: look) { window, _ in
+            try await perform(window)
+        }
+    }
+
+    /// Returns the first descendant of `view` matching `type` and `match` in pre-order DFS.
+    static func firstDescendant<T: UIView>(
+        of type: T.Type,
+        in view: UIView,
+        where match: (T) -> Bool = { _ in true }
+    ) -> T? {
+        if let matched = view as? T, match(matched) { return matched }
+        for child in view.subviews {
+            if let found = firstDescendant(of: type, in: child, where: match) { return found }
+        }
+        return nil
+    }
+
+    /// Polls `condition` every `poll` until it returns `true` or `timeout` elapses.
+    static func waitUntil(
+        timeout: Duration = .seconds(2),
+        poll: Duration = .milliseconds(16),
+        _ condition: @MainActor () -> Bool
+    ) async throws -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while !condition() {
+            guard ContinuousClock.now < deadline else { return false }
+            try await Task.sleep(for: poll)
+        }
+        return true
+    }
+
     /// `screen` drawn in `look` once it has settled, waiting for any keyboard that rises on mount
     /// to finish showing and dismissing it cleanly before the next window opens.
     private static func settled(
@@ -35,6 +74,16 @@ enum Screen {
     ) async throws
         -> UIImage
     {
+        try await hostWindow(screen, look: look) { window, keyboard in
+            try await waitForSettled(in: window, keyboard: keyboard)
+        }
+    }
+
+    private static func hostWindow<Result>(
+        _ screen: some View,
+        look: UIUserInterfaceStyle,
+        perform: @MainActor (UIWindow, KeyboardState) async throws -> Result
+    ) async throws -> Result {
         let scene = try #require(
             UIApplication.shared.connectedScenes.first { $0 is UIWindowScene } as? UIWindowScene,
             "the app has no window scene to draw in"
@@ -49,9 +98,14 @@ enum Screen {
             window.isHidden = true
             keyboard.stop()
         }
-        let settled = try await waitForSettled(in: window, keyboard: keyboard)
-        try await dismissKeyboard(in: window, keyboard: keyboard)
-        return settled
+        do {
+            let result = try await perform(window, keyboard)
+            try await dismissKeyboard(in: window, keyboard: keyboard)
+            return result
+        } catch {
+            try? await dismissKeyboard(in: window, keyboard: keyboard)
+            throw error
+        }
     }
 
     /// Polls `window` until any keyboard transition finishes and two consecutive frames match.
@@ -90,8 +144,7 @@ enum Screen {
 
     /// Whether `view` or any of its descendants currently holds first responder status.
     private static func hasFirstResponder(in view: UIView) -> Bool {
-        if view.isFirstResponder { return true }
-        return view.subviews.contains { hasFirstResponder(in: $0) }
+        firstDescendant(of: UIView.self, in: view) { $0.isFirstResponder } != nil
     }
 
     /// Tracks system keyboard presentation and dismissal notifications for the duration of a
