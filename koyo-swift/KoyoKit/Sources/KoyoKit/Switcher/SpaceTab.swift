@@ -88,6 +88,20 @@ enum SpaceTab {
         }
     }
 
+    /// Closes `session` when it is a terminal pane (asking if busy), otherwise hands it to
+    /// `fallback` for chat confirmation or direct close.
+    func askToClose(_ session: Session, fallback: (Session) -> Void) {
+        if case .terminal(let terminal) = self, case .terminal = session {
+            Task { await terminal.askToClose() }
+        } else if case .chat(let chat) = self, case .terminal = session,
+            let terminals = chat.terminals
+        {
+            Task { await terminals.askToClose() }
+        } else {
+            fallback(session)
+        }
+    }
+
     /// Lets it go, as another tab is taken or the space closes: terminal sessions detach.
     func letGo() {
         switch self {

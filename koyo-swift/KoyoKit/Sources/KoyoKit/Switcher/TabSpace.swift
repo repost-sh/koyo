@@ -42,6 +42,19 @@ struct TabSpace: View {
             GeometryReader { screen in
                 GeometryReader { safe in
                     GeometryReader { whole in
+                        Color.clear
+                            .allowsHitTesting(false)
+                            .onChange(of: whole.size, initial: true) { _, now in
+                                if now.width > 0, now.height > 0, space.viewport != now {
+                                    space.viewport = now
+                                }
+                            }
+                            .onChange(of: safe.safeAreaInsets.bottom, initial: true) { _, now in
+                                if space.pageBottom != now {
+                                    space.pageBottom = now
+                                    space.updateKeyboardUp()
+                                }
+                            }
                         if !covered {
                             ZStack(alignment: .topLeading) {
                                 if let outgoing = space.outgoingSlide {
@@ -49,18 +62,13 @@ struct TabSpace: View {
                                         .frame(width: whole.size.width, height: whole.size.height)
                                         .allowsHitTesting(false)
                                 }
-                                levels(
-                                    repos,
-                                    shown: shown?.id,
-                                    size: whole.size,
-                                    bottom: safe.safeAreaInsets
-                                )
-                                .modifier(
-                                    SpaceSlide(
-                                        motion: space.motion,
-                                        active: space.outgoingSlide != nil
+                                levels(repos, shown: shown?.id, size: whole.size)
+                                    .modifier(
+                                        SpaceSlide(
+                                            motion: space.motion,
+                                            active: space.outgoingSlide != nil
+                                        )
                                     )
-                                )
                             }
                         }
                     }
@@ -131,13 +139,11 @@ struct TabSpace: View {
         }
     }
 
-    /// The levels in a view of `size`, whose safe area, the keyboard left out, is `bottom`; and
-    /// the banner of what failed over them.
+    /// The levels in a view of `size`, and the banner of what failed over them.
     private func levels(
         _ repos: [Directory.Repo],
         shown: Project.Key?,
-        size: CGSize,
-        bottom: EdgeInsets
+        size: CGSize
     ) -> some View {
         SpaceLevels(
             space: space,
@@ -156,16 +162,6 @@ struct TabSpace: View {
         .overlay(alignment: .top) {
             FailureBanner(failure: space.failure, host: space.focused?.place.host)
                 .padding(.top, space.status + (space.zoomedOut ? 0 : Metrics.Header.height))
-        }
-        .onAppear {
-            space.viewport = size
-            space.pageBottom = bottom.bottom
-            space.updateKeyboardUp()
-        }
-        .onChange(of: size) { _, now in space.viewport = now }
-        .onChange(of: bottom.bottom) { _, now in
-            space.pageBottom = now
-            space.updateKeyboardUp()
         }
     }
 
@@ -210,10 +206,7 @@ struct TabSpace: View {
             found: found,
             repos: repos,
             shown: !space.zoomedOut,
-            width: max(
-                0,
-                space.viewport.width - Metrics.Page.headerLeading - Metrics.Page.headerTrailing
-            ),
+            width: Metrics.Page.headerWidth(for: space.viewport.width),
             back: { space.back(to: display) },
             overview: { space.settle(at: 1) },
             choose: space.choose,

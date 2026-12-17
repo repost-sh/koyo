@@ -13,11 +13,12 @@ struct WorkGroup: View {
     let steps: [WorkStep]
     /// Whether it's a settled turn's fold, which opens on its steps under it, not along a line.
     let folded: Bool
+    let session: ChatSession
     @State private var open = false
 
     var body: some View {
         if !folded, steps.count == 1, let only = steps.first {
-            WorkLine(item: only.item, shown: only.shown)
+            WorkLine(item: only.item, shown: only.shown, session: session)
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 WorkHead(
@@ -39,7 +40,7 @@ struct WorkGroup: View {
                 if open {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(steps) { step in
-                            WorkLine(item: step.item, shown: step.shown)
+                            WorkLine(item: step.item, shown: step.shown, session: session)
                         }
                     }
                     .padding(.leading, folded ? 0 : 12)

@@ -208,12 +208,20 @@ impl AsyncWrite for Watched {
     }
 }
 
-/// How every channel is set: HTTP/2 keepalive, idle or not, and a bound on connecting.
+/// HTTP/2 receive windows wide enough to deliver a full chat snapshot in one round trip instead
+/// of stalling on 64 KiB flow-control updates over Wi-Fi or Tailscale.
+const STREAM_WINDOW: u32 = 4 << 20;
+const CONNECTION_WINDOW: u32 = 8 << 20;
+
+/// How every channel is set: HTTP/2 keepalive, idle or not, wide receive windows, and a bound on
+/// connecting.
 fn endpoint() -> Endpoint {
     Endpoint::from_static("http://koyo.invalid")
         .http2_keep_alive_interval(KEEPALIVE)
         .keep_alive_timeout(KEEPALIVE_TIMEOUT)
         .keep_alive_while_idle(true)
+        .initial_stream_window_size(Some(STREAM_WINDOW))
+        .initial_connection_window_size(Some(CONNECTION_WINDOW))
         .connect_timeout(CONNECT_TIMEOUT)
 }
 

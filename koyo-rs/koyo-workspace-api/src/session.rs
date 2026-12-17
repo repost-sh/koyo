@@ -7,8 +7,10 @@
 //! again, on the next connection.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
@@ -75,6 +77,8 @@ struct Shared {
 struct Live {
     client: Client,
     follows: Mutex<HashMap<Follow, Following>>,
+    /// Set once the connection or any follow on it has already queued teardown.
+    ending: AtomicBool,
 }
 
 /// What a session follows on a connection, once at most.
@@ -135,10 +139,18 @@ impl Session {
     }
 
     /// The host's projects now, and [`Notice::Projects`] each time one is added or removed, by
-    /// any client, for as long as this connection lasts.
+    /// any client, for as long as this connection lasts. Removing a project drops its worktree
+    /// follow on this connection cleanly so its stream ending doesn't look like a disconnect.
     pub fn follow_projects(&self) -> Result<Vec<Project>, ClientError> {
         let open = |client: &Client, deliver: Deliver<Vec<Project>>| client.projects_to(deliver);
-        self.follow_now(Follow::Projects, open, Client::projects, Notice::Projects)
+        let shared = Arc::downgrade(&self.shared);
+        let told = move |projects: Vec<Project>| {
+            if let Some(shared) = shared.upgrade() {
+                shared.prune_projects(&projects);
+            }
+            Notice::Projects(projects)
+        };
+        self.follow_now(Follow::Projects, open, Client::projects, told)
     }
 
     /// `project`'s worktrees now, and [`Notice::Worktrees`] each time they change, for as long
@@ -186,6 +198,12 @@ impl Session {
             })
         };
         let following = live.client.environment_to(project, worktree, deliver)?;
+        watch_end(
+            &self.shared,
+            &live,
+            following.ended(),
+            "a workspace follow",
+        )?;
         let follow = Follow::Environment(project.to_owned(), worktree.clone());
         live.follows.lock().insert(follow, following);
         Ok(())
@@ -202,7 +220,8 @@ impl Session {
         told: impl Fn(T) -> Notice + Send + 'static,
     ) -> Result<T, ClientError> {
         let live = self.live()?;
-        if live.follows.lock().contains_key(&follow) {
+        let alive = (live.follows.lock().get(&follow)).is_some_and(|held| !held.is_ended());
+        if alive {
             return now(&live.client);
         }
         self.open(&live, follow, open, told)
@@ -213,7 +232,7 @@ impl Session {
     /// `told` words it.
     fn open<T: Send + 'static>(
         &self,
-        live: &Live,
+        live: &Arc<Live>,
         follow: Follow,
         open: impl FnOnce(&Client, Deliver<T>) -> Result<Following, ClientError>,
         told: impl Fn(T) -> Notice + Send + 'static,
@@ -231,6 +250,12 @@ impl Session {
             Err(RecvTimeoutError::Timeout) => return Err(ClientError::Timeout),
             Err(RecvTimeoutError::Disconnected) => return Err(ClientError::Closed),
         };
+        watch_end(
+            &self.shared,
+            live,
+            following.ended(),
+            "a workspace follow",
+        )?;
         live.follows.lock().insert(follow, following);
         Ok(state)
     }
@@ -249,8 +274,18 @@ impl Session {
         let made = Arc::new(Live {
             client,
             follows: Mutex::default(),
+            ending: AtomicBool::new(false),
         });
-        watch(&self.shared, &made)?;
+        let closed = made.client.closed();
+        watch_end(
+            &self.shared,
+            &made,
+            async move {
+                closed.await;
+                true
+            },
+            "a workspace connection",
+        )?;
         *live = Some(Arc::clone(&made));
         Ok(made)
     }
@@ -268,6 +303,20 @@ impl Shared {
         (self.subscribers.lock()).retain(|subscriber| subscriber.send(notice.clone()).is_ok());
     }
 
+    /// Drops project-scoped follows for projects no longer in `projects` so removing a project
+    /// ends its streams cleanly without triggering [`Notice::Disconnected`].
+    fn prune_projects(&self, projects: &[Project]) {
+        let Some(live) = self.live.lock().clone() else {
+            return;
+        };
+        live.follows.lock().retain(|follow, _| match follow {
+            Follow::Worktrees(path) | Follow::Environment(path, _) => {
+                projects.iter().any(|project| project.path == *path)
+            }
+            _ => true,
+        });
+    }
+
     /// The connection `ended` ended: if it's the one now, it's let go, with what's followed on
     /// it, and the subscribers are told.
     fn ended(&self, ended: &Weak<Live>) {
@@ -279,21 +328,35 @@ impl Shared {
     }
 }
 
-/// Watches over `live`, the connection now of the session `shared` is of, until it ends: then
-/// the session lets it go, where waiting on the session is fine.
-fn watch(shared: &Arc<Shared>, live: &Arc<Live>) -> Result<(), ClientError> {
+/// Watches `when` on `live` (either the underlying transport closing or an active follow stream
+/// ending on its own): if it resolves `true` while `live` hasn't already queued teardown, lets
+/// `live` go so subscribers hear [`Notice::Disconnected`] and re-follow everything cleanly.
+fn watch_end(
+    shared: &Arc<Shared>,
+    live: &Arc<Live>,
+    when: impl Future<Output = bool> + Send + 'static,
+    what: &'static str,
+) -> Result<(), ClientError> {
     let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
-    let (closed, watched) = (live.client.closed(), Arc::downgrade(live));
-    let shared = Arc::downgrade(shared);
+    let (watched, shared) = (Arc::downgrade(live), Arc::downgrade(shared));
     runtime.spawn(async move {
-        closed.await;
+        if !when.await {
+            return;
+        }
+        let Some(live) = watched.upgrade() else {
+            return;
+        };
+        if live.ending.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        drop(live);
         let ended = tokio::task::spawn_blocking(move || {
             if let Some(shared) = shared.upgrade() {
                 shared.ended(&watched);
             }
         });
         if let Err(error) = ended.await {
-            log::warn!("the end of a workspace connection wasn't taken in: {error}");
+            log::warn!("the end of {what} wasn't taken in: {error}");
         }
     });
     Ok(())

@@ -20,7 +20,7 @@ public final class Phone {
     /// host's were followed: what a host that can't be reached listed last stays.
     package private(set) var projects: [Project] = []
     /// Each host's chats, as the core last said, once watched.
-    package private(set) var threads: [DeviceKey: [ThreadSummary]] = [:]
+    package internal(set) var threads: [DeviceKey: [ThreadSummary]] = [:]
     /// Each host's terminals, as the core last said, once followed: each one's record and the
     /// last line of its screen.
     package private(set) var terminalLists: [DeviceKey: [TerminalSummary]] = [:]
@@ -59,7 +59,9 @@ public final class Phone {
     @ObservationIgnored private let commit: String
     /// A wait of the given length from now, by the phone's clock, for a pause in the typing.
     @ObservationIgnored private let pause: @Sendable (Duration) -> @Sendable () async throws -> Void
-    @ObservationIgnored private var chats: [ChatKey: Weak<ChatSession>] = [:]
+    @ObservationIgnored var chats: [ChatKey: Weak<ChatSession>] = [:]
+    @ObservationIgnored let chatCache = ChatCache()
+    @ObservationIgnored let chatDiskCache: ChatDiskCache
     @ObservationIgnored private var terminals: [TerminalKey: Weak<TerminalSession>] = [:]
     private typealias ActTask = Task<Result<Answer, PhoneFailure>?, Never>
 
@@ -87,7 +89,7 @@ public final class Phone {
     /// The drafts written last, which the next waits for: they reach the folder in order.
     @ObservationIgnored private var keeping: Task<Void, Never>?
     /// What the cards hold back while a zoom goes; nil while they follow their sessions.
-    @ObservationIgnored private var held: CardHold?
+    @ObservationIgnored var held: CardHold?
 
     /// A phone keeping its state in `folder`, called `name` on every device, of the build of Koyo
     /// `release` made from `commit`: the core's in a folder of its own there, and the chats'
@@ -100,6 +102,7 @@ public final class Phone {
         clock: C
     ) {
         self.folder = folder
+        chatDiskCache = ChatDiskCache(folder: folder)
         drafts = Draft.read(in: folder)
         self.name = name
         self.release = release
@@ -250,29 +253,12 @@ public final class Phone {
         }
     }
 
-    /// Watches `host`'s chats: as they are now, then as the core says they change. Its failure,
-    /// if it failed.
-    package func watchThreads(on host: DeviceKey) async -> PhoneFailure? {
-        await perform(.threads(host: host)) { answer in
-            if case .threads(let listed) = answer { threads[host] = listed }
-        }
-    }
-
     /// Follows `host`'s terminals: as they are now, then as the core says one opens, closes or is
     /// renamed. Its failure, if it failed.
     package func followTerminals(on host: DeviceKey) async -> PhoneFailure? {
         await perform(.terminals(host: host, worktree: nil)) { answer in
             if case .terminals(let listed) = answer { terminalLists[host] = listed }
         }
-    }
-
-    /// The chat `key` on its host, the one session every screen showing it shares, for as long
-    /// as one holds it.
-    package func chat(_ key: ChatKey) -> ChatSession {
-        if let held = chats[key]?.value { return held }
-        let made = ChatSession(phone: self, key: key)
-        chats[key] = Weak(made)
-        return made
     }
 
     func register(_ session: TerminalSession) {
@@ -344,7 +330,7 @@ public final class Phone {
         guard hold.depth == 0 else { return }
         held = nil
         if let projects = hold.projects { self.projects = projects }
-        for (host, listed) in hold.threads { threads[host] = listed }
+        for (host, listed) in hold.threads { applyThreads(listed, on: host) }
         for (host, listed) in hold.terminalLists { applyTerminals(listed, on: host) }
         for (key, layout) in hold.layouts { layouts[key] = layout }
         for frame in hold.screens.values {
@@ -352,7 +338,13 @@ public final class Phone {
             terminals[frame.key]?.value?.show(frame)
         }
         for (key, chat) in hold.chats {
-            if let session = chats[key]?.value { chat.show(in: session) }
+            if let session = chats[key]?.value {
+                chat.show(in: session)
+                if chat.view != nil {
+                    chatCache.markWarmed(key, updatedAt: updatedAt(of: key))
+                    chatCache.notifyWarmed([session])
+                }
+            }
         }
     }
 
@@ -394,15 +386,19 @@ public final class Phone {
         case .update(.projects(let listed)):
             holdOrApply({ $0.hold(listed) }, apply: { projects = listed })
         case .update(.threads(let host, let listed)):
-            holdOrApply({ $0.hold(threads: listed, on: host) }, apply: { threads[host] = listed })
+            holdOrApply(
+                { $0.hold(threads: listed, on: host) },
+                apply: { applyThreads(listed, on: host) }
+            )
         case .update(.terminals(let host, let listed)):
             holdOrApply(
                 { $0.hold(terminals: listed, on: host) },
                 apply: { applyTerminals(listed, on: host) }
             )
         case .update(.thread(let host, let view)):
-            let key = ChatKey(host: host, thread: view.id)
-            holdOrApply({ $0.hold(view, of: key) }, apply: { chats[key]?.value?.show(view) })
+            takeThread(view, on: host, raw: nil)
+        case .thread(let host, let view, let raw):
+            takeThread(view, on: host, raw: raw)
         case .update(.threadAppended(let grown)):
             let key = ChatKey(host: grown.host, thread: grown.thread)
             holdOrApply({ $0.hold(grown, of: key) }, apply: { chats[key]?.value?.append(grown) })
@@ -466,6 +462,8 @@ public final class Phone {
         screens = Screens()
         held = nil
         chats = [:]
+        chatCache.clear()
+        chatDiskCache.clear()
         terminals = [:]
         acting = [:]
         watchers = [:]

@@ -20,7 +20,9 @@ use koyo_proto::workspace::v1::workspace_service_server::{
     WorkspaceService, WorkspaceServiceServer,
 };
 use koyo_rpc::{Accepted, Origin};
-use koyo_workspace_api::{Client, ClientError, Key, Notice, Project, Session};
+use koyo_workspace_api::{Client, ClientError, Head, Key, Listing, Notice, Project, Session, Worktree, WorktreeId};
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
 use tokio_stream::{Stream, StreamExt as _};
 use tonic::service::Routes;
 use tonic::{Request, Response, Status, Streaming};
@@ -73,7 +75,7 @@ fn project(name: &str) -> Project {
 /// it; when the service hangs up, the follow ends and a call fails as closed.
 #[test]
 fn states_reach_their_follower_and_answers_their_callers_until_the_service_hangs_up() {
-    let (client, held, _serving) = served(Some(StandIn));
+    let (client, held, _serving) = served(Some(StandIn::default()));
     let (projects, _following) = client.follow_projects().unwrap();
     assert_eq!(projects.recv_timeout(WAIT).unwrap(), [project("app")]);
     assert_eq!(
@@ -96,7 +98,7 @@ fn states_reach_their_follower_and_answers_their_callers_until_the_service_hangs
 /// follows anew.
 #[test]
 fn a_session_says_its_connection_ended_and_connects_again_at_the_next_call() {
-    let routes = |_: &Origin| Routes::new(WorkspaceServiceServer::new(StandIn));
+    let routes = |_: &Origin| Routes::new(WorkspaceServiceServer::new(StandIn::default()));
     let accepted = koyo_rpc::serve::standing(routes).unwrap();
     let held = Arc::new(Mutex::new(Vec::new()));
     let holding = Arc::clone(&held);
@@ -122,10 +124,65 @@ fn a_session_says_its_connection_ended_and_connects_again_at_the_next_call() {
     assert!(!session.client().unwrap().is_closed());
 }
 
+fn worktree(id: &str, branch: &str) -> Worktree {
+    Worktree {
+        id: WorktreeId(id.to_owned()),
+        path: format!("/src/app-{branch}").into(),
+        head: Head::Branch(branch.to_owned()),
+        main: branch == "main",
+        moves: 0,
+        moving: None,
+        container: None,
+    }
+}
+
+/// When a follow stream ends on its own while the transport stays open (as when `koyo-workspaced`
+/// restarts behind a gateway TLS connection), the session tells its subscribers `Disconnected` and
+/// re-opens the stream on the next follow call so later worktree additions still arrive.
+#[test]
+fn a_session_recovers_when_a_follow_stream_ends_on_an_open_connection() {
+    let streams = Arc::new(Mutex::new(Vec::new()));
+    let service = StandIn {
+        worktree_streams: Arc::clone(&streams),
+    };
+    let (shared, _held, _serving) = served(Some(service));
+    let session = Session::new(move || Ok(shared.clone()));
+    let notices = session.subscribe();
+    let app = std::path::PathBuf::from("/src/app");
+
+    let first = session.follow_worktrees(&app).unwrap();
+    assert_eq!(first.worktrees.len(), 1);
+    assert!(!session.client().unwrap().is_closed());
+
+    streams.lock().unwrap().clear();
+    assert_eq!(notices.recv_timeout(WAIT), Ok(Notice::Disconnected));
+
+    let second = session.follow_worktrees(&app).unwrap();
+    assert_eq!(second.worktrees.len(), 1);
+    let added = Listing {
+        worktrees: vec![worktree("w1", "main"), worktree("w2", "feat")],
+        user: None,
+    };
+    streams.lock().unwrap()[0]
+        .try_send(Ok(added.clone().into()))
+        .unwrap();
+    match notices.recv_timeout(WAIT) {
+        Ok(Notice::Worktrees(followed)) => {
+            assert_eq!(followed.project, app);
+            assert_eq!(followed.listing, added);
+        }
+        other => panic!("expected updated worktrees after re-follow, got {other:?}"),
+    }
+}
+
+type WorktreeStreamSender = mpsc::Sender<Result<pb::FollowWorktreesResponse, Status>>;
+
 /// The stand-in: the host's projects listed and followed, the second state as another client
-/// adds one, and nothing else.
-#[derive(Clone)]
-struct StandIn;
+/// adds one, and worktree follows held open until the test drops their senders.
+#[derive(Clone, Default)]
+struct StandIn {
+    worktree_streams: Arc<Mutex<Vec<WorktreeStreamSender>>>,
+}
 
 fn listed(names: &[&str]) -> Vec<pb::Project> {
     names.iter().map(|name| project(name).into()).collect()
@@ -217,7 +274,14 @@ stand_in! {
         &self,
         _: Request<pb::FollowWorktreesRequest>,
     ) -> Result<Response<Self::FollowWorktreesStream>, Status> {
-        lacks()
+        let (tx, rx) = mpsc::channel(8);
+        let initial = Listing {
+            worktrees: vec![worktree("w1", "main")],
+            user: None,
+        };
+        tx.try_send(Ok(initial.into())).unwrap();
+        self.worktree_streams.lock().unwrap().push(tx);
+        Ok(Response::new(Box::pin(ReceiverStream::new(rx))))
     }
 
     async fn follow_environment(

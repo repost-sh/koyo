@@ -51,7 +51,7 @@ struct RepoCanvas: View {
                 let session = card.session
                 let picture = grid.picture(at: at)
                 let ringed = session.id == context.focus
-                if ringed || sight(of: picture).intersects(window) {
+                if ringed || (!context.upClose && sight(of: picture).intersects(window)) {
                     OverviewCard(
                         session: session,
                         worktree: card.worktree,

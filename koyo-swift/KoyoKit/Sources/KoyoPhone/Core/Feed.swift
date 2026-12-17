@@ -7,6 +7,9 @@ import os
 /// What the core's feed thread hands the app, read there so the main thread only applies it.
 enum Delivery: Sendable {
     case update(Update)
+    /// A full `Update.thread` decoded on the feed thread alongside its raw slim JSON bytes for
+    /// zero-reencode disk caching.
+    case thread(host: DeviceKey, view: ThreadView, raw: Data)
     /// The newest screen of each terminal that changed since the last delivery.
     case frames([TerminalFrame])
 }
@@ -52,11 +55,14 @@ final class Feed: Sendable {
         switch Int32(kind) {
         case KOYO_PHONE_UPDATE_JSON:
             do {
-                let update = try JSONDecoder().decode(Update.self, from: Data(bytes))
+                let data = Data(bytes)
+                let update = try JSONDecoder().decode(Update.self, from: data)
                 if case .threadAppended(let grown) = update {
                     grow(grown)
+                } else if case .thread(let host, let view) = update {
+                    hand(.thread(host: host, view: view, raw: data))
                 } else {
-                    hand(update)
+                    hand(.update(update))
                 }
             } catch {
                 Self.log.error(
@@ -84,11 +90,11 @@ final class Feed: Sendable {
         }
     }
 
-    /// Hands `update` on after every update before it, closing the batch text was growing into.
-    private func hand(_ update: Update) {
+    /// Hands `delivery` on after every update before it, closing the batch text was growing into.
+    private func hand(_ delivery: Delivery) {
         growing.withLock { $0.open = nil }
         let deliver = deliver
-        DispatchQueue.main.async { MainActor.assumeIsolated { deliver(.update(update)) } }
+        DispatchQueue.main.async { MainActor.assumeIsolated { deliver(delivery) } }
     }
 
     /// Hands on text grown in an item with what else grew since the main queue last took any,

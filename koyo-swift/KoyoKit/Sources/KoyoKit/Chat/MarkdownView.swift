@@ -31,7 +31,8 @@ struct MarkdownView: View, Equatable {
     }
 
     var body: some View {
-        let sections = reading.sections(of: text)
+        let sections =
+            reveal == nil ? MarkdownCache.shared.sections(for: text) : reading.sections(of: text)
         let fade = reading.fresh(sections.last?.blocks.last, reveal: reveal)
         let tail = reveal.flatMap { clock in fade.map { TailWords(fade: $0, clock: clock) } }
         VStack(alignment: .leading, spacing: 0) {
@@ -245,6 +246,10 @@ struct MarkdownBlockView: View, Equatable {
             let inline = run.inlinePresentationIntent ?? []
             if inline.contains(.code) {
                 styled[run.range].font = .system(size: em * Primer.code, design: .monospaced)
+                if !run.range.isEmpty {
+                    let last = styled.characters.index(before: run.range.upperBound)
+                    styled[last..<run.range.upperBound].kern = 2 * em * Primer.codeRoom
+                }
             }
             if inline.contains(.strikethrough) {
                 styled[run.range].strikethroughStyle = .single
@@ -255,11 +260,6 @@ struct MarkdownBlockView: View, Equatable {
             if run.link != nil || run.imageURL != nil {
                 styled[run.range].foregroundColor = Primer.accent
             }
-        }
-        for code in MarkdownWords.spans(in: words) {
-            let letters = styled.characters
-            let last = letters.index(letters.startIndex, offsetBy: code.upperBound - 1)
-            styled[last..<letters.index(after: last)].kern = 2 * em * Primer.codeRoom
         }
         return styled
     }

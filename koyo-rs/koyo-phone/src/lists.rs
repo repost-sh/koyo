@@ -10,7 +10,9 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
+use crossbeam_channel::{Receiver, Sender, bounded, select};
 use koyo_chat_api::ids::ThreadId;
 use koyo_chat_api::model::ThreadSummary;
 use koyo_pool_api::DeviceId;
@@ -19,11 +21,15 @@ use koyo_workspace_api::{self as workspace, Followed, Project, WorktreeId};
 use parking_lot::Mutex;
 
 use crate::error::PhoneError;
+use crate::host::LONGEST_WAIT;
 use crate::projects::Held;
 use crate::services::Services;
 use crate::shared::Shared;
 use crate::update::Update;
 use crate::{chats, macs, terminals};
+
+/// A host's retry cancellation pair: dropping its sender disconnects every cloned receiver.
+type WakeChannel = (Sender<()>, Receiver<()>);
 
 /// What's followed of each host.
 #[derive(Default)]
@@ -34,6 +40,26 @@ pub struct Lists {
     threads: Mutex<HashMap<DeviceId, Vec<ThreadSummary>>>,
     /// The hosts whose terminals are followed.
     terminals: Mutex<HashSet<DeviceId>>,
+    /// Per-host cancellation channel for in-flight workspace/chat retry loops, dropped on resume
+    /// or host removal so superseded loops exit immediately.
+    wakes: Mutex<HashMap<DeviceId, WakeChannel>>,
+}
+
+impl Lists {
+    /// Returns the cancellation receiver for `host`, closed when `host` reconnects or is forgotten.
+    fn watch_wake(&self, host: DeviceId) -> Receiver<()> {
+        self.wakes
+            .lock()
+            .entry(host)
+            .or_insert_with(|| bounded(0))
+            .1
+            .clone()
+    }
+
+    /// Cancels every retry loop waiting on `host` by dropping its sender.
+    fn wake(&self, host: &DeviceId) {
+        self.wakes.lock().remove(host);
+    }
 }
 
 /// Forgets what's followed of `host`: it was removed, and its projects leave the list.
@@ -44,6 +70,8 @@ pub fn forget(shared: &Shared, host: &DeviceId) {
     if projects.forget(host) {
         shared.feed.update(Update::Projects(projects.list()));
     }
+    drop(projects);
+    shared.lists.wake(host);
 }
 
 /// Follows `host`'s projects and the worktrees of each from now on, and hands the pool's list on
@@ -57,18 +85,13 @@ pub fn projects(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> 
         .iter()
         .map(|project| project.path.clone())
         .collect();
-    {
+    let asked_worktrees = {
         let mut held = shared.lists.projects.lock();
         held.answered(host, projects, asked);
         shared.feed.update(Update::Projects(held.list()));
-    }
-    let listings = follow_each(shared, host, &services, folders);
-    let mut held = shared.lists.projects.lock();
-    for (project, worktrees) in listings {
-        held.listed(host, project, worktrees, asked);
-    }
-    shared.feed.update(Update::Projects(held.list()));
-    Ok(())
+        held.asked()
+    };
+    follow_worktrees(shared, host, &services, folders, asked_worktrees)
 }
 
 /// Follows `host`'s projects and the worktrees of each from now on, as [`projects`] does, unless
@@ -80,14 +103,23 @@ pub fn follow(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> {
     projects(shared, host)
 }
 
-/// Follows `host`'s projects again and hands the list on, if they were followed.
+/// Follows `host`'s projects again and hands the list on, retrying with backoff while `host`'s
+/// connection is up if the workspace daemon is restarting. Stops once all projects and worktrees
+/// are followed, `host` disconnects (handled by [`resume`]), `host` is forgotten, or the phone
+/// stops.
 pub fn relist_projects(shared: &Arc<Shared>, host: DeviceId) {
-    if !shared.lists.projects.lock().follows(&host) {
-        return;
-    }
-    if let Err(error) = projects(shared, host) {
-        log::debug!("couldn't follow {host}'s projects again: {error}");
-    }
+    retry_while_connected(shared, host, || {
+        if !shared.lists.projects.lock().follows(&host) {
+            return true;
+        }
+        match projects(shared, host) {
+            Ok(()) => true,
+            Err(error) => {
+                log::debug!("couldn't follow {host}'s projects again: {error}");
+                false
+            }
+        }
+    });
 }
 
 /// `host` lists `projects` now, one added or removed there: the list is handed on, and again
@@ -107,12 +139,9 @@ pub fn projects_changed(shared: &Arc<Shared>, host: DeviceId, projects: Vec<Proj
     let Ok(services) = shared.services(host) else {
         return;
     };
-    let listings = follow_each(shared, host, &services, new);
-    let mut held = shared.lists.projects.lock();
-    for (project, worktrees) in listings {
-        held.listed(host, project, worktrees, asked);
+    if follow_worktrees(shared, host, &services, new, asked).is_err() {
+        relist_projects(shared, host);
     }
-    shared.feed.update(Update::Projects(held.list()));
 }
 
 /// The worktree `id` of `project` on `host`, as `host` last listed it, if it did.
@@ -144,15 +173,17 @@ pub fn worktrees_changed(shared: &Shared, host: DeviceId, followed: Followed) {
     }
 }
 
-/// The worktrees of each of `projects` on `host`, followed from now on, all asked at once on its
-/// one connection: those that could be.
-fn follow_each(
+/// Follows the worktrees of each of `projects` on `host` concurrently on its one connection,
+/// records every listing that succeeded into the pool's list, and returns the first error if any
+/// project could not be followed so the caller can retry.
+fn follow_worktrees(
     shared: &Shared,
     host: DeviceId,
     services: &Services,
     projects: Vec<PathBuf>,
-) -> Vec<(PathBuf, Vec<workspace::Worktree>)> {
-    std::thread::scope(|scope| {
+    asked: u64,
+) -> Result<(), PhoneError> {
+    let (listings, first_error) = std::thread::scope(|scope| {
         let following: Vec<_> = (projects.into_iter())
             .map(|project| {
                 scope.spawn(move || {
@@ -161,20 +192,35 @@ fn follow_each(
                 })
             })
             .collect();
-        (following.into_iter())
-            .filter_map(|following| match following.join() {
-                Ok((project, Ok(listing))) => Some((project, listing.worktrees)),
+        let mut listings = Vec::new();
+        let mut first_error = None;
+        for following in following {
+            match following.join() {
+                Ok((project, Ok(listing))) => listings.push((project, listing.worktrees)),
                 Ok((project, Err(error))) => {
                     log::debug!("couldn't follow {} on {host}: {error}", project.display());
-                    None
+                    first_error.get_or_insert(error);
                 }
                 Err(_) => {
                     log::warn!("following a project on {host} stopped");
-                    None
+                    first_error
+                        .get_or_insert_with(|| PhoneError::Failed("following a project stopped".into()));
                 }
-            })
-            .collect()
-    })
+            }
+        }
+        (listings, first_error)
+    });
+    if !listings.is_empty() {
+        let mut held = shared.lists.projects.lock();
+        let mut changed = false;
+        for (project, worktrees) in listings {
+            changed |= held.listed(host, project, worktrees, asked);
+        }
+        if changed {
+            shared.feed.update(Update::Projects(held.list()));
+        }
+    }
+    first_error.map_or(Ok(()), Err)
 }
 
 /// `host`'s threads, watched from now on.
@@ -247,29 +293,61 @@ pub fn relist_terminals(shared: &Arc<Shared>, host: DeviceId) {
     }
 }
 
-/// Watches `host`'s threads again and hands them on, if they were watched.
-pub fn rewatch_threads(shared: &Arc<Shared>, host: DeviceId) {
+/// Watches `host`'s threads again and hands them on, if they were watched; returns `true` when
+/// threads are up to date or weren't watched, `false` when the host failed to answer.
+pub fn rewatch_threads(shared: &Arc<Shared>, host: DeviceId) -> bool {
     if !shared.lists.threads.lock().contains_key(&host) {
-        return;
+        return true;
     }
     match threads(shared, host) {
-        Ok(threads) => shared.feed.update(Update::Threads { host, threads }),
-        Err(error) => log::debug!("couldn't watch {host}'s threads again: {error}"),
+        Ok(threads) => {
+            shared.feed.update(Update::Threads { host, threads });
+            true
+        }
+        Err(error) => {
+            log::debug!("couldn't watch {host}'s threads again: {error}");
+            false
+        }
+    }
+}
+
+/// Retries `attempt` with exponential backoff while `host`'s connection is up, stopping once
+/// `attempt` returns `true`, `host` disconnects or reconnects (in which case [`resume`] owns
+/// recovery), `host` is forgotten, or the phone stops.
+pub fn retry_while_connected(shared: &Shared, host: DeviceId, mut attempt: impl FnMut() -> bool) {
+    let wake = shared.lists.watch_wake(host);
+    let mut wait = shared.config.heartbeat.min(Duration::from_secs(1));
+    let max_wait = shared.config.heartbeat * LONGEST_WAIT;
+    while !shared.is_stopped() && shared.connections.is_up(&host) {
+        if attempt() {
+            return;
+        }
+        if !shared.connections.is_up(&host) {
+            return;
+        }
+        select! {
+            recv(shared.stop) -> _ => return,
+            recv(wake) -> _ => return,
+            default(wait) => {},
+        }
+        wait = (wait * 2).min(max_wait);
     }
 }
 
 /// `host`'s connection is up again: everything followed there is asked for anew, on a thread of
 /// its own, since the connection it was followed on ended.
 pub fn resume(shared: &Arc<Shared>, host: DeviceId) {
+    shared.lists.wake(&host);
     let resuming = Arc::clone(shared);
     let spawned = std::thread::Builder::new()
         .name("phone-resume".into())
         .spawn(move || {
-            relist_projects(&resuming, host);
-            rewatch_threads(&resuming, host);
-            relist_terminals(&resuming, host);
-            chats::reopen(&resuming, host);
-            macs::resume(&resuming);
+            std::thread::scope(|scope| {
+                scope.spawn(|| relist_projects(&resuming, host));
+                scope.spawn(|| chats::recover(&resuming, host));
+                scope.spawn(|| relist_terminals(&resuming, host));
+                macs::resume(&resuming);
+            });
         });
     if let Err(error) = spawned {
         log::warn!("couldn't follow {host} again: {error}");

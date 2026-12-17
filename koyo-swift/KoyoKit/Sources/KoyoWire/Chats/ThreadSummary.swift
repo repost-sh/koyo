@@ -46,6 +46,28 @@ package struct ThreadSummary: Decodable, Hashable, Sendable, Identifiable {
     package let unread: Bool
     /// Whether a tab shows it: the chats open on every device (D13).
     package let tabOpen: Bool
+    /// When the chat was last updated on its host, used to know when a preloaded snapshot is stale.
+    package let updatedAt: String?
+
+    package init(
+        id: String,
+        cwd: String,
+        title: String,
+        provider: Provider,
+        status: ChatStatus,
+        unread: Bool,
+        tabOpen: Bool,
+        updatedAt: String? = nil
+    ) {
+        self.id = id
+        self.cwd = cwd
+        self.title = title
+        self.provider = provider
+        self.status = status
+        self.unread = unread
+        self.tabOpen = tabOpen
+        self.updatedAt = updatedAt
+    }
 }
 
 /// A chat's own record (`Thread`), what a new chat is answered with.

@@ -106,6 +106,10 @@ package struct WorkShown: Decodable, Hashable, Sendable {
     package let call: String?
     /// The few lines of what it printed that show until it's opened, when those leave some out.
     package let preview: OutputPreview?
+    /// Lines added by an edit tool's patch, sent so collapsed rows need not carry full diffs.
+    package let added: Int?
+    /// Lines removed by an edit tool's patch, sent so collapsed rows need not carry full diffs.
+    package let removed: Int?
 }
 
 /// A few lines of what a tool printed, as they show until it's opened: a command's last, which

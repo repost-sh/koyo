@@ -7,9 +7,11 @@ import SwiftUI
 enum MarkdownWords {
     /// `words` as one text, its code inline marked, and what `fading` says came lately.
     static func text(_ words: AttributedString, fading: TailFade? = nil) -> Text {
-        let codes = spans(in: words)
         let steps = fading?.steps ?? []
-        guard !codes.isEmpty || !steps.isEmpty else { return Text(words) }
+        if steps.isEmpty {
+            return staticText(words)
+        }
+        let codes = spans(in: words)
         let at = Array(words.characters.indices) + [words.endIndex]
         let count = at.count - 1
         var cuts: Set<Int> = [0, count]
@@ -34,16 +36,47 @@ enum MarkdownWords {
         return text
     }
 
-    /// The stretches of `words` that are code inline, by the places of their letters, none empty.
-    static func spans(in words: AttributedString) -> [Range<Int>] {
-        let letters = words.characters
-        return words.runs[\.inlinePresentationIntent]
-            .filter { ($0.0 ?? []).contains(.code) }
-            .map { _, range in
-                let lower = letters.distance(from: letters.startIndex, to: range.lowerBound)
-                let upper = letters.distance(from: letters.startIndex, to: range.upperBound)
-                return lower..<upper
+    /// Single-pass O(runs) builder for static blocks without reveal animation, avoiding character
+    /// index array allocations and double-pass run scanning.
+    private static func staticText(_ words: AttributedString) -> Text {
+        var built: Text?
+        for (intent, range) in words.runs[\.inlinePresentationIntent] where !range.isEmpty {
+            if (intent ?? []).contains(.code) {
+                if built == nil, words.startIndex < range.lowerBound {
+                    built = Text(AttributedString(words[words.startIndex..<range.lowerBound]))
+                }
+                let last = words.characters.index(before: range.upperBound)
+                if range.lowerBound < last {
+                    let body = Text(AttributedString(words[range.lowerBound..<last]))
+                        .customAttribute(InlineCode(ends: false))
+                    built = built.map { Text("\($0)\(body)") } ?? body
+                }
+                let tail = Text(AttributedString(words[last..<range.upperBound]))
+                    .customAttribute(InlineCode(ends: true))
+                built = built.map { Text("\($0)\(tail)") } ?? tail
+            } else if let current = built {
+                let plain = Text(AttributedString(words[range]))
+                built = Text("\(current)\(plain)")
             }
-            .filter { !$0.isEmpty }
+        }
+        return built ?? Text(words)
+    }
+
+    /// The stretches of `words` that are code inline, by the places of their letters, none empty.
+    private static func spans(in words: AttributedString) -> [Range<Int>] {
+        let letters = words.characters
+        var cursor = letters.startIndex
+        var offset = 0
+        var ranges: [Range<Int>] = []
+        for (intent, range) in words.runs[\.inlinePresentationIntent] where !range.isEmpty {
+            let lower = offset + letters.distance(from: cursor, to: range.lowerBound)
+            let upper = lower + letters.distance(from: range.lowerBound, to: range.upperBound)
+            cursor = range.upperBound
+            offset = upper
+            if (intent ?? []).contains(.code) {
+                ranges.append(lower..<upper)
+            }
+        }
+        return ranges
     }
 }

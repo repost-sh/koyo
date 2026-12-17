@@ -3,8 +3,11 @@
 //! follows is now, and which hands each change after on, on the runtime, until the caller lets
 //! go of the [`Following`], the host ends it, or the connection does.
 
+use std::future::Future;
+
 use koyo_proto::chat::v1 as pb;
 use koyo_rpc::call::Invalid;
+use tokio::sync::watch;
 use tonic::Streaming;
 
 use super::{Client, ClientError, within};
@@ -18,6 +21,35 @@ use crate::model::ThreadSummary;
 #[derive(Debug)]
 pub struct Following {
     hearing: tokio::task::AbortHandle,
+    ended: watch::Receiver<bool>,
+}
+
+impl Following {
+    /// Spawns a task draining `stream` through `read` and `deliver`, returning a handle that
+    /// aborts it on drop and reports when the stream itself ends.
+    fn spawn<P, R>(
+        runtime: &tokio::runtime::Runtime,
+        stream: Streaming<P>,
+        read: R,
+        deliver: impl FnMut(Event) -> bool + Send + 'static,
+    ) -> Following
+    where
+        P: Send + 'static,
+        R: Fn(P) -> Result<Option<Event>, Invalid> + Send + 'static,
+    {
+        let (ending, ended) = watch::channel(false);
+        let hearing = runtime
+            .spawn(hear(stream, read, deliver, ending))
+            .abort_handle();
+        Following { hearing, ended }
+    }
+
+    /// Resolves once the follow ends: `true` if the stream ended on its own (server closed or
+    /// errored), `false` if this [`Following`] was dropped or its receiver stopped taking events.
+    pub(crate) fn ended(&self) -> impl Future<Output = bool> + Send + 'static {
+        let mut ended = self.ended.clone();
+        async move { ended.wait_for(|done| *done).await.is_ok() }
+    }
 }
 
 impl Drop for Following {
@@ -66,8 +98,7 @@ impl Client {
             }
             _ => Ok(None),
         };
-        let hearing = runtime.spawn(hear(stream, read, deliver)).abort_handle();
-        Ok((now, Following { hearing }))
+        Ok((now, Following::spawn(runtime, stream, read, deliver)))
     }
 
     /// The chat `params` names, as it is now, and each change after handed to `deliver`, until
@@ -77,6 +108,31 @@ impl Client {
         params: &OpenParams,
         deliver: impl FnMut(Event) -> bool + Send + 'static,
     ) -> Result<(ThreadSnapshot, Following), ClientError> {
+        let (runtime, snapshot, stream) = self.open_thread_stream(params)?;
+        let thread = params.thread_id.clone();
+        let read = move |message: pb::OpenThreadResponse| change_of(&thread, message);
+        Ok((snapshot, Following::spawn(runtime, stream, read, deliver)))
+    }
+
+    /// Reads the current snapshot of the chat `params` names and closes the stream immediately
+    /// without keeping a live subscription open.
+    pub fn snapshot_thread(&self, params: &OpenParams) -> Result<ThreadSnapshot, ClientError> {
+        let (_, snapshot, _) = self.open_thread_stream(params)?;
+        Ok(snapshot)
+    }
+
+    /// Opens an `OpenThread` stream and reads its initial snapshot.
+    fn open_thread_stream(
+        &self,
+        params: &OpenParams,
+    ) -> Result<
+        (
+            &'static tokio::runtime::Runtime,
+            ThreadSnapshot,
+            Streaming<pb::OpenThreadResponse>,
+        ),
+        ClientError,
+    > {
         let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
         let mut rpcs = self.rpcs.clone();
         let request = self.request(pb::OpenThreadRequest::from(params.clone()), None);
@@ -92,10 +148,7 @@ impl Client {
             }
             _ => return Err(Invalid("the chat opened came without itself".into()).into()),
         };
-        let thread = params.thread_id.clone();
-        let read = move |message: pb::OpenThreadResponse| change_of(&thread, message);
-        let hearing = runtime.spawn(hear(stream, read, deliver)).abort_handle();
-        Ok((snapshot, Following { hearing }))
+        Ok((runtime, snapshot, stream))
     }
 }
 
@@ -105,20 +158,33 @@ fn change_of(thread: &ThreadId, message: pb::OpenThreadResponse) -> Result<Optio
 }
 
 /// Hands each change `stream` sends, as `read` reads it, to `deliver` until it ends or `deliver`
-/// takes no more. A message that says no change of this client's is passed over.
-async fn hear<P, R>(mut stream: Streaming<P>, read: R, mut deliver: impl FnMut(Event) -> bool)
-where
+/// takes no more. A message that says no change of this client's is passed over. Signals `ending`
+/// only when the stream itself ends, not when `deliver` stops or the task is aborted on drop.
+async fn hear<P, R>(
+    mut stream: Streaming<P>,
+    read: R,
+    mut deliver: impl FnMut(Event) -> bool,
+    ending: watch::Sender<bool>,
+) where
     R: Fn(P) -> Result<Option<Event>, Invalid>,
 {
-    while let Ok(Some(message)) = stream.message().await {
-        match read(message) {
-            Ok(Some(event)) => {
-                if !deliver(event) {
-                    return;
+    loop {
+        match stream.message().await {
+            Ok(Some(message)) => match read(message) {
+                Ok(Some(event)) => {
+                    if !deliver(event) {
+                        return;
+                    }
                 }
+                Ok(None) => {}
+                Err(invalid) => log::warn!("dropping a change this client can't read: {invalid}"),
+            },
+            Ok(None) => break,
+            Err(status) => {
+                log::debug!("chat follow stream ended: {status}");
+                break;
             }
-            Ok(None) => {}
-            Err(invalid) => log::warn!("dropping a change this client can't read: {invalid}"),
         }
     }
+    ending.send_replace(true);
 }

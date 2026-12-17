@@ -9,6 +9,12 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     case threads(host: DeviceKey)
     case createThread(host: DeviceKey, cwd: String)
     case openThread(host: DeviceKey, thread: String)
+    /// Preloads a chat into the core's cache and delivers its snapshot without keeping a live
+    /// subscription stream open.
+    case warmThread(host: DeviceKey, thread: String)
+    /// Reads the full item `item` of `thread` from the core's local replica when a collapsed work
+    /// row is expanded.
+    case chatItem(host: DeviceKey, thread: String, item: String)
     /// What the agent `provider` on `host` offers a chat working in `cwd`: its models, the
     /// efforts each thinks at, and what a chat that names none runs on and in.
     case catalog(host: DeviceKey, cwd: String, provider: String)
@@ -94,6 +100,8 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
         case join, remove, projects, threads, send, stop, respond, terminals, terminal
         case createThread = "create_thread"
         case openThread = "open_thread"
+        case warmThread = "warm_thread"
+        case chatItem = "chat_item"
         case catalog
         case updateThread = "update_thread"
         case leaveThread = "leave_thread"

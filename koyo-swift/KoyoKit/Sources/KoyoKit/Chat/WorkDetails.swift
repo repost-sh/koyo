@@ -27,10 +27,12 @@ struct WorkDetails: View {
                 }
                 if let patch = tool.patch, !patch.isEmpty {
                     DiffView(hunks: patch)
+                } else if showing == .preview, let preview = shown.preview {
+                    printedPreview(preview, last: tool.family == "command")
                 } else if let output = tool.output,
                     !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 {
-                    printed(output, last: tool.family == "command")
+                    OutputBlock(text: output)
                 }
                 if let code = tool.exitCode, code != 0 {
                     Text(Words.exited(code))
@@ -50,22 +52,17 @@ struct WorkDetails: View {
         }
     }
 
-    /// What a tool printed: all of it, or the few lines kept of it and the words that open the
-    /// rest, above them for a command, whose last lines show, and under them for any other
-    /// tool's first.
+    /// The few lines kept of what a tool printed and the words that open the rest, above them for
+    /// a command, whose last lines show, and under them for any other tool's first.
     @ViewBuilder
-    private func printed(_ output: String, last: Bool) -> some View {
-        if showing == .preview, let preview = shown.preview {
-            let opens = Button(preview.more, action: more)
-                .font(.caption)
-                .foregroundStyle(Palette.muted)
-                .buttonStyle(.plain)
-            if last { opens }
-            OutputBlock(text: preview.kept)
-            if !last { opens }
-        } else {
-            OutputBlock(text: output)
-        }
+    private func printedPreview(_ preview: OutputPreview, last: Bool) -> some View {
+        let opens = Button(preview.more, action: more)
+            .font(.caption)
+            .foregroundStyle(Palette.muted)
+            .buttonStyle(.plain)
+        if last { opens }
+        OutputBlock(text: preview.kept)
+        if !last { opens }
     }
 }
 

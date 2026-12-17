@@ -17,8 +17,9 @@ struct SwitcherToolbar: ToolbarContent {
     /// Whether the space is up close, from a pinch's way past halfway in until it leaves.
     let shown: Bool
     let width: CGFloat
-    /// Back to the home as it shows, from up close; and out to the overview.
-    let back: () -> Void
+    /// Back to the home as it shows, from up close (`TabSpace` is not pushed on a navigation
+    /// stack; `SessionScreen` passes nil to keep the native back button and swipe-back).
+    var back: (() -> Void)?
     let overview: () -> Void
     let choose: (Directory.Place) -> Void
     let make: (SessionKind, Worktree?) -> Void
@@ -32,9 +33,11 @@ struct SwitcherToolbar: ToolbarContent {
         if shown, let found {
             let paned = MacTab.showing(found.session.id, in: found.place.worktree, of: phone)
             let shownSession = activeSession(in: paned, fallback: found.session)
-            ToolbarItem(placement: .topBarLeading) {
-                Button(Words.home, systemImage: "chevron.backward", action: back)
-                    .accessibilityIdentifier("home-back")
+            if let back {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(Words.home, systemImage: "chevron.backward", action: back)
+                        .accessibilityIdentifier("home-back")
+                }
             }
             SessionToolbar(width: width) {
                 SessionHeader(

@@ -15,6 +15,20 @@ final class Navigator {
     var upClose = false
     /// The session the space is asked to open up close, until it has.
     var opening: Route?
+    /// Native `NavigationStack` path used when Home is in List mode, pushing a dedicated
+    /// `SessionScreen` immediately on tap without mounting `TabSpace`.
+    var stack: [Route] = [] {
+        didSet { pruneStackTabs() }
+    }
+    /// Whether `open(_:)` pushes onto `stack` (List mode in `HomeView`) rather than handing off
+    /// to `TabSpace` (`opening`).
+    @ObservationIgnored var usesStack = false
+    /// Active `SpaceTab` instances keyed by pushed stack route, created once on push so SwiftUI
+    /// destination re-evaluations never leak subscriptions and released cleanly when popped.
+    @ObservationIgnored private var stackTabs: [Route: SpaceTab] = [:]
+    /// Whether any session is currently shown up close (either pushed on the list stack or zoomed
+    /// in on `TabSpace`).
+    var inSession: Bool { upClose || !stack.isEmpty }
     /// What the phone does to the Macs' layouts, and the pane it shows of each of their tabs.
     let panes: PaneKeeper
     /// The host the home and the overview show, picked in either; nil for every host.
@@ -54,9 +68,55 @@ final class Navigator {
         panes = PaneKeeper(phone: phone)
     }
 
-    /// Has the space show `route`'s session up close, in place of what's showing.
+    /// Shows `route`'s session up close: pushed immediately onto the native navigation stack in
+    /// List mode, or handed to the zoom space in Overview mode.
     func open(_ route: Route) {
-        opening = route
+        if usesStack {
+            push(route)
+        } else {
+            opening = route
+        }
+    }
+
+    /// Pushes `route` onto the List navigation stack synchronously on tap, instantiating its
+    /// `SpaceTab` right away so live catch-up begins before the push transition starts.
+    func push(_ route: Route) {
+        if searching || !query.isEmpty {
+            dismissSearch()
+        }
+        guard stack.last != route else { return }
+        _ = stackTab(for: route)
+        stack.append(route)
+    }
+
+    /// Pops `route` and anything pushed above it from the List navigation stack.
+    func pop(_ route: Route) {
+        guard let index = stack.lastIndex(of: route) else { return }
+        stack.removeSubrange(index...)
+    }
+
+    /// Returns the live `SpaceTab` owned by the stack for `route` without creating one after pop.
+    func existingStackTab(for route: Route) -> SpaceTab? {
+        stackTabs[route]
+    }
+
+    /// Returns the live `SpaceTab` owned by the stack for `route`, creating it once if absent.
+    private func stackTab(for route: Route) -> SpaceTab {
+        if let existing = stackTabs[route] {
+            return existing
+        }
+        let made = SpaceTab.opening(route, phone: phone).tab
+        stackTabs[route] = made
+        return made
+    }
+
+    private func pruneStackTabs() {
+        let active = Set(stack)
+        for (route, tab) in stackTabs where !active.contains(route) {
+            tab.putAway()
+            tab.letGo()
+            stackTabs.removeValue(forKey: route)
+        }
     }
 
     /// Puts the home's search away, clears its words and ends keyboard editing.

@@ -13,8 +13,12 @@ enum Shown {
 
 /// The steps every stage of the journey takes.
 extension JourneyTests {
-    /// The button back to the home from a session up close.
-    var homeBack: XCUIElement { app.buttons["home-back"] }
+    /// The button back to the home from a session up close (custom in Overview, system back button
+    /// on the List navigation stack).
+    var homeBack: XCUIElement {
+        let custom = app.buttons["home-back"]
+        return custom.exists ? custom : app.navigationBars.buttons.element(boundBy: 0)
+    }
 
     /// The home's list, the eye let go when it shows the overview.
     func showList() {

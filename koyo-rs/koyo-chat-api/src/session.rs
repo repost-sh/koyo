@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::io;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
 use crossbeam_channel::Sender;
@@ -89,6 +89,8 @@ struct Live {
     opened: Mutex<HashMap<ThreadId, Following>>,
     /// How far the follow of the chats has told, and the marks that wait for it.
     marks: Arc<Mutex<Marks>>,
+    /// Set once the connection or any follow on it has already queued teardown.
+    ending: AtomicBool,
 }
 
 /// The changes the follow of the chats told the subscribers on one connection, and the marks
@@ -272,6 +274,12 @@ impl Session {
             true
         };
         let (now, following) = live.client.follow_threads(deliver)?;
+        watch_end(
+            &self.shared,
+            &live,
+            following.ended(),
+            "a chat follow",
+        )?;
         let told = (now.cli_chats.into_iter().map(Event::CliSummary)).chain(
             now.held
                 .into_iter()
@@ -291,10 +299,22 @@ impl Session {
         let shared = Arc::downgrade(&self.shared);
         let deliver = move |event: Event| tell_weak(&shared, &Notice::Event(Box::new(event)));
         let (snapshot, following) = live.client.open_thread(params, deliver)?;
+        watch_end(
+            &self.shared,
+            &live,
+            following.ended(),
+            "a chat follow",
+        )?;
         live.opened
             .lock()
             .insert(params.thread_id.clone(), following);
         Ok(snapshot)
+    }
+
+    /// Reads the current snapshot of the chat `params` names without keeping a live subscription
+    /// open on this connection.
+    pub fn snapshot_thread(&self, params: &OpenParams) -> Result<ThreadSnapshot, ClientError> {
+        self.live()?.client.snapshot_thread(params)
     }
 
     /// Lets go of chat `id`, open on this connection: its changes are told no more.
@@ -326,8 +346,18 @@ impl Session {
             threads: Mutex::new(None),
             opened: Mutex::default(),
             marks: Arc::default(),
+            ending: AtomicBool::new(false),
         });
-        watch(&self.shared, &made)?;
+        let closed = made.client.closed();
+        watch_end(
+            &self.shared,
+            &made,
+            async move {
+                closed.await;
+                true
+            },
+            "an agent host's connection",
+        )?;
         *live = Some(Arc::clone(&made));
         Ok(made)
     }
@@ -358,21 +388,35 @@ impl Shared {
     }
 }
 
-/// Watches over `live`, the connection now of the session `shared` is of, until it ends: then
-/// the session lets it go, where waiting on the session is fine.
-fn watch(shared: &Arc<Shared>, live: &Arc<Live>) -> Result<(), ClientError> {
+/// Watches `when` on `live` (either the underlying transport closing or an active follow stream
+/// ending on its own): if it resolves `true` while `live` hasn't already queued teardown, lets
+/// `live` go so subscribers hear [`Notice::Disconnected`] and re-follow everything cleanly.
+fn watch_end(
+    shared: &Arc<Shared>,
+    live: &Arc<Live>,
+    when: impl Future<Output = bool> + Send + 'static,
+    what: &'static str,
+) -> Result<(), ClientError> {
     let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
-    let (closed, watched) = (live.client.closed(), Arc::downgrade(live));
-    let shared = Arc::downgrade(shared);
+    let (watched, shared) = (Arc::downgrade(live), Arc::downgrade(shared));
     runtime.spawn(async move {
-        closed.await;
+        if !when.await {
+            return;
+        }
+        let Some(live) = watched.upgrade() else {
+            return;
+        };
+        if live.ending.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        drop(live);
         let ended = tokio::task::spawn_blocking(move || {
             if let Some(shared) = shared.upgrade() {
                 shared.ended(&watched);
             }
         });
         if let Err(error) = ended.await {
-            log::warn!("the end of an agent host's connection wasn't taken in: {error}");
+            log::warn!("the end of {what} wasn't taken in: {error}");
         }
     });
     Ok(())

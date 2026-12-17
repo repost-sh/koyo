@@ -26,6 +26,14 @@ package enum RowShows: Hashable, Sendable {
     case failure
     case stopped
 
+    /// The markdown text of an assistant answer row; nil for all other row kinds.
+    package var answerText: String? {
+        if case .answer(let item) = self, case .assistantText(let text) = item.body {
+            return text
+        }
+        return nil
+    }
+
     /// What `row` of `view` shows.
     package init(_ row: Row, in view: ThreadView) {
         switch row.kind {

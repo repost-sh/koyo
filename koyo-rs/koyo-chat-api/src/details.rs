@@ -37,6 +37,22 @@ pub fn patch_of(tool: &Tool) -> Option<&[Hunk]> {
     tool.patch.as_deref().filter(|patch| !patch.is_empty())
 }
 
+/// Counts lines added and removed across unified diff `patch` hunks.
+pub fn patch_counts(patch: &[Hunk]) -> (usize, usize) {
+    let mut added = 0;
+    let mut removed = 0;
+    for hunk in patch {
+        for line in &hunk.lines {
+            if line.starts_with('+') {
+                added += 1;
+            } else if line.starts_with('-') {
+                removed += 1;
+            }
+        }
+    }
+    (added, removed)
+}
+
 /// What it printed, which shows where it changed nothing; none if it printed nothing.
 pub fn printed(tool: &Tool) -> Option<&str> {
     (tool.output.as_deref()).filter(|output| patch_of(tool).is_none() && !output.trim().is_empty())

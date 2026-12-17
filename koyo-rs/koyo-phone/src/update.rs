@@ -6,9 +6,9 @@
 
 use std::collections::HashMap;
 
-use koyo_chat_api::details::{self, Preview, call, opens};
+use koyo_chat_api::details::{self, Preview, call, opens, patch_counts, patch_of};
 use koyo_chat_api::ids::{ItemId, RunId, ThreadId};
-use koyo_chat_api::model::{Beside, Item, ItemBody, Run, Thread, ThreadSummary};
+use koyo_chat_api::model::{Beside, Item, ItemBody, Run, Text, Thread, ThreadSummary, Tool};
 use koyo_chat_api::requests::Request;
 use koyo_chat_api::replica::Replica;
 use koyo_chat_api::timeline::{self, Row, RowKind, WorkFold};
@@ -134,6 +134,10 @@ pub struct WorkShown {
     pub opens: bool,
     pub call: Option<String>,
     pub preview: Option<Preview>,
+    #[serde(default)]
+    pub added: usize,
+    #[serde(default)]
+    pub removed: usize,
 }
 
 impl ThreadView {
@@ -148,11 +152,20 @@ impl ThreadView {
         } else {
             (WorkFold::None, HashMap::new())
         };
-        let rows = (timeline::rows(replica, |_| fold, alone).into_iter())
+        let rows: Vec<Shown> = (timeline::rows(replica, |_| fold, alone).into_iter())
             .map(|row| Shown {
                 words: said(&row, replica),
                 work: work_shown(&row, replica, &folded, verbosity),
                 row,
+            })
+            .collect();
+        let keep = visible_work_payloads(&rows, replica.items.len());
+        let items = replica
+            .items
+            .iter()
+            .zip(keep)
+            .map(|(item, flags)| {
+                slim_item(item, flags & KEEP_OUTPUT != 0, flags & KEEP_PATCH != 0)
             })
             .collect();
         ThreadView {
@@ -160,7 +173,7 @@ impl ThreadView {
             thread: replica.thread.clone(),
             beside: replica.beside,
             runs: replica.runs.clone(),
-            items: replica.items.clone(),
+            items,
             requests: replica.requests.clone(),
             rows,
         }
@@ -191,6 +204,7 @@ fn work_shown(
                 ItemBody::Tool(tool) => Some(tool),
                 _ => None,
             };
+            let (added, removed) = tool.and_then(patch_of).map_or((0, 0), patch_counts);
             Some(WorkShown {
                 item: at,
                 shows: chosen(item, verbosity),
@@ -198,6 +212,8 @@ fn work_shown(
                 opens: opens(item),
                 call: tool.and_then(call),
                 preview: tool.and_then(details::preview),
+                added,
+                removed,
             })
         })
         .collect()
@@ -220,4 +236,78 @@ fn work_by_run<'a>(replica: &'a Replica, opened: &[Row]) -> HashMap<&'a RunId, V
         }
     }
     work
+}
+
+const KEEP_OUTPUT: u8 = 1;
+const KEEP_PATCH: u8 = 2;
+
+/// Returns per-item bitflags indicating whose full output/text (`KEEP_OUTPUT`) or diff patch
+/// (`KEEP_PATCH`) are visible immediately in `rows`.
+fn visible_work_payloads(rows: &[Shown], item_count: usize) -> Vec<u8> {
+    let mut flags = vec![0u8; item_count];
+    for shown in rows {
+        if matches!(shown.row.kind, RowKind::Fold { .. }) {
+            continue;
+        }
+        for work in &shown.work {
+            let Some(slot) = flags.get_mut(work.item) else {
+                continue;
+            };
+            match work.shows {
+                Shows::Line => {}
+                Shows::Preview => {
+                    *slot |= KEEP_PATCH;
+                    if work.preview.is_none() {
+                        *slot |= KEEP_OUTPUT;
+                    }
+                }
+                Shows::All => {
+                    *slot |= KEEP_OUTPUT | KEEP_PATCH;
+                }
+            }
+        }
+    }
+    flags
+}
+
+/// Projects `item` for `ThreadView` or on-demand item lookup, omitting `tool.input` and collapsed
+/// work payloads without cloning discarded fields.
+pub(crate) fn slim_item(item: &Item, keep_output: bool, keep_patch: bool) -> Item {
+    let body = match &item.body {
+        ItemBody::Tool(tool) => ItemBody::Tool(Tool {
+            name: tool.name.clone(),
+            family: tool.family,
+            label: tool.label.clone(),
+            input: serde_json::Value::Null,
+            output: if keep_output {
+                tool.output.clone()
+            } else {
+                None
+            },
+            exit_code: tool.exit_code,
+            patch: if keep_patch {
+                tool.patch.clone()
+            } else {
+                None
+            },
+            files: tool.files.clone(),
+            server: tool.server.clone(),
+        }),
+        ItemBody::Reasoning(text) if !keep_output && !item.status.is_open() => {
+            let _ = text;
+            ItemBody::Reasoning(Text {
+                text: String::new(),
+            })
+        }
+        other => other.clone(),
+    };
+    Item {
+        id: item.id.clone(),
+        thread_id: item.thread_id.clone(),
+        run_id: item.run_id.clone(),
+        ordinal: item.ordinal,
+        status: item.status,
+        seq: item.seq,
+        body,
+    }
 }

@@ -9,6 +9,7 @@ use std::path::Path;
 
 use crossbeam_channel::Receiver;
 use koyo_proto::workspace::v1 as pb;
+use tokio::sync::watch;
 use tonic::{Request, Status, Streaming};
 
 use super::{Client, ClientError, Rpc, within};
@@ -24,6 +25,21 @@ use crate::moves::{MoveId, Reception};
 #[derive(Debug)]
 pub struct Following {
     hearing: tokio::task::AbortHandle,
+    ended: watch::Receiver<bool>,
+}
+
+impl Following {
+    /// Whether the stream has already ended on its own, without being let go here.
+    pub(crate) fn is_ended(&self) -> bool {
+        *self.ended.borrow()
+    }
+
+    /// Resolves once the follow ends: `true` if the stream ended on its own (server closed or
+    /// errored), `false` if this [`Following`] was dropped or its receiver stopped taking states.
+    pub(crate) fn ended(&self) -> impl Future<Output = bool> + Send + 'static {
+        let mut ended = self.ended.clone();
+        async move { ended.wait_for(|done| *done).await.is_ok() }
+    }
 }
 
 impl Drop for Following {
@@ -186,8 +202,11 @@ impl Client {
         let stream = answered
             .map_err(|status| ClientError::of(&status, &self.release))?
             .into_inner();
-        let hearing = runtime.spawn(hear(stream, read, deliver)).abort_handle();
-        Ok(Following { hearing })
+        let (ending, ended) = watch::channel(false);
+        let hearing = runtime
+            .spawn(hear(stream, read, deliver, ending))
+            .abort_handle();
+        Ok(Following { hearing, ended })
     }
 }
 
@@ -202,20 +221,30 @@ pub(super) fn received<T: Send + 'static>(
 }
 
 /// Hands each state of `stream`, as `read` reads it, to `deliver` until it ends or `deliver`
-/// takes no more.
+/// takes no more. Signals `ending` only when the stream itself ends, not when `deliver` stops or
+/// the task is aborted on drop.
 async fn hear<P, T>(
     mut stream: Streaming<P>,
     read: fn(P) -> Result<T, Invalid>,
     mut deliver: impl FnMut(T) -> bool,
+    ending: watch::Sender<bool>,
 ) {
-    while let Ok(Some(message)) = stream.message().await {
-        match read(message) {
-            Ok(state) => {
-                if !deliver(state) {
-                    return;
+    loop {
+        match stream.message().await {
+            Ok(Some(message)) => match read(message) {
+                Ok(state) => {
+                    if !deliver(state) {
+                        return;
+                    }
                 }
+                Err(invalid) => log::warn!("dropping a state this client can't read: {invalid}"),
+            },
+            Ok(None) => break,
+            Err(status) => {
+                log::debug!("workspace follow stream ended: {status}");
+                break;
             }
-            Err(invalid) => log::warn!("dropping a state this client can't read: {invalid}"),
         }
     }
+    ending.send_replace(true);
 }

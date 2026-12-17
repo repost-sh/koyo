@@ -107,7 +107,9 @@ impl Replica {
     /// Takes in one step of the thread's actor.
     pub fn apply(&mut self, changed: Changed) {
         self.seq = self.seq.max(changed.seq);
-        if let Some(thread) = changed.thread {
+        if let Some(thread) = changed.thread
+            && self.thread.seq <= thread.seq
+        {
             self.thread = thread;
         }
         self.merge(changed.runs, changed.items, changed.requests);
@@ -186,5 +188,64 @@ fn merge_rows<T>(
             }
             Err(at) => rows.insert(at, row),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Replica;
+    use crate::events::Changed;
+    use crate::ids::{ThreadId, Time};
+    use crate::methods::ThreadSnapshot;
+    use crate::model::{Beside, Thread, TitleSource};
+
+    fn thread(id: &str, title: &str, seq: u64) -> Thread {
+        Thread {
+            id: ThreadId(id.into()),
+            cwd: "/src/app".into(),
+            title: title.into(),
+            title_source: TitleSource::Seed,
+            provider: "claude".into(),
+            model: None,
+            effort: None,
+            fast: false,
+            permission: None,
+            plan: false,
+            session_id: None,
+            resume_at: None,
+            files_settled_at: None,
+            queue_held: false,
+            tab_open: true,
+            parent: None,
+            progress: None,
+            folders: Vec::new(),
+            arrival: None,
+            brief: None,
+            created_at: Time("2026-01-01T00:00:00Z".into()),
+            updated_at: Time("2026-01-01T00:00:00Z".into()),
+            read_at: None,
+            seq,
+        }
+    }
+
+    #[test]
+    fn apply_keeps_newer_thread_when_a_stale_change_arrives() {
+        let mut replica = Replica::new(ThreadSnapshot {
+            thread: thread("t1", "Fresh title", 5),
+            beside: Beside::default(),
+            runs: Vec::new(),
+            items: Vec::new(),
+            requests: Vec::new(),
+        });
+        replica.apply(Changed {
+            thread_id: ThreadId("t1".into()),
+            seq: 3,
+            thread: Some(thread("t1", "Stale title", 3)),
+            runs: Vec::new(),
+            items: Vec::new(),
+            requests: Vec::new(),
+        });
+        assert_eq!(replica.thread.title, "Fresh title");
+        assert_eq!(replica.seq(), 5);
     }
 }

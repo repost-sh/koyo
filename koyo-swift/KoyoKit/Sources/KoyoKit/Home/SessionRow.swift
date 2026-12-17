@@ -1,3 +1,5 @@
+import KoyoPhone
+import KoyoWire
 import SwiftUI
 
 /// A session in its worktree's card on the home: its badge, its title, the folder it works in
@@ -6,6 +8,7 @@ struct SessionRow: View {
     let session: Session
     var stacked = false
     @Environment(Navigator.self) private var navigator
+    @Environment(Phone.self) private var phone
 
     var body: some View {
         Button {
@@ -31,6 +34,11 @@ struct SessionRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .onAppear {
+            if case .chat(_, let thread) = session, let key = session.chatKey {
+                phone.prioritizePreload(key, updatedAt: thread.updatedAt)
+            }
+        }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(session.accessibilityID)
     }

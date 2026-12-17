@@ -50,6 +50,11 @@ package enum Session: Hashable, Identifiable, Sendable {
         }
     }
 
+    /// The chat key if this session is a chat; nil for a terminal.
+    var chatKey: ChatKey? {
+        if case .chat(let key) = id { key } else { nil }
+    }
+
     /// Whether it's a chat or a terminal.
     var kind: SessionKind {
         switch self {

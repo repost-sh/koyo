@@ -25,6 +25,8 @@ package enum Answer: Decodable, Hashable, Sendable {
     case closed(PaneClosed)
     /// Text copied from a terminal's active selection, or nil when nothing is selected.
     case text(String?)
+    /// Full work item read locally from the core's replica when expanding a collapsed row.
+    case item(Item?)
 
     private struct Deleted: Decodable {
         let branchKept: String?
@@ -53,6 +55,7 @@ package enum Answer: Decodable, Hashable, Sendable {
         case "pane": self = .pane(try tagged.value())
         case "closed": self = .closed(try tagged.value())
         case "text": self = .text(try tagged.value())
+        case "item": self = .item(try tagged.value())
         default: throw tagged.unknown("answer")
         }
     }

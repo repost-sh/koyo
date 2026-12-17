@@ -224,29 +224,42 @@ extension View {
 private struct FollowChat: ViewModifier {
     let session: ChatSession
     let follows: Bool
-    @State private var following = false
+    @State private var followed: ChatSession?
+
+    private var target: ChatSession? { follows ? session : nil }
 
     func body(content: Content) -> some View {
         content
-            .onAppear { sync(follows) }
-            .onChange(of: follows) { _, now in sync(now) }
-            .onDisappear { sync(false) }
+            .onAppear { sync(to: target) }
+            .onChange(of: target?.key) { _, _ in sync(to: target) }
+            .onDisappear { sync(to: nil) }
     }
 
-    private func sync(_ now: Bool) {
-        guard now != following else { return }
-        following = now
-        if now { session.open() } else { session.leave() }
+    private func sync(to target: ChatSession?) {
+        guard followed !== target else { return }
+        let previous = followed
+        followed = target
+        target?.open()
+        previous?.leave()
     }
 }
 
 /// A chat's timeline, deferred until rows exist so `.defaultScrollAnchor(.bottom, for: .initialOffset)`
-/// mounts against the loaded `LazyVStack` instead of an empty one, keeping cold opens O(visible)
-/// while `.defaultScrollAnchor(..., for: .sizeChanges)` pins the bottom through streaming growth
-/// and keyboard inset changes without calling `scrollTo` on every animation frame. Kept in its own
-/// view so `ChatPage` and its `Composer` don't redraw when `session.rows` changes.
+/// mounts against a populated `VStack` whose exact row heights are known on the first layout pass
+/// (avoiding `LazyVStack` bottom-anchor estimation overshoot that culls all visible rows to a blank
+/// screen on cold open and follow-up messages), while `.defaultScrollAnchor(..., for: .sizeChanges)`
+/// pins the bottom through streaming growth and keyboard inset changes. Kept in its own view so
+/// `ChatPage` and its `Composer` don't redraw when `session.rows` changes.
 private struct ChatTimeline: View {
     private static let end = "chat-timeline-end"
+    /// Bounds for the height-budgeted initial tail window rendered in the exact `VStack` on open:
+    /// keeps long-essay chats light (~6 rows, ~2 screens) while mounting enough short rows (~18)
+    /// to fill the screen completely on frame 0.
+    private static let minInitialRows = 6
+    private static let maxInitialRows = 18
+    private static let initialHeightBudget: CGFloat = 1400
+    /// Earlier rows revealed each time the person scrolls near the top of the mounted window.
+    private static let pageStep = 24
 
     let session: ChatSession
     let composer: CGFloat
@@ -254,19 +267,43 @@ private struct ChatTimeline: View {
     let scrollToEndTick: Int
     let keyboard: FocusState<Bool>.Binding
     @State private var scrolling = false
+    /// Shown only when a cold open takes long enough that the user would otherwise see a blank page.
+    @State private var showLoading = false
+    @State private var visibleRows: Int?
+    @State private var expandingAnchor: RowID?
 
     var body: some View {
         if session.rows.isEmpty {
-            Color.clear
-                .contentShape(.rect)
-                .onTapGesture { dismissKeyboard() }
-                .accessibilityIdentifier("chat-timeline")
+            let loading = session.thread == nil && session.failure == nil
+            ZStack {
+                Color.clear
+                if showLoading, loading {
+                    ProgressView()
+                }
+            }
+            .contentShape(.rect)
+            .onTapGesture { dismissKeyboard() }
+            .task(id: loading) {
+                showLoading = false
+                guard loading else { return }
+                try? await Task.sleep(for: .milliseconds(150))
+                if !Task.isCancelled {
+                    showLoading = true
+                }
+            }
+            .accessibilityIdentifier("chat-timeline")
         } else {
+            let total = session.rows.count
+            let limit = visibleRows ?? Self.initialCount(for: session.rows)
+            let shownCount = min(total, limit)
+            let shown = session.rows.suffix(shownCount)
+            let hidden = total - shownCount
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(session.rows) { row in
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(shown) { row in
                             RowView(row: row, session: session)
+                                .id(row.id)
                         }
                         Color.clear
                             .frame(height: 1)
@@ -291,6 +328,32 @@ private struct ChatTimeline: View {
                     {
                         atEnd = true
                     }
+                    if hidden > 0, expandingAnchor == nil,
+                        (scrolling && now.nearTop) || now.underfilled,
+                        let anchor = shown.first?.id
+                    {
+                        expandingAnchor = anchor
+                        visibleRows = min(total, limit + Self.pageStep)
+                    }
+                }
+                .onChange(of: visibleRows) { _, _ in
+                    guard let anchor = expandingAnchor else { return }
+                    expandingAnchor = nil
+                    withTransaction(\.disablesAnimations, true) {
+                        proxy.scrollTo(anchor, anchor: .top)
+                    }
+                    prewarmEarlier(before: total - min(total, visibleRows ?? limit))
+                }
+                .onChange(of: session.rows.count) { before, now in
+                    if before == 0, now > 0 {
+                        visibleRows = nil
+                    } else if now > before, let current = visibleRows {
+                        visibleRows = current + (now - before)
+                    }
+                }
+                .onChange(of: session.key) { _, _ in
+                    visibleRows = nil
+                    expandingAnchor = nil
                 }
                 .onChange(of: session.rows.last?.id) { _, _ in
                     pinToEnd(proxy)
@@ -299,6 +362,9 @@ private struct ChatTimeline: View {
                     withAnimation(.snappy) {
                         proxy.scrollTo(Self.end, anchor: .bottom)
                     }
+                }
+                .onAppear {
+                    prewarmEarlier(before: hidden)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .simultaneousGesture(
@@ -312,9 +378,54 @@ private struct ChatTimeline: View {
         }
     }
 
+    /// Pre-parses markdown for the next page of earlier rows off `@MainActor` so scrolling up hits
+    /// `MarkdownCache`.
+    private func prewarmEarlier(before hidden: Int) {
+        guard hidden > 0 else { return }
+        let start = max(0, hidden - Self.pageStep)
+        let texts = session.rows[start..<hidden].compactMap(\.shows.answerText)
+        MarkdownCache.shared.prewarm(texts)
+    }
+
     private func pinToEnd(_ proxy: ScrollViewProxy) {
         guard !scrolling, atEnd || composer < 1 else { return }
         proxy.scrollTo(Self.end, anchor: .bottom)
+    }
+
+    /// Chooses an O(1) height-budgeted tail row count so long markdown answers mount lightly on
+    /// frame 0 while short-message chats still fill the viewport completely.
+    private static func initialCount(for rows: [ChatRow]) -> Int {
+        guard !rows.isEmpty else { return minInitialRows }
+        var count = 0
+        var height: CGFloat = 0
+        for row in rows.reversed() {
+            count += 1
+            height += estimatedHeight(of: row)
+            if count >= maxInitialRows || (count >= minInitialRows && height >= initialHeightBudget)
+            {
+                break
+            }
+        }
+        return max(minInitialRows, count)
+    }
+
+    private static func estimatedHeight(of row: ChatRow) -> CGFloat {
+        switch row.shows {
+        case .answer(let item):
+            if case .assistantText(let text) = item.body {
+                return max(64, CGFloat(text.utf8.count) * 0.42)
+            }
+            return 64
+        case .user(let item):
+            if case .userMessage(let text, _) = item.body {
+                return max(52, CGFloat(text.utf8.count) * 0.45)
+            }
+            return 52
+        case .files, .request:
+            return 96
+        default:
+            return 40
+        }
     }
 
     private func dismissKeyboard() {
@@ -326,18 +437,25 @@ private struct ChatTimeline: View {
 }
 
 /// How tall a chat's timeline's rows stand, how much bottom inset (composer + keyboard) covers it,
-/// and whether it shows their end over what's at its bottom edge: its visible rect, less those
-/// insets, ends no farther from their end than the button over the composer reaches, which would
-/// cover what's left.
+/// whether it shows their end over what's at its bottom edge, and whether the viewport is near the
+/// top of the currently mounted window or shorter than the container.
 private struct TimelineEnd: Equatable {
     let height: CGFloat
     let insetBottom: CGFloat
     let shown: Bool
+    let nearTop: Bool
+    let underfilled: Bool
 
     nonisolated init(_ geometry: ScrollGeometry) {
         height = geometry.contentSize.height
         insetBottom = geometry.contentInsets.bottom
         let visible = geometry.visibleRect.maxY - insetBottom
         shown = visible >= height - Metrics.Chat.toEndReach
+        nearTop =
+            geometry.contentSize.height > geometry.containerSize.height
+            && geometry.contentOffset.y < 320
+        underfilled =
+            geometry.containerSize.height > 0
+            && geometry.contentSize.height < geometry.containerSize.height
     }
 }

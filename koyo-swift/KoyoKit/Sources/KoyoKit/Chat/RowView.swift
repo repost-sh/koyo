@@ -29,7 +29,7 @@ struct RowView: View {
                 AnswerView(text: text, streams: item.status == .running)
             }
         case .work(let steps, let folded):
-            WorkGroup(line: words.line, steps: steps, folded: folded)
+            WorkGroup(line: words.line, steps: steps, folded: folded, session: session)
         case .subagents(let agents):
             SubagentsCard(agents: agents, provider: session.thread?.provider)
         case .live(let working):

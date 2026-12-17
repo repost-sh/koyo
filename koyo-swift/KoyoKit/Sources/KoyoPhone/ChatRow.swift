@@ -22,8 +22,8 @@ package final class ChatRow: Identifiable {
     /// Shows `row` as the core laid it out now, showing `shows`: drawn again only if either is
     /// another.
     func show(_ row: Row, _ shows: RowShows) {
-        self.row = row
-        self.shows = shows
+        if self.row != row { self.row = row }
+        if self.shows != shows { self.shows = shows }
     }
 
     /// Grows the text of `item`, an item it shows, by `text`.

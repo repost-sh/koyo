@@ -4,9 +4,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use koyo_chat_api::ids::ThreadId;
+use koyo_chat_api::ids::{ItemId, ThreadId};
 use koyo_chat_api::methods::{Catalog, RequestsRespond, RespondParams, UpdateParams};
-use koyo_chat_api::model::{Thread, ThreadSummary};
+use koyo_chat_api::model::{Item, Thread, ThreadSummary};
 use koyo_chat_api::verbosity::Preset;
 use koyo_app_api::ops::shared::{Closed, PanePlace};
 use koyo_pool_api::{DeviceId, JoinCode};
@@ -47,6 +47,16 @@ pub enum Request {
     /// `Update::Thread` as it is now, then again each time it changes, and the text streaming
     /// into an item of it as `Update::ThreadAppended`.
     OpenThread { host: DeviceId, thread: ThreadId },
+    /// Preloads `thread` on `host` into the local cache and hands it on as `Update::Thread`
+    /// without keeping a live subscription stream open.
+    WarmThread { host: DeviceId, thread: ThreadId },
+    /// Reads the full item `item` of `thread` on `host` from the local replica cache when a
+    /// collapsed work row is expanded.
+    ChatItem {
+        host: DeviceId,
+        thread: ThreadId,
+        item: ItemId,
+    },
     /// What the agent `provider` on `host`, the host's first when `None`, offers a chat working
     /// in `cwd`, as the composer's chips offer it: its models, the efforts each thinks at, and
     /// the model and mode a chat that names none runs on and in.
@@ -190,6 +200,8 @@ pub enum Answer {
     Closed(Closed),
     /// Text copied from a terminal's active selection, or `None` when nothing is selected.
     Text(Option<String>),
+    /// The full item of an open or cached chat, read locally when expanding a collapsed work row.
+    Item(Option<Box<Item>>),
 }
 
 /// Does what `request` asks, blocking until it's done.
@@ -211,6 +223,12 @@ pub fn handle(
         }
         Request::OpenThread { host, thread } => {
             chats::open(shared, host, thread).map(|()| Answer::Done)
+        }
+        Request::WarmThread { host, thread } => {
+            chats::warm(shared, host, thread).map(|()| Answer::Done)
+        }
+        Request::ChatItem { host, thread, item } => {
+            Ok(Answer::Item(chats::item(shared, host, &thread, &item).map(Box::new)))
         }
         Request::Catalog {
             host,
@@ -255,6 +273,21 @@ pub fn handle(
             terminal,
             act,
         } => terminals::act(shared, host, &terminal, act),
+        Request::Layout { host, worktree } => macs::layout(shared, host, worktree).map(|()| Answer::Done),
+        Request::LeaveLayout { host, worktree } => {
+            macs::leave_layout(shared, host, worktree);
+            Ok(Answer::Done)
+        }
+        Request::Pane { host, act } => panes::act(shared, host, act),
+        Request::Settings { host } => macs::settings(shared, host).map(|()| Answer::Done),
+        Request::Look { host } => macs::look(shared, host).map(|()| Answer::Done),
+        worktree => handle_worktree(shared, worktree),
+    }
+}
+
+/// Handles worktree creation, inspection, and deletion requests.
+fn handle_worktree(shared: &Arc<Shared>, request: Request) -> Result<Answer, PhoneError> {
+    match request {
         Request::Branches {
             host,
             project,
@@ -287,13 +320,6 @@ pub fn handle(
             delete_branch,
         } => deleting::delete(shared, (host, &project), &worktree, loss, delete_branch)
             .map(|branch_kept| Answer::Deleted { branch_kept }),
-        Request::Layout { host, worktree } => macs::layout(shared, host, worktree).map(|()| Answer::Done),
-        Request::LeaveLayout { host, worktree } => {
-            macs::leave_layout(shared, host, worktree);
-            Ok(Answer::Done)
-        }
-        Request::Pane { host, act } => panes::act(shared, host, act),
-        Request::Settings { host } => macs::settings(shared, host).map(|()| Answer::Done),
-        Request::Look { host } => macs::look(shared, host).map(|()| Answer::Done),
+        _ => Ok(Answer::Done),
     }
 }

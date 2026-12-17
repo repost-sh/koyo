@@ -31,6 +31,11 @@ enum Metrics {
         static let plusBottom: CGFloat = 6
         /// From the system's place for a leading item to the header's badge.
         static let headerNudge: CGFloat = 4
+
+        /// The width available for a session's header inside a screen `width` points wide.
+        static func headerWidth(for width: CGFloat) -> CGFloat {
+            max(0, width - headerLeading - headerTrailing)
+        }
     }
 
     /// The overview's grid, its cards and the chrome at its bottom.

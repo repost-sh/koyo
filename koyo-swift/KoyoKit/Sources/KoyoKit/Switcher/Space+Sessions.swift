@@ -73,6 +73,7 @@ extension Space {
             hidden = nil
             heading = 0
             upClose = true
+            navigator.upClose = true
             settled = snapshot != nil ? nil : .session
             drawn = 1
             showZoomedOut(false)
@@ -162,12 +163,8 @@ extension Space {
     /// Closes the tab: a terminal asks first where the Mac asks, as its page does; a chat as its
     /// card would, through `close`.
     func closeFocus(_ session: Session, close: (Session) -> Void) {
-        if case .terminal(let terminal) = tab, case .terminal = session {
-            Task { await terminal.askToClose() }
-        } else if case .chat(let chat) = tab, case .terminal = session,
-            let terminals = chat.terminals
-        {
-            Task { await terminals.askToClose() }
+        if let tab {
+            tab.askToClose(session, fallback: close)
         } else {
             close(session)
         }

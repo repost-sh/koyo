@@ -64,13 +64,19 @@ enum Given {
 
     /// The scratch host's chat on `phone`, followed, its rows those of an agent's work.
     static func chat(on phone: Phone) async throws -> ChatSession {
-        guard case .thread(let host, let view) = try read(Update.self, "update-thread-work") else {
-            throw Unexpected(file: "update-thread-work")
-        }
+        let (host, view) = try threadUpdate("update-thread-work")
         let session = phone.chat(ChatKey(host: host, thread: view.id))
         await session.open()?.value
         phone.take(.update(.thread(host: host, view: view)))
         return session
+    }
+
+    /// A captured `Update.thread` fixture, decoded with its host and view.
+    static func threadUpdate(_ name: String) throws -> (host: DeviceKey, view: ThreadView) {
+        guard case .thread(let host, let view) = try read(Update.self, name) else {
+            throw Unexpected(file: name)
+        }
+        return (host, view)
     }
 
     /// The answer captured as `name`.

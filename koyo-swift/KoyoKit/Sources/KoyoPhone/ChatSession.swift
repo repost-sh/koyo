@@ -29,6 +29,13 @@ package final class ChatSession {
     @ObservationIgnored private let phone: Phone
     /// How many screens follow it now.
     @ObservationIgnored private var followers = 0
+    /// Whether this session is awaiting a preloaded snapshot from `ChatCache` while unfollowed.
+    @ObservationIgnored private var expectsPreload = false
+    /// Whether the core is currently subscribed to this thread.
+    @ObservationIgnored private var subscribed = false
+    /// Serializes open/leave requests to the core so rapid leave-then-open transitions never run
+    /// out of order on the core's concurrent request queue.
+    @ObservationIgnored private var subscriptionTask: Task<Void, Never>?
     /// The rows that show each item text streams into, by the item's id.
     @ObservationIgnored private var streaming: [String: [ChatRow]] = [:]
 
@@ -37,11 +44,39 @@ package final class ChatSession {
         self.key = key
     }
 
-    /// Shows `view`, the chat as the core laid it out now, while a screen follows it: a row it
-    /// had keeps its place and changes only if what it shows did, and the list of rows changes
-    /// only if a row came, went or moved.
+    /// Whether any screen is currently following this chat live.
+    package var isFollowed: Bool { followers > 0 }
+
+    /// Marks this session ready to accept an upcoming preloaded snapshot while unfollowed.
+    func expectPreload() {
+        expectsPreload = true
+    }
+
+    /// Cancels a pending preload expectation after a failed warm request.
+    func cancelPreload() {
+        expectsPreload = false
+    }
+
+    /// Restores a disk-cached snapshot when a cold session is first created so the screen opens
+    /// with content on frame 0 while the live stream catches up in the background. Returns whether
+    /// the snapshot was applied.
+    @discardableResult
+    func restoreCached(_ view: ThreadView) -> Bool {
+        guard thread == nil, rows.isEmpty else { return false }
+        apply(view)
+        return true
+    }
+
+    /// Shows `view`, the chat as the core laid it out now, whether from a live subscription or a
+    /// requested preload: a row it had keeps its place and changes only if what it shows did, and
+    /// the list of rows changes only if a row came, went or moved.
     func show(_ view: ThreadView) {
-        guard followers > 0 else { return }
+        guard followers > 0 || expectsPreload else { return }
+        expectsPreload = false
+        apply(view)
+    }
+
+    private func apply(_ view: ThreadView) {
         thread = view.thread
         isWorking = view.isWorking
         context = view.context
@@ -72,21 +107,52 @@ package final class ChatSession {
     }
 
     /// A screen follows the chat: increments the follower count synchronously so a handoff
-    /// between card and page never tears down the host subscription, opening on the first.
+    /// between card and page never tears down the host subscription, syncing to the core in order.
     @discardableResult
     package func open() -> Task<Void, Never>? {
         followers += 1
-        guard followers == 1 else { return nil }
-        return Task { await ask(.openThread(host: key.host, thread: key.thread)) }
+        return syncSubscription()
     }
 
     /// A screen stops following the chat: decrements the follower count synchronously, leaving on
-    /// the host once no screen remains.
+    /// the host once no screen remains, ordered after any in-flight open or leave.
     @discardableResult
     package func leave() -> Task<Void, Never>? {
-        followers -= 1
-        guard followers == 0 else { return nil }
-        return Task { await ask(.leaveThread(host: key.host, thread: key.thread)) }
+        followers = max(0, followers - 1)
+        return syncSubscription()
+    }
+
+    /// Drives the core subscription state (`subscribed`) toward `followers > 0` one RPC at a time
+    /// so concurrent `leaveThread` and `openThread` calls can never race out of order.
+    private func syncSubscription() -> Task<Void, Never>? {
+        if let running = subscriptionTask {
+            return running
+        }
+        guard (followers > 0) != subscribed else { return nil }
+        let task = Task {
+            defer { subscriptionTask = nil }
+            while (followers > 0) != subscribed {
+                if followers > 0 {
+                    guard await ask(.openThread(host: key.host, thread: key.thread)) else { break }
+                    subscribed = true
+                } else {
+                    await ask(.leaveThread(host: key.host, thread: key.thread))
+                    subscribed = false
+                }
+            }
+        }
+        subscriptionTask = task
+        return task
+    }
+
+    /// Loads the full item `id` from the core's local replica when a collapsed work row expands.
+    package func item(id: String) async -> Item? {
+        if case .success(.item(let loaded))? = await phone.ask(
+            .chatItem(host: key.host, thread: key.thread, item: id)
+        ) {
+            return loaded
+        }
+        return nil
     }
 
     /// Asks what its agent offers it, for its composer's chips, once the core has said what it

@@ -1,3 +1,4 @@
+import KoyoPhone
 import KoyoWire
 import SwiftUI
 
@@ -9,14 +10,32 @@ import SwiftUI
 struct WorkLine: View {
     let item: Item
     let shown: WorkShown
+    let session: ChatSession
     /// Whether a person turned it from what the verbosity chose.
     @State private var turned = false
+    /// Full item loaded locally from the core's replica once a collapsed row is expanded.
+    @State private var loaded: Item?
 
     /// How much of it shows now: what's chosen, unless a person touched it, which takes it from
     /// there to all of it, or from all of it to its line.
     private var showing: Shows {
         guard turned else { return shown.shows }
         return shown.shows == .all ? .line : .all
+    }
+
+    private var activeItem: Item { loaded ?? item }
+
+    private var needsFullItem: Bool {
+        guard shown.opens, showing != .line, loaded == nil else { return false }
+        if showing == .preview, shown.preview != nil { return false }
+        switch item.body {
+        case .tool(let tool):
+            return tool.output == nil && tool.patch == nil
+        case .reasoning(let text):
+            return text.isEmpty
+        default:
+            return false
+        }
     }
 
     var body: some View {
@@ -40,7 +59,9 @@ struct WorkLine: View {
                     titleStyle: AnyShapeStyle(tone)
                 )
                 .italic(thought)
-                if case .tool(let tool) = item.body, let patch = tool.patch {
+                if let added = shown.added, let removed = shown.removed, added + removed > 0 {
+                    ChangeCounts(added: added, removed: removed)
+                } else if case .tool(let tool) = item.body, let patch = tool.patch {
                     ChangeCounts(hunks: patch)
                 }
                 if item.status == .declined {
@@ -49,10 +70,14 @@ struct WorkLine: View {
             }
             .foregroundStyle(tone)
             if open {
-                WorkDetails(item: item, shown: shown, showing: showing) {
+                WorkDetails(item: activeItem, shown: shown, showing: showing) {
                     withAnimation(.snappy) { turned.toggle() }
                 }
                 .padding(.leading, Metrics.Chat.workIndent)
+                .task(id: showing) {
+                    guard needsFullItem else { return }
+                    loaded = await session.item(id: item.id)
+                }
             }
         }
     }
@@ -84,12 +109,21 @@ struct WorkLine: View {
 /// How many lines a change added and removed, in green and red, as the Mac counts them beside
 /// an edit's line; nothing for a change of none.
 struct ChangeCounts: View {
-    let hunks: [ItemBody.Hunk]
+    let added: Int
+    let removed: Int
+
+    init(added: Int, removed: Int) {
+        self.added = added
+        self.removed = removed
+    }
+
+    init(hunks: [ItemBody.Hunk]) {
+        let lines = hunks.flatMap(\.lines)
+        added = lines.count { $0.hasPrefix("+") }
+        removed = lines.count { $0.hasPrefix("-") }
+    }
 
     var body: some View {
-        let lines = hunks.flatMap(\.lines)
-        let added = lines.count { $0.hasPrefix("+") }
-        let removed = lines.count { $0.hasPrefix("-") }
         if added + removed > 0 {
             HStack(spacing: 4) {
                 Text("+\(added)").foregroundStyle(Palette.added)
