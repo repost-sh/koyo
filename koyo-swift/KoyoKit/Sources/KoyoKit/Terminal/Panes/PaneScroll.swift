@@ -9,9 +9,19 @@ struct PageSegment {
     let fraction: CGFloat
 }
 
-/// Live horizontal scroll page, map visibility, and bar-offset bridge for `PaneNavigator`,
+/// Horizontal offset and bottom inset for a floating pane-kind toolbar (such as `SharedKeyBar`)
+/// when visible at a continuous scroll position: stationary (`x == 0`) while swiping between
+/// adjacent panes that both show it, and tracking the edge of a pane that shows it when swiping to
+/// or from one that doesn't.
+struct ToolbarPlacement: Equatable {
+    let x: CGFloat
+    let bottom: CGFloat
+}
+
+/// Live horizontal scroll page, map visibility, and overlay-offset bridge for `PaneNavigator`,
 /// isolated in its own `@Observable` box so 120 Hz scroll updates redraw only `LayoutMapIndicator`
-/// and `PaneStripHighlight` and never re-evaluate mounted pane views or `SharedPaneBar`.
+/// and `PaneStripHighlight` and never re-evaluate mounted pane views, `SharedPaneBar`, or
+/// `SharedKeyBar`.
 @MainActor
 @Observable
 final class PaneScroll {
@@ -22,7 +32,8 @@ final class PaneScroll {
     var mapped = false
     @ObservationIgnored private var fading: Task<Void, Never>?
     @ObservationIgnored var barOffsets: [CGFloat] = []
-    @ObservationIgnored var onBarOffsetsChanged: (() -> Void)?
+    @ObservationIgnored var toolbarOffsets: [CGFloat?] = []
+    @ObservationIgnored var onOverlaysChanged: (() -> Void)?
 
     init(page: CGFloat) {
         self.page = page
@@ -34,11 +45,12 @@ final class PaneScroll {
         if page != clamped { page = clamped }
     }
 
-    /// Updates cached per-pane bottom bar offsets and repositions the hosted bar if attached.
-    func updateBarOffsets(_ offsets: [CGFloat]) {
-        guard offsets != barOffsets else { return }
-        barOffsets = offsets
-        onBarOffsetsChanged?()
+    /// Updates cached per-pane bottom bar and toolbar offsets and repositions hosted overlays.
+    func updateOverlays(bar: [CGFloat], toolbar: [CGFloat?]) {
+        guard bar != barOffsets || toolbar != toolbarOffsets else { return }
+        barOffsets = bar
+        toolbarOffsets = toolbar
+        onOverlaysChanged?()
     }
 
     /// Reveals `LayoutMap`, optionally scheduling its fade-out after `dwell`.
@@ -74,5 +86,28 @@ final class PaneScroll {
     static func interpolate(_ values: [CGFloat], at page: CGFloat) -> CGFloat {
         guard let segment = segment(at: page, count: values.count) else { return 0 }
         return values[segment.low] + (values[segment.high] - values[segment.low]) * segment.fraction
+    }
+
+    /// Computes horizontal offset and bottom inset for a shared pane-kind toolbar at continuous
+    /// scroll `page` across pages of `width`, or `nil` when hidden: stays fixed (`x == 0`) between
+    /// adjacent panes that both carry a toolbar, and slides with the owning pane's edge across a
+    /// boundary to a pane without one.
+    static func toolbarPlacement(
+        _ offsets: [CGFloat?],
+        at page: CGFloat,
+        width: CGFloat
+    ) -> ToolbarPlacement? {
+        guard let segment = segment(at: page, count: offsets.count) else { return nil }
+        switch (offsets[segment.low], offsets[segment.high]) {
+        case (let low?, let high?):
+            let bottom = low + (high - low) * segment.fraction
+            return ToolbarPlacement(x: 0, bottom: bottom)
+        case (let low?, nil) where segment.fraction < 1:
+            return ToolbarPlacement(x: -segment.fraction * width, bottom: low)
+        case (nil, let high?) where segment.fraction > 0:
+            return ToolbarPlacement(x: (1 - segment.fraction) * width, bottom: high)
+        default:
+            return nil
+        }
     }
 }

@@ -4,10 +4,10 @@ import SwiftUI
 
 /// A terminal tab's page, the whole screen: its grid edge to edge in its own background under the
 /// header, which floats over its top, `insets` the header's bottom and what it keeps clear at its
-/// bottom edge, the keyboard while it's up; and over its bottom edge, `TerminalBottomBar` with the
-/// key bar or keyboard trigger and `+` popover. When the terminal belongs to a tab of a Mac's
-/// layout, delegates to `TabPanes` so terminals and chats in the same split tab share one
-/// full-bleed `PaneNavigator`, `PaneStrip`, and `LayoutMap`.
+/// bottom edge, the keyboard while it's up; and over its bottom edge, the key bar and `+` popover.
+/// When the terminal belongs to a tab of a Mac's layout, delegates to `TabPanes` so terminals and
+/// chats in the same split tab share one full-bleed `PaneNavigator`, `PaneStrip`, `SharedKeyBar`,
+/// and `LayoutMap`.
 struct TerminalPage: View {
     let tab: TerminalTab
     let title: String
@@ -69,23 +69,7 @@ struct TerminalPage: View {
         }
         .padding(.top, insets.top)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            TerminalBottomBar(
-                input: tab.input,
-                keys: shownKeys,
-                insets: insets,
-                chrome: strip,
-                keyboardUp: tab.input.keyboard,
-                compose: { tab.composing = true }
-            ) {
-                PlusPicker(
-                    accessibilityLabel: Words.newTab,
-                    accessibilityID: "new-tab",
-                    disabled: worktree == nil
-                ) { kind in
-                    guard let worktree else { return }
-                    Task { tab.session.failure = await navigator.make(kind, in: worktree) }
-                }
-            }
+            bottomBar(keys: shownKeys)
         }
         .background(tab.background.color)
         .environment(\.colorScheme, tab.background.isDark ? .dark : .light)
@@ -101,31 +85,33 @@ struct TerminalPage: View {
             Task { await tab.activeSession.close() }
         }
     }
-}
 
-/// Shared bottom bar for terminal panes (standalone or split): renders `accessory` above `KeyBar`
-/// while the keyboard is up, or `accessory` alone at `Metrics.Page.plusBottom` while hidden.
-struct TerminalBottomBar<Accessory: View>: View {
-    let input: TerminalInput
-    let keys: [AccessoryKey]
-    let insets: EdgeInsets
-    let chrome: CGFloat
-    let keyboardUp: Bool
-    let compose: () -> Void
-    @ViewBuilder let accessory: () -> Accessory
-
-    var body: some View {
-        if keyboardUp {
+    @ViewBuilder
+    private func bottomBar(keys: [AccessoryKey]) -> some View {
+        let plus = PlusPicker(
+            accessibilityLabel: Words.newTab,
+            accessibilityID: "new-tab",
+            disabled: worktree == nil
+        ) { kind in
+            guard let worktree else { return }
+            Task { tab.session.failure = await navigator.make(kind, in: worktree) }
+        }
+        if tab.input.keyboard {
             VStack(spacing: 6) {
-                accessory()
-                KeyBar(input: input, keys: keys, keyboardUp: keyboardUp, compose: compose) {
-                    ShortcutsMenu(input: input)
+                plus
+                KeyBar(
+                    input: tab.input,
+                    keys: keys,
+                    keyboardUp: true,
+                    compose: { tab.composing = true }
+                ) {
+                    ShortcutsMenu(input: tab.input)
                 }
             }
             .padding(.bottom, insets.bottom)
         } else {
-            accessory()
-                .opacity(chrome)
+            plus
+                .opacity(strip)
                 .padding(.bottom, Metrics.Page.plusBottom + insets.bottom)
         }
     }

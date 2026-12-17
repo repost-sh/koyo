@@ -52,6 +52,20 @@ enum Screen {
         return nil
     }
 
+    /// Returns every descendant of `view` matching `type` and `match` in pre-order DFS.
+    static func descendants<T: UIView>(
+        of type: T.Type,
+        in view: UIView,
+        where match: (T) -> Bool = { _ in true }
+    ) -> [T] {
+        var found: [T] = []
+        if let matched = view as? T, match(matched) { found.append(matched) }
+        for child in view.subviews {
+            found.append(contentsOf: descendants(of: type, in: child, where: match))
+        }
+        return found
+    }
+
     /// Polls `condition` every `poll` until it returns `true` or `timeout` elapses.
     static func waitUntil(
         timeout: Duration = .seconds(2),

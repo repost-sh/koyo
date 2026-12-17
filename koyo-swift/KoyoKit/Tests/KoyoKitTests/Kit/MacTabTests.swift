@@ -110,18 +110,17 @@ struct MacTabTests {
         #expect(following.opened == 2, "the pane after the one that left isn't shown in its place")
     }
 
+    private func samplePanes() throws -> (terminal: PaneInfo, chat: PaneInfo) {
+        let panes = try #require(try followed("update-layout.json").layout.tabs.first?.panes)
+        return (
+            try #require(panes.first { $0.terminal != nil }),
+            try #require(panes.first { $0.chat != nil })
+        )
+    }
+
     @MainActor
     @Test func sharedPaneBarInterpolatesOffsetsAcrossTerminalAndChatPanes() throws {
-        let (key, layout) = try followed("update-layout.json")
-        let tab = try #require(
-            MacTab(
-                showing: .chat(ChatKey(host: key.host, thread: "thread-1")),
-                in: layout,
-                key: key
-            )
-        )
-        let terminalPane = try #require(tab.panes.first { $0.terminal != nil })
-        let chatPane = try #require(tab.panes.first { $0.chat != nil })
+        let (terminalPane, chatPane) = try samplePanes()
         let insetBottom: CGFloat = 34
         let composerHeight: CGFloat = 120
         let termClosed = SharedPaneBar.bottomOffset(
@@ -152,6 +151,67 @@ struct MacTabTests {
         #expect(PaneScroll.interpolate(offsets, at: -0.4) == termClosed)
         #expect(PaneScroll.interpolate(offsets, at: 2.3) == chatOffset)
         #expect(PaneScroll.interpolate([], at: 0.5) == 0)
+    }
+
+    @MainActor
+    @Test func sharedKeyBarStaysFixedBetweenTerminalsAndSlidesAcrossOtherPanes() throws {
+        let (terminalPane, chatPane) = try samplePanes()
+        let insetBottom: CGFloat = 336
+        #expect(
+            SharedKeyBar.bottomOffset(
+                for: terminalPane,
+                insetBottom: insetBottom,
+                keyboardUp: false
+            ) == nil
+        )
+        #expect(
+            SharedKeyBar.bottomOffset(
+                for: terminalPane,
+                insetBottom: insetBottom,
+                keyboardUp: true
+            ) == insetBottom
+        )
+        #expect(
+            SharedKeyBar.bottomOffset(
+                for: chatPane,
+                insetBottom: insetBottom,
+                keyboardUp: true
+            ) == nil
+        )
+
+        let width: CGFloat = 400
+        let twoTerminals: [CGFloat?] = [insetBottom, insetBottom]
+        for page: CGFloat in [-0.3, 0, 0.5, 1, 1.4] {
+            #expect(
+                PaneScroll.toolbarPlacement(twoTerminals, at: page, width: width)
+                    == ToolbarPlacement(x: 0, bottom: insetBottom)
+            )
+        }
+
+        let termThenChat: [CGFloat?] = [insetBottom, nil]
+        #expect(
+            PaneScroll.toolbarPlacement(termThenChat, at: 0, width: width)
+                == ToolbarPlacement(x: 0, bottom: insetBottom)
+        )
+        #expect(
+            PaneScroll.toolbarPlacement(termThenChat, at: 0.5, width: width)
+                == ToolbarPlacement(x: -200, bottom: insetBottom)
+        )
+        #expect(PaneScroll.toolbarPlacement(termThenChat, at: 1, width: width) == nil)
+
+        let chatThenTerm: [CGFloat?] = [nil, insetBottom]
+        #expect(PaneScroll.toolbarPlacement(chatThenTerm, at: 0, width: width) == nil)
+        #expect(
+            PaneScroll.toolbarPlacement(chatThenTerm, at: 0.25, width: width)
+                == ToolbarPlacement(x: 300, bottom: insetBottom)
+        )
+        #expect(
+            PaneScroll.toolbarPlacement(chatThenTerm, at: 1, width: width)
+                == ToolbarPlacement(x: 0, bottom: insetBottom)
+        )
+
+        #expect(PaneScroll.toolbarPlacement([nil, nil], at: 0.5, width: width) == nil)
+        #expect(PaneScroll.toolbarPlacement([], at: 0, width: width) == nil)
     }
 
     @MainActor

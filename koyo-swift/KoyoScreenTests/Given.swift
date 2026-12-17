@@ -52,10 +52,14 @@ enum Given {
         return host
     }
 
-    /// The scratch host's layout update, holding a split `[terminal, chat]` tab bound to the
-    /// fixture home's terminal handle and chat thread ID so `TabSpace` resolves the tab in full.
-    static func layout(terminal: String, chat: String) throws -> Update {
-        try read(Update.self, "update-layout", replacing: ["term_1": terminal, "thread-1": chat])
+    /// A layout update from `name` (default `"update-layout"`), with its placeholder terminal and
+    /// chat bound to the fixture home's handles so `TabSpace` resolves the split tab in full.
+    static func layout(
+        _ name: String = "update-layout",
+        terminal: String,
+        chat: String
+    ) throws -> Update {
+        try read(Update.self, name, replacing: ["term_1": terminal, "thread-1": chat])
     }
 
     /// The scratch host's chat on `phone`, followed, its rows those of an agent's work.

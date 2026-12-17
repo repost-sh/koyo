@@ -5,8 +5,8 @@ import SwiftUI
 /// A tab of a Mac's layout shown up close, whether opened from a terminal or from a chat: all
 /// terminal and chat panes stay mounted and live inside one persistent `PaneNavigator`, so swiping
 /// between split panes slides GPU surfaces and chat timelines at 120fps under a single persistent
-/// `SharedPaneBar` and top-right `LayoutMap`, while keeping an open soft keyboard seamlessly
-/// focused across terminal and chat panes.
+/// `SharedPaneBar`, `SharedKeyBar`, and top-right `LayoutMap`, while keeping an open soft keyboard
+/// seamlessly focused across terminal and chat panes.
 struct TabPanes: View {
     let tab: MacTab
     let worktree: Worktree
@@ -33,10 +33,13 @@ struct TabPanes: View {
         @Bindable var terminals = terminals
         @Bindable var panes = navigator.panes
         let current = navigator.panes.shown.shown(in: tab)
-        let shownKeys = KeyBarKeys(stored: keys).shown
         let stripHeight = PaneStrip.height(for: tab.panes.count)
         let insetBottom = insets.bottom
         let context = focusContext
+        let toolbarSession =
+            tab.info(current)?.terminal.map {
+                terminals.session(for: TerminalKey(host: host, terminal: $0))
+            } ?? terminals.activeSession
         PaneNavigator(
             layout: tab.layout,
             current: navigator.panes.shownPane(of: tab),
@@ -52,6 +55,14 @@ struct TabPanes: View {
                     composerHeight: focus.composerHeights[pane]
                 )
             },
+            toolbarOffset: { [tab, terminals, focus] pane in
+                guard let info = tab.info(pane) else { return nil }
+                return SharedKeyBar.bottomOffset(
+                    for: info,
+                    insetBottom: insetBottom,
+                    keyboardUp: focus.keyboardUp(with: terminals.input)
+                )
+            },
             onSwiping: { [phone] in $0 ? phone.holdCards() : phone.letCardsGo() },
             onLanded: { [focus] in focus.transition(to: $0, in: context, phase: .landed) }
         ) { scroll in
@@ -64,13 +75,19 @@ struct TabPanes: View {
                 chrome: chrome,
                 split: splitPane
             )
+        } toolbar: {
+            SharedKeyBar(
+                session: toolbarSession,
+                terminals: terminals,
+                keys: keys,
+                chrome: chrome
+            )
         } content: { shownPane, visible in
             if let info = tab.info(shownPane) {
                 paneBody(
                     for: info,
                     active: shownPane == current,
                     visible: visible,
-                    shownKeys: shownKeys,
                     stripHeight: stripHeight
                 )
                 .environment(\.liveAnimations, liveAnimations && visible)
@@ -155,7 +172,6 @@ struct TabPanes: View {
         for info: PaneInfo,
         active: Bool,
         visible: Bool,
-        shownKeys: [AccessoryKey],
         stripHeight: CGFloat
     ) -> some View {
         let spacer = Color.clear.frame(height: stripHeight).allowsHitTesting(false)
@@ -168,14 +184,12 @@ struct TabPanes: View {
                 terminals: terminals,
                 focus: focus,
                 insets: insets,
-                chrome: chrome,
+                focused: chrome == 1,
                 fontSize: fontSize,
-                shownKeys: shownKeys,
+                stripHeight: stripHeight,
                 active: active,
                 visible: visible
-            ) {
-                spacer
-            }
+            )
         } else if let thread = info.chat {
             let key = ChatKey(host: host, thread: thread)
             ChatSplitPane(
@@ -283,42 +297,42 @@ private struct ChatSplitPane<PaneBar: View>: View {
 }
 
 /// One terminal pane inside `TabPanes`: isolates `session.background` and keyboard-state reads to
-/// this pane so background or keyboard updates never invalidate `TabPanes` or sibling panes.
-private struct TerminalSplitPane<Accessory: View>: View {
+/// this pane so background or keyboard updates never invalidate `TabPanes` or sibling panes, while
+/// reserving bottom room for the floating `SharedPaneBar` and `SharedKeyBar`.
+private struct TerminalSplitPane: View {
     let info: PaneInfo
     let session: TerminalSession
     let terminals: PaneTerminals
     let focus: PaneFocus
     let insets: EdgeInsets
-    let chrome: CGFloat
+    let focused: Bool
     let fontSize: Double
-    let shownKeys: [AccessoryKey]
+    let stripHeight: CGFloat
     let active: Bool
     let visible: Bool
-    @ViewBuilder let accessory: () -> Accessory
 
     var body: some View {
         let background = session.background ?? .terminalGround
+        let bottomReserve = SharedPaneBar.bottomOffset(
+            for: info,
+            insetBottom: insets.bottom,
+            keyboardUp: focus.keyboardUp(with: terminals.input),
+            composerHeight: nil
+        )
         PaneView(
             session: session,
             input: terminals.input,
             name: info.title,
             fontSize: fontSize,
             active: active,
-            focused: chrome == 1,
+            focused: focused,
             visible: visible
         )
         .padding(.top, insets.top)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            TerminalBottomBar(
-                input: terminals.input,
-                keys: shownKeys,
-                insets: insets,
-                chrome: chrome,
-                keyboardUp: focus.keyboardUp(with: terminals.input),
-                compose: { terminals.composing = true },
-                accessory: accessory
-            )
+            Color.clear
+                .frame(height: stripHeight + bottomReserve)
+                .allowsHitTesting(false)
         }
         .background(background.color)
         .environment(\.colorScheme, background.isDark ? .dark : .light)

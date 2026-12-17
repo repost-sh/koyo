@@ -7,12 +7,14 @@ import UIKit
 struct PanePager<
     Pane: Hashable & Sendable,
     Content: View,
-    BottomBar: View
+    BottomBar: View,
+    Toolbar: View
 >: UIViewControllerRepresentable {
     let scroll: PaneScroll
     let panes: [Pane]
     let current: Pane
     let bottomBar: BottomBar
+    let toolbar: Toolbar
     let content: (Pane, Bool) -> Content
     let onSwiping: (Bool) -> Void
     let onLanded: (Pane) -> Void
@@ -31,12 +33,19 @@ struct PanePager<
         )
     }
 
-    func makeUIViewController(context: Context) -> PanePagerController<Pane, Content, BottomBar> {
-        PanePagerController(scroll: scroll, bottomBar: bottomBar, environment: hostedEnvironment)
+    func makeUIViewController(
+        context: Context
+    ) -> PanePagerController<Pane, Content, BottomBar, Toolbar> {
+        PanePagerController(
+            scroll: scroll,
+            bottomBar: bottomBar,
+            toolbar: toolbar,
+            environment: hostedEnvironment
+        )
     }
 
     func updateUIViewController(
-        _ controller: PanePagerController<Pane, Content, BottomBar>,
+        _ controller: PanePagerController<Pane, Content, BottomBar, Toolbar>,
         context: Context
     ) {
         controller.apply(self, environment: hostedEnvironment)
@@ -44,7 +53,7 @@ struct PanePager<
 
     func sizeThatFits(
         _ proposal: ProposedViewSize,
-        uiViewController: PanePagerController<Pane, Content, BottomBar>,
+        uiViewController: PanePagerController<Pane, Content, BottomBar, Toolbar>,
         context: Context
     ) -> CGSize? {
         proposal.replacingUnspecifiedDimensions()
@@ -105,13 +114,14 @@ private final class PagingScrollView: UIScrollView {
 }
 
 /// Hosts each pane in its own isolated child `UIHostingController` inside a native paging
-/// `PagingScrollView` and positions the floating `bottomBar` directly via `UIView.transform` in
-/// `scrollViewDidScroll` for zero-overhead 120 Hz swipes.
+/// `PagingScrollView` and positions the floating `bottomBar` and `toolbar` directly via
+/// `UIView.transform` in `scrollViewDidScroll` for zero-overhead 120 Hz swipes.
 @MainActor
 final class PanePagerController<
     Pane: Hashable & Sendable,
     Content: View,
-    BottomBar: View
+    BottomBar: View,
+    Toolbar: View
 >: UIViewController, UIScrollViewDelegate {
     private struct PaneEntry {
         let host: UIHostingController<PaneSlot<Pane, Content>>
@@ -121,6 +131,8 @@ final class PanePagerController<
     private let scrollView = PagingScrollView()
     private let scroll: PaneScroll
     private let barHost: UIHostingController<HostedContent<BottomBar>>
+    private var toolbarHost: UIHostingController<HostedContent<Toolbar>>?
+    private var toolbarContent: HostedContent<Toolbar>
     private var paneEntries: [Pane: PaneEntry] = [:]
     private var panes: [Pane] = []
     private var current: Pane?
@@ -131,11 +143,17 @@ final class PanePagerController<
     private var onSwiping: (Bool) -> Void = { _ in }
     private var onLanded: (Pane) -> Void = { _ in }
 
-    init(scroll: PaneScroll, bottomBar: BottomBar, environment: HostedEnvironment) {
+    init(
+        scroll: PaneScroll,
+        bottomBar: BottomBar,
+        toolbar: Toolbar,
+        environment: HostedEnvironment
+    ) {
         self.scroll = scroll
         self.barHost = UIHostingController(
             rootView: HostedContent(environment: environment, bodyView: bottomBar)
         )
+        self.toolbarContent = HostedContent(environment: environment, bodyView: toolbar)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -145,6 +163,7 @@ final class PanePagerController<
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
+        view.clipsToBounds = true
         scrollView.delegate = self
         scrollView.isPagingEnabled = true
         scrollView.showsHorizontalScrollIndicator = false
@@ -157,19 +176,52 @@ final class PanePagerController<
         scrollView.backgroundColor = .clear
         view.addSubview(scrollView)
 
-        barHost.safeAreaRegions = []
-        barHost.sizingOptions = .intrinsicContentSize
-        barHost.view.backgroundColor = .clear
-        barHost.view.translatesAutoresizingMaskIntoConstraints = false
-        addChild(barHost)
-        view.addSubview(barHost.view)
-        NSLayoutConstraint.activate([
-            barHost.view.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            barHost.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            barHost.view.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor),
-        ])
-        barHost.didMove(toParent: self)
-        scroll.onBarOffsetsChanged = { [weak self] in self?.positionBarForCurrentPage() }
+        mountOverlay(
+            barHost,
+            horizontal: [
+                barHost.view.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                barHost.view.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor),
+            ]
+        )
+        scroll.onOverlaysChanged = { [weak self] in self?.positionOverlaysForCurrentPage() }
+    }
+
+    private func mountOverlay<V: View>(
+        _ host: UIHostingController<V>,
+        below sibling: UIView? = nil,
+        horizontal: [NSLayoutConstraint]
+    ) {
+        host.safeAreaRegions = []
+        host.sizingOptions = .intrinsicContentSize
+        host.view.backgroundColor = .clear
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        addChild(host)
+        if let sibling {
+            view.insertSubview(host.view, belowSubview: sibling)
+        } else {
+            view.addSubview(host.view)
+        }
+        NSLayoutConstraint.activate(
+            horizontal + [host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)]
+        )
+        host.didMove(toParent: self)
+    }
+
+    private func ensureToolbarMounted() {
+        guard toolbarHost == nil, isViewLoaded, scroll.toolbarOffsets.contains(where: { $0 != nil })
+        else { return }
+        let host = UIHostingController(rootView: toolbarContent)
+        host.view.accessibilityIdentifier = "pane-toolbar"
+        host.view.isHidden = true
+        mountOverlay(
+            host,
+            below: barHost.view,
+            horizontal: [
+                host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            ]
+        )
+        toolbarHost = host
     }
 
     override func viewDidLayoutSubviews() {
@@ -179,7 +231,7 @@ final class PanePagerController<
         lastSize = size
         scrollView.frame = view.bounds
         layoutPages(in: size, snapToCurrent: true)
-        positionBarForCurrentPage()
+        positionOverlaysForCurrentPage()
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -188,7 +240,7 @@ final class PanePagerController<
     }
 
     func apply(
-        _ pager: PanePager<Pane, Content, BottomBar>,
+        _ pager: PanePager<Pane, Content, BottomBar, Toolbar>,
         environment: HostedEnvironment
     ) {
         let panesChanged = pager.panes != panes
@@ -215,12 +267,14 @@ final class PanePagerController<
             environment: environment
         )
         barHost.rootView = HostedContent(environment: environment, bodyView: pager.bottomBar)
+        toolbarContent = HostedContent(environment: environment, bodyView: pager.toolbar)
+        toolbarHost?.rootView = toolbarContent
 
         let size = view.bounds.size
         if size.width > 0, size.height > 0 {
             if panesChanged {
                 layoutPages(in: size, snapToCurrent: !swiping)
-                if swiping { positionBarForCurrentPage() }
+                if swiping { positionOverlaysForCurrentPage() }
             } else if externalChange, !scrollView.isTracking, !scrollView.isDecelerating {
                 scrollTo(pager.current, in: size, animated: true)
             }
@@ -328,10 +382,11 @@ final class PanePagerController<
 
     private func setPage(_ raw: CGFloat) {
         scroll.setPage(raw, count: panes.count)
-        positionBar(at: scroll.page)
+        positionOverlays(at: scroll.page)
     }
 
-    private func positionBarForCurrentPage() {
+    private func positionOverlaysForCurrentPage() {
+        ensureToolbarMounted()
         let width = scrollView.bounds.width
         let page: CGFloat =
             if panes.count > 1, width > 0 {
@@ -339,14 +394,31 @@ final class PanePagerController<
             } else {
                 CGFloat(current.flatMap(panes.firstIndex(of:)) ?? 0)
             }
-        positionBar(at: page)
+        positionOverlays(at: page)
     }
 
-    private func positionBar(at page: CGFloat) {
+    private func positionOverlays(at page: CGFloat) {
         let bottom = PaneScroll.interpolate(scroll.barOffsets, at: page)
-        let transform = CGAffineTransform(translationX: 0, y: -bottom)
-        if barHost.view.transform != transform {
-            barHost.view.transform = transform
+        let barTransform = CGAffineTransform(translationX: 0, y: -bottom)
+        if barHost.view.transform != barTransform {
+            barHost.view.transform = barTransform
+        }
+        guard let toolbarHost else { return }
+        if let placement = PaneScroll.toolbarPlacement(
+            scroll.toolbarOffsets,
+            at: page,
+            width: scrollView.bounds.width
+        ) {
+            let toolbarTransform = CGAffineTransform(
+                translationX: placement.x,
+                y: -placement.bottom
+            )
+            if toolbarHost.view.transform != toolbarTransform {
+                toolbarHost.view.transform = toolbarTransform
+            }
+            if toolbarHost.view.isHidden { toolbarHost.view.isHidden = false }
+        } else if !toolbarHost.view.isHidden {
+            toolbarHost.view.isHidden = true
         }
     }
 

@@ -25,9 +25,7 @@ struct SharedPaneBar: View {
             split: split
         )
         .environment(\.colorScheme, colorScheme(for: tab.info(current)))
-        .opacity(chrome)
-        .animation(.easeOut(duration: 0.2), value: chrome)
-        .allowsHitTesting(chrome == 1)
+        .floatingChrome(chrome)
     }
 
     private func colorScheme(for info: PaneInfo?) -> ColorScheme {
@@ -55,5 +53,14 @@ struct SharedPaneBar: View {
             return insetBottom + ComposerRoom.height(for: composerHeight ?? 0) + 6
         }
         return insetBottom + Metrics.Page.plusBottom
+    }
+}
+
+extension View {
+    /// Fades a persistent floating overlay with `chrome` and disables touches while zoomed out.
+    func floatingChrome(_ chrome: CGFloat) -> some View {
+        opacity(chrome)
+            .animation(.easeOut(duration: 0.2), value: chrome)
+            .allowsHitTesting(chrome == 1)
     }
 }
