@@ -31,10 +31,9 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     case send(host: DeviceKey, thread: String, text: String, files: [FileToSend])
     /// Stops the turn working now, which holds what the chat's queue has for a person.
     case stop(host: DeviceKey, thread: String)
-    /// Lets a chat's queue go on, which a stop, a failure or a restart held for a person.
-    case resumeQueue(host: DeviceKey, thread: String)
-    /// Takes every message that waits to be sent off a chat's queue.
-    case clearQueue(host: DeviceKey, thread: String)
+    /// Does `act` to a chat's queue, the messages that wait for a turn of their own: one sent
+    /// now, changed or taken off, or all of them let go or taken off.
+    case queue(host: DeviceKey, thread: String, act: QueueAct)
     /// Lays every chat out at the Mac's verbosity `preset` from now on: each open one comes
     /// again as it shows then.
     case chatVerbosity(preset: VerbosityPreset)
@@ -111,7 +110,7 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case join, remove, projects, threads, send, stop, respond, terminals, terminal
+        case join, remove, projects, threads, send, stop, queue, respond, terminals, terminal
         case createThread = "create_thread"
         case openThread = "open_thread"
         case warmThread = "warm_thread"
@@ -121,8 +120,6 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
         case leaveThread = "leave_thread"
         case readThread = "read_thread"
         case closeThread = "close_thread"
-        case resumeQueue = "resume_queue"
-        case clearQueue = "clear_queue"
         case chatVerbosity = "chat_verbosity"
         case openTerminal = "open_terminal"
         case branches, servers, preview

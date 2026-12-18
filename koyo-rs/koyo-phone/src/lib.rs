@@ -62,6 +62,7 @@ mod update;
 mod worktrees;
 
 pub use chats::FileToSend;
+pub use chats::queue::QueueAct;
 pub use checkouts::{Checkout, Next, NextKind, PullRequest};
 pub use deleting::{BranchNote, Deleting, Said};
 pub use error::PhoneError;

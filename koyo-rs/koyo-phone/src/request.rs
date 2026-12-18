@@ -15,6 +15,7 @@ use koyo_workspace_api::new_worktree::Preview;
 use koyo_workspace_api::{Loss, Prefix, Start, WorktreeId};
 use serde::{Deserialize, Serialize};
 
+use crate::chats::queue::QueueAct;
 use crate::chats::{self, FileToSend};
 use crate::checkouts;
 use crate::deleting::{self, Deleting};
@@ -89,11 +90,13 @@ pub enum Request {
     },
     /// Stops `thread`'s turn on `host`, which holds what its queue has for a person.
     Stop { host: DeviceId, thread: ThreadId },
-    /// Lets the queue of `thread` on `host` go on, which a stop, a failure or a restart held for
-    /// a person.
-    ResumeQueue { host: DeviceId, thread: ThreadId },
-    /// Takes every message that waits to be sent off the queue of `thread` on `host`.
-    ClearQueue { host: DeviceId, thread: ThreadId },
+    /// Does `act` to the queue of `thread` on `host`, the messages that wait for a turn of their
+    /// own: one sent now, changed or taken off, or all of them let go or taken off.
+    Queue {
+        host: DeviceId,
+        thread: ThreadId,
+        act: QueueAct,
+    },
     /// Lays every thread out at the Mac's verbosity called `preset` from now on: how much of
     /// what an agent did along the way shows. Each thread open is handed on again as it shows
     /// then, `Update::Thread`; until it's asked, the Mac's own default.
@@ -270,11 +273,8 @@ pub fn handle(
             files,
         } => chats::send(shared, host, thread, text, &files).map(|()| Answer::Done),
         Request::Stop { host, thread } => chats::stop(shared, host, thread).map(|()| Answer::Done),
-        Request::ResumeQueue { host, thread } => {
-            chats::resume_queue(shared, host, thread).map(|()| Answer::Done)
-        }
-        Request::ClearQueue { host, thread } => {
-            chats::clear_queue(shared, host, thread).map(|()| Answer::Done)
+        Request::Queue { host, thread, act } => {
+            chats::queue::act(shared, host, thread, act).map(|()| Answer::Done)
         }
         Request::ChatVerbosity { preset } => {
             chats::verbosity(shared, preset);

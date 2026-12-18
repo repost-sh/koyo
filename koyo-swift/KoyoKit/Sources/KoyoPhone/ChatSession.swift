@@ -24,6 +24,14 @@ package final class ChatSession {
     /// What its composer says of the messages its queue holds for a person; nil while it holds
     /// none.
     package private(set) var heldQueue: String?
+    /// The message of its queue being changed where it shows; nil while none is.
+    package private(set) var queuedEdit: QueuedEdit?
+    /// What's written in its composer and not sent yet, whichever screen shows it: kept for it as
+    /// it changes (`Phone.keep`), so it's there again when the chat next opens, after a restart
+    /// too.
+    package var draft: Draft {
+        didSet { phone.keep(draft, for: key) }
+    }
     /// What its info page shows of it; nil until it opens.
     package private(set) var info: ChatInfo?
     /// What its agent offers it to be set to; nil until the host says.
@@ -47,6 +55,7 @@ package final class ChatSession {
     init(phone: Phone, key: ChatKey) {
         self.phone = phone
         self.key = key
+        draft = phone.draft(for: key)
     }
 
     /// Whether any screen is currently following this chat live.
@@ -87,6 +96,12 @@ package final class ChatSession {
         atWork = view.work.pace != nil
         if info != view.info { info = view.info }
         if heldQueue != view.held { heldQueue = view.held }
+        if let edit = queuedEdit,
+            !view.runs.contains(where: { $0.id == edit.run && $0.status == .queued })
+        {
+            queuedEdit = nil
+            giveBack(edit)
+        }
         let held = Dictionary(rows.map { ($0.id, $0) }) { kept, _ in kept }
         var streaming: [String: [ChatRow]] = [:]
         let shown = view.rows.map { row in
@@ -227,12 +242,62 @@ package final class ChatSession {
 
     /// Lets the messages its queue holds go, the oldest now and each after it as its turn comes.
     package func resumeQueue() async {
-        await ask(.resumeQueue(host: key.host, thread: key.thread))
+        await queue(.resume)
     }
 
     /// Takes the messages that wait in its queue off it, unsent.
     package func clearQueue() async {
-        await ask(.clearQueue(host: key.host, thread: key.thread))
+        await queue(.clear)
+    }
+
+    /// Sends the message `run` waits to send now: into the turn that works, where its agent
+    /// takes one, or as a turn of its own while none does.
+    package func sendNow(queued run: Run) async {
+        await queue(.sendNow(run: run.id))
+    }
+
+    /// Takes the message `run` waits to send off its queue, unsent.
+    package func remove(queued run: Run) async {
+        await queue(.remove(run: run.id))
+    }
+
+    /// Starts changing the message `run` waits to send, where it shows, from what it says.
+    package func edit(queued run: Run) {
+        queuedEdit = QueuedEdit(run)
+    }
+
+    /// The message being changed is written to say `text`.
+    package func write(queued text: String) {
+        queuedEdit?.text = text
+    }
+
+    /// Stops changing the message, which says what it said.
+    package func cancelQueuedEdit() {
+        queuedEdit = nil
+    }
+
+    /// The message being changed says what's written, once the host has it, unless that's
+    /// nothing to say or what it said already. If it can't be changed any more, having started,
+    /// what's written goes to the composer's draft.
+    package func saveQueuedEdit() async {
+        guard let edit = queuedEdit, edit.canSave else { return }
+        queuedEdit = nil
+        guard edit.isChanged else { return }
+        if await !queue(.edit(run: edit.run, text: edit.text)) {
+            giveBack(edit)
+        }
+    }
+
+    /// What `edit` was written to say, when that's words it didn't say, goes to the composer's
+    /// draft after what's written there, so neither is lost, as on the Mac.
+    private func giveBack(_ edit: QueuedEdit) {
+        guard edit.isChanged, !edit.text.isEmpty else { return }
+        draft.text = draft.text.isEmpty ? edit.text : "\(draft.text)\n\n\(edit.text)"
+    }
+
+    @discardableResult
+    private func queue(_ act: QueueAct) async -> Bool {
+        await ask(.queue(host: key.host, thread: key.thread, act: act))
     }
 
     /// Answers `request`, what the agent asks.

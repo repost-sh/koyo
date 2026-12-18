@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use koyo_agent::ids::{RequestId, ThreadId};
+use koyo_agent::ids::{RequestId, RunId, ThreadId};
 use koyo_agent::methods::{RespondParams, UpdateParams};
 use koyo_agent::model::{Effort, Mode};
 use koyo_agent::requests::{Decision, PlanDecision, Response};
@@ -15,7 +15,7 @@ use koyo_app_api::ops::shared::Edge;
 use koyo_gateway_control::{Build, DeviceId, System};
 use koyo_phone::{
     Act, Checkout, Device, DeviceState, FileToSend, NewWorktree, Next, NextKind, On, PaneAct, PaneWith, PhoneError,
-    PullRequest, Request, Service, ServiceState, State, Update,
+    PullRequest, QueueAct, Request, Service, ServiceState, State, Update,
 };
 use koyo_pool_api::failure::{ErrorCode, Failure};
 use koyo_workspace_control::{
@@ -99,18 +99,15 @@ pub fn requests() -> Vec<Request> {
             host,
             thread: thread.clone(),
         },
-        Request::ResumeQueue {
-            host,
-            thread: thread.clone(),
-        },
-        Request::ClearQueue {
-            host,
-            thread: thread.clone(),
-        },
-        Request::ChatVerbosity {
-            preset: Preset::Quiet,
-        },
     ];
+    requests.extend(queue_acts().into_iter().map(|act| Request::Queue {
+        host,
+        thread: thread.clone(),
+        act,
+    }));
+    requests.push(Request::ChatVerbosity {
+        preset: Preset::Quiet,
+    });
     requests.extend(responses(&thread));
     requests.extend([
         Request::Terminals { host },
@@ -123,6 +120,21 @@ pub fn requests() -> Vec<Request> {
     requests.extend(worktrees(&project));
     requests.extend(layouts(&thread));
     requests
+}
+
+/// One of each act on a chat's queue, on the message the run `run-2` waits to send.
+fn queue_acts() -> Vec<QueueAct> {
+    let run = RunId("run-2".to_owned());
+    vec![
+        QueueAct::Resume,
+        QueueAct::Clear,
+        QueueAct::SendNow { run: run.clone() },
+        QueueAct::Remove { run: run.clone() },
+        QueueAct::Edit {
+            run,
+            text: "Look at that".to_owned(),
+        },
+    ]
 }
 
 /// The worktree the requests of a layout and a checkout name.

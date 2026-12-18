@@ -102,9 +102,31 @@ struct PhoneTests {
         phone.take(.update(held))
         let waiting = try #require(view.runs.last)
         #expect(chat.heldQueue == "1 queued message is waiting")
-        #expect(chat.rows.last?.shows == .queued(waiting.prompt))
+        #expect(chat.rows.last?.shows == .queued(waiting))
         phone.take(.update(try Fixtures.decode(Update.self, "update-thread-said.json")))
         #expect(chat.heldQueue == nil)
+    }
+
+    /// A waiting message that goes while it's being changed is changed no more, and what it was
+    /// being changed to say comes after what's written in the chat's draft, which is kept.
+    @Test func aMessageThatGoesWhileItsChangedLeavesItsNewWordsInTheDraft() throws {
+        let held = try Fixtures.decode(Update.self, "update-thread-held.json")
+        guard case .thread(let host, let view) = held else {
+            Issue.record("not a thread update")
+            return
+        }
+        let chat = phone.chat(ChatKey(host: host, thread: view.id))
+        chat.open()
+        phone.take(.update(held))
+        chat.draft.text = "Half a thought"
+        chat.edit(queued: try #require(view.runs.last))
+        chat.write(queued: "And the docs?")
+        phone.take(.update(held))
+        #expect(chat.queuedEdit?.text == "And the docs?" && chat.draft.text == "Half a thought")
+        phone.take(.update(try Fixtures.decode(Update.self, "update-thread-said.json")))
+        #expect(chat.queuedEdit == nil)
+        #expect(chat.draft.text == "Half a thought\n\nAnd the docs?")
+        #expect(phone.draft(for: chat.key) == chat.draft)
     }
 
     /// Text streaming into an answer changes the answer's row and nothing else a screen reads of

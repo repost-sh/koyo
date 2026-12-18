@@ -35,13 +35,32 @@ struct ScreenTests {
     func chat(screen: String, capture: String) async throws {
         let phone = Given.phone(taking: try Given.home())
         let session = try await Given.chat(on: phone, as: capture)
-        let page = ChatPage(
+        try await Screen.check(screen, Self.page(of: session, on: phone))
+    }
+
+    /// A waiting message being changed where it shows: what it's written to say in its bubble,
+    /// with Cancel and Save under it in place of what's done with it.
+    @Test func chatEditing() async throws {
+        let phone = Given.phone(taking: try Given.home())
+        let session = try await Given.chat(on: phone, as: "update-thread-held")
+        guard case .queued(let waiting) = session.rows.last?.shows else {
+            Issue.record("the chat's last row isn't a waiting message")
+            return
+        }
+        session.edit(queued: waiting)
+        session.write(queued: "And the tests, on every platform?")
+        try await Screen.check("chat-editing", Self.page(of: session, on: phone))
+    }
+
+    /// The page of the chat `session` up close, as its tab shows it.
+    private static func page(of session: ChatSession, on phone: Phone) -> some View {
+        ChatPage(
             tab: ChatTab(phone: phone, session: session),
             insets: EdgeInsets(),
             composer: 1,
             follows: true
         )
-        try await Screen.check(screen, page.environment(phone))
+        .environment(phone)
     }
 
     @Test func overview() async throws {

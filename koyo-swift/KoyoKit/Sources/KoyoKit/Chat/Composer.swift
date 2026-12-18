@@ -9,10 +9,10 @@ import SwiftUI
 /// Mac's footer as far as this phone can work it (`chat/composer/footer.rs`): attach, then what
 /// the chat is set to once its agent says what it offers, then how full the conversation is,
 /// then the button that sends, queues while a turn works, or stops the turn when there's nothing
-/// to send. What's written is kept as the chat's draft as it's written (`Phone.keep`), and
+/// to send. What's written is the chat's draft (`ChatSession.draft`), kept as it's written, and
 /// written to the folder at once as the app leaves the screen or the composer goes.
 struct Composer: View {
-    let session: ChatSession
+    @Bindable var session: ChatSession
     /// The agent the chat runs; nil until it opens.
     let provider: Provider?
     /// Whether it takes the keyboard as it shows: a chat just made is for typing into.
@@ -26,16 +26,13 @@ struct Composer: View {
     @Environment(Phone.self) private var phone
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
-    @State private var draft = ""
     @State private var picked: [PhotosPickerItem] = []
-    @State private var attached: [FileToSend] = []
     @State private var choosingPhotos = false
     @State private var choosingFiles = false
     @State private var sending = false
-    @State private var taken = false
 
     private var working: Bool { session.isWorking }
-    private var canSend: Bool { sends && !sending && !(draft.isEmpty && attached.isEmpty) }
+    private var canSend: Bool { sends && !sending && !session.draft.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -48,10 +45,10 @@ struct Composer: View {
                 .disabled(!sends)
                 Divider()
             }
-            if !attached.isEmpty {
+            if !session.draft.photos.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
-                        ForEach(attached, id: \.path) { file in
+                        ForEach(session.draft.photos, id: \.path) { file in
                             Label(file.name, systemImage: file.symbol)
                                 .font(.caption)
                                 .fixedSize()
@@ -63,7 +60,7 @@ struct Composer: View {
                 }
                 .scrollIndicators(.hidden)
             }
-            TextField(Words.ask(provider), text: $draft, axis: .vertical)
+            TextField(Words.ask(provider), text: $session.draft.text, axis: .vertical)
                 .lineLimit(1...8)
                 .focused(focused)
                 .padding(.horizontal, 6)
@@ -108,23 +105,14 @@ struct Composer: View {
             allowsMultipleSelection: true
         ) { chosen in
             if case .success(let files) = chosen {
-                attached += files.compactMap(Outbox.keep(file:))
+                session.draft.photos += files.compactMap(Outbox.keep(file:))
             }
         }
         .onChange(of: picked) { _, items in
             Task { await take(items) }
         }
         .onAppear {
-            if !taken {
-                taken = true
-                let kept = phone.draft(for: session.key)
-                draft = kept.text
-                attached = kept.photos
-            }
             if typing { focused.wrappedValue = true }
-        }
-        .onChange(of: Draft(text: draft, photos: attached)) { _, written in
-            phone.keep(written, for: session.key)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { phone.writeDrafts() }
@@ -173,11 +161,11 @@ struct Composer: View {
 
     private func send() {
         sending = true
+        let written = session.draft
         Task {
-            if await session.send(draft, files: attached) {
-                draft = ""
-                Outbox.forget(attached)
-                attached = []
+            if await session.send(written.text, files: written.photos) {
+                session.draft = Draft()
+                Outbox.forget(written.photos)
                 onSend()
             }
             sending = false
@@ -191,9 +179,9 @@ struct Composer: View {
         picked = []
         for item in items {
             guard let data = try? await item.loadTransferable(type: Data.self),
-                let file = Outbox.keep(data, number: attached.count + 1)
+                let file = Outbox.keep(data, number: session.draft.photos.count + 1)
             else { continue }
-            attached.append(file)
+            session.draft.photos.append(file)
         }
     }
 }

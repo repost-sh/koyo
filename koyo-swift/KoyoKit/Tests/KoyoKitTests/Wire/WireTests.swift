@@ -39,8 +39,7 @@ struct WireTests {
                     ]
                 ),
                 .stop(host: host, thread: "thread-1"),
-                .resumeQueue(host: host, thread: "thread-1"),
-                .clearQueue(host: host, thread: "thread-1"),
+            ] + queueActs.map { .queue(host: host, thread: "thread-1", act: $0) } + [
                 .chatVerbosity(preset: .quiet),
                 respond(.approval(.allowSession, message: nil)),
                 respond(.approval(.deny, message: "Not that one")),
@@ -106,6 +105,14 @@ struct WireTests {
             let mine = try JSONSerialization.jsonObject(with: JSONEncoder.wire.encode(request))
             #expect((mine as? NSObject) == written, "\(request) is written otherwise")
         }
+    }
+
+    /// What the phone does to a chat's queue.
+    private var queueActs: [QueueAct] {
+        [
+            .resume, .clear, .sendNow(run: "run-2"), .remove(run: "run-2"),
+            .edit(run: "run-2", text: "Look at that"),
+        ]
     }
 
     /// What the phone does to an attached terminal.

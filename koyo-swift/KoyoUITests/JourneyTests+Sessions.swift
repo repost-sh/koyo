@@ -22,8 +22,9 @@ extension JourneyTests {
 
     /// A message sent while the agent works, which the fake agent does for a few seconds when
     /// asked for its markdown, waits in the chat's queue, where a stop of the turn holds it: the
-    /// composer offers to send what waits, and once it's let go it's answered in a turn of its
-    /// own, which a message that joined the turn at work never is.
+    /// composer offers to send what waits, a long touch on it opens its menu, it's changed where
+    /// it shows, and once it's let go it's answered as changed in a turn of its own, which a
+    /// message that joined the turn at work never is.
     private func queues(from composer: XCUIElement) throws {
         send("Show your markdown", from: composer)
         send("Is it held?", from: composer)
@@ -33,9 +34,24 @@ extension JourneyTests {
             sendHeld.waitForExistence(timeout: wait),
             "the composer doesn't offer to send what the stop left waiting"
         )
+        app.staticTexts["Is it held?"].press(forDuration: 1)
+        let edit = app.buttons["Edit"]
+        XCTAssertTrue(
+            edit.waitForExistence(timeout: wait),
+            "a long touch on the waiting message doesn't open what's done with it"
+        )
+        edit.tap()
+        let changing = app.textFields["queued-edit"]
+        XCTAssertTrue(changing.waitForExistence(timeout: wait))
+        changing.typeText(" Still?")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(
+            app.staticTexts["Is it held? Still?"].waitForExistence(timeout: wait),
+            "the waiting message doesn't say what it was changed to"
+        )
         sendHeld.tap()
         XCTAssertTrue(
-            app.staticTexts["You said: Is it held?"].waitForExistence(timeout: wait),
+            app.staticTexts["You said: Is it held? Still?"].waitForExistence(timeout: wait),
             "the message the queue held wasn't answered once it was let go"
         )
     }

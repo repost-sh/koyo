@@ -21,6 +21,13 @@ extension Words {
     static let verbosityAbout =
         "How much of the agent's work shows in a chat. Normal shows it as Claude Code does: each change's diff, the end of what each command printed, the to-dos. What the agent said always shows, and a touch opens or closes any step."
 
+    /// What's done with one message waiting in a chat's queue, in its bubble's menu as the Mac
+    /// says it under its own: sent into the turn that works, or sent now while none does, or
+    /// changed, which Save keeps.
+    static let steer = "Steer"
+    static let sendNow = "Send now"
+    static let edit = "Edit"
+    static let save = "Save"
     /// What takes the messages a chat's queue holds off it.
     static let clear = "Clear"
     /// What the Send that lets them go says aloud, which the composer's own Send doesn't.

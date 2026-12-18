@@ -3,7 +3,8 @@
 //! and each time it changes, laid out at the verbosity the app chose, and again each time it
 //! chooses another; text the agent streams into an item handed on as only that, in order with
 //! the rest.
-//! A message goes with its files, each sent up in pieces as it is sent (`docs/remote.md` 6.4).
+//! A message goes with its files, each sent up in pieces as it is sent (`docs/remote.md` 6.4),
+//! and waits in the thread's queue while a turn is on, where the app works it (`queue`).
 //! When the connection to a host ends, each thread open there is opened again from where it
 //! was, which connects again.
 
@@ -11,13 +12,13 @@ use std::fs::File;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
-use futures::executor::{block_on, block_on_stream};
+use futures::executor::block_on_stream;
 use koyo_chat_api::events::Event;
-use koyo_chat_api::ids::{ItemId, MessageId, RunId, ThreadId};
+use koyo_chat_api::ids::{ItemId, MessageId, ThreadId};
 use koyo_chat_api::methods::{
-    Catalog, CatalogParams, CreateParams, Delivery, GetCatalog, OpenParams, QueueRemove,
-    QueueResume, RunParams, SendParams, StopParams, TabParams, ThreadParams, ThreadsCreate,
-    ThreadsRead, ThreadsTab, ThreadsUpdate, TurnsSend, TurnsStop, UpdateParams,
+    Catalog, CatalogParams, CreateParams, Delivery, GetCatalog, OpenParams, SendParams, StopParams,
+    TabParams, ThreadParams, ThreadsCreate, ThreadsRead, ThreadsTab, ThreadsUpdate, TurnsSend,
+    TurnsStop, UpdateParams,
 };
 use koyo_chat_api::model::{Item, Prompt, Thread};
 use koyo_chat_api::session::Notice;
@@ -27,6 +28,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 mod held;
+pub mod queue;
 
 use crate::error::PhoneError;
 use crate::lists;
@@ -262,49 +264,6 @@ pub fn send(
     shared
         .answer(host, services.chats.request::<TurnsSend>(&params))
         .map(drop)
-}
-
-/// Lets the queue of `thread` on `host` go on, which a stop, a failure or a restart held for a
-/// person: its first message starts now, and each after it as the turn before it ends.
-pub fn resume_queue(
-    shared: &Arc<Shared>,
-    host: DeviceId,
-    thread: ThreadId,
-) -> Result<(), PhoneError> {
-    let services = shared.services(host)?;
-    let params = ThreadParams { thread_id: thread };
-    shared
-        .answer(host, services.chats.request::<QueueResume>(&params))
-        .map(drop)
-}
-
-/// Takes every message that waits to be sent off the queue of `thread` on `host`, as the thread
-/// kept here has them: each is asked off in its place after the one before, as the Mac's Clear
-/// asks, and the first that couldn't be is what's answered.
-pub fn clear_queue(
-    shared: &Arc<Shared>,
-    host: DeviceId,
-    thread: ThreadId,
-) -> Result<(), PhoneError> {
-    let services = shared.services(host)?;
-    let key = (host, thread);
-    let queued: Vec<RunId> = {
-        let held = shared.chats_open.held.lock();
-        let replica = held.replica(&key);
-        replica.map_or_else(Vec::new, |replica| {
-            replica.queued().map(|run| run.id.clone()).collect()
-        })
-    };
-    let asked: Vec<_> = (queued.into_iter())
-        .map(|run| {
-            services.chats.ordered::<QueueRemove>(RunParams {
-                thread_id: key.1.clone(),
-                run_id: run,
-            })
-        })
-        .collect();
-    let removed: Vec<_> = asked.into_iter().map(block_on).collect();
-    (removed.into_iter()).try_for_each(|removed| shared.answer(host, removed).map(drop))
 }
 
 /// Stops `thread`'s turn on `host`.

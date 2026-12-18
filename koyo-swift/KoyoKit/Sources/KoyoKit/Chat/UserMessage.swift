@@ -35,6 +35,7 @@ struct UserMessage: View {
                     .buttonStyle(.plain)
                 }
             }
+            .messagePlaced()
         }
     }
 }

@@ -12,7 +12,8 @@ package struct Draft: Codable, Hashable, Sendable {
         self.photos = photos
     }
 
-    var isEmpty: Bool { text.isEmpty && photos.isEmpty }
+    /// Whether nothing is written and nothing picked: there's nothing to send, or to keep.
+    package var isEmpty: Bool { text.isEmpty && photos.isEmpty }
 
     private nonisolated static let file = "drafts.json"
     private nonisolated static let log = Diagnostics.logger("drafts")

@@ -22,6 +22,7 @@ mod layouts;
 mod mac;
 mod pool;
 mod projects;
+mod queue;
 #[path = "../support/scratch.rs"]
 mod scratch;
 mod set_up_again;
