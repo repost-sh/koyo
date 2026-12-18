@@ -234,9 +234,9 @@ fn a_stop_holds_what_waits_until_the_phone_takes_it_off_or_lets_it_go() {
         thread: thread.clone(),
     };
     assert_eq!(phone.phone().request(clear).unwrap(), Answer::Done);
-    phone.until("the queue cleared", |update| match update {
+    phone.until("the queue cleared, and held no more", |update| match update {
         Update::Thread { thread: view, .. } => {
-            (waiting(view).is_empty() && view.held.is_none()).then_some(())
+            (waiting(view).is_empty() && !view.thread.queue_held).then_some(())
         }
         _ => None,
     });

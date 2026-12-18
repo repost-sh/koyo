@@ -30,7 +30,7 @@ import {
   stopBy,
   titleFrom,
 } from "./records";
-import { isLive, isSettled, summary } from "./rules";
+import { isLive, isSettled, summary, unheld } from "./rules";
 import { LiveTurn } from "./turn";
 
 /** What a thread's state tells beyond its subscribers, and the moves' holds it answers to. */
@@ -283,9 +283,15 @@ export class ThreadState {
     return { ...rows, items: this.#overlay(rows.items, false) };
   }
 
-  /** Writes one step's change, follows it here, and tells the subscribers and watchers. */
+  /**
+   * Writes one step's change, follows it here, and tells the subscribers and watchers. A queue
+   * the change leaves empty isn't held after it (`unheld`).
+   */
   commit(change: Partial<Change>): void {
-    const committed = this.#store.commit(this.#thread.id, change);
+    const unsettled = kept(this.#unsettled, change.runs ?? [], (run) => !isSettled(run));
+    const thread = unheld(change.thread ?? this.#thread, unsettled);
+    const written = thread === undefined ? change : { ...change, thread };
+    const committed = this.#store.commit(this.#thread.id, written);
     this.#thread = committed.thread ?? this.#thread;
     this.#unsettled = kept(this.#unsettled, committed.runs, (run) => !isSettled(run));
     for (const run of committed.runs) {

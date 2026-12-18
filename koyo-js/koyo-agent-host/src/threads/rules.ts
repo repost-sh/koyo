@@ -35,6 +35,16 @@ export function isSettled(run: Run): boolean {
   return !isLive(run) && run.status !== "queued";
 }
 
+/**
+ * `thread` with the hold on its queue let go, when it's held and none of `unsettled` is queued: a
+ * hold is on the messages that wait, so one queued once they're gone goes as its turn comes.
+ * Nothing when there's no hold to let go.
+ */
+export function unheld(thread: Thread, unsettled: readonly Run[]): Thread | undefined {
+  const holds = !thread.queueHeld || unsettled.some((run) => run.status === "queued");
+  return holds ? undefined : { ...thread, queueHeld: false };
+}
+
 /** Whether an item may still change: the turn's end closes it. */
 export function isOpen(item: Item): boolean {
   return item.status === "pending" || item.status === "running";

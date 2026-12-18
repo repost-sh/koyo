@@ -181,6 +181,24 @@ describe("stopping", () => {
       .toStrictEqual(["interrupted", "starting", "queued"]);
   });
 
+  test("holds nothing once what waited is gone: what's queued after goes in its turn", async () => {
+    const chats = harness();
+    await running(chats);
+    const waited = chats.actor.send(prompt("Then write the changelog."), "queue");
+    chats.actor.stop(false);
+    chats.provider.session.finished("interrupted");
+    await settle();
+    expect(chats.actor.thread.queueHeld).toBe(true);
+    chats.actor.state.removeQueued(waited.runId);
+    expect(chats.actor.thread.queueHeld).toBe(false);
+    await running(chats, "Find it again.");
+    chats.actor.send(prompt("And the docs."), "queue");
+    chats.provider.session.finished();
+    await settle();
+    expect(chats.rows().runs.map((each) => each.status))
+      .toStrictEqual(["interrupted", "completed", "starting"]);
+  });
+
   test("ends the process when the turn can't be asked to stop", async () => {
     const chats = harness();
     await running(chats);
