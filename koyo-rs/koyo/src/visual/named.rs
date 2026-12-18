@@ -8,8 +8,16 @@ use crate::{
     settings_view, shell, terminals, theme,
 };
 
-/// Runs the visual check the arguments name, if they name one.
+/// Runs the visual check the arguments name, if they name one: in the data folder
+/// `KOYO_DATA_DIR` names, never the person's. A check is the app started for a picture, and in
+/// the person's folder it would carry their kept files over to this build's and put this
+/// build's daemons in place of theirs: one named with no folder of its own fails, saying so.
 pub fn run_named() -> Option<ExitCode> {
+    let checks = std::env::args().any(|arg| arg.starts_with("--visual-check"));
+    if checks && std::env::var_os("KOYO_DATA_DIR").is_none() {
+        let own_folder = Err("set KOYO_DATA_DIR, so the check stays out of the app's data".into());
+        return Some(super::run(|| own_folder));
+    }
     let named = |name: &str| std::env::args().any(|arg| arg == name);
     if named("--visual-check-finder") {
         return Some(go_to_file::visual::run());
