@@ -39,7 +39,7 @@ struct ScreenTests {
     }
 
     /// A waiting message being changed where it shows: what it's written to say in its bubble,
-    /// with Cancel and Save under it in place of what's done with it.
+    /// with Cancel and Save under it.
     @Test func chatEditing() async throws {
         let phone = Given.phone(taking: try Given.home())
         let session = try await Given.chat(on: phone, as: "update-thread-held")

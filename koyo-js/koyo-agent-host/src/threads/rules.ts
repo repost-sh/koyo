@@ -41,8 +41,8 @@ export function isSettled(run: Run): boolean {
  * Nothing when there's no hold to let go.
  */
 export function unheld(thread: Thread, unsettled: readonly Run[]): Thread | undefined {
-  const holds = !thread.queueHeld || unsettled.some((run) => run.status === "queued");
-  return holds ? undefined : { ...thread, queueHeld: false };
+  const nothingToLetGo = !thread.queueHeld || unsettled.some((run) => run.status === "queued");
+  return nothingToLetGo ? undefined : { ...thread, queueHeld: false };
 }
 
 /** Whether an item may still change: the turn's end closes it. */

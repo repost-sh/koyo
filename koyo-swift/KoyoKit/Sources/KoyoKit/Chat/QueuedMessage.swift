@@ -38,45 +38,35 @@ struct QueuedMessage: View {
                     Text(run.prompt.text).foregroundStyle(Palette.muted)
                 }
             }
-            .contentShape(.contextMenuPreview, .messageBubble)
             .contextMenu {
                 if edit == nil {
                     Button(
                         session.isWorking ? Words.steer : Words.sendNow,
                         systemImage: "arrow.up"
                     ) {
-                        Task { await session.sendNow(queued: run) }
+                        Task { await session.queue(.sendNow(run: run.id)) }
                     }
                     Button(Words.edit, systemImage: "pencil") { session.edit(queued: run) }
                     Button(Words.remove, systemImage: "trash", role: .destructive) {
-                        Task { await session.remove(queued: run) }
+                        Task { await session.queue(.remove(run: run.id)) }
                     }
                 }
             }
             .messagePlaced()
             if let edit {
-                HStack(spacing: 0) {
-                    word(Words.cancel) { session.cancelQueuedEdit() }
-                    word(Words.save) { Task { await session.saveQueuedEdit() } }
+                HStack {
+                    Button(Words.cancel) { session.cancelQueuedEdit() }
+                        .buttonStyle(.glass)
+                    Button(Words.save) { Task { await session.saveQueuedEdit() } }
+                        .buttonStyle(.glassProminent)
                         .disabled(!edit.canSave)
                 }
-                .padding(.trailing, -Metrics.Chat.wordReach)
+                .controlSize(.small)
+                .padding(.top, 8)
             }
         }
         .onChange(of: edit != nil) { _, changing in
             writing = changing
         }
-    }
-
-    /// A word under the message that does something, with room around it for a finger.
-    private func word(_ says: String, does: @escaping () -> Void) -> some View {
-        Button(action: does) {
-            Text(says)
-                .font(.footnote)
-                .foregroundStyle(Palette.muted)
-                .padding(Metrics.Chat.wordReach)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
     }
 }

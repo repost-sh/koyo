@@ -212,13 +212,12 @@ impl ThreadView {
                 slim_item(item, flags & KEEP_OUTPUT != 0, flags & KEEP_PATCH != 0)
             })
             .collect();
-        let queued = replica.queued().count();
         ThreadView {
             id: replica.thread.id.clone(),
             thread: replica.thread.clone(),
             work: replica.work(),
             info: Info::of(replica),
-            held: (replica.thread.queue_held && queued > 0).then(|| held_queue(queued)),
+            held: held_queue(replica.thread.queue_held, replica.queued().count()),
             runs: replica.runs.clone(),
             items,
             requests: replica.requests.clone(),

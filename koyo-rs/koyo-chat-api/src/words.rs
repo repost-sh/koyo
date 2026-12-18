@@ -121,12 +121,14 @@ pub fn context_line(held: u64, room: u64) -> String {
 }
 
 /// How many messages a queue holds for a person to let go or take off, as the composer says it
-/// once a stop, a failure or a restart held them: "2 queued messages are waiting".
-pub fn held_queue(count: usize) -> String {
-    if count == 1 {
-        "1 queued message is waiting".to_owned()
-    } else {
-        format!("{count} queued messages are waiting")
+/// once a stop, a failure or a restart `held` them: "2 queued messages are waiting". Nothing
+/// while the queue goes on by itself, or holds none.
+pub fn held_queue(held: bool, count: usize) -> Option<String> {
+    match count {
+        _ if !held => None,
+        0 => None,
+        1 => Some("1 queued message is waiting".to_owned()),
+        _ => Some(format!("{count} queued messages are waiting")),
     }
 }
 

@@ -38,9 +38,9 @@ struct Composer: View {
         VStack(alignment: .leading, spacing: 10) {
             if let held = session.heldQueue {
                 HeldQueue(says: held) {
-                    Task { await session.clearQueue() }
+                    Task { await session.queue(.clear) }
                 } send: {
-                    Task { await session.resumeQueue() }
+                    Task { await session.queue(.resume) }
                 }
                 .disabled(!sends)
                 Divider()

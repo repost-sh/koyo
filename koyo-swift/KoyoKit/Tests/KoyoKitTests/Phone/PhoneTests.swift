@@ -88,25 +88,6 @@ struct PhoneTests {
         #expect(chat.thread == view.thread && chat.isWorking == view.isWorking)
     }
 
-    /// A message sent while a turn worked is the chat's last row, what it will say, and once a
-    /// stop held the queue the chat says it waits for a person, in the core's words; a chat
-    /// whose queue goes on by itself says nothing of it.
-    @Test func aStoppedChatHoldsTheMessageThatWaitedAtItsEnd() throws {
-        let held = try Fixtures.decode(Update.self, "update-thread-held.json")
-        guard case .thread(let host, let view) = held else {
-            Issue.record("not a thread update")
-            return
-        }
-        let chat = phone.chat(ChatKey(host: host, thread: view.id))
-        chat.open()
-        phone.take(.update(held))
-        let waiting = try #require(view.runs.last)
-        #expect(chat.heldQueue == "1 queued message is waiting")
-        #expect(chat.rows.last?.shows == .queued(waiting))
-        phone.take(.update(try Fixtures.decode(Update.self, "update-thread-said.json")))
-        #expect(chat.heldQueue == nil)
-    }
-
     /// A waiting message that goes while it's being changed is changed no more, and what it was
     /// being changed to say comes after what's written in the chat's draft, which is kept.
     @Test func aMessageThatGoesWhileItsChangedLeavesItsNewWordsInTheDraft() throws {

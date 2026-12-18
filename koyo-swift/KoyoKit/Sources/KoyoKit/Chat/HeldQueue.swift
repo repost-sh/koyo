@@ -17,7 +17,6 @@ struct HeldQueue: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(Words.clear, action: clear)
                 .buttonStyle(.glass)
-                .accessibilityIdentifier("queue-clear")
             Button(Words.send, action: send)
                 .buttonStyle(.glassProminent)
                 .accessibilityLabel(Words.sendQueued)

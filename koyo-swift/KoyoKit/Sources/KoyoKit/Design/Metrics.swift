@@ -158,9 +158,6 @@ enum Metrics {
         static let workIndent: CGFloat = 24
         /// The tallest what a tool printed gets before it scrolls.
         static let outputHeight: CGFloat = 240
-        /// The room around a word under a waiting message being changed, Cancel or Save, which
-        /// a finger reaches it by.
-        static let wordReach: CGFloat = 8
         /// How many lines of a message show until it's opened.
         static let collapsedLines: CGFloat = 8
         /// The round button that takes a chat back to its end, and its room over the composer.

@@ -193,7 +193,7 @@ public final class Phone {
     }
 
     /// What's written in `chat`'s composer and not sent, as it was left.
-    package func draft(for chat: ChatKey) -> Draft {
+    func draft(for chat: ChatKey) -> Draft {
         drafts[chat.kept] ?? Draft()
     }
 
@@ -204,7 +204,7 @@ public final class Phone {
     /// at every key, or at once when the drafts are written (`writeDrafts`). The writing that
     /// waits for the pause, done once it's in the folder.
     @discardableResult
-    package func keep(_ draft: Draft, for chat: ChatKey) -> Task<Void, Never>? {
+    func keep(_ draft: Draft, for chat: ChatKey) -> Task<Void, Never>? {
         guard drafts[chat.kept] ?? Draft() != draft else { return pausing }
         drafts[chat.kept] = draft.isEmpty ? nil : draft
         pausing?.cancel()

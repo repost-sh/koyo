@@ -343,11 +343,7 @@ impl ChatComposer {
 
     /// Messages that wait for a person to let them go, as a stop or a failure leaves them.
     pub(super) fn held_queue(&self, p: Palette, cx: &Context<Self>) -> Option<Div> {
-        let count = self.turn.queued;
-        if !self.turn.held || count == 0 {
-            return None;
-        }
-        let says = words::held_queue(count);
+        let says = words::held_queue(self.turn.held, self.turn.queued)?;
         let clear = glass("chat-queue-clear", p.text, cx)
             .small()
             .label("Clear")

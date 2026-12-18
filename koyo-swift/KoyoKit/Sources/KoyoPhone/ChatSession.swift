@@ -240,25 +240,11 @@ package final class ChatSession {
         await ask(.stop(host: key.host, thread: key.thread))
     }
 
-    /// Lets the messages its queue holds go, the oldest now and each after it as its turn comes.
-    package func resumeQueue() async {
-        await queue(.resume)
-    }
-
-    /// Takes the messages that wait in its queue off it, unsent.
-    package func clearQueue() async {
-        await queue(.clear)
-    }
-
-    /// Sends the message `run` waits to send now: into the turn that works, where its agent
-    /// takes one, or as a turn of its own while none does.
-    package func sendNow(queued run: Run) async {
-        await queue(.sendNow(run: run.id))
-    }
-
-    /// Takes the message `run` waits to send off its queue, unsent.
-    package func remove(queued run: Run) async {
-        await queue(.remove(run: run.id))
+    /// Does `act` to its queue, the messages that wait for a turn of their own; true once the
+    /// host has.
+    @discardableResult
+    package func queue(_ act: QueueAct) async -> Bool {
+        await ask(.queue(host: key.host, thread: key.thread, act: act))
     }
 
     /// Starts changing the message `run` waits to send, where it shows, from what it says.
@@ -293,11 +279,6 @@ package final class ChatSession {
     private func giveBack(_ edit: QueuedEdit) {
         guard edit.isChanged, !edit.text.isEmpty else { return }
         draft.text = draft.text.isEmpty ? edit.text : "\(draft.text)\n\n\(edit.text)"
-    }
-
-    @discardableResult
-    private func queue(_ act: QueueAct) async -> Bool {
-        await ask(.queue(host: key.host, thread: key.thread, act: act))
     }
 
     /// Answers `request`, what the agent asks.
