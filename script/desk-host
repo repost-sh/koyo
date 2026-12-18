@@ -8,13 +8,18 @@
 # (koyo-rs/koyo/src/agent_desktop/host.rs). The person grants Accessibility and Screen
 # Recording to the loader, and an ad-hoc signature ties a grant to the binary's hash: so the
 # loader is built once and then left alone, and only the library, which lies outside the
-# loader's bundle and so outside its signature, is replaced by later builds. script/dev runs
-# this before the app.
+# loader's bundle and so outside its signature, is replaced by later builds. A loader signed ad
+# hoc goes by a bundle id of its own, so its grants are never the released loader's. script/dev
+# runs this before the app.
 set -eu
 cd "$(dirname "$0")/.."
 
 NAME="Koyo Agent Desktop"
-BUNDLE_ID="codes.koyo.agent-desktop.host"
+# The loader's bundle id, which macOS keeps its two grants by: a released loader's, signed by
+# an identity, and under it with `.dev` the one of a build signed ad hoc, a debug app's or
+# Koyo Dev's. Under one id the two would share one grant, which holds for the signature that
+# asked last: each loader would ask again as often as the other had.
+RELEASED_ID="codes.koyo.agent-desktop.host"
 LIBRARY=libkoyo_desk_host.dylib
 SOURCE=koyo-rs/koyo-desk-host/loader/main.c
 ICON=koyo-rs/koyo/icons/Koyo.icns
@@ -33,6 +38,12 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+if [ -n "$sign" ]; then
+  BUNDLE_ID=$RELEASED_ID
+else
+  BUNDLE_ID="$RELEASED_ID.dev"
+fi
 
 # The host's library, built with the other two hosts (script/hosts).
 script/hosts $release

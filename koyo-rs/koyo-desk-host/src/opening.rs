@@ -447,6 +447,7 @@ mod tests {
             "codes.koyo.desktop",
             "codes.koyo.desktop.dev",
             "codes.koyo.agent-desktop.host",
+            "codes.koyo.agent-desktop.host.dev",
             "dev.koyo.desktop",
         ] {
             assert!(is_koyo(koyo), "{koyo}");

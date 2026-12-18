@@ -21,8 +21,12 @@ unsafe extern "C" {
     fn proc_pidpath(pid: c_int, buffer: *mut c_void, size: u32) -> c_int;
 }
 
-/// The bundle an agent desktop's host runs from (`script/desk-host`).
-const DESK_HOST_BUNDLE: &str = "codes.koyo.agent-desktop.host";
+/// The bundles an agent desktop's host runs from (`script/desk-host`): a released loader's, and
+/// one signed ad hoc, a debug app's or Koyo Dev's, which macOS keeps grants of its own for.
+const DESK_HOST_BUNDLES: [&str; 2] = [
+    "codes.koyo.agent-desktop.host",
+    "codes.koyo.agent-desktop.host.dev",
+];
 
 thread_local! {
     /// Whether each process that posted an input is an agent desktop's host, asked once.
@@ -60,7 +64,9 @@ fn learn_poster(pid: i64) {
         return;
     }
     let host = ASKED.with_borrow_mut(|asked| {
-        *asked.entry(pid).or_insert_with(|| bundle_of(pid).as_deref() == Some(DESK_HOST_BUNDLE))
+        *asked.entry(pid).or_insert_with(|| {
+            bundle_of(pid).is_some_and(|bundle| DESK_HOST_BUNDLES.contains(&bundle.as_str()))
+        })
     });
     if host {
         heard::is_desk_host(pid);
