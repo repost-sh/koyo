@@ -88,6 +88,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Nothing builds until git runs this checkout's hooks (script/hooks-path), which a fresh
+      # checkout doesn't yet.
+      - name: Use the checkout's hooks
+        run: git config core.hooksPath script/hooks
+
       # The Xcode the app is built and tested with on its developers' Macs, of those the image
       # carries: its default is an older one.
       - name: Choose Xcode
