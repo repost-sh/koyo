@@ -77,7 +77,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 TARGETS="aarch64-apple-ios aarch64-apple-ios-sim"
-# The iPhone the tests run on, as the newest iOS runtime Xcode has.
+# The iPhone the tests run on, as the newest iOS runtime Xcode has that runs it.
 DEVICE_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-17
 
 usage() {
@@ -230,8 +230,25 @@ ready_tests() {
   forget_set
   rm -rf .artifacts/qa/phone .artifacts/phone/run "$PHONE/fixtures"
   mkdir -p "$SET" .artifacts/qa/phone .artifacts/phone/run .artifacts/phone/results
-  runtime=$(xcrun simctl list runtimes | awk '/^iOS / { id = $NF } END { print id }')
-  [ -n "$runtime" ] || { echo "Xcode has no iOS Simulator runtime." >&2; exit 1; }
+  # The newest iOS runtime that runs the tests' iPhone: a Mac may have one that runs other
+  # devices alone, and simctl makes no device of a type its runtime doesn't run.
+  runtime=$(xcrun simctl list runtimes -j | python3 -c '
+import json, sys
+
+runs_it = [
+    runtime
+    for runtime in json.load(sys.stdin)["runtimes"]
+    if runtime.get("isAvailable")
+    and runtime.get("platform") == "iOS"
+    and any(device["identifier"] == sys.argv[1] for device in runtime["supportedDeviceTypes"])
+]
+runs_it.sort(key=lambda runtime: [int(part) for part in runtime["version"].split(".")])
+print(runs_it[-1]["identifier"] if runs_it else "")
+' "$DEVICE_TYPE")
+  [ -n "$runtime" ] || {
+    echo "Xcode has no iOS Simulator runtime that runs ${DEVICE_TYPE##*.}." >&2
+    exit 1
+  }
   UDID=$(xcrun simctl --set "$SET" create "Koyo Phone" "$DEVICE_TYPE" "$runtime")
   echo "The Simulator: $UDID ($runtime) in $SET"
   # The Simulator boots, and the core's words are captured, while the app builds.
