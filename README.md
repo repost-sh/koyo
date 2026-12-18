@@ -100,7 +100,7 @@ script/dev-bundle                          # build the debug app into a bundle a
 
 A debug build runs on the framework that CEF publishes, which plays no H.264 and shows no extension icons. `script/bundle` packages only a framework that `script/cef` built. That build takes 90 GB of disk and about three hours.
 
-See [How to release Koyo](docs/releasing.md) for signed releases.
+See [How to release Koyo](.claude/skills/release/SKILL.md) for signed releases.
 
 ## Repository layout
 
