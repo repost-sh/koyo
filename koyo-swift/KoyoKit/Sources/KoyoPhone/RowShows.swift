@@ -19,8 +19,8 @@ package enum RowShows: Hashable, Sendable {
     case notice(NoticeLevel)
     /// The files a run changed.
     case files([FileChange])
-    /// What a message waiting its turn says.
-    case queued(String)
+    /// What a message waiting its turn will say, and send with it.
+    case queued(Prompt)
     /// A compaction, a failure and a stop, which say no more than their words.
     case compaction
     case failure
@@ -64,7 +64,7 @@ package enum RowShows: Hashable, Sendable {
                 if case .notice(let level, _) = view.items[item].body { level } else { .info }
             self = .notice(level)
         case .files(let run): self = .files(view.runs[run].files)
-        case .queued(let run): self = .queued(view.runs[run].prompt.text)
+        case .queued(let run): self = .queued(view.runs[run].prompt)
         case .compaction: self = .compaction
         case .failure: self = .failure
         case .stopped: self = .stopped

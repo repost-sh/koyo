@@ -4,12 +4,13 @@ import PhotosUI
 import SwiftUI
 
 /// What the person writes, in one glass shape floating over the chat's bottom edge, which grows
-/// with what's written: the photos and files attached, the text, and under it the Mac's footer
-/// as far as this phone can work it (`chat/composer/footer.rs`): attach, then what the chat is
-/// set to once its agent says what it offers, then how full the conversation is, then the button
-/// that sends, queues while a turn works, or stops the turn when there's nothing to send. What's
-/// written is kept as the chat's draft as it's written (`Phone.keep`), and written to the folder
-/// at once as the app leaves the screen or the composer goes.
+/// with what's written: over a hairline, the messages the chat's queue holds for a person, while
+/// it holds any (`HeldQueue`), then the photos and files attached, the text, and under it the
+/// Mac's footer as far as this phone can work it (`chat/composer/footer.rs`): attach, then what
+/// the chat is set to once its agent says what it offers, then how full the conversation is,
+/// then the button that sends, queues while a turn works, or stops the turn when there's nothing
+/// to send. What's written is kept as the chat's draft as it's written (`Phone.keep`), and
+/// written to the folder at once as the app leaves the screen or the composer goes.
 struct Composer: View {
     let session: ChatSession
     /// The agent the chat runs; nil until it opens.
@@ -38,6 +39,15 @@ struct Composer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let held = session.heldQueue {
+                HeldQueue(says: held) {
+                    Task { await session.clearQueue() }
+                } send: {
+                    Task { await session.resumeQueue() }
+                }
+                .disabled(!sends)
+                Divider()
+            }
             if !attached.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {

@@ -1,6 +1,7 @@
 //! A chat through the phone (`phone_host fixtures`): made, listed, opened, set to a model, an
 //! effort and a mode its agent offers, said something to, its answer streaming in, and shown
-//! work, its work laid out quietly, asked for a plan, then stopped and closed.
+//! work, its work laid out quietly, asked for a plan, said something to while a turn works,
+//! which a stop holds in its queue, then closed.
 
 use std::path::Path;
 
@@ -18,7 +19,7 @@ use crate::host::Failed;
 
 /// A chat made, listed, opened, set to a model, an effort and a mode its agent offers, said
 /// something to, its answer streaming in, and shown work, its work laid out quietly, asked for a
-/// plan, then stopped and closed.
+/// plan, said something to while a turn works, which a stop holds in its queue, then closed.
 pub fn capture(phone: &Recorder, out: &Path, host: DeviceId, project: &Path) -> Result<(), Failed> {
     let cwd = project.display().to_string();
     let made = phone.ask(Request::CreateThread {
@@ -53,15 +54,7 @@ pub fn capture(phone: &Recorder, out: &Path, host: DeviceId, project: &Path) -> 
     said(phone, out, (host, &thread))?;
     quiet(phone, out, &thread)?;
     planned(phone, out, (host, &thread))?;
-    let stop = Request::Stop {
-        host,
-        thread: thread.clone(),
-    };
-    put(
-        out,
-        "answer-stopped.json",
-        outcome(&phone.ask(stop)).into_bytes(),
-    )?;
+    held(phone, out, (host, &thread))?;
     put(
         out,
         "answer-left.json",
@@ -171,6 +164,39 @@ fn planned(phone: &Recorder, out: &Path, (host, thread): (DeviceId, &ThreadId)) 
         _ => None,
     })?;
     put(out, "update-thread-plan.json", serde_json::to_vec(&stopped)?)
+}
+
+/// `thread` on `host` said something to while a turn of it works, which waits in its queue, and
+/// the turn stopped, which holds the queue for a person: kept as it is then.
+fn held(phone: &Recorder, out: &Path, (host, thread): (DeviceId, &ThreadId)) -> Result<(), Failed> {
+    for text in ["Show your markdown", "And the tests?"] {
+        phone.ask(Request::Send {
+            host,
+            thread: thread.clone(),
+            text: text.to_owned(),
+            files: Vec::new(),
+        })?;
+    }
+    let stop = Request::Stop {
+        host,
+        thread: thread.clone(),
+    };
+    put(
+        out,
+        "answer-stopped.json",
+        outcome(&phone.ask(stop)).into_bytes(),
+    )?;
+    let held = phone.until("the queue held once the turn stopped", |update| match update {
+        Update::Thread { thread: view, .. }
+            if view.id == *thread
+                && view.thread.queue_held
+                && view.runs.iter().all(|run| !run.status.is_live()) =>
+        {
+            Some(update.clone())
+        }
+        _ => None,
+    })?;
+    put(out, "update-thread-held.json", serde_json::to_vec(&held)?)
 }
 
 /// `thread` on `host`, working in `cwd`, set as the composer's chips set it, from what its

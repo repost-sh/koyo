@@ -1,9 +1,9 @@
 import KoyoWire
 import SwiftUI
 
-/// The person's message, as the Mac draws it (`chat/message.rs`): a bubble on the trailing side
-/// that leaves room on the leading one, its words markdown as an answer's are, the names of the
-/// files sent with it above them; cut to a few lines until a touch on Show More opens it.
+/// The person's message, as the Mac draws it (`chat/message.rs`): in its bubble
+/// (`MessageBubble`), its words markdown as an answer's are, cut to a few lines until a touch on
+/// Show More opens it.
 struct UserMessage: View {
     let item: Item
     @State private var open = false
@@ -17,12 +17,7 @@ struct UserMessage: View {
     var body: some View {
         if case .userMessage(let text, let attachments) = item.body {
             let long = height > cut + 1
-            VStack(alignment: .trailing, spacing: 6) {
-                ForEach(attachments, id: \.self) { attachment in
-                    Label(attachment.name, systemImage: attachment.symbol)
-                        .font(.caption)
-                        .foregroundStyle(Palette.muted)
-                }
+            MessageBubble(attachments: attachments, waits: false) {
                 if !text.isEmpty {
                     MarkdownView(text: text, fills: false)
                         .equatable()
@@ -40,13 +35,6 @@ struct UserMessage: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(Metrics.Chat.bubble)
-            .background(
-                Palette.bubble,
-                in: .rect(cornerRadius: Metrics.Chat.bubbleCorners, style: .continuous)
-            )
-            .padding(.leading, Metrics.Chat.bubbleInset)
-            .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 }

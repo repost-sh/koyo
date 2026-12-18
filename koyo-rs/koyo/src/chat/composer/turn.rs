@@ -20,6 +20,7 @@ use koyo_agent::methods::{
 };
 use koyo_agent::model::{Attachment, RunStatus};
 use koyo_agent::replica::Replica;
+use koyo_agent::words;
 
 use super::ChatComposer;
 use super::asked::{attached_above, drawer_line};
@@ -346,11 +347,7 @@ impl ChatComposer {
         if !self.turn.held || count == 0 {
             return None;
         }
-        let says = if count == 1 {
-            "1 queued message is waiting".to_owned()
-        } else {
-            format!("{count} queued messages are waiting")
-        };
+        let says = words::held_queue(count);
         let clear = glass("chat-queue-clear", p.text, cx)
             .small()
             .label("Clear")

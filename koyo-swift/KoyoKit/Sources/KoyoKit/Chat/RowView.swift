@@ -4,7 +4,8 @@ import SwiftUI
 
 /// One row of a chat's timeline, drawn as the Mac's timeline draws it (`chat/rows.rs`), from what
 /// the row shows of its chat and the words the core sends with it, which are the Mac's
-/// (`koyo_agent_wire::words`): the person's messages in bubbles on the trailing side, the agent's
+/// (`koyo_agent_wire::words`): the person's messages in bubbles on the trailing side, those that
+/// wait their turn in the chat's queue dashed and quiet, the last of its rows until they're said, the agent's
 /// answers typeset from their markdown and revealed word by word as they stream in, its work as quiet lines marked by their kind, each
 /// showing as much of what it gave back as the verbosity chose and opening on a touch, what a
 /// live run works on under a glow, the files a run changed and what an agent asks on cards of
@@ -59,15 +60,12 @@ struct RowView: View {
             said(words.line, systemImage: "stop.circle")
         case .files(let files):
             FilesCard(line: words.line, files: files)
-        case .queued(let text):
-            Text(text)
-                .padding(Metrics.Chat.bubble)
-                .overlay {
-                    RoundedRectangle(cornerRadius: Metrics.Chat.bubbleCorners, style: .continuous)
-                        .strokeBorder(Palette.muted, style: StrokeStyle(lineWidth: 1, dash: [4]))
+        case .queued(let prompt):
+            MessageBubble(attachments: prompt.attachments, waits: true) {
+                if !prompt.text.isEmpty {
+                    Text(prompt.text).foregroundStyle(Palette.muted)
                 }
-                .padding(.leading, Metrics.Chat.bubbleInset)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
     }
 

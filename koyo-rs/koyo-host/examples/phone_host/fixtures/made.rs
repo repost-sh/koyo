@@ -99,6 +99,14 @@ pub fn requests() -> Vec<Request> {
             host,
             thread: thread.clone(),
         },
+        Request::ResumeQueue {
+            host,
+            thread: thread.clone(),
+        },
+        Request::ClearQueue {
+            host,
+            thread: thread.clone(),
+        },
         Request::ChatVerbosity {
             preset: Preset::Quiet,
         },

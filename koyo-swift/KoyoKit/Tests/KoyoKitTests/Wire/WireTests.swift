@@ -39,6 +39,8 @@ struct WireTests {
                     ]
                 ),
                 .stop(host: host, thread: "thread-1"),
+                .resumeQueue(host: host, thread: "thread-1"),
+                .clearQueue(host: host, thread: "thread-1"),
                 .chatVerbosity(preset: .quiet),
                 respond(.approval(.allowSession, message: nil)),
                 respond(.approval(.deny, message: "Not that one")),

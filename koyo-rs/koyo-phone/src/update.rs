@@ -14,7 +14,7 @@ use koyo_chat_api::requests::Request;
 use koyo_chat_api::replica::Replica;
 use koyo_chat_api::timeline::{self, Row, RowKind, WorkFold};
 use koyo_chat_api::verbosity::{Shows, Verbosity, chosen, stands_alone};
-use koyo_chat_api::words::work_line;
+use koyo_chat_api::words::{held_queue, work_line};
 use koyo_chat_api::work::Work;
 use koyo_app_api::Look;
 use koyo_pool_api::DeviceId;
@@ -146,6 +146,9 @@ pub struct ThreadView {
     pub work: Work,
     /// What its info page shows of it.
     pub info: Info,
+    /// What its composer says of the messages its queue holds for a person to let go or take
+    /// off, after a stop, a failure or a restart; none while it holds none.
+    pub held: Option<String>,
     pub runs: Vec<Run>,
     pub items: Vec<Item>,
     pub requests: Vec<Request>,
@@ -209,11 +212,13 @@ impl ThreadView {
                 slim_item(item, flags & KEEP_OUTPUT != 0, flags & KEEP_PATCH != 0)
             })
             .collect();
+        let queued = replica.queued().count();
         ThreadView {
             id: replica.thread.id.clone(),
             thread: replica.thread.clone(),
             work: replica.work(),
             info: Info::of(replica),
+            held: (replica.thread.queue_held && queued > 0).then(|| held_queue(queued)),
             runs: replica.runs.clone(),
             items,
             requests: replica.requests.clone(),

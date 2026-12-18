@@ -1,9 +1,10 @@
 //! A host's chats through the phone (`docs/chat.md` 5): a thread made, opened and followed
 //! row by row as the agent answers, its answer streaming in as only its text, a message sent
 //! with a file larger than two of the pieces it goes up in (`docs/remote.md` 6.4), a chat set
-//! to a model, an effort and a mode its agent offers, what goes on in a chat said in the hosts'
-//! lists until a person has seen it, and a chat closed on one phone told to another that has it
-//! open (D13).
+//! to a model, an effort and a mode its agent offers, a message sent while a turn works waiting
+//! in the queue for its own, a queue a stop holds until the phone lets it go, what goes on in a
+//! chat said in the hosts' lists until a person has seen it, and a chat closed on one phone told
+//! to another that has it open (D13).
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -12,6 +13,7 @@ use koyo_agent::activity::{Activity, Attention};
 use koyo_agent::ids::ThreadId;
 use koyo_agent::methods::UpdateParams;
 use koyo_agent::model::{Effort, Item, ItemBody, Mode, UserMessage};
+use koyo_agent::timeline::RowKind;
 use koyo_agent::ATTACHMENT_PIECE_BYTES;
 use koyo_gateway_control::DeviceId;
 use koyo_phone::{Answer, FileToSend, Request, ThreadView, Update};
@@ -66,6 +68,60 @@ fn open(phone: &TestPhone, host: DeviceId, thread: &ThreadId) -> ThreadView {
     assert_eq!(phone.phone().request(open).unwrap(), Answer::Done);
     phone.until("the thread as it opens", |update| match update {
         Update::Thread { thread: view, .. } if view.id == *thread => Some((**view).clone()),
+        _ => None,
+    })
+}
+
+/// A chat made on `host` and opened on `phone`, by its id.
+fn opened(phone: &TestPhone, host: DeviceId, cwd: String) -> ThreadId {
+    let made = phone.phone().request(Request::CreateThread { host, cwd });
+    let Ok(Answer::Thread(thread)) = made else {
+        panic!("a new thread was answered {made:?}");
+    };
+    open(phone, host, &thread.id);
+    thread.id
+}
+
+/// Sends `text` to `thread` on `host` from `phone`.
+fn say(phone: &TestPhone, host: DeviceId, thread: &ThreadId, text: &str) {
+    let send = Request::Send {
+        host,
+        thread: thread.clone(),
+        text: text.to_owned(),
+        files: Vec::new(),
+    };
+    assert_eq!(phone.phone().request(send).unwrap(), Answer::Done);
+}
+
+/// What the messages waiting in `thread`'s queue say, in the order of the rows that show them,
+/// which are its last.
+fn waiting(thread: &ThreadView) -> Vec<&str> {
+    let mut waits: Vec<&str> = (thread.rows.iter().rev())
+        .map_while(|shown| match shown.row.kind {
+            RowKind::Queued { run } => thread.runs.get(run),
+            _ => None,
+        })
+        .map(|run| run.prompt.text.as_str())
+        .collect();
+    waits.reverse();
+    waits
+}
+
+/// Whether a run of `thread` is at work.
+fn works(thread: &ThreadView) -> bool {
+    thread.runs.iter().any(|run| run.status.is_live())
+}
+
+/// `thread` once its agent answered `text` in a turn of its own and nothing of it works, which
+/// a message that joined another's turn never is.
+fn answered_in_turn(phone: &TestPhone, text: &str) -> ThreadView {
+    let answer = format!("You said: {text}");
+    phone.until("the message answered in its turn", |update| match update {
+        Update::Thread { thread: view, .. }
+            if !works(view) && view.items.iter().any(|item| item.body.text() == Some(&answer)) =>
+        {
+            Some((**view).clone())
+        }
         _ => None,
     })
 }
@@ -125,6 +181,83 @@ fn a_phone_chats_with_a_hosts_agent_and_sends_a_large_file() {
     let on_host = kept(&alpha.data(), &attachment.file)
         .unwrap_or_else(|| panic!("the host keeps no {}", attachment.file));
     assert_eq!(std::fs::read(on_host).unwrap(), std::fs::read(big).unwrap());
+}
+
+#[test]
+fn a_message_sent_while_a_turn_works_waits_at_the_end_of_the_chat_for_a_turn_of_its_own() {
+    let alpha = started("alpha");
+    let phone = TestPhone::new();
+    phone.join(&alpha);
+    let host = alpha.device().unwrap();
+    let thread = opened(&phone, host, alpha.root().display().to_string());
+
+    say(&phone, host, &thread, "Show your markdown");
+    say(&phone, host, &thread, "Is it on?");
+    phone.until("the message waiting under the turn at work", |update| match update {
+        Update::Thread { thread: view, .. } => {
+            (works(view) && waiting(view) == ["Is it on?"] && view.held.is_none()).then_some(())
+        }
+        _ => None,
+    });
+    assert!(waiting(&answered_in_turn(&phone, "Is it on?")).is_empty());
+}
+
+#[test]
+fn a_stop_holds_what_waits_until_the_phone_takes_it_off_or_lets_it_go() {
+    let alpha = started("alpha");
+    let phone = TestPhone::new();
+    phone.join(&alpha);
+    let host = alpha.device().unwrap();
+    let thread = opened(&phone, host, alpha.root().display().to_string());
+    let stopped_holding = |waits: &[&str], says: &str| {
+        let stop = Request::Stop {
+            host,
+            thread: thread.clone(),
+        };
+        assert_eq!(phone.phone().request(stop).unwrap(), Answer::Done);
+        phone.until("the queue held once the turn stopped", |update| match update {
+            Update::Thread { thread: view, .. } if !works(view) && view.thread.queue_held => {
+                assert_eq!(waiting(view), waits);
+                assert_eq!(view.held.as_deref(), Some(says));
+                Some(())
+            }
+            _ => None,
+        });
+    };
+
+    say(&phone, host, &thread, "Show your markdown");
+    say(&phone, host, &thread, "Not this");
+    say(&phone, host, &thread, "Nor this");
+    stopped_holding(&["Not this", "Nor this"], "2 queued messages are waiting");
+    let clear = Request::ClearQueue {
+        host,
+        thread: thread.clone(),
+    };
+    assert_eq!(phone.phone().request(clear).unwrap(), Answer::Done);
+    phone.until("the queue cleared", |update| match update {
+        Update::Thread { thread: view, .. } => {
+            (waiting(view).is_empty() && view.held.is_none()).then_some(())
+        }
+        _ => None,
+    });
+
+    say(&phone, host, &thread, "Show your markdown");
+    say(&phone, host, &thread, "Is it on?");
+    stopped_holding(&["Is it on?"], "1 queued message is waiting");
+    let resume = Request::ResumeQueue {
+        host,
+        thread: thread.clone(),
+    };
+    assert_eq!(phone.phone().request(resume).unwrap(), Answer::Done);
+    let view = answered_in_turn(&phone, "Is it on?");
+    assert!(waiting(&view).is_empty() && !view.thread.queue_held);
+    let said: Vec<_> = (view.items.iter())
+        .filter_map(|item| match &item.body {
+            ItemBody::UserMessage(message) => Some(message.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said, ["Show your markdown", "Show your markdown", "Is it on?"]);
 }
 
 #[test]

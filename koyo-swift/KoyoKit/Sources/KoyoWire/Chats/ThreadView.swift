@@ -9,6 +9,10 @@ package struct ThreadView: Decodable, Hashable, Sendable {
     package let work: Work
     /// What its info page shows of it.
     package let info: ChatInfo
+    /// What its composer says of the messages its queue holds for a person to let go or take
+    /// off, after a stop, a failure or a restart of its host, as the Mac's says it; nil while it
+    /// holds none.
+    package let held: String?
     package let runs: [Run]
     package let items: [Item]
     package let requests: [AgentRequest]

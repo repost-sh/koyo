@@ -79,15 +79,21 @@ pub enum Request {
     /// Closes `thread` on `host` on every device, as closing its tab does: a chat no tab shows
     /// any more is stopped (D13).
     CloseThread { host: DeviceId, thread: ThreadId },
-    /// Sends `text` to `thread` on `host`, with `files`.
+    /// Sends `text` to `thread` on `host`, with `files`: a turn of its own, or, while one is on,
+    /// a message that waits in the queue after it and goes as its turn comes.
     Send {
         host: DeviceId,
         thread: ThreadId,
         text: String,
         files: Vec<FileToSend>,
     },
-    /// Stops `thread`'s turn on `host`.
+    /// Stops `thread`'s turn on `host`, which holds what its queue has for a person.
     Stop { host: DeviceId, thread: ThreadId },
+    /// Lets the queue of `thread` on `host` go on, which a stop, a failure or a restart held for
+    /// a person.
+    ResumeQueue { host: DeviceId, thread: ThreadId },
+    /// Takes every message that waits to be sent off the queue of `thread` on `host`.
+    ClearQueue { host: DeviceId, thread: ThreadId },
     /// Lays every thread out at the Mac's verbosity called `preset` from now on: how much of
     /// what an agent did along the way shows. Each thread open is handed on again as it shows
     /// then, `Update::Thread`; until it's asked, the Mac's own default.
@@ -264,6 +270,12 @@ pub fn handle(
             files,
         } => chats::send(shared, host, thread, text, &files).map(|()| Answer::Done),
         Request::Stop { host, thread } => chats::stop(shared, host, thread).map(|()| Answer::Done),
+        Request::ResumeQueue { host, thread } => {
+            chats::resume_queue(shared, host, thread).map(|()| Answer::Done)
+        }
+        Request::ClearQueue { host, thread } => {
+            chats::clear_queue(shared, host, thread).map(|()| Answer::Done)
+        }
         Request::ChatVerbosity { preset } => {
             chats::verbosity(shared, preset);
             Ok(Answer::Done)

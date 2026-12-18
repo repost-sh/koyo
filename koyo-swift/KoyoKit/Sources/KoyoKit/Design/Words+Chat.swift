@@ -21,6 +21,11 @@ extension Words {
     static let verbosityAbout =
         "How much of the agent's work shows in a chat. Normal shows it as Claude Code does: each change's diff, the end of what each command printed, the to-dos. What the agent said always shows, and a touch opens or closes any step."
 
+    /// What takes the messages a chat's queue holds off it.
+    static let clear = "Clear"
+    /// What the Send that lets them go says aloud, which the composer's own Send doesn't.
+    static let sendQueued = "Send queued messages"
+
     /// How a command that failed ended.
     static func exited(_ code: Int) -> String {
         "Exited with \(code)"

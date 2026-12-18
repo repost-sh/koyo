@@ -88,6 +88,25 @@ struct PhoneTests {
         #expect(chat.thread == view.thread && chat.isWorking == view.isWorking)
     }
 
+    /// A message sent while a turn worked is the chat's last row, what it will say, and once a
+    /// stop held the queue the chat says it waits for a person, in the core's words; a chat
+    /// whose queue goes on by itself says nothing of it.
+    @Test func aStoppedChatHoldsTheMessageThatWaitedAtItsEnd() throws {
+        let held = try Fixtures.decode(Update.self, "update-thread-held.json")
+        guard case .thread(let host, let view) = held else {
+            Issue.record("not a thread update")
+            return
+        }
+        let chat = phone.chat(ChatKey(host: host, thread: view.id))
+        chat.open()
+        phone.take(.update(held))
+        let waiting = try #require(view.runs.last)
+        #expect(chat.heldQueue == "1 queued message is waiting")
+        #expect(chat.rows.last?.shows == .queued(waiting.prompt))
+        phone.take(.update(try Fixtures.decode(Update.self, "update-thread-said.json")))
+        #expect(chat.heldQueue == nil)
+    }
+
     /// Text streaming into an answer changes the answer's row and nothing else a screen reads of
     /// the chat: not which rows it has, its record, whether it works, nor any other row; and the
     /// chat whole again keeps every row it had.

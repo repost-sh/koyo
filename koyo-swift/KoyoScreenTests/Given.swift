@@ -62,10 +62,15 @@ enum Given {
         try read(Update.self, name, replacing: ["term_1": terminal, "thread-1": chat])
     }
 
-    /// The scratch host's chat on `phone`, followed, its rows those of an agent's work, and its
-    /// info `info`, as the core writes it, in place of its own when it's given.
-    static func chat(on phone: Phone, info: String? = nil) async throws -> ChatSession {
-        let (host, view) = try threadUpdate("update-thread-work", info: info)
+    /// The scratch host's chat on `phone`, followed, as the capture `name` has it, its rows those
+    /// of an agent's work unless another is named, and its info `info`, as the core writes it, in
+    /// place of its own when it's given.
+    static func chat(
+        on phone: Phone,
+        as name: String = "update-thread-work",
+        info: String? = nil
+    ) async throws -> ChatSession {
+        let (host, view) = try threadUpdate(name, info: info)
         let session = phone.chat(ChatKey(host: host, thread: view.id))
         await session.open()?.value
         phone.take(.update(.thread(host: host, view: view)))
@@ -88,6 +93,7 @@ enum Given {
             thread: view.thread,
             work: view.work,
             info: given,
+            held: view.held,
             runs: view.runs,
             items: view.items,
             requests: view.requests,

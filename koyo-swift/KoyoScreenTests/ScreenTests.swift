@@ -29,16 +29,19 @@ struct ScreenTests {
         try await Screen.check("devices", NavigationStack { DevicesView() }.environment(phone))
     }
 
-    @Test func chat() async throws {
+    /// A chat, its rows those of an agent's work; and one a stop left with a message in its
+    /// queue: the message waits at the chat's end, and the composer says it waits for a person.
+    @Test(arguments: [("chat", "update-thread-work"), ("chat-held", "update-thread-held")])
+    func chat(screen: String, capture: String) async throws {
         let phone = Given.phone(taking: try Given.home())
-        let session = try await Given.chat(on: phone)
+        let session = try await Given.chat(on: phone, as: capture)
         let page = ChatPage(
             tab: ChatTab(phone: phone, session: session),
             insets: EdgeInsets(),
             composer: 1,
             follows: true
         )
-        try await Screen.check("chat", page.environment(phone))
+        try await Screen.check(screen, page.environment(phone))
     }
 
     @Test func overview() async throws {

@@ -3,7 +3,8 @@ import XCTest
 /// What a person must always be able to do on the phone, end to end, against a real host
 /// `script/phone test` runs on this Mac's loopback (`phone_host serve`), whose control line it
 /// names as KOYO_HOST: join it by typing its code, from the first launch; open a chat and send it
-/// a message, which its agent answers; open a terminal and type a command, which its shell runs;
+/// a message, which its agent answers, and another while the agent works, which waits its turn;
+/// open a terminal and type a command, which its shell runs;
 /// and make a worktree, in which a chat opens, then delete it. How each screen looks is the screen
 /// tests' (KoyoScreenTests), and what the phone makes of what its core says is KoyoKit's unit
 /// tests'. Each step waits only for what it waits on.

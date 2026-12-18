@@ -21,6 +21,9 @@ package final class ChatSession {
     package private(set) var isWorking = false
     /// Whether anything works for it, its turn or what its agent runs beside it.
     package private(set) var atWork = false
+    /// What its composer says of the messages its queue holds for a person; nil while it holds
+    /// none.
+    package private(set) var heldQueue: String?
     /// What its info page shows of it; nil until it opens.
     package private(set) var info: ChatInfo?
     /// What its agent offers it to be set to; nil until the host says.
@@ -83,6 +86,7 @@ package final class ChatSession {
         isWorking = view.isWorking
         atWork = view.work.pace != nil
         if info != view.info { info = view.info }
+        if heldQueue != view.held { heldQueue = view.held }
         let held = Dictionary(rows.map { ($0.id, $0) }) { kept, _ in kept }
         var streaming: [String: [ChatRow]] = [:]
         let shown = view.rows.map { row in
@@ -210,14 +214,25 @@ package final class ChatSession {
         await ask(.closeThread(host: key.host, thread: key.thread))
     }
 
-    /// Sends `text`, with `files` the app keeps; true once the host has it.
+    /// Sends `text`, with `files` the app keeps: a turn of its own, or, while one works, a
+    /// message that waits in the queue after it; true once the host has it.
     package func send(_ text: String, files: [FileToSend]) async -> Bool {
         await ask(.send(host: key.host, thread: key.thread, text: text, files: files))
     }
 
-    /// Stops the turn working now.
+    /// Stops the turn working now, which holds what its queue has for a person.
     package func stop() async {
         await ask(.stop(host: key.host, thread: key.thread))
+    }
+
+    /// Lets the messages its queue holds go, the oldest now and each after it as its turn comes.
+    package func resumeQueue() async {
+        await ask(.resumeQueue(host: key.host, thread: key.thread))
+    }
+
+    /// Takes the messages that wait in its queue off it, unsent.
+    package func clearQueue() async {
+        await ask(.clearQueue(host: key.host, thread: key.thread))
     }
 
     /// Answers `request`, what the agent asks.

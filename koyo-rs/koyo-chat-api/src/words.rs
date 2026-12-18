@@ -120,6 +120,16 @@ pub fn context_line(held: u64, room: u64) -> String {
     format!("{percent} % · {} of {}", tokens(held), tokens(room))
 }
 
+/// How many messages a queue holds for a person to let go or take off, as the composer says it
+/// once a stop, a failure or a restart held them: "2 queued messages are waiting".
+pub fn held_queue(count: usize) -> String {
+    if count == 1 {
+        "1 queued message is waiting".to_owned()
+    } else {
+        format!("{count} queued messages are waiting")
+    }
+}
+
 /// A length of time as a person says it: "41s", "1m 3s", "2h 5m".
 pub fn duration(seconds: u64) -> String {
     if seconds < 60 {
