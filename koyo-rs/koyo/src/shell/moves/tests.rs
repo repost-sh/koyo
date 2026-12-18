@@ -223,10 +223,12 @@ impl Moves {
     fn stands(&self, state: MoveState, cx: &mut TestAppContext) {
         let id = self.worktree.clone();
         self.shell.update(cx, |shell, cx| {
-            let (project, branch) = shell.workspace.unit_of(&id).unwrap();
-            let unit = shell.workspace.unit_mut(project, branch).unwrap();
-            unit.moving = Some(Moving { to: BUILDBOX, state });
-            cx.notify();
+            shell.shared.update(cx, |shared, cx| {
+                let (project, branch) = shared.workspace.unit_of(&id).unwrap();
+                let unit = shared.workspace.unit_mut(project, branch).unwrap();
+                unit.moving = Some(Moving { to: BUILDBOX, state });
+                cx.notify();
+            });
         });
     }
 }
@@ -461,7 +463,7 @@ fn discarding_the_parked_copys_changes_is_asked_first_then_the_move_is_tried_aga
     moves.shell.update(cx, |shell, cx| shell.discard_parked_changes(of, over, cx));
     let key = cx.read(|cx| {
         let shell = moves.shell.read(cx);
-        shell.workspace.projects[0].key.clone()
+        shell.shared.read(cx).workspace.projects[0].key.clone()
     });
     let discarded = Call::DiscardParkedChanges {
         key,

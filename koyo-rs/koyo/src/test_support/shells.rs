@@ -1,4 +1,5 @@
-//! The shell in a window of its own, over checkouts of the test's own, as tests open it.
+//! The shell in a laptop-sized window of its own, as the app opens it, over projects of the
+//! tests' own: the window and the shell a test drives, a checkout selected and drawn.
 
 use std::path::{Path, PathBuf};
 
@@ -6,11 +7,11 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, siz
 
 use super::{draw, in_window, init, repo};
 use crate::blocking::in_test;
-use crate::model::NewPane;
+use crate::model::{NewPane, Win};
 use crate::place::before::Naming;
 use crate::place::{HostId, Seat};
 use crate::projects::read_worktrees;
-use crate::shell::{KeptWindow, Shell};
+use crate::shell::{KeptWindow, Shared, Shell};
 
 /// The shell in a laptop-sized window, each of `roots` a project in its sidebar, as this
 /// machine's host lists them and git their worktrees, the last selected.
@@ -25,11 +26,14 @@ pub fn shell_with(roots: &[&Path], cx: &mut TestAppContext) -> (AnyWindowHandle,
 pub fn reopened(roots: &[&Path], cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>) {
     let (window, shell) = shell_window(cx);
     list_here(&shell, roots, cx);
-    shell.update(cx, |shell, _| {
-        let last = roots.last().and_then(|root| shell.workspace.project_at(&Seat::here(*root)));
-        if last.is_some() {
-            shell.workspace.select_project(last);
-        }
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, _| {
+            let last = (roots.last())
+                .and_then(|root| shared.workspace.project_at(&Seat::here(*root)));
+            if last.is_some() {
+                shared.workspace.select_project(last);
+            }
+        });
     });
     (window, shell)
 }
@@ -44,13 +48,15 @@ pub fn kept_window(path: &Path, cx: &mut TestAppContext) -> (AnyWindowHandle, En
 /// Has `shell` take `roots` as this machine's host lists them, and git their worktrees.
 pub fn list_here(shell: &Entity<Shell>, roots: &[&Path], cx: &mut TestAppContext) {
     shell.update(cx, |shell, cx| {
-        let listed: Vec<_> = (roots.iter().copied())
-            .map(|root| Seat::here(root).stand_in_project())
-            .collect();
-        shell.take_projects(HostId::This, listed, cx);
-        for root in roots {
-            shell.show_worktrees(root, read_worktrees(root), cx);
-        }
+        shell.shared.update(cx, |shared, cx| {
+            let listed: Vec<_> = (roots.iter().copied())
+                .map(|root| Seat::here(root).stand_in_project())
+                .collect();
+            shared.take_projects(HostId::This, listed, cx);
+            for root in roots {
+                shared.show_worktrees(root, read_worktrees(root), cx);
+            }
+        });
     });
 }
 
@@ -70,8 +76,11 @@ pub fn shell_on_chat(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, E
     let (window, shell, _) = shell_on(name, cx);
     cx.update(|cx| cx.set_reduce_motion(true));
     shell.update(cx, |shell, cx| {
-        shell.workspace.new_tab(NewPane::Chat);
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.new_tab(by, NewPane::Chat);
+            cx.notify();
+        });
     });
     draw(window, cx);
     (window, shell)
@@ -82,18 +91,23 @@ pub fn shell_window(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>)
     window_with(KeptWindow::default(), cx)
 }
 
-/// The shell in a laptop-sized window that keeps its window as `kept` has it.
+/// The main window's shell in a laptop-sized window, the app's projects and what runs behind
+/// their panes kept as `kept` has them.
 fn window_with(kept: KeptWindow, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>) {
     in_window(size(px(1400.), px(900.)), cx, |window, cx| {
-        cx.new(|cx| Shell::new(window, kept, cx))
+        let shared = cx.new(|cx| Shared::new(kept, cx));
+        cx.new(|cx| Shell::new(window, shared, Win::Main, cx))
     })
 }
 
-/// Selects the checkout at `root` in the sidebar.
+/// The shell's window selects the checkout at `root` in the sidebar.
 pub fn select(shell: &Entity<Shell>, root: &Path, cx: &mut TestAppContext) {
     shell.update(cx, |shell, cx| {
-        assert!(shell.workspace.select_at(&Seat::here(root)));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            assert!(shared.workspace.select_at(by, &Seat::here(root)));
+            cx.notify();
+        });
     });
     cx.run_until_parked();
 }

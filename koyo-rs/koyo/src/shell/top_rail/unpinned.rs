@@ -27,14 +27,16 @@ use crate::theme::Palette;
 /// hand, off the checkout's list, and nothing otherwise. A tab of the checkout's held over them
 /// is off its list. Either is in its own place on the rail, carried with the sidebar's space on
 /// a switch while each space has its own (`sliding`): the tabs' narrows as they do.
-pub(super) fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Option<Div> {
-    let taking = shell.loose_taking_tab();
-    let pages = shell.workspace.loose();
+pub(super) fn tabs(shell: &Shell, p: Palette, cx: &Context<Shell>) -> Option<Div> {
+    let taking = shell.loose_taking_tab(cx);
+    let pages = shell.shared.read(cx).workspace.loose();
     if pages.is_empty() {
         let spot = taking.then(|| spot(shell, p, cx))?;
         return Some(sliding(shell.carry_loose(spot, cx), None));
     }
-    let front = shell.workspace.front().and_then(Front::loose);
+    let front = (shell.shared.read(cx).workspace)
+        .front(shell.win)
+        .and_then(Front::loose);
     let tabs: Vec<_> = (pages.into_iter().enumerate())
         .map(|(at, page)| tab(shell, (at, page), (front == Some(at), taking), p, cx))
         .collect();
@@ -51,7 +53,7 @@ fn tab(
     (at, page): (usize, &Loose),
     (active, taking): (bool, bool),
     p: Palette,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> (u64, AnyElement) {
     let key = page.key();
     let close = loose_close(close_button(("rail-unpinned-close", key), p), key, cx)
@@ -70,7 +72,7 @@ fn tab(
 /// Where the space's first loose page goes while it has none and a page's tab is in hand: a
 /// tab high, edged in dashes and saying so. It notes where it's drawn for the tab in hand, which,
 /// held over it, is off the checkout's list, as over the loose pages' own.
-fn spot(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn spot(shell: &Shell, p: Palette, cx: &Context<Shell>) -> Stateful<Div> {
     let hand = shell.tab_hand.clone();
     let spot = rail_shape("rail-unpinned-spot")
         .debug_selector(|| "rail-unpinned-spot".to_owned())
@@ -84,10 +86,12 @@ fn spot(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Stateful<Div> {
 pub(super) fn settings_tab(
     shell: &Shell,
     p: Palette,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> Option<Stateful<Div>> {
-    shell.workspace.settings()?;
-    let shown = shell.workspace.settings_shown().is_some();
+    shell.shared.read(cx).workspace.settings()?;
+    let shown = (shell.shared.read(cx).workspace)
+        .settings_shown(shell.win)
+        .is_some();
     let close = settings_close(close_button("rail-settings-tab-close", p), cx)
         .debug_selector(|| "rail-settings-tab-close".to_owned());
     let tab = rail_tab("rail-settings-tab", shown, p)

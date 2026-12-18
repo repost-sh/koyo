@@ -4,40 +4,40 @@
 use std::path::Path;
 
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Background, Edges, Entity, Hsla, Modifiers,
-    Pixels, Point, TestAppContext, VisualTestContext,
+    AnyWindowHandle, AppContext as _, Background, Edges, Entity, Hsla, Pixels, Point,
+    TestAppContext,
 };
 
-use crate::browser::profiles::By;
-use crate::test_support::{dialog, tabs};
-use crate::launcher::Launcher;
-use crate::model::{Browser, Content, Edge, NewPane, Pane, Tab, Unloaded};
-use crate::settings::{self, Tabs};
-use crate::navigation::SettingsPage;
+use crate::model::{Content, Pane, Tab};
 use crate::place::Seat;
+use crate::test_support::dialog;
 use crate::projects::MoveProjectToNewSpace;
+use crate::settings::{self, Tabs};
 use crate::shell::spaces::NewSpace;
 use crate::shell::spaces::delete::DeleteSpace;
-use crate::shell::{CloseTab, Shell};
+use crate::shell::{CloseTab, Shared, Shell};
 use koyo_agent::activity::{Activity, Attention};
 use koyo_agent::model::{Status, ThreadSummary};
 use koyo_agent::requests::RequestKind;
 use koyo_agent::work::Work;
 
 use crate::test_support::{
-    act, center_of, click_pane, draw, drawn, hold, keyboard_at_window, keyboard_in, let_go,
-    let_go_on, move_held, open_page, repo, select, shell_with, take_up,
+    act, center_of, draw, drawn, hold, let_go, let_go_on, move_held, repo, select, shell_with,
+    take_up,
 };
 
 mod address;
+mod address_bar;
 mod branches;
 mod hosts;
 mod mark_drag;
 mod one_theme;
 mod pinned;
+mod pinned_closed;
 mod project_fold;
 mod project_keys;
 mod rows;
+mod scrolling;
 mod slide_budget;
 mod space_keys;
 mod space_menu;
@@ -46,6 +46,7 @@ mod spaces;
 mod switcher;
 mod tab_keys;
 mod tab_places;
+mod tab_steps;
 mod tabs;
 mod unpinned;
 mod unpinned_slide;
@@ -67,7 +68,8 @@ pub(super) fn painted(
             .map(|quad| (quad.background, quad.border_color))
             .collect()
     };
-    cx.update_window(window, |_, window, _| quads(window)).unwrap()
+    cx.update_window(window, |_, window, _| quads(window))
+        .unwrap()
 }
 
 /// The shell with the tabs in the sidebar and a project for each of `names`, saved, the first
@@ -83,7 +85,9 @@ fn sidebar_shell(
     let (window, shell) = shell_with(&refs, cx);
     cx.update(|cx| settings::update(cx, |settings| settings.tabs = Tabs::Sidebar));
     cx.update(|cx| cx.set_reduce_motion(true));
-    shell.update(cx, Shell::save_projects);
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, Shared::save_projects);
+    });
     select(&shell, &roots[0], cx);
     draw(window, cx);
     (window, shell, roots)
@@ -92,11 +96,18 @@ fn sidebar_shell(
 /// The selected project's folder, and the space shown.
 fn shown(shell: &Entity<Shell>, cx: &TestAppContext) -> (std::path::PathBuf, usize) {
     cx.read(|cx| {
-        let project = shell.read(cx).workspace.project().unwrap().first_part().seat.path.clone();
+        let project = (shell.read(cx).shared.read(cx).workspace)
+            .project(Win::Main)
+            .unwrap()
+            .first_part()
+            .seat
+            .path
+            .clone();
         (project, settings::get(cx).space)
     })
 }
 
+use crate::model::Win;
 use crate::model::tests::chat;
 
 #[gpui_kit::test]
@@ -119,26 +130,38 @@ fn a_space_shows_the_project_it_showed_last_and_an_empty_one_hides_the_others(
         assert_eq!(spaces[1].projects, vec![Seat::here(&site).stand_in_key()]);
     });
 
-    shell.update(cx, |shell, cx| shell.show_space(0, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+    });
     cx.run_until_parked();
     assert_eq!(shown(&shell, cx), (app, 0));
 
-    shell.update(cx, |shell, _| {
-        shell
-            .workspace
-            .branch_mut()
-            .unwrap()
-            .push(chat("hidden"));
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, _| {
+            shared
+                .workspace
+                .branch_mut(Win::Main)
+                .unwrap()
+                .push(chat("hidden"), Win::Main);
+        });
     });
     act(window, NewSpace, cx);
-    let hidden = cx.read(|cx| shell.read(cx).workspace.project().is_none());
+    let hidden = cx.read(|cx| {
+        (shell.read(cx).shared.read(cx).workspace)
+            .project(Win::Main)
+            .is_none()
+    });
     assert!(
         hidden,
         "an empty space shows no project, so none of another space's tabs"
     );
     assert_eq!(cx.read(|cx| settings::get(cx).space), 2);
     let tabs = |cx: &mut TestAppContext| {
-        cx.read(|cx| shell.read(cx).workspace.projects[0].branches[0].tabs().len())
+        cx.read(|cx| {
+            shell.read(cx).shared.read(cx).workspace.projects[0].branches[0]
+                .tabs()
+                .len()
+        })
     };
     let before = tabs(cx);
     act(window, CloseTab, cx);
@@ -149,9 +172,11 @@ fn a_space_shows_the_project_it_showed_last_and_an_empty_one_hides_the_others(
     );
 
     shell.update(cx, |shell, cx| {
-        let site = shell.workspace.project_at(&Seat::here(&site)).unwrap();
-        shell.workspace.select_project(Some(site));
-        cx.notify();
+        shell.shared.update(cx, |shared, cx| {
+            let site = shared.workspace.project_at(&Seat::here(&site)).unwrap();
+            shared.workspace.select_project(Some(site));
+            cx.notify();
+        });
     });
     cx.run_until_parked();
     assert_eq!(shown(&shell, cx), (site, 1));
@@ -166,7 +191,7 @@ fn deleting_a_space_can_take_its_projects_out_of_koyo(cx: &mut TestAppContext) {
     crate::workspace_service::stand_in::listed_by_service(&shell, cx);
     let [app, site] = [&roots[0], &roots[1]].map(|root| {
         cx.read(|cx| {
-            let workspace = &shell.read(cx).workspace;
+            let workspace = &shell.read(cx).shared.read(cx).workspace;
             let at = workspace.project_at(&Seat::here(root)).expect("listed by the service");
             workspace.projects[at].key.clone()
         })
@@ -191,7 +216,7 @@ fn deleting_a_space_can_take_its_projects_out_of_koyo(cx: &mut TestAppContext) {
         let settings = settings::get(cx);
         assert_eq!(settings.spaces.len(), 1);
         assert_eq!(settings.spaces[0].projects, std::slice::from_ref(&app));
-        let workspace = &shell.read(cx).workspace;
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
         assert_eq!(workspace.projects.len(), 1);
         assert_eq!(workspace.projects[0].key, app);
     });
@@ -202,156 +227,14 @@ fn deleting_a_space_can_take_its_projects_out_of_koyo(cx: &mut TestAppContext) {
 pub(super) fn said(shell: &Entity<Shell>, cx: &TestAppContext) -> String {
     cx.read(|cx| {
         let shell = shell.read(cx);
-        super::address::said(shell, shell.shown_page().as_ref()).0.to_string()
+        super::address::said(
+            shell,
+            shell.shared.read(cx).shown_page(shell.win).as_ref(),
+            cx,
+        )
+        .0
+        .to_string()
     })
-}
-
-#[gpui_kit::test]
-fn the_address_bar_says_what_is_shown(cx: &mut TestAppContext) {
-    let (window, shell, _) = sidebar_shell(&["sidebar-address"], cx);
-    assert_eq!(said(&shell, cx), "Search or enter address", "in the launcher pane of a branch with no tab");
-    let unloaded = Unloaded {
-        address: "https://www.example.com/docs?page=2".into(),
-        favicon: None,
-        restored: true,
-        session: koyo_browser_ipc::Session::default(),
-    };
-    let page = Pane {
-        title: "Example".into(),
-        ..Pane::of(Content::Browser(Browser::waiting(unloaded, By::Person)))
-    };
-    let shown = [
-        (Tab::Single(page), "example.com"),
-        (chat("Plan the release"), "Plan the release"),
-        (Tab::Single(Pane::new(NewPane::Terminal)), "zsh"),
-        (Tab::Single(Pane::of(Content::Editor(None))), "Editor"),
-        (Tab::Single(Pane::of_unopened_viewer("/src/app/shot.png".into())), "shot.png"),
-    ];
-    for (tab, expected) in shown {
-        shell.update(cx, |shell, cx| {
-            shell.workspace.push_tab(tab);
-            cx.notify();
-        });
-        assert_eq!(said(&shell, cx), expected);
-    }
-    shell.update(cx, |shell, cx| {
-        shell.open_settings_page(Some(SettingsPage::General), cx);
-    });
-    draw(window, cx);
-    assert_eq!(said(&shell, cx), "Settings");
-}
-
-/// Clicks the address bar: the launcher it opened, if it opened one, dismissed again.
-fn click_address(window: AnyWindowHandle, cx: &mut TestAppContext) -> bool {
-    draw(window, cx);
-    let mut vcx = VisualTestContext::from_window(window, cx);
-    let at = vcx.debug_bounds("sidebar-address").expect("the bar").center();
-    vcx.simulate_click(at, Modifiers::default());
-    cx.run_until_parked();
-    let Some((launcher, _)) = dialog::<Launcher>(cx) else {
-        return false;
-    };
-    crate::test_support::press(launcher, "escape", cx);
-    cx.run_until_parked();
-    true
-}
-
-/// Gives the window itself the keyboard, as a press on the sidebar's background does.
-fn keyboard_to_window(window: AnyWindowHandle, shell: &Entity<Shell>, cx: &mut TestAppContext) {
-    (cx.update_window(window, |_, window, cx| {
-        let focus = shell.read(cx).focus.clone();
-        window.focus(&focus, cx);
-    }))
-    .unwrap();
-    assert!(keyboard_at_window(window, shell, cx));
-}
-
-/// In a branch's launcher pane, a click on the address bar gives its field the keyboard and
-/// opens nothing; on a chat it does nothing, and on a page it opens the launcher on the page.
-#[gpui_kit::test]
-fn in_a_launcher_pane_a_click_on_the_address_bar_gives_its_field_the_keyboard(
-    cx: &mut TestAppContext,
-) {
-    let (window, shell, _) = sidebar_shell(&["sidebar-address-click"], cx);
-    assert_eq!(tabs(&shell, cx), ["[New Tab]"], "a branch with no tab shows a launcher pane");
-    keyboard_to_window(window, &shell, cx);
-
-    assert!(!click_address(window, cx), "no launcher over the window");
-    assert_eq!(tabs(&shell, cx).len(), 1, "nor a tab");
-    assert!(keyboard_in(window, "Launcher", cx), "the launcher pane's field has the keyboard");
-
-    shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("Plan the release"));
-        cx.notify();
-    });
-    assert_eq!(tabs(&shell, cx), ["[Plan the release]"], "in the launcher pane's place");
-    assert!(!click_address(window, cx), "a chat has no address");
-    assert_eq!(tabs(&shell, cx).len(), 1, "a click on a chat's bar opened a tab");
-    open_page(window, &shell, Some("https://example.com/"), cx);
-    assert!(click_address(window, cx), "a page's address, to change");
-    assert_eq!(tabs(&shell, cx).len(), 2);
-}
-
-#[gpui_kit::test]
-fn in_a_launcher_pane_cmd_l_gives_its_field_the_keyboard(cx: &mut TestAppContext) {
-    let (window, shell, _) = sidebar_shell(&["sidebar-address-cmd-l"], cx);
-    keyboard_to_window(window, &shell, cx);
-    crate::test_support::press(window, "cmd-l", cx);
-    cx.run_until_parked();
-    assert!(dialog::<Launcher>(cx).is_none(), "no launcher over the window");
-    assert_eq!(tabs(&shell, cx), ["[New Tab]"], "nor a page opened");
-    assert!(keyboard_in(window, "Launcher", cx), "the launcher pane's field has the keyboard");
-}
-
-#[gpui_kit::test]
-fn the_address_bar_and_the_page_controls_follow_the_pane_the_person_is_in(cx: &mut TestAppContext) {
-    let (window, shell, _) = sidebar_shell(&["sidebar-address-split"], cx);
-    let said = |cx: &TestAppContext| said(&shell, cx);
-    shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("Plan the release"));
-        cx.notify();
-    });
-    let chat = cx.read(|cx| {
-        shell
-            .read(cx)
-            .workspace
-            .tab_shown()
-            .map(|tab| tab.first().id)
-    });
-    let chat = chat.expect("the chat's pane");
-    let docs = open_page(window, &shell, Some("https://www.example.com/docs"), cx);
-    let app = open_page(window, &shell, Some("http://localhost:3000/"), cx);
-    shell.update(cx, |shell, cx| {
-        let unit = shell.workspace.branch_mut().unwrap();
-        assert!(unit.drop_tab(1, chat, Edge::Right));
-        assert!(unit.drop_tab(1, docs, Edge::Right));
-        cx.notify();
-    });
-    draw(window, cx);
-    let page = |cx: &TestAppContext| {
-        cx.read(|cx| (shell.read(cx).shown_page()).map(|page| page.read(cx).address()))
-    };
-    let click = |pane: u64, cx: &mut TestAppContext| click_pane(window, pane, cx);
-    click(app, cx);
-    assert_eq!(said(cx), "localhost:3000");
-    assert_eq!(page(cx).as_deref(), Some("http://localhost:3000/"));
-    click(docs, cx);
-    assert_eq!(said(cx), "example.com");
-    assert_eq!(page(cx).as_deref(), Some("https://www.example.com/docs"));
-    click(chat, cx);
-    assert_eq!(said(cx), "Plan the release");
-    assert_eq!(page(cx).as_deref(), Some("https://www.example.com/docs"));
-    click(app, cx);
-    cx.update_window(window, |_, window, cx| {
-        let root = shell.read(cx).focus.clone();
-        window.focus(&root, cx);
-    })
-    .unwrap();
-    assert_eq!(said(cx), "localhost:3000");
-    let focused = cx.update_window(window, |_, window, cx| {
-        shell.read(cx).focused_pane(window, cx)
-    });
-    assert_eq!(focused.unwrap(), Some(app), "as app control reports it");
 }
 
 /// The chats' host says of chat `id`, of the checkout at `cwd`, that it's at `status`, waiting
@@ -375,16 +258,19 @@ fn hear(
 /// chat seen: its pane.
 fn unseen_chat(shell: &Entity<Shell>, cx: &mut TestAppContext) -> u64 {
     shell.update(cx, |shell, cx| {
-        let thread = koyo_agent::ids::ThreadId("0001".into());
-        let pane = Pane {
-            title: "A chat".into(),
-            ..Pane::of(Content::Chat(crate::model::ChatPane::of(thread, "claude")))
-        };
-        let id = pane.id;
-        shell.workspace.push_tab(Tab::Single(pane));
-        shell.workspace.push_tab(chat("another"));
-        cx.notify();
-        id
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let thread = koyo_agent::ids::ThreadId("0001".into());
+            let pane = Pane {
+                title: "A chat".into(),
+                ..Pane::of(Content::Chat(crate::model::ChatPane::of(thread, "claude")))
+            };
+            let id = pane.id;
+            shared.workspace.push_tab(by, Tab::Single(pane));
+            shared.workspace.push_tab(by, chat("another"));
+            cx.notify();
+            id
+        })
     })
 }
 
@@ -409,9 +295,15 @@ fn a_tab_and_its_checkout_say_a_chat_works_and_that_it_wants_the_person(cx: &mut
     let told = |cx: &TestAppContext| {
         cx.read(|cx| {
             let shell = shell.read(cx);
-            let tab = &shell.workspace.branch().unwrap().tabs()[0];
-            let activity = shell.tab_activity(tab, cx);
-            assert_eq!(shell.checkout_activity(&Seat::here(&worktree), cx), activity);
+            let tab = &(shell.shared.read(cx).workspace)
+                .branch(shell.win)
+                .unwrap()
+                .tabs()[0];
+            let activity = shell.shared.read(cx).tab_activity(tab, cx);
+            assert_eq!(
+                shell.shared.read(cx).checkout_activity(&Seat::here(&worktree), cx),
+                activity
+            );
             activity
         })
     };
@@ -430,7 +322,9 @@ fn a_tab_and_its_checkout_say_a_chat_works_and_that_it_wants_the_person(cx: &mut
 /// The selected checkout's tabs, by their first panes' titles.
 fn listed(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
     cx.read(|cx| {
-        let unit = shell.read(cx).workspace.branch().expect("a checkout");
+        let unit = (shell.read(cx).shared.read(cx).workspace)
+            .branch(Win::Main)
+            .expect("a checkout");
         let titles = unit.tabs().iter().map(|tab| tab.first().title.to_string());
         titles.collect()
     })

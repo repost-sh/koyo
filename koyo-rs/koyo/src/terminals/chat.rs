@@ -18,7 +18,7 @@ use super::{Shown, Terminals};
 use crate::cli_chat;
 use crate::model::Pane;
 use crate::place::HostId;
-use crate::shell::Shell;
+use crate::shell::Shared;
 
 /// What a chat was asked as it was opened, on its way to the host that starts its CLI.
 pub(super) enum FirstMessage {
@@ -30,7 +30,7 @@ pub(super) enum FirstMessage {
 
 impl Terminals {
     /// A number for the terminal of a chat about to get its pane. What opens it is worked out
-    /// from the pane as its view is made (`Shell::chat_source`).
+    /// from the pane as its view is made (`Shared::chat_source`).
     pub(crate) fn add_chat(&mut self) -> u64 {
         self.next += 1;
         self.next
@@ -104,7 +104,7 @@ impl Terminals {
     }
 }
 
-impl Shell {
+impl Shared {
     /// Has the host each chat in a CLI runs on forget those the window let go of, no pane
     /// showing one and no closed tab holding it, once the host's list of terminals, caught up on
     /// a live connection, has no terminal of it (`docs/remote.md` 6.3). Another device's closed
@@ -157,12 +157,12 @@ impl Shell {
         };
         let told = client.ordered::<CliAsk>(AskParams { chat, text });
         self.terminals.asked.insert(id, FirstMessage::Telling);
-        cx.spawn(async move |shell, cx| {
+        cx.spawn(async move |this, cx| {
             if let Err(error) = told.await {
                 log::warn!("telling the host what a chat was asked: {error}");
             }
-            (shell.update(cx, |shell, cx| {
-                shell.terminals.asked.remove(&id);
+            (this.update(cx, |this, cx| {
+                this.terminals.asked.remove(&id);
                 cx.notify();
             }))
             .ok();

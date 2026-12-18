@@ -40,7 +40,9 @@ fn draw() -> Result<Vec<String>> {
     drawn.cx.update(|cx| {
         settings::update(cx, |settings| settings.sidebar_open_on_launch = true);
         shell.update(cx, |shell, cx| {
-            shell.open_settings_page(Some(SettingsPage::General), cx);
+            shell.shared.update(cx, |shared, cx| {
+                shared.open_settings_page(shell.win, Some(SettingsPage::General), cx);
+            });
         });
     });
     let themes: [(&dyn Action, &str); 2] = [(&UseLightTheme, "light"), (&UseDarkTheme, "dark")];

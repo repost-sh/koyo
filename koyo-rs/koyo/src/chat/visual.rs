@@ -45,7 +45,7 @@ use crate::modal;
 use crate::quitting::{Quit, QuitDialog};
 use crate::settings;
 use crate::navigation::SettingsPage;
-use crate::shell::Shell;
+use crate::shell::Shared;
 use crate::theme::{UseDarkTheme, UseLightTheme};
 use crate::visual::{Drawn, Result, checkout};
 
@@ -128,7 +128,9 @@ fn draw() -> Result<Vec<String>> {
     drawn.cx.update(|cx| {
         cx.dispatch_action(&UseLightTheme);
         shell.update(cx, |shell, cx| {
-            shell.open_settings_page(Some(SettingsPage::Chat), cx);
+            shell.shared.update(cx, |shared, cx| {
+                shared.open_settings_page(shell.win, Some(SettingsPage::Chat), cx);
+            });
         });
     });
     saved.push(drawn.save("settings-chat.png")?);
@@ -145,10 +147,14 @@ fn draw() -> Result<Vec<String>> {
 fn quitting(drawn: &mut Drawn) -> Result<std::path::PathBuf> {
     let shell = drawn.shell.clone();
     drawn.cx.update(|cx| {
-        shell.update(cx, Shell::close_settings);
+        shell.update(cx, |shell, cx| {
+            shell.shared.update(cx, Shared::close_settings);
+        });
     });
     let id = drawn.chat_saying(&checkout()?, IN_BACKGROUND)?;
-    let chats = drawn.cx.read(|cx| shell.read(cx).chats().clone());
+    let chats = drawn
+        .cx
+        .read(|cx| shell.read(cx).shared.read(cx).chats().clone());
     drawn.until(PATIENCE, |drawn| {
         let background = |cx: &gpui_kit::App| {
             (chats.read(cx).summary(&id)).is_some_and(|summary| summary.beside.tasks > 0)

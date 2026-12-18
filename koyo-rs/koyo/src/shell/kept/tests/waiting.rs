@@ -8,7 +8,6 @@ use super::{Kept, file, launched, main_with, page, project, worktree, written};
 use crate::place::Key;
 use crate::place::{HostId, Seat};
 use crate::projects::read_worktrees;
-use crate::shell::Shell;
 use crate::test_support::{kept_window, open_page, repo, select, shell_with};
 
 #[gpui_kit::test]
@@ -61,15 +60,21 @@ fn a_host_not_heard_from_yet_keeps_its_projects_space_and_tabs(cx: &mut TestAppC
         });
     });
     let (_, shell) = kept_window(&path, cx);
-    shell.update(cx, |shell, cx| shell.show_worktrees(&root, read_worktrees(&root), cx));
-    shell.update(cx, Shell::save_projects);
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, cx| {
+            shared.show_worktrees(&root, read_worktrees(&root), cx);
+            shared.save_projects(cx);
+        });
+    });
     let now = written(&path, cx);
     assert!(now.projects.contains(&waiting), "it waits, with its worktree, tabs and selection");
     let space_of = |cx: &mut TestAppContext| cx.read(|cx| crate::settings::get(cx).space_of(&unheard));
     assert_eq!(space_of(cx), Some(1), "it keeps its space");
 
     let listed = vec![Seat::here(&root).stand_in_project()];
-    shell.update(cx, |shell, cx| shell.take_projects(HostId::This, listed, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.take_projects(HostId::This, listed, cx));
+    });
     let heard = written(&path, cx);
     assert!(!heard.projects.contains(&waiting), "heard without it, it goes");
     assert_eq!(heard.projects.len(), 1);
@@ -100,6 +105,8 @@ fn a_kept_project_is_known_while_the_window_holds_it(cx: &mut TestAppContext) {
     let (root_key, other_key) = (Seat::here(&root).stand_in_key(), Seat::here(&other).stand_in_key());
     assert!(known(cx).contains(&other_key), "the window holds it, so it's known");
     let listed = vec![Seat::here(&root).stand_in_project()];
-    shell.update(cx, |shell, cx| shell.take_projects(HostId::This, listed, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.take_projects(HostId::This, listed, cx));
+    });
     assert_eq!(known(cx), [root_key], "heard without it, it's gone");
 }

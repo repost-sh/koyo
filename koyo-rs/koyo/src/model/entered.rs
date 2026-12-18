@@ -25,6 +25,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
+    use crate::model::Win;
     use crate::model::tests::workspace;
     use crate::model::{Pane, NewPane, Tab, Workspace};
 
@@ -35,12 +36,12 @@ mod tests {
         let panes: Vec<Pane> = (0..count).map(|_| Pane::new(NewPane::Chat)).collect();
         let ids = panes.iter().map(|pane| pane.id).collect();
         let tab = (panes.into_iter().map(Tab::Single)).reduce(Tab::beside);
-        workspace.push_tab(tab.expect("a pane"));
+        workspace.push_tab(Win::Main, tab.expect("a pane"));
         (workspace, ids)
     }
 
     fn current(workspace: &Workspace) -> u64 {
-        workspace.tab_shown().expect("a tab").current().id
+        workspace.tab_shown(Win::Main).expect("a tab").current().id
     }
 
     #[test]
@@ -61,11 +62,11 @@ mod tests {
         let (mut workspace, ids) = split(3);
         workspace.enter_pane(ids[1]);
         workspace.enter_pane(ids[2]);
-        let unit = workspace.branch_mut().expect("a checkout");
+        let unit = workspace.branch_mut(Win::Main).expect("a checkout");
         unit.close_pane(ids[2]);
         assert_eq!(current(&workspace), ids[1], "the one they were in before");
-        let unit = workspace.branch_mut().expect("a checkout");
-        assert!(unit.pane_to_tab(ids[1], 1));
+        let unit = workspace.branch_mut(Win::Main).expect("a checkout");
+        assert!(unit.pane_to_tab(Win::Main, ids[1], 1));
         assert_eq!(unit.tabs()[0].current().id, ids[0]);
         assert_eq!(unit.tabs()[1].current().id, ids[1]);
     }

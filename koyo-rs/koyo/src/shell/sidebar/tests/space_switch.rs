@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppContext, TouchPhase};
 
+use crate::model::Win;
 use crate::model::tests::chat;
 use crate::place::Seat;
 use crate::settings::{self, LoosePages, Tabs};
@@ -44,7 +45,9 @@ pub(super) fn in_spaces<const N: usize>(
             }
         });
     });
-    shell.update(cx, |shell, cx| shell.show_space(0, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+    });
     select(&shell, &roots[0], cx);
     draw(window, cx);
     (window, shell, roots)
@@ -69,7 +72,10 @@ fn offset(shell: &Entity<Shell>, cx: &TestAppContext) -> f32 {
 
 /// The project shown, none in a space with no project, and the space shown.
 pub(super) fn at(shell: &Entity<Shell>, cx: &TestAppContext) -> (Option<PathBuf>, usize) {
-    let project = cx.read(|cx| (shell.read(cx).workspace.project()).map(|it| it.first_part().seat.path.clone()));
+    let project = cx.read(|cx| {
+        (shell.read(cx).shared.read(cx).workspace.project(Win::Main))
+            .map(|it| it.first_part().seat.path.clone())
+    });
     (project, space(cx))
 }
 
@@ -101,7 +107,9 @@ fn the_sidebar_lists_the_projects_of_the_space_shown(cx: &mut TestAppContext) {
     let empty = |cx: &mut TestAppContext| drawn(window, "sidebar-add-project", cx).is_some();
     assert!(!empty(cx));
     for (shown, rows) in [(1, &[2][..]), (2, &[][..]), (3, &[3][..])] {
-        shell.update(cx, |shell, cx| shell.show_space(shown, cx));
+        shell.update(cx, |shell, cx| {
+            (shell.shared).update(cx, |shared, cx| shared.show_space(shown, cx));
+        });
         assert_eq!(listed(window, 4, cx), rows, "space {shown}'s");
         assert_eq!(empty(cx), rows.is_empty(), "space {shown} offers to add a project");
     }
@@ -141,7 +149,9 @@ fn shift_option_arrows_show_the_space_beside_and_nudge_at_the_ends(cx: &mut Test
     assert_eq!((at(&shell, cx), offset(&shell, cx)), ((Some(app), 0), 0.));
 
     cx.update(|cx| cx.set_reduce_motion(true));
-    shell.update(cx, |shell, cx| shell.show_space(3, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(3, cx));
+    });
     cx.update(|cx| cx.set_reduce_motion(false));
     assert_eq!(go("cmd-alt-shift-right", cx), (Some(blog.clone()), 3), "nothing past the last");
     frames(window, 3, cx);
@@ -174,14 +184,15 @@ fn option_arrows_step_the_project_rows_on_into_the_space_beside(cx: &mut TestApp
 /// What's shown: "pinned", "loose", or the title of the checkout's tab.
 fn tab_shown(shell: &Entity<Shell>, cx: &TestAppContext) -> String {
     cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
-        if workspace.pinned_shown().is_some() {
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        if workspace.pinned_shown(Win::Main).is_some() {
             return "pinned".into();
         }
-        if workspace.loose_shown().is_some() {
+        if workspace.loose_shown(Win::Main).is_some() {
             return "loose".into();
         }
-        let tab = (workspace.shown_checkout_tab()).and_then(|_| workspace.tab_shown());
+        let tab =
+            (workspace.shown_checkout_tab(Win::Main)).and_then(|_| workspace.tab_shown(Win::Main));
         tab.map_or_else(String::new, |tab| tab.first().title.to_string())
     })
 }
@@ -199,11 +210,14 @@ fn option_up_and_down_step_the_tabs_in_the_order_the_rail_lists_them(cx: &mut Te
     pin(window, &shell, &["https://pinned.example/"], cx);
     let page = open_page(window, &shell, Some("https://loose.example/"), cx);
     shell.update(cx, |shell, cx| {
-        shell.loosen_tab_of(page, usize::MAX, cx);
-        shell.workspace.push_tab(chat("one"));
-        shell.workspace.push_tab(chat("two"));
-        shell.workspace.select_tab(0, 0, 0);
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.loosen_tab_of(page, usize::MAX, cx);
+            shared.workspace.push_tab(by, chat("one"));
+            shared.workspace.push_tab(by, chat("two"));
+            shared.workspace.select_tab(by, 0, 0, 0);
+            cx.notify();
+        });
     });
     draw(window, cx);
     let go = |key, cx: &mut TestAppContext| {
@@ -264,9 +278,12 @@ fn the_rails_pieces_of_the_space_move_with_it(cx: &mut TestAppContext) {
     pin(window, &shell, &["https://pinned.example/"], cx);
     let page = open_page(window, &shell, Some("https://loose.example/"), cx);
     shell.update(cx, |shell, cx| {
-        shell.loosen_tab_of(page, usize::MAX, cx);
-        shell.workspace.select_tab(0, 0, 0);
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.loosen_tab_of(page, usize::MAX, cx);
+            shared.workspace.select_tab(by, 0, 0, 0);
+            cx.notify();
+        });
     });
     draw(window, cx);
     let near = |got: [f32; 3], by: [f32; 3]| {

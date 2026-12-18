@@ -7,6 +7,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::{AnyWindowHandle, Bounds, Entity, Pixels, TestAppContext, px};
 
+use crate::model::Win;
 use crate::model::{NewPane, PaneKind, SettingsTab};
 use crate::navigation::SettingsPage;
 use crate::settings::{self, Tabs};
@@ -24,8 +25,11 @@ fn chat_shell(name: &str, tabs: Tabs, cx: &mut TestAppContext) -> (AnyWindowHand
         cx.set_reduce_motion(true);
     });
     shell.update(cx, |shell, cx| {
-        shell.workspace.new_tab(NewPane::Chat);
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.new_tab(by, NewPane::Chat);
+            cx.notify();
+        });
     });
     draw(window, cx);
     (window, shell)
@@ -68,7 +72,11 @@ fn settings_opens_as_one_loose_tab_in_the_top_rail_and_opening_it_again_picks_it
     open_settings(window, cx);
     let tab = settings_tab(window, Tabs::TopRail, cx).expect("the Settings tab in the rail");
     let page = |cx: &TestAppContext| {
-        cx.read(|cx| shell.read(cx).workspace.settings().map(SettingsTab::page))
+        cx.read(|cx| {
+            (shell.read(cx).shared.read(cx).workspace)
+                .settings()
+                .map(SettingsTab::page)
+        })
     };
     assert_eq!(page(cx), Some(SettingsPage::General));
     assert_eq!(
@@ -147,7 +155,11 @@ fn settings_stays_open_as_another_tab_shows_and_its_tab_picks_it_again(cx: &mut 
         assert!(settings_tab(window, tabs, cx).is_some(), "{tabs:?}: open behind the chat");
         assert!(!shows_settings(window, cx), "{tabs:?}: the chat shows");
         let kind = |cx: &TestAppContext| {
-            cx.read(|cx| shell.read(cx).workspace.tab_shown().map(|tab| tab.first().kind()))
+            cx.read(|cx| {
+                (shell.read(cx).shared.read(cx).workspace)
+                    .tab_shown(Win::Main)
+                    .map(|tab| tab.first().kind())
+            })
         };
         assert_eq!(kind(cx), Some(PaneKind::Chat), "{tabs:?}");
 
@@ -179,8 +191,13 @@ fn cmd_w_and_escape_close_settings_only_while_it_shows_and_its_x_from_behind(cx:
     let (window, shell) = chat_shell("settings-tab-keys", Tabs::TopRail, cx);
     let tabs = |cx: &TestAppContext| {
         cx.read(|cx| {
-            let unit = shell.read(cx).workspace.branch()?;
-            Some(unit.tabs().iter().map(|tab| tab.first().kind()).collect::<Vec<_>>())
+            let unit = shell.read(cx).shared.read(cx).workspace.branch(Win::Main)?;
+            Some(
+                unit.tabs()
+                    .iter()
+                    .map(|tab| tab.first().kind())
+                    .collect::<Vec<_>>(),
+            )
         })
     };
     open_settings(window, cx);
@@ -216,7 +233,7 @@ fn the_close_button_closes_settings_and_what_it_covered_shows(cx: &mut TestAppCo
         assert!(settings_tab(window, tabs, cx).is_none(), "{tabs:?}");
         assert!(drawn(window, "settings-page-link-0", cx).is_none(), "{tabs:?}");
         let chat = cx.read(|cx| {
-            let tab = shell.read(cx).workspace.tab_shown();
+            let tab = (shell.read(cx).shared.read(cx).workspace).tab_shown(Win::Main);
             tab.map(|tab| tab.first().kind())
         });
         assert_eq!(chat, Some(PaneKind::Chat), "{tabs:?}: the chat shows again");
@@ -228,18 +245,25 @@ fn a_page_opened_while_settings_covers_a_loose_page_opens_as_a_loose_page(cx: &m
     let (window, shell) = chat_shell("settings-tab-opens-loose", Tabs::TopRail, cx);
     open_page(window, &shell, Some("https://example.com/a"), cx);
     shell.update(cx, |shell, cx| {
-        let at = shell.workspace.shown_tab().expect("the page's tab");
-        assert!(shell.workspace.loosen_tab(at, usize::MAX));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let at = shared.workspace.shown_tab(by).expect("the page's tab");
+            assert!(shared.workspace.loosen_tab(at, usize::MAX));
+            cx.notify();
+        });
     });
     draw(window, cx);
     open_settings(window, cx);
     open_page(window, &shell, Some("https://example.com/b"), cx);
     draw(window, cx);
     let opened = cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
-        let tabs = workspace.branch().map(|unit| unit.tabs().len());
-        (workspace.loose().len(), workspace.loose_shown(), tabs)
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        let tabs = workspace.branch(Win::Main).map(|unit| unit.tabs().len());
+        (
+            workspace.loose().len(),
+            workspace.loose_shown(Win::Main),
+            tabs,
+        )
     });
     assert_eq!(opened, (2, Some(1), Some(1)), "after the loose page, the checkout's chat alone");
 }

@@ -18,7 +18,7 @@ use koyo_agent::session::Notice;
 use super::Chats;
 use super::thread::{ChatThread, ThreadEvent};
 use crate::model::NewPane;
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 use crate::test_support::{draw, repo, select, shell_with};
 
 mod activity;
@@ -123,7 +123,7 @@ pub(super) fn snapshot(id: &str, seq: u64, items: Vec<Item>) -> ThreadSnapshot {
 
 /// The chats' host sends `summary`.
 pub(crate) fn tell(shell: &Entity<Shell>, summary: ThreadSummary, cx: &mut TestAppContext) {
-    let chats = shell.read_with(cx, |shell, _| shell.chats().clone());
+    let chats = shell.read_with(cx, |shell, cx| shell.shared.read(cx).chats().clone());
     chats.update(cx, |chats, cx| chats.hear_summaries(vec![summary], cx));
     cx.run_until_parked();
 }
@@ -210,8 +210,8 @@ fn notifications(
 
 /// The titles of the tabs on the shown checkout, in order.
 fn tabs(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
-    shell.read_with(cx, |shell, _| {
-        let unit = shell.workspace.branch().unwrap();
+    shell.read_with(cx, |shell, cx| {
+        let unit = shell.shared.read(cx).workspace.branch(shell.win).unwrap();
         unit.tabs()
             .iter()
             .map(|tab| tab.first().title.to_string())
@@ -220,7 +220,7 @@ fn tabs(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
 }
 
 fn chats_of(shell: &Entity<Shell>, cx: &TestAppContext) -> Entity<Chats> {
-    shell.read_with(cx, |shell, _| shell.chats().clone())
+    shell.read_with(cx, |shell, cx| shell.shared.read(cx).chats().clone())
 }
 
 /// Chat `0001` in the checkout at `root` as the host lists it, at `status`.
@@ -342,7 +342,9 @@ fn the_first_list_brings_back_the_tabs_it_names_in_the_order_they_were_made(
     });
     draw(window, cx);
     assert_eq!(tabs(&shell, cx), ["First", "Second"]);
-    shell.update(cx, Shell::follow_chats);
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, Shared::follow_chats);
+    });
     assert_eq!(tabs(&shell, cx), ["First", "Second"]);
 }
 
@@ -355,8 +357,12 @@ fn a_chat_made_while_the_first_list_was_on_its_way_is_not_brought_back_by_it(
     select(&shell, &root, cx);
     shell.update(cx, |shell, cx| {
         shell.new_tab(NewPane::Chat, cx);
-        let pane = shell.workspace.branch().unwrap().tabs()[0].first().id;
-        shell.workspace.set_chat(pane, ThreadId("0001".into()));
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let pane = shared.workspace.branch(by).unwrap().tabs()[0].first().id;
+            shared.workspace.set_chat(pane, ThreadId("0001".into()));
+            cx.notify();
+        });
     });
     let chats = chats_of(&shell, cx);
     chats.update(cx, |chats, cx| {
@@ -407,20 +413,26 @@ fn a_chat_pane_gets_its_view_only_once_it_is_shown_and_loses_it_with_the_pane(
         chats.listed(Ok(vec![summary("0001", &root, "Restored", true)]), cx);
     });
     draw(window, cx);
-    let (new, restored) = shell.read_with(cx, |shell, _| {
-        let unit = shell.workspace.branch().unwrap();
+    let (new, restored) = shell.read_with(cx, |shell, cx| {
+        let unit = shell.shared.read(cx).workspace.branch(shell.win).unwrap();
         (unit.tabs()[0].first().id, unit.tabs()[1].first().id)
     });
     let has_view = |pane, cx: &TestAppContext| {
-        shell.read_with(cx, |shell, _| shell.chat_tabs.view(pane).is_some())
+        shell.read_with(cx, |shell, cx| {
+            shell.shared.read(cx).chat_tabs.view(pane).is_some()
+        })
     };
     assert!(has_view(new, cx), "the new chat is the tab shown");
     assert!(!has_view(restored, cx), "a tab not looked at costs nothing");
     shell.update(cx, |shell, cx| {
-        shell.workspace.close_chat_panes(crate::place::HostId::This, &ThreadId("0001".into()));
-        let unit = shell.workspace.branch_mut().unwrap();
-        unit.close_pane(new);
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let this = crate::place::HostId::This;
+            (shared.workspace).close_chat_panes(this, &ThreadId("0001".into()));
+            let unit = shared.workspace.branch_mut(by).unwrap();
+            unit.close_pane(new);
+            cx.notify();
+        });
     });
     draw(window, cx);
     assert!(!has_view(new, cx));

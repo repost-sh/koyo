@@ -1458,6 +1458,10 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn set_client_corner_radii(&self, _radii: Corners<Pixels>) {}
     fn gpu_specs(&self) -> Option<GpuSpecs>;
 
+    /// Koyo: has the window's frames readable from those it fetches next, for pictures of it to
+    /// be taken with the first frame that asks; nothing where frames are always readable.
+    fn read_frames(&self) {}
+
     fn update_ime_position(&self, _bounds: Bounds<Pixels>);
 
     // Mobile platform methods.

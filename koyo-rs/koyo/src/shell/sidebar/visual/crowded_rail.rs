@@ -8,6 +8,7 @@ use gpui_kit::{Bounds, Pixels, point, px};
 use super::acts::{Part, save_with, settle};
 use super::pins::bounds;
 use super::rail::start;
+use crate::model::Win;
 use crate::shell::top_rail::TAB_LEAST;
 use crate::visual::{Drawn, Result};
 
@@ -32,11 +33,14 @@ fn pages(kind: &str, count: usize) -> Vec<(String, String)> {
 fn open(drawn: &mut Drawn, (loose, tabs): (usize, usize)) -> Result<()> {
     let shell = drawn.shell.clone();
     drawn.cx.update(|cx| {
-        shell.update(cx, |shell, _| {
-            let Some((project, branch, _)) = shell.workspace.shown_tab() else {
-                return;
-            };
-            while shell.workspace.close_tab(project, branch, 0).is_some() {}
+        shell.update(cx, |shell, cx| {
+            let by = shell.win;
+            shell.shared.update(cx, |shared, _| {
+                let Some((project, branch, _)) = shared.workspace.shown_tab(by) else {
+                    return;
+                };
+                while shared.workspace.close_tab(project, branch, 0).is_some() {}
+            });
         });
     });
     let opened = [pages("pinned", PINNED), pages("loose", loose), pages("tab", tabs)];
@@ -46,8 +50,10 @@ fn open(drawn: &mut Drawn, (loose, tabs): (usize, usize)) -> Result<()> {
 /// Where the rail's tabs were drawn, the loose pages' and then the checkout's, in order.
 fn drawn_tabs(drawn: &Drawn) -> Result<Vec<Bounds<Pixels>>> {
     let (loose, tabs) = drawn.cx.read(|cx| {
-        let workspace = &drawn.shell.read(cx).workspace;
-        let tabs = workspace.branch().map_or(0, |unit| unit.tabs().len());
+        let workspace = &drawn.shell.read(cx).shared.read(cx).workspace;
+        let tabs = workspace
+            .branch(Win::Main)
+            .map_or(0, |unit| unit.tabs().len());
         (workspace.loose().len(), tabs)
     });
     let loose = (0..loose).map(|at| format!("rail-unpinned-{at}"));

@@ -46,7 +46,7 @@ impl Launcher {
     /// another kind picked, or nowhere else to open one.
     pub(super) fn step_chat_in(&mut self, by: isize, cx: &mut Context<Self>) -> bool {
         let statuses = (self.shell.upgrade())
-            .map(|shell| shell.read(cx).provider_statuses(&self.here.host, cx))
+            .map(|shell| (shell.read(cx).shared.read(cx)).provider_statuses(&self.here.host, cx))
             .unwrap_or_default();
         let place = (self.kind == Kind::Chat).then(|| next(by, &statuses, cx));
         let Some(place) = place.flatten() else {

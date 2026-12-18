@@ -16,6 +16,7 @@ use gpui_kit::{
 use super::{act, sidebar_shell};
 use crate::shell::spaces::SPACES;
 use crate::editor::Place;
+use crate::model::Win;
 use crate::place::Seat;
 use crate::test_support::{new_chat, with_shell};
 use crate::projects::MoveProjectToNewSpace;
@@ -43,7 +44,9 @@ fn back_to_first(
     app: &Path,
     cx: &mut TestAppContext,
 ) {
-    shell.update(cx, |shell, cx| shell.show_space(0, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+    });
     select(shell, app, cx);
     draw(window, cx);
 }
@@ -105,8 +108,10 @@ fn the_keys_show_the_space_beside_from_a_viewer(cx: &mut TestAppContext) {
         shell.open_file(Place::file("picture.png"), true, window, cx);
     });
     let pane = cx.read(|cx| {
-        let unit = shell.read(cx).workspace.branch().unwrap();
-        unit.shown_tab().unwrap().panes()[0].id
+        let unit = (shell.read(cx).shared.read(cx).workspace)
+            .branch(Win::Main)
+            .unwrap();
+        unit.shown_tab(Win::Main).unwrap().panes()[0].id
     });
     click_pane(window, pane, cx);
     let action = pressed_in(window, "alt-shift-right", "Viewer", cx);
@@ -166,7 +171,9 @@ fn typing_in_a_prompt(
     cx: &mut TestAppContext,
 ) -> (AnyWindowHandle, Entity<Shell>, PathBuf) {
     let (window, shell, app) = two_spaces(name, cx);
-    shell.update(cx, |shell, cx| shell.show_space(1, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(1, cx));
+    });
     new_chat(window, cx);
     back_to_first(window, &shell, &app, cx);
     new_chat(window, cx);
@@ -270,7 +277,11 @@ fn a_press_in_the_sidebar_takes_the_keyboard_out_of_a_prompt_and_a_picture(
     with_shell(window, &shell, cx, |shell, window, cx| {
         shell.open_file(Place::file("picture.png"), true, window, cx);
     });
-    let pane = cx.read(|cx| shell.read(cx).shown_tab_key().unwrap());
+    let pane = cx.read(|cx| {
+        (shell.read(cx).shared.read(cx))
+            .shown_tab_key(shell.read(cx).win)
+            .unwrap()
+    });
     click_pane(window, pane, cx);
     assert!(keyboard_in(window, "Viewer", cx), "pressed in the picture");
     click_pane(window, pane, cx);
@@ -280,7 +291,9 @@ fn a_press_in_the_sidebar_takes_the_keyboard_out_of_a_prompt_and_a_picture(
         keyboard_at_window(window, &shell, cx),
         "pressed the sidebar from the picture"
     );
-    shell.update(cx, |shell, cx| shell.show_space(1, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(1, cx));
+    });
     assert_eq!(
         (pressed(window, "alt-left", cx).0, space(cx)),
         (PROJECTS_MOVE[0], 0)

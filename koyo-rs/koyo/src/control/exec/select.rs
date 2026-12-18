@@ -14,6 +14,7 @@ use koyo_git::Head;
 
 use super::super::Caller;
 use super::info;
+use crate::model::Win;
 use crate::model::{BranchUnit, Spot, Workspace};
 use crate::place::HostId;
 
@@ -237,10 +238,10 @@ fn deepest(checkouts: &[&Path], path: &Path, followed: impl Fn(&Path) -> PathBuf
 
 /// The selected worktree, of project `within` when that's given.
 fn selected(workspace: &Workspace, within: Option<usize>) -> Option<(usize, usize)> {
-    let at = within.or(workspace.active_project())?;
+    let at = within.or(workspace.active_project(Win::Main))?;
     let project = workspace.projects.get(at)?;
-    project.branches.get(project.active_branch)?;
-    Some((at, project.active_branch))
+    project.branches.get(project.active_branch(Win::Main))?;
+    Some((at, project.active_branch(Win::Main)))
 }
 
 /// The tab holding pane `id`, and so the pane's checkout: a worktree's only. A pinned or a

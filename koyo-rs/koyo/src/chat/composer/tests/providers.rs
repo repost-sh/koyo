@@ -144,7 +144,7 @@ fn unsupported_capabilities_gate_plan_compact_and_rewind(cx: &mut TestAppContext
     let mut snapshot = settled("0001");
     snapshot.thread.provider = "antigravity".into();
     let (window, shell, view, _thread) = shell_with_chat("chat-cap-gating", snapshot, cx);
-    let chats = shell.read_with(cx, |shell, _| shell.chats().clone());
+    let chats = shell.read_with(cx, |shell, cx| shell.shared.read(cx).chats().clone());
     providers_are(
         &chats,
         vec![provider_status(

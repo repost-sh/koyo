@@ -37,7 +37,7 @@ use koyo_rpc::serve::Server;
 #[cfg(test)]
 pub(crate) use activity::{ActivityEntry, ActivityKind, Decision};
 pub(crate) use caller::Caller;
-pub(crate) use exec::main_shell;
+pub(crate) use exec::{front_shell, main_shell};
 pub use http::state as http_state;
 #[cfg(any(test, feature = "visual-check"))]
 pub(crate) use policy::ApprovedClient;

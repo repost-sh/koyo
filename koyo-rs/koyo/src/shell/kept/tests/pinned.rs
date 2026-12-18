@@ -9,11 +9,12 @@ use serde_json::{Value, json};
 
 use super::super::SAVE_DELAY;
 use super::super::pinned::{FILE, KeptPinned, KeptPins};
+use super::launched;
 use crate::blocking::in_test;
+use crate::model::Win;
 use crate::place::before::Naming;
 use crate::place::{Key, Seat};
 use crate::shell::Shell;
-use super::launched;
 use crate::test_support::{
     draw, kept_window, list_here, open_page, repo, scratch, select, shell_with,
 };
@@ -196,7 +197,7 @@ type Pins = (Vec<(String, String, String, bool)>, Option<usize>);
 
 fn pins_of(shell: &Entity<Shell>, cx: &TestAppContext) -> Pins {
     cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
         let pins = (workspace.pinned().iter())
             .map(|pinned| {
                 let page = pinned.tab.first();
@@ -205,7 +206,7 @@ fn pins_of(shell: &Entity<Shell>, cx: &TestAppContext) -> Pins {
                 (address, page.title.to_string(), pinned.home.clone(), open)
             })
             .collect();
-        (pins, workspace.pinned_shown())
+        (pins, workspace.pinned_shown(Win::Main))
     })
 }
 
@@ -234,11 +235,20 @@ fn pinned_pages_come_back_in_order_where_they_were_with_the_one_shown(cx: &mut T
         .collect();
     shell.update(cx, |shell, cx| {
         for key in &keys {
-            assert!(shell.pin_tab_of(*key, usize::MAX, cx));
+            assert!((shell.shared).update(cx, |shared, cx| shared.pin_tab_of(
+                *key,
+                usize::MAX,
+                cx
+            )));
         }
-        shell.move_pinned(2, 0, cx);
+        (shell.shared).update(cx, |shared, cx| shared.move_pinned(2, 0, cx));
     });
-    let view = cx.read(|cx| shell.read(cx).workspace.pane(keys[1])?.view().cloned());
+    let view = cx.read(|cx| {
+        (shell.read(cx).shared.read(cx).workspace)
+            .pane(keys[1])?
+            .view()
+            .cloned()
+    });
     cx.update_window(window, |_, _, cx| {
         (view.expect("the second page, open")).update(cx, |view, cx| {
             view.navigate("https://b.example/later".into(), cx);
@@ -272,18 +282,22 @@ fn pinned_pages_come_back_in_order_where_they_were_with_the_one_shown(cx: &mut T
     };
     let expected: Vec<_> = before.iter().enumerate().map(back_as).collect();
     assert_eq!(pins, expected, "only the one shown has its page made");
-    let profile = cx.read(|cx| back.read(cx).workspace.pinned()[1].project.clone());
+    let profile = cx.read(|cx| {
+        back.read(cx).shared.read(cx).workspace.pinned()[1]
+            .project
+            .clone()
+    });
     assert_eq!(
         profile, project,
         "of the project it was pinned from, for its sign-ins"
     );
     assert_eq!(written(&window_file, cx), file);
 
-    let third = cx.read(|cx| back.read(cx).workspace.pinned()[2].key());
-    let first = cx.read(|cx| back.read(cx).workspace.pinned()[0].key());
+    let third = cx.read(|cx| back.read(cx).shared.read(cx).workspace.pinned()[2].key());
+    let first = cx.read(|cx| back.read(cx).shared.read(cx).workspace.pinned()[0].key());
     back.update(cx, |shell, cx| {
-        shell.close_pinned(third, cx);
-        shell.remove_pinned(first, cx);
+        (shell.shared).update(cx, |shared, cx| shared.close_pinned(third, cx));
+        (shell.shared).update(cx, |shared, cx| shared.remove_pinned(first, cx));
     });
     let file = written(&window_file, cx);
     let urls: Vec<&str> = file.tabs.iter().map(|tab| tab.url.as_str()).collect();
@@ -291,7 +305,7 @@ fn pinned_pages_come_back_in_order_where_they_were_with_the_one_shown(cx: &mut T
     assert_eq!(file.shown, None);
 
     back.update(cx, |shell, cx| {
-        let first = shell.workspace.pinned()[0].key();
+        let first = shell.shared.read(cx).workspace.pinned()[0].key();
         shell.show_tab_holding(first, cx);
     });
     assert_eq!(pins_of(&back, cx).1, Some(0));
@@ -320,9 +334,11 @@ fn a_window_file_that_cant_be_read_doesnt_take_the_pinned_pages_with_it(cx: &mut
     let a = (home.clone(), "A".to_owned(), home, false);
     assert_eq!((pins, shown), (vec![a], None));
 
-    let pinned = cx.read(|cx| shell.read(cx).workspace.pinned()[0].key());
+    let pinned = cx.read(|cx| shell.read(cx).shared.read(cx).workspace.pinned()[0].key());
     shell.update(cx, |shell, cx| {
-        shell.repin_at(pinned, "https://a.example/home".into(), cx);
+        shell.shared.update(cx, |shared, cx| {
+            shared.repin_at(pinned, "https://a.example/home".into(), cx);
+        });
     });
     let file: Value = {
         cx.run_until_parked();

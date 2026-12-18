@@ -12,9 +12,10 @@ use std::time::Duration;
 use gpui_kit::{Modifiers, point, px};
 
 use super::acts::{Part, frames, save_with, settle};
-use crate::settings;
+use crate::model::Win;
 use crate::navigation::SettingsPage;
-use crate::shell::{NewChat, Shell};
+use crate::settings;
+use crate::shell::{NewChat, Shared};
 use crate::visual::{Drawn, Result};
 
 /// A frame of the display's, at 60 Hz.
@@ -71,8 +72,9 @@ pub fn space_keys(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 fn slot(drawn: &Drawn) -> Option<usize> {
     drawn.cx.read(|cx| {
         let shell = drawn.shell.read(cx);
-        let selected = shell.workspace.active_project();
-        (shell.space_projects(cx).iter()).position(|&index| Some(index) == selected)
+        let selected = shell.shared.read(cx).workspace.active_project(shell.win);
+        (shell.shared.read(cx).space_projects(Win::Main, cx).iter())
+            .position(|&index| Some(index) == selected)
     })
 }
 
@@ -82,11 +84,11 @@ fn on_project(drawn: &mut Drawn, slot: Option<usize>) -> Result<usize> {
     let shell = drawn.shell.clone();
     let slot = drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            shell.show_space(0, cx);
-            let projects = shell.space_projects(cx);
+            (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+            let projects = shell.shared.read(cx).space_projects(Win::Main, cx);
             let slot = slot.unwrap_or(projects.len().saturating_sub(1));
             if let Some(&index) = projects.get(slot) {
-                shell.select_project(index, cx);
+                (shell.shared).update(cx, |shared, cx| shared.select_project(index, cx));
             }
             slot
         })
@@ -244,7 +246,9 @@ fn out_of_the_prompt(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let shell = drawn.shell.clone();
     drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            if let Some((project, branch, tab)) = shell.workspace.shown_tab() {
+            if let Some((project, branch, tab)) =
+                shell.shared.read(cx).workspace.shown_tab(shell.win)
+            {
                 shell.pick_tab(project, branch, tab, cx);
             }
         });
@@ -271,10 +275,20 @@ fn out_of_the_prompt(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 fn shortcuts_page(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let shell = drawn.shell.clone();
     let page = Some(SettingsPage::KeyboardShortcuts);
-    (drawn.cx).update(|cx| shell.update(cx, |shell, cx| shell.open_settings_page(page, cx)));
+    (drawn.cx).update(|cx| {
+        shell.update(cx, |shell, cx| {
+            shell.shared.update(cx, |shared, cx| {
+                shared.open_settings_page(shell.win, page, cx);
+            });
+        });
+    });
     settle(drawn)?;
     let path = drawn.save("keys-shortcuts-page.png")?;
     said.push(format!("saved {}", path.display()));
-    (drawn.cx).update(|cx| shell.update(cx, Shell::close_settings));
+    (drawn.cx).update(|cx| {
+        shell.update(cx, |shell, cx| {
+            shell.shared.update(cx, Shared::close_settings);
+        });
+    });
     drawn.draw()
 }

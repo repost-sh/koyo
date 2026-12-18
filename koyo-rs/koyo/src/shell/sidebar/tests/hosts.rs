@@ -8,20 +8,22 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, MenuItem, Pixels, TestAppContext, px};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, Context, Entity, MenuItem, Pixels, TestAppContext, px,
+};
 use koyo_agent::model::{Status, ThreadSummary};
 use koyo_gateway_control::DeviceId;
 use koyo_workspace_control::Listing;
 
 use super::drag;
-use super::super::projects::Checkout;
+use super::super::branches::Checkout;
 use crate::shell::elements::QUIET_GAP;
 use crate::hosts::{self, Daemon, Heard, Host, Hosts, Member};
-use crate::model::{Content, Pane, Tab};
+use crate::model::{Content, Pane, Tab, Win};
 use crate::place::{HostId, Key, Seat};
 use crate::projects::{AddProject, WorktreeRead};
 use crate::settings::{self, SetTabs, Tabs};
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 use crate::test_support::{act, draw, drawn, repo, scratch, shell_with};
 use crate::workspace_service::stand_in::{main_checkout, serve_here, served_member, until};
 
@@ -37,6 +39,15 @@ fn finished<T: 'static>(task: gpui_kit::Task<T>, what: &str, cx: &mut TestAppCon
     done.borrow_mut().take().unwrap()
 }
 
+/// What `change` makes of what `shell`'s window draws, the app's shared state.
+fn shared<T>(
+    shell: &Entity<Shell>,
+    cx: &mut TestAppContext,
+    change: impl FnOnce(&mut Shared, &mut Context<Shared>) -> T,
+) -> T {
+    shell.update(cx, |shell, cx| shell.shared.update(cx, change))
+}
+
 fn key(byte: u8) -> DeviceId {
     DeviceId::from_bytes([byte; 32])
 }
@@ -49,16 +60,16 @@ fn listed_on(shell: &Entity<Shell>, host: HostId, root: &Path, cx: &mut TestAppC
     };
     let project = listed.stand_in_project();
     let key = project.key.clone();
-    shell.update(cx, |shell, cx| shell.take_projects(host, vec![project], cx));
+    shared(shell, cx, |shared, cx| shared.take_projects(host, vec![project], cx));
     key
 }
 
 /// The hosts of the projects the sidebar lists in the space shown, in its order.
 fn hosts_listed(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<Vec<HostId>> {
     cx.read(|cx| {
-        let shell = shell.read(cx);
-        (shell.space_projects(cx).into_iter())
-            .map(|at| shell.workspace.projects[at].parts().map(|part| part.seat.host).collect())
+        let (by, shared) = (shell.read(cx).win, shell.read(cx).shared.read(cx));
+        (shared.space_projects(by, cx).into_iter())
+            .map(|at| shared.workspace.projects[at].parts().map(|part| part.seat.host).collect())
             .collect()
     })
 }
@@ -115,9 +126,9 @@ fn main_on_both(
         worktrees: vec![main_checkout(&there)],
         user: None,
     };
-    shell.update(cx, |shell, cx| {
-        shell.take_projects(member, vec![theirs], cx);
-        shell.show_worktrees_on(&at, WorktreeRead::of(WorktreeRead::number(), Ok(listing)), cx);
+    shared(&shell, cx, |shared, cx| {
+        shared.take_projects(member, vec![theirs], cx);
+        shared.show_worktrees_on(&at, WorktreeRead::of(WorktreeRead::number(), Ok(listing)), cx);
     });
     (window, shell, member, there)
 }
@@ -129,7 +140,7 @@ fn main_on_both(
 fn a_worktree_on_another_host_has_its_hosts_name_on_its_row(cx: &mut TestAppContext) {
     let (window, shell, member, _) = main_on_both("Studio", cx);
     let mains = cx.read(|cx| {
-        let units = &shell.read(cx).workspace.projects[0].branches;
+        let units = &shell.read(cx).shared.read(cx).workspace.projects[0].branches;
         units.iter().map(|unit| (unit.host, unit.is_main())).collect::<Vec<_>>()
     });
     assert_eq!(mains, [(HostId::This, true), (member, true)], "this Mac's first");
@@ -168,7 +179,7 @@ fn a_short_row_keeps_the_branch_the_link_and_the_hosts_name_before_checkout(
     cx.update(|cx| hosts::set_members(cx, vec![Member::unreachable(key(7), "Second Mac")]));
     let alone = (bounds("sidebar-branch-link-0-1", cx), bounds("sidebar-branch-host-0-1", cx));
 
-    let chats = shell.read_with(cx, |shell, _| shell.chat_tabs.of(&member).cloned());
+    let chats = shell.read_with(cx, |shell, cx| shell.shared.read(cx).chat_tabs.of(&member).cloned());
     let summary = ThreadSummary {
         status: Status::Working,
         ..crate::chat::tests::summary("0001", &there, "A chat", true)
@@ -222,10 +233,11 @@ fn a_worktrees_tabs_say_what_its_row_says_of_its_hosts_link(cx: &mut TestAppCont
     let (window, shell, member, _) = main_on_both("Studio", cx);
     cx.update(|cx| cx.set_reduce_motion(true));
     let [ours, theirs] = [0, 1].map(|branch| {
-        shell.update(cx, |shell, _| {
+        shared(&shell, cx, |shared, _| {
             let pane = Pane::of(Content::Editor(None));
             let id = pane.id;
-            shell.workspace.unit_mut(0, branch).expect("the checkout").push(Tab::Single(pane));
+            let unit = shared.workspace.unit_mut(0, branch).expect("the checkout");
+            unit.push(Tab::Single(pane), Win::Main);
             id
         })
     });
@@ -234,8 +246,8 @@ fn a_worktrees_tabs_say_what_its_row_says_of_its_hosts_link(cx: &mut TestAppCont
     };
     let row_says = |cx: &mut TestAppContext| drawn(window, "sidebar-branch-link-0-1", cx).is_some();
     let show = |branch: usize, cx: &mut TestAppContext| {
-        shell.update(cx, |shell, cx| {
-            shell.workspace.select_branch(0, branch);
+        shared(&shell, cx, |shared, cx| {
+            shared.workspace.select_branch(Win::Main, 0, branch);
             cx.notify();
         });
     };
@@ -272,8 +284,8 @@ fn an_offline_hosts_projects_stay_in_their_space(cx: &mut TestAppContext) {
     let member = HostId::Member(key(3));
     let theirs = listed_on(&shell, member, &there, cx);
     cx.run_until_parked();
-    shell.update(cx, |shell, cx| {
-        shell.take_projects(HostId::This, vec![Seat::here(&here).stand_in_project()], cx);
+    shared(&shell, cx, |shared, cx| {
+        shared.take_projects(HostId::This, vec![Seat::here(&here).stand_in_project()], cx);
     });
     let kept = cx.read(|cx| {
         (settings::get(cx).spaces.iter()).any(|space| space.projects.contains(&theirs))
@@ -338,7 +350,7 @@ fn a_project_is_added_here_and_removed_from_each_host_through_its_own_service(
     );
     let (_, shell) = shell_with(&[], cx);
     serve_here("sidebar-add", &[], &scratch("sidebar-add-wt"), cx);
-    let adding = shell.update(cx, |shell, cx| shell.add_project_at(here.clone(), true, cx));
+    let adding = shared(&shell, cx, |shared, cx| shared.add_project_at(here.clone(), true, cx));
     let ours = finished(adding, "added", cx).expect("added");
     cx.update(|cx| hosts::set_members(cx, vec![served_member(key(4), "Studio")]));
     let member = HostId::Member(key(4));
@@ -346,11 +358,11 @@ fn a_project_is_added_here_and_removed_from_each_host_through_its_own_service(
     let service = service.unwrap().client().unwrap();
     let theirs = service.add_project(&there).expect("the member adds it").project.key;
     let listed = |key: &Key, cx: &mut TestAppContext| {
-        shell.read_with(cx, |shell, _| shell.workspace.project_index(key).is_some())
+        shell.read_with(cx, |shell, cx| shell.shared.read(cx).workspace.project_index(key).is_some())
     };
     until(cx, "the member's listed", |cx| listed(&theirs, cx));
     for (host, key) in [(HostId::This, &ours), (member, &theirs)] {
-        let removing = shell.update(cx, |shell, cx| shell.remove_project(key, cx));
+        let removing = shared(&shell, cx, |shared, cx| shared.remove_project(key, cx));
         assert_eq!(finished(removing, "removed", cx), Ok(()));
         assert!(!listed(key, cx), "no longer on {host:?}");
     }

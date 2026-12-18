@@ -74,10 +74,12 @@ fn a_tab_closed_then_opened_again_is_not_undone_by_word_of_its_closing(cx: &mut 
     });
 
     shell.update(cx, |shell, cx| {
-        shell.workspace.close_chat_panes(HostId::This, &id);
-        shell.chat_tabs.retain(&shell.workspace, cx);
-        shell.add_chat(&Seat::here(&root), id.clone(), "claude", true, cx);
-        shell.chat_tabs.retain(&shell.workspace, cx);
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.close_chat_panes(HostId::This, &id);
+            shared.chat_tabs.retain(&shared.workspace, cx);
+            shared.add_chat(&Seat::here(&root), id.clone(), "claude", true, cx);
+            shared.chat_tabs.retain(&shared.workspace, cx);
+        });
     });
     let says_closed = |cx: &mut TestAppContext| {
         chats.read_with(cx, |chats, _| chats.summary(&id).is_some_and(|it| !it.tab_open))
@@ -119,8 +121,9 @@ fn a_chat_made_here_gets_one_tab_though_word_of_it_comes_before_the_answer(
     chats.update(cx, |chats, cx| chats.use_over(host.connecting(), cx));
     shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     draw(window, cx);
-    let pane = shell.read_with(cx, |shell, _| {
-        shell.workspace.branch().unwrap().tabs()[0].first().id
+    let pane = shell.read_with(cx, |shell, cx| {
+        let workspace = &shell.shared.read(cx).workspace;
+        workspace.branch(shell.win).unwrap().tabs()[0].first().id
     });
 
     let answer = Rc::new(RefCell::new(None));
@@ -139,7 +142,7 @@ fn a_chat_made_here_gets_one_tab_though_word_of_it_comes_before_the_answer(
     draw(window, cx);
     assert_eq!(tabs(&shell, cx).len(), 1, "word of it gives it no tab of its own");
 
-    shell.update(cx, |shell, cx| shell.chat_created(pane, &id, cx));
+    shell.update(cx, |shell, cx| shell.shared.update(cx, |shared, cx| shared.chat_created(pane, &id, cx)));
     until(cx, "the making settles", |cx| {
         chats.read_with(cx, |chats, _| chats.settling.is_empty())
     });

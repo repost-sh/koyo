@@ -58,7 +58,7 @@ fn part_id(provider: harness::Harness, part: &str) -> SharedString {
 /// is built from the app alone.
 pub(super) fn status(provider: harness::Harness, cx: &App) -> Option<&ProviderStatus> {
     let (_, shell) = crate::control::main_shell(cx)?;
-    shell.read(cx).provider_status(provider.word(), cx)
+    shell.read(cx).shared.read(cx).provider_status(provider.word(), cx)
 }
 
 /// `provider`'s row.

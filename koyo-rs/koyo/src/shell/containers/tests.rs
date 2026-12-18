@@ -112,13 +112,18 @@ fn the_step_under_way_says_how_long_it_s_taken_and_what_s_left() {
 #[gpui_kit::test]
 fn a_steps_line_keeps_its_height_while_its_time_counts(cx: &mut TestAppContext) {
     let (window, shell, root) = shell_on("containers-line-height", cx);
-    let at = shell.read_with(cx, |shell, _| shell.workspace.unit_at(&Seat::here(&root)));
+    let at = shell.read_with(cx, |shell, cx| {
+        shell.shared.read(cx).workspace.unit_at(&Seat::here(&root))
+    });
     let (project, branch) = at.expect("the checkout's row");
     let height = |step, pace, cx: &mut TestAppContext| {
         shell.update(cx, |shell, cx| {
-            let unit = shell.workspace.branch_mut().expect("the checkout is selected");
-            unit.container = Some(ContainerState::Working { step, pace });
-            cx.notify();
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                let unit = shared.workspace.branch_mut(by).expect("the checkout is selected");
+                unit.container = Some(ContainerState::Working { step, pace });
+                cx.notify();
+            });
         });
         let line = drawn(window, format!("sidebar-container-{project}-{branch}"), cx);
         line.expect("the step's line").size.height
@@ -215,7 +220,7 @@ fn failed_on_buildbox(
     };
     cx.update(|cx| hosts::follow_pool(cx, Some(Pool::On { this: (THIS, "Mac".to_owned()), members: vec![member] })));
     let listed = |cx: &mut TestAppContext| {
-        shell.read_with(cx, |shell, _| shell.workspace.unit_of(&worktree).is_some())
+        shell.read_with(cx, |shell, cx| shell.shared.read(cx).workspace.unit_of(&worktree).is_some())
     };
     until(cx, "fix-login listed on buildbox", listed);
     (there, worktree, project)
@@ -252,7 +257,7 @@ fn a_press_on_try_again_leaves_the_keyboard_where_it_was(cx: &mut TestAppContext
     press_prompt(window, cx);
     assert!(keyboard_in(window, PROMPT, cx), "typing in the chat's prompt");
 
-    let at = shell.read_with(cx, |shell, _| shell.workspace.unit_of(&worktree));
+    let at = shell.read_with(cx, |shell, cx| shell.shared.read(cx).workspace.unit_of(&worktree));
     let (project_index, branch_index) = at.expect("fix-login's row");
     click(window, format!("sidebar-container-try-again-{project_index}-{branch_index}"), cx);
     let tried = Call::TryContainerAgain { project, worktree };
@@ -270,34 +275,40 @@ fn a_new_worktrees_chat_opens_once_its_container_runs_behind_what_the_person_ope
 ) {
     for opened in [false, true] {
         let (window, shell, _) = shell_on(&format!("containers-chat-{opened}"), cx);
+        let by = shell.read_with(cx, |shell, _| shell.win);
         shell.update(cx, |shell, cx| {
-            let unit = shell.workspace.branch_mut().expect("the checkout is selected");
-            unit.container = Some(ContainerState::Working {
-                step: ContainerStep::Install,
-                pace: under_way(NOW),
+            shell.shared.update(cx, |shared, cx| {
+                let unit = shared.workspace.branch_mut(by).expect("the checkout is selected");
+                unit.container = Some(ContainerState::Working {
+                    step: ContainerStep::Install,
+                    pace: under_way(NOW),
+                });
+                if opened {
+                    unit.open(by, usize::MAX, Tab::Single(Pane::of(Content::Editor(None))));
+                }
+                let made = unit.id.clone();
+                shared.once_running(made, Opening::NewChat(by), cx);
             });
-            if opened {
-                unit.open(usize::MAX, Tab::Single(Pane::of(Content::Editor(None))));
-            }
-            let made = unit.id.clone();
-            shell.once_running(made, Opening::NewChat, cx);
         });
         let tabs = |cx: &mut TestAppContext| {
-            shell.read_with(cx, |shell, _| {
-                let unit = shell.workspace.branch().expect("the checkout is selected");
+            shell.read_with(cx, |shell, cx| {
+                let workspace = &shell.shared.read(cx).workspace;
+                let unit = workspace.branch(by).expect("the checkout is selected");
                 let kinds: Vec<PaneKind> = unit.tabs().iter().map(|tab| tab.first().kind()).collect();
-                let shown = unit.shown().map(|at| unit.tabs()[at].first().kind());
+                let shown = unit.shown(by).map(|at| unit.tabs()[at].first().kind());
                 (kinds, shown)
             })
         };
         assert!(!tabs(cx).0.contains(&PaneKind::Chat), "no chat while its container is made");
 
         shell.update(cx, |shell, cx| {
-            if let Some(unit) = shell.workspace.branch_mut() {
-                unit.container = Some(ContainerState::Running);
-            }
-            shell.open_chats_now_running(cx);
-            cx.notify();
+            shell.shared.update(cx, |shared, cx| {
+                if let Some(unit) = shared.workspace.branch_mut(by) {
+                    unit.container = Some(ContainerState::Running);
+                }
+                shared.open_chats_now_running(cx);
+                cx.notify();
+            });
         });
         draw(window, cx);
         let (kinds, shown) = tabs(cx);

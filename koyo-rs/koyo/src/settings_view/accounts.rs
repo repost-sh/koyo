@@ -21,6 +21,7 @@ use super::field_dialog::{self, Field, Kept};
 use super::native_switch::NativeSwitch;
 use crate::accounts::{self, Accounts, GoogleAccount, words};
 use crate::settings::ProjectScript;
+use crate::shell::Shared;
 use crate::theme;
 use setup_token::Asks;
 
@@ -197,7 +198,8 @@ fn add_google_account(cx: &mut App) {
     let mut launched = false;
     if let Some((_, shell)) = crate::control::main_shell(cx) {
         shell.update(cx, |shell, cx| {
-            let worktree = (shell.workspace.branch())
+            let worktree = (shell.shared.read(cx).workspace)
+                .branch(shell.win)
                 .and_then(|unit| unit.local())
                 .map(std::path::Path::to_path_buf);
             if let Some(worktree) = worktree {
@@ -205,7 +207,7 @@ fn add_google_account(cx: &mut App) {
                     name: "Antigravity Sign In".to_owned(),
                     command: command.clone(),
                 };
-                shell.close_settings(cx);
+                shell.shared.update(cx, Shared::close_settings);
                 shell.run_script(worktree, &script, cx);
                 launched = true;
             }

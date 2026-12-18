@@ -130,7 +130,7 @@ pub(super) fn open(
     root: &Path,
     cx: &mut TestAppContext,
 ) -> Entity<NewWorktreeDialog> {
-    let key = shell.read_with(cx, |shell, _| shell.workspace.projects[0].key.clone());
+    let key = shell.read_with(cx, |shell, cx| shell.shared.read(cx).workspace.projects[0].key.clone());
     let opened = shell.downgrade();
     cx.update_window(window, |_, window, cx| {
         super::open(opened, (key, Seat::here(root)), window, cx);
@@ -315,7 +315,7 @@ fn a_worktree_in_cloud_takes_the_files_ticked_and_its_chat_opens_once_its_contai
     let (window, shell, root) = shell_on("new-worktree-cloud", cx);
     let here = this_mac(&root, true, cx);
     listed_by_service(&shell, cx);
-    let key = shell.read_with(cx, |shell, _| shell.workspace.projects[0].key.clone());
+    let key = shell.read_with(cx, |shell, cx| shell.shared.read(cx).workspace.projects[0].key.clone());
     let project = PathBuf::from("/var/lib/koyo/projects/project");
     let made = PathBuf::from("/var/lib/koyo/work/project-fix-login");
     let making = ContainerState::Working {
@@ -388,12 +388,14 @@ fn a_worktree_in_cloud_takes_the_files_ticked_and_its_chat_opens_once_its_contai
         path: made.clone(),
     };
     let selected = |cx: &mut TestAppContext| {
-        shell.read_with(cx, |shell, _| shell.workspace.branch().map(BranchUnit::seat))
+        shell.read_with(cx, |shell, cx| {
+            (shell.shared.read(cx).workspace.branch(shell.win)).map(BranchUnit::seat)
+        })
     };
     until(cx, "selected where it was made", |cx| selected(cx) == Some(shown.clone()));
     let chats = |cx: &mut TestAppContext| {
-        shell.read_with(cx, |shell, _| {
-            let unit = shell.workspace.branch();
+        shell.read_with(cx, |shell, cx| {
+            let unit = shell.shared.read(cx).workspace.branch(shell.win);
             let panes = unit.into_iter().flat_map(|unit| unit.tabs().iter().flat_map(|tab| tab.panes()));
             panes.filter(|pane| pane.kind() == PaneKind::Chat).count()
         })

@@ -4,7 +4,7 @@
 use gpui_kit::TestAppContext;
 
 use super::{Kind, kind, launch, shell};
-use crate::model::PaneKind;
+use crate::model::{PaneKind, Win};
 use crate::test_support::{keyboard_in, press, tabs};
 
 #[gpui_kit::test]
@@ -23,7 +23,8 @@ fn the_editor_kind_shows_the_worktrees_one_editor_with_the_keyboard(cx: &mut Tes
     cx.run_until_parked();
     assert_eq!(tabs(&shell, cx), ["[Editor]"], "picked again, the one is shown in its place");
     let asked = cx.read(|cx| {
-        let unit = shell.read(cx).workspace.branch().expect("a worktree selected");
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        let unit = workspace.branch(Win::Main).expect("a worktree selected");
         let editors: Vec<_> = (unit.tabs().iter().flat_map(|tab| tab.panes()))
             .filter(|pane| pane.kind() == PaneKind::Editor)
             .filter_map(|pane| pane.editor().cloned())

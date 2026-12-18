@@ -85,8 +85,14 @@ fn draw() -> Result<Vec<String>> {
     let shell = drawn.shell.clone();
     drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            shell.workspace.push_tab(web_page("https://file-examples.com/sample-pdf", "Sample PDF"));
-            cx.notify();
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                shared.workspace.push_tab(
+                    by,
+                    web_page("https://file-examples.com/sample-pdf", "Sample PDF"),
+                );
+                cx.notify();
+            });
         });
         let downloads = Downloads::global(cx);
         downloads.update(cx, |downloads, cx| {

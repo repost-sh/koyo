@@ -9,7 +9,8 @@ use koyo_term_control::{Handle, NameFrom};
 
 use super::{file, launched, main_with, page, written};
 use crate::browser::Dock;
-use crate::model::{Pane, NewPane};
+use crate::model::Win;
+use crate::model::{NewPane, Pane};
 use crate::shell::kept::{KeptPane, KeptTree};
 use crate::test_support::{draw, repo, select, terminals_listed};
 
@@ -63,14 +64,19 @@ fn each_kind_of_pane_is_kept_as_what_it_shows_and_comes_back_so(cx: &mut TestApp
     terminals_listed(&shell, &root, &[("term_kinds", "zsh")], cx);
     for at in (0..tabs.len()).rev() {
         shell.update(cx, |shell, cx| {
-            let (project, branch, _) = shell.workspace.shown_tab().expect("a tab shown");
-            shell.workspace.select_tab(project, branch, at);
-            cx.notify();
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                let (project, branch, _) = shared.workspace.shown_tab(by).expect("a tab shown");
+                shared.workspace.select_tab(by, project, branch, at);
+                cx.notify();
+            });
         });
         draw(window, cx);
     }
     let example = cx.read(|cx| {
-        let unit = shell.read(cx).workspace.branch().expect("the checkout");
+        let unit = (shell.read(cx).shared.read(cx).workspace)
+            .branch(Win::Main)
+            .expect("the checkout");
         unit.tabs()[0].first().view().cloned()
     });
     let example = example.expect("shown, its page is made");
@@ -78,12 +84,16 @@ fn each_kind_of_pane_is_kept_as_what_it_shows_and_comes_back_so(cx: &mut TestApp
     draw(window, cx);
     example.update(cx, |page, cx| page.dock_devtools(Dock::Detached, cx));
     shell.update(cx, |shell, cx| {
-        shell.desktop_pane(false, cx);
+        (shell.shared).update(cx, |shared, cx| shared.desktop_pane(shell.win, false, cx));
     });
     draw(window, cx);
     let shown = cx.read(|cx| {
-        let tab = shell.read(cx).workspace.tab_shown().expect("the first tab");
-        (tab.panes().iter()).filter(|pane| pane.is_inspector()).count()
+        let tab = (shell.read(cx).shared.read(cx).workspace)
+            .tab_shown(Win::Main)
+            .expect("the first tab");
+        (tab.panes().iter())
+            .filter(|pane| pane.is_inspector())
+            .count()
     });
     assert_eq!(shown, 1, "the page's DevTools beside it");
     assert_eq!(
@@ -118,7 +128,9 @@ fn a_picture_and_the_editor_not_shown_since_they_came_back_are_kept_as_they_were
     shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     draw(window, cx);
     let waiting = cx.read(|cx| {
-        let unit = shell.read(cx).workspace.branch().expect("the checkout");
+        let unit = (shell.read(cx).shared.read(cx).workspace)
+            .branch(Win::Main)
+            .expect("the checkout");
         let opened = |pane: &Pane| pane.viewer().is_some() || pane.editor().is_some();
         !(unit.tabs()[1..3].iter()).any(|tab| opened(tab.first()))
     });

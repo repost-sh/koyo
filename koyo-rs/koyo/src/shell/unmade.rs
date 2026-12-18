@@ -8,11 +8,11 @@ use std::path::PathBuf;
 
 use gpui_kit::{AppContext as _, Context, Window};
 
-use super::Shell;
+use super::{Shared, Shell};
 use crate::agent_desktop::DeskView;
 use crate::browser::profiles::By;
 use crate::devices::Chosen;
-use crate::model::{ChatPane, Content, Device, Tab, Unloaded, ViewerFile};
+use crate::model::{ChatPane, Content, Device, Tab, Unloaded, ViewerFile, Win};
 
 /// What the shown tab's panes don't have yet, by their panes' ids; a terminal by the number
 /// `crate::terminals` knows it by.
@@ -34,11 +34,14 @@ impl Shell {
     /// shell changes and as it's drawn, and where a pane must have it at once, asked for or
     /// back with ⌘⇧T.
     pub(crate) fn make_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.launcher_on_empty_branch(cx);
-        let unmade = self.unmade();
+        let by = self.win;
+        if self.shared.read(cx).lacks_launcher(by) {
+            (self.shared).update(cx, |shared, cx| shared.launcher_on_empty_branch(by, cx));
+        }
+        let unmade = self.shared.read(cx).unmade(by);
         self.make_launchers(unmade.launchers, window, cx);
         for id in unmade.terminals {
-            self.terminal_view(id, window, cx);
+            self.terminal_view(id, cx);
         }
         if let Some(chats) = unmade.chats {
             self.make_chats(chats, window, cx);
@@ -47,29 +50,40 @@ impl Shell {
         for id in unmade.editors {
             self.editor_view(id, window, cx);
         }
-        if let Some(at) = self.workspace.shown_checkout_tab() {
+        if let Some(at) = self.shared.read(cx).workspace.shown_checkout_tab(by) {
             self.reopen_viewers(at, &unmade.viewers, window, cx);
         }
         for id in unmade.desktops {
             let view = cx.new(DeskView::new);
-            let pane = self.workspace.pane_mut(id);
-            if let Some(Content::Desktop(desktop)) = pane.map(|pane| &mut pane.content) {
-                *desktop = Some(view);
-            }
+            self.shared.update(cx, |shared, _| {
+                let pane = shared.workspace.pane_mut(id);
+                if let Some(Content::Desktop(desktop)) = pane.map(|pane| &mut pane.content) {
+                    *desktop = Some(view);
+                }
+            });
         }
         for (id, chosen) in unmade.devices {
-            let view = self.device_view(chosen, cx);
-            let pane = self.workspace.pane_mut(id);
-            if let Some(Content::Device(device)) = pane.map(|pane| &mut pane.content) {
-                *device = Device::Made(view);
-            }
+            self.shared.update(cx, |shared, cx| {
+                let view = shared.device_view(chosen, cx);
+                let pane = shared.workspace.pane_mut(id);
+                if let Some(Content::Device(device)) = pane.map(|pane| &mut pane.content) {
+                    *device = Device::Made(view);
+                }
+            });
         }
     }
+}
 
+impl Shared {
     /// What the shown tab's panes show but don't have yet, each kind saying what it makes.
-    fn unmade(&self) -> Unmade {
+    fn unmade(&self, by: Win) -> Unmade {
         let mut unmade = Unmade::default();
-        for pane in self.workspace.tab_shown().map(Tab::panes).unwrap_or_default() {
+        for pane in self
+            .workspace
+            .tab_shown(by)
+            .map(Tab::panes)
+            .unwrap_or_default()
+        {
             let id = pane.id;
             match &pane.content {
                 Content::Chat(chat) => {

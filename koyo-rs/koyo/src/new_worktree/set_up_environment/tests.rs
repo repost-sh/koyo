@@ -181,7 +181,9 @@ impl Rig {
     /// The worktree's Environment panel, once it's made.
     fn panel(&self, cx: &TestAppContext) -> Option<Entity<EnvironmentPanel>> {
         let seat = self.seat();
-        self.shell.read_with(cx, |shell, _| shell.right_panel.environment_at(&seat).cloned())
+        self.shell.read_with(cx, |shell, cx| {
+            shell.shared.read(cx).environments.environment_at(&seat).cloned()
+        })
     }
 
     /// What the panel says now: the setup under way, its sentence, a save's checklist, the
@@ -278,7 +280,7 @@ fn started(name: &str, works: bool, cx: &mut TestAppContext) -> Rig {
     let (window, shell, root) = shell_on(name, cx);
     this_mac(&root, false, cx);
     listed_by_service(&shell, cx);
-    let key = shell.read_with(cx, |shell, _| shell.workspace.projects[0].key.clone());
+    let key = shell.read_with(cx, |shell, cx| shell.shared.read(cx).workspace.projects[0].key.clone());
     let named = root.file_name().unwrap().to_string_lossy().into_owned();
     let project = PathBuf::from(format!("/var/lib/koyo/projects/{named}"));
     let made = PathBuf::from(format!("/var/lib/koyo/work/{named}-environment"));
@@ -380,16 +382,19 @@ fn start_makes_the_worktree_and_starts_its_briefed_chat_told_once_the_container_
     let rig = started("set-up-environment-start", true, cx);
     let shell = rig.shell.clone();
     let selected = |cx: &mut TestAppContext| {
-        shell.read_with(cx, |shell, _| shell.workspace.branch().map(BranchUnit::seat))
+        shell.read_with(cx, |shell, cx| {
+            (shell.shared.read(cx).workspace.branch(shell.win)).map(BranchUnit::seat)
+        })
     };
     until(cx, "selected where it's made", |cx| selected(cx) == Some(rig.seat()));
     until(cx, "the sheet closed", |cx| cx.read(modal::current::<SetUpSheet>).is_none());
     let shows = |cx: &mut TestAppContext| {
-        shell.read_with(cx, |shell, _| shell.right_panel.shows())
+        shell.read_with(cx, |shell, cx| shell.right_panel.shows(&shell.shared.read(cx).environments))
     };
     assert!(shows(cx), "the Environment panel open beside it");
-    let has = shell.read_with(cx, |shell, _| {
-        (shell.workspace.selected_checkout()).map(|at| shell.has_environment(at))
+    let has = shell.read_with(cx, |shell, cx| {
+        let shared = shell.shared.read(cx);
+        (shared.workspace.selected_checkout(shell.win)).map(|at| shared.has_environment(at))
     });
     assert_eq!(has, Some(true), "its header has the Environment panel's button");
     let followed = Call::FollowEnvironment {
@@ -409,7 +414,9 @@ fn start_makes_the_worktree_and_starts_its_briefed_chat_told_once_the_container_
     assert_eq!(made["brief"], "environment");
     let thread = ThreadId(MADE.into());
     let chat = |cx: &mut TestAppContext| {
-        shell.read_with(cx, |shell, _| shell.workspace.find_chat_pane(rig.seat().host, &thread))
+        shell.read_with(cx, |shell, cx| {
+            (shell.shared.read(cx).workspace).find_chat_pane(rig.seat().host, &thread)
+        })
     };
     until(cx, "its chat shown", |cx| chat(cx).is_some());
     let made = making(&rig.name);
@@ -431,8 +438,8 @@ fn start_makes_the_worktree_and_starts_its_briefed_chat_told_once_the_container_
     assert_eq!(sent["prompt"]["text"], Value::String(first));
     let working = setting_up(&rig.name);
     until(cx, "the agent at work", |cx| rig.said(cx) == Some(working.clone()));
-    let chats = shell.read_with(cx, |shell, _| {
-        let unit = shell.workspace.branch();
+    let chats = shell.read_with(cx, |shell, cx| {
+        let unit = shell.shared.read(cx).workspace.branch(shell.win);
         let tabs = unit.into_iter().flat_map(|unit| unit.tabs().iter().flat_map(|tab| tab.panes()));
         tabs.filter(|pane| pane.kind() == PaneKind::Chat).count()
     });

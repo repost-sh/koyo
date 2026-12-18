@@ -22,9 +22,10 @@ fn the_setups_chat_asks_what_it_can_choose_from_once_its_container_runs(
     let rig = started("set-up-environment-catalog", true, cx);
     let (shell, host, thread) = (rig.shell.clone(), rig.seat().host, ThreadId(MADE.into()));
     let shown = |cx: &mut TestAppContext| {
-        shell.read_with(cx, |shell, _| {
-            let pane = shell.workspace.find_chat_pane(host, &thread);
-            pane.is_some_and(|(_, pane)| shell.chat_tabs.view(pane).is_some())
+        shell.read_with(cx, |shell, cx| {
+            let shared = shell.shared.read(cx);
+            let pane = shared.workspace.find_chat_pane(host, &thread);
+            pane.is_some_and(|(_, pane)| shared.chat_tabs.view(pane).is_some())
         })
     };
     until(cx, "its chat shown", shown);

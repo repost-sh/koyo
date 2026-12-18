@@ -26,10 +26,10 @@ use std::time::Duration;
 use gpui_kit::{Action, point, px};
 
 use crate::browser::profiles::By;
-use crate::model::{Browser, Content, NewPane, Pane, Tab, Unloaded};
+use crate::model::{Browser, Content, NewPane, Pane, Tab, Unloaded, Win, Workspace};
 use crate::place::Seat;
 use crate::settings::{self, Tabs};
-use crate::shell::Shell;
+use crate::shell::Shared;
 use crate::test_support::try_git;
 use crate::theme::{UseDarkTheme, UseLightTheme};
 use crate::visual::{Drawn, Result, checkout};
@@ -83,24 +83,27 @@ fn titled(kind: NewPane, title: &str) -> Tab {
 
 /// The tabs the checkout shows: pages, a chat and a terminal, a split listed and one shown, the
 /// last of them.
-fn open_tabs(shell: &mut Shell) {
-    shell
-        .workspace
-        .push_tab(web_page("https://www.example.com/docs", "Example Domain"));
-    shell
-        .workspace
-        .push_tab(titled(NewPane::Chat, "Sidebar on its card"));
-    shell
-        .workspace
-        .push_tab(titled(NewPane::Terminal, "cargo test"));
-    shell.workspace.push_tab(Tab::beside(
-        web_page("https://x.com/history", "History / X"),
-        web_page("https://normas.example/", "Normas"),
-    ));
-    shell.workspace.push_tab(Tab::beside(
-        web_page("https://github.com/", "GitHub"),
-        web_page("https://www.example.com/", "Example Domain"),
-    ));
+fn open_tabs(workspace: &mut Workspace, by: Win) {
+    workspace.push_tab(
+        by,
+        web_page("https://www.example.com/docs", "Example Domain"),
+    );
+    workspace.push_tab(by, titled(NewPane::Chat, "Sidebar on its card"));
+    workspace.push_tab(by, titled(NewPane::Terminal, "cargo test"));
+    workspace.push_tab(
+        by,
+        Tab::beside(
+            web_page("https://x.com/history", "History / X"),
+            web_page("https://normas.example/", "Normas"),
+        ),
+    );
+    workspace.push_tab(
+        by,
+        Tab::beside(
+            web_page("https://github.com/", "GitHub"),
+            web_page("https://www.example.com/", "Example Domain"),
+        ),
+    );
 }
 
 /// More tabs than the sidebar's height, scrolled between their ends: they fade at both.
@@ -109,12 +112,15 @@ fn edge_fade(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     drawn.cx.update(|cx| {
         settings::update(cx, |settings| settings.tabs = Tabs::Sidebar);
         shell.update(cx, |shell, cx| {
-            shell.show_space(0, cx);
-            for at in 0..60 {
-                let tab = titled(NewPane::Terminal, &format!("Tab {at}"));
-                shell.workspace.push_tab(tab);
-            }
-            cx.notify();
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                shared.show_space(0, cx);
+                for at in 0..60 {
+                    let tab = titled(NewPane::Terminal, &format!("Tab {at}"));
+                    shared.workspace.push_tab(by, tab);
+                }
+                cx.notify();
+            });
         });
     });
     acts::settle(drawn)?;
@@ -143,7 +149,9 @@ fn draw() -> Result<Vec<String>> {
             settings.space = 0;
             settings.project_looks.clear();
         });
-        shell.update(cx, Shell::save_projects);
+        shell.update(cx, |shell, cx| {
+            shell.shared.update(cx, Shared::save_projects);
+        });
         settings::update(cx, |settings| {
             settings.spaces[0].name = "Work".into();
             let second_space = settings.add_space();
@@ -153,8 +161,11 @@ fn draw() -> Result<Vec<String>> {
             settings.space = 0;
         });
         shell.update(cx, |shell, cx| {
-            open_tabs(shell);
-            cx.notify();
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                open_tabs(&mut shared.workspace, by);
+                cx.notify();
+            });
         });
     });
     let root = checkout()?;
@@ -180,9 +191,11 @@ fn draw() -> Result<Vec<String>> {
         said.push(format!("saved {}", path.display()));
     }
     for (space, name) in [(1, "side"), (2, "empty")] {
-        drawn
-            .cx
-            .update(|cx| shell.update(cx, |shell, cx| shell.show_space(space, cx)));
+        drawn.cx.update(|cx| {
+            shell.update(cx, |shell, cx| {
+                (shell.shared).update(cx, |shared, cx| shared.show_space(space, cx));
+            });
+        });
         acts::settle(&mut drawn)?;
         let path = drawn.save(&format!("sidebar-{name}-dark.png"))?;
         said.push(format!("saved {}", path.display()));
@@ -196,7 +209,9 @@ fn draw() -> Result<Vec<String>> {
     crate::visual::stop_host(&mut said);
     drawn.cx.update(|cx| {
         settings::update(cx, |settings| settings.tabs = Tabs::TopRail);
-        shell.update(cx, |shell, cx| shell.show_space(0, cx));
+        shell.update(cx, |shell, cx| {
+            (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+        });
     });
     let path = drawn.save("rail-window-dark.png")?;
     said.push(format!("saved {}", path.display()));

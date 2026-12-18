@@ -31,9 +31,9 @@ mod panes;
 mod pinned;
 #[cfg(test)]
 mod pointer;
+mod providers;
 #[cfg(test)]
 mod shells;
-mod providers;
 mod started;
 #[cfg(test)]
 mod tabs;
@@ -59,9 +59,9 @@ pub use tabs::{
 };
 #[cfg(feature = "visual-check")]
 pub use providers::agents;
-pub use providers::{agents_said, cli_said, said};
 #[cfg(test)]
 pub use providers::two_agents;
+pub use providers::{agents_said, cli_said, said};
 pub use started::init;
 #[cfg(feature = "visual-check")]
 pub use started::launch;
@@ -215,7 +215,9 @@ pub fn close_shown(window: AnyWindowHandle, shell: &Entity<Shell>, cx: &mut Test
     window
         .update(cx, |_, window, cx| {
             shell.update(cx, |shell, cx| {
-                let at = shell.workspace.shown_tab().unwrap();
+                let at = (shell.shared.read(cx).workspace)
+                    .shown_tab(shell.win)
+                    .unwrap();
                 shell.close_tab_at(at, window, cx);
             });
         })
@@ -251,8 +253,10 @@ pub fn open_page_view(
 ) -> Entity<BrowserView> {
     let pane = open_page(window, shell, Some(url), cx);
     draw(window, cx);
-    shell.read_with(cx, |shell, _| {
-        let pane = shell.workspace.pane(pane).expect("the tab's pane");
+    shell.read_with(cx, |shell, cx| {
+        let pane = (shell.shared.read(cx).workspace)
+            .pane(pane)
+            .expect("the tab's pane");
         pane.view().expect("its page").clone()
     })
 }
@@ -357,7 +361,11 @@ pub fn press_chat_background(
     cx: &mut TestAppContext,
 ) {
     draw(window, cx);
-    let pane = shell.read_with(cx, |shell, _| shell.shown_tab_key().expect("a tab shown"));
+    let pane = shell.read_with(cx, |shell, cx| {
+        (shell.shared.read(cx))
+            .shown_tab_key(shell.win)
+            .expect("a tab shown")
+    });
     let selector: &'static str = Box::leak(format!("pane-{pane}").into_boxed_str());
     let mut vcx = VisualTestContext::from_window(window, cx);
     let bounds = vcx.debug_bounds(selector).expect("the chat's pane");

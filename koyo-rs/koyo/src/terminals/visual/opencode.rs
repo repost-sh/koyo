@@ -33,7 +33,7 @@ use koyo_agent::harness;
 
 use super::drive::type_line;
 use super::{own_daemon, scratch_repository, select_repository, stop_own_daemon};
-use crate::model::CliChatPane;
+use crate::model::{CliChatPane, Win};
 use crate::projects::read_worktrees;
 use crate::settings::{self, Harness, Settings};
 use crate::visual::{Drawn, Result, checkout, stop_host};
@@ -140,7 +140,10 @@ fn chat(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 /// it: the window it's in.
 fn launcher_on_opencode(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<AnyWindowHandle> {
     let shell = drawn.shell.clone();
-    let known = drawn.cx.read(|cx| shell.read(cx).provider_status(OPENCODE, cx).is_some());
+    let known = drawn.cx.read(|cx| {
+        let shared = shell.read(cx).shared.read(cx);
+        shared.provider_status(OPENCODE, cx).is_some()
+    });
     said.push(format!("before ⌘T, the host had said how OpenCode stands: {known}"));
     drawn.cx.simulate_keystrokes(drawn.window, "cmd-t");
     drawn.cx.run_until_parked();
@@ -148,7 +151,7 @@ fn launcher_on_opencode(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<Any
     drawn.press(launcher, "tab")?;
     drawn.until(HOST, |drawn| {
         let runs = |cx: &gpui_kit::App| {
-            let status = shell.read(cx).provider_status(OPENCODE, cx);
+            let status = shell.read(cx).shared.read(cx).provider_status(OPENCODE, cx);
             status.is_some_and(|status| status.cli.is_some())
         };
         Ok(drawn.cx.read(runs))
@@ -176,7 +179,9 @@ fn launcher_on_opencode(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<Any
 fn cli_chat(drawn: &mut Drawn) -> Result<CliChatPane> {
     let shell = drawn.shell.clone();
     let chat = drawn.cx.read(|cx| {
-        let pane = shell.read(cx).workspace.tab_shown()?.current();
+        let pane = (shell.read(cx).shared.read(cx).workspace)
+            .tab_shown(Win::Main)?
+            .current();
         pane.cli_chat().cloned()
     });
     chat.ok_or_else(|| "the new chat's tab isn't a chat in its CLI".into())
@@ -185,8 +190,10 @@ fn cli_chat(drawn: &mut Drawn) -> Result<CliChatPane> {
 /// The view of the terminal that draws `chat`, once it's made.
 fn view(drawn: &mut Drawn, chat: &CliChatPane) -> Result<Entity<TerminalView>> {
     let shell = drawn.shell.clone();
-    (drawn.cx.read(|cx| shell.read(cx).terminals.view(chat.terminal)))
-        .ok_or_else(|| "the chat's terminal isn't drawn".into())
+    (drawn
+        .cx
+        .read(|cx| shell.read(cx).shared.read(cx).terminals.view(chat.terminal)))
+    .ok_or_else(|| "the chat's terminal isn't drawn".into())
 }
 
 /// What the terminal that draws `chat` shows, a line per row from the top.
@@ -205,7 +212,7 @@ fn reported(
     let shell = drawn.shell.clone();
     let summary = |drawn: &mut Drawn| {
         drawn.cx.read(|cx| {
-            let chats = shell.read(cx).chats().read(cx);
+            let chats = shell.read(cx).shared.read(cx).chats().read(cx);
             chats.cli_summary(&chat.chat.id).cloned()
         })
     };
@@ -223,7 +230,9 @@ fn say(drawn: &mut Drawn, chat: &CliChatPane, words: &str) -> Result<()> {
     let view = view(drawn, chat)?;
     let window = drawn.window;
     (drawn.cx)
-        .update_window(window, |_, window, cx| window.focus(&view.focus_handle(cx), cx))
+        .update_window(window, |_, window, cx| {
+            window.focus(&view.focus_handle(cx), cx);
+        })
         .map_err(|error| error.to_string())?;
     drawn.draw()?;
     type_line(drawn, words)

@@ -17,7 +17,7 @@ use crate::model::BranchUnit;
 use crate::place::{HostId, Seat, WorktreeId};
 use crate::workspace_service::{self, on_host};
 
-use super::Shell;
+use super::{Shared, Shell};
 
 mod asks;
 mod menu;
@@ -78,7 +78,7 @@ pub(super) fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
     }))
 }
 
-impl Shell {
+impl Shared {
     /// The worktree `worktree`, and its project's main checkout on the host it's on, by which
     /// that host knows the project.
     pub(super) fn moved(&self, worktree: &WorktreeId) -> Option<(&BranchUnit, Seat)> {
@@ -89,23 +89,25 @@ impl Shell {
         Some((unit, part.seat.clone()))
     }
 
-    /// **Move to** in the menu of the worktree `worktree`, while it can move.
-    pub(crate) fn move_to(&self, worktree: &WorktreeId, cx: &App) -> Option<NativeMenu> {
-        let (unit, _) = self.moved(worktree)?;
-        menu::move_to(unit, cx)
-    }
-
     /// Why the worktree `worktree` can't be removed while its move waits or is under way, as
-    /// the window words it (`docs/hosts.md` 6.5); none while it doesn't move.
+    /// the app words it (`docs/hosts.md` 6.5); none while it doesn't move.
     pub(crate) fn unremovable(&self, worktree: &WorktreeId, cx: &App) -> Option<String> {
         let (unit, _) = self.moved(worktree)?;
         let moving = unit.moving.as_ref()?;
         moving.state.unremovable(&words::moved_to(unit, moving.to, cx))
     }
+}
+
+impl Shell {
+    /// **Move to** in the menu of the worktree `worktree`, while it can move.
+    pub(crate) fn move_to(&self, worktree: &WorktreeId, cx: &App) -> Option<NativeMenu> {
+        let (unit, _) = self.shared.read(cx).moved(worktree)?;
+        menu::move_to(unit, cx)
+    }
 
     /// The host the worktree `worktree` moves to, or was to.
     fn moving_to(&self, worktree: &WorktreeId, cx: &App) -> Option<HostId> {
-        let (unit, _) = self.moved(worktree)?;
+        let (unit, _) = self.shared.read(cx).moved(worktree)?;
         let to = unit.moving.as_ref()?.to;
         Some(Hosts::global(cx).id_of(to))
     }
@@ -113,18 +115,19 @@ impl Shell {
     /// Asks the host the worktree `worktree` is on what moving it to each other host would do,
     /// as its menu opens, when one can take it.
     pub(crate) fn ask_moves(&mut self, worktree: &WorktreeId, cx: &mut Context<Self>) {
-        let Some((unit, _)) = self.moved(worktree) else {
+        let Some((unit, _)) = self.shared.read(cx).moved(worktree) else {
             return;
         };
         let listed = destinations(&unit.host, cx);
-        if !unit.is_main() && listed.iter().any(Item::moves_the_work) {
+        let asks = !unit.is_main() && listed.iter().any(Item::moves_the_work);
+        if asks {
             self.ask_move(worktree.clone(), cx);
         }
     }
 
     /// Asks the host the worktree `worktree` is on what moving it to each other host would do.
     fn ask_move(&mut self, worktree: WorktreeId, cx: &mut Context<Self>) {
-        let Some((unit, project)) = self.moved(&worktree) else {
+        let Some((unit, project)) = self.shared.read(cx).moved(&worktree) else {
             return;
         };
         let asked = worktree.clone();
@@ -143,7 +146,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((unit, _)) = self.moved(&of.0) else {
+        let Some((unit, _)) = self.shared.read(cx).moved(&of.0) else {
             return;
         };
         let naming = words::naming(&unit.name(), &unit.host, &of.1, cx);
@@ -162,7 +165,7 @@ impl Shell {
         files: Vec<String>,
         cx: &mut Context<Self>,
     ) -> Task<Result<MoveId, String>> {
-        let Some((unit, project)) = self.moved(worktree) else {
+        let Some((unit, project)) = self.shared.read(cx).moved(worktree) else {
             return Task::ready(Err("The worktree isn't in the window any more.".to_owned()));
         };
         let Some(to) = Hosts::global(cx).key_of(to) else {
@@ -177,7 +180,7 @@ impl Shell {
     /// Cancels the move of the worktree `worktree` while it waits, saying over `window` why it
     /// couldn't be.
     fn cancel_move(&mut self, worktree: &WorktreeId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((unit, project)) = self.moved(worktree) else {
+        let Some((unit, project)) = self.shared.read(cx).moved(worktree) else {
             return;
         };
         let worktree = worktree.clone();
@@ -201,7 +204,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((unit, _)) = self.moved(&of.0) else {
+        let Some((unit, _)) = self.shared.read(cx).moved(&of.0) else {
             return;
         };
         let (branch, to) = (unit.name(), named(&of.1, cx));
@@ -226,10 +229,11 @@ impl Shell {
     /// to; discarded, the move's sheet opens again over `over`, asked again, and `over` says why
     /// when it wasn't.
     fn discard_parked_changes(&mut self, of: Move, over: AnyWindowHandle, cx: &mut Context<Self>) {
-        let Some((project, _)) = self.workspace.unit_of(&of.0) else {
+        let workspace = &self.shared.read(cx).workspace;
+        let Some((project, _)) = workspace.unit_of(&of.0) else {
             return;
         };
-        let (key, worktree) = (self.workspace.projects[project].key.clone(), of.0.clone());
+        let (key, worktree) = (workspace.projects[project].key.clone(), of.0.clone());
         let discarding = on_host(&of.1, cx, move |client| {
             client.discard_parked_changes(&key, &worktree)
         });

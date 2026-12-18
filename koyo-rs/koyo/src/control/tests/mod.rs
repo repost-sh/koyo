@@ -78,9 +78,12 @@ pub(crate) fn controlled(name: &str, roots: &[&Path], cx: &mut TestAppContext) -
     let (window, shell) = shell_with(&[], cx);
     crate::workspace_service::stand_in::serve_here(name, roots, &worktrees, cx);
     crate::workspace_service::stand_in::listed_by_service(&shell, cx);
-    shell.update(cx, |shell, _| {
-        let last = roots.last().and_then(|root| shell.workspace.project_at(&Seat::here(*root)));
-        shell.workspace.select_project(last);
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, _| {
+            let last = (roots.last())
+                .and_then(|root| shared.workspace.project_at(&Seat::here(*root)));
+            shared.workspace.select_project(last);
+        });
     });
     cx.update(|cx| {
         Control::get_mut(cx).timeouts = Timeouts {

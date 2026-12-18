@@ -114,7 +114,6 @@ main key_repeat
 main keyboard
 main launcher
 main native
-main popup
 main quitting
 main settings
 main settings_view

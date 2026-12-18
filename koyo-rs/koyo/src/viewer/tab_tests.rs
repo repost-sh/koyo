@@ -42,7 +42,8 @@ fn picture(root: &Path, path: &str, width: u32, height: u32) {
 /// The viewer's pane the shown tab shows.
 fn shown_file(shell: &Entity<Shell>, cx: &TestAppContext) -> Entity<ViewerPane> {
     cx.read(|cx| {
-        let tab = shell.read(cx).workspace.tab_shown()?;
+        let shell = shell.read(cx);
+        let tab = shell.shared.read(cx).workspace.tab_shown(shell.win)?;
         tab.current().viewer().cloned()
     })
     .expect("a viewer's pane shown")
@@ -187,10 +188,12 @@ fn a_drawings_source_opens_its_text_in_the_editor(cx: &mut TestAppContext) {
     visual.simulate_click(source.center(), Modifiers::none());
     visual.run_until_parked();
     let editor = cx.read(|cx| {
-        let shell = shell.read(cx);
-        let (at, _) = shell.workspace.find_pane(|pane| pane.kind() == PaneKind::Editor)?;
-        let tab = shell.workspace.tab(at)?;
-        tab.panes().into_iter().find_map(|pane| pane.editor().cloned())
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        let (at, _) = workspace.find_pane(|pane| pane.kind() == PaneKind::Editor)?;
+        let tab = workspace.tab(at)?;
+        tab.panes()
+            .into_iter()
+            .find_map(|pane| pane.editor().cloned())
     });
     let editor = editor.expect("the checkout's Editor");
     let asked = cx.read(|cx| editor.read(cx).asked().to_vec());
@@ -243,7 +246,8 @@ fn a_link_to_a_file_opens_it_in_the_editor_or_a_tab_of_its_own(cx: &mut TestAppC
     };
     assert_eq!(open(&root.join("src/lib.rs"), Some(line), cx), ["[Editor]"]);
     let asked = cx.read(|cx| {
-        let tab = shell.read(cx).workspace.tab_shown()?;
+        let shell = shell.read(cx);
+        let tab = shell.shared.read(cx).workspace.tab_shown(shell.win)?;
         Some(tab.current().editor()?.read(cx).asked().to_vec())
     });
     let place = Place {
@@ -292,7 +296,9 @@ fn a_moving_picture_moves_only_while_it_is_seen(cx: &mut TestAppContext) {
         cx.read(|cx| (viewer.read(cx).picture.as_ref()).map(|picture| picture.frame_count()))
     };
     until(window, cx, |cx| frames(cx) == Some(3));
-    let pane = shell.read_with(cx, |shell, _| shell.shown_tab_key().unwrap());
+    let pane = shell.read_with(cx, |shell, cx| {
+        shell.shared.read(cx).shown_tab_key(shell.win).unwrap()
+    });
     let woke = Rc::new(Cell::new(0));
     let counted = Rc::clone(&woke);
     let _woken = cx.update(|cx| cx.observe(&viewer, move |_, _| counted.set(counted.get() + 1)));

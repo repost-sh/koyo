@@ -12,9 +12,14 @@ use crate::test_support::{click, draw, launcher_in, press, shell_on_chat};
 
 /// The tab shown as `(axis, first, second)` while it's a split, the pane the person is in, and
 /// the kind of each of its panes.
-fn shown(shell: &Entity<Shell>, cx: &TestAppContext) -> (Option<(SplitAxis, u64, u64)>, u64, Vec<PaneKind>) {
-    shell.read_with(cx, |shell, _| {
-        let tab = shell.workspace.tab_shown().expect("a tab is shown");
+fn shown(
+    shell: &Entity<Shell>,
+    cx: &TestAppContext,
+) -> (Option<(SplitAxis, u64, u64)>, u64, Vec<PaneKind>) {
+    shell.read_with(cx, |shell, cx| {
+        let tab = (shell.shared.read(cx).workspace)
+            .tab_shown(shell.win)
+            .expect("a tab is shown");
         let split = match tab {
             Tab::Split(split) => Some((split.axis, split.first.first().id, split.second.current().id)),
             Tab::Single(_) => None,
@@ -36,7 +41,13 @@ fn a_split_has_a_launcher_beside_it_whose_pick_takes_its_place_then_one_under_th
     cx: &mut TestAppContext,
 ) {
     let (window, shell) = shell_on_chat("split-new-launcher", cx);
-    let chat = shell.read_with(cx, |shell, _| shell.workspace.tab_shown().unwrap().first().id);
+    let chat = shell.read_with(cx, |shell, cx| {
+        (shell.shared.read(cx).workspace)
+            .tab_shown(shell.win)
+            .unwrap()
+            .first()
+            .id
+    });
 
     split_right_of(window, chat, cx);
     let (split, current, kinds) = shown(&shell, cx);
@@ -61,12 +72,16 @@ fn a_split_has_a_launcher_beside_it_whose_pick_takes_its_place_then_one_under_th
     cx.dispatch_action(window, SplitDown);
     draw(window, cx);
     let (_, under, kinds) = shown(&shell, cx);
-    let column = shell.read_with(cx, |shell, _| match shell.workspace.tab_shown() {
-        Some(Tab::Split(split)) => match &split.second {
-            Tab::Split(inner) => Some((inner.axis, inner.first.first().id, inner.second.first().id)),
-            Tab::Single(_) => None,
-        },
-        _ => None,
+    let column = shell.read_with(cx, |shell, cx| {
+        match shell.shared.read(cx).workspace.tab_shown(shell.win) {
+            Some(Tab::Split(split)) => match &split.second {
+                Tab::Split(inner) => {
+                    Some((inner.axis, inner.first.first().id, inner.second.first().id))
+                }
+                Tab::Single(_) => None,
+            },
+            _ => None,
+        }
     });
     assert_eq!(column, Some((SplitAxis::Column, chosen, under)), "under the pane the person was in");
     assert_eq!(kinds, [PaneKind::Chat, PaneKind::Chat, PaneKind::Launcher]);
@@ -77,7 +92,13 @@ fn close_tab_in_a_split_closes_the_pane_the_person_is_in_and_leaves_the_other(
     cx: &mut TestAppContext,
 ) {
     let (window, shell) = shell_on_chat("split-close-current", cx);
-    let chat = shell.read_with(cx, |shell, _| shell.workspace.tab_shown().unwrap().first().id);
+    let chat = shell.read_with(cx, |shell, cx| {
+        (shell.shared.read(cx).workspace)
+            .tab_shown(shell.win)
+            .unwrap()
+            .first()
+            .id
+    });
     split_right_of(window, chat, cx);
     let (_, beside, _) = shown(&shell, cx);
     assert_ne!(beside, chat);

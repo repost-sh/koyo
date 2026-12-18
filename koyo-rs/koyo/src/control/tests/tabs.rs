@@ -68,8 +68,9 @@ fn tabs_open_select_move_close_and_reopen(cx: &mut TestAppContext) {
     assert_eq!(panes[1]["panes"][0]["kind"], json!("editor"));
     let asked = read_shell(&rig, cx, |shell, cx| {
         let id = editor["pane"].as_u64()?;
-        let (found, _) = shell.workspace.find_pane(|pane| pane.id == id)?;
-        let tab = shell.workspace.tab(found)?;
+        let workspace = &shell.shared.read(cx).workspace;
+        let (found, _) = workspace.find_pane(|pane| pane.id == id)?;
+        let tab = workspace.tab(found)?;
         let opened = tab.panes().into_iter().find(|pane| pane.id == id)?;
         Some(opened.editor()?.read(cx).asked().to_vec())
     });
@@ -119,9 +120,14 @@ fn tab_list_says_what_each_kind_of_pane_shows(cx: &mut TestAppContext) {
     let rig = controlled("control-tabs-kinds", &[&root], cx);
     select(&rig.shell, &root, cx);
     let waiting = Pane::of_unopened_viewer(root.join("shot.png"));
-    rig.shell.update(cx, |shell, _| {
-        shell.workspace.push_tab(crate::model::Tab::Single(waiting));
-        shell.workspace.new_tab(NewPane::Chat);
+    rig.shell.update(cx, |shell, cx| {
+        let by = shell.win;
+        shell.shared.update(cx, |shared, _| {
+            shared
+                .workspace
+                .push_tab(by, crate::model::Tab::Single(waiting));
+            shared.workspace.new_tab(by, NewPane::Chat);
+        });
     });
     terminals_listed(&rig.shell, &root, &[("term_kinds", "zsh")], cx);
     let agent = terminal("term_1");
@@ -200,9 +206,14 @@ fn a_tab_is_refused_what_its_kind_doesnt_take(cx: &mut TestAppContext) {
     assert_eq!(refused.unwrap_err().code, ErrorCode::Unsupported);
     let refused = call(&agent, "tab_select", json!({ "index": 3 }), cx).unwrap_err();
     assert_eq!(refused.code, ErrorCode::NotFound);
-    let kinds = read_shell(&rig, cx, |shell, _| {
-        let tabs = shell.workspace.branch().unwrap().tabs();
-        tabs.iter().map(|tab| tab.first().kind()).collect::<Vec<_>>()
+    let kinds = read_shell(&rig, cx, |shell, cx| {
+        let tabs = (shell.shared.read(cx).workspace)
+            .branch(shell.win)
+            .unwrap()
+            .tabs();
+        tabs.iter()
+            .map(|tab| tab.first().kind())
+            .collect::<Vec<_>>()
     });
     assert_eq!(kinds, [PaneKind::Launcher], "nothing opened but the branch's launcher pane");
 }
@@ -280,15 +291,19 @@ fn layout_set_opens_the_environment_panel_where_a_worktree_has_it(cx: &mut TestA
         )
     };
     rig.shell.update(cx, |shell, cx| {
-        shell.workspace.hold_project(&project.stand_in_key(), "monorepo".into(), project.clone());
-        let listing = Listing {
-            worktrees: vec![main_checkout(&project.path), made.clone()],
-            user: None,
-        };
-        let read = WorktreeRead::of(WorktreeRead::number(), Ok(listing));
-        shell.show_worktrees_on(&project, read, cx);
-        assert!(shell.workspace.select_worktree(&made.id));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let key = project.stand_in_key();
+            shared.workspace.hold_project(&key, "monorepo".into(), project.clone());
+            let listing = Listing {
+                worktrees: vec![main_checkout(&project.path), made.clone()],
+                user: None,
+            };
+            let read = WorktreeRead::of(WorktreeRead::number(), Ok(listing));
+            shared.show_worktrees_on(&project, read, cx);
+            assert!(shared.workspace.select_worktree(by, &made.id));
+            cx.notify();
+        });
     });
     cx.run_until_parked();
     let there = call(&agent, "layout_set", environment, cx).unwrap();
@@ -311,17 +326,20 @@ fn a_page_brought_back_waits_to_be_shown_for_the_browser_tools(cx: &mut TestAppC
         session: koyo_browser_ipc::Session::default(),
     };
     let pane = rig.shell.update(cx, |shell, cx| {
-        shell.workspace.new_tab(NewPane::Chat);
-        let content = Content::Browser(Browser::waiting(unloaded, By::Person));
-        let pane = Pane {
-            title: "Example".into(),
-            ..Pane::of(content)
-        };
-        let id = pane.id;
-        let unit = shell.workspace.branch_mut().unwrap();
-        unit.push(crate::model::Tab::Single(pane));
-        cx.notify();
-        id
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.new_tab(by, NewPane::Chat);
+            let content = Content::Browser(Browser::waiting(unloaded, By::Person));
+            let pane = Pane {
+                title: "Example".into(),
+                ..Pane::of(content)
+            };
+            let id = pane.id;
+            let unit = shared.workspace.branch_mut(by).unwrap();
+            unit.push(crate::model::Tab::Single(pane), by);
+            cx.notify();
+            id
+        })
     });
     draw(rig.window, cx);
     let agent = terminal("term_1");
@@ -352,8 +370,8 @@ fn a_page_brought_back_waits_to_be_shown_for_the_browser_tools(cx: &mut TestAppC
 
     call(&agent, "tab_select", json!({ "index": 1 }), cx).unwrap();
     draw(rig.window, cx);
-    let made = read_shell(&rig, cx, |shell, _| {
-        let unit = shell.workspace.branch().unwrap();
+    let made = read_shell(&rig, cx, |shell, cx| {
+        let unit = shell.shared.read(cx).workspace.branch(shell.win).unwrap();
         unit.tabs()[1].first().view().is_some()
     });
     assert!(made, "shown, its page is made");
@@ -393,13 +411,15 @@ fn a_chat_an_agent_opens_runs_where_the_persons_provider_has_its_chats_run(
     let hosted = pane(call(&agent, "tab_open", chat.clone(), cx).unwrap());
     cx.update(|cx| {
         let claude = harness::Harness::Claude;
-        settings::update(cx, |settings| settings.chat_cli_mut(claude).runs_in = Harness::Cli);
+        settings::update(cx, |settings| {
+            settings.chat_cli_mut(claude).runs_in = Harness::Cli;
+        });
     });
     let in_cli = pane(call(&agent, "tab_open", chat, cx).unwrap());
     let split = json!({ "pane": in_cli, "edge": "right", "kind": "chat" });
     let beside = pane(call(&agent, "pane_split", split, cx).unwrap());
-    let runs_in_cli = read_shell(&rig, cx, |shell, _| {
-        let unit = shell.workspace.branch().unwrap();
+    let runs_in_cli = read_shell(&rig, cx, |shell, cx| {
+        let unit = shell.shared.read(cx).workspace.branch(shell.win).unwrap();
         [hosted, in_cli, beside].map(|pane| unit.pane(pane).unwrap().cli_chat().is_some())
     });
     assert_eq!(runs_in_cli, [false, true, true]);
@@ -416,8 +436,9 @@ fn a_worktree_named_by_its_id_lists_the_tabs_its_path_does(cx: &mut TestAppConte
     select(&rig.shell, &root, cx);
     let agent = terminal("term_1");
     call(&agent, "tab_open", json!({ "kind": "chat" }), cx).unwrap();
-    let id = read_shell(&rig, cx, |shell, _| {
-        shell.workspace.branch().unwrap().id.0.clone()
+    let id = read_shell(&rig, cx, |shell, cx| {
+        let workspace = &shell.shared.read(cx).workspace;
+        workspace.branch(shell.win).unwrap().id.0.clone()
     });
     let by_path = call(&agent, "tab_list", json!({ "worktree": root }), cx).unwrap();
     let by_id = call(&agent, "tab_list", json!({ "worktree": id }), cx).unwrap();

@@ -22,9 +22,9 @@ use super::elements::closes_pane;
 use super::splits::{Dragged, DraggedPane};
 use super::splitting::{SplitDown, SplitRight};
 use super::tab_face::Face;
-use super::{CloseTab, Shell};
+use super::{CloseTab, Shared, Shell};
 use crate::hosts::Hosts;
-use crate::model::{Content, Edge, Pane, ViewerFile};
+use crate::model::{Content, Edge, Pane, ViewerFile, Win};
 use crate::settings;
 use crate::theme::{Palette, header};
 
@@ -50,18 +50,25 @@ impl Shell {
         pane: &Pane,
         in_split: bool,
         p: Palette,
-        cx: &mut Context<Self>,
+        cx: &Context<Self>,
     ) -> impl IntoElement {
-        let checkout = self.workspace.branch().filter(|_| self.workspace.checkout_shown());
+        let (workspace, by) = (&self.shared.read(cx).workspace, self.win);
+        let checkout = (workspace.branch(by)).filter(|_| workspace.checkout_shown(by));
         let link = checkout.and_then(|unit| Hosts::global(cx).on_row(&unit.host).link);
         let (id, face) = (pane.id, Face::of(pane, link.as_ref()));
-        let moves = in_split && !self.workspace.apart_shown();
-        let current = self.is_current(id);
-        let title = header::title(face.icon(header::TITLE_ICON), face.label("pane-header", p), p);
+        let moves = in_split && !self.shared.read(cx).workspace.apart_shown(self.win);
+        let current = self.shared.read(cx).is_current(self.win, id);
+        let title = header::title(
+            face.icon(header::TITLE_ICON),
+            face.label("pane-header", p),
+            p,
+        );
         let beside = editor_tab::opens_beside(pane);
         let editor = beside.then(|| self.editor_buttons(id, cx));
         let environment = beside.then(|| self.environment_button(cx)).flatten();
-        let splits = self.workspace.checkout_shown().then(|| self.split_buttons(id, p, cx));
+        let splits = (self.shared.read(cx).workspace)
+            .checkout_shown(self.win)
+            .then(|| self.split_buttons(id, p, cx));
         header::bar(p)
             .id(("pane-header", id))
             .debug_selector(move || format!("pane-header-{id}"))
@@ -94,10 +101,10 @@ impl Shell {
     /// What `pane`'s content shows in its header: a chat's card controls, a terminal's
     /// standing and buttons, a page's toolbar, a device's standing and buttons; or, in place
     /// of the title, where a viewer's file is.
-    fn content_bar(&self, pane: &Pane, p: Palette, cx: &mut Context<Self>) -> Option<Bar> {
+    fn content_bar(&self, pane: &Pane, p: Palette, cx: &Context<Self>) -> Option<Bar> {
         let beside = |view: AnyView| Bar::Beside(view.into_any_element());
         match &pane.content {
-            Content::Chat(_) => self.chat_tabs.header(pane.id).map(beside),
+            Content::Chat(_) => self.shared.read(cx).chat_tabs.header(pane.id).map(beside),
             Content::Terminal(Some(id)) => {
                 let bar = self.terminal_bar(*id, p, cx)?;
                 Some(Bar::Beside(bar.into_any_element()))
@@ -117,11 +124,21 @@ impl Shell {
     }
 
     /// The buttons that split pane `id` with a new pane right of it and under it.
-    fn split_buttons(&self, id: u64, p: Palette, cx: &mut Context<Self>) -> [Stateful<Div>; 2] {
-        let right: (_, _, _, _, Box<dyn Action>) =
-            (Edge::Right, "pane-split-right", IconName::Columns2, "Split Right", Box::new(SplitRight));
-        let down: (_, _, _, _, Box<dyn Action>) =
-            (Edge::Bottom, "pane-split-down", IconName::Rows2, "Split Down", Box::new(SplitDown));
+    fn split_buttons(&self, id: u64, p: Palette, cx: &Context<Self>) -> [Stateful<Div>; 2] {
+        let right: (_, _, _, _, Box<dyn Action>) = (
+            Edge::Right,
+            "pane-split-right",
+            IconName::Columns2,
+            "Split Right",
+            Box::new(SplitRight),
+        );
+        let down: (_, _, _, _, Box<dyn Action>) = (
+            Edge::Bottom,
+            "pane-split-down",
+            IconName::Rows2,
+            "Split Down",
+            Box::new(SplitDown),
+        );
         [right, down].map(|(edge, name, glyph, says, key)| {
             let button = header::button((name, id), glyph, false, p)
                 .debug_selector(move || format!("{name}-{id}"))
@@ -143,19 +160,20 @@ impl Shell {
         Some(header::bar(p).child(part().child(toolbar)))
     }
 
-    /// Whether pane `id` is the one the person is in, of the tab shown.
-    pub(crate) fn is_current(&self, id: u64) -> bool {
-        (self.workspace.tab_shown()).is_some_and(|tab| tab.current().id == id)
-    }
-
     /// The button that takes pane `id` out of its split into a tab of its own.
-    fn own_tab_button(&self, id: u64, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
-        let button = header::button(("pane-own-tab", id), IconName::SquareArrowOutUpRight, false, p)
-            .debug_selector(move || format!("pane-own-tab-{id}"))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.pane_to_own_tab(id, cx);
-            }));
+    fn own_tab_button(&self, id: u64, p: Palette, cx: &Context<Self>) -> Stateful<Div> {
+        let button = header::button(
+            ("pane-own-tab", id),
+            IconName::SquareArrowOutUpRight,
+            false,
+            p,
+        )
+        .debug_selector(move || format!("pane-own-tab-{id}"))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.shared
+                .update(cx, |shared, cx| shared.pane_to_own_tab(this.win, id, cx));
+        }));
         header::tip(button, "Open in a Tab of Its Own", None)
     }
 
@@ -166,19 +184,26 @@ impl Shell {
         id: u64,
         current: bool,
         p: Palette,
-        cx: &mut Context<Self>,
+        cx: &Context<Self>,
     ) -> Stateful<Div> {
         let button = header::button(("pane-close", id), IconName::X, false, p);
         let button = closes_pane(button, "pane-close", id, cx);
         let key = current.then(|| -> Box<dyn Action> { Box::new(CloseTab) });
         header::tip(button, "Close", key)
     }
+}
+
+impl Shared {
+    /// Whether pane `id` is the one the person is in, of the tab shown.
+    pub(crate) fn is_current(&self, by: Win, id: u64) -> bool {
+        (self.workspace.tab_shown(by)).is_some_and(|tab| tab.current().id == id)
+    }
 
     /// Takes pane `id` out of its split into a tab right after the one shown.
-    fn pane_to_own_tab(&mut self, id: u64, cx: &mut Context<Self>) {
-        if let Some(unit) = self.workspace.branch_mut() {
-            let after = unit.shown().map_or(0, |shown| shown + 1);
-            if unit.pane_to_tab(id, after) {
+    fn pane_to_own_tab(&mut self, by: Win, id: u64, cx: &mut Context<Self>) {
+        if let Some(unit) = self.workspace.branch_mut(by) {
+            let after = unit.shown(by).map_or(0, |shown| shown + 1);
+            if unit.pane_to_tab(by, id, after) {
                 cx.notify();
             }
         }

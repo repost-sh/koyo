@@ -82,7 +82,7 @@ impl DeleteSpace {
         modal::dismiss(window, cx);
         let asked = shell.update(cx, |shell, cx| {
             let pages = match takes {
-                None => shell.pages_of_space(gone, cx),
+                None => shell.shared.read(cx).pages_of_space(gone, cx),
                 Some(_) => Vec::new(),
             };
             let delete = move |shell: &mut Shell, cx: &mut Context<Shell>| {
@@ -95,8 +95,8 @@ impl DeleteSpace {
                 settings::update(cx, |settings| {
                     removed = settings.delete_space(gone, leftovers);
                 });
-                shell.hand_on_loose(gone, takes, cx);
-                shell.remove_projects(&removed, cx);
+                (shell.shared).update(cx, |shared, cx| shared.hand_on_loose(gone, takes, cx));
+                (shell.shared).update(cx, |shared, cx| shared.remove_projects(&removed, cx));
             };
             shell.ask_pages_then(pages, delete, cx);
         });

@@ -85,6 +85,15 @@ pub enum AppRequest {
         /// The pane.
         pane: PaneId,
     },
+    /// What the person chose for a page whose renderer stopped answering
+    /// ([`crate::HostEvent::Unresponsive`]): wait for it, or stop it, which goes as a renderer
+    /// gone does ([`crate::HostEvent::Gone`]). One that answered since is left as it is.
+    Hung {
+        /// The pane.
+        pane: PaneId,
+        /// What becomes of it.
+        choice: Hung,
+    },
     /// How the page is looked at: zoomed, or searched for text.
     View {
         /// The pane.
@@ -287,6 +296,7 @@ impl AppRequest {
             | Self::Go { pane, .. }
             | Self::Close { pane }
             | Self::Leave { pane }
+            | Self::Hung { pane, .. }
             | Self::Sight { pane, .. }
             | Self::ExitFullscreen { pane }
             | Self::SiteSettings { pane }
@@ -372,6 +382,16 @@ pub enum Go {
     /// Reload the page.
     Reload,
     /// Stop loading.
+    Stop,
+}
+
+/// What becomes of a page whose renderer stopped answering ([`AppRequest::Hung`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Hung {
+    /// Wait for it: Chromium asks again if it still doesn't answer.
+    Wait,
+    /// Stop its renderer.
     Stop,
 }
 

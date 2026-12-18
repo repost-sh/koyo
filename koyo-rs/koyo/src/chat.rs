@@ -77,6 +77,7 @@ pub use spinner::spinner;
 pub use subagent_bar::OpenParent;
 pub(crate) use host::own_host;
 pub use tabs::{ChatTabs, heard_at_window};
+pub(crate) use tabs::notified_host;
 pub use view::details::ToggleDetails;
 
 /// How many older runs come at a time.

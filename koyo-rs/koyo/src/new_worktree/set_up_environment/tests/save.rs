@@ -17,6 +17,7 @@ use crate::test_support::with_shell;
 use crate::keyboard::Intent;
 use crate::right_panel::environment::EnvironmentPanel;
 use crate::right_panel::ToggleEnvironment;
+use crate::shell::Shell;
 use crate::test_support::{
     act, center_of, click, click_pane, git, hover, keyboard_in, terminal_listed,
 };
@@ -160,7 +161,7 @@ fn save_and_send_to_agent_pressed_leave_the_keyboard_in_the_terminal(cx: &mut Te
 
     click_pane(rig.window, terminal, cx);
     let shows = |cx: &TestAppContext| {
-        rig.shell.read_with(cx, |shell, _| shell.right_panel.shows())
+        rig.shell.read_with(cx, |shell, cx| shell.right_panel.shows(&shell.shared.read(cx).environments))
     };
     act(rig.window, ToggleEnvironment, cx);
     assert!(!shows(cx), "the panel closed");
@@ -178,9 +179,11 @@ fn terminal_with_the_keyboard(rig: &Rig, cx: &mut TestAppContext) -> u64 {
     let host = rig.seat().host;
     let listed = vec![terminal_listed("term_keys", "zsh", &rig.made)];
     let folders = std::slice::from_ref(&rig.made);
-    rig.shell.update(cx, |shell, cx| shell.take_terminals(host, folders, listed, cx));
-    let terminal = rig.shell.read_with(cx, |shell, _| {
-        shell.workspace.find_pane(|pane| pane.terminal().is_some()).map(|(_, pane)| pane)
+    rig.shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.take_terminals(host, folders, listed, cx));
+    });
+    let terminal = rig.shell.read_with(cx, |shell, cx| {
+        (shell.shared.read(cx).workspace).find_pane(|pane| pane.terminal().is_some()).map(|(_, pane)| pane)
     });
     let terminal = terminal.expect("the terminal's tab");
     with_shell(rig.window, &rig.shell, cx, |shell, window, cx| {
@@ -206,11 +209,11 @@ fn over_the_offer_and_pressed(
 ) -> Vec<&'static str> {
     click_pane(rig.window, terminal, cx);
     assert!(away(rig, "the terminal pressed", cx).is_none());
-    assert!(!rig.shell.read_with(cx, |shell, _| shell.in_panel()), "the person is in the terminal");
+    assert!(!rig.shell.read_with(cx, Shell::in_panel), "the person is in the terminal");
     let at = center_of(rig.window, "environment-offer", cx);
     hover(rig.window, at, cx);
     let over = away(rig, over, cx);
-    assert!(rig.shell.read_with(cx, |shell, _| shell.in_panel()), "the person is in the panel");
+    assert!(rig.shell.read_with(cx, Shell::in_panel), "the person is in the panel");
     click(rig.window, "environment-offer", cx);
     over.into_iter().chain(away(rig, pressed, cx)).collect()
 }

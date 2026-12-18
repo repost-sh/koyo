@@ -257,11 +257,19 @@ impl Shell {
             Some(goal) => (self.swipe.settling.as_ref())
                 .and_then(|settling| settling.project.clone())
                 .or_else(|| Some(settings.spaces.get(goal)?.shown_project()?.clone())),
-            None => self.workspace.project().map(|project| project.key.clone()),
+            None => (self.shared.read(cx).workspace)
+                .project(self.win)
+                .map(|project| project.key.clone()),
         };
         let order: Vec<(usize, &Key, usize)> = (settings.spaces.iter().enumerate())
             .flat_map(|(space, held)| held.projects.iter().map(move |path| (space, path)))
-            .filter_map(|(space, path)| Some((space, path, self.workspace.project_index(path)?)))
+            .filter_map(|(space, path)| {
+                Some((
+                    space,
+                    path,
+                    self.shared.read(cx).workspace.project_index(path)?,
+                ))
+            })
             .collect();
         let here = at.as_ref().and_then(|at| {
             (order.iter()).position(|&(space, path, _)| space == from && path == at)
@@ -285,7 +293,8 @@ impl Shell {
             }
             return;
         }
-        self.select_project(index, cx);
+        self.shared
+            .update(cx, |shared, cx| shared.select_project(index, cx));
     }
 
     /// Where the space a switch is on its way to is among them, until it's half-way and that
@@ -309,7 +318,8 @@ impl Shell {
         if cx.reduce_motion() {
             (self.swipe.offset, self.swipe.velocity, self.swipe.settling) = (0., 0., None);
             if let Some(goal) = goal {
-                self.show_space(goal, cx);
+                self.shared
+                    .update(cx, |shared, cx| shared.show_space(goal, cx));
             }
             cx.notify();
             return;
@@ -356,10 +366,13 @@ impl Shell {
                     project: None,
                     at: now,
                 });
-                self.show_space(goal, cx);
-                let index = project.and_then(|id| self.workspace.project_index(&id));
+                self.shared
+                    .update(cx, |shared, cx| shared.show_space(goal, cx));
+                let index =
+                    project.and_then(|id| self.shared.read(cx).workspace.project_index(&id));
                 if let Some(index) = index {
-                    self.select_project(index, cx);
+                    self.shared
+                        .update(cx, |shared, cx| shared.select_project(index, cx));
                 }
             }
         } else if SPRING.is_settled(moved, 0., REST) {

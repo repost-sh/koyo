@@ -273,7 +273,9 @@ fn clicking_add_google_account_in_settings_creates_profile_without_panicking(
     accounts.update(cx, |accounts, cx| accounts.start_google(paths, cx));
     cx.run_until_parked();
     shell.update(cx, |shell, cx| {
-        shell.open_settings_page(Some(SettingsPage::Accounts), cx);
+        shell.shared.update(cx, |shared, cx| {
+            shared.open_settings_page(shell.win, Some(SettingsPage::Accounts), cx);
+        });
     });
     draw(window, cx);
 
@@ -429,7 +431,9 @@ fn system_profile_without_email_matches_email_keyed_usage_and_upgrades_statuslin
         .unwrap(),
     )
     .unwrap();
-    accounts.update(cx, |accounts, cx| accounts.record_google_cli_usage(cli_windows, cx));
+    accounts.update(cx, |accounts, cx| {
+        accounts.record_google_cli_usage(cli_windows, cx);
+    });
     accounts.read_with(cx, |accounts, _| {
         assert_eq!(accounts.google.usage.accounts.len(), 1);
         let rows: Vec<_> = accounts.view.rows_for(Provider::Google).collect();

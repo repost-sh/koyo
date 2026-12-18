@@ -8,6 +8,7 @@ use koyo_agent::requests::RequestKind;
 
 use super::{drawn, hear, sidebar_shell, unseen_chat};
 use crate::model::Edge;
+use crate::model::Win;
 use crate::model::tests::chat;
 use crate::place::Seat;
 use crate::test_support::{click, draw, hover};
@@ -61,13 +62,16 @@ fn a_tabs_row_says_its_chat_works_and_then_that_it_waits(cx: &mut TestAppContext
 
     hear(Status::Working, None, false, cx);
     shell.update(cx, |shell, cx| {
-        let unit = shell.workspace.branch_mut().expect("a checkout");
-        let beside = unit.tabs()[0].first().id;
-        assert!(
-            unit.drop_tab(1, beside, Edge::Right),
-            "the two chats side by side"
-        );
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let unit = shared.workspace.branch_mut(by).expect("a checkout");
+            let beside = unit.tabs()[0].first().id;
+            assert!(
+                unit.drop_tab(Win::Main, 1, beside, Edge::Right),
+                "the two chats side by side"
+            );
+            cx.notify();
+        });
     });
     let (working, _) = told(cx);
     let in_split = working.expect("the spinner on the split's row");
@@ -76,18 +80,24 @@ fn a_tabs_row_says_its_chat_works_and_then_that_it_waits(cx: &mut TestAppContext
     let on = point(row.left() + row.size.width * 0.75, row.center().y);
     hover(window, on, cx);
     let right = cx.read(|cx| {
-        let unit = shell.read(cx).workspace.branch().expect("a checkout");
-        unit.tabs()[0].panes()[1].id
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        workspace.branch(Win::Main).expect("a checkout").tabs()[0].panes()[1].id
     });
     let close = drawn(window, format!("pane-chip-close-{right}"), cx).expect("its ×");
     assert!(close.right() <= in_split.left(), "{close:?} before {in_split:?}");
 
     shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("a third"));
-        let unit = shell.workspace.branch_mut().expect("a checkout");
-        let beside = unit.tabs()[0].first().id;
-        assert!(unit.drop_tab(1, beside, Edge::Right), "three side by side");
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.push_tab(by, chat("a third"));
+            let unit = shared.workspace.branch_mut(by).expect("a checkout");
+            let beside = unit.tabs()[0].first().id;
+            assert!(
+                unit.drop_tab(Win::Main, 1, beside, Edge::Right),
+                "three side by side"
+            );
+            cx.notify();
+        });
     });
     hear(Status::Working, None, true, cx);
     let (working, waiting) = told(cx);
@@ -143,14 +153,17 @@ fn a_splits_pane_shows_its_x_while_the_pointers_on_it(cx: &mut TestAppContext) {
     let (window, shell, _) = sidebar_shell(&["sidebar-split-close"], cx);
     unseen_chat(&shell, cx);
     let right = shell.update(cx, |shell, cx| {
-        let unit = shell.workspace.branch_mut().expect("a checkout");
-        let (beside, right) = (unit.tabs()[0].first().id, unit.tabs()[1].first().id);
-        assert!(
-            unit.drop_tab(1, beside, Edge::Right),
-            "the two chats side by side"
-        );
-        cx.notify();
-        right
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let unit = shared.workspace.branch_mut(by).expect("a checkout");
+            let (beside, right) = (unit.tabs()[0].first().id, unit.tabs()[1].first().id);
+            assert!(
+                unit.drop_tab(Win::Main, 1, beside, Edge::Right),
+                "the two chats side by side"
+            );
+            cx.notify();
+            right
+        })
     });
     draw(window, cx);
     let row = drawn(window, "tab-0-0-0", cx).expect("the split's row");
@@ -173,7 +186,14 @@ fn activity_is_said_once_on_the_last_row_in_sight_in_one_column(cx: &mut TestApp
     cx.update(|cx| cx.set_reduce_motion(true));
     unseen_chat(&shell, cx);
     draw(window, cx);
-    let key = cx.read(|cx| shell.read(cx).workspace.branch().unwrap().tabs()[0].first().id);
+    let key = cx.read(|cx| {
+        (shell.read(cx).shared.read(cx).workspace)
+            .branch(Win::Main)
+            .unwrap()
+            .tabs()[0]
+            .first()
+            .id
+    });
     let (branch, project) = ("sidebar-branch-mark-0-0", "sidebar-project-mark-0");
     for (state, unread, name) in [(Status::Working, false, "spinner"), (Status::Idle, true, "dot")] {
         let tab = format!("sidebar-tab-{key}-{name}");
@@ -248,8 +268,13 @@ fn subagents_and_what_runs_in_the_background_are_said_past_the_turn(cx: &mut Tes
 
     runs("0002", 2, 0, cx);
     let first = Seat::here(&roots[0]);
-    let (all, waiting) = cx.read(|cx| shell.read(cx).checkout_status(&first, false, cx));
-    assert_eq!((all.work.beside.subagents, all.work.beside.tasks, waiting), (6, 1, 0));
-    let (unlisted, _) = cx.read(|cx| shell.read(cx).checkout_status(&first, true, cx));
+    let (all, waiting) =
+        cx.read(|cx| (shell.read(cx).shared.read(cx)).checkout_status(&first, false, cx));
+    assert_eq!(
+        (all.work.beside.subagents, all.work.beside.tasks, waiting),
+        (6, 1, 0)
+    );
+    let (unlisted, _) =
+        cx.read(|cx| (shell.read(cx).shared.read(cx)).checkout_status(&first, true, cx));
     assert_eq!(unlisted.work.beside.subagents, 2, "the chat in no tab");
 }

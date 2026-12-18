@@ -10,6 +10,7 @@ use super::rows::Act;
 use super::{Kind, Launcher};
 use crate::test_support::{dialog, tabs};
 use crate::history::{self, Place};
+use crate::model::Win;
 use crate::new_worktree::NewWorktreeDialog;
 use crate::place::Seat;
 use crate::shell::Shell;
@@ -190,7 +191,11 @@ fn the_device_kind_lists_the_simulators_and_opens_the_one_picked(cx: &mut TestAp
     cx.run_until_parked();
     assert_eq!(tabs(&shell, cx), ["[iPad Pro 13-inch (M5)]"]);
 
-    shell.update(cx, |shell, cx| shell.device_pane(None, true, cx));
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, cx| {
+            shared.device_pane(shell.win, None, true, cx)
+        })
+    });
     cx.run_until_parked();
     assert_eq!(tabs(&shell, cx), ["iPad Pro 13-inch (M5)", "[Devices]"]);
     let (launcher_window, launcher) = launch(window, &shell, cx);
@@ -207,15 +212,19 @@ fn the_device_kind_lists_the_simulators_and_opens_the_one_picked(cx: &mut TestAp
 fn the_desktops_tab_opened_out_of_sight_keeps_the_tab_that_shows(cx: &mut TestAppContext) {
     let (window, shell, _) = shell("launcher-desktop-unseen", cx);
     let open = |cx: &mut TestAppContext| {
-        shell.update(cx, |shell, cx| shell.desktop_pane(false, cx));
+        shell.update(cx, |shell, cx| {
+            (shell.shared).update(cx, |shared, cx| shared.desktop_pane(shell.win, false, cx))
+        });
         cx.run_until_parked();
     };
     open(cx);
     assert_eq!(tabs(&shell, cx), ["[Agent desktop]"], "the only tab shows");
 
     shell.update(cx, |shell, cx| {
-        let pane = shell.desktop_pane(false, cx).expect("the desktop's pane");
-        shell.close_pane_now(pane, cx);
+        let pane = (shell.shared)
+            .update(cx, |shared, cx| shared.desktop_pane(shell.win, false, cx))
+            .expect("the desktop's pane");
+        (shell.shared).update(cx, |shared, cx| shared.close_pane_now(pane, cx));
     });
     let (launcher_window, _) = launch(window, &shell, cx);
     press(launcher_window, "enter", cx);
@@ -294,7 +303,9 @@ fn an_address_typed_opens_its_page_and_words_are_searched(cx: &mut TestAppContex
     press(launcher_window, "enter", cx);
     cx.run_until_parked();
     let address = cx.read(|cx| {
-        let unit = shell.read(cx).workspace.branch().expect("a checkout");
+        let unit = (shell.read(cx).shared.read(cx).workspace)
+            .branch(Win::Main)
+            .expect("a checkout");
         let pane = unit.tabs()[0].first();
         pane.view().map(|view| view.read(cx).address())
     });

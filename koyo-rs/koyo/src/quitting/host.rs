@@ -22,8 +22,11 @@ impl AgentHost {
     /// The app's: the window's chats' own, else in the data folder. None in a test whose chats
     /// have no stand-in host, as the person's chats aren't a test's.
     pub(super) fn find(cx: &App) -> Option<AgentHost> {
-        let own = crate::control::main_shell(cx)
-            .and_then(|(_, shell)| shell.read(cx).chats().read(cx).own_host(cx).cloned());
+        let own = crate::control::main_shell(cx).and_then(|(_, shell)| {
+            (shell.read(cx).shared.read(cx).chats().read(cx))
+                .own_host(cx)
+                .cloned()
+        });
         if let Some(own) = own {
             return Some(AgentHost::Own(own));
         }

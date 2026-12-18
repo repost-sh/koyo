@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 mod cookies;
+mod hung;
 mod inspect;
 mod outgoing;
 mod panes;
@@ -31,6 +32,7 @@ pub(crate) use panes::{
 };
 pub(crate) use panes::{adopt, never_made};
 use panes::{close, exit_fullscreen, navigate, open, resize, sight, view};
+pub(crate) use hung::{responsive, unresponsive};
 pub(crate) use panes::leave_fullscreen;
 pub use profiles::{drop_cleared, forget_profile, keeps_profile};
 pub(crate) use profiles::kept;
@@ -94,6 +96,11 @@ struct Pane {
     waiting: Vec<AppRequest>,
     /// What the app wants of the page's going.
     leaving: Leaving,
+    /// What Chromium waits on to hear whether to wait for the page's renderer, which stopped
+    /// answering, or stop it ([`AppRequest::Hung`]), until the app or the page says.
+    hung: Option<cef::UnresponsiveProcessCallback>,
+    /// The person had the page's renderer stopped, which is why it goes once it does.
+    stopped: bool,
     /// The host's own commands in the page's session, until answered.
     own: std::collections::HashSet<i64>,
     /// Keeps the page's `DevTools` protocol messages coming, once `DevTools`
@@ -146,6 +153,8 @@ impl Pane {
             inspector: None,
             waiting: Vec::new(),
             leaving: Leaving::No,
+            hung: None,
+            stopped: false,
             own: std::collections::HashSet::new(),
             observer: None,
             calls: HashMap::new(),
@@ -362,6 +371,7 @@ fn handle(request: AppRequest) {
         AppRequest::Go { pane, to } => go(pane, to),
         AppRequest::Close { pane } => close(pane),
         AppRequest::Leave { pane } => panes::leave(pane),
+        AppRequest::Hung { pane, choice } => hung::answer(pane, choice),
         AppRequest::ExitFullscreen { pane } => exit_fullscreen(pane),
         AppRequest::SiteSettings { pane } => site::tell(pane),
         AppRequest::SetSiteSetting {

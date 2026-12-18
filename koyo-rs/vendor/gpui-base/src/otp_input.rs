@@ -27,18 +27,18 @@ pub struct OtpState {
 }
 
 impl OtpState {
-    pub fn new(length: usize, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(length: usize, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
         let blink_cursor = cx.new(BlinkCursor::new);
         let subscriptions = vec![
             cx.observe(&blink_cursor, |_, _, cx| cx.notify()),
-            cx.observe_window_activation(window, |this, window, cx| {
+            cx.observe_drawing_window_activation(|this, window, cx| {
                 if window.is_window_active() && this.focus_handle.is_focused(window) {
                     this.blink_cursor.update(cx, |cursor, cx| cursor.start(cx));
                 }
             }),
-            cx.on_focus(&focus_handle, window, Self::on_focus),
-            cx.on_blur(&focus_handle, window, Self::on_blur),
+            cx.on_focus(&focus_handle, Self::on_focus),
+            cx.on_blur(&focus_handle, Self::on_blur),
         ];
         Self {
             focus_handle,

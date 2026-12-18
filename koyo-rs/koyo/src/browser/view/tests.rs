@@ -9,6 +9,7 @@ use crate::browser::control::Leased as _;
 use crate::browser::host::HostStatus;
 use crate::test_support::{draw, in_window};
 
+mod hung;
 mod keys;
 mod watched;
 

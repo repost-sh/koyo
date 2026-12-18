@@ -12,10 +12,11 @@ use gpui_kit::{
 use koyo_agent::activity::Activity;
 
 use crate::modal::rename;
+use crate::model::Win;
 use crate::place::Key;
 use crate::projects::{MoveProject, MoveProjectToNewSpace};
 use crate::settings;
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 use crate::spaces::Space;
 
 pub(super) mod delete;
@@ -77,42 +78,48 @@ pub struct DeleteSpace(pub u64);
 /// Has the window's root handle the spaces' actions: what their marks, menus and keys dispatch.
 pub fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
     root.on_action(cx.listener(|this, _: &NewSpace, _, cx| {
-            let mut made = 0;
-            settings::update(cx, |settings| made = settings.add_space());
-            this.slide_to_space(made, cx);
-        }))
-        .on_action(cx.listener(|this, _: &PreviousSpace, _, cx| this.step_space(-1, cx)))
-        .on_action(cx.listener(|this, _: &NextSpace, _, cx| this.step_space(1, cx)))
-        .on_action(cx.listener(|this, _: &PreviousProject, _, cx| this.step_project(-1, cx)))
-        .on_action(cx.listener(|this, _: &NextProject, _, cx| this.step_project(1, cx)))
-        .on_action(cx.listener(|this, _: &PreviousTab, _, cx| this.step_tab(-1, cx)))
-        .on_action(cx.listener(|this, _: &NextTab, _, cx| this.step_tab(1, cx)))
-        .on_action(
-            cx.listener(|this, MoveProject(project, to): &MoveProject, _, cx| {
-                this.move_project(project, Some(*to), cx);
-            }),
-        )
-        .on_action(cx.listener(
-            |this, MoveProjectToNewSpace(project): &MoveProjectToNewSpace, _, cx| {
-                this.move_project(project, None, cx);
-            },
-        ))
-        .on_action(
-            cx.listener(|_, RenameSpace(space): &RenameSpace, window, cx| {
-                ask_space_name(*space, window, cx);
-            }),
-        )
-        .on_action(
-            cx.listener(|_, DeleteSpace(space): &DeleteSpace, window, cx| {
-                delete::open(cx.weak_entity(), *space, window, cx);
-            }),
-        )
+        let mut made = 0;
+        settings::update(cx, |settings| made = settings.add_space());
+        this.slide_to_space(made, cx);
+    }))
+    .on_action(cx.listener(|this, _: &PreviousSpace, _, cx| this.step_space(-1, cx)))
+    .on_action(cx.listener(|this, _: &NextSpace, _, cx| this.step_space(1, cx)))
+    .on_action(cx.listener(|this, _: &PreviousProject, _, cx| this.step_project(-1, cx)))
+    .on_action(cx.listener(|this, _: &NextProject, _, cx| this.step_project(1, cx)))
+    .on_action(cx.listener(|this, _: &PreviousTab, _, cx| this.step_tab(-1, cx)))
+    .on_action(cx.listener(|this, _: &NextTab, _, cx| this.step_tab(1, cx)))
+    .on_action(
+        cx.listener(|this, MoveProject(project, to): &MoveProject, _, cx| {
+            this.shared
+                .update(cx, |shared, cx| shared.move_project(project, Some(*to), cx));
+        }),
+    )
+    .on_action(cx.listener(
+        |this, MoveProjectToNewSpace(project): &MoveProjectToNewSpace, _, cx| {
+            this.shared
+                .update(cx, |shared, cx| shared.move_project(project, None, cx));
+        },
+    ))
+    .on_action(
+        cx.listener(|_, RenameSpace(space): &RenameSpace, window, cx| {
+            ask_space_name(*space, window, cx);
+        }),
+    )
+    .on_action(
+        cx.listener(|_, DeleteSpace(space): &DeleteSpace, window, cx| {
+            delete::open(cx.weak_entity(), *space, window, cx);
+        }),
+    )
 }
 
-impl Shell {
-    /// The projects of the space shown, by their place in the workspace, in the order the
-    /// sidebar lists them. Every project is in a space (`Settings::reconcile_spaces`).
-    pub fn space_projects(&self, cx: &App) -> Vec<usize> {
+impl Shared {
+    /// The projects window `by`'s sidebar lists, by their place in the workspace, in its order:
+    /// the main window's, those of the space shown, every project being in a space
+    /// (`Settings::reconcile_spaces`); a window torn off's, the one project it shows.
+    pub fn space_projects(&self, by: Win, cx: &App) -> Vec<usize> {
+        if by != Win::Main {
+            return self.workspace.active_project(by).into_iter().collect();
+        }
         let Some(space) = settings::get(cx).shown_space() else {
             return Vec::new();
         };
@@ -169,12 +176,14 @@ impl Shell {
         }
     }
 
-    /// Follows the project selected, however it was: into its space if it's in another, and as
-    /// the project its space shows. An empty space shown has no project to follow, so it stays
-    /// shown. Followed into another space, it's the project that was asked for: its tab shows,
-    /// not the loose page that space showed last, which would come back with the space's pages.
+    /// Follows the project the main window selected, however it was: into its space if it's in
+    /// another, and as the project its space shows. Spaces are the main window's: a torn window
+    /// shows its one project whatever space is shown. An empty space shown has no project to
+    /// follow, so it stays shown. Followed into another space, it's the project that was asked
+    /// for: its tab shows, not the loose page that space showed last, which would come back with
+    /// the space's pages.
     pub(crate) fn follow_space(&mut self, cx: &mut Context<Self>) {
-        let Some(active) = self.workspace.project().map(|project| &project.key) else {
+        let Some(active) = (self.workspace.project(Win::Main)).map(|project| &project.key) else {
             return;
         };
         let settings = settings::get(cx);

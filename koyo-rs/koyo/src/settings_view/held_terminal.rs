@@ -205,7 +205,7 @@ fn opened_in<T: Holds>(
         name_from: opened.record.name_from,
     };
     let client = Arc::clone(&opened.client);
-    let view = cx.new(|cx| TerminalView::new(client, source, look, window, cx));
+    let view = cx.new(|cx| TerminalView::new(client, source, look, cx));
     view.focus_handle(cx).focus(window, cx);
     let events = cx.subscribe(&view, |sheet: &mut T, _, event, cx| {
         if let TerminalEvent::Exited(_) | TerminalEvent::Closed = event {

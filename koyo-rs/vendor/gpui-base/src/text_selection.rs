@@ -3327,8 +3327,8 @@ fn retain_text_selection_state(
     if state.read(cx).mouse_lifecycle.is_empty() {
         state.update(cx, |state, cx| {
             state.mouse_lifecycle = vec![
-                cx.observe_window_bounds(window, |state, _, cx| state.end(cx)),
-                cx.observe_window_activation(window, |state, window, cx| {
+                cx.observe_drawing_window_bounds(|state, _, cx| state.end(cx)),
+                cx.observe_drawing_window_activation(|state, window, cx| {
                     if !window.is_window_active() {
                         state.end(cx);
                     }

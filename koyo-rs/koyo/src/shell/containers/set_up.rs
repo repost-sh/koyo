@@ -26,13 +26,13 @@ use crate::projects::WorktreeRead;
 use crate::providers::CLAUDE;
 use crate::right_panel::environment::{Agent, EnvironmentEvent, EnvironmentPanel, Setup};
 use crate::settings;
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 
 impl Shell {
     /// Shows the worktree `made`, which an agent sets the project's environment up in, as its
     /// server listed it in `read`, in the project whose main checkout there is `project`:
-    /// selected, its Environment panel open, and its chat started at once, told `first` once its
-    /// container runs. Why the chat couldn't be started is said over `over`.
+    /// selected in the window, its Environment panel open, and its chat started at once, told
+    /// `first` once its container runs. Why the chat couldn't be started is said over `over`.
     pub(crate) fn show_set_up(
         &mut self,
         (project, made): (&Seat, &WorktreeId),
@@ -41,19 +41,25 @@ impl Shell {
         over: AnyWindowHandle,
         cx: &mut Context<Self>,
     ) {
-        self.show_worktrees_on(project, read, cx);
-        if !self.workspace.select_worktree(made) {
-            return;
-        }
-        let Some((at, branch)) = self.workspace.unit_of(made) else {
+        let by = self.win;
+        let seat = self.shared.update(cx, |shared, cx| {
+            shared.show_worktrees_on(project, read, cx);
+            if !shared.workspace.select_worktree(by, made) {
+                return None;
+            }
+            cx.notify();
+            let (at, branch) = shared.workspace.unit_of(made)?;
+            Some(shared.workspace.projects[at].branches[branch].seat())
+        });
+        let Some(seat) = seat else {
             return;
         };
-        let seat = self.workspace.projects[at].branches[branch].seat();
         self.show_environment(seat.clone(), cx);
-        let chats = self.chats_on(&seat.host).cloned();
+        let chats = self.shared.read(cx).chats_on(&seat.host).cloned();
         let chat_effort = settings::get(cx).chat_effort;
         let made = made.clone();
-        cx.spawn(async move |shell, cx| {
+        let shared = self.shared.downgrade();
+        cx.spawn(async move |_, cx| {
             let full_access = Settings {
                 permission: Some(Mode::FullAccess),
                 ..Settings::for_provider(CLAUDE)
@@ -67,10 +73,10 @@ impl Shell {
             };
             match started {
                 Ok((thread, _)) => {
-                    let started = |shell: &mut Shell, cx: &mut Context<Shell>| {
-                        shell.set_up_started(&seat, made, thread, first, cx);
+                    let started = |shared: &mut Shared, cx: &mut Context<Shared>| {
+                        shared.set_up_started(&seat, made, thread, first, cx);
                     };
-                    shell.update(cx, started).ok();
+                    shared.update(cx, started).ok();
                 }
                 Err(Unstarted::Catalog(error) | Unstarted::Made(error)) => {
                     let said = |_, window: &mut gpui_kit::Window, cx: &mut App| {
@@ -83,7 +89,9 @@ impl Shell {
         })
         .detach();
     }
+}
 
+impl Shared {
     /// The setup's chat `thread`, just made in the worktree `made` at `seat`: shown beside its
     /// Environment panel, and told `first` once the container runs.
     fn set_up_started(
@@ -121,18 +129,18 @@ impl Shell {
         };
         let telling = chats.read(cx).send(thread, prompt, Delivery::Auto);
         let seat = seat.clone();
-        cx.spawn(async move |shell, cx| {
+        cx.spawn(async move |shared, cx| {
             if let Err(error) = telling.await {
                 let why = format!("Couldn't tell the agent: {error}");
-                shell
-                    .update(cx, |shell, cx| shell.environment_failed(&seat, why, cx))
+                shared
+                    .update(cx, |shared, cx| shared.environment_failed(&seat, why, cx))
                     .ok();
             }
         })
         .detach();
     }
 
-    /// What the window does with what an Environment panel asks: **Send to Agent** says a failed
+    /// What the app does with what an Environment panel asks: **Send to Agent** says a failed
     /// save to the agent's chat as the person's message.
     pub(crate) fn environment_event(
         &mut self,
@@ -189,7 +197,7 @@ fn ask_to_merge(
     panel: &Entity<EnvironmentPanel>,
     into: &str,
     over: AnyWindowHandle,
-    cx: &mut Context<Shell>,
+    cx: &mut Context<Shared>,
 ) {
     let question = modal::Confirm {
         title: format!("Merge the environment into {into}?"),

@@ -7,28 +7,28 @@
 //! that host's chat, so the same thread id on two hosts is two chats.
 
 mod panes;
+mod views;
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
-use futures::StreamExt as _;
 use gpui_kit::{
     AnyView, App, AppContext as _, Context, Div, Entity, InteractiveElement as _, SharedString,
-    Subscription, Task,
+    Subscription,
 };
 use koyo_agent::ids::ThreadId;
 use koyo_agent::model::ThreadSummary;
 
-use super::view::details::{self, ToggleDetails, Workplace};
-use super::view::ChatView;
 use super::shown::ClisShown;
+use super::view::ChatView;
+use super::view::details::{self, ToggleDetails, Workplace};
 use super::{Chats, ChatsEvent};
 use crate::hosts::Hosts;
 use crate::model::{Pane, Workspace, titles_at_work};
 use crate::native::notifications;
 use crate::place::{HostId, Seat};
 use crate::settings::SetUpCli;
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 
 /// A chat: its host, and its thread there.
 pub(crate) type ShownChat = (HostId, ThreadId);
@@ -41,28 +41,12 @@ fn named(host: HostId) -> String {
     }
 }
 
-/// Shows the chat a person clicked a notification of, or only brings Koyo to the front for a
-/// notice about anything else, for as long as the shell's there.
-fn notifications_clicked(cx: &mut Context<Shell>) -> Option<Task<()>> {
-    let mut clicks = notifications::clicks()?;
-    Some(cx.spawn(async move |shell, cx| {
-        while let Some(name) = clicks.next().await {
-            let shown = shell.update(cx, |shell, cx| {
-                if let Some((host, thread)) = notifications::chat_of(&name) {
-                    let host = (Hosts::global(cx).all())
-                        .map(crate::hosts::Host::id)
-                        .find(|id| named(*id) == host);
-                    if let Some(host) = host {
-                        shell.open_chat(host, &ThreadId(thread.to_owned()), cx);
-                    }
-                }
-                cx.activate(true);
-            });
-            if shown.is_err() {
-                return;
-            }
-        }
-    }))
+/// The host a notification of a chat names `name`, of those the registry has
+/// (`notifications::chat_of`).
+pub(crate) fn notified_host(name: &str, cx: &App) -> Option<HostId> {
+    (Hosts::global(cx).all())
+        .map(crate::hosts::Host::id)
+        .find(|id| named(*id) == name)
 }
 
 /// How many chats with no tab the launcher is given to list.
@@ -85,10 +69,23 @@ pub struct ChatTabs {
     say_next: Option<(u64, String)>,
     /// The CLI chats panes show, which their hosts are told of.
     pub(super) clis: ClisShown,
-    _clicked: Option<Task<()>>,
 }
 
-/// A host's chats, and what the shell follows of them.
+/// A chat pane's view whose sight changed, and whether it's in sight now.
+pub(crate) struct ChatSighted {
+    view: Entity<ChatView>,
+    now: bool,
+}
+
+impl ChatSighted {
+    /// Tells the view whether it's in sight now.
+    pub(crate) fn tell(self, cx: &mut App) {
+        let now = self.now;
+        self.view.update(cx, |view, cx| view.set_in_sight(now, cx));
+    }
+}
+
+/// A host's chats, and what the app follows of them.
 struct OfHost {
     chats: Entity<Chats>,
     _followed: Subscription,
@@ -111,11 +108,13 @@ struct Made {
     seen: Cell<bool>,
     /// The host its worktree was last told it's under way to, compared here for the same reason.
     moving: Option<SharedString>,
-    _events: Subscription,
+    /// What the app hears of the view, and what the window holding its tab does
+    /// (`views.rs`).
+    _hearing: [Subscription; 2],
 }
 
-/// The shell follows `host`'s `chats`.
-fn followed(host: HostId, chats: Entity<Chats>, cx: &mut Context<Shell>) -> OfHost {
+/// The app follows `host`'s `chats`.
+fn followed(host: HostId, chats: Entity<Chats>, cx: &mut Context<Shared>) -> OfHost {
     let _followed = cx.subscribe(&chats, move |this, _, event, cx| match event {
         ChatsEvent::Summaries => this.follow_chats(cx),
         ChatsEvent::Providers | ChatsEvent::Unreached => cx.notify(),
@@ -128,8 +127,7 @@ fn followed(host: HostId, chats: Entity<Chats>, cx: &mut Context<Shell>) -> OfHo
 }
 
 impl ChatTabs {
-    pub fn new(cx: &mut Context<Shell>) -> Self {
-        let _clicked = notifications_clicked(cx);
+    pub fn new(cx: &mut Context<Shared>) -> Self {
         let mut tabs = ChatTabs {
             by_host: HashMap::new(),
             views: HashMap::new(),
@@ -138,7 +136,6 @@ impl ChatTabs {
             letting_go: HashMap::new(),
             say_next: None,
             clis: ClisShown::default(),
-            _clicked,
         };
         tabs.follow_hosts(cx);
         tabs
@@ -169,15 +166,17 @@ impl ChatTabs {
         self.views.get(&pane).map(|made| made.card.clone())
     }
 
-    /// Tells each chat pane's view whether it's in sight now, as `seen` says of its pane, when
-    /// that changed.
-    pub(crate) fn tell_sight(&self, seen: impl Fn(u64) -> bool, cx: &mut App) {
-        for (pane, made) in &self.views {
-            let now = seen(*pane);
-            if made.seen.replace(now) != now {
-                made.view.update(cx, |view, cx| view.set_in_sight(now, cx));
-            }
-        }
+    /// The chat panes' views whose sight changed, as `seen` says of each pane it decides on,
+    /// noted as told: a window decides on the panes of the tabs it holds alone, `seen` saying
+    /// nothing of the others.
+    pub(crate) fn sight_changed(&self, seen: impl Fn(u64) -> Option<bool>) -> Vec<ChatSighted> {
+        (self.views.iter())
+            .filter_map(|(pane, made)| {
+                let now = seen(*pane)?;
+                let view = made.view.clone();
+                (made.seen.replace(now) != now).then_some(ChatSighted { view, now })
+            })
+            .collect()
     }
 
     /// A pane the window brought back shows `host`'s thread `id` (`shell/kept.rs`): the host
@@ -189,7 +188,7 @@ impl ChatTabs {
 
     /// Follows the hosts as the registry has them now: a host new to the window has its chats,
     /// and one gone takes its chats with it.
-    pub(crate) fn follow_hosts(&mut self, cx: &mut Context<Shell>) {
+    pub(crate) fn follow_hosts(&mut self, cx: &mut Context<Shared>) {
         let registered: Vec<HostId> = Hosts::global(cx).all().map(crate::hosts::Host::id).collect();
         self.by_host.retain(|id, _| registered.contains(id));
         for host in registered {
@@ -207,7 +206,7 @@ impl ChatTabs {
     /// shown again. It's told even
     /// if its last word says so already, as that word may be about to change. Says how many
     /// views it let go of and threads it told of.
-    pub fn retain(&mut self, workspace: &Workspace, cx: &mut Context<Shell>) -> usize {
+    pub fn retain(&mut self, workspace: &Workspace, cx: &mut Context<Shared>) -> usize {
         let panes: HashMap<u64, Seat> = workspace.chat_pane_seats().collect();
         let held = self.views.len();
         self.views.retain(|pane, made| panes.get(pane) == Some(&made.seat));
@@ -263,7 +262,7 @@ impl ChatTabs {
     }
 
     /// The hosts of the chats in a CLI `gone` forget them: they can't come back.
-    pub(crate) fn forget_cli(&mut self, gone: &[(HostId, String)], cx: &mut Context<Shell>) {
+    pub(crate) fn forget_cli(&mut self, gone: &[(HostId, String)], cx: &mut Context<Shared>) {
         for (host, chat) in gone {
             self.letting_go.remove(chat);
             if let Some(chats) = self.of(host) {
@@ -307,7 +306,10 @@ impl ChatTabs {
 /// agent host, which alone sets Koyo up in a provider's CLI.
 pub fn heard_at_window(root: Div, cx: &mut Context<Shell>) -> Div {
     root.on_action(|_: &ToggleDetails, _, cx| details::toggle(cx))
-    .on_action(cx.listener(|shell, SetUpCli(provider, on): &SetUpCli, _, cx| {
-        (shell.chats()).update(cx, |chats, cx| chats.set_up_cli(provider.word(), *on, cx));
-    }))
+        .on_action(
+            cx.listener(|shell, SetUpCli(provider, on): &SetUpCli, _, cx| {
+                let chats = shell.shared.read(cx).chats().clone();
+                chats.update(cx, |chats, cx| chats.set_up_cli(provider.word(), *on, cx));
+            }),
+        )
 }

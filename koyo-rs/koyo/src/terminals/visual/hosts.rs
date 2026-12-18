@@ -259,7 +259,8 @@ fn shell_on(
     let shell = drawn.shell.clone();
     let shown = drawn.cx.read(|cx| {
         let shell = shell.read(cx);
-        let (on, handle) = shell.terminals.terminal_of(shell.shown()?.0)?;
+        let shared = shell.shared.read(cx);
+        let (on, handle) = shared.terminals.terminal_of(shared.shown(shell.win)?.0)?;
         Some((on, handle.clone()))
     });
     let handle = match shown {
@@ -281,9 +282,10 @@ fn shell_on(
 fn shown_terminal(drawn: &mut Drawn) -> Result<()> {
     let shell = drawn.shell.clone();
     let id = drawn.cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let shell = shell.read(cx);
+        let workspace = &shell.shared.read(cx).workspace;
         let (_, id) = workspace.terminal_tabs().find(|(unit, _)| {
-            (workspace.branch()).is_some_and(|branch| branch.id == unit.id)
+            (workspace.branch(shell.win)).is_some_and(|branch| branch.id == unit.id)
         })?;
         Some(id)
     });
@@ -295,7 +297,7 @@ fn shown_terminal(drawn: &mut Drawn) -> Result<()> {
 fn last_said(drawn: &mut Drawn, host: HostId, id: &ThreadId) -> Option<String> {
     let shell = drawn.shell.clone();
     drawn.cx.read(|cx| {
-        let chats = shell.read(cx).chat_tabs.of(&host)?.read(cx);
+        let chats = shell.read(cx).shared.read(cx).chat_tabs.of(&host)?.read(cx);
         let summary = chats.summary(id).filter(|summary| !summary.at_work())?;
         let said = summary.said.as_ref()?;
         Some(format!("{said} at {:?}", summary.updated_at))

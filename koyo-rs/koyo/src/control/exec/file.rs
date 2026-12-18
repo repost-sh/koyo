@@ -16,7 +16,12 @@ use super::{Exec, info, open, select, try_update_shell};
 pub(crate) fn open(caller: &Caller, input: &FileOpenInput, cx: &mut App) -> Exec<PanePlace> {
     let shown = policy::shows(input.select, cx);
     let opened = try_update_shell(cx, |shell, window, cx| {
-        let at = select::worktree(caller, &shell.workspace, input.worktree.as_deref(), None)?;
+        let at = select::worktree(
+            caller,
+            &shell.shared.read(cx).workspace,
+            input.worktree.as_deref(),
+            None,
+        )?;
         if input.line.is_none() && input.column.is_some() {
             return Err(ControlError::invalid_input("`column` needs a `line`."));
         }
@@ -25,7 +30,7 @@ pub(crate) fn open(caller: &Caller, input: &FileOpenInput, cx: &mut App) -> Exec
             open::on_checkout(shell, at, shown, window, cx, |shell, seat, window, cx| {
                 open::open_file(shell, seat, &input.path, position, shown, window, cx)
             })?;
-        Ok((info::place(shell, pane)?, said))
+        Ok((info::place(shell, pane, cx)?, said))
     });
     match opened {
         Ok((place, said)) => Exec::Later(cx.spawn(async move |_| {
@@ -45,11 +50,16 @@ pub(crate) fn changes_open(
 ) -> Exec<PanePlace> {
     let shown = policy::shows(input.select, cx);
     let opened = try_update_shell(cx, |shell, window, cx| {
-        let at = select::worktree(caller, &shell.workspace, input.worktree.as_deref(), None)?;
+        let at = select::worktree(
+            caller,
+            &shell.shared.read(cx).workspace,
+            input.worktree.as_deref(),
+            None,
+        )?;
         let pane = open::on_checkout(shell, at, shown, window, cx, |shell, _, window, cx| {
             open::open_changes(shell, shown, window, cx)
         })?;
-        info::place(shell, pane)
+        info::place(shell, pane, cx)
     });
     Exec::Ready(opened)
 }

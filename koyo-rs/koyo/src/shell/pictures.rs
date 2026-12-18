@@ -18,7 +18,8 @@ use std::sync::Once;
 use gpui_apple::metal_renderer::set_surface_capture;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::{
-    App, Bounds, Div, Global, IntoElement, Pixels, Styled as _, Window, canvas, point, px, size,
+    AnyWindowHandle, App, Bounds, Div, Global, IntoElement, Pixels, Styled as _, Window, canvas,
+    point, px, size,
 };
 use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType};
 use objc2_core_video::{CVPixelBuffer, kCVPixelFormatType_32BGRA};
@@ -29,6 +30,8 @@ use objc2_io_surface::{
 
 use crate::surfaces::pixel_buffer;
 use crate::model::Workspace;
+
+pub(super) mod window;
 
 /// A picture's size in pixels: a card's picture's in points, twice over, for a display of two
 /// pixels a point.
@@ -47,11 +50,17 @@ struct Picture {
 }
 
 impl Picture {
-    /// A picture not taken yet; none if the system gives no surface for it.
+    /// A tab's picture not taken yet; none if the system gives no surface for it.
     fn new() -> Option<Picture> {
+        Picture::sized(WIDTH, HEIGHT)
+    }
+
+    /// A picture `width` by `height` pixels not taken yet; none if the system gives no surface
+    /// for it.
+    fn sized(width: u32, height: u32) -> Option<Picture> {
         let number = |value: u32| CFNumber::new_i64(i64::from(value));
-        let (width, height, element) = (number(WIDTH), number(HEIGHT), number(4));
-        let row = number((WIDTH * 4).next_multiple_of(64));
+        let row = number((width * 4).next_multiple_of(64));
+        let (width, height, element) = (number(width), number(height), number(4));
         let format = number(kCVPixelFormatType_32BGRA);
         // SAFETY: the keys are IOSurface's own property names.
         let keys: [&CFString; 5] = unsafe {
@@ -82,9 +91,9 @@ impl Picture {
 struct Pictures {
     /// Each by its tab's first pane.
     of: HashMap<u64, Picture>,
-    /// The tab shown, by its first pane, and all it's drawn in, as this frame laid it out
-    /// ([`watched`]), until its taker is painted over it ([`taker`]).
-    shown: Option<(u64, Bounds<Pixels>)>,
+    /// The tab each window shows, by its first pane, and all it's drawn in, as the window's frame
+    /// laid it out ([`watched`]), until its taker is painted over it ([`taker`]).
+    shown: HashMap<AnyWindowHandle, (u64, Bounds<Pixels>)>,
 }
 
 impl Global for Pictures {}
@@ -95,8 +104,9 @@ pub(super) fn watched(area: Div, shown: Option<u64>) -> Div {
     let Some(key) = shown else {
         return area;
     };
-    area.on_prepaint(move |bounds, _, cx| {
-        cx.default_global::<Pictures>().shown = Some((key, bounds));
+    area.on_prepaint(move |bounds, window, cx| {
+        let shown = &mut cx.default_global::<Pictures>().shown;
+        shown.insert(window.window_handle(), (key, bounds));
     })
 }
 
@@ -110,7 +120,7 @@ pub(super) fn watched(area: Div, shown: Option<u64>) -> Div {
 pub(super) fn taker() -> impl IntoElement {
     let paint = |_: Bounds<Pixels>, (), window: &mut Window, cx: &mut App| {
         let pictures = cx.default_global::<Pictures>();
-        let Some((key, bounds)) = pictures.shown.take() else {
+        let Some((key, bounds)) = pictures.shown.remove(&window.window_handle()) else {
             return;
         };
         let picture = match pictures.of.entry(key) {
@@ -235,9 +245,12 @@ mod tests {
         let mut keys = Vec::new();
         for _ in 0..2 {
             let key = shell.update(cx, |shell, cx| {
-                shell.workspace.new_tab(NewPane::Terminal);
-                cx.notify();
-                shell.shown_tab_key().unwrap()
+                let by = shell.win;
+                shell.shared.update(cx, |shared, cx| {
+                    shared.workspace.new_tab(by, NewPane::Terminal);
+                    cx.notify();
+                    shared.shown_tab_key(by).unwrap()
+                })
             });
             draw(window, cx);
             keys.push(key);

@@ -27,9 +27,13 @@ pub(super) fn persons_page(
     let pane = opened["pane"].as_u64().unwrap();
     rig.shell.update(cx, |shell, cx| {
         if pinned {
-            assert!(shell.pin_tab_of(pane, usize::MAX, cx));
+            assert!((shell.shared).update(cx, |shared, cx| shared.pin_tab_of(
+                pane,
+                usize::MAX,
+                cx
+            )));
         } else {
-            shell.loosen_tab_of(pane, usize::MAX, cx);
+            (shell.shared).update(cx, |shared, cx| shared.loosen_tab_of(pane, usize::MAX, cx));
         }
     });
     cx.run_until_parked();
@@ -179,8 +183,13 @@ fn a_call_naming_no_pane_never_means_the_persons_page(cx: &mut TestAppContext) {
     allowed(&agent, theirs, cx);
     let claimed = call(&agent, "browser_claim", json!({}), cx).unwrap();
     assert_eq!(claimed, json!({ "pane": mine, "held": true }));
-    assert_eq!(reading(&agent, theirs, cx).code, ErrorCode::BrowserUnavailable);
-    let shown = read_shell(&rig, cx, |shell, _| shell.workspace.apart_shown_key());
+    assert_eq!(
+        reading(&agent, theirs, cx).code,
+        ErrorCode::BrowserUnavailable
+    );
+    let shown = read_shell(&rig, cx, |shell, cx| {
+        shell.shared.read(cx).workspace.apart_shown_key(shell.win)
+    });
     assert_eq!(shown, Some(theirs), "the person's page is the tab shown");
     let released = call(&agent, "browser_release", json!({}), cx).unwrap();
     assert_eq!(released, json!({ "pane": mine, "held": false }));
@@ -217,7 +226,12 @@ fn consent_is_one_clients_in_one_session_for_one_page_while_its_lease_lasts(
         (loose_page["place"].clone(), loose_page["consent"].clone()),
         (json!("loose"), json!("none"))
     );
-    let view = read_shell(&rig, cx, |shell, _| shell.workspace.pane(pinned)?.view().cloned());
+    let view = read_shell(&rig, cx, |shell, cx| {
+        (shell.shared.read(cx).workspace)
+            .pane(pinned)?
+            .view()
+            .cloned()
+    });
     let alert = koyo_browser_ipc::Dialog::Alert {
         message: "Your session ends soon".into(),
     };
@@ -249,7 +263,12 @@ fn consent_is_one_clients_in_one_session_for_one_page_while_its_lease_lasts(
             refused.message
         );
     }
-    assert_eq!(read_shell(&rig, cx, |shell, _| shell.workspace.pinned().len()), 1);
+    assert_eq!(
+        read_shell(&rig, cx, |shell, cx| (shell.shared.read(cx).workspace)
+            .pinned()
+            .len()),
+        1
+    );
 
     let released = call(&agent, "browser_release", json!({ "pane": pinned }), cx).unwrap();
     assert_eq!(released, json!({ "pane": pinned, "held": false }));

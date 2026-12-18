@@ -63,13 +63,16 @@ fn making() -> Result<PathBuf> {
     let shell = drawn.shell.clone();
     drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            if let Some(unit) = shell.workspace.branch_mut() {
-                unit.container = Some(ContainerState::Working {
-                    step: ContainerStep::Services,
-                    pace: paced(Some(PULLED)),
-                });
-            }
-            cx.notify();
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                if let Some(unit) = shared.workspace.branch_mut(by) {
+                    unit.container = Some(ContainerState::Working {
+                        step: ContainerStep::Services,
+                        pace: paced(Some(PULLED)),
+                    });
+                }
+                cx.notify();
+            });
         });
     });
     drawn.save("worktree-making.png")

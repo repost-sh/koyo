@@ -11,10 +11,10 @@ use koyo_term::{Source, TerminalView};
 use koyo_term_control::{Handle, Naming, OpenRequest, Place, Program, Selector, terminal};
 
 use super::Terminals;
-use crate::model::BranchUnit;
+use crate::model::{BranchUnit, Win};
 use crate::place::{HostId, Seat};
 use crate::settings::ProjectScript;
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 
 /// What a tab opening a terminal is called until the daemon names the terminal.
 fn tab_title(name: &Naming) -> String {
@@ -46,7 +46,10 @@ impl Shell {
     /// Opens a shell in the selected checkout, on its host, in a new tab, named after the host's
     /// shell and the next free number.
     pub fn new_terminal(&mut self, cx: &mut Context<Self>) {
-        let Some(worktree) = self.workspace.branch().map(BranchUnit::seat) else {
+        let Some(worktree) = (self.shared.read(cx).workspace)
+            .branch(self.win)
+            .map(BranchUnit::seat)
+        else {
             return;
         };
         self.open_terminal(&worktree, Naming::Shell, Program::Shell, None, true, cx);
@@ -80,41 +83,50 @@ impl Shell {
         shown: bool,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
-        let host = worktree.host;
-        self.terminals.client(&host)?;
-        self.watch_terminals(host, cx);
-        let title = tab_title(&name);
-        let selector = Selector::Path(worktree.path.clone());
-        let request = OpenRequest {
-            respawn: true,
-            ..OpenRequest::new(Place::worktree(selector), name, program)
-        };
-        let id = self.terminals.add(host, Source::Open(Box::new(request)));
-        if let Some(typed) = typed {
-            self.terminals.typing.insert(id, typed);
-        }
-        let pane = (self.workspace).add_terminal_tab(worktree, id, title.into(), shown);
+        let pane = self.shared.update(cx, |shared, cx| {
+            let host = worktree.host;
+            shared.terminals.client(&host)?;
+            shared.watch_terminals(host, cx);
+            let title = tab_title(&name);
+            let selector = Selector::Path(worktree.path.clone());
+            let request = OpenRequest {
+                respawn: true,
+                ..OpenRequest::new(Place::worktree(selector), name, program)
+            };
+            let id = shared.terminals.add(host, Source::Open(Box::new(request)));
+            if let Some(typed) = typed {
+                shared.terminals.typing.insert(id, typed);
+            }
+            let pane = (shared.workspace).add_terminal_tab(worktree, id, title.into(), shown);
+            cx.notify();
+            pane
+        });
         if shown && pane.is_some() {
             self.keys_to_shown_tab(cx);
         }
         cx.notify();
         pane
     }
+}
 
+impl Shared {
     /// Shows `host`'s terminal `handle`: the tab showing it already, or a new tab on its
-    /// checkout, selecting it only when `shown`. The pane showing it; `None` when the daemon
-    /// hasn't said it runs such a terminal.
+    /// checkout, selecting it in window `by` only when `shown`. The pane showing it; `None` when
+    /// the daemon hasn't said it runs such a terminal.
     pub(crate) fn reveal_terminal(
         &mut self,
+        by: Win,
         host: HostId,
         handle: &Handle,
         shown: bool,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
         if let Some(id) = self.terminals.tab_of(host, handle) {
-            let (at, pane) = self.workspace.find_pane(|pane| pane.terminal() == Some(id))?;
+            let (at, pane) = self
+                .workspace
+                .find_pane(|pane| pane.terminal() == Some(id))?;
             if shown {
-                self.workspace.select_tab(at.0, at.1, at.2);
+                self.workspace.select_tab(by, at.0, at.1, at.2);
                 cx.notify();
             }
             return Some(pane);

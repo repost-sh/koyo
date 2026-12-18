@@ -69,12 +69,14 @@ pub(crate) fn delete(
         let (removed, read) = deleting.await;
         shell
             .update(cx, |shell, cx| {
-                shell.show_worktrees_on(&project, read, cx);
-                removed.map_err(|error| match error {
-                    ClientError::Failed(failure) if failure.code == Code::Moving => {
-                        shell.unremovable(&doomed, cx).unwrap_or(failure.message)
-                    }
-                    error => error.to_string(),
+                shell.shared.update(cx, |shared, cx| {
+                    shared.show_worktrees_on(&project, read, cx);
+                    removed.map_err(|error| match error {
+                        ClientError::Failed(failure) if failure.code == Code::Moving => {
+                            shared.unremovable(&doomed, cx).unwrap_or(failure.message)
+                        }
+                        error => error.to_string(),
+                    })
                 })
             })
             .map_err(|error| error.to_string())?

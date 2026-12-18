@@ -89,7 +89,13 @@ fn serve() -> Result<Vec<String>> {
 /// The shown device's link, if the shown tab is a device's.
 fn shown_link(drawn: &mut Drawn) -> Option<gpui_kit::Entity<super::super::Link>> {
     let shell = drawn.shell.clone();
-    drawn.cx.read(|cx| shell.read(cx).shown_device_view(cx)?.read(cx).link().cloned())
+    drawn.cx.read(|cx| {
+        (shell.read(cx).shared.read(cx))
+            .shown_device_view(shell.read(cx).win, cx)?
+            .read(cx)
+            .link()
+            .cloned()
+    })
 }
 
 /// The person's click in the middle of the shown device's picture, as the window hears one.
@@ -97,7 +103,7 @@ fn person_taps(drawn: &mut Drawn) -> Result<()> {
     use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point, px};
     let shell = drawn.shell.clone();
     let placed = drawn.cx.read(|cx| {
-        let view = shell.read(cx).shown_device_view(cx)?;
+        let view = (shell.read(cx).shared.read(cx)).shown_device_view(shell.read(cx).win, cx)?;
         let view = view.read(cx);
         let (origin, fit) = view.placed?;
         let screen = view.link()?.read(cx).screen()?;

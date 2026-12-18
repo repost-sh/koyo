@@ -2,10 +2,14 @@
 //! Sidebar), and the rows the unpinned pages and the pinned pages' tiles share with them: the one
 //! shown a pill. A tab says at its end what goes on in it (`docs/activity.md`).
 
+use std::rc::Rc;
+
+use gpui_kit::assets::IconName;
 use gpui_kit::base::motion::{Transition, transition};
+use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Axis, Context, Div, ElementId, InteractiveElement as _, IntoElement as _,
+    AnyElement, App, Axis, Context, Div, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, Stateful, Styled as _, Window, div, px,
 };
 use koyo_agent::activity::Activity;
@@ -15,12 +19,13 @@ use super::{Look, shown_on_hover};
 use crate::shell::noted;
 use crate::chat::Sign;
 use crate::checklist::Line;
-use crate::model::{BranchUnit, Tab};
+use crate::model::{Spot, Tab};
 use crate::pane::{ROW_BUTTON, ROW_GLYPH, row_sized};
 use crate::hosts::Hosts;
 use crate::shell::elements::pane_close_button;
 use crate::shell::{
-    Face, MOTION, Shell, row_shape, tab_area, tab_close_button, tab_list, tab_row, title_with_end,
+    Face, MOTION, Shell, cut_to_fit, icon_button, row_shape, tab_area, tab_close_button, tab_list,
+    tab_row, title_with_end,
 };
 
 /// A tab's row, and an unpinned page's.
@@ -51,27 +56,58 @@ pub(super) fn sidebar_row(id: impl Into<ElementId>) -> Stateful<Div> {
 pub(super) fn branch_tabs(
     shell: &Shell,
     (project_index, branch_index, key): (usize, usize, u64),
-    unit: &BranchUnit,
     (shown, look): (Option<(usize, usize, usize)>, Look),
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
-    let target = if unit.is_collapsed() { 0. } else { 1. };
+    let (collapsed, listed) = {
+        let workspace = &shell.shared.read(cx).workspace;
+        let unit = &workspace.projects[project_index].branches[branch_index];
+        let lists = |tab: &usize| {
+            workspace.lists(shell.win, Spot::Checkout(project_index, branch_index, *tab))
+        };
+        let listed: Rc<[usize]> = (0..unit.tabs().len()).filter(lists).collect();
+        (unit.is_collapsed(), listed)
+    };
+    let none = listed.is_empty();
+    let target = if collapsed { 0. } else { 1. };
     let id = ElementId::from(("sidebar-branch-open", key));
     let open = transition(id, target, Transition::new(MOTION), window, cx);
-    if open == 0. || unit.tabs().is_empty() {
+    if open == 0. || none {
         return None;
     }
+    let activities: Vec<(u64, Activity)> = {
+        let shared = shell.shared.read(cx);
+        let unit = &shared.workspace.projects[project_index].branches[branch_index];
+        (listed.iter())
+            .map(|&tab| &unit.tabs()[tab])
+            .map(|tab| (tab.first().id, shared.tab_activity(tab, cx)))
+            .collect()
+    };
+    let says: Vec<Option<Sign>> = (activities.into_iter())
+        .map(|(first, activity)| sign(activity, || format!("sidebar-tab-{first}"), look, cx))
+        .collect();
+    let workspace = &shell.shared.read(cx).workspace;
+    let unit = &workspace.projects[project_index].branches[branch_index];
     let link = Hosts::global(cx).on_row(&unit.host).link;
-    let rows: Vec<_> = (unit.tabs().iter().enumerate())
-        .map(|(tab_index, tab)| {
-            let at = (project_index, branch_index, tab_index);
-            tab_row_of(shell, at, (tab, link.as_ref()), shown == Some(at), look, cx)
+    let rows: Vec<_> = (listed.iter().zip(says))
+        .map(|(&tab_index, says)| {
+            let (at, tab) = (
+                (project_index, branch_index, tab_index),
+                &unit.tabs()[tab_index],
+            );
+            let active = shown == Some(at);
+            let torn = shell.tab_hand.torn() == Some(tab.first().id);
+            if unit.held(tab_index) == Some(shell.win) && !torn {
+                tab_row_of(shell, (at, tab, link.as_ref()), (says, active), look, cx)
+            } else {
+                away_row((at, tab, link.as_ref()), active, look, cx)
+            }
         })
         .collect();
     let list = ((project_index, branch_index), Axis::Vertical);
-    let tabs = tab_list(&shell.tab_hand, list, rows, px(GAP), look.p, cx);
-    let height = unit.tabs().len() as f32 * (ROW + GAP);
+    let height = listed.len() as f32 * (ROW + GAP);
+    let tabs = tab_list(&shell.tab_hand, list, (rows, listed), px(GAP), look.p, cx);
     let sliding = div()
         .flex_shrink_0()
         .overflow_hidden()
@@ -86,21 +122,20 @@ pub(super) fn branch_tabs(
 /// split's says it after its panes, whose own × are theirs. A pinned page's tile let go on it is unpinned there.
 fn tab_row_of(
     shell: &Shell,
-    at: (usize, usize, usize),
-    (tab, link): (&Tab, Option<&Line>),
-    active: bool,
+    (at, tab, link): ((usize, usize, usize), &Tab, Option<&Line>),
+    (says, active): (Option<Sign>, bool),
     look: Look,
-    cx: &mut Context<Shell>,
+    cx: &Context<Shell>,
 ) -> (u64, AnyElement) {
     let p = look.p;
     let (project_index, branch_index, tab_index) = at;
     let first = tab.first().id;
-    let place = || format!("sidebar-tab-{first}");
-    let says = sign(shell.tab_activity(tab, cx), place, look, cx);
     let row = sidebar_row(("sidebar-tab", branch_index * 100 + tab_index)).group("sidebar-tab");
     let row = Shell::tab_press(look.lit(row, active).pr(px(ROW_END)), at, cx);
     let row = takes_pins(row, look, cx, move |this, key, cx| {
-        this.unpin_onto(key, (project_index, branch_index), tab_index, cx);
+        this.shared.update(cx, |shared, cx| {
+            shared.unpin_onto(key, (project_index, branch_index), tab_index, cx);
+        });
     });
     let row = noted(row, move || format!("sidebar-tab-{project_index}-{branch_index}-{tab_index}"));
     let list = (Axis::Vertical, &shell.tab_hand);
@@ -130,10 +165,73 @@ fn tab_row_of(
     })
 }
 
+/// The tab `tab` at `at` that another window holds, as its row in the main window's sidebar
+/// (`shell/torn.rs`): dimmed, and at its end the button that brings it back here. Picked, the
+/// window shows that it's open in another window in its place; it isn't dragged.
+fn away_row(
+    (at, tab, link): ((usize, usize, usize), &Tab, Option<&Line>),
+    active: bool,
+    look: Look,
+    cx: &Context<Shell>,
+) -> (u64, AnyElement) {
+    let (_, branch_index, tab_index) = at;
+    let first = tab.first().id;
+    let row = sidebar_row(("sidebar-tab", branch_index * 100 + tab_index)).group("sidebar-tab");
+    let row = Shell::tab_press(look.lit(row, active).pr(px(ROW_END)), at, cx);
+    let row = noted(row, move || format!("sidebar-tab-away-{first}"));
+    let faces = Face::all(tab, link);
+    let titles: Vec<&str> = faces.iter().map(|face| face.title.as_ref()).collect();
+    let title = div()
+        .id(("sidebar-tab-title", first))
+        .flex()
+        .child(cut_to_fit(titles.join("  ·  ")));
+    let icon = faces.first().map(|face| look.badge(face.icon(TAB_ICON)));
+    let restore = restore_button(
+        ("sidebar-tab-restore", first),
+        cx,
+        move |this, window, cx| {
+            this.restore_tab(at, window, cx);
+        },
+    );
+    let dimmed = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .opacity(AWAY)
+        .children(icon)
+        .child(title);
+    let row = row.child(dimmed).child(end_place().child(restore));
+    (first, row.into_any_element())
+}
+
+/// How much a row shows of a tab, a worktree or a project another window holds.
+pub(super) const AWAY: f32 = 0.45;
+
+/// The button at the end of the row of what another window holds that brings it back here,
+/// `back`, known by `id`.
+pub(super) fn restore_button<I, F>(
+    id: I,
+    cx: &Context<Shell>,
+    back: F,
+) -> impl IntoElement + use<I, F>
+where
+    I: Into<ElementId>,
+    F: Fn(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+{
+    icon_button(id, IconName::Undo2, "Restore to This Window", cx)
+        .small()
+        .on_click(cx.listener(move |this, _, window, cx| {
+            cx.stop_propagation();
+            back(this, window, cx);
+        }))
+}
+
 /// A split tab's panes, by their `faces`, side by side in its row, as Arc has them
 /// (`docs/sidebar.md` 5): each pane's icon on its badge, as a single tab's row has it, then its
 /// title and, under the pointer, its close button, with a hairline between the panes.
-fn split_halves(faces: &[Face], look: Look, cx: &mut Context<Shell>) -> Div {
+fn split_halves(faces: &[Face], look: Look, cx: &Context<Shell>) -> Div {
     let p = look.p;
     let mut parts: Vec<AnyElement> = Vec::new();
     for (at, face) in faces.iter().enumerate() {

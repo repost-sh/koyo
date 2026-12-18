@@ -56,7 +56,7 @@ pub fn made(lane: &mut Lane, step: &Step) -> Ran {
 fn project_key(drawn: &Drawn, project: &Seat) -> Option<Key> {
     let shell = drawn.shell.clone();
     drawn.cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
         Some(workspace.projects[workspace.project_at(project)?].key.clone())
     })
 }
@@ -66,9 +66,9 @@ fn project_key(drawn: &Drawn, project: &Seat) -> Option<Key> {
 fn worktree_named(drawn: &Drawn, project: &Seat, name: &str) -> Option<(WorktreeId, Seat)> {
     let shell = drawn.shell.clone();
     drawn.cx.read(|cx| {
-        let shell = shell.read(cx);
-        let at = shell.workspace.project_at(project)?;
-        (shell.workspace.projects[at].branches.iter())
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        let at = workspace.project_at(project)?;
+        (workspace.projects[at].branches.iter())
             .filter(|unit| !unit.is_main())
             .find(|unit| unit.worktree.path.file_name().is_some_and(|file| file == name))
             .map(|unit| (unit.id.clone(), unit.seat()))

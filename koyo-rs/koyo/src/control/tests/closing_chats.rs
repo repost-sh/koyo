@@ -49,8 +49,13 @@ impl Told {
 
 /// The checkout `rig` shows.
 fn checkout(rig: &Rig, cx: &TestAppContext) -> PathBuf {
-    read_shell(rig, cx, |shell, _| {
-        shell.workspace.branch().unwrap().worktree.path.clone()
+    read_shell(rig, cx, |shell, cx| {
+        (shell.shared.read(cx).workspace)
+            .branch(shell.win)
+            .unwrap()
+            .worktree
+            .path
+            .clone()
     })
 }
 
@@ -68,7 +73,7 @@ fn chat_one(name: &str, idle: bool, cx: &mut TestAppContext) -> (Rig, Told) {
     };
     heard.keep(&listed);
     hears(&rig, vec![listed], cx);
-    let chats = read_shell(&rig, cx, |shell, _| shell.chats().clone());
+    let chats = read_shell(&rig, cx, |shell, cx| shell.shared.read(cx).chats().clone());
     let id = ThreadId("one".into());
     (rig, Told { heard, chats, id })
 }
@@ -81,8 +86,9 @@ fn show(rig: &Rig, id: &ThreadId, cx: &mut TestAppContext) -> u64 {
 }
 
 fn shows(rig: &Rig, id: &ThreadId, cx: &TestAppContext) -> bool {
-    read_shell(rig, cx, |shell, _| {
-        ChatTabs::shown_by(&shell.workspace, &[]).contains(&(HostId::This, id.clone()))
+    read_shell(rig, cx, |shell, cx| {
+        ChatTabs::shown_by(&shell.shared.read(cx).workspace, &[])
+            .contains(&(HostId::This, id.clone()))
     })
 }
 
@@ -139,8 +145,13 @@ fn a_chat_another_tab_still_shows_closes_without_asking_and_goes_on(cx: &mut Tes
     let (rig, told) = chat_one("chat-tab-twice", false, cx);
     let root = checkout(&rig, cx);
     rig.shell.update(cx, |shell, cx| {
-        shell.add_chat(&Seat::here(&root), told.id.clone(), "claude", false, cx);
-        shell.add_chat(&Seat::here(&root), told.id.clone(), "claude", true, cx);
+        let at = Seat::here(&root);
+        shell.shared.update(cx, |shared, cx| {
+            shared.add_chat(&at, told.id.clone(), "claude", false, cx)
+        });
+        shell.shared.update(cx, |shared, cx| {
+            shared.add_chat(&at, told.id.clone(), "claude", true, cx)
+        });
     });
     cx.run_until_parked();
 

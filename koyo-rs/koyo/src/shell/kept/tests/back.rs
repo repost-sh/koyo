@@ -1,20 +1,20 @@
 //! The window coming back as the file has it: splits, order across kinds, the tab shown and
-//! the checkout selected; nothing made until it's shown; and the panes whose terminal ended or
-//! whose chat was deleted while the window was closed.
+//! the checkout selected; nothing made until it's shown (the panes whose terminal ended or whose
+//! chat was deleted while the window was closed are `gone.rs`'s).
+
+use std::path::Path;
 
 use gpui_kit::{AppContext as _, TestAppContext};
-use koyo_agent::ids::ThreadId;
-use koyo_term_control::{Actor, ActorKind, Exit, Handle, NameFrom};
 
 use super::{
     at, file, launched, main_with, opened, page, project, read_file, split, tabs_of, titles,
     worktree, written,
 };
 use crate::editor::{Place, Show};
-use crate::model::{Content, SplitAxis, Tab, ViewerFile};
+use crate::model::{Content, SplitAxis, Tab, ViewerFile, Win};
 use crate::place::Seat;
 use crate::shell::kept::{Kept, KeptPane, KeptTree, KeptWorktree};
-use crate::test_support::{draw, git, open_page, repo, select, terminal_listed, terminals_listed};
+use crate::test_support::{draw, git, open_page, repo, select};
 
 #[gpui_kit::test]
 fn the_window_comes_back_split_ordered_and_selected_as_it_was(cx: &mut TestAppContext) {
@@ -24,8 +24,81 @@ fn the_window_comes_back_split_ordered_and_selected_as_it_was(cx: &mut TestAppCo
     let folder = feature.to_str().unwrap();
     git(&root, &["worktree", "add", "-q", "-b", "feature", folder]);
     let feature = std::fs::canonicalize(&feature).unwrap();
+    let kept = split_and_ordered(&root, &feature);
+    let path = file("kept-window-back-file", &kept);
+    let (window, shell) = launched(&path, &[&root], cx);
+
+    let selected = cx.read(|cx| {
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        workspace
+            .branch(Win::Main)
+            .expect("a checkout")
+            .worktree
+            .path
+            .clone()
+    });
+    assert_eq!(selected, feature, "on the worktree it was on");
+    assert_eq!(
+        tabs_of(&shell, &root, cx),
+        (titles(&[&["Example"], &["New chat", "App"]]), 1)
+    );
+    assert_eq!(
+        tabs_of(&shell, &feature, cx),
+        (titles(&[&["New chat"], &["shot.png"], &["Editor"]]), 1)
+    );
+    cx.read(|cx| {
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        let at = workspace.unit_at(&Seat::here(&root)).unwrap();
+        let main = &workspace.projects[0].branches[at.1];
+        let Tab::Split(split) = &main.tabs()[1] else {
+            panic!("split as it was");
+        };
+        assert_eq!(split.axis, SplitAxis::Column);
+        assert!((split.ratio - 0.3).abs() < f32::EPSILON);
+        let made = (main.tabs().iter().flat_map(Tab::panes)).any(|pane| pane.view().is_some());
+        assert!(!made, "no page is made until its tab is shown");
+    });
+
+    draw(window, cx);
+    let opened = |tab: usize, cx: &TestAppContext| {
+        cx.read(|cx| {
+            let workspace = &shell.read(cx).shared.read(cx).workspace;
+            let pane = workspace.branch(Win::Main).expect("a checkout").tabs()[tab].first();
+            (
+                pane.viewer().is_some(),
+                pane.editor().is_some(),
+                matches!(
+                    pane.content,
+                    Content::Viewer(ViewerFile::Unopened(_)) | Content::Editor(None)
+                ),
+            )
+        })
+    };
+    assert_eq!(opened(1, cx), (true, false, false), "the picture it showed");
+    assert_eq!(opened(2, cx), (false, false, true), "not shown, not made");
+    shell.update(cx, |shell, cx| {
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let (project, branch, _) = shared.workspace.shown_tab(by).unwrap();
+            shared.workspace.select_tab(by, project, branch, 2);
+            cx.notify();
+        });
+    });
+    draw(window, cx);
+    assert_eq!(opened(2, cx), (false, true, false), "the checkout's Editor");
+
+    let mut expected = kept;
+    expected.projects[0].worktrees[1].tabs.pop();
+    expected.projects[0].worktrees[1].shown = 2;
+    assert_eq!(written(&path, cx), expected);
+}
+
+/// The file of a window on `feature`, a worktree of the project at `root`: the main checkout's
+/// tabs a page then a split, the worktree's a chat, a picture, the Editor and a picture that's
+/// gone.
+fn split_and_ordered(root: &Path, feature: &Path) -> Kept {
     let main = worktree(
-        &root,
+        root,
         true,
         1,
         &[
@@ -41,7 +114,7 @@ fn the_window_comes_back_split_ordered_and_selected_as_it_was(cx: &mut TestAppCo
     let on_feature = KeptWorktree {
         head: koyo_workspace_control::Head::Branch("feature".into()),
         ..worktree(
-            &feature,
+            feature,
             false,
             1,
             &[
@@ -56,68 +129,10 @@ fn the_window_comes_back_split_ordered_and_selected_as_it_was(cx: &mut TestAppCo
             ],
         )
     };
-    let kept = Kept {
-        projects: vec![project(&root, &feature, vec![main, on_feature])],
+    Kept {
+        projects: vec![project(root, feature, vec![main, on_feature])],
         ..Kept::default()
-    };
-    let path = file("kept-window-back-file", &kept);
-    let (window, shell) = launched(&path, &[&root], cx);
-
-    let selected = cx.read(|cx| {
-        let unit = shell.read(cx).workspace.branch().expect("a checkout");
-        unit.worktree.path.clone()
-    });
-    assert_eq!(selected, feature, "on the worktree it was on");
-    assert_eq!(
-        tabs_of(&shell, &root, cx),
-        (titles(&[&["Example"], &["New chat", "App"]]), 1)
-    );
-    assert_eq!(
-        tabs_of(&shell, &feature, cx),
-        (titles(&[&["New chat"], &["shot.png"], &["Editor"]]), 1)
-    );
-    cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
-        let at = workspace.unit_at(&Seat::here(&root)).unwrap();
-        let main = &workspace.projects[0].branches[at.1];
-        let Tab::Split(split) = &main.tabs()[1] else {
-            panic!("split as it was");
-        };
-        assert_eq!(split.axis, SplitAxis::Column);
-        assert!((split.ratio - 0.3).abs() < f32::EPSILON);
-        let made = (main.tabs().iter().flat_map(Tab::panes)).any(|pane| pane.view().is_some());
-        assert!(!made, "no page is made until its tab is shown");
-    });
-
-    draw(window, cx);
-    let opened = |tab: usize, cx: &TestAppContext| {
-        cx.read(|cx| {
-            let unit = shell.read(cx).workspace.branch().expect("a checkout");
-            let pane = unit.tabs()[tab].first();
-            (
-                pane.viewer().is_some(),
-                pane.editor().is_some(),
-                matches!(
-                    pane.content,
-                    Content::Viewer(ViewerFile::Unopened(_)) | Content::Editor(None)
-                ),
-            )
-        })
-    };
-    assert_eq!(opened(1, cx), (true, false, false), "the picture it showed");
-    assert_eq!(opened(2, cx), (false, false, true), "not shown, not made");
-    shell.update(cx, |shell, cx| {
-        let (project, branch, _) = shell.workspace.shown_tab().unwrap();
-        shell.workspace.select_tab(project, branch, 2);
-        cx.notify();
-    });
-    draw(window, cx);
-    assert_eq!(opened(2, cx), (false, true, false), "the checkout's Editor");
-
-    let mut expected = kept;
-    expected.projects[0].worktrees[1].tabs.pop();
-    expected.projects[0].worktrees[1].shown = 2;
-    assert_eq!(written(&path, cx), expected);
+    }
 }
 
 #[gpui_kit::test]
@@ -155,7 +170,9 @@ fn a_picture_or_the_editor_brought_back_is_found_rather_than_opened_again(
     draw(window, cx);
     assert_eq!(tabs_of(&shell, &root, cx), (before.clone(), 1));
     let opened = cx.read(|cx| {
-        let pane = shell.read(cx).workspace.tab_shown().map(Tab::first);
+        let pane = (shell.read(cx).shared.read(cx).workspace)
+            .tab_shown(Win::Main)
+            .map(Tab::first);
         pane.is_some_and(|pane| pane.viewer().is_some())
     });
     assert!(opened, "the picture it was brought back for");
@@ -167,7 +184,9 @@ fn a_picture_or_the_editor_brought_back_is_found_rather_than_opened_again(
     draw(window, cx);
     assert_eq!(tabs_of(&shell, &root, cx), (before, 2));
     let asked = cx.read(|cx| {
-        let pane = shell.read(cx).workspace.tab_shown().map(Tab::first)?;
+        let pane = (shell.read(cx).shared.read(cx).workspace)
+            .tab_shown(Win::Main)
+            .map(Tab::first)?;
         Some(pane.editor()?.read(cx).asked().to_vec())
     });
     assert_eq!(
@@ -191,20 +210,27 @@ fn a_page_brought_back_opens_only_once_shown_and_reopens_at_its_address(cx: &mut
     select(&shell, &root, cx);
     draw(window, cx);
     let page_pane = cx.read(|cx| {
-        shell.read(cx).workspace.branch().unwrap().tabs()[1]
+        (shell.read(cx).shared.read(cx).workspace)
+            .branch(Win::Main)
+            .unwrap()
+            .tabs()[1]
             .first()
             .id
     });
     let view = |cx: &TestAppContext| {
         cx.read(|cx| {
-            let unit = shell.read(cx).workspace.branch().unwrap();
+            let unit = (shell.read(cx).shared.read(cx).workspace)
+                .branch(Win::Main)
+                .unwrap();
             unit.pane(page_pane).and_then(|pane| pane.view().cloned())
         })
     };
     assert!(view(cx).is_none(), "not shown, no page");
 
     let page_at = at(&shell, page_pane, cx);
-    shell.update(cx, |shell, cx| shell.close_tab_now(page_at, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.close_tab_now(page_at, cx));
+    });
     assert_eq!(written(&path, cx), main_with(&root, 0, &[chat]));
     let reopened = cx.update_window(window, |_, window, cx| {
         shell.update(cx, |shell, cx| shell.reopen_closed_tab(window, cx))
@@ -238,15 +264,21 @@ fn a_window_closed_and_opened_again_comes_back_as_it_was(cx: &mut TestAppContext
     let example = open_page(window, &shell, Some("https://example.com/"), cx);
     shell.update(cx, |shell, cx| {
         shell.new_tab(crate::model::NewPane::Chat, cx);
-        let unit = shell.workspace.branch_mut().unwrap();
-        assert!(unit.drop_tab(1, example, crate::model::Edge::Right));
-        unit.tabs_mut()[0].split_at_mut(&[]).unwrap().ratio = 0.25;
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let unit = shared.workspace.branch_mut(by).unwrap();
+            assert!(unit.drop_tab(by, 1, example, crate::model::Edge::Right));
+            unit.tabs_mut()[0].split_at_mut(&[]).unwrap().ratio = 0.25;
+            cx.notify();
+        });
     });
     open_page(window, &shell, Some("https://example.org/"), cx);
     shell.update(cx, |shell, cx| {
-        shell.workspace.select_tab(0, 0, 0);
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.select_tab(by, 0, 0, 0);
+            cx.notify();
+        });
     });
     cx.run_until_parked();
     let before = tabs_of(&shell, &root, cx);
@@ -269,7 +301,7 @@ fn a_window_closed_and_opened_again_comes_back_as_it_was(cx: &mut TestAppContext
     let (_, shell) = opened(&path, &[&root], cx);
     assert_eq!(tabs_of(&shell, &root, cx), before);
     cx.read(|cx| {
-        let unit = &shell.read(cx).workspace.projects[0].branches[0];
+        let unit = &shell.read(cx).shared.read(cx).workspace.projects[0].branches[0];
         let Tab::Split(split) = &unit.tabs()[0] else {
             panic!("split as it was");
         };
@@ -306,7 +338,8 @@ fn a_window_opened_again_brings_back_what_its_file_holds(cx: &mut TestAppContext
         let open = move |kept, cx: &mut gpui_kit::App| {
             let options = crate::window_options::base();
             let (_, shell) = gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| crate::shell::Shell::new(window, kept, cx))
+                let shared = cx.new(|cx| crate::shell::Shared::new(kept, cx));
+                cx.new(|cx| crate::shell::Shell::new(window, shared, Win::Main, cx))
             })?;
             slot.replace(Some(shell));
             Ok(())
@@ -316,163 +349,10 @@ fn a_window_opened_again_brings_back_what_its_file_holds(cx: &mut TestAppContext
     cx.run_until_parked();
     let shell = opened.take().expect("the window opened once its file was read");
     shell.update(cx, |shell, cx| {
-        shell.show_worktrees(&root, crate::projects::read_worktrees(&root), cx);
+        shell.shared.update(cx, |shared, cx| {
+            shared.show_worktrees(&root, crate::projects::read_worktrees(&root), cx);
+        });
     });
     cx.run_until_parked();
     assert_eq!(tabs_of(&shell, &root, cx), (titles(&[&["example.org"]]), 0));
-}
-
-fn kept_terminal(handle: &str, name: &str) -> KeptTree {
-    KeptTree::Pane(KeptPane::Terminal {
-        handle: Handle(handle.into()),
-        name: name.into(),
-        name_from: NameFrom::Given,
-    })
-}
-
-#[gpui_kit::test]
-fn a_terminal_that_ended_leaves_its_pane_and_one_opened_meanwhile_gets_a_tab(
-    cx: &mut TestAppContext,
-) {
-    let root = repo("kept-window-terminals", &[("README.md", "hi\n")]);
-    let example = page("https://example.com/", "Example");
-    let kept = main_with(
-        &root,
-        0,
-        &[
-            split(
-                SplitAxis::Row,
-                0.5,
-                kept_terminal("term_a", "zsh"),
-                example.clone(),
-            ),
-            split(
-                SplitAxis::Row,
-                0.5,
-                example.clone(),
-                kept_terminal("term_gone", "dev"),
-            ),
-            kept_terminal("term_gone_too", "tests"),
-        ],
-    );
-    let path = file("kept-window-terminals-file", &kept);
-    let (_, shell) = launched(&path, &[&root], cx);
-    assert_eq!(
-        tabs_of(&shell, &root, cx).0,
-        titles(&[&["zsh", "Example"], &["Example", "dev"], &["tests"]]),
-        "where they were, until the daemon says"
-    );
-
-    terminals_listed(&shell, &root, &[("term_a", "zsh"), ("term_new", "build")], cx);
-    cx.run_until_parked();
-    assert_eq!(
-        tabs_of(&shell, &root, cx).0,
-        titles(&[&["zsh", "Example"], &["Example"], &["build"]]),
-        "a split keeps its other side, and what's new comes after"
-    );
-    let shows = cx.read(|cx| {
-        let shell = shell.read(cx);
-        let pane = shell.workspace.branch().unwrap().tabs()[0].first();
-        let kept = shell.terminals.kept(pane.terminal().unwrap());
-        kept.map(|(handle, name, _)| (handle.0.clone(), name.to_owned()))
-    });
-    assert_eq!(shows, Some(("term_a".to_owned(), "zsh".to_owned())));
-    let now = written(&path, cx);
-    assert_eq!(
-        now.projects[0].worktrees[0].tabs,
-        [
-            split(
-                SplitAxis::Row,
-                0.5,
-                kept_terminal("term_a", "zsh"),
-                example.clone()
-            ),
-            example,
-            kept_terminal("term_new", "build"),
-        ]
-    );
-}
-
-#[gpui_kit::test]
-fn a_shell_a_daemon_restart_ended_runs_again_in_the_pane_it_had(cx: &mut TestAppContext) {
-    let root = repo("kept-window-restart", &[("README.md", "hi\n")]);
-    let example = page("https://example.com/", "Example");
-    let beside = split(
-        SplitAxis::Row,
-        0.5,
-        kept_terminal("term_shell", "zsh"),
-        example,
-    );
-    let path = file("kept-window-restart-file", &main_with(&root, 0, &[beside]));
-    let (_, shell) = launched(&path, &[&root], cx);
-    shell.update(cx, |shell, cx| {
-        let mut ended = terminal_listed("term_shell", "zsh", &root);
-        ended.record.created_by = Actor {
-            kind: ActorKind::Human,
-            id: "app".into(),
-            label: "you".into(),
-        };
-        ended.record.exit = Some(Exit {
-            code: None,
-            signal: None,
-            daemon_restart: true,
-        });
-        let host = crate::place::HostId::This;
-        shell.take_terminals(host, std::slice::from_ref(&root), vec![ended], cx);
-    });
-    cx.run_until_parked();
-    assert_eq!(
-        tabs_of(&shell, &root, cx).0,
-        titles(&[&["zsh", "Example"]]),
-        "in the split it was in"
-    );
-    let runs_again = cx.read(|cx| {
-        let shell = shell.read(cx);
-        let pane = shell.workspace.branch().unwrap().tabs()[0].first();
-        shell.terminals.kept(pane.terminal().unwrap()).is_none()
-    });
-    assert!(runs_again, "a shell run again, not the one that ended");
-}
-
-#[gpui_kit::test]
-fn a_chat_deleted_leaves_its_pane_and_one_made_meanwhile_gets_a_tab(cx: &mut TestAppContext) {
-    let root = repo("kept-window-chats", &[("README.md", "hi\n")]);
-    let chat = |thread: &str, title: &str| {
-        KeptTree::Pane(KeptPane::Chat {
-            thread: ThreadId(thread.into()),
-            title: title.into(),
-            provider: None,
-        })
-    };
-    let new_chat = KeptTree::Pane(KeptPane::NewChat);
-    let kept = main_with(
-        &root,
-        1,
-        &[
-            split(SplitAxis::Row, 0.5, chat("0002", "Deleted"), new_chat),
-            chat("0001", "Plan"),
-        ],
-    );
-    let path = file("kept-window-chats-file", &kept);
-    let (_, shell) = launched(&path, &[&root], cx);
-    assert_eq!(
-        tabs_of(&shell, &root, cx),
-        (titles(&[&["Deleted", "New chat"], &["Plan"]]), 1),
-        "titled as they were, until the host says"
-    );
-
-    let summary = |id: &str, title: &str| crate::chat::tests::summary(id, &root, title, true);
-    let chats = shell.read_with(cx, |shell, _| shell.chats().clone());
-    chats.update(cx, |chats, cx| {
-        chats.hear_list(
-            vec![summary("0001", "The plan"), summary("0003", "Made since")],
-            cx,
-        );
-    });
-    cx.run_until_parked();
-    assert_eq!(
-        tabs_of(&shell, &root, cx),
-        (titles(&[&["New chat"], &["The plan"], &["Made since"]]), 1),
-        "the unsent chat keeps its tab; the tab shown stays shown"
-    );
 }

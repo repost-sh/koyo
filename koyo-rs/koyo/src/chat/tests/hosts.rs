@@ -23,7 +23,7 @@ use crate::chat::view::ChatView;
 use crate::chat::{Chats, Connection};
 use crate::hosts;
 use crate::place::{HostId, Seat};
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 use crate::test_support::{draw, repo, shell_with};
 
 /// A host that has the chat `0001`, called `title`, in the checkout at `cwd`, with its tab open.
@@ -45,7 +45,7 @@ fn on_a_member(
     let key = member.key;
     cx.update(|cx| hosts::set_members(cx, vec![member]));
     let member = HostId::Member(key);
-    shell.update(cx, |shell, _| {
+    shell.update(cx, |shell, cx| {
         let worktrees = koyo_git::Repo::open(&koyo_git::Place::Here, root)
             .unwrap()
             .worktrees()
@@ -54,24 +54,24 @@ fn on_a_member(
             host: member,
             path: root.to_owned(),
         };
-        shell.workspace.list_stand_in(seat, worktrees);
+        (shell.shared).update(cx, |shared, _| shared.workspace.list_stand_in(seat, worktrees));
     });
     cx.run_until_parked();
     member
 }
 
 fn chats_on(shell: &Entity<Shell>, host: HostId, cx: &TestAppContext) -> Entity<Chats> {
-    shell.read_with(cx, |shell, _| shell.chat_tabs.of(&host).unwrap().clone())
+    shell.read_with(cx, |shell, cx| shell.shared.read(cx).chat_tabs.of(&host).unwrap().clone())
 }
 
 /// The titles of the chat panes on `host`'s checkout at `root`.
 fn titles_on(shell: &Entity<Shell>, host: HostId, root: &Path, cx: &TestAppContext) -> Vec<String> {
-    shell.read_with(cx, |shell, _| {
+    shell.read_with(cx, |shell, cx| {
         let at = Seat {
             host,
             path: root.to_owned(),
         };
-        let workspace = &shell.workspace;
+        let workspace = &shell.shared.read(cx).workspace;
         let (project, branch) = workspace.unit_at(&at).unwrap();
         let unit = &workspace.projects[project].branches[branch];
         (unit.tabs().iter())
@@ -111,10 +111,11 @@ fn the_same_thread_on_two_hosts_is_two_chats_each_in_a_tab_on_its_host(cx: &mut 
 
     assert_eq!(titles_on(&shell, HostId::This, &root, cx), ["Here"]);
     assert_eq!(titles_on(&shell, member, &root, cx), ["There"]);
-    shell.read_with(cx, |shell, _| {
+    shell.read_with(cx, |shell, cx| {
+        let workspace = &shell.shared.read(cx).workspace;
         let (here, there) = (
-            shell.workspace.find_chat_pane(HostId::This, &id),
-            shell.workspace.find_chat_pane(member, &id),
+            workspace.find_chat_pane(HostId::This, &id),
+            workspace.find_chat_pane(member, &id),
         );
         assert!(here.is_some() && there.is_some());
         assert_ne!(here, there, "one thread id, two chats");
@@ -129,7 +130,7 @@ fn a_host_that_cant_be_reached_keeps_its_chats_panes(cx: &mut TestAppContext) {
     cx.update(|cx| hosts::set_members(cx, vec![hosts::Member::unreachable(key, "away")]));
     let member = HostId::Member(key);
     let id = ThreadId("0001".into());
-    let pane = shell.update(cx, |shell, _| {
+    let pane = shell.update(cx, |shell, cx| {
         let worktrees = koyo_git::Repo::open(&koyo_git::Place::Here, &root)
             .unwrap()
             .worktrees()
@@ -138,13 +139,15 @@ fn a_host_that_cant_be_reached_keeps_its_chats_panes(cx: &mut TestAppContext) {
             host: member,
             path: root.clone(),
         };
-        shell.workspace.list_stand_in(seat, worktrees);
-        shell.chat_tabs.bring_back(member, &id);
-        let at = Seat {
-            host: member,
-            path: root.clone(),
-        };
-        shell.workspace.add_chat_tab(&at, id.clone(), "claude", false)
+        shell.shared.update(cx, |shared, _| {
+            shared.workspace.list_stand_in(seat, worktrees);
+            shared.chat_tabs.bring_back(member, &id);
+            let at = Seat {
+                host: member,
+                path: root.clone(),
+            };
+            shared.workspace.add_chat_tab(&at, id.clone(), "claude", false)
+        })
     });
     let theirs = chats_on(&shell, member, cx);
     theirs.update(cx, Chats::connect);
@@ -153,9 +156,10 @@ fn a_host_that_cant_be_reached_keeps_its_chats_panes(cx: &mut TestAppContext) {
         matches!(connection, Connection::Failed(_))
     });
     draw(window, cx);
-    shell.update(cx, Shell::follow_chats);
-    shell.read_with(cx, |shell, _| {
-        assert_eq!(shell.workspace.find_chat_pane(member, &id).map(|(_, pane)| pane), pane);
+    shell.update(cx, |shell, cx| shell.shared.update(cx, Shared::follow_chats));
+    shell.read_with(cx, |shell, cx| {
+        let workspace = &shell.shared.read(cx).workspace;
+        assert_eq!(workspace.find_chat_pane(member, &id).map(|(_, pane)| pane), pane);
     });
     assert_eq!(
         cx.read(|cx| hosts::Hosts::global(cx).get(&member).and_then(hosts::Host::link)),
@@ -210,12 +214,13 @@ fn shown(
     cx: &mut TestAppContext,
 ) -> Entity<ChatView> {
     let pane = shell.update(cx, |shell, cx| {
-        let ((project, branch, tab), pane) = shell.workspace.find_chat_pane(host, id).unwrap();
+        let found = shell.shared.read(cx).workspace.find_chat_pane(host, id);
+        let ((project, branch, tab), pane) = found.unwrap();
         shell.pick_tab(project, branch, tab, cx);
         pane
     });
     draw(window, cx);
-    shell.read_with(cx, |shell, _| shell.chat_tabs.view(pane).unwrap().clone())
+    shell.read_with(cx, |shell, cx| shell.shared.read(cx).chat_tabs.view(pane).unwrap().clone())
 }
 
 /// Sends `text` from `view`'s composer as Enter does: why it didn't go, as the composer says it.

@@ -4,8 +4,8 @@
 
 use gpui_kit::{AppContext as _, Context};
 
-use super::{Place, Shell};
-use crate::model::{Content, Pane, PaneKind};
+use super::{Place, Shared, Shell};
+use crate::model::{Content, Pane, PaneKind, Win};
 
 impl Shell {
     /// Whether the sidebar is open, or sliding open; closed, the window is in compact mode.
@@ -33,22 +33,29 @@ impl Shell {
             cx.notify();
         }
     }
+}
 
+impl Shared {
     /// The agent desktop's pane: the one that's open, wherever it is, or a new one in a
     /// tab of its own on the selected checkout. Its tab is shown when `shown`; else a new
     /// one comes after the tab that is, out of sight, as a tab an agent opens does. `None`
     /// with no checkout to open it on.
-    pub fn desktop_pane(&mut self, shown: bool, cx: &mut Context<Self>) -> Option<u64> {
-        self.desktop_pane_at(self.place(shown), cx)
+    pub fn desktop_pane(&mut self, by: Win, shown: bool, cx: &mut Context<Self>) -> Option<u64> {
+        self.desktop_pane_at(by, self.place(by, shown), cx)
     }
 
     /// [`Self::desktop_pane`], a new one's tab at `place`.
-    pub(crate) fn desktop_pane_at(&mut self, place: Place, cx: &mut Context<Self>) -> Option<u64> {
+    pub(crate) fn desktop_pane_at(
+        &mut self,
+        by: Win,
+        place: Place,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
         let open = (self.workspace).find_pane(|pane| pane.kind() == PaneKind::Desktop);
         let make = |_: &mut Self, cx: &mut Context<Self>| {
             let view = cx.new(crate::agent_desktop::DeskView::new);
             Pane::of(Content::Desktop(Some(view)))
         };
-        self.one_pane(open, place, make, cx)
+        self.one_pane(by, open, place, make, cx)
     }
 }

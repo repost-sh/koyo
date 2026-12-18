@@ -1,175 +1,33 @@
-//! The shell's side of chat tabs: a pane's view made of its host's chats, a chat opened on its
-//! host's checkout, and the panes following what each host says of its chats' tabs.
+//! Chat tabs on the windows and the app: a chat opened on its host's checkout, in the window
+//! that asks, and the panes following what each host says of its chats' tabs, whichever window
+//! holds them.
 
-use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Window};
+use gpui_kit::{App, Context, Entity, SharedString};
 use koyo_agent::ids::ThreadId;
 use koyo_agent::methods::ProviderStatus;
-use koyo_workspace_control::MoveState;
 
-use super::super::view::details::Workplace;
-use super::super::view::{ChatView, ChatViewEvent};
 use super::super::Chats;
-use super::{ChatTabs, Made, RECENT_CHATS};
-use crate::editor::Place;
-use crate::hosts::Hosts;
-use crate::model::{ChatPane, chat_title};
-use crate::place::{HostId, Seat, WorktreeId};
-use crate::shell::Shell;
-use crate::shell::moves::named;
+use super::{ChatTabs, RECENT_CHATS};
+use crate::model::chat_title;
+use crate::place::{HostId, Seat};
+use crate::shell::{Shared, Shell};
 
 impl Shell {
-    /// Makes the views the shown tab's chat panes in `missing` lack, each of the thread its pane
-    /// shows on the host of the tab's checkout, so the panes draw them (`Shell::make_shown`), and
-    /// tells the tab's chats where they work.
-    pub(crate) fn make_chats(
-        &mut self,
-        missing: Vec<(u64, ChatPane)>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(unit) = self.workspace.branch() else {
-            return;
-        };
-        let at = (unit.seat(), unit.id.clone());
-        if !missing.is_empty() {
-            let project = self.workspace.project().map(|project| project.name.clone());
-            let place: SharedString = match project {
-                Some(project) => format!("{project} / {}", unit.name()).into(),
-                None => unit.name(),
-            };
-            for (pane, chat) in missing {
-                self.make_chat_view(pane, chat, &at, place.clone(), window, cx);
-            }
-        }
-        self.tell_chats_where_they_work(cx);
-        self.tell_chats_of_move(cx);
-    }
-
-    /// Tells the shown tab's chats the host their worktree is under way to, while it is, which a
-    /// chat the move holds says (`docs/hosts.md` 6.3).
-    fn tell_chats_of_move(&mut self, cx: &mut Context<Self>) {
-        let Some(unit) = self.workspace.branch() else {
-            return;
-        };
-        let to: Option<SharedString> = (unit.moving.as_ref())
-            .filter(|moving| matches!(moving.state, MoveState::Moving { .. }))
-            .map(|moving| named(&Hosts::global(cx).id_of(moving.to), cx).within.into());
-        let Some(tab) = unit.shown_tab() else {
-            return;
-        };
-        for (pane, _) in tab.chat_panes() {
-            let Some(made) = self.chat_tabs.views.get_mut(&pane) else {
-                continue;
-            };
-            if made.moving != to {
-                made.moving.clone_from(&to);
-                let (composer, to) = (made.view.read(cx).composer.clone(), to.clone());
-                composer.update(cx, |composer, cx| composer.set_moving(to, cx));
-            }
-        }
-    }
-
-    /// Tells the shown tab's chats where they work, once the window holds its checkout, which it
-    /// does of this machine's alone.
-    fn tell_chats_where_they_work(&mut self, cx: &mut Context<Self>) {
-        let (Some(project), Some(unit)) = (self.workspace.project(), self.workspace.branch())
-        else {
-            return;
-        };
-        let Some(folder) = unit.local() else {
-            return;
-        };
-        let held = self.checkouts.selected_at(folder);
-        let (Some(checkout), Some(tab)) = (held, unit.shown_tab()) else {
-            return;
-        };
-        let place = Workplace {
-            branch: unit.name(),
-            folder: folder.to_owned(),
-            project: project.key.clone(),
-            is_main: unit.is_main(),
-            checkout: checkout.clone(),
-        };
-        for (pane, _) in tab.chat_panes() {
-            let Some(made) = self.chat_tabs.views.get_mut(&pane) else {
-                continue;
-            };
-            if made.place.as_ref() != Some(&place) {
-                made.place = Some(place.clone());
-                let place = place.clone();
-                made.view.update(cx, |view, cx| view.set_place(place, cx));
-            }
-        }
-    }
-
-    fn make_chat_view(
-        &mut self,
-        pane: u64,
-        chat: ChatPane,
-        (seat, worktree): &(Seat, WorktreeId),
-        place: SharedString,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(chats) = self.chat_tabs.of(&seat.host).cloned() else {
-            return;
-        };
-        let at = (worktree.clone(), seat.path.clone());
-        let (thread, provider) = (chat.thread, chat.provider);
-        let view = cx.new(|cx| ChatView::new(chats, at, place, thread, provider, window, cx));
-        let events = cx.subscribe_in(
-            &view,
-            window,
-            move |this, _, event, window, cx| match event {
-                ChatViewEvent::Created(id) => this.chat_created(pane, id, cx),
-                ChatViewEvent::ProviderChanged(provider) => {
-                    if this.workspace.set_chat_provider(pane, provider) {
-                        cx.notify();
-                    }
-                }
-                ChatViewEvent::OpenFile(path) => {
-                    this.open_file(Place::file(path.clone()), true, window, cx);
-                }
-                ChatViewEvent::RunScript { script, folder } => {
-                    this.run_script(folder.clone(), script, cx);
-                }
-            },
-        );
-        if let Some((_, text)) = self.chat_tabs.say_next.take_if(|(next, _)| *next == pane) {
-            let composer = view.read(cx).composer.clone();
-            cx.defer_in(window, move |_, window, cx| {
-                composer.update(cx, |composer, cx| composer.say(&text, window, cx));
-            });
-        }
-        let (header, card) = (view.read(cx).header(), view.read(cx).card());
-        let made = Made {
-            view,
-            header,
-            card,
-            seat: seat.clone(),
-            place: None,
-            seen: Cell::new(true),
-            moving: None,
-            _events: events,
-        };
-        self.chat_tabs.views.insert(pane, made);
-    }
-
     /// Opens a new chat on the selected checkout, on the person's provider and where they have
     /// its chats run, and says `text` to it: as its composer would in Koyo's chat view, and as
     /// its first message in the provider's own CLI.
     pub(crate) fn ask_new_chat(&mut self, text: String, cx: &mut Context<Self>) {
-        let pane = self.chat_pane(cx);
+        let pane = self.shared.update(cx, Shared::chat_pane);
         let cli = pane.cli_chat().map(|chat| chat.terminal);
         self.open_new_chat(pane, cx);
-        match cli {
-            Some(terminal) => self.terminals.ask(terminal, text),
-            None => self.chat_tabs.say_next = self.shown_tab_key().map(|pane| (pane, text)),
-        }
+        let by = self.win;
+        self.shared.update(cx, |shared, _| match cli {
+            Some(terminal) => shared.terminals.ask(terminal, text),
+            None => shared.chat_tabs.say_next = shared.shown_tab_key(by).map(|pane| (pane, text)),
+        });
     }
 
     /// Shows `host`'s thread `id`: the tab showing it already, or a new one on its checkout. The
@@ -180,19 +38,23 @@ impl Shell {
         id: &ThreadId,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
-        if let Some((at, pane)) = self.workspace.find_chat_pane(host, id) {
+        if let Some((at, pane)) = self.shared.read(cx).workspace.find_chat_pane(host, id) {
             self.pick_tab(at.0, at.1, at.2, cx);
             return Some(pane);
         }
         let (cwd, provider) = {
-            let chats = self.chat_tabs.of(&host)?.read(cx);
+            let chats = self.shared.read(cx).chat_tabs.of(&host)?.read(cx);
             let summary = chats.summary(id)?;
             (PathBuf::from(&summary.cwd), summary.provider.clone())
         };
         let at = Seat { host, path: cwd };
-        self.add_chat(&at, id.clone(), &provider, true, cx)
+        self.shared.update(cx, |shared, cx| {
+            shared.add_chat(&at, id.clone(), &provider, true, cx)
+        })
     }
+}
 
+impl Shared {
     /// Thread `id` on `provider` in a new tab on the checkout `worktree`, of its host, shown with
     /// the keyboard if `select`. The pane that shows it; `None` if its checkout isn't listed.
     pub(crate) fn add_chat(
@@ -213,7 +75,7 @@ impl Shell {
         &self.chat_tabs.by_host[&HostId::This].chats
     }
 
-    /// `host`'s chats, while the window follows them, as app control asks after a worktree's.
+    /// `host`'s chats, while the app follows them, as app control asks after a worktree's.
     pub(crate) fn chats_on(&self, host: &HostId) -> Option<&Entity<Chats>> {
         self.chat_tabs.of(host)
     }

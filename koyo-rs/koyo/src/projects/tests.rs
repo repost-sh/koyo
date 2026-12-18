@@ -18,9 +18,10 @@ use super::read_worktrees;
 use crate::hosts::over_pipes;
 use crate::budget::{Built, built_after, ratchet};
 use crate::hosts::{self, Host, Hosts, Link, Member};
+use crate::model::Win;
 use crate::place::{HostId, Key, Seat};
 use crate::settings;
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 use crate::test_support::{repo, shell_on, shell_with};
 use crate::workspace_service::stand_in::{
     Call, StandIn, checkout, cloud, keeping, main_checkout, reach_here, until,
@@ -44,7 +45,7 @@ fn shell_over(session: Session, cx: &mut TestAppContext) -> Entity<Shell> {
 /// The main checkouts the window lists, each with how many checkouts it shows.
 fn listed(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<(PathBuf, usize)> {
     cx.read(|cx| {
-        (shell.read(cx).workspace.projects.iter())
+        (shell.read(cx).shared.read(cx).workspace.projects.iter())
             .map(|project| (project.first_part().seat.path.clone(), project.branches.len()))
             .collect()
     })
@@ -79,7 +80,7 @@ fn the_window_lists_the_hosts_projects_and_follows_each_ones_worktrees(cx: &mut 
     let app = repo("projects-heard-app", &[("README.md", "hi\n")]);
     let (host, client) = host_of(&[&app]);
     let shell = shell_over(client, cx);
-    shell.update(cx, Shell::follow_projects);
+    shell.update(cx, |shell, cx| shell.shared.update(cx, Shared::follow_projects));
     until(cx, "the host's projects listed", |cx| {
         listed(&shell, cx) == [(app.clone(), 1)]
     });
@@ -89,7 +90,10 @@ fn the_window_lists_the_hosts_projects_and_follows_each_ones_worktrees(cx: &mut 
         project: app.clone()
     }));
     assert_eq!(in_space(cx), [key(&app)], "it joined the space shown");
-    let selected = cx.read(|cx| shell.read(cx).workspace.project().map(|p| p.key.clone()));
+    let selected = cx.read(|cx| {
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        workspace.project(Win::Main).map(|p| p.key.clone())
+    });
     assert_eq!(selected, Some(key(&app)));
 
     let side = app.with_file_name("projects-heard-side");
@@ -105,7 +109,8 @@ fn the_window_lists_the_hosts_projects_and_follows_each_ones_worktrees(cx: &mut 
         listed(&shell, cx) == [(app.clone(), 2)]
     });
     let user = cx.read(|cx| {
-        (shell.read(cx).workspace.projects[0].user(&HostId::This)).map(str::to_owned)
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        (workspace.projects[0].user(&HostId::This)).map(str::to_owned)
     });
     assert_eq!(user.as_deref(), Some("me"));
 }
@@ -115,17 +120,24 @@ fn a_project_is_added_and_taken_out_through_its_host(cx: &mut TestAppContext) {
     let app = repo("projects-added-app", &[("README.md", "hi\n")]);
     let (host, client) = host_of(&[]);
     let shell = shell_over(client, cx);
-    let adding = shell.update(cx, |shell, cx| shell.add_project_at(app.clone(), true, cx));
+    let adding = shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.add_project_at(app.clone(), true, cx))
+    });
     let here = key(&app);
     assert_eq!(finished(adding, "the project added", cx), Ok(here.clone()));
     assert_eq!(listed(&shell, cx), [(app.clone(), 1)]);
     assert_eq!(in_space(cx), std::slice::from_ref(&here));
-    let selected = cx.read(|cx| shell.read(cx).workspace.project().map(|p| p.key.clone()));
+    let selected = cx.read(|cx| {
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        workspace.project(Win::Main).map(|p| p.key.clone())
+    });
     assert_eq!(selected, Some(here.clone()), "selected, as asked");
     let added = Call::AddProject { path: app.clone() };
     assert_eq!(host.asked().first(), Some(&added));
 
-    let removing = shell.update(cx, |shell, cx| shell.remove_project(&here, cx));
+    let removing = shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.remove_project(&here, cx))
+    });
     assert_eq!(finished(removing, "the project taken out", cx), Ok(()));
     let removed = Call::RemoveProject {
         project: app.clone(),
@@ -140,10 +152,14 @@ fn a_project_is_added_and_taken_out_through_its_host(cx: &mut TestAppContext) {
 fn with_no_service_to_reach_nothing_is_added_or_taken_out(cx: &mut TestAppContext) {
     let app = repo("projects-unreached-app", &[("README.md", "hi\n")]);
     let (_, shell) = shell_with(&[&app], cx);
-    let adding = shell.update(cx, |shell, cx| shell.add_project_at(app.clone(), true, cx));
+    let adding = shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.add_project_at(app.clone(), true, cx))
+    });
     assert!(finished(adding, "refused", cx).is_err());
     let here = key(&app);
-    let removing = shell.update(cx, |shell, cx| shell.remove_project(&here, cx));
+    let removing = shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.remove_project(&here, cx))
+    });
     assert!(finished(removing, "refused", cx).is_err());
     assert_eq!(listed(&shell, cx), [(app.clone(), 1)], "kept as it was");
     let known = cx.read(crate::workspace_service::known_projects);
@@ -154,7 +170,7 @@ fn with_no_service_to_reach_nothing_is_added_or_taken_out(cx: &mut TestAppContex
 /// The main checkouts the window lists on `host`, each with how many checkouts it shows there.
 fn on(shell: &Entity<Shell>, host: HostId, cx: &TestAppContext) -> Vec<(PathBuf, usize)> {
     cx.read(|cx| {
-        (shell.read(cx).workspace.projects.iter())
+        (shell.read(cx).shared.read(cx).workspace.projects.iter())
             .filter_map(|project| {
                 let part = project.part(&host)?;
                 let units = project.branches.iter().filter(|unit| unit.host == host);
@@ -307,7 +323,9 @@ fn a_listing_the_same_as_the_one_shown_draws_nothing(cx: &mut TestAppContext) {
     let (window, shell, root) = shell_on("projects-listed-again", cx);
     let built = built_after(window, cx, |cx| {
         shell.update(cx, |shell, cx| {
-            shell.show_worktrees(&root, read_worktrees(&root), cx);
+            (shell.shared).update(cx, |shared, cx| {
+                shared.show_worktrees(&root, read_worktrees(&root), cx);
+            });
         });
     });
     ratchet(built, Built::default(), "the same listing again");

@@ -92,7 +92,9 @@ fn opened(caller: &Caller, chosen: Chosen, cx: &mut App) -> Result<u64, ControlE
         }
     }
     let pane = update_shell(cx, |shell, window, cx| {
-        beside::tab(shell, caller, shows, window, cx, |shell, place, cx| shell.device_pane_at(Some(chosen), place, cx))
+        beside::tab(shell, caller, shows, window, cx, |shared, by, place, cx| {
+            shared.device_pane_at(by, Some(chosen), place, cx)
+        })
     })?
     .ok_or_else(|| ControlError::internal("The device's tab couldn't be opened."))?;
     let devices = devices::devices(cx);
@@ -180,7 +182,7 @@ pub(crate) fn close(caller: &Caller, input: &Which, cx: &mut App) -> Result<Exec
     let panes = panes_of(&target.udid, cx);
     let _ = update_shell(cx, |shell, _, cx| {
         for pane in panes {
-            shell.close_pane_now(pane, cx);
+            (shell.shared).update(cx, |shared, cx| shared.close_pane_now(pane, cx));
         }
     });
     if target.link.read(cx).running_or_starting() {

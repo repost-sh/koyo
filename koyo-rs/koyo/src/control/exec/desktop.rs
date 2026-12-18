@@ -24,7 +24,7 @@ use super::{Exec, beside, update_shell};
 use crate::agent_desktop;
 use crate::browser::control::{Mode, Refused};
 use crate::control::Caller;
-use crate::shell::Shell;
+use crate::shell::Shared;
 
 /// How long each ask may take before the call fails `timeout`; each well inside the client's
 /// `CALL_TIMEOUT`.
@@ -171,7 +171,7 @@ pub(crate) fn open(caller: &Caller, input: DesktopOpenInput, cx: &mut App) -> Ex
     let _ = agent_desktop::agent_acts(cx, caller.actor());
     let shows = crate::control::policy::shows(None, cx);
     let _ = update_shell(cx, |shell, window, cx| {
-        beside::tab(shell, caller, shows, window, cx, Shell::desktop_pane_at)
+        beside::tab(shell, caller, shows, window, cx, Shared::desktop_pane_at)
     });
     let ask = Ask::Open {
         app: input.app,

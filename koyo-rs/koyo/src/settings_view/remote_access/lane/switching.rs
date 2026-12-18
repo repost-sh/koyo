@@ -136,10 +136,12 @@ pub fn asks(lane: &mut Lane, step: &Step) -> Ran {
     let root = lane.plan.this_project.clone().ok_or("the plan gives no this_project")?;
     let id = Seat::here(&root);
     let shell = lane.drawn.shell.clone();
-    let listed = lane.drawn.cx.read(|cx| shell.read(cx).workspace.project_at(&id).is_some());
+    let listed = (lane.drawn.cx)
+        .read(|cx| shell.read(cx).shared.read(cx).workspace.project_at(&id).is_some());
     if !listed {
         let adding = lane.drawn.cx.update(|cx| {
-            shell.update(cx, |shell, cx| shell.add_project_at(root.clone(), true, cx))
+            let shared = shell.read(cx).shared.clone();
+            shared.update(cx, |shared, cx| shared.add_project_at(root.clone(), true, cx))
         });
         let mut added = None;
         let patience = lane.plan.patience();

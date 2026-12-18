@@ -23,7 +23,7 @@ use objc2::runtime::AnyObject;
 use objc2_app_kit::{NSWindow, NSWindowStyleMask};
 
 use super::HOLD;
-use crate::model::NewPane;
+use crate::model::{NewPane, Win};
 use crate::popup::{self, Kind};
 use crate::shell::pictures;
 use crate::visual::{self, Drawn, Result};
@@ -94,7 +94,13 @@ fn check() -> Result<Vec<String>> {
     let up = drawn.cx.read(|cx| popup::window(Kind::Switcher, cx));
     expect(&up, &None, "the switcher once ⌃ is let go")?;
     let shown = drawn.cx.read(|cx| {
-        let tab = drawn.shell.read(cx).workspace.tab_shown()?;
+        let tab = drawn
+            .shell
+            .read(cx)
+            .shared
+            .read(cx)
+            .workspace
+            .tab_shown(Win::Main)?;
         Some(tab.first().title.to_string())
     });
     let picked = Some("shell.rs");
@@ -138,7 +144,14 @@ fn taken(drawn: &mut Drawn) -> Result<RgbaImage> {
 
 /// The tab shown, by its first pane.
 fn shown(drawn: &Drawn) -> Result<u64> {
-    let key = drawn.cx.read(|cx| drawn.shell.read(cx).shown_tab_key());
+    let key = drawn.cx.read(|cx| {
+        drawn
+            .shell
+            .read(cx)
+            .shared
+            .read(cx)
+            .shown_tab_key(drawn.shell.read(cx).win)
+    });
     key.ok_or_else(|| "no tab is shown".into())
 }
 

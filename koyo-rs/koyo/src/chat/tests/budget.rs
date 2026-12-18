@@ -34,8 +34,13 @@ const SECOND: Duration = Duration::from_secs(1);
 
 /// The checkout the shell shows, where its chat works.
 pub(super) fn root_of(shell: &Entity<Shell>, cx: &TestAppContext) -> PathBuf {
-    shell.read_with(cx, |shell, _| {
-        shell.workspace.branch().unwrap().worktree.path.clone()
+    shell.read_with(cx, |shell, cx| {
+        (shell.shared.read(cx).workspace)
+            .branch(shell.win)
+            .unwrap()
+            .worktree
+            .path
+            .clone()
     })
 }
 
@@ -131,7 +136,9 @@ fn what_is_typed_in_a_chats_prompt_leaves_the_shell_alone(cx: &mut TestAppContex
 fn the_chats_checkout_read_again_unchanged_builds_nothing(cx: &mut TestAppContext) {
     let (window, shell, _, _) = chat_card_down("budget-lost-track", settled("0001"), cx);
     settle(cx);
-    let checkout = shell.read_with(cx, |shell, _| shell.checkouts.selected().unwrap().clone());
+    let checkout = shell.read_with(cx, |shell, cx| {
+        (shell.shared.read(cx).checkouts.selected(shell.win).unwrap()).clone()
+    });
     let moved = Rc::new(Cell::new(false));
     let _heard = cx.update(|cx| {
         let moved = moved.clone();

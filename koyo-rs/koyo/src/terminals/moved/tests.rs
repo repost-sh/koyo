@@ -12,7 +12,7 @@ use super::super::{Shown, Terminals};
 use crate::chat::Chats;
 use crate::cli_chat;
 use crate::hosts::{self, Member};
-use crate::model::{BranchUnit, Content, NewPane, Pane, Tab, Workspace};
+use crate::model::{BranchUnit, Content, NewPane, Pane, Tab, Win, Workspace};
 use crate::place::{HostId, Listed, Seat, WorktreeId};
 use crate::test_support::{repo, select, shell_with};
 
@@ -42,9 +42,13 @@ fn feat_with_a_shell_called(name: &str, name_from: NameFrom) -> (Workspace, Term
         Listed::unmoved(WorktreeId("feat".into()), feat),
     ];
     workspace.set_worktrees((0, HostId::This), listed, &[]);
-    assert!(workspace.select_at(&Seat::here("/work/feat")));
-    workspace.new_tab(NewPane::Terminal);
-    let pane = workspace.tab_shown_mut().unwrap().panes_mut().remove(0);
+    assert!(workspace.select_at(Win::Main, &Seat::here("/work/feat")));
+    workspace.new_tab(Win::Main, NewPane::Terminal);
+    let pane = workspace
+        .tab_shown_mut(Win::Main)
+        .unwrap()
+        .panes_mut()
+        .remove(0);
     pane.content = Content::Terminal(Some(7));
     let mut terminals = Terminals::default();
     let source = Source::Existing {
@@ -69,7 +73,7 @@ fn and_a_cli_chat(workspace: &mut Workspace, terminals: &mut Terminals) {
         name: cli_chat::terminal_name(&chat),
         name_from: NameFrom::Given,
     };
-    workspace.push_tab(Tab::Single(Pane::of_cli_chat(chat, 9)));
+    workspace.push_tab(Win::Main, Tab::Single(Pane::of_cli_chat(chat, 9)));
     terminals.sources.insert(
         9,
         Shown {
@@ -154,11 +158,11 @@ fn a_tab_whose_terminal_ended_as_its_move_failed_closes_and_one_dragged_away_sta
     assert_eq!(terminals.follow_moves(&workspace).left, [7], "its move over where it was");
 
     let (mut workspace, mut terminals) = feat_with_a_shell();
-    let tab = workspace.tab_shown_mut().unwrap().clone();
+    let tab = workspace.tab_shown_mut(Win::Main).unwrap().clone();
     let (project, branch) = workspace.unit_of(&WorktreeId("feat".into())).unwrap();
     workspace.close_tab(project, branch, 0);
-    assert!(workspace.select_at(&Seat::here("/src/app")));
-    workspace.push_tab(tab);
+    assert!(workspace.select_at(Win::Main, &Seat::here("/src/app")));
+    workspace.push_tab(Win::Main, tab);
     let moved = terminals.follow_moves(&workspace);
     assert_eq!((moved.reopened, moved.left), (0, Vec::new()));
     assert_eq!(opens(&terminals), None, "dragged to another checkout, its terminal stays");
@@ -198,27 +202,32 @@ fn a_cli_chat_opens_as_the_same_chat_on_the_host_its_checkout_moved_to_and_not_w
     cx.update(|cx| hosts::set_members(cx, vec![Member::unreachable(BUILDBOX, "buildbox")]));
     cx.run_until_parked();
     let buildbox = HostId::Member(BUILDBOX);
-    let theirs = shell.read_with(cx, |shell, _| shell.chat_tabs.of(&buildbox).unwrap().clone());
+    let theirs = shell.read_with(cx, |shell, cx| {
+        (shell.shared.read(cx).chat_tabs.of(&buildbox).unwrap()).clone()
+    });
     theirs.update(cx, Chats::connect);
     cx.run_until_parked();
 
     let chat: CliChat = cli_chat::mint("claude");
-    shell.update(cx, |shell, cx| {
-        let id = shell.terminals.add_chat();
-        shell.workspace.push_tab(Tab::Single(Pane::of_cli_chat(chat.clone(), id)));
-        let at = shell.workspace.branch().unwrap().id.clone();
-        let (project, branch) = shell.workspace.unit_of(&at).unwrap();
-        shell.workspace.unit_mut(project, branch).unwrap().moving = Some(Moving {
+    let by = shell.read_with(cx, |shell, _| shell.win);
+    let shared = shell.read_with(cx, |shell, _| shell.shared.clone());
+    shared.update(cx, |shared, cx| {
+        let id = shared.terminals.add_chat();
+        let tab = Tab::Single(Pane::of_cli_chat(chat.clone(), id));
+        shared.workspace.push_tab(by, tab);
+        let at = shared.workspace.branch(by).unwrap().id.clone();
+        let (project, branch) = shared.workspace.unit_of(&at).unwrap();
+        shared.workspace.unit_mut(project, branch).unwrap().moving = Some(Moving {
             to: BUILDBOX,
             state: MoveState::Moving { environment: false },
         });
-        assert!(shell.chat_source(id, cx).is_none(), "its chats start nothing while it moves");
+        assert!(shared.chat_source(id, cx).is_none(), "its chats start nothing while it moves");
 
-        arrives(shell.workspace.unit_mut(project, branch).unwrap());
+        arrives(shared.workspace.unit_mut(project, branch).unwrap());
         let Some(Shown {
             host,
             source: Source::Open(request),
-        }) = shell.chat_source(id, cx)
+        }) = shared.chat_source(id, cx)
         else {
             panic!("the chat opens where its checkout arrived");
         };

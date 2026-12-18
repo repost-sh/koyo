@@ -1,10 +1,10 @@
-//! Each host's terminals as the window follows them (`docs/remote.md` 6.1, 6.8): its daemon's
+//! Each host's terminals as the app follows them (`docs/remote.md` 6.1, 6.8): its daemon's
 //! client, as the hosts registry gives it, what its daemon says of them, the task that keeps that
 //! current (`watch.rs`), the checkouts whose terminals were brought back from its list
 //! (`restore.rs`), its chats' terminals being closed (`chat.rs`), and the theme on its way to it.
-//! The window follows the registry: a member is reached as it's registered, so its link is
-//! known, and let go of as it leaves. This machine's terminals are reached when the window first
-//! needs them, as a daemon only starts then.
+//! The app follows the registry: a member is reached as it's registered, so its link is known,
+//! and let go of as it leaves. This machine's terminals are reached when a window first needs
+//! them, as a daemon only starts then.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -20,13 +20,13 @@ use super::states::{State, States};
 use super::Terminals;
 use crate::hosts::{Host, Hosts};
 use crate::place::HostId;
-use crate::shell::Shell;
+use crate::shell::Shared;
 use crate::theme;
 
 /// How long the theme stays the same before a daemon is told it.
 const THEME_DELAY: Duration = Duration::from_millis(150);
 
-/// A host's terminals, as the window follows them.
+/// A host's terminals, as the app follows them.
 #[derive(Default)]
 pub(crate) struct OfHost {
     /// Its daemon's client: none on this machine where Koyo's daemon can't be found.
@@ -146,9 +146,9 @@ impl Terminals {
     }
 }
 
-impl Shell {
+impl Shared {
     /// Follows the hosts as the registry has them now: their terminal daemons are told the
-    /// theme, a member new to the window is reached, which lists its terminals, and each host
+    /// theme, a member new to the app is reached, which lists its terminals, and each host
     /// has its chats (`chat/tabs.rs`).
     pub(crate) fn follow_hosts(&mut self, cx: &mut Context<Self>) {
         let registered = (Hosts::global(cx).all())

@@ -38,7 +38,7 @@ use koyo_workspace_control::{
 use crate::blocking::{self, Blocking};
 use crate::hosts::{Host, Hosts};
 use crate::place::{HostId, Seat, WorktreeId};
-use crate::shell::Shell;
+use crate::shell::Shared;
 use crate::workspace_service::{self, in_session, wire};
 pub(crate) use said::{Merge, Offer, Said, said, to_agent};
 
@@ -280,20 +280,20 @@ impl EnvironmentPanel {
     }
 }
 
-/// An Environment panel the window holds, and its asking the window.
+/// An Environment panel the app holds, and its asking the app.
 pub(crate) struct Held {
     pub panel: Entity<EnvironmentPanel>,
     _told: Subscription,
 }
 
-impl Shell {
+impl Shared {
     /// Points the Environment panel of the worktree at `seat`, selected: made now if it's `open`
     /// and isn't, and told how its setup stands. It takes no key, and so no keyboard.
     pub(super) fn follow_environment(&mut self, seat: &Seat, open: bool, cx: &mut Context<Self>) {
         let panel = if open {
             self.environment_panel(seat, cx)
         } else {
-            (self.right_panel.held.get(seat)).map(|held| held.panel.clone())
+            (self.environments.held.get(seat)).map(|held| held.panel.clone())
         };
         let Some(panel) = panel else {
             return;
@@ -310,7 +310,7 @@ impl Shell {
         seat: &Seat,
         cx: &mut Context<Self>,
     ) -> Option<Entity<EnvironmentPanel>> {
-        if let Some(held) = self.right_panel.held.get(seat) {
+        if let Some(held) = self.environments.held.get(seat) {
             return Some(held.panel.clone());
         }
         let (project, branch) = self.workspace.unit_at(seat)?;
@@ -324,14 +324,14 @@ impl Shell {
         };
         self.reach_chats(&seat.host, cx);
         let panel = cx.new(|cx| EnvironmentPanel::new(place, cx));
-        let _told = cx.subscribe(&panel, |shell, panel, event, cx| {
-            shell.environment_event(&panel, event, cx);
+        let _told = cx.subscribe(&panel, |shared, panel, event, cx| {
+            shared.environment_event(&panel, event, cx);
         });
         let held = Held {
             panel: panel.clone(),
             _told,
         };
-        self.right_panel.held.insert(seat.clone(), held);
+        self.environments.held.insert(seat.clone(), held);
         Some(panel)
     }
 
@@ -345,15 +345,15 @@ impl Shell {
             return;
         };
         let seat = self.workspace.projects[project].branches[branch].seat();
-        if let Some(held) = self.right_panel.held.get(&seat) {
+        if let Some(held) = self.environments.held.get(&seat) {
             (held.panel).update(cx, |panel, cx| panel.heard(followed.environment, cx));
         }
     }
 
     /// Follows the environment of each Environment panel of a worktree on `host` again, as the
-    /// window's connection to its service is back.
+    /// app's connection to its service is back.
     pub(crate) fn follow_environments_on(&mut self, host: HostId, cx: &mut Context<Self>) {
-        for (seat, held) in &self.right_panel.held {
+        for (seat, held) in &self.environments.held {
             if seat.host == host {
                 held.panel.update(cx, EnvironmentPanel::follow);
             }

@@ -46,9 +46,11 @@ impl Here {
     /// space shown, and the place is no project's; a pinned or an unpinned page's address is
     /// changed there too.
     pub fn of(shell: &Shell, asked: Opens, cx: &App) -> Here {
-        let workspace = &shell.workspace;
-        let in_branch = (workspace.project().zip(workspace.branch()))
-            .filter(|_| !asked.unpinned() && !shell.opens_loose());
+        let workspace = &shell.shared.read(cx).workspace;
+        let in_branch = (workspace
+            .project(shell.win)
+            .zip(workspace.branch(shell.win)))
+        .filter(|_| !asked.unpinned() && !shell.shared.read(cx).opens_loose(shell.win));
         let Some((project, unit)) = in_branch else {
             return Here::unpinned();
         };
@@ -56,7 +58,7 @@ impl Here {
             worktree: Some(unit.id.clone()),
             project: Some(project.key.clone()),
         };
-        let shown: Vec<u64> = match workspace.front() {
+        let shown: Vec<u64> = match workspace.front(shell.win) {
             Some(Front::Checkout(at)) => workspace.tab(at),
             _ => None,
         }
@@ -83,7 +85,7 @@ impl Here {
                 })
             })
             .collect();
-        let chats = shell.chats_without_tabs(&unit.seat(), cx);
+        let chats = (shell.shared.read(cx)).chats_without_tabs(&unit.seat(), cx);
         Here {
             place,
             host: unit.host,

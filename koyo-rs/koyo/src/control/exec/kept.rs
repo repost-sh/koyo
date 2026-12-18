@@ -35,21 +35,24 @@ impl Kept {
         window: &Window,
         cx: &App,
     ) -> Kept {
-        let workspace = &shell.workspace;
+        let workspace = &shell.shared.read(cx).workspace;
         let unit = &workspace.projects[project].branches[branch];
         Kept {
-            settings: workspace.settings_shown().is_some(),
-            selected: (workspace.active_project())
-                .zip(workspace.project().map(|project| project.active_branch)),
+            settings: workspace.settings_shown(shell.win).is_some(),
+            selected: (workspace.active_project(shell.win)).zip(
+                workspace
+                    .project(shell.win)
+                    .map(|project| project.active_branch(shell.win)),
+            ),
             target: (
                 project,
                 branch,
-                unit.shown_tab().map(|tab| tab.first().id),
+                unit.shown_tab(shell.win).map(|tab| tab.first().id),
             ),
             focused: window.focused(cx),
             apart: (
-                (workspace.pinned_shown()).map(|at| workspace.pinned()[at].key()),
-                (workspace.loose_shown()).map(|at| workspace.loose()[at].key()),
+                (workspace.pinned_shown(shell.win)).map(|at| workspace.pinned()[at].key()),
+                (workspace.loose_shown(shell.win)).map(|at| workspace.loose()[at].key()),
             ),
         }
     }
@@ -58,29 +61,34 @@ impl Kept {
     /// selected, the Settings tab shown over them again, and the keyboard where it was.
     pub(crate) fn restore(self, shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         let (project, branch, pane) = self.target;
-        if let Some(unit) = shell.workspace.unit_mut(project, branch)
-            && let Some(at) = pane.and_then(|pane| unit.tab_with(pane))
-        {
-            unit.show(at);
-        }
-        match self.selected {
-            Some((project, branch)) if shell.workspace.unit_mut(project, branch).is_some() => {
-                shell.workspace.select_branch(project, branch);
+        let (by, selected, (pinned, loose)) = (shell.win, self.selected, self.apart);
+        shell.shared.update(cx, |shared, cx| {
+            let workspace = &mut shared.workspace;
+            if let Some(unit) = workspace.unit_mut(project, branch)
+                && let Some(at) = pane.and_then(|pane| unit.tab_with(pane))
+            {
+                unit.show(by, at);
             }
-            selected => shell
-                .workspace
-                .select_project(selected.map(|(project, _)| project)),
-        }
-        let (pinned, loose) = self.apart;
-        if let Some(at) = loose.and_then(|key| shell.workspace.loose_at(key)) {
-            shell.workspace.show_loose(at);
-        }
-        if let Some(at) = pinned.and_then(|key| shell.workspace.pinned_at(key)) {
-            shell.workspace.show_pinned(at);
-        }
+            match selected {
+                Some((project, branch)) if workspace.unit_mut(project, branch).is_some() => {
+                    workspace.select_branch(by, project, branch);
+                }
+                selected => workspace.select_project(selected.map(|(project, _)| project)),
+            }
+            if let Some(at) = loose.and_then(|key| workspace.loose_at(key)) {
+                workspace.show_loose(at);
+            }
+            if let Some(at) = pinned.and_then(|key| workspace.pinned_at(key)) {
+                workspace.show_pinned(at);
+            }
+            cx.notify();
+        });
         shell.follow_selection(window, cx);
         if self.settings {
-            shell.workspace.open_settings(None);
+            shell.shared.update(cx, |shared, cx| {
+                shared.workspace.open_settings(None);
+                cx.notify();
+            });
         }
         match &self.focused {
             Some(focused) if !focused.is_focused(window) => window.focus(focused, cx),

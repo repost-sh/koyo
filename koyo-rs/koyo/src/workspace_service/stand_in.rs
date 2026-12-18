@@ -74,10 +74,12 @@ pub(crate) fn listed_by_service(shell: &Entity<Shell>, cx: &mut TestAppContext) 
         })
         .collect();
     shell.update(cx, |shell, cx| {
-        shell.take_projects(HostId::This, projects, cx);
-        for (seat, read) in reads {
-            shell.show_worktrees_on(&seat, read, cx);
-        }
+        shell.shared.update(cx, |shared, cx| {
+            shared.take_projects(HostId::This, projects, cx);
+            for (seat, read) in reads {
+                shared.show_worktrees_on(&seat, read, cx);
+            }
+        });
     });
 }
 

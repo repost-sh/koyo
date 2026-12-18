@@ -27,14 +27,11 @@ const MARK: f32 = 15.;
 impl Shell {
     /// The buttons for the header of pane `id`, Changes then Editor; none with no worktree
     /// selected.
-    pub(super) fn editor_buttons(
-        &self,
-        id: u64,
-        cx: &mut Context<Self>,
-    ) -> Option<[Stateful<Div>; 2]> {
-        let (project, branch) = self.workspace.selected_checkout()?;
-        let root = self.workspace.branch()?.worktree.path.as_path();
-        let (added, removed) = self.checkouts.totals_in(root);
+    pub(super) fn editor_buttons(&self, id: u64, cx: &Context<Self>) -> Option<[Stateful<Div>; 2]> {
+        let (shared, by) = (self.shared.read(cx), self.win);
+        let (project, branch) = shared.workspace.selected_checkout(by)?;
+        let root = shared.workspace.branch(by)?.worktree.path.as_path();
+        let (added, removed) = shared.checkouts.totals_in(by, root);
         let any = added + removed > 0;
         let p = theme::palette(cx);
         let tip = if any {

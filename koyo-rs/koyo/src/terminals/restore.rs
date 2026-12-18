@@ -25,7 +25,7 @@ use super::{Terminals, new_shell, open_request};
 use crate::hosts::{self, Daemon, Heard, Hosts};
 use crate::model::BranchUnit;
 use crate::place::{HostId, Seat};
-use crate::shell::Shell;
+use crate::shell::Shared;
 
 impl Terminals {
     /// The terminal tab `id` shows as the window keeps it for the next one: its handle, its name
@@ -95,7 +95,7 @@ impl Terminals {
     }
 }
 
-impl Shell {
+impl Shared {
     /// Brings back as tabs the terminals each host's daemon keeps for its checkouts listed for
     /// the first time, and runs again the person's shells a daemon restart ended, as each host's
     /// list lands.

@@ -22,7 +22,11 @@ pub fn terminals_listed(
         .map(|(handle, name)| terminal_listed(handle, name, worktree))
         .collect();
     let host = crate::place::HostId::This;
-    shell.update(cx, |shell, cx| shell.take_terminals(host, &[worktree.to_owned()], listed, cx));
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, cx| {
+            shared.take_terminals(host, &[worktree.to_owned()], listed, cx);
+        });
+    });
 }
 
 /// An iPhone 17 Pro of Koyo's simulators, known by `udid`.
@@ -39,6 +43,8 @@ pub fn iphone(udid: &str) -> Chosen {
 pub fn launcher_in(shell: &Entity<Shell>, cx: &TestAppContext) -> Option<Entity<Launcher>> {
     cx.read(|cx| {
         let shell = shell.read(cx);
-        shell.launcher_entered().and_then(|pane| shell.launchers.view(pane).cloned())
+        (shell.shared.read(cx))
+            .launcher_entered(shell.win)
+            .and_then(|pane| shell.shared.read(cx).launchers.view(pane).cloned())
     })
 }

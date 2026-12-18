@@ -7,6 +7,7 @@ use gpui_kit::{AppContext as _, TestAppContext};
 use super::super::loose::{KeptLoose, KeptSpace};
 use super::pinned::relaunched;
 use super::{Kept, launched, read_file, written};
+use crate::model::Win;
 use crate::place::{Key, Seat};
 use crate::settings::{self, LoosePages};
 use crate::test_support::{draw, open_page, repo, scratch, select};
@@ -77,7 +78,9 @@ fn loose_pages_come_back_in_their_spaces_with_the_one_each_showed(cx: &mut TestA
         let spaces = &settings::get(cx).spaces;
         (spaces[0].id, spaces[1].id)
     });
-    shell.update(cx, |shell, cx| shell.show_space(0, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+    });
     select(&shell, &root, cx);
     let (first, second) = cx
         .update_window(window, |_, window, cx| {
@@ -94,7 +97,9 @@ fn loose_pages_come_back_in_their_spaces_with_the_one_each_showed(cx: &mut TestA
         })
         .unwrap();
     assert_ne!(first, second);
-    shell.update(cx, |shell, cx| shell.show_space(1, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(1, cx));
+    });
     open_page(window, &shell, Some("https://c.example/"), cx);
     draw(window, cx);
 
@@ -120,27 +125,33 @@ fn loose_pages_come_back_in_their_spaces_with_the_one_each_showed(cx: &mut TestA
     let back = relaunched(&window_file, &[&root], cx);
     let loose = |cx: &TestAppContext| {
         cx.read(|cx| {
-            let workspace = &back.read(cx).workspace;
+            let workspace = &back.read(cx).shared.read(cx).workspace;
             let pages = (workspace.loose().into_iter())
                 .map(|page| page.tab.first().address().unwrap_or_default().to_owned());
-            (pages.collect::<Vec<_>>(), workspace.loose_shown())
+            (pages.collect::<Vec<_>>(), workspace.loose_shown(Win::Main))
         })
     };
     assert_eq!(loose(cx), (vec!["https://c.example/".to_owned()], Some(0)));
-    back.update(cx, |shell, cx| shell.show_space(0, cx));
+    back.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+    });
     let both = vec![
         "https://a.example/".to_owned(),
         "https://b.example/".to_owned(),
     ];
     assert_eq!(loose(cx), (both, Some(0)));
-    let profile = cx.read(|cx| back.read(cx).workspace.loose()[0].project.clone());
+    let profile = cx.read(|cx| {
+        back.read(cx).shared.read(cx).workspace.loose()[0]
+            .project
+            .clone()
+    });
     assert_eq!(profile, None);
 
     let mut orphaned = file;
     orphaned.spaces[1].space = 99;
     std::fs::write(&window_file, crate::kept_file::encode(&orphaned).unwrap()).unwrap();
     let again = relaunched(&window_file, &[&root], cx);
-    let count = cx.read(|cx| again.read(cx).workspace.loose().len());
+    let count = cx.read(|cx| again.read(cx).shared.read(cx).workspace.loose().len());
     assert_eq!(
         count, 3,
         "the first space's two, and the one from the space that's gone"
@@ -162,7 +173,9 @@ fn shared_loose_pages_come_back_shared_in_their_order_and_each_in_its_space_per_
         let spaces = &settings::get(cx).spaces;
         (spaces[0].id, spaces[1].id)
     });
-    shell.update(cx, |shell, cx| shell.show_space(0, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+    });
     select(&shell, &root, cx);
     let opened = |url: &'static str, cx: &mut TestAppContext| {
         (cx.update_window(window, |_, window, cx| {
@@ -176,7 +189,7 @@ fn shared_loose_pages_come_back_shared_in_their_order_and_each_in_its_space_per_
     let a = opened("https://a.example/", cx);
     opened("https://c.example/", cx);
     shell.update(cx, |shell, cx| {
-        shell.show_space(1, cx);
+        (shell.shared).update(cx, |shared, cx| shared.show_space(1, cx));
         shell.show_tab_holding(a, cx);
     });
     opened("https://b.example/", cx);
@@ -200,10 +213,10 @@ fn shared_loose_pages_come_back_shared_in_their_order_and_each_in_its_space_per_
 
     let addresses = |shell: &gpui_kit::Entity<crate::shell::Shell>, cx: &TestAppContext| {
         cx.read(|cx| {
-            let workspace = &shell.read(cx).workspace;
+            let workspace = &shell.read(cx).shared.read(cx).workspace;
             let pages = (workspace.loose().into_iter())
                 .map(|page| page.tab.first().address().unwrap_or_default().to_owned());
-            (pages.collect::<Vec<_>>(), workspace.loose_shown())
+            (pages.collect::<Vec<_>>(), workspace.loose_shown(Win::Main))
         })
     };
     let all = [
@@ -214,7 +227,9 @@ fn shared_loose_pages_come_back_shared_in_their_order_and_each_in_its_space_per_
     .map(String::from);
     let back = relaunched(&window_file, &[&root], cx);
     assert_eq!(addresses(&back, cx), (all.to_vec(), Some(0)), "a, shown");
-    back.update(cx, |shell, cx| shell.show_space(0, cx));
+    back.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+    });
     assert_eq!(
         addresses(&back, cx),
         (all.to_vec(), Some(0)),
@@ -222,17 +237,23 @@ fn shared_loose_pages_come_back_shared_in_their_order_and_each_in_its_space_per_
     );
 
     for open in [&shell, &back] {
-        open.update(cx, |shell, _| shell.workspace.select_project(None));
+        open.update(cx, |shell, cx| {
+            (shell.shared).update(cx, |shared, _| shared.workspace.select_project(None));
+        });
     }
     cx.update(|cx| settings::update(cx, |settings| settings.loose_pages = LoosePages::PerSpace));
     let apart = relaunched(&window_file, &[&root], cx);
-    apart.update(cx, |shell, cx| shell.show_space(1, cx));
+    apart.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(1, cx));
+    });
     assert_eq!(
         addresses(&apart, cx),
         (vec!["https://b.example/".to_owned()], None),
         "it showed a, which is the other space's"
     );
-    apart.update(cx, |shell, cx| shell.show_space(0, cx));
+    apart.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+    });
     let first = vec![
         "https://a.example/".to_owned(),
         "https://c.example/".to_owned(),

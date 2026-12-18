@@ -6,6 +6,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, Focusable as _, TestApp
 use crate::test_support::with_shell;
 use crate::keyboard::{self, Holder, Part};
 use crate::model::NewPane;
+use crate::model::Win;
 use crate::settings::AddressBar;
 use crate::shell::{CloseTab, Shell};
 use crate::test_support::{
@@ -27,7 +28,9 @@ fn shell(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>
 fn new_chat(window: AnyWindowHandle, shell: &Entity<Shell>, cx: &mut TestAppContext) -> u64 {
     shell.update(cx, |shell, cx| shell.new_tab(NewPane::Chat, cx));
     draw(window, cx);
-    shell.read_with(cx, |shell, _| shell.shown_tab_key().unwrap())
+    shell.read_with(cx, |shell, cx| {
+        shell.shared.read(cx).shown_tab_key(shell.win).unwrap()
+    })
 }
 
 /// The pane with the keyboard after a few frames, where one that would take it has had its
@@ -41,7 +44,7 @@ fn typing_in(
         draw(window, cx);
     }
     let pane = cx.update_window(window, |_, window, cx| {
-        shell.read(cx).pane_with_keyboard(window, cx)
+        (shell.read(cx).shared.read(cx)).pane_with_keyboard(shell.read(cx).win, window, cx)
     });
     pane.unwrap()
 }
@@ -89,7 +92,9 @@ fn moving_to_a_chat_never_puts_the_keyboard_in_its_prompt(cx: &mut TestAppContex
     );
     let at_window = |how: &str, cx: &mut TestAppContext| {
         assert!(keyboard_at_window(window, &shell, cx), "{how}");
-        let shown = shell.read_with(cx, |shell, _| shell.shown_tab_key().unwrap());
+        let shown = shell.read_with(cx, |shell, cx| {
+            shell.shared.read(cx).shown_tab_key(shell.win).unwrap()
+        });
         assert!(shown == first || shown == second, "a chat is shown: {how}");
     };
 
@@ -104,7 +109,8 @@ fn moving_to_a_chat_never_puts_the_keyboard_in_its_prompt(cx: &mut TestAppContex
     cx.simulate_keystrokes(window, "ctrl-tab");
     crate::test_support::let_go_of_modifiers(window, cx);
     assert_eq!(
-        shell.read_with(cx, |shell, _| shell.shown_tab_key()),
+        shell.read_with(cx, |shell, cx| (shell.shared.read(cx))
+            .shown_tab_key(shell.win)),
         Some(second),
         "the other chat is shown"
     );
@@ -147,7 +153,9 @@ fn a_tab_closed_with_the_keyboard_in_it_hands_it_to_the_tab_shown_in_its_place(
         keyboard_at_window(window, &shell, cx),
         "it wasn't in the tab closed"
     );
-    let shown = shell.read_with(cx, |shell, _| shell.shown_tab_key().unwrap());
+    let shown = shell.read_with(cx, |shell, cx| {
+        shell.shared.read(cx).shown_tab_key(shell.win).unwrap()
+    });
     assert_eq!(shown, first);
 
     cx.simulate_keystrokes(window, "cmd-shift-t");
@@ -192,12 +200,16 @@ fn another_project_shown_leaves_the_keyboard_at_the_window(cx: &mut TestAppConte
         "typing in the app's new chat"
     );
 
-    shell.update(cx, |shell, cx| shell.select_project(1, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.select_project(1, cx));
+    });
     assert!(
         keyboard_at_window(window, &shell, cx),
         "the site's page is shown"
     );
-    shell.update(cx, |shell, cx| shell.select_project(0, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.select_project(0, cx));
+    });
     assert!(
         keyboard_at_window(window, &shell, cx),
         "the app's chat is shown again"
@@ -217,7 +229,11 @@ fn a_page_takes_the_keyboard_when_its_tab_is_picked_in_the_sidebar(cx: &mut Test
         }
         cx.update_window(window, |_, window, cx| {
             let shell = shell.read(cx);
-            let view = shell.workspace.branch()?.pane(pane)?.view()?.clone();
+            let view = (shell.shared.read(cx).workspace)
+                .branch(shell.win)?
+                .pane(pane)?
+                .view()?
+                .clone();
             let context = window.context_stack();
             let bound = context
                 .iter()
@@ -233,7 +249,7 @@ fn a_page_takes_the_keyboard_when_its_tab_is_picked_in_the_sidebar(cx: &mut Test
     shell.update(cx, |shell, cx| shell.pick_tab(0, 0, 0, cx));
     assert_eq!(page_has_keyboard(cx), Some(true));
     let focused = cx.update_window(window, |_, window, cx| {
-        shell.read(cx).focused_pane(window, cx)
+        (shell.read(cx).shared.read(cx)).focused_pane(shell.read(cx).win, window, cx)
     });
     assert_eq!(focused.unwrap(), Some(pane));
 }
@@ -252,15 +268,21 @@ fn the_keyboard_comes_back_to_the_picture_the_person_was_in_not_to_the_chat_besi
         shell.update(cx, |shell, cx| {
             shell.new_tab(NewPane::Chat, cx);
             shell.open_file(crate::editor::Place::file("shot.png"), false, window, cx);
-            let unit = shell.workspace.branch_mut().expect("a checkout");
-            let chat = unit.tabs()[0].first().id;
-            assert!(unit.drop_tab(1, chat, crate::model::Edge::Right));
-            cx.notify();
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                let unit = shared.workspace.branch_mut(by).expect("a checkout");
+                let chat = unit.tabs()[0].first().id;
+                assert!(unit.drop_tab(by, 1, chat, crate::model::Edge::Right));
+                cx.notify();
+            });
         });
     })
     .unwrap();
-    let (chat, file) = shell.read_with(cx, |shell, _| {
-        let panes = shell.workspace.tab_shown().expect("the split").panes();
+    let (chat, file) = shell.read_with(cx, |shell, cx| {
+        let panes = (shell.shared.read(cx).workspace)
+            .tab_shown(shell.win)
+            .expect("the split")
+            .panes();
         (panes[0].id, panes[1].id)
     });
     let settled = |cx: &mut TestAppContext| {
@@ -268,7 +290,7 @@ fn the_keyboard_comes_back_to_the_picture_the_person_was_in_not_to_the_chat_besi
             draw(window, cx);
         }
         let focused = cx.update_window(window, |_, window, cx| {
-            shell.read(cx).focused_pane(window, cx)
+            (shell.read(cx).shared.read(cx)).focused_pane(shell.read(cx).win, window, cx)
         });
         focused.unwrap()
     };
@@ -285,11 +307,14 @@ fn the_keyboard_comes_back_to_the_picture_the_person_was_in_not_to_the_chat_besi
     assert_eq!(settled(cx), Some(file), "the picture they were in");
     let typing = cx.update_window(window, |_, window, cx| {
         let shell = shell.read(cx);
-        let pane = shell.workspace.branch().and_then(|unit| unit.pane(file));
-        pane.and_then(|pane| pane.viewer().cloned()).is_some_and(|viewer| {
-            let viewer = viewer.read(cx).viewer().read(cx);
-            gpui_kit::Focusable::focus_handle(viewer, cx).contains_focused(window, cx)
-        })
+        let pane = (shell.shared.read(cx).workspace)
+            .branch(shell.win)
+            .and_then(|unit| unit.pane(file));
+        pane.and_then(|pane| pane.viewer().cloned())
+            .is_some_and(|viewer| {
+                let viewer = viewer.read(cx).viewer().read(cx);
+                gpui_kit::Focusable::focus_handle(viewer, cx).contains_focused(window, cx)
+            })
     });
     assert!(typing.unwrap(), "its viewer has the keyboard");
 }
@@ -303,14 +328,20 @@ fn two_pages_beside(
     new_page(window, shell, cx);
     new_page(window, shell, cx);
     shell.update(cx, |shell, cx| {
-        let unit = shell.workspace.branch_mut().expect("a checkout");
-        let left = unit.tabs()[0].first().id;
-        assert!(unit.drop_tab(1, left, crate::model::Edge::Right));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let unit = shared.workspace.branch_mut(by).expect("a checkout");
+            let left = unit.tabs()[0].first().id;
+            assert!(unit.drop_tab(Win::Main, 1, left, crate::model::Edge::Right));
+            cx.notify();
+        });
     });
     draw(window, cx);
-    shell.read_with(cx, |shell, _| {
-        let panes = shell.workspace.tab_shown().expect("the split").panes();
+    shell.read_with(cx, |shell, cx| {
+        let panes = (shell.shared.read(cx).workspace)
+            .tab_shown(shell.win)
+            .expect("the split")
+            .panes();
         (panes[0].id, panes[1].id)
     })
 }
@@ -358,7 +389,13 @@ fn the_keyboards_holder_follows_the_page_in_and_out(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let pane = new_page(window, &shell, cx);
     let page_id = shell.read_with(cx, |shell, cx| {
-        shell.workspace.pane(pane).unwrap().view().unwrap().read(cx).page_id()
+        (shell.shared.read(cx).workspace)
+            .pane(pane)
+            .unwrap()
+            .view()
+            .unwrap()
+            .read(cx)
+            .page_id()
     });
     assert_eq!(typing_in(window, &shell, cx), Some(pane));
     assert_eq!(keyboard::holder(window), Some(Holder::Page(page_id)));
@@ -379,13 +416,22 @@ fn a_tab_shown_again_gives_the_keyboard_back_to_the_devtools_it_was_in(cx: &mut 
     (cx.update_window(window, |_, window, _| window.activate_window())).unwrap();
     cx.run_until_parked();
     let pane = new_page(window, &shell, cx);
-    let view = shell.read_with(cx, |shell, _| shell.workspace.pane(pane).unwrap().view().cloned());
+    let view = shell.read_with(cx, |shell, cx| {
+        (shell.shared.read(cx).workspace)
+            .pane(pane)
+            .unwrap()
+            .view()
+            .cloned()
+    });
     let view = view.unwrap();
     view.update(cx, |view, cx| view.inspect(None, cx));
     draw(window, cx);
     let tools = view.read_with(cx, |view, _| view.devtools().cloned()).unwrap();
     let tools_id = tools.read_with(cx, |tools, _| tools.page_id());
-    (cx.update_window(window, |_, window, cx| window.focus(&tools.focus_handle(cx), cx))).unwrap();
+    (cx.update_window(window, |_, window, cx| {
+        window.focus(&tools.focus_handle(cx), cx);
+    }))
+    .unwrap();
     draw(window, cx);
     assert_eq!(keyboard::holder(window), Some(Holder::Page(tools_id)));
 
@@ -411,7 +457,13 @@ fn command_l_puts_the_keyboard_in_the_address_at_once(cx: &mut TestAppContext) {
     cx.update(|cx| crate::settings::update(cx, |settings| settings.address_bar = in_page));
     let pane = new_page(window, &shell, cx);
     let page_id = shell.read_with(cx, |shell, cx| {
-        shell.workspace.pane(pane).unwrap().view().unwrap().read(cx).page_id()
+        (shell.shared.read(cx).workspace)
+            .pane(pane)
+            .unwrap()
+            .view()
+            .unwrap()
+            .read(cx)
+            .page_id()
     });
     (cx.update_window(window, |_, window, cx| {
         shell.update(cx, |shell, cx| shell.open_address(window, cx));
@@ -433,5 +485,7 @@ fn an_intent_that_shows_no_tab_is_forgotten(cx: &mut TestAppContext) {
         cx.notify();
     });
     draw(window, cx);
-    shell.read_with(cx, |shell, _| assert!(shell.keys.intent.is_none(), "nothing to hand over"));
+    shell.read_with(cx, |shell, _| {
+        assert!(shell.keys.intent.is_none(), "nothing to hand over");
+    });
 }

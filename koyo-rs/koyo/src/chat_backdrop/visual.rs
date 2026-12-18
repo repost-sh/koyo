@@ -126,7 +126,9 @@ fn draw() -> Result<Vec<String>> {
         cx.dispatch_action(&UseLightTheme);
         let shell = drawn.shell.clone();
         shell.update(cx, |shell, cx| {
-            shell.open_settings_page(Some(SettingsPage::Appearance), cx);
+            shell.shared.update(cx, |shared, cx| {
+                shared.open_settings_page(shell.win, Some(SettingsPage::Appearance), cx);
+            });
         });
     });
     saved.push(drawn.save("settings-appearance.png")?);

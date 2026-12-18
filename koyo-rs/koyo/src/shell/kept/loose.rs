@@ -15,7 +15,7 @@ use crate::browser::profiles::By;
 use crate::model::{Loose, Tab};
 use crate::place::Key;
 use crate::settings;
-use crate::shell::Shell;
+use crate::shell::Shared;
 
 /// A loose page.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,7 +49,7 @@ pub struct KeptSpace {
     pub tabs: Vec<KeptLoose>,
 }
 
-impl Shell {
+impl Shared {
     /// The loose pages as they're kept, as their panes show them: in the order of their rows,
     /// each run of those filed under one space an entry of that space, the place of the one it
     /// shows in that entry's `shown`, so a build before this one reads them; and each space

@@ -8,7 +8,7 @@ use koyo_gateway_control::DeviceId;
 use koyo_workspace_control::{ContainerState, Head, Listing, Worktree};
 
 use super::ToggleEnvironment;
-use crate::model::{NewPane, Pane, Tab};
+use crate::model::{NewPane, Pane, Tab, Win, Workspace};
 use crate::place::{HostId, Seat};
 use crate::projects::WorktreeRead;
 use crate::settings;
@@ -52,24 +52,27 @@ fn cloud(
         })
         .collect();
     let seats = shell.update(cx, |shell, cx| {
-        let key = project.stand_in_key();
-        shell.workspace.hold_project(&key, name.into(), project.clone());
-        let mut worktrees = vec![main_checkout(&project.path)];
-        worktrees.extend(made.iter().cloned());
-        let listing = Listing {
-            worktrees,
-            user: None,
-        };
-        let read = WorktreeRead::of(WorktreeRead::number(), Ok(listing));
-        shell.show_worktrees_on(&project, read, cx);
-        assert!(shell.workspace.select_worktree(&made[0].id));
-        shell.workspace.push_tab(Tab::Single(Pane::new(NewPane::Launcher)));
-        cx.notify();
-        let seat = |worktree: &Worktree| {
-            let (project, branch) = shell.workspace.unit_of(&worktree.id).expect("listed");
-            shell.workspace.projects[project].branches[branch].seat()
-        };
-        made.iter().map(seat).collect()
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let key = project.stand_in_key();
+            shared.workspace.hold_project(&key, name.into(), project.clone());
+            let mut worktrees = vec![main_checkout(&project.path)];
+            worktrees.extend(made.iter().cloned());
+            let listing = Listing {
+                worktrees,
+                user: None,
+            };
+            let read = WorktreeRead::of(WorktreeRead::number(), Ok(listing));
+            shared.show_worktrees_on(&project, read, cx);
+            assert!(shared.workspace.select_worktree(by, &made[0].id));
+            (shared.workspace).push_tab(by, Tab::Single(Pane::new(NewPane::Launcher)));
+            cx.notify();
+            let seat = |worktree: &Worktree| {
+                let (project, branch) = shared.workspace.unit_of(&worktree.id).expect("listed");
+                shared.workspace.projects[project].branches[branch].seat()
+            };
+            made.iter().map(seat).collect()
+        })
     });
     draw(window, cx);
     (window, shell, seats)
@@ -78,16 +81,19 @@ fn cloud(
 /// Selects the worktree at `seat`.
 fn select_seat(shell: &Entity<Shell>, seat: &Seat, cx: &mut TestAppContext) {
     shell.update(cx, |shell, cx| {
-        let (project, branch) = shell.workspace.unit_at(seat).expect("listed");
-        shell.workspace.select_branch(project, branch);
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let (project, branch) = shared.workspace.unit_at(seat).expect("listed");
+            shared.workspace.select_branch(by, project, branch);
+            cx.notify();
+        });
     });
     cx.run_until_parked();
 }
 
 /// Whether the selected worktree's panel is open.
 fn shows(shell: &Entity<Shell>, cx: &TestAppContext) -> bool {
-    cx.read(|cx| shell.read(cx).environment_panel_open())
+    cx.read(|cx| shell.read(cx).environment_panel_open(cx))
 }
 
 /// Each worktree keeps whether its panel's open: going to another finds that one's as it was
@@ -111,7 +117,7 @@ fn each_worktree_keeps_whether_its_panel_is_open(cx: &mut TestAppContext) {
     assert!(shows(&shell, cx), "closing one leaves the other's");
 
     let here = cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
         workspace.projects.iter().find_map(|project| project.here().cloned())
     });
     select_seat(&shell, &here.expect("the checkout here"), cx);
@@ -209,21 +215,31 @@ fn a_worktrees_panel_hides_while_a_page_of_no_worktree_shows(cx: &mut TestAppCon
     let (window, shell, _) = cloud("right-panel-apart", &["apart"], cx);
     let key = pin(window, &shell, &["https://a.example/"], cx)[0];
     let panel = |cx: &mut TestAppContext| drawn(window, "environment-resize", cx).is_some();
-    let on_page = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).workspace.apart_shown());
-    let show_page = |cx: &mut TestAppContext| {
+    let workspace = |cx: &mut TestAppContext, change: &dyn Fn(Win, &mut Workspace)| {
         shell.update(cx, |shell, cx| {
-            let at = shell.workspace.pinned_at(key).expect("pinned");
-            assert!(shell.workspace.show_pinned(at));
-            cx.notify();
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                change(by, &mut shared.workspace);
+                cx.notify();
+            });
+        });
+    };
+    let on_page = |cx: &TestAppContext| {
+        cx.read(|cx| shell.read(cx).shared.read(cx).workspace.apart_shown(Win::Main))
+    };
+    let show_page = |cx: &mut TestAppContext| {
+        workspace(cx, &|_, workspace| {
+            let at = workspace.pinned_at(key).expect("pinned");
+            assert!(workspace.show_pinned(at));
         });
         draw(window, cx);
     };
-    let (project, branch) = cx.read(|cx| shell.read(cx).workspace.selected_checkout().unwrap());
+    let (project, branch) = cx.read(|cx| {
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        workspace.selected_checkout(Win::Main).unwrap()
+    });
     let show_tab = |cx: &mut TestAppContext| {
-        shell.update(cx, |shell, cx| {
-            shell.workspace.select_tab(project, branch, 0);
-            cx.notify();
-        });
+        workspace(cx, &|by, workspace| workspace.select_tab(by, project, branch, 0));
         draw(window, cx);
     };
     show_tab(cx);
@@ -243,10 +259,9 @@ fn a_worktrees_panel_hides_while_a_page_of_no_worktree_shows(cx: &mut TestAppCon
 
     act(window, ToggleEnvironment, cx);
     open_page(window, &shell, Some("https://b.example/"), cx);
-    shell.update(cx, |shell, cx| {
-        let at = shell.workspace.shown_tab().expect("the page's tab");
-        assert!(shell.workspace.loosen_tab(at, usize::MAX));
-        cx.notify();
+    workspace(cx, &|by, workspace| {
+        let at = workspace.shown_tab(by).expect("the page's tab");
+        assert!(workspace.loosen_tab(at, usize::MAX));
     });
     draw(window, cx);
     assert!(on_page(cx) && !panel(cx), "an unpinned page shows");

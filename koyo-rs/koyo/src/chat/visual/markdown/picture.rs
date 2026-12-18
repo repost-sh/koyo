@@ -26,7 +26,7 @@ impl Check {
             .map_err(|error| error.to_string())?;
         let shell = self.drawn.shell.clone();
         let client = (self.drawn.cx)
-            .read(|cx| shell.read(cx).chats().read(cx).client())
+            .read(|cx| shell.read(cx).shared.read(cx).chats().read(cx).client())
             .ok_or("there's no agent host")?;
         let kept = (client.upload("Magenta.png", "image/png", &mut bytes.as_slice()))
             .map_err(|error| format!("the picture didn't go up to the host: {error}"))?;

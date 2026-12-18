@@ -13,8 +13,8 @@ fn open_panel(drawn: &mut Drawn) -> Option<Entity<ActivityPanel>> {
     let shell = drawn.shell.clone();
     drawn.cx.read(|cx| {
         let shell = shell.read(cx);
-        let id = shell.shown()?.0;
-        shell.terminals.panels.get(&id).cloned()
+        let id = shell.shared.read(cx).shown(shell.win)?.0;
+        shell.shared.read(cx).terminals.panels.get(&id).cloned()
     })
 }
 

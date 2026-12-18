@@ -63,7 +63,8 @@ pub fn links(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let shell = drawn.shell.clone();
     wait_until(drawn, "the Editor to be shown", |drawn| {
         Ok(drawn.cx.read(|cx| {
-            let tab = shell.read(cx).workspace.tab_shown();
+            let shell = shell.read(cx);
+            let tab = shell.shared.read(cx).workspace.tab_shown(shell.win);
             tab.is_some_and(|tab| tab.current().kind() == PaneKind::Editor)
         }))
     })?;
@@ -96,7 +97,8 @@ fn viewer_opened(drawn: &mut Drawn, relative: &str) -> Result<Entity<ViewerPane>
     let shell = drawn.shell.clone();
     let shown = move |drawn: &mut Drawn| {
         drawn.cx.read(|cx| {
-            let tab = shell.read(cx).workspace.tab_shown()?;
+            let shell = shell.read(cx);
+            let tab = shell.shared.read(cx).workspace.tab_shown(shell.win)?;
             let file = tab.current().viewer()?.clone();
             (file.read(cx).path.ends_with(relative)).then_some(file)
         })

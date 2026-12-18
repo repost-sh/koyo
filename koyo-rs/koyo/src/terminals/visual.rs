@@ -48,7 +48,7 @@ use crate::hosts::Hosts;
 use crate::place::{HostId, Seat};
 use crate::projects::WorktreeRead;
 use crate::settings;
-use crate::shell::{NewTerminal, Shell, ToggleSidebar};
+use crate::shell::{NewTerminal, Shared, ToggleSidebar};
 use crate::test_support::try_git;
 use crate::visual::{Drawn, Result, checkout};
 use drive::{
@@ -100,7 +100,7 @@ fn stop_own_daemon(drawn: &mut Drawn, term: PathBuf, said: &mut Vec<String>) {
     let shell = drawn.shell.clone();
     let own = drawn
         .cx
-        .update(|cx| shell.read(cx).own_terminals(cx));
+        .update(|cx| shell.read(cx).shared.read(cx).own_terminals(cx));
     let own = own.unwrap_or_else(|| {
         let daemon = OwnDaemon::new(TermDir::at(term.clone()), DaemonCommand::binary("koyo"));
         OwnTerminals::new(daemon, "0")
@@ -169,9 +169,12 @@ fn select_repository(drawn: &mut Drawn, repo: &Path, listed: WorktreeRead) -> Re
     let shell = drawn.shell.clone();
     let selected = drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            shell.show_worktrees(repo, listed, cx);
-            shell.save_projects(cx);
-            shell.workspace.select_at(&Seat::here(repo))
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                shared.show_worktrees(repo, listed, cx);
+                shared.save_projects(cx);
+                shared.workspace.select_at(by, &Seat::here(repo))
+            })
         })
     });
     if selected { Ok(()) } else { Err("the scratch repository wasn't listed".into()) }
@@ -387,10 +390,19 @@ fn reattached(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let as_it_was = |text: &str| text.replace('\n', "").contains("% stty size");
     let closed = terminal(drawn)?.downgrade();
     let shell = drawn.shell.clone();
-    (drawn.cx).update(|cx| shell.update(cx, Shell::let_go_of_shown_terminal));
+    (drawn.cx).update(|cx| {
+        shell.update(cx, |shell, cx| {
+            let by = shell.win;
+            (shell.shared).update(cx, |shared, cx| shared.let_go_of_shown_terminal(by, cx));
+        });
+    });
     wait_until(drawn, "the tab to go", |drawn| Ok(terminal(drawn).is_err()))?;
     wait_until(drawn, "its view to go", |_| Ok(closed.upgrade().is_none()))?;
-    (drawn.cx).update(|cx| shell.update(cx, Shell::restore_terminals_again));
+    (drawn.cx).update(|cx| {
+        shell.update(cx, |shell, cx| {
+            shell.shared.update(cx, Shared::restore_terminals_again);
+        });
+    });
     wait(drawn, "the terminal back from the daemon", as_it_was)?;
     said.push(format!("{}", drawn.save("restored.png")?.display()));
     Ok(())
@@ -402,12 +414,17 @@ fn after_restart(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     const RESTORED: &str = "[restored after the terminal daemon restarted]";
     let shell = drawn.shell.clone();
     let closed = terminal(drawn)?.downgrade();
-    (drawn.cx).update(|cx| shell.update(cx, Shell::let_go_of_shown_terminal));
+    (drawn.cx).update(|cx| {
+        shell.update(cx, |shell, cx| {
+            let by = shell.win;
+            (shell.shared).update(cx, |shared, cx| shared.let_go_of_shown_terminal(by, cx));
+        });
+    });
     wait_until(drawn, "the tab to go", |drawn| Ok(terminal(drawn).is_err()))?;
     wait_until(drawn, "its view to go", |_| Ok(closed.upgrade().is_none()))?;
     let own = drawn
         .cx
-        .update(|cx| shell.read(cx).own_terminals(cx));
+        .update(|cx| shell.read(cx).shared.read(cx).own_terminals(cx));
     let dir = own
         .ok_or("the app has no terminal client")?
         .daemon()
@@ -415,7 +432,11 @@ fn after_restart(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
         .clone();
     stop_daemon(&dir)?;
     wait_until(drawn, "the daemon to stop", |_| Ok(!dir.socket().exists()))?;
-    (drawn.cx).update(|cx| shell.update(cx, Shell::restore_terminals_again));
+    (drawn.cx).update(|cx| {
+        shell.update(cx, |shell, cx| {
+            shell.shared.update(cx, Shared::restore_terminals_again);
+        });
+    });
     wait(drawn, "the shell run again from its screen", |text| {
         let text = text.replace('\n', "");
         let (before, after) = text.split_once(RESTORED).unwrap_or_default();

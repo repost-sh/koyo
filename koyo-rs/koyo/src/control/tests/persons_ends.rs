@@ -40,7 +40,9 @@ fn consent_ends_as_the_page_moves_closes_or_is_pinned_elsewhere(cx: &mut TestApp
 
     let page = persons_page(&rig, &agent, "https://a.example/", true, cx);
     allowed(&agent, page, cx);
-    rig.shell.update(cx, |shell, cx| shell.unpin(page, cx));
+    rig.shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.unpin(shell.win, page, cx));
+    });
     cx.run_until_parked();
     let ordinary = listed(&agent, page, cx);
     assert_eq!(
@@ -51,19 +53,25 @@ fn consent_ends_as_the_page_moves_closes_or_is_pinned_elsewhere(cx: &mut TestApp
 
     let page = persons_page(&rig, &agent, "https://b.example/", false, cx);
     allowed(&agent, page, cx);
-    rig.shell.update(cx, |shell, cx| assert!(shell.pin_tab_of(page, usize::MAX, cx)));
-    cx.run_until_parked();
-    ended(&agent, page, cx);
-
-    allowed(&agent, page, cx);
     rig.shell.update(cx, |shell, cx| {
-        shell.repin_at(page, "https://b.example/other".into(), cx);
+        assert!((shell.shared).update(cx, |shared, cx| shared.pin_tab_of(page, usize::MAX, cx)));
     });
     cx.run_until_parked();
     ended(&agent, page, cx);
 
     allowed(&agent, page, cx);
-    rig.shell.update(cx, |shell, cx| shell.close_pinned(page, cx));
+    rig.shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, cx| {
+            shared.repin_at(page, "https://b.example/other".into(), cx);
+        });
+    });
+    cx.run_until_parked();
+    ended(&agent, page, cx);
+
+    allowed(&agent, page, cx);
+    rig.shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.close_pinned(page, cx));
+    });
     cx.run_until_parked();
     assert_eq!(listed(&agent, page, cx)["open"], json!(false));
     let window = rig.window;
@@ -144,8 +152,14 @@ fn consent_ends_as_the_person_takes_the_page_and_no_lease_brings_it_back(
     allowed(&agent, page, cx);
 
     click_pane(rig.window, page, cx);
-    assert_eq!(listed(&agent, page, cx)["controller"], json!("you"), "a click takes nothing");
-    let view = read_shell(&rig, cx, |shell, _| shell.workspace.pane(page)?.view().cloned());
+    assert_eq!(
+        listed(&agent, page, cx)["controller"],
+        json!("you"),
+        "a click takes nothing"
+    );
+    let view = read_shell(&rig, cx, |shell, cx| {
+        shell.shared.read(cx).workspace.pane(page)?.view().cloned()
+    });
     let view = view.expect("the page");
     view.update(cx, BrowserView::take_control);
     assert_eq!(listed(&agent, page, cx)["controller"], json!("person"));
@@ -180,7 +194,9 @@ fn a_call_under_way_stops_once_consent_ends_or_its_page_closes(cx: &mut TestAppC
     cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
     assert!(taken(&waiting).is_none(), "still waiting");
-    rig.shell.update(cx, |shell, cx| shell.unpin(page, cx));
+    rig.shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.unpin(shell.win, page, cx));
+    });
     cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
     let stopped = taken(&waiting).expect("answered").unwrap_err();
@@ -193,7 +209,9 @@ fn a_call_under_way_stops_once_consent_ends_or_its_page_closes(cx: &mut TestAppC
     let waiting = send(&agent, None, op("browser_wait", wait), cx);
     cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
-    rig.shell.update(cx, |shell, cx| shell.close_pinned(page, cx));
+    rig.shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.close_pinned(page, cx));
+    });
     cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
     let closed = taken(&waiting).expect("answered").unwrap_err();
@@ -215,14 +233,18 @@ fn a_page_an_extension_closes_ends_consent_as_any_close_does(cx: &mut TestAppCon
         cx.executor().advance_clock(Duration::from_secs(1));
         cx.run_until_parked();
         assert!(taken(&waiting).is_none(), "still waiting");
-        let view = read_shell(&rig, cx, |shell, _| shell.workspace.pane(page)?.view().cloned());
+        let view = read_shell(&rig, cx, |shell, cx| {
+            shell.shared.read(cx).workspace.pane(page)?.view().cloned()
+        });
         (view.expect("the page")).update(cx, |_, cx| cx.emit(BrowserEvent::ClosedItself));
         cx.executor().advance_clock(Duration::from_secs(1));
         cx.run_until_parked();
         let closed = taken(&waiting).expect("answered").unwrap_err();
         assert_eq!(closed.code, ErrorCode::BrowserUnavailable, "{}", closed.message);
         assert!(closed.message.contains("closed"), "{}", closed.message);
-        let open = read_shell(&rig, cx, |shell, _| shell.workspace.pane(page)?.view().cloned());
+        let open = read_shell(&rig, cx, |shell, cx| {
+            shell.shared.read(cx).workspace.pane(page)?.view().cloned()
+        });
         assert!(open.is_none(), "pinned {pinned}: the page is closed");
     }
 }
@@ -241,7 +263,9 @@ fn a_worktrees_page_that_becomes_the_persons_during_a_call_is_theirs(cx: &mut Te
     let waiting = send(&agent, None, op("browser_wait", wait), cx);
     cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
-    rig.shell.update(cx, |shell, cx| assert!(shell.pin_tab_of(page, usize::MAX, cx)));
+    rig.shell.update(cx, |shell, cx| {
+        assert!((shell.shared).update(cx, |shared, cx| shared.pin_tab_of(page, usize::MAX, cx)));
+    });
     cx.run_until_parked();
     assert_eq!(listed(&agent, page, cx)["controller"], Value::Null);
     cx.executor().advance_clock(Duration::from_secs(1));

@@ -1,0 +1,102 @@
+//! What another window holds whole, a project or a worktree, as its row in the main window's
+//! sidebar (`shell/torn.rs`): dimmed, saying no more of what it holds, and with the button that
+//! brings it back at its end.
+
+use gpui_kit::assets::IconName;
+use gpui_kit::{
+    AnyElement, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
+
+use super::rows::{AWAY, ROW_END, end_place, restore_button, sidebar_row};
+use super::{Look, ROUNDED, pill};
+use crate::shell::{Shell, cut_to_fit, icon, row_shape};
+
+/// The project at `project_index`, named `name`, that another window holds, as its row in the
+/// main window's sidebar ([`away_row`]), its worktrees not listed.
+pub(super) fn away_project(
+    (project_index, name): (usize, gpui_kit::SharedString),
+    selected: bool,
+    look: Look,
+    cx: &Context<Shell>,
+) -> Div {
+    let shape = sidebar_row(("sidebar-project", project_index))
+        .debug_selector(move || format!("sidebar-project-away-{project_index}"));
+    let pick = move |this: &mut Shell, cx: &mut Context<Shell>| {
+        this.shared.update(cx, |shared, cx| {
+            shared.workspace.show_project(project_index);
+            cx.notify();
+        });
+    };
+    let back = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
+        this.restore_project(project_index, window, cx);
+    };
+    let restore = ("sidebar-project-restore", project_index);
+    let row = away_row(
+        shape,
+        (None, name),
+        (pick, (restore, back)),
+        (selected, look),
+        cx,
+    );
+    pill(div(), look).flex().flex_col().child(row)
+}
+
+/// The worktree at `(project_index, branch_index)`, titled `title`, that another window holds
+/// whole, as its row in the main window's sidebar ([`away_row`]), its tabs not listed.
+pub(super) fn away_branch(
+    (project_index, branch_index): (usize, usize),
+    title: gpui_kit::SharedString,
+    selected: bool,
+    look: Look,
+    cx: &Context<Shell>,
+) -> Stateful<Div> {
+    let id = project_index * 100 + branch_index;
+    let shape = (row_shape(("sidebar-branch", id)).rounded(px(ROUNDED)))
+        .debug_selector(move || format!("sidebar-branch-away-{project_index}-{branch_index}"));
+    let pick = move |this: &mut Shell, cx: &mut Context<Shell>| {
+        let by = this.win;
+        this.shared.update(cx, |shared, cx| {
+            (shared.workspace).select_branch(by, project_index, branch_index);
+            cx.notify();
+        });
+    };
+    let back = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
+        this.restore_worktree((project_index, branch_index), window, cx);
+    };
+    let restore = ("sidebar-branch-restore", id);
+    let icon = Some(icon(IconName::GitBranch, 13.).into_any_element());
+    away_row(
+        shape,
+        (icon, title),
+        (pick, (restore, back)),
+        (selected, look),
+        cx,
+    )
+}
+
+/// What another window holds whole, a project or a worktree, as its row in the main window's
+/// sidebar (`shell/torn.rs`): `shape`, lit while `selected`, dimmed, `icon` before its title, and
+/// at its end the button that brings it back here (`back`). Picked, `pick` selects it, and the
+/// window shows in its place that it's open in another window; it isn't dragged.
+fn away_row(
+    shape: Stateful<Div>,
+    (icon, title): (Option<AnyElement>, gpui_kit::SharedString),
+    (pick, (restore, back)): (
+        impl Fn(&mut Shell, &mut Context<Shell>) + 'static,
+        (
+            (&'static str, usize),
+            impl Fn(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+        ),
+    ),
+    (selected, look): (bool, Look),
+    cx: &Context<Shell>,
+) -> Stateful<Div> {
+    (look.lit(shape, selected))
+        .text_color(look.p.muted)
+        .pr(px(ROW_END))
+        .on_click(cx.listener(move |this, _, _, cx| pick(this, cx)))
+        .children(icon.map(|icon| div().flex_shrink_0().opacity(AWAY).child(icon)))
+        .child(cut_to_fit(title).flex_1().opacity(AWAY))
+        .child(end_place().child(restore_button(restore, cx, back)))
+}

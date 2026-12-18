@@ -3,19 +3,22 @@ use gpui_kit::{
     VisualTestContext, point, px,
 };
 
+use crate::model::Win;
 use crate::model::{NewPane, Pane, SplitAxis, Tab};
 use crate::settings::{self, Tabs};
-use crate::shell::Shell;
 use crate::shell::top_rail::TAB_LEAST;
+use crate::shell::{Shared, Shell};
 use crate::test_support::{draw, drawn, pin, repo, select, shell_with, wheel};
 
 /// The checkout's tabs, each by its panes' ids, and the one shown.
 fn tabs(shell: &Entity<Shell>, cx: &mut TestAppContext) -> (Vec<Vec<u64>>, usize) {
-    shell.read_with(cx, |shell, _| {
-        let unit = shell.workspace.branch().expect("a checkout is selected");
+    shell.read_with(cx, |shell, cx| {
+        let unit = (shell.shared.read(cx).workspace)
+            .branch(shell.win)
+            .expect("a checkout is selected");
         let tabs = unit.tabs().iter();
         let ids = tabs.map(|tab| tab.panes().iter().map(|pane| pane.id).collect());
-        (ids.collect(), unit.shown().expect("a tab shown"))
+        (ids.collect(), unit.shown(Win::Main).expect("a tab shown"))
     })
 }
 
@@ -54,10 +57,13 @@ fn tabs_join_and_reorder(tabs_in: Tabs, cx: &mut TestAppContext) {
     });
     select(&shell, &root, cx);
     shell.update(cx, |shell, cx| {
-        for kind in [NewPane::Chat, NewPane::Terminal, NewPane::Chat] {
-            shell.workspace.new_tab(kind);
-        }
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            for kind in [NewPane::Chat, NewPane::Terminal, NewPane::Chat] {
+                shared.workspace.new_tab(by, kind);
+            }
+            cx.notify();
+        });
     });
     draw(window, cx);
     let (before, _) = tabs(&shell, cx);
@@ -71,8 +77,11 @@ fn tabs_join_and_reorder(tabs_in: Tabs, cx: &mut TestAppContext) {
         (vec![vec![b, a], vec![c]], 0),
         "{tabs_in:?}"
     );
-    shell.read_with(cx, |shell, _| {
-        let tab = &shell.workspace.branch().unwrap().tabs()[0];
+    shell.read_with(cx, |shell, cx| {
+        let tab = &(shell.shared.read(cx).workspace)
+            .branch(shell.win)
+            .unwrap()
+            .tabs()[0];
         assert!(matches!(tab, Tab::Split(split) if split.axis == SplitAxis::Row));
     });
 
@@ -109,11 +118,16 @@ fn the_rail_narrows_its_tabs_then_scrolls_them_along(cx: &mut TestAppContext) {
     let toggle = drawn(window, "toggle-sidebar", cx).expect("the sidebar's toggle");
     for count in [8, 40] {
         shell.update(cx, |shell, cx| {
-            let shown = |shell: &Shell| shell.workspace.branch().map_or(0, |unit| unit.tabs().len());
-            while shown(shell) < count {
-                shell.workspace.new_tab(NewPane::Chat);
-            }
-            cx.notify();
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                let shown = |shared: &Shared| {
+                    (shared.workspace.branch(by)).map_or(0, |unit| unit.tabs().len())
+                };
+                while shown(shared) < count {
+                    shared.workspace.new_tab(by, NewPane::Chat);
+                }
+                cx.notify();
+            });
         });
         let empty = drawn(window, "rail-title", cx).expect("the rail's empty glass");
         assert!(

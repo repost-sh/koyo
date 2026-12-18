@@ -31,7 +31,8 @@ pub(super) fn opened(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<(CliCh
     (drawn.cx)
         .update_window(window, |_, window, cx| {
             shell.update(cx, |shell, cx| {
-                if let Some(at) = shell.workspace.shown_tab() {
+                let shown = shell.shared.read(cx).workspace.shown_tab(shell.win);
+                if let Some(at) = shown {
                     shell.close_tab_at(at, window, cx);
                 }
             });
@@ -88,7 +89,7 @@ fn open(drawn: &mut Drawn) -> Result<CliChatPane> {
     let shell = drawn.shell.clone();
     let chat = drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            let pane = shell.cli_chat_pane("fake", cx);
+            let pane = (shell.shared).update(cx, |shared, cx| shared.cli_chat_pane("fake", cx));
             let chat = pane.cli_chat().cloned();
             shell.open_new_chat(pane, cx);
             chat
@@ -100,13 +101,13 @@ fn open(drawn: &mut Drawn) -> Result<CliChatPane> {
 /// The host the terminal that draws `chat` runs on, once it's opened.
 fn host_of(drawn: &Drawn, chat: &CliChatPane) -> Option<HostId> {
     let shell = drawn.shell.clone();
-    drawn.cx.read(|cx| shell.read(cx).terminals.host_of_tab(chat.terminal))
+    drawn.cx.read(|cx| shell.read(cx).shared.read(cx).terminals.host_of_tab(chat.terminal))
 }
 
 /// The view of the terminal that draws `chat`, once it's made.
 fn view(drawn: &Drawn, chat: &CliChatPane) -> Option<Entity<TerminalView>> {
     let shell = drawn.shell.clone();
-    drawn.cx.read(|cx| shell.read(cx).terminals.view(chat.terminal))
+    drawn.cx.read(|cx| shell.read(cx).shared.read(cx).terminals.view(chat.terminal))
 }
 
 /// What the terminal that draws `chat` shows, a line per row from the top.

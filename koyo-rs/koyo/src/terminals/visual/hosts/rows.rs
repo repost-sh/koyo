@@ -12,13 +12,14 @@ pub(super) fn rows(drawn: &Drawn) -> Vec<String> {
     let shell = drawn.shell.clone();
     drawn.cx.read(|cx| {
         let shell = shell.read(cx);
+        let shared = shell.shared.read(cx);
         let hosts = Hosts::global(cx);
         let mut rows = Vec::new();
-        for at in shell.space_projects(cx) {
-            let project = &shell.workspace.projects[at];
+        for at in shared.space_projects(shell.win, cx) {
+            let project = &shared.workspace.projects[at];
             rows.push(project.name.to_string());
             for unit in &project.branches {
-                let title = unit.title(shell.own_prefix((at, &unit.host), cx)).to_string();
+                let title = unit.title(shared.own_prefix((at, &unit.host), cx)).to_string();
                 let main = unit.is_main().then(|| "checkout".to_owned());
                 let host = hosts.on_row(&unit.host);
                 let link = host.link.map(|said| said.words);
@@ -45,10 +46,11 @@ pub(super) fn rows_until(
     let shown = |drawn: &mut Drawn| {
         drawn.cx.read(|cx| {
             let shell = shell.read(cx);
-            let listed = shell.space_projects(cx);
+            let shared = shell.shared.read(cx);
+            let listed = shared.space_projects(shell.win, cx);
             let kept = held.iter().all(|seat| {
-                let at = shell.workspace.project_at(seat);
-                let units = at.map(|at| &shell.workspace.projects[at].branches);
+                let at = shared.workspace.project_at(seat);
+                let units = at.map(|at| &shared.workspace.projects[at].branches);
                 at.is_some_and(|at| listed.contains(&at))
                     && units.is_some_and(|units| units.iter().any(|unit| unit.host == host))
             });

@@ -5,6 +5,7 @@
 
 use std::rc::Rc;
 
+use gpui_kit::base::ElementExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Div, DragMoveEvent, InteractiveElement as _, IntoElement,
@@ -12,11 +13,11 @@ use gpui_kit::{
     px, relative,
 };
 
-use super::Shell;
 use super::entering::{Over, hears_the_pointer};
 use super::reorder::TabHand;
 use super::tab_face::Face;
-use crate::model::{Edge, Pane, SPLIT_MIN, Split, SplitAxis, Tab};
+use super::{Shared, Shell};
+use crate::model::{Edge, Pane, SPLIT_MIN, Split, SplitAxis, Tab, Win};
 use crate::settings;
 use crate::theme::card::{away, island};
 use crate::theme::{self, Palette};
@@ -36,8 +37,10 @@ pub enum Dragged {
 /// Where the chip sits from the pointer: just up and left of it, the pointer over its icon.
 const CHIP_AT: Point<Pixels> = point(px(12.), px(14.));
 
-/// A tab or pane in hand, drawn under the pointer as its panes' icons and titles: a tab
-/// only once it's off its list, as on it the tab itself is drawn under the pointer.
+/// A tab or pane in hand. A pane of a split, or a loose page or a tab off its list, is drawn under
+/// the pointer as its panes' icons and titles; a tab on its list is drawn by its list, and one
+/// held where letting go would tear it off as a card over the app's windows (`flight/card.rs`),
+/// which can leave the window.
 #[derive(Clone)]
 pub struct DraggedPane {
     pub what: Dragged,
@@ -61,38 +64,54 @@ impl DraggedPane {
 
 impl Render for DraggedPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.hand.as_ref().is_some_and(|hand| !hand.chip_shows()) {
+        let elsewhere = |hand: &Rc<TabHand>| !hand.chip_shows() || hand.torn().is_some();
+        if self.hand.as_ref().is_some_and(elsewhere) {
             return div();
         }
-        drag_chip(&self.faces, self.grab, theme::palette(cx))
+        let pill = chip_pill(&self.faces, theme::palette(cx));
+        let pill = match self.hand.clone() {
+            Some(hand) => pill.on_prepaint(move |drawn, window, _| {
+                hand.chip_drawn(drawn - window.mouse_position());
+            }),
+            None => pill,
+        };
+        under_pointer(pill, self.grab)
     }
 }
 
 /// The chip under the pointer for what's in hand, by its panes' `faces`, taken up `grab` in
 /// from its corner: a tab off its list, a pane of a split, or a pinned page off its grid.
 pub fn drag_chip(faces: &[Face], grab: Point<Pixels>, p: Palette) -> Div {
+    under_pointer(chip_pill(faces, p), grab)
+}
+
+/// `chip` placed under the pointer for what was taken up `grab` in from its corner.
+fn under_pointer(chip: Div, grab: Point<Pixels>) -> Div {
     let by = (grab - CHIP_AT).max(&Point::default());
+    div().pl(by.x).pt(by.y).child(chip)
+}
+
+/// The chip itself for what's in hand, by its panes' `faces`.
+fn chip_pill(faces: &[Face], p: Palette) -> Div {
     let split = faces.len() > 1;
     let faces = faces
         .iter()
         .map(|face| face.chip("drag-chip", p).max_w(px(200.)).px_1p5())
         .map(|chip| chip.when(split, |chip| chip.bg(p.hover)));
-    div().pl(by.x).pt(by.y).child(
-        div()
-            .h(px(28.))
-            .px_1()
-            .flex()
-            .items_center()
-            .gap_1()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(p.hairline)
-            .bg(p.raised)
-            .shadow_md()
-            .text_sm()
-            .text_color(p.text)
-            .children(faces),
-    )
+    div()
+        .h(px(28.))
+        .px_1()
+        .flex()
+        .items_center()
+        .gap_1()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(p.hairline)
+        .bg(p.raised)
+        .shadow_md()
+        .text_sm()
+        .text_color(p.text)
+        .children(faces)
 }
 
 /// A split's divider in hand, by the split's path in its tab.
@@ -101,9 +120,9 @@ pub struct SplitDivider(Vec<bool>);
 
 impl Shell {
     /// The shown tab: its pane, or its split.
-    pub(super) fn tab_content(&self, tab: &Tab, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn tab_content(&self, tab: &Tab, cx: &Context<Self>) -> AnyElement {
         let p = theme::palette(cx);
-        let in_hand = cx.has_active_drag() && !self.workspace.apart_shown();
+        let in_hand = cx.has_active_drag() && !self.shared.read(cx).workspace.apart_shown(self.win);
         self.part(tab, Vec::new(), p, in_hand, cx)
     }
 
@@ -113,7 +132,7 @@ impl Shell {
         path: Vec<bool>,
         p: Palette,
         in_hand: bool,
-        cx: &mut Context<Self>,
+        cx: &Context<Self>,
     ) -> AnyElement {
         match tab {
             Tab::Single(pane) => {
@@ -130,7 +149,7 @@ impl Shell {
         path: Vec<bool>,
         p: Palette,
         in_hand: bool,
-        cx: &mut Context<Self>,
+        cx: &Context<Self>,
     ) -> AnyElement {
         let row = split.axis == SplitAxis::Row;
         let ratio = split.ratio.clamp(SPLIT_MIN, 1. - SPLIT_MIN);
@@ -160,7 +179,9 @@ impl Shell {
                     } else {
                         (at.y - bounds.top()) / bounds.size.height
                     };
-                    this.resize_split(&dragged, share, cx);
+                    this.shared.update(cx, |shared, cx| {
+                        shared.resize_split(this.win, &dragged, share, cx);
+                    });
                 }),
             )
             .child(
@@ -182,30 +203,17 @@ impl Shell {
             .into_any_element()
     }
 
-    /// The split at `path` in the shown tab gives its first side `share` of the room.
-    fn resize_split(&mut self, path: &[bool], share: f32, cx: &mut Context<Self>) {
-        let shown = self.workspace.tab_shown_mut();
-        let Some(split) = shown.and_then(|tab| tab.split_at_mut(path)) else {
-            return;
-        };
-        let share = share.clamp(SPLIT_MIN, 1. - SPLIT_MIN);
-        if (split.ratio - share).abs() > f32::EPSILON {
-            split.ratio = share;
-            cx.notify();
-        }
-    }
-
     fn pane_part(
         &self,
         pane: &Pane,
         in_split: bool,
         p: Palette,
         in_hand: bool,
-        cx: &mut Context<Self>,
+        cx: &Context<Self>,
     ) -> AnyElement {
         let id = pane.id;
-        let alone_apart = self.workspace.apart_shown() && !in_split;
-        let here = !alone_apart && self.is_in(Over::Pane(id));
+        let alone_apart = self.shared.read(cx).workspace.apart_shown(self.win) && !in_split;
+        let here = !alone_apart && self.is_in(Over::Pane(id), cx);
         let dimmed = !alone_apart && !here && settings::get(cx).fade_inactive_tabs;
         island(p)
             .debug_selector(move || format!("pane-{id}"))
@@ -232,22 +240,45 @@ impl Shell {
             .when(dimmed, |part| part.child(away(p)))
             .when(in_hand, |part| {
                 part.children(drop_zones(pane.id, p, cx).into_iter().map(deferred))
+                    .children(self.tear_zone(p, cx).map(deferred))
             })
             .into_any_element()
     }
+}
+
+impl Shared {
+    /// The split at `path` in the shown tab gives its first side `share` of the room.
+    fn resize_split(&mut self, by: Win, path: &[bool], share: f32, cx: &mut Context<Self>) {
+        let shown = self.workspace.tab_shown_mut(by);
+        let Some(split) = shown.and_then(|tab| tab.split_at_mut(path)) else {
+            return;
+        };
+        let share = share.clamp(SPLIT_MIN, 1. - SPLIT_MIN);
+        if (split.ratio - share).abs() > f32::EPSILON {
+            split.ratio = share;
+            cx.notify();
+        }
+    }
 
     /// `held` dropped on `edge` of pane `target`.
-    fn drop_on_pane(&mut self, held: Dragged, target: u64, edge: Edge, cx: &mut Context<Self>) {
-        let selected = self.workspace.selected_checkout();
-        let Some(unit) = self.workspace.branch_mut() else {
+    fn drop_on_pane(
+        &mut self,
+        by: Win,
+        held: Dragged,
+        target: u64,
+        edge: Edge,
+        cx: &mut Context<Self>,
+    ) {
+        let selected = self.workspace.selected_checkout(by);
+        let Some(unit) = self.workspace.branch_mut(by) else {
             return;
         };
         let moved = match held {
             Dragged::Tab(project, branch, at) if Some((project, branch)) == selected => {
-                unit.drop_tab(at, target, edge)
+                unit.drop_tab(by, at, target, edge)
             }
             Dragged::Tab(..) | Dragged::Loose => false,
-            Dragged::Pane(id) => unit.move_pane(id, target, edge),
+            Dragged::Pane(id) => unit.move_pane(by, id, target, edge),
         };
         if moved {
             cx.notify();
@@ -259,6 +290,7 @@ impl Shell {
     /// place, as it's let go.
     pub(super) fn drop_on_strip(
         &mut self,
+        by: Win,
         held: &DraggedPane,
         at: (usize, usize, usize),
         cx: &mut Context<Self>,
@@ -267,13 +299,13 @@ impl Shell {
         match held.what {
             Dragged::Pane(id) => {
                 if let Some(unit) = self.workspace.unit_mut(project, branch)
-                    && unit.pane_to_tab(id, to)
+                    && unit.pane_to_tab(by, id, to)
                 {
                     cx.notify();
                 }
             }
             Dragged::Tab(..) | Dragged::Loose => {
-                self.drop_tab_on_checkout(held, (project, branch), to, cx);
+                self.drop_tab_on_checkout(by, held, (project, branch), to, cx);
             }
         }
     }
@@ -284,6 +316,7 @@ impl Shell {
     /// was taken up; one from the checkout itself is its list's to place.
     pub(crate) fn drop_tab_on_checkout(
         &mut self,
+        by: Win,
         held: &DraggedPane,
         to: (usize, usize),
         at: usize,
@@ -300,16 +333,16 @@ impl Shell {
         let Some((from, _)) = self.workspace.find_pane(|pane| pane.id == face.id) else {
             return;
         };
-        if self.workspace.move_tab_to_checkout(from, to, at) {
+        if self.workspace.move_tab_to_checkout(by, from, to, at) {
             cx.notify();
         }
     }
 }
 
-
 /// Over a pane while something's in hand: a strip along each side to drop it on, and under
-/// them how far it would reach, lit while it's over that side.
-fn drop_zones(target: u64, p: Palette, cx: &mut Context<Shell>) -> Vec<AnyElement> {
+/// them how far it would reach, lit while it's over that side. Its middle is no side's: a tab
+/// let go there in the main window opens in a window of its own (`torn.rs`).
+fn drop_zones(target: u64, p: Palette, cx: &Context<Shell>) -> Vec<AnyElement> {
     let lit = p.accent.opacity(0.16);
     let line = p.accent.opacity(0.6);
     let zones = Edge::ALL.into_iter().map(|edge| {
@@ -321,22 +354,27 @@ fn drop_zones(target: u64, p: Palette, cx: &mut Context<Shell>) -> Vec<AnyElemen
                 .left(relative(0.25))
                 .right(relative(0.25))
                 .top_0()
-                .h(relative(0.5)),
+                .h(relative(0.25)),
             Edge::Bottom => zone
                 .left(relative(0.25))
                 .right(relative(0.25))
                 .bottom_0()
-                .h(relative(0.5)),
+                .h(relative(0.25)),
         });
         let reach = div()
             .absolute()
-            .top_0()
-            .h_full()
-            .w(relative(2.))
             .map(|reach| match edge {
-                Edge::Left => reach.left_0(),
-                Edge::Right => reach.right_0(),
-                Edge::Top | Edge::Bottom => reach.left(relative(-0.5)),
+                Edge::Left => reach.left_0().top_0().h_full().w(relative(2.)),
+                Edge::Right => reach.right_0().top_0().h_full().w(relative(2.)),
+                Edge::Top => reach
+                    .left(relative(-0.5))
+                    .top_0()
+                    .w(relative(2.))
+                    .h(relative(2.)),
+                Edge::Bottom => (reach.left(relative(-0.5)))
+                    .bottom_0()
+                    .w(relative(2.))
+                    .h(relative(2.)),
             })
             .rounded(px(6.))
             .group_drag_over::<DraggedPane>(group.clone(), move |style| {
@@ -351,7 +389,9 @@ fn drop_zones(target: u64, p: Palette, cx: &mut Context<Shell>) -> Vec<AnyElemen
             .group(group)
             .child(reach)
             .on_drop(cx.listener(move |this, held: &DraggedPane, _, cx| {
-                this.drop_on_pane(held.what, target, edge, cx);
+                this.shared.update(cx, |shared, cx| {
+                    shared.drop_on_pane(this.win, held.what, target, edge, cx);
+                });
             }))
             .into_any_element()
     });

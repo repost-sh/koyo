@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use super::super::policy;
 use super::{Rig, call, controlled, path_of, read_shell, terminal};
+use crate::model::Win;
 use crate::test_support::{draw, repo, select};
 
 /// Has the person turn Switch to what agents open on or off.
@@ -23,9 +24,11 @@ pub(super) fn show_what_agents_open(on: bool, cx: &mut TestAppContext) {
 
 /// The checkout the window shows, and the first pane of the tab it shows.
 pub(super) fn shown(rig: &Rig, cx: &TestAppContext) -> (PathBuf, Option<u64>) {
-    read_shell(rig, cx, |shell, _| {
-        let unit = shell.workspace.branch().expect("a checkout is selected");
-        let tab = unit.shown_tab();
+    read_shell(rig, cx, |shell, cx| {
+        let unit = (shell.shared.read(cx).workspace)
+            .branch(shell.win)
+            .expect("a checkout is selected");
+        let tab = unit.shown_tab(Win::Main);
         (unit.worktree.path.clone(), tab.map(|tab| tab.first().id))
     })
 }
@@ -255,10 +258,9 @@ fn a_project_an_agent_adds_is_selected_only_as_the_person_or_the_call_says(
         call(&agent, "project_add", input, cx).unwrap()["project"]["selected"].clone()
     };
     let selected = |cx: &TestAppContext| {
-        read_shell(&rig, cx, |shell, _| {
-            shell
-                .workspace
-                .project()
+        read_shell(&rig, cx, |shell, cx| {
+            (shell.shared.read(cx).workspace)
+                .project(Win::Main)
                 .map(|project| project.first_part().seat.path.clone())
         })
     };

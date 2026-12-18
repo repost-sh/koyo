@@ -26,9 +26,17 @@ fn the_host_is_told_the_device_isnt_seen_while_its_window_is_unseen(cx: &mut Tes
     let root = repo("device-sight", &[("README.md", "hi\n")]);
     let (window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
-    shell.update(cx, |shell, cx| shell.device_pane(Some(iphone("PHONE")), true, cx));
-    let view = cx.read(|cx| shell.read(cx).shown_device_view(cx)).expect("its tab");
-    let link = cx.read(|cx| view.read(cx).link().cloned()).expect("its link");
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, cx| {
+            shared.device_pane(shell.win, Some(iphone("PHONE")), true, cx)
+        })
+    });
+    let view = cx
+        .read(|cx| (shell.read(cx).shared.read(cx)).shown_device_view(shell.read(cx).win, cx))
+        .expect("its tab");
+    let link = cx
+        .read(|cx| view.read(cx).link().cloned())
+        .expect("its link");
     let told = link.update(cx, |link, cx| link.stand_in(screen(), cx));
     draw(window, cx);
     assert_eq!(told_seen(&told), Some(true), "drawn, it's seen");

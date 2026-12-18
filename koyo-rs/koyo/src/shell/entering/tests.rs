@@ -16,7 +16,13 @@ use crate::test_support::{center_of, click, draw, drawn, hover, shell_on_chat};
 
 /// The pane the person is in, of the tab shown.
 fn current(shell: &Entity<Shell>, cx: &TestAppContext) -> u64 {
-    shell.read_with(cx, |shell, _| shell.workspace.tab_shown().expect("a tab is shown").current().id)
+    shell.read_with(cx, |shell, cx| {
+        (shell.shared.read(cx).workspace)
+            .tab_shown(shell.win)
+            .expect("a tab is shown")
+            .current()
+            .id
+    })
 }
 
 #[gpui_kit::test]

@@ -78,7 +78,7 @@ pub(super) fn moves(
 fn id_at(drawn: &Drawn, seat: &Seat) -> Result<WorktreeId> {
     let shell = drawn.shell.clone();
     let id = drawn.cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
         let (project, branch) = workspace.unit_at(seat)?;
         Some(workspace.projects[project].branches[branch].id.clone())
     });
@@ -89,7 +89,7 @@ fn id_at(drawn: &Drawn, seat: &Seat) -> Result<WorktreeId> {
 fn where_now(drawn: &Drawn, id: &WorktreeId) -> Option<Now> {
     let shell = drawn.shell.clone();
     drawn.cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
         let (project, branch) = workspace.unit_of(id)?;
         let unit = &workspace.projects[project].branches[branch];
         let state = (unit.moving.as_ref()).map(|moving| moving.state.clone());
@@ -101,7 +101,7 @@ fn where_now(drawn: &Drawn, id: &WorktreeId) -> Option<Now> {
 fn tabs(drawn: &Drawn, id: &WorktreeId) -> Vec<String> {
     let shell = drawn.shell.clone();
     drawn.cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
         let Some((project, branch)) = workspace.unit_of(id) else {
             return Vec::new();
         };
@@ -244,7 +244,7 @@ fn arrived(
 fn at_work(drawn: &Drawn, chat: &ThreadId) -> bool {
     let shell = drawn.shell.clone();
     drawn.cx.read(|cx| {
-        let chats = shell.read(cx).chat_tabs.of(&HostId::This).map(|chats| chats.read(cx));
+        let chats = shell.read(cx).shared.read(cx).chat_tabs.of(&HostId::This).map(|chats| chats.read(cx));
         chats.and_then(|chats| chats.summary(chat)).is_some_and(ThreadSummary::at_work)
     })
 }
@@ -330,7 +330,7 @@ fn no_server(
 ) -> Result<()> {
     let (shell, window) = (drawn.shell.clone(), drawn.window);
     let key = drawn.cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
         workspace.project_at(project).map(|at| workspace.projects[at].key.clone())
     });
     let key = key.ok_or("this Mac's project isn't listed")?;

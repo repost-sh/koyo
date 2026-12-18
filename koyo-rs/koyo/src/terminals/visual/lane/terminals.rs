@@ -20,7 +20,11 @@ const PASTED: usize = 200;
 /// The shown terminal's view.
 fn view(lane: &Lane) -> Result<gpui_kit::Entity<koyo_term::TerminalView>> {
     let shell = lane.drawn.shell.clone();
-    (lane.drawn.cx.read(|cx| shell.read(cx).shown_terminal())).ok_or_else(|| "no terminal is shown".into())
+    let shown = lane.drawn.cx.read(|cx| {
+        let shell = shell.read(cx);
+        shell.shared.read(cx).shown_terminal(shell.win)
+    });
+    shown.ok_or_else(|| "no terminal is shown".into())
 }
 
 /// Waits until the shown terminal is back at its prompt after a command whose output ends with
@@ -60,7 +64,7 @@ pub fn opened(lane: &mut Lane, step: &Step) -> Ran {
     let (_, id) = terminal_of_project(lane)?;
     let member = lane.member()?;
     let shell = lane.drawn.shell.clone();
-    let on = lane.drawn.cx.read(|cx| shell.read(cx).terminals.terminal_of(id).map(|(host, _)| host));
+    let on = lane.drawn.cx.read(|cx| shell.read(cx).shared.read(cx).terminals.terminal_of(id).map(|(host, _)| host));
     lane.expect(on == Some(member), format!("the terminal on {}", lane.plan.host))?;
     let marker = step.marker();
     let screen = answered(lane, "hostname", &marker)?;
@@ -216,7 +220,7 @@ fn kept_in_order(before: &str, after: &str) -> std::result::Result<(), String> {
 fn tab_titles(lane: &Lane, at: &Seat) -> Vec<String> {
     let shell = lane.drawn.shell.clone();
     lane.drawn.cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
         let Some((project, branch)) = workspace.unit_at(at) else {
             return Vec::new();
         };
@@ -234,7 +238,7 @@ pub fn closed_elsewhere(lane: &mut Lane, step: &Step) -> Ran {
     let marker = step.marker();
     answered(lane, "true", &marker)?;
     let shell = lane.drawn.shell.clone();
-    let handle = |drawn: &Drawn| drawn.cx.read(|cx| shell.read(cx).terminals.handle_of(id).cloned());
+    let handle = |drawn: &Drawn| drawn.cx.read(|cx| shell.read(cx).shared.read(cx).terminals.handle_of(id).cloned());
     lane.until("the terminal's handle known", |drawn| Ok(handle(drawn).is_some()))?;
     let handle = handle(&lane.drawn).ok_or("the terminal has no handle")?;
     let title = lane.pane_title(|pane| pane.terminal() == Some(id));
@@ -247,7 +251,7 @@ pub fn closed_elsewhere(lane: &mut Lane, step: &Step) -> Ran {
     let said = lane.outside("RA-F-07", &asked)?;
     lane.saw(format!("outside said: {said}"));
     let gone = |drawn: &Drawn| {
-        drawn.cx.read(|cx| shell.read(cx).workspace.find_pane(|pane| pane.terminal() == Some(id)).is_none())
+        drawn.cx.read(|cx| shell.read(cx).shared.read(cx).workspace.find_pane(|pane| pane.terminal() == Some(id)).is_none())
     };
     lane.until("its tab to close by itself", |drawn| Ok(gone(drawn)))?;
     lane.drawn.draw()?;
@@ -304,7 +308,7 @@ pub fn activity(lane: &mut Lane, step: &Step) -> Ran {
     let window = lane.drawn.window;
     lane.press_in(window, "cmd-shift-l")?;
     let shell = lane.drawn.shell.clone();
-    let panel = |drawn: &Drawn| drawn.cx.read(|cx| shell.read(cx).terminals.panels.get(&id).cloned());
+    let panel = |drawn: &Drawn| drawn.cx.read(|cx| shell.read(cx).shared.read(cx).terminals.panels.get(&id).cloned());
     lane.until("the Activity panel to list the command", |drawn| {
         Ok(panel(drawn).is_some_and(|panel| {
             drawn.cx.read(|cx| (panel.read(cx).commands().iter()).any(|(command, _)| command.contains(&typed)))

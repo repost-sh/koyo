@@ -1,10 +1,10 @@
 //! The sidebar on a card of its own (`docs/layout.md`, Sidebar; `docs/sidebar.md`): its frame
-//! (`frame.rs`); the projects' rows and their branches' rows (`projects.rs`); the tabs, while
-//! **Tabs** puts them here (`tab_rows.rs`): the pinned pages' tiles (`pinned.rs`), the unpinned
-//! pages' rows (`unpinned.rs`) and each branch's tabs' rows (`rows.rs`); the address bar with
-//! back, forward and reload (`address.rs`); and the foot with the spaces' marks (`foot.rs`). The
-//! top rail is made of some of the same pieces (`shell/top_rail.rs`), and what the spaces do is
-//! `shell/spaces.rs`.
+//! (`frame.rs`); the projects' rows and their branches' rows (`projects.rs`, `branches.rs`), dimmed
+//! where another window holds them whole (`away.rs`); the tabs, while **Tabs** puts them here
+//! (`tab_rows.rs`): the pinned pages' tiles (`pinned.rs`), the unpinned pages' rows (`unpinned.rs`)
+//! and each branch's tabs' rows (`rows.rs`); the address bar with back, forward and reload
+//! (`address.rs`); and the foot with the spaces' marks (`foot.rs`). The top rail is made of some of
+//! the same pieces (`shell/top_rail.rs`), and what the spaces do is `shell/spaces.rs`.
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
@@ -15,6 +15,8 @@ use crate::shell::selectable;
 use crate::theme::{self, Palette, gray};
 
 mod address;
+mod away;
+mod branches;
 mod card;
 mod edge_fade;
 pub(crate) mod foot;
@@ -37,7 +39,7 @@ pub use hover::Hover;
 pub use projects::sidebar;
 
 /// The corners of a tile and a row alike.
-const ROUNDED: f32 = 10.;
+pub(in crate::shell) const ROUNDED: f32 = 10.;
 /// A pill's room round what it holds, and its corners: a row's, and that room.
 const PILL_PADDING: f32 = 4.;
 const PILL_ROUNDED: f32 = ROUNDED + PILL_PADDING;

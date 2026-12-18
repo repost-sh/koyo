@@ -5,11 +5,12 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Context, Div, InteractiveElement as _, KeyBinding, KeyContext, ModifiersChangedEvent,
-    MouseButton, MouseDownEvent, NavigationDirection, ParentElement as _, Window, actions,
+    MouseButton, MouseDownEvent, NavigationDirection, ParentElement as _, Subscription, Window,
+    actions,
 };
 
 use super::layout_menus::layout_items;
-use super::{Shell, shown_page, spaces, splitting, switcher, with_menu};
+use super::{Shared, Shell, shown_page, spaces, splitting, switcher, with_menu};
 use crate::model::NewPane;
 use crate::model::SettingsTab;
 use crate::navigation::{CloseSettings, GoBack, GoForward};
@@ -55,6 +56,41 @@ pub fn init(cx: &mut App) {
 }
 
 impl Shell {
+    /// Escape in `window`, this shell's, while something's in hand, lets go of it as though it
+    /// was never taken up ([`Shell::put_back`]), before anything else hears the key.
+    pub(super) fn hear_escape(window: &Window, cx: &mut Context<Self>) -> Subscription {
+        let (me, mine) = (cx.weak_entity(), window.window_handle());
+        cx.intercept_keystrokes(move |event, window, cx| {
+            if event.keystroke.key != "escape" || window.window_handle() != mine {
+                return;
+            }
+            if me
+                .update(cx, |shell, cx| shell.put_back(window, cx))
+                .unwrap_or(false)
+            {
+                cx.stop_propagation();
+            }
+        })
+    }
+
+    /// Lets go of what's in hand in `window` as though it was never taken up: nothing moves,
+    /// splits or is torn off, its row slides back into its place, and its card goes. Whether
+    /// anything was in hand.
+    fn put_back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !cx.stop_active_drag(window) {
+            return false;
+        }
+        for hand in [&self.tab_hand, &self.row_hand, &self.mark_hand] {
+            hand.let_go();
+        }
+        self.pinned_hand.let_go();
+        super::flight::card::put_down(cx);
+        cx.notify();
+        true
+    }
+}
+
+impl Shell {
     /// The key context of the window's root: the settings' while the Settings tab is shown, else
     /// the spaces' (`spaces::bind_keys`).
     pub(super) fn root_keys(settings: bool) -> KeyContext {
@@ -65,29 +101,13 @@ impl Shell {
 
     /// What the window does with its actions, presses and drags, wherever they land.
     pub(super) fn handle_actions(root: Div, cx: &mut Context<Self>) -> Div {
-        root.on_action(cx.listener(|this, ShowPage(page), _, cx| {
-            this.step_settings(|tab| tab.go(*page), cx);
-        }))
-            .on_action(cx.listener(Self::open_settings))
-            .on_action(cx.listener(|this, _: &CloseSettings, _, cx| this.close_settings(cx)))
-            .on_action(cx.listener(|this, _: &GoBack, _, cx| {
-                this.step_settings(SettingsTab::back, cx);
-            }))
-            .on_action(cx.listener(|this, _: &GoForward, _, cx| {
-                this.step_settings(SettingsTab::forward, cx);
-            }))
-            .on_mouse_down(
-                MouseButton::Navigate(NavigationDirection::Back),
-                cx.listener(|this, _, _, cx| this.step_settings(SettingsTab::back, cx)),
-            )
-            .on_mouse_down(
-                MouseButton::Navigate(NavigationDirection::Forward),
-                cx.listener(|this, _, _, cx| this.step_settings(SettingsTab::forward, cx)),
-            )
+        Self::handle_settings(root, cx)
             .on_action(cx.listener(Self::toggle_sidebar))
-            .on_action(cx.listener(|this, _: &browser::ToggleDownloads, window, cx| {
-                browser::DownloadsButton::toggle(&this.downloads, window, cx);
-            }))
+            .on_action(
+                cx.listener(|this, _: &browser::ToggleDownloads, window, cx| {
+                    browser::DownloadsButton::toggle(&this.downloads, window, cx);
+                }),
+            )
             .map(|root| Self::handle_go_to_file(root, cx))
             .map(|root| Self::handle_links(root, cx))
             .map(|root| Self::handle_editor(root, cx))
@@ -96,8 +116,11 @@ impl Shell {
             .on_action(cx.listener(Self::toggle_bottom_panel))
             .on_action(cx.listener(|this, _: &NewChat, _, cx| this.new_tab(NewPane::Chat, cx)))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
-                if this.workspace.settings_shown().is_some() {
-                    this.close_settings(cx);
+                if (this.shared.read(cx).workspace)
+                    .settings_shown(this.win)
+                    .is_some()
+                {
+                    this.shared.update(cx, Shared::close_settings);
                 } else if !this.close_apart_shown(window, cx) {
                     this.close_current(window, cx);
                 }
@@ -163,28 +186,80 @@ impl Shell {
 }
 
 impl Shell {
+    /// What the window does with the Settings tab's actions, and with the mouse's back and
+    /// forward buttons, which step the Settings tab the window shows.
+    fn handle_settings(root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(cx.listener(|this, ShowPage(page), _, cx| {
+            this.step_settings(|tab| tab.go(*page), cx);
+        }))
+        .on_action(cx.listener(Self::open_settings))
+        .on_action(cx.listener(|this, _: &CloseSettings, _, cx| {
+            this.shared.update(cx, Shared::close_settings);
+        }))
+        .on_action(cx.listener(|this, _: &GoBack, _, cx| {
+            this.step_settings(SettingsTab::back, cx);
+        }))
+        .on_action(cx.listener(|this, _: &GoForward, _, cx| {
+            this.step_settings(SettingsTab::forward, cx);
+        }))
+        .on_mouse_down(
+            MouseButton::Navigate(NavigationDirection::Back),
+            cx.listener(|this, _, _, cx| this.step_settings(SettingsTab::back, cx)),
+        )
+        .on_mouse_down(
+            MouseButton::Navigate(NavigationDirection::Forward),
+            cx.listener(|this, _, _, cx| this.step_settings(SettingsTab::forward, cx)),
+        )
+    }
+
+    /// Steps the Settings tab the window shows, as `step` says.
+    fn step_settings(
+        &mut self,
+        step: impl FnOnce(&mut SettingsTab) -> bool,
+        cx: &mut Context<Self>,
+    ) {
+        let by = self.win;
+        (self.shared).update(cx, |shared, cx| shared.step_settings(by, step, cx));
+    }
+
     /// Has `window`'s red button ask about what closing it would lose. No key closes the window:
     /// ⌘W closes what's shown in it, and the dock icon opens it again once closed.
     pub(super) fn guard_closing(window: &Window, cx: &mut Context<Self>) {
         let shell = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
-            (shell.update(cx, |shell, cx| shell.ask_to_close(window, cx))).is_err()
+            let closes = shell.update(cx, |shell, cx| {
+                if !shell.shared.read(cx).others_open(shell.win) {
+                    shell.ask_to_close(window, cx);
+                    return false;
+                }
+                shell.give_back(cx);
+                true
+            });
+            closes.unwrap_or(true)
         });
     }
 
-    /// Closes the window once the person may leave its pages, the Editors' among them; asked
-    /// already, it waits for the answers.
+    /// Closes the window, the last one open, once the person may leave its pages, the Editors'
+    /// among them, which close with it; asked already, it waits for the answers. A window torn
+    /// off gives the main window back what it held as it goes. Another window open, a window
+    /// closes at once: everything goes on in the app, the main window's tabs coming back as it
+    /// opens again.
     pub(super) fn ask_to_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let closing = window.window_handle();
+        let (closing, me) = (window.window_handle(), cx.weak_entity());
         let close = move |cx: &mut App| {
+            let _ = me.update(cx, |shell, cx| shell.give_back(cx));
             (closing.update(cx, |_, window, _| window.remove_window())).ok();
         };
         self.ask_all_then(close, cx);
     }
 
     /// Does `then` once the person may leave every page, the Editors' among them.
-    pub(crate) fn ask_all_then(&mut self, then: impl FnOnce(&mut App) + 'static, cx: &mut Context<Self>) {
-        let pages = self.pages_of(|_| true, cx);
+    pub(crate) fn ask_all_then(
+        &mut self,
+        then: impl FnOnce(&mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let pages = self.shared.read(cx).pages_of(|_| true, cx);
         let then = move |_: &mut Self, cx: &mut Context<Self>| cx.defer(then);
         self.ask_pages_then(pages, then, cx);
     }

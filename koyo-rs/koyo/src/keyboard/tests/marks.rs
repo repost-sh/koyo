@@ -15,7 +15,13 @@ fn a_page_and_the_composer_are_found_where_they_were_drawn(cx: &mut TestAppConte
     let pane = open_page(window, &shell, Some("https://example.com/"), cx);
     draw(window, cx);
     let page_id = shell.read_with(cx, |shell, cx| {
-        shell.workspace.pane(pane).unwrap().view().unwrap().read(cx).page_id()
+        (shell.shared.read(cx).workspace)
+            .pane(pane)
+            .unwrap()
+            .view()
+            .unwrap()
+            .read(cx)
+            .page_id()
     });
     let (drawn_in, bounds) = find(&format!("page-{page_id}")).unwrap();
     assert_eq!(drawn_in, window.window_id().as_u64());

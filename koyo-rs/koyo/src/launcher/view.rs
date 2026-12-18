@@ -220,7 +220,11 @@ impl Launcher {
             return;
         }
         let host = self.here.host;
-        self.shell.update(cx, |shell, cx| shell.reach_chats(&host, cx)).ok();
+        (self.shell)
+            .update(cx, |shell, cx| {
+                shell.shared.update(cx, |shared, cx| shared.reach_chats(&host, cx));
+            })
+            .ok();
     }
 
     /// What's typed changed: a host completes it if it grew at its end, as Firefox autofills, and
@@ -453,7 +457,11 @@ impl Launcher {
             }
             Seat::Pane(seat) => window.defer(cx, move |window, cx| {
                 super::act::launch_in(&shell, act, (&place, page, opens), window, cx);
-                (shell.update(cx, |shell, cx| shell.launcher_left(seat, cx))).ok();
+                (shell.update(cx, |shell, cx| {
+                    (shell.shared)
+                        .update(cx, |shared, cx| shared.launcher_left(shell.win, seat, cx));
+                }))
+                .ok();
             }),
         }
     }

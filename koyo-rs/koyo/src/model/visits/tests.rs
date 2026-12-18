@@ -2,28 +2,29 @@
 //! then the open ones not looked at yet, the nearest first; at most as many as asked for, each
 //! where it is now, kept as it moves and gone once it's closed.
 
+use crate::model::Win;
 use crate::model::tests::{loose, page, with_pages};
 use crate::model::{Pinned, Spot, Unloaded, Workspace};
 use crate::place::Seat;
 
 /// The titles of the `most` tabs to switch among, pinned and loose pages too.
 fn latest(workspace: &Workspace, most: usize) -> Vec<String> {
-    (workspace.latest(most).iter())
+    (workspace.latest(Win::Main, most).iter())
         .map(|visited| visited.tab.first().title.to_string())
         .collect()
 }
 
 /// Where the tabs to switch among are.
 fn spots(workspace: &Workspace) -> Vec<Spot> {
-    (workspace.latest(5).iter())
+    (workspace.latest(Win::Main, 5).iter())
         .map(|visited| visited.spot)
         .collect()
 }
 
 /// Shows the main checkout's tab at `at`, stamped as the shell stamps each change.
 fn look_at(workspace: &mut Workspace, at: usize) {
-    workspace.select_tab(0, 0, at);
-    workspace.stamp_shown();
+    workspace.select_tab(Win::Main, 0, 0, at);
+    workspace.stamp_shown(Win::Main);
 }
 
 /// A page pinned from the project.
@@ -39,21 +40,21 @@ fn pinned(address: &str) -> Pinned {
 #[test]
 fn the_tabs_looked_at_are_listed_the_latest_first() {
     let mut workspace = with_pages(&["a", "b", "c"]);
-    workspace.stamp_shown();
+    workspace.stamp_shown(Win::Main);
     for at in [1, 0, 2] {
         look_at(&mut workspace, at);
     }
     assert_eq!(latest(&workspace, 5), ["b", "New chat", "a", "c"]);
-    workspace.stamp_shown();
+    workspace.stamp_shown(Win::Main);
     assert_eq!(latest(&workspace, 5), ["b", "New chat", "a", "c"]);
 }
 
 #[test]
 fn open_tabs_not_looked_at_fill_the_list_the_nearest_first() {
     let mut workspace = with_pages(&["a", "b"]);
-    workspace.stamp_shown();
+    workspace.stamp_shown(Win::Main);
     let feature = workspace.unit_mut(0, 1).expect("the other worktree");
-    feature.push(page("feature"));
+    feature.push(page("feature"), Win::Main);
     workspace.show_pages_of(7);
     workspace.bring_back_loose(7, vec![loose("here"), loose("beside")], None);
     workspace.bring_back_loose(9, vec![loose("there")], None);
@@ -61,7 +62,7 @@ fn open_tabs_not_looked_at_fill_the_list_the_nearest_first() {
     let nearest = ["b", "New chat", "a", "here", "beside", "feature", "there"];
     assert_eq!(latest(&workspace, 10), nearest);
     assert!(workspace.show_loose(0));
-    workspace.stamp_shown();
+    workspace.stamp_shown(Win::Main);
     let from_loose = ["here", "b", "beside", "New chat", "a", "feature", "there"];
     assert_eq!(latest(&workspace, 10), from_loose);
 }
@@ -69,7 +70,7 @@ fn open_tabs_not_looked_at_fill_the_list_the_nearest_first() {
 #[test]
 fn only_as_many_as_asked_for_are_listed_the_one_shown_first() {
     let mut workspace = with_pages(&["a", "b", "c", "d", "e"]);
-    workspace.stamp_shown();
+    workspace.stamp_shown(Win::Main);
     for at in 0..5 {
         look_at(&mut workspace, at);
     }
@@ -80,15 +81,15 @@ fn only_as_many_as_asked_for_are_listed_the_one_shown_first() {
 #[test]
 fn pinned_and_loose_pages_and_other_checkouts_are_looked_at_as_any_tab() {
     let mut workspace = with_pages(&["a", "b"]);
-    workspace.stamp_shown();
+    workspace.stamp_shown(Win::Main);
     workspace.add_pinned(pinned("pinned"), usize::MAX, true);
-    workspace.stamp_shown();
+    workspace.stamp_shown(Win::Main);
     workspace.show_pages_of(7);
     workspace.add_loose(loose("loose"), 0, true);
-    workspace.stamp_shown();
-    workspace.select_branch(0, 1);
-    workspace.push_tab(page("feature"));
-    workspace.stamp_shown();
+    workspace.stamp_shown(Win::Main);
+    workspace.select_branch(Win::Main, 0, 1);
+    workspace.push_tab(Win::Main, page("feature"));
+    workspace.stamp_shown(Win::Main);
     let everywhere = [
         Spot::Checkout(0, 1, 0),
         Spot::Loose(7),
@@ -102,7 +103,7 @@ fn pinned_and_loose_pages_and_other_checkouts_are_looked_at_as_any_tab() {
 #[test]
 fn a_tab_keeps_its_place_as_it_moves_and_leaves_once_closed() {
     let mut workspace = with_pages(&["a", "b"]);
-    workspace.stamp_shown();
+    workspace.stamp_shown(Win::Main);
     look_at(&mut workspace, 1);
     look_at(&mut workspace, 0);
     let b = workspace.tab((0, 0, 2)).expect("b").first().id;
@@ -118,7 +119,7 @@ fn a_tab_keeps_its_place_as_it_moves_and_leaves_once_closed() {
     assert!(workspace.close_pinned_page(0, "b".into(), closed));
     assert_eq!(latest(&workspace, 5), ["New chat", "a"]);
     assert!(workspace.show_pinned(0));
-    workspace.stamp_shown();
+    workspace.stamp_shown(Win::Main);
     assert_eq!(latest(&workspace, 5), ["b", "New chat", "a"]);
     assert!(workspace.close_tab(0, 0, 1).is_some());
     assert_eq!(latest(&workspace, 5), ["b", "New chat"]);
@@ -152,13 +153,21 @@ fn a_pane_is_found_shown_and_taken_out_the_same_way_wherever_its_tab_is() {
     assert_eq!(workspace.spot_of(beside[1]), Some(Spot::Loose(7)));
     assert_eq!(workspace.spot_of(beside[2]), Some(Spot::Pinned));
     for (spot, key, title) in [(Spot::Pinned, tile, "tile"), (Spot::Loose(7), here, "here")] {
-        assert!(workspace.show_tab(spot, key));
-        let shown = workspace.tab_shown().expect("a tab shown");
+        assert!(workspace.show_tab(Win::Main, spot, key));
+        let shown = workspace.tab_shown(Win::Main).expect("a tab shown");
         assert_eq!(shown.first().title.as_ref(), title);
     }
-    assert!(workspace.show_tab(Spot::Checkout(0, 0, 2), key(&workspace, "b")));
-    assert_eq!(workspace.tab_shown().map(|tab| tab.first().title.to_string()), Some("b".into()));
-    assert!(!workspace.show_tab(Spot::Checkout(0, 0, 9), 0), "no such tab");
+    assert!(workspace.show_tab(Win::Main, Spot::Checkout(0, 0, 2), key(&workspace, "b")));
+    assert_eq!(
+        workspace
+            .tab_shown(Win::Main)
+            .map(|tab| tab.first().title.to_string()),
+        Some("b".into())
+    );
+    assert!(
+        !workspace.show_tab(Win::Main, Spot::Checkout(0, 0, 9), 0),
+        "no such tab"
+    );
     for id in beside {
         assert!(workspace.remove_pane(id));
         assert_eq!(workspace.spot_of(id), None);

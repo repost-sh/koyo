@@ -26,9 +26,17 @@ fn tab(name: &str, cx: &mut TestAppContext) -> (gpui_kit::AnyWindowHandle, Entit
     let root = repo(name, &[("README.md", "hi\n")]);
     let (window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
-    shell.update(cx, |shell, cx| shell.device_pane(Some(ipad()), true, cx));
-    let view = cx.read(|cx| shell.read(cx).shown_device_view(cx)).expect("its tab");
-    let link = cx.read(|cx| view.read(cx).link().cloned()).expect("its link");
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, cx| {
+            shared.device_pane(shell.win, Some(ipad()), true, cx)
+        })
+    });
+    let view = cx
+        .read(|cx| (shell.read(cx).shared.read(cx)).shown_device_view(shell.read(cx).win, cx))
+        .expect("its tab");
+    let link = cx
+        .read(|cx| view.read(cx).link().cloned())
+        .expect("its link");
     let _told = link.update(cx, |link, cx| link.stand_in(screen(), cx));
     (window, view, link)
 }
@@ -91,7 +99,9 @@ fn a_device_starts_again_by_itself_once_listed_ready_after_it_ended_three_times_
     let registry = cx.update(|cx| devices(cx));
     let ended = |cx: &mut TestAppContext| cx.read(|cx| matches!(link.read(cx).standing(), Standing::Ended { .. }));
     let afresh = |missing, since, cx: &mut TestAppContext| {
-        registry.update(cx, |registry, cx| registry.connected_afresh(Ok(listed(missing)), since, cx));
+        registry.update(cx, |registry, cx| {
+            registry.connected_afresh(Ok(listed(missing)), since, cx);
+        });
         cx.run_until_parked();
     };
     let begun = Instant::now();
@@ -124,10 +134,20 @@ fn a_device_the_list_says_misses_a_step_isnt_started(cx: &mut TestAppContext) {
     let (_window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
     let registry = cx.update(|cx| devices(cx));
-    registry.update(cx, |registry, cx| registry.connected_afresh(Ok(listed(Some(Missing::System))), Instant::now(), cx));
-    shell.update(cx, |shell, cx| shell.device_pane(Some(ipad()), true, cx));
-    let view = cx.read(|cx| shell.read(cx).shown_device_view(cx)).expect("its tab");
-    let link = cx.read(|cx| view.read(cx).link().cloned()).expect("its link");
+    registry.update(cx, |registry, cx| {
+        registry.connected_afresh(Ok(listed(Some(Missing::System))), Instant::now(), cx);
+    });
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, cx| {
+            shared.device_pane(shell.win, Some(ipad()), true, cx)
+        })
+    });
+    let view = cx
+        .read(|cx| (shell.read(cx).shared.read(cx)).shown_device_view(shell.read(cx).win, cx))
+        .expect("its tab");
+    let link = cx
+        .read(|cx| view.read(cx).link().cloned())
+        .expect("its link");
     link.update(cx, Link::start);
     cx.run_until_parked();
     assert!(!cx.read(|cx| link.read(cx).running_or_starting()), "no host for it: nothing is sent to it");

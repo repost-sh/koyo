@@ -8,6 +8,7 @@ use koyo_git::Worktree;
 use koyo_workspace_control::{ContainerState, MoveState, Moving};
 
 use super::group::TabGroup;
+use super::windows::Win;
 use super::{Content, Edge, Pane, Tab};
 use crate::place::{HostId, Listed, Seat, WorktreeId};
 
@@ -114,21 +115,61 @@ impl BranchUnit {
         self.group.as_mut().map(TabGroup::tabs_mut).unwrap_or_default()
     }
 
-    /// The place of the tab it shows among its tabs: none while it has no tab.
-    pub fn shown(&self) -> Option<usize> {
-        self.group.as_ref().map(TabGroup::shown)
+    /// The place among its tabs of the tab `by` shows on it: none while it has no tab, or none
+    /// `by` holds.
+    pub fn shown(&self, by: Win) -> Option<usize> {
+        self.group.as_ref()?.shown(by)
     }
 
-    /// The tab it shows: none while it has no tab.
-    pub fn shown_tab(&self) -> Option<&Tab> {
+    /// The tab `by` shows on it: none while it has no tab, or none `by` holds.
+    pub fn shown_tab(&self, by: Win) -> Option<&Tab> {
         let group = self.group.as_ref()?;
-        group.tabs().get(group.shown())
+        group.tabs().get(group.shown(by)?)
     }
 
-    /// Shows the tab at `at`; with none there, the one shown stays.
-    pub fn show(&mut self, at: usize) {
+    /// `by` shows the tab at `at`; with none there that it lists, the one shown stays.
+    pub fn show(&mut self, by: Win, at: usize) {
         if let Some(group) = &mut self.group {
-            group.show(at);
+            group.show(by, at);
+        }
+    }
+
+    /// The window holding the tab at `at`.
+    pub fn held(&self, at: usize) -> Option<Win> {
+        self.group.as_ref()?.held(at)
+    }
+
+    /// The window holding each of its tabs, by their places.
+    pub fn holders(&self) -> &[Win] {
+        self.group
+            .as_ref()
+            .map(TabGroup::holders)
+            .unwrap_or_default()
+    }
+
+    /// The tab at `at` is held by `by` from now on. False when there's none.
+    pub fn hold(&mut self, at: usize, by: Win) -> bool {
+        self.group.as_mut().is_some_and(|group| group.hold(at, by))
+    }
+
+    /// `by` holds every tab on it from now on.
+    pub(super) fn hold_every(&mut self, by: Win) {
+        for at in 0..self.tabs().len() {
+            self.hold(at, by);
+        }
+    }
+
+    /// `by` shows on it the tab the main window shows.
+    pub(super) fn show_as_main(&mut self, by: Win) {
+        if let Some(shown) = self.shown(Win::Main) {
+            self.show(by, shown);
+        }
+    }
+
+    /// The window torn off with `number` closed: the tab it showed here goes with it.
+    pub(super) fn forget(&mut self, number: u64) {
+        if let Some(group) = &mut self.group {
+            group.forget(number);
         }
     }
 
@@ -149,34 +190,34 @@ impl BranchUnit {
         self.tabs().iter().any(|tab| !is_launcher(tab))
     }
 
-    /// Puts `tab` after its tabs, the one shown left shown; its first tab is the one shown.
-    /// Where it is among them.
-    pub fn push(&mut self, tab: Tab) -> usize {
-        self.insert(usize::MAX, tab)
+    /// Puts `tab`, held by `held`, after its tabs, the ones shown left shown; its first tab is
+    /// the one shown. Where it is among them.
+    pub fn push(&mut self, tab: Tab, held: Win) -> usize {
+        self.insert(usize::MAX, tab, held)
     }
 
-    /// Opens `tab` where the person sees it, and shows it: in the place of the launcher pane
-    /// they're in, when `tab` is a pane alone that isn't a launcher of its own, as what's picked in
-    /// a launcher takes its place; otherwise at `at` among its tabs, or after them. Where it is
-    /// among them.
-    pub fn open(&mut self, at: usize, tab: Tab) -> usize {
+    /// Opens `tab` where the person sees it in window `by`, which holds it, and shows it there:
+    /// in the place of the launcher pane they're in, when `tab` is a pane alone that isn't a
+    /// launcher of its own, as what's picked in a launcher takes its place; otherwise at `at`
+    /// among its tabs, or after them. Where it is among them.
+    pub fn open(&mut self, by: Win, at: usize, tab: Tab) -> usize {
         let at = match tab {
             Tab::Single(pane) if !matches!(pane.content, Content::Launcher) => {
-                match self.fill_launcher(pane) {
+                match self.fill_launcher(by, pane) {
                     Ok(filled) => filled,
-                    Err(pane) => self.insert(at, Tab::Single(pane)),
+                    Err(pane) => self.insert(at, Tab::Single(pane), by),
                 }
             }
-            tab => self.insert(at, tab),
+            tab => self.insert(at, tab, by),
         };
-        self.show(at);
+        self.show(by, at);
         at
     }
 
-    /// Puts `pane` in the place of the launcher pane the person is in, in the tab shown, the
-    /// person in it from then on: the tab's place. `pane` back when they're in none.
-    fn fill_launcher(&mut self, pane: Pane) -> Result<usize, Pane> {
-        let Some(shown) = self.shown() else {
+    /// Puts `pane` in the place of the launcher pane the person is in, in the tab `by` shows,
+    /// the person in it from then on: the tab's place. `pane` back when they're in none.
+    fn fill_launcher(&mut self, by: Win, pane: Pane) -> Result<usize, Pane> {
+        let Some(shown) = self.shown(by) else {
             return Err(pane);
         };
         let tab = &mut self.tabs_mut()[shown];
@@ -193,22 +234,20 @@ impl BranchUnit {
         Ok(shown)
     }
 
-    /// Puts `tab` at `at` among its tabs, or after them, the one shown left shown; its first
-    /// tab is the one shown. While its only tab is a launcher, a tab that isn't one takes its
-    /// place: a branch with no tab has a launcher (`Shell::launcher_on_empty_branch`) until it
-    /// gets one. Where it is among them.
-    pub fn insert(&mut self, at: usize, tab: Tab) -> usize {
-        if let [only] = self.tabs_mut()
-            && is_launcher(only)
-            && !is_launcher(&tab)
-        {
-            *only = tab;
+    /// Puts `tab`, held by `held`, at `at` among its tabs, or after them, the ones shown left
+    /// shown; its first tab is the one shown. While its only tab is a launcher held by the same
+    /// window, a tab that isn't one takes its place: a branch with no tab has a launcher
+    /// (`Shared::launcher_on_empty_branch`) until it gets one. Where it is among them.
+    pub fn insert(&mut self, at: usize, tab: Tab, held: Win) -> usize {
+        let lone_launcher = matches!(self.tabs(), [only] if is_launcher(only));
+        if lone_launcher && self.held(0) == Some(held) && !is_launcher(&tab) {
+            self.tabs_mut()[0] = tab;
             return 0;
         }
         if let Some(group) = &mut self.group {
-            group.insert(at, tab)
+            group.insert(at, tab, held)
         } else {
-            self.group = Some(TabGroup::of(tab));
+            self.group = Some(TabGroup::of(tab, held));
             0
         }
     }
@@ -217,7 +256,7 @@ impl BranchUnit {
     /// stay as they are, the one shown too; in place of a launcher it had for having none. With
     /// none opened meanwhile, the one at `shown` is shown, and they're `collapsed` or not as they
     /// were.
-    pub(crate) fn restore(&mut self, tabs: Vec<Tab>, shown: usize, collapsed: bool) {
+    pub(crate) fn restore(&mut self, tabs: Vec<(Tab, Win)>, shown: usize, collapsed: bool) {
         let lone_launcher = matches!(self.tabs(), [only] if is_launcher(only));
         match &mut self.group {
             Some(group) if !lone_launcher => group.prepend(tabs),
@@ -254,40 +293,40 @@ impl BranchUnit {
     }
 
     /// Puts the tab at `from` at `edge` of pane `target`, in whichever tab holds it, and
-    /// shows that tab; the tab moved leaves the strip. False when there's no such tab or
+    /// `by` shows that tab; the tab moved leaves the strip. False when there's no such tab or
     /// pane, or the pane is in the tab moved.
-    pub fn drop_tab(&mut self, from: usize, target: u64, edge: Edge) -> bool {
+    pub fn drop_tab(&mut self, by: Win, from: usize, target: u64, edge: Edge) -> bool {
         let group = self.group.as_mut();
-        group.is_some_and(|group| group.drop_tab(from, target, edge))
+        group.is_some_and(|group| group.drop_tab(by, from, target, edge))
     }
 
-    /// Moves pane `id` to `edge` of pane `target`, and shows the tab it's in then. A tab's
+    /// Moves pane `id` to `edge` of pane `target`, and `by` shows the tab it's in then. A tab's
     /// only pane moves with its tab.
-    pub fn move_pane(&mut self, id: u64, target: u64, edge: Edge) -> bool {
+    pub fn move_pane(&mut self, by: Win, id: u64, target: u64, edge: Edge) -> bool {
         let group = self.group.as_mut();
-        group.is_some_and(|group| group.move_pane(id, target, edge))
+        group.is_some_and(|group| group.move_pane(by, id, target, edge))
     }
 
     /// Takes pane `id` out of its split into a tab of its own at `at` in the strip, and
-    /// shows it; a tab's only pane moves its tab there.
-    pub fn pane_to_tab(&mut self, id: u64, at: usize) -> bool {
+    /// `by` shows it; a tab's only pane moves its tab there.
+    pub fn pane_to_tab(&mut self, by: Win, id: u64, at: usize) -> bool {
         let group = self.group.as_mut();
-        group.is_some_and(|group| group.pane_to_tab(id, at))
+        group.is_some_and(|group| group.pane_to_tab(by, id, at))
     }
 
-    /// Moves the tab at `from` to where the tab at `to` is, and shows it.
-    pub fn move_tab(&mut self, from: usize, to: usize) {
+    /// Moves the tab at `from` to where the tab at `to` is, and `by` shows it.
+    pub fn move_tab(&mut self, by: Win, from: usize, to: usize) {
         if let Some(group) = &mut self.group {
-            group.move_tab(from, to);
+            group.move_tab(by, from, to);
         }
     }
 
     /// Joins the tab at `from` to the tab at `onto`, side by side, on its right when
-    /// `after`, every column sharing the room evenly, and shows them; the tab joined leaves
+    /// `after`, every column sharing the room evenly, and `by` shows them; the tab joined leaves
     /// the strip. False when either is missing, or they're the same.
-    pub fn join_tabs(&mut self, from: usize, onto: usize, after: bool) -> bool {
+    pub fn join_tabs(&mut self, by: Win, from: usize, onto: usize, after: bool) -> bool {
         let group = self.group.as_mut();
-        group.is_some_and(|group| group.join_tabs(from, onto, after))
+        group.is_some_and(|group| group.join_tabs(by, from, onto, after))
     }
 
     /// Closes pane `id`: out of its split, or with its tab when it's the tab's only pane.
@@ -310,7 +349,7 @@ fn is_launcher(tab: &Tab) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::model::{BranchUnit, Edge, Pane, NewPane, Tab};
+    use crate::model::{BranchUnit, Edge, NewPane, Pane, Tab, Win};
 
     /// A checkout with `count` chat tabs, the last one shown, and their panes' ids.
     fn unit(count: usize) -> (BranchUnit, Vec<u64>) {
@@ -324,8 +363,8 @@ mod tests {
         let panes: Vec<Pane> = (0..count).map(|_| Pane::new(NewPane::Chat)).collect();
         let ids = panes.iter().map(|pane| pane.id).collect();
         for pane in panes {
-            let at = unit.push(Tab::Single(pane));
-            unit.show(at);
+            let at = unit.push(Tab::Single(pane), Win::Main);
+            unit.show(Win::Main, at);
         }
         (unit, ids)
     }
@@ -339,34 +378,37 @@ mod tests {
     #[test]
     fn a_tab_dropped_on_a_pane_splits_with_it_and_leaves_the_strip() {
         let (mut unit, ids) = unit(3);
-        assert!(unit.drop_tab(0, ids[2], Edge::Right));
+        assert!(unit.drop_tab(Win::Main, 0, ids[2], Edge::Right));
         assert_eq!(layout(&unit), [vec![ids[1]], vec![ids[2], ids[0]]]);
-        assert_eq!(unit.shown(), Some(1), "the split shows");
-        assert!(!unit.drop_tab(1, ids[0], Edge::Left), "not on itself");
+        assert_eq!(unit.shown(Win::Main), Some(1), "the split shows");
+        assert!(
+            !unit.drop_tab(Win::Main, 1, ids[0], Edge::Left),
+            "not on itself"
+        );
     }
 
     #[test]
     fn a_pane_moves_between_splits_and_out_into_a_tab_of_its_own() {
         let (mut unit, ids) = unit(3);
-        unit.drop_tab(1, ids[0], Edge::Bottom);
-        assert!(unit.move_pane(ids[1], ids[2], Edge::Left));
+        unit.drop_tab(Win::Main, 1, ids[0], Edge::Bottom);
+        assert!(unit.move_pane(Win::Main, ids[1], ids[2], Edge::Left));
         assert_eq!(layout(&unit), [vec![ids[0]], vec![ids[1], ids[2]]]);
-        assert_eq!(unit.shown(), Some(1));
-        assert!(unit.pane_to_tab(ids[2], 0));
+        assert_eq!(unit.shown(Win::Main), Some(1));
+        assert!(unit.pane_to_tab(Win::Main, ids[2], 0));
         assert_eq!(layout(&unit), [vec![ids[2]], vec![ids[0]], vec![ids[1]]]);
-        assert_eq!(unit.shown(), Some(0));
+        assert_eq!(unit.shown(Win::Main), Some(0));
     }
 
     #[test]
     fn a_tab_dropped_on_another_joins_it_side_by_side_on_the_side_it_was_held() {
         let (mut unit, ids) = unit(4);
-        assert!(unit.join_tabs(0, 2, true));
+        assert!(unit.join_tabs(Win::Main, 0, 2, true));
         assert_eq!(
             layout(&unit),
             [vec![ids[1]], vec![ids[2], ids[0]], vec![ids[3]]]
         );
-        assert_eq!(unit.shown(), Some(1), "the pair shows");
-        assert!(unit.join_tabs(2, 1, false));
+        assert_eq!(unit.shown(Win::Main), Some(1), "the pair shows");
+        assert!(unit.join_tabs(Win::Main, 2, 1, false));
         assert_eq!(layout(&unit), [vec![ids[1]], vec![ids[3], ids[2], ids[0]]]);
         let Tab::Split(row) = &unit.tabs()[1] else {
             panic!("a split");
@@ -375,9 +417,9 @@ mod tests {
             (row.ratio - 1. / 3.).abs() < f32::EPSILON,
             "columns share evenly"
         );
-        assert!(!unit.join_tabs(1, 1, true), "not with itself");
+        assert!(!unit.join_tabs(Win::Main, 1, 1, true), "not with itself");
         assert!(
-            !unit.join_tabs(0, 5, true),
+            !unit.join_tabs(Win::Main, 0, 5, true),
             "not with a tab that isn't there"
         );
     }
@@ -385,12 +427,12 @@ mod tests {
     #[test]
     fn closing_a_pane_closes_its_tab_only_when_it_was_alone() {
         let (mut unit, ids) = unit(3);
-        unit.drop_tab(2, ids[1], Edge::Top);
+        unit.drop_tab(Win::Main, 2, ids[1], Edge::Top);
         unit.close_pane(ids[2]);
         assert_eq!(layout(&unit), [vec![ids[0]], vec![ids[1]]]);
         unit.close_pane(ids[1]);
         assert_eq!(layout(&unit), [vec![ids[0]]]);
-        unit.move_tab(0, 5);
+        unit.move_tab(Win::Main, 0, 5);
         assert_eq!(layout(&unit), [vec![ids[0]]]);
     }
 
@@ -400,13 +442,17 @@ mod tests {
         assert!(unit.toggle_collapsed());
         assert!(unit.is_collapsed());
         unit.close_pane(ids[0]);
-        assert_eq!(unit.shown(), Some(0), "the tab left is shown");
+        assert_eq!(unit.shown(Win::Main), Some(0), "the tab left is shown");
         assert!(unit.is_collapsed(), "collapsed while a tab is left");
         unit.close_pane(ids[1]);
-        assert_eq!((unit.shown(), unit.is_collapsed()), (None, false));
+        assert_eq!((unit.shown(Win::Main), unit.is_collapsed()), (None, false));
         assert!(!unit.toggle_collapsed(), "none to collapse");
         assert!(!unit.is_collapsed());
-        unit.push(Tab::Single(Pane::new(NewPane::Chat)));
-        assert_eq!((unit.shown(), unit.is_collapsed()), (Some(0), false), "listed");
+        unit.push(Tab::Single(Pane::new(NewPane::Chat)), Win::Main);
+        assert_eq!(
+            (unit.shown(Win::Main), unit.is_collapsed()),
+            (Some(0), false),
+            "listed"
+        );
     }
 }

@@ -126,7 +126,7 @@ fn meeting_host(name: &str, host: Host, cx: &mut TestAppContext) -> (Host, Koyo)
     let (_, shell) = shell_with(&[&root], cx);
     let never = || Command::new("/nonexistent/koyo-agent-host");
     let own = OwnHost::new(host.dir.clone(), RELEASE, never).unwrap();
-    let chats = shell.read_with(cx, |shell, _| shell.chats().clone());
+    let chats = shell.read_with(cx, |shell, cx| shell.shared.read(cx).chats().clone());
     chats.update(cx, |chats, cx| chats.use_own(own, cx));
     let koyo = koyo(&format!("{name}-koyo"), true, cx);
     koyo.publish(cx);

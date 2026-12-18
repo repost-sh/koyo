@@ -61,7 +61,7 @@ pub fn agents_said(statuses: Vec<ProviderStatus>, cx: &mut App) {
     let Some((_, shell)) = crate::control::main_shell(cx) else {
         return log::error!("no window's chats to hear what the host says of the providers");
     };
-    let held = shell.read(cx).chats().read(cx).providers().clone();
+    let held = shell.read(cx).shared.read(cx).chats().read(cx).providers().clone();
     held.update(cx, |held, cx| {
         *held = statuses;
         cx.notify();

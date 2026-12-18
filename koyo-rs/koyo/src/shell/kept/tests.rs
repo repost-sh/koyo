@@ -1,5 +1,6 @@
 //! The window kept for the next one: the file, what it holds as tabs open, split, move and
-//! close, and what waits for a checkout not listed yet. `back.rs` has the window coming back.
+//! close, and what waits for a checkout not listed yet. `back.rs` has the window coming back, and
+//! `torn.rs` the windows torn off it.
 
 use std::path::{Path, PathBuf};
 
@@ -10,21 +11,22 @@ use koyo_workspace_control::Head;
 
 use super::{Kept, KeptPane, KeptProject, KeptTree, KeptWorktree, SAVE_DELAY};
 use crate::blocking::in_test;
-use crate::model::{Edge, NewPane, SplitAxis};
+use crate::model::{Edge, NewPane, SplitAxis, Win};
 use crate::place::before::Naming;
 use crate::place::{HostId, Key, Seat};
 use crate::shell::Shell;
-use crate::test_support::{
-    draw, init, iphone, kept_window, list_here, open_page, repo, scratch, select,
-};
+use crate::test_support::{draw, init, kept_window, list_here, open_page, repo, scratch, select};
 
 mod back;
 mod collapsed;
+mod devices;
+mod gone;
 mod kinds;
 mod loose;
 mod pinned;
 mod pool;
 mod quit;
+mod torn;
 mod waiting;
 
 /// What the window's file at `path` holds, as a launch reads it.
@@ -61,6 +63,7 @@ fn worktree(path: &Path, main: bool, shown: usize, tabs: &[KeptTree]) -> KeptWor
         shown,
         collapsed: false,
         tabs: tabs.to_vec(),
+        held: Vec::new(),
     }
 }
 
@@ -123,9 +126,11 @@ fn opened(
     let (window, shell) = kept_window(path, cx);
     list_here(&shell, roots, cx);
     shell.update(cx, |shell, cx| {
-        shell.restore_terminals(cx);
-        shell.follow_chats(cx);
-        cx.notify();
+        shell.shared.update(cx, |shared, cx| {
+            shared.restore_terminals(cx);
+            shared.follow_chats(cx);
+            cx.notify();
+        });
     });
     cx.run_until_parked();
     (window, shell)
@@ -141,7 +146,8 @@ fn written(path: &Path, cx: &mut TestAppContext) -> Kept {
 
 /// Where the tab with pane `pane` is, as `(project, branch, tab)`.
 fn at(shell: &Entity<Shell>, pane: u64, cx: &TestAppContext) -> (usize, usize, usize) {
-    let found = cx.read(|cx| shell.read(cx).workspace.find_pane(|found| found.id == pane));
+    let found = cx
+        .read(|cx| (shell.read(cx).shared.read(cx).workspace).find_pane(|found| found.id == pane));
     found.expect("the pane is open").0
 }
 
@@ -149,7 +155,7 @@ fn at(shell: &Entity<Shell>, pane: u64, cx: &TestAppContext) -> (usize, usize, u
 /// shown.
 fn tabs_of(shell: &Entity<Shell>, root: &Path, cx: &TestAppContext) -> (Vec<Vec<String>>, usize) {
     cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
         let checkout = Seat::here(root);
         let (project, branch) = workspace.unit_at(&checkout).expect("the checkout is listed");
         let unit = &workspace.projects[project].branches[branch];
@@ -158,7 +164,10 @@ fn tabs_of(shell: &Entity<Shell>, root: &Path, cx: &TestAppContext) -> (Vec<Vec<
                 .map(|pane| pane.title.to_string())
                 .collect()
         };
-        (unit.tabs().iter().map(titles).collect(), unit.shown().expect("a tab shown"))
+        (
+            unit.tabs().iter().map(titles).collect(),
+            unit.shown(Win::Main).expect("a tab shown"),
+        )
     })
 }
 
@@ -330,16 +339,22 @@ fn the_file_follows_the_window_as_tabs_open_split_resize_and_close(cx: &mut Test
     );
 
     shell.update(cx, |shell, cx| {
-        let unit = shell.workspace.branch_mut().unwrap();
-        assert!(unit.drop_tab(1, example, Edge::Right));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let unit = shared.workspace.branch_mut(by).unwrap();
+            assert!(unit.drop_tab(Win::Main, 1, example, Edge::Right));
+            cx.notify();
+        });
     });
     let halves = split(SplitAxis::Row, 0.5, docs.clone(), new_chat.clone());
     assert_eq!(written(&path, cx), main_with(&root, 0, &[halves]));
     shell.update(cx, |shell, cx| {
-        let unit = shell.workspace.branch_mut().unwrap();
-        unit.tabs_mut()[0].split_at_mut(&[]).unwrap().ratio = 0.25;
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let unit = shared.workspace.branch_mut(by).unwrap();
+            unit.tabs_mut()[0].split_at_mut(&[]).unwrap().ratio = 0.25;
+            cx.notify();
+        });
     });
     let quarter = split(SplitAxis::Row, 0.25, docs, new_chat);
     let resized = main_with(&root, 0, std::slice::from_ref(&quarter));
@@ -351,58 +366,21 @@ fn the_file_follows_the_window_as_tabs_open_split_resize_and_close(cx: &mut Test
         main_with(&root, 1, &[quarter.clone(), page("", "New tab")])
     );
     let start_at = at(&shell, start, cx);
-    shell.update(cx, |shell, cx| shell.close_tab_now(start_at, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.close_tab_now(start_at, cx));
+    });
     assert_eq!(written(&path, cx), main_with(&root, 0, &[quarter]));
 
-    shell.update(cx, |shell, cx| shell.close_pane_now(example, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.close_pane_now(example, cx));
+    });
     let alone = main_with(&root, 0, &[KeptTree::Pane(KeptPane::NewChat)]);
     assert_eq!(written(&path, cx), alone);
-    shell.update(cx, |shell, cx| shell.close_tab_now((0, 0, 0), cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.close_tab_now((0, 0, 0), cx));
+    });
     assert_eq!(written(&path, cx), main_with(&root, 0, &[]), "closed, it's gone, the worktree kept");
     draw(window, cx);
-}
-
-#[gpui_kit::test]
-fn a_device_s_tab_is_kept_by_its_device_and_the_picker_s_isnt(cx: &mut TestAppContext) {
-    let root = repo("kept-window-device", &[("README.md", "hi\n")]);
-    let path = file("kept-window-device-file", &Kept::default());
-    let (window, shell) = launched(&path, &[&root], cx);
-    select(&shell, &root, cx);
-    shell.update(cx, |shell, cx| {
-        shell.device_pane(Some(iphone("UDID-K")), true, cx);
-        shell.device_pane(None, true, cx);
-    });
-    let device = KeptTree::Pane(KeptPane::Device {
-        udid: "UDID-K".into(),
-        name: "iPhone 17 Pro".into(),
-        ipad: false,
-        phone: false,
-    });
-    assert_eq!(written(&path, cx), main_with(&root, 0, &[device]));
-    draw(window, cx);
-}
-
-/// QU7: a device's tab brought back starts nothing, a simulator being gigabytes; its Start
-/// starts it (here, with no host under test, the start is tried and fails).
-#[gpui_kit::test]
-fn a_device_s_tab_brought_back_starts_nothing_until_asked(cx: &mut TestAppContext) {
-    let root = repo("kept-window-device-back", &[("README.md", "hi\n")]);
-    let device = KeptTree::Pane(KeptPane::Device {
-        udid: "UDID-BACK".into(),
-        name: "iPhone 17 Pro".into(),
-        ipad: false,
-        phone: false,
-    });
-    let path = file("kept-window-device-back-file", &main_with(&root, 0, &[device]));
-    let (window, shell) = launched(&path, &[&root], cx);
-    select(&shell, &root, cx);
-    assert_eq!(tabs_of(&shell, &root, cx), (titles(&[&["iPhone 17 Pro"]]), 0));
-    let view = cx.read(|cx| shell.read(cx).shown_device_view(cx)).expect("the device's tab");
-    let link = cx.read(|cx| view.read(cx).link().cloned()).expect("its link");
-    assert_eq!(cx.read(|cx| link.read(cx).state.clone()), crate::devices::State::Off);
-    (gpui_kit::AppContext::update_window(cx, window, |_, window, cx| view.update(cx, |view, cx| view.start_asking(window, cx)))).expect("the window");
-    let state = cx.read(|cx| link.read(cx).state.clone());
-    assert!(matches!(state, crate::devices::State::Failed(_)), "{state:?}");
 }
 
 /// The pages a window brings back, whose sites' icons are read with its file at launch: each

@@ -29,19 +29,26 @@ fn two_spaces(
 ) -> (AnyWindowHandle, Entity<Shell>, u64) {
     let (window, shell, roots) = sidebar_shell(&names, cx);
     shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("A chat"));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.push_tab(by, chat("A chat"));
+            cx.notify();
+        });
     });
     act(window, MoveProjectToNewSpace(Seat::here(&roots[1]).stand_in_key()), cx);
-    shell.update(cx, |shell, cx| shell.show_space(0, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+    });
     cx.update(|cx| settings::update(cx, |settings| settings.loose_pages = pages));
     for page in PAGES {
         let key = open_page(window, &shell, Some(page), cx);
-        shell.update(cx, |shell, cx| shell.loosen_tab_of(key, usize::MAX, cx));
+        shell.update(cx, |shell, cx| {
+            (shell.shared).update(cx, |shared, cx| shared.loosen_tab_of(key, usize::MAX, cx));
+        });
     }
     draw(window, cx);
     click(window, "sidebar-unpinned-0", cx);
-    let key = cx.read(|cx| shell.read(cx).workspace.loose()[0].key());
+    let key = cx.read(|cx| shell.read(cx).shared.read(cx).workspace.loose()[0].key());
     cx.update(|cx| cx.set_reduce_motion(false));
     (window, shell, key)
 }

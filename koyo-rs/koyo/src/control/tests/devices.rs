@@ -48,8 +48,14 @@ fn opened(udid: &str, phone: bool, rig: &super::Rig, cx: &mut TestAppContext) ->
         ipad: false,
         phone,
     };
-    rig.shell.update(cx, |shell, cx| shell.device_pane(Some(chosen), true, cx));
-    let link = cx.update(|cx| crate::devices::devices(cx).read(cx).existing(udid)).expect("its link");
+    rig.shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, cx| {
+            shared.device_pane(shell.win, Some(chosen), true, cx)
+        })
+    });
+    let link = cx
+        .update(|cx| crate::devices::devices(cx).read(cx).existing(udid))
+        .expect("its link");
     let told = link.update(cx, |link, cx| link.stand_in(screen(), cx));
     let _ = told.try_iter().count();
     (link, told)
@@ -67,8 +73,15 @@ fn asked(told: &Receiver<ToHost>) -> (RequestId, Ask) {
 }
 
 /// Has the host answer `request` with `result`.
-fn answer(link: &Entity<Link>, request: RequestId, result: Result<Answer, Refusal>, cx: &mut TestAppContext) {
-    link.update(cx, |link, cx| link.hear(FromHost::Answer { request, result }, cx));
+fn answer(
+    link: &Entity<Link>,
+    request: RequestId,
+    result: Result<Answer, Refusal>,
+    cx: &mut TestAppContext,
+) {
+    link.update(cx, |link, cx| {
+        link.hear(FromHost::Answer { request, result }, cx);
+    });
     cx.run_until_parked();
 }
 
@@ -211,7 +224,9 @@ fn a_device_not_running_says_why_and_isnt_to_be_retried(cx: &mut TestAppContext)
         code: koyo_device_wire::Missing::Xcode,
         why: "Koyo's devices need Xcode 27 or later".into(),
     };
-    link.update(cx, |link, cx| link.hear(FromHost::State { state: xcode }, cx));
+    link.update(cx, |link, cx| {
+        link.hear(FromHost::State { state: xcode }, cx);
+    });
     let needs = call(&terminal("t1"), "device_snapshot", json!({}), cx).unwrap_err();
     assert_eq!(needs.code, ErrorCode::DeviceNeedsPerson, "{}", needs.message);
     assert!(!needs.retryable);
@@ -274,13 +289,20 @@ fn a_real_device_is_used_once_the_person_lends_it_and_a_call_naming_none_never_f
     cx.simulate_prompt_answer("Don't Allow");
     cx.run_until_parked();
 
-    cx.update(|cx| crate::devices::devices(cx).update(cx, |devices, cx| devices.take_back("U-REAL", cx)));
-    assert_eq!(code(&agent, "device_snapshot", snapshot(), cx), ErrorCode::DeviceNeedsPerson);
+    cx.update(|cx| {
+        crate::devices::devices(cx).update(cx, |devices, cx| devices.take_back("U-REAL", cx));
+    });
+    assert_eq!(
+        code(&agent, "device_snapshot", snapshot(), cx),
+        ErrorCode::DeviceNeedsPerson
+    );
     assert!(cx.has_pending_prompt());
     cx.simulate_prompt_answer("Don't Allow");
     cx.run_until_parked();
 
-    cx.update(|cx| crate::devices::devices(cx).update(cx, |devices, _| devices.lends.lend("U-REAL", None)));
+    cx.update(|cx| {
+        crate::devices::devices(cx).update(cx, |devices, _| devices.lends.lend("U-REAL", None));
+    });
     let closed = call(&agent, "device_close", snapshot(), cx);
     assert!(closed.is_ok(), "{closed:?}");
     cx.run_until_parked();
@@ -301,7 +323,9 @@ fn a_plugged_in_device_that_misses_a_step_is_refused_at_once_with_nothing_asked_
             system: "iOS 26.6.1".into(),
             missing: Some((koyo_device_wire::Missing::System, old.into())),
         }];
-        crate::devices::devices(cx).update(cx, |devices, cx| devices.connected_afresh(Ok(listed), std::time::Instant::now(), cx));
+        crate::devices::devices(cx).update(cx, |devices, cx| {
+            devices.connected_afresh(Ok(listed), std::time::Instant::now(), cx);
+        });
     });
     for (tool, input) in [
         ("device_open", json!({ "device": "U-OLD" })),

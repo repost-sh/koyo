@@ -8,7 +8,8 @@ use std::path::Path;
 use serde_json::json;
 
 use super::super::pinned::{self, KeptPins};
-use super::super::{Kept, KeptPane, KeptTree};
+use super::super::torn::{Fills, KeptHolds};
+use super::super::{Kept, KeptFrame, KeptHeld, KeptPane, KeptTorn, KeptTree};
 use super::read;
 use crate::blocking::in_test;
 use crate::place::HostId;
@@ -76,6 +77,61 @@ fn a_released_builds_window_is_carried_to_keys_and_ids_once() {
     assert_eq!(read_window(&path, &again), window);
     assert!(again.asked().is_empty(), "carried already, nothing's asked");
     assert_eq!(std::fs::read(&path).unwrap(), written, "nor written again");
+}
+
+/// The windows torn off a v0.1.24 build kept, by their projects' main checkouts and the
+/// checkouts they had selected, are kept by the project's key and the worktree's id, and each
+/// checkout's tabs they held stay on its worktree; one whose project this machine's service
+/// doesn't list goes.
+#[test]
+fn the_windows_torn_off_a_released_build_kept_are_carried_to_keys_and_ids() {
+    let path = scratch("carry-torn").join("window.json");
+    let frame = json!({ "fills": "windowed", "x": 120.0, "y": 80.0, "width": 900.0,
+                        "height": 600.0 });
+    write_json(&path, &json!({
+        "projects": [{ "project": APP, "checkout": FEAT }],
+        "checkouts": [
+            { "project": APP, "checkout": FEAT, "shown": 0,
+              "tabs": [page("https://a.test/"), page("https://b.test/")],
+              "held": [{ "window": 4, "tabs": [1], "shown": 1 }] },
+        ],
+        "torn": [
+            { "number": 4, "project": APP, "holds": "checkout", "checkout": FEAT, "frame": frame },
+            { "number": 5, "project": GONE, "checkout": GONE, "frame": frame },
+        ],
+    }));
+    let window = read_window(&path, &Asked::default());
+    let frame = KeptFrame {
+        fills: Fills::Windowed,
+        x: 120.,
+        y: 80.,
+        width: 900.,
+        height: 600.,
+        screen: None,
+    };
+    let torn = KeptTorn {
+        number: 4,
+        project: key(),
+        holds: KeptHolds::Checkout,
+        checkout: Some(id("feat")),
+        frame,
+    };
+    assert_eq!(window.torn, [torn], "the one of a project the service doesn't list goes");
+    let feat = &window.projects[0].worktrees[1];
+    assert_eq!(feat.id, id("feat"));
+    let held = KeptHeld {
+        window: 4,
+        tabs: vec![1],
+        shown: 1,
+    };
+    assert_eq!(feat.held, [held], "the tab it held, still its");
+    let written = read_json(&path);
+    assert_eq!(written["torn"][0]["project"], json!(key()));
+    assert_eq!(written["torn"][0]["checkout"], json!(id("feat")));
+
+    let again = Asked::default();
+    assert_eq!(read_window(&path, &again), window);
+    assert!(again.asked().is_empty(), "carried already, nothing's asked");
 }
 
 /// With no window file, the pages the builds before those kept in their own file come back in

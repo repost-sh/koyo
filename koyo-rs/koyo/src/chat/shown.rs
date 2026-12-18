@@ -15,7 +15,7 @@ use super::tabs::ChatTabs;
 use super::{Chats, logged};
 use crate::model::Workspace;
 use crate::place::HostId;
-use crate::shell::Shell;
+use crate::shell::Shared;
 
 /// What a host's chats keep of its CLI chats' panes.
 #[derive(Default)]
@@ -62,7 +62,7 @@ impl ChatTabs {
     }
 
     /// Tells each host of the CLI chats its panes came to show and no longer show.
-    pub(super) fn tell_clis(&mut self, workspace: &Workspace, cx: &mut Context<Shell>) {
+    pub(super) fn tell_clis(&mut self, workspace: &Workspace, cx: &mut Context<Shared>) {
         let shown: HashSet<(HostId, String)> = (workspace.cli_chats())
             .map(|(unit, pane)| (unit.host, pane.chat.id.clone()))
             .collect();

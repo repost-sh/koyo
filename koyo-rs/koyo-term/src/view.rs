@@ -220,13 +220,12 @@ impl TerminalView {
         client: Arc<TermClient>,
         source: Source,
         look: Look,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let focus = cx.focus_handle();
         let subscriptions = vec![
-            cx.on_focus(&focus, window, |this, _, cx| this.focused(true, cx)),
-            cx.on_blur(&focus, window, |this, _, cx| this.focused(false, cx)),
+            cx.on_focus(&focus, |this, _, cx| this.focused(true, cx)),
+            cx.on_blur(&focus, |this, _, cx| this.focused(false, cx)),
         ];
         let (handle, name, link, request) = match source {
             Source::Existing { handle, name, .. } => (Some(handle), name, Link::Waiting, None),

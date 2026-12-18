@@ -1,11 +1,12 @@
 use koyo_agent::ids::ThreadId;
 
+use crate::model::Win;
 use crate::model::tests::{chat, workspace};
 use crate::model::{ClosedFrom, ClosedTab, Content, NewPane, Pane, SplitAxis, Tab, Workspace};
 use crate::place::Seat;
 
 fn give_the_first_pane(workspace: &mut Workspace, give: impl FnOnce(&mut Pane)) {
-    let tab = workspace.tab_shown_mut().unwrap();
+    let tab = workspace.tab_shown_mut(Win::Main).unwrap();
     give(tab.panes_mut().remove(0));
 }
 
@@ -14,7 +15,7 @@ fn a_tab_opening_or_closing_changes_the_tabs_and_leaves_the_checkouts_alone() {
     let mut workspace = workspace(&[]);
     let (checkouts, tabs) = (workspace.checkouts_shape(), workspace.tabs_shape());
 
-    workspace.new_tab(NewPane::Chat);
+    workspace.new_tab(Win::Main, NewPane::Chat);
     assert_eq!(workspace.checkouts_shape(), checkouts);
     assert_ne!(workspace.tabs_shape(), tabs);
 
@@ -34,16 +35,16 @@ fn a_checkout_coming_changes_the_checkouts() {
 fn two_tabs_merged_into_a_split_are_not_the_shape_of_the_two() {
     let (first, second) = (chat("first"), chat("second"));
     let (mut apart, mut merged) = (workspace(&[]), workspace(&[]));
-    apart.push_tab(first.clone());
-    apart.push_tab(second.clone());
-    merged.push_tab(Tab::split(SplitAxis::Row, first, second));
+    apart.push_tab(Win::Main, first.clone());
+    apart.push_tab(Win::Main, second.clone());
+    merged.push_tab(Win::Main, Tab::split(SplitAxis::Row, first, second));
     assert_ne!(apart.tabs_shape(), merged.tabs_shape());
 }
 
 #[test]
 fn a_pane_given_a_terminal_or_a_chat_thread_changes_the_tabs() {
     let mut workspace = workspace(&[]);
-    workspace.new_tab(NewPane::Chat);
+    workspace.new_tab(Win::Main, NewPane::Chat);
     let before = workspace.tabs_shape();
 
     give_the_first_pane(&mut workspace, |pane| {
@@ -54,9 +55,11 @@ fn a_pane_given_a_terminal_or_a_chat_thread_changes_the_tabs() {
     });
     assert_ne!(workspace.tabs_shape(), before);
 
-    workspace.new_tab(NewPane::Terminal);
+    workspace.new_tab(Win::Main, NewPane::Terminal);
     let without_terminal = workspace.tabs_shape();
-    give_the_first_pane(&mut workspace, |pane| pane.content = Content::Terminal(Some(7)));
+    give_the_first_pane(&mut workspace, |pane| {
+        pane.content = Content::Terminal(Some(7));
+    });
     assert_ne!(workspace.tabs_shape(), without_terminal);
 }
 
@@ -64,7 +67,7 @@ fn a_pane_given_a_terminal_or_a_chat_thread_changes_the_tabs() {
 fn a_closed_tab_is_still_among_the_tabs(cx: &mut gpui_kit::TestAppContext) {
     let mut workspace = workspace(&[]);
     let before = workspace.tabs_shape();
-    workspace.new_tab(NewPane::Chat);
+    workspace.new_tab(Win::Main, NewPane::Chat);
     let tab = workspace.close_tab(0, 0, 0).unwrap();
     let closed = ClosedTab {
         from: ClosedFrom::Checkout(Seat::here("/src/app").stand_in_id()),
@@ -78,7 +81,7 @@ fn a_closed_tab_is_still_among_the_tabs(cx: &mut gpui_kit::TestAppContext) {
 #[test]
 fn a_checkout_with_tabs_moving_to_another_host_changes_the_tabs() {
     let mut workspace = workspace(&[]);
-    workspace.new_tab(NewPane::Terminal);
+    workspace.new_tab(Win::Main, NewPane::Terminal);
     let before = workspace.tabs_shape();
     let to = koyo_gateway_control::DeviceId::from_bytes([2; 32]);
     let unit = workspace.unit_mut(0, 0).unwrap();

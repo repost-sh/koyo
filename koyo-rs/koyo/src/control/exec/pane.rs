@@ -33,9 +33,9 @@ pub(crate) fn split(
     cx: &mut App,
 ) -> Result<Exec<PanePlace>, ControlError> {
     let missing = if let SplitSource::New(spec) = input.source()? {
-        try_update_shell(cx, |shell, _, _| {
-            let (project, branch, _) = select::pane(&shell.workspace, input.pane)?;
-            Ok(open::missing_terminal(shell, (project, branch), &spec))
+        try_update_shell(cx, |shell, _, cx| {
+            let (project, branch, _) = select::pane(&shell.shared.read(cx).workspace, input.pane)?;
+            Ok(open::missing_terminal(shell, (project, branch), &spec, cx))
         })?
     } else {
         None
@@ -55,10 +55,11 @@ fn split_now(
     let made_by = matches!(source, SplitSource::New(_)).then(|| caller.clone());
     let shown = policy::shows(input.select, cx);
     let pane = try_update_shell(cx, |shell, window, cx| {
-        let (project, branch, _) = select::pane(&shell.workspace, target)?;
+        let (project, branch, _) = select::pane(&shell.shared.read(cx).workspace, target)?;
         match source {
             SplitSource::Move(moved) => {
-                let (moved_project, moved_branch, _) = select::pane(&shell.workspace, moved)?;
+                let (moved_project, moved_branch, _) =
+                    select::pane(&shell.shared.read(cx).workspace, moved)?;
                 if (moved_project, moved_branch) != (project, branch) {
                     return Err(ControlError::invalid_input(
                         "The pane moved must be on the same worktree as the pane split.",
@@ -73,35 +74,41 @@ fn split_now(
         }
     })?;
     try_update_shell(cx, |shell, window, cx| {
-        let (project, branch, _) = select::pane(&shell.workspace, target)?;
-        let unit = (shell.workspace.unit_mut(project, branch))
-            .ok_or_else(|| ControlError::not_found("The pane's worktree went away."))?;
-        if unit.tab_with(pane).is_none() {
-            return Err(ControlError::invalid_input(
-                "That pane is open on another worktree, so it can't split this one.",
-            ));
-        }
-        let showing = unit.shown_tab().map(|tab| tab.first().id);
-        if !unit.move_pane(pane, target, side) {
-            return Err(ControlError::invalid_input("A pane can't split itself."));
-        }
+        let (project, branch, _) = select::pane(&shell.shared.read(cx).workspace, target)?;
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let unit = (shared.workspace.unit_mut(project, branch))
+                .ok_or_else(|| ControlError::not_found("The pane's worktree went away."))?;
+            if unit.tab_with(pane).is_none() {
+                return Err(ControlError::invalid_input(
+                    "That pane is open on another worktree, so it can't split this one.",
+                ));
+            }
+            let showing = unit.shown_tab(by).map(|tab| tab.first().id);
+            if !unit.move_pane(by, pane, target, side) {
+                return Err(ControlError::invalid_input("A pane can't split itself."));
+            }
+            if !shown && let Some(at) = showing.and_then(|first| unit.tab_with(first)) {
+                unit.show(by, at);
+            }
+            cx.notify();
+            Ok(())
+        })?;
         if shown {
             open::show_worktree(shell, (project, branch), window, cx);
-        } else if let Some(at) = showing.and_then(|first| unit.tab_with(first)) {
-            unit.show(at);
         }
         open::open_agents_page(shell, made_by.as_ref(), pane, window, cx);
         cx.notify();
-        info::place(shell, pane)
+        info::place(shell, pane, cx)
     })
 }
 
 /// Shows the tab holding a pane and gives the pane the keyboard.
 pub(crate) fn focus(pane: u64, cx: &mut App) -> Result<PanePlace, ControlError> {
     try_update_shell(cx, |shell, window, cx| {
-        select::pane(&shell.workspace, pane)?;
+        select::pane(&shell.shared.read(cx).workspace, pane)?;
         shell.focus_pane(pane, crate::keyboard::Intent::PaneFocus, window, cx);
-        info::place(shell, pane)
+        info::place(shell, pane, cx)
     })
 }
 
@@ -115,18 +122,20 @@ pub(crate) fn resize(input: &PaneResizeInput, cx: &mut App) -> Result<PaneResize
     #[expect(clippy::cast_possible_truncation, reason = "a share between 0 and 1")]
     let ratio = (input.ratio as f32).clamp(SPLIT_MIN, 1. - SPLIT_MIN);
     try_update_shell(cx, |shell, _, cx| {
-        let at = select::pane(&shell.workspace, input.pane)?;
-        let tab = (shell.workspace.tab_mut(at))
-            .ok_or_else(|| ControlError::not_found("The pane's tab went away."))?;
-        if !give(tab, input.pane, ratio) {
-            return Err(ControlError::invalid_input(format!(
-                "Pane {} has its tab to itself, so no split holds it.",
-                input.pane
-            )));
-        }
-        cx.notify();
-        Ok(PaneResizeOutput {
-            ratio: info::decimal(ratio),
+        shell.shared.update(cx, |shared, cx| {
+            let at = select::pane(&shared.workspace, input.pane)?;
+            let tab = (shared.workspace.tab_mut(at))
+                .ok_or_else(|| ControlError::not_found("The pane's tab went away."))?;
+            if !give(tab, input.pane, ratio) {
+                return Err(ControlError::invalid_input(format!(
+                    "Pane {} has its tab to itself, so no split holds it.",
+                    input.pane
+                )));
+            }
+            cx.notify();
+            Ok(PaneResizeOutput {
+                ratio: info::decimal(ratio),
+            })
         })
     })
 }
@@ -149,13 +158,17 @@ fn give(tab: &mut Tab, id: u64, ratio: f32) -> bool {
 /// tab's only pane stays where it is.
 pub(crate) fn detach(pane: u64, cx: &mut App) -> Result<PanePlace, ControlError> {
     try_update_shell(cx, |shell, _, cx| {
-        let (project, branch, at) = select::pane(&shell.workspace, pane)?;
-        let unit = (shell.workspace.unit_mut(project, branch))
-            .ok_or_else(|| ControlError::not_found("The pane's worktree went away."))?;
-        if matches!(unit.tabs()[at], Tab::Split(_)) {
-            unit.pane_to_tab(pane, at + 1);
-            cx.notify();
-        }
-        info::place(shell, pane)
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let (project, branch, at) = select::pane(&shared.workspace, pane)?;
+            let unit = (shared.workspace.unit_mut(project, branch))
+                .ok_or_else(|| ControlError::not_found("The pane's worktree went away."))?;
+            if matches!(unit.tabs()[at], Tab::Split(_)) {
+                unit.pane_to_tab(by, pane, at + 1);
+                cx.notify();
+            }
+            Ok::<_, ControlError>(())
+        })?;
+        info::place(shell, pane, cx)
     })
 }

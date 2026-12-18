@@ -80,10 +80,10 @@ mod wrapped;
 
 use std::process::ExitCode;
 
-use gpui_kit::base::Root;
+use futures::StreamExt as _;
+
 use gpui_kit::{
-    Action, App, AppContext as _, Context, Menu, MenuItem, Styled as _, TitlebarOptions, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowOptions, point, px, size, transparent_black,
+    Action, App, AppContext as _, Context, Menu, MenuItem, Window, WindowBounds, px, size,
 };
 
 use blocking::Blocking;
@@ -129,6 +129,7 @@ fn init<'a>(cx: &mut App, may: Blocking<'a>) -> Naming<'a> {
     editor::init(cx);
     viewer::init(cx);
     navigation::bind_keys(cx);
+    cx.on_action(|_: &navigation::OpenSettings, cx| cx.defer(open_settings));
     shell::spaces::bind_keys(cx);
     go_to_file::init(cx);
     chat::init(cx, &naming, may);
@@ -159,6 +160,11 @@ pub fn reopen_main_window(
     cx: &mut App,
     opened: impl FnOnce(&gpui_kit::Result<()>, &mut App) + 'static,
 ) {
+    if let Some(shared) = shell::live_shared(cx) {
+        let bounds = main_bounds(cx);
+        let result = shell::open_main_window(shared, bounds, cx).map(drop);
+        return opened(&result, cx);
+    }
     let open = |kept, cx: &mut App| open_main_window(cx, kept);
     shell::reopen(shell::KeptWindow::path(), open, opened, cx);
 }
@@ -174,13 +180,64 @@ fn open_handed_pages(pages: Vec<String>, cx: &mut App) {
     });
 }
 
+/// Hears the notifications the person clicks, for as long as the app runs ([`notification_clicked`]).
+fn hear_notification_clicks(cx: &mut App) {
+    let Some(mut clicks) = native::notifications::clicks() else {
+        return;
+    };
+    cx.spawn(async move |cx| {
+        while let Some(name) = clicks.next().await {
+            cx.update(|cx| notification_clicked(&name, cx));
+        }
+    })
+    .detach();
+}
+
+/// The notification named `name` was clicked: a chat's shows that chat in the window holding its
+/// tab, or in the main window, opened again first if it was closed, for one with no tab; any
+/// other only brings Koyo to the front.
+fn notification_clicked(name: &str, cx: &mut App) {
+    cx.activate(true);
+    let Some((host, thread)) = native::notifications::chat_of(name) else {
+        return;
+    };
+    let Some(host) = chat::notified_host(host, cx) else {
+        return;
+    };
+    let thread = koyo_agent::ids::ThreadId(thread.to_owned());
+    let holding = shell::live_shared(cx)
+        .and_then(|shared| shared.read(cx).window_holding_chat(host, &thread));
+    let show = move |shell: &mut shell::Shell, window: &mut Window, cx: &mut Context<_>| {
+        window.activate_window();
+        shell.open_chat(host, &thread, cx);
+    };
+    match holding.and_then(|(window, shell)| Some((window, shell.upgrade()?))) {
+        Some(held) => in_window(held, show, cx),
+        None => in_main_window(cx, show),
+    }
+}
+
+/// Settings, asked for where the main window isn't, in a window torn off or with no window open:
+/// shown in the main window, brought in front, and opened again first if it was closed.
+fn open_settings(cx: &mut App) {
+    in_main_window(cx, |shell, window, cx| {
+        window.activate_window();
+        let by = shell.win;
+        shell
+            .shared
+            .update(cx, |shared, cx| shared.open_settings_page(by, None, cx));
+    });
+}
+
 /// Check for Updates…, from the app's menu: the feed is read now, and Settings → About is
 /// shown, whose Version row says it's checking and then what the feed answered
 /// (`docs/updates.md` 1).
 fn check_for_updates(cx: &mut App) {
     updates::check(cx);
     in_main_window(cx, |shell, _, cx| {
-        shell.open_settings_page(Some(navigation::SettingsPage::About), cx);
+        shell.shared.update(cx, |shared, cx| {
+            shared.open_settings_page(shell.win, Some(navigation::SettingsPage::About), cx);
+        });
     });
 }
 
@@ -291,9 +348,17 @@ fn in_open_window(
     act: impl FnOnce(&mut shell::Shell, &mut Window, &mut Context<shell::Shell>),
     cx: &mut App,
 ) {
-    let Some((window, shell)) = control::main_shell(cx) else {
-        return;
-    };
+    if let Some(main) = control::main_shell(cx) {
+        in_window(main, act, cx);
+    }
+}
+
+/// Has `act` act on `shell`, the shell of `window`.
+fn in_window(
+    (window, shell): (gpui_kit::AnyWindowHandle, gpui_kit::Entity<shell::Shell>),
+    act: impl FnOnce(&mut shell::Shell, &mut Window, &mut Context<shell::Shell>),
+    cx: &mut App,
+) {
     let acted = window.update(cx, |_, window, cx| {
         shell.update(cx, |shell, cx| act(shell, window, cx));
     });
@@ -305,6 +370,14 @@ fn in_open_window(
 /// The app's window, bringing back what `kept` holds: most of the screen, so the sidebar and the
 /// tab beside it have room.
 fn open_main_window(cx: &mut App, kept: shell::KeptWindow) -> gpui_kit::Result<()> {
+    let bounds = main_bounds(cx);
+    let shared = cx.new(|cx| shell::Shared::new(kept, cx));
+    shell::open_main_window(shared, bounds, cx)?;
+    Ok(())
+}
+
+/// Where the main window opens: most of the main screen, centred.
+fn main_bounds(cx: &App) -> WindowBounds {
     let screen = cx
         .primary_display()
         .map_or(size(px(1440.), px(900.)), |display| {
@@ -314,28 +387,7 @@ fn open_main_window(cx: &mut App, kept: shell::KeptWindow) -> gpui_kit::Result<(
         (screen.width * 0.9).min(px(1920.)),
         (screen.height * 0.9).min(px(1200.)),
     );
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::centered(None, window, cx)),
-        window_min_size: Some(size(px(820.), px(520.))),
-        window_background: WindowBackgroundAppearance::Blurred,
-        app_owns_titlebar_drag: true,
-        titlebar: Some(TitlebarOptions {
-            title: Some("Koyo".into()),
-            appears_transparent: true,
-            traffic_light_position: Some(point(
-                px(theme::TRAFFIC_LIGHTS_LEFT),
-                px(theme::TRAFFIC_LIGHTS_TOP),
-            )),
-        }),
-        ..window_options::base()
-    };
-    let opened = cx.open_window(options, |window, cx| {
-        theme::follow_window_appearance(window);
-        let shell = cx.new(|cx| shell::Shell::new(window, kept, cx));
-        cx.new(|cx| Root::new(shell, window, cx).bg(transparent_black()))
-    })?;
-    popup::refresh_edge(opened.into(), cx);
-    Ok(())
+    WindowBounds::centered(None, window, cx)
 }
 
 /// The commands this executable runs instead of the app: the app's own, and those a host runs
@@ -378,7 +430,7 @@ fn main() -> ExitCode {
         settings::work_in_data_folder(may);
     });
     #[cfg(feature = "visual-check")]
-    if let Some(code) = visual_check() {
+    if let Some(code) = visual::run_named() {
         return code;
     }
     #[cfg(target_os = "macos")]
@@ -386,7 +438,7 @@ fn main() -> ExitCode {
     let app = gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets);
     app.on_reopen(|cx| {
-        if cx.windows().is_empty() {
+        if control::main_shell(cx).is_none() {
             reopen_main_window(cx, |opened, _| {
                 if let Err(error) = opened {
                     log::error!("couldn't open the window again: {error:#}");
@@ -398,69 +450,6 @@ fn main() -> ExitCode {
     app.on_open_urls(move |urls| handed.take(urls));
     app.run(move |cx| launch(links, cx));
     ExitCode::SUCCESS
-}
-
-/// Runs the visual check the arguments name, if they name one.
-#[cfg(feature = "visual-check")]
-fn visual_check() -> Option<ExitCode> {
-    let named = |name: &str| std::env::args().any(|arg| arg == name);
-    if named("--visual-check-finder") {
-        return Some(go_to_file::visual::run());
-    }
-    if named("--visual-check-launcher") {
-        return Some(launcher::visual::run());
-    }
-    if let Some(run) = std::env::args().find_map(|arg| settings_view::visual::check(&arg)) {
-        return Some(run());
-    }
-    if let Some(draw) = std::env::args().find_map(|arg| chat::visual::check(&arg)) {
-        return Some(visual::run(draw));
-    }
-    if named("--visual-check-chat-backdrop") {
-        return Some(chat_backdrop::visual::run());
-    }
-    #[cfg(target_os = "macos")]
-    if named("--visual-check-native-controls") {
-        return Some(settings_view::native_visual::run());
-    }
-    if named("--visual-check-accounts") {
-        return Some(accounts::visual::run());
-    }
-    if named("--visual-check-accent") {
-        return Some(theme::visual::run());
-    }
-    if named("--visual-check-downloads") {
-        return Some(browser::check_downloads());
-    }
-    if named("--visual-check-sidebar") {
-        return Some(shell::sidebar::visual::run());
-    }
-    if named("--visual-check-environment") {
-        return Some(right_panel::environment::visual::run());
-    }
-    if named("--visual-check-devices-serve") {
-        return Some(devices::visual::serve::run());
-    }
-    if named("--visual-check-devices") {
-        return Some(devices::visual::run());
-    }
-    if named("--visual-check-terminal") {
-        return Some(terminals::visual::run());
-    }
-    if named("--visual-check-terminal-look") {
-        return Some(terminals::visual::look::run());
-    }
-    if named("--visual-check-opencode") {
-        return Some(terminals::visual::opencode::run());
-    }
-    if let Some(code) = terminals::visual::hosts::check() {
-        return Some(code);
-    }
-    #[cfg(target_os = "macos")]
-    if named("--visual-check-switcher") {
-        return Some(shell::check_switcher());
-    }
-    None
 }
 
 /// What the app does once it runs: it sets itself up and opens its window, reading what it
@@ -480,6 +469,7 @@ fn launch(links: links::Links, cx: &mut App) {
         has_editor
     });
     links::open_as_they_come(links, open_handed_pages, cx);
+    hear_notification_clicks(cx);
     settings_view::remote_access::follow(cx);
     login_shell::warm(cx);
     if has_editor {

@@ -13,6 +13,7 @@ use koyo_term_control::{
 use super::drive::{act, wait_until};
 use crate::delete_worktree::DeleteWorktreeDialog;
 use crate::modal;
+use crate::model::Win;
 use crate::place::Seat;
 use crate::projects::DeleteWorktree;
 use crate::test_support::try_git;
@@ -20,9 +21,11 @@ use crate::visual::{Drawn, Result, checkout};
 
 pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let shell = drawn.shell.clone();
-    let repo = (drawn
-        .cx
-        .read(|cx| shell.read(cx).workspace.project().map(|p| p.first_part().seat.path.clone())))
+    let repo = (drawn.cx.read(|cx| {
+        (shell.read(cx).shared.read(cx).workspace)
+            .project(Win::Main)
+            .map(|p| p.first_part().seat.path.clone())
+    }))
     .ok_or("no project is selected")?;
     let made = repo.with_file_name("feat-gone");
     let _ = std::fs::remove_dir_all(&made);
@@ -34,8 +37,10 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let listed = super::listed_here(drawn, &repo)?;
     let client = drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            shell.show_worktrees(&repo, listed, cx);
-            shell.own_terminals(cx)
+            shell.shared.update(cx, |shared, cx| {
+                shared.show_worktrees(&repo, listed, cx);
+                shared.own_terminals(cx)
+            })
         })
     });
     let program = ["/bin/sh", "-c", "echo serving; sleep 60"].map(str::to_owned);
@@ -52,7 +57,7 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
         Ok(has_terminals(drawn, &gone))
     })?;
     let id = drawn.cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
         let (project, branch) = workspace.unit_at(&Seat::here(&gone))?;
         Some(workspace.projects[project].branches[branch].id.clone())
     });
@@ -105,5 +110,7 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 
 fn has_terminals(drawn: &mut Drawn, worktree: &Path) -> bool {
     let shell = drawn.shell.clone();
-    drawn.cx.read(|cx| shell.read(cx).has_terminals(&Seat::here(worktree)))
+    drawn
+        .cx
+        .read(|cx| (shell.read(cx).shared.read(cx)).has_terminals(&Seat::here(worktree)))
 }

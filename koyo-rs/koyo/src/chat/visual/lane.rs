@@ -37,10 +37,10 @@ pub fn steps(id: &str) -> Option<fn(&mut Lane, &Step) -> Ran> {
 fn shown_chat(drawn: &Drawn) -> Option<Entity<ChatView>> {
     let shell = drawn.shell.clone();
     drawn.cx.read(|cx| {
-        let shell = shell.read(cx);
-        let tab = shell.workspace.tab_shown()?;
+        let (by, shared) = (shell.read(cx).win, shell.read(cx).shared.read(cx));
+        let tab = shared.workspace.tab_shown(by)?;
         let pane = (tab.panes().into_iter()).find(|pane| pane.kind() == PaneKind::Chat)?;
-        shell.chat_tabs.view(pane.id).cloned()
+        shared.chat_tabs.view(pane.id).cloned()
     })
 }
 
@@ -326,7 +326,9 @@ pub fn closed_elsewhere(lane: &mut Lane, step: &Step) -> Ran {
     lane.saw_all("rows", &rows);
     let id = lane.drawn.cx.read(|cx| view.read(cx).composer.read(cx).chat(cx)).ok_or("the chat has no thread")?;
     let shell = lane.drawn.shell.clone();
-    let pane = |drawn: &Drawn| drawn.cx.read(|cx| shell.read(cx).workspace.find_chat_pane(member, &id));
+    let pane = |drawn: &Drawn| {
+        drawn.cx.read(|cx| shell.read(cx).shared.read(cx).workspace.find_chat_pane(member, &id))
+    };
     let (_, shown) = pane(&lane.drawn).ok_or("the chat has no tab")?;
     let title = lane.pane_title(|found| found.id == shown);
     let name = lane.plan.host.clone();

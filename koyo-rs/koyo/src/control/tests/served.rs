@@ -232,7 +232,7 @@ fn a_server_with_a_cloud_chat(rig: &Rig, root: &std::path::Path, cx: &mut TestAp
     let key = DeviceId::from_bytes([7; 32]);
     cx.update(|cx| hosts::set_members(cx, vec![there.member(key, "vmi")]));
     let member = HostId::Member(key);
-    rig.shell.update(cx, |shell, _| {
+    rig.shell.update(cx, |shell, cx| {
         let worktrees = koyo_git::Repo::open(&koyo_git::Place::Here, root)
             .unwrap()
             .worktrees()
@@ -241,14 +241,18 @@ fn a_server_with_a_cloud_chat(rig: &Rig, root: &std::path::Path, cx: &mut TestAp
             host: member,
             path: root.to_owned(),
         };
-        shell.workspace.list_stand_in(seat, worktrees);
+        (shell.shared).update(cx, |shared, _| shared.workspace.list_stand_in(seat, worktrees));
     });
     cx.run_until_parked();
-    let chats = rig.shell.read_with(cx, |shell, _| shell.chat_tabs.of(&member).unwrap().clone());
+    let chats = rig.shell.read_with(cx, |shell, cx| {
+        shell.shared.read(cx).chat_tabs.of(&member).unwrap().clone()
+    });
     chats.update(cx, crate::chat::Chats::connect);
     let id = koyo_agent::ids::ThreadId("0001".into());
     until(cx, "the window shows the server's chat", |cx| {
-        rig.shell.read_with(cx, |shell, _| shell.workspace.find_chat_pane(member, &id).is_some())
+        rig.shell.read_with(cx, |shell, cx| {
+            shell.shared.read(cx).workspace.find_chat_pane(member, &id).is_some()
+        })
     });
     (key.to_string(), there)
 }

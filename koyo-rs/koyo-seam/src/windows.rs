@@ -51,7 +51,7 @@ pub const fn adoption(parent: usize, over: usize) -> Adoption {
 }
 
 #[cfg(target_os = "macos")]
-pub use appkit::{adopt, dismiss, float};
+pub use appkit::{adopt, dismiss, float, overlay};
 
 #[cfg(target_os = "macos")]
 mod appkit {
@@ -61,6 +61,11 @@ mod appkit {
     /// `NSWindowCollectionBehaviorManaged` and `NSWindowCollectionBehaviorFullScreenAuxiliary`.
     const MANAGED: usize = 1 << 2;
     const FULL_SCREEN_AUXILIARY: usize = 1 << 8;
+    /// `NSWindowCollectionBehaviorTransient` and `NSWindowCollectionBehaviorIgnoresCycle`.
+    const TRANSIENT: usize = 1 << 3;
+    const IGNORES_CYCLE: usize = 1 << 6;
+    /// `NSWindowAnimationBehaviorNone`.
+    const NO_ANIMATION: isize = 2;
 
     /// Makes `window` one of the app's floating windows, before it's on the screen: at their
     /// level ([`super::panel_level`]), on no Space but the one of the window it's shown over as
@@ -113,6 +118,33 @@ mod appkit {
                 let _: () = msg_send![over, addChildWindow: window, ordered: ABOVE];
             }
             Some(how)
+        }
+    }
+
+    /// Makes `window` one of the app's overlays: what flies over its windows as a tab is torn off
+    /// one or comes back to it. It's at the floating windows' level ([`super::panel_level`]), over
+    /// a full-screen window of the app's too, kept out of Mission Control and the window cycle as
+    /// the moment it is, with no animation of `AppKit`'s as it comes and goes, as what it draws
+    /// moves itself, no shadow of its own, as what it draws has one, and no part in what the
+    /// pointer does: a press, a move or a drag goes to what's under it.
+    ///
+    /// # Safety
+    /// `window` is null or a live `NSWindow`, and this is the main thread.
+    pub unsafe fn overlay(window: *mut AnyObject) {
+        let Some(window) = (unsafe { window.as_ref() }) else {
+            return;
+        };
+        // SAFETY: a live window, six of its settings set as `AppKit` declares them.
+        unsafe {
+            let _: () = msg_send![window, setLevel: super::panel_level()];
+            let _: () = msg_send![
+                window,
+                setCollectionBehavior: TRANSIENT | IGNORES_CYCLE | FULL_SCREEN_AUXILIARY
+            ];
+            let _: () = msg_send![window, setAnimationBehavior: NO_ANIMATION];
+            let _: () = msg_send![window, setHidesOnDeactivate: Bool::NO];
+            let _: () = msg_send![window, setHasShadow: Bool::NO];
+            let _: () = msg_send![window, setIgnoresMouseEvents: Bool::YES];
         }
     }
 

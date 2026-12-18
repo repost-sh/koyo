@@ -17,7 +17,7 @@ use koyo_term_control::{OpenRequest, Place, Selector};
 use super::{Shown, Terminals, new_shell};
 use crate::model::Workspace;
 use crate::place::Seat;
-use crate::shell::Shell;
+use crate::shell::Shared;
 
 /// What following the terminal tabs' checkouts did.
 #[derive(Default)]
@@ -83,7 +83,7 @@ impl Terminals {
     }
 
     /// Has the chat that terminal `id` draws open again as its view is next made, on its
-    /// checkout's host and in its folder there (`Shell::chat_source`): whether it had a view to
+    /// checkout's host and in its folder there (`Shared::chat_source`): whether it had a view to
     /// let go of.
     fn start_chat_again(&mut self, id: u64) -> bool {
         self.sources.remove(&id);
@@ -92,7 +92,7 @@ impl Terminals {
     }
 }
 
-impl Shell {
+impl Shared {
     /// Terminal tab `id`'s terminal was closed: its tab closes, but one whose checkout moves,
     /// which stays for a new terminal where the checkout arrives.
     pub(super) fn terminal_closed(&mut self, id: u64, cx: &mut Context<Self>) {

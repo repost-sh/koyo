@@ -261,7 +261,11 @@ fn running_setup_token_again_ends_the_terminal_shown(cx: &mut TestAppContext) {
 fn a_click_on_an_accounts_row_makes_it_the_one_in_use(cx: &mut TestAppContext) {
     let (window, shell, _) = shell_on("accounts-pick", cx);
     let (accounts, gateway) = two_in_pool(cx);
-    shell.update(cx, |shell, cx| shell.open_settings_page(Some(SettingsPage::Accounts), cx));
+    shell.update(cx, |shell, cx| {
+        let by = shell.win;
+        let page = Some(SettingsPage::Accounts);
+        (shell.shared).update(cx, |shared, cx| shared.open_settings_page(by, page, cx));
+    });
     draw(window, cx);
     let cx = &mut VisualTestContext::from_window(window, cx);
     cx.run_until_parked();

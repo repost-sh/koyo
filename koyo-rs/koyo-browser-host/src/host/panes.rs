@@ -233,6 +233,7 @@ pub(super) fn close(pane: PaneId) {
     }
     if let Some(host) = host_of(pane) {
         with_pane(pane, |p| p.leaving = Leaving::Closed);
+        super::hung::let_go(pane);
         host.close_browser(1);
         crate::dialogs::let_go(pane);
     } else {
@@ -446,6 +447,11 @@ pub(crate) fn leave_fullscreen(pane: PaneId) -> bool {
 }
 
 pub(crate) fn renderer_gone(pane: PaneId, reason: String) {
+    let reason = if super::hung::gone(pane) {
+        "You stopped this page, which wasn't responding.".to_owned()
+    } else {
+        reason
+    };
     crate::passkeys::pane_gone(pane);
     super::restoring::abandon(pane);
     send(&HostEvent::Gone { pane, reason });

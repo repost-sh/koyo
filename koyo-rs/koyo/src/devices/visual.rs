@@ -13,6 +13,8 @@
 //!   script/cargo run -p koyo --features visual-check -- --visual-check-devices
 //! ```
 
+use crate::model::Win;
+
 mod hands;
 mod live;
 mod phone;
@@ -86,9 +88,10 @@ pub(super) fn close(drawn: &mut Drawn, view: Entity<DeviceView>) -> Result<()> {
         .cx
         .update_window(window, |_, _, cx| {
             shell.update(cx, |shell, cx| {
-                let pane = shell.workspace.find_pane(|pane| pane.device_view() == Some(&view));
+                let pane = (shell.shared.read(cx).workspace)
+                    .find_pane(|pane| pane.device_view() == Some(&view));
                 if let Some((_, pane)) = pane {
-                    shell.close_pane_now(pane, cx);
+                    (shell.shared).update(cx, |shared, cx| shared.close_pane_now(pane, cx));
                 }
             });
         })
@@ -112,7 +115,9 @@ pub(super) fn open(drawn: &mut Drawn, chosen: Option<Chosen>, start: bool) -> Re
         .cx
         .update_window(window, |_, _, cx| {
             shell.update(cx, |shell, cx| {
-                shell.device_pane(chosen, true, cx);
+                shell.shared.update(cx, |shared, cx| {
+                    shared.device_pane(shell.win, chosen, true, cx)
+                });
             });
         })
         .map_err(|error| error.to_string())?;
@@ -132,37 +137,41 @@ fn split(drawn: &mut Drawn, lines: &mut Vec<String>) -> Result<()> {
     let change = |drawn: &mut Drawn, change: fn(&mut BranchUnit)| {
         let changed = drawn.cx.update_window(window, |_, _, cx| {
             shell.update(cx, |shell, cx| {
-                shell.workspace.branch_mut().map(change);
-                cx.notify();
+                let by = shell.win;
+                shell.shared.update(cx, |shared, cx| {
+                    shared.workspace.branch_mut(by).map(change);
+                    cx.notify();
+                });
             });
         });
         changed.map_err(|error| error.to_string())
     };
     change(drawn, |unit| {
         let pane = |tab: Option<&crate::model::Tab>| tab.map(|tab| tab.first().id);
-        if let (Some(shown), Some(other)) = (pane(unit.shown_tab()), pane(unit.tabs().first()))
+        if let (Some(shown), Some(other)) =
+            (pane(unit.shown_tab(Win::Main)), pane(unit.tabs().first()))
             && shown != other
         {
-            unit.move_pane(other, shown, Edge::Right);
+            unit.move_pane(Win::Main, other, shown, Edge::Right);
         }
     })?;
     lines.push(format!("{}", drawn.save("split.png")?.display()));
     change(drawn, |unit| {
-        let Some(tab) = unit.shown_tab() else {
+        let Some(tab) = unit.shown_tab(Win::Main) else {
             return;
         };
         let (device, panes) = (tab.first().id, tab.panes());
         if let Some(other) = panes.last().filter(|_| panes.len() > 1).map(|pane| pane.id) {
-            unit.pane_to_tab(other, 0);
+            unit.pane_to_tab(Win::Main, other, 0);
             if let Some(at) = unit.tab_with(device) {
-                unit.show(at);
+                unit.show(Win::Main, at);
             }
         }
     })
 }
 
 fn shown_device(shell: &Entity<Shell>, cx: &gpui_kit::App) -> Option<Entity<DeviceView>> {
-    shell.read(cx).shown_device_view(cx)
+    (shell.read(cx).shared.read(cx)).shown_device_view(shell.read(cx).win, cx)
 }
 
 fn picker(drawn: &mut Drawn, lines: &mut Vec<String>) -> Result<()> {
@@ -196,6 +205,40 @@ fn picker(drawn: &mut Drawn, lines: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
+/// What a device's host says of it in each state a tab shows, by the picture of each.
+fn host_states() -> [(&'static str, Said); 7] {
+    [
+        (
+            "starting.png",
+            Said::Starting {
+                step: Step::Picture,
+            },
+        ),
+        (
+            "first-boot.png",
+            Said::Starting {
+                step: Step::Booting { first: true },
+            },
+        ),
+        ("input.png", Said::Starting { step: Step::Input }),
+        ("ready.png", Said::Ready { screen: screen() }),
+        ("locked.png", Said::Locked { screen: screen() }),
+        (
+            "gone.png",
+            Said::Gone {
+                why: "the simulator shut down".into(),
+            },
+        ),
+        (
+            "xcode.png",
+            Said::Unavailable {
+                code: Missing::Xcode,
+                why: "Koyo's devices need Xcode 27 or later.".into(),
+            },
+        ),
+    ]
+}
+
 /// Every state of a tab (`docs/devices.md` 8), each as its host would say it.
 fn states(drawn: &mut Drawn, lines: &mut Vec<String>) -> Result<()> {
     let chosen = Chosen {
@@ -216,31 +259,24 @@ fn states(drawn: &mut Drawn, lines: &mut Vec<String>) -> Result<()> {
     drawn.cx.update(|cx| devices.update(cx, |devices, cx| devices.listed(Ok(Vec::new()), None, cx)));
     let view = open(drawn, Some(chosen), false)?;
     lines.push(format!("{}", drawn.save("not-there.png")?.display()));
-    drawn.cx.update(|cx| devices.update(cx, |devices, cx| devices.listed(Ok(vec![iphone]), Some(setup::older()), cx)));
+    drawn.cx.update(|cx| {
+        devices.update(cx, |devices, cx| {
+            devices.listed(Ok(vec![iphone]), Some(setup::older()), cx);
+        });
+    });
     lines.push(format!("{}", drawn.save("off.png")?.display()));
     let link = drawn
         .cx
         .read(|cx| view.read(cx).link().cloned())
         .ok_or("the tab has no link")?;
     let (tell, _told) = std::sync::mpsc::channel::<ToHost>();
-    drawn.cx.update(|cx| link.update(cx, |link, cx| link.use_host(Running::stand_in(tell), cx)));
-    let said = [
-        ("starting.png", Said::Starting { step: Step::Picture }),
-        ("first-boot.png", Said::Starting { step: Step::Booting { first: true } }),
-        ("input.png", Said::Starting { step: Step::Input }),
-        ("ready.png", Said::Ready { screen: screen() }),
-        ("locked.png", Said::Locked { screen: screen() }),
-        ("gone.png", Said::Gone { why: "the simulator shut down".into() }),
-        (
-            "xcode.png",
-            Said::Unavailable {
-                code: Missing::Xcode,
-                why: "Koyo's devices need Xcode 27 or later.".into(),
-            },
-        ),
-    ];
-    for (picture, state) in said {
-        drawn.cx.update(|cx| link.update(cx, |link, cx| link.hear(FromHost::State { state }, cx)));
+    drawn
+        .cx
+        .update(|cx| link.update(cx, |link, cx| link.use_host(Running::stand_in(tell), cx)));
+    for (picture, state) in host_states() {
+        drawn
+            .cx
+            .update(|cx| link.update(cx, |link, cx| link.hear(FromHost::State { state }, cx)));
         lines.push(format!("{}", drawn.save(picture)?.display()));
     }
     drawn.cx.update(|cx| {
@@ -257,7 +293,11 @@ fn states(drawn: &mut Drawn, lines: &mut Vec<String>) -> Result<()> {
     drawn.cx.update(|cx| link.update(cx, super::Link::take_control));
     lines.push(format!("{}", drawn.save("taken.png")?.display()));
     split(drawn, lines)?;
-    drawn.cx.update(|cx| link.update(cx, |link, cx| link.failed("iPhone 17 Pro's host stopped three times in a minute.", cx)));
+    drawn.cx.update(|cx| {
+        link.update(cx, |link, cx| {
+            link.failed("iPhone 17 Pro's host stopped three times in a minute.", cx);
+        });
+    });
     lines.push(format!("{}", drawn.save("failed.png")?.display()));
     drawn.cx.update(|cx| link.update(cx, super::link::Link::stop));
     let _ = drawn.until(Duration::from_millis(200), |_| Ok(true));

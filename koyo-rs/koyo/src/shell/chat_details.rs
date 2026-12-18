@@ -47,19 +47,21 @@ fn bar(p: Palette) -> Div {
 impl Shell {
     /// The chat pane whose card the sidebar shows: of the chats in the checkout's tab shown, the
     /// one the person is in or was in last, and the first until they've been in any.
-    pub(crate) fn chat_detailed(&self) -> Option<u64> {
-        let workspace = &self.workspace;
-        let tab = workspace.tab_shown().filter(|_| workspace.checkout_shown())?;
-        let chats = (tab.panes().into_iter().rev())
-            .filter(|pane| matches!(pane.content, Content::Chat(_)));
+    pub(crate) fn chat_detailed(&self, cx: &App) -> Option<u64> {
+        let (workspace, by) = (&self.shared.read(cx).workspace, self.win);
+        let tab = workspace
+            .tab_shown(by)
+            .filter(|_| workspace.checkout_shown(by))?;
+        let chats =
+            (tab.panes().into_iter().rev()).filter(|pane| matches!(pane.content, Content::Chat(_)));
         chats.max_by_key(|pane| pane.entered_at).map(|pane| pane.id)
     }
 
     /// The sidebar, right of the panes, while it's open and the tab shown has a chat.
     pub(super) fn chat_details(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let open = settings::get(cx).chat_details.open;
-        let pane = self.chat_detailed().filter(|_| open)?;
-        let shown = self.chat_tabs.card(pane)?;
+        let pane = self.chat_detailed(cx).filter(|_| open)?;
+        let shown = self.shared.read(cx).chat_tabs.card(pane)?;
         let width = self.chat_details_width(window, cx);
         let seam = card::seam("chat-details-resize", true, ChatDetailsResize).on_click(
             |event: &ClickEvent, _, cx| {
@@ -85,8 +87,8 @@ impl Shell {
     /// room right of what's beside the panes (`crate::right_panel`).
     pub(crate) fn chat_details_room(&self, window: &Window, cx: &App) -> f32 {
         let open = settings::get(cx).chat_details.open;
-        let pane = self.chat_detailed().filter(|_| open);
-        match pane.and_then(|pane| self.chat_tabs.card(pane)) {
+        let pane = self.chat_detailed(cx).filter(|_| open);
+        match pane.and_then(|pane| self.shared.read(cx).chat_tabs.card(pane)) {
             Some(_) => theme::GUTTER + self.chat_details_width(window, cx),
             None => 0.,
         }

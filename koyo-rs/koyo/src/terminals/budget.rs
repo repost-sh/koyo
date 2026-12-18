@@ -28,7 +28,9 @@ pub(crate) fn terminal_shown(
     let record = terminal_record("zsh", root.to_str().unwrap(), Status::Idle, "prompt");
     let id = super::stop::tests::tab(shell, &record, cx);
     draw(window, cx);
-    shell.read_with(cx, |shell, _| shell.terminals.view(id).unwrap())
+    shell.read_with(cx, |shell, cx| {
+        shell.shared.read(cx).terminals.view(id).unwrap()
+    })
 }
 
 /// This machine's terminals have a client of a daemon that never starts, so their views are
@@ -39,8 +41,13 @@ pub(crate) fn no_daemon(shell: &Entity<Shell>, cx: &mut TestAppContext) {
     own.shutdown().unwrap();
     cx.update(|cx| cx.global_mut::<Hosts>().use_own_terminals(own));
     cx.run_until_parked();
-    let followed = shell.read_with(cx, |shell, _| shell.terminals.client(&HostId::This));
-    assert!(followed.is_some(), "the window follows the hosts registry");
+    let followed = shell.read_with(cx, |shell, cx| {
+        shell.shared.read(cx).terminals.client(&HostId::This)
+    });
+    assert!(
+        followed.is_some(),
+        "the shared state follows the hosts registry"
+    );
 }
 
 /// A frame of a terminal's output leaves the shell alone.
@@ -76,7 +83,11 @@ fn a_terminals_status_renders_the_shell_only_while_the_shell_shows_it(cx: &mut T
         let shell = shell.clone();
         move |cx: &mut TestAppContext| {
             let event = status_event("zsh", status, &format!("{status:?}"));
-            shell.update(cx, |shell, cx| shell.terminal_notice(HostId::This, &event, cx));
+            shell.update(cx, |shell, cx| {
+                shell.shared.update(cx, |shared, cx| {
+                    shared.terminal_notice(HostId::This, &event, cx);
+                });
+            });
         }
     };
 

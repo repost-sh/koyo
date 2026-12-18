@@ -28,6 +28,7 @@ use gpui_kit::{AnyWindowHandle, App, Context, Entity, Task, Window};
 use koyo_app_api::ControlError;
 
 use super::Caller;
+use crate::model::Win;
 use crate::shell::Shell;
 
 pub(crate) use app::status as app_status;
@@ -55,9 +56,20 @@ impl<T> From<Result<Exec<T>, ControlError>> for Exec<T> {
     }
 }
 
-/// The window showing the shell, and the shell, while the window is open.
+/// The main window, and its shell, while it's open.
 pub(crate) fn main_shell(cx: &App) -> Option<(AnyWindowHandle, Entity<Shell>)> {
-    cx.windows().into_iter().find_map(|window| {
+    shells(cx).find(|(_, shell)| shell.read(cx).win == Win::Main)
+}
+
+/// A window drawing a shell, and its shell, while one's open: the main window, or else a window
+/// a tab or a project was torn off into, what's asked of the app as a whole asked over it.
+pub(crate) fn front_shell(cx: &App) -> Option<(AnyWindowHandle, Entity<Shell>)> {
+    main_shell(cx).or_else(|| shells(cx).next())
+}
+
+/// Each window drawing a shell, and its shell.
+fn shells(cx: &App) -> impl Iterator<Item = (AnyWindowHandle, Entity<Shell>)> + '_ {
+    cx.windows().into_iter().filter_map(|window| {
         let shell = window
             .read::<Root, _, _>(cx, |root, cx| root.read(cx).view().clone())
             .ok()

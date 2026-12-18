@@ -48,7 +48,8 @@ impl Shell {
         if missing.is_empty() {
             return;
         }
-        let project = self.workspace.shown_pages_project().cloned();
+        let workspace = &self.shared.read(cx).workspace;
+        let project = workspace.shown_pages_project(self.win).cloned();
         for (id, page, by) in missing {
             let view = self.browser_view(page.address, project.as_ref(), window, cx);
             view.update(cx, |view, _| {
@@ -58,10 +59,12 @@ impl Shell {
                 view.bring_back(page.session);
                 view.made_by(by);
             });
-            let pane = self.workspace.pane_mut(id);
-            if let Some(Content::Browser(browser)) = pane.map(|pane| &mut pane.content) {
-                browser.show(view, cx);
-            }
+            self.shared.update(cx, |shared, cx| {
+                let pane = shared.workspace.pane_mut(id);
+                if let Some(Content::Browser(browser)) = pane.map(|pane| &mut pane.content) {
+                    browser.show(view, cx);
+                }
+            });
         }
     }
 }

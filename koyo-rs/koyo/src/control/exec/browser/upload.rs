@@ -100,18 +100,18 @@ impl Claimed {
     /// Where the chat or terminal `caller` names runs.
     fn of(caller: &Caller, cx: &App) -> Result<Claimed, ControlError> {
         let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
-        let shell = shell.read(cx);
+        let shared = shell.read(cx).shared.read(cx);
         let at = if let Some(id) = &caller.chat {
-            let chats = shell.chats_on(&caller.host).map(|chats| chats.read(cx));
+            let chats = shared.chats_on(&caller.host).map(|chats| chats.read(cx));
             let chat = chats.and_then(|chats| chats.summary(&ThreadId(id.clone())));
             chat.map(|chat| PathBuf::from(&chat.cwd))
         } else if let Some(handle) = &caller.terminal {
-            let named = shell.terminal_named(caller.host, &Handle(handle.clone()));
+            let named = shared.terminal_named(caller.host, &Handle(handle.clone()));
             named.and_then(|(_, worktree)| worktree.map(Path::to_path_buf))
         } else {
             return Err(unnamed());
         };
-        let checkouts = (shell.workspace.projects.iter())
+        let checkouts = (shared.workspace.projects.iter())
             .flat_map(|project| project.branches.iter().filter_map(|unit| unit.local()))
             .map(Path::to_path_buf)
             .collect();

@@ -43,7 +43,7 @@ pub(super) fn id(at: usize, cx: &TestAppContext) -> u64 {
 /// `shell`, in the order the spaces are listed.
 fn spaces(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<Vec<PathBuf>> {
     cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
         let folder = |key| {
             let project = workspace.project_index(key).expect("the project");
             workspace.projects[project].first_part().seat.path.clone()
@@ -91,7 +91,9 @@ fn move_to_space_moves_the_project_to_the_space_picked_and_shows_it(cx: &mut Tes
     let [app, site, docs]: [PathBuf; 3] = roots.try_into().unwrap();
     act(window, MoveProjectToNewSpace(Seat::here(&docs).stand_in_key()), cx);
     let second = id(1, cx);
-    shell.update(cx, |shell, cx| shell.show_space(0, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+    });
     draw(window, cx);
 
     act(window, MoveProject(Seat::here(&site).stand_in_key(), second), cx);
@@ -121,7 +123,9 @@ fn rename_space_renames_the_space_it_was_opened_for_not_the_one_shown(cx: &mut T
     let (window, shell, roots) = one_layout(&projects, cx);
     act(window, MoveProjectToNewSpace(Seat::here(&roots[1]).stand_in_key()), cx);
     let other = id(1, cx);
-    shell.update(cx, |shell, cx| shell.show_space(0, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+    });
     move_space(1, 0, window, cx);
 
     act(window, RenameSpace(other), cx);
@@ -147,7 +151,9 @@ fn delete_space_deletes_the_space_it_was_opened_for_not_the_one_shown(cx: &mut T
     let [app, site]: [PathBuf; 2] = roots.try_into().unwrap();
     act(window, MoveProjectToNewSpace(Seat::here(&site).stand_in_key()), cx);
     let (first, other) = (id(0, cx), id(1, cx));
-    shell.update(cx, |shell, cx| shell.show_space(0, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+    });
     move_space(1, 0, window, cx);
 
     act(window, DeleteSpace(other), cx);

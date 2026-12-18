@@ -13,14 +13,14 @@ use gpui_kit::{
 };
 use koyo_workspace_control::ClientError;
 
-use crate::browser::BrowserView;
-use crate::model::Spot;
 use crate::blocking;
+use crate::browser::BrowserView;
 use crate::hosts::{Host, Hosts};
+use crate::model::Spot;
 use crate::place::{HostId, Key, Listed, Seat, WorktreeId};
 use crate::settings;
-use crate::shell::Shell;
 use crate::shell::containers::{Opening, RestartContainer};
+use crate::shell::{Shared, Shell};
 use crate::workspace_service;
 use crate::{delete_worktree, modal, new_worktree};
 
@@ -175,7 +175,8 @@ pub fn pick_folder(
 pub fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
     root.on_action(cx.listener(|this, _: &AddProject, window, cx| this.add_project(window, cx)))
         .on_action(cx.listener(|this, _: &NewWorktree, window, cx| {
-            if let Some(project) = this.workspace.project().map(|project| project.key.clone()) {
+            let shown = this.shared.read(cx).workspace.project(this.win);
+            if let Some(project) = shown.map(|project| project.key.clone()) {
                 this.new_worktree_in(&project, window, cx);
             }
         }))
@@ -230,6 +231,108 @@ impl settings::BranchPrefix {
 }
 
 impl Shell {
+    /// Opens New Worktree for the project with key `project`, its base read on a host that holds
+    /// it: this machine when it does, else the first host that does (`docs/hosts.md` 6.4).
+    fn new_worktree_in(&mut self, project: &Key, window: &mut Window, cx: &mut Context<Self>) {
+        let workspace = &self.shared.read(cx).workspace;
+        let Some(at) = workspace.project_index(project) else {
+            return;
+        };
+        let part = workspace.projects[at].first_part().seat.clone();
+        new_worktree::open(cx.weak_entity(), (project.clone(), part), window, cx);
+    }
+
+    /// Asks for a folder on this machine and adds the repository it is in, by its main checkout.
+    pub fn add_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let picked = pick_folder("Add Project", cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(folder) = picked.await else {
+                return;
+            };
+            let Ok(adding) = this.update(cx, |this, cx| {
+                (this.shared).update(cx, |shared, cx| shared.add_project_at(folder, true, cx))
+            }) else {
+                return;
+            };
+            if let Err(error) = adding.await {
+                this.update_in(cx, |_, window, cx| {
+                    modal::alert("Couldn't add the project", error, window, cx);
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Shows the worktree `made` just created in the project whose main checkout on its host is
+    /// `project`, selected in this window, with a chat open on it once it runs: at once in a
+    /// folder, as its container runs in Cloud (`docs/cloud.md` 6.1).
+    pub fn show_new_worktree(
+        &mut self,
+        project: &Seat,
+        made: &WorktreeId,
+        read: WorktreeRead,
+        cx: &mut Context<Self>,
+    ) {
+        let by = self.win;
+        self.shared.update(cx, |shared, cx| {
+            shared.show_worktrees_on(project, read, cx);
+            if shared.workspace.select_worktree(by, made) {
+                shared.once_running(made.clone(), Opening::NewChat(by), cx);
+                cx.notify();
+            }
+        });
+    }
+
+    /// Takes the project out of the sidebar, and off every host that holds it, as the person
+    /// asks, once they may leave its pages; `over` hears why when a host couldn't.
+    fn ask_to_remove_project(
+        &mut self,
+        project: Key,
+        over: AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) {
+        let pages = (self.shared.read(cx)).pages_of_projects(std::slice::from_ref(&project), cx);
+        let remove = move |this: &mut Self, cx: &mut Context<Self>| {
+            let removing = this.shared.update(cx, |shared, cx| shared.remove_project(&project, cx));
+            cx.spawn(async move |_, cx| {
+                let Err(error) = removing.await else {
+                    return;
+                };
+                over.update(cx, |_, window, cx| {
+                    modal::alert("Couldn't remove the project", error, window, cx);
+                })
+                .ok();
+            })
+            .detach();
+        };
+        self.ask_pages_then(pages, remove, cx);
+    }
+
+    /// Asks the person about deleting the worktree `at`, on its host, once they may leave its
+    /// pages, which go with it.
+    fn ask_to_delete_worktree(&mut self, at: WorktreeId, window: &Window, cx: &mut Context<Self>) {
+        let workspace = &self.shared.read(cx).workspace;
+        let Some(unit) = workspace.unit_of(&at) else {
+            return;
+        };
+        let (project, branch) = unit;
+        let held = &workspace.projects[project];
+        let seat = held.branches[branch].seat();
+        let Some(part) = held.part(&seat.host).map(|part| part.seat.clone()) else {
+            return;
+        };
+        let here = |spot| matches!(spot, Spot::Checkout(project, branch, _) if (project, branch) == unit);
+        let pages = self.shared.read(cx).pages_of(here, cx);
+        let over = window.window_handle();
+        let ask = move |_: &mut Self, cx: &mut Context<Self>| {
+            delete_worktree::open(cx.weak_entity(), part, (at, seat.path), over, cx);
+        };
+        self.ask_pages_then(pages, ask, cx);
+    }
+}
+
+impl Shared {
     /// Takes what `host` now reports as the worktrees of the project at `project`, in the order
     /// the person put them in, and forgets the order and folding of those it no longer lists.
     fn set_worktrees(
@@ -258,16 +361,6 @@ impl Shell {
     ) -> Option<&'a str> {
         let user = self.workspace.projects.get(project)?.user(host);
         settings::get(cx).branch_prefix.own(user)
-    }
-
-    /// Opens New Worktree for the project with key `project`, its base read on a host that holds
-    /// it: this machine when it does, else the first host that does (`docs/hosts.md` 6.4).
-    fn new_worktree_in(&mut self, project: &Key, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(at) = self.workspace.project_index(project) else {
-            return;
-        };
-        let part = self.workspace.projects[at].first_part().seat.clone();
-        new_worktree::open(cx.weak_entity(), (project.clone(), part), window, cx);
     }
 
     /// Moves the project at `from` among `group`, places in the sidebar's order, to `to`'s, and
@@ -303,30 +396,9 @@ impl Shell {
         cx.notify();
     }
 
-    /// Asks for a folder on this machine and adds the repository it is in, by its main checkout.
-    pub fn add_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let picked = pick_folder("Add Project", cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let Some(folder) = picked.await else {
-                return;
-            };
-            let Ok(adding) = this.update(cx, |this, cx| this.add_project_at(folder, true, cx))
-            else {
-                return;
-            };
-            if let Err(error) = adding.await {
-                this.update_in(cx, |_, window, cx| {
-                    modal::alert("Couldn't add the project", error, window, cx);
-                })
-                .ok();
-            }
-        })
-        .detach();
-    }
-
     /// Adds the repository the folder `folder` on this machine is in, by its main checkout, to
-    /// this machine's projects through its workspace service, and selects it when `select`; its
-    /// worktrees are followed from then on. Done with the project's key, or with why it couldn't
+    /// this machine's projects through its workspace service, and the main window selects it when
+    /// `select`; its worktrees are followed from then on. Done with the project's key, or with why it couldn't
     /// be added, as the service said.
     pub fn add_project_at(
         &mut self,
@@ -359,63 +431,6 @@ impl Shell {
             .map_err(|error| format!("The window closed: {error}"))?;
             Ok(added.key)
         })
-    }
-
-    /// Shows the worktree `made` just created in the project whose main checkout on its host is
-    /// `project`, selected, with a chat open on it once it runs: at once in a folder, as its
-    /// container runs in Cloud (`docs/cloud.md` 6.1).
-    pub fn show_new_worktree(
-        &mut self,
-        project: &Seat,
-        made: &WorktreeId,
-        read: WorktreeRead,
-        cx: &mut Context<Self>,
-    ) {
-        self.show_worktrees_on(project, read, cx);
-        if self.workspace.select_worktree(made) {
-            self.once_running(made.clone(), Opening::NewChat, cx);
-        }
-    }
-
-    /// Takes the project out of the sidebar, and off every host that holds it, as the person
-    /// asks, once they may leave its pages; `over` hears why when a host couldn't.
-    fn ask_to_remove_project(&mut self, project: Key, over: AnyWindowHandle, cx: &mut Context<Self>) {
-        let pages = self.pages_of_projects(std::slice::from_ref(&project), cx);
-        let remove = move |shell: &mut Self, cx: &mut Context<Self>| {
-            let removing = shell.remove_project(&project, cx);
-            cx.spawn(async move |_, cx| {
-                let Err(error) = removing.await else {
-                    return;
-                };
-                over.update(cx, |_, window, cx| {
-                    modal::alert("Couldn't remove the project", error, window, cx);
-                })
-                .ok();
-            })
-            .detach();
-        };
-        self.ask_pages_then(pages, remove, cx);
-    }
-
-    /// Asks the person about deleting the worktree `at`, on its host, once they may leave its
-    /// pages, which go with it.
-    fn ask_to_delete_worktree(&mut self, at: WorktreeId, window: &Window, cx: &mut Context<Self>) {
-        let Some(unit) = self.workspace.unit_of(&at) else {
-            return;
-        };
-        let (project, branch) = unit;
-        let held = &self.workspace.projects[project];
-        let seat = held.branches[branch].seat();
-        let Some(part) = held.part(&seat.host).map(|part| part.seat.clone()) else {
-            return;
-        };
-        let here = |spot| matches!(spot, Spot::Checkout(project, branch, _) if (project, branch) == unit);
-        let pages = self.pages_of(here, cx);
-        let over = window.window_handle();
-        let ask = move |_: &mut Self, cx: &mut Context<Self>| {
-            delete_worktree::open(cx.weak_entity(), part, (at, seat.path), over, cx);
-        };
-        self.ask_pages_then(pages, ask, cx);
     }
 
     /// The pages of the space with id `space`: its projects', and its loose ones.

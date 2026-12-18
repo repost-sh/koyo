@@ -78,7 +78,8 @@ fn draw() -> Result<Vec<String>> {
 /// The selected checkout's project, once it's open.
 fn project(drawn: &Drawn) -> Option<Arc<Project>> {
     drawn.cx.read(|cx| {
-        let checkout = drawn.shell.read(cx).checkouts.selected()?;
+        let shell = drawn.shell.read(cx);
+        let checkout = shell.shared.read(cx).checkouts.selected(shell.win)?;
         checkout.read(cx).project().cloned()
     })
 }

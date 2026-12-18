@@ -4,19 +4,20 @@
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
 use super::{chat, shown, sidebar_shell};
-use crate::test_support::let_go_of_modifiers;
+use crate::model::Win;
 use crate::model::tests::loose;
 use crate::place::Seat;
 use crate::settings::{self, LoosePages};
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
+use crate::test_support::let_go_of_modifiers;
 use crate::test_support::{draw, press};
 
 /// The title of the tab the panes show, whether it's a loose page, and the space shown.
 fn showing(shell: &Entity<Shell>, cx: &TestAppContext) -> (String, bool, usize) {
     cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
-        let title = (workspace.tab_shown()).map(|tab| tab.first().title.to_string());
-        let loose = workspace.loose_shown().is_some();
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        let title = (workspace.tab_shown(Win::Main)).map(|tab| tab.first().title.to_string());
+        let loose = workspace.loose_shown(Win::Main).is_some();
         (title.unwrap_or_default(), loose, settings::get(cx).space)
     })
 }
@@ -40,21 +41,29 @@ fn ctrl_tab_goes_back_across_projects_spaces_and_loose_pages(cx: &mut TestAppCon
             settings.move_project(&Seat::here(&roots[1]).stand_in_key(), to);
         });
     });
-    let change = |cx: &mut TestAppContext,
-                  change: &dyn Fn(&mut Shell, &mut gpui_kit::Context<Shell>)| {
-        shell.update(cx, |shell, cx| {
-            change(shell, cx);
-            cx.notify();
-        });
-        draw(window, cx);
-    };
-    change(cx, &|shell, _| shell.workspace.push_tab(chat("App chat")));
-    change(cx, &|shell, cx| shell.show_space(1, cx));
-    change(cx, &|shell, _| shell.workspace.push_tab(chat("Site chat")));
-    change(cx, &|shell, _| {
-        shell.workspace.add_loose(loose("Notes"), 0, true);
+    let change =
+        |cx: &mut TestAppContext,
+         change: &dyn Fn(&mut Shared, Win, &mut gpui_kit::Context<Shared>)| {
+            shell.update(cx, |shell, cx| {
+                let by = shell.win;
+                shell.shared.update(cx, |shared, cx| {
+                    change(shared, by, cx);
+                    cx.notify();
+                });
+            });
+            draw(window, cx);
+        };
+    change(cx, &|shared, by, _| {
+        shared.workspace.push_tab(by, chat("App chat"));
     });
-    change(cx, &|shell, cx| shell.show_space(0, cx));
+    change(cx, &|shared, _, cx| shared.show_space(1, cx));
+    change(cx, &|shared, by, _| {
+        shared.workspace.push_tab(by, chat("Site chat"));
+    });
+    change(cx, &|shared, _, _| {
+        shared.workspace.add_loose(loose("Notes"), 0, true);
+    });
+    change(cx, &|shared, _, cx| shared.show_space(0, cx));
     assert_eq!(showing(&shell, cx), ("App chat".into(), false, 0));
 
     switch(window, 1, cx);

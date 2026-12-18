@@ -25,19 +25,26 @@ fn a_press_on_another_tabs_close_button_leaves_the_keyboard_in_the_terminal(
         no_daemon(&shell, cx);
         terminals_listed(&shell, &root, &[("term_keys", "zsh")], cx);
         let (terminal, other) = shell.update(cx, |shell, cx| {
-            let found = shell.workspace.find_pane(|pane| pane.terminal().is_some());
-            let terminal = found.map(|(_, pane)| pane).expect("the terminal's tab");
-            let unit = shell.workspace.branch_mut().expect("the checkout is selected");
-            let other = unit.open(usize::MAX, Tab::Single(Pane::of(Content::Editor(None))));
-            cx.notify();
-            (terminal, other)
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                let found = shared.workspace.find_pane(|pane| pane.terminal().is_some());
+                let terminal = found.map(|(_, pane)| pane).expect("the terminal's tab");
+                let unit = shared.workspace.branch_mut(by).expect("the checkout is selected");
+                let editor = Tab::Single(Pane::of(Content::Editor(None)));
+                let other = unit.open(by, usize::MAX, editor);
+                cx.notify();
+                (terminal, other)
+            })
         });
         draw(window, cx);
         ask_for(window, &shell, terminal, cx);
         assert!(keyboard_in(window, koyo_term::CONTEXT, cx), "{tabs:?}: typing in the terminal");
 
         let open = |cx: &mut TestAppContext| {
-            shell.read_with(cx, |shell, _| shell.workspace.branch().map(|unit| unit.tabs().len()))
+            shell.read_with(cx, |shell, cx| {
+                let workspace = &shell.shared.read(cx).workspace;
+                workspace.branch(shell.win).map(|unit| unit.tabs().len())
+            })
         };
         let before = open(cx);
         click(window, format!("{close}-{other}"), cx);

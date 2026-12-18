@@ -29,7 +29,7 @@ use koyo_term_control::{
 use super::states::Change;
 use crate::hosts::{self, Daemon, Heard, Hosts, REACHING, Retry};
 use crate::place::{HostId, Seat};
-use crate::shell::Shell;
+use crate::shell::Shared;
 
 /// What asking a host's daemon for its terminals came to.
 pub(super) enum Listed {
@@ -85,10 +85,10 @@ impl Lister {
     }
 
     /// Asks for the list after `first`, then again, each wait longer, until it lands or there's
-    /// no use asking; false once the window is gone.
+    /// no use asking; false once the app's shared state is gone.
     async fn until_listed(
         &self,
-        this: &WeakEntity<Shell>,
+        this: &WeakEntity<Shared>,
         first: Duration,
         cx: &mut AsyncApp,
     ) -> bool {
@@ -107,7 +107,7 @@ impl Lister {
     }
 }
 
-impl Shell {
+impl Shared {
     /// Starts following `host`'s terminals, once: its list until it lands, then its events.
     pub(super) fn watch_terminals(&mut self, host: HostId, cx: &mut Context<Self>) {
         if (self.terminals.of(&host)).is_none_or(|of| of.watching.is_some()) {
@@ -231,7 +231,7 @@ impl Shell {
     }
 }
 
-impl Shell {
+impl Shared {
     /// Adds a tab for `host`'s terminal `record` on its checkout, unless one shows it already.
     fn reveal(&mut self, host: HostId, record: &TerminalRecord, cx: &mut Context<Self>) {
         let Some(path) = (record.worktree.as_ref()).map(|worktree| worktree.path.clone()) else {

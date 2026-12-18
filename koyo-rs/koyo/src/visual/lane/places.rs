@@ -39,7 +39,10 @@ impl Lane {
         let shell = self.drawn.shell.clone();
         let wanted = id.clone();
         self.until(&format!("{} listed", self.plan.project), |drawn| {
-            Ok(drawn.cx.read(|cx| shell.read(cx).workspace.project_at(&wanted).is_some()))
+            let listed = |cx: &gpui_kit::App| {
+                shell.read(cx).shared.read(cx).workspace.project_at(&wanted).is_some()
+            };
+            Ok(drawn.cx.read(listed))
         })?;
         Ok(id)
     }
@@ -63,7 +66,8 @@ impl Lane {
     pub fn pane_title(&self, found: impl Fn(&Pane) -> bool) -> String {
         let shell = self.drawn.shell.clone();
         let title = self.drawn.cx.read(|cx| {
-            let tab = shell.read(cx).workspace.tab_shown()?;
+            let shell = shell.read(cx);
+            let tab = shell.shared.read(cx).workspace.tab_shown(shell.win)?;
             let pane = (tab.panes().into_iter()).find(|pane| found(pane))?;
             Some(pane.title.to_string())
         });
@@ -74,12 +78,12 @@ impl Lane {
     pub fn sidebar_words(&self) -> Vec<String> {
         let shell = self.drawn.shell.clone();
         self.drawn.cx.read(|cx| {
-            let shell = shell.read(cx);
+            let workspace = &shell.read(cx).shared.read(cx).workspace;
             let mut words = Vec::new();
-            if shell.workspace.projects.is_empty() {
+            if workspace.projects.is_empty() {
                 words.push("Add project".to_owned());
             }
-            for project in &shell.workspace.projects {
+            for project in &workspace.projects {
                 words.push(project.name.to_string());
                 for unit in &project.branches {
                     let main = if unit.is_main() { "  checkout" } else { "" };
@@ -99,16 +103,19 @@ impl Drawn {
         let shell = self.shell.clone();
         self.cx.update(|cx| {
             shell.update(cx, |shell, cx| {
-                if shell.workspace.project_at(project).is_none() {
-                    return false;
-                }
-                let seat = Seat {
-                    host: project.host,
-                    path: path.to_owned(),
-                };
-                let selected = shell.workspace.select_at(&seat);
-                cx.notify();
-                selected
+                let by = shell.win;
+                shell.shared.update(cx, |shared, cx| {
+                    if shared.workspace.project_at(project).is_none() {
+                        return false;
+                    }
+                    let seat = Seat {
+                        host: project.host,
+                        path: path.to_owned(),
+                    };
+                    let selected = shared.workspace.select_at(by, &seat);
+                    cx.notify();
+                    selected
+                })
             })
         })
     }
@@ -117,7 +124,7 @@ impl Drawn {
     pub fn panes_in(&self, at: &Seat, pick: impl Fn(&Pane) -> Option<u64>) -> Vec<u64> {
         let shell = self.shell.clone();
         self.cx.read(|cx| {
-            (shell.read(cx).workspace.projects.iter())
+            (shell.read(cx).shared.read(cx).workspace.projects.iter())
                 .flat_map(|project| &project.branches)
                 .filter(|unit| unit.is_at(at))
                 .flat_map(|unit| unit.tabs().iter().flat_map(Tab::panes))
@@ -132,7 +139,9 @@ impl Drawn {
         let shell = self.shell.clone();
         self.cx.update(|cx| {
             shell.update(cx, |shell, cx| {
-                let Some(((project, branch, tab), _)) = shell.workspace.find_pane(found) else {
+                let Some(((project, branch, tab), _)) =
+                    shell.shared.read(cx).workspace.find_pane(found)
+                else {
                     return false;
                 };
                 shell.pick_tab(project, branch, tab, cx);

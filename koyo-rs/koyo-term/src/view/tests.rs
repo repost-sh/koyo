@@ -82,7 +82,7 @@ fn view_with_the_keyboard(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<T
         name: "zsh".into(),
         name_from: NameFrom::Made,
     };
-    let shown = cx.add_window(|window, cx| TerminalView::new(client, source, look(), window, cx));
+    let shown = cx.add_window(|_, cx| TerminalView::new(client, source, look(), cx));
     let view = shown.root(cx).unwrap();
     let window = shown.into();
     view.update(cx, |view, cx| {
@@ -201,7 +201,7 @@ fn host_view(
         name: "zsh".into(),
         name_from: NameFrom::Made,
     };
-    let shown = cx.add_window(|window, cx| TerminalView::new(client, source, look(), window, cx));
+    let shown = cx.add_window(|_, cx| TerminalView::new(client, source, look(), cx));
     let view = shown.root(cx).unwrap();
     cx.run_until_parked();
     (shown.into(), view)
@@ -340,7 +340,7 @@ fn a_view_of_a_host_behind_says_what_the_host_needs(cx: &mut TestAppContext) {
         name: "zsh".into(),
         name_from: NameFrom::Made,
     };
-    let shown = cx.add_window(|window, cx| TerminalView::new(client, source, look(), window, cx));
+    let shown = cx.add_window(|_, cx| TerminalView::new(client, source, look(), cx));
     let view = shown.root(cx).unwrap();
     let told = Rc::new(RefCell::new(Vec::new()));
     let heard = Rc::clone(&told);

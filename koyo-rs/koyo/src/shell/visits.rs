@@ -4,11 +4,30 @@
 
 use gpui_kit::{Context, Entity};
 
-use super::Shell;
+use super::Shared;
 use crate::browser::{BrowserView, Visit};
 use crate::history::{self, Place};
 
-impl Shell {
+impl Shared {
+    /// `view` changed: the page it shows, loaded, keeps the title it has now, and the page that named
+    /// its icon keeps that as its site's.
+    pub(super) fn note_page(&mut self, view: &Entity<BrowserView>, cx: &mut Context<Self>) {
+        let view = view.read(cx);
+        let Some((url, title)) = view.loaded_page() else {
+            return;
+        };
+        let (url, title) = (url.to_owned(), title.to_owned());
+        let icon = view
+            .named_favicon()
+            .map(|(page, icon)| (page.to_owned(), icon.clone()));
+        history::retitled(&url, &title, cx);
+        if let Some((page, icon)) = icon {
+            history::keep_icon(&page, &icon, cx);
+        }
+    }
+}
+
+impl Shared {
     /// `view` loaded a page: a visit of its checkout's, unless it came back or forward or is the
     /// page the tab showed already, which only retitles it.
     pub(super) fn note_visit(
@@ -24,21 +43,6 @@ impl Shell {
                 }
             }
             None => history::retitled(&visit.url, &visit.title, cx),
-        }
-    }
-
-    /// `view` changed: the page it shows, loaded, keeps the title it has now, and the page that named
-    /// its icon keeps that as its site's.
-    pub(super) fn note_page(&mut self, view: &Entity<BrowserView>, cx: &mut Context<Self>) {
-        let view = view.read(cx);
-        let Some((url, title)) = view.loaded_page() else {
-            return;
-        };
-        let (url, title) = (url.to_owned(), title.to_owned());
-        let icon = view.named_favicon().map(|(page, icon)| (page.to_owned(), icon.clone()));
-        history::retitled(&url, &title, cx);
-        if let Some((page, icon)) = icon {
-            history::keep_icon(&page, &icon, cx);
         }
     }
 

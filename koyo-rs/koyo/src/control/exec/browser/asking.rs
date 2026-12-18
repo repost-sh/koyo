@@ -143,7 +143,7 @@ pub(crate) fn duplicate(
                 let copy = copy(shell, &caller, at, persons.url.clone(), window, cx)?;
                 open::agents_page_made(shell, copy, cx);
                 open::open_agents_page(shell, Some(&caller), copy, window, cx);
-                info::place(shell, copy)
+                info::place(shell, copy, cx)
             })
         })
     })))
@@ -175,29 +175,26 @@ fn copy(
     };
     let mode = open::page_mode(caller, &spec, window, cx)?;
     let shown = policy::shows(None, cx);
-    let own = (beside::own_tab(shell, caller))
+    let own = (beside::own_tab(shell, caller, cx))
         .filter(|&(project, branch, _)| (project, branch) == at);
-    let opened = open::on_checkout(
-        shell,
-        at,
-        shown,
-        window,
-        cx,
-        |shell, _, window, cx| {
-            if let Some((project, branch, tab)) = own
-                && let Some(unit) = shell.workspace.unit_mut(project, branch)
-            {
-                unit.show(tab);
-            }
-            shell.open_browser_tab(Some(url), (false, true), mode, window, cx)
-        },
-    );
+    let opened = open::on_checkout(shell, at, shown, window, cx, |shell, _, window, cx| {
+        if let Some((project, branch, tab)) = own {
+            let by = shell.win;
+            shell.shared.update(cx, |shared, cx| {
+                if let Some(unit) = shared.workspace.unit_mut(project, branch) {
+                    unit.show(by, tab);
+                    cx.notify();
+                }
+            });
+        }
+        shell.open_browser_tab(Some(url), (false, true), mode, window, cx)
+    });
     opened.ok_or_else(|| ControlError::internal("The copy of the page didn't open."))
 }
 
 /// The profile the person's page in pane `pane` is of, wherever it is.
 fn page_profile<'a>(shell: &Shell, pane: u64, cx: &'a App) -> Option<&'a str> {
-    let workspace = &shell.workspace;
+    let workspace = &shell.shared.read(cx).workspace;
     let by = workspace.pane(pane)?.by();
     let project = match workspace.spot_of(pane)? {
         Spot::Checkout(project, ..) => Some(&workspace.projects.get(project)?.key),
@@ -313,8 +310,12 @@ fn to_copy(
     let shell = shell.read(cx);
     let asker = asker::named(caller, shell, cx);
     let (title, site) = shown_as(persons);
-    let worktree = asker::label(shell, at);
-    let copy_profile = browser::profile(Some(&shell.workspace.projects[at.0].key), By::Agent, cx);
+    let worktree = asker::label(shell, at, cx);
+    let copy_profile = browser::profile(
+        Some(&shell.shared.read(cx).workspace.projects[at.0].key),
+        By::Agent,
+        cx,
+    );
     let signed_in = if copy_profile == profiles::AGENTS {
         "with the agents' own sign-ins, not yours"
     } else if page_profile(shell, persons.pane, cx) == Some(copy_profile) {

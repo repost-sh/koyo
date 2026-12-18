@@ -24,7 +24,9 @@ const ONE_PAGE: Built = Built {
 fn heard(event: HostEvent) -> impl Fn(&mut TestAppContext) {
     move |cx| {
         let browsers = cx.update(Browsers::global);
-        browsers.update(cx, |browsers, cx| browsers.receive(Incoming::Event(event.clone()), cx));
+        browsers.update(cx, |browsers, cx| {
+            browsers.receive(Incoming::Event(event.clone()), cx);
+        });
     }
 }
 
@@ -57,13 +59,24 @@ fn what_the_host_says_of_extensions_builds_what_shows_them(cx: &mut TestAppConte
     let first = open_page(window, &shell, Some("https://example.com/"), cx);
     let second = open_page(window, &shell, Some("https://example.org/"), cx);
     shell.update(cx, |shell, cx| {
-        let unit = shell.workspace.branch_mut().expect("a checkout is selected");
-        assert!(unit.move_pane(second, first, Edge::Right), "the pages side by side");
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let unit = shared
+                .workspace
+                .branch_mut(by)
+                .expect("a checkout is selected");
+            assert!(
+                unit.move_pane(by, second, first, Edge::Right),
+                "the pages side by side"
+            );
+            cx.notify();
+        });
     });
     draw(window, cx);
     let (a, profile) = shell.read_with(cx, |shell, cx| {
-        let pane = shell.workspace.pane(first).expect("the first page's pane");
+        let pane = (shell.shared.read(cx).workspace)
+            .pane(first)
+            .expect("the first page's pane");
         let view = pane.view().expect("its page").read(cx);
         (view.pane, view.profile().expect("a page's profile").to_owned())
     });
@@ -95,7 +108,7 @@ fn the_address_copied_builds_the_page_again_as_it_lights_and_goes_out(cx: &mut T
 
     let pressed = Built {
         shell: 2,
-        views: 24,
+        views: 26,
         frames: 2,
     };
     let press = |cx: &mut TestAppContext| {

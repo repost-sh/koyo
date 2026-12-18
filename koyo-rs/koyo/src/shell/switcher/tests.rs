@@ -137,11 +137,14 @@ fn ctrl_tab_held_shows_the_panel_and_letting_go_shows_the_tab_picked(cx: &mut Te
 fn tabs_open_but_not_looked_at_yet_are_switched_among_too(cx: &mut TestAppContext) {
     let (root, window, shell) = showing("shell-switcher-unseen", cx);
     shell.update(cx, |shell, cx| {
-        let readme = shell.workspace.shown_tab().expect("the picture's tab");
-        for title in ["Second", "First"] {
-            shell.workspace.insert_tab_after(readme, chat(title));
-        }
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let readme = shared.workspace.shown_tab(by).expect("the picture's tab");
+            for title in ["Second", "First"] {
+                shared.workspace.insert_tab_after(readme, chat(title));
+            }
+            cx.notify();
+        });
     });
 
     press(window, "ctrl-tab", cx);

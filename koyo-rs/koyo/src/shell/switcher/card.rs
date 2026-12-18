@@ -16,7 +16,9 @@ use objc2_core_foundation::CFRetained;
 use objc2_core_video::CVPixelBuffer;
 
 use super::{Switcher, avatar};
+use crate::model::Win;
 use crate::model::{Spot, Visited, Workspace};
+use crate::place::Key;
 use crate::shell::elements::cut_to_fit;
 use crate::shell::pictures;
 use crate::shell::tab_face::Face;
@@ -62,21 +64,29 @@ pub(super) struct Card {
 
 /// A project as its badge shows it: its git host's avatar, or its initials until it has one.
 struct Badge {
+    /// The project, whose avatar it shows.
+    project: Key,
     picture: Option<Arc<Path>>,
     initials: SharedString,
 }
 
 impl Card {
-    /// `visited` as its card shows it in `workspace`, whose project shown its badge is told
-    /// from; none for a tab with no pane, which there isn't.
-    pub(super) fn of(visited: &Visited<'_>, workspace: &Workspace, cx: &mut App) -> Option<Card> {
+    /// `visited` as its card shows it in `workspace`, whose project window `by` shows its badge
+    /// is told from, the badge's avatar not looked for yet ([`Card::find_avatar`]); none for a tab
+    /// with no pane, which there isn't.
+    pub(super) fn of(
+        visited: &Visited<'_>,
+        (workspace, by): (&Workspace, Win),
+        cx: &App,
+    ) -> Option<Card> {
         let faces = Face::all(visited.tab, None);
         let titles: Vec<&str> = faces.iter().map(|face| face.title.as_ref()).collect();
         let title = titles.join("  ·  ").into();
         let project = match visited.spot {
-            Spot::Checkout(project, ..) if Some(project) != workspace.active_project() => {
+            Spot::Checkout(project, ..) if Some(project) != workspace.active_project(by) => {
                 workspace.projects.get(project).map(|project| Badge {
-                    picture: avatar::picture(&project.key, cx).map(Arc::from),
+                    project: project.key.clone(),
+                    picture: None,
                     initials: project.initials(),
                 })
             }
@@ -89,6 +99,14 @@ impl Card {
             title,
             project,
         })
+    }
+
+    /// Has its badge show its project's avatar, once its git host has given one: the project's
+    /// initials until then.
+    pub(super) fn find_avatar(&mut self, cx: &mut App) {
+        if let Some(badge) = &mut self.project {
+            badge.picture = avatar::picture(&badge.project, cx).map(Arc::from);
+        }
     }
 
     /// What its tab is known by wherever it's moved: its first pane.

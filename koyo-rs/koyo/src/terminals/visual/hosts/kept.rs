@@ -34,7 +34,9 @@ pub(super) fn afresh(data: &Path, said: &mut Vec<String>) -> Result<()> {
 pub(super) fn add_here(drawn: &mut Drawn, root: &Path, said: &mut Vec<String>) -> Result<()> {
     let shell = drawn.shell.clone();
     let adding = drawn.cx.update(|cx| {
-        shell.update(cx, |shell, cx| shell.add_project_at(root.to_owned(), true, cx))
+        shell.update(cx, |shell, cx| {
+            (shell.shared).update(cx, |shared, cx| shared.add_project_at(root.to_owned(), true, cx))
+        })
     });
     let mut added = None;
     drawn.finish(PATIENCE, async { added = Some(adding.await) })?;
@@ -56,7 +58,7 @@ pub(super) fn one_project(
     let shell = drawn.shell.clone();
     let wanted = Key::Remote { remote: REMOTE.to_owned() };
     let held = drawn.cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
         let at = workspace.project_index(&wanted)?;
         let project = &workspace.projects[at];
         let main_on = |seat: &Seat| (project.branches.iter()).any(|unit| unit.is_main() && unit.is_at(seat));
@@ -96,7 +98,7 @@ pub(super) fn as_it_was(drawn: &mut Drawn, second: HostId, said: &mut Vec<String
     let shell = drawn.shell.clone();
     let listed = |drawn: &mut Drawn| {
         drawn.cx.read(|cx| {
-            let workspace = &shell.read(cx).workspace;
+            let workspace = &shell.read(cx).shared.read(cx).workspace;
             let held = (workspace.projects.iter()).flat_map(Project::parts);
             let mut held = held.peekable();
             held.peek().is_some() && held.all(|part| part.read > 0)
@@ -122,12 +124,13 @@ pub(super) fn as_it_was(drawn: &mut Drawn, second: HostId, said: &mut Vec<String
 fn window_words(drawn: &Drawn) -> Vec<String> {
     let shell = drawn.shell.clone();
     drawn.cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let shell = shell.read(cx);
+        let workspace = &shell.shared.read(cx).workspace;
         let mut words = Vec::new();
         for (at, project) in workspace.projects.iter().enumerate() {
-            let chosen = if workspace.active_project() == Some(at) { " (selected)" } else { "" };
+            let chosen = if workspace.active_project(shell.win) == Some(at) { " (selected)" } else { "" };
             words.push(format!("{} {:?}{chosen}", project.name, project.key));
-            let selected = project.branch().map(|unit| unit.id.clone());
+            let selected = project.branch(shell.win).map(|unit| unit.id.clone());
             for unit in &project.branches {
                 let tabs: Vec<String> = (unit.tabs().iter())
                     .filter_map(|tab| {

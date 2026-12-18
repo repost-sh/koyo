@@ -19,9 +19,10 @@ use gpui_kit::{
 };
 
 use hand::{Holds, Laid};
-pub use hand::{Drop, TabHand};
+pub use hand::{Drop, Keep, TabHand};
 
 use super::Shell;
+use crate::place::{Key, WorktreeId};
 
 /// A row or a tile in hand. Nothing's drawn for it under the pointer: its list or grid draws it
 /// there.
@@ -33,7 +34,64 @@ impl Render for InHand {
     }
 }
 
+/// A project's or a worktree's row in hand, named `name`: its list draws it while it's over the
+/// sidebar; out of it, a chip of its name follows the pointer over the app's windows
+/// (`flight/card.rs`), and let go there what it is is torn off into a window of its own
+/// (`shell/torn.rs`). Nothing's drawn for it under the pointer in the window.
+#[derive(Clone)]
+pub struct RowInHand {
+    pub row: Row,
+    pub name: gpui_kit::SharedString,
+}
+
+/// What a row in hand is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Row {
+    /// A project, by its key.
+    Project(Rc<Key>),
+    /// A worktree, by its id.
+    Worktree(Rc<WorktreeId>),
+}
+
+impl Row {
+    /// Tears what the row is off `workspace` into a window of its own: the window's number, as
+    /// `Workspace::tear_project` and `tear_worktree` give it.
+    pub fn tear_off(&self, workspace: &mut crate::model::Workspace) -> Option<u64> {
+        match self {
+            Row::Project(key) => {
+                let project = workspace.project_index(key)?;
+                workspace.tear_project(project)
+            }
+            Row::Worktree(id) => workspace.tear_worktree(workspace.unit_of(id)?),
+        }
+    }
+}
+
+impl Render for RowInHand {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Empty
+    }
+}
+
 impl TabHand {
+    /// Has the row of a project or a worktree, known by `key` in slot `at` of `list`, taken up
+    /// by the list as it's dragged along `axis`, as [`TabHand::lift`] has a row, what's in hand,
+    /// `held`, saying which it is.
+    pub fn lift_as(
+        self: &Rc<Self>,
+        row: Stateful<Div>,
+        (list, key, at): (List, u64, usize),
+        held: RowInHand,
+        axis: Axis,
+    ) -> Stateful<Div> {
+        let hand = Rc::clone(self);
+        row.on_drag(held, move |held, grab, _, cx| {
+            hand.take(list, key, at, (grab, axis));
+            let held = held.clone();
+            cx.new(|_| held)
+        })
+    }
+
     /// Has `row`, known by `key` in slot `at` of `list`, taken up by the list as it's dragged
     /// along `axis`, held where the pointer took hold of it: nothing's drawn for it under the
     /// pointer, as the list draws it there (`InHand`).
@@ -45,7 +103,7 @@ impl TabHand {
     ) -> Stateful<Div> {
         let hand = Rc::clone(self);
         row.on_drag(InHand, move |_, grab, _, cx| {
-            hand.take(list, key, at, grab.along(axis));
+            hand.take(list, key, at, (grab, axis));
             cx.new(|_| InHand)
         })
     }
@@ -296,6 +354,7 @@ impl Element for Reorder {
         if self.holds == Holds::Pages {
             self.hand.takes_for(self.list, bounds);
         }
+        self.hand.note_rows(&list.keys, &slots);
         let pointer = window.mouse_position();
         let held = (self.hand).place(&list, &slots, pointer, cx.has_active_drag());
         let moving = held.is_some() || self.hand.settling(self.list);
@@ -324,6 +383,11 @@ impl Element for Reorder {
         };
         if settled {
             self.hand.settled(self.list);
+        }
+        if let Some(held) = held {
+            let slot = slots[held.at];
+            let drawn = slot.origin + at_along(axis, offsets[held.at]);
+            self.hand.row_drawn(Bounds::new(drawn, slot.size));
         }
         let join = held.and_then(|held| held.join).map(|join| {
             let slot = slots[join.onto];

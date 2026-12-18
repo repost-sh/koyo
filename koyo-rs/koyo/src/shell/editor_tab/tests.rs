@@ -19,7 +19,7 @@ use crate::test_support::{
 /// The Editor's panes on the checkout at `root`, by their ids.
 fn editors_on(shell: &Entity<Shell>, root: &Path, cx: &TestAppContext) -> Vec<u64> {
     cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
         let Some((project, branch)) = workspace.unit_at(&crate::place::Seat::here(root)) else {
             return Vec::new();
         };
@@ -34,7 +34,7 @@ fn editors_on(shell: &Entity<Shell>, root: &Path, cx: &TestAppContext) -> Vec<u6
 /// The view of the Editor pane `id`.
 fn view_of(shell: &Entity<Shell>, id: u64, cx: &TestAppContext) -> Entity<EditorView> {
     cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
         let (at, _) = workspace.find_pane(|pane| pane.id == id)?;
         let tab = workspace.tab(at)?;
         tab.panes().into_iter().find(|pane| pane.id == id)?.editor().cloned()

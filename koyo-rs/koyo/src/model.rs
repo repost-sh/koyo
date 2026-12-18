@@ -5,7 +5,6 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::SharedString;
-use gpui_kit::assets::IconName;
 #[cfg(test)]
 use koyo_git::Worktree;
 
@@ -18,6 +17,7 @@ mod content;
 mod entered;
 mod front;
 mod group;
+mod kinds;
 mod loose;
 mod moves;
 mod names;
@@ -30,6 +30,7 @@ mod shape;
 mod tab;
 mod terminals;
 mod visits;
+mod windows;
 pub use branch::BranchUnit;
 pub(crate) use chats::{chat_title, titles_at_work};
 pub use closed::{Back, ClosedFrom, ClosedPane, ClosedTab};
@@ -37,6 +38,7 @@ pub use closed::{Back, ClosedFrom, ClosedPane, ClosedTab};
 pub use closed::KEPT;
 pub use content::{ChatPane, CliChatPane, Content, Device, ViewerFile};
 pub use front::Front;
+pub use kinds::{NewPane, PaneKind};
 pub use loose::Loose;
 pub use page::{Browser, Unloaded};
 pub use pane::Pane;
@@ -45,91 +47,7 @@ pub use project::{Heard, Project};
 pub use settings_tab::SettingsTab;
 pub use tab::{Edge, SPLIT_MIN, Split, SplitAxis, Tab, Taken};
 pub use visits::{Located, Spot, Visited};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PaneKind {
-    Chat,
-    Terminal,
-    Browser,
-    /// The checkout's Editor, VS Code's workbench (`crate::editor`): one at most on each
-    /// checkout.
-    Editor,
-    /// A picture, a drawing or a PDF, shown as what it is (`crate::viewer`).
-    Viewer,
-    /// The agent desktop (`docs/agent-desktop.md` 9).
-    Desktop,
-    /// A device, or the picker until one is chosen (`docs/devices.md`): one tab per device.
-    Device,
-    /// A new tab not yet anything: the launcher, whose pick takes its place.
-    Launcher,
-}
-
-impl PaneKind {
-    /// The title a pane of this kind has until what it shows names it.
-    pub(crate) fn new_tab_title(self) -> &'static str {
-        match self {
-            PaneKind::Chat => "New chat",
-            PaneKind::Terminal => "zsh",
-            PaneKind::Browser => "New tab",
-            PaneKind::Editor => "Editor",
-            PaneKind::Viewer => "File",
-            PaneKind::Desktop => "Agent desktop",
-            PaneKind::Device => "Devices",
-            PaneKind::Launcher => "New Tab",
-        }
-    }
-
-    pub fn icon(self) -> IconName {
-        match self {
-            PaneKind::Chat => IconName::MessageSquare,
-            PaneKind::Terminal => IconName::SquareTerminal,
-            PaneKind::Browser => IconName::Globe,
-            PaneKind::Editor => IconName::SquareCode,
-            PaneKind::Viewer => IconName::FileImage,
-            PaneKind::Desktop => IconName::Bot,
-            PaneKind::Device => IconName::Smartphone,
-            PaneKind::Launcher => IconName::Plus,
-        }
-    }
-}
-
-/// The kinds of pane a tab opens empty as, from a menu, a key or the launcher (`Pane::new`).
-/// The Editor isn't one: a checkout has one at most, which `Shell::edit` shows; nor is a
-/// viewer, which always shows a file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NewPane {
-    Chat,
-    Terminal,
-    Browser,
-    Desktop,
-    Device,
-    Launcher,
-}
-
-impl NewPane {
-    /// Every kind, as declared.
-    #[cfg(test)]
-    pub const ALL: [NewPane; 6] = [
-        NewPane::Chat,
-        NewPane::Terminal,
-        NewPane::Browser,
-        NewPane::Desktop,
-        NewPane::Device,
-        NewPane::Launcher,
-    ];
-
-    /// The kind of pane it opens.
-    pub fn kind(self) -> PaneKind {
-        match self {
-            NewPane::Chat => PaneKind::Chat,
-            NewPane::Terminal => PaneKind::Terminal,
-            NewPane::Browser => PaneKind::Browser,
-            NewPane::Desktop => PaneKind::Desktop,
-            NewPane::Device => PaneKind::Device,
-            NewPane::Launcher => PaneKind::Launcher,
-        }
-    }
-}
+pub use windows::{Torn, Whole, Win};
 
 fn short(commit: &str) -> &str {
     commit.get(..7).unwrap_or(commit)
@@ -155,32 +73,45 @@ pub struct Workspace {
     /// latest.
     taken: u64,
     /// The tabs of no checkout: the pinned pages, each space's loose ones and the Settings tab
-    /// (`loose.rs`).
+    /// (`loose.rs`), which only the main window lists.
     apart: loose::Apart,
+    /// The windows torn off the main window, in the order they were.
+    torn: Vec<Torn>,
+    /// How many windows were torn off since the app started: the number the last went by.
+    torn_count: u64,
 }
 
 impl Workspace {
-    pub fn project(&self) -> Option<&Project> {
-        self.projects.get(self.active_project?)
+    /// The project `by` shows: the one the main window selected, or the one a torn-off window
+    /// lists.
+    pub fn project(&self, by: Win) -> Option<&Project> {
+        self.projects.get(self.active_project(by)?)
     }
 
-    /// The selected project's place, if one is shown.
-    pub fn active_project(&self) -> Option<usize> {
-        self.active_project
+    /// The place of the project `by` shows, if it shows one.
+    pub fn active_project(&self, by: Win) -> Option<usize> {
+        match by {
+            Win::Main => self.active_project,
+            Win::Torn(number) => self.project_index(&self.torn_window(number)?.project),
+        }
     }
 
-    /// Selects the project at `index`; with `None`, or a place past the list, shows none.
+    /// The main window selects the project at `index`; with `None`, or a place past the list, it
+    /// shows none. A torn-off window lists one project only.
     pub fn select_project(&mut self, index: Option<usize>) {
         self.active_project = index.filter(|&index| index < self.projects.len());
     }
 
-    pub fn branch(&self) -> Option<&BranchUnit> {
-        self.project()?.branch()
+    /// The worktree `by` selected in the project it shows.
+    pub fn branch(&self, by: Win) -> Option<&BranchUnit> {
+        self.project(by)?.branch(by)
     }
 
-    pub fn branch_mut(&mut self) -> Option<&mut BranchUnit> {
-        let project = self.projects.get_mut(self.active_project?)?;
-        project.branches.get_mut(project.active_branch)
+    /// The worktree `by` selected in the project it shows, to change.
+    pub fn branch_mut(&mut self, by: Win) -> Option<&mut BranchUnit> {
+        let at = self.active_project(by)?;
+        let project = self.projects.get_mut(at)?;
+        project.branches.get_mut(project.active_branch.get(by))
     }
 
     /// Where the worktree `id` is, as `(project, branch)`.
@@ -237,7 +168,7 @@ impl Workspace {
     }
 
     /// Adds a test's or a visual check's stand-in for a project a host lists at `seat`, unless
-    /// it's there already, and selects it.
+    /// it's there already, and the main window selects it.
     #[cfg(any(test, feature = "visual-check"))]
     pub fn add_stand_in(&mut self, seat: Seat) -> usize {
         let name = seat.stand_in_project_name().into();
@@ -281,7 +212,8 @@ impl Workspace {
         if index >= self.projects.len() {
             return;
         }
-        self.projects.remove(index);
+        let removed = self.projects.remove(index);
+        self.torn.retain(|torn| torn.project != removed.key);
         self.active_project = self.active_project.and_then(|active| {
             if self.projects.is_empty() {
                 None
@@ -342,38 +274,43 @@ impl Workspace {
         part.error = Some(error);
     }
 
-    /// Selects the worktree `id`, if a host listed it.
-    pub fn select_worktree(&mut self, id: &WorktreeId) -> bool {
+    /// `by` selects the worktree `id`, if a host listed it.
+    pub fn select_worktree(&mut self, by: Win, id: &WorktreeId) -> bool {
         let Some((project, branch)) = self.unit_of(id) else {
             return false;
         };
-        self.select_branch(project, branch);
+        self.select_branch(by, project, branch);
         true
     }
 
-    /// Selects the checkout at `seat`, if its host listed it: what a test or a visual check,
-    /// which name no worktree by its id, select.
+    /// `by` selects the checkout at `seat`, if its host listed it: what a test or a visual
+    /// check, which name no worktree by its id, select.
     #[cfg(any(test, feature = "visual-check"))]
-    pub fn select_at(&mut self, seat: &Seat) -> bool {
+    pub fn select_at(&mut self, by: Win, seat: &Seat) -> bool {
         let Some((project, branch)) = self.unit_at(seat) else {
             return false;
         };
-        self.select_branch(project, branch);
+        self.select_branch(by, project, branch);
         true
     }
 
-    /// Selects the checkout at `branch` of `project`, whose tab shows in place of a pinned or
-    /// a loose page.
-    pub fn select_branch(&mut self, project: usize, branch: usize) {
-        self.apart.leave();
-        self.active_project = Some(project);
-        self.projects[project].active_branch = branch;
+    /// `by` selects the checkout at `branch` of `project`, whose tab shows in place of a pinned
+    /// or a loose page in the main window.
+    pub fn select_branch(&mut self, by: Win, project: usize, branch: usize) {
+        if by == Win::Main {
+            self.apart.leave();
+            self.active_project = Some(project);
+        }
+        if let Some(project) = self.projects.get_mut(project) {
+            project.active_branch.set(by, branch);
+        }
     }
 
-    pub fn select_tab(&mut self, project: usize, branch: usize, tab: usize) {
-        self.select_branch(project, branch);
-        if let Some(unit) = self.branch_mut() {
-            unit.show(tab);
+    /// `by` selects the checkout at `branch` of `project` and shows its tab at `tab`.
+    pub fn select_tab(&mut self, by: Win, project: usize, branch: usize, tab: usize) {
+        self.select_branch(by, project, branch);
+        if let Some(unit) = self.branch_mut(by) {
+            unit.show(by, tab);
         }
     }
 
@@ -382,36 +319,47 @@ impl Workspace {
         self.projects[project].branches[branch].close(tab)
     }
 
-    /// Opens a tab of `kind` on the selected checkout, if there is one.
-    pub fn new_tab(&mut self, kind: NewPane) {
-        self.push_tab(Tab::Single(Pane::new(kind)));
+    /// Opens a tab of `kind` on the checkout `by` selected, if there is one.
+    pub fn new_tab(&mut self, by: Win, kind: NewPane) {
+        self.push_tab(by, Tab::Single(Pane::new(kind)));
     }
 
-    /// Opens `tab` on the selected checkout, if there is one, and shows it.
-    pub fn push_tab(&mut self, tab: Tab) {
-        let Some(unit) = self.branch_mut() else {
+    /// Opens `tab` on the checkout `by` selected, if there is one, held by `by`, and shows it
+    /// there.
+    pub fn push_tab(&mut self, by: Win, tab: Tab) {
+        let Some(unit) = self.branch_mut(by) else {
             return;
         };
-        unit.open(usize::MAX, tab);
-        self.apart.leave();
+        unit.open(by, usize::MAX, tab);
+        self.leave_apart_for(by);
     }
 
-    /// Opens `tab` right after the tab shown on the selected checkout, or first when it has
-    /// none, and shows it.
-    pub fn open_beside_shown(&mut self, tab: Tab) {
-        let Some(unit) = self.branch_mut() else {
+    /// Opens `tab` right after the tab `by` shows on the checkout it selected, or first when it
+    /// has none, held by `by`, and shows it there.
+    pub fn open_beside_shown(&mut self, by: Win, tab: Tab) {
+        let Some(unit) = self.branch_mut(by) else {
             return;
         };
-        unit.open(unit.shown().map_or(0, |shown| shown + 1), tab);
-        self.apart.leave();
+        unit.open(by, unit.shown(by).map_or(0, |shown| shown + 1), tab);
+        self.leave_apart_for(by);
     }
 
-    /// Opens `tab` right after the tab at `(project, branch, at)`, without showing it.
+    /// The main window leaves the Settings tab or the pinned or loose page it showed for the
+    /// checkout's tab, when it's `by`: no other window lists them.
+    pub(crate) fn leave_apart_for(&mut self, by: Win) {
+        if by == Win::Main {
+            self.apart.leave();
+        }
+    }
+
+    /// Opens `tab` right after the tab at `(project, branch, at)`, held by the window holding
+    /// that tab, without showing it.
     pub fn insert_tab_after(&mut self, (project, branch, at): (usize, usize, usize), tab: Tab) {
         let Some(unit) = self.unit_mut(project, branch) else {
             return;
         };
-        unit.insert(at + 1, tab);
+        let held = unit.held(at).unwrap_or_default();
+        unit.insert(at + 1, tab, held);
     }
 
     /// The first pane that is `found`: where its tab is, as `(project, branch, tab)`, and
@@ -426,19 +374,19 @@ impl Workspace {
         })
     }
 
-    /// Where the selected checkout is, as `(project, branch)`, with or without a tab.
-    pub fn selected_checkout(&self) -> Option<(usize, usize)> {
-        let project = self.project()?;
-        project.branch()?;
-        Some((self.active_project?, project.active_branch))
+    /// Where the checkout `by` selected is, as `(project, branch)`, with or without a tab.
+    pub fn selected_checkout(&self, by: Win) -> Option<(usize, usize)> {
+        let project = self.project(by)?;
+        project.branch(by)?;
+        Some((self.active_project(by)?, project.active_branch.get(by)))
     }
 
-    /// Where the selected checkout's tab is, as `(project, branch, tab)`: the tab shown, unless
-    /// a pinned or a loose page is (`pinned_shown`, `loose_shown`), or the Settings tab is over
-    /// it. None while the selected checkout has no tab.
-    pub fn shown_tab(&self) -> Option<(usize, usize, usize)> {
-        let (project, branch) = self.selected_checkout()?;
-        Some((project, branch, self.branch()?.shown()?))
+    /// Where the tab `by` shows on the checkout it selected is, as `(project, branch, tab)`:
+    /// the tab shown, unless a pinned or a loose page is (`pinned_shown`, `loose_shown`), or the
+    /// Settings tab is over it. None while the checkout has no tab `by` lists.
+    pub fn shown_tab(&self, by: Win) -> Option<(usize, usize, usize)> {
+        let (project, branch) = self.selected_checkout(by)?;
+        Some((project, branch, self.branch(by)?.shown(by)?))
     }
 
     pub fn unit(&self, project: usize, branch: usize) -> Option<&BranchUnit> {

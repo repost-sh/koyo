@@ -59,11 +59,22 @@ fn an_edit_item_picked_with_the_keyboard_in_a_page_does_what_its_key_does(cx: &m
         assert!(keyboard_in(window, "BrowserPage", cx), "the keyboard is in the page");
         let acted = |cx: &mut TestAppContext| {
             shell.read_with(cx, |shell, cx| {
-                shell.workspace.pane(pane).unwrap().view().unwrap().read(cx).person_has_it()
+                (shell.shared.read(cx).workspace)
+                    .pane(pane)
+                    .unwrap()
+                    .view()
+                    .unwrap()
+                    .read(cx)
+                    .person_has_it()
             })
         };
         shell.update(cx, |shell, cx| {
-            let view = shell.workspace.pane(pane).unwrap().view().unwrap().clone();
+            let view = (shell.shared.read(cx).workspace)
+                .pane(pane)
+                .unwrap()
+                .view()
+                .unwrap()
+                .clone();
             view.update(cx, crate::browser::BrowserView::nobody_has_it);
         });
         assert!(!acted(cx), "nobody has the page yet");

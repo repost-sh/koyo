@@ -8,7 +8,7 @@ use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
 use super::{ActivityPanel, PanelTab};
 use crate::navigation::SettingsPage;
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 use crate::terminals::budget::terminal_shown;
 use crate::test_support::{draw, on_screen, open_page, shell_on};
 
@@ -21,12 +21,19 @@ fn reading_output(
     cx: &mut TestAppContext,
 ) -> (Entity<ActivityPanel>, u64) {
     terminal_shown(window, shell, root, cx);
-    let (pane, id) = shell.read_with(cx, |shell, _| {
-        let pane = shell.workspace.tab_shown().unwrap().first();
+    let (pane, id) = shell.read_with(cx, |shell, cx| {
+        let pane = (shell.shared.read(cx).workspace)
+            .tab_shown(shell.win)
+            .unwrap()
+            .first();
         (pane.id, pane.terminal().unwrap())
     });
-    shell.update(cx, |shell, cx| shell.toggle_activity(id, cx));
-    let panel = shell.read_with(cx, |shell, _| shell.terminals.panels[&id].clone());
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.toggle_activity(id, cx));
+    });
+    let panel = shell.read_with(cx, |shell, cx| {
+        shell.shared.read(cx).terminals.panels[&id].clone()
+    });
     panel.update(cx, |panel, cx| {
         panel.output.mark = Some(0);
         panel.show(PanelTab::Output, cx);
@@ -73,12 +80,18 @@ fn the_output_tab_reads_nothing_behind_settings_and_at_once_back_on_the_workspac
 ) {
     let (window, shell, root) = shell_on("panel-settings", cx);
     let (panel, _) = reading_output(window, &shell, &root, cx);
-    shell.update(cx, |shell, cx| shell.open_settings_page(Some(SettingsPage::General), cx));
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, |shared, cx| {
+            shared.open_settings_page(shell.win, Some(SettingsPage::General), cx);
+        });
+    });
     draw(window, cx);
     let behind = reads_after(Duration::ZERO, &panel, cx);
     assert_eq!(reads_after(Duration::from_secs(3), &panel, cx), behind, "reads behind Settings");
 
-    shell.update(cx, Shell::close_settings);
+    shell.update(cx, |shell, cx| {
+        shell.shared.update(cx, Shared::close_settings);
+    });
     draw(window, cx);
     assert_eq!(reads_after(Duration::ZERO, &panel, cx), behind + 1, "back, it reads at once");
 }

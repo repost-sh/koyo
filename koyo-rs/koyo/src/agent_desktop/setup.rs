@@ -209,7 +209,10 @@ impl Render for Setup {
                 )
                 .on_click(|_, window, cx| {
                     if let Some((_, shell)) = crate::control::main_shell(cx) {
-                        shell.update(cx, |shell, cx| shell.desktop_pane(true, cx));
+                        shell.update(cx, |shell, cx| {
+                            (shell.shared)
+                                .update(cx, |shared, cx| shared.desktop_pane(shell.win, true, cx))
+                        });
                     }
                     modal::dismiss(window, cx);
                 }),

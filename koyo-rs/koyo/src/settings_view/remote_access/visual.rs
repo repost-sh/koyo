@@ -58,7 +58,8 @@ fn draw() -> Result<Vec<String>> {
         stand_in::off(&access, cx);
         stand_in::adds(&access, Adds::Servers, cx);
         shell.update(cx, |shell, cx| {
-            shell.open_settings_page(Some(SettingsPage::RemoteAccess), cx);
+            let (by, page) = (shell.win, Some(SettingsPage::RemoteAccess));
+            (shell.shared).update(cx, |shared, cx| shared.open_settings_page(by, page, cx));
         });
     });
     let mut saved = vec![drawn.save("off.png")?];

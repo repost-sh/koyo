@@ -48,10 +48,10 @@ pub(crate) fn list(
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
     let (chats, within) = if input.all == Some(true) {
-        (chats_on(shell, &caller.host)?, None)
+        (chats_on(shell, &caller.host, cx)?, None)
     } else {
-        let seat = worktree_seat(caller, shell, input.worktree.as_deref())?;
-        (chats_on(shell, &seat.host)?, Some(seat.path))
+        let seat = worktree_seat(caller, shell, input.worktree.as_deref(), cx)?;
+        (chats_on(shell, &seat.host, cx)?, Some(seat.path))
     };
     let summaries: Vec<ThreadSummary> = (chats.read(cx).latest_first(within.as_deref()))
         .into_iter()
@@ -90,9 +90,9 @@ pub(crate) fn choices(
     cx: &mut App,
 ) -> Result<Exec<ChatChoices>, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
-    let seat = worktree_seat(caller, shell.read(cx), input.worktree.as_deref())?;
+    let seat = worktree_seat(caller, shell.read(cx), input.worktree.as_deref(), cx)?;
     let provider = resolve_provider(input.provider.as_deref(), cx);
-    let chats = chats_on(shell.read(cx), &seat.host)?;
+    let chats = chats_on(shell.read(cx), &seat.host, cx)?;
     let asking = chats.update(cx, |chats, cx| chats.ask_catalog(&provider, &seat.path, cx));
     let chat_effort = settings::get(cx).chat_effort;
     Ok(Exec::Later(cx.background_spawn(async move {
@@ -104,16 +104,21 @@ pub(crate) fn choices(
 /// What's asked of the host to learn what a checkout's chats can run with.
 const ASK_CHOICES: &str = "ask the agent what this worktree's chats can run with";
 
-/// The checkout of the worktree `selector` names.
 /// The worktree `selector` names, as `select::worktree` picks it: its host, and its folder there.
-fn worktree_seat(caller: &Caller, shell: &Shell, selector: Option<&str>) -> Result<Seat, ControlError> {
-    let (project, branch) = select::worktree(caller, &shell.workspace, selector, None)?;
-    Ok(shell.workspace.projects[project].branches[branch].seat())
+fn worktree_seat(
+    caller: &Caller,
+    shell: &Shell,
+    selector: Option<&str>,
+    cx: &App,
+) -> Result<Seat, ControlError> {
+    let workspace = &shell.shared.read(cx).workspace;
+    let (project, branch) = select::worktree(caller, workspace, selector, None)?;
+    Ok(workspace.projects[project].branches[branch].seat())
 }
 
 /// `host`'s chats, which a worktree there has.
-fn chats_on(shell: &Shell, host: &HostId) -> Result<Entity<Chats>, ControlError> {
-    (shell.chats_on(host).cloned())
+fn chats_on(shell: &Shell, host: &HostId, cx: &App) -> Result<Entity<Chats>, ControlError> {
+    (shell.shared.read(cx).chats_on(host).cloned())
         .ok_or_else(|| ControlError::not_found("Koyo doesn't reach that worktree's host's chats."))
 }
 
@@ -190,7 +195,7 @@ pub(crate) fn open(input: &ChatInput, cx: &mut App) -> Result<PanePlace, Control
                 "No chat in a checkout Koyo lists has the id `{id}`. `chat_list` lists them."
             ))
         })?;
-        info::place(shell, pane)
+        info::place(shell, pane, cx)
     })
 }
 
@@ -205,10 +210,10 @@ pub(crate) fn create(
     let prompt = prompt(input.text.clone())?;
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
-    let worktree = worktree_seat(caller, shell, input.worktree.as_deref())?;
+    let worktree = worktree_seat(caller, shell, input.worktree.as_deref(), cx)?;
     let provider = resolve_provider(input.provider.as_deref(), cx);
-    let chats = chats_on(shell, &worktree.host)?;
-    let callers = chats_on(shell, &caller.host)?;
+    let chats = chats_on(shell, &worktree.host, cx)?;
+    let callers = chats_on(shell, &caller.host, cx)?;
     let own = OptionFuture::from(caller_mode(caller, &callers, cx));
     let chat_effort = settings::get(cx).chat_effort;
     let select = policy::shows(input.select, cx);
@@ -232,8 +237,10 @@ pub(crate) fn create(
             .map_err(|error| refused("say that to the new chat", &error))?;
         cx.update(|cx| {
             try_update_shell(cx, |shell, window, cx| {
-                let pane = shell
-                    .add_chat(&worktree, id.clone(), &thread_provider, select, cx)
+                let pane = (shell.shared)
+                    .update(cx, |shared, cx| {
+                        shared.add_chat(&worktree, id.clone(), &thread_provider, select, cx)
+                    })
                     .ok_or_else(|| {
                         ControlError::not_found("The worktree went before its chat could show.")
                     })?;
@@ -242,7 +249,7 @@ pub(crate) fn create(
                 }
                 Ok(ChatCreated {
                     chat: id.0.clone(),
-                    place: info::place(shell, pane)?,
+                    place: info::place(shell, pane, cx)?,
                     runs_with,
                 })
             })
@@ -306,7 +313,7 @@ pub(crate) fn set(
     }
     let asking = catalog_of(&chats, &summary, cx);
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
-    let callers = chats_on(shell.read(cx), &caller.host)?;
+    let callers = chats_on(shell.read(cx), &caller.host, cx)?;
     let own = OptionFuture::from(caller_mode(caller, &callers, cx));
     let chat_effort = settings::get(cx).chat_effort;
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
@@ -364,8 +371,10 @@ pub(crate) fn stop(input: &ChatInput, cx: &mut App) -> Result<ChatStopped, Contr
 /// it. A subagent's isn't one: it's its parent's to run.
 fn known(id: &ThreadId, cx: &App) -> Result<(Entity<Chats>, ThreadSummary), ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
-    let mut hosts = shell.read(cx).chat_tabs.hosts();
-    let found = hosts.find_map(|(_, chats)| Some((chats.clone(), chats.read(cx).summary(id)?.clone())));
+    let shared = shell.read(cx).shared.read(cx);
+    let mut hosts = shared.chat_tabs.hosts();
+    let found =
+        hosts.find_map(|(_, chats)| Some((chats.clone(), chats.read(cx).summary(id)?.clone())));
     found.ok_or_else(|| {
         ControlError::not_found(format!(
             "No chat has the id `{id}`. `chat_list` lists them."

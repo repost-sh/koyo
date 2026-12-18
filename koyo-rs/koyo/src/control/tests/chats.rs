@@ -40,7 +40,7 @@ pub(super) fn summary(id: &str, cwd: &Path, at: &str) -> ThreadSummary {
 }
 
 pub(super) fn hears(rig: &Rig, summaries: Vec<ThreadSummary>, cx: &mut TestAppContext) {
-    let chats = read_shell(rig, cx, |shell, _| shell.chats().clone());
+    let chats = read_shell(rig, cx, |shell, cx| shell.shared.read(cx).chats().clone());
     chats.update(cx, |chats, cx| chats.hear_summaries(summaries, cx));
     cx.run_until_parked();
 }

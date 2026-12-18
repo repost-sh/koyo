@@ -119,7 +119,7 @@ pub(super) fn stand_in(rig: &Rig, cx: &mut TestAppContext) -> Heard {
     let (dir, heard) = serving(&root);
     let never = || Command::new("/nonexistent/koyo-agent-host");
     let own = OwnHost::new(dir, RELEASE, never).unwrap();
-    let chats = read_shell(rig, cx, |shell, _| shell.chats().clone());
+    let chats = read_shell(rig, cx, |shell, cx| shell.shared.read(cx).chats().clone());
     chats.update(cx, |chats, cx| {
         chats.use_own(own, cx);
         chats.connect(cx);

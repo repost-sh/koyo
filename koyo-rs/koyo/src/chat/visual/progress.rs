@@ -24,6 +24,7 @@ use koyo_agent::ids::ThreadId;
 use koyo_agent::progress::{Plan, StepStatus};
 
 use crate::chat::thread::ChatThread;
+use crate::model::Win;
 use crate::model::{BranchUnit, Edge, Tab};
 use crate::settings::{self, ChatWidth};
 use crate::navigation::SettingsPage;
@@ -61,7 +62,7 @@ fn waiting(
 ) -> Result<Entity<ChatThread>> {
     let shell = drawn.shell.clone();
     let thread = drawn.cx.update(|cx| {
-        let chats = shell.read(cx).chats().clone();
+        let chats = shell.read(cx).shared.read(cx).chats().clone();
         chats.update(cx, |chats, cx| chats.thread(id, cx))
     });
     drawn.until(PATIENCE, |drawn| {
@@ -83,8 +84,11 @@ fn panes(drawn: &mut Drawn, change: impl FnOnce(&mut BranchUnit)) -> Result<()> 
     (drawn.cx)
         .update_window(drawn.window, |_, _, cx| {
             shell.update(cx, |shell, cx| {
-                shell.workspace.branch_mut().map(change);
-                cx.notify();
+                let by = shell.win;
+                shell.shared.update(cx, |shared, cx| {
+                    shared.workspace.branch_mut(by).map(change);
+                    cx.notify();
+                });
             });
         })
         .map_err(|error| error.to_string())?;
@@ -98,11 +102,11 @@ fn beside_another(drawn: &mut Drawn) -> Result<u64> {
     let mut moved = None;
     panes(drawn, |unit| {
         let pane = |tab: Option<&Tab>| tab.map(|tab| tab.first().id);
-        let (shown, other) = (pane(unit.shown_tab()), pane(unit.tabs().first()));
+        let (shown, other) = (pane(unit.shown_tab(Win::Main)), pane(unit.tabs().first()));
         if let (Some(shown), Some(other)) = (shown, other)
             && shown != other
         {
-            unit.move_pane(other, shown, Edge::Right);
+            unit.move_pane(Win::Main, other, shown, Edge::Right);
             moved = Some(other);
         }
     })?;
@@ -112,10 +116,10 @@ fn beside_another(drawn: &mut Drawn) -> Result<u64> {
 /// Takes pane `moved` back to a tab of its own.
 fn alone_again(drawn: &mut Drawn, moved: u64) -> Result<()> {
     panes(drawn, |unit| {
-        let shown = unit.shown_tab().map(|tab| tab.first().id);
-        unit.pane_to_tab(moved, 0);
+        let shown = unit.shown_tab(Win::Main).map(|tab| tab.first().id);
+        unit.pane_to_tab(Win::Main, moved, 0);
         if let Some(at) = shown.and_then(|shown| unit.tab_with(shown)) {
-            unit.show(at);
+            unit.show(Win::Main, at);
         }
     })
 }
@@ -159,7 +163,9 @@ pub(super) fn draw() -> Result<Vec<String>> {
     drawn.cx.update(|cx| cx.dispatch_action(&UseDarkTheme));
     saved.push(shot(&mut drawn, "progress-running-dark.png")?);
     drawn.cx.update(|cx| cx.dispatch_action(&UseLightTheme));
-    set(&mut drawn, |settings| settings.chat_details.width = Some(WIDENED))?;
+    set(&mut drawn, |settings| {
+        settings.chat_details.width = Some(WIDENED);
+    })?;
     saved.push(shot(&mut drawn, "progress-widened.png")?);
     set(&mut drawn, |settings| {
         settings.chat_details.width = None;
@@ -192,7 +198,9 @@ pub(super) fn draw() -> Result<Vec<String>> {
 
     drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            shell.open_settings_page(Some(SettingsPage::Chat), cx);
+            shell.shared.update(cx, |shared, cx| {
+                shared.open_settings_page(shell.win, Some(SettingsPage::Chat), cx);
+            });
         });
     });
     drawn.draw()?;

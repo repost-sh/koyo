@@ -6,6 +6,7 @@ use gpui_kit::SharedString;
 use koyo_workspace_control::current::{Listing, Placed, Shown, one_list};
 
 use super::BranchUnit;
+use super::windows::{PerWindow, Win};
 use crate::place::{HostId, Key, Listed, Seat, WorktreeId};
 
 /// A project, by its key (`docs/hosts.md` 3.1): every host's checkouts of its repository, as
@@ -18,7 +19,8 @@ pub struct Project {
     pub name: SharedString,
     /// Every host's checkouts of it, empty until a host listed them or the window kept them.
     pub branches: Vec<BranchUnit>,
-    pub active_branch: usize,
+    /// The worktree each window selected, by its place.
+    pub(super) active_branch: PerWindow<usize>,
     /// The hosts that hold it, each with its folder there: one at least, as a project no host
     /// holds is none of the window's.
     parts: Parts,
@@ -101,7 +103,7 @@ impl Project {
             key,
             name: name.into(),
             branches: Vec::new(),
-            active_branch: 0,
+            active_branch: PerWindow::new(0),
             parts: Parts(vec![Part::at(seat)]),
         }
     }
@@ -123,8 +125,22 @@ impl Project {
             .into()
     }
 
-    pub fn branch(&self) -> Option<&BranchUnit> {
-        self.branches.get(self.active_branch)
+    /// The place of the worktree `by` selected.
+    pub fn active_branch(&self, by: Win) -> usize {
+        self.active_branch.get(by)
+    }
+
+    /// The worktree `by` selected.
+    pub fn branch(&self, by: Win) -> Option<&BranchUnit> {
+        self.branches.get(self.active_branch.get(by))
+    }
+
+    /// `by` selects the worktree at `branch`, as a window kept or brought back selects it; with
+    /// none there, the one selected stays.
+    pub(crate) fn select_branch(&mut self, by: Win, branch: usize) {
+        if branch < self.branches.len() {
+            self.active_branch.set(by, branch);
+        }
     }
 
     /// The hosts that hold it, each with its folder there, this machine's first.
@@ -162,7 +178,8 @@ impl Project {
 
     /// Lets go of what `host` held of it: its part and its checkouts there, a worktree another
     /// host lists too listed there, all in `order` (`settle`), the selected one moving to the
-    /// main checkout left. False, and as it was, when no other host holds it.
+    /// main checkout left in each window that selected it. False, and as it was, when no other
+    /// host holds it.
     pub(super) fn let_go(&mut self, host: &HostId, order: &[WorktreeId]) -> bool {
         if !self.parts.let_go(host) {
             return false;
@@ -174,10 +191,10 @@ impl Project {
 
     /// Lists each worktree the hosts heard from list once, where the pool's one list puts it
     /// (`koyo_workspace_control::current`), with its tabs wherever it was, in `order` by their
-    /// ids, those it doesn't name after them (`docs/sidebar.md` 5). The selected one stays
-    /// selected; if it went, a main checkout is.
+    /// ids, those it doesn't name after them (`docs/sidebar.md` 5). The one each window selected
+    /// stays selected; if it went, a main checkout is.
     pub(super) fn settle(&mut self, order: &[WorktreeId]) {
-        let selected = self.branch().map(|unit| unit.id.clone());
+        let selected = self.selected_ids();
         let listings: Vec<Listing<'_, HostId, Listed>> = (self.parts.0.iter())
             .filter_map(|part| {
                 let heard = part.heard.as_ref()?;

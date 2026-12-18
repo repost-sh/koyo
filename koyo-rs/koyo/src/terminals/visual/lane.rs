@@ -43,7 +43,10 @@ pub fn steps(id: &str) -> Option<fn(&mut Lane, &Step) -> Ran> {
 /// The terminal tab shown, by its id.
 fn shown(lane: &Lane) -> Option<u64> {
     let shell = lane.drawn.shell.clone();
-    lane.drawn.cx.read(|cx| Some(shell.read(cx).shown()?.0))
+    lane.drawn.cx.read(|cx| {
+        let shell = shell.read(cx);
+        Some(shell.shared.read(cx).shown(shell.win)?.0)
+    })
 }
 
 /// Opens a terminal in the checkout selected, as File → New Terminal does: its id once it's at
@@ -81,7 +84,7 @@ fn terminal_in(lane: &mut Lane, at: &Seat) -> Result<u64> {
     let shell = lane.drawn.shell.clone();
     let idle = |lane: &Lane, id: u64| {
         lane.drawn.cx.read(|cx| {
-            let state = shell.read(cx).terminals.state_of(id).cloned();
+            let state = shell.read(cx).shared.read(cx).terminals.state_of(id).cloned();
             state.is_some_and(|state| state.status == Status::Idle)
         })
     };

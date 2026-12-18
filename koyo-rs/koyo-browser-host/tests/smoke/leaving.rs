@@ -218,3 +218,26 @@ fn a_page_asking_for_a_link_is_not_left_by_closing_it() {
     goes_unasked(&mut session);
     close(session, &launch);
 }
+
+/// A page that asks to confirm leaving but stopped answering, after an agent's commands, may be
+/// left once Chromium stops waiting for it, as Chrome closes a hung tab: CEF's own `DevTools`
+/// client, attached from the first command, made Chromium wait on it for good.
+#[test]
+#[ignore = "Needs a packaged browser engine; see the module docs"]
+fn a_hung_page_an_agent_used_may_be_left() {
+    let launch = launch("leaves-hung");
+    let mut session = asking(&launch);
+    does(&mut session, "for (;;) {}");
+    session.host.send(&AppRequest::Leave { pane: 1 }).expect("leave");
+    session.wait("the page to say it may be left", |event| match event {
+        HostEvent::Dialog { pane: 1, question, .. } => panic!("the hung page asked {question:?}"),
+        HostEvent::Closed { pane: 1 } => panic!("the page closed"),
+        HostEvent::LeaveAnswered { pane: 1, may } => {
+            assert!(*may, "a page that can't answer may be left");
+            true
+        }
+        _ => false,
+    });
+    goes_unasked(&mut session);
+    close(session, &launch);
+}

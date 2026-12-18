@@ -11,16 +11,18 @@ use crate::shell::Shell;
 use crate::theme::{self, header};
 
 impl Shell {
-    /// The button for a pane's header, lit while the panel's shown; none when the selected
-    /// worktree has no panel.
-    pub(crate) fn environment_button(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let (project, branch) = self.workspace.selected_checkout()?;
-        if !self.has_environment((project, branch)) {
+    /// The button for a pane's header, lit while the panel's shown; none when the worktree the
+    /// window selects has no panel.
+    pub(crate) fn environment_button(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
+        let shared = self.shared.read(cx);
+        let (project, branch) = shared.workspace.selected_checkout(self.win)?;
+        if !shared.has_environment((project, branch)) {
             return None;
         }
         let name = "toggle-environment";
         let p = theme::palette(cx);
-        let button = header::button(name, IconName::Container, self.environment_panel_open(), p)
+        let lit = self.environment_panel_open(cx);
+        let button = header::button(name, IconName::Container, lit, p)
             .debug_selector(move || format!("{name}-{project}-{branch}"))
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();

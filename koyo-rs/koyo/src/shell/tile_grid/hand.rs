@@ -106,6 +106,14 @@ impl TileHand {
         Some(at)
     }
 
+    /// Lets go of the tile in hand where it was taken up, as Escape does: it goes nowhere, and
+    /// the tiles settle.
+    pub fn let_go(&self) {
+        if self.drag.borrow_mut().take().is_some() {
+            self.settling.set(true);
+        }
+    }
+
     /// Lets go of the tile in hand: the slot it leaves and the one it goes to, if it moves.
     pub(super) fn release(&self) -> Option<(usize, usize)> {
         let drag = self.drag.borrow_mut().take()?;

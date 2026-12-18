@@ -13,6 +13,7 @@ use serde_json::json;
 use super::shown::{show_what_agents_open, shown};
 use super::{Caller, Rig, allow, call, chat, controlled, external, read_shell, terminal};
 use crate::model::PaneKind;
+use crate::model::Win;
 use crate::place::Seat;
 use crate::test_support::{repo, select, terminals_listed};
 
@@ -30,19 +31,22 @@ fn rig(name: &str, cx: &mut TestAppContext) -> (Rig, PathBuf, PathBuf) {
 /// A tab of chat `id` on the checkout at `root`, after its others and not shown.
 fn chat_tab(rig: &Rig, root: &Path, id: &str, cx: &mut TestAppContext) {
     rig.shell.update(cx, |shell, cx| {
-        let at = Seat::here(root);
-        let pane = (shell.workspace).add_chat_tab(&at, ThreadId(id.into()), "claude", false);
-        assert!(pane.is_some(), "a tab for {id}");
-        cx.notify();
+        shell.shared.update(cx, |shared, cx| {
+            let at = Seat::here(root);
+            let pane = (shared.workspace).add_chat_tab(&at, ThreadId(id.into()), "claude", false);
+            assert!(pane.is_some(), "a tab for {id}");
+            cx.notify();
+        });
     });
 }
 
 /// The tabs of the checkout at `root`, each by its chat's id, else its title; the one the
 /// checkout shows in brackets.
 fn tabs(rig: &Rig, root: &Path, cx: &TestAppContext) -> Vec<String> {
-    read_shell(rig, cx, |shell, _| {
-        let (project, branch) = shell.workspace.unit_at(&Seat::here(root)).expect("the checkout");
-        let unit = &shell.workspace.projects[project].branches[branch];
+    read_shell(rig, cx, |shell, cx| {
+        let workspace = &shell.shared.read(cx).workspace;
+        let (project, branch) = workspace.unit_at(&Seat::here(root)).expect("the checkout");
+        let unit = &workspace.projects[project].branches[branch];
         (unit.tabs().iter().enumerate())
             .map(|(at, tab)| {
                 let pane = tab.first();
@@ -51,7 +55,7 @@ fn tabs(rig: &Rig, root: &Path, cx: &TestAppContext) -> Vec<String> {
                     (None, PaneKind::Desktop) => "desktop".to_owned(),
                     (None, _) => pane.title.to_string(),
                 };
-                if Some(at) == unit.shown() {
+                if Some(at) == unit.shown(Win::Main) {
                     format!("[{name}]")
                 } else {
                     name
@@ -77,9 +81,10 @@ fn desktop_open(caller: &Caller, cx: &mut TestAppContext) {
 /// Closes the desktop's tab, as the person does.
 fn close_desktop(rig: &Rig, cx: &mut TestAppContext) {
     rig.shell.update(cx, |shell, cx| {
-        let open = (shell.workspace).find_pane(|pane| pane.kind() == PaneKind::Desktop);
+        let open =
+            (shell.shared.read(cx).workspace).find_pane(|pane| pane.kind() == PaneKind::Desktop);
         let (_, pane) = open.expect("the desktop's tab");
-        shell.close_pane_now(pane, cx);
+        (shell.shared).update(cx, |shared, cx| shared.close_pane_now(pane, cx));
     });
     cx.run_until_parked();
 }
@@ -160,9 +165,14 @@ fn a_caller_with_no_tab_gets_it_on_its_worktree_and_one_outside_every_checkout_o
 
     close_desktop(&rig, cx);
     rig.shell.update(cx, |shell, cx| {
-        let (project, branch) = shell.workspace.unit_at(&Seat::here(&theirs)).expect("the checkout");
-        while shell.workspace.close_tab(project, branch, 0).is_some() {}
-        cx.notify();
+        shell.shared.update(cx, |shared, cx| {
+            let workspace = &mut shared.workspace;
+            let (project, branch) = workspace
+                .unit_at(&Seat::here(&theirs))
+                .expect("the checkout");
+            while workspace.close_tab(project, branch, 0).is_some() {}
+            cx.notify();
+        });
     });
     desktop_open(&untabbed, cx);
     assert_eq!(tabs(&rig, &theirs, cx), ["[desktop]"]);
@@ -185,9 +195,12 @@ fn switch_to_what_agents_open_takes_the_window_to_the_desktops_tab_wherever_it_i
     assert_eq!(tabs(&rig, &mine, cx), ["[reading]"]);
 
     rig.shell.update(cx, |shell, cx| {
-        shell.workspace.select_tab(1, 0, 0);
-        shell.workspace.select_tab(0, 0, 0);
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.select_tab(by, 1, 0, 0);
+            shared.workspace.select_tab(by, 0, 0, 0);
+            cx.notify();
+        });
     });
     assert_eq!(tabs(&rig, &theirs, cx), ["[asker]", "desktop", "last"]);
     assert_eq!(shown(&rig, cx).0, mine);

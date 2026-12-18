@@ -19,11 +19,11 @@ fn standing(drawn: &Drawn, host: HostId) -> Option<String> {
 fn tabs_of(drawn: &Drawn, id: &Seat) -> Vec<String> {
     let shell = drawn.shell.clone();
     drawn.cx.read(|cx| {
-        let shell = shell.read(cx);
-        let Some(at) = shell.workspace.project_at(id) else {
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        let Some(at) = workspace.project_at(id) else {
             return Vec::new();
         };
-        (shell.workspace.projects[at].branches.iter())
+        (workspace.projects[at].branches.iter())
             .flat_map(|unit| {
                 let name = unit.title(None);
                 (unit.tabs().iter()).map(move |tab| {

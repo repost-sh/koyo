@@ -260,9 +260,17 @@ impl Setup {
             registry.make(model, cx, move |made, cx| {
                 let opened = made.and_then(|made| {
                     let chosen = super::Chosen::from(&made);
-                    let (_, shell) = crate::control::main_shell(cx).ok_or("Koyo's window is closed.")?;
-                    shell.update(cx, |shell, cx| shell.device_pane(Some(chosen), true, cx));
-                    let link = devices(cx).read(cx).existing(&made.udid).ok_or_else(|| "Its tab didn't open.".to_owned())?;
+                    let (_, shell) =
+                        crate::control::main_shell(cx).ok_or("Koyo's window is closed.")?;
+                    shell.update(cx, |shell, cx| {
+                        shell.shared.update(cx, |shared, cx| {
+                            shared.device_pane(shell.win, Some(chosen), true, cx)
+                        })
+                    });
+                    let link = devices(cx)
+                        .read(cx)
+                        .existing(&made.udid)
+                        .ok_or_else(|| "Its tab didn't open.".to_owned())?;
                     link.update(cx, Link::start);
                     Ok(link)
                 });
@@ -349,7 +357,9 @@ impl Setup {
                 buttons.push(next("Continue").on_click(cx.listener(|this, _, _, cx| this.make(cx))));
             }
             Step::Needs(_) => buttons.push(again(Tone::Primary)),
-            Step::Looking | Step::Installing | Step::Making | Step::Starting => buttons.push(next("Continue").busy(true)),
+            Step::Looking | Step::Installing | Step::Making | Step::Starting => {
+                buttons.push(next("Continue").busy(true));
+            }
             Step::Failed => {
                 let start = cx.listener(|this, _, _, cx| {
                     if let Some(link) = this.made() {

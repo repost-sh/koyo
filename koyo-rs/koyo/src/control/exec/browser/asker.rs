@@ -67,8 +67,8 @@ pub(super) fn clean(text: &str, most: usize) -> String {
 }
 
 /// The checkout at `(project, branch)`, as a prompt names it: `project/branch`.
-pub(super) fn label(shell: &Shell, (project, branch): (usize, usize)) -> String {
-    let project = &shell.workspace.projects[project];
+pub(super) fn label(shell: &Shell, (project, branch): (usize, usize), cx: &App) -> String {
+    let project = &shell.shared.read(cx).workspace.projects[project];
     let unit = &project.branches[branch];
     format!("{}/{}", clean(&project.name, NAME), clean(&unit.name(), NAME))
 }
@@ -77,11 +77,12 @@ pub(super) fn label(shell: &Shell, (project, branch): (usize, usize)) -> String 
 /// said to be its word, in Koyo's words for it.
 pub(super) fn named(caller: &Caller, shell: &Shell, cx: &App) -> String {
     let at = |path: Option<&Path>| {
-        let checkout = containing(&shell.workspace, caller.host, path?)?;
-        Some(format!(" ({})", label(shell, checkout)))
+        let checkout = containing(&shell.shared.read(cx).workspace, caller.host, path?)?;
+        Some(format!(" ({})", label(shell, checkout, cx)))
     };
     if let Some(id) = &caller.chat {
-        let chat = shell.chats_on(&caller.host).and_then(|chats| chats.read(cx).summary(&ThreadId(id.clone())));
+        let chat = (shell.shared.read(cx).chats_on(&caller.host))
+            .and_then(|chats| chats.read(cx).summary(&ThreadId(id.clone())));
         let Some(chat) = chat else {
             return "An agent saying it's from a Koyo chat".to_owned();
         };
@@ -94,7 +95,9 @@ pub(super) fn named(caller: &Caller, shell: &Shell, cx: &App) -> String {
         };
     }
     if let Some(handle) = &caller.terminal {
-        let Some((name, worktree)) = shell.terminal_named(caller.host, &Handle(handle.clone())) else {
+        let Some((name, worktree)) =
+            (shell.shared.read(cx)).terminal_named(caller.host, &Handle(handle.clone()))
+        else {
             return "An agent saying it runs in a Koyo terminal".to_owned();
         };
         let at = at(worktree).unwrap_or_default();
@@ -110,14 +113,14 @@ pub(super) fn named(caller: &Caller, shell: &Shell, cx: &App) -> String {
 /// an agent's in a Koyo terminal, the terminal's; else as its hello says, `KOYO_WORKTREE` or its
 /// working folder. `None` for a caller in no checkout Koyo has.
 pub(super) fn worktree(caller: &Caller, shell: &Shell, cx: &App) -> Option<(usize, usize)> {
-    let workspace = &shell.workspace;
-    let host = caller.host;
+    let shared = shell.shared.read(cx);
+    let (workspace, host) = (&shared.workspace, caller.host);
     let known = if let Some(id) = &caller.chat {
-        let chats = shell.chats_on(&host).map(|chats| chats.read(cx));
+        let chats = shared.chats_on(&host).map(|chats| chats.read(cx));
         let chat = chats.and_then(|chats| chats.summary(&ThreadId(id.clone())));
         chat.and_then(|chat| containing(workspace, host, Path::new(&chat.cwd)))
     } else if let Some(handle) = &caller.terminal {
-        let named = shell.terminal_named(host, &Handle(handle.clone()));
+        let named = shared.terminal_named(host, &Handle(handle.clone()));
         named.and_then(|(_, worktree)| containing(workspace, host, worktree?))
     } else {
         None

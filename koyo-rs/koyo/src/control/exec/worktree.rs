@@ -38,7 +38,7 @@ struct Project {
 /// The project `selector` names; left out, the caller's, else the selected one.
 fn project(caller: &Caller, selector: Option<&str>, cx: &App) -> Result<Project, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
-    let workspace = &shell.read(cx).workspace;
+    let workspace = &shell.read(cx).shared.read(cx).workspace;
     let at = match selector {
         Some(selector) => select::project(workspace, selector)?,
         None => select::worktree(caller, workspace, None, None)?.0,
@@ -143,20 +143,24 @@ pub(crate) fn select(
     cx: &mut App,
 ) -> Result<WorktreeSelectOutput, ControlError> {
     let selected = try_update_shell(cx, |shell, window, cx| {
-        let workspace = &mut shell.workspace;
-        let (project, branch) = select::worktree(
-            caller,
-            workspace,
-            Some(&input.worktree),
-            input.project.as_deref(),
-        )?;
-        workspace.select_branch(project, branch);
+        let by = shell.win;
+        let (project, branch) = shell.shared.update(cx, |shared, cx| {
+            let (project, branch) = select::worktree(
+                caller,
+                &shared.workspace,
+                Some(&input.worktree),
+                input.project.as_deref(),
+            )?;
+            shared.workspace.select_branch(by, project, branch);
+            cx.notify();
+            Ok::<_, ControlError>((project, branch))
+        })?;
         shell.follow_selection(window, cx);
         cx.notify();
-        let worktree = info::worktree_at(shell, (project, branch))
+        let worktree = info::worktree_at(shell, (project, branch), cx)
             .ok_or_else(|| ControlError::not_found("The worktree went away."))?;
         Ok(WorktreeSelectOutput {
-            project: info::project_path(&shell.workspace.projects[project]),
+            project: info::project_path(&shell.shared.read(cx).workspace.projects[project]),
             worktree,
         })
     })?;
@@ -175,9 +179,13 @@ struct Doomed {
 fn doomed(caller: &Caller, input: &WorktreeDeleteInput, cx: &App) -> Result<Doomed, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
-    let (project, branch) =
-        select::worktree(caller, &shell.workspace, Some(&input.worktree), None)?;
-    let project = &shell.workspace.projects[project];
+    let (project, branch) = select::worktree(
+        caller,
+        &shell.shared.read(cx).workspace,
+        Some(&input.worktree),
+        None,
+    )?;
+    let project = &shell.shared.read(cx).workspace.projects[project];
     let unit = &project.branches[branch];
     if unit.is_main() {
         return Err(ControlError::invalid_input(

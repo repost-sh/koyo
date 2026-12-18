@@ -303,7 +303,11 @@ fn try_again_on_a_servers_row_asks_it_to_prepare_for_cloud_again(cx: &mut TestAp
     cx.update(|cx| hosts::set_members(cx, vec![reached]));
     let listening = alone().unwrap().status.listening;
     fed(&stand_in::snapshot(listening, vec![stand_in::this_mac().unwrap(), buildbox]).unwrap(), cx);
-    shell.update(cx, |shell, cx| shell.open_settings_page(Some(SettingsPage::RemoteAccess), cx));
+    shell.update(cx, |shell, cx| {
+        let by = shell.win;
+        let page = Some(SettingsPage::RemoteAccess);
+        (shell.shared).update(cx, |shared, cx| shared.open_settings_page(by, page, cx));
+    });
     let no_incus = format!(
         "{} · Incus doesn't answer on buildbox. Run Add Server over SSH again to set it up.",
         running("Connected")

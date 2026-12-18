@@ -57,7 +57,7 @@ pub fn launch_in(
 /// address: the page takes the keyboard, and the person is in its pane. Gives `act` back when
 /// it's another kind of pick, or the page closed meanwhile, to do as ⌘T's launcher would.
 fn load_in_page(shell: &mut Shell, pane: u64, act: Act, cx: &mut Context<Shell>) -> Option<Act> {
-    let open = shell.workspace.pane(pane);
+    let open = shell.shared.read(cx).workspace.pane(pane);
     let Some(view) = open.and_then(|open| open.view().cloned()) else {
         return Some(act);
     };
@@ -94,16 +94,17 @@ fn act_on(
             }
         }
         Act::StartWorktree(name) => {
-            let held = (place.project.as_ref()).and_then(|key| shell.workspace.project_index(key));
+            let workspace = &shell.shared.read(cx).workspace;
+            let held = (place.project.as_ref()).and_then(|key| workspace.project_index(key));
             if let Some(at) = held {
-                let project = &shell.workspace.projects[at];
+                let project = &workspace.projects[at];
                 let held = (project.key.clone(), project.first_part().seat.clone());
                 new_worktree::open_named(cx.weak_entity(), held, &name, window, cx);
             }
         }
         Act::Visit(url) => {
             if let Some(pane) = shell.open_browser_tab(Some(url), opening, None, window, cx) {
-                shell.mark_typed(pane, cx);
+                (shell.shared).update(cx, |shared, cx| shared.mark_typed(pane, cx));
             }
         }
         Act::Search(words) => {
@@ -119,8 +120,10 @@ fn act_on(
         }
         Act::Ask(text) => shell.ask_new_chat(text, cx),
         Act::Device(chosen) => {
-            if let Some(pane) = shell.device_pane(Some(chosen), true, cx) {
-                if let Some(view) = shell.device_view_of(pane) {
+            if let Some(pane) = shell.shared.update(cx, |shared, cx| {
+                shared.device_pane(shell.win, Some(chosen), true, cx)
+            }) {
+                if let Some(view) = shell.shared.read(cx).device_view_of(pane) {
                     view.update(cx, |view, cx| view.start_asking(window, cx));
                 }
                 shell.focus_pane(pane, Intent::Launcher, window, cx);

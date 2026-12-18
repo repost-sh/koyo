@@ -15,13 +15,13 @@ use koyo_app_api::ops::shared::{OpenKind, PaneSpec};
 use koyo_app_api::{ControlError, ErrorCode};
 use koyo_term::TermClient;
 use koyo_term_control::Handle;
-use koyo_workspace_control::{ClientError, Code};
 use koyo_term_control::terminal::is_terminal_name;
 use koyo_term_control::{Naming, Program};
+use koyo_workspace_control::{ClientError, Code};
 
 use super::super::{Caller, policy};
-use super::kept::Kept;
 use super::browser;
+use super::kept::Kept;
 use crate::browser::BrowserView;
 use crate::browser::Responsive;
 use crate::browser::agent::{self, SetBy};
@@ -29,7 +29,7 @@ use crate::browser::profiles::By;
 use crate::editor::{At, Place, Show};
 use crate::model::{ChatPane, Content, NewPane, Pane, Tab};
 use crate::place::{HostId, Seat};
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 
 /// Selects the checkout at `(project, branch)` in the window and shows it: where it is.
 pub(crate) fn show_worktree(
@@ -38,9 +38,13 @@ pub(crate) fn show_worktree(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Seat {
-    shell.workspace.select_branch(project, branch);
+    let by = shell.win;
+    shell.shared.update(cx, |shared, cx| {
+        shared.workspace.select_branch(by, project, branch);
+        cx.notify();
+    });
     shell.follow_selection(window, cx);
-    shell.workspace.projects[project].branches[branch].seat()
+    shell.shared.read(cx).workspace.projects[project].branches[branch].seat()
 }
 
 /// Runs `opening` on the checkout at `(project, branch)`, where it is, which an opening goes
@@ -59,8 +63,12 @@ pub(crate) fn on_checkout<T>(
     let seat = if shown {
         show_worktree(shell, (project, branch), window, cx)
     } else {
-        shell.workspace.select_branch(project, branch);
-        shell.workspace.projects[project].branches[branch].seat()
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.select_branch(by, project, branch);
+            cx.notify();
+            shared.workspace.projects[project].branches[branch].seat()
+        })
     };
     let opened = opening(shell, &seat, window, cx);
     if let Some(kept) = kept {
@@ -84,16 +92,9 @@ pub(crate) fn open_on(
 ) -> Result<u64, ControlError> {
     check(spec)?;
     let mode = page_mode(caller, spec, window, cx)?;
-    on_checkout(
-        shell,
-        at,
-        shown,
-        window,
-        cx,
-        |shell, seat, window, cx| {
-            open(shell, seat, spec, mode, (beside, shown), window, cx)
-        },
-    )
+    on_checkout(shell, at, shown, window, cx, |shell, seat, window, cx| {
+        open(shell, seat, spec, mode, (beside, shown), window, cx)
+    })
 }
 
 /// If `spec` names an existing terminal on the worktree at `at` whose state the shell hasn't
@@ -103,16 +104,19 @@ pub(crate) fn missing_terminal(
     shell: &Shell,
     at: (usize, usize),
     spec: &PaneSpec,
+    cx: &App,
 ) -> Option<(HostId, Handle, Arc<TermClient>)> {
     if spec.kind != OpenKind::Terminal {
         return None;
     }
     let handle = Handle(spec.terminal.as_ref()?.clone());
-    let host = shell.workspace.projects.get(at.0)?.branches.get(at.1)?.host;
-    if shell.terminals.state(&host, &handle).is_some() {
+    let shared = shell.shared.read(cx);
+    let unit = shared.workspace.projects.get(at.0)?.branches.get(at.1)?;
+    let host = unit.host;
+    if shared.terminals.state(&host, &handle).is_some() {
         return None;
     }
-    let client = shell.terminals.client(&host)?;
+    let client = shared.terminals.client(&host)?;
     Some((host, handle, client))
 }
 
@@ -134,12 +138,7 @@ pub(crate) fn with_terminal<T: 'static>(
 
 /// Fetches `handle` from `client` on a background thread and teaches the shell about it so a
 /// subsequent reveal finds it even before the daemon's `Opened` event lands.
-async fn fetch_terminal(
-    host: HostId,
-    handle: Handle,
-    client: Arc<TermClient>,
-    cx: &mut AsyncApp,
-) {
+async fn fetch_terminal(host: HostId, handle: Handle, client: Arc<TermClient>, cx: &mut AsyncApp) {
     let found = cx
         .background_executor()
         .spawn(async move {
@@ -154,7 +153,7 @@ async fn fetch_terminal(
     if let Some(record) = found {
         cx.update(|cx| {
             let _ = super::update_shell(cx, |shell, _, cx| {
-                shell.terminal_heard(host, &record, cx);
+                (shell.shared).update(cx, |shared, cx| shared.terminal_heard(host, &record, cx));
             });
         });
     }
@@ -186,14 +185,17 @@ pub(crate) fn page_mode(
 /// (`docs/browser.md` 15.7), so it's no page of the person's to ask them for, and the pages it
 /// opens are an agent's too.
 pub(crate) fn agents_page_made(shell: &mut Shell, pane: u64, cx: &mut Context<Shell>) {
-    let Some(Content::Browser(made)) = shell.workspace.pane_mut(pane).map(|pane| &mut pane.content)
-    else {
-        return;
-    };
-    made.by = By::Agent;
-    if let Some(view) = made.view().cloned() {
-        view.update(cx, |view, _| view.made_by(By::Agent));
-    }
+    shell.shared.update(cx, |shared, cx| {
+        let pane = shared.workspace.pane_mut(pane);
+        let Some(Content::Browser(made)) = pane.map(|pane| &mut pane.content) else {
+            return;
+        };
+        made.by = By::Agent;
+        if let Some(view) = made.view().cloned() {
+            view.update(cx, |view, _| view.made_by(By::Agent));
+        }
+        cx.notify();
+    });
 }
 
 /// Opens browser pane `pane`'s page, which an agent placed, in the browser engine: the
@@ -208,7 +210,7 @@ pub(crate) fn open_agents_page(
     window: &Window,
     cx: &mut Context<Shell>,
 ) {
-    let workspace = &shell.workspace;
+    let workspace = &shell.shared.read(cx).workspace;
     let Some((at, _)) = workspace.find_pane(|found| found.id == pane) else {
         return;
     };
@@ -217,7 +219,9 @@ pub(crate) fn open_agents_page(
     let Some(view) = view else {
         return;
     };
-    let drawn = (shell.tab_seen(window, cx)).is_some_and(|tab| tab.has_pane(pane));
+    let seen = shell.window_shows(window, cx);
+    let drawn =
+        (shell.shared.read(cx).tab_seen(shell.win, seen)).is_some_and(|tab| tab.has_pane(pane));
     if !drawn {
         view.update(cx, BrowserView::open_out_of_sight);
     }
@@ -280,44 +284,21 @@ fn open(
     cx: &mut Context<Shell>,
 ) -> Result<u64, ControlError> {
     match spec.kind {
-        OpenKind::Terminal => {
-            if let Some(handle) = &spec.terminal {
-                return shell
-                    .reveal_terminal(seat.host, &Handle(handle.clone()), shown, cx)
-                    .ok_or_else(|| {
-                        ControlError::new(
-                            ErrorCode::TerminalNotFound,
-                            format!("Koyo runs no terminal {handle}; terminal_list lists them."),
-                        )
-                    });
-            }
-            let name = (spec.name.clone()).map_or(Naming::Shell, Naming::Exactly);
-            let program = (spec.command.clone()).map_or(Program::Shell, Program::Line);
-            let opened = shell.open_terminal(seat, name, program, None, shown, cx);
-            let pane = opened.ok_or_else(|| {
-                ControlError::new(
-                    ErrorCode::Unsupported,
-                    "Koyo couldn't reach its terminal daemon to open a terminal.",
-                )
-            })?;
-            let terminal = (shell.workspace.find_pane(|found| found.id == pane)).and_then(
-                |((project, branch, _), _)| {
-                    let unit = &shell.workspace.projects[project].branches[branch];
-                    unit.pane(pane)?.terminal()
-                },
-            );
-            if let Some(terminal) = terminal {
-                shell.terminal_view(terminal, window, cx);
-            }
-            Ok(pane)
-        }
+        OpenKind::Terminal => terminal(shell, seat, spec, shown, cx),
         OpenKind::Browser => shell
             .open_browser_tab(spec.url.clone(), (false, beside), mode, window, cx)
             .ok_or_else(|| ControlError::not_found("No checkout is selected to open a page on.")),
         OpenKind::Editor => {
             if let Some(file) = &spec.file {
-                let (pane, said) =
-                    open_file(shell, seat, file, (spec.line, spec.column), shown, window, cx)?;
+                let (pane, said) = open_file(
+                    shell,
+                    seat,
+                    file,
+                    (spec.line, spec.column),
+                    shown,
+                    window,
+                    cx,
+                )?;
                 cx.spawn(async move |_, _| {
                     if let Err(error) = refusal_of(said.await) {
                         log::warn!("the Editor didn't show the file: {error}");
@@ -326,36 +307,36 @@ fn open(
                 .detach();
                 Ok(pane)
             } else {
-                let at = shell.place(shown);
+                let at = shell.shared.read(cx).place(shell.win, shown);
                 (shell.editor_pane_at(at, cx)).ok_or_else(|| {
                     ControlError::not_found("No checkout is selected to open the Editor on.")
                 })
             }
         }
         OpenKind::Desktop => {
-            let pane = shell.desktop_pane(shown, cx).ok_or_else(|| {
+            let by = shell.win;
+            let pane = (shell.shared).update(cx, |shared, cx| shared.desktop_pane(by, shown, cx));
+            pane.ok_or_else(|| {
                 ControlError::not_found("No checkout is selected to open the agent desktop on.")
-            });
-            cx.notify();
-            pane
+            })
         }
         OpenKind::Chat => {
             let Some(chat) = &spec.chat else {
-                let pane = shell.chat_pane(cx);
+                let pane = shell.shared.update(cx, Shared::chat_pane);
                 return Ok(push(shell, pane, beside, cx));
             };
             let thread = ThreadId(chat.clone());
-            if let Some((_, existing)) = shell.workspace.find_chat_pane(seat.host, &thread)
-                && shell
-                    .workspace
-                    .branch()
+            let workspace = &shell.shared.read(cx).workspace;
+            if let Some((_, existing)) = workspace.find_chat_pane(seat.host, &thread)
+                && workspace
+                    .branch(shell.win)
                     .is_some_and(|unit| unit.tab_with(existing).is_some())
             {
                 return Ok(existing);
             }
             let pane = shown_chat(shell, seat, chat, cx)?;
             let pane = push(shell, pane, beside, cx);
-            shell.follow_chats(cx);
+            shell.shared.update(cx, Shared::follow_chats);
             Ok(pane)
         }
         OpenKind::Launcher => {
@@ -363,13 +344,59 @@ fn open(
             Ok(push(shell, pane, beside, cx))
         }
         OpenKind::Device => {
-            let pane = shell.device_pane(None, shown, cx).ok_or_else(|| {
-                ControlError::not_found("No checkout is selected to open a device's tab on.")
+            let by = shell.win;
+            let pane = shell.shared.update(cx, |shared, cx| {
+                let pane = shared.device_pane(by, None, shown, cx);
+                cx.notify();
+                pane
             });
-            cx.notify();
-            pane
+            pane.ok_or_else(|| {
+                ControlError::not_found("No checkout is selected to open a device's tab on.")
+            })
         }
     }
+}
+
+/// Opens the terminal `spec` names in a tab of the selected checkout, at `seat`, as [`open`]
+/// does: the one it names, which `seat.host`'s daemon runs, or a new one running its command.
+fn terminal(
+    shell: &mut Shell,
+    seat: &Seat,
+    spec: &PaneSpec,
+    shown: bool,
+    cx: &mut Context<Shell>,
+) -> Result<u64, ControlError> {
+    if let Some(named) = &spec.terminal {
+        let (by, host, handle) = (shell.win, seat.host, Handle(named.clone()));
+        let revealed = (shell.shared).update(cx, |shared, cx| {
+            shared.reveal_terminal(by, host, &handle, shown, cx)
+        });
+        return revealed.ok_or_else(|| {
+            ControlError::new(
+                ErrorCode::TerminalNotFound,
+                format!("Koyo runs no terminal {named}; terminal_list lists them."),
+            )
+        });
+    }
+    let name = (spec.name.clone()).map_or(Naming::Shell, Naming::Exactly);
+    let program = (spec.command.clone()).map_or(Program::Shell, Program::Line);
+    let opened = shell.open_terminal(seat, name, program, None, shown, cx);
+    let pane = opened.ok_or_else(|| {
+        ControlError::new(
+            ErrorCode::Unsupported,
+            "Koyo couldn't reach its terminal daemon to open a terminal.",
+        )
+    })?;
+    let workspace = &shell.shared.read(cx).workspace;
+    let terminal = (workspace.find_pane(|found| found.id == pane)).and_then(|(at, _)| {
+        workspace.projects[at.0].branches[at.1]
+            .pane(pane)?
+            .terminal()
+    });
+    if let Some(terminal) = terminal {
+        shell.terminal_view(terminal, cx);
+    }
+    Ok(pane)
 }
 
 /// A pane showing chat `id`, one the host of the checkout at `seat` runs in that checkout.
@@ -380,7 +407,7 @@ fn shown_chat(
     cx: &Context<Shell>,
 ) -> Result<Pane, ControlError> {
     let thread = ThreadId(id.to_owned());
-    let chats = shell.chats_on(&seat.host).ok_or_else(|| {
+    let chats = shell.shared.read(cx).chats_on(&seat.host).ok_or_else(|| {
         ControlError::not_found("Koyo's window hasn't heard the chats of that worktree's host yet.")
             .retryable(true)
     })?;
@@ -399,13 +426,15 @@ fn shown_chat(
 
 /// Adds `pane` in a tab of its own on the selected checkout and shows it.
 fn push(shell: &mut Shell, pane: Pane, beside: bool, cx: &mut Context<Shell>) -> u64 {
-    let id = pane.id;
-    if beside {
-        shell.workspace.open_beside_shown(Tab::Single(pane));
-    } else {
-        shell.workspace.push_tab(Tab::Single(pane));
-    }
-    cx.notify();
+    let (id, by) = (pane.id, shell.win);
+    shell.shared.update(cx, |shared, cx| {
+        if beside {
+            shared.workspace.open_beside_shown(by, Tab::Single(pane));
+        } else {
+            shared.workspace.push_tab(by, Tab::Single(pane));
+        }
+        cx.notify();
+    });
     id
 }
 
@@ -428,7 +457,7 @@ pub(crate) fn open_file(
         path: path.clone(),
         at: line.map(|line| At { line, column }),
     };
-    let at = shell.place(shown);
+    let at = shell.shared.read(cx).place(shell.win, shown);
     if seat.local().is_none() {
         return (shell.edit_showing(Some(Show::File(place)), at, shown, window, cx))
             .ok_or_else(|| ControlError::internal(format!("{} didn't open.", path.display())));
@@ -463,7 +492,7 @@ pub(crate) fn open_changes(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Result<u64, ControlError> {
-    let at = shell.place(shown);
+    let at = shell.shared.read(cx).place(shell.win, shown);
     (shell.edit_at(Some(Show::Changes), at, shown, window, cx))
         .ok_or_else(|| ControlError::not_found("No checkout is selected to show the changes of."))
 }

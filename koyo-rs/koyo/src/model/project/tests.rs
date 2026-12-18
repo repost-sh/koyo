@@ -7,7 +7,7 @@ use koyo_git::Head;
 use koyo_workspace_control::{MoveState, Moving};
 
 use crate::model::tests::workspace;
-use crate::model::{PaneKind, Workspace};
+use crate::model::{PaneKind, Win, Workspace};
 use crate::place::{HostId, Listed, Seat, WorktreeId};
 
 const MEMBER: HostId = HostId::Member(DeviceId::from_bytes([1; 32]));
@@ -22,7 +22,7 @@ fn feat_with_a_chat() -> (Workspace, WorktreeId) {
         path: "/srv/app".into(),
     };
     workspace.hold_project(&key, "app".into(), there);
-    workspace.select_branch(0, 1);
+    workspace.select_branch(Win::Main, 0, 1);
     let feat = workspace.projects[0].branches[1].id.clone();
     workspace.add_chat_tab(&Seat::here("/work/feat"), ThreadId("t".into()), "claude", true);
     (workspace, feat)
@@ -74,7 +74,8 @@ fn the_copy_that_moved_most_is_current_however_late_the_other_is_listed() {
         Some((MEMBER, 1)),
         "the copy left behind, listed later, moved less"
     );
-    assert_eq!(workspace.branch().map(|unit| unit.id.clone()), Some(id), "still selected");
+    let selected = workspace.branch(Win::Main).map(|unit| unit.id.clone());
+    assert_eq!(selected, Some(id), "still selected");
 }
 
 #[test]

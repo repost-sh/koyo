@@ -9,22 +9,24 @@ use gpui_kit::{
 };
 
 use super::{act, chat, drag, drag_onto, drawn, let_go_on, listed, sidebar_shell, take_up};
-use crate::shell::spaces::{NewSpace, NextSpace, PreviousSpace};
 use crate::model::Edge;
+use crate::model::Win;
 use crate::place::Seat;
 use crate::projects::MoveProjectToNewSpace;
 use crate::settings;
-use crate::shell::{
-    ClosePinned, CloseTab, PinnedMenu, RemovePinned, ReopenClosedTab, RepinAtCurrent, Shell, Unpin,
-};
+use crate::shell::spaces::{NewSpace, NextSpace, PreviousSpace};
+use crate::shell::{ClosePinned, CloseTab, RemovePinned, Shell, Unpin};
 use crate::test_support::{carry, click, draw, let_go, open_page, pin, pinned};
 
 /// The address of the page the panes show, and whether it's a pinned one.
-fn shown(shell: &Entity<Shell>, cx: &TestAppContext) -> (Option<String>, bool) {
+pub(super) fn shown(shell: &Entity<Shell>, cx: &TestAppContext) -> (Option<String>, bool) {
     cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
-        let address = (workspace.tab_shown()).and_then(|tab| tab.first().address());
-        (address.map(str::to_owned), workspace.pinned_shown().is_some())
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
+        let address = (workspace.tab_shown(Win::Main)).and_then(|tab| tab.first().address());
+        (
+            address.map(str::to_owned),
+            workspace.pinned_shown(Win::Main).is_some(),
+        )
     })
 }
 
@@ -39,7 +41,10 @@ pub(super) fn page_of(
         draw(window, cx);
     }
     cx.update_window(window, |_, window, cx| {
-        let view = shell.read(cx).workspace.pane(key)?.view()?.clone();
+        let view = (shell.read(cx).shared.read(cx).workspace)
+            .pane(key)?
+            .view()?
+            .clone();
         let focused = view.focus_handle(cx).is_focused(window);
         Some((view.entity_id(), focused))
     })
@@ -52,8 +57,11 @@ fn a_pages_tab_dropped_on_the_pinned_region_is_pinned_and_no_other_kind_is(
 ) {
     let (window, shell, _) = sidebar_shell(&["sidebar-pin-drop"], cx);
     shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("A chat"));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.push_tab(by, chat("A chat"));
+            cx.notify();
+        });
     });
     let docs = open_page(window, &shell, Some("https://example.com/docs"), cx);
     let app = open_page(window, &shell, Some("http://localhost:3000/"), cx);
@@ -74,10 +82,14 @@ fn a_pages_tab_dropped_on_the_pinned_region_is_pinned_and_no_other_kind_is(
     assert!(drawn(window, "sidebar-pinned-0", cx).is_some());
     assert!(drawn(window, "sidebar-pinned-zone", cx).is_none());
     assert!(!shown(&shell, cx).1, "it wasn't the tab shown, and isn't");
-    let home = cx.read(|cx| shell.read(cx).workspace.pinned()[0].home.clone());
+    let home = cx.read(|cx| {
+        shell.read(cx).shared.read(cx).workspace.pinned()[0]
+            .home
+            .clone()
+    });
     assert_eq!(home, "https://example.com/docs", "pinned where it was");
     assert_eq!(
-        cx.read(|cx| shell.read(cx).workspace.pinned_at(docs)),
+        cx.read(|cx| shell.read(cx).shared.read(cx).workspace.pinned_at(docs)),
         Some(0)
     );
 
@@ -99,9 +111,12 @@ fn a_pages_tab_dropped_on_the_pinned_region_is_pinned_and_no_other_kind_is(
     shell.update(cx, |shell, cx| shell.pick_tab(0, 0, 1, cx));
     let beside = open_page(window, &shell, Some("https://example.com/beside"), cx);
     shell.update(cx, |shell, cx| {
-        let unit = shell.workspace.branch_mut().expect("a checkout");
-        assert!(unit.drop_tab(2, app, Edge::Right));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let unit = shared.workspace.branch_mut(by).expect("a checkout");
+            assert!(unit.drop_tab(Win::Main, 2, app, Edge::Right));
+            cx.notify();
+        });
     });
     draw(window, cx);
     drag(window, "tab-0-0-1", "sidebar-pinned", cx);
@@ -115,8 +130,11 @@ fn a_pages_tab_dropped_on_the_pinned_region_is_pinned_and_no_other_kind_is(
 fn a_pages_tab_let_go_among_the_tiles_lands_where_they_made_room_for_it(cx: &mut TestAppContext) {
     let (window, shell, _) = sidebar_shell(&["sidebar-pin-land"], cx);
     shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("A chat"));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.push_tab(by, chat("A chat"));
+            cx.notify();
+        });
     });
     let [one, two, three, four, five, six] = [
         "https://one.example/",
@@ -139,14 +157,22 @@ fn a_pages_tab_let_go_among_the_tiles_lands_where_they_made_room_for_it(cx: &mut
     let first = point(tiles.left() + px(2.), tiles.top() + px(22.));
     carry(window, first, cx);
     let_go(window, first, cx);
-    assert_eq!(pinned(&shell, cx), [four, one, two, three], "before the first");
+    assert_eq!(
+        pinned(&shell, cx),
+        [four, one, two, three],
+        "before the first"
+    );
 
     take_up(window, "tab-0-0-1", cx);
     let tiles = region(cx);
     let between = point(tiles.left() + tiles.size.width * 0.4, tiles.top() + px(22.));
     carry(window, between, cx);
     let_go(window, between, cx);
-    assert_eq!(pinned(&shell, cx), [four, five, one, two, three], "between the first two");
+    assert_eq!(
+        pinned(&shell, cx),
+        [four, five, one, two, three],
+        "between the first two"
+    );
 
     take_up(window, "tab-0-0-1", cx);
     let tiles = region(cx);
@@ -154,7 +180,11 @@ fn a_pages_tab_let_go_among_the_tiles_lands_where_they_made_room_for_it(cx: &mut
     carry(window, last, cx);
     let_go(window, last, cx);
     let landed = [four, five, one, two, three, six];
-    assert_eq!(pinned(&shell, cx), landed, "after the last, on the second row");
+    assert_eq!(
+        pinned(&shell, cx),
+        landed,
+        "after the last, on the second row"
+    );
     assert_eq!(listed(&shell, cx), ["A chat"]);
 }
 
@@ -162,8 +192,11 @@ fn a_pages_tab_let_go_among_the_tiles_lands_where_they_made_room_for_it(cx: &mut
 fn the_empty_zone_put_away_still_shows_while_a_pages_tab_is_in_hand(cx: &mut TestAppContext) {
     let (window, shell, _) = sidebar_shell(&["sidebar-pin-zone"], cx);
     shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("A chat"));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.push_tab(by, chat("A chat"));
+            cx.notify();
+        });
     });
     open_page(window, &shell, Some("https://example.com/"), cx);
     draw(window, cx);
@@ -180,7 +213,7 @@ fn the_empty_zone_put_away_still_shows_while_a_pages_tab_is_in_hand(cx: &mut Tes
     assert_eq!(pinned(&shell, cx), ["https://example.com/"]);
     assert!(cx.read(|cx| settings::get(cx).pinned_zone_dismissed));
 
-    let key = cx.read(|cx| shell.read(cx).workspace.pinned()[0].key());
+    let key = cx.read(|cx| shell.read(cx).shared.read(cx).workspace.pinned()[0].key());
     act(window, RemovePinned(key), cx);
     assert!(pinned(&shell, cx).is_empty());
     assert!(drawn(window, "sidebar-pinned", cx).is_none());
@@ -192,9 +225,12 @@ fn a_pinned_tile_moves_among_the_others_and_onto_a_worktrees_tabs_is_unpinned(
 ) {
     let (window, shell, _) = sidebar_shell(&["sidebar-pin-move"], cx);
     shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("A chat"));
-        shell.workspace.push_tab(chat("Another"));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.push_tab(by, chat("A chat"));
+            shared.workspace.push_tab(by, chat("Another"));
+            cx.notify();
+        });
     });
     let pages = [
         "https://a.example/",
@@ -231,20 +267,28 @@ fn a_pinned_page_shown_stays_shown_with_the_keyboard_as_the_space_changes(cx: &m
     let (window, shell, roots) =
         sidebar_shell(&["sidebar-pin-space-app", "sidebar-pin-space-site"], cx);
     shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("A chat"));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.push_tab(by, chat("A chat"));
+            cx.notify();
+        });
     });
     let page = "https://example.com/inbox";
     let key = pin(window, &shell, &[page], cx)[0];
     act(window, MoveProjectToNewSpace(Seat::here(&roots[1]).stand_in_key()), cx);
-    shell.update(cx, |shell, cx| shell.show_space(0, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+    });
     draw(window, cx);
     click(window, "sidebar-pinned-0", cx);
     let (view, has_keys) = page_of(window, &shell, key, cx).expect("its page, made");
     assert!(has_keys, "picked, it takes the keyboard");
     let space = |cx: &TestAppContext| cx.read(|cx| settings::get(cx).space);
     let project = |cx: &TestAppContext| {
-        cx.read(|cx| (shell.read(cx).workspace.project()).map(|project| project.first_part().seat.path.clone()))
+        cx.read(|cx| {
+            (shell.read(cx).shared.read(cx).workspace.project(Win::Main))
+                .map(|project| project.first_part().seat.path.clone())
+        })
     };
     let still = |cx: &mut TestAppContext| {
         assert_eq!(shown(&shell, cx), (Some(page.into()), true));
@@ -265,153 +309,28 @@ fn a_pinned_page_shown_stays_shown_with_the_keyboard_as_the_space_changes(cx: &m
     assert_eq!((space(cx), project(cx)), (2, None));
     still(cx);
     assert_eq!(super::said(&shell, cx), "example.com");
-    let steered = cx.read(|cx| (shell.read(cx).shown_page()).map(|page| page.entity_id()));
+    let steered = cx.read(|cx| {
+        ((shell.read(cx).shared.read(cx)).shown_page(shell.read(cx).win))
+            .map(|page| page.entity_id())
+    });
     assert_eq!(steered, Some(view));
 
-    shell.update(cx, |shell, cx| shell.show_space(0, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(0, cx));
+    });
     draw(window, cx);
     assert_eq!(drawn(window, "sidebar-pinned-0", cx).map(|_| ()), Some(()));
     click(window, "tab-0-0-0", cx);
     assert_eq!(shown(&shell, cx), (None, false), "the chat shows");
     click(window, "sidebar-pinned-0", cx);
     still(cx);
-    shell.update(cx, |shell, cx| shell.select_project(0, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.select_project(0, cx));
+    });
     draw(window, cx);
     assert!(!shown(&shell, cx).1);
     let alive = page_of(window, &shell, key, cx).map(|(view, _)| view);
     assert_eq!(alive, Some(view), "left, its page is still open");
-}
-
-#[gpui_kit::test]
-fn cmd_shift_t_opens_a_closed_pinned_page_again_at_the_address_it_showed(cx: &mut TestAppContext) {
-    let (window, shell, _) = sidebar_shell(&["sidebar-pin-reopen"], cx);
-    shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("A chat"));
-        cx.notify();
-    });
-    let pages = ["https://a.example/", "https://b.example/"];
-    let keys = pin(window, &shell, &pages, cx);
-    let open = |key: u64, cx: &TestAppContext| {
-        cx.read(|cx| (shell.read(cx).workspace.pane(key)).is_some_and(|page| page.view().is_some()))
-    };
-    let view = cx.read(|cx| shell.read(cx).workspace.pane(keys[1])?.view().cloned());
-    cx.update_window(window, |_, _, cx| {
-        (view.expect("the page shown")).update(cx, |view, cx| {
-            view.navigate("https://b.example/later".into(), cx);
-        });
-    })
-    .unwrap();
-    act(window, CloseTab, cx);
-    assert_eq!((shown(&shell, cx), open(keys[1], cx)), ((None, false), false));
-    act(window, ReopenClosedTab, cx);
-    assert_eq!(shown(&shell, cx), (Some("https://b.example/later".into()), true));
-    assert!(open(keys[1], cx));
-    assert_eq!(pinned(&shell, cx), [pages[0], "https://b.example/later"], "in its own tile");
-    let home = cx.read(|cx| shell.read(cx).workspace.pinned()[1].home.clone());
-    assert_eq!(home, pages[1], "pinned where it was");
-
-    act(window, CloseTab, cx);
-    click(window, "sidebar-pinned-1", cx);
-    assert_eq!(shown(&shell, cx), (Some(pages[1].into()), true), "picked, at where it's pinned");
-    act(window, ReopenClosedTab, cx);
-    assert_eq!(shown(&shell, cx), (Some(pages[1].into()), true), "open since: nothing to bring back");
-
-    act(window, CloseTab, cx);
-    act(window, RemovePinned(keys[1]), cx);
-    act(window, ReopenClosedTab, cx);
-    assert_eq!(pinned(&shell, cx), [pages[0]], "a page no longer pinned stays gone");
-}
-
-/// A pinned page opened again shows its site's icon at once, picked or brought back with ⌘⇧T, before
-/// its page has loaded and named one.
-#[gpui_kit::test]
-fn a_pinned_page_opened_again_shows_its_sites_icon_at_once(cx: &mut TestAppContext) {
-    let (window, shell, _) = sidebar_shell(&["sidebar-pin-icon"], cx);
-    let key = pin(window, &shell, &["https://a.example/"], cx)[0];
-    let icon = |cx: &TestAppContext| {
-        cx.read(|cx| {
-            let page = shell.read(cx).workspace.pane(key).expect("the pinned page");
-            (page.view().is_some(), page.favicon().is_some())
-        })
-    };
-    let view = cx.read(|cx| shell.read(cx).workspace.pane(key)?.view().cloned());
-    view.expect("open").update(cx, |view, cx| {
-        view.pretend_page("https://a.example/", Some("https://a.example/a.ico"), cx);
-    });
-    cx.run_until_parked();
-    assert_eq!(icon(cx), (true, true), "its own, once fetched");
-
-    act(window, CloseTab, cx);
-    assert_eq!(icon(cx), (false, true), "closed, on its tile");
-    act(window, ReopenClosedTab, cx);
-    assert_eq!(icon(cx), (true, true), "brought back, its page not loaded yet");
-    act(window, CloseTab, cx);
-    click(window, "sidebar-pinned-0", cx);
-    assert_eq!(icon(cx), (true, true), "picked, its page not loaded yet");
-}
-
-#[gpui_kit::test]
-fn a_pinned_page_closed_stays_pinned_and_goes_back_to_where_its_pinned(cx: &mut TestAppContext) {
-    let (window, shell, _) = sidebar_shell(&["sidebar-pin-close"], cx);
-    shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("A chat"));
-        cx.notify();
-    });
-    let pages = ["https://a.example/", "https://b.example/"];
-    let keys = pin(window, &shell, &pages, cx);
-    let menu = |key: u64, cx: &TestAppContext| cx.read(|cx| PinnedMenu::of(shell.read(cx), key));
-    let open = |key: u64, cx: &TestAppContext| {
-        cx.read(|cx| (shell.read(cx).workspace.pane(key)).is_some_and(|page| page.view().is_some()))
-    };
-    assert!(menu(keys[1], cx).open && !menu(keys[1], cx).strayed);
-
-    assert_eq!(shown(&shell, cx), (Some(pages[1].into()), true));
-    act(window, CloseTab, cx);
-    assert_eq!(pinned(&shell, cx), pages, "still pinned");
-    assert_eq!(shown(&shell, cx), (None, false), "the chat shows");
-    assert!(!open(keys[1], cx) && !menu(keys[1], cx).open);
-    assert_eq!(listed(&shell, cx), ["A chat"], "and no tab closed with it");
-    click(window, "sidebar-pinned-1", cx);
-    assert_eq!(shown(&shell, cx), (Some(pages[1].into()), true));
-    assert!(page_of(window, &shell, keys[1], cx).is_some());
-
-    let view = cx.read(|cx| shell.read(cx).workspace.pane(keys[0])?.view().cloned());
-    let view = view.expect("the first page, open since it was pinned");
-    cx.update_window(window, |_, _, cx| {
-        view.update(cx, |view, cx| {
-            view.navigate("https://a.example/later".into(), cx);
-        });
-    })
-    .unwrap();
-    assert_eq!(pinned(&shell, cx)[0], "https://a.example/later");
-    assert!(menu(keys[0], cx).strayed);
-    act(window, ClosePinned(keys[0]), cx);
-    assert_eq!(pinned(&shell, cx), pages);
-    assert!(!open(keys[0], cx));
-    assert!(shown(&shell, cx).1, "the other pinned page stays shown");
-
-    click(window, "sidebar-pinned-0", cx);
-    let view = cx.read(|cx| shell.read(cx).workspace.pane(keys[0])?.view().cloned());
-    cx.update_window(window, |_, _, cx| {
-        (view.expect("opened again")).update(cx, |view, cx| {
-            view.navigate("https://a.example/new".into(), cx);
-        });
-    })
-    .unwrap();
-    act(window, RepinAtCurrent(keys[0]), cx);
-    let home = cx.read(|cx| shell.read(cx).workspace.pinned()[0].home.clone());
-    assert_eq!(home, "https://a.example/new");
-    assert!(!menu(keys[0], cx).strayed);
-    act(window, ClosePinned(keys[0]), cx);
-    assert_eq!(pinned(&shell, cx)[0], "https://a.example/new");
-    shell.update(cx, |shell, cx| {
-        shell.repin_at(keys[0], "https://a.example/edited".into(), cx);
-    });
-    assert_eq!(pinned(&shell, cx)[0], "https://a.example/edited");
-
-    act(window, RemovePinned(keys[0]), cx);
-    assert_eq!(pinned(&shell, cx), [pages[1]]);
-    assert!(cx.read(|cx| shell.read(cx).workspace.pane(keys[0]).is_none()));
 }
 
 #[gpui_kit::test]
@@ -451,7 +370,9 @@ fn a_page_closed_with_the_keyboard_in_it_hands_it_to_what_shows_in_its_place(
     };
     let tab_shown = |cx: &TestAppContext| {
         shell
-            .read_with(cx, |shell, _| shell.shown_tab_key())
+            .read_with(cx, |shell, cx| {
+                shell.shared.read(cx).shown_tab_key(shell.win)
+            })
             .unwrap()
     };
 
@@ -462,7 +383,9 @@ fn a_page_closed_with_the_keyboard_in_it_hands_it_to_what_shows_in_its_place(
     assert_ne!(under, key, "closed, the worktree's tab shows in its place");
     assert!(has_keys(under, cx), "which has the keyboard");
 
-    shell.update(cx, |shell, cx| shell.loosen_tab_of(under, usize::MAX, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.loosen_tab_of(under, usize::MAX, cx));
+    });
     assert_eq!(tab_shown(cx), under, "loose, it shows");
     assert!(has_keys(under, cx), "moved, the keyboard is where it was");
     click(window, "sidebar-unpinned-close-0", cx);

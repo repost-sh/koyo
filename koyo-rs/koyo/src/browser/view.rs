@@ -82,6 +82,9 @@ pub(super) enum Notice {
     Gone(String),
     /// The page could not be opened.
     Failed(String),
+    /// The page's renderer stopped answering, for the person to wait for or stop: `stopping`
+    /// once they stopped it, until it goes.
+    Unresponsive { stopping: bool },
 }
 
 /// Host ids for views, never reused while the app runs.
@@ -137,8 +140,9 @@ pub struct BrowserView {
     pub(super) told: Option<sight::Told>,
     /// Whether the person saw the page when its sight was last told ([`Self::tell_sight`]).
     pub(super) seen: bool,
-    /// Whether the page's window is on screen: minimized or on another desktop it draws
-    /// nothing, so the page isn't seen however its pane is laid out (`sight.rs`).
+    /// Whether the window drawing the page is on screen, whichever window that is: minimized or
+    /// on another desktop it draws nothing, so the page isn't seen however its pane is laid out
+    /// (`sight.rs`).
     pub(super) window_visible: bool,
     /// An agent's use of the page, which keeps it on screen for the engine (`sight.rs`).
     pub(super) awake: sight::Awake,
@@ -316,12 +320,10 @@ impl BrowserView {
         cx: &mut Context<Self>,
     ) -> Vec<Subscription> {
         let mut subscriptions = vec![
-            cx.observe_window_visibility(window, |this, visibility, _, cx| {
-                this.window_visible = visibility.is_visible();
-                this.tell_sight(cx);
+            cx.on_focus(focus, |this, window, cx| this.focus_moved(true, window, cx)),
+            cx.on_blur(focus, |this, window, cx| {
+                this.focus_moved(false, window, cx);
             }),
-            cx.on_focus(focus, window, |this, window, cx| this.focus_moved(true, window, cx)),
-            cx.on_blur(focus, window, |this, window, cx| this.focus_moved(false, window, cx)),
             cx.subscribe_in(address, window, |this, address, event, _, cx| match event {
                 InputEvent::PressEnter { .. } => this.go_to_typed(&address.read(cx).value(), cx),
                 InputEvent::Blur => {

@@ -25,16 +25,16 @@ pub(super) enum Over {
 
 impl Shell {
     /// Whether the person is `over` there.
-    pub(super) fn is_in(&self, over: Over) -> bool {
+    pub(super) fn is_in(&self, over: Over, cx: &App) -> bool {
         match over {
-            Over::Pane(id) => !self.in_panel() && self.is_current(id),
-            Over::Panel => self.in_panel(),
+            Over::Pane(id) => !self.in_panel(cx) && self.shared.read(cx).is_current(self.win, id),
+            Over::Panel => self.in_panel(cx),
         }
     }
 
     /// Whether the person is in the Environment panel beside the panes.
-    pub(crate) fn in_panel(&self) -> bool {
-        self.environment_panel_open() && self.right_panel.entered()
+    pub(crate) fn in_panel(&self, cx: &App) -> bool {
+        self.environment_panel_open(cx) && self.right_panel.entered()
     }
 
     /// A press landed `over` there: the person is in it from now on.
@@ -52,7 +52,7 @@ impl Shell {
     /// The pointer came `over` there with focus following the mouse: the person is in it from
     /// now on, with the keyboard in a pane, unless they already were.
     fn pointer_over(&mut self, over: Over, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_in(over) {
+        if self.is_in(over, cx) {
             return;
         }
         match over {
@@ -73,7 +73,7 @@ impl Shell {
 /// the mouse, the pointer moving over it with no button down puts the person in it too, heard
 /// the same way: a native view, as a page is, keeps the moves over it from GPUI's own content
 /// on their way up.
-pub(super) fn hears_the_pointer(over: Over, cx: &mut Context<Shell>) -> impl IntoElement + use<> {
+pub(super) fn hears_the_pointer(over: Over, cx: &Context<Shell>) -> impl IntoElement + use<> {
     let shell = cx.weak_entity();
     let follows = settings::get(cx).focus_follows_mouse;
     let hear = move |bounds: Bounds<Pixels>, (): (), window: &mut Window, _: &mut App| {

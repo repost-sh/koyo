@@ -13,6 +13,7 @@ use super::{act, chat, drag, drag_onto, drawn, let_go_on, listed, sidebar_shell,
 use crate::shell::spaces::{NewSpace, NextSpace, PreviousSpace};
 use crate::test_support::dialog;
 use crate::launcher::{Launcher, NewTab};
+use crate::model::Win;
 use crate::settings::{self, LoosePages};
 use crate::shell::{CloseTab, CopyToWorktree, PinnedMenu, ReopenClosedTab};
 use crate::test_support::{click, draw, loose, open_page, press, shown};
@@ -27,14 +28,20 @@ fn a_page_opened_where_no_project_is_shown_is_a_loose_page_of_that_space(cx: &mu
     let (window, shell, roots) = sidebar_shell(&["sidebar-unpinned-open"], cx);
     per_space(cx);
     shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("A chat"));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.push_tab(by, chat("A chat"));
+            cx.notify();
+        });
     });
     draw(window, cx);
     assert!(drawn(window, "sidebar-project-0", cx).is_some(), "the project's row");
     act(window, NewSpace, cx);
     let project = |cx: &TestAppContext| {
-        cx.read(|cx| (shell.read(cx).workspace.project()).map(|project| project.first_part().seat.path.clone()))
+        cx.read(|cx| {
+            (shell.read(cx).shared.read(cx).workspace.project(Win::Main))
+                .map(|project| project.first_part().seat.path.clone())
+        })
     };
     assert_eq!(project(cx), None);
     assert!(drawn(window, "sidebar-project-0", cx).is_none(), "no project in the new space");
@@ -52,7 +59,11 @@ fn a_page_opened_where_no_project_is_shown_is_a_loose_page_of_that_space(cx: &mu
     );
     assert!(drawn(window, "sidebar-unpinned-0", cx).is_some(), "its row");
     assert_eq!(super::said(&shell, cx), "example.org");
-    let profile = cx.read(|cx| shell.read(cx).workspace.loose()[0].project.clone());
+    let profile = cx.read(|cx| {
+        shell.read(cx).shared.read(cx).workspace.loose()[0]
+            .project
+            .clone()
+    });
     assert_eq!(profile, None, "of no project");
     open_page(window, &shell, Some("https://example.org/next"), cx);
     assert_eq!(
@@ -68,7 +79,9 @@ fn a_page_opened_where_no_project_is_shown_is_a_loose_page_of_that_space(cx: &mu
     open_page(window, &shell, Some("https://example.org/work"), cx);
     assert!(loose(&shell, cx).is_empty());
     assert_eq!(listed(&shell, cx), ["A chat", "example.org/work"]);
-    shell.update(cx, |shell, cx| shell.show_space(1, cx));
+    shell.update(cx, |shell, cx| {
+        (shell.shared).update(cx, |shared, cx| shared.show_space(1, cx));
+    });
     draw(window, cx);
     assert_eq!(
         shown(&shell, cx),
@@ -99,8 +112,11 @@ fn a_pages_tab_moves_between_a_worktree_the_loose_pages_and_the_pinned_by_draggi
 ) {
     let (window, shell, _) = sidebar_shell(&["sidebar-unpinned-drag"], cx);
     shell.update(cx, |shell, cx| {
-        shell.workspace.push_tab(chat("A chat"));
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.push_tab(by, chat("A chat"));
+            cx.notify();
+        });
     });
     let pages = [
         "https://a.example/",
@@ -163,7 +179,8 @@ fn a_pages_tab_moves_between_a_worktree_the_loose_pages_and_the_pinned_by_draggi
     assert_eq!(shown(&shell, cx), (Some(pages[0].into()), false));
 
     drag_onto(window, "sidebar-unpinned-0", "sidebar-pinned", cx);
-    let pinned = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).workspace.pinned().len());
+    let pinned =
+        |cx: &TestAppContext| cx.read(|cx| shell.read(cx).shared.read(cx).workspace.pinned().len());
     assert_eq!((pinned(cx), loose(&shell, cx).len()), (1, 0));
     drag_onto(window, "sidebar-pinned-0", "sidebar-unpinned-strip", cx);
     assert_eq!(
@@ -205,30 +222,30 @@ fn a_pinned_or_a_loose_page_is_copied_into_the_selected_worktree_from_its_menu(
     let pinned = open_page(window, &shell, Some("https://mail.example/inbox"), cx);
     let page = open_page(window, &shell, Some("https://bank.example/"), cx);
     shell.update(cx, |shell, cx| {
-        assert!(shell.pin_tab_of(pinned, usize::MAX, cx));
-        shell.loosen_tab_of(page, usize::MAX, cx);
+        assert!((shell.shared).update(cx, |shared, cx| shared.pin_tab_of(pinned, usize::MAX, cx)));
+        (shell.shared).update(cx, |shared, cx| shared.loosen_tab_of(page, usize::MAX, cx));
     });
     draw(window, cx);
     let tabs = |cx: &TestAppContext| {
         cx.read(|cx| {
-            let unit = &shell.read(cx).workspace.projects[0].branches[0];
+            let unit = &shell.read(cx).shared.read(cx).workspace.projects[0].branches[0];
             (unit.tabs().iter())
                 .map(|tab| tab.first().address().unwrap_or_default().to_owned())
                 .collect::<Vec<_>>()
         })
     };
-    let menu = |cx: &TestAppContext| cx.read(|cx| PinnedMenu::of(shell.read(cx), pinned));
+    let menu = |cx: &TestAppContext| cx.read(|cx| PinnedMenu::of(shell.read(cx), pinned, cx));
     assert!(tabs(cx).is_empty());
     assert!(menu(cx).worktree, "a worktree is selected to copy into");
 
     act(window, CopyToWorktree(pinned), cx);
     assert_eq!(tabs(cx), ["https://mail.example/inbox"]);
-    let copy = cx.read(|cx| shell.read(cx).shown_tab_key());
+    let copy = cx.read(|cx| (shell.read(cx).shared.read(cx)).shown_tab_key(shell.read(cx).win));
     assert!(copy.is_some_and(|copy| copy != pinned), "the copy shows");
     act(window, CopyToWorktree(page), cx);
     assert_eq!(tabs(cx), ["https://mail.example/inbox", "https://bank.example/"]);
     assert_eq!(loose(&shell, cx), ["https://bank.example/"]);
-    let still = cx.read(|cx| shell.read(cx).workspace.pinned().len());
+    let still = cx.read(|cx| shell.read(cx).shared.read(cx).workspace.pinned().len());
     assert_eq!(still, 1);
 
     act(window, NewSpace, cx);

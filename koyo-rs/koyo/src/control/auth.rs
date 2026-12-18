@@ -72,7 +72,7 @@ fn cloud_hello(
     match chat {
         DoorChat::Chat(id) => {
             let shown = main_shell(cx).and_then(|(_, shell)| {
-                let workspace = &shell.read(cx).workspace;
+                let workspace = &shell.read(cx).shared.read(cx).workspace;
                 let shown = workspace.find_chat_pane(caller.host, &ThreadId(id.clone()));
                 let ((at, branch, _), _) = shown?;
                 Some(workspace.projects[at].branches[branch].worktree.path.clone())
@@ -89,10 +89,10 @@ fn cloud_hello(
         }
         DoorChat::Cli(id) => {
             let pane = main_shell(cx).and_then(|(_, shell)| {
-                let shell = shell.read(cx);
-                let (unit, pane) = (shell.workspace.cli_chats())
+                let shared = shell.read(cx).shared.read(cx);
+                let (unit, pane) = (shared.workspace.cli_chats())
                     .find(|(unit, pane)| unit.host == caller.host && pane.chat.id == *id)?;
-                let handle = shell.terminals.handle(pane.terminal)?.clone();
+                let handle = shared.terminals.handle(pane.terminal)?.clone();
                 Some((handle, unit.worktree.path.clone()))
             });
             let Some((handle, worktree)) = pane else {
@@ -128,7 +128,7 @@ fn chat_hello(caller: Caller, id: &str, reply: Answer<Welcome>, cx: &mut App) {
         Err(refused) => return reply(Err(refused)),
     };
     let known = main_shell(cx).and_then(|(_, shell)| {
-        let chats = shell.read(cx).chats_on(&caller.host)?;
+        let chats = shell.read(cx).shared.read(cx).chats_on(&caller.host)?;
         chats.read(cx).knows(&ThreadId(id.to_owned()))
     });
     reply(match known {
@@ -189,7 +189,11 @@ fn terminal_hello(caller: Caller, handle: String, reply: Answer<Welcome>, cx: &m
         };
         reply(cx.update(|cx| {
             if let Some((_, shell)) = main_shell(cx) {
-                shell.update(cx, |shell, cx| shell.terminal_heard(HostId::This, &record, cx));
+                shell.update(cx, |shell, cx| {
+                    (shell.shared).update(cx, |shared, cx| {
+                        shared.terminal_heard(HostId::This, &record, cx);
+                    });
+                });
             }
             welcomed(record.chat.is_some(), caller, cx)
         }));
@@ -199,7 +203,7 @@ fn terminal_hello(caller: Caller, handle: String, reply: Answer<Welcome>, cx: &m
 
 /// Whether terminal `handle` draws a chat's CLI, if the window knows the terminal already.
 fn draws_chat_here(handle: &Handle, cx: &App) -> Option<bool> {
-    main_shell(cx).and_then(|(_, shell)| shell.read(cx).terminal_draws_chat(handle))
+    main_shell(cx).and_then(|(_, shell)| shell.read(cx).shared.read(cx).terminal_draws_chat(handle))
 }
 
 /// The terminals the daemon runs, asked off the main thread: none when no daemon runs.

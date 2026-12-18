@@ -9,21 +9,18 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Styled as _, Subscription, Window, div,
-};
+use gpui_kit::{App, Entity, ParentElement as _, Styled as _, Subscription, div};
 use koyo_host::daemons::Daemon;
-use koyo_term::{LinkTarget, Look, OwnTerminals, Source, TerminalEvent, TerminalView};
+use koyo_term::{Look, OwnTerminals, Source, TerminalView};
 use koyo_term_control::{
-    CliChat, Handle, NameFrom, Naming, OpenRequest, OwnDaemon, Place, Program, Selector, TermDir,
+    Handle, NameFrom, Naming, OpenRequest, OwnDaemon, Place, Program, Selector, TermDir,
 };
 
-use crate::cli_chat;
+use crate::model::Win;
 use crate::place::{HostId, Seat, WorktreeId};
 use crate::settings;
-use crate::shell::Shell;
-use crate::theme::{self, Palette};
+use crate::shell::Shared;
+use crate::theme::Palette;
 
 mod beside;
 mod chat;
@@ -40,6 +37,7 @@ mod sight;
 pub(crate) mod states;
 mod stop;
 mod typing;
+mod views;
 #[cfg(feature = "visual-check")]
 pub mod visual;
 mod watch;
@@ -100,7 +98,9 @@ struct Made {
     pinned: bool,
     /// Whether the view was last told it's in sight (`sight.rs`).
     seen: Cell<bool>,
-    _events: Subscription,
+    /// What the app hears of the view, and what the window holding its tab does
+    /// (`views.rs`).
+    _hearing: [Subscription; 2],
 }
 
 /// This machine's terminals, which the hosts registry keeps (`crate::hosts`): the daemon in the
@@ -221,98 +221,25 @@ fn new_shell(worktree: &Path, name: String, name_from: NameFrom) -> OpenRequest 
     }
 }
 
-impl Shell {
-    /// The view for terminal tab `id`, made now if it hasn't been.
-    pub fn terminal_view(
-        &mut self,
-        id: u64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Entity<TerminalView>> {
-        let look = theme::terminal::look(cx);
-        if let Some(made) = self.terminals.views.get_mut(&id) {
-            if made.look != look {
-                made.look = look.clone();
-                made.view.update(cx, |view, cx| view.set_look(look, cx));
-            }
-            return Some(made.view.clone());
-        }
-        let shown = if let Some(shown) = self.terminals.sources.get(&id) {
-            shown.clone()
-        } else {
-            let shown = self.chat_source(id, cx)?;
-            self.terminals.sources.insert(id, shown.clone());
-            shown
-        };
-        let client = self.terminals.client(&shown.host)?;
-        let roots = (self.workspace.terminal_tabs())
-            .find(|(_, tab)| *tab == id)
-            .and_then(|(unit, _)| unit.local())
-            .map(Path::to_path_buf);
-        let view = cx.new(|cx| {
-            let mut view = TerminalView::new(client, shown.source, look.clone(), window, cx);
-            view.set_link_roots(roots.into_iter().collect());
-            view
-        });
-        let events = cx.subscribe_in(&view, window, move |this, _, event, window, cx| {
-            this.terminal_event(id, event, window, cx);
-        });
-        let responsive = cx.new(|cx| responsive::ResponsiveTerminal::new(id, view.clone(), cx));
-        let made = Made {
-            host: shown.host,
-            view: view.clone(),
-            responsive,
-            look,
-            pinned: false,
-            seen: Cell::new(true),
-            _events: events,
-        };
-        self.terminals.views.insert(id, made);
-        self.terminals.tell_unreached(cx);
-        Some(view)
-    }
-
-    /// What terminal `id`'s pane shows once its view is made: the view, beside its activity.
-    pub(crate) fn terminal_pane(
-        &self,
-        id: u64,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let view = self.terminals.views.get(&id)?.responsive.clone();
-        let view = self.beside_panel(id, view.into_any_element(), p, cx);
-        let pane = div()
-            .relative()
-            .size_full()
-            .flex()
-            .flex_col()
-            .on_action(cx.listener(move |this, _: &beside::ToggleActivity, _, cx| {
-                this.toggle_activity(id, cx);
-            }))
-            .child(div().flex_1().min_h_0().child(view))
-            .children(self.terminal_held(id))
-            .into_any_element();
-        Some(pane)
-    }
-
+impl Shared {
     /// The shown tab's first terminal pane: its terminal's id and view, if it's made.
-    fn shown(&self) -> Option<(u64, Option<Entity<TerminalView>>)> {
-        let tab = self.workspace.tab_shown()?;
+    fn shown(&self, by: Win) -> Option<(u64, Option<Entity<TerminalView>>)> {
+        let tab = self.workspace.tab_shown(by)?;
         let id = tab.panes().iter().find_map(|pane| pane.shell())?;
         Some((id, self.terminals.view(id)))
     }
 
     /// The view of the terminal tab shown, if it's made.
     #[cfg(feature = "visual-check")]
-    pub fn shown_terminal(&self) -> Option<Entity<TerminalView>> {
-        self.shown()?.1
+    pub fn shown_terminal(&self, by: Win) -> Option<Entity<TerminalView>> {
+        self.shown(by)?.1
     }
 
     /// Takes away the terminal tab shown, as quitting the app does: the terminal stays in the
     /// daemon.
     #[cfg(feature = "visual-check")]
-    pub fn let_go_of_shown_terminal(&mut self, cx: &mut Context<Self>) {
-        if let Some((id, _)) = self.shown() {
+    pub fn let_go_of_shown_terminal(&mut self, by: Win, cx: &mut gpui_kit::Context<Self>) {
+        if let Some((id, _)) = self.shown(by) {
             self.close_terminal_tab(id, cx);
         }
     }
@@ -325,94 +252,11 @@ impl Shell {
 
     /// Looks for every host's running terminals again, as the app does when it starts.
     #[cfg(feature = "visual-check")]
-    pub fn restore_terminals_again(&mut self, cx: &mut Context<Self>) {
+    pub fn restore_terminals_again(&mut self, cx: &mut gpui_kit::Context<Self>) {
         for of in self.terminals.by_host.values_mut() {
             of.restored.clear();
         }
         self.restore_terminals(cx);
-    }
-
-    fn terminal_event(
-        &mut self,
-        id: u64,
-        event: &TerminalEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let title = match event {
-            TerminalEvent::Title(title) if !title.is_empty() => title.clone(),
-            TerminalEvent::Opened(record) => {
-                let Some(host) = self.terminals.host_of(id) else {
-                    return;
-                };
-                self.terminals.of_mut(host).states.upsert(record);
-                let name = record.name.clone();
-                let source = Source::Existing {
-                    handle: record.handle.clone(),
-                    name: name.clone(),
-                    name_from: record.name_from,
-                };
-                self.terminals.sources.insert(id, Shown { host, source });
-                self.type_waiting(cx);
-                if self.terminals.draws_chat(host, &record.handle) {
-                    return;
-                }
-                name
-            }
-            TerminalEvent::Closed => {
-                self.terminal_closed(id, cx);
-                return;
-            }
-            TerminalEvent::ReplaceDaemon => {
-                self.replace_daemon(cx);
-                return;
-            }
-            TerminalEvent::Responsive => {
-                if let Some(made) = self.terminals.views.get_mut(&id) {
-                    let pinned = made.view.read(cx).pinned().is_some();
-                    if made.pinned != pinned {
-                        made.pinned = pinned;
-                        cx.notify();
-                    }
-                }
-                return;
-            }
-            TerminalEvent::OpenLink(target) => {
-                self.open_link(target, window, cx);
-                return;
-            }
-            TerminalEvent::Title(_)
-            | TerminalEvent::Bell
-            | TerminalEvent::Exited(_)
-            | TerminalEvent::PinRefused(..)
-            | TerminalEvent::Behind(_) => return,
-        };
-        let chats = self.chats().clone();
-        let named = |chat: Option<&CliChat>| {
-            let marked = chat
-                .and_then(|chat| chats.read(cx).provider_status(&chat.provider, cx)?.cli.as_ref())
-                .is_some_and(|cli| cli.marks_title);
-            let title = if marked { cli_chat::unmarked(&title) } else { &title };
-            title.to_owned().into()
-        };
-        if self.workspace.retitle_terminal(id, named) {
-            cx.notify();
-        }
-    }
-
-    /// Opens what a link ⌘-clicked in a terminal names: a file, at its line and column when
-    /// the link gives them (`Shell::open_file`), or a page in the browser.
-    fn open_link(&mut self, target: &LinkTarget, window: &mut Window, cx: &mut Context<Self>) {
-        match target {
-            LinkTarget::File { path, line, column } => {
-                let place = crate::editor::Place {
-                    path: path.clone(),
-                    at: line.map(|line| crate::editor::At { line, column: *column }),
-                };
-                self.open_file(place, true, window, cx);
-            }
-            LinkTarget::Url(url) => cx.open_url(url),
-        }
     }
 }
 

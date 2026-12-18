@@ -7,7 +7,10 @@
 //! machine's goes, and so does what names another host's. The builds before those kept a
 //! checkout's pages in a file of their own, `browser-tabs.json`: the first time there's no window
 //! file, they come back from it, each a tab of its own as they did then, and that file is left as
-//! it is for a build that still reads it.
+//! it is for a build that still reads it. The windows torn off the main window, which the builds
+//! before kept by their projects' main checkouts and the checkouts they had selected, are kept by
+//! the project's key and the worktree's id, each still holding the tabs it held; one whose project
+//! this machine's service doesn't list goes.
 
 use std::path::{Path, PathBuf};
 use std::slice;
@@ -16,7 +19,10 @@ use koyo_workspace_control::{Project, Worktree};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use super::{Kept, KeptPane, KeptProject, KeptSpace, KeptTree, KeptWorktree};
+use super::torn::KeptHolds;
+use super::{
+    Kept, KeptFrame, KeptHeld, KeptPane, KeptProject, KeptSpace, KeptTorn, KeptTree, KeptWorktree,
+};
 use crate::blocking::Blocking;
 use crate::kept_file;
 use crate::place::Seat;
@@ -37,6 +43,8 @@ struct WindowBefore {
     checkouts: Vec<CheckoutBefore>,
     #[serde(default)]
     spaces: Vec<Value>,
+    #[serde(default)]
+    torn: Vec<TornBefore>,
 }
 
 /// The checkout selected in a project.
@@ -62,6 +70,21 @@ struct CheckoutBefore {
     #[serde(default)]
     collapsed: bool,
     tabs: Vec<KeptTree>,
+    /// The tabs each window torn off held.
+    #[serde(default)]
+    held: Vec<KeptHeld>,
+}
+
+/// A window torn off, by its project's main checkout and the checkout it had selected.
+#[derive(Deserialize)]
+struct TornBefore {
+    number: u64,
+    project: PathBuf,
+    #[serde(default)]
+    holds: KeptHolds,
+    #[serde(default)]
+    checkout: Option<PathBuf>,
+    frame: KeptFrame,
 }
 
 /// The pages' own file.
@@ -144,18 +167,21 @@ impl PagesBefore {
                         })
                     })
                     .collect(),
+                held: Vec::new(),
             })
             .collect();
         WindowBefore {
             projects: Vec::new(),
             checkouts,
             spaces: Vec::new(),
+            torn: Vec::new(),
         }
     }
 }
 
 /// The window `before` kept, as it's kept now: each project of this machine's it named, in the
-/// order it named them, with every worktree `naming` lists of it, the tabs on those it kept.
+/// order it named them, with every worktree `naming` lists of it, the tabs on those it kept and
+/// the windows torn off holding any; and the windows torn off of this machine's projects.
 fn kept_of(mut before: WindowBefore, naming: &Naming<'_>) -> Kept {
     before.projects.retain(|kept| kept.host.is_none());
     before.checkouts.retain(|kept| kept.host.is_none());
@@ -187,13 +213,31 @@ fn kept_of(mut before: WindowBefore, naming: &Naming<'_>) -> Kept {
             worktree.shown = kept.shown;
             worktree.collapsed = kept.collapsed;
             worktree.tabs = kept.tabs;
+            worktree.held = kept.held;
         }
     }
     let spaces = before.spaces.into_iter().map(|space| loose_carried(space, naming));
+    let torn = before.torn.into_iter().filter_map(|torn| torn_of(torn, naming));
     Kept {
         projects,
         spaces: spaces.filter_map(|space| KeptSpace::deserialize(&space).ok()).collect(),
+        torn: torn.collect(),
     }
+}
+
+/// The window torn off `before` kept, as it's kept now: its project by its key, and the checkout
+/// it had selected by its id; none for a project this machine's service doesn't list.
+fn torn_of(before: TornBefore, naming: &Naming<'_>) -> Option<KeptTorn> {
+    let project = naming.key(&before.project)?.clone();
+    let checkout = (before.checkout.as_deref())
+        .and_then(|checkout| naming.id(checkout, slice::from_ref(&before.project)));
+    Some(KeptTorn {
+        number: before.number,
+        project,
+        holds: before.holds,
+        checkout,
+        frame: before.frame,
+    })
 }
 
 /// `project`, held on this machine, with `worktrees` and no tabs yet.
@@ -212,6 +256,7 @@ fn project_of(project: &Project, worktrees: &[Worktree]) -> KeptProject {
                 shown: 0,
                 collapsed: false,
                 tabs: Vec::new(),
+                held: Vec::new(),
             })
             .collect(),
     }

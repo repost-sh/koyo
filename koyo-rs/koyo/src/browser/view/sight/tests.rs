@@ -130,7 +130,15 @@ fn two_tabs(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, FakeHost, 
     let second = open_page_view(window, &shell, "https://b.example/", cx);
     in_front(window, true, cx);
     let shown = second.read_with(cx, |view, _| view.pane);
-    click_pane(window, shell.read_with(cx, |shell, _| shell.shown_tab_key()).expect("a tab shown"), cx);
+    click_pane(
+        window,
+        shell
+            .read_with(cx, |shell, cx| {
+                shell.shared.read(cx).shown_tab_key(shell.win)
+            })
+            .expect("a tab shown"),
+        cx,
+    );
     host.asked(cx);
     (window, host, first.read_with(cx, |view, _| view.pane), shown)
 }

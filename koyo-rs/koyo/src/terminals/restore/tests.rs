@@ -13,7 +13,7 @@ use crate::hosts::over_pipes;
 use crate::hosts::{self, Hosts, Link, Member};
 use crate::place::{HostId, Seat};
 use crate::remote_access::enrolment;
-use crate::shell::Shell;
+use crate::shell::{Shared, Shell};
 use crate::terminals::watch::Listed;
 use crate::test_support::{repo, shell_with, terminal_listed, terminal_record};
 use crate::workspace_service::stand_in::{StandIn, keeping};
@@ -29,7 +29,7 @@ fn on_a_member(shell: &Entity<Shell>, root: &Path, cx: &mut TestAppContext) -> H
     };
     cx.update(|cx| hosts::set_members(cx, vec![studio]));
     let host = HostId::Member(key);
-    shell.update(cx, |shell, _| {
+    shared(shell, cx).update(cx, |shared, _| {
         let worktrees = koyo_git::Repo::open(&koyo_git::Place::Here, root)
             .unwrap()
             .worktrees()
@@ -38,16 +38,21 @@ fn on_a_member(shell: &Entity<Shell>, root: &Path, cx: &mut TestAppContext) -> H
             host,
             path: root.to_owned(),
         };
-        shell.workspace.list_stand_in(seat, worktrees);
+        shared.workspace.list_stand_in(seat, worktrees);
     });
     cx.run_until_parked();
     host
 }
 
+/// What the window's shell shares with the app's other windows.
+fn shared(shell: &Entity<Shell>, cx: &TestAppContext) -> Entity<Shared> {
+    shell.read_with(cx, |shell, _| shell.shared.clone())
+}
+
 /// The terminal tabs of the checkout at `root` on `host`, by their titles.
 fn tabs_on(shell: &Entity<Shell>, host: HostId, root: &Path, cx: &TestAppContext) -> Vec<String> {
     cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
         let mut titles: Vec<String> = (workspace.terminal_tabs())
             .filter(|(unit, _)| unit.is_at(&Seat { host, path: root.to_owned() }))
             .filter_map(|(_, id)| {
@@ -66,7 +71,7 @@ fn link(host: HostId, cx: &TestAppContext) -> Option<Link> {
 }
 
 fn restored(shell: &Entity<Shell>, host: HostId, root: &Path, cx: &TestAppContext) -> bool {
-    cx.read(|cx| shell.read(cx).terminals.restored(host, root))
+    cx.read(|cx| shell.read(cx).shared.read(cx).terminals.restored(host, root))
 }
 
 /// The member's checkout is a folder of its own: the stand-in names a checkout by its folder
@@ -77,19 +82,19 @@ fn one_terminal_handle_on_two_hosts_is_two_tabs(cx: &mut TestAppContext) {
     let theirs = repo("hosts-one-handle-theirs", &[("README.md", "hi\n")]);
     let (_, shell) = shell_with(&[&root], cx);
     let member = on_a_member(&shell, &theirs, cx);
-    shell.update(cx, |shell, cx| {
+    shared(&shell, cx).update(cx, |shared, cx| {
         let here = vec![terminal_listed("term_same", "zsh", &root)];
-        shell.take_terminals(HostId::This, std::slice::from_ref(&root), here, cx);
+        shared.take_terminals(HostId::This, std::slice::from_ref(&root), here, cx);
         let there = vec![terminal_listed("term_same", "zsh", &theirs)];
-        shell.take_terminals(member, std::slice::from_ref(&theirs), there, cx);
+        shared.take_terminals(member, std::slice::from_ref(&theirs), there, cx);
     });
 
     assert_eq!(tabs_on(&shell, HostId::This, &root, cx), ["zsh"]);
     assert_eq!(tabs_on(&shell, member, &theirs, cx), ["zsh"]);
-    shell.read_with(cx, |shell, _| {
+    shared(&shell, cx).read_with(cx, |shared, _| {
         let handle = Handle("term_same".into());
-        let here = shell.terminals.tab_of(HostId::This, &handle);
-        let there = shell.terminals.tab_of(member, &handle);
+        let here = shared.terminals.tab_of(HostId::This, &handle);
+        let there = shared.terminals.tab_of(member, &handle);
         assert!(here.is_some() && there.is_some(), "a tab on each host");
         assert_ne!(here, there, "the same handle on two hosts is two terminals");
     });
@@ -103,21 +108,22 @@ fn a_list_that_fails_closes_no_pane_and_one_that_lands_later_restores_and_reconc
     let (_, shell) = shell_with(&[&root], cx);
     let member = on_a_member(&shell, &root, cx);
     assert_eq!(link(member, cx), Some(Link::Offline), "its watch couldn't list it");
-    shell.update(cx, |shell, _| {
+    let shared = shared(&shell, cx);
+    shared.update(cx, |shared, _| {
         let at = Seat {
             host: member,
             path: root.clone(),
         };
         for (handle, name) in [("term_kept", "zsh"), ("term_gone", "build")] {
             let named = (name.into(), NameFrom::Made);
-            let id = shell.terminals.bring_back(member, Handle(handle.into()), named);
-            shell.workspace.add_terminal_tab(&at, id, name.into(), false);
+            let id = shared.terminals.bring_back(member, Handle(handle.into()), named);
+            shared.workspace.add_terminal_tab(&at, id, name.into(), false);
         }
     });
 
     let refused = io::Error::new(io::ErrorKind::ConnectionRefused, "the host is away");
     let failed = Listed::Failed(ClientError::Offline(refused));
-    let again = shell.update(cx, |shell, cx| shell.listed(member, failed, cx));
+    let again = shared.update(cx, |shared, cx| shared.listed(member, failed, cx));
     assert!(again, "it's asked again");
     assert_eq!(tabs_on(&shell, member, &root, cx), ["build", "zsh"], "no pane closes");
     assert!(!restored(&shell, member, &root, cx), "nothing was restored");
@@ -127,7 +133,7 @@ fn a_list_that_fails_closes_no_pane_and_one_that_lands_later_restores_and_reconc
         terminal_listed("term_kept", "zsh", &root),
         terminal_listed("term_new", "tests", &root),
     ]);
-    let again = shell.update(cx, |shell, cx| shell.listed(member, landed, cx));
+    let again = shared.update(cx, |shared, cx| shared.listed(member, landed, cx));
     assert!(!again);
     assert_eq!(
         tabs_on(&shell, member, &root, cx),
@@ -137,11 +143,11 @@ fn a_list_that_fails_closes_no_pane_and_one_that_lands_later_restores_and_reconc
     assert!(restored(&shell, member, &root, cx));
     assert_eq!(link(member, cx), Some(Link::Online));
 
-    shell.update(cx, |shell, cx| shell.lost_terminals(member, cx));
+    shared.update(cx, |shared, cx| shared.lost_terminals(member, cx));
     assert_eq!(link(member, cx), Some(Link::Reconnecting));
     assert_eq!(tabs_on(&shell, member, &root, cx), ["tests", "zsh"], "the panes stay");
     let back = Listed::Terminals(vec![terminal_listed("term_new", "tests", &root)]);
-    shell.update(cx, |shell, cx| shell.listed(member, back, cx));
+    shared.update(cx, |shared, cx| shared.listed(member, back, cx));
     assert_eq!(
         tabs_on(&shell, member, &root, cx),
         ["tests"],
@@ -169,11 +175,12 @@ fn a_terminal_of_no_worktree_gets_no_tab_though_its_folder_is_a_checkout(cx: &mu
     };
     let listed = vec![enrolling, terminal_listed("term_shell", "zsh", &root)];
     let fresh = std::slice::from_ref(&root);
-    shell.update(cx, |shell, cx| shell.take_terminals(HostId::This, fresh, listed, cx));
+    let shared = shared(&shell, cx);
+    shared.update(cx, |shared, cx| shared.take_terminals(HostId::This, fresh, listed, cx));
     assert_eq!(tabs_on(&shell, HostId::This, &root, cx), ["zsh"]);
-    shell.read_with(cx, |shell, _| {
+    shared.read_with(cx, |shared, _| {
         let enrolling = Handle("term_enrolling".into());
-        assert_eq!(shell.terminals.tab_of(HostId::This, &enrolling), None);
+        assert_eq!(shared.terminals.tab_of(HostId::This, &enrolling), None);
     });
 }
 
@@ -208,7 +215,9 @@ fn a_terminal_koyo_opens_gets_a_tab_of_its_checkout(cx: &mut TestAppContext) {
         opened("elsewhere", person),
         opened("from-phone", phone),
     ] {
-        shell.update(cx, |shell, cx| shell.terminal_notice(HostId::This, &event, cx));
+        shared(&shell, cx).update(cx, |shared, cx| {
+            shared.terminal_notice(HostId::This, &event, cx);
+        });
     }
     assert_eq!(tabs_on(&shell, HostId::This, &root, cx), ["from-phone", "web"]);
 }
@@ -217,12 +226,13 @@ fn a_terminal_koyo_opens_gets_a_tab_of_its_checkout(cx: &mut TestAppContext) {
 /// place of the one shown.
 fn row(shell: &Entity<Shell>, root: &Path, cx: &TestAppContext) -> (Vec<String>, Option<usize>) {
     cx.read(|cx| {
-        let workspace = &shell.read(cx).workspace;
+        let shell = shell.read(cx);
+        let workspace = &shell.shared.read(cx).workspace;
         let at = workspace.unit_at(&Seat::here(root));
         let (project, branch) = at.expect("the checkout is listed");
         let unit = &workspace.projects[project].branches[branch];
         let titles = (unit.tabs().iter()).map(|tab| tab.first().title.to_string());
-        (titles.collect(), unit.shown())
+        (titles.collect(), unit.shown(shell.win))
     })
 }
 
@@ -247,19 +257,20 @@ fn a_terminal_a_daemon_restart_ended_keeps_its_tab_where_it_was_and_run_again(
         preview: String::new(),
     };
     let zsh = terminal_listed("term_zsh", "zsh", &root);
-    let tabs = shell.update(cx, |shell, cx| {
+    let shared = shared(&shell, cx);
+    let tabs = shared.update(cx, |shared, cx| {
         let seat = Seat::here(&root);
         let tabs: Vec<u64> = [("term_web", "web", true), ("term_zsh", "zsh", false)]
             .into_iter()
             .map(|(handle, name, shown)| {
                 let named = (name.into(), NameFrom::Given);
-                let id = shell.terminals.bring_back(HostId::This, Handle(handle.into()), named);
-                shell.workspace.add_terminal_tab(&seat, id, name.into(), shown);
+                let id = (shared.terminals).bring_back(HostId::This, Handle(handle.into()), named);
+                shared.workspace.add_terminal_tab(&seat, id, name.into(), shown);
                 id
             })
             .collect();
         let running = Listed::Terminals(vec![web(1, None), zsh.clone()]);
-        shell.listed(HostId::This, running, cx);
+        shared.listed(HostId::This, running, cx);
         tabs
     });
     let before = row(&shell, &root, cx);
@@ -270,10 +281,10 @@ fn a_terminal_a_daemon_restart_ended_keeps_its_tab_where_it_was_and_run_again(
         signal: None,
         daemon_restart: true,
     };
-    shell.update(cx, |shell, cx| {
-        shell.lost_terminals(HostId::This, cx);
+    shared.update(cx, |shared, cx| {
+        shared.lost_terminals(HostId::This, cx);
         let back = Listed::Terminals(vec![web(1, Some(restarted)), zsh]);
-        shell.listed(HostId::This, back, cx);
+        shared.listed(HostId::This, back, cx);
     });
     assert_eq!(row(&shell, &root, cx), before, "its tab stays where it was, shown");
 
@@ -283,9 +294,9 @@ fn a_terminal_a_daemon_restart_ended_keeps_its_tab_where_it_was_and_run_again(
             terminal: Box::new(web(2, None).record),
         },
     };
-    shell.update(cx, |shell, cx| shell.terminal_notice(HostId::This, &again, cx));
+    shared.update(cx, |shared, cx| shared.terminal_notice(HostId::This, &again, cx));
     assert_eq!(row(&shell, &root, cx), before, "run again, it has the tab it had");
     let web = Handle("term_web".into());
-    let showing = shell.read_with(cx, |shell, _| shell.terminals.tab_of(HostId::This, &web));
+    let showing = shared.read_with(cx, |shared, _| shared.terminals.tab_of(HostId::This, &web));
     assert_eq!(showing, Some(tabs[0]));
 }

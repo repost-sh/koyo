@@ -75,8 +75,10 @@ impl EditorView {
         })
         .detach();
         let subscriptions = vec![
-            cx.observe_in(&editors, window, |this, _, window, cx| this.follow_server(window, cx)),
-            cx.on_focus(&focus, window, Self::focus_page),
+            cx.observe_in(&editors, window, |this, _, window, cx| {
+                this.follow_server(window, cx);
+            }),
+            cx.on_focus(&focus, Self::focus_page),
         ];
         let mut view = EditorView {
             opened,
@@ -248,7 +250,9 @@ impl EditorView {
             });
         }));
         let action = again.then_some(("editor-try-again", "Try Again", retry));
-        toolbar::notice(p, &says, action).size_full().into_any_element()
+        toolbar::notice(p, &says, Vec::from_iter(action))
+            .size_full()
+            .into_any_element()
     }
 }
 

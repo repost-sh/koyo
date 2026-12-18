@@ -132,7 +132,7 @@ impl ChatView {
             cx.subscribe_in(&composer, window, |view, _, event, window, cx| {
                 view.composer_said(event, window, cx);
             }),
-            cx.observe_window_activation(window, |view, window, cx| {
+            cx.observe_drawing_window_activation(|view, window, cx| {
                 if window.is_window_active() {
                     details::window_active_again(view, cx);
                 }

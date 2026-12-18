@@ -27,10 +27,10 @@ use koyo_workspace_control::{
 
 use crate::blocking::{self, Blocking};
 use crate::hosts::{self, Daemon, Host, Hosts, REACHING, Retry};
-use crate::model;
+use crate::model::{self, Win};
 use crate::place::{HostId, Key, Listed, Seat, WorktreeId};
 use crate::settings;
-use crate::shell::Shell;
+use crate::shell::Shared;
 use crate::workspace_service::{self, wire};
 
 /// What the host listed as a project's worktrees, numbered in the order the listings were asked
@@ -100,13 +100,13 @@ enum Asked {
     Gone,
 }
 
-impl Shell {
-    /// Has the window follow this machine's projects for as long as it's open.
+impl Shared {
+    /// Has the app follow this machine's projects for as long as it's open.
     pub(crate) fn follow_projects(&mut self, cx: &mut Context<Self>) {
         self.follow_projects_on(HostId::This, cx);
     }
 
-    /// Has the window follow `host`'s projects while the host is known: their list, each
+    /// Has the app follow `host`'s projects while the host is known: their list, each
     /// project's worktrees and Cloud on the host followed from now on, and all asked for again a
     /// second after the service's connection ends, each wait longer while it can't be reached.
     /// With no service to reach, as in a test, nothing is asked.
@@ -172,7 +172,7 @@ impl Shell {
 
     /// Stops following the projects of the hosts no longer known, lets go of what the window
     /// holds of a host that left the pool, as of one that holds none of its projects now, and
-    /// follows the projects of a member new to the window (`Shell::follow_hosts`).
+    /// follows the projects of a member new to the window (`Shared::follow_hosts`).
     pub(crate) fn follow_hosts_projects(&mut self, known: &[HostId], cx: &mut Context<Self>) {
         self.projects_followed.retain(|host, _| host.is_this() || known.contains(host));
         let left: BTreeSet<HostId> = (self.workspace.projects.iter())
@@ -213,7 +213,7 @@ impl Shell {
     /// the space shown, and the window orders them as their spaces do. The project selected
     /// stays selected; with none, the space shown has its own selected.
     pub fn take_projects(&mut self, host: HostId, projects: Vec<Project>, cx: &mut Context<Self>) {
-        let selected = self.workspace.project().map(|project| project.key.clone());
+        let selected = self.workspace.project(Win::Main).map(|project| project.key.clone());
         for at in (0..self.workspace.projects.len()).rev() {
             let key = &self.workspace.projects[at].key;
             if !projects.iter().any(|listed| listed.key == *key) {
@@ -229,8 +229,8 @@ impl Shell {
     }
 
     /// Puts the spaces right after the window's projects changed, and orders the window's as
-    /// their spaces do. The project `selected` stays selected; with none, the space shown has its
-    /// own selected.
+    /// their spaces do. The main window keeps the project `selected` selected; with none, the
+    /// space shown has its own selected.
     pub(crate) fn order_projects(&mut self, selected: Option<&Key>, cx: &mut Context<Self>) {
         let listed = self.workspace_projects();
         settings::update(cx, |settings| settings.reconcile_spaces(&listed));
@@ -291,7 +291,7 @@ impl Shell {
     pub fn show_worktrees(&mut self, path: &Path, read: WorktreeRead, cx: &mut Context<Self>) {
         let seat = Seat::here(path);
         if self.workspace.project_at(&seat).is_none() {
-            let selected = self.workspace.active_project();
+            let selected = self.workspace.active_project(Win::Main);
             self.workspace.add_stand_in(seat.clone());
             self.workspace.select_project(selected);
         }
@@ -325,21 +325,29 @@ impl Shell {
                     part.user = read.user.map(SharedString::from);
                 }
                 self.set_worktrees((project, host), worktrees, cx);
-                self.tell_chats_what_waits(cx);
-                self.open_chats_now_running(cx);
-                let checkouts: Vec<(WorktreeId, Key)> = (self.workspace.projects.iter())
-                    .flat_map(|project| {
-                        let key = &project.key;
-                        (project.branches.iter()).map(|unit| (unit.id.clone(), key.clone()))
-                    })
-                    .collect();
-                crate::history::know_checkouts(checkouts, cx);
-                self.restore_terminals(cx);
-                self.follow_chats(cx);
+                self.worktrees_listed(cx);
             }
             Err(error) => self.workspace.set_error((project, host), error),
         }
         cx.notify();
+    }
+
+    /// Follows the worktrees the hosts list now: the chats learn which checkouts wait for their
+    /// containers, what waited on one that runs now is done, the history learns which project
+    /// each checkout is of, and the terminals and the chats come back where their checkouts are
+    /// listed.
+    pub(crate) fn worktrees_listed(&mut self, cx: &mut Context<Self>) {
+        self.tell_chats_what_waits(cx);
+        self.open_chats_now_running(cx);
+        let checkouts: Vec<(WorktreeId, Key)> = (self.workspace.projects.iter())
+            .flat_map(|project| {
+                let key = &project.key;
+                (project.branches.iter()).map(|unit| (unit.id.clone(), key.clone()))
+            })
+            .collect();
+        crate::history::know_checkouts(checkouts, cx);
+        self.restore_terminals(cx);
+        self.follow_chats(cx);
     }
 }
 
@@ -362,9 +370,9 @@ fn shows(project: &model::Project, host: HostId, read: &WorktreeRead) -> bool {
 
 /// Follows `host`'s projects and Cloud on it through the app's session with its service,
 /// `session`, and asks its facts, this machine's own made this build's first (`own`); has the
-/// window take them in and follow each project's worktrees.
+/// app take them in and follow each project's worktrees.
 async fn ask(
-    this: &WeakEntity<Shell>,
+    this: &WeakEntity<Shared>,
     host: HostId,
     session: &Arc<Session>,
     own: Option<&OwnWorkspace>,

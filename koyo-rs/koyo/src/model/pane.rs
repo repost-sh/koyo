@@ -171,7 +171,7 @@ impl Pane {
     }
 
     /// The page the window's own controls act on for a browser pane: its own, or the one its
-    /// `DevTools` inspect (`Shell::shown_page`).
+    /// `DevTools` inspect (`Shared::shown_page`).
     pub fn steered_page(&self) -> Option<&Entity<BrowserView>> {
         self.page()?.steered_page()
     }

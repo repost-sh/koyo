@@ -38,9 +38,14 @@ fn kept(cx: &mut TestAppContext) -> Option<f32> {
 
 /// The pane the person is in, and the chat whose card the sidebar is on.
 fn in_and_detailed(shell: &Entity<Shell>, cx: &TestAppContext) -> (u64, Option<u64>) {
-    shell.read_with(cx, |shell, _| {
-        let current = shell.workspace.tab_shown().expect("a tab is shown").current().id;
-        (current, shell.chat_detailed())
+    shell.read_with(cx, |shell, cx| {
+        let workspace = &shell.shared.read(cx).workspace;
+        let current = workspace
+            .tab_shown(shell.win)
+            .expect("a tab is shown")
+            .current()
+            .id;
+        (current, shell.chat_detailed(cx))
     })
 }
 
@@ -99,13 +104,19 @@ fn the_card_is_beside_the_panes_of_a_tab_with_a_chat_while_its_open(cx: &mut Tes
 
     cx.simulate_keystrokes(window, "cmd-shift-b");
     shell.update(cx, |shell, cx| {
-        shell.workspace.new_tab(NewPane::Launcher);
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.new_tab(by, NewPane::Launcher);
+            cx.notify();
+        });
     });
     draw(window, cx);
     assert!(card_open(cx) && !shows(SIDEBAR, window, cx), "a tab with no chat has none");
 
-    shell.update(cx, |shell, cx| shell.open_settings_page(None, cx));
+    shell.update(cx, |shell, cx| {
+        let by = shell.win;
+        (shell.shared).update(cx, |shared, cx| shared.open_settings_page(by, None, cx));
+    });
     draw(window, cx);
     assert!(!shows(SIDEBAR, window, cx), "nor has the Settings tab");
 }
@@ -122,14 +133,21 @@ fn the_sidebar_is_on_the_chat_the_person_is_in_or_was_last_in(cx: &mut TestAppCo
     assert_eq!(detailed, Some(first), "the tab's one chat");
 
     shell.update(cx, |shell, cx| {
-        shell.workspace.new_tab(NewPane::Chat);
-        let unit = shell.workspace.branch_mut().expect("a checkout");
-        assert!(unit.join_tabs(1, 0, true), "the new chat beside the first");
-        cx.notify();
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            shared.workspace.new_tab(by, NewPane::Chat);
+            let unit = shared.workspace.branch_mut(by).expect("a checkout");
+            assert!(
+                unit.join_tabs(by, 1, 0, true),
+                "the new chat beside the first"
+            );
+            cx.notify();
+        });
     });
     draw(window, cx);
-    let second = shell.read_with(cx, |shell, _| {
-        let panes = shell.workspace.tab_shown().expect("the split").panes();
+    let second = shell.read_with(cx, |shell, cx| {
+        let workspace = &shell.shared.read(cx).workspace;
+        let panes = workspace.tab_shown(shell.win).expect("the split").panes();
         panes.last().expect("its second pane").id
     });
     for chat in [second, first, second] {

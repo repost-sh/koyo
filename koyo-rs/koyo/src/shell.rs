@@ -1,37 +1,31 @@
 //! The window (`docs/layout.md`): translucent rails around the sidebar on the glass and the
 //! islands beside it, folded away with the sidebar in compact mode (`rails`). The sidebar slot
 //! holds the sidebar, and the islands the tab shown: a checkout's, a pinned or a loose page's, or
-//! the Settings tab's pages (`settings_tab`); right of a checkout's tab that holds a chat, the
-//! chat's details in a sidebar of their own (`chat_details`).
+//! the Settings tab's pages (`settings_tab`, `islands`); right of a checkout's tab that holds a
+//! chat, the chat's details in a sidebar of their own (`chat_details`).
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
-use gpui_kit::component::Theme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle,
-    Styled, Subscription, Task, Window, div, px,
+    AnyElement, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle, Styled,
+    Subscription, Task, Window, div, px,
 };
 
-use crate::chat::ChatTabs;
-use crate::model::{Front, NewPane, Pane, PaneKind, SettingsTab, Tab, Workspace};
+use crate::model::{NewPane, Pane, PaneKind, SettingsTab, Tab, Win};
 use crate::navigation::{OpenSettings, SettingsPage};
 use crate::right_panel::RightPanel;
-use crate::place::{HostId, WorktreeId};
 use crate::settings;
-use crate::settings_view::{self, PageList};
-use crate::theme::Palette;
-use crate::theme::card::island;
-use crate::{backdrop, bottom, chat_backdrop, gradient, keyboard, theme};
+use crate::settings_view::PageList;
+use crate::{backdrop, chat_backdrop, gradient, keyboard, theme};
 
 mod actions;
 mod browser_tabs;
 #[cfg(test)]
 mod budget;
-pub mod checklist;
 mod chat_details;
+pub mod checklist;
 mod closing;
 pub(crate) mod containers;
 mod device_tabs;
@@ -41,9 +35,11 @@ mod editor_tab;
 mod elements;
 mod entering;
 mod file_rows;
+mod flight;
 mod gone;
 mod held_checkouts;
 mod into_focus;
+mod islands;
 pub(crate) mod kept;
 mod keys;
 mod layout_menus;
@@ -51,13 +47,16 @@ mod leaving;
 mod loose;
 pub(crate) mod moves;
 mod one_tab;
+mod opening;
 mod pane_header;
 mod pictures;
 mod pinned;
 mod rails;
 mod reopen;
 mod reorder;
+mod routed;
 mod settings_tab;
+mod shared;
 mod shown_page;
 pub mod sidebar;
 mod sight;
@@ -70,45 +69,52 @@ mod tab_face;
 mod tab_list;
 mod tile_grid;
 mod top_rail;
+mod torn;
 mod unmade;
 mod update_prompt;
 mod visits;
 
+#[cfg(feature = "visual-check")]
+pub use actions::StopTerminal;
 pub use actions::{
     CloseTab, EditTheme, Minimize, NewChat, NewTerminal, ReopenClosedTab, SwitchTab,
     ToggleBottomPanel, ToggleSidebar, Zoom, init,
 };
-#[cfg(feature = "visual-check")]
-pub use actions::StopTerminal;
-pub use splitting::{SplitDown, SplitRight};
-#[cfg(all(target_os = "macos", feature = "visual-check"))]
-pub use switcher::visual::run as check_switcher;
+pub(crate) use closing::{ToAsk, confirm};
 use elements::drag_area;
-use sidebar::{SidebarFrame, slide_out};
 pub use elements::{
     NEW_PAGE, action_button, add_project_row, cut_to_fit, glass, icon, icon_button,
-    new_page_button, noted, new_tab_button, project_error, resize_handle, row, row_shape,
+    new_page_button, new_tab_button, noted, project_error, resize_handle, row, row_shape,
     section_label, selectable, solid, tab_close_button, text_button,
 };
 pub use file_rows::{ROW, file_icon, file_label, file_name, file_row, relative};
 pub use held_checkouts::HeldCheckouts;
-pub use kept::{KeptWindow, reopen};
-pub(crate) use closing::{ToAsk, confirm};
+pub use kept::{KeptWindow, live_shared, reopen};
 pub use layout_menus::{address_bar_menu, sidebar_menu, tab_area, with_menu};
 pub use loose::{loose_close, loose_list, loose_row, loose_spot, takes_tabs};
 pub(crate) use one_tab::Place;
-pub use settings_tab::{settings_close, settings_row};
-pub use reorder::{InHand, List, MOTION, Reorder, TabHand, key_of, on_move};
-pub use splits::{Dragged, DraggedPane, drag_chip};
-pub use tab_face::Face;
-pub use pinned::{CopyToWorktree, hides_pinned_zone, pinned_picture, pinned_zone_says};
 #[cfg(test)]
 pub use pinned::{ClosePinned, PinnedMenu, RemovePinned, RepinAtCurrent, Unpin};
+pub use pinned::{CopyToWorktree, hides_pinned_zone, pinned_picture, pinned_zone_says};
+pub use reorder::{InHand, Keep, List, MOTION, Reorder, Row, RowInHand, TabHand, key_of, on_move};
+pub use opening::{open_main_window, open_window};
+pub(crate) use routed::heard_where_held;
+pub use settings_tab::{settings_close, settings_row};
+pub use shared::Shared;
+use sidebar::{SidebarFrame, slide_out};
+pub use splits::{Dragged, DraggedPane, drag_chip};
+pub use splitting::{SplitDown, SplitRight};
+#[cfg(all(target_os = "macos", feature = "visual-check"))]
+pub use switcher::visual::run as check_switcher;
+pub use tab_face::Face;
 pub use tab_list::{tab_list, tab_row, title_with_end};
 pub use tile_grid::{Arrange, Landing, TileGrid, TileHand};
 
 pub struct Shell {
-    pub workspace: Workspace,
+    /// The window this shell draws, as the tabs and the projects name the window holding them.
+    pub win: Win,
+    /// What every window draws: the projects, their tabs and what runs behind the panes.
+    pub shared: Entity<Shared>,
     /// What the Settings tab's list of pages keeps while the tab's closed.
     settings_pages: Entity<PageList>,
     /// Closed, the window is in compact mode: the rails fold away with the sidebar.
@@ -117,19 +123,10 @@ pub struct Shell {
     sidebar_dragged: Option<f32>,
     /// The right sidebar's width while its edge is dragged, before it's saved (`chat_details`).
     chat_details_dragged: Option<f32>,
-    /// The checkouts of the worktrees in the sidebar that have been selected.
-    pub checkouts: HeldCheckouts,
-    /// The Environment panel of each worktree in Cloud setting its project's environment up.
+    /// The right panel as the window shows it: the Environment panel of the worktree it selects,
+    /// while that's open, its width and whether the person is in it (`crate::right_panel`).
     pub right_panel: RightPanel,
     bottom_panel_open: bool,
-    /// The terminals the tabs show.
-    pub terminals: crate::terminals::Terminals,
-    /// The chats the tabs show.
-    pub chat_tabs: ChatTabs,
-    /// The launchers of the launcher panes (`crate::launcher::Panes`).
-    pub(crate) launchers: crate::launcher::Panes,
-    /// The window as it is, kept for the next one.
-    pub kept: KeptWindow,
     /// Where the sidebar's space is as two fingers move it between spaces, or the spring
     /// settles it.
     pub swipe: spaces::Swipe,
@@ -147,6 +144,8 @@ pub struct Shell {
     pub(crate) sidebar_top: sidebar::Top,
     /// The top bar's downloads button, beside the sidebar's toggle.
     downloads: Entity<crate::browser::DownloadsButton>,
+    /// What's shown where a tab goes, coming into focus as it takes another's place.
+    into_focus: Entity<into_focus::IntoFocus>,
     /// Draws the shell again as the update moves (`update_prompt`).
     _updates: Option<Subscription>,
     /// The tab being dragged along its list, shared by every list of tabs.
@@ -159,36 +158,38 @@ pub struct Shell {
     /// The pinned page's tile being dragged about its own grid, at the sidebar's head or on the
     /// top rail, and a page from elsewhere landing among them.
     pub pinned_hand: Rc<TileHand>,
-    /// What the walks that let go of what's gone went by when they last ran (`gone`).
-    let_go_at: gone::Keys,
-    /// Each host's projects as the window follows them (`projects/listing.rs`).
-    pub(crate) projects_followed: HashMap<HostId, Task<()>>,
-    /// What each move asked of from a worktree's menu would do, as its host answered (`moves`).
+    /// What each move asked of from a worktree's menu in the window would do, as its host
+    /// answered, for the sheet it's confirmed in (`moves`).
     pub(crate) moves: Entity<moves::Asks>,
-    /// The new worktrees in Cloud, each with what's done on it once its container runs: its
-    /// chat opened, or told what to do (`containers`).
-    chats_once_running: Vec<(WorktreeId, containers::Opening)>,
     /// The next tick of the time a step of a container's making has taken, on its row.
     making_ticks: Option<Task<()>>,
-    _subscriptions: [Subscription; 14],
+    _subscriptions: [Subscription; 13],
 }
 
 impl Shell {
-    pub fn new(window: &mut Window, kept: KeptWindow, cx: &mut Context<Self>) -> Self {
+    /// The shell of window `win`, drawing what it holds of `shared`.
+    pub fn new(
+        window: &mut Window,
+        shared: Entity<Shared>,
+        win: Win,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let settings_pages = cx.new(|cx| PageList::new(window, cx));
-        let chat_tabs = ChatTabs::new(cx);
-        Self::keep_on_the_way_out(cx);
         let downloads = cx.new(crate::browser::DownloadsButton::new);
+        let into_focus = cx.new(|_| into_focus::IntoFocus::default());
         let _subscriptions = [
             settings::observe(cx),
-            cx.observe_window_bounds(window, |_, window, cx| {
+            cx.observe_window_bounds(window, |this, window, cx| {
                 crate::browser::fullscreen::window_resized(window, cx);
+                this.note_frame(window, cx);
             }),
             cx.observe(&settings_pages, |_, _, cx| cx.notify()),
+            cx.observe(&shared, |_, _, cx| cx.notify()),
             cx.observe_window_visibility(window, |this, visibility, window, cx| {
                 this.tell_sight(window, cx);
+                this.follow_selection(window, cx);
                 if visibility.is_visible() {
                     window.refresh();
                     chat_backdrop::look_again(cx);
@@ -200,48 +201,35 @@ impl Shell {
                 if window.is_window_active() {
                     crate::accounts::window_activated(cx);
                 }
+                cx.notify();
             }),
             cx.observe_in(&cx.entity(), window, |this, _, window, cx| {
-                this.workspace.stamp_shown();
-                this.follow_space(cx);
-                this.let_go_of_what_is_gone(cx);
-                this.follow_selection(window, cx);
-                this.make_shown(window, cx);
-                this.keep_window(cx);
-                this.tell_sidebar_top(cx);
-                let pane = (this.workspace.tab_shown()).map(|tab| tab.first().id);
-                let settings = this.workspace.settings_shown().map(SettingsTab::page);
-                let showing = (settings, this.sidebar_open, pane);
-                crate::popup::showing(window.window_handle(), &showing, cx);
+                this.follow_shared(window, cx);
             }),
             cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus, cx)),
-            cx.on_focus_in(&focus, window, |_, window, cx| keyboard::follow_focus(window, cx)),
-            settings::observe_in(window, cx, Self::settings_changed),
-            cx.observe_global::<Theme>(|this, cx| this.terminals.tell_theme(cx)),
-            cx.observe_global::<crate::hosts::Hosts>(Self::follow_hosts),
+            cx.on_focus_in(&focus, |_, window, cx| {
+                keyboard::follow_focus(window, cx);
+            }),
             crate::browser::profiles::on_change(cx, |this, cx| {
-                if this.shows(SettingsPage::Browser) {
+                if this.shared.read(cx).shows(this.win, SettingsPage::Browser) {
                     cx.notify();
                 }
             }),
             cx.subscribe(&downloads, |_, _, _: &crate::browser::CameOrWent, cx| cx.notify()),
             crate::workspace_service::observe(cx),
+            Self::hear_escape(window, cx),
         ];
         Self::guard_closing(window, cx);
-        let mut shell = Shell {
-            workspace: Workspace::default(),
+        let shell = Shell {
+            win,
+            shared,
             settings_pages,
             sidebar_open: settings::get(cx).sidebar_open_on_launch,
             sidebar_dragged: None,
             chat_details_dragged: None,
-            checkouts: HeldCheckouts::default(),
             right_panel: RightPanel::default(),
             bottom_panel_open: false,
-            terminals: crate::terminals::Terminals::default(),
-            chat_tabs,
-            launchers: crate::launcher::Panes::default(),
             keys: keys::Handing::default(),
-            kept,
             swipe: spaces::Swipe::default(),
             sidebar_scroll: ScrollHandle::new(),
             focus,
@@ -249,37 +237,54 @@ impl Shell {
             sidebar_hover: sidebar::Hover::default(),
             sidebar_top: sidebar::Top::new(cx),
             downloads,
+            into_focus,
             _updates: update_prompt::observe(cx),
             tab_hand: Rc::default(),
             row_hand: Rc::default(),
             mark_hand: Rc::default(),
             pinned_hand: Rc::default(),
-            let_go_at: gone::Keys::default(),
-            projects_followed: HashMap::new(),
             moves: cx.new(|_| moves::Asks::default()),
-            chats_once_running: Vec::new(),
             making_ticks: None,
             _subscriptions,
         };
-        shell.restore_window(cx);
-        shell.follow_hosts(cx);
-        shell.restore_pages(cx);
-        shell.show_space(settings::get(cx).space, cx);
-        shell.follow_projects(cx);
         shell.tell_sidebar_top(cx);
+        shell.held_open(window, cx);
+        shell.note_frame(window, cx);
         shell
     }
 
-    /// The settings changed: every terminal's program follows the app's theme, its tab shown or
-    /// not, and the loose pages are those of the space shown. A pinned or a loose page shown
-    /// stays shown wherever the tabs list it.
-    fn settings_changed(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.terminals.tell_theme(cx);
-        self.follow_space_pages(cx);
+    /// Follows what the window shows, after any change to the shell and to what it draws (the
+    /// shared state, which tells every shell of each change): the tab shown is stamped as
+    /// looked at, the space follows the main window's project, the right panel's checkouts gone are
+    /// let go of, the right panel follows the selection, what the shown tab needs is made, and
+    /// the sidebar's top and the popups follow what's shown.
+    fn follow_shared(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let by = self.win;
+        self.shared.update(cx, |shared, cx| {
+            shared.workspace.stamp_shown(by);
+            shared.follow_space(cx);
+        });
+        self.follow_selection(window, cx);
+        self.make_shown(window, cx);
+        self.tell_sidebar_top(cx);
+        let shown = self.shared.read(cx).shown_in_place(by);
+        let length = settings::get(cx).focus_fade();
+        (self.into_focus).update(cx, |focusing, cx| focusing.show((shown, length), cx));
+        let workspace = &self.shared.read(cx).workspace;
+        let pane = (workspace.tab_shown(by)).map(|tab| tab.first().id);
+        let settings = workspace.settings_shown(by).map(SettingsTab::page);
+        let showing = (settings, self.sidebar_open, pane);
+        crate::popup::showing(window.window_handle(), &showing, cx);
     }
 
+    /// Shows the Settings tab, the main window's alone: asked for in a window torn off, it goes
+    /// on to the app, which shows it in the main window (`main.rs`).
     fn open_settings(&mut self, _: &OpenSettings, _: &mut Window, cx: &mut Context<Self>) {
-        self.open_settings_page(None, cx);
+        if self.win != Win::Main {
+            return cx.propagate();
+        }
+        let by = self.win;
+        (self.shared).update(cx, |shared, cx| shared.open_settings_page(by, None, cx));
     }
 
     fn toggle_sidebar(&mut self, _: &ToggleSidebar, _: &mut Window, cx: &mut Context<Self>) {
@@ -295,39 +300,38 @@ impl Shell {
         self.set_bottom_panel_open(!self.bottom_panel_open, cx);
     }
 
-    /// A pane for a new chat on the person's provider, where they have its chats run: in
-    /// Koyo's chat view, or in the provider's own CLI.
-    pub(crate) fn chat_pane(&mut self, cx: &mut Context<Self>) -> Pane {
-        let settings = settings::get(cx);
-        let provider = settings.default_chat_provider.clone();
-        match settings.new_chats_run_in() {
-            settings::Harness::Koyo => Pane::new_chat(&provider),
-            settings::Harness::Cli => self.cli_chat_pane(&provider, cx),
-        }
-    }
-
     /// Opens `pane`, a new chat's, in a tab on the selected checkout, with the keyboard.
     pub(crate) fn open_new_chat(&mut self, pane: Pane, cx: &mut Context<Self>) {
-        self.workspace.push_tab(Tab::Single(pane));
+        let by = self.win;
+        self.shared.update(cx, |shared, cx| {
+            shared.workspace.push_tab(by, Tab::Single(pane));
+            cx.notify();
+        });
         self.keys_to_new_tab(PaneKind::Chat, cx);
         cx.notify();
     }
 
     pub fn new_tab(&mut self, kind: NewPane, cx: &mut Context<Self>) {
+        let by = self.win;
         match kind {
             NewPane::Terminal => self.new_terminal(cx),
-            NewPane::Desktop => {
-                self.desktop_pane(true, cx);
-            }
-            NewPane::Device => {
-                self.device_pane(None, true, cx);
-            }
             NewPane::Chat => {
-                let pane = self.chat_pane(cx);
+                let pane = self.shared.update(cx, Shared::chat_pane);
                 return self.open_new_chat(pane, cx);
             }
+            NewPane::Desktop => self.shared.update(cx, |shared, cx| {
+                shared.desktop_pane(by, true, cx);
+                cx.notify();
+            }),
+            NewPane::Device => self.shared.update(cx, |shared, cx| {
+                shared.device_pane(by, None, true, cx);
+                cx.notify();
+            }),
             NewPane::Browser | NewPane::Launcher => {
-                self.workspace.new_tab(kind);
+                self.shared.update(cx, |shared, cx| {
+                    shared.workspace.new_tab(by, kind);
+                    cx.notify();
+                });
             }
         }
         self.keys_to_new_tab(kind.kind(), cx);
@@ -340,74 +344,15 @@ impl Shell {
             .child(sidebar::sidebar(self, window, cx))
             .into_any_element()
     }
-
-    /// What the islands beside the sidebar show: the Settings tab while it's in front, else the
-    /// tab shown, coming into focus as it takes another's place (`into_focus`).
-    fn main(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let p = theme::palette(cx);
-        let column = div()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .gap(px(theme::GUTTER));
-        if let Some(Front::Settings(tab)) = self.workspace.front() {
-            let settings = settings_view::tab(&self.settings_pages, tab.page(), cx);
-            let shown = self.shown_in_place();
-            let area = div().flex_1().min_h_0().child(island(p).size_full().child(settings));
-            return column.child(into_focus::over(area, shown)).into_any_element();
-        }
-        let content = self.workspace_content(p, window, cx);
-        let shown = self.shown_in_place();
-        column
-            .child(into_focus::over(content, shown))
-            .when(self.bottom_panel_open, |main| {
-                main.child(island(p).flex_shrink_0().child(bottom::panel(p)))
-            })
-            .into_any_element()
-    }
-
-    fn workspace_content(
-        &mut self,
-        p: Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        self.make_shown(window, cx);
-        self.tab_takes_keys(window, cx);
-        let workspace = &self.workspace;
-        let note = |text: &'static str| {
-            island(p)
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_sm()
-                .text_color(p.muted)
-                .child(text)
-                .into_any_element()
-        };
-        let content = match (workspace.tab_shown(), workspace.project(), workspace.branch()) {
-            (Some(tab), ..) => self.tab_content(tab, cx),
-            (None, None, _) if workspace.projects.is_empty() => {
-                note("Add a project to see its worktrees here.")
-            }
-            (None, None, _) => note("No project selected."),
-            (None, Some(_), None) => note("No checkout selected."),
-            (None, Some(_), Some(_)) => {
-                note("No tabs on this branch. ⌘T opens a tab, ⌘P opens a file.")
-            }
-        };
-        pictures::watched(div().flex_1().min_h_0().child(content), self.shown_tab_key())
-    }
 }
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         crate::budget::shell_rendered();
-        let settings = self.workspace.settings_shown().is_some();
+        let settings = (self.shared.read(cx).workspace)
+            .settings_shown(self.win)
+            .is_some();
         let root = crate::key_repeat::track(div(), window, cx)
             .key_context(Self::root_keys(settings))
             .track_focus(&self.focus)
@@ -415,11 +360,12 @@ impl Render for Shell {
             .size_full();
         self.keys_follow_settings(settings, window, cx);
         self.tell_sight(window, cx);
-        if let Some(page) = crate::browser::fullscreen::settle(window, cx) {
+        if let Some(page) = crate::browser::fullscreen::settle(window, &self.pages_held(), cx) {
             return root.bg(gpui_kit::black()).child(page).into_any_element();
         }
         self.step_swipe(window, cx);
-        self.making_ticks = crate::sight::tick_later(containers::working(self), window, cx);
+        let working = containers::working(self.shared.read(cx));
+        self.making_ticks = crate::sight::tick_later(working, window, cx);
         let p = theme::palette(cx);
         let width = self.sidebar_width(cx);
         let shown = self.move_rails(window, cx);
@@ -430,9 +376,13 @@ impl Render for Shell {
         let beside = theme::GUTTER + width * shown.open.0;
         let right = self.chat_details_room(window, cx);
         let hears = entering::hears_the_pointer(entering::Over::Panel, cx).into_any_element();
-        let shown_here = self.workspace.checkout_shown();
-        let environment =
-            (self.right_panel).render(shown_here, ((beside, right), hears), window, cx);
+        let shown_here = (self.shared.read(cx).workspace).checkout_shown(self.win);
+        let environment = (self.right_panel).render(
+            (&self.shared, shown_here),
+            ((beside, right), hears),
+            window,
+            cx,
+        );
         let panes = self.main(window, cx);
         let details = self.chat_details(window, cx);
         let card = div()
@@ -452,12 +402,18 @@ impl Render for Shell {
             .relative()
             .flex()
             .flex_col()
-            .when(gradient::current(cx).dots.is_empty(), |root| root.bg(p.rail_tint))
+            .when(gradient::current(cx).dots.is_empty(), |root| {
+                root.bg(p.rail_tint)
+            })
             .text_color(p.text)
+            .when(self.win == Win::Main, |root| {
+                root.child(torn::heard_let_go(self, cx))
+            })
             .child(backdrop::backdrop(cx))
             .child(self.frame(shown, (sidebar, card), window, cx))
             .child(div().h(px(theme::GUTTER)).flex_shrink_0())
             .child(pictures::taker())
+            .child(pictures::window::taker())
             .into_any_element()
     }
 }

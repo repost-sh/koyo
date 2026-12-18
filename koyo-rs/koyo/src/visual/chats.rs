@@ -48,7 +48,9 @@ impl Drawn {
         self.send_on(&at.host, &id, prompt)?;
         self.cx.update(|cx| {
             shell.update(cx, |shell, cx| {
-                shell.add_chat(at, id.clone(), &provider, true, cx);
+                (shell.shared).update(cx, |shared, cx| {
+                    shared.add_chat(at, id.clone(), &provider, true, cx);
+                });
             });
         });
         Ok(id)
@@ -57,7 +59,7 @@ impl Drawn {
     /// The chats of `host`, while the window knows it.
     fn chats_on(&mut self, host: &HostId) -> Result<Entity<Chats>> {
         let shell = self.shell.clone();
-        let chats = self.cx.read(|cx| shell.read(cx).chat_tabs.of(host).cloned());
+        let chats = (self.cx).read(|cx| shell.read(cx).shared.read(cx).chat_tabs.of(host).cloned());
         chats.ok_or_else(|| format!("the window has no chats of {host:?}"))
     }
 

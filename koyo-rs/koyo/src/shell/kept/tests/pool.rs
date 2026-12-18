@@ -36,6 +36,7 @@ fn a_removed_servers_worktree_goes_once_the_pool_shows_it_gone(cx: &mut TestAppC
         shown: 0,
         collapsed: false,
         tabs: Vec::new(),
+        held: Vec::new(),
     };
     let as_kept = (Some(there.path.clone()), 1);
     let held = project(&root, &root, vec![worktree(&root, true, 0, &[]), environment]);
@@ -49,8 +50,8 @@ fn a_removed_servers_worktree_goes_once_the_pool_shows_it_gone(cx: &mut TestAppC
     let path = file("kept-removed-file", &kept);
     let (_, shell) = launched(&path, &[&root], cx);
     let on_removed = |cx: &mut TestAppContext| {
-        shell.read_with(cx, |shell, _| {
-            let project = &shell.workspace.projects[0];
+        shell.read_with(cx, |shell, cx| {
+            let project = &shell.shared.read(cx).workspace.projects[0];
             let part = project.part(&removed).map(|part| part.seat.path.clone());
             let units = project.branches.iter().filter(|unit| unit.host == removed);
             (part, units.count())

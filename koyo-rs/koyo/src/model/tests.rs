@@ -81,16 +81,16 @@ pub(crate) fn page(address: &str) -> Tab {
 /// at `addresses`, the last shown.
 pub(super) fn with_pages(addresses: &[&str]) -> Workspace {
     let mut workspace = workspace(&["feature"]);
-    workspace.new_tab(NewPane::Chat);
+    workspace.new_tab(Win::Main, NewPane::Chat);
     for address in addresses {
-        workspace.push_tab(page(address));
+        workspace.push_tab(Win::Main, page(address));
     }
     workspace
 }
 
 /// The title of the tab shown.
 pub(super) fn shown(workspace: &Workspace) -> String {
-    let tab = workspace.tab_shown().expect("a tab");
+    let tab = workspace.tab_shown(Win::Main).expect("a tab");
     tab.first().title.to_string()
 }
 
@@ -98,42 +98,42 @@ pub(super) fn shown(workspace: &Workspace) -> String {
 fn a_tab_moves_to_another_checkout_and_shows_there() {
     let mut workspace = workspace(&["feat"]);
     for title in ["one", "two"] {
-        workspace
-            .unit_mut(0, 0)
-            .unwrap()
-            .push(Tab::Single(Pane {
+        workspace.unit_mut(0, 0).unwrap().push(
+            Tab::Single(Pane {
                 title: title.into(),
                 ..Pane::new(NewPane::Chat)
-            }));
+            }),
+            Win::Main,
+        );
     }
-    workspace
-        .unit_mut(0, 1)
-        .unwrap()
-        .push(Tab::Single(Pane {
+    workspace.unit_mut(0, 1).unwrap().push(
+        Tab::Single(Pane {
             title: "three".into(),
             ..Pane::new(NewPane::Chat)
-        }));
+        }),
+        Win::Main,
+    );
     let titles = |workspace: &Workspace, branch: usize| -> Vec<String> {
         (workspace.projects[0].branches[branch].tabs().iter())
             .map(|tab| tab.first().title.to_string())
             .collect()
     };
-    assert!(workspace.move_tab_to_checkout((0, 0, 1), (0, 1), 0));
+    assert!(workspace.move_tab_to_checkout(Win::Main, (0, 0, 1), (0, 1), 0));
     assert_eq!(titles(&workspace, 0), ["one"]);
     assert_eq!(titles(&workspace, 1), ["two", "three"]);
     assert_eq!(
-        workspace.shown_tab(),
+        workspace.shown_tab(Win::Main),
         Some((0, 1, 0)),
         "it shows where it went"
     );
-    assert!(workspace.move_tab_to_checkout((0, 0, 0), (0, 1), 9));
+    assert!(workspace.move_tab_to_checkout(Win::Main, (0, 0, 0), (0, 1), 9));
     assert_eq!(titles(&workspace, 1), ["two", "three", "one"]);
-    assert!(!workspace.move_tab_to_checkout((0, 1, 0), (0, 1), 2));
-    assert!(!workspace.move_tab_to_checkout((0, 1, 0), (0, 5), 0));
+    assert!(!workspace.move_tab_to_checkout(Win::Main, (0, 1, 0), (0, 1), 2));
+    assert!(!workspace.move_tab_to_checkout(Win::Main, (0, 1, 0), (0, 5), 0));
     let unit = workspace.unit_mut(0, 1).unwrap();
-    unit.push(Tab::Single(Pane::of(Content::Editor(None))));
+    unit.push(Tab::Single(Pane::of(Content::Editor(None))), Win::Main);
     assert!(
-        !workspace.move_tab_to_checkout((0, 1, 3), (0, 0), 0),
+        !workspace.move_tab_to_checkout(Win::Main, (0, 1, 3), (0, 0), 0),
         "the Editor stays with its checkout"
     );
 }
@@ -148,32 +148,32 @@ fn projects_are_called_by_their_folder() {
 #[test]
 fn rereading_worktrees_keeps_tabs_and_selection() {
     let mut workspace = workspace(&["feat", "fix"]);
-    workspace.select_branch(0, 2);
-    workspace.new_tab(NewPane::Terminal);
+    workspace.select_branch(Win::Main, 0, 2);
+    workspace.new_tab(Win::Main, NewPane::Terminal);
     let listed = vec![
         worktree("/src/app", "main"),
         worktree("/work/new", "new"),
         worktree("/work/fix", "fix"),
     ];
     workspace.set_worktrees((0, HostId::This), named(HostId::This, listed), &[]);
-    let unit = workspace.branch().unwrap();
+    let unit = workspace.branch(Win::Main).unwrap();
     assert_eq!(unit.name(), "fix");
     assert_eq!(unit.tabs().len(), 1);
-    assert_eq!(workspace.project().unwrap().branches.len(), 3);
+    assert_eq!(workspace.project(Win::Main).unwrap().branches.len(), 3);
 }
 
 #[test]
 fn a_selected_worktree_that_went_away_falls_back_to_the_main_checkout() {
     let mut first = workspace(&["feat"]);
-    first.select_branch(0, 1);
+    first.select_branch(Win::Main, 0, 1);
     let main = named(HostId::This, vec![worktree("/src/app", "main")]);
     first.set_worktrees((0, HostId::This), main, &[]);
-    assert!(first.branch().unwrap().is_main());
+    assert!(first.branch(Win::Main).unwrap().is_main());
     let mut moved = workspace(&["feat", "fix"]);
-    moved.select_branch(0, 2);
+    moved.select_branch(Win::Main, 0, 2);
     let listed = vec![worktree("/work/feat", "feat"), worktree("/src/app", "main")];
     moved.set_worktrees((0, HostId::This), named(HostId::This, listed), &[]);
-    assert!(moved.branch().unwrap().is_main());
+    assert!(moved.branch(Win::Main).unwrap().is_main());
 }
 
 /// The names of the project's worktrees, in the order they're listed.
@@ -185,13 +185,13 @@ fn listed(workspace: &Workspace) -> Vec<String> {
 #[test]
 fn a_worktree_moves_among_its_projects_and_the_selected_one_stays_selected() {
     let mut workspace = workspace(&["feat", "fix"]);
-    workspace.select_branch(0, 1);
+    workspace.select_branch(Win::Main, 0, 1);
     assert!(workspace.move_worktree(0, 0, 2), "main after the others");
     assert_eq!(listed(&workspace), ["feat", "fix", "main"]);
-    assert_eq!(workspace.branch().unwrap().name(), "feat");
+    assert_eq!(workspace.branch(Win::Main).unwrap().name(), "feat");
     assert!(workspace.move_worktree(0, 1, 0));
     assert_eq!(listed(&workspace), ["fix", "feat", "main"]);
-    assert_eq!(workspace.branch().unwrap().name(), "feat");
+    assert_eq!(workspace.branch(Win::Main).unwrap().name(), "feat");
     assert!(!workspace.move_worktree(0, 1, 1), "the same place");
     assert!(!workspace.move_worktree(0, 0, 3), "no such place");
     assert!(!workspace.move_worktree(1, 0, 1), "no such project");
@@ -201,15 +201,22 @@ fn a_worktree_moves_among_its_projects_and_the_selected_one_stays_selected() {
 #[test]
 fn worktrees_are_listed_in_the_order_kept_those_it_doesnt_name_after_it() {
     let mut workspace = workspace(&["feat", "fix", "new"]);
-    workspace.select_branch(0, 2);
+    workspace.select_branch(Win::Main, 0, 2);
     let git: Vec<Listed> = (workspace.projects[0].branches.iter())
         .map(|unit| Listed::unmoved(unit.id.clone(), unit.worktree.clone()))
         .collect();
     let order = ids(&["/work/fix", "/gone", "/src/app"]);
     workspace.set_worktrees((0, HostId::This), git.clone(), &order);
     assert_eq!(listed(&workspace), ["fix", "main", "feat", "new"]);
-    assert_eq!(workspace.branch().unwrap().name(), "fix", "still selected");
-    assert_eq!(workspace.projects[0].worktree_ids()[..2], ids(&["/work/fix", "/src/app"]));
+    assert_eq!(
+        workspace.branch(Win::Main).unwrap().name(),
+        "fix",
+        "still selected"
+    );
+    assert_eq!(
+        workspace.projects[0].worktree_ids()[..2],
+        ids(&["/work/fix", "/src/app"])
+    );
     workspace.set_worktrees((0, HostId::This), git, &[]);
     assert_eq!(
         listed(&workspace),
@@ -233,7 +240,7 @@ fn a_project_held_again_is_the_one_listed_and_another_key_is_another_project() {
     let key = Seat::here("/a").stand_in_key();
     assert_eq!(workspace.hold_project(&key, "a".into(), Seat::here("/a")), 0);
     assert_eq!(workspace.add_stand_in(Seat::here("/c")), 2);
-    assert_eq!(workspace.active_project(), Some(2));
+    assert_eq!(workspace.active_project(Win::Main), Some(2));
     assert_eq!(workspace.projects.len(), 3);
 }
 
@@ -287,8 +294,8 @@ fn a_worktree_another_host_lists_keeps_its_tabs_there() {
         path: "/srv/app".into(),
     };
     workspace.hold_project(&key, "app".into(), there);
-    workspace.select_branch(0, 1);
-    workspace.new_tab(NewPane::Terminal);
+    workspace.select_branch(Win::Main, 0, 1);
+    workspace.new_tab(Win::Main, NewPane::Terminal);
     let feat = workspace.projects[0].branches[1].id.clone();
     let moved = Worktree {
         path: "/srv/work/feat".into(),
@@ -296,7 +303,7 @@ fn a_worktree_another_host_lists_keeps_its_tabs_there() {
     };
     workspace.set_worktrees((0, member), vec![Listed::unmoved(feat.clone(), moved)], &[]);
     assert_eq!(workspace.projects[0].branches.len(), 2, "one worktree, where it is now");
-    let unit = workspace.branch().unwrap();
+    let unit = workspace.branch(Win::Main).unwrap();
     assert_eq!(unit.id, feat, "still selected");
     let at = Seat {
         host: member,
@@ -312,12 +319,15 @@ fn a_worktree_another_host_lists_keeps_its_tabs_there() {
 fn showing_no_project_answers_none_everywhere_until_one_is_selected() {
     let mut workspace = Workspace::of_stand_ins(["/a", "/b"].map(Seat::here));
     workspace.select_project(None);
-    assert!(workspace.project().is_none());
-    assert!(workspace.branch().is_none() && workspace.shown_tab().is_none());
+    assert!(workspace.project(Win::Main).is_none());
+    assert!(workspace.branch(Win::Main).is_none() && workspace.shown_tab(Win::Main).is_none());
     workspace.select_project(Some(5));
-    assert!(workspace.project().is_none(), "past the list is none too");
+    assert!(
+        workspace.project(Win::Main).is_none(),
+        "past the list is none too"
+    );
     workspace.select_project(Some(1));
-    assert_eq!(workspace.active_project(), Some(1));
+    assert_eq!(workspace.active_project(Win::Main), Some(1));
 }
 
 #[test]
@@ -325,16 +335,16 @@ fn removing_the_selected_last_project_selects_the_one_before() {
     let mut workspace = Workspace::of_stand_ins(["/a", "/b"].map(Seat::here));
     workspace.select_project(Some(1));
     workspace.remove_project(1);
-    assert_eq!(workspace.active_project(), Some(0));
+    assert_eq!(workspace.active_project(Win::Main), Some(0));
     workspace.remove_project(0);
-    assert!(workspace.project().is_none());
+    assert!(workspace.project(Win::Main).is_none());
 }
 
 #[test]
 fn a_workspace_without_projects_has_nothing_selected() {
     let mut workspace = Workspace::default();
-    workspace.new_tab(NewPane::Chat);
-    assert!(workspace.branch().is_none());
+    workspace.new_tab(Win::Main, NewPane::Chat);
+    assert!(workspace.branch(Win::Main).is_none());
 }
 
 #[test]

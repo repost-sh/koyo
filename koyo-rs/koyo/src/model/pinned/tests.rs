@@ -1,9 +1,10 @@
 //! The pinned pages on the workspace: what a pin takes, the one shown, and pinning, moving,
 //! closing, unpinning and removing.
 
+use crate::model::Win;
 use crate::model::tests::{shown, with_pages};
-use crate::place::Seat;
 use crate::model::{Edge, NewPane, Unloaded, Workspace};
+use crate::place::Seat;
 
 /// Pins the first of the main checkout's pages, the tab after its chat, where it is.
 fn pin_first_page(workspace: &mut Workspace) {
@@ -30,9 +31,9 @@ fn only_a_tab_whose_single_pane_is_a_page_is_pinned() {
         None,
         "a chat isn't"
     );
-    let unit = workspace.branch_mut().expect("a checkout");
+    let unit = workspace.branch_mut(Win::Main).expect("a checkout");
     let beside = unit.tabs()[1].first().id;
-    assert!(unit.drop_tab(2, beside, Edge::Right));
+    assert!(unit.drop_tab(Win::Main, 2, beside, Edge::Right));
     assert_eq!(
         workspace.pin_tab((0, 0, 1), String::new(), usize::MAX),
         None,
@@ -44,7 +45,14 @@ fn only_a_tab_whose_single_pane_is_a_page_is_pinned() {
         "no such tab"
     );
     assert!(workspace.pinned().is_empty());
-    assert_eq!(workspace.branch().expect("a checkout").tabs().len(), 2);
+    assert_eq!(
+        workspace
+            .branch(Win::Main)
+            .expect("a checkout")
+            .tabs()
+            .len(),
+        2
+    );
 }
 
 #[test]
@@ -52,15 +60,18 @@ fn a_page_pinned_leaves_its_checkout_and_goes_on_showing_if_it_was_shown() {
     let mut workspace = with_pages(&["a", "b"]);
     assert_eq!(workspace.pin_tab((0, 0, 1), "a".into(), usize::MAX), Some(0));
     assert_eq!(pinned(&workspace), ["a"]);
-    assert_eq!(workspace.pinned()[0].project, Some(Seat::here("/src/app").stand_in_key()));
-    assert_eq!(workspace.pinned_shown(), None);
+    assert_eq!(
+        workspace.pinned()[0].project,
+        Some(Seat::here("/src/app").stand_in_key())
+    );
+    assert_eq!(workspace.pinned_shown(Win::Main), None);
     assert_eq!(shown(&workspace), "b");
     assert_eq!(workspace.pin_tab((0, 0, 1), "b".into(), usize::MAX), Some(1));
     assert_eq!(pinned(&workspace), ["a", "b"]);
-    assert_eq!(workspace.pinned_shown(), Some(1));
+    assert_eq!(workspace.pinned_shown(Win::Main), Some(1));
     assert_eq!(shown(&workspace), "b");
-    let unit = workspace.branch().expect("a checkout");
-    assert_eq!((unit.tabs().len(), unit.shown()), (1, Some(0)));
+    let unit = workspace.branch(Win::Main).expect("a checkout");
+    assert_eq!((unit.tabs().len(), unit.shown(Win::Main)), (1, Some(0)));
 }
 
 #[test]
@@ -70,14 +81,26 @@ fn a_page_pinned_at_a_slot_goes_there_and_the_one_shown_stays_shown() {
     assert!(workspace.show_pinned(0));
     assert_eq!(workspace.pin_tab((0, 0, 1), "b".into(), 0), Some(0), "before the first");
     assert_eq!(pinned(&workspace), ["b", "a"]);
-    assert_eq!(workspace.pinned_shown(), Some(1), "the one shown, a slot along");
-    assert_eq!(workspace.pin_tab((0, 0, 1), "c".into(), 1), Some(1), "between the two");
+    assert_eq!(
+        workspace.pinned_shown(Win::Main),
+        Some(1),
+        "the one shown, a slot along"
+    );
+    assert_eq!(
+        workspace.pin_tab((0, 0, 1), "c".into(), 1),
+        Some(1),
+        "between the two"
+    );
     assert_eq!(pinned(&workspace), ["b", "c", "a"]);
-    assert_eq!(workspace.pinned_shown(), Some(2));
-    workspace.select_tab(0, 0, 1);
-    assert_eq!(workspace.pin_tab((0, 0, 1), "d".into(), 1), Some(1), "shown, it shows");
+    assert_eq!(workspace.pinned_shown(Win::Main), Some(2));
+    workspace.select_tab(Win::Main, 0, 0, 1);
+    assert_eq!(
+        workspace.pin_tab((0, 0, 1), "d".into(), 1),
+        Some(1),
+        "shown, it shows"
+    );
     assert_eq!(pinned(&workspace), ["b", "d", "c", "a"]);
-    assert_eq!(workspace.pinned_shown(), Some(1));
+    assert_eq!(workspace.pinned_shown(Win::Main), Some(1));
 }
 
 #[test]
@@ -90,22 +113,28 @@ fn a_pinned_page_stays_shown_while_another_project_is_selected_until_a_tab_is_pi
     assert_eq!(shown(&workspace), "a", "with no project shown");
     workspace.select_project(Some(0));
     assert_eq!(shown(&workspace), "a");
-    workspace.select_tab(0, 0, 0);
+    workspace.select_tab(Win::Main, 0, 0, 0);
     assert_eq!(
-        (workspace.pinned_shown(), shown(&workspace).as_str()),
+        (
+            workspace.pinned_shown(Win::Main),
+            shown(&workspace).as_str()
+        ),
         (None, "New chat")
     );
     workspace.show_pinned(0);
-    workspace.select_branch(0, 1);
-    assert_eq!(workspace.pinned_shown(), None);
-    assert!(workspace.tab_shown().is_none(), "the worktree has no tab");
+    workspace.select_branch(Win::Main, 0, 1);
+    assert_eq!(workspace.pinned_shown(Win::Main), None);
+    assert!(
+        workspace.tab_shown(Win::Main).is_none(),
+        "the worktree has no tab"
+    );
     workspace.show_pinned(0);
-    workspace.new_tab(NewPane::Chat);
-    assert_eq!(workspace.pinned_shown(), None);
+    workspace.new_tab(Win::Main, NewPane::Chat);
+    assert_eq!(workspace.pinned_shown(Win::Main), None);
     workspace.show_pinned(0);
-    assert!(workspace.apart_shown());
+    assert!(workspace.apart_shown(Win::Main));
     workspace.leave_apart();
-    assert!(!workspace.apart_shown(), "none is shown");
+    assert!(!workspace.apart_shown(Win::Main), "none is shown");
     assert_eq!(pinned(&workspace), ["a"], "left, it's still pinned");
 }
 
@@ -121,7 +150,7 @@ fn pinned_pages_move_among_themselves_and_the_one_shown_stays_shown() {
     assert_eq!(shown(&workspace), "b", "the same page, moved");
     assert!(workspace.move_pinned(2, 0));
     assert_eq!(pinned(&workspace), ["a", "b", "c"]);
-    assert_eq!(workspace.pinned_shown(), Some(1));
+    assert_eq!(workspace.pinned_shown(Win::Main), Some(1));
     assert!(!workspace.move_pinned(1, 1), "where it is");
     assert!(!workspace.move_pinned(0, 3), "no such slot");
 }
@@ -146,7 +175,10 @@ fn a_pinned_page_closed_stays_pinned_and_opens_where_it_was_once_picked_again() 
     assert_eq!(page.unloaded_address(), Some("https://a.example/now"));
     assert!(workspace.close_pinned_page(1, "b".into(), closed("https://b.example/")));
     assert_eq!(
-        (workspace.pinned_shown(), shown(&workspace).as_str()),
+        (
+            workspace.pinned_shown(Win::Main),
+            shown(&workspace).as_str()
+        ),
         (None, "New chat")
     );
     assert_eq!(pinned(&workspace), ["a", "b"]);
@@ -155,7 +187,10 @@ fn a_pinned_page_closed_stays_pinned_and_opens_where_it_was_once_picked_again() 
         "no such pinned page"
     );
     assert!(workspace.show_pinned(1));
-    let page = workspace.tab_shown().expect("the pinned page").first();
+    let page = workspace
+        .tab_shown(Win::Main)
+        .expect("the pinned page")
+        .first();
     assert_eq!(page.unloaded_address(), Some("https://b.example/"));
     assert_eq!(workspace.pinned()[0].home, "a");
     assert!(workspace.set_pinned_home(0, "https://a.example/".into()));
@@ -170,7 +205,7 @@ fn a_pinned_page_closed_stays_pinned_and_opens_where_it_was_once_picked_again() 
     let removed = workspace.remove_pinned(0).expect("a pinned page");
     assert_eq!(removed.home, "https://a.example/");
     assert_eq!(
-        (pinned(&workspace), workspace.pinned_shown()),
+        (pinned(&workspace), workspace.pinned_shown(Win::Main)),
         (vec!["b".to_owned()], Some(0))
     );
     assert!(workspace.remove_pinned(3).is_none());
@@ -187,22 +222,26 @@ fn a_page_unpinned_is_a_tab_of_the_checkout_shown_there() {
     assert!(!workspace.unpin(4, (0, 1), 0), "no such pinned page");
     assert!(workspace.unpin(0, (0, 1), usize::MAX));
     assert_eq!(pinned(&workspace), ["b"]);
-    assert_eq!(workspace.pinned_shown(), None);
-    let project = workspace.project().expect("a project");
-    assert_eq!(project.active_branch, 1);
+    assert_eq!(workspace.pinned_shown(Win::Main), None);
+    let project = workspace.project(Win::Main).expect("a project");
+    assert_eq!(project.active_branch(Win::Main), 1);
     assert_eq!(shown(&workspace), "a");
     assert!(workspace.unpin(0, (0, 0), 0));
     assert!(workspace.pinned().is_empty());
-    let unit = workspace.branch().expect("a checkout");
-    assert_eq!((unit.shown(), unit.tabs().len()), (Some(0), 2));
+    let unit = workspace.branch(Win::Main).expect("a checkout");
+    assert_eq!((unit.shown(Win::Main), unit.tabs().len()), (Some(0), 2));
     assert_eq!(shown(&workspace), "b");
 }
 
 #[test]
 fn a_pane_is_found_among_the_pinned_as_on_a_checkout() {
     let mut workspace = with_pages(&["a"]);
-    let chat = workspace.branch().expect("a checkout").tabs()[0].first().id;
-    let page = workspace.branch().expect("a checkout").tabs()[1].first().id;
+    let chat = workspace.branch(Win::Main).expect("a checkout").tabs()[0]
+        .first()
+        .id;
+    let page = workspace.branch(Win::Main).expect("a checkout").tabs()[1]
+        .first()
+        .id;
     pin_first_page(&mut workspace);
     let apart = |id| workspace.find_apart(|pane| pane.id == id);
     let app = Seat::here("/src/app").stand_in_key();

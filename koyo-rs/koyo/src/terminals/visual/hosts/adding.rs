@@ -29,7 +29,7 @@ pub(super) fn held_there(
     };
     let shell = drawn.shell.clone();
     let listed = |drawn: &mut Drawn| {
-        drawn.cx.read(|cx| shell.read(cx).workspace.project_at(&at).is_some()) && drawn.select(&at, root)
+        drawn.cx.read(|cx| shell.read(cx).shared.read(cx).workspace.project_at(&at).is_some()) && drawn.select(&at, root)
     };
     wait_until(drawn, &format!("{name}'s project listed, with its checkouts"), |drawn| Ok(listed(drawn)))?;
     drawn.draw()?;

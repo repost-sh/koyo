@@ -64,7 +64,9 @@ fn a_window_opened_again_finds_the_setup_chat_by_its_brief(cx: &mut TestAppConte
     let chats = agent.member(BUILDBOX, "buildbox").chats;
     pool(vec![Member { chats, ..member }], cx);
     let id = WorktreeId(made.display().to_string());
-    let at = |cx: &mut TestAppContext| shell.read_with(cx, |shell, _| shell.workspace.unit_of(&id));
+    let at = |cx: &mut TestAppContext| {
+        shell.read_with(cx, |shell, cx| shell.shared.read(cx).workspace.unit_of(&id))
+    };
     until(cx, "buildbox lists the worktree", |cx| at(cx).is_some());
 
     let unit = at(cx).unwrap();

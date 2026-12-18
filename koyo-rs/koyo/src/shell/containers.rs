@@ -17,11 +17,11 @@ use koyo_workspace_control::ContainerState;
 
 use crate::chat::Chats;
 use crate::modal;
-use crate::model::{NewPane, Tab};
+use crate::model::{Tab, Win};
 use crate::place::{HostId, WorktreeId};
 use crate::workspace_service::on_host;
 
-use super::Shell;
+use super::{Shared, Shell};
 
 mod row;
 mod set_up;
@@ -30,10 +30,10 @@ mod tests;
 
 pub(crate) use row::lines;
 
-/// Whether a worktree's container is being made or started in `shell`'s window, its row counting
+/// Whether a worktree's container is being made or started among `shared`'s, its row counting
 /// the time its step takes.
-pub(super) fn working(shell: &Shell) -> bool {
-    let units = shell.workspace.projects.iter().flat_map(|project| &project.branches);
+pub(super) fn working(shared: &Shared) -> bool {
+    let units = shared.workspace.projects.iter().flat_map(|project| &project.branches);
     units.into_iter().any(|unit| matches!(unit.container, Some(ContainerState::Working { .. })))
 }
 
@@ -57,11 +57,12 @@ pub(super) fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
     }))
 }
 
-/// What the window does on a new worktree once its container runs.
+/// What the app does on a new worktree once its container runs.
 pub(crate) enum Opening {
-    /// Opens a chat on it: where the person is while it's the one selected and they've opened
-    /// nothing in it, else among its tabs, after any they opened, which stays shown.
-    NewChat,
+    /// Opens a chat on it: where the person is in the window, while it's the worktree the window
+    /// selects and they've opened nothing in it, else among its tabs, after any they opened,
+    /// which stays shown.
+    NewChat(Win),
     /// Says `prompt` to its chat `thread`, made already, whose agent starts then.
     Send { thread: ThreadId, prompt: Prompt },
 }
@@ -94,7 +95,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((unit, project)) = self.moved(worktree) else {
+        let Some((unit, project)) = self.shared.read(cx).moved(worktree) else {
             return;
         };
         let worktree = worktree.clone();
@@ -109,7 +110,9 @@ impl Shell {
         })
         .detach();
     }
+}
 
+impl Shared {
     /// Does `opening` on the new worktree `made`: at once while it runs, as a folder does, else
     /// once its container runs (`open_chats_now_running`).
     pub(crate) fn once_running(
@@ -147,7 +150,7 @@ impl Shell {
             return;
         };
         match opening {
-            Opening::NewChat => self.open_made_chat(at, cx),
+            Opening::NewChat(by) => self.open_made_chat(at, by, cx),
             Opening::Send { thread, prompt } => {
                 let seat = self.workspace.projects[at.0].branches[at.1].seat();
                 self.tell_agent(&seat, &thread, prompt, cx);
@@ -156,23 +159,31 @@ impl Shell {
     }
 
     /// Opens New Worktree's chat on the worktree at `at` once it runs, which may be minutes after
-    /// it was made: where the person is while it's the one selected and they've opened nothing in
-    /// it, in the launcher's place, as on this Mac; else among its tabs, after any they opened
-    /// meanwhile, which stays shown and keeps their keys.
-    fn open_made_chat(&mut self, at: (usize, usize), cx: &mut Context<Self>) {
+    /// it was made: where the person is in window `by`, while it's open, selects the worktree and
+    /// they've opened nothing in it, in the launcher's place, as on this Mac, the chat's prompt
+    /// taking the keyboard; else among its tabs, held by the window holding the worktree, after
+    /// any they opened meanwhile, which stays shown and keeps their keys.
+    fn open_made_chat(&mut self, at: (usize, usize), by: Win, cx: &mut Context<Self>) {
         let opened = self.workspace.projects[at.0].branches[at.1].holds_opened_tab();
-        if !opened && self.workspace.selected_checkout() == Some(at) {
-            self.new_tab(NewPane::Chat, cx);
+        let pane = self.chat_pane(cx);
+        let shell = self.window(by).map(|(_, shell)| shell);
+        if let Some(shell) = shell
+            && !opened
+            && self.workspace.selected_checkout(by) == Some(at)
+        {
+            cx.defer(move |cx| {
+                let _ = shell.update(cx, |shell, cx| shell.open_new_chat(pane, cx));
+            });
             return;
         }
-        let pane = self.chat_pane(cx);
+        let held = self.workspace.unit_holder(at.0, at.1);
         let Some(unit) = self.workspace.unit_mut(at.0, at.1) else {
             return;
         };
         if opened {
-            unit.push(Tab::Single(pane));
+            unit.push(Tab::Single(pane), held);
         } else {
-            unit.open(usize::MAX, Tab::Single(pane));
+            unit.open(held, usize::MAX, Tab::Single(pane));
         }
     }
 
@@ -185,7 +196,7 @@ impl Shell {
     }
 
     /// Tells each host's chats which of its checkouts are in a container that doesn't run yet,
-    /// as the window lists them: what a chat in one can choose from is asked for once it runs,
+    /// as the app lists them: what a chat in one can choose from is asked for once it runs,
     /// as the chat is told what to do then (`Chats::wait_for_containers`).
     pub(crate) fn tell_chats_what_waits(&mut self, cx: &mut Context<Self>) {
         let mut waiting: HashMap<HostId, HashSet<PathBuf>> = HashMap::new();

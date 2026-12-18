@@ -10,9 +10,9 @@ use koyo_term_control::Handle;
 
 use super::Terminals;
 use super::moved::Moved;
-use crate::model::Workspace;
+use crate::model::{Spot, Win, Workspace};
 use crate::place::HostId;
-use crate::shell::Shell;
+use crate::shell::Shared;
 
 /// What `Terminals::retain` let go of.
 pub(super) struct LetGo {
@@ -72,13 +72,11 @@ impl Terminals {
     }
 }
 
-impl Shell {
+impl Shared {
     /// Takes terminal `id`'s tab away, as its daemon said it closed: with the keyboard in its
     /// view, what shows in its place has it.
     pub(super) fn close_terminal_tab(&mut self, id: u64, cx: &mut Context<Self>) {
-        if let Some(view) = self.terminals.view(id) {
-            self.keys_from_gone(view.focus_handle(cx));
-        }
+        self.keys_from_closing(id, cx);
         self.workspace.close_terminal_pane(id);
         self.let_go_of_terminals_gone(cx);
         cx.notify();
@@ -96,6 +94,27 @@ impl Shell {
         self.close_on_hosts(ended, cx);
         self.forget_cli_chats_gone(cx);
         count + reopened
+    }
+
+    /// Has the window holding terminal tab `id`, about to go, note where its view took the
+    /// keyboard, a moment from now: the window's next frame hands it to what shows in its place
+    /// (`Shell::keys_from_gone`).
+    fn keys_from_closing(&self, id: u64, cx: &mut Context<Self>) {
+        let Some(view) = self.terminals.view(id) else {
+            return;
+        };
+        let found = (self.workspace).find_pane(|pane| pane.terminal() == Some(id));
+        let win = found.map_or(Win::Main, |((project, branch, tab), _)| {
+            self.workspace
+                .holder_of(Spot::Checkout(project, branch, tab))
+        });
+        let Some((_, shell)) = self.window(win) else {
+            return;
+        };
+        let keys = view.focus_handle(cx);
+        cx.defer(move |cx| {
+            let _ = shell.update(cx, |shell, _| shell.keys_from_gone(keys));
+        });
     }
 }
 
@@ -115,23 +134,31 @@ mod tests {
         let (_, shell) = shell_with(&[&root], cx);
         select(&shell, &root, cx);
         let ended = shell.update(cx, |shell, cx| {
-            let source = Source::Existing {
-                handle: Handle("term_kept".into()),
-                name: "zsh".into(),
-                name_from: NameFrom::Given,
-            };
-            let id = shell.terminals.add(HostId::This, source);
-            let seat = shell.workspace.branch().unwrap().seat();
-            shell.workspace.add_terminal_tab(&seat, id, "zsh".into(), true);
-            let at = shell.workspace.shown_tab().unwrap();
-            shell.close_tab_now(at, cx);
-            let kept = shell.terminals.retain(&shell.workspace).ended;
+            let by = shell.win;
+            let kept = shell.shared.update(cx, |shared, cx| {
+                let source = Source::Existing {
+                    handle: Handle("term_kept".into()),
+                    name: "zsh".into(),
+                    name_from: NameFrom::Given,
+                };
+                let id = shared.terminals.add(HostId::This, source);
+                let seat = shared.workspace.branch(by).unwrap().seat();
+                (shared.workspace).add_terminal_tab(&seat, id, "zsh".into(), true);
+                let at = shared.workspace.shown_tab(by).unwrap();
+                shared.close_tab_now(at, cx);
+                shared.terminals.retain(&shared.workspace).ended
+            });
             for _ in 0..KEPT {
                 shell.new_tab(NewPane::Launcher, cx);
-                let at = shell.workspace.shown_tab().unwrap();
-                shell.close_tab_now(at, cx);
+                shell.shared.update(cx, |shared, cx| {
+                    let at = shared.workspace.shown_tab(by).unwrap();
+                    shared.close_tab_now(at, cx);
+                });
             }
-            (kept, shell.terminals.retain(&shell.workspace).ended)
+            let let_go = (shell.shared).update(cx, |shared, _| {
+                shared.terminals.retain(&shared.workspace).ended
+            });
+            (kept, let_go)
         });
         let (kept, let_go) = ended;
         assert_eq!(kept, [], "it runs on while Undo can bring it back");

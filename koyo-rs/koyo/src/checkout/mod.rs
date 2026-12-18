@@ -4,36 +4,22 @@
 //! changed and the lines they add and remove. What's written is said ([`Written`]), so what shows one of
 //! its files reads it again; what shows the checkout observes it, and none reaches another.
 
+mod sight;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use futures::StreamExt as _;
-use gpui_kit::gpui::{
-    App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
-    Window,
-};
+use gpui_kit::gpui::{AppContext as _, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 pub use koyo_checkout::Touched;
 use koyo_checkout::{Kept, Moved, Opened, Read, touched};
 use koyo_git::{Checkout as Git, LineCounts};
 use koyo_project::{Feed, Project};
 
+use sight::Waits;
+
 use crate::blocking;
 use crate::checkouts;
-
-/// Why reading the changes waits, if it does; it catches up once nothing does.
-struct Waits {
-    /// The window's out of sight.
-    hidden: bool,
-    /// Another checkout is selected.
-    unselected: bool,
-}
-
-impl Waits {
-    /// Whether a person can see the checkout: it's selected, in a window seen.
-    fn seen(&self) -> bool {
-        !self.hidden && !self.unselected
-    }
-}
 
 /// `HEAD` moved: the checkout is on another branch or at another commit, as this says.
 pub struct HeadMoved(pub Moved);
@@ -67,18 +53,14 @@ pub struct Checkout {
     project: Option<Arc<Project>>,
     waits: Waits,
     reading: Option<Task<()>>,
-    _visibility: Subscription,
     /// Takes what the checkout's project reports, which keeps the project open meanwhile.
     _following: Option<Task<()>>,
 }
 
 impl Checkout {
-    /// Opens the checkout at `root`, selected, and starts reading and following its changes.
-    pub fn new(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let _visibility = cx.observe_window_visibility(window, |this, _, window, cx| {
-            let hidden = !crate::sight::window_seen(window);
-            this.change_waits(|waits| waits.hidden = hidden, cx);
-        });
+    /// Opens the checkout at `root`, which no window selects yet, and starts following its
+    /// changes; it reads them once a window that's seen selects it ([`Checkout::show`]).
+    pub fn new(root: PathBuf, cx: &mut Context<Self>) -> Self {
         let path = root.clone();
         let opening = cx.spawn(async move |this, cx| {
             let opened = blocking::spawn(cx.background_executor(), move |may| {
@@ -92,12 +74,8 @@ impl Checkout {
             kept: None,
             reading_head: None,
             project: None,
-            waits: Waits {
-                hidden: !crate::sight::window_seen(window),
-                unselected: false,
-            },
+            waits: Waits::default(),
             reading: Some(opening),
-            _visibility,
             _following: None,
         }
     }
@@ -119,23 +97,6 @@ impl Checkout {
     /// The lines added and removed across the files.
     pub fn totals(&self) -> (u32, u32) {
         self.kept.as_ref().map_or((0, 0), Kept::totals)
-    }
-
-    /// Changes what reading the changes waits on, and reads them once nothing waits.
-    fn change_waits(&mut self, change: impl FnOnce(&mut Waits), cx: &mut Context<Self>) {
-        change(&mut self.waits);
-        self.read(cx);
-    }
-
-    /// Has `this` read its changes only while it's `selected`. It's updated only when it isn't
-    /// already in that state.
-    pub fn show(this: &Entity<Self>, selected: bool, cx: &mut App) {
-        if this.read(cx).waits.unselected != selected {
-            return;
-        }
-        this.update(cx, |checkout, cx| {
-            checkout.change_waits(|waits| waits.unselected = !selected, cx);
-        });
     }
 
     /// Its git, once it's open.

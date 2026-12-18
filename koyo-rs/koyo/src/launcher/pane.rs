@@ -13,8 +13,8 @@ use super::here::Here;
 use super::view::{self, Launcher, WIDTH};
 use super::Opens;
 use crate::keyboard::Intent;
-use crate::model::{Content, NewPane, Pane, Tab, Workspace};
-use crate::shell::Shell;
+use crate::model::{Content, NewPane, Pane, Tab, Win, Workspace};
+use crate::shell::{Shared, Shell};
 
 /// How far down its pane the launcher sits.
 const TOP: f32 = 72.;
@@ -60,11 +60,14 @@ impl Shell {
             let host = here.host;
             let shell = cx.weak_entity();
             let view = cx.new(|cx| view::in_pane((shell, id), here, window, cx));
-            if view.read(cx).kind == super::Kind::Chat {
-                self.reach_chats(&host, cx);
-            }
-            let shown_at = self.workspace.pane(id).map_or(0, |pane| pane.shown_at);
-            self.launchers.views.insert(id, Made { view, shown_at });
+            let chat = view.read(cx).kind == super::Kind::Chat;
+            self.shared.update(cx, |shared, cx| {
+                if chat {
+                    shared.reach_chats(&host, cx);
+                }
+                let shown_at = shared.workspace.pane(id).map_or(0, |pane| pane.shown_at);
+                shared.launchers.views.insert(id, Made { view, shown_at });
+            });
         }
         self.launchers_take_here(cx);
     }
@@ -72,41 +75,28 @@ impl Shell {
     /// The launchers of the tab shown take where they are again if it's been shown anew since
     /// they last did: what's open and what's been visited changes while a tab is away.
     fn launchers_take_here(&mut self, cx: &mut Context<Self>) {
-        let Some(tab) = self.workspace.tab_shown() else {
+        let shared = self.shared.read(cx);
+        let Some(tab) = shared.workspace.tab_shown(self.win) else {
             return;
         };
         let shown_anew: Vec<(u64, u64)> = (tab.panes().into_iter())
             .filter(|pane| matches!(pane.content, Content::Launcher))
             .filter(|pane| {
-                (self.launchers.views.get(&pane.id)).is_some_and(|made| made.shown_at != pane.shown_at)
+                (shared.launchers.views.get(&pane.id))
+                    .is_some_and(|made| made.shown_at != pane.shown_at)
             })
             .map(|pane| (pane.id, pane.shown_at))
             .collect();
         for (id, shown_at) in shown_anew {
             let here = Here::of(self, Opens::Tab, cx);
-            if let Some(made) = self.launchers.views.get_mut(&id) {
-                made.shown_at = shown_at;
-                made.view.update(cx, |launcher, cx| launcher.take_here(here, cx));
-            }
+            self.shared.update(cx, |shared, cx| {
+                if let Some(made) = shared.launchers.views.get_mut(&id) {
+                    made.shown_at = shown_at;
+                    made.view
+                        .update(cx, |launcher, cx| launcher.take_here(here, cx));
+                }
+            });
         }
-    }
-
-    /// The launcher pane `pane`, after what was picked in it: when the pick took the person to a
-    /// tab open already, it goes, as a browser's new tab does, being a tab not yet anything. Filled
-    /// by what it opened it's gone already, and with the person still in it, as behind the New
-    /// Worktree dialog, it stays.
-    pub(crate) fn launcher_left(&mut self, pane: u64, cx: &mut Context<Self>) {
-        let launcher = (self.workspace.pane(pane))
-            .is_some_and(|pane| matches!(pane.content, Content::Launcher));
-        if launcher && !self.is_current(pane) {
-            self.close_pane_now(pane, cx);
-        }
-    }
-
-    /// The launcher pane the person is in, in the tab shown, if they're in one.
-    pub(crate) fn launcher_entered(&self) -> Option<u64> {
-        let pane = self.workspace.tab_shown()?.current();
-        matches!(pane.content, Content::Launcher).then_some(pane.id)
     }
 
     /// Gives the field of launcher pane `pane` the keyboard, what it holds all selected, as ⌘T
@@ -118,20 +108,47 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.focus_pane(pane, intent, window, cx);
-        if let Some(launcher) = self.launchers.view(pane).cloned() {
+        if let Some(launcher) = self.shared.read(cx).launchers.view(pane).cloned() {
             launcher.update(cx, |launcher, cx| launcher.select_all(window, cx));
         }
     }
+}
+
+impl Shared {
+    /// The launcher pane `pane`, after what was picked in it: when the pick took the person to a
+    /// tab open already, it goes, as a browser's new tab does, being a tab not yet anything. Filled
+    /// by what it opened it's gone already, and with the person still in it, as behind the New
+    /// Worktree dialog, it stays.
+    pub(crate) fn launcher_left(&mut self, by: Win, pane: u64, cx: &mut Context<Self>) {
+        let launcher = (self.workspace.pane(pane))
+            .is_some_and(|pane| matches!(pane.content, Content::Launcher));
+        if launcher && !self.is_current(by, pane) {
+            self.close_pane_now(pane, cx);
+        }
+    }
+
+    /// The launcher pane the person is in, in the tab shown, if they're in one.
+    pub(crate) fn launcher_entered(&self, by: Win) -> Option<u64> {
+        let pane = self.workspace.tab_shown(by)?.current();
+        matches!(pane.content, Content::Launcher).then_some(pane.id)
+    }
 
     /// A branch shown with no tab has a launcher pane: the person always has a pane to be in.
-    /// The shell is told, as of any change to its tabs, so what goes with a pane once it's gone
-    /// (`Shell::let_go_of_what_is_gone`) counts this one.
-    pub(crate) fn launcher_on_empty_branch(&mut self, cx: &mut Context<Self>) {
-        let empty = (self.workspace.branch()).is_some_and(|unit| unit.tabs().is_empty());
-        if empty && self.workspace.checkout_shown() {
-            self.workspace.push_tab(Tab::Single(Pane::new(NewPane::Launcher)));
+    /// The app is told, as of any change to its tabs, so what goes with a pane once it's gone
+    /// (`Shared::let_go_of_what_is_gone`) counts this one.
+    pub(crate) fn launcher_on_empty_branch(&mut self, by: Win, cx: &mut Context<Self>) {
+        if self.lacks_launcher(by) {
+            self.workspace
+                .push_tab(by, Tab::Single(Pane::new(NewPane::Launcher)));
             cx.notify();
         }
+    }
+
+    /// Whether the checkout window `by` shows has no tab, so a launcher takes the place of one
+    /// ([`Shared::launcher_on_empty_branch`]).
+    pub(crate) fn lacks_launcher(&self, by: Win) -> bool {
+        let empty = (self.workspace.branch(by)).is_some_and(|unit| unit.tabs().is_empty());
+        empty && self.workspace.checkout_shown(by)
     }
 
     /// What a launcher pane `pane` shows: its launcher, near the top, as wide as a floating one

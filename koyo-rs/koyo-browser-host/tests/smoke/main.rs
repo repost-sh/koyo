@@ -22,6 +22,7 @@
 mod agents;
 mod canvas;
 mod extensions;
+mod hung;
 mod leaving;
 mod location;
 mod media;

@@ -7,9 +7,9 @@
 use gpui_kit::{AppContext as _, Context};
 
 use crate::hosts::Hosts;
-use crate::shell::Shell;
+use crate::shell::Shared;
 
-impl Shell {
+impl Shared {
     pub(super) fn replace_daemon(&mut self, cx: &mut Context<Self>) {
         let Some(own) = Hosts::global(cx).own_terminals().cloned() else {
             return;

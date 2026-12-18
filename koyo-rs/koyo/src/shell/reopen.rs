@@ -9,8 +9,10 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::{Context, Window};
 
-use super::Shell;
-use crate::model::{Back, ClosedFrom, ClosedPane, ClosedTab, Content, Loose, Pane, Spot, ViewerFile};
+use super::{Shared, Shell};
+use crate::model::{
+    Back, ClosedFrom, ClosedPane, ClosedTab, Content, Loose, Pane, Spot, ViewerFile,
+};
 
 impl Shell {
     /// Opens the tab closed last again where it was, and shows it: a worktree's tab on its
@@ -35,10 +37,10 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<u64> {
         let checkout = |from: &ClosedFrom| matches!(from, ClosedFrom::Checkout(_));
-        let taken = match number {
-            Some(number) => self.workspace.take_closed_numbered(number),
-            None => self.workspace.take_closed(checkout),
-        }?;
+        let taken = self.shared.update(cx, |shared, _| match number {
+            Some(number) => shared.workspace.take_closed_numbered(number),
+            None => shared.workspace.take_closed(checkout),
+        })?;
         let pane = match &taken {
             Back::Tab(closed, _) => closed.tab.first().id,
             Back::Pane(closed, _) => closed.pane.id,
@@ -55,7 +57,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Spot> {
-        let taken = self.workspace.take_closed(which)?;
+        let taken = self
+            .shared
+            .update(cx, |shared, _| shared.workspace.take_closed(which))?;
         self.put_closed_back(taken, window, cx)
     }
 
@@ -66,11 +70,94 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Spot> {
+        let back = self
+            .shared
+            .update(cx, |shared, cx| shared.put_closed_back(back, cx))?;
+        Some(self.shown_back(back, window, cx))
+    }
+
+    /// Shows what came back at `back`, the keyboard in it.
+    fn shown_back(&mut self, back: Spot, window: &mut Window, cx: &mut Context<Self>) -> Spot {
+        self.make_shown(window, cx);
+        self.intend(crate::keyboard::Intent::Reopen);
+        self.keys_to_shown_tab(cx);
+        back
+    }
+
+    /// Shows the selected checkout's viewer's tab brought back with the window for the file
+    /// at `path`, if one still waits to be shown, and opens the file in it: its pane, so
+    /// opening it again finds that tab rather than making another.
+    pub(crate) fn open_brought_back(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
+        let by = self.win;
+        let id = self.shared.update(cx, |shared, cx| {
+            let (project, branch) = shared.workspace.selected_checkout(by)?;
+            let waits = |pane: &&Pane| match &pane.content {
+                Content::Viewer(ViewerFile::Unopened(waits)) => waits == path,
+                _ => false,
+            };
+            let unit = shared.workspace.branch(by)?;
+            let (at, id) = (unit.tabs().iter().enumerate()).find_map(|(at, tab)| {
+                let pane = tab.panes().into_iter().find(waits)?;
+                Some((at, pane.id))
+            })?;
+            shared.show_where_held(by, (project, branch, at), cx);
+            cx.notify();
+            Some(id)
+        })?;
+        self.make_shown(window, cx);
+        Some(id)
+    }
+
+    /// The viewers' panes of the tab back at `at`, as `(project, branch, tab)`, which is
+    /// shown, open the `files` they showed, by their panes' ids.
+    pub(super) fn reopen_viewers(
+        &mut self,
+        at: (usize, usize, usize),
+        files: &[(u64, PathBuf)],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if files.is_empty() {
+            return;
+        }
+        let opened: Vec<_> = (files.iter())
+            .filter_map(|(id, path)| Some((*id, self.viewer_pane(path.clone(), window, cx)?)))
+            .collect();
+        self.shared.update(cx, |shared, _| {
+            let Some(tab) = shared.workspace.tab_mut(at) else {
+                return;
+            };
+            for pane in tab.panes_mut() {
+                let opened = opened.iter().find(|(id, _)| *id == pane.id);
+                if let (Some((_, viewer)), Content::Viewer(file)) = (opened, &mut pane.content) {
+                    *file = ViewerFile::Open(viewer.clone());
+                }
+            }
+        });
+    }
+}
+
+impl Shared {
+    /// Puts what a close took back where it goes: where it went.
+    fn put_closed_back(&mut self, back: Back, cx: &mut Context<Self>) -> Option<Spot> {
         let (ClosedTab { from, at, tab }, back) = match back {
             Back::Tab(closed, spot) => (closed, spot),
-            Back::Pane(ClosedPane { at, pane, taken, .. }, (project, branch)) => {
-                let place = self.workspace.restore_pane((project, branch, at), pane, &taken);
-                return Some(self.shown_back(Spot::Checkout(project, branch, place), window, cx));
+            Back::Pane(
+                ClosedPane {
+                    at, pane, taken, ..
+                },
+                (project, branch),
+            ) => {
+                let place = self
+                    .workspace
+                    .restore_pane((project, branch, at), pane, &taken);
+                cx.notify();
+                return Some(Spot::Checkout(project, branch, place));
             }
         };
         let back = match (from, back) {
@@ -94,64 +181,7 @@ impl Shell {
                 Spot::Loose(self.workspace.space_shown())
             }
         };
-        Some(self.shown_back(back, window, cx))
-    }
-
-    /// Shows what came back at `back`, the keyboard in it.
-    fn shown_back(&mut self, back: Spot, window: &mut Window, cx: &mut Context<Self>) -> Spot {
-        self.make_shown(window, cx);
-        self.intend(crate::keyboard::Intent::Reopen);
-        self.keys_to_shown_tab(cx);
-        back
-    }
-
-    /// Shows the selected checkout's viewer's tab brought back with the window for the file
-    /// at `path`, if one still waits to be shown, and opens the file in it: its pane, so
-    /// opening it again finds that tab rather than making another.
-    pub(crate) fn open_brought_back(
-        &mut self,
-        path: &Path,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<u64> {
-        let (project, branch) = self.workspace.selected_checkout()?;
-        let waits = |pane: &&Pane| match &pane.content {
-            Content::Viewer(ViewerFile::Unopened(waits)) => waits == path,
-            _ => false,
-        };
-        let unit = self.workspace.branch()?;
-        let (at, id) = (unit.tabs().iter().enumerate()).find_map(|(at, tab)| {
-            let pane = tab.panes().into_iter().find(waits)?;
-            Some((at, pane.id))
-        })?;
-        self.workspace.select_tab(project, branch, at);
-        self.make_shown(window, cx);
-        Some(id)
-    }
-
-    /// The viewers' panes of the tab back at `at`, as `(project, branch, tab)`, which is
-    /// shown, open the `files` they showed, by their panes' ids.
-    pub(super) fn reopen_viewers(
-        &mut self,
-        at: (usize, usize, usize),
-        files: &[(u64, PathBuf)],
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if files.is_empty() {
-            return;
-        }
-        let opened: Vec<_> = (files.iter())
-            .filter_map(|(id, path)| Some((*id, self.viewer_pane(path.clone(), window, cx)?)))
-            .collect();
-        let Some(tab) = self.workspace.tab_mut(at) else {
-            return;
-        };
-        for pane in tab.panes_mut() {
-            let opened = opened.iter().find(|(id, _)| *id == pane.id);
-            if let (Some((_, viewer)), Content::Viewer(file)) = (opened, &mut pane.content) {
-                *file = ViewerFile::Open(viewer.clone());
-            }
-        }
+        cx.notify();
+        Some(back)
     }
 }

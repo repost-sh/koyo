@@ -31,9 +31,11 @@ use crate::theme::UseLightTheme;
 mod chats;
 mod host;
 pub mod lane;
+mod named;
 mod timer;
 
 pub use host::stop_host;
+pub use named::run_named;
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -71,7 +73,8 @@ fn shell_window(
     let mut made = None;
     let window = cx
         .open_offscreen_window(size(px(1600.), px(1000.)), |window, cx| {
-            let shell = cx.new(|cx| Shell::new(window, kept, cx));
+            let shared = cx.new(|cx| crate::shell::Shared::new(kept, cx));
+            let shell = cx.new(|cx| Shell::new(window, shared, crate::model::Win::Main, cx));
             made = Some(shell.clone());
             cx.new(|cx| Root::new(shell, window, cx))
         })
@@ -226,11 +229,14 @@ impl Drawn {
             .collect();
         let selected = drawn.cx.update(|cx| {
             shell.update(cx, |shell, cx| {
-                for (root, worktrees) in read {
-                    shell.show_worktrees(&root, worktrees, cx);
-                }
-                shell.save_projects(cx);
-                shell.workspace.select_at(&Seat::here(&root))
+                let by = shell.win;
+                shell.shared.update(cx, |shared, cx| {
+                    for (root, worktrees) in read {
+                        shared.show_worktrees(&root, worktrees, cx);
+                    }
+                    shared.save_projects(cx);
+                    shared.workspace.select_at(by, &Seat::here(&root))
+                })
             })
         });
         if !selected {
@@ -316,7 +322,8 @@ impl Drawn {
     ) -> Result<()> {
         self.draw()?;
         let project = self.cx.read(|cx| {
-            let checkout = self.shell.read(cx).checkouts.selected();
+            let shell = self.shell.read(cx);
+            let checkout = shell.shared.read(cx).checkouts.selected(shell.win);
             checkout.and_then(|checkout| checkout.read(cx).project().cloned())
         });
         let updates = project

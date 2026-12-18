@@ -167,7 +167,9 @@ pub(crate) fn create_on(
         let name = created.project.name.into();
         shell
             .update(cx, |shell, cx| {
-                shell.workspace.hold_project(&created.project.key, name, seat.clone());
+                shell.shared.update(cx, |shared, _| {
+                    (shared.workspace).hold_project(&created.project.key, name, seat.clone());
+                });
                 show(shell, &seat, &made.id, read, true, cx);
             })
             .ok();
@@ -210,7 +212,9 @@ pub(crate) fn set_up_on(
         let name = created.project.name.into();
         shell
             .update(cx, |shell, cx| {
-                shell.workspace.hold_project(&created.project.key, name, seat.clone());
+                shell.shared.update(cx, |shared, _| {
+                    (shared.workspace).hold_project(&created.project.key, name, seat.clone());
+                });
                 shell.show_set_up((&seat, &made.id), read, first, over, cx);
             })
             .ok();
@@ -229,6 +233,6 @@ fn show(
     if select {
         shell.show_new_worktree(project, made, read, cx);
     } else {
-        shell.show_worktrees_on(project, read, cx);
+        (shell.shared).update(cx, |shared, cx| shared.show_worktrees_on(project, read, cx));
     }
 }

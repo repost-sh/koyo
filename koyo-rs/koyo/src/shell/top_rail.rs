@@ -10,6 +10,9 @@
 //! That's while **Tabs** puts the tabs on the top rail; with them in the sidebar there's no rail,
 //! and the sidebar lists them all (`sidebar/tab_rows.rs`).
 
+use std::rc::Rc;
+
+use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -19,15 +22,17 @@ use gpui_kit::{
 };
 use koyo_agent::activity::Attention;
 
+use koyo_agent::work::Work;
+
 use super::elements::pane_close_button;
 use super::tab_face::Face;
 use crate::chat::Sign;
 use crate::hosts::Hosts;
-use crate::model::{BranchUnit, Front, Tab};
+use crate::model::{BranchUnit, Front, Spot, Tab, Win};
 use crate::pane::{CLOSE, ROW_BUTTON};
 use crate::shell::{
-    Shell, new_page_button, new_tab_button, row_shape, selectable, tab_area, tab_close_button,
-    tab_list, tab_row,
+    Keep, Shared, Shell, cut_to_fit, icon_button, new_page_button, new_tab_button, row_shape,
+    selectable, tab_area, tab_close_button, tab_list, tab_row,
 };
 use crate::theme::{self, Palette};
 
@@ -54,8 +59,15 @@ fn least(count: usize) -> f32 {
 /// menu of its own, they open the tab area's (`layout_menus::tab_area`).
 pub fn pages_and_tabs(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     let p = theme::palette(cx);
-    let pinned = pinned::region(shell, shell.pinned_taking(), p, cx);
-    tab_area(div().min_w_0().h_full().flex().items_center().gap_1())
+    let pinned = (shell.win == Win::Main)
+        .then(|| pinned::region(shell, shell.pinned_taking(cx), p, cx))
+        .flatten();
+    let keeps = shell.tab_hand.clone();
+    let rail = div().min_w_0().h_full().flex().items_center().gap_1();
+    let rail = gpui_kit::base::ElementExt::on_prepaint(rail, move |bounds, _, _| {
+        keeps.keeps_at(Keep::TopRail, bounds);
+    });
+    tab_area(rail)
         .children(pinned)
         .child(strip(shell, p, cx))
 }
@@ -73,7 +85,13 @@ fn strip(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Stateful<Div> {
         .items_center()
         .gap_1()
         .overflow_x_scroll();
-    let strip = pages(strip, shell, p, cx).child(tabs(shell, p, cx));
+    let tabs = tabs(shell, p, cx);
+    let strip = if shell.win == Win::Main {
+        pages(strip, shell, p, cx)
+    } else {
+        strip
+    };
+    let strip = strip.child(tabs);
     #[cfg(feature = "visual-check")]
     let strip = {
         use gpui_kit::base::ElementExt as _;
@@ -88,17 +106,12 @@ fn strip(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Stateful<Div> {
 /// loose page only (`docs/layout.md`); and, while a checkout is selected, a hairline between them
 /// and its tabs, each put in `strip`. The loose pages move with the sidebar's space on a switch
 /// while each space lists its own; shared by every space, they stay put, as the pinned pages do.
-fn pages(
-    strip: Stateful<Div>,
-    shell: &Shell,
-    p: Palette,
-    cx: &mut Context<Shell>,
-) -> Stateful<Div> {
+fn pages(strip: Stateful<Div>, shell: &Shell, p: Palette, cx: &Context<Shell>) -> Stateful<Div> {
     let loose = unpinned::tabs(shell, p, cx);
     let settings = unpinned::settings_tab(shell, p, cx);
     let new_page = (new_page_button("rail-new-page", cx).small())
         .debug_selector(|| "rail-new-page".to_owned());
-    let hairline = shell.workspace.branch().map(|_| {
+    let hairline = shell.shared.read(cx).workspace.branch(shell.win).map(|_| {
         (div().w(px(1.)).h(px(18.)).mx_1().flex_shrink_0())
             .debug_selector(|| "rail-separator".to_owned())
             .bg(p.muted.opacity(0.35))
@@ -117,19 +130,45 @@ fn pages(
 /// they're in keeps room for as they narrow. They move with the sidebar's space on a switch, as
 /// the space's branch is theirs.
 fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement + use<> {
-    let workspace = &shell.workspace;
-    let project_index = workspace.active_project().unwrap_or_default();
+    let by = shell.win;
+    let listed: Rc<[usize]> = {
+        let workspace = &shell.shared.read(cx).workspace;
+        let at = workspace.selected_checkout(by);
+        let count = workspace.branch(by).map_or(0, |unit| unit.tabs().len());
+        (0..count)
+            .filter(|tab| at.is_some_and(|(p, b)| workspace.lists(by, Spot::Checkout(p, b, *tab))))
+            .collect()
+    };
+    let says: Vec<(u64, Work, Option<Hsla>)> = {
+        let shared = shell.shared.read(cx);
+        let tabs = shared.workspace.branch(by).map(BranchUnit::tabs);
+        (listed.iter())
+            .filter_map(|&tab| tabs?.get(tab))
+            .map(|tab| says(shared, tab, p, cx))
+            .collect()
+    };
+    let signs: Vec<Option<Div>> = (says.into_iter())
+        .map(|(key, work, dot)| {
+            Sign::new(|| format!("tab-{key}"), work, dot, cx).map(Sign::in_line)
+        })
+        .collect();
+    let workspace = &shell.shared.read(cx).workspace;
+    let project_index = workspace.active_project(shell.win).unwrap_or_default();
     let branch_index = workspace
-        .project()
-        .map_or(0, |project| project.active_branch);
-    let branch = workspace.branch();
+        .project(shell.win)
+        .map_or(0, |project| project.active_branch(shell.win));
+    let branch = workspace.branch(shell.win);
     let tabs = branch.map(BranchUnit::tabs).unwrap_or_default();
     let link = branch.and_then(|unit| Hosts::global(cx).on_row(&unit.host).link);
-    let shown = workspace.front().and_then(Front::checkout);
-    let rows = (tabs.iter().enumerate())
-        .map(|(tab_index, tab)| {
-            let at = (project_index, branch_index, tab_index);
+    let shown = workspace.front(shell.win).and_then(Front::checkout);
+    let rows = (listed.iter().zip(signs))
+        .map(|(&tab_index, sign)| {
+            let (at, tab) = ((project_index, branch_index, tab_index), &tabs[tab_index]);
             let active = shown == Some(at);
+            let torn = shell.tab_hand.torn() == Some(tab.first().id);
+            if branch.and_then(|unit| unit.held(tab_index)) != Some(by) || torn {
+                return away((at, tab), active, p, cx);
+            }
             let row = Shell::tab_press(rail_tab(("rail-tab", tab_index), active, p), at, cx);
             #[cfg(feature = "visual-check")]
             let row = {
@@ -137,16 +176,21 @@ fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement 
                 row.on_prepaint(crate::visual::noting(format!("rail-tab-{tab_index}")))
             };
             let list = (Axis::Horizontal, &shell.tab_hand);
-            let sign = sign(shell, tab, p, cx);
             let tab_at = (at, tab, link.as_ref());
-            tab_row(row, tab_at, list, p, cx, |row, faces, cx| match (tab, faces.first()) {
-                (Tab::Single(_), Some(face)) => {
-                    let close = ("rail-tab-close", tab_index);
-                    let close = tab_close_button(close, at, CLOSE, p, cx)
-                        .debug_selector(move || format!("rail-tab-close-{tab_index}"));
-                    single_page(row, (face.icon(13.), face.label("rail-tab", p)), sign, close)
+            tab_row(row, tab_at, list, p, cx, |row, faces, cx| {
+                match (tab, faces.first()) {
+                    (Tab::Single(_), Some(face)) => {
+                        let close = ("rail-tab-close", tab_index);
+                        let close = tab_close_button(close, at, CLOSE, p, cx)
+                            .debug_selector(move || format!("rail-tab-close-{tab_index}"));
+                        let label = (face.icon(13.), face.label("rail-tab", p));
+                        single_page(row, label, sign, close)
+                    }
+                    _ => row
+                        .px(px(3.))
+                        .child(split_chips(faces, p, cx))
+                        .children(sign),
                 }
-                _ => row.px(px(3.)).child(split_chips(faces, p, cx)).children(sign),
             })
         })
         .collect::<Vec<_>>();
@@ -158,10 +202,16 @@ fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement 
         .flex()
         .items_center()
         .gap(px(GAP))
-        .child(tab_list(&shell.tab_hand, list, rows, px(GAP), p, cx))
+        .child(tab_list(&shell.tab_hand, list, (rows, listed), px(GAP), p, cx))
         .when(branch.is_some(), |tabs| {
             let select = cx.listener(move |this, _, _, cx| {
-                this.workspace.select_branch(project_index, branch_index);
+                let by = this.win;
+                this.shared.update(cx, |shared, cx| {
+                    shared
+                        .workspace
+                        .select_branch(by, project_index, branch_index);
+                    cx.notify();
+                });
                 cx.notify();
             });
             tabs.child(
@@ -174,20 +224,19 @@ fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement 
     sliding(tabs, narrowest)
 }
 
-/// A tab's sign, which its row shows after a single pane's icon, or after all of a split's
-/// panes. Its spinner says its chats' work (`docs/activity.md`). Its dot says what's most urgent:
-/// a terminal that waits for the person, then what a chat has for them, then whatever a
-/// terminal's doing.
-fn sign(shell: &Shell, tab: &Tab, p: Palette, cx: &mut App) -> Option<Div> {
-    let chats = shell.tab_chats_activity(tab, cx);
-    let chat = chats.attention.map(|attention| attention_colour(attention, p));
-    let dot = match shell.tab_terminal_colour(tab, p) {
+/// What a tab's sign says, which its row shows after a single pane's icon, or after all of a
+/// split's panes: the tab's key, its chats' work for its spinner (`docs/activity.md`), and its
+/// dot, what's most urgent: a terminal that waits for the person, then what a chat has for them,
+/// then whatever a terminal's doing.
+fn says(shared: &Shared, tab: &Tab, p: Palette, cx: &App) -> (u64, Work, Option<Hsla>) {
+    let chats = shared.tab_chats_activity(tab, cx);
+    let chat = (chats.attention).map(|attention| attention_colour(attention, p));
+    let dot = match shared.tab_terminal_colour(tab, p) {
         Some((colour, true)) => Some(colour),
         Some((colour, false)) => chat.or(Some(colour)),
         None => chat,
     };
-    let name = || format!("tab-{}", tab.first().id);
-    Sign::new(name, chats.work, dot, cx).map(Sign::in_line)
+    (tab.first().id, chats.work, dot)
 }
 
 /// The colour of a rail tab's dot for what its chats have for the person, which says which it is.
@@ -204,7 +253,7 @@ const CHIP_MAX: f32 = 180.;
 
 /// A split tab's panes, by their `faces`: chips, each as wide as its title, to a point, each with
 /// its close button.
-fn split_chips(faces: &[Face], p: Palette, cx: &mut Context<Shell>) -> Div {
+fn split_chips(faces: &[Face], p: Palette, cx: &Context<Shell>) -> Div {
     let chips = faces.iter().map(|face| {
         let close = pane_close_button("pane-chip-close", face.id, CLOSE, p, cx);
         face.chip("pane-chip", p)
@@ -247,6 +296,41 @@ fn rail_tab(id: impl Into<ElementId>, active: bool, p: Palette) -> Stateful<Div>
     selectable(rail_shape(id), active, (p.selected, p.hover))
         .when(!active, |tab| tab.text_color(p.muted))
 }
+
+/// The tab `tab` at `at` that another window holds, in the main window's top rail
+/// (`shell/torn.rs`): dimmed, with the button that brings it back here. Picked, the window shows
+/// that it's open in another window in its place; it isn't dragged.
+fn away(
+    (at, tab): ((usize, usize, usize), &Tab),
+    active: bool,
+    p: Palette,
+    cx: &Context<Shell>,
+) -> (u64, AnyElement) {
+    let first = tab.first().id;
+    let faces = Face::all(tab, None);
+    let titles: Vec<&str> = faces.iter().map(|face| face.title.as_ref()).collect();
+    let icon = faces.first().map(|face| face.icon(13.));
+    let restore = icon_button(("rail-tab-restore", first), IconName::Undo2, "Restore to This Window", cx)
+        .xsmall()
+        .on_click(cx.listener(move |this, _, window, cx| {
+            cx.stop_propagation();
+            this.restore_tab(at, window, cx);
+        }));
+    let dimmed = div()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .opacity(AWAY)
+        .children(icon)
+        .child(cut_to_fit(titles.join("  ·  ")));
+    let tab = Shell::tab_press(rail_tab(("rail-tab", at.2), active, p), at, cx);
+    let tab = tab.max_w(px(TAB_MOST)).pl_2().pr_1().child(dimmed).child(restore);
+    (first, tab.into_any_element())
+}
+
+/// How much a tab another window holds shows of itself.
+const AWAY: f32 = 0.45;
 
 /// A tab's shape in the top rail, without what the pointer does to it: a row 28 high that
 /// narrows to `TAB_LEAST` to fit beside the others.

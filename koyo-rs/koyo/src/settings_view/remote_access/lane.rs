@@ -49,7 +49,10 @@ pub fn steps(id: &str) -> Option<fn(&mut Lane, &Step) -> Ran> {
 fn page(lane: &mut Lane) -> Result<Vec<String>> {
     let shell = lane.drawn.shell.clone();
     lane.drawn.cx.update(|cx| {
-        shell.update(cx, |shell, cx| shell.open_settings_page(Some(SettingsPage::RemoteAccess), cx));
+        shell.update(cx, |shell, cx| {
+            let (by, page) = (shell.win, Some(SettingsPage::RemoteAccess));
+            (shell.shared).update(cx, |shared, cx| shared.open_settings_page(by, page, cx));
+        });
     });
     lane.until("remote access read", |drawn| Ok(shown(drawn) != Shown::Reading))?;
     lane.drawn.draw()?;
