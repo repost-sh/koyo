@@ -98,6 +98,11 @@ jobs:
       - name: Choose Xcode
         run: sudo xcode-select --switch /Applications/Xcode_27.3.app
 
+      # The Metal compiler the terminal's shaders are built with, which Xcode fetches apart from
+      # itself and the runner's image comes without.
+      - name: Fetch the Metal toolchain
+        run: xcodebuild -downloadComponent MetalToolchain
+
       # What cargo built and fetched, and the tools the scripts pin, from the run before: the
       # newest kept for this lockfile, else the newest of any.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
