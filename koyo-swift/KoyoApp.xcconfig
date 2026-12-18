@@ -3,16 +3,20 @@
 
 PRODUCT_NAME = Koyo
 PRODUCT_BUNDLE_IDENTIFIER = codes.koyo.phone
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 INFOPLIST_KEY_CFBundleDisplayName = Koyo
 INFOPLIST_KEY_NSCameraUsageDescription = Koyo scans the code your computer shows, to join your devices.
+INFOPLIST_KEY_NSLocalNetworkUsageDescription = Koyo connects to your computers on the local network.
 INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES
 INFOPLIST_KEY_UILaunchScreen_Generation = YES
 INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
 INFOPLIST_KEY_CADisableMinimumFrameDurationOnPhone = YES
-// The commit the app was built from, which with its release is the build the core says it runs:
-// script/phone writes KOYO_COMMIT to koyo-rs/target/phone/Build.xcconfig whenever it builds the
-// XCFramework so Xcode GUI builds and direct xcodebuild invocations inherit it automatically, and
-// koyo-phone also embeds its compiled commit as a fallback.
+INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO
+// The commit the app was built from and its release, the workspace's version in
+// koyo-rs/Cargo.toml (MARKETING_VERSION), which together are the build the core says it runs:
+// script/phone writes both to koyo-rs/target/phone/Build.xcconfig whenever it builds the
+// XCFramework so Xcode GUI builds and direct xcodebuild invocations inherit them automatically,
+// and koyo-phone also embeds its compiled commit as a fallback.
 #include? "../koyo-rs/target/phone/Build.xcconfig"
 INFOPLIST_FILE = KoyoApp-Info.plist
 LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks

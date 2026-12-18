@@ -1,0 +1,149 @@
+# Builds and uploads the iPhone app (`codes.koyo.phone`) to Apple TestFlight:
+#
+#   daily nightly       03:23 UTC on main, skipped when its commit was uploaded already
+#   a release tag       vX.Y.Z, as that release (script/release-version)
+#   workflow_dispatch   on demand from Actions, as the release and the build it's given, with
+#                       or without the Simulator tests
+#
+# It runs on GitHub's own Mac with Xcode 27: the phone needs Xcode, Rust and Zig, none of what
+# the Mac app's release keeps a Mac of the project's for (release.yml). Rust comes with the
+# runner at the version koyo-rs/rust-toolchain.toml pins, the scripts pin Zig, Bun and cargo-gc
+# into .tools themselves, and what cargo built is kept from one run to the next.
+#
+# No signing identity is on the runner: the app is archived unsigned, and App Store Connect
+# signs it as it's exported, as the API key asks.
+#
+# What it reads:
+#
+#   vars     APPLE_TEAM_ID                 the Apple developer team the app is signed for
+#   secrets  APPLE_TESTFLIGHT_API_KEY      an App Store Connect API key's .p8, of a role that
+#            APPLE_TESTFLIGHT_API_KEY_ID   may sign in the cloud and upload: Admin, or App
+#            APPLE_TESTFLIGHT_API_ISSUER   Manager with cloud-managed certificates
+name: TestFlight
+
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Marketing version override (CFBundleShortVersionString, e.g. 0.2.0)
+        type: string
+        required: false
+      build:
+        description: Build number override (CFBundleVersion; defaults to UTC YYYYMMDD.HHMM)
+        type: string
+        required: false
+      skip-tests:
+        description: Skip Simulator tests before uploading
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+# One TestFlight upload at a time, so build numbers never race.
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Should nightly build?
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.decide.outputs.should_build }}
+    steps:
+      # A nightly builds a commit once, whichever run uploaded it first: a release's tag, a
+      # run asked for by hand, or the nightly before.
+      - name: Decide whether to build
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          uploaded=0
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            uploaded=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow testflight.yml \
+              --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq length)
+          fi
+          if [ "$uploaded" -gt 0 ]; then
+            echo "$GITHUB_SHA was uploaded to TestFlight already; skipping the nightly."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  upload:
+    name: Build, test and upload to TestFlight
+    needs: check
+    if: needs.check.outputs.should_build == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The Xcode the app is built and tested with on its developers' Macs, of those the image
+      # carries: its default is an older one.
+      - name: Choose Xcode
+        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
+
+      # What cargo built and fetched, and the tools the scripts pin, from the run before: the
+      # newest kept for this lockfile, else the newest of any.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .tools
+            .cargo-home
+            koyo-rs/target
+          key: testflight-${{ runner.os }}-${{ hashFiles('koyo-rs/Cargo.lock', 'koyo-rs/rust-toolchain.toml') }}
+          restore-keys: testflight-${{ runner.os }}-
+
+      # A release's tag, or the version a run was asked for by hand, is the app's release, as
+      # the Mac app's is its tag's (release.yml): written into this checkout and committed
+      # nowhere. A nightly is the development build's.
+      - name: Name the release
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          version=$INPUT_VERSION
+          if [ -z "$version" ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+            version=${GITHUB_REF_NAME#v}
+          fi
+          if [ -n "$version" ]; then
+            script/release-version "$version"
+          fi
+
+      - name: Lint Swift
+        run: |
+          set -eu
+          script/swift-format lint
+          script/swiftlint
+
+      - name: Test phone
+        if: inputs.skip-tests != true
+        run: script/phone test
+
+      - name: Archive and upload to TestFlight
+        env:
+          KOYO_DEVELOPMENT_TEAM: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_TESTFLIGHT_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_TESTFLIGHT_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_TESTFLIGHT_API_ISSUER }}
+          APPLE_API_KEY_PATH: ${{ runner.temp }}/app-store-connect.p8
+          INPUT_BUILD: ${{ inputs.build }}
+        run: |
+          set -eu
+          trap 'rm -f "$APPLE_API_KEY_PATH"' EXIT
+          (umask 077 && printf '%s' "$APPLE_API_KEY" > "$APPLE_API_KEY_PATH")
+          set --
+          if [ -n "$INPUT_BUILD" ]; then
+            set -- --build "$INPUT_BUILD"
+          fi
+          script/phone testflight upload "$@"

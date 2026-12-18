@@ -8,6 +8,8 @@
 #   script/phone test
 #   script/phone record
 #   script/phone release
+#   script/phone archive [--build <n>] [--unsigned]
+#   script/phone testflight [upload|export|validate] [--build <n>] [--archive <path>]
 #
 # `core` builds koyo-phone, the phone's core: its key, joining with a code, a control
 # connection to every host, the pool, and each host's projects, chats and terminals, the last
@@ -55,6 +57,22 @@
 # `record` draws the screens as `test` does and keeps each drawing as its picture in
 # koyo-swift/Screens, for a change that changes how a screen looks. Build products and derived
 # data go to koyo-rs/target/phone, results to .artifacts/phone.
+#
+# `archive` builds the release core for an iPhone (`aarch64-apple-ios`) and archives Koyo.app in
+# its Release configuration to koyo-rs/target/phone/Koyo.xcarchive, with a build number that
+# only grows, the UTC time as `YYYYMMDD.HHMM`, or `--build`'s. `--unsigned` archives without a
+# signing identity of this Mac's, for `testflight` to have signed in the cloud as it exports.
+#
+# `testflight` archives the app, or takes the `.xcarchive` `--archive` names, and has App Store
+# Connect sign it and take it: `upload`, the default, for TestFlight; `export` writes the signed
+# `.ipa` to koyo-rs/target/phone/export and uploads nothing; `validate` has App Store Connect
+# check it and keeps nothing there.
+#
+# Every build of the app is of the release koyo-rs/Cargo.toml names (script/release-version),
+# and a device build is the team's KOYO_DEVELOPMENT_TEAM names: in the environment, as CI sets
+# it, or in koyo-swift/Signing.local.xcconfig. `archive` and `testflight` speak to App Store
+# Connect as the API key APPLE_API_KEY_PATH names (a `.p8`), of APPLE_API_KEY_ID and
+# APPLE_API_ISSUER, when one is given, and as Xcode's signed-in Apple account otherwise.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -63,7 +81,7 @@ TARGETS="aarch64-apple-ios aarch64-apple-ios-sim"
 DEVICE_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-17
 
 usage() {
-  echo "usage: script/phone core|engine|app|test|record|release" >&2
+  echo "usage: script/phone core|engine|app|test|record|release|archive|testflight" >&2
   exit 2
 }
 
@@ -110,9 +128,12 @@ xcframework_current() {
 
 # The XCFramework of the core for $TARGETS, with the header and a module map naming it
 # KoyoPhoneCore, as Swift imports it. Skipped when already up to date so Xcode keeps its build cache.
+# Beside it, what every build of the app says of itself (koyo-swift/KoyoApp.xcconfig): the commit
+# it's made from, and its release, which is the workspace's (koyo-rs/Cargo.toml).
 make_xcframework() {
   mkdir -p "$PHONE"
-  config="KOYO_COMMIT = $COMMIT"
+  version=$(sed -n 's/^version = "\(.*\)"$/\1/p' koyo-rs/Cargo.toml | head -n 1)
+  config=$(printf 'KOYO_COMMIT = %s\nMARKETING_VERSION = %s' "$COMMIT" "$version")
   if [ ! -f "$PHONE/Build.xcconfig" ] || [ "$(cat "$PHONE/Build.xcconfig")" != "$config" ]; then
     printf '%s\n' "$config" >"$PHONE/Build.xcconfig"
   fi
@@ -255,14 +276,144 @@ record_screens() {
   echo "The screens' pictures are kept in koyo-swift/Screens."
 }
 
+# The owner's Apple developer team, as the project's own settings resolve it
+# (koyo-swift/Koyo.xcconfig): KOYO_DEVELOPMENT_TEAM, from the environment or from
+# koyo-swift/Signing.local.xcconfig. `script/phone $1` can't go on without one.
+owners_team() {
+  set -- "$1" -project koyo-swift/Koyo.xcodeproj -target Koyo -configuration Release \
+    -showBuildSettings
+  if [ -n "${KOYO_DEVELOPMENT_TEAM:-}" ]; then
+    set -- "$@" "KOYO_DEVELOPMENT_TEAM=$KOYO_DEVELOPMENT_TEAM"
+  fi
+  asked=$1
+  shift
+  team=$(xcodebuild "$@" 2>/dev/null | sed -n 's/^ *DEVELOPMENT_TEAM = //p' | head -n 1)
+  [ -n "$team" ] || {
+    echo "script/phone $asked: set KOYO_DEVELOPMENT_TEAM, or add koyo-swift/Signing.local.xcconfig" >&2
+    exit 1
+  }
+  echo "$team"
+}
+
+# Whether the keychain holds a valid iOS code-signing identity for archiving locally.
+has_ios_signing_identity() {
+  security find-identity -v -p codesigning 2>/dev/null |
+    grep -qE '"(Apple Development|Apple Distribution|iPhone Developer|iPhone Distribution):'
+}
+
+# xcodebuild speaking to App Store Connect, which provisions what it signs: as the API key
+# APPLE_API_KEY_PATH names, when one is given, and as Xcode's signed-in Apple account otherwise.
+xcode() {
+  if [ -z "${APPLE_API_KEY_PATH:-}" ]; then
+    xcodebuild "$@" -allowProvisioningUpdates
+    return
+  fi
+  [ -f "$APPLE_API_KEY_PATH" ] || {
+    echo "script/phone: APPLE_API_KEY_PATH names no file: $APPLE_API_KEY_PATH" >&2
+    exit 1
+  }
+  : "${APPLE_API_KEY_ID:?script/phone: APPLE_API_KEY_ID goes with APPLE_API_KEY_PATH}"
+  : "${APPLE_API_ISSUER:?script/phone: APPLE_API_ISSUER goes with APPLE_API_KEY_PATH}"
+  xcodebuild "$@" -allowProvisioningUpdates \
+    -authenticationKeyPath "$APPLE_API_KEY_PATH" \
+    -authenticationKeyID "$APPLE_API_KEY_ID" \
+    -authenticationKeyIssuerID "$APPLE_API_ISSUER"
+}
+
+# The app archived at $ARCHIVE, by its release and its build: "Koyo 0.2.0 (20261218.1010)".
+archived() {
+  plist="$ARCHIVE/Products/Applications/Koyo.app/Info.plist"
+  version=$(plutil -extract CFBundleShortVersionString raw -o - "$plist")
+  echo "Koyo $version ($(plutil -extract CFBundleVersion raw -o - "$plist"))"
+}
+
+# Archives the Release app for an iPhone at $ARCHIVE, as build $build: signed for the owner's
+# team, or with no signature at all when $unsigned.
+archive_app() {
+  if [ "$unsigned" -eq 0 ]; then
+    team=$(owners_team archive)
+  fi
+  PROFILE=release
+  TARGETS=aarch64-apple-ios
+  build_core
+  make_xcframework
+  rm -rf "$ARCHIVE"
+  set -- archive -quiet \
+    -project koyo-swift/Koyo.xcodeproj \
+    -scheme Koyo \
+    -configuration Release \
+    -destination "generic/platform=iOS" \
+    -derivedDataPath "$ROOT/$PHONE/derived/archive" \
+    -archivePath "$ARCHIVE" \
+    "CURRENT_PROJECT_VERSION=$build"
+  if [ "$unsigned" -eq 1 ]; then
+    xcodebuild "$@" CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
+  else
+    xcode "$@" "KOYO_DEVELOPMENT_TEAM=$team"
+  fi
+  echo "Archived $(archived) at $ARCHIVE"
+}
+
+# Has App Store Connect sign the app archived at $ARCHIVE and take it as $mode says.
+testflight_app() {
+  case "$mode" in
+    upload) destination=upload method=app-store-connect ;;
+    export) destination=export method=app-store-connect ;;
+    validate) destination=upload method=validation ;;
+  esac
+  team=$(owners_team testflight)
+  export_options="$ROOT/$PHONE/ExportOptions.plist"
+  export_dir="$ROOT/$PHONE/export"
+  rm -rf "$export_dir"
+  mkdir -p "$export_dir"
+  cat >"$export_options" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>destination</key>
+	<string>$destination</string>
+	<key>manageAppVersionAndBuildNumber</key>
+	<false/>
+	<key>method</key>
+	<string>$method</string>
+	<key>signingStyle</key>
+	<string>automatic</string>
+	<key>stripSwiftSymbols</key>
+	<true/>
+	<key>teamID</key>
+	<string>$team</string>
+	<key>uploadSymbols</key>
+	<true/>
+</dict>
+</plist>
+EOF
+  xcode -exportArchive \
+    -archivePath "$ARCHIVE" \
+    -exportOptionsPlist "$export_options" \
+    -exportPath "$export_dir"
+  case "$mode" in
+    upload) echo "Uploaded $(archived) to TestFlight" ;;
+    export) echo "Exported $(archived) to $PHONE/export" ;;
+    validate) echo "Validated $(archived) with App Store Connect" ;;
+  esac
+}
+
 ROOT=$PWD
 PHONE=koyo-rs/target/phone
 # The commit every build of the app is made from, which its Info.plist carries for the core to
 # say with its release (koyo-swift/KoyoApp.xcconfig).
 COMMIT=$(git rev-parse HEAD)
 
-[ $# -eq 1 ] || usage
-case "$1" in
+[ $# -ge 1 ] || usage
+cmd=$1
+shift
+# Only an archive, and what's made of one, take anything more.
+case "$cmd" in
+  archive | testflight) ;;
+  *) [ $# -eq 0 ] || usage ;;
+esac
+case "$cmd" in
   core)
     build_core
     say_built core libkoyo_phone.a
@@ -277,7 +428,9 @@ case "$1" in
     done
     say_built engine libkoyo_term_engine.a
     ;;
-  app) build_app ;;
+  app)
+    build_app
+    ;;
   test)
     TARGETS=aarch64-apple-ios-sim
     test_app
@@ -290,6 +443,40 @@ case "$1" in
     PROFILE=release
     build_core
     make_xcframework
+    ;;
+  archive | testflight)
+    mode=upload
+    if [ "$cmd" = testflight ]; then
+      case "${1:-}" in
+        upload | export | validate) mode=$1; shift ;;
+      esac
+    fi
+    ARCHIVE="$ROOT/$PHONE/Koyo.xcarchive"
+    build=$(date -u +%Y%m%d.%H%M)
+    unsigned=0
+    made=""
+    while [ $# -gt 0 ]; do
+      case "$cmd $1" in
+        *" --build") [ $# -ge 2 ] || usage; build=$2; shift ;;
+        "archive --unsigned") unsigned=1 ;;
+        "testflight --archive") [ $# -ge 2 ] || usage; made=$2; shift ;;
+        *) usage ;;
+      esac
+      shift
+    done
+    if [ -n "$made" ]; then
+      [ -d "$made" ] || { echo "script/phone testflight: $made is no archive" >&2; exit 1; }
+      ARCHIVE=$made
+    else
+      # With no identity of this Mac's to sign with, App Store Connect signs as it exports.
+      if [ "$cmd" = testflight ] && ! has_ios_signing_identity; then
+        unsigned=1
+      fi
+      archive_app
+    fi
+    if [ "$cmd" = testflight ]; then
+      testflight_app
+    fi
     ;;
   *) usage ;;
 esac

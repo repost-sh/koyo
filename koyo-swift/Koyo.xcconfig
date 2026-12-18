@@ -25,9 +25,8 @@ SWIFT_TREAT_WARNINGS_AS_ERRORS = YES
 SWIFT_UPCOMING_FEATURE_EXISTENTIAL_ANY = YES
 SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES
 
-// The release the phone says in every hello: the Koyo release it was built with, which is the
-// workspace version in koyo-rs/Cargo.toml.
-MARKETING_VERSION = 0.1.0
+// The build of a release, which an archive counts up (script/phone). The release itself, the
+// Koyo release the phone says in every hello, is the app's alone (KoyoApp.xcconfig).
 CURRENT_PROJECT_VERSION = 1
 
 GENERATE_INFOPLIST_FILE = YES

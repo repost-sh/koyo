@@ -1,22 +1,25 @@
 #!/bin/sh
-# Makes the app's icon from its artwork, koyo-rs/koyo/icons/artwork.png: the shape macOS gives
+# Makes the app's icons from its artwork, koyo-rs/koyo/icons/artwork.png: the shape macOS gives
 # app icons (a rounded square on a 1024-point canvas, a shadow under it) as icon.png, which
-# the app shows in the Dock (native/icon.rs), and Koyo.icns, which bundles carry (Dioxus.toml).
-# Run it after the artwork changes; both are committed, so builds need neither Python nor this.
+# the app shows in the Dock (native/icon.rs), and Koyo.icns, which bundles carry (Dioxus.toml),
+# and the opaque 1024-point square iOS masks itself for koyo-swift's asset catalog.
+# Run it after the artwork changes; every generated icon is committed, so builds need neither
+# Python nor this.
 set -eu
 cd "$(dirname "$0")/.."
 
 ICONS=koyo-rs/koyo/icons
+IOS_ICON=koyo-swift/Koyo/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 WORK=.superpowers/icon
 rm -rf "$WORK"
-mkdir -p "$WORK/Koyo.iconset"
+mkdir -p "$WORK/Koyo.iconset" "$(dirname "$IOS_ICON")"
 
-python3 - "$ICONS/artwork.png" "$ICONS/icon.png" <<'PY'
+python3 - "$ICONS/artwork.png" "$ICONS/icon.png" "$IOS_ICON" <<'PY'
 import math
 import sys
 from PIL import Image, ImageDraw, ImageFilter
 
-artwork, out = sys.argv[1:]
+artwork, out, ios_out = sys.argv[1:]
 CANVAS, BODY, SCALE = 1024, 824, 4  # Apple's grid: an 824-point body, 100 points round it
 # The square of the artwork the icon shows: the circle and its leaf, closer than the paper.
 CROP = (134, 64, 1254, 1184)
@@ -36,7 +39,10 @@ def squircle(size):
     ImageDraw.Draw(mask).polygon(points, fill=255)
     return mask.resize((size, size), Image.LANCZOS)
 
-body = Image.open(artwork).convert("RGB").crop(CROP).resize((BODY, BODY), Image.LANCZOS)
+cropped = Image.open(artwork).convert("RGB").crop(CROP)
+cropped.resize((CANVAS, CANVAS), Image.LANCZOS).save(ios_out, optimize=True)
+
+body = cropped.resize((BODY, BODY), Image.LANCZOS)
 mask = squircle(BODY)
 origin = ((CANVAS - BODY) // 2,) * 2
 
@@ -57,4 +63,4 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$WORK/Koyo.iconset" -o "$ICONS/Koyo.icns"
 rm -rf "$WORK"
-echo "Made $ICONS/icon.png and $ICONS/Koyo.icns"
+echo "Made $ICONS/icon.png, $ICONS/Koyo.icns and $IOS_ICON"

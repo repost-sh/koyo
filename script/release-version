@@ -6,9 +6,9 @@
 #
 # The first writes the version into the workspace's manifest, koyo-rs/Cargo.toml, which the
 # crates that name the release take it from (`version.workspace = true`), and the lockfile;
-# script/bundle and the agent host read it there. The release workflow does that in its own checkout, from the tag
-# it was started for, and commits nothing: the version in the repository is the development
-# build's, and a release's is said once, by its tag.
+# script/bundle, script/phone and the agent host read it there. The release workflow does that
+# in its own checkout, from the tag it was started for, and commits nothing: the version in the
+# repository is the development build's, and a release's is said once, by its tag.
 #
 # The second is how a release nobody numbered gets its version: the one the CEF job makes
 # counts the last number of the release it's made from up by one.
