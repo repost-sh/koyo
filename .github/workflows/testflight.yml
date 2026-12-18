@@ -109,6 +109,12 @@ jobs:
           key: testflight-${{ runner.os }}-${{ hashFiles('koyo-rs/Cargo.lock', 'koyo-rs/rust-toolchain.toml') }}
           restore-keys: testflight-${{ runner.os }}-
 
+      # The crates the lockfile names, fetched before the release is named: naming it has cargo
+      # write the workspace's version into the lockfile without the network
+      # (script/release-version), which finds them only once they're here.
+      - name: Fetch the crates
+        run: script/cargo fetch --locked
+
       # A release's tag, or the version a run was asked for by hand, is the app's release, as
       # the Mac app's is its tag's (release.yml): written into this checkout and committed
       # nowhere. A nightly is the development build's.
