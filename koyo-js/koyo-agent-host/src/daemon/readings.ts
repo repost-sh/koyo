@@ -3,21 +3,29 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 
 import { errorMessage, log } from "../log";
-import type { AccountLimits, LimitWindow, Time } from "../protocol/model";
+import type { AccountLimits, LimitWindow } from "../protocol/limits";
+import type { Time } from "../protocol/model";
 
 /** A window of a reading: the fraction used, and when it resets, in seconds since the epoch. */
 const Window = z.object({ utilization: z.number(), resetsAt: z.number() });
 type Window = z.infer<typeof Window>;
 
 /**
+ * A limit of some models alone, as a reading has it (`koyo_accounts::pool::Scope`): its id, its
+ * window, and the names of the models the reply said count toward it.
+ */
+const Scope = Window.extend({ id: z.string(), models: z.array(z.string()) });
+
+/**
  * An account's usage reading as the pool's records hold one (`koyo_accounts::pool::PoolUsage`):
- * the windows a chat's reply said, and when the host heard them, in seconds since the epoch.
+ * the windows and the limits of some models alone a chat's reply said, and when the host heard
+ * them, in seconds since the epoch.
  */
 const Reading = z.object({
   measuredAt: z.number(),
   fiveHour: Window.nullable(),
   sevenDay: Window.nullable(),
-  sevenDayOverageIncluded: Window.nullable(),
+  scopes: z.array(Scope),
 });
 type Reading = z.infer<typeof Reading>;
 
@@ -41,16 +49,25 @@ export class Readings {
     this.#kept = new Map(Object.entries(kept(file)));
   }
 
-  /** A chat's reply said `limits`, heard `at`: of an account, its newest reading, kept at once. */
+  /**
+   * A chat's reply said `limits`, heard `at`: of an account, its newest reading, kept at once, as
+   * the reply said it, the limit of some models alone its use counted toward known of the model
+   * that gave it, when that's known. The gateway keeps the names a reading doesn't say.
+   */
   heard(limits: AccountLimits, at: Time): void {
     if (limits.account === null) {
       return;
     }
+    const { claimed, model } = limits;
     this.#kept.set(limits.account, {
       measuredAt: Date.parse(at) / 1000,
-      fiveHour: window(limits.fiveHour),
-      sevenDay: window(limits.sevenDay),
-      sevenDayOverageIncluded: window(limits.sevenDayOverageIncluded),
+      fiveHour: limits.fiveHour === null ? null : window(limits.fiveHour),
+      sevenDay: limits.sevenDay === null ? null : window(limits.sevenDay),
+      scopes: limits.scopes.map((scope) => ({
+        id: scope.id,
+        ...window(scope),
+        models: scope.id === claimed && model !== null ? [model] : [],
+      })),
     });
     const fresh = `${this.#file}.fresh`;
     try {
@@ -62,10 +79,9 @@ export class Readings {
   }
 }
 
-function window(limit: LimitWindow | null): Window | null {
-  return limit === null
-    ? null
-    : { utilization: limit.utilization, resetsAt: Date.parse(limit.resetsAt) / 1000 };
+/** A window a reply said as a reading keeps it. */
+function window(limit: Omit<LimitWindow, "status">): Window {
+  return { utilization: limit.utilization, resetsAt: Date.parse(limit.resetsAt) / 1000 };
 }
 
 /**

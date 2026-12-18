@@ -5,14 +5,14 @@
 //! gateway's stop and start leave both as they are. The accounts and the account in use outlive
 //! the device that added them: the device that removes it takes them over. The usage a device's
 //! chats hear, which its agent host keeps in a file, its gateway records for every device, the
-//! newest winning.
+//! newest winning, knowing the models another device's chats named of a limit of some models.
 
 use std::collections::BTreeMap;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use koyo_accounts::pool::{Email, PoolUsage, SetupToken, Window, Write};
+use koyo_accounts::pool::{Email, PoolUsage, Scope, SetupToken, Window, Write};
 use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE, USAGE};
 use koyo_gateway_control::start::StartEnvironment;
@@ -91,8 +91,20 @@ fn reading(now: f64, ago: f64, used: f64) -> PoolUsage {
             utilization: used,
             resets_at: now + 86_400.,
         }),
-        seven_day_overage_included: None,
+        scopes: Vec::new(),
     }
+}
+
+/// Fable's limit of `now`'s week, known of `models`.
+fn fables(now: f64, models: &[&str]) -> Vec<Scope> {
+    vec![Scope {
+        id: "264d05e766ec".into(),
+        window: Window {
+            utilization: 0.57,
+            resets_at: now + 604_800.,
+        },
+        models: models.iter().map(|&model| model.to_owned()).collect(),
+    }]
 }
 
 /// The file at `path` as it was written: its inode, which a write through a new file and a
@@ -229,7 +241,10 @@ fn each_device_records_the_usage_its_chats_hear_of_the_pools_accounts_and_the_ne
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64();
     let stamp = |reading: &PoolUsage| (reading.measured_at * 1000.) as u64;
 
-    let betas = reading(now, 20., 0.40);
+    let betas = PoolUsage {
+        scopes: fables(now, &["Fable 5.2"]),
+        ..reading(now, 20., 0.40)
+    };
     beta.heard(&[("ana@example.com", &betas)]);
     let by_beta = Some((betas.clone(), beta.device(), stamp(&betas)));
     for host in [&alpha, &beta] {
@@ -253,10 +268,20 @@ fn each_device_records_the_usage_its_chats_hear_of_the_pools_accounts_and_the_ne
     assert_eq!(alpha.usage("ana@example.com"), by_beta, "an older reading won");
     assert_eq!(alpha.usage("dan@example.com"), None, "an account the pool hasn't was recorded");
 
-    let newer = reading(now, 10., 0.45);
+    let newer = PoolUsage {
+        scopes: fables(now, &[]),
+        ..reading(now, 10., 0.45)
+    };
     alpha.heard(&[("ana@example.com", &newer), ("carol@example.com", &carols)]);
-    let by_alpha = Some((newer.clone(), alpha.device(), stamp(&newer)));
+    let heard_at = stamp(&newer);
+    let named = PoolUsage {
+        scopes: fables(now, &["Fable 5.2"]),
+        ..newer
+    };
+    let by_alpha = Some((named, alpha.device(), heard_at));
     for host in [&alpha, &beta] {
-        wait_until("alpha's newer reading of ana", || host.usage("ana@example.com") == by_alpha);
+        wait_until("alpha's newer reading of ana, knowing the model beta's named", || {
+            host.usage("ana@example.com") == by_alpha
+        });
     }
 }

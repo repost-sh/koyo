@@ -2,6 +2,7 @@ import * as chat from "../../gen/koyo/chat/v1/chat_pb";
 import * as pb from "../../gen/koyo/chat/v1/records_pb";
 import type { CliChatState, CliSetup } from "../../protocol/cli";
 import { HostError } from "../../protocol/errors";
+import type { LimitStatus } from "../../protocol/limits";
 import type {
   ClientKind,
   Delivered,
@@ -12,7 +13,6 @@ import type {
   Effort,
   FailureKind,
   ItemStatus,
-  LimitStatus,
   Mode,
   NoticeLevel,
   RequestKind,

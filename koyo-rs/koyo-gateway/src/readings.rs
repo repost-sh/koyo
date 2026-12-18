@@ -5,11 +5,13 @@
 //! file and the pool's records of the accounts and their usage change. A reading is recorded only
 //! for an account the pool has, only where it was heard after the account's record of its usage
 //! was written and says more than it (`PoolUsage::says_more_than`), and stamped with when it was
-//! heard, so of the readings the devices record, the newest wins. It's written over the record it
-//! was decided from alone: one taken meanwhile, from this device or another, is decided from
-//! again. So a chat's usage reaches every device from the device it runs on, whether or not a
-//! window watches it. The gateway reads the file as the pool's records say a reading, and knows
-//! nothing of the agent host's protocol.
+//! heard, so of the readings the devices record, the newest wins. It's decided and recorded
+//! knowing the models the record knew of each limit of some models alone (`PoolUsage::knowing`),
+//! so a name a reply said isn't lost to a later one, of any device's chats, that doesn't say it.
+//! It's written over the record it was decided from alone: one taken meanwhile, from this device
+//! or another, is decided from again. So a chat's usage reaches every device from the device it
+//! runs on, whether or not a window watches it. The gateway reads the file as the pool's records
+//! say a reading, and knows nothing of the agent host's protocol.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -105,15 +107,17 @@ impl Recording {
     }
 
     /// The record of `email`'s usage saying `reading`, as of when it was heard, over the one
-    /// held: none where the pool hasn't the account, or the reading isn't to be recorded over
-    /// the one held ([`replaces`]).
+    /// held, knowing the models it knew of each limit of some models alone: none where the pool
+    /// hasn't the account, or the reading isn't to be recorded over the one held ([`replaces`]).
     fn writing(&self, email: &Email, reading: &PoolUsage) -> Option<Writing> {
         let name = email.as_str();
         let account = self.held.get(&ACCOUNT, name)?;
         account.value().bytes().and_then(SetupToken::decode)?;
         let heard_at = (reading.measured_at * 1000.) as u64;
         let held = self.held.get(&USAGE, name);
-        if held.is_some_and(|held| !replaces(reading, heard_at, held)) {
+        let last = held.and_then(|held| held.value().bytes()).and_then(PoolUsage::decode);
+        let reading = reading.clone().knowing(last.as_ref());
+        if held.is_some_and(|held| !replaces(&reading, last.as_ref(), heard_at, held)) {
             return None;
         }
         let value = Bytes::try_from(reading.encode())
@@ -134,10 +138,9 @@ impl Recording {
 
 /// Whether `reading`, heard at `heard_at` (milliseconds since the epoch), is recorded over
 /// `held`, the account's record of its usage: heard after it was written, and saying more than
-/// the reading it says, where it says one.
-fn replaces(reading: &PoolUsage, heard_at: u64, held: &Record) -> bool {
-    let last = held.value().bytes().and_then(PoolUsage::decode);
-    heard_at > held.at() && last.is_none_or(|last| reading.says_more_than(&last))
+/// `last`, the reading it says, where it says one.
+fn replaces(reading: &PoolUsage, last: Option<&PoolUsage>, heard_at: u64, held: &Record) -> bool {
+    heard_at > held.at() && last.is_none_or(|last| reading.says_more_than(last))
 }
 
 /// The readings the file at `path` holds, by account: none where there's no file, or it doesn't
@@ -156,7 +159,7 @@ fn read(path: &Path) -> BTreeMap<Email, PoolUsage> {
 mod tests {
     use std::path::Path;
 
-    use koyo_accounts::pool::Window;
+    use koyo_accounts::pool::{Scope, Window};
 
     use super::*;
 
@@ -174,7 +177,24 @@ mod tests {
                 utilization: 0.82,
                 resets_at: 1_794_729_600.,
             }),
-            seven_day_overage_included: None,
+            scopes: vec![
+                Scope {
+                    id: "264d05e766ec".into(),
+                    window: Window {
+                        utilization: 0.57,
+                        resets_at: 1_798_099_200.,
+                    },
+                    models: BTreeSet::from(["Fable 5.2".into()]),
+                },
+                Scope {
+                    id: "9f1c2a7b3e44".into(),
+                    window: Window {
+                        utilization: 1.,
+                        resets_at: 1_798_704_000.,
+                    },
+                    models: BTreeSet::new(),
+                },
+            ],
         };
         let ana = Email::new("ana@example.com").unwrap();
         assert_eq!(read(&kept), BTreeMap::from([(ana, anas)]));

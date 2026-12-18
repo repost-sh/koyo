@@ -356,7 +356,6 @@ impl From<AccountWindow> for pb::UsageWindow {
             name: value.name,
             percent: value.percent,
             resets_at_ms: value.resets_at.unwrap_or_default(),
-            ahead_of_pace: value.ahead_of_pace,
         }
     }
 }
@@ -367,7 +366,6 @@ impl From<pb::UsageWindow> for AccountWindow {
             name: value.name,
             percent: value.percent,
             resets_at: given(value.resets_at_ms),
-            ahead_of_pace: value.ahead_of_pace,
         }
     }
 }

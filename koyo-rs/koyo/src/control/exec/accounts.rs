@@ -75,7 +75,6 @@ fn windows(row: &Row, now: f64) -> Vec<AccountWindow> {
                 name: bar.label.to_string(),
                 percent: bar.percent,
                 resets_at: bar.resets_at.map(ms),
-                ahead_of_pace: bar.ahead_of_pace(),
             }
         })
         .collect()

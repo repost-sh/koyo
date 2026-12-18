@@ -281,17 +281,23 @@ describe("notices", () => {
     expect(frames.signs(false).limited).toEqual({ retryAt: "2026-11-05T08:00:00.000Z" });
   });
 
-  test("every rate-limit frame says the account's limits, with each window it carried", () => {
+  test("a rate-limit frame says the account's limits, each window and scope it carried", () => {
     const { events, limits, send } = mapped();
-    const info: SDKRateLimitInfo & { unifiedWindows: unknown } = {
+    const info: SDKRateLimitInfo & { unifiedWindows: unknown; usageScopes: unknown } = {
       status: "allowed_warning",
       resetsAt: 1_793_865_600,
       rateLimitType: "seven_day",
       utilization: 0.82,
       unifiedWindows: {
         five_hour: { utilization: 0.31, resetsAt: 1_793_822_400, status: "allowed" },
-        seven_day: { utilization: 0.82, resetsAt: 1_793_865_600, status: "allowed_warning" },
-        seven_day_overage_included: { utilization: "lots", resetsAt: 1_793_865_600 },
+        seven_day: { utilization: "lots", resetsAt: 1_793_865_600, status: "allowed_warning" },
+      },
+      usageScopes: {
+        claimed: { usage_scope: "9f1c2a7b3e44", utilization: 1, resets_at: 1_798_704_000 },
+        others: {
+          "264d05e766ec": { utilization: 0.57, resets_at: 1_798_099_200 },
+          "5b0e": { utilization: "lots", resets_at: 1_798_099_200 },
+        },
       },
     };
     send(rateLimit(info));
@@ -308,12 +314,13 @@ describe("notices", () => {
           utilization: 0.82,
           resetsAt: "2026-11-05T08:00:00.000Z",
           fiveHour: { utilization: 0.31, resetsAt: "2026-11-04T20:00:00.000Z", status: "allowed" },
-          sevenDay: {
-            utilization: 0.82,
-            resetsAt: "2026-11-05T08:00:00.000Z",
-            status: "allowed_warning",
-          },
-          sevenDayOverageIncluded: null,
+          sevenDay: null,
+          scopes: [
+            { id: "264d05e766ec", utilization: 0.57, resetsAt: "2026-12-24T08:00:00.000Z" },
+            { id: "9f1c2a7b3e44", utilization: 1, resetsAt: "2026-12-31T08:00:00.000Z" },
+          ],
+          claimed: "9f1c2a7b3e44",
+          model: null,
         },
       },
       {
@@ -327,7 +334,9 @@ describe("notices", () => {
           resetsAt: null,
           fiveHour: null,
           sevenDay: null,
-          sevenDayOverageIncluded: null,
+          scopes: [],
+          claimed: null,
+          model: null,
         },
       },
     ]);

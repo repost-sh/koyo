@@ -12,7 +12,8 @@ use crate::{Hints, Operation, Scope};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountWindow {
-    /// "7 days", "5 hours", or the model whose own weekly limit it is ("Fable").
+    /// "7 days", "5 hours", or for a limit of some models alone, the models known to count toward
+    /// it ("Fable 5.2"), or "Model limit" while none is.
     pub name: String,
     /// Percent used, or null when the reading didn't say.
     pub percent: Option<f64>,
@@ -20,8 +21,6 @@ pub struct AccountWindow {
     /// reset has passed, as it starts again only at the next message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resets_at: Option<u64>,
-    /// Whether it's used faster than its time passes.
-    pub ahead_of_pace: bool,
 }
 
 /// One account Koyo shows.
@@ -35,7 +34,7 @@ pub struct ClaudeAccount {
     /// it was added, as Koyo can't read a token's real expiry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_expires_at: Option<u64>,
-    /// The 7 days first, then the 5 hours when reported, then each model's own weekly limit, as
+    /// The 7 days first, then the 5 hours when reported, then each limit of some models alone, as
     /// last read.
     pub windows: Vec<AccountWindow>,
     /// When its usage was last read, in milliseconds since the Unix epoch.
@@ -58,7 +57,7 @@ impl Operation for ClaudeAccountsList {
     const NAME: &'static str = "claude_accounts_list";
     const TITLE: &'static str = "List Claude accounts";
     const SCOPE: Scope = Scope::Read;
-    const DESCRIPTION: &'static str = "The Claude accounts Koyo shows in the sidebar (Settings → Accounts) — Claude accounts only; use `google_accounts_list` for Google Antigravity accounts. Each account includes its email, whether it's the account in use (`inUse`), which every device's chats and terminals run as, an estimate of when its token runs out (`tokenExpiresAt`, a year after it was added: Koyo can't read a token's real expiry), and its usage as a chat last reported it: the 7-day window, the 5-hour window when reported, and each model's own weekly window, in percent, with when each resets and when it was read. A window past its reset reads 0% with no reset time, as it starts again only at the next message. No tool changes the accounts: switching, adding and removing are the person's.";
+    const DESCRIPTION: &'static str = "The Claude accounts Koyo shows in the sidebar (Settings → Accounts) — Claude accounts only; use `google_accounts_list` for Google Antigravity accounts. Each account includes its email, whether it's the account in use (`inUse`), which every device's chats and terminals run as, an estimate of when its token runs out (`tokenExpiresAt`, a year after it was added: Koyo can't read a token's real expiry), and its usage as a chat last reported it: the 7-day window, the 5-hour window when reported, and each limit that only some models' use counts toward, named by the models known to count toward it (\"Model limit\" while none is), in percent, with when each resets and when it was read. A window past its reset reads 0% with no reset time, as it starts again only at the next message. No tool changes the accounts: switching, adding and removing are the person's.";
     const HINTS: Hints = Hints::READ;
     type Input = NoInput;
     type Output = ClaudeAccountsListOutput;
@@ -146,7 +145,6 @@ mod tests {
                     name: "7 days".into(),
                     percent: None,
                     resets_at: Some(1_800_000_000_000),
-                    ahead_of_pace: false,
                 }],
                 read_at: None,
             }],
@@ -157,7 +155,7 @@ mod tests {
                 "accounts": [{
                     "email": "ana@example.com", "inUse": true,
                     "tokenExpiresAt": 1_830_000_000_000_u64,
-                    "windows": [{ "name": "7 days", "percent": null, "resetsAt": 1_800_000_000_000_u64, "aheadOfPace": false }],
+                    "windows": [{ "name": "7 days", "percent": null, "resetsAt": 1_800_000_000_000_u64 }],
                 }]
             })
         );

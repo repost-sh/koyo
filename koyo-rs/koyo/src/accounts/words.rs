@@ -52,7 +52,6 @@ mod tests {
             label: "7 days".into(),
             percent,
             resets_at,
-            pace: Some(50.),
             rolls_every: None,
         }
     }
@@ -73,7 +72,6 @@ mod tests {
         let passed = bar(Some(83.), Some(now - 10.)).as_of(now);
         assert_eq!(passed.percent, Some(0.));
         assert_eq!(passed.resets_at, None);
-        assert_eq!(passed.pace, None);
         assert_eq!(bar(Some(83.), Some(now - 10.)).used(now), Some(0.));
         let measured = Some(now - 3600.);
         let row = |bars| Row {

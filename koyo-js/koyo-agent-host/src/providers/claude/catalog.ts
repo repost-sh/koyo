@@ -86,20 +86,30 @@ export function models(list: readonly ModelInfo[]): Model[] {
   }));
 }
 
+/** The listed model of the id `named`, or else one that runs it, the Default row last. */
+function row(named: string, listed: readonly Model[]): Model | undefined {
+  const runsIt = listed.filter((model) => model.runs === named);
+  return listed.find((model) => model.id === named)
+    ?? runsIt.find((model) => model.id !== "default")
+    ?? runsIt[0];
+}
+
 /**
  * The id of the model `named` runs, which a chat that names none runs on: the listed model of
  * that id, or else one that runs it, the Default row last as it says least; or else `named`
  * itself. Null when nothing is named, and the first row, Claude's recommendation, runs.
  */
 export function defaultModel(named: string | undefined, listed: readonly Model[]): string | null {
-  if (named === undefined || named === "") {
-    return null;
-  }
-  const runsIt = listed.filter((model) => model.runs === named);
-  const found = listed.find((model) => model.id === named)
-    ?? runsIt.find((model) => model.id !== "default")
-    ?? runsIt[0];
-  return found?.id ?? named;
+  return named === undefined || named === "" ? null : row(named, listed)?.id ?? named;
+}
+
+/**
+ * What the model a reply names by its id, `wire`, goes by: the name of the listed model of that
+ * id, or that runs it; null where none does but the Default row, which says nothing of its own.
+ */
+export function modelName(wire: string, listed: readonly Model[]): string | null {
+  const named = listed.filter((model) => model.id !== "default");
+  return row(wire, named)?.name ?? null;
 }
 
 export function commands(list: readonly SlashCommand[]): Command[] {

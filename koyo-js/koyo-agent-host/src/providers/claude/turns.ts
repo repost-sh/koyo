@@ -199,8 +199,13 @@ export class Turns {
     }
   }
 
-  /** A frame of the conversation, credited to the running turn once the CLI took it. */
+  /**
+   * A frame of the conversation, credited to the running turn once the CLI took it. Whoever's it
+   * is, it's heard first as it came, before it's routed or held: a rate-limit frame, never held,
+   * is told of the reply that came before it, a subagent's too.
+   */
   frame(frame: SDKMessage): void {
+    this.#frames.heard(frame);
     if (this.#frames.subagents.hears(frame) || this.#frames.background.hears(frame)) {
       return;
     }

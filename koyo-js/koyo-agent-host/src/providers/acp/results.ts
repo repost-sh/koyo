@@ -1,12 +1,6 @@
 import { errorMessage } from "../../log";
-import type {
-  AccountLimits,
-  Failure,
-  LimitStatus,
-  LimitWindow,
-  ProviderId,
-  Usage,
-} from "../../protocol/model";
+import type { AccountLimits, LimitStatus, LimitWindow } from "../../protocol/limits";
+import type { Failure, ProviderId, Usage } from "../../protocol/model";
 import { failureOf } from "../provider";
 import { RpcError } from "./rpc";
 import type { TokenUsage, UsageUpdate } from "./schema";
@@ -86,7 +80,9 @@ export function accountLimitsFromWindows(
     resetsAt: primary.resetsAt,
     fiveHour,
     sevenDay,
-    sevenDayOverageIncluded: null,
+    scopes: [],
+    claimed: null,
+    model: null,
   };
 }
 

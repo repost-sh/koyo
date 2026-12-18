@@ -1,6 +1,7 @@
 //! What a chat's response said of a provider account's subscription limits, as `AccountLimits` in
-//! `koyo-js/koyo-agent-host/src/protocol/model.ts` has it: the `account.limits` event, scoped to
-//! the provider it came from.
+//! `koyo-js/koyo-agent-host/src/protocol/limits.ts` has it but for the limits of some models alone,
+//! which the host keeps for the pool alone: the `account.limits` event, scoped to the provider it
+//! came from.
 
 use serde::{Deserialize, Serialize};
 
@@ -22,7 +23,7 @@ pub enum LimitWindowName {
     SevenDay,
     SevenDayOpus,
     SevenDaySonnet,
-    /// The per-model weekly bucket (`7d_oi`), Fable's on the accounts that have one.
+    /// The week of some models alone, as Claude Code's `rateLimitType` still names one.
     SevenDayOverageIncluded,
     Overage,
 }
@@ -54,5 +55,4 @@ pub struct AccountLimits {
     pub resets_at: Option<Time>,
     pub five_hour: Option<LimitWindow>,
     pub seven_day: Option<LimitWindow>,
-    pub seven_day_overage_included: Option<LimitWindow>,
 }

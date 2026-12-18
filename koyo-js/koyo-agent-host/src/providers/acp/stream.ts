@@ -1,5 +1,5 @@
+import type { AccountLimits } from "../../protocol/limits";
 import type { Command } from "../../protocol/methods";
-import type { AccountLimits } from "../../protocol/model";
 import type { SessionSink } from "../provider";
 import type { ToolBody } from "../shared/bounds";
 import { blockText, commandsOf, mapPlan, mapToolCall } from "./mapping";

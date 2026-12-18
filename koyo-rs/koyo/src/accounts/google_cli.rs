@@ -7,7 +7,6 @@
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use koyo_accounts::pace::{SUPPRESS_AFTER_RESET_S, WEEKLY_PERIOD_S};
 use koyo_accounts::oauth::parse_reset_ts;
 use koyo_agent::limits::{AccountLimits, LimitWindow};
 use serde::Deserialize;
@@ -16,7 +15,7 @@ use super::google::{GoogleAccount, GoogleQuotaWindow, GoogleUsageReading};
 use super::google_statusline::{
     THIRD_PARTY_FIVE_HOURS, THIRD_PARTY_WEEKLY, bucket_window, is_active_third_party,
 };
-use super::model::{Bar, FIVE_HOURS, FIVE_HOURS_S, Provider, Row, WEEKLY};
+use super::model::{Bar, FIVE_HOURS, FIVE_HOURS_S, Provider, Row, WEEKLY, WEEKLY_PERIOD_S};
 use crate::blocking::Blocking;
 
 /// Minimum age before startup, window activation, or opening the Accounts popover re-queries `agy`.
@@ -144,15 +143,11 @@ pub(super) fn row_for(account: &GoogleAccount, reading: Option<&GoogleUsageReadi
                         window.label == THIRD_PARTY_WEEKLY || window.label == THIRD_PARTY_FIVE_HOURS;
                     !third_party || is_active_third_party(window)
                 })
-                .map(|window| {
-                    let resets_at = window.resets_at.filter(|ts| *ts > 0.0);
-                    Bar {
-                        label: window.label.clone().into(),
-                        percent: Some(window.used_percent),
-                        resets_at,
-                        pace: weekly_pace(window, resets_at, reading.measured_at),
-                        rolls_every: Some(window.period_s),
-                    }
+                .map(|window| Bar {
+                    label: window.label.clone().into(),
+                    percent: Some(window.used_percent),
+                    resets_at: window.resets_at.filter(|ts| *ts > 0.0),
+                    rolls_every: Some(window.period_s),
                 })
                 .collect()
         })
@@ -172,26 +167,6 @@ pub(super) fn row_for(account: &GoogleAccount, reading: Option<&GoogleUsageReadi
         key: None,
         expires_at: None,
     }
-}
-
-fn weekly_pace(
-    window: &GoogleQuotaWindow,
-    resets_at: Option<f64>,
-    measured_at: f64,
-) -> Option<f64> {
-    if (window.period_s - WEEKLY_PERIOD_S).abs() > 1.0 {
-        return None;
-    }
-    let remaining = (resets_at? - measured_at).rem_euclid(WEEKLY_PERIOD_S);
-    let elapsed = if remaining == 0.0 {
-        0.0
-    } else {
-        WEEKLY_PERIOD_S - remaining
-    };
-    if elapsed < SUPPRESS_AFTER_RESET_S {
-        return None;
-    }
-    Some((elapsed / WEEKLY_PERIOD_S * 100.0).min(100.0))
 }
 
 /// Converts native ACP `AccountLimits` (future `#1968`) into [`GoogleQuotaWindow`] rows.

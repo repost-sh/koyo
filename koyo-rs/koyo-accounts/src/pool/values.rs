@@ -1,8 +1,10 @@
 //! What the pool's records say of the accounts: an account's email, its token as its
 //! [`ACCOUNT`] record says it, and its last reading as its [`USAGE`] record says it, each a JSON
 //! object in the record's value, which holds 4 KiB at most: a token takes a few hundred bytes, a
-//! reading about two hundred. The account in use's record says the account's email, as its text.
+//! reading about two hundred, and a hundred more for each limit of some models alone it says. The
+//! account in use's record says the account's email, as its text.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use koyo_pool_api::kinds::{ACCOUNT, USAGE};
@@ -166,7 +168,7 @@ impl fmt::Debug for SetupToken {
 const MOVED_POINTS: f64 = 1.;
 
 /// How long a reading stands while its windows don't move: one heard this much later says more
-/// than it though they haven't, so the reading shown, and its pace, is as of then.
+/// than it though they haven't, so the reading shown is as of then.
 const STANDS_S: f64 = 120.;
 
 /// One window of an account's limits as a chat's reply said it.
@@ -179,8 +181,23 @@ pub struct Window {
     pub resets_at: f64,
 }
 
-/// An account's last usage reading, as its [`USAGE`] record says it: the windows a chat's reply
-/// said, on the device the chat runs on, and when that device heard them, by its clock.
+/// A limit of an account's that only some models' use counts toward, as a chat's reply said it.
+/// Claude names it by an id that says nothing of them: a reply names the model whose use counted
+/// toward it, so its models are the ones the replies heard named.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Scope {
+    /// Claude's id of it.
+    pub id: String,
+    #[serde(flatten)]
+    pub window: Window,
+    /// The names of the models known to count toward it.
+    pub models: BTreeSet<String>,
+}
+
+/// An account's last usage reading, as its [`USAGE`] record says it: the windows and the limits
+/// of some models alone a chat's reply said, on the device the chat runs on, and when that device
+/// heard them, by its clock.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PoolUsage {
@@ -188,29 +205,56 @@ pub struct PoolUsage {
     pub measured_at: f64,
     pub five_hour: Option<Window>,
     pub seven_day: Option<Window>,
-    /// The per-model weekly bucket (`7d_oi`), Fable's on the accounts that have one.
-    pub seven_day_overage_included: Option<Window>,
+    /// The limits of some models alone, by id; none in a reading that said none.
+    pub scopes: Vec<Scope>,
+}
+
+/// Whether a window moved from `was`, as an earlier reading said it, to `is`: it came or went,
+/// its use moved by [`MOVED_POINTS`] or more, or its reset did.
+fn moved(was: Option<Window>, is: Option<Window>) -> bool {
+    match (was, is) {
+        (Some(was), Some(is)) => {
+            (is.utilization - was.utilization).abs() * 100. >= MOVED_POINTS
+                || (is.resets_at - was.resets_at).abs() >= 1.
+        }
+        (None, None) => false,
+        _ => true,
+    }
 }
 
 impl PoolUsage {
-    /// Whether this reading, heard after `last`, says more than it: a window came or went, its
-    /// use moved by [`MOVED_POINTS`] or more, or its reset did; or it's [`STANDS_S`] later.
-    pub fn says_more_than(&self, last: &PoolUsage) -> bool {
-        let moved = |was: Option<Window>, is: Option<Window>| match (was, is) {
-            (Some(was), Some(is)) => {
-                (is.utilization - was.utilization).abs() * 100. >= MOVED_POINTS
-                    || (is.resets_at - was.resets_at).abs() >= 1.
+    /// Its limit of some models alone of the id `id`, if it says one.
+    fn scope(&self, id: &str) -> Option<&Scope> {
+        self.scopes.iter().find(|scope| scope.id == id)
+    }
+
+    /// This reading, each of its limits of some models alone known of the models `last`, where
+    /// there's one, knew of it too: a reply names only the model whose use counted, so a name is
+    /// kept while its limit is, whichever device heard it.
+    #[must_use]
+    pub fn knowing(mut self, last: Option<&PoolUsage>) -> Self {
+        for scope in &mut self.scopes {
+            if let Some(was) = last.and_then(|last| last.scope(&scope.id)) {
+                scope.models.extend(was.models.iter().cloned());
             }
-            (None, None) => false,
-            _ => true,
+        }
+        self
+    }
+
+    /// Whether this reading, heard after `last`, says more than it: a window or a limit of some
+    /// models alone [`moved`], or a model came to be known of such a limit; or it's [`STANDS_S`]
+    /// later.
+    pub fn says_more_than(&self, last: &PoolUsage) -> bool {
+        let mut ids = (last.scopes.iter().chain(&self.scopes)).map(|scope| scope.id.as_str());
+        let scope_moved = |id| {
+            let (was, is) = (last.scope(id), self.scope(id));
+            moved(was.map(|was| was.window), is.map(|is| is.window))
+                || (is.zip(was)).is_some_and(|(is, was)| !is.models.is_subset(&was.models))
         };
         self.measured_at - last.measured_at >= STANDS_S
             || moved(last.five_hour, self.five_hour)
             || moved(last.seven_day, self.seven_day)
-            || moved(
-                last.seven_day_overage_included,
-                self.seven_day_overage_included,
-            )
+            || ids.any(scope_moved)
     }
 }
 

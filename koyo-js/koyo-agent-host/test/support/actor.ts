@@ -1,8 +1,9 @@
 import type { Place } from "../../src/place/place";
 import type { ThreadEvent } from "../../src/protocol/events";
 import type { ThreadId } from "../../src/protocol/ids";
+import type { AccountLimits } from "../../src/protocol/limits";
 import type { Rows } from "../../src/protocol/methods";
-import type { AccountLimits, Item, ThreadSummary } from "../../src/protocol/model";
+import type { Item, ThreadSummary } from "../../src/protocol/model";
 import { FakeProvider } from "../../src/providers/fake";
 import { type Capabilities, type Config, DEFAULT_CONFIG } from "../../src/providers/provider";
 import type { Change } from "../../src/store/store";

@@ -1,13 +1,20 @@
-import type { PermissionMode } from "@anthropic-ai/claude-agent-sdk";
+import type { PermissionMode, SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import type { Mode } from "../../src/protocol/model";
 import { KOYO_PROMPT, KOYO_TOOLS_PROMPT } from "../../src/providers/shared/prompts";
 import { ENVIRONMENT_BRIEF } from "../../src/setup/brief";
-import { init, rateLimit, success } from "../fixtures/claude/frames";
+import {
+  assistant,
+  init,
+  message,
+  rateLimit,
+  success,
+  textBlock,
+} from "../fixtures/claude/frames";
 import { backgroundTasks } from "../fixtures/claude/tasks";
 import { settle } from "../support/wait";
-import { bench, closeBenches, spec } from "./support";
+import { bench, closeBenches, INITIALIZED, spec } from "./support";
 
 afterEach(closeBenches);
 
@@ -185,6 +192,31 @@ describe("the session's init", () => {
       { type: "session.ready", mode: null, model: "claude-haiku-5-5" },
     ]);
     expect(made.commands).toEqual([{ cwd: "/work/rec-cwd", names: ["review"] }]);
+  });
+});
+
+describe("the limits a session tells", () => {
+  test("name the model of the reply before them, a subagent's too, and none unlisted", async () => {
+    const made = bench();
+    const fable = { value: "fable", displayName: "Fable 5.2", description: "", resolvedModel: "f" };
+    made.initialized = { ...INITIALIZED, models: [...INITIALIZED.models, fable] };
+    const { promptId, query } = await made.turn();
+    const claimed = { usage_scope: "264d05e766ec", utilization: 0.57, resets_at: 1_798_099_200 };
+    const limited: SDKRateLimitInfo & { usageScopes: unknown } = {
+      status: "allowed",
+      usageScopes: { claimed, others: {} },
+    };
+    query.send(
+      init("default", { echo: [promptId] }),
+      assistant(message("msg_1", [textBlock("Found it.")], "f"), { parent: "toolu_1" }),
+      rateLimit(limited),
+      assistant(message("msg_2", [textBlock("Done.")], "claude-mystery")),
+      rateLimit(limited),
+      success([promptId]),
+    );
+    await settle();
+    const said = made.sink.of("limits").map(({ limits }) => [limits.claimed, limits.model]);
+    expect(said).toEqual([["264d05e766ec", "Fable 5.2"], ["264d05e766ec", null]]);
   });
 });
 

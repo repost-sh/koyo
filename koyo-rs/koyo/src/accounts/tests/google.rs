@@ -115,7 +115,6 @@ fn five_hour_bar_rolls_forward_by_five_hours_after_reset() {
         label: "3P 5h".into(),
         percent: Some(75.),
         resets_at: Some(now - 60.),
-        pace: None,
         rolls_every: Some(FIVE_HOURS_S),
     };
     let rolled = bar.as_of(now);
@@ -196,7 +195,6 @@ fn google_accounts_render_under_google_mark_switch_manually_and_receive_native_l
             resets_at: Time("2099-01-08T00:00:00Z".into()),
             status: Some(LimitStatus::Allowed),
         }),
-        seven_day_overage_included: None,
     };
     visual.update(|_, cx| limits_heard(&native_limits, true, cx));
     visual.run_until_parked();

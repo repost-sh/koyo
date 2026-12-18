@@ -6,7 +6,7 @@
 use std::sync::mpsc::Receiver;
 
 use gpui_kit::{TestAppContext, VisualTestContext, px, size};
-use koyo_accounts::pool::{PoolUsage, Window, Write};
+use koyo_accounts::pool::{PoolUsage, Scope, Window, Write};
 use koyo_agent::ids::Time;
 use koyo_agent::limits::{AccountLimits, LimitStatus, LimitWindow};
 use koyo_gateway_control::kinds::ACCOUNT_IN_USE;
@@ -121,11 +121,11 @@ fn limits(account: Option<&str>) -> AccountLimits {
         resets_at: None,
         five_hour: Some(window(0.2)),
         seven_day: Some(window(0.4567)),
-        seven_day_overage_included: Some(window(0.9)),
     }
 }
 
-/// A reading heard at `measured_at` of the five hours and the week, `used` of each.
+/// A reading heard at `measured_at` of the five hours and the week, `used` of each, and of a
+/// limit of Fable's alone that resets with the week.
 fn reading(measured_at: f64, five_hours: (f64, f64), week: (f64, f64)) -> PoolUsage {
     let window = |(used, resets_at)| Window {
         utilization: used,
@@ -135,7 +135,11 @@ fn reading(measured_at: f64, five_hours: (f64, f64), week: (f64, f64)) -> PoolUs
         measured_at,
         five_hour: Some(window(five_hours)),
         seven_day: Some(window(week)),
-        seven_day_overage_included: Some(window((0.875, week.1))),
+        scopes: vec![Scope {
+            id: "264d05e766ec".into(),
+            window: window((0.875, week.1)),
+            models: ["Fable 5.2".to_owned()].into(),
+        }],
     }
 }
 
@@ -159,7 +163,7 @@ fn an_accounts_reading_is_the_pools_which_a_chat_here_writes_none_of(cx: &mut Te
     usage_heard(&accounts, "bob@example.com", &bobs, cx);
     accounts.read_with(cx, |accounts, _| {
         let bob = row(accounts, "bob@example.com");
-        let shown = [("7 days", Some(37.5)), ("5 hours", Some(25.)), ("Fable", Some(87.5))];
+        let shown = [("7 days", Some(37.5)), ("5 hours", Some(25.)), ("Fable 5.2", Some(87.5))];
         assert_eq!(bars(bob), shown);
         assert_eq!(bob.measured_at, Some(now));
         assert!(row(accounts, "ana@example.com").bars.is_empty(), "ana's isn't bob's");
@@ -179,7 +183,8 @@ fn a_reading_past_its_windows_reset_shows_them_empty(cx: &mut TestAppContext) {
             .map(|bar| (bar.label.as_ref(), bar.as_of(now).percent, bar.used(now)))
             .collect();
         let empty = Some(0.);
-        assert_eq!(shown, [("7 days", empty, empty), ("5 hours", empty, empty), ("Fable", empty, empty)]);
+        let fables = ("Fable 5.2", empty, empty);
+        assert_eq!(shown, [("7 days", empty, empty), ("5 hours", empty, empty), fables]);
         let resets: Vec<_> = ana.bars.iter().map(|bar| bar.as_of(now).resets_at).collect();
         assert_eq!(resets, [None, None, None], "no reset till a reply says one");
     });

@@ -25,6 +25,7 @@ import { carryAttachments } from "../shared/prompts";
 import { Groups } from "../shared/spawn";
 import type { Whose } from "../shared/whose";
 import { answerTool, type Asking } from "./approvals";
+import { models } from "./catalog";
 import { apply, applying, type Opened, target } from "./changes";
 import { Frames } from "./frames";
 import { modeOf, sessionOptions } from "./options";
@@ -298,6 +299,11 @@ export class ClaudeSession implements ProviderSession {
     });
     const conversation = this.#deps.start({ prompt: this.#prompts, options });
     this.#conversation = conversation;
+    conversation.initializationResult().then((init) => {
+      this.#frames.listed(models(init.models));
+    }, (error: unknown) => {
+      log.warn("Claude's models couldn't be read", error);
+    });
     this.#read(conversation).catch((error: unknown) => {
       log.error("Reading Claude's session failed", error);
     });

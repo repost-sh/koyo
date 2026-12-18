@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { Readings } from "../src/daemon/readings";
-import type { AccountLimits } from "../src/protocol/model";
+import type { AccountLimits } from "../src/protocol/limits";
 import { FakeProvider } from "../src/providers/fake";
 import { Store } from "../src/store/store";
 import { Threads } from "../src/threads/threads";
@@ -18,7 +18,7 @@ import { settle } from "./support/wait";
 /** The file the host keeps of a reading of ana's heard at noon, which `koyo-gateway` reads too. */
 const KEPT = fileURLToPath(new URL("fixtures/readings.json", import.meta.url));
 
-/** What a reply said of ana's limits. */
+/** What a reply of Fable's said of ana's limits, its use counted toward Fable's alone. */
 const ANAS: AccountLimits = {
   provider: "claude",
   account: "ana@example.com",
@@ -28,7 +28,12 @@ const ANAS: AccountLimits = {
   resetsAt: "2026-11-15T08:00:00.000Z",
   fiveHour: { utilization: 0.31, resetsAt: "2026-11-11T20:00:00.000Z", status: "allowed" },
   sevenDay: { utilization: 0.82, resetsAt: "2026-11-15T08:00:00.000Z", status: "allowed_warning" },
-  sevenDayOverageIncluded: null,
+  scopes: [
+    { id: "264d05e766ec", utilization: 0.57, resetsAt: "2026-12-24T08:00:00.000Z" },
+    { id: "9f1c2a7b3e44", utilization: 1, resetsAt: "2026-12-31T08:00:00.000Z" },
+  ],
+  claimed: "264d05e766ec",
+  model: "Fable 5.2",
 };
 
 const NOON = "2026-11-11T12:00:00.000Z";
@@ -76,7 +81,7 @@ describe("the usage the chats heard", () => {
     const file = join(scratch(), "readings.json");
     new Readings(file).heard(ANAS, NOON);
     const later = new Readings(file);
-    const bobs = { ...ANAS, account: "bob@example.com", fiveHour: null };
+    const bobs = { ...ANAS, account: "bob@example.com", fiveHour: null, scopes: [] };
     later.heard(bobs, "2026-11-11T12:05:00.000Z");
     const kept = json(KEPT);
     expect(json(file)).toStrictEqual({
@@ -85,7 +90,7 @@ describe("the usage the chats heard", () => {
         measuredAt: 1794398700,
         fiveHour: null,
         sevenDay: { utilization: 0.82, resetsAt: 1794729600 },
-        sevenDayOverageIncluded: null,
+        scopes: [],
       },
     });
   });

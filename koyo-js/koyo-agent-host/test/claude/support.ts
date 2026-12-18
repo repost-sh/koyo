@@ -239,6 +239,8 @@ export class Bench {
   given = "{}";
   /** The account a process started now runs as, as `Launch.account` tells it, as switched. */
   account: string | null = null;
+  /** What a process started now answers its initialize request with. */
+  initialized: SDKControlInitializeResponse = INITIALIZED;
   /** The turns waiting for their prompts to reach a CLI, by prompt id. */
   readonly #sending = new Map<string, (query: FakeQuery) => void>();
 
@@ -258,6 +260,7 @@ export class Bench {
         const query = new FakeQuery(params, (prompt) => {
           this.#sending.get(prompt.uuid ?? "")?.(query);
         });
+        query.initialized = this.initialized;
         this.queries.push(query);
         return query;
       },

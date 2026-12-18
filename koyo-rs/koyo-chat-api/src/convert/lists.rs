@@ -91,7 +91,6 @@ impl From<AccountLimits> for pb::AccountLimits {
             resets_at: limits.resets_at.map(|time| time.0),
             five_hour: limits.five_hour.map(window),
             seven_day: limits.seven_day.map(window),
-            seven_day_overage_included: limits.seven_day_overage_included.map(window),
         }
     }
 }
@@ -109,9 +108,6 @@ impl TryFrom<pb::AccountLimits> for AccountLimits {
             resets_at: wire.resets_at.map(Time),
             five_hour: wire.five_hour.map(of_window).transpose()?,
             seven_day: wire.seven_day.map(of_window).transpose()?,
-            seven_day_overage_included: (wire.seven_day_overage_included)
-                .map(of_window)
-                .transpose()?,
         })
     }
 }

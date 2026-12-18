@@ -3,6 +3,9 @@
     "measuredAt": 1794398400,
     "fiveHour": { "utilization": 0.31, "resetsAt": 1794427200 },
     "sevenDay": { "utilization": 0.82, "resetsAt": 1794729600 },
-    "sevenDayOverageIncluded": null
+    "scopes": [
+      { "id": "264d05e766ec", "utilization": 0.57, "resetsAt": 1798099200, "models": ["Fable 5.2"] },
+      { "id": "9f1c2a7b3e44", "utilization": 1, "resetsAt": 1798704000, "models": [] }
+    ]
   }
 }

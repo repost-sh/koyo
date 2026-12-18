@@ -358,8 +358,8 @@ message ClaudeAccount {
   // An estimate of when its token runs out, in milliseconds since the epoch: a year after it was
   // added, as Koyo can't read a token's real expiry; 0 when Koyo can't tell.
   uint64 token_expires_at_ms = 3;
-  // Its usage: the 7 days first, then the 5 hours when reported, then each model's own weekly
-  // limit, as last read.
+  // Its usage: the 7 days first, then the 5 hours when reported, then each limit of some models
+  // alone, as last read.
   repeated UsageWindow windows = 4;
   // When its usage was last read, in milliseconds since the epoch; 0 when never.
   uint64 read_at_ms = 5;
@@ -367,15 +367,16 @@ message ClaudeAccount {
 
 // One window of an account's usage.
 message UsageWindow {
-  // Which: "7 days", "5 hours", or the model whose own weekly limit it is.
+  reserved 4;
+  reserved "ahead_of_pace";
+  // Which: "7 days", "5 hours", or for a limit of some models alone, the models known to count
+  // toward it, or "Model limit" while none is.
   string name = 1;
   // Percent used; not said when the reading didn't say.
   optional double percent = 2;
   // When it resets, in milliseconds since the epoch; 0 when not known, as for a Claude window
   // whose reset has passed, which starts again only with the next message.
   uint64 resets_at_ms = 3;
-  // Whether it's used faster than its time passes.
-  bool ahead_of_pace = 4;
 }
 
 // Read the Google Antigravity profiles.

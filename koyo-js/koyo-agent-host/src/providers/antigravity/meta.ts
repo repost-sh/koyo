@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { AccountLimits, LimitWindow } from "../../protocol/model";
+import type { AccountLimits, LimitWindow } from "../../protocol/limits";
 import { accountLimitsFromWindows, limitWindowFrom } from "../acp/results";
 import type {
   InitializeResult,

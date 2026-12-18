@@ -8,14 +8,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::Task;
-use koyo_accounts::pace::WEEKLY_PERIOD_S;
 use koyo_agent::limits::AccountLimits;
 use koyo_agent::methods::{AntigravityAuthMethod, AntigravityProfileConfig};
 use serde::{Deserialize, Serialize};
 
 use super::google_cli::{row_for, windows_from_live};
 use super::google_statusline::{STATUSLINE_CHAIN_FILE, agy_settings_path, shell_quote};
-use super::model::Row;
+use super::model::{Row, WEEKLY_PERIOD_S};
 
 /// File name under Koyo's data directory holding non-secret Google profile metadata.
 pub const GOOGLE_ACCOUNTS_FILE: &str = "google-accounts.json";

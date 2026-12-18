@@ -41,7 +41,7 @@ fn agents_list_the_pools_accounts_with_the_one_in_use_and_its_windows(cx: &mut T
             utilization: 0.375,
             resets_at: resets_at as f64,
         }),
-        seven_day_overage_included: None,
+        scopes: Vec::new(),
     };
     let ana = Email::new("ana@example.com").unwrap();
     let elsewhere = said_back(&Write::usage(&ana, Some(&reading)));
@@ -52,8 +52,8 @@ fn agents_list_the_pools_accounts_with_the_one_in_use_and_its_windows(cx: &mut T
         timeless(listed),
         json!({"accounts": [
             {"email": "ana@example.com", "inUse": true, "windows": [
-                { "name": "7 days", "percent": 37.5, "resetsAt": resets, "aheadOfPace": false },
-                { "name": "5 hours", "percent": 0.0, "aheadOfPace": false },
+                { "name": "7 days", "percent": 37.5, "resetsAt": resets },
+                { "name": "5 hours", "percent": 0.0 },
             ]},
             {"email": "bob@example.com", "inUse": false, "windows": []},
         ]})

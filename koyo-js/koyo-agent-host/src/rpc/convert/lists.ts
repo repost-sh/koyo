@@ -4,8 +4,9 @@ import * as chat from "../../gen/koyo/chat/v1/chat_pb";
 import * as pb from "../../gen/koyo/chat/v1/records_pb";
 import type { CliChatSummary, CliPreferences, CliStatus } from "../../protocol/cli";
 import type { ThreadsEvent } from "../../protocol/events";
+import type { AccountLimits, LimitWindow } from "../../protocol/limits";
 import type { Catalog, Preferences, ProviderStatus } from "../../protocol/methods";
-import type { AccountLimits, LimitWindow, ThreadSummary } from "../../protocol/model";
+import type { ThreadSummary } from "../../protocol/model";
 import {
   BRIEF,
   CLI_CHAT_STATE,
@@ -66,7 +67,6 @@ export function wireLimits(limits: AccountLimits): pb.AccountLimits {
     resetsAt: orNone(limits.resetsAt),
     fiveHour: wireWindow(limits.fiveHour),
     sevenDay: wireWindow(limits.sevenDay),
-    sevenDayOverageIncluded: wireWindow(limits.sevenDayOverageIncluded),
   });
 }
 

@@ -115,7 +115,6 @@ fn the_mark_heads_claudes_accounts_and_the_window_fits_as_they_change(cx: &mut T
         label: WEEKLY.into(),
         percent: Some(93.),
         resets_at: None,
-        pace: None,
         rolls_every: None,
     }];
     let more = View {

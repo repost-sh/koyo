@@ -9,7 +9,6 @@ use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
-use koyo_accounts::pace::WEEKLY_PERIOD_S;
 use koyo_accounts::oauth::parse_reset_ts;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -18,7 +17,7 @@ use super::google::{
     GOOGLE_USAGE_FILE, GoogleQuotaWindow, GoogleUsageCache, GoogleUsageReading,
     SAME_READING_FRESH_S, cache_key,
 };
-use super::model::{FIVE_HOURS, FIVE_HOURS_S, WEEKLY};
+use super::model::{FIVE_HOURS, FIVE_HOURS_S, WEEKLY, WEEKLY_PERIOD_S};
 use crate::blocking::Blocking;
 use crate::kept_file;
 use crate::settings;

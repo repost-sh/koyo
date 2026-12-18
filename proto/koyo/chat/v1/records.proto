@@ -877,6 +877,8 @@ message Beside {
 
 // A provider account's subscription limits, as a chat's last response said them.
 message AccountLimits {
+  reserved 9;
+  reserved "seven_day_overage_included";
   // The provider they're of.
   string provider = 1;
   // The account the process that said them was started as, when it was given one.
@@ -893,8 +895,6 @@ message AccountLimits {
   LimitWindow five_hour = 7;
   // The seven-day window.
   LimitWindow seven_day = 8;
-  // The per-model weekly bucket, on accounts whose responses carry one.
-  LimitWindow seven_day_overage_included = 9;
 }
 
 // One window of an account's limits.
@@ -931,7 +931,7 @@ enum LimitWindowName {
   LIMIT_WINDOW_NAME_SEVEN_DAY_OPUS = 3;
   // Seven days of Sonnet.
   LIMIT_WINDOW_NAME_SEVEN_DAY_SONNET = 4;
-  // The per-model weekly bucket.
+  // The week of some models alone, as Claude Code's `rateLimitType` still names one.
   LIMIT_WINDOW_NAME_SEVEN_DAY_OVERAGE_INCLUDED = 5;
   // Usage past the plan's.
   LIMIT_WINDOW_NAME_OVERAGE = 6;

@@ -1,7 +1,8 @@
 import type { CliChatSummary } from "./cli";
 import type { ItemId, ThreadId } from "./ids";
+import type { AccountLimits } from "./limits";
 import type { Rows } from "./methods";
-import type { AccountLimits, Beside, NoticeLevel, Thread, ThreadSummary } from "./model";
+import type { Beside, NoticeLevel, Thread, ThreadSummary } from "./model";
 
 /** A change to the chats as lists show them, told to whoever follows them (`Watcher`). */
 export type ThreadsEvent =

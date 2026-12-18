@@ -5,6 +5,7 @@ import type { KoyoServer, Place } from "../place/place";
 import type { Brief } from "../protocol/brief";
 import type { CliConfig } from "../protocol/cli";
 import { HostError } from "../protocol/errors";
+import type { AccountLimits } from "../protocol/limits";
 import type {
   Catalog,
   FilesBack,
@@ -13,7 +14,6 @@ import type {
   ProviderStatus,
 } from "../protocol/methods";
 import type {
-  AccountLimits,
   Effort,
   Failure,
   FailureKind,

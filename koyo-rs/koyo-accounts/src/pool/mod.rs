@@ -6,7 +6,8 @@
 //!   token `claude setup-token` printed signed in as it, and when the person gave it
 //!   ([`SetupToken`]). The token lives in the record alone, and serves every device at once.
 //! - [`USAGE`](koyo_pool_api::kinds::USAGE), one per account, named as its account: its last
-//!   reading, the windows a chat's reply said, as the gateway of the device the chat runs on
+//!   reading, the windows and the limits of some models alone a chat's reply said, with the
+//!   models known to count toward each of those, as the gateway of the device the chat runs on
 //!   recorded it, stamped with when it was heard there, the newest winning ([`PoolUsage`]).
 //! - [`ACCOUNT_IN_USE`](koyo_pool_api::kinds::ACCOUNT_IN_USE), one record: the account in
 //!   use, which a click on any device with a window writes, and which every process Koyo starts
@@ -21,5 +22,5 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-pub use values::{Email, EmailRefused, PoolUsage, SetupToken, TokenRefused, Window};
+pub use values::{Email, EmailRefused, PoolUsage, Scope, SetupToken, TokenRefused, Window};
 pub use view::{PoolView, Write};

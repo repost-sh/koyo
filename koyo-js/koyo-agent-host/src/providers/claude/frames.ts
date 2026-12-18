@@ -12,11 +12,13 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { log } from "../../log";
+import type { Model } from "../../protocol/methods";
 import type { Item, NoticeLevel, Usage } from "../../protocol/model";
 import type { DriverEvent, ItemBody, Outcome } from "../provider";
 import type { Fields, Json } from "../shared/bounds";
 import type { Whose } from "../shared/whose";
 import { Background } from "./background";
+import { modelName } from "./catalog";
 import { accountLimits } from "./limits";
 import { classify, type Ending, LIMITED, resultUsage, type Signs } from "./results";
 import { settleResults, Steps } from "./steps";
@@ -41,6 +43,8 @@ interface Reply {
 const RETRYING = "Claude's API answered with an error; Claude Code is trying again.";
 const UNREACHABLE = "Claude's API can't be reached; Claude Code is trying again.";
 const UNSAVED = "Claude couldn't save this conversation: the disk is full.";
+/** The model the CLI names in a message it makes itself, which no model said. */
+const SYNTHETIC = "<synthetic>";
 
 export class Frames {
   /** The subagents of the conversation, whose frames are theirs whatever turn runs. */
@@ -65,6 +69,13 @@ export class Frames {
    * refusal of its token names.
    */
   #account: string | null = null;
+  /** The models the process runs, as it lists them, which name the model of a reply. */
+  #models: readonly Model[] = [];
+  /**
+   * The model of the latest reply heard, whoever's, the turn's or a subagent's: a rate-limit
+   * frame, which names none, follows the reply whose use it says.
+   */
+  #replied: string | null = null;
   /** Whose copy of Claude Code runs, which a refused login says what to do by. */
   readonly #whose: Whose;
 
@@ -120,6 +131,16 @@ export class Frames {
   /** The session's `init`, which names the model whose window the results tell. */
   init(frame: SDKSystemMessage): void {
     this.#meter.model = frame.model;
+  }
+
+  /** The process lists the models it runs, `models`. */
+  listed(models: readonly Model[]): void {
+    this.#models = models;
+  }
+
+  /** A frame of the conversation as it comes, whoever's: a reply's names the model that replied. */
+  heard(frame: SDKMessage): void {
+    this.#replied = replied(frame) ?? this.#replied;
   }
 
   /** A call seen first in its permission request, its input bounded as `kept`. */
@@ -227,7 +248,7 @@ export class Frames {
   #assistant(frame: SDKAssistantMessage): void {
     this.#sign(frame.error);
     const { message } = frame;
-    if (message.model === "<synthetic>") {
+    if (message.model === SYNTHETIC) {
       this.#reply = null;
       const said = message.content.flatMap((block) => block.type === "text" ? [block.text] : []);
       this.#notice(frame.error === undefined ? "info" : "error", said.join("\n"));
@@ -393,7 +414,8 @@ export class Frames {
 
   #rateLimit(frame: SDKRateLimitEvent): void {
     const info = frame.rate_limit_info;
-    this.#emit({ type: "limits", limits: accountLimits(info, this.#account) });
+    const model = this.#replied === null ? null : modelName(this.#replied, this.#models);
+    this.#emit({ type: "limits", limits: accountLimits(info, this.#account, model) });
     const overage = info.overageStatus === "allowed" || info.overageStatus === "allowed_warning";
     if (info.status !== "rejected" || overage) {
       return;
@@ -421,6 +443,16 @@ export class Frames {
       this.#emit({ type: "notice", level, text });
     }
   }
+}
+
+/** The model a frame says replied: a reply's as it starts, or as a snapshot of it says. */
+function replied(frame: SDKMessage): string | null {
+  if (frame.type === "stream_event") {
+    return frame.event.type === "message_start" ? frame.event.message.model : null;
+  }
+  return frame.type === "assistant" && frame.message.model !== SYNTHETIC
+    ? frame.message.model
+    : null;
 }
 
 /** A frame of a type outside the SDK's union, as arrive at runtime: logged and dropped. */

@@ -1,8 +1,9 @@
 //! The accounts' panel and their button as the app draws them, for accounts made up to show each
-//! state: the one in use near the line with its five hours and a model's window, one at the line,
-//! one read long ago whose week reset since, one with its week alone, and a Google profile with
-//! its plan. Saved as PNGs in `.artifacts/qa/accounts/`, dark and light. The panel is on a menu's
-//! fill and the button on a strip like the sidebar's foot, on its card.
+//! state: the one in use near the line with its five hours and a limit of Fable's alone, one at
+//! the line with a limit of no model known yet, one read long ago whose week reset since, one with
+//! its week alone, and a Google profile with its plan. Saved as PNGs in `.artifacts/qa/accounts/`,
+//! dark and light. The panel is on a menu's fill and the button on a strip like the sidebar's
+//! foot, on its card.
 //!
 //! ```sh
 //! Q=$PWD/.artifacts/qa/accounts
@@ -17,13 +18,10 @@ use std::sync::Arc;
 use gpui_kit::base::Root;
 use gpui_kit::{
     Action, AnyWindowHandle, AppContext as _, Context, Entity, IntoElement, ParentElement as _,
-    Render, Styled as _,
-    VisualTestAppContext, Window, div, hsla, px, size,
+    Render, Styled as _, VisualTestAppContext, Window, div, hsla, px, size,
 };
 
-use koyo_accounts::pace::WEEKLY_PERIOD_S;
-
-use super::model::{Bar, FIVE_HOURS, Provider, Row, View, WEEKLY};
+use super::model::{Bar, FIVE_HOURS, MODEL_LIMIT, Provider, Row, View, WEEKLY};
 use super::panel::AccountsPanel;
 use super::{Accounts, button};
 use crate::menu::MenuBody as _;
@@ -158,22 +156,11 @@ impl Render for Stage {
     }
 }
 
-fn window(label: &str, percent: Option<f64>, resets_in: f64, now: f64) -> Bar {
+fn window(label: &str, percent: f64, resets_in: f64, now: f64) -> Bar {
     Bar {
         label: label.to_owned().into(),
-        percent,
-        resets_at: Some(now + resets_in),
-        pace: Some((1. - resets_in / WEEKLY_PERIOD_S) * 100.),
-        rolls_every: None,
-    }
-}
-
-fn five_hours(percent: f64, resets_in: f64, now: f64) -> Bar {
-    Bar {
-        label: FIVE_HOURS.into(),
         percent: Some(percent),
         resets_at: Some(now + resets_in),
-        pace: None,
         rolls_every: None,
     }
 }
@@ -198,9 +185,9 @@ fn shown(now: f64) -> View {
     let mut in_use = account(
         "ana@example.com",
         vec![
-            window(WEEKLY, Some(81.), reset, now),
-            five_hours(34., 2. * 3600., now),
-            window("Fable", Some(69.), reset, now),
+            window(WEEKLY, 81., reset, now),
+            window(FIVE_HOURS, 34., 2. * 3600., now),
+            window("Fable 5.2", 69., reset, now),
         ],
         60.,
         now,
@@ -209,27 +196,27 @@ fn shown(now: f64) -> View {
     let at_line = account(
         "bob@acme.dev",
         vec![
-            window(WEEKLY, Some(93.), DAY + 2. * 3600., now),
-            window("Fable", Some(40.), DAY + 2. * 3600., now),
+            window(WEEKLY, 93., DAY + 2. * 3600., now),
+            window(MODEL_LIMIT, 40., DAY + 2. * 3600., now),
         ],
         240.,
         now,
     );
     let reset_since = account(
         "carl@example.com",
-        vec![window(WEEKLY, Some(64.), -2. * 3600., now)],
+        vec![window(WEEKLY, 64., -2. * 3600., now)],
         6. * DAY,
         now,
     );
     let week_alone = account(
         "dee@example.com",
-        vec![window(WEEKLY, Some(12.), 4. * DAY, now)],
+        vec![window(WEEKLY, 12., 4. * DAY, now)],
         15. * 60.,
         now,
     );
     let profile = vec![
-        window(WEEKLY, Some(18.), 5. * DAY, now),
-        five_hours(42., 3. * 3600., now),
+        window(WEEKLY, 18., 5. * DAY, now),
+        window(FIVE_HOURS, 42., 3. * 3600., now),
     ];
     let google = Row {
         number: "google-default".to_owned(),

@@ -1,6 +1,7 @@
 import type { Holds } from "../move/holds";
 import type { Place } from "../place/place";
-import type { AccountLimits, Thread, ThreadSummary } from "../protocol/model";
+import type { AccountLimits } from "../protocol/limits";
+import type { Thread, ThreadSummary } from "../protocol/model";
 import type { ChatView, Config } from "../providers/provider";
 import type { Store } from "../store/store";
 import type { ThreadActor } from "./actor";

@@ -4,21 +4,18 @@
 //! starts again only at the next message.
 
 use gpui_kit::SharedString;
-use koyo_accounts::pace::AHEAD_THRESHOLD_PCT;
 use koyo_accounts::pool::Email;
 
-/// One window's bar: a weekly or 5-hour rolling window, or a model's own limit.
+/// One window's bar: a weekly or 5-hour rolling window, or a limit of some models alone.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bar {
-    /// "7 days", "5 hours", or the model's whose weekly bucket it is ("Fable").
+    /// "7 days", "5 hours", or for a limit of some models alone, the models known to count
+    /// toward it ("Fable 5.2"), or [`MODEL_LIMIT`] while none is.
     pub label: SharedString,
     /// Percent used; `None` for an unknown, shown as "?", never 0 %.
     pub percent: Option<f64>,
     /// When the window resets, in seconds since the epoch.
     pub resets_at: Option<f64>,
-    /// Where even use of the window would have it, in percent, as of the reading as its percent
-    /// is (the crate's pace); `None` just after it resets, and for a window too short for one.
-    pub pace: Option<f64>,
     /// How long the window runs before it starts again on its own, in seconds, for one that
     /// does (Google's quota windows); `None` for one that starts at the next message (Claude's),
     /// whose next reset no one knows once its last has passed.
@@ -35,7 +32,6 @@ impl Bar {
                 percent: Some(0.),
                 resets_at: (self.rolls_every)
                     .map(|period| resets + (((now - resets) / period).floor() + 1.) * period),
-                pace: None,
                 ..self.clone()
             },
             _ => self.clone(),
@@ -49,11 +45,6 @@ impl Bar {
         } else {
             self.percent
         }
-    }
-
-    /// Whether the window is used well ahead of its time passing (claude-swap's pace marker).
-    pub fn ahead_of_pace(&self) -> bool {
-        (self.percent.zip(self.pace)).is_some_and(|(used, pace)| used - pace >= AHEAD_THRESHOLD_PCT)
     }
 }
 
@@ -77,7 +68,7 @@ pub struct Row {
     /// Whether it's the account in use: for a Claude account, the pool's, which every device's
     /// chats and terminals run as; for a Google profile, the active one.
     pub in_use: bool,
-    /// The 7 days first, then the 5 hours when reported, then each model's.
+    /// The 7 days first, then the 5 hours when reported, then each limit of some models alone.
     pub bars: Vec<Bar>,
     /// When the bars were measured, in seconds since the epoch; `None` with no reading yet.
     pub measured_at: Option<f64>,
@@ -98,11 +89,12 @@ impl Row {
 pub const WEEKLY: &str = "7 days";
 /// The 5-hour bar's label.
 pub const FIVE_HOURS: &str = "5 hours";
-/// The per-model weekly bucket's (`7d_oi`) label: the model it's of, on the accounts that have
-/// one.
-pub const MODEL_WEEKLY: &str = "Fable";
+/// A limit of some models alone's label while no model is known to count toward it.
+pub const MODEL_LIMIT: &str = "Model limit";
 /// Duration of a 5-hour rolling window in seconds.
 pub const FIVE_HOURS_S: f64 = 5. * 3600.;
+/// Duration of a weekly rolling window in seconds.
+pub const WEEKLY_PERIOD_S: f64 = 7. * 86_400.;
 
 /// What a window is coloured against: red at it, amber nearing it.
 pub const LINE: f64 = 90.;

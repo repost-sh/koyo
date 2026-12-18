@@ -6,6 +6,8 @@
     reason = "the times compared are the ones given, carried through unchanged"
 )]
 
+use std::collections::BTreeSet;
+
 use super::*;
 
 fn email(typed: &str) -> Email {
@@ -25,7 +27,7 @@ fn reading(measured_at: f64, used: f64) -> PoolUsage {
             utilization: used,
             resets_at: measured_at + 86_400.,
         }),
-        seven_day_overage_included: None,
+        scopes: Vec::new(),
     }
 }
 
@@ -152,4 +154,39 @@ fn a_later_reading_says_more_when_a_window_moved_or_the_last_one_has_stood_two_m
     };
     assert!(five_hours.says_more_than(&last), "a window came");
     assert!(later(30., 0.40).says_more_than(&five_hours), "a window went");
+}
+
+#[test]
+fn a_reading_knows_the_models_the_last_knew_of_its_scopes_and_one_newly_named_says_more() {
+    let scope = |used: f64, models: &[&str]| Scope {
+        id: "264d05e766ec".into(),
+        window: Window {
+            utilization: used,
+            resets_at: 1_800_604_800.,
+        },
+        models: models.iter().map(|&model| model.to_owned()).collect(),
+    };
+    let last = PoolUsage {
+        scopes: vec![scope(0.57, &["Fable 5.2"])],
+        ..reading(1_800_000_000., 0.40)
+    };
+    let heard = |used: f64, models: &[&str]| PoolUsage {
+        measured_at: 1_800_000_030.,
+        scopes: vec![scope(used, models)],
+        ..last.clone()
+    };
+    let unnamed = heard(0.57, &[]).knowing(Some(&last));
+    assert_eq!(unnamed.scopes, last.scopes, "a name once learned stays");
+    assert!(!unnamed.says_more_than(&last));
+    let named = heard(0.57, &["Opus 5.5"]).knowing(Some(&last));
+    let both = BTreeSet::from(["Fable 5.2".to_owned(), "Opus 5.5".to_owned()]);
+    assert_eq!(named.scopes[0].models, both);
+    assert!(named.says_more_than(&last), "a model newly named");
+    assert!(heard(0.59, &[]).knowing(Some(&last)).says_more_than(&last), "its use moved");
+    let none = PoolUsage {
+        scopes: Vec::new(),
+        ..last.clone()
+    };
+    assert!(last.says_more_than(&none), "a scope came");
+    assert!(none.says_more_than(&last), "a scope went");
 }

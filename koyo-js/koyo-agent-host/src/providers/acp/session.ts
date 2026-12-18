@@ -1,7 +1,8 @@
 import { errorMessage, log } from "../../log";
 import type { Place } from "../../place/place";
+import type { AccountLimits } from "../../protocol/limits";
 import type { Catalog, Command } from "../../protocol/methods";
-import type { AccountLimits, ProviderId } from "../../protocol/model";
+import type { ProviderId } from "../../protocol/model";
 import {
   processFailure,
   type ProviderSession,
