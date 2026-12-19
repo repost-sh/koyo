@@ -8,7 +8,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, Bounds, Context, Div, FontWeight, Image,
     IntoElement, ParentElement as _, Pixels, Render, SharedString, Styled, TextStyle, Window, div,
@@ -209,7 +208,7 @@ fn page_card(page: &PageCard, p: Palette) -> Div {
             .text_xs()
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(p.muted)
-            .child(crate::shell::icon(IconName::Globe, 16.))
+            .child(crate::symbol::symbol("globe", 16.))
             .into_any_element(),
     };
     let says = (page.title.clone(), page.host.clone());

@@ -20,7 +20,8 @@ use crate::{
 const CLIP_TEXTURE_BASE: u32 = 0xF100_0000;
 const GEOMETRY_KEY: LayerKey = LayerKey(u32::MAX);
 /// Koyo: a second frame of metadata, as the geometry frame is, whose background's
-/// red and green are how far in the group fades from its top and its bottom.
+/// red, green and blue are how far in the group fades from its top, its bottom and its right
+/// edge.
 const FADE_KEY: LayerKey = LayerKey(u32::MAX - 1);
 
 /// Materialize private paint scopes as existing, renderer-readable layer
@@ -139,6 +140,7 @@ fn fade(shape: Shape) -> LayerFrame {
         Rgba {
             r: shape.fade.top.0,
             g: shape.fade.bottom.0,
+            b: shape.fade.trailing.0,
             ..Rgba::default()
         },
     )

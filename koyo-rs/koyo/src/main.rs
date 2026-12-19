@@ -65,6 +65,7 @@ mod spaces;
 #[cfg(target_os = "macos")]
 mod stall;
 mod surfaces;
+mod symbol;
 mod terminals;
 #[cfg(any(test, feature = "visual-check"))]
 mod test_support;

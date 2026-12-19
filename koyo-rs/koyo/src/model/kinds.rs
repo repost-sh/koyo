@@ -47,6 +47,21 @@ impl PaneKind {
             PaneKind::Launcher => IconName::Plus,
         }
     }
+
+    /// The Apple symbol it's shown by where the sidebar draws it (`crate::symbol`), as the Mac's
+    /// own app names it: a chat's bubble, a terminal, a page's globe, a file, New Tab's +.
+    pub fn symbol(self) -> &'static str {
+        match self {
+            PaneKind::Chat => "bubble.left",
+            PaneKind::Terminal => "terminal",
+            PaneKind::Browser => "globe",
+            PaneKind::Editor => "chevron.left.forwardslash.chevron.right",
+            PaneKind::Viewer => "doc",
+            PaneKind::Desktop => "desktopcomputer",
+            PaneKind::Device => "iphone",
+            PaneKind::Launcher => "plus",
+        }
+    }
 }
 
 /// The kinds of pane a tab opens empty as, from a menu, a key or the launcher (`Pane::new`).

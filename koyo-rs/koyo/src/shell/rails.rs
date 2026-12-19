@@ -12,18 +12,19 @@
 
 use std::time::Duration;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::base::motion::{Spring, spring};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnimationPhase, AnyElement, App, Context, Div, InteractiveElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    Styled as _, Window, div, px,
 };
 
 use super::update_prompt;
-use super::{Shell, ToggleSidebar, action_button, drag_area, sidebar_menu, with_menu};
+use super::glass::{self, Act, Face, IN_TOP_ROW, Part};
+use super::{Shell, ToggleSidebar, drag_area, sidebar_menu, with_menu};
 use crate::browser::DownloadsButton;
 use crate::settings;
+use crate::symbol::symbol;
 use crate::theme;
 
 /// How the rails move: without overshooting, as a rail can be neither thinner than the gutter
@@ -39,18 +40,15 @@ const LIGHTS_GONE: f32 = (theme::TRAFFIC_LIGHTS_TOP + theme::TRAFFIC_LIGHT_SIZE 
 /// tabs scroll along rather than take it.
 const EMPTY_RAIL: f32 = 96.;
 
-/// How strong the traffic lights are while the pointer isn't on them, as Arc dims its own, and how
-/// long they take to come up or settle back.
-const LIGHTS_RESTING: f32 = 0.4;
-const LIGHTS_EASE: Duration = Duration::from_millis(160);
+/// The sidebar's toggle on its own glass in the top row: how wide, and its symbol's size.
+const TOGGLE: f32 = 38.;
+const TOGGLE_GLYPH: f32 = 14.;
 
-/// The room the traffic lights sit in: empty rail that moves the window, which notes whether the
-/// pointer's on it.
-fn lights_area(hover: impl Fn(&bool, &mut Window, &mut App) + 'static) -> gpui_kit::Stateful<Div> {
+/// The room the traffic lights sit in: empty rail that moves the window.
+fn lights_area() -> gpui_kit::Stateful<Div> {
     drag_area("traffic-lights")
         .w(px(theme::TRAFFIC_LIGHTS_WIDTH))
         .flex_shrink_0()
-        .on_hover(hover)
 }
 
 /// Where the rails are this frame, each from as thin as the gutter (0) to its full size (1), and
@@ -168,25 +166,24 @@ impl Shell {
     /// with it, right-clicked the sidebar's menu.
     /// Back, forward and reload are in it while the address bar is in the sidebar, at the row's
     /// end or after the rail's sidebar toggle; with the address bar in the page, each page's
-    /// toolbar has them instead (`docs/layout.md`, Address bar). The traffic lights fade with it
-    /// and, as Arc's, rest dimmed into the glass, coming up in full while the pointer's on them,
-    /// easing either way. They're set each frame, as `AppKit` makes them anew when the window
-    /// leaves full screen; `fade` touches only what differs.
+    /// toolbar has them instead (`docs/layout.md`, Address bar). The traffic lights fade with it,
+    /// in the full colours `AppKit` draws them in. They're set each frame, as `AppKit` makes them anew when the window
+    /// leaves full screen; `fade` touches only what differs. The sidebar's toggle is on Liquid
+    /// Glass of its own, as back, forward and reload are on a capsule of theirs (`shell/glass.rs`),
+    /// fading with the row.
     fn top_rail(&self, shown: Shown, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let (pointed, hover) = theme::hover::eased("rails-lights", LIGHTS_EASE, window, cx);
-        let strength = LIGHTS_RESTING + (1. - LIGHTS_RESTING) * pointed;
         #[cfg(target_os = "macos")]
-        crate::native::traffic_lights::fade(window, lights(shown.top) * strength);
-        let controls = settings::get(cx).address_in_sidebar().then(|| self.sidebar_top.controls());
+        crate::native::traffic_lights::fade(window, lights(shown.top));
+        let controls = (settings::get(cx).address_in_sidebar())
+            .then(|| self.sidebar_top.controls(shown.top.0, cx));
         rail(theme::TITLE_BAR_HEIGHT, shown.top, || {
-            let toggle = action_button(
-                "toggle-sidebar",
-                IconName::PanelLeft,
-                "Toggle sidebar",
-                ToggleSidebar,
-                cx,
-            )
-            .debug_selector(|| "toggle-sidebar".to_owned());
+            let toggle = Part::button(
+                TOGGLE,
+                Face::symbol(&symbol("sidebar.left", TOGGLE_GLYPH)),
+                Act::dispatch("Toggle sidebar", ToggleSidebar),
+            );
+            let toggle = vec![toggle.named("toggle-sidebar")];
+            let toggle = glass::shape("toggle-sidebar", IN_TOP_ROW, toggle, shown.top.0, window, cx);
             let row = div().flex().items_center().gap_1().pr(px(theme::GUTTER));
             if shown.in_sidebar {
                 let sidebar = self.sidebar_width(cx);
@@ -196,14 +193,14 @@ impl Shell {
                     .h_full()
                     .flex_shrink_0();
                 with_menu(row, |_, cx| sidebar_menu(cx))
-                    .child(lights_area(hover))
+                    .child(lights_area())
                     .child(toggle)
                     .children(DownloadsButton::in_bar(&self.downloads, cx))
                     .children(self.shown_update_pill(cx))
                     .child(drag_area("sidebar-lights-title").flex_1())
                     .children(controls)
             } else {
-                row.child(lights_area(hover))
+                row.child(lights_area())
                     .child(toggle)
                     .children(DownloadsButton::in_bar(&self.downloads, cx))
                     .children(self.shown_update_pill(cx))

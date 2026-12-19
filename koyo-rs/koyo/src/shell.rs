@@ -8,9 +8,9 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle, Styled,
-    Subscription, Task, Window, div, px,
+    AnyElement, AnyView, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle,
+    SharedString, Styled, Subscription, Task, Window, div, px,
 };
 
 use crate::model::{NewPane, Pane, PaneKind, SettingsTab, Tab, Win};
@@ -36,6 +36,7 @@ mod elements;
 mod entering;
 mod file_rows;
 mod flight;
+mod glass;
 mod gone;
 mod held_checkouts;
 mod into_focus;
@@ -77,13 +78,13 @@ mod visits;
 #[cfg(feature = "visual-check")]
 pub use actions::StopTerminal;
 pub use actions::{
-    CloseTab, EditTheme, Minimize, NewChat, NewTerminal, ReopenClosedTab, SwitchTab,
-    ToggleBottomPanel, ToggleSidebar, Zoom, init,
+    CloseTab, EditTheme, Minimize, NewChat, NewBrowserIn, NewChatIn, NewEditorIn, NewTerminal, NewTerminalIn,
+    ReopenClosedTab, SwitchTab, ToggleBottomPanel, ToggleSidebar, Zoom, init,
 };
 pub(crate) use closing::{ToAsk, confirm};
 use elements::drag_area;
 pub use elements::{
-    NEW_PAGE, action_button, add_project_row, cut_to_fit, glass, icon, icon_button,
+    NEW_PAGE, add_project_row, cut_to_fit, glass, icon, icon_button,
     new_page_button, new_tab_button, noted, project_error, resize_handle, row, row_shape,
     section_label, selectable, solid, tab_close_button, text_button,
 };
@@ -144,6 +145,12 @@ pub struct Shell {
     pub(crate) sidebar_top: sidebar::Top,
     /// The top bar's downloads button, beside the sidebar's toggle.
     downloads: Entity<crate::browser::DownloadsButton>,
+    /// The Claude accounts' button on the sidebar's foot, while there's an account to show, and
+    /// what its tooltip says, as the accounts last changed, and what keeps them so
+    /// (`accounts::follow_button`): the shell draws again as the button comes or goes, and the
+    /// tooltip says the latest from its next frame.
+    pub(crate) accounts_button: (Option<AnyView>, SharedString),
+    _accounts: Option<Subscription>,
     /// What's shown where a tab goes, coming into focus as it takes another's place.
     into_focus: Entity<into_focus::IntoFocus>,
     /// Draws the shell again as the update moves (`update_prompt`).
@@ -237,6 +244,14 @@ impl Shell {
             sidebar_hover: sidebar::Hover::default(),
             sidebar_top: sidebar::Top::new(cx),
             downloads,
+            accounts_button: (crate::accounts::button(cx), crate::accounts::button_tip(cx)),
+            _accounts: crate::accounts::follow_button(cx, |this: &mut Self, said, cx| {
+                let came_or_went = this.accounts_button.0.is_some() != said.0.is_some();
+                this.accounts_button = said;
+                if came_or_went {
+                    cx.notify();
+                }
+            }),
             into_focus,
             _updates: update_prompt::observe(cx),
             tab_hand: Rc::default(),

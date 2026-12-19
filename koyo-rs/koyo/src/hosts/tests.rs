@@ -41,7 +41,8 @@ fn a_members_link_follows_what_its_services_connections_did() {
 }
 
 /// A worktree's row says nothing of this machine; a member's name, and how its link stands while
-/// it isn't online; and only that it's offline for a host the pool doesn't list.
+/// it isn't online; and only that it's offline for a host the pool doesn't list. Its glyph shows
+/// this machine's system, a member's as the gateway lists it, and none for a host it doesn't.
 #[test]
 fn a_worktrees_row_names_its_host_and_how_its_link_stands() {
     let mut hosts = Hosts::new(Own::default());
@@ -61,6 +62,10 @@ fn a_worktrees_row_names_its_host_and_how_its_link_stands() {
     assert_eq!(on_row(&hosts, &id), (studio, Some(Line::said("Offline"))));
     let unlisted = HostId::Member(DeviceId::from_bytes([9; 32]));
     assert_eq!(on_row(&hosts, &unlisted), (None, Some(Line::said("Offline"))));
+    let system = |id| hosts.on_row(id).system;
+    assert_eq!(system(&HostId::This), Some(System::THIS));
+    assert_eq!(system(&id), Some(System::MacOs), "as Member::unreachable lists it");
+    assert_eq!(system(&unlisted), None);
 }
 
 #[test]

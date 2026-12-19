@@ -31,7 +31,7 @@ struct Clip {
     bounds: [f32; 4],
     horizontal: [f32; 4],
     vertical: [f32; 4],
-    /// Koyo: how far in it fades from its top and its bottom (`FADE_KEY` in
+    /// Koyo: how far in it fades from its top, its bottom and its right edge (`FADE_KEY` in
     /// gpui-fast's `rounded_clip_scene`); the rest pads to the shader's layout.
     fade: [f32; 4],
 }
@@ -245,7 +245,7 @@ fn encode(
                                 r.bottom_left.0,
                             ],
                             vertical: [radii.r, radii.g, radii.b, radii.a],
-                            fade: [fade.r, fade.g, 0., 0.],
+                            fade: [fade.r, fade.g, fade.b, 0.],
                         });
                         let child_bindings = write_instances(child, writer)?;
                         encoder = encode(

@@ -28,6 +28,8 @@ impl SettingsTab {
     pub const TITLE: &str = "Settings";
     /// What its row shows where a page's own icon goes.
     pub const ICON: IconName = IconName::Settings;
+    /// Its Apple symbol, where the sidebar shows it (`crate::symbol`).
+    pub const SYMBOL: &'static str = "gearshape";
 
     fn on(page: SettingsPage) -> Self {
         SettingsTab {

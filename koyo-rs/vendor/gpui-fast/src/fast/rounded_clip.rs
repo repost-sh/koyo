@@ -30,6 +30,7 @@ pub(crate) struct Shape {
 pub(crate) struct EdgeFade {
     pub(crate) top: ScaledPixels,
     pub(crate) bottom: ScaledPixels,
+    pub(crate) trailing: ScaledPixels,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -271,6 +272,41 @@ impl Window {
             fade: EdgeFade {
                 top: top.scale(scale),
                 bottom: bottom.scale(scale),
+                trailing: ScaledPixels(0.),
+            },
+        };
+        record(&mut self.next_frame.scene, ClipOperation::Begin(shape));
+        paint(self);
+        record(&mut self.next_frame.scene, ClipOperation::End);
+    }
+
+    /// Paints what `paint` paints in `bounds`, fading from whole to nothing over the last
+    /// `trailing` up to its right edge, whatever is behind it, as a title cut short fades out
+    /// rather than stopping at a glyph: each colour's own alpha is scaled, in the fragments that
+    /// evaluate rounded clips. Its top and bottom are left as they are; with no fade nothing is
+    /// recorded.
+    pub fn with_trailing_fade(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        trailing: Pixels,
+        paint: impl FnOnce(&mut Window),
+    ) {
+        if trailing <= Pixels::ZERO {
+            return paint(self);
+        }
+        let scale = self.scale_factor();
+        let height = self.viewport_size().height;
+        let shape = Shape {
+            bounds: Bounds::new(
+                point(bounds.origin.x, Pixels::ZERO),
+                size(bounds.size.width, height),
+            )
+            .scale(scale),
+            radii: Corners::default(),
+            fade: EdgeFade {
+                top: ScaledPixels(0.),
+                bottom: ScaledPixels(0.),
+                trailing: trailing.scale(scale),
             },
         };
         record(&mut self.next_frame.scene, ClipOperation::Begin(shape));
@@ -281,12 +317,16 @@ impl Window {
 
 #[cfg(any(test, feature = "test-support"))]
 impl Window {
-    /// Koyo: each edge fade of the rendered frame: where it is, and how far in
-    /// from its top and its bottom, in scaled pixels.
+    /// Koyo: each fade at a top or a bottom edge in the rendered frame: where it
+    /// is, and how far in from its top and its bottom, in scaled pixels. Text
+    /// fading at its end (`with_trailing_fade`) isn't one.
     pub fn painted_edge_fades(&self) -> Vec<(Bounds<ScaledPixels>, ScaledPixels, ScaledPixels)> {
         let scopes = &self.rendered_frame.scene.fast_rounded_clip.scopes;
         (scopes.iter())
-            .filter(|scope| scope.shape.fade != EdgeFade::default())
+            .filter(|scope| {
+                let fade = scope.shape.fade;
+                fade.top.0 > 0. || fade.bottom.0 > 0.
+            })
             .map(|scope| {
                 let fade = scope.shape.fade;
                 (scope.shape.bounds, fade.top, fade.bottom)

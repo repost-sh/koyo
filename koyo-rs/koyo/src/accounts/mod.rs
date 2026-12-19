@@ -30,7 +30,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::{
     AnyView, AnyWindowHandle, App, AppContext as _, Context, Entity, EventEmitter, Global,
-    SharedString, Window,
+    SharedString, Subscription, Window,
 };
 use koyo_agent::limits::AccountLimits;
 use koyo_agent::methods::{AntigravityProfileConfig, ProviderStatus};
@@ -115,9 +115,38 @@ pub(crate) fn view(cx: &App) -> &View {
 }
 
 /// The sidebar foot's accounts button.
+/// What it shows, while there's an account to show: none with none, which leaves the foot without
+/// the button.
 pub fn button(cx: &App) -> Option<AnyView> {
-    cx.try_global::<TheAccounts>()
-        .map(|the| the.button.clone().into())
+    let the = cx.try_global::<TheAccounts>()?;
+    let shows = !the.accounts.read(cx).view.rows.is_empty();
+    shows.then(|| the.button.clone().into())
+}
+
+/// Has `changed` hear, as the accounts change, the button while there's one (`button`) and what
+/// its tooltip says (`button_tip`): what shows the foot need draw again only as the button comes
+/// or goes, not as each account's usage moves. None with no accounts.
+pub fn follow_button<T: 'static>(
+    cx: &mut Context<T>,
+    changed: impl Fn(&mut T, (Option<AnyView>, SharedString), &mut Context<T>) + 'static,
+) -> Option<Subscription> {
+    let accounts = try_accounts(cx)?;
+    Some(cx.observe(&accounts, move |this, _, cx| {
+        let said = (button(cx), button_tip(cx));
+        changed(this, said, cx);
+    }))
+}
+
+/// What the button's tooltip says of the accounts.
+pub fn button_tip(cx: &App) -> SharedString {
+    try_accounts(cx).map_or_else(|| "Accounts".into(), |accounts| button::tip(&accounts.read(cx).view))
+}
+
+/// Opens the accounts' panel over the button, or closes it, as the button's pressed.
+pub fn toggle_panel(window: &mut Window, cx: &mut App) {
+    if let Some(accounts) = try_accounts(cx) {
+        accounts.update(cx, |accounts, cx| accounts.toggle_panel(window, cx));
+    }
 }
 
 /// Active isolated Antigravity profile for `config.set`, or `None` for system `~/.gemini`.

@@ -12,7 +12,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::{
-    Action, App, AppContext as _, Bounds, Context, ElementId, Entity, FocusHandle, Image,
+    Action, App, AppContext as _, Bounds, Context, Div, ElementId, Entity, FocusHandle, Image,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
     Rems, Render, SharedString, Size, Styled as _, Window, div, point, px, size,
 };
@@ -154,16 +154,18 @@ impl Trigger {
         E: IntoElement,
         P: Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     {
+        let pressed = move |event: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+            if event.button == MouseButton::Left {
+                pressed(event, window, cx);
+            }
+        };
+        self.measures(div().capture_any_mouse_down(pressed).child(trigger))
+    }
+
+    /// `trigger` measured as `wraps` measures it, for one that opens it another way (`shell/glass.rs`).
+    pub fn measures(&self, trigger: impl IntoElement) -> Div {
         let measured = self.0.drawn.clone();
-        div()
-            .relative()
-            .capture_any_mouse_down(move |event, window, cx| {
-                if event.button == MouseButton::Left {
-                    pressed(event, window, cx);
-                }
-            })
-            .child(trigger)
-            .on_prepaint(move |bounds, _, _| measured.set(bounds))
+        div().relative().child(trigger).on_prepaint(move |bounds, _, _| measured.set(bounds))
     }
 
     /// Where it was last drawn, in its window.

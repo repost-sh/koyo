@@ -9,7 +9,6 @@
 //! pinned pages. The Settings tab, while it's open, is the row after them, the pill while it's
 //! shown (11.9); and the last row, New Tab, opens the launcher for a page among them.
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -19,15 +18,15 @@ use gpui_kit::{
 };
 
 use super::pinned::takes_pins;
-use super::rows::{GAP, ROW_END, TAB_ICON, dimmed, end_place, restore_button, sidebar_row};
-use super::{Look, shown_on_hover};
+use super::rows::{GAP, ROW_END, dimmed, end_place, restore_button, sidebar_row};
+use super::{Look, badge, shown_on_hover};
 use crate::shell::noted;
 use crate::launcher::NewUnpinnedPage;
 use crate::model::{Loose, SettingsTab, Win};
 use crate::pane::{ROW_GLYPH, row_sized, sized_close_button};
 use crate::shell::tab_face::Face;
 use crate::shell::{
-    CopyToWorktree, NEW_PAGE, Shell, cut_to_fit, icon, loose_close, loose_list, loose_row, loose_spot,
+    CopyToWorktree, NEW_PAGE, Shell, cut_to_fit, loose_close, loose_list, loose_row, loose_spot,
     settings_close, settings_row, takes_tabs, title_with_end, with_menu,
 };
 
@@ -63,7 +62,7 @@ pub(super) fn new_tab(look: Look) -> Stateful<Div> {
     look.lit(sidebar_row("sidebar-new-page"), false)
         .debug_selector(|| "sidebar-new-page".to_owned())
         .text_color(p.muted)
-        .child(look.badge(icon(IconName::Plus, TAB_ICON)))
+        .child(badge::plain("plus", look))
         .child(cut_to_fit("New Tab"))
         .tooltip(|window, cx| {
             Tooltip::new(NEW_PAGE).action(&NewUnpinnedPage, None).build(window, cx)
@@ -119,7 +118,7 @@ fn settings(active: bool, look: Look, cx: &Context<Shell>) -> Stateful<Div> {
     let row = look
         .lit(row, active)
         .pr(px(ROW_END))
-        .child(look.badge(icon(SettingsTab::ICON, TAB_ICON)))
+        .child(badge::plain(SettingsTab::SYMBOL, look))
         .child(title_with_end(title, close, active, "sidebar-settings-tab"));
     settings_row(row, cx)
 }
@@ -178,7 +177,7 @@ fn row(
             .id(("sidebar-unpinned-title", key))
             .flex()
             .child(face.label("sidebar-unpinned", p));
-        row.child(look.badge(face.icon(TAB_ICON)))
+        row.child(badge::of(face, false, look))
             .child(title_with_end(title, close, active, "sidebar-unpinned-row"))
     });
     let row = noted(row, move || format!("sidebar-unpinned-{at}"));
@@ -228,7 +227,7 @@ fn away(
         .id(("sidebar-unpinned-title", key))
         .flex()
         .child(cut_to_fit(face.title.clone()));
-    let icon = Some(look.badge(face.icon(TAB_ICON)));
+    let icon = Some(badge::of(&face, false, look));
     let row = row.child(dimmed(icon, title)).children(restore);
     (key, row.into_any_element())
 }

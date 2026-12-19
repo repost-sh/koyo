@@ -1,32 +1,33 @@
 //! Tab contents: each pane's chat, terminal, page, the checkout's Editor, a viewer, the agent
 //! desktop or a device, and placeholders for what a pane shows until its view is made.
 
-use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Stateful, Styled as _, div, px,
 };
 
 use crate::model::{Content, Pane, ViewerFile};
-use crate::shell::{Shell, icon};
+use crate::shell::Shell;
+use crate::symbol::{Weight, symbol};
 use crate::theme::Palette;
 
-/// How wide a tab's close button draws its X.
-pub const CLOSE: f32 = 12.;
+/// How big a tab's close button draws its ×, Apple's `xmark` at this many points.
+pub const CLOSE: f32 = 8.;
 /// A button in a row down the sidebar, a branch's row's `…` or `+` or a tab's ×: Arc's size,
 /// bigger than a tab bar's.
 pub const ROW_BUTTON: f32 = 24.;
-/// What a sidebar row's button draws.
-pub const ROW_GLYPH: f32 = 18.;
+/// How big a sidebar row's close button draws its ×, in points of Apple's `xmark`.
+pub const ROW_GLYPH: f32 = 12.;
 
 /// A tab's close button: an X, lit when the pointer's over it.
 pub fn close_button(id: impl Into<ElementId>, p: Palette) -> Stateful<Div> {
     sized_close_button(id, CLOSE, p)
 }
 
-/// A close button whose X is `glyph` wide, for a row taller than a tab.
+/// A close button whose ×, Apple's `xmark`, is drawn at `glyph` points, for a row taller than a
+/// tab.
 pub fn sized_close_button(id: impl Into<ElementId>, glyph: f32, p: Palette) -> Stateful<Div> {
-    tab_button(id, p).child(icon(IconName::X, glyph))
+    tab_button(id, p).child(symbol("xmark", glyph).weight(Weight::Medium))
 }
 
 /// A round mark of `color`, as a tab or a row says how something's doing.

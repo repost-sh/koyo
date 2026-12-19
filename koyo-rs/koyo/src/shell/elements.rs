@@ -14,7 +14,6 @@ use gpui_kit::{
 use super::Shell;
 use super::checklist::{self, Scale};
 use crate::checklist::Line;
-use crate::cut::Cut;
 use crate::launcher::{NewTab, NewUnpinnedPage};
 use crate::pane::sized_close_button;
 use crate::projects::AddProject;
@@ -216,7 +215,7 @@ pub fn add_project_row(id: &'static str, p: Palette) -> Stateful<Div> {
         .on_click(|_, window, cx| {
             window.dispatch_action(Box::new(AddProject), cx);
         })
-        .child(icon(IconName::FolderPlus, 14.))
+        .child(crate::symbol::symbol("folder.badge.plus", 14.))
         .child("Add project")
 }
 
@@ -243,9 +242,9 @@ pub fn project_error(error: SharedString, p: Palette) -> Div {
         .child(error)
 }
 
-/// `text` on one line, cut where its room ends.
+/// `text` on one line, fading out where its room ends.
 pub fn cut_to_fit(text: impl IntoElement) -> Div {
-    div().min_w_0().cut().child(text)
+    div().min_w_0().overflow_hidden().child(crate::cut::faded(text))
 }
 
 /// The size of what a row or a tab says quietly after its title: a branch's "checkout", its

@@ -12,10 +12,9 @@
 //! Both are views of their own, which the shell tells what's shown (`Shell::tell_sidebar_top`).
 
 use gpui_kit::Focusable as _;
-use gpui_kit::assets::IconName;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::{Disableable as _, Sizable as _};
+use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -30,7 +29,9 @@ use crate::browser::{BrowserView, Controls};
 use crate::launcher::OpenAddress;
 use crate::model::{Content, Front, Pane, SettingsTab};
 use crate::settings;
-use crate::shell::{Shell, action_button, address_bar_menu, icon, with_menu};
+use crate::shell::glass::{self, Act, Face, IN_TOP_ROW, Part};
+use crate::shell::{Shell, address_bar_menu, with_menu};
+use crate::symbol::{Weight, symbol};
 
 /// What the bar says while it has no address to say: with no tab open, where a click opens a
 /// page to type one in, and on a new page's start page.
@@ -65,9 +66,16 @@ impl Top {
     }
 
     /// Back, forward and reload, for the window's top row: the top rail's, or the sidebar's
-    /// top row with no rail. Shown only while the address bar is in the sidebar
-    /// (`Settings::address_in_sidebar`).
-    pub fn controls(&self) -> Entity<PageControls> {
+    /// top row with no rail, shown as strongly as the row (`shown`). Shown only while the address
+    /// bar is in the sidebar (`Settings::address_in_sidebar`).
+    pub fn controls(&self, shown: f32, cx: &mut App) -> Entity<PageControls> {
+        let faded_out = 1. - shown;
+        if (self.controls.read(cx).faded_out - faded_out).abs() > f32::EPSILON {
+            self.controls.update(cx, |controls, cx| {
+                controls.faded_out = faded_out;
+                cx.notify();
+            });
+        }
         self.controls.clone()
     }
 
@@ -104,13 +112,27 @@ impl Shell {
     }
 }
 
-/// Back, forward and reload, for the page shown; greyed out with no page shown.
+/// Back, forward and reload, for the page shown, on one capsule of Liquid Glass
+/// (`shell/glass.rs`), each greyed out as `AppKit` greys out a button while it can't act for the
+/// page, and all of them with no page shown.
 #[derive(Default)]
 pub struct PageControls {
     page: Option<Entity<BrowserView>>,
     /// What the buttons can do for the page, as it last said.
     controls: Controls,
+    /// How far the row they're in has faded out, as it slides away with the sidebar.
+    faded_out: f32,
     _page_changed: Option<Subscription>,
+}
+
+/// Each button on their capsule: how wide, and its symbol's size.
+const PAGE_BUTTON: f32 = 30.;
+const PAGE_GLYPH: f32 = 13.;
+
+/// The button `name`, showing the symbol `glyph`, that does what `act` says.
+fn page_button(name: &'static str, glyph: &'static str, act: Act) -> Part {
+    let face = Face::symbol(&symbol(glyph, PAGE_GLYPH).weight(Weight::Medium));
+    Part::button(PAGE_BUTTON, face, act).named(name)
 }
 
 impl PageControls {
@@ -141,35 +163,23 @@ impl PageControls {
 }
 
 impl Render for PageControls {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let controls = self.controls;
         let (reload, said) = if controls.loading {
-            (IconName::X, "Stop")
+            ("xmark", "Stop")
         } else {
-            (IconName::RotateCw, "Reload")
+            ("arrow.clockwise", "Reload")
         };
-        div()
-            .flex()
-            .items_center()
-            .gap(px(2.))
-            .child(
-                action_button("page-back", IconName::ArrowLeft, "Back", PageBack, cx)
-                    .disabled(!controls.back),
-            )
-            .child(
-                action_button(
-                    "page-forward",
-                    IconName::ArrowRight,
-                    "Forward",
-                    PageForward,
-                    cx,
-                )
-                .disabled(!controls.forward),
-            )
-            .child(
-                action_button("page-reload", reload, said, PageReload, cx)
-                    .disabled(!controls.reload),
-            )
+        let buttons = vec![
+            page_button("page-back", "chevron.left", Act::dispatch("Back", PageBack).enabled(controls.back)),
+            page_button(
+                "page-forward",
+                "chevron.right",
+                Act::dispatch("Forward", PageForward).enabled(controls.forward),
+            ),
+            page_button("page-reload", reload, Act::dispatch(said, PageReload).enabled(controls.reload)),
+        ];
+        glass::shape("page-controls", IN_TOP_ROW, buttons, 1. - self.faded_out, window, cx)
     }
 }
 
@@ -345,7 +355,7 @@ impl Render for AddressBar {
             } else {
                 p.text.opacity(0.85)
             })
-            .child(icon(IconName::Search, 14.).text_color(p.muted))
+            .child(symbol("magnifyingglass", 13.).text_color(p.muted))
             .map(|bar| {
                 if let Some(field) = editing {
                     bar.cursor_text().key_context("BrowserAddress").child(

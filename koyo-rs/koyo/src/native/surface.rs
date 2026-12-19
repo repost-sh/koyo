@@ -26,6 +26,10 @@ pub struct Surface {
     visible: Cell<Option<bool>>,
     /// Where the view was last put in its surface.
     frame: Cell<Option<NSRect>>,
+    /// Whether what of the view lies outside the clip it's placed in is cut off: so for a page,
+    /// but not for glass, which draws past its frame and fades out before it'd be cut
+    /// (`Surface::unclipped`).
+    clips: bool,
     /// Which of the view's corners its layer was last rounded at, and by how much.
     #[cfg_attr(test, expect(dead_code, reason = "a page's view is what's rounded, and tests show none"))]
     rounded: Cell<Option<(Corners<bool>, f64)>>,
@@ -36,6 +40,17 @@ impl Surface {
     /// `AppKit` hands it out. Fails where the window can't host a native view, as a test's
     /// can't.
     pub fn new(window: &Window, view: &NSView) -> Result<Surface, String> {
+        Surface::hosting(window, view, true)
+    }
+
+    /// `view` in a native surface as `new` puts it, drawn whole wherever it's placed: its
+    /// surface is over all of it and cuts nothing off, so what the view draws past its frame,
+    /// as glass's rim and its swell as it's pressed do, shows.
+    pub fn unclipped(window: &Window, view: &NSView) -> Result<Surface, String> {
+        Surface::hosting(window, view, false)
+    }
+
+    fn hosting(window: &Window, view: &NSView, clips: bool) -> Result<Surface, String> {
         let composition = (window.enable_window_composition())
             .map_err(|error| format!("no window composition: {error:#}"))?;
         let surface = (composition.create_native_surface())
@@ -52,6 +67,9 @@ impl Surface {
         // surface keeps for as long as it lives; `Surface` holds the surface past this borrow.
         let container = unsafe { &*(*container as *const NSView) };
         container.addSubview(view);
+        if !clips && let Some(layer) = container.layer() {
+            layer.setMasksToBounds(false);
+        }
         Ok(Surface {
             window: window.window_handle(),
             composited: surface,
@@ -59,11 +77,13 @@ impl Surface {
             placed: Cell::new(None),
             visible: Cell::new(None),
             frame: Cell::new(None),
+            clips,
             rounded: Cell::new(None),
         })
     }
 
-    /// Puts the view over `bounds`, showing only what of it lies within `clip`.
+    /// Puts the view over `bounds`, showing only what of it lies within `clip`, or with
+    /// `Surface::unclipped`, all of it while any of it does.
     ///
     /// Called as the element the view belongs to is prepainted, with its hitboxes: once a
     /// frame is prepainted GPUI tells what of its own content the pointer is over, the
@@ -76,11 +96,11 @@ impl Surface {
         let Ok(surface) = self.composited.platform_surface() else {
             return;
         };
-        let visible = bounds.intersect(&clip);
-        if visible.is_empty() {
+        if bounds.intersect(&clip).is_empty() {
             self.show(surface, false);
             return;
         }
+        let visible = if self.clips { bounds.intersect(&clip) } else { bounds };
         let scale = window.scale_factor();
         let device = visible.to_device_pixels(scale);
         let placed = Some((device, window.viewport_size()));

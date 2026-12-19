@@ -1,19 +1,24 @@
-//! The accounts' button (`docs/claude-accounts.md` 6), in the room at the left of the sidebar's
-//! foot that keeps the space marks centred against the + on the right. When one provider is
-//! active, it shows a single usage ring; when multiple providers are active (e.g. Claude and
-//! Google), it shows one compact `[provider icon + ring]` gauge per provider side by side. A
-//! press opens the unified Accounts panel over it.
+//! What the accounts' button shows (`docs/claude-accounts.md` 6), the left half of the glass
+//! capsule at the right of the sidebar's foot, the + its right half (`shell/sidebar/foot.rs`):
+//! when one provider is active, a single usage ring; when several are (Claude and Google, say),
+//! one compact `[provider icon + ring]` gauge for each, side by side. The button is the foot's,
+//! on glass `AppKit` draws, which hears its press (`shell/glass.rs`): it opens the unified
+//! Accounts panel over it (`toggle_panel`), what's shown here measured for that.
 
 use super::model::{LINE, Provider, Row, View};
 use super::{Accounts, panel};
 use crate::providers;
 use crate::ring::ring;
 use crate::theme::{self, Palette};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AnyElement, App, Context, Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    Render, SharedString, Styled as _, Window, div, px,
 };
+
+/// The usage ring of one provider's account, and the room before and after the gauges of
+/// several.
+const RING: f32 = 17.;
+const GAUGES_SIDE: f32 = 12.;
 
 /// Usage above which a Google quota ring turns amber/red.
 const GOOGLE_LINE: f64 = 95.;
@@ -96,26 +101,19 @@ pub(super) fn gauged(view: &View) -> Vec<(Provider, &Row)> {
         .collect()
 }
 
-/// The button as `view` has it.
+/// What the button says of `view`'s accounts in its tooltip.
+pub(super) fn tip(view: &View) -> SharedString {
+    tooltip_text(&gauged(view), super::now())
+}
+
+/// What the button shows of `view`: one provider's usage ring, or each provider's gauge side by
+/// side, the room of the capsule's end round them.
 pub(super) fn drawn(view: &View, cx: &App) -> AnyElement {
     let p = theme::palette(cx);
     let now = super::now();
     let active = gauged(view);
-    let tip = tooltip_text(&active, now);
-    let base = crate::button::bare("accounts-button")
-        .debug_selector(|| "accounts-button".to_owned())
-        .h(px(24.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(6.))
-        .cursor_pointer()
-        .hover(move |button| button.bg(p.hover))
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx));
     if active.len() >= 2 {
-        return base
-            .px(px(5.))
-            .gap(px(6.))
+        return (div().flex().items_center().px(px(GAUGES_SIDE)).gap(px(6.)))
             .children(
                 active
                     .into_iter()
@@ -128,12 +126,9 @@ pub(super) fn drawn(view: &View, cx: &App) -> AnyElement {
         None => (Provider::Anthropic, None),
     };
     let colour = panel::level(used, provider_line(provider), p.text, p);
-    base.w(px(24.))
-        .child(
-            ring(used.map_or(0, |used| used.round() as u8))
-                .size(px(16.))
-                .text_color(colour),
-        )
+    ring(used.map_or(0, |used| used.round() as u8))
+        .size(px(RING))
+        .text_color(colour)
         .into_any_element()
 }
 
@@ -143,12 +138,7 @@ impl Render for AccountsButton {
         if accounts.view.rows.is_empty() {
             return div().into_any_element();
         }
-        accounts
-            .trigger
-            .wraps(drawn(&accounts.view, cx), |_, window, cx| {
-                cx.stop_propagation();
-                super::accounts(cx).update(cx, |accounts, cx| accounts.toggle_panel(window, cx));
-            })
-            .into_any_element()
+        let drawn = drawn(&accounts.view, cx);
+        accounts.trigger.measures(drawn).into_any_element()
     }
 }

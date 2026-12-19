@@ -8,7 +8,6 @@
 //! (`browser_tabs.rs`).
 
 use koyo_browser_ipc::Session;
-use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, App, Context, FontWeight, IntoElement, ParentElement as _, SharedString,
     Styled as _, div,
@@ -16,7 +15,8 @@ use gpui_kit::{
 
 use super::splits::{Dragged, DraggedPane};
 use super::tab_face::favicon;
-use super::{Shared, Shell, icon};
+use crate::symbol::symbol;
+use super::{Shared, Shell};
 use crate::browser;
 use crate::browser::profiles::By;
 use crate::history;
@@ -54,7 +54,7 @@ pub fn pinned_picture(page: &Pane, size: f32, p: Palette) -> AnyElement {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(initial)
                 .into_any_element(),
-            None => muted.child(icon(IconName::Globe, size)).into_any_element(),
+            None => muted.child(symbol("globe", size)).into_any_element(),
         }
     }
 }

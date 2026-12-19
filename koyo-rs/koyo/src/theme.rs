@@ -25,14 +25,16 @@ mod text;
 #[cfg(feature = "visual-check")]
 pub mod visual;
 
-pub const TITLE_BAR_HEIGHT: f32 = 40.;
+/// How tall the top row is: a pane's header's height and a gutter above and below it, so what
+/// stands in the row is centred on the same line as the panes' headers.
+pub const TITLE_BAR_HEIGHT: f32 = 2. * GUTTER + header::HEIGHT;
 pub const TRAFFIC_LIGHT_SIZE: f32 = 14.;
 /// How far down the traffic lights are, centred in the top rail, level with its buttons.
 pub const TRAFFIC_LIGHTS_TOP: f32 = (TITLE_BAR_HEIGHT - TRAFFIC_LIGHT_SIZE) / 2.;
 /// How far in from the window's left edge the first of them is.
-pub const TRAFFIC_LIGHTS_LEFT: f32 = 12.;
+pub const TRAFFIC_LIGHTS_LEFT: f32 = 20.;
 /// Room left of the top-rail buttons for the traffic lights.
-pub const TRAFFIC_LIGHTS_WIDTH: f32 = 78.;
+pub const TRAFFIC_LIGHTS_WIDTH: f32 = 88.;
 pub const GUTTER: f32 = 8.;
 pub const CARD_RADIUS: f32 = 10.;
 pub const SIDEBAR_WIDTH: f32 = 260.;

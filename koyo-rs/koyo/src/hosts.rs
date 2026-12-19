@@ -57,6 +57,8 @@ pub struct OnRow {
     /// How its link stands while it isn't online, which the row keeps as it keeps its mark at
     /// its end, the name giving way first. The worktree's tabs say it too, after their titles.
     pub link: Option<Line>,
+    /// The system it runs, which the row's glyph shows: none for a host the pool doesn't list.
+    pub system: Option<System>,
 }
 
 /// This machine's own daemons, which only the app starts, stops and replaces: none of each where
@@ -323,15 +325,20 @@ impl Hosts {
     /// What the row of a worktree on host `id` says after its branch:
     /// nothing on this machine; a member's name, and how its link stands while it isn't online;
     /// and "Offline" alone for a host the pool doesn't list, as before the gateway first does,
-    /// whose worktrees the window shows as it last knew them.
+    /// whose worktrees the window shows as it last knew them. Its glyph shows the system the
+    /// host runs, where that's known.
     pub fn on_row(&self, id: &HostId) -> OnRow {
         if id.is_this() {
-            return OnRow::default();
+            return OnRow {
+                system: Some(System::THIS),
+                ..OnRow::default()
+            };
         }
         let host = self.get(id);
         OnRow {
             name: host.map(|host| host.name().to_owned().into()),
             link: host.map_or(Some(Link::Offline), Host::link).and_then(Link::said),
+            system: host.map(Host::system),
         }
     }
 

@@ -1,50 +1,76 @@
 //! A branch's tabs as rows under its row while the tabs are in the sidebar (`docs/layout.md`,
-//! Sidebar), and the rows the unpinned pages and the pinned pages' tiles share with them: the one
-//! shown a pill. A tab says at its end what goes on in it (`docs/activity.md`).
+//! Sidebar), on a card as the phone has a worktree's sessions
+//! (`koyo-swift/KoyoKit/Sources/KoyoKit/Home/WorktreeSection.swift`), and the rows the unpinned
+//! pages and the pinned pages' tiles share with them. A row is the apps' session row at the
+//! Mac's size: its badge (`badge.rs`), its title as large as their titles, and at its end what
+//! goes on in it (`docs/activity.md`), or a chevron while there's nothing to say
+//! (`SessionRow.swift`). On the card a hairline runs between the rows from where their titles
+//! start, and the one shown is lit edge to edge in the pill's shade, clipped to the card's
+//! corners.
 
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::base::motion::{Transition, transition};
-use gpui_kit::component::Sizable as _;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Axis, Context, Div, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, Stateful, Styled as _, Window, div, px,
+    ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use koyo_agent::activity::Activity;
 
 use super::pinned::takes_pins;
-use super::{Look, shown_on_hover};
+use super::{INSET, Look, badge, shown_on_hover};
 use crate::shell::noted;
 use crate::chat::Sign;
 use crate::checklist::Line;
-use crate::model::{Spot, Tab};
-use crate::pane::{ROW_BUTTON, ROW_GLYPH, row_sized};
+use crate::model::{PaneKind, Spot, Tab};
+use crate::pane::{ROW_BUTTON, ROW_GLYPH, row_sized, tab_button};
 use crate::hosts::Hosts;
 use crate::shell::elements::pane_close_button;
 use crate::shell::{
-    Face, MOTION, Shell, cut_to_fit, icon_button, row_shape, tab_area, tab_close_button, tab_list,
-    tab_row, title_with_end,
+    Face, MOTION, Shell, cut_to_fit, row_shape, tab_area, tab_close_button, tab_list, tab_row,
+    title_with_end,
 };
+use crate::symbol::{Weight, symbol};
+use crate::theme;
 
 /// A tab's row, and an unpinned page's.
-const ROW: f32 = 36.;
+const ROW: f32 = 43.;
 /// Between a branch's tabs' rows, and between the unpinned pages'.
-pub(super) const GAP: f32 = 2.;
-/// The tabs' icons.
-pub(super) const TAB_ICON: f32 = 16.;
+pub(super) const GAP: f32 = 0.;
+/// Between a worktree's header and its tabs' rows under it.
+const UNDER_HEADER: f32 = 5.;
+/// Between a row's badge and its title.
+const BADGE_GAP: f32 = 7.5;
+/// A row's title, as large as the apps' titles are.
+const TITLE: f32 = 14.;
+/// The tabs' icons where they show alone: a pinned page's tile.
+pub(super) const TAB_ICON: f32 = 14.;
 /// How far in from a row's end what's there sits, in a place as wide as a row's button: a tab's ×
 /// or what it says, a branch's, a project's New worktree button (`end_place`).
-pub(super) const ROW_END: f32 = 6.;
+pub(super) const ROW_END: f32 = 16.5;
+/// The card a worktree's rows are on: how round its corners are, and how wide and how strong the
+/// hairline round it is, the Mac's size of the phone's.
+const CARD_ROUNDED: f32 = 21.;
+const CARD_EDGE: f32 = 0.5;
+const CARD_EDGE_STRENGTH: f32 = 0.5;
+/// The hairline between the card's rows: how thick, and how far short of the card's end it
+/// stops, as far as a row's end is in; it starts where the titles do.
+const BETWEEN: f32 = 0.5;
+const BETWEEN_END: f32 = 16.5;
+/// The chevron a row ends with while there's nothing to say of it.
+pub(super) const CHEVRON: f32 = 10.5;
 
 /// A row in the sidebar: a tab's, an unpinned page's. A row's shape (`row_shape`), taller and
-/// rounder, its icon first, on its badge (`Look::badge`), its text after.
+/// rounder, its badge first (`badge.rs`), its title after, in the apps' size.
 pub(super) fn sidebar_row(id: impl Into<ElementId>) -> Stateful<Div> {
     row_shape(id)
         .h(px(ROW))
-        .gap(px(10.))
+        .pl(px(INSET))
+        .gap(px(BADGE_GAP))
         .rounded(px(super::ROUNDED))
+        .text_size(px(TITLE))
         .cursor_pointer()
 }
 
@@ -65,6 +91,7 @@ pub(super) fn branch_tabs(
         let unit = &workspace.projects[project_index].branches[branch_index];
         let lists = |tab: &usize| {
             workspace.shows(shell.win, Spot::Checkout(project_index, branch_index, *tab))
+                && !unit.tabs()[*tab].panes().iter().all(|pane| pane.kind() == PaneKind::Launcher)
         };
         let listed: Rc<[usize]> = (0..unit.tabs().len()).filter(lists).collect();
         (unit.is_collapsed(), listed)
@@ -90,8 +117,8 @@ pub(super) fn branch_tabs(
     let workspace = &shell.shared.read(cx).workspace;
     let unit = &workspace.projects[project_index].branches[branch_index];
     let link = Hosts::global(cx).on_row(&unit.host).link;
-    let rows: Vec<_> = (listed.iter().zip(says))
-        .map(|(&tab_index, says)| {
+    let rows: Vec<_> = (listed.iter().zip(says).enumerate())
+        .map(|(place, (&tab_index, says))| {
             let (at, tab) = (
                 (project_index, branch_index, tab_index),
                 &unit.tabs()[tab_index],
@@ -99,23 +126,70 @@ pub(super) fn branch_tabs(
             let active = shown == Some(at);
             let torn = shell.tab_hand.torn() == Some(tab.first().id);
             let holder = unit.held(tab_index).unwrap_or_default();
-            if holder == shell.win && !torn {
+            let (key, row) = if holder == shell.win && !torn {
                 tab_row_of(shell, (at, tab, link.as_ref()), (says, active), look, cx)
             } else {
                 let restores = workspace.comes_back_to(shell.win, holder);
                 away_row((at, tab, link.as_ref()), (active, restores), look, cx)
-            }
+            };
+            let row = div().relative().child(row);
+            let row = row.when(place > 0, |row| row.child(between(look)));
+            (key, row.into_any_element())
         })
         .collect();
     let list = ((project_index, branch_index), Axis::Vertical);
-    let height = listed.len() as f32 * (ROW + GAP);
-    let tabs = tab_list(&shell.tab_hand, list, (rows, listed), px(GAP), look.p, cx);
+    let height = UNDER_HEADER + listed.len() as f32 * ROW;
+    let tabs = tab_list(&shell.tab_hand, list, (rows, listed), px(0.), look.p, cx);
     let sliding = div()
         .flex_shrink_0()
         .overflow_hidden()
         .when(open < 1., |sliding| sliding.h(px(height * open)))
-        .child(div().pt(px(GAP)).child(tabs));
+        .child(div().pt(px(UNDER_HEADER)).child(card(tabs, look)));
     Some(tab_area(sliding))
+}
+
+/// `rows` on the card a worktree's are on, as the phone's: its fill, its corners round, clipping
+/// the row lit in them, and the faint hairline round it, drawn over its edge, taking no room.
+fn card(rows: impl IntoElement, look: Look) -> Div {
+    let edge = div()
+        .absolute()
+        .inset_0()
+        .rounded(px(CARD_ROUNDED))
+        .border(px(CARD_EDGE))
+        .border_color(look.hairline.opacity(CARD_EDGE_STRENGTH));
+    div()
+        .debug_selector(|| "sidebar-worktree-card".to_owned())
+        .relative()
+        .rounded(px(CARD_ROUNDED))
+        .bg(look.card)
+        .overflow_hidden()
+        .child(rows)
+        .child(edge)
+}
+
+/// The hairline over a card's row that has another over it, from where its title starts to a
+/// row's end in from the card's end.
+fn between(look: Look) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left(px(INSET + badge::WIDTH + BADGE_GAP))
+        .right(px(BETWEEN_END))
+        .h(px(BETWEEN))
+        .bg(look.hairline)
+}
+
+/// A row of a worktree's card: a sidebar row, square, as the card rounds the rows at its ends.
+fn card_row(id: impl Into<ElementId>) -> Stateful<Div> {
+    sidebar_row(id).rounded(px(0.))
+}
+
+/// The chevron at the end of a card's row while there's nothing to say of what it shows, as the
+/// phone's session row has.
+fn chevron(look: Look) -> impl IntoElement {
+    symbol("chevron.right", CHEVRON)
+        .weight(Weight::Semibold)
+        .text_color(look.chevron)
 }
 
 /// The tab `tab` at `at`, saying `link` after its title (`Face::of`), as its row in the sidebar,
@@ -132,7 +206,7 @@ fn tab_row_of(
     let p = look.p;
     let (project_index, branch_index, tab_index) = at;
     let first = tab.first().id;
-    let row = sidebar_row(("sidebar-tab", branch_index * 100 + tab_index)).group("sidebar-tab");
+    let row = card_row(("sidebar-tab", branch_index * 100 + tab_index)).group("sidebar-tab");
     let row = Shell::tab_press(look.lit(row, active).pr(px(ROW_END)), at, cx);
     let row = takes_pins(row, look, cx, move |this, key, cx| {
         this.shared.update(cx, |shared, cx| {
@@ -142,27 +216,30 @@ fn tab_row_of(
     let row = noted(row, move || format!("sidebar-tab-{project_index}-{branch_index}-{tab_index}"));
     let list = (Axis::Vertical, &shell.tab_hand);
     tab_row(row, (at, tab, link), list, p, cx, |row, faces, cx| {
+        let icon_at = move || format!("tab-icon-{project_index}-{branch_index}-{tab_index}");
+        let said = says.map_or_else(
+            || chevron(look).into_any_element(),
+            |sign| sign.in_column().into_any_element(),
+        );
         let (Tab::Single(_), Some(face)) = (tab, faces.first()) else {
-            let end = says.map(|sign| end_place().child(sign.in_column()));
-            return row.child(split_halves(faces, look, cx)).children(end);
+            let end = end_place().child(said);
+            let stacked = faces.first().map(|face| badge::of(face, true, look));
+            let stacked = stacked.map(|badge| badge.debug_selector(icon_at));
+            return row.children(stacked).child(split_halves(faces, look, cx)).child(end);
         };
         let close = ("sidebar-tab-close", branch_index * 100 + tab_index);
-        let mark = says.map(|sign| at_end(sign.in_column(), "sidebar-tab"));
-        let hidden = !active || mark.is_some();
-        let shown = !hidden || mark.is_some();
+        let mark = at_end(div().child(said), "sidebar-tab");
         let close = tab_close_button(close, at, ROW_GLYPH, p, cx)
             .debug_selector(move || format!("sidebar-tab-close-{tab_index}"));
-        let close = row_sized(close).when(hidden, |close| shown_on_hover(close, "sidebar-tab"));
-        let icon = look.badge(face.icon(TAB_ICON)).debug_selector(move || {
-            format!("tab-icon-{project_index}-{branch_index}-{tab_index}")
-        });
-        let end = end_place().children(mark).child(close);
+        let close = shown_on_hover(row_sized(close), "sidebar-tab");
+        let icon = badge::of(face, false, look).debug_selector(icon_at);
+        let end = end_place().child(mark).child(close);
         let title = div()
             .id(("sidebar-tab-title", first))
             .debug_selector(move || format!("sidebar-tab-title-{first}"))
             .flex()
             .child(face.label("sidebar-tab", p));
-        let title = title_with_end(title, end, shown, "sidebar-tab");
+        let title = title_with_end(title, end, true, "sidebar-tab");
         row.child(icon).child(title)
     })
 }
@@ -179,7 +256,7 @@ fn away_row(
 ) -> (u64, AnyElement) {
     let (_, branch_index, tab_index) = at;
     let first = tab.first().id;
-    let row = sidebar_row(("sidebar-tab", branch_index * 100 + tab_index)).group("sidebar-tab");
+    let row = card_row(("sidebar-tab", branch_index * 100 + tab_index)).group("sidebar-tab");
     let row = Shell::tab_press(look.lit(row, active).pr(px(ROW_END)), at, cx);
     let row = row.debug_selector(move || format!("sidebar-tab-away-{first}"));
     let row = noted(row, move || format!("sidebar-tab-away-{first}"));
@@ -189,7 +266,7 @@ fn away_row(
         .id(("sidebar-tab-title", first))
         .flex()
         .child(cut_to_fit(titles.join("  ·  ")));
-    let icon = faces.first().map(|face| look.badge(face.icon(TAB_ICON)));
+    let icon = faces.first().map(|face| badge::of(face, faces.len() > 1, look));
     let restore = restores.then(|| {
         let back = move |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
             this.restore_tab(at, window, cx);
@@ -210,7 +287,7 @@ pub(super) fn dimmed(icon: Option<impl IntoElement>, title: impl IntoElement) ->
         .min_w_0()
         .flex()
         .items_center()
-        .gap(px(10.))
+        .gap(px(BADGE_GAP))
         .opacity(AWAY)
         .children(icon)
         .child(title)
@@ -227,17 +304,19 @@ where
     I: Into<ElementId>,
     F: Fn(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
 {
-    icon_button(id, IconName::Undo2, "Restore to This Window", cx)
-        .small()
+    let p = theme::palette(cx);
+    row_sized(tab_button(id, p))
+        .child(symbol("arrow.uturn.backward", ROW_GLYPH).weight(Weight::Medium))
+        .tooltip(|window, cx| Tooltip::new("Restore to This Window").build(window, cx))
         .on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
             back(this, window, cx);
         }))
 }
 
-/// A split tab's panes, by their `faces`, side by side in its row, as Arc has them
-/// (`docs/sidebar.md` 5): each pane's icon on its badge, as a single tab's row has it, then its
-/// title and, under the pointer, its close button, with a hairline between the panes.
+/// A split tab's panes, by their `faces`, side by side in its row after its badge, which has a
+/// card stacked behind it, as Arc has them (`docs/sidebar.md` 5): each pane's title and, under
+/// the pointer, its close button, with a hairline between the panes.
 fn split_halves(faces: &[Face], look: Look, cx: &Context<Shell>) -> Div {
     let p = look.p;
     let mut parts: Vec<AnyElement> = Vec::new();
@@ -259,8 +338,6 @@ fn split_halves(faces: &[Face], look: Look, cx: &Context<Shell>) -> Div {
             .h_full()
             .flex()
             .items_center()
-            .gap(px(10.))
-            .child(look.badge(face.icon(TAB_ICON)))
             .child(title_with_end(title, close, false, "pane-half"));
         parts.push(half.into_any_element());
     }

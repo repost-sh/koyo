@@ -50,7 +50,7 @@ struct FastRoundedClip {
   float4 bounds;
   float4 horizontal;
   float4 vertical;
-  // Koyo: how far in it fades from its top and its bottom.
+  // Koyo: how far in it fades from its top, its bottom and its right edge.
   float4 fade;
 };
 float fast_rounded_clip_coverage(float2 position, constant FastRoundedClip &shape) {
@@ -73,11 +73,12 @@ float fast_rounded_clip_coverage(float2 position, constant FastRoundedClip &shap
   }
   return clamp(0.5f - distance, 0.0f, 1.0f);
 }
-// Koyo: how much shows at `position` of what fades at the shape's top and bottom.
+// Koyo: how much shows at `position` of what fades at the shape's top, bottom and right edge.
 float fast_edge_fade(float2 position, constant FastRoundedClip &shape) {
   float shown = 1;
   if (shape.fade.x > 0) shown *= smoothstep(0.0f, shape.fade.x, position.y - shape.bounds.y);
   if (shape.fade.y > 0) shown *= smoothstep(0.0f, shape.fade.y, shape.bounds.w - position.y);
+  if (shape.fade.z > 0) shown *= smoothstep(0.0f, shape.fade.z, shape.bounds.z - position.x);
   return shown;
 }
 float4 fast_rounded_clip_color(float4 color, float2 position, constant FastRoundedClip *shapes, uint count, bool premultiplied) {

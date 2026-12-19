@@ -15,7 +15,7 @@ use gpui_kit::{
 use super::elements::{cut_to_fit, gap_before, icon, kept, link_said};
 use super::file_rows::file_icon;
 use crate::checklist::Line;
-use crate::model::{Content, Pane, Tab};
+use crate::model::{Content, Pane, PaneKind, Tab};
 use crate::theme::Palette;
 
 /// How round the corners of a page's own icon are, wherever a tab shows it: a row down the
@@ -34,6 +34,9 @@ pub fn favicon(image: Arc<Image>, size: f32, asleep: bool) -> Img {
 pub struct Face {
     /// The pane's.
     pub id: u64,
+    /// What the pane shows, which its badge down the sidebar says: a terminal's prompt, a chat's
+    /// agent's mark on white, or its icon (`sidebar/badge.rs`).
+    pub kind: PaneKind,
     pub icon: IconName,
     pub favicon: Option<Arc<Image>>,
     pub title: SharedString,
@@ -52,6 +55,7 @@ impl Face {
     pub fn of(pane: &Pane, link: Option<&Line>) -> Self {
         Face {
             id: pane.id,
+            kind: pane.kind(),
             icon: match &pane.content {
                 Content::Viewer(_) => file_icon(&pane.title),
                 Content::Editor(_)
@@ -98,6 +102,15 @@ impl Face {
         match &self.favicon {
             Some(image) => favicon(image.clone(), size, self.asleep).flex_shrink_0().into_any_element(),
             None => icon(self.icon, size).into_any_element(),
+        }
+    }
+
+    /// Its glyph down the sidebar, `size` points: the page's own icon when it has one, as `icon`
+    /// shows it, or the Apple symbol of what it shows (`PaneKind::symbol`).
+    pub fn glyph(&self, size: f32) -> AnyElement {
+        match &self.favicon {
+            Some(image) => favicon(image.clone(), size, self.asleep).flex_shrink_0().into_any_element(),
+            None => crate::symbol::symbol(self.kind.symbol(), size).into_any_element(),
         }
     }
 

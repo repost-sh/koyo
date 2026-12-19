@@ -4,9 +4,9 @@
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, Div, InteractiveElement as _, KeyBinding, KeyContext, ModifiersChangedEvent,
-    MouseButton, MouseDownEvent, NavigationDirection, ParentElement as _, Subscription, Window,
-    actions,
+    Action, App, Context, Div, InteractiveElement as _, KeyBinding, KeyContext,
+    ModifiersChangedEvent, MouseButton, MouseDownEvent, NavigationDirection, ParentElement as _,
+    Subscription, Window, actions,
 };
 
 use super::layout_menus::layout_items;
@@ -14,6 +14,7 @@ use super::{Shared, Shell, shown_page, spaces, splitting, switcher, with_menu};
 use crate::model::NewPane;
 use crate::model::SettingsTab;
 use crate::navigation::{CloseSettings, GoBack, GoForward};
+use crate::place::WorktreeId;
 use crate::projects::{self, NewWorktree};
 use crate::settings_view::{
     self, EditBranchPrefix, EditPagesOpenAt, RemoveAccount, ReplaceAccountToken, ShowPage,
@@ -40,6 +41,30 @@ actions!(
         Zoom
     ]
 );
+
+/// Opens a terminal in a tab of its own on this worktree, the worktree selected first: what its
+/// header's + in the sidebar offers.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = koyo, no_json)]
+pub struct NewTerminalIn(pub WorktreeId);
+
+/// Opens a new chat in a tab of its own on this worktree, the worktree selected first: what its
+/// header's + in the sidebar offers.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = koyo, no_json)]
+pub struct NewChatIn(pub WorktreeId);
+
+/// Opens a new page in a tab of its own on this worktree, the worktree selected first: what its
+/// header's + in the sidebar offers.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = koyo, no_json)]
+pub struct NewBrowserIn(pub WorktreeId);
+
+/// Shows this worktree's Editor, the worktree selected first: what its header's + in the sidebar
+/// offers.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = koyo, no_json)]
+pub struct NewEditorIn(pub WorktreeId);
 
 pub fn init(cx: &mut App) {
     cx.bind_keys([
@@ -148,6 +173,7 @@ impl Shell {
             .on_action(|_: &Minimize, window, _| window.minimize_window())
             .on_action(|_: &Zoom, window, _| window.zoom_window())
             .map(|root| Self::handle_launcher(root, cx))
+            .map(|root| Self::handle_new_in(root, cx))
             .map(|root| projects::handle_actions(root, cx))
             .map(|root| super::moves::handle_actions(root, cx))
             .map(|root| super::containers::handle_actions(root, cx))
@@ -186,6 +212,45 @@ impl Shell {
 }
 
 impl Shell {
+    /// What the window does with a new terminal, chat or page, or the Editor, asked for on a
+    /// worktree of its own.
+    fn handle_new_in(root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(cx.listener(|this, NewTerminalIn(at): &NewTerminalIn, _, cx| {
+            this.new_tab_in(at, NewPane::Terminal, cx);
+        }))
+        .on_action(cx.listener(|this, NewChatIn(at): &NewChatIn, _, cx| {
+            this.new_tab_in(at, NewPane::Chat, cx);
+        }))
+        .on_action(cx.listener(|this, NewBrowserIn(at): &NewBrowserIn, _, cx| {
+            this.new_tab_in(at, NewPane::Browser, cx);
+        }))
+        .on_action(cx.listener(|this, NewEditorIn(at): &NewEditorIn, window, cx| {
+            if this.select_worktree(at, cx) {
+                this.show_editor(window, cx);
+            }
+        }))
+    }
+
+    /// Opens a new tab of `kind` on the worktree `at`, selecting it for the tab: nothing once
+    /// it's gone.
+    fn new_tab_in(&mut self, at: &WorktreeId, kind: NewPane, cx: &mut Context<Self>) {
+        if self.select_worktree(at, cx) {
+            self.new_tab(kind, cx);
+        }
+    }
+
+    /// Selects the worktree `at` in this window; whether it's still there to select.
+    fn select_worktree(&mut self, at: &WorktreeId, cx: &mut Context<Self>) -> bool {
+        let by = self.win;
+        self.shared.update(cx, |shared, _| {
+            let Some((project, branch)) = shared.workspace.unit_of(at) else {
+                return false;
+            };
+            shared.workspace.select_branch(by, project, branch);
+            true
+        })
+    }
+
     /// What the window does with the Settings tab's actions, and with the mouse's back and
     /// forward buttons, which step the Settings tab the window shows.
     fn handle_settings(root: Div, cx: &mut Context<Self>) -> Div {

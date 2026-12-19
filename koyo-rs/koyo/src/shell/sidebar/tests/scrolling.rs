@@ -9,7 +9,7 @@ use gpui_kit::{AppContext as _, TestAppContext, point, px};
 
 /// With the tabs in the sidebar the unpinned pages' rows and New Tab's are in the one scroll area
 /// with the projects, shared or each space's own, and the address bar and the pinned tiles over
-/// it, the foot under it, stay out of it.
+/// it stay out of it; the foot floats over its end.
 #[gpui_kit::test]
 fn the_unpinned_rows_scroll_with_the_projects_under_the_pinned_tiles(cx: &mut TestAppContext) {
     let (window, _) = with_pages("sidebar-tabs-scroll", cx);
@@ -39,15 +39,15 @@ fn the_unpinned_rows_scroll_with_the_projects_under_the_pinned_tiles(cx: &mut Te
         }
         let foot = bounds(window, "sidebar-foot", cx);
         assert!(
-            space.bottom() <= foot.top(),
-            "{pages:?}: the foot {foot:?} under it"
+            within(foot, space),
+            "{pages:?}: the foot {foot:?} over its end, in {space:?}"
         );
     }
 }
 
 /// The scrolling rows fade at an edge while there's more past it, the whole width of them and no
 /// further than the area they scroll in, and not at an end they're scrolled to; what's still over
-/// and under them isn't in it.
+/// them isn't in it. Scrolled to the bottom, the last row ends clear of the foot floating there.
 #[gpui_kit::test]
 fn the_scrolling_rows_fade_at_an_edge_theres_more_past(cx: &mut TestAppContext) {
     let (window, shell) = shell_on_chat("sidebar-edge-fade", cx);
@@ -97,4 +97,6 @@ fn the_scrolling_rows_fade_at_an_edge_theres_more_past(cx: &mut TestAppContext) 
     );
     assert_eq!(scrolled(Some(200.), cx), [(whole, full, full)], "between");
     assert_eq!(scrolled(None, cx), [(whole, full, px(0.))], "at the bottom");
+    let (last, foot) = (bounds(window, "tab-0-0-60", cx), bounds(window, "sidebar-foot", cx));
+    assert!(last.bottom() <= foot.top(), "the last row {last:?} clear of the foot {foot:?}");
 }

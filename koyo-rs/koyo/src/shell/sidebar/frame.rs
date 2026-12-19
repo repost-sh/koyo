@@ -1,8 +1,8 @@
-//! The sidebar's frame: its width, the card it sits on, the grab strip that resizes it
-//! (`elements::resize_handle`), and its slide in and out. The card is an island as the panes'
-//! are (`theme::card::island`), the glass round it as the gutter, under the top rail or the
-//! sidebar's top row. Settings' own pages are the Settings tab's content, on an island, not in
-//! this frame (`settings_view/page_list.rs`).
+//! The sidebar's frame: its width, the grab strip that resizes it (`elements::resize_handle`),
+//! and its slide in and out. The sidebar stands on the window's glass, as the Mac's own app's
+//! does, under the top rail or the sidebar's top row: no card round it, only the panes' islands
+//! beside it have one (`theme::card::island`). Settings' own pages are the Settings tab's
+//! content, on an island, not in this frame (`settings_view/page_list.rs`).
 
 use gpui_kit::{
     AnyElement, App, Context, Empty, InteractiveElement as _, IntoElement, ParentElement,
@@ -10,12 +10,14 @@ use gpui_kit::{
 };
 
 use crate::shell::resize_handle;
-use crate::theme::{self, card::island};
+use crate::theme;
 
-/// How far in from the card's edge what's on it starts.
+/// How far in from the sidebar's sides what's in it starts, as far as the apps' list is from the
+/// screen's sides, and from its top and bottom.
+const SIDE: f32 = 13.;
 const PADDING: f32 = 8.;
 
-/// A sidebar of the given width on a card of its own, a gutter's margin before the islands.
+/// A sidebar of the given width on the glass, ending a gutter short of the islands beside it.
 #[derive(IntoElement)]
 pub struct SidebarFrame {
     width: f32,
@@ -38,13 +40,15 @@ impl ParentElement for SidebarFrame {
 }
 
 impl RenderOnce for SidebarFrame {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let card = island(theme::palette(cx))
-            .debug_selector(|| "sidebar-card".to_owned())
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let inside = div()
+            .debug_selector(|| "sidebar-inside".to_owned())
             .flex_1()
+            .min_h_0()
             .flex()
             .flex_col()
-            .p(px(PADDING))
+            .px(px(SIDE))
+            .py(px(PADDING))
             .children(self.children);
         div()
             .relative()
@@ -55,7 +59,7 @@ impl RenderOnce for SidebarFrame {
             .flex_col()
             .overflow_hidden()
             .pr(px(theme::GUTTER))
-            .child(card)
+            .child(inside)
             .child(resize_handle("sidebar-resize", SidebarResize).right_0())
     }
 }
@@ -123,12 +127,12 @@ mod tests {
         *card
     }
 
-    /// The sidebar is on a card of its own, as the islands are, wherever the tabs are: the card's
-    /// colour, every corner rounded, the hairline round it, and the glass the rail is on between
-    /// it and the island beside it, a gutter wide, with nothing drawn on it.
+    /// The sidebar stands on the glass the rail is on, wherever the tabs are, with no card round
+    /// it: nothing is painted over all of it, neither a fill nor a hairline, and down its side,
+    /// past what's in it, and on across the gutter to the island beside it, it's bare glass.
     #[gpui_kit::test]
-    fn the_sidebar_is_on_a_card_of_its_own_a_gutter_from_the_island(cx: &mut TestAppContext) {
-        let (window, _) = shell_on_chat("sidebar-on-its-card", cx);
+    fn the_sidebar_stands_on_the_glass_with_no_card_round_it(cx: &mut TestAppContext) {
+        let (window, _) = shell_on_chat("sidebar-on-the-glass", cx);
         for tabs in Tabs::ALL {
             cx.update(|cx| settings::update(cx, |settings| settings.tabs = tabs));
             draw(window, cx);
@@ -138,14 +142,30 @@ mod tests {
                 Tabs::Sidebar => "sidebar-top",
             };
             let rail = visual.debug_bounds(rail).unwrap().center();
-            let surface = visual.debug_bounds("sidebar-card").unwrap();
+            let inside = visual.debug_bounds("sidebar-inside").unwrap();
             let island = visual.debug_bounds("shell-card").unwrap();
-            assert_eq!(island.left(), surface.right() + px(theme::GUTTER), "{tabs:?}");
-            card_over(surface, false, visual, &format!("{tabs:?}, the sidebar"));
+            assert_eq!(island.left(), inside.right() + px(theme::GUTTER), "{tabs:?}");
+            let over = visual.update(|window, _| {
+                let scaled = inside.scale(window.scale_factor());
+                let over = |quad: &Quad| {
+                    quad.bounds.size.width >= scaled.size.width
+                        && quad.bounds.size.height >= scaled.size.height
+                        && quad.bounds.left() <= scaled.left()
+                        && quad.bounds.right() >= scaled.right()
+                };
+                (window.painted_quads().into_iter())
+                    .filter(over)
+                    .filter(|quad| {
+                        let edged = quad.border_widths != Edges::default();
+                        !quad.background.is_transparent() || (edged && quad.border_color.a > 0.)
+                    })
+                    .count()
+            });
+            assert_eq!(over, painted(rail, window, cx).len(), "{tabs:?}: only the glass under it");
             let glass = painted(rail, window, cx);
-            let mut x = surface.right() + px(0.5);
+            let mut x = inside.right() - px(1.);
             while x < island.left() {
-                let at = point(x, surface.center().y);
+                let at = point(x, inside.center().y);
                 assert_eq!(painted(at, window, cx), glass, "{tabs:?}, bare glass at {x:?}");
                 x += px(0.5);
             }

@@ -6,6 +6,7 @@ use gpui_kit::{Modifiers, TestAppContext, VisualTestContext, point, px};
 use koyo_agent::model::{Beside, Status, ThreadSummary};
 use koyo_agent::requests::RequestKind;
 
+use super::super::rows::{CHEVRON, ROW_END};
 use super::{drawn, hear, sidebar_shell, unseen_chat};
 use crate::model::Edge;
 use crate::model::Win;
@@ -36,7 +37,7 @@ fn a_tabs_row_says_its_chat_works_and_then_that_it_waits(cx: &mut TestAppContext
     let spinner = working.expect("the spinner on the row of the chat at work");
     let row = drawn(window, "tab-0-0-0", cx).expect("the chat's row");
     assert!(
-        row.right() - spinner.right() < px(16.),
+        row.right() - spinner.right() < px(ROW_END + CHEVRON),
         "{spinner:?} in {row:?}"
     );
     assert!(spinner.left() > row.center().x);
@@ -126,8 +127,10 @@ fn a_chats_row_has_its_title_alone_whatever_was_said_last(cx: &mut TestAppContex
     );
 }
 
+/// A tab's title stops short of the chevron at its row's end, as the phone's session row's does,
+/// and stays where it is under the pointer, the chevron giving its place to the ×.
 #[gpui_kit::test]
-fn a_tabs_title_runs_on_to_its_rows_end_until_the_pointers_on_it(cx: &mut TestAppContext) {
+fn a_tabs_title_stops_short_of_its_chevron_which_gives_way_to_its_x(cx: &mut TestAppContext) {
     let (window, shell, _) = sidebar_shell(&["sidebar-tab-title"], cx);
     let pane = unseen_chat(&shell, cx);
     draw(window, cx);
@@ -135,17 +138,14 @@ fn a_tabs_title_runs_on_to_its_rows_end_until_the_pointers_on_it(cx: &mut TestAp
     let row = drawn(window, "tab-0-0-0", cx).expect("the chat's row");
     let alone = drawn(window, title.clone(), cx).expect("its title");
     assert!(
-        row.right() - alone.right() <= px(6.),
-        "nothing at its end, the title runs on to it: {alone:?} in {row:?}"
+        alone.right() <= row.right() - px(24.),
+        "it leaves its row's end to the chevron: {alone:?} in {row:?}"
     );
     let mut vcx = VisualTestContext::from_window(window, cx);
     vcx.simulate_mouse_move(row.center(), None, Modifiers::default());
     draw(window, cx);
     let hovered = drawn(window, title, cx).expect("its title, hovered");
-    assert!(
-        hovered.right() <= alone.right() - px(24.),
-        "hovered, it makes room for the ×: {hovered:?}, from {alone:?}"
-    );
+    assert_eq!(hovered, alone, "hovered, the × takes the chevron's place");
 }
 
 #[gpui_kit::test]
@@ -177,11 +177,12 @@ fn a_splits_pane_shows_its_x_while_the_pointers_on_it(cx: &mut TestAppContext) {
     );
 }
 
-/// What's going on in a tab is said once, on the last row in sight over it: the tab's while it's
-/// listed, its branch's once that's collapsed, its project's once that's folded; each in the one
-/// column, a spinner and a dot alike.
+/// What's going on in a tab is said once, on the last row in sight over it: at the end of the
+/// tab's row while it's listed; after its branch's words, before the header's +, once that's
+/// collapsed; and after its project's name and chevron, before the project's menu, once that's
+/// folded, as the apps' headers say it; a spinner and a dot alike.
 #[gpui_kit::test]
-fn activity_is_said_once_on_the_last_row_in_sight_in_one_column(cx: &mut TestAppContext) {
+fn activity_is_said_once_on_the_last_row_in_sight(cx: &mut TestAppContext) {
     let (window, shell, roots) = sidebar_shell(&["sidebar-end-column"], cx);
     cx.update(|cx| cx.set_reduce_motion(true));
     unseen_chat(&shell, cx);
@@ -199,20 +200,33 @@ fn activity_is_said_once_on_the_last_row_in_sight_in_one_column(cx: &mut TestApp
         let tab = format!("sidebar-tab-{key}-{name}");
         let said = |cx: &mut TestAppContext| {
             hover(window, point(px(1000.), px(500.)), cx);
-            [tab.as_str(), branch, project].map(|mark| {
-                drawn(window, mark.to_owned(), cx).map(|at| at.center().x)
-            })
+            [tab.as_str(), branch, project].map(|mark| drawn(window, mark.to_owned(), cx))
         };
         hear(&shell, ("0001", &roots[0]), (state, None, unread), cx);
         draw(window, cx);
         let [on_tab, none, nor] = said(cx);
-        assert!(on_tab.is_some(), "{name}: the tab says it");
+        let row = drawn(window, "tab-0-0-0", cx).expect("the tab's row");
+        let on_tab = on_tab.expect("the tab says it");
+        assert!(row.right() - on_tab.right() < px(ROW_END + CHEVRON), "{name}: {on_tab:?} at the end of {row:?}");
         assert_eq!((none, nor), (None, None), "{name}: alone, its tab listed");
 
         click(window, "sidebar-branch-0-0", cx);
-        assert_eq!(said(cx), [None, on_tab, None], "{name}: collapsed, the branch says it there");
+        let [gone, on_branch, nor] = said(cx);
+        assert_eq!((gone, nor), (None, None), "{name}: collapsed, the branch alone says it");
+        let on_branch = on_branch.expect("collapsed, the branch says it");
+        let title = drawn(window, "sidebar-branch-title-0-0", cx).expect("the branch's title");
+        let plus = drawn(window, "sidebar-branch-new-0-0", cx).expect("the branch's +");
+        assert!(title.right() < on_branch.left(), "{name}: {on_branch:?} after {title:?}");
+        assert!(on_branch.right() <= plus.left(), "{name}: {on_branch:?} before {plus:?}");
+
         click(window, "sidebar-project-0", cx);
-        assert_eq!(said(cx), [None, None, on_tab], "{name}: folded, the project says it there");
+        let [gone, none, on_project] = said(cx);
+        assert_eq!((gone, none), (None, None), "{name}: folded, the project alone says it");
+        let on_project = on_project.expect("folded, the project says it");
+        let named = drawn(window, "sidebar-project-name-0", cx).expect("the project's name");
+        let menu = drawn(window, "sidebar-project-menu-0", cx).expect("the project's menu");
+        assert!(named.right() < on_project.left(), "{name}: {on_project:?} after {named:?}");
+        assert!(on_project.right() <= menu.left(), "{name}: {on_project:?} before {menu:?}");
         click(window, "sidebar-project-0", cx);
         click(window, "sidebar-branch-0-0", cx);
     }

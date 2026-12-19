@@ -1815,6 +1815,17 @@ pub enum AtlasKey {
     Glyph(RenderGlyphParams),
     Svg(RenderSvgParams),
     Image(RenderImageParams),
+    Mask(RenderMaskParams),
+}
+
+/// Koyo: a monochrome mask the app rasterizes itself, known by `key` at `size` (`Window::paint_mask`):
+/// a system symbol `AppKit` draws, tinted as it's painted, as an SVG is.
+#[derive(Clone, PartialEq, Hash, Eq, Debug)]
+pub struct RenderMaskParams {
+    /// What the mask is, whatever its size: the same key at another size is another mask.
+    pub key: SharedString,
+    /// Its size in the atlas.
+    pub size: Size<DevicePixels>,
 }
 
 impl AtlasKey {
@@ -1830,7 +1841,7 @@ impl AtlasKey {
                     AtlasTextureKind::Monochrome
                 }
             }
-            AtlasKey::Svg(_) => AtlasTextureKind::Monochrome,
+            AtlasKey::Svg(_) | AtlasKey::Mask(_) => AtlasTextureKind::Monochrome,
             AtlasKey::Image(_) => AtlasTextureKind::Polychrome,
         }
     }
@@ -1851,6 +1862,12 @@ impl From<RenderSvgParams> for AtlasKey {
 impl From<RenderImageParams> for AtlasKey {
     fn from(params: RenderImageParams) -> Self {
         Self::Image(params)
+    }
+}
+
+impl From<RenderMaskParams> for AtlasKey {
+    fn from(params: RenderMaskParams) -> Self {
+        Self::Mask(params)
     }
 }
 

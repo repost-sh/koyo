@@ -107,7 +107,7 @@ fn a_tab_switch_in_the_sidebar_renders_the_shell_twice(cx: &mut TestAppContext) 
 
     let held = Built {
         shell: 2,
-        views: 19,
+        views: 18,
         frames: 2,
     };
     let built = built_again(window, cx, switch);
@@ -198,7 +198,7 @@ fn closing_the_sidebar_renders_the_shell_at_each_frame_of_the_rails(cx: &mut Tes
 
     let held = Built {
         shell: 12,
-        views: 65,
+        views: 55,
         frames: 12,
     };
     let close = |cx: &mut TestAppContext| {
@@ -224,7 +224,7 @@ fn the_sidebar_resized_renders_the_shell_once_and_its_save_not_at_all(cx: &mut T
 
     let once = Built {
         shell: 1,
-        views: 7,
+        views: 6,
         frames: 1,
     };
     ratchet(
@@ -263,7 +263,7 @@ fn a_theme_picker_drag_step_builds_what_the_theme_colours(cx: &mut TestAppContex
 
     let shell = Built {
         shell: 1,
-        views: 6,
+        views: 4,
         frames: 1,
     };
     ratchet(built_again(window, cx, step), shell, "a drag step, the shell's window");
@@ -292,7 +292,7 @@ fn the_chat_backdrop_turned_off_builds_what_draws_it(cx: &mut TestAppContext) {
 
     let held = Built {
         shell: 1,
-        views: 6,
+        views: 4,
         frames: 1,
     };
     ratchet(built_again(window, cx, turned), held, "the chat backdrop turned off or on");
@@ -317,7 +317,7 @@ fn a_setting_nothing_draws_from_builds_what_draws_in_the_themes_colours(cx: &mut
 
     let held = Built {
         shell: 1,
-        views: 6,
+        views: 4,
         frames: 1,
     };
     ratchet(built_again(window, cx, turned), held, "a setting nothing draws from");
@@ -365,7 +365,7 @@ type Page<'a> = (SettingsPage, &'a dyn Fn(&mut TestAppContext), Built, Built);
 
 /// A change of what Settings → Agent desktop, Devices or Accounts draws from builds the shell
 /// while that page is shown, as it reads it as it draws, and nothing of the shell while it isn't:
-/// the accounts' own button builds, on the top rail.
+/// with no account to show, the sidebar's foot has no accounts' button to build.
 #[gpui_kit::test]
 fn a_change_of_what_a_settings_page_draws_from_builds_the_shell_while_it_is_shown(
     cx: &mut TestAppContext,
@@ -384,7 +384,7 @@ fn a_change_of_what_a_settings_page_draws_from_builds_the_shell_while_it_is_show
     let pages: [Page; 3] = [
         (SettingsPage::AgentDesktop, &frame_of(&desk), built(0, 0), built(1, 1)),
         (SettingsPage::Devices, &frame_of(&devices), built(0, 0), built(1, 1)),
-        (SettingsPage::Accounts, &frame_of(&accounts), built(0, 1), built(1, 2)),
+        (SettingsPage::Accounts, &frame_of(&accounts), built(0, 0), built(1, 1)),
     ];
 
     for (page, changed, hidden, shown) in pages {

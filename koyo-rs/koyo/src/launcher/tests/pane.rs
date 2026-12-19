@@ -6,7 +6,8 @@ use gpui_kit::TestAppContext;
 
 use super::{Kind, kind, launch, shell};
 use crate::test_support::tabs;
-use crate::test_support::{click, close_shown, launcher_in, open_page, press};
+use crate::shell::spaces::NextTab;
+use crate::test_support::{act, click, close_shown, launcher_in, open_page, press};
 
 #[gpui_kit::test]
 fn a_branch_with_no_tab_shows_a_launcher_pane_whose_place_the_first_tab_opened_takes(
@@ -35,7 +36,7 @@ fn text_typed_in_a_launcher_pane_stays_while_the_person_is_elsewhere(cx: &mut Te
     cx.simulate_input(launcher_window, "half a thought");
     click(window, "tab-0-0-0", cx);
     assert!(launcher_in(&shell, cx).is_none(), "the page's tab shown");
-    click(window, "tab-0-0-1", cx);
+    act(window, NextTab, cx);
     assert_eq!(launcher_in(&shell, cx), Some(launcher.clone()), "the same launcher");
     let (typed, kind) = cx.read(|cx| {
         let launcher = launcher.read(cx);

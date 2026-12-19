@@ -18,7 +18,7 @@ use crate::{
     MonochromeSprite, MouseButton, MouseEvent, MouseMoveEvent, MouseUpEvent, Path, Pixels,
     PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point,
     PolychromeSprite, Priority, PromptButton, PromptLevel, Quad, Render, RenderGlyphParams,
-    RenderImage, RenderImageParams, RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR,
+    RenderImage, RenderImageParams, RenderMaskParams, RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR,
     ScaledPixels, Scene, Shadow, SharedString, Size, StrikethroughStyle, Style, SubpixelSprite,
     Subscription, SystemWindowTab, SystemWindowTabController, TabStopMap, Task,
     TextInputConfiguration, TextInputStateChange, TextRenderingMode, TextStyle,
@@ -5486,6 +5486,67 @@ impl Window {
         let final_bounds = svg_bounds
             .map_origin(|value| ScaledPixels(round_half_toward_zero(value.0)))
             .map_size(|size| size.ceil());
+
+        self.next_frame.scene.insert_primitive(MonochromeSprite {
+            order: 0,
+            pad: 0,
+            bounds: final_bounds,
+            content_mask,
+            color: color.opacity(element_opacity),
+            tile,
+            transformation,
+        });
+
+        Ok(())
+    }
+
+    /// Koyo: paints a monochrome mask the caller rasterizes, tinted `color`, centred in `bounds`,
+    /// as `paint_svg` paints an SVG: what `key` names, at `bounds`' size in device pixels, which
+    /// `rasterize` is asked for, one byte of coverage a pixel, only when the atlas doesn't hold it
+    /// at that size yet. A system symbol `AppKit` draws is one: it has no SVG to give.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    pub fn paint_mask(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        key: SharedString,
+        transformation: TransformationMatrix,
+        color: Hsla,
+        rasterize: impl FnOnce(Size<DevicePixels>) -> Result<Option<Vec<u8>>>,
+    ) -> Result<()> {
+        self.invalidator.debug_assert_paint();
+
+        let element_opacity = self.element_opacity();
+        let bounds = self.snap_bounds(bounds);
+        let size = bounds
+            .size
+            .map(|pixels| DevicePixels::from(pixels.0.ceil() as i32));
+        if size.width.0 <= 0 || size.height.0 <= 0 {
+            return Ok(());
+        }
+        let params = RenderMaskParams { key, size };
+        let mut rasterize = Some(rasterize);
+        let Some(tile) = self
+            .sprite_atlas
+            .get_or_insert_with(params.into(), &mut || {
+                let Some(rasterize) = rasterize.take() else {
+                    return Ok(None);
+                };
+                Ok(rasterize(size)?.map(|bytes| (size, Cow::Owned(bytes))))
+            })?
+        else {
+            return Ok(());
+        };
+        let content_mask = self.snapped_content_mask();
+        let origin = bounds.center()
+            - Point::new(
+                ScaledPixels(tile.bounds.size.width.0 as f32 / 2.),
+                ScaledPixels(tile.bounds.size.height.0 as f32 / 2.),
+            );
+        let final_bounds = Bounds {
+            origin: origin.map(|value| ScaledPixels(round_half_toward_zero(value.0))),
+            size: tile.bounds.size.map(|value| ScaledPixels(value.0 as f32)),
+        };
 
         self.next_frame.scene.insert_primitive(MonochromeSprite {
             order: 0,
