@@ -1,7 +1,7 @@
 //! A Mac's layout through the phone (`phone_host fixtures`): the main checkout's tabs as the
 //! Mac's app lays them out, followed, then split with a terminal the phone opens, a pane closed
 //! and brought back, a tab moved, a close refused for a chat at work; the Mac's branch prefix
-//! and look; and the layout gone with the Mac's app.
+//! and look; its spaces, the project in the first; and the layout gone with the Mac's app.
 
 use std::path::Path;
 
@@ -9,20 +9,21 @@ use koyo_app_api::ops::shared::Edge;
 use koyo_gateway_control::DeviceId;
 use koyo_phone::ffi::outcome;
 use koyo_phone::{Answer, Layout, PaneAct, PaneWith, PhoneError, Request, Update};
-use koyo_workspace_control::WorktreeId;
+use koyo_workspace_control::{Key, WorktreeId};
 
 use super::{Recorder, put};
 use crate::host::{Failed, Host};
-use crate::mac::MacApp;
+use crate::mac::{MacApp, sidebar};
 
-/// Captures the layout of the main checkout `worktree` of `project` on `host`, the Mac `on`,
-/// and its settings and look: the errors it meets, for the list of every error.
+/// Captures the layout of the main checkout `worktree` of `project`, known by `key`, on `host`,
+/// the Mac `on`, and its settings, look and spaces: the errors it meets, for the list of every
+/// error.
 pub fn capture(
     on: &Host,
     phone: &Recorder,
     out: &Path,
     host: DeviceId,
-    (project, worktree): (&Path, &WorktreeId),
+    (project, worktree, key): (&Path, &WorktreeId, &Key),
 ) -> Result<Vec<Result<Answer, PhoneError>>, Failed> {
     let mac = MacApp::start(&on.data(), project)?;
     let layout = |what: &str, holds: &dyn Fn(Option<&Layout>) -> bool| {
@@ -67,9 +68,11 @@ pub fn capture(
     }));
     put(out, "answer-pane-closed.json", outcome(&closed).into_bytes())?;
     phone.ask(pane(PaneAct::MoveTab { pane: 3, to: 0 }))?;
+    mac.lists(sidebar(project, worktree, key));
     for (asked, name) in [
         (Request::Settings { host }, "update-settings.json"),
         (Request::Look { host }, "update-look.json"),
+        (Request::Sidebar { host }, "update-sidebar.json"),
     ] {
         phone.ask(asked)?;
         let said = phone.until(name, |update| match update {
@@ -77,7 +80,10 @@ pub fn capture(
                 branch_prefix: Some(_),
                 ..
             }
-            | Update::Look { look: Some(_), .. } => Some(update.clone()),
+            | Update::Look { look: Some(_), .. }
+            | Update::Sidebar {
+                sidebar: Some(_), ..
+            } => Some(update.clone()),
             _ => None,
         })?;
         put(out, name, serde_json::to_vec(&said)?)?;

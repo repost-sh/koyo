@@ -3,10 +3,12 @@ import KoyoWire
 import SwiftUI
 
 /// A message waiting its turn, as the Mac's timeline shows it (`chat/queued.rs`): its bubble
-/// dashed, as it hasn't been said yet. A long touch on it opens what can be done with it, which
-/// the Mac writes under it: steered into the turn that works, or sent now while none does,
-/// changed, or taken off the queue. It's changed where it shows, leaving what's being written in
-/// the composer alone, the keyboard its own while it is, with Cancel and Save under it.
+/// dashed, as it hasn't been said yet. A long touch on it opens, where it stands, what can be done
+/// with it, which the Mac writes under it: steered into the turn that works, or sent now while
+/// none does, changed, or taken off the queue. The menu leaves the keyboard and the timeline as
+/// they are, so nothing moves under the finger on its way to an action; a tap on it is the
+/// timeline's, as anywhere on it. It's changed where it shows, leaving what's being written in the
+/// composer alone, the keyboard its own while it is, with Cancel and Save under it.
 struct QueuedMessage: View {
     let run: Run
     let session: ChatSession
@@ -19,37 +21,19 @@ struct QueuedMessage: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
-            MessageBubble(attachments: run.prompt.attachments, waits: true) {
+            Group {
                 if edit != nil {
-                    TextField(
-                        "",
-                        text: Binding {
-                            session.queuedEdit?.text ?? ""
-                        } set: {
-                            session.write(queued: $0)
-                        },
-                        axis: .vertical
-                    )
-                    .lineLimit(1...12)
-                    .focused($writing)
-                    .accessibilityLabel(Words.edit)
-                    .accessibilityIdentifier("queued-edit")
-                } else if !run.prompt.text.isEmpty {
-                    Text(run.prompt.text).foregroundStyle(Palette.muted)
-                }
-            }
-            .contextMenu {
-                if edit == nil {
-                    Button(
-                        session.isWorking ? Words.steer : Words.sendNow,
-                        systemImage: "arrow.up"
-                    ) {
-                        Task { await session.queue(.sendNow(run: run.id)) }
+                    bubble
+                } else {
+                    Menu {
+                        actions
+                    } label: {
+                        bubble
+                    } primaryAction: {
                     }
-                    Button(Words.edit, systemImage: "pencil") { session.edit(queued: run) }
-                    Button(Words.remove, systemImage: "trash", role: .destructive) {
-                        Task { await session.queue(.remove(run: run.id)) }
-                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("queued-message")
                 }
             }
             .messagePlaced()
@@ -67,6 +51,40 @@ struct QueuedMessage: View {
         }
         .onChange(of: edit != nil) { _, changing in
             writing = changing
+        }
+    }
+
+    /// Its bubble: what it says, or, while it's changed, the field it's changed in.
+    private var bubble: some View {
+        MessageBubble(attachments: run.prompt.attachments, waits: true) {
+            if edit != nil {
+                TextField(
+                    "",
+                    text: Binding {
+                        session.queuedEdit?.text ?? ""
+                    } set: {
+                        session.write(queued: $0)
+                    },
+                    axis: .vertical
+                )
+                .lineLimit(1...12)
+                .focused($writing)
+                .accessibilityLabel(Words.edit)
+                .accessibilityIdentifier("queued-edit")
+            } else if !run.prompt.text.isEmpty {
+                Text(run.prompt.text).foregroundStyle(Palette.muted)
+            }
+        }
+    }
+
+    /// What can be done with it: steered or sent now, changed, or taken off the queue.
+    @ViewBuilder private var actions: some View {
+        Button(session.isWorking ? Words.steer : Words.sendNow, systemImage: "arrow.up") {
+            Task { await session.queue(.sendNow(run: run.id)) }
+        }
+        Button(Words.edit, systemImage: "pencil") { session.edit(queued: run) }
+        Button(Words.remove, systemImage: "trash", role: .destructive) {
+            Task { await session.queue(.remove(run: run.id)) }
         }
     }
 }

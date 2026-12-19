@@ -13,8 +13,6 @@ struct InfoPage: View {
     let worktree: Worktree?
     let chat: ChatSession?
     let insets: EdgeInsets
-    /// How much of the header shows over it, from 0 to 1.
-    let header: CGFloat
     let follows: Bool
     @Environment(Phone.self) private var phone
 
@@ -55,7 +53,7 @@ struct InfoPage: View {
             }
         }
         .background(Palette.canvas)
-        .headerShade(height: insets.top, ground: Palette.canvas, shows: header)
+        .headerShade(height: insets.top, ground: Palette.canvas)
         .followingCheckout(of: place, on: phone, while: follows)
         .accessibilityIdentifier("tab-info")
     }

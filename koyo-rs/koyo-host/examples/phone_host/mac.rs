@@ -6,8 +6,9 @@
 //! takes a pane or a tab out and keeps it to bring back, a move reorders the tabs; and which the
 //! person at the Mac changes too, splitting a pane or showing a terminal in a tab of its own.
 //! Every change is sent to the layout's followers, as the Mac sends one. It says what new branches go under,
-//! `me`, and how its terminals look, a tinted pair for each appearance; and it tells its caller
-//! each call it answered, a follow's reads among them, with who made it.
+//! `me`, and how its terminals look, a tinted pair for each appearance; it lists the projects and
+//! the spaces it's told to (`MacApp::lists`), and none before; and it tells its caller each call
+//! it answered, a follow's reads among them, with who made it.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
@@ -16,14 +17,18 @@ use std::time::Duration;
 
 use koyo_app_api::Look;
 use koyo_app_api::TerminalColors;
+use koyo_app_api::ops::project::{ProjectList, ProjectListOutput, SpaceInfo};
 use koyo_app_api::ops::settings::{
     AddressBar, Appearance, BranchPrefix, Devtools, DevtoolsDock, LoosePages, SettingsValues, Tabs,
 };
-use koyo_app_api::ops::shared::{Axis, Edge, PaneInfo, PaneKind, PanePlace, PaneTree};
+use koyo_app_api::ops::shared::{
+    Axis, Edge, Head, PaneInfo, PaneKind, PanePlace, PaneTree, ProjectInfo, ProjectKey, WorktreeInfo,
+};
 use koyo_app_api::ops::tab::{TabInfo, TabList, TabListOutput, WorktreeTabs};
 use koyo_app_api::rpc::control_folder;
 use koyo_app_api::stand_in::{Answer, Call, StandIn};
 use koyo_app_api::{ControlError, Details, ErrorCode, Scope};
+use koyo_workspace_control::{Key, WorktreeId};
 use serde_json::{Value, json};
 
 use crate::host::Failed;
@@ -58,6 +63,8 @@ struct Panes {
     next_close: u64,
     /// Each close kept, by the number `tab_reopen` takes: the tabs as they were before it.
     kept: Vec<(u64, Vec<TabInfo>)>,
+    /// The projects and the spaces the Mac lists, once it's told them.
+    sidebar: Option<ProjectListOutput>,
 }
 
 impl MacApp {
@@ -118,6 +125,15 @@ impl MacApp {
         }
     }
 
+    /// Lists `listed`, its projects and its spaces, from now on: the projects' followers are
+    /// sent it.
+    pub fn lists(&self, listed: ProjectListOutput) {
+        let mut panes = self.layout.lock().unwrap_or_else(PoisonError::into_inner);
+        panes.sidebar = Some(listed);
+        drop(panes);
+        self.app.push::<ProjectList>();
+    }
+
     /// Shows the terminal `handle` in a tab of its own on the Mac, the first, as the person at
     /// the Mac opens a terminal another device made: the layout's followers are sent it.
     pub fn show_first(&self, handle: &str) {
@@ -169,6 +185,7 @@ impl Panes {
             next_pane: 4,
             next_close: 1,
             kept: Vec::new(),
+            sidebar: None,
         }
     }
 
@@ -180,6 +197,12 @@ impl Panes {
             "tab_list" => (serde_json::to_value(self.listed()), false),
             "settings_get" => (serde_json::to_value(settings()), false),
             "look" => (serde_json::to_value(LOOK), false),
+            "project_list" => {
+                let listed = self.sidebar.as_ref().ok_or_else(|| {
+                    ControlError::internal("the Mac's stand-in lists no projects yet")
+                })?;
+                (serde_json::to_value(listed), false)
+            }
             "pane_split" => {
                 let edge = serde_json::from_value(input["edge"].clone())
                     .map_err(|error| ControlError::invalid_input(error.to_string()))?;
@@ -425,5 +448,39 @@ fn settings() -> SettingsValues {
             height: 300.0,
             width: 400.0,
         },
+    }
+}
+
+/// What the Mac lists (`MacApp::lists`): `project`, known by `key`, with its main checkout `worktree`,
+/// in the first of two spaces, the one shown; the second has none.
+pub fn sidebar(project: &Path, worktree: &WorktreeId, key: &Key) -> ProjectListOutput {
+    let key = match key.clone() {
+        Key::Remote { remote } => ProjectKey::Remote { remote },
+        Key::Minted { id } => ProjectKey::Minted { id },
+    };
+    let space = |id, name: &str, projects| SpaceInfo {
+        id,
+        name: name.to_owned(),
+        projects,
+    };
+    ProjectListOutput {
+        projects: vec![ProjectInfo {
+            path: project.display().to_string(),
+            name: "koyo".to_owned(),
+            selected: true,
+            error: None,
+            worktrees: vec![WorktreeInfo {
+                id: worktree.0.clone(),
+                path: project.display().to_string(),
+                head: Head::Branch("main".to_owned()),
+                main: true,
+                selected: true,
+                tabs: 2,
+                terminals: 2,
+            }],
+            key: key.clone(),
+        }],
+        spaces: vec![space(1, "Work", vec![key]), space(2, "Side", Vec::new())],
+        shown_space: 1,
     }
 }

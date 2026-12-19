@@ -27,7 +27,8 @@
 //! (`checkouts`). Through a Mac's app it follows a worktree's layout, the Mac's tabs and
 //! their panes, and the Mac's branch prefix and look (`macs`), and splits, closes, brings back
 //! and moves panes and tabs there (`panes`), as the person on the phone does; with no Mac's app
-//! to reach, a worktree's sessions stand alone.
+//! to reach, a worktree's sessions stand alone. Through a Mac's app it follows the spaces of its
+//! sidebar too, so the phone lists the projects as that Mac does (`spaces`).
 //!
 //! What it hands the app, [`Update`], what the app asks, [`Request`], and what it answers,
 //! [`Answer`] or [`PhoneError`], are plain data that serialize; the C boundary the app links,
@@ -56,6 +57,7 @@ mod said;
 mod saved;
 mod services;
 mod shared;
+mod spaces;
 mod state;
 mod terminals;
 mod update;
@@ -74,6 +76,7 @@ pub use projects::{Project, Worktree};
 pub use request::{Answer, Request};
 pub use said::Words;
 pub use services::{Service, ServiceState};
+pub use spaces::{Placed, Sidebar, Space};
 pub use state::{Device, DeviceState, State};
 pub use terminals::Act;
 pub use update::{ListedTerminal, ListedThread, Shown, ThreadView, Update};

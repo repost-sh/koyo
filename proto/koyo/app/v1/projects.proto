@@ -43,8 +43,11 @@ message Project {
   bool selected = 3;
   // Why it can't be read; empty when it can.
   string error = 4;
-  // Its worktrees, the main checkout first.
+  // Its worktrees in the order the sidebar lists them, the main checkout first until the person
+  // moves one.
   repeated Worktree worktrees = 5;
+  // What it's known by on every host that holds it.
+  koyo.workspace.v1.Key key = 6;
 }
 
 // A worktree of a project.
@@ -61,6 +64,18 @@ message Worktree {
   uint32 tabs = 5;
   // How many terminals it has.
   uint32 terminals = 6;
+  // What it's known by on every host, whatever folder git moves it to.
+  string id = 7;
+}
+
+// A space of the sidebar's: a set of projects the sidebar shows one at a time.
+message Space {
+  // What it's known by, whatever its place among the spaces.
+  uint64 id = 1;
+  // Its name.
+  string name = 2;
+  // Its projects, by key, in the order the sidebar lists them.
+  repeated koyo.workspace.v1.Key projects = 3;
 }
 
 // List the projects.
@@ -70,6 +85,10 @@ message ListProjectsRequest {}
 message ListProjectsResponse {
   // In sidebar order.
   repeated Project projects = 1;
+  // The spaces, in the order their marks show; each project is in one.
+  repeated Space spaces = 2;
+  // The id of the space the sidebar shows.
+  uint64 shown_space = 3;
 }
 
 // Follow the projects.
@@ -79,6 +98,10 @@ message FollowProjectsRequest {}
 message FollowProjectsResponse {
   // In sidebar order.
   repeated Project projects = 1;
+  // The spaces, in the order their marks show; each project is in one.
+  repeated Space spaces = 2;
+  // The id of the space the sidebar shows.
+  uint64 shown_space = 3;
 }
 
 // Add a repository.

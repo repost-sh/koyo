@@ -181,6 +181,7 @@ mod tests {
                 selected: true,
                 error: None,
                 worktrees: Vec::new(),
+                key: koyo_app_api::ops::shared::ProjectKey::Minted { id: project.into() },
             },
         }
     }

@@ -11,9 +11,9 @@ import UIKit
 /// keyboard. A finger dragging it up and down drags a scroll view of nothing over it, whose every
 /// move turns its wheel (`Wheel`): let go, it glides on as any scroll view does, until it's
 /// touched again or something is typed into it, and a drag down into the keyboard takes the
-/// keyboard with it. A drag across, or of two fingers, goes on to what pages and pinches. Its
-/// frames are drawn on the GPU (`TerminalCanvas`); when another device leads the size, its grid
-/// is drawn in the font size that fits it to the view's width.
+/// keyboard with it. A drag across, or of two fingers, goes on to what pages. Its frames are drawn
+/// on the GPU (`TerminalCanvas`); when another device leads the size, its grid is drawn in the
+/// font size that fits it to the view's width.
 final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
     UIGestureRecognizerDelegate
 {
@@ -52,7 +52,6 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
         input: TerminalInput,
         name: String,
         pointSize: CGFloat,
-        zoom: CGFloat = 1,
         engagement: TerminalSession.Engagement = .focused,
         visible: Bool = true
     ) {
@@ -64,7 +63,7 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
         basePointSize = pointSize
         let font = Self.font(pointSize)
         metrics = CellMetrics(font: font, scale: UITraitCollection.current.displayScale)
-        super.init(pointSize: font.pointSize, fit: .own, zoom: zoom)
+        super.init(pointSize: font.pointSize)
         setVisible(visible)
         session.setEngagement(effectiveEngagement)
         let center = NotificationCenter.default

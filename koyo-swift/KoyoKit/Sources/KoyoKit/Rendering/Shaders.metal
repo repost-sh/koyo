@@ -2,13 +2,12 @@
 using namespace metal;
 
 /// The terminal's shaders (`TerminalGPU`), compiled as the app is built: each instance a quad in
-/// the grid's pixels, placed by the uniforms' scale and origin in the drawable's pixels; colours
+/// the grid's pixels, placed by the uniforms' origin in the drawable's pixels; colours
 /// premultiplied.
 
 struct Uniforms {
     float2 viewport;
     float2 origin;
-    float scale;
 };
 
 struct Rect {
@@ -29,7 +28,7 @@ struct Out {
 };
 
 static float4 place(float2 corner, float4 frame, constant Uniforms &u) {
-    float2 at = u.origin + (frame.xy + corner * frame.zw) * u.scale;
+    float2 at = u.origin + frame.xy + corner * frame.zw;
     return float4(at / u.viewport * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
 }
 

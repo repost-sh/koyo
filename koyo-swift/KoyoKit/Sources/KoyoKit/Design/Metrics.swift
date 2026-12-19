@@ -3,7 +3,7 @@ import SwiftUI
 /// The sizes the screens are drawn to, measured from Rex's screens in points
 /// (`.artifacts/ledger/phone-ui/METRICS.md`), each where it was measured.
 enum Metrics {
-    /// The header a tab's page and the overview share.
+    /// The header of a session's screen.
     enum Header {
         /// The badge's face: wider than tall.
         static let badge = CGSize(width: 33, height: 25)
@@ -12,8 +12,7 @@ enum Metrics {
         /// The room between the badge and the title.
         static let badgeGap: CGFloat = 10
         /// The room iOS's navigation bar takes under the status bar on an iPhone held upright,
-        /// measured on iOS 26: what a session's page keeps clear for its header, whether the header
-        /// shows yet or not, as the overview and the deck show none.
+        /// measured on iOS 26: what a session's page keeps clear for its header.
         static let height: CGFloat = 54
     }
 
@@ -38,82 +37,29 @@ enum Metrics {
         }
     }
 
-    /// The overview's grid, its cards and the chrome at its bottom.
-    enum Overview {
-        static let side: CGFloat = 24
-        static let gap: CGFloat = 16.7
-        /// A card's width over its height.
-        static let aspect: CGFloat = 0.751
-        static let corners: CGFloat = 22
-        /// From a card's bottom to the next row's top: its caption and the room after it; and to
-        /// its caption's bottom.
-        static let caption: CGFloat = 68.3
-        static let captionBand: CGFloat = 36
-        static let ring: CGFloat = 3
-        static let ringGap: CGFloat = 4
-        /// A caption's badge of one pane: a tab of several stacks a card beside it.
-        static let captionBadge = CGSize(width: 27.7, height: 21.7)
-        /// Where the caption's badge sits from the card's leading edge and bottom.
-        static let captionInset = CGSize(width: 6.7, height: 13.3)
-        static let captionGap: CGFloat = 12
-        static let captionFont: CGFloat = 15
-        /// The page's first line under a card's top, at the grid's own size, its letters' tops 15
-        /// under it, as Rex's: the page shows in its card from a little above the header's bottom.
-        static let miniatureTop: CGFloat = 13
-        /// Between a page's last row and the overview's bottom, the host, the repository's name and
-        /// the dots, and the home's bar under them in the home's own overview.
-        static let bottomGap: CGFloat = 8
-        static let worktree = Font.system(size: 17, weight: .semibold)
-        /// Under the dots, to the safe area's bottom.
-        static let chromeBottom: CGFloat = 12
-        /// The host popover: its width, its rows' font, glyph and check, and where they sit: with
-        /// the symbols' and letters' own margins, a row's glyph 21.2 in, its name 59.5 in and the
-        /// check 22 from the far side, as Rex's.
-        static let popoverWidth: CGFloat = 277
-        static let popoverFont = Font.system(size: 17)
-        static let popoverGlyph = Font.system(size: 17)
+    /// The popovers of a session's screen, the worktrees of its header and what its `+` makes:
+    /// their width, their rows' font, glyph and check, and where they sit: with the symbols' and
+    /// letters' own margins, a row's glyph 21.2 in, its name 59.5 in and the check 22 from the far
+    /// side, as Rex's host popover.
+    enum Popover {
+        static let width: CGFloat = 277
+        static let font = Font.system(size: 17)
+        static let glyph = Font.system(size: 17)
         /// The check beside what's picked, Rex's 15 × 14.1 box.
-        static let popoverCheck = Font.system(size: 17, weight: .semibold)
-        static let popoverGlyphWidth: CGFloat = 30
-        static let popoverLeading: CGFloat = 19.2
-        static let popoverTrailing: CGFloat = 20.3
-        static let popoverGap: CGFloat = 8.9
-        /// A popover's row, as Rex's rows stand 43.7 apart.
-        static let popoverRow: CGFloat = 43.7
-        /// Above and below a popover's divider: 26 from it to the middle of the rows either side.
-        static let popoverDivider: CGFloat = 4.15
-        /// Add Host's globe, and the plus at its foot, out past the globe's corner.
-        static let addHost = Font.system(size: 16)
-        static let addHostPlus = Font.system(size: 8.8)
-        static let addHostPlusOut: CGFloat = 2
-        static let dot: CGFloat = 8
-        static let dotTop: CGFloat = 14.4
+        static let check = Font.system(size: 17, weight: .semibold)
+        static let glyphWidth: CGFloat = 30
+        static let leading: CGFloat = 19.2
+        static let trailing: CGFloat = 20.3
+        static let gap: CGFloat = 8.9
+        /// A row, as Rex's rows stand 43.7 apart.
+        static let row: CGFloat = 43.7
     }
 
-    /// The deck of every repository, as iOS's app switcher lays out its apps, measured from it
-    /// on an iPhone 17 Simulator (402 × 874): each card the page shrunk, the one in the middle
-    /// 0.6878 of it, each a place to the right 1.0152 times larger and lying over the one before;
-    /// a card `r` places from the middle stands with its leading edge at `lead + reach × spread^r`
-    /// of the page's width, so the card before the middle shows a strip of it and the next lies
-    /// over its trailing side; every card's middle `middle` of the page's height down; each with
-    /// the screen's own corners, shrunk, and its name over it.
-    enum Deck {
-        static let scale: CGFloat = 0.6878
-        static let growth: CGFloat = 1.0152
-        static let lead: CGFloat = -0.04
-        static let reach: CGFloat = 0.268
-        static let spread: CGFloat = 3
-        static let middle: CGFloat = 0.49
-        /// The screen's corners, which a card has at the page's size.
-        static let corners: CGFloat = 55
-        /// The line over a card that its name stands on, at the page's size, and its name's font
-        /// and inset there; the name shows over the card in the middle and fades a place away.
-        static let label: CGFloat = 60
-        static let labelFont = Font.system(size: 22, weight: .semibold)
-        static let labelInset: CGFloat = 34
-        /// How far a card's shadow reaches, and how much darker each place to the left goes.
-        static let shadow: CGFloat = 24
-        static let dim: CGFloat = 0.08
+    /// Add Host's globe, and the plus at its foot, out past the globe's corner.
+    enum AddHost {
+        static let globe = Font.system(size: 16)
+        static let plus = Font.system(size: 8.8)
+        static let plusOut: CGFloat = 2
     }
 
     /// The key bar's capsules and what they show.
@@ -175,9 +121,28 @@ enum Metrics {
         static let fadeIn: Double = 0.15
         /// How tall the chat composer's bar stands before a live chat measures it.
         static let composerFallback: CGFloat = 102
-        /// Padding around the chat timeline's rows, shared with miniature deck previews.
+        /// Padding around the chat timeline's rows.
         static let timelineHorizontal: CGFloat = 18
         static let timelineVertical: CGFloat = 12
+    }
+
+    /// A space's mark, the Mac's at its sidebar's foot a third larger (`shell/sidebar/foot.rs`):
+    /// a dot as high as the capsule of the space shown is, the room round a mark that takes a
+    /// touch, and from the capsule's ends to the marks; the strength of a space not shown; how long
+    /// the capsule takes to stretch and the strength to change; the dot of a space waiting for the
+    /// person and the spinner of one at work, and how far from the mark's middle they stand,
+    /// across and up.
+    enum SpaceMark {
+        static let dot: CGFloat = 9.3
+        static let capsule: CGFloat = 26.7
+        static let room: CGFloat = 29.3
+        static let side: CGFloat = 6
+        static let resting: Double = 0.4
+        static let stretch: TimeInterval = 0.3
+        static let fade: TimeInterval = 0.22
+        static let pill: CGFloat = 6.7
+        static let ring: CGFloat = 10
+        static let signAt: CGFloat = 6.7
     }
 
     /// What goes on in a session, the Mac's signs a third larger (`chat/sign.rs`).
@@ -245,6 +210,11 @@ enum Metrics {
         static let chevron = Font.system(size: 13, weight: .semibold)
         static let plus = Font.system(size: 15.2)
         static let fold = Font.system(size: 12.5)
+        /// From a repository's name to the chevron after it, and from that to what goes on.
+        static let foldGap: CGFloat = 7
+        /// A space's name, heading its page of the list, and from it to the first repository.
+        static let spaceName = Font.system(size: 30, weight: .bold)
+        static let spaceGap: CGFloat = 4
         /// The worktree's `(+)` and chevron: their rooms, and from the chevron to the card's edge.
         static let worktreeButton: CGFloat = 30
         static let worktreeTrailing: CGFloat = 9
@@ -257,5 +227,9 @@ enum Metrics {
         /// room it leaves over the keyboard while search is open.
         static let barSink: CGFloat = 5.3
         static let searchKeyboardGap: CGFloat = 10
+        /// How tall the capsule of the spaces' marks stands (`SpaceMarks`), and the room between
+        /// its row and the bar's buttons under it.
+        static let dotsHeight: CGFloat = 34
+        static let dotsRowGap: CGFloat = 10
     }
 }

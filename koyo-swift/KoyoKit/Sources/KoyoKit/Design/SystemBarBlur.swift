@@ -1,15 +1,10 @@
 import SwiftUI
 import UIKit
 
-/// Shared multi-stop perceptual fade mask for native iOS 26 `UIScrollEdgeEffect` overlays, so
-/// edge blurs graduate smoothly across a bounded band instead of ramping abruptly or spilling
-/// past the system bar, header, or bottom chrome.
+/// Shared multi-stop perceptual fade mask for native iOS 26 `UIScrollEdgeEffect` overlays at a
+/// view's top, so edge blurs graduate smoothly across a bounded band instead of ramping abruptly
+/// or spilling past the system bar or the header.
 enum EdgeBlurMask {
-    enum Edge {
-        case top
-        case bottom
-    }
-
     private static let curve: [(progress: CGFloat, alpha: CGFloat)] = [
         (0.00, 1.00),
         (0.20, 0.74),
@@ -19,23 +14,20 @@ enum EdgeBlurMask {
         (1.00, 0.00),
     ]
 
-    private static let topColors: [CGColor] =
+    private static let colors: [CGColor] =
         [UIColor.white.cgColor]
         + curve.map { UIColor(white: 1, alpha: $0.alpha).cgColor }
         + [UIColor.clear.cgColor]
 
-    private static let bottomColors: [CGColor] = topColors.reversed()
-
-    static func makeLayer(for edge: Edge) -> CAGradientLayer {
+    static func makeLayer() -> CAGradientLayer {
         let layer = CAGradientLayer()
-        layer.colors = edge == .top ? topColors : bottomColors
+        layer.colors = colors
         layer.startPoint = CGPoint(x: 0.5, y: 0)
         layer.endPoint = CGPoint(x: 0.5, y: 1)
         return layer
     }
 
     static func apply(
-        _ edge: Edge,
         to layer: CAGradientLayer,
         in bounds: CGRect,
         solid: CGFloat,
@@ -47,16 +39,8 @@ enum EdgeBlurMask {
         let end = fade.clamped(to: start...height)
         let span = end - start
         var locations: [NSNumber] = [0]
-        switch edge {
-        case .top:
-            for step in curve {
-                locations.append(NSNumber(value: Double((start + span * step.progress) / height)))
-            }
-        case .bottom:
-            for step in curve.reversed() {
-                let yFromTop = (height - (start + span * step.progress)).clamped(to: 0...height)
-                locations.append(NSNumber(value: Double(yFromTop / height)))
-            }
+        for step in curve {
+            locations.append(NSNumber(value: Double((start + span * step.progress) / height)))
         }
         locations.append(1)
         CATransaction.begin()
@@ -71,43 +55,31 @@ enum EdgeBlurMask {
 /// across the system status-bar safe area (`0 .. safeTop`), so it stays present whether or not
 /// content overflows behind it and never spills down into the main view.
 struct SystemBarBlur: UIViewRepresentable {
-    var active = true
-
     func makeUIView(context: Context) -> SystemBarBlurView {
-        SystemBarBlurView(active: active)
+        SystemBarBlurView()
     }
 
-    func updateUIView(_ view: SystemBarBlurView, context: Context) {
-        view.apply(active: active)
-    }
+    func updateUIView(_ view: SystemBarBlurView, context: Context) {}
 }
 
 @MainActor
 final class SystemBarBlurView: UIView {
-    private let scroll = UIScrollView.makeBlurBackdrop(edge: .top, adjustment: .never)
-    private let maskLayer = EdgeBlurMask.makeLayer(for: .top)
+    private let scroll = UIScrollView.makeBlurBackdrop(adjustment: .never)
+    private let maskLayer = EdgeBlurMask.makeLayer()
     private var lastBounds = CGSize.zero
     private var lastSafeTop: CGFloat = -1
 
-    init(active: Bool) {
+    init() {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         backgroundColor = .clear
         accessibilityElementsHidden = true
         addSubview(scroll)
         layer.mask = maskLayer
-        apply(active: active)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
-
-    func apply(active: Bool) {
-        let hidden = !active
-        if scroll.topEdgeEffect.isHidden != hidden {
-            scroll.topEdgeEffect.isHidden = hidden
-        }
-    }
 
     override func safeAreaInsetsDidChange() {
         super.safeAreaInsetsDidChange()
@@ -125,7 +97,6 @@ final class SystemBarBlurView: UIView {
         if abs(safeTop - lastSafeTop) > 0.5 || maskLayer.frame != bounds {
             lastSafeTop = safeTop
             EdgeBlurMask.apply(
-                .top,
                 to: maskLayer,
                 in: bounds,
                 solid: safeTop * 0.25,
@@ -154,7 +125,7 @@ struct HeaderEdgeBlur: UIViewControllerRepresentable {
 final class HeaderEdgeBlurController: UIViewController {
     private let nav = UINavigationController()
     private let contentVC = HeaderBlurScrollVC()
-    private let maskLayer = EdgeBlurMask.makeLayer(for: .top)
+    private let maskLayer = EdgeBlurMask.makeLayer()
     private var height: CGFloat
     private var lastBounds = CGSize.zero
     private var lastHeight: CGFloat = -1
@@ -217,7 +188,6 @@ final class HeaderEdgeBlurController: UIViewController {
         }
         contentVC.setActive(height > 0.5)
         EdgeBlurMask.apply(
-            .top,
             to: maskLayer,
             in: bounds,
             solid: height * 0.62,
@@ -228,7 +198,7 @@ final class HeaderEdgeBlurController: UIViewController {
 
 @MainActor
 private final class HeaderBlurScrollVC: UIViewController {
-    private let scroll = UIScrollView.makeBlurBackdrop(edge: .top, adjustment: .always)
+    private let scroll = UIScrollView.makeBlurBackdrop(adjustment: .always)
     private var lastBounds = CGSize.zero
 
     override func viewDidLoad() {
@@ -268,12 +238,9 @@ extension UIView {
 }
 
 extension UIScrollView {
-    /// Creates a non-interactive, transparent scroll view configured to drive a single soft edge
-    /// blur.
-    static func makeBlurBackdrop(
-        edge: UIRectEdge,
-        adjustment: ContentInsetAdjustmentBehavior
-    ) -> UIScrollView {
+    /// Creates a non-interactive, transparent scroll view configured to drive a single soft blur
+    /// at its top edge.
+    static func makeBlurBackdrop(adjustment: ContentInsetAdjustmentBehavior) -> UIScrollView {
         let scroll = UIScrollView()
         scroll.isUserInteractionEnabled = false
         scroll.backgroundColor = .clear
@@ -281,13 +248,8 @@ extension UIScrollView {
         scroll.showsVerticalScrollIndicator = false
         scroll.showsHorizontalScrollIndicator = false
         scroll.scrollsToTop = false
-        if edge == .top {
-            scroll.topEdgeEffect.style = .soft
-            scroll.hideEdgeEffects([.bottom, .left, .right])
-        } else {
-            scroll.bottomEdgeEffect.style = .soft
-            scroll.hideEdgeEffects([.top, .left, .right])
-        }
+        scroll.topEdgeEffect.style = .soft
+        scroll.hideEdgeEffects([.bottom, .left, .right])
         return scroll
     }
 

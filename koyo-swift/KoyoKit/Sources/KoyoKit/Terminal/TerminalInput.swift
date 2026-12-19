@@ -16,8 +16,7 @@ final class TerminalInput {
     private(set) var keyboard = false
     /// The pane taking keys: the one last touched, else the first shown.
     private(set) var focus: TerminalKey?
-    /// Whether the keyboard is put away for the screen being zoomed out to the overview, where
-    /// no pane takes it.
+    /// Whether the keyboard is put away for the screen having left, while no pane takes it.
     private(set) var away = false
     /// Whether the keyboard was up when it was put away, so it comes back only then.
     @ObservationIgnored private var wasUp = false
@@ -84,8 +83,7 @@ final class TerminalInput {
         !away && focus == key
     }
 
-    /// The screen zooms out to the overview: the keyboard goes, and no pane takes it until the
-    /// screen is back.
+    /// The screen leaves: the keyboard goes, and no pane takes it until the screen is back.
     func putAway() {
         guard !away else { return }
         away = true
@@ -93,8 +91,7 @@ final class TerminalInput {
         pane?.resignFirstResponder()
     }
 
-    /// The screen is back from the overview: the pane taking keys takes the keyboard again if it
-    /// had it.
+    /// The screen shows again: the pane taking keys takes the keyboard again if it had it.
     func bringBack() {
         away = false
         if wasUp { pane?.becomeFirstResponder() }

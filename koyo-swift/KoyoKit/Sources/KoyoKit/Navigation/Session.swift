@@ -31,7 +31,7 @@ package enum SessionID: Hashable, Sendable {
 }
 
 /// A chat or a terminal open on a host, as its host's list says it: what every device shares
-/// (D13), and what the home lists, the switcher draws as a card and a session's screen heads.
+/// (D13), and what the home lists and a session's screen heads.
 package enum Session: Hashable, Identifiable, Sendable {
     case chat(host: DeviceKey, ThreadSummary)
     case terminal(host: DeviceKey, TerminalSummary)
@@ -105,7 +105,7 @@ package enum Session: Hashable, Identifiable, Sendable {
         }
     }
 
-    /// Where its screen is: the route a row or a card leads to.
+    /// Where its screen is: the route its row leads to.
     var route: Route {
         switch self {
         case .chat(let host, let thread):

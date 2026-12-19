@@ -1,10 +1,11 @@
 import KoyoWire
 import Observation
 
-/// The last screen each terminal showed on this phone while attached, which the switcher's card
-/// draws, each held apart (`LastScreen`), so a new screen of one terminal redraws what reads that
-/// one and nothing else: only a terminal's first screen, or its going, changes what reads them
-/// all. Kept as the terminal goes on, and forgotten as it closes or leaves its host's list.
+/// The last screen each terminal showed on this phone while attached, which its page draws first
+/// as it opens again, each held apart (`LastScreen`), so a new screen of one terminal redraws what
+/// reads that one and nothing else: only a terminal's first screen, or its going, changes what
+/// reads them all. Kept as the terminal goes on, and forgotten as it closes or leaves its host's
+/// list.
 @MainActor
 package struct Screens {
     private var held: [TerminalKey: LastScreen] = [:]

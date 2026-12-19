@@ -27,7 +27,7 @@ extension JourneyTests {
             "no chat opened in the worktree made"
         )
         homeBack.tap()
-        showList()
+        waitForList()
         let header = app.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@", branch)
         ).firstMatch

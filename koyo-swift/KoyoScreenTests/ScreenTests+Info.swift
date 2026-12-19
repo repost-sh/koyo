@@ -17,7 +17,6 @@ extension ScreenTests {
             worktree: worktree,
             chat: session,
             insets: EdgeInsets(),
-            header: 1,
             follows: true
         )
         try await Screen.check("info", page.environment(phone))
@@ -32,9 +31,7 @@ extension ScreenTests {
         let page = SplitChatPage(
             tab: ChatTab(phone: phone, host: host, thread: thread.id, made: false),
             worktree: phone.projects.first?.worktrees.first,
-            insets: EdgeInsets(),
-            composer: 1,
-            follows: true
+            insets: EdgeInsets()
         )
         .environment(Navigator(phone: phone))
         .environment(phone)

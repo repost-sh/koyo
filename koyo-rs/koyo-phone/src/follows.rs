@@ -1,5 +1,6 @@
 //! What the phone keeps followed once the app asks for it: of the pool's Macs, a worktree's layout,
-//! a Mac's settings and its look (`macs`), and of any host, a worktree's checkout (`checkouts`).
+//! a Mac's settings and its look (`macs`) and its spaces (`spaces`), and of any host, a worktree's
+//! checkout (`checkouts`).
 //! Each has a keeper, a thread of its own, which hands on what's followed as it is now and each
 //! time it changes, and as none once it can't be followed. Then it's followed again after a
 //! heartbeat, and twice as long each time that fails, up to the longest the phone waits to dial a
@@ -18,7 +19,7 @@ use crate::error::PhoneError;
 use crate::host::LONGEST_WAIT;
 use crate::shared::Shared;
 use crate::update::Update;
-use crate::{checkouts, macs};
+use crate::{checkouts, macs, spaces};
 
 /// What's followed, each with what wakes its keeper.
 #[derive(Default)]
@@ -35,6 +36,8 @@ pub enum Followed {
     Settings(DeviceId),
     /// How terminals look on the Mac `host`.
     Look(DeviceId),
+    /// The spaces of the Mac `host`'s sidebar.
+    Sidebar(DeviceId),
     /// The checkout of the worktree `worktree`, by its id, on `host`.
     Checkout { host: DeviceId, worktree: WorktreeId },
 }
@@ -132,6 +135,7 @@ impl Followed {
             Followed::Layout { host, .. }
             | Followed::Settings(host)
             | Followed::Look(host)
+            | Followed::Sidebar(host)
             | Followed::Checkout { host, .. } => *host,
         }
     }
@@ -149,6 +153,10 @@ impl Followed {
                 branch_prefix: None,
             },
             Followed::Look(host) => Update::Look { host, look: None },
+            Followed::Sidebar(host) => Update::Sidebar {
+                host,
+                sidebar: None,
+            },
             Followed::Checkout { host, worktree } => Update::Checkout {
                 host,
                 worktree,
@@ -163,6 +171,7 @@ impl Followed {
             Followed::Layout { host, worktree } => macs::watch_layout(phone, host, worktree),
             Followed::Settings(host) => macs::watch_settings(phone, host),
             Followed::Look(host) => macs::watch_look(phone, host),
+            Followed::Sidebar(host) => spaces::watch(phone, host),
             Followed::Checkout { host, worktree } => checkouts::watch(phone, host, worktree),
         }
     }

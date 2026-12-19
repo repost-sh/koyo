@@ -4,8 +4,8 @@ import SwiftUI
 /// The bubble a message of the person's shows in, as the Mac draws it (`chat/message.rs`,
 /// `chat/queued.rs`): the names of the files sent with it above its `content`; filled once it's
 /// said, and while it `waits` its turn in the queue, an outline of dashes, as it hasn't been
-/// said yet. What a long touch holds up of one that has a menu is the bubble alone. A row
-/// places it with `messagePlaced`.
+/// said yet. A touch anywhere on it is a touch on it, inside the dashes too. A row places it with
+/// `messagePlaced`.
 struct MessageBubble<Content: View>: View {
     let attachments: [Attachment]
     let waits: Bool
@@ -32,7 +32,7 @@ struct MessageBubble<Content: View>: View {
                 shape.fill(Palette.bubble)
             }
         }
-        .contentShape(.contextMenuPreview, shape)
+        .contentShape(shape)
     }
 }
 

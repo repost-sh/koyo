@@ -18,10 +18,10 @@ struct ToolbarPlacement: Equatable {
     let bottom: CGFloat
 }
 
-/// Live horizontal scroll page, map visibility, and overlay-offset bridge for `PaneNavigator`,
-/// isolated in its own `@Observable` box so 120 Hz scroll updates redraw only `LayoutMapIndicator`
-/// and `PaneStripHighlight` and never re-evaluate mounted pane views, `SharedPaneBar`, or
-/// `SharedKeyBar`.
+/// Live horizontal scroll page, map visibility, and the word to place the floating overlays again
+/// for `PaneNavigator`, isolated in its own `@Observable` box so 120 Hz scroll updates redraw only
+/// `LayoutMapIndicator` and `PaneStripHighlight` and never re-evaluate mounted pane views,
+/// `SharedPaneBar`, or `SharedKeyBar`.
 @MainActor
 @Observable
 final class PaneScroll {
@@ -31,8 +31,6 @@ final class PaneScroll {
     var page: CGFloat
     var mapped = false
     @ObservationIgnored private var fading: Task<Void, Never>?
-    @ObservationIgnored var barOffsets: [CGFloat] = []
-    @ObservationIgnored var toolbarOffsets: [CGFloat?] = []
     @ObservationIgnored var onOverlaysChanged: (() -> Void)?
 
     init(page: CGFloat) {
@@ -45,11 +43,8 @@ final class PaneScroll {
         if page != clamped { page = clamped }
     }
 
-    /// Updates cached per-pane bottom bar and toolbar offsets and repositions hosted overlays.
-    func updateOverlays(bar: [CGFloat], toolbar: [CGFloat?]) {
-        guard bar != barOffsets || toolbar != toolbarOffsets else { return }
-        barOffsets = bar
-        toolbarOffsets = toolbar
+    /// Has the pager place the bottom bar and the toolbar again: what they're placed by changed.
+    func overlaysChanged() {
         onOverlaysChanged?()
     }
 
@@ -82,8 +77,12 @@ final class PaneScroll {
         return PageSegment(low: low, high: high, fraction: clamped - CGFloat(low))
     }
 
-    /// Linearly interpolates between adjacent values in `values` at continuous scroll `page`.
-    static func interpolate(_ values: [CGFloat], at page: CGFloat) -> CGFloat {
+    /// Linearly interpolates between adjacent values in `values` at continuous scroll `page`,
+    /// reading only the two it falls between.
+    static func interpolate<Values: RandomAccessCollection<CGFloat>>(
+        _ values: Values,
+        at page: CGFloat
+    ) -> CGFloat where Values.Index == Int {
         guard let segment = segment(at: page, count: values.count) else { return 0 }
         return values[segment.low] + (values[segment.high] - values[segment.low]) * segment.fraction
     }
@@ -91,12 +90,12 @@ final class PaneScroll {
     /// Computes horizontal offset and bottom inset for a shared pane-kind toolbar at continuous
     /// scroll `page` across pages of `width`, or `nil` when hidden: stays fixed (`x == 0`) between
     /// adjacent panes that both carry a toolbar, and slides with the owning pane's edge across a
-    /// boundary to a pane without one.
-    static func toolbarPlacement(
-        _ offsets: [CGFloat?],
+    /// boundary to a pane without one. Reads only the two offsets `page` falls between.
+    static func toolbarPlacement<Offsets: RandomAccessCollection<CGFloat?>>(
+        _ offsets: Offsets,
         at page: CGFloat,
         width: CGFloat
-    ) -> ToolbarPlacement? {
+    ) -> ToolbarPlacement? where Offsets.Index == Int {
         guard let segment = segment(at: page, count: offsets.count) else { return nil }
         switch (offsets[segment.low], offsets[segment.high]) {
         case (let low?, let high?):

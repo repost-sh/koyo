@@ -95,6 +95,8 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     case settings(host: DeviceKey)
     /// Follows how terminals look on the Mac `host`, as updates.
     case look(host: DeviceKey)
+    /// Follows the spaces of the Mac `host`'s sidebar, as updates.
+    case sidebar(host: DeviceKey)
 
     /// The answer to `requestId`, what the agent working in `threadId` asks (`RespondParams`).
     package struct Respond: Encodable, Hashable, Sendable {
@@ -131,7 +133,7 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
         case leaveLayout = "leave_layout"
         case checkout
         case leaveCheckout = "leave_checkout"
-        case pane, settings, look
+        case pane, settings, look, sidebar
     }
 
     enum CreateWorktreeCodingKeys: String, CodingKey {

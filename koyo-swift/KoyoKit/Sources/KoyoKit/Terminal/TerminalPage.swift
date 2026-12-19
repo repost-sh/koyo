@@ -12,7 +12,6 @@ struct TerminalPage: View {
     let tab: TerminalTab
     let worktree: Worktree?
     let insets: EdgeInsets
-    var strip: Double = 1
     @AppStorage(Preferences.fontSize) private var fontSize: Double
     @AppStorage(Preferences.haptics) private var haptics: Bool
     @AppStorage(Preferences.keys) private var keys: String
@@ -26,8 +25,6 @@ struct TerminalPage: View {
             worktree: worktree,
             terminals: tab.terminals,
             insets: insets,
-            chrome: strip,
-            follows: true,
             fontSize: fontSize,
             keys: keys
         )

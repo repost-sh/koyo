@@ -15,7 +15,6 @@ final class PaneFocus {
     struct Context {
         let tab: SessionTab
         let terminals: PaneTerminals
-        let upClose: Bool
     }
 
     /// Whether focus is preparing ahead of an animated switch or completing once scrolling settles.
@@ -48,12 +47,6 @@ final class PaneFocus {
         if composerHeights[pane] != height {
             composerHeights[pane] = height
         }
-    }
-
-    /// Clears chat keyboard ownership when zooming out to the overview.
-    func clearChatFocus() {
-        if focusedChat != nil { focusedChat = nil }
-        pendingChatFocus = nil
     }
 
     /// Drops state tracked for panes that are no longer part of the tab.
@@ -115,7 +108,7 @@ final class PaneFocus {
         deferFromTerminal: Bool,
         in context: Context
     ) {
-        guard hadKeyboard, context.upClose else {
+        guard hadKeyboard else {
             context.terminals.input.resignKeyboard()
             return
         }

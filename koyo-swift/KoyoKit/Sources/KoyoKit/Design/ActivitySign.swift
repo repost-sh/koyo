@@ -36,12 +36,13 @@ struct ActivitySign: View {
     }
 }
 
-/// The Mac's spinner (`chat/spinner.rs`): a small ring with a gap in it, its line bold for its
-/// size, in amber while an agent's at it and a faded amber while all there is is what one left
-/// running in the background. Each is as far round as every other, and stands still while what's
-/// drawn here doesn't move (`liveAnimations`).
+/// The Mac's spinner (`chat/spinner.rs`): a small ring with a gap in it, `size` across, its line
+/// bold for its size, in amber while an agent's at it and a faded amber while all there is is what
+/// one left running in the background. Each is as far round as every other, and stands still
+/// while what's drawn here doesn't move (`liveAnimations`).
 struct Spinner: View {
     let pace: Work.Pace
+    var size = Metrics.Sign.spinner
     @Environment(\.liveAnimations) private var live
 
     /// How long a turn takes.
@@ -52,15 +53,20 @@ struct Spinner: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 60, paused: !live)) { context in
             Circle()
-                .inset(by: Metrics.Sign.line / 2)
+                .inset(by: line / 2)
                 .trim(from: 0, to: Self.drawn)
                 .stroke(
                     pace == .agent ? Palette.working : Palette.workingFaded,
-                    style: StrokeStyle(lineWidth: Metrics.Sign.line, lineCap: .round)
+                    style: StrokeStyle(lineWidth: line, lineCap: .round)
                 )
                 .rotationEffect(.degrees(live ? Self.angle(at: context.date) : 0))
         }
-        .frame(width: Metrics.Sign.spinner, height: Metrics.Sign.spinner)
+        .frame(width: size, height: size)
+    }
+
+    /// Its line, as bold for its size as the sign's spinner's.
+    private var line: CGFloat {
+        Metrics.Sign.line * size / Metrics.Sign.spinner
     }
 
     private static func angle(at date: Date) -> Double {

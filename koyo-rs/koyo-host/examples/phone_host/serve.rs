@@ -19,12 +19,11 @@ use crate::host::{Failed, Host};
 /// How long a code is good for: a whole run of the app's UI tests.
 const CODE_LIFETIME: Duration = Duration::from_mins(30);
 
-/// Runs a host with two projects, its new worktrees in a folder of its own rather than the
-/// person's home, answers the control line, and stops it all once standard input closes.
+/// Runs a host with two projects, answers the control line, and stops it all once standard input
+/// closes.
 pub fn serve(folder: &Path, program: &Path, agent_host: &Path) -> Result<(), Failed> {
     let programs = (program, agent_host);
     let host = Host::start(folder, "koyo-macbook", programs, Machine::Mac)?;
-    host.worktrees_in(&host.root().join("w"))?;
     host.project("koyo")?;
     host.project("site")?;
     let control = TcpListener::bind("127.0.0.1:0")?;

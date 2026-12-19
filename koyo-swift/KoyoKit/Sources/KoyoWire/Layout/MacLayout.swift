@@ -7,6 +7,18 @@ package struct MacLayout: Decodable, Hashable, Sendable {
     package let tabs: [LayoutTab]
 }
 
+extension MacLayout {
+    /// What its tabs' panes show, each once, tab by tab and each tab's panes in order: a
+    /// terminal by its handle, else a chat by its thread's id.
+    package var shows: [PaneWith] {
+        var seen = Set<PaneWith>()
+        let shown = tabs.flatMap(\.panes).compactMap { pane in
+            pane.terminal.map(PaneWith.terminal) ?? pane.chat.map(PaneWith.chat)
+        }
+        return shown.filter { seen.insert($0).inserted }
+    }
+}
+
 /// One tab of a Mac's layout: its place, whether its worktree shows it on the Mac, its pane
 /// tree, its panes in layout order, and the pane the person at the Mac is in, which the phone
 /// doesn't follow.

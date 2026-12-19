@@ -8,9 +8,9 @@ use koyo_rpc::said_as;
 use crate::convert::{all, given, read_all};
 use crate::ops::project::{
     ProjectAddInput, ProjectInput, ProjectListOutput, ProjectMoveInput, ProjectOrder,
-    ProjectOutput, ProjectRemoveOutput,
+    ProjectOutput, ProjectRemoveOutput, SpaceInfo,
 };
-use crate::ops::shared::{Head, ProjectInfo, WorktreeInfo};
+use crate::ops::shared::{Head, ProjectInfo, ProjectKey, WorktreeInfo};
 use crate::ops::worktree::{
     Branch, NewWorktree, WorktreeBranchesInput, WorktreeBranchesOutput, WorktreeCreateInput,
     WorktreeCreateOutput, WorktreeDeleteInput, WorktreeDeleteOutput, WorktreeSelectInput,
@@ -39,9 +39,54 @@ impl TryFrom<ws::Head> for Head {
     }
 }
 
+impl From<ProjectKey> for ws::Key {
+    fn from(value: ProjectKey) -> Self {
+        ws::Key {
+            kind: Some(match value {
+                ProjectKey::Remote { remote } => ws::key::Kind::Remote(remote),
+                ProjectKey::Minted { id } => ws::key::Kind::Minted(id),
+            }),
+        }
+    }
+}
+
+impl TryFrom<ws::Key> for ProjectKey {
+    type Error = Invalid;
+
+    fn try_from(value: ws::Key) -> Result<Self, Invalid> {
+        Ok(match required(value.kind, "what the project is known by")? {
+            ws::key::Kind::Remote(remote) => ProjectKey::Remote { remote },
+            ws::key::Kind::Minted(id) => ProjectKey::Minted { id },
+        })
+    }
+}
+
+impl From<SpaceInfo> for pb::Space {
+    fn from(value: SpaceInfo) -> Self {
+        pb::Space {
+            id: value.id,
+            name: value.name,
+            projects: all(value.projects),
+        }
+    }
+}
+
+impl TryFrom<pb::Space> for SpaceInfo {
+    type Error = Invalid;
+
+    fn try_from(value: pb::Space) -> Result<Self, Invalid> {
+        Ok(SpaceInfo {
+            id: value.id,
+            name: value.name,
+            projects: read_all(value.projects)?,
+        })
+    }
+}
+
 impl From<WorktreeInfo> for pb::Worktree {
     fn from(value: WorktreeInfo) -> Self {
         pb::Worktree {
+            id: value.id,
             path: value.path,
             head: Some(value.head.into()),
             main: value.main,
@@ -57,6 +102,7 @@ impl TryFrom<pb::Worktree> for WorktreeInfo {
 
     fn try_from(value: pb::Worktree) -> Result<Self, Invalid> {
         Ok(WorktreeInfo {
+            id: value.id,
             path: value.path,
             head: required(value.head, "what's checked out")?.try_into()?,
             main: value.main,
@@ -75,6 +121,7 @@ impl From<ProjectInfo> for pb::Project {
             selected: value.selected,
             error: value.error.unwrap_or_default(),
             worktrees: all(value.worktrees),
+            key: Some(value.key.into()),
         }
     }
 }
@@ -89,6 +136,7 @@ impl TryFrom<pb::Project> for ProjectInfo {
             selected: value.selected,
             error: given(value.error),
             worktrees: read_all(value.worktrees)?,
+            key: required(value.key, "what the project is known by")?.try_into()?,
         })
     }
 }
@@ -97,6 +145,8 @@ impl From<ProjectListOutput> for pb::ListProjectsResponse {
     fn from(value: ProjectListOutput) -> Self {
         pb::ListProjectsResponse {
             projects: all(value.projects),
+            spaces: all(value.spaces),
+            shown_space: value.shown_space,
         }
     }
 }
@@ -107,6 +157,8 @@ impl TryFrom<pb::ListProjectsResponse> for ProjectListOutput {
     fn try_from(value: pb::ListProjectsResponse) -> Result<Self, Invalid> {
         Ok(ProjectListOutput {
             projects: read_all(value.projects)?,
+            spaces: read_all(value.spaces)?,
+            shown_space: value.shown_space,
         })
     }
 }
@@ -115,6 +167,8 @@ impl From<ProjectListOutput> for pb::FollowProjectsResponse {
     fn from(value: ProjectListOutput) -> Self {
         pb::FollowProjectsResponse {
             projects: all(value.projects),
+            spaces: all(value.spaces),
+            shown_space: value.shown_space,
         }
     }
 }
@@ -125,6 +179,8 @@ impl TryFrom<pb::FollowProjectsResponse> for ProjectListOutput {
     fn try_from(value: pb::FollowProjectsResponse) -> Result<Self, Invalid> {
         Ok(ProjectListOutput {
             projects: read_all(value.projects)?,
+            spaces: read_all(value.spaces)?,
+            shown_space: value.shown_space,
         })
     }
 }

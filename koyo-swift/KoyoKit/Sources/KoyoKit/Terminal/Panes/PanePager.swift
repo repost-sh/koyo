@@ -14,20 +14,21 @@ struct PanePager<
     let current: Pane
     let bottomBar: BottomBar
     let toolbar: Toolbar
+    /// How far above its bottom edge each pane puts the bottom bar, and the toolbar if it has one.
+    let barOffset: (Pane) -> CGFloat
+    let toolbarOffset: (Pane) -> CGFloat?
     let content: (Pane, Bool) -> Content
     let onSwiping: (Bool) -> Void
     let onLanded: (Pane) -> Void
 
     @Environment(Phone.self) private var phone: Phone?
     @Environment(Navigator.self) private var navigator: Navigator?
-    @Environment(\.terminalZoom) private var terminalZoom
     @Environment(\.liveAnimations) private var liveAnimations
 
     private var hostedEnvironment: HostedEnvironment {
         HostedEnvironment(
             phone: phone,
             navigator: navigator,
-            terminalZoom: terminalZoom,
             liveAnimations: liveAnimations
         )
     }
@@ -91,10 +92,14 @@ final class PanePagerController<
     private var appliedCurrent: Pane?
     private var visibleRange = 0...0
     private var swiping = false
-    private var lastSize = CGSize.zero
     private var pendingSlide: Task<Void, Never>?
     private var onSwiping: (Bool) -> Void = { _ in }
     private var onLanded: (Pane) -> Void = { _ in }
+    /// Where each pane puts the bottom bar and the toolbar, as the latest update says: read each
+    /// time they're placed, so a placement takes the state as it is then, whichever update or
+    /// change of state has them placed.
+    private var barOffset: (Pane) -> CGFloat = { _ in 0 }
+    private var toolbarOffset: (Pane) -> CGFloat? = { _ in nil }
 
     init(
         scroll: PaneScroll,
@@ -128,6 +133,8 @@ final class PanePagerController<
         scrollView.delaysContentTouches = false
         scrollView.panGestureRecognizer.maximumNumberOfTouches = 1
         scrollView.backgroundColor = .clear
+        scrollView.frame = view.bounds
+        scrollView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(scrollView)
 
         mountOverlay(
@@ -162,7 +169,7 @@ final class PanePagerController<
     }
 
     private func ensureToolbarMounted() {
-        guard toolbarHost == nil, isViewLoaded, scroll.toolbarOffsets.contains(where: { $0 != nil })
+        guard toolbarHost == nil, isViewLoaded, panes.contains(where: { toolbarOffset($0) != nil })
         else { return }
         let host = UIHostingController(rootView: toolbarContent)
         host.view.accessibilityIdentifier = "pane-toolbar"
@@ -181,11 +188,11 @@ final class PanePagerController<
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let size = view.bounds.size
-        guard size.width > 0, size.height > 0, size != lastSize else { return }
-        lastSize = size
-        cancelPendingSlide()
-        scrollView.frame = view.bounds
-        layoutPages(in: size, snapToCurrent: true)
+        guard size.width > 0, size.height > 0 else { return }
+        if layoutPages(in: size) {
+            cancelPendingSlide()
+            snapToCurrent(in: size)
+        }
         positionOverlaysForCurrentPage()
     }
 
@@ -210,6 +217,8 @@ final class PanePagerController<
         }
         onSwiping = pager.onSwiping
         onLanded = pager.onLanded
+        barOffset = pager.barOffset
+        toolbarOffset = pager.toolbarOffset
 
         scrollView.isScrollEnabled = pager.panes.count > 1
         scrollView.bounces = pager.panes.count > 1
@@ -245,19 +254,20 @@ final class PanePagerController<
             prepareSlide(from: fromIndex, to: pager.current, in: size)
         } else if panesChanged {
             cancelPendingSlide()
-            layoutPages(in: size, snapToCurrent: !swiping)
-            if swiping { positionOverlaysForCurrentPage() }
+            layoutPages(in: size)
+            if !swiping { snapToCurrent(in: size) }
         } else if externalChange, !scrollView.isTracking, !scrollView.isDecelerating {
             cancelPendingSlide()
             scrollTo(pager.current, in: size, animated: true)
         }
+        positionOverlaysForCurrentPage()
     }
 
     /// Mounts and lays out a newly added pane while holding the scroll position on the previous
     /// pane, then slides to `target` on the next turn so the new pane renders before moving in.
     private func prepareSlide(from fromIndex: Int, to target: Pane, in size: CGSize) {
         cancelPendingSlide()
-        layoutPages(in: size, snapToCurrent: false)
+        layoutPages(in: size)
         let fromX = CGFloat(fromIndex) * size.width
         if abs(scrollView.contentOffset.x - fromX) > 0.5 {
             scrollView.setContentOffset(CGPoint(x: fromX, y: 0), animated: false)
@@ -329,10 +339,15 @@ final class PanePagerController<
         }
     }
 
-    private func layoutPages(in size: CGSize, snapToCurrent: Bool) {
-        let totalWidth = size.width * CGFloat(max(1, panes.count))
-        if scrollView.contentSize != CGSize(width: totalWidth, height: size.height) {
-            scrollView.contentSize = CGSize(width: totalWidth, height: size.height)
+    /// Fits every page to `size`, writing only what differs, so the view's every layout pass may
+    /// call it: the pages follow the view through each change of size, the keyboard's among them.
+    /// Whether the pages' size changed.
+    @discardableResult
+    private func layoutPages(in size: CGSize) -> Bool {
+        let content = CGSize(width: size.width * CGFloat(max(1, panes.count)), height: size.height)
+        let resized = scrollView.contentSize != content
+        if resized {
+            scrollView.contentSize = content
         }
         for (index, pane) in panes.enumerated() {
             guard let host = paneEntries[pane]?.host else { continue }
@@ -346,9 +361,13 @@ final class PanePagerController<
                 host.view.frame = target
             }
         }
-        if snapToCurrent, let current {
-            scrollTo(current, in: size, animated: false)
-        }
+        return resized
+    }
+
+    /// Puts the current pane in view at once, its pages laid out at `size`.
+    private func snapToCurrent(in size: CGSize) {
+        guard let current else { return }
+        scrollTo(current, in: size, animated: false)
     }
 
     private func scrollTo(_ target: Pane, in size: CGSize, animated: Bool) {
@@ -399,14 +418,14 @@ final class PanePagerController<
     }
 
     private func positionOverlays(at page: CGFloat) {
-        let bottom = PaneScroll.interpolate(scroll.barOffsets, at: page)
+        let bottom = PaneScroll.interpolate(panes.lazy.map(barOffset), at: page)
         let barTransform = CGAffineTransform(translationX: 0, y: -bottom)
         if barHost.view.transform != barTransform {
             barHost.view.transform = barTransform
         }
         guard let toolbarHost else { return }
         if let placement = PaneScroll.toolbarPlacement(
-            scroll.toolbarOffsets,
+            panes.lazy.map(toolbarOffset),
             at: page,
             width: scrollView.bounds.width
         ) {

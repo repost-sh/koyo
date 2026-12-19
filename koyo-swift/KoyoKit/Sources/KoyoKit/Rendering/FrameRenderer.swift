@@ -6,9 +6,8 @@ import UIKit
 /// its background, its glyph from the font's atlas (box drawing, blocks and Powerline as the
 /// core's sprites, so they meet across cells), its underline in its style, strikethrough and
 /// overline, then the selection and the cursor. A row's instances are kept until its stamp moves,
-/// so a frame that changed one row builds one row. Instances are in the grid's pixels; the draw
-/// scales them, so the same drawing fills a page, a card, or anything a pinch passes through.
-/// They go to the GPU in one buffer a frame, from a ring of them (`InstanceRing`).
+/// so a frame that changed one row builds one row. Instances are in the grid's pixels, which are
+/// the drawable's. They go to the GPU in one buffer a frame, from a ring of them (`InstanceRing`).
 @MainActor
 final class FrameRenderer {
     /// A row's instances, built for the reading of it its stamp names.
@@ -50,26 +49,16 @@ final class FrameRenderer {
         rows = []
     }
 
-    /// The grid's size in its own pixels.
-    func extent(of frame: TerminalFrame) -> CGSize {
-        CGSize(
-            width: frame.cols * atlas.metrics.widthPx,
-            height: frame.rows * atlas.metrics.heightPx
-        )
-    }
-
-    /// Encodes `frame` into `target`, its grid's pixels `scale` of the target's from the top
-    /// left, the rest of the target in the frame's own background.
+    /// Encodes `frame` into `target`, its grid's pixels the target's from the top left, the rest
+    /// of the target in the frame's own background.
     func encode(
         _ frame: TerminalFrame,
         into target: any MTLTexture,
         on buffer: any MTLCommandBuffer,
-        scale: CGFloat,
         selection: SIMD4<UInt8>
     ) {
         build(frame, selection: selection)
         let cursor = cursor(frame)
-        atlas.prepare(buffer, scale: scale)
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear
@@ -82,8 +71,7 @@ final class FrameRenderer {
         write(into: instances.contents(), layout, cursor: cursor)
         var uniforms = TerminalUniforms(
             viewport: SIMD2(Float(target.width), Float(target.height)),
-            origin: .zero,
-            scale: Float(scale)
+            origin: .zero
         )
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<TerminalUniforms>.stride, index: 0)
         encoder.setVertexBuffer(instances, offset: 0, index: 1)

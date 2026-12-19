@@ -2,7 +2,7 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// A session's tab shown up close, whether opened from a terminal or from a chat, a tab of a Mac's
+/// A session's tab on its screen, whether opened from a terminal or from a chat, a tab of a Mac's
 /// layout or the session alone, and after its panes, always, its info (`InfoPage`): all
 /// terminal and chat panes stay mounted and live inside one persistent `PaneNavigator`, so swiping
 /// between split panes slides GPU surfaces and chat timelines at 120fps under a single persistent
@@ -15,8 +15,6 @@ struct TabPanes: View {
     let terminals: PaneTerminals
     var primaryChat: ChatTab?
     let insets: EdgeInsets
-    let chrome: CGFloat
-    let follows: Bool
     let fontSize: Double
     let keys: String
     @State private var chatTabs: [ChatKey: ChatTab] = [:]
@@ -26,7 +24,7 @@ struct TabPanes: View {
     @Environment(\.liveAnimations) private var liveAnimations
 
     private var focusContext: PaneFocus.Context {
-        PaneFocus.Context(tab: tab, terminals: terminals, upClose: chrome == 1)
+        PaneFocus.Context(tab: tab, terminals: terminals)
     }
 
     /// The pane shown, or shown last beside the info.
@@ -67,7 +65,7 @@ struct TabPanes: View {
                     keyboardUp: focus.keyboardUp(with: terminals.input)
                 )
             },
-            onSwiping: { [phone] in $0 ? phone.holdCards() : phone.letCardsGo() },
+            onSwiping: { [phone] in $0 ? phone.holdUpdates() : phone.letUpdatesGo() },
             onLanded: { [focus] in focus.transition(to: $0, in: context, phase: .landed) }
         ) { scroll in
             SharedPaneBar(
@@ -76,23 +74,18 @@ struct TabPanes: View {
                 current: selectedPage,
                 scroll: scroll,
                 terminals: terminals,
-                chrome: chrome,
                 split: worktree.map { worktree in { add($0, in: worktree) } }
             )
         } toolbar: {
             SharedKeyBar(
                 session: toolbarSession,
                 terminals: terminals,
-                keys: keys,
-                chrome: chrome
+                keys: keys
             )
         } content: { page, visible in
             pageBody(page, active: page == current, visible: visible)
                 .environment(\.liveAnimations, liveAnimations && visible)
                 .id(page)
-        }
-        .background {
-            ComposerRoomBridge(focus: focus)
         }
         .overlay(alignment: .top) {
             topBanners(current: current)
@@ -140,9 +133,6 @@ struct TabPanes: View {
                 focus.transition(to: now, in: focusContext, phase: .preparing)
             }
         }
-        .onChange(of: chrome == 1) { _, upClose in
-            if !upClose { focus.clearChatFocus() }
-        }
     }
 
     private func topBanners(current: TabPage) -> some View {
@@ -176,8 +166,7 @@ struct TabPanes: View {
                     phone.chat($0)
                 },
                 insets: insets,
-                header: chrome,
-                follows: active && chrome == 1
+                follows: active
             )
             .reading(as: tab.session(shownPane), of: terminals)
         }
@@ -194,7 +183,6 @@ struct TabPanes: View {
                 terminals: terminals,
                 focus: focus,
                 insets: insets,
-                focused: chrome == 1,
                 fontSize: fontSize,
                 active: active,
                 visible: visible
@@ -206,8 +194,6 @@ struct TabPanes: View {
                 tab: chatTab(for: key),
                 focus: focus,
                 insets: insets,
-                chrome: chrome,
-                follows: follows,
                 active: active
             )
         } else {
@@ -258,17 +244,6 @@ struct TabPanes: View {
     }
 }
 
-/// Reports the tallest mounted chat composer height through `ComposerRoom` in an isolated leaf
-/// view so typing multiline drafts never invalidates `TabPanes` or sibling panes.
-private struct ComposerRoomBridge: View {
-    let focus: PaneFocus
-
-    var body: some View {
-        Color.clear
-            .preference(key: ComposerRoom.self, value: focus.composerHeights.values.max() ?? 0)
-    }
-}
-
 /// One chat pane inside `TabPanes`: isolates `focus.focusedChat` reads to this pane's hosted view
 /// controller so chat focus handoffs never invalidate `TabPanes` or sibling panes.
 private struct ChatSplitPane: View {
@@ -276,16 +251,12 @@ private struct ChatSplitPane: View {
     let tab: ChatTab
     let focus: PaneFocus
     let insets: EdgeInsets
-    let chrome: CGFloat
-    let follows: Bool
     let active: Bool
 
     var body: some View {
         ChatPage(
             tab: tab,
             insets: insets,
-            composer: chrome,
-            follows: follows,
             active: active,
             keyboardFocus: Binding(
                 get: { focus.focusedChat == pane },
@@ -305,7 +276,6 @@ private struct TerminalSplitPane: View {
     let terminals: PaneTerminals
     let focus: PaneFocus
     let insets: EdgeInsets
-    let focused: Bool
     let fontSize: Double
     let active: Bool
     let visible: Bool
@@ -324,7 +294,6 @@ private struct TerminalSplitPane: View {
             name: info.title,
             fontSize: fontSize,
             active: active,
-            focused: focused,
             visible: visible
         )
         .padding(.top, insets.top)

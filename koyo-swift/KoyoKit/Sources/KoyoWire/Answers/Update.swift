@@ -35,6 +35,9 @@ package enum Update: Decodable, Hashable, Sendable {
     case settings(host: DeviceKey, branchPrefix: BranchPrefix?)
     /// How terminals look on the Mac `host`, as it is now: nil while its app can't be reached.
     case look(host: DeviceKey, look: TerminalLook?)
+    /// The spaces of the Mac `host`'s sidebar, as they are now: nil while its app can't be
+    /// reached.
+    case sidebar(host: DeviceKey, sidebar: MacSidebar?)
 
     private struct Thread: Decodable {
         let host: DeviceKey
@@ -80,6 +83,10 @@ package enum Update: Decodable, Hashable, Sendable {
         let host: DeviceKey
         let look: TerminalLook?
     }
+    private struct Spaces: Decodable {
+        let host: DeviceKey
+        let sidebar: MacSidebar?
+    }
 
     package init(from decoder: any Decoder) throws {
         let tagged = try Tagged(from: decoder)
@@ -122,6 +129,9 @@ package enum Update: Decodable, Hashable, Sendable {
         case "look":
             let fields = try tagged.value(Look.self)
             self = .look(host: fields.host, look: fields.look)
+        case "sidebar":
+            let fields = try tagged.value(Spaces.self)
+            self = .sidebar(host: fields.host, sidebar: fields.sidebar)
         default: throw tagged.unknown("update")
         }
     }

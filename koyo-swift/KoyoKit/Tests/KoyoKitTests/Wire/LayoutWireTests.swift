@@ -3,7 +3,7 @@ import Testing
 
 @testable import KoyoWire
 
-/// What the core says of a Mac's layout, settings and look, as `phone_host fixtures` captured it
+/// What the core says of a Mac's layout, settings, look and spaces, as `phone_host fixtures` captured it
 /// from a Mac's app through its gateway, reads.
 struct LayoutWireTests {
     private func update(_ name: String) throws -> Update {
@@ -68,5 +68,17 @@ struct LayoutWireTests {
         #expect(prefix == .custom("me"))
         #expect(look.dark == TerminalColors(foreground: 0xffffff, background: 0x1c1a2b))
         #expect(look.light.background == 0xf6f2ff)
+    }
+
+    @Test func aMacsSpacesReadTheirProjectsAndWorktreesInOrder() throws {
+        guard case .sidebar(_, let followed?) = try update("update-sidebar.json") else {
+            Issue.record("the spaces read as another")
+            return
+        }
+        #expect(followed.spaces.map(\.name) == ["Work", "Side"])
+        #expect(followed.shown == 1)
+        let placed = try #require(followed.spaces.first?.projects.first)
+        #expect(placed.worktrees.count == 1)
+        #expect(followed.spaces.last?.projects.isEmpty == true)
     }
 }

@@ -19,7 +19,6 @@ final class PaneVisibility {
 struct HostedEnvironment {
     let phone: Phone?
     let navigator: Navigator?
-    let terminalZoom: CGFloat
     let liveAnimations: Bool
 }
 
@@ -32,7 +31,6 @@ struct HostedContent<Body: View>: View {
         bodyView
             .environment(environment.phone)
             .environment(environment.navigator)
-            .environment(\.terminalZoom, environment.terminalZoom)
             .environment(\.liveAnimations, environment.liveAnimations)
     }
 }

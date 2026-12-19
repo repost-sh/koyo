@@ -6,7 +6,7 @@
 //! of its own once the Mac shows it so. With the app gone the worktree's
 //! sessions stand alone while the host's other services answer, and the layout comes back with
 //! the app; a host whose gateway serves no app has it behind, as gRPC answers a package it hasn't.
-//! A Mac's branch prefix and look are followed too.
+//! A Mac's branch prefix, look and spaces are followed too.
 
 use std::path::PathBuf;
 
@@ -19,11 +19,11 @@ use koyo_phone::{
     Answer, Layout, PaneAct, PaneWith, PhoneError, Request, Service, ServiceState, State, Update,
 };
 use koyo_rpc::Caller;
-use koyo_workspace_control::{Prefix, WorktreeId};
+use koyo_workspace_control::{Key, Prefix, WorktreeId};
 use serde_json::json;
 
 use super::host::Host;
-use super::mac::{AT_WORK, LOOK, MacApp};
+use super::mac::{AT_WORK, LOOK, MacApp, sidebar};
 use super::{TestPhone, WAIT, started, started_as, stands};
 
 /// The host's project `koyo`, made now, and the id of its main checkout, once the pool's list
@@ -256,12 +256,13 @@ fn a_host_that_serves_no_app_has_it_behind_and_its_sessions_stand_alone() {
 }
 
 #[test]
-fn a_macs_branch_prefix_and_look_are_followed() {
+fn a_macs_branch_prefix_look_and_spaces_are_followed() {
     let alpha = started("alpha");
     let phone = TestPhone::new();
     phone.join(&alpha);
     let host = alpha.device().unwrap();
-    let _mac = MacApp::start(&alpha.data(), &alpha.root().join("koyo")).unwrap();
+    let project = alpha.root().join("koyo");
+    let mac = MacApp::start(&alpha.data(), &project).unwrap();
     assert_eq!(ask(&phone, Request::Settings { host }), Answer::Done);
     let prefix = phone.until("the branch prefix", |update| match update {
         Update::Settings {
@@ -283,4 +284,19 @@ fn a_macs_branch_prefix_and_look_are_followed() {
         _ => None,
     });
     assert_eq!(look, LOOK);
+    let (worktree, key) = (WorktreeId("w".to_owned()), Key::Minted { id: "k".to_owned() });
+    mac.lists(sidebar(&project, &worktree, &key));
+    assert_eq!(ask(&phone, Request::Sidebar { host }), Answer::Done);
+    let spaces = phone.until("the spaces", |update| match update {
+        Update::Sidebar {
+            host: of,
+            sidebar: Some(sidebar),
+        } if *of == host => Some(sidebar.clone()),
+        _ => None,
+    });
+    let names: Vec<&str> = spaces.spaces.iter().map(|space| space.name.as_str()).collect();
+    assert_eq!((names, spaces.shown), (vec!["Work", "Side"], 1));
+    assert_eq!(spaces.spaces[0].projects[0].key, key);
+    assert_eq!(spaces.spaces[0].projects[0].worktrees, [worktree]);
 }
+

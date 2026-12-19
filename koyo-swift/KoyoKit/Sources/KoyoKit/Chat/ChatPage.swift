@@ -2,9 +2,9 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// A chat's page, a page of the zoom space as a terminal's is (`TabSpace`), the whole screen
-/// (`docs/chat.md` 5): its timeline as the core lays it out, newest at the bottom, scrolling
-/// under the space's floating header and the system's soft blur at its top and bottom edges;
+/// A chat's page, a page of its session's screen as a terminal's is (`SessionScreen`), the whole
+/// screen (`docs/chat.md` 5): its timeline as the core lays it out, newest at the bottom, scrolling
+/// under the screen's floating header and the system's soft blur at its top and bottom edges;
 /// `insets` the header's bottom and what it keeps clear at its bottom edge, the keyboard while
 /// it's up; and over its bottom edge the composer, which sends text, photos and files, stops a
 /// turn, and answers what the agent asks in its rows. It opens at its end and keeps it in sight
@@ -13,23 +13,15 @@ import SwiftUI
 /// above the composer, which takes no room of the composer's bar, takes it back to its end. A
 /// touch on the chat, or a drag down it, lets the keyboard go. While its host isn't connected a
 /// line says so and nothing is sent, what's written staying, as the Mac keeps a draft. It follows
-/// its chat while it shows and `follows`, and keeps what it shows while it doesn't. The same page
-/// is its card in the overview, shrunk, its composer showing `composer` of itself, fading as it
-/// zooms out and gone on a card, where it still takes its room, so the rows stand where they
-/// stand on the page and nothing reflows as it zooms; a card, its composer gone, keeps its newest
-/// rows at its bottom as they come, and the button back to the end goes with the composer; what
-/// the chat's agent offers the composer is asked for once the composer shows and the agent is
-/// known, and again as the agent changes.
+/// its chat while it shows; what the chat's agent offers the composer is asked for once the agent
+/// is known, and again as the agent changes.
 struct ChatPage: View {
     let tab: ChatTab
     let insets: EdgeInsets
-    let composer: CGFloat
-    let follows: Bool
     var active = true
     var keyboardFocus: Binding<Bool>?
     var onComposerHeight: (CGFloat) -> Void = { _ in }
     @Environment(Phone.self) private var phone
-    @Environment(\.liveAnimations) private var liveAnimations
     /// Whether the prompt has the keyboard.
     @FocusState private var keyboard: Bool
     /// Whether the timeline shows its end, as it does while its rows are no taller than the room
@@ -37,9 +29,6 @@ struct ChatPage: View {
     @State private var atEnd = true
     /// Incremented to ask the timeline to scroll back to its end when the person taps `toEnd`.
     @State private var scrollToEndTick = 0
-    /// How tall the composer's bar stands, which a chat's card leaves under its newest rows
-    /// (`ComposerRoom`).
-    @State private var composerHeight: CGFloat = 0
 
     /// What the line over the chat says while its host isn't connected; nil while it's
     /// connected, or the pool doesn't list it.
@@ -51,20 +40,19 @@ struct ChatPage: View {
         let session = tab.session
         ChatTimeline(
             session: session,
-            composer: composer,
             atEnd: $atEnd,
             scrollToEndTick: scrollToEndTick,
             keyboard: $keyboard
         )
         .overlay(alignment: .bottom) {
             VStack {
-                if !atEnd, composer == 1 {
+                if !atEnd {
                     toEnd.padding(.bottom, Metrics.Chat.toEndGap)
                 }
             }
             .animation(.snappy, value: atEnd)
         }
-        .headerShade(height: insets.top, ground: Palette.chat, shows: composer)
+        .headerShade(height: insets.top, ground: Palette.chat)
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 Color.clear.frame(height: insets.top)
@@ -76,59 +64,40 @@ struct ChatPage: View {
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
             VStack(spacing: 6) {
-                if composer == 1 {
-                    Color.clear
-                        .frame(height: PaneStrip.height)
-                        .allowsHitTesting(false)
-                }
+                Color.clear
+                    .frame(height: PaneStrip.height)
+                    .allowsHitTesting(false)
                 Composer(
                     session: session,
                     provider: session.thread?.provider,
-                    typing: composer == 1 && active && tab.made,
+                    typing: active && tab.made,
                     sends: hostLine == nil,
                     focused: $keyboard,
                     onSend: scrollToEnd
                 )
-                .environment(\.liveAnimations, liveAnimations && composer > 0)
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
                     onComposerHeight(height)
                 }
             }
-            .opacity(composer)
-            .animation(.easeOut(duration: 0.2), value: composer)
-            .disabled(composer < 1)
-            .allowsHitTesting(composer == 1)
-            .onGeometryChange(for: CGFloat.self, of: \.size.height) { composerHeight = $0 }
         }
-        .preference(key: ComposerRoom.self, value: composerHeight)
         .safeAreaPadding(.bottom, insets.bottom)
         .overlay(alignment: .top) {
             FailureBanner(failure: session.failure, host: phone.device(session.key.host))
                 .padding(.top, insets.top)
         }
         .background(Palette.chat)
-        .followChat(session, when: follows)
-        .readsChat(session, while: composer == 1 && active)
+        .followChat(session)
+        .readsChat(session, while: active)
         .task(id: session.thread?.provider) {
-            if composer > 0 { await session.offer() }
-        }
-        .onChange(of: composer > 0) { _, shows in
-            if shows, session.catalog == nil { Task { await session.offer() } }
-        }
-        .onChange(of: composer == 1) { _, upClose in
-            if upClose, active, tab.made {
-                keyboard = true
-            } else if !upClose {
-                keyboard = false
-            }
+            await session.offer()
         }
         .onChange(of: active) { _, now in
-            if now, composer == 1, tab.made {
+            if now, tab.made {
                 keyboard = true
             }
         }
         .onChange(
-            of: keyboardFocus?.wrappedValue == true && active && composer == 1,
+            of: keyboardFocus?.wrappedValue == true && active,
             initial: true
         ) { _, wants in
             if wants, !keyboard {
@@ -163,23 +132,20 @@ struct ChatPage: View {
 }
 
 extension View {
-    /// Follows `session` while mounted and `follows` is true, leaving when toggled off or removed.
-    func followChat(_ session: ChatSession, when follows: Bool) -> some View {
-        modifier(FollowChat(session: session, follows: follows))
+    /// Follows `session` while mounted, leaving it as it's removed or another takes its place.
+    func followChat(_ session: ChatSession) -> some View {
+        modifier(FollowChat(session: session))
     }
 }
 
 private struct FollowChat: ViewModifier {
     let session: ChatSession
-    let follows: Bool
     @State private var followed: ChatSession?
-
-    private var target: ChatSession? { follows ? session : nil }
 
     func body(content: Content) -> some View {
         content
-            .onAppear { sync(to: target) }
-            .onChange(of: target?.key) { _, _ in sync(to: target) }
+            .onAppear { sync(to: session) }
+            .onChange(of: session.key) { _, _ in sync(to: session) }
             .onDisappear { sync(to: nil) }
     }
 
@@ -210,7 +176,6 @@ private struct ChatTimeline: View {
     private static let pageStep = 24
 
     let session: ChatSession
-    let composer: CGFloat
     @Binding var atEnd: Bool
     let scrollToEndTick: Int
     let keyboard: FocusState<Bool>.Binding
@@ -262,7 +227,7 @@ private struct ChatTimeline: View {
                 }
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
                 .defaultScrollAnchor(.bottom, for: .alignment)
-                .defaultScrollAnchor(atEnd || composer < 1 ? .bottom : nil, for: .sizeChanges)
+                .defaultScrollAnchor(atEnd ? .bottom : nil, for: .sizeChanges)
                 .onScrollPhaseChange { _, phase in
                     scrolling = phase == .interacting || phase == .decelerating
                 }
@@ -336,7 +301,7 @@ private struct ChatTimeline: View {
     }
 
     private func pinToEnd(_ proxy: ScrollViewProxy) {
-        guard !scrolling, atEnd || composer < 1 else { return }
+        guard !scrolling, atEnd else { return }
         proxy.scrollTo(Self.end, anchor: .bottom)
     }
 

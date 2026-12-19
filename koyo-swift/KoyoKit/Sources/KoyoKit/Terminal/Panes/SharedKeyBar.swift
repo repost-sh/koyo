@@ -10,7 +10,6 @@ struct SharedKeyBar: View {
     let session: TerminalSession?
     let terminals: PaneTerminals
     let keys: String
-    let chrome: CGFloat
 
     var body: some View {
         let shownKeys = KeyBarKeys(stored: keys).shown
@@ -25,7 +24,6 @@ struct SharedKeyBar: View {
             ShortcutsMenu(input: input)
         }
         .environment(\.colorScheme, colorScheme)
-        .floatingChrome(chrome)
     }
 
     /// Distance from the bottom edge of `TabPanes` to the bottom of the floating key bar for

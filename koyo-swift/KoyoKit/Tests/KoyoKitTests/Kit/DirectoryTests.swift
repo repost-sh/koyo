@@ -7,8 +7,8 @@ import Testing
 /// The home's sessions by repository, then by worktree: each repository once on every host that
 /// holds it, its worktrees with sessions in the project's order, each on its host, a chat in the
 /// worktree its folder is in, a terminal in the one its host names; every host shown, or the one
-/// picked; the filter and search narrowing them; each host's badge by its system; and the page
-/// the overview shows of them.
+/// picked; the filter and search narrowing them; a Mac's spaces paging them, its sidebar and its
+/// tabs ordering them; and the repositories with sessions open, which a session's header lists.
 struct DirectoryTests {
     private let macbook = Device(
         key: DeviceKey(hex: "02"),
@@ -74,7 +74,8 @@ struct DirectoryTests {
         host: DeviceKey? = nil,
         shown: Directory.Shown = .all,
         query: String = "",
-        open: SessionID? = nil
+        open: SessionID? = nil,
+        order: Directory.Order = Directory.Order()
     ) -> Directory {
         Directory(
             hosts: [buildbox, macbook],
@@ -84,7 +85,8 @@ struct DirectoryTests {
             host: host,
             shown: shown,
             query: query,
-            open: open
+            open: open,
+            order: order
         )
     }
 
@@ -163,11 +165,45 @@ struct DirectoryTests {
         #expect(directory(host: buildbox.key, open: nil) == directory(host: buildbox.key))
     }
 
-    @Test func aHostsBadgeIsItsSystemsAndSaysItsNameAndHowItStands() {
-        #expect(macbook.glyph == "laptopcomputer")
-        #expect(buildbox.glyph == "server.rack")
-        #expect(Words.named(macbook) == "koyo-macbook")
-        #expect(Words.named(buildbox) == "buildbox, Offline")
+    @Test func aMacsSpacesPageTheRepositoriesItsSidebarOrdersWorktreesAndItsTabsSessions() {
+        let koyo = MacSpace.Placed(key: .remote("github.com/me/koyo"), worktrees: ["kb", "km"])
+        let site = MacSpace.Placed(key: .minted("s"), worktrees: [])
+        let sidebar = MacSidebar(
+            spaces: [
+                MacSpace(id: 4, name: "Web", projects: [site]),
+                MacSpace(id: 2, name: "Core", projects: [koyo]),
+                MacSpace(id: 7, name: "Empty", projects: []),
+            ],
+            shown: 2
+        )
+        let pane = { (id: UInt64, terminal: String?, chat: String?) in
+            LayoutTab(
+                index: Int(id),
+                selected: false,
+                layout: .pane(id),
+                panes: [PaneInfo(pane: id, kind: .terminal, terminal: terminal, chat: chat)],
+                current: id
+            )
+        }
+        let tabs = MacLayout(mac: macbook.key, tabs: [pane(1, "t2", nil), pane(2, nil, "c1")])
+        let orders = [LayoutKey(host: macbook.key, worktree: "km"): tabs.shows]
+        let ordered = directory(order: Directory.Order(sidebar: sidebar, tabs: orders))
+        #expect(ordered.pages.map(\.name) == ["Web", "Core", "Empty"])
+        #expect(ordered.pages.map { $0.repos.map(\.name) } == [["site"], ["koyo"], []])
+        #expect(ordered.page(swiped: nil)?.id == .space(2))
+        #expect(ordered.repos[1].places.map(\.id) == ["kb", "km"])
+        #expect(ordered.repos[1].places[1].sessions.map(\.id) == [terminalID("t2"), chatID("c1")])
+
+        let partial = MacSidebar(
+            spaces: [
+                MacSpace(id: 1, name: "Side", projects: []),
+                MacSpace(id: 2, name: "Core", projects: [koyo]),
+            ],
+            shown: 2
+        )
+        let homeless = directory(order: Directory.Order(sidebar: partial))
+        #expect(homeless.pages.map { $0.repos.map(\.name) } == [[], ["koyo", "site"]])
+        #expect(directory().pages.map(\.id) == [.every])
     }
 
     @Test func aWorktreeInCloudWithNoSessionIsListedApartWhileItsContainerIsMadeOrFailed() {
@@ -248,7 +284,7 @@ struct DirectoryTests {
         #expect(directory().sessions(in: projects[0].worktrees[0]).count == 2)
     }
 
-    @Test func theOverviewPagesRepositoriesWithSessionsTheOneSwipedToElseTheTabsElseTheFirst() {
+    @Test func theHeaderListsTheRepositoriesWithSessionsOpen() {
         let lonely = Project(
             key: .minted("e"),
             name: "empty",
@@ -261,13 +297,7 @@ struct DirectoryTests {
             terminals: terminals
         )
         #expect(paged.repos.map(\.name) == ["empty", "koyo", "site"])
-        #expect(paged.paged.map(\.name) == ["koyo", "site"])
-        let koyo = projects[0].key
-        let site = projects[1].key
-        #expect(paged.page(site, current: koyo)?.id == site)
-        #expect(paged.page(nil, current: site)?.id == site)
-        #expect(paged.page(nil, current: nil)?.id == koyo)
-        #expect(paged.page(.minted("gone"), current: lonely.key)?.id == koyo)
+        #expect(paged.withSessions.map(\.name) == ["koyo", "site"])
     }
 
     private func worktree(

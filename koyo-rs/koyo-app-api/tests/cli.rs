@@ -199,12 +199,12 @@ fn an_unknown_operation_fails_before_connecting() {
 fn a_call_prints_the_apps_output_then_its_error_envelope() {
     let folder = control_folder(&scratch("call"));
     let grant = Scope::DEFAULT_GRANT.to_vec();
-    let app = StandIn::start(&folder, grant, Arc::new(|_| Ok(json!({ "projects": [] })))).unwrap();
+    let app = StandIn::start(&folder, grant, Arc::new(|_| Ok(json!({ "projects": [], "spaces": [], "shownSpace": 1 })))).unwrap();
     let (code, text) = run(&call("project_list", json!({}), None, "ci"), folder.clone());
     assert_eq!(code, 0);
     assert_eq!(
         serde_json::from_str::<Value>(&text).unwrap(),
-        json!({ "projects": [] })
+        json!({ "projects": [], "spaces": [], "shownSpace": 1 })
     );
     let Heard::Open(introduction) = app.next_within(HEARING).unwrap() else {
         panic!("the CLI opened its session first");

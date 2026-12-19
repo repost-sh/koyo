@@ -4,8 +4,7 @@ import SwiftUI
 
 /// A terminal shown as a tab, open on its host: its session, attached while its page shows, and the
 /// terminals in the panes of its tab, its own among them, with what they're typed into through. Its
-/// session starts on the last screen it showed on this phone, so its page first draws what its card
-/// drew.
+/// session starts on the last screen it showed on this phone, which its page first draws.
 @MainActor
 @Observable
 final class TerminalTab {

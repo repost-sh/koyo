@@ -9,13 +9,10 @@ import UIKit
 enum Palette {
     /// What a screen is drawn on.
     static let canvas = Color(dark: 0x0A0D12, light: .systemGroupedBackground)
-    /// What sits behind the deck's cards, lifted slightly from the dark canvas and dimmed in light.
-    static let deckBackdrop = Color(dark: 0x181B21, light: .systemGray4)
     /// What a chat is drawn on: the canvas in the dark, and white in the light, as GitHub's
     /// markdown, which the chat sets its answers as, is drawn on.
     static let chat = Color(dark: 0x0A0D12, light: .systemBackground)
-    /// The switcher's card of a terminal, in either appearance, as a terminal's screen is dark:
-    /// what a miniature is drawn on.
+    /// The dark card code is shown on, in either appearance, as a terminal's screen is dark.
     static let terminalCard = Color(uiColor: UIColor(rgb: 0x0D1016))
     /// The person's message in a chat.
     static let bubble = Color(dark: 0x2A2E36, light: .tertiarySystemFill)
@@ -23,8 +20,6 @@ enum Palette {
     static let card = Color(dark: 0x1E2023, light: .secondarySystemGroupedBackground)
     /// The line between a card's rows, and around what's raised.
     static let hairline = Color(dark: 0x3A3C40, light: .separator)
-    /// The title of a card of the overview other than the tab's.
-    static let caption = Color(dark: 0xD8D8D8, light: .secondaryLabel)
     /// Words that say less: a path beside a title, a worktree's name, "No sessions".
     static let muted = Color(dark: 0x8E9398, light: .secondaryLabel)
     /// A session's badge, and the light at its top, which goes by its middle.

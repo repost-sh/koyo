@@ -2,8 +2,8 @@ import KoyoPhone
 import KoyoWire
 import Observation
 
-/// A chat shown as a tab of the zoom space (`TabSpace`), open on its host: its session, which its
-/// page follows while it shows; whether this phone just made it, which opens it ready to type; and
+/// A chat shown as a tab on its screen (`OpenTab`), open on its host: its session, which its page
+/// follows while it shows; whether this phone just made it, which opens it ready to type; and
 /// whether it ended, closed here or on any other device.
 @MainActor
 @Observable
@@ -44,7 +44,7 @@ final class ChatTab {
         terminals.input.putAway()
     }
 
-    /// Restores a split terminal's keyboard when returning from the overview.
+    /// Restores a split terminal's keyboard as its screen shows.
     func bringBack() {
         terminals.input.bringBack()
     }

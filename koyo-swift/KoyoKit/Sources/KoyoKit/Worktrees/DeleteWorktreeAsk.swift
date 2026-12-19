@@ -63,7 +63,7 @@ final class DeleteWorktreeAsk: Identifiable {
             deleting: worktree,
             of: checkout,
             deleteBranch: deleteBranch,
-            in: Directory(phone)
+            in: Directory(unordered: phone)
         ) {
             switch await phone.ask(request) {
             case .success(.deleted(let kept)):

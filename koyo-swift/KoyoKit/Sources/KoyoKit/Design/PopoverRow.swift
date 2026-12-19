@@ -9,18 +9,18 @@ struct PopoverRow<Glyph: View, Title: View>: View {
     var picked: Bool?
 
     var body: some View {
-        HStack(spacing: Metrics.Overview.popoverGap) {
+        HStack(spacing: Metrics.Popover.gap) {
             glyph
-                .frame(width: Metrics.Overview.popoverGlyphWidth, alignment: .leading)
+                .frame(width: Metrics.Popover.glyphWidth, alignment: .leading)
             title
             Spacer(minLength: picked == nil ? 0 : 12)
             if picked == true {
                 Image(systemName: "checkmark")
-                    .font(Metrics.Overview.popoverCheck)
+                    .font(Metrics.Popover.check)
                     .accessibilityHidden(true)
             }
         }
-        .frame(height: Metrics.Overview.popoverRow)
+        .frame(height: Metrics.Popover.row)
         .contentShape(.rect)
     }
 }
@@ -31,7 +31,7 @@ struct PopoverGlyph: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(Metrics.Overview.popoverGlyph)
+            .font(Metrics.Popover.glyph)
             .accessibilityHidden(true)
     }
 }
@@ -39,11 +39,11 @@ struct PopoverGlyph: View {
 extension View {
     /// Laid out as the host and worktree popovers' rows are, at the host popover's measures.
     func popoverList() -> some View {
-        font(Metrics.Overview.popoverFont)
+        font(Metrics.Popover.font)
             .buttonStyle(.plain)
-            .padding(.leading, Metrics.Overview.popoverLeading)
-            .padding(.trailing, Metrics.Overview.popoverTrailing)
+            .padding(.leading, Metrics.Popover.leading)
+            .padding(.trailing, Metrics.Popover.trailing)
             .padding(.vertical, 8)
-            .frame(width: Metrics.Overview.popoverWidth)
+            .frame(width: Metrics.Popover.width)
     }
 }

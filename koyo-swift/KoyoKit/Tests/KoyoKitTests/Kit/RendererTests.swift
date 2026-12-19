@@ -24,18 +24,17 @@ struct RendererTests {
             )
         )
         let renderer = FrameRenderer(atlas: atlas, gpu: gpu)
-        let size = renderer.extent(of: frame)
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: TerminalGPU.format,
-            width: Int(size.width),
-            height: Int(size.height),
+            width: frame.cols * atlas.metrics.widthPx,
+            height: frame.rows * atlas.metrics.heightPx,
             mipmapped: false
         )
         descriptor.usage = [.renderTarget, .shaderRead]
         descriptor.storageMode = .shared
         let target = try #require(gpu.device.makeTexture(descriptor: descriptor))
         let buffer = try #require(gpu.queue.makeCommandBuffer())
-        renderer.encode(frame, into: target, on: buffer, scale: 1, selection: .zero)
+        renderer.encode(frame, into: target, on: buffer, selection: .zero)
         buffer.commit()
         buffer.waitUntilCompleted()
         var pixels = [UInt8](repeating: 0, count: target.width * target.height * 4)

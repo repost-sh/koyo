@@ -12,7 +12,6 @@ struct SharedPaneBar: View {
     @Binding var current: TabPage
     let scroll: PaneScroll
     let terminals: PaneTerminals
-    let chrome: CGFloat
     let split: ((SessionKind) -> Void)?
 
     var body: some View {
@@ -23,7 +22,6 @@ struct SharedPaneBar: View {
             split: split
         )
         .reading(as: beside, of: terminals)
-        .floatingChrome(chrome)
     }
 
     /// Distance from the bottom edge of `TabPanes` to the bottom of the floating pane bar for the
@@ -45,14 +43,5 @@ struct SharedPaneBar: View {
             return insetBottom + ComposerRoom.height(for: composerHeight ?? 0) + 6
         }
         return insetBottom + Metrics.Page.plusBottom
-    }
-}
-
-extension View {
-    /// Fades a persistent floating overlay with `chrome` and disables touches while zoomed out.
-    func floatingChrome(_ chrome: CGFloat) -> some View {
-        opacity(chrome)
-            .animation(.easeOut(duration: 0.2), value: chrome)
-            .allowsHitTesting(chrome == 1)
     }
 }

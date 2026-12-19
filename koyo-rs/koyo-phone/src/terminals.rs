@@ -11,10 +11,10 @@
 //! moment its stream ends until it's attached again it takes no keys, and the app is told both
 //! (`Update::TerminalLink`). The app turns its wheel as the Mac's wheel turns over a terminal,
 //! through the VT thread's own (`Command::Wheel`), and clicks a cell as the Mac's click does
-//! (`Command::Mouse`). A terminal a card shows is watched: attached
-//! as an observer, which never sizes it nor types in it, its frames at the size another device
-//! leads; its page takes it in control and, let go while it's watched, returns to watching, both
-//! on a stream attached anew from where its engine is.
+//! (`Command::Mouse`). A terminal a split tab keeps in a pane is watched: attached as an
+//! observer, which never sizes it nor types in it, its frames at the size another device leads;
+//! its page takes it in control and, let go while it's watched, returns to watching, both on a
+//! stream attached anew from where its engine is.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -128,7 +128,7 @@ struct Attached {
     /// The grid the phone shows it in, as it attached in control and last resized; `None` while
     /// it's only watched.
     grid: Mutex<Option<Size>>,
-    /// Whether a card watches it, which keeps it attached once its page lets it go.
+    /// Whether a split tab watches it, which keeps it attached once its page lets it go.
     watched: AtomicBool,
     /// The last frame the VT thread published, packed again when only the lead changed.
     last: Mutex<Option<Arc<Frame>>>,

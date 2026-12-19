@@ -4,12 +4,13 @@ use gpui_kit::App;
 use koyo_app_api::ControlError;
 use koyo_app_api::ops::shared::{
     self,
-    Axis, PaneInfo, PaneKind, PanePlace, PaneTree, ProjectInfo, WorktreeInfo,
+    Axis, PaneInfo, PaneKind, PanePlace, PaneTree, ProjectInfo, ProjectKey, WorktreeInfo,
 };
 use koyo_git::Head;
 
 use super::select::{self, TabAt};
 use crate::model::{BranchUnit, Content, Pane, Project, SplitAxis, Tab};
+use crate::place::Key;
 use crate::shell::Shell;
 
 /// The path `project` is named by: its main checkout's, on this machine when it holds it, else
@@ -38,12 +39,24 @@ pub(crate) fn project(shell: &Shell, at: usize, cx: &App) -> Option<ProjectInfo>
                 )
             })
             .collect(),
+        key: project_key(&project.key),
     })
+}
+
+/// `key` as the operations' outputs say it.
+pub(crate) fn project_key(key: &Key) -> ProjectKey {
+    match key {
+        Key::Remote { remote } => ProjectKey::Remote {
+            remote: remote.clone(),
+        },
+        Key::Minted { id } => ProjectKey::Minted { id: id.clone() },
+    }
 }
 
 /// The checkout of `unit`, selected when `selected`.
 pub(crate) fn worktree(shell: &Shell, unit: &BranchUnit, selected: bool, cx: &App) -> WorktreeInfo {
     WorktreeInfo {
+        id: unit.id.0.clone(),
         path: unit.worktree.path.display().to_string(),
         head: match &unit.worktree.head {
             Head::Branch(branch) => shared::Head::Branch(branch.clone()),

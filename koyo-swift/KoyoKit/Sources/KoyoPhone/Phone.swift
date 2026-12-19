@@ -5,8 +5,8 @@ import os
 
 /// The phone as its screens see it (`docs/remote.md` 11): the core started with the key the
 /// Keychain keeps, its state as the core last said, the pool's projects as one list, each host's
-/// chats and terminals followed, each worktree's layout and each Mac's branch prefix and look
-/// followed, and where each open chat's and attached terminal's updates go.
+/// chats and terminals followed, each worktree's layout and each Mac's branch prefix, look and
+/// spaces followed, and where each open chat's and attached terminal's updates go.
 /// Out of the pool, removed or having left, it forgets its key and its folder and starts again
 /// under a new key, alone, so it can join anew.
 @MainActor
@@ -24,12 +24,15 @@ public final class Phone {
     /// Each host's terminals, as the core last said, once followed: each one's record and the
     /// last line of its screen.
     package private(set) var terminalLists: [DeviceKey: [TerminalSummary]] = [:]
-    /// The last screen each terminal showed on this phone while attached, which the switcher's
-    /// card draws, each terminal's held apart (`Screens`).
+    /// The last screen each terminal showed on this phone while attached, which its page draws
+    /// first as it opens again, each terminal's held apart (`Screens`).
     package private(set) var screens = Screens()
     /// Each worktree's layout followed, as the core last said: the Mac's tabs; none while it has
     /// none, when the worktree's sessions stand alone.
     package private(set) var layouts: [LayoutKey: MacLayout] = [:]
+    /// What each followed worktree's Mac tabs show, in order, which the home lists its sessions
+    /// by: unlike its layout, unchanged by a pane's title or focus.
+    package private(set) var tabOrders: [LayoutKey: [PaneWith]] = [:]
     /// What each checkout followed has changed and how its branch stands, as the core last said.
     package private(set) var checkouts: [LayoutKey: Checkout] = [:]
     /// What new branches go under on each Mac followed, as the core last said; none while its
@@ -38,6 +41,9 @@ public final class Phone {
     /// How each Mac followed draws terminals, as the core last said; none while its app can't
     /// be reached.
     package private(set) var looks: [DeviceKey: TerminalLook] = [:]
+    /// The spaces of each Mac followed, as the core last said; none while its app can't be
+    /// reached.
+    package private(set) var sidebars: [DeviceKey: MacSidebar] = [:]
     /// The devices that joined (10.1), which the phone says once each while it's open, one at a
     /// time, each for a few seconds. The first is said now; the others wait their turn.
     private(set) var arrivals: [Device] = []
@@ -75,7 +81,7 @@ public final class Phone {
     /// The act asked last of each terminal per lane (network vs local VT), which the next waits
     /// for so each lane reaches the core in order without blocking local selection on network RPCs.
     @ObservationIgnored private var acting: [ActSlot: ActTask] = [:]
-    /// How many cards show each terminal, which the core watches while one does.
+    /// How many split tabs keep each terminal, which the core watches while one does.
     @ObservationIgnored private var watchers: [TerminalKey: Int] = [:]
     @ObservationIgnored private var resetting = false
     /// The pool as the last member state listed it, which the next is compared with; nil before
@@ -90,8 +96,9 @@ public final class Phone {
     @ObservationIgnored private var pausing: Task<Void, Never>?
     /// The drafts written last, which the next waits for: they reach the folder in order.
     @ObservationIgnored private var keeping: Task<Void, Never>?
-    /// What the cards hold back while a zoom goes; nil while they follow their sessions.
-    @ObservationIgnored var held: CardHold?
+    /// What a swipe between a tab's panes holds back while it runs; nil while every update is
+    /// taken as it comes.
+    @ObservationIgnored var held: HeldUpdates?
 
     /// A phone keeping its state in `folder`, called `name` on every device, of the build of Koyo
     /// `release` made from `commit`: the core's in a folder of its own there, and the chats'
@@ -158,38 +165,6 @@ public final class Phone {
         case nil:
             return nil
         }
-    }
-
-    /// The pool's hosts, by name: every member that listens somewhere.
-    package var hosts: [Device] {
-        devices.filter { $0.address != nil && $0.state != .thisDevice }
-    }
-
-    /// The pool's devices, this phone first, then by name.
-    package var devices: [Device] {
-        guard case .member(let devices, _) = state else { return [] }
-        return devices.sorted { first, second in
-            if (first.state == .thisDevice) != (second.state == .thisDevice) {
-                return first.state == .thisDevice
-            }
-            return first.name.localizedStandardCompare(second.name) == .orderedAscending
-        }
-    }
-
-    /// The device `key` names, as the core last said.
-    package func device(_ key: DeviceKey) -> Device? {
-        devices.first { $0.key == key }
-    }
-
-    /// The project known by `key`, as the core last listed it.
-    package func project(_ key: Project.Key) -> Project? {
-        projects.first { $0.key == key }
-    }
-
-    /// Follows `host`'s projects and the worktrees of each, which the core lists with every other
-    /// host's as one, then as they change there (`take`). Its failure, if it failed.
-    package func followProjects(on host: DeviceKey) async -> PhoneFailure? {
-        await perform(.projects(host: host))
     }
 
     /// What's written in `chat`'s composer and not sent, as it was left.
@@ -285,22 +260,23 @@ public final class Phone {
         return asked
     }
 
-    /// A card shows the terminal `key`: the core watches it, its screens coming to `screens`,
-    /// while any card does.
+    /// A split tab keeps the terminal `key` in a pane: the core watches it, its screens coming to
+    /// `screens`, while any tab does.
     package func watch(_ key: TerminalKey) {
         let count = watchers[key, default: 0] + 1
         watchers[key] = count
         if count == 1 { act(.watch, on: key) }
     }
 
-    /// A card showing the terminal `key` went: the core watches it no more once none does.
+    /// A split tab keeping the terminal `key` let it go: the core watches it no more once none
+    /// does.
     package func unwatch(_ key: TerminalKey) {
         let count = watchers[key, default: 0] - 1
         watchers[key] = count > 0 ? count : nil
         if count == 0 { act(.unwatch, on: key) }
     }
 
-    /// Keeps `key` watched across a card-to-page handoff only when a card is already watching it,
+    /// Keeps `key` watched as its own page opens only when a split tab is already watching it,
     /// avoiding a tear-down and re-attach without issuing an extra watch RPC when opening cold.
     package func retainWatch(ifWatching key: TerminalKey) -> Bool {
         guard let count = watchers[key], count > 0 else { return false }
@@ -313,20 +289,20 @@ public final class Phone {
         pause(duration)
     }
 
-    /// Holds streaming frame, chat, and list updates while a screen transition is in flight so
-    /// animations run uninterrupted. Calls nest and flush once every caller releases via
-    /// `letCardsGo`.
-    package func holdCards() {
+    /// Holds streaming frame, chat, and list updates while a swipe between a tab's panes runs so
+    /// it slides uninterrupted. Calls nest and flush once every caller releases via
+    /// `letUpdatesGo`.
+    package func holdUpdates() {
         if let held {
             held.depth += 1
         } else {
-            held = CardHold()
+            held = HeldUpdates()
         }
     }
 
-    /// Releases one transition hold; once no transition remains in flight, flushes every held
-    /// list, frame, and chat update in order.
-    package func letCardsGo() {
+    /// Releases one swipe's hold; once no swipe holds updates, flushes every held list, frame,
+    /// and chat update in order.
+    package func letUpdatesGo() {
         guard let hold = held else { return }
         hold.depth -= 1
         guard hold.depth == 0 else { return }
@@ -334,7 +310,7 @@ public final class Phone {
         if let projects = hold.projects { self.projects = projects }
         for (host, listed) in hold.threads { applyThreads(listed, on: host) }
         for (host, listed) in hold.terminalLists { applyTerminals(listed, on: host) }
-        for (key, layout) in hold.layouts { layouts[key] = layout }
+        for (key, layout) in hold.layouts { take(layout, for: key) }
         for frame in hold.screens.values {
             keepScreen(frame)
             terminals[frame.key]?.value?.show(frame)
@@ -369,7 +345,7 @@ public final class Phone {
         }
     }
 
-    private func holdOrApply(_ hold: (CardHold) -> Void, apply: () -> Void) {
+    private func holdOrApply(_ hold: (HeldUpdates) -> Void, apply: () -> Void) {
         if let held {
             hold(held)
         } else {
@@ -415,13 +391,15 @@ public final class Phone {
             terminals[key]?.value?.end()
         case .update(.layout(let host, let worktree, let layout)):
             let key = LayoutKey(host: host, worktree: worktree)
-            holdOrApply({ $0.hold(layout, for: key) }, apply: { layouts[key] = layout })
+            holdOrApply({ $0.hold(layout, for: key) }, apply: { take(layout, for: key) })
         case .update(.checkout(let host, let worktree, let checkout)):
             checkouts[LayoutKey(host: host, worktree: worktree)] = checkout
         case .update(.settings(let host, let prefix)):
             branchPrefixes[host] = prefix
         case .update(.look(let host, let look)):
             looks[host] = look
+        case .update(.sidebar(let host, let sidebar)):
+            sidebars[host] = sidebar
         case .frames(let frames):
             holdOrApply(
                 { held in
@@ -435,6 +413,13 @@ public final class Phone {
                 }
             )
         }
+    }
+
+    /// Takes in `layout` as the worktree `key`'s, and what its tabs show where that changed.
+    private func take(_ layout: MacLayout?, for key: LayoutKey) {
+        layouts[key] = layout
+        let shows = layout?.shows
+        if tabOrders[key] != shows { tabOrders[key] = shows }
     }
 
     /// Says each device of `arrived` joined in turn, after those waiting, each for a few seconds.

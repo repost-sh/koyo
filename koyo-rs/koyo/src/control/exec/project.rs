@@ -7,24 +7,37 @@ use gpui_kit::{App, AsyncApp};
 use koyo_app_api::ControlError;
 use koyo_app_api::ops::project::{
     ProjectAddInput, ProjectListOutput, ProjectMoveInput, ProjectOrder, ProjectOutput,
-    ProjectRemoveOutput,
+    ProjectRemoveOutput, SpaceInfo,
 };
 
 use super::super::{Caller, policy};
 use crate::place::Key;
+use crate::settings;
 use crate::shell::Shell;
 use super::{
     Exec, info, main_shell, select, try_update_shell, update_shell, window_closed,
 };
 
-/// Every project, with its worktrees.
+/// Every project, with its worktrees, and the spaces.
 pub(crate) fn list(cx: &mut App) -> Result<ProjectListOutput, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
     let projects = (0..shell.shared.read(cx).workspace.projects.len())
         .filter_map(|at| info::project(shell, at, cx))
         .collect();
-    Ok(ProjectListOutput { projects })
+    let settings = settings::get(cx);
+    let spaces = (settings.spaces.iter())
+        .map(|space| SpaceInfo {
+            id: space.id,
+            name: space.name.clone(),
+            projects: space.projects.iter().map(info::project_key).collect(),
+        })
+        .collect();
+    Ok(ProjectListOutput {
+        projects,
+        spaces,
+        shown_space: settings.shown_space_id(),
+    })
 }
 
 /// Adds the repository the folder at `input`'s path is in, by its main checkout; a relative

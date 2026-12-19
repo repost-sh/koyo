@@ -2,12 +2,12 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// A repository's name as it heads its worktrees, one view on the home's list and on the
-/// overview's page alike, so the eye switching between them moves nothing: its name alone, where a
+/// A repository's name as it heads its worktrees on the home's list: its name alone, where a
 /// host's glyph started, and its menu, which makes a chat or a terminal in any of its worktrees, on
 /// whichever host shown holds it, or a new worktree; under its name, each host shown that holds it
 /// and isn't connected, its name and how it stands, and what asking a host of it something last
-/// failed with.
+/// failed with. A tap on its name folds its worktrees away and brings them back, a chevron after
+/// the name saying which way, and folded it says what goes on in them.
 struct RepoTitle: View {
     let repo: Directory.Repo
     /// What asking each host something last failed with, in the phone's words.
@@ -17,14 +17,14 @@ struct RepoTitle: View {
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
+        let folded = navigator.foldedRepos.contains(repo.id)
         HStack(spacing: Metrics.Home.hostNameGap) {
-            VStack(alignment: .leading, spacing: 2) {
-                FittedTitle(title: repo.name)
-                    .font(Metrics.Home.hostName)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("repo-\(repo.name)")
-                standing
+            Button(action: fold) {
+                heading(folded: folded)
+                    .contentShape(.rect)
             }
+            .buttonStyle(.plain)
+            .accessibilityHint(folded ? Words.expand : Words.collapse)
             Spacer()
             Menu {
                 menu
@@ -41,6 +41,31 @@ struct RepoTitle: View {
         .foregroundStyle(.primary)
         .padding(.leading, Metrics.Home.inset)
         .padding(.trailing, 3.5)
+    }
+
+    /// Its name, the chevron after it, and while `folded`, what goes on in its worktrees; and
+    /// under its name how its hosts stand.
+    private func heading(folded: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: Metrics.Home.foldGap) {
+                FittedTitle(title: repo.name)
+                    .font(Metrics.Home.hostName)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("repo-\(repo.name)")
+                FoldChevron(folded: folded)
+                    .foregroundStyle(Palette.muted)
+                    .accessibilityHidden(true)
+                if folded {
+                    ActivitySign(activity: repo.activity)
+                }
+            }
+            standing
+        }
+    }
+
+    /// Folds its worktrees away, or brings them back.
+    private func fold() {
+        withAnimation(.snappy) { navigator.foldedRepos.formSymmetricDifference([repo.id]) }
     }
 
     /// Under its name, each host shown that holds it and isn't connected, its name and how it

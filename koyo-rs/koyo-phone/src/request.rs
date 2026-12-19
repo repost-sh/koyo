@@ -25,6 +25,7 @@ use crate::macs;
 use crate::panes::{self, PaneAct};
 use crate::projects::Worktree;
 use crate::shared::Shared;
+use crate::spaces;
 use crate::terminals::{self, Act};
 use crate::update::{ListedTerminal, ListedThread};
 use crate::worktrees::{self, Bases, NewWorktree, OfferedFile, Server};
@@ -190,6 +191,10 @@ pub enum Request {
     /// Follows how terminals look on the Mac `host`, in either appearance: `Update::Look` now and
     /// each time its theme changes, with none while its app can't be reached. Answered done.
     Look { host: DeviceId },
+    /// Follows the spaces of the Mac `host`'s sidebar, each with its projects and their
+    /// worktrees in the sidebar's order: `Update::Sidebar` now and each time they change, with
+    /// none while its app can't be reached. Answered done.
+    Sidebar { host: DeviceId },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -310,6 +315,7 @@ pub fn handle(
         }
         Request::Settings { host } => macs::settings(shared, host).map(|()| Answer::Done),
         Request::Look { host } => macs::look(shared, host).map(|()| Answer::Done),
+        Request::Sidebar { host } => spaces::follow(shared, host).map(|()| Answer::Done),
         worktree => handle_worktree(shared, worktree),
     }
 }

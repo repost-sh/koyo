@@ -39,27 +39,25 @@ enum Words {
     static let makeChat = "New Chat"
     static let makeTerminal = "New Terminal"
     static let close = "Close"
-    /// The chrome around the sessions: the home's bar, a screen's menu, the switcher.
+    /// The chrome around the sessions: the home's bar, a screen's menu, its header's worktrees.
     static let more = "More"
     static let settings = "Settings"
     static let search = "Search"
     static let filter = "Filter"
-    static let allSessions = "All Sessions"
     static let worktreesHere = "Lists the worktrees with sessions open, to switch to"
     static let noSessions = "No sessions"
+    static let noProjects = "No projects"
     static let collapse = "Collapse"
     static let expand = "Expand"
     static let newSession = "New Session"
     static let addHost = "Add Host"
     static let hosts = "Hosts"
     static let allHosts = "All Hosts"
-    /// Back from a session to the home.
-    static let home = "Home"
-    /// The home's eye, which shows its sessions as live cards, or as a list again.
-    static let cards = "Cards"
     static let done = "Done"
 
-    /// Which page of how many the switcher shows.
+    /// The dots of the spaces the home's list swipes between.
+    static let spaces = "Spaces"
+    /// Which page of how many the home's list shows.
     static func page(_ page: Int, of count: Int) -> String {
         "Page \(page) of \(count)"
     }

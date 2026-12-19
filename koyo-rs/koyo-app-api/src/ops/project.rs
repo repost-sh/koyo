@@ -3,15 +3,31 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::shared::{NoInput, ProjectInfo, count};
+use super::shared::{NoInput, ProjectInfo, ProjectKey, count};
 use crate::{Hints, Operation, Scope};
 
-/// The projects, in sidebar order.
+/// The projects, in sidebar order, and the spaces they're in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectListOutput {
     /// Each project with its worktrees.
     pub projects: Vec<ProjectInfo>,
+    /// The spaces, in the order their marks show; each project is in one.
+    pub spaces: Vec<SpaceInfo>,
+    /// The id of the space the sidebar shows.
+    pub shown_space: u64,
+}
+
+/// A space: a set of projects the sidebar shows one at a time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SpaceInfo {
+    /// What it's known by, whatever its place among the spaces.
+    pub id: u64,
+    /// Its name.
+    pub name: String,
+    /// Its projects, by key, in the order the sidebar lists them.
+    pub projects: Vec<ProjectKey>,
 }
 
 /// One project.
@@ -38,7 +54,7 @@ impl Operation for ProjectList {
     const NAME: &'static str = "project_list";
     const TITLE: &'static str = "List projects";
     const SCOPE: Scope = Scope::Read;
-    const DESCRIPTION: &'static str = "The projects in the sidebar, in order, each with its worktrees: path, branch, whether it's the main checkout or selected, and how many tabs and terminals it has.";
+    const DESCRIPTION: &'static str = "The projects in the sidebar, in order, each with its key and its worktrees in the sidebar's order: id, path, branch, whether it's the main checkout or selected, and how many tabs and terminals it has. Then the spaces, in order, each with its name and its projects by key, and the one shown.";
     const HINTS: Hints = Hints::READ;
     type Input = NoInput;
     type Output = ProjectListOutput;

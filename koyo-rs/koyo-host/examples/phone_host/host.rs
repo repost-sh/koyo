@@ -33,7 +33,8 @@ pub struct Host {
 
 impl Host {
     /// A host called `name` in `root`, emptied first, a `machine`, with all four daemons running,
-    /// run by `program` (koyo-host) and `agent_host` (`script/agent-host`'s).
+    /// run by `program` (koyo-host) and `agent_host` (`script/agent-host`'s), its new worktrees in
+    /// a folder of its own rather than the person's home.
     pub fn start(
         root: &Path,
         name: &str,
@@ -42,6 +43,7 @@ impl Host {
     ) -> Result<Host, Failed> {
         let host = Host::new(root, name, (program, agent_host), machine)?;
         host.start_workspace()?;
+        host.worktrees_in(&host.root().join("w"))?;
         host.start_gateway(0)?;
         Ok(host)
     }
@@ -182,19 +184,21 @@ impl Host {
 
     /// Has the host's Mac add the repository at `path` as a project.
     pub fn add_project(&self, path: &Path) -> Result<(), Failed> {
-        let socket = self.workspace().socket();
-        let local = koyo_workspace_control::Client::on(koyo_daemon::connect(&socket)?, RELEASE)?;
-        local.add_project(path)?;
+        self.local()?.add_project(path)?;
         Ok(())
     }
 
     /// Has the host make new worktrees in `dir`, a folder of the caller's: none in the person's
     /// home, where a host puts them unless told otherwise.
     pub fn worktrees_in(&self, dir: &Path) -> Result<(), Failed> {
-        let socket = self.workspace().socket();
-        let local = koyo_workspace_control::Client::on(koyo_daemon::connect(&socket)?, RELEASE)?;
-        local.set_worktrees_dir(Some(dir))?;
+        self.local()?.set_worktrees_dir(Some(dir))?;
         Ok(())
+    }
+
+    /// The workspace service, as the host's Mac calls it.
+    pub fn local(&self) -> Result<koyo_workspace_control::Client, Failed> {
+        let socket = self.workspace().socket();
+        Ok(koyo_workspace_control::Client::on(koyo_daemon::connect(&socket)?, RELEASE)?)
     }
 }
 

@@ -3,9 +3,7 @@ import Metal
 
 /// One texture of a glyph atlas, its glyphs packed in shelves: it starts small, and grows to
 /// twice its side each time it fills, its glyphs copied where they were so every place it gave
-/// stays good, up to the largest; full at the largest, its atlas starts over. Its smaller levels
-/// are made only for a frame drawn smaller than its own size, once glyphs were added since they
-/// were last made.
+/// stays good, up to the largest; full at the largest, its atlas starts over.
 @MainActor
 final class AtlasSheet {
     /// What its texels hold: a mask's coverage, or a colour glyph's colours.
@@ -31,13 +29,10 @@ final class AtlasSheet {
     private let kind: Kind
     private var shelves = Shelves()
     private var side: Int
-    /// Whether glyphs were added since the smaller levels were last made.
-    private var stale = false
     private let device: any MTLDevice
 
     private static let first = 512
     private static let largest = 2048
-    private static let levels = 4
     private static let gutter = 4
 
     init?(_ kind: Kind, device: any MTLDevice) {
@@ -69,21 +64,10 @@ final class AtlasSheet {
                         )
                     }
                 }
-                stale = true
                 return CGRect(x: origin.x, y: origin.y, width: bitmap.width, height: bitmap.height)
             }
             guard grow() else { return nil }
         }
-    }
-
-    /// Whether a frame drawn at `scale` of the grid's pixels reads smaller levels glyphs were
-    /// added since: only one drawn smaller reads them.
-    func needsLevels(at scale: CGFloat) -> Bool { stale && scale < 1 }
-
-    /// Makes the smaller levels of what was added since.
-    func makeLevels(_ blit: any MTLBlitCommandEncoder) {
-        blit.generateMipmaps(for: texture)
-        stale = false
     }
 
     /// Twice the side, the glyphs so far copied where they were; false at the largest.
@@ -102,7 +86,6 @@ final class AtlasSheet {
         }
         texture = grown
         side = wider
-        stale = true
         return true
     }
 
@@ -115,9 +98,8 @@ final class AtlasSheet {
             pixelFormat: kind.format,
             width: side,
             height: side,
-            mipmapped: true
+            mipmapped: false
         )
-        descriptor.mipmapLevelCount = levels
         descriptor.usage = [.shaderRead]
         descriptor.storageMode = .shared
         return device.makeTexture(descriptor: descriptor)

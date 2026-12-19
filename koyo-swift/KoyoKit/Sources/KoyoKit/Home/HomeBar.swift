@@ -3,27 +3,34 @@ import KoyoWire
 import SwiftUI
 
 /// The home's bar, floating at the bottom as Rex's does (`Metrics.Home`): Settings on a round glass
-/// button on the left; on the right search and the filter on one glass capsule, then the eye on a
-/// round one, which shows the home's sessions as the overview's live cards, or as a list again, in
-/// place. The filter keeps a kind of session, and the host shown: All Hosts, or one of the pool's,
-/// beside its badge; and offers Add Host. Search turns the bar into a glass field, its words
-/// narrowing the home as they're typed, and a round close that clears them.
+/// button on the left; on the right search and the filter on one glass capsule. The filter keeps a
+/// kind of session, and the host shown: All Hosts, or one of the pool's, beside its badge; and
+/// offers Add Host. On the list paged by the Mac's spaces, a row over them of the spaces' marks, as
+/// the Mac's sidebar has them, on a capsule of glass, which a finger drags along to go between
+/// them (`SpaceMarks`). Search
+/// turns the bar into a glass field, its words narrowing the home as they're typed, and a round
+/// close that clears them; the dots give way to it.
 struct HomeBar: View {
-    @Binding var display: HomeDisplay
-    var keyboardUp = false
+    /// The marks of the spaces the list swipes between; none with one page.
+    var marks: SpaceMarks?
     @FocusState private var typing: Bool
     @Environment(Navigator.self) private var navigator
     @Environment(Phone.self) private var phone
 
     var body: some View {
-        let bottom =
-            (keyboardUp || typing) ? Metrics.Home.searchKeyboardGap : -Metrics.Home.barSink
+        let bottom = typing ? Metrics.Home.searchKeyboardGap : -Metrics.Home.barSink
         GlassEffectContainer(spacing: Metrics.Home.barGap) {
-            HStack(spacing: Metrics.Home.barGap) {
-                if navigator.searching {
-                    field
-                } else {
-                    buttons
+            VStack(spacing: Metrics.Home.dotsRowGap) {
+                if let marks, !navigator.searching {
+                    marks
+                        .accessibilityIdentifier("spaces")
+                }
+                HStack(spacing: Metrics.Home.barGap) {
+                    if navigator.searching {
+                        field
+                    } else {
+                        buttons
+                    }
                 }
             }
             .buttonStyle(.plain)
@@ -87,17 +94,6 @@ struct HomeBar: View {
                 .accessibilityIdentifier("filter")
             }
             .glassCapsule(interactive: true)
-            Button {
-                display = display == .overview ? .list : .overview
-            } label: {
-                Image(systemName: display == .overview ? "eye.fill" : "eye")
-                    .font(.system(size: 20))
-                    .contentTransition(.symbolEffect(.replace))
-                    .glassCircle(side: Metrics.Home.barButton)
-            }
-            .accessibilityLabel(Words.cards)
-            .accessibilityAddTraits(display == .overview ? .isSelected : [])
-            .accessibilityIdentifier("home-display")
         }
     }
 

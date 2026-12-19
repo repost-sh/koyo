@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// What heads a tab's page and the overview, shared by both and still as one turns into the
-/// other: the session's badge, stacked for a tab of several panes; its title, the folder it works
-/// in after it, quieter, and what goes on in it; and under them the worktree it's open in, which opens a glass popover of
-/// the worktrees with sessions open under their repositories, to switch to, then every session,
-/// in the overview.
+/// What heads a session's screen: the session's badge, stacked for a tab of several panes; its
+/// title, the folder it works in after it, quieter, and what goes on in it; and under them the
+/// worktree it's open in, which opens a glass popover of the worktrees with sessions open under
+/// their repositories, to switch to.
 struct SessionHeader: View {
     let session: Session
     var stacked = false
@@ -13,7 +12,6 @@ struct SessionHeader: View {
     let repos: [Directory.Repo]
     let place: Directory.Place?
     let choose: (Directory.Place) -> Void
-    let overview: () -> Void
     @State private var listing = false
 
     var body: some View {
@@ -53,9 +51,6 @@ struct SessionHeader: View {
                         WorktreeSwitcher(repos: repos, current: place.id) { chosen in
                             listing = false
                             choose(chosen)
-                        } overview: {
-                            listing = false
-                            overview()
                         }
                         .presentationCompactAdaptation(.popover)
                     }

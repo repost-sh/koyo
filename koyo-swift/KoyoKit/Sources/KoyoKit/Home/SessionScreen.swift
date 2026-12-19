@@ -2,39 +2,29 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// Dedicated `NavigationStack` screen for opening a chat or terminal from Home's List mode:
-/// pushes immediately on tap with native iOS stack transitions and interactive swipe-back,
-/// mounting `SplitChatPage` or `TerminalPage` directly without any `TabSpace` overview/deck
-/// machinery.
+/// A session's screen, pushed on the navigation stack over the home's list as its row is touched,
+/// with iOS's own transition and swipe back: its page, a chat's (`SplitChatPage`) or a terminal's
+/// (`TerminalPage`), drawn by its tab (`OpenTab`), which the navigator made as it was pushed, on
+/// its page's ground; and iOS's navigation bar over it, headed by the session (`SessionHeader`).
+/// It goes back to the list once its session is closed, here or on another device.
 struct SessionScreen: View {
     let route: Route
     let status: CGFloat
     let screenWidth: CGFloat
-    let onChoose: (Directory.Place) -> Void
-    let onOverview: () -> Void
     @State private var closing: Session?
     @State private var failure: PhoneFailure?
     @State private var bottomInset: CGFloat
-    /// Captures the stack's live `SpaceTab` while mounted so outgoing pop animations render
-    /// cleanly without recreating a tab after `Navigator.pruneStackTabs()` releases it.
-    @State private var heldTab: SpaceTab?
+    /// The stack's tab, kept while the screen is mounted so it still draws as it's popped, after
+    /// the navigator let it go.
+    @State private var heldTab: OpenTab?
     @Environment(Phone.self) private var phone
     @Environment(Navigator.self) private var navigator
 
-    init(
-        route: Route,
-        status: CGFloat,
-        screenWidth: CGFloat,
-        initialBottom: CGFloat,
-        onChoose: @escaping (Directory.Place) -> Void,
-        onOverview: @escaping () -> Void
-    ) {
+    init(route: Route, status: CGFloat, screenWidth: CGFloat, initialBottom: CGFloat) {
         self.route = route
         self.status = status
         self.screenWidth = screenWidth
         _bottomInset = State(initialValue: initialBottom)
-        self.onChoose = onChoose
-        self.onOverview = onOverview
     }
 
     var body: some View {
@@ -73,10 +63,8 @@ struct SessionScreen: View {
         .toolbar {
             SessionScreenToolbar(
                 route: route,
-                tab: tab,
+                stop: tab?.stop,
                 width: Metrics.Page.headerWidth(for: screenWidth),
-                onChoose: onChoose,
-                onOverview: onOverview,
                 make: make,
                 closeTab: { session in
                     if let tab { closeFocus(session, tab: tab) }
@@ -106,23 +94,12 @@ struct SessionScreen: View {
     }
 
     @ViewBuilder
-    private func page(tab: SpaceTab, worktree: Worktree?, insets: EdgeInsets) -> some View {
+    private func page(tab: OpenTab, worktree: Worktree?, insets: EdgeInsets) -> some View {
         switch tab {
         case .chat(let chatTab):
-            SplitChatPage(
-                tab: chatTab,
-                worktree: worktree,
-                insets: insets,
-                composer: 1,
-                follows: true
-            )
+            SplitChatPage(tab: chatTab, worktree: worktree, insets: insets)
         case .terminal(let terminalTab):
-            TerminalPage(
-                tab: terminalTab,
-                worktree: worktree,
-                insets: insets,
-                strip: 1
-            )
+            TerminalPage(tab: terminalTab, worktree: worktree, insets: insets)
         }
     }
 
@@ -143,12 +120,11 @@ struct SessionScreen: View {
         }
     }
 
-    private func make(_ kind: SessionKind, in worktree: Worktree?) {
-        guard let worktree else { return }
+    private func make(_ kind: SessionKind, in worktree: Worktree) {
         Task { failure = await navigator.make(kind, in: worktree) }
     }
 
-    private func closeFocus(_ session: Session, tab: SpaceTab) {
+    private func closeFocus(_ session: Session, tab: OpenTab) {
         tab.askToClose(session) { target in
             if target.askBeforeClosing != nil {
                 closing = target
@@ -158,7 +134,7 @@ struct SessionScreen: View {
         }
     }
 
-    private func closeNow(_ session: Session, tab: SpaceTab) {
+    private func closeNow(_ session: Session, tab: OpenTab) {
         guard session.id == route.session else {
             Task { failure = await phone.perform(session.closeRequest) }
             return
@@ -167,15 +143,22 @@ struct SessionScreen: View {
     }
 }
 
-/// Isolated toolbar content for `SessionScreen` so `Directory` construction stays out of
-/// `SessionScreen.body` and keyboard inset frames do not rebuild the pool directory.
+/// The header of a session's screen, `width` wide, kept apart so building the pool's directory
+/// stays out of `SessionScreen.body` and the keyboard's frames don't build it again: iOS's back
+/// button to the list, then the tab's badge, stacked for a tab of a Mac's layout with several
+/// panes, and title, and under them its worktree, which lists the worktrees with sessions open, a
+/// worktree picked opening its first session in place of this one. Its menu makes a terminal or a
+/// chat in the tab's worktree, stops a chat's turn while one works (`stop`), closes it, and opens
+/// Settings; for a session a tab of a Mac's layout shows, it splits and closes the pane shown and
+/// moves and closes the tab too (`PaneMenu`), and closing the session is called so. On the tab's
+/// info, which is always there, nothing is offered to close, and it names the chat the info is
+/// about. While the pool lists the session in no worktree, there's none.
 private struct SessionScreenToolbar: ToolbarContent {
     let route: Route
-    let tab: SpaceTab?
+    /// Stops the tab's chat's turn; nil while none works.
+    let stop: (() -> Void)?
     let width: CGFloat
-    let onChoose: (Directory.Place) -> Void
-    let onOverview: () -> Void
-    let make: (SessionKind, Worktree?) -> Void
+    let make: (SessionKind, Worktree) -> Void
     let closeTab: (Session) -> Void
     @Environment(Phone.self) private var phone
     @Environment(Navigator.self) private var navigator
@@ -185,19 +168,50 @@ private struct SessionScreenToolbar: ToolbarContent {
             phone,
             host: navigator.host,
             shown: navigator.shown,
-            query: "",
             open: route.session
         )
-        SwitcherToolbar(
-            found: directory.place(of: route.session),
-            repos: directory.paged,
-            shown: true,
-            width: width,
-            overview: onOverview,
-            choose: onChoose,
-            make: make,
-            closeTab: closeTab,
-            stop: tab?.stop
-        )
+        if let found = directory.place(of: route.session) {
+            let tab = navigator.panes.tab(showing: found.session.id, in: found.place.worktree)
+            let shownSession =
+                navigator.panes.headed(in: tab).flatMap { Session.open($0, on: phone) }
+                ?? found.session
+            let closes = navigator.panes.shown.page(of: tab) != .info
+            SessionToolbar(width: width) {
+                SessionHeader(
+                    session: shownSession,
+                    stacked: tab.panes.count > 1,
+                    repos: directory.withSessions,
+                    place: found.place
+                ) { chosen in
+                    navigator.open(firstOf: chosen)
+                }
+            } actions: {
+                if let mac = tab.mac {
+                    PaneMenu(tab: tab, mac: mac, worktree: found.place.worktree)
+                }
+                Section {
+                    Button(Words.newTab, systemImage: "plus") {
+                        make(.terminal, found.place.worktree)
+                    }
+                    Button(Words.makeChat, systemImage: SessionKind.chat.symbol) {
+                        make(.chat, found.place.worktree)
+                    }
+                }
+                Section {
+                    if let stop {
+                        Button(Words.stop, systemImage: "stop", action: stop)
+                    }
+                    if closes {
+                        Button(
+                            tab.mac == nil ? shownSession.closing : Words.closeSession,
+                            systemImage: "xmark"
+                        ) {
+                            closeTab(shownSession)
+                        }
+                    }
+                }
+                SettingsMenuSection()
+            }
+        }
     }
 }

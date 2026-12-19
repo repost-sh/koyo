@@ -19,9 +19,7 @@ extension ScreenTests {
         let tab = ChatTab(phone: phone, session: session)
         let page = ChatPage(
             tab: tab,
-            insets: EdgeInsets(top: 104, leading: 0, bottom: 0, trailing: 0),
-            composer: 1,
-            follows: true
+            insets: EdgeInsets(top: 104, leading: 0, bottom: 0, trailing: 0)
         )
         .environment(phone)
 

@@ -62,6 +62,8 @@ struct PaneNavigator<
             current: current,
             bottomBar: bottomBar(scroll),
             toolbar: toolbar(),
+            barOffset: barOffset,
+            toolbarOffset: toolbarOffset,
             content: content,
             onSwiping: onSwiping,
             onLanded: { [onLanded, current = _current] landed in
@@ -93,9 +95,10 @@ struct PaneNavigator<
     }
 }
 
-/// Evaluates `barOffset` and `toolbarOffset` in an isolated empty leaf view so observing keyboard
-/// or composer-height state repositions hosted overlay transforms directly without invalidating
-/// `PaneNavigator` or mounted panes.
+/// Evaluates `barOffset` and `toolbarOffset` in an isolated empty leaf view so a change of the
+/// keyboard or composer-height state they read has the pager place its hosted overlays again,
+/// without invalidating `PaneNavigator` or mounted panes. The pager reads the offsets itself as it
+/// places them, so it never places them by values this view last saw.
 private struct PaneOverlayOffsetBridge<Pane: Hashable & Sendable>: View {
     private struct Snapshot: Equatable {
         let bar: [CGFloat]
@@ -113,8 +116,8 @@ private struct PaneOverlayOffsetBridge<Pane: Hashable & Sendable>: View {
             toolbar: panes.map(toolbarOffset)
         )
         Color.clear
-            .onChange(of: snapshot, initial: true) { _, now in
-                scroll.updateOverlays(bar: now.bar, toolbar: now.toolbar)
+            .onChange(of: snapshot, initial: true) { _, _ in
+                scroll.overlaysChanged()
             }
     }
 }

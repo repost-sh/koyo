@@ -2,7 +2,7 @@
 //! start from and where they go, the pool's Linux servers (none on a Mac alone), the files git
 //! ignores it offers, what a name makes, a worktree made on a new branch from the default, what
 //! deleting it loses,
-//! and deleting it. New worktrees go in a folder of the host's own, never the person's.
+//! and deleting it.
 
 use std::path::Path;
 
@@ -12,18 +12,16 @@ use koyo_phone::{Answer, NewWorktree, On, Project, Request};
 use koyo_workspace_control::{Prefix, Start};
 
 use super::{Recorder, put};
-use crate::host::{Failed, Host};
+use crate::host::Failed;
 
-/// Captures what `phone` answers as New Worktree and Delete go on `project` of `host`, the
+/// Captures what `phone` answers as New Worktree and Delete go on `project` of the host, the
 /// device `device`, the main checkout of `listed`, as the pool's list has it.
 pub fn capture(
-    host: &Host,
     phone: &Recorder,
     out: &Path,
     device: DeviceId,
     (project, listed): (&Path, &Project),
 ) -> Result<(), Failed> {
-    host.worktrees_in(&host.root().join("w"))?;
     let asked = Request::Branches {
         host: device,
         project: project.to_owned(),

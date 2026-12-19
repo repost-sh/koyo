@@ -2,44 +2,40 @@ import KoyoPhone
 import KoyoWire
 import Observation
 
-/// Where the app is: whether the zoom space shows a session up close, which the home's list gives
-/// way to, and the session it's asked to open; the pane shown of each tab of the Macs' layouts
-/// (`panes`); what the home and the overview keep, the host shown, one picked or every host, the
-/// filter and the search, and the worktrees folded away; and whether Settings or a host's code
-/// shows. A session opened takes the place of the one up close, as choosing another tab does. New
-/// chats and terminals are made here, then opened.
+/// Where the app is: the sessions open on the navigation stack over the home's list (`stack`),
+/// each with its tab (`OpenTab`); the pane shown of each tab of the Macs' layouts (`panes`); what
+/// the home keeps, the host shown, one picked or every host, the filter and the search, the space
+/// the list shows, and the repositories and worktrees folded away; and whether Settings or a
+/// host's code shows. A session opened is pushed over what shows, and a worktree picked in a
+/// session's header opens its first session in place of the one shown. New chats and terminals
+/// are made here, then opened.
 @MainActor
 @Observable
 final class Navigator {
-    /// Whether the space shows a session up close, or zooms toward one.
-    var upClose = false
-    /// The session the space is asked to open up close, until it has.
-    var opening: Route?
-    /// Native `NavigationStack` path used when Home is in List mode, pushing a dedicated
-    /// `SessionScreen` immediately on tap without mounting `TabSpace`.
+    /// The sessions open over the home's list, the one shown last, each pushed on its screen
+    /// (`SessionScreen`).
     var stack: [Route] = [] {
         didSet { pruneStackTabs() }
     }
-    /// Whether `open(_:)` pushes onto `stack` (List mode in `HomeView`) rather than handing off
-    /// to `TabSpace` (`opening`).
-    @ObservationIgnored var usesStack = false
-    /// Active `SpaceTab` instances keyed by pushed stack route, created once on push so SwiftUI
-    /// destination re-evaluations never leak subscriptions and released cleanly when popped.
-    @ObservationIgnored private var stackTabs: [Route: SpaceTab] = [:]
-    /// Whether any session is currently shown up close (either pushed on the list stack or zoomed
-    /// in on `TabSpace`).
-    var inSession: Bool { upClose || !stack.isEmpty }
+    /// The tab of each session on `stack`, made once as it's pushed, so its screen drawn again
+    /// never follows its session twice, and let go as it leaves.
+    @ObservationIgnored private var stackTabs: [Route: OpenTab] = [:]
     /// What the phone does to the Macs' layouts, and the pane it shows of each of their tabs.
     let panes: PaneKeeper
-    /// The host the home and the overview show, picked in either; nil for every host.
+    /// The host the home shows; nil for every host.
     var host: DeviceKey?
-    /// What the home and the overview keep of the sessions, the words searched for, and whether
-    /// the search field is open.
+    /// What the home keeps of the sessions, the words searched for, and whether the search field
+    /// is open.
     var shown = Directory.Shown.all
     var query = ""
     var searching = false
-    /// The worktrees whose sessions are folded away, by id, in the list and the overview alike.
+    /// The worktrees whose sessions are folded away in the list, by id.
     var folded: Set<String> = []
+    /// The repositories whose worktrees are folded away in the list, by key.
+    var foldedRepos: Set<Project.Key> = []
+    /// The page of the list the person swiped to, a Mac's space; nil until they do, when the
+    /// list shows the space the Mac shows.
+    var space: Directory.Page.Key?
     /// Whether Settings shows, over everything, and the code of a host to add.
     var settings = false {
         didSet {
@@ -68,48 +64,53 @@ final class Navigator {
         panes = PaneKeeper(phone: phone)
     }
 
-    /// Shows `route`'s session up close: pushed immediately onto the native navigation stack in
-    /// List mode, or handed to the zoom space in Overview mode.
-    func open(_ route: Route) {
-        if usesStack {
-            push(route)
-        } else {
-            opening = route
-        }
+    /// The sessions the home lists: those it keeps, on the host shown, whose words hold the
+    /// search's.
+    var directory: Directory {
+        Directory(phone, host: host, shown: shown, query: query)
     }
 
-    /// Pushes `route` onto the List navigation stack synchronously on tap, instantiating its
-    /// `SpaceTab` right away so live catch-up begins before the push transition starts.
-    func push(_ route: Route) {
-        if searching || !query.isEmpty {
-            dismissSearch()
-        }
+    /// Pushes `route`'s session onto the navigation stack at once, its tab made first so it
+    /// catches up with its session before the push's transition starts.
+    func open(_ route: Route) {
+        dismissSearch()
         guard stack.last != route else { return }
         _ = stackTab(for: route)
         stack.append(route)
     }
 
-    /// Pops `route` and anything pushed above it from the List navigation stack.
+    /// Opens the first session of `place`, a worktree picked in a session's header, in the order
+    /// the directory lists its sessions, in place of the session shown.
+    func open(firstOf place: Directory.Place) {
+        guard let route = place.sessions.first?.route, let shown = stack.indices.last,
+            stack[shown] != route
+        else { return }
+        _ = stackTab(for: route)
+        stack[shown] = route
+    }
+
+    /// Pops `route` and anything pushed above it from the navigation stack.
     func pop(_ route: Route) {
         guard let index = stack.lastIndex(of: route) else { return }
         stack.removeSubrange(index...)
     }
 
-    /// Returns the live `SpaceTab` owned by the stack for `route` without creating one after pop.
-    func existingStackTab(for route: Route) -> SpaceTab? {
+    /// The tab of `route`'s session while it's on the stack; nil once it's popped.
+    func existingStackTab(for route: Route) -> OpenTab? {
         stackTabs[route]
     }
 
-    /// Returns the live `SpaceTab` owned by the stack for `route`, creating it once if absent.
-    private func stackTab(for route: Route) -> SpaceTab {
+    /// The tab of `route`'s session, made once while it's on the stack.
+    private func stackTab(for route: Route) -> OpenTab {
         if let existing = stackTabs[route] {
             return existing
         }
-        let made = SpaceTab.opening(route, phone: phone).tab
+        let made = OpenTab(route, phone: phone)
         stackTabs[route] = made
         return made
     }
 
+    /// Lets go of the tab of each session no longer on the stack.
     private func pruneStackTabs() {
         let active = Set(stack)
         for (route, tab) in stackTabs where !active.contains(route) {

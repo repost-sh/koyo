@@ -13,26 +13,23 @@ enum Shown {
 
 /// The steps every stage of the journey takes.
 extension JourneyTests {
-    /// The button back to the home from a session up close (custom in Overview, system back button
-    /// on the List navigation stack).
+    /// The system's back button, from a session's screen to the home's list.
     var homeBack: XCUIElement {
-        let custom = app.buttons["home-back"]
-        return custom.exists ? custom : app.navigationBars.buttons.element(boundBy: 0)
+        app.navigationBars.buttons.element(boundBy: 0)
     }
 
-    /// The home's list, the eye let go when it shows the overview.
-    func showList() {
-        let eye = app.buttons["home-display"]
-        XCTAssertTrue(eye.waitForExistence(timeout: wait), "the home doesn't show")
-        if eye.isSelected { eye.tap() }
+    /// Waits until the home's list shows, its repository's menu with it.
+    func waitForList() {
+        XCTAssertTrue(
+            app.buttons[Shown.repoMenu].waitForExistence(timeout: wait),
+            "the home's list doesn't show"
+        )
     }
 
     /// The repository's menu on the home's list, opened.
     func openMenu() throws {
-        showList()
-        let menu = app.buttons[Shown.repoMenu]
-        XCTAssertTrue(menu.waitForExistence(timeout: wait))
-        menu.tap()
+        waitForList()
+        app.buttons[Shown.repoMenu].tap()
     }
 
     /// A session of `kind`, New Chat or New Terminal, made from the repository's menu in its main

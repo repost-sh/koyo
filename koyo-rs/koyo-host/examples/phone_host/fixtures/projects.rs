@@ -1,19 +1,22 @@
 //! The host's projects through the phone (`phone_host fixtures`): followed as one list with the
-//! worktrees of each, and the update a new worktree brings, which New Worktree's project is taken
-//! from.
+//! worktrees of each, and the update a worktree the host's Mac makes brings, which New Worktree's
+//! project is taken from.
 
 use std::path::Path;
 
 use koyo_gateway_control::DeviceId;
 use koyo_phone::ffi::outcome;
 use koyo_phone::{Project, Request, Update};
+use koyo_workspace_control::{Ref, Start};
 
 use super::{Recorder, put};
-use crate::host::{Failed, Host, git};
+use crate::host::{Failed, Host};
 
-/// The host's projects followed, as one list with the worktrees of each, and the update a new
-/// worktree of a project brings, once the project the host's Mac adds is listed with its own:
-/// the list it gives.
+/// The host's projects followed, as one list with the worktrees of each, and the update a
+/// worktree the host's Mac makes of a project brings, once the project it adds is listed with its
+/// own: the list it gives. The worktree is made through the workspace service, which tells its
+/// followers at once, as a worktree made outside it is told only once the system says its git
+/// folder changed.
 pub fn capture(
     on: &Host,
     phone: &Recorder,
@@ -39,12 +42,13 @@ pub fn capture(
             _ => None,
         },
     )?;
-    let side = project.with_file_name("koyo-side");
-    let side_text = side.display().to_string();
-    git(
-        project,
-        &["worktree", "add", "-q", "-b", "side", &side_text],
-    )?;
+    let side = Start::NewBranch {
+        base: Ref::Local {
+            branch: "main".to_owned(),
+        },
+        prefix: None,
+    };
+    on.local()?.create_worktree(project, "side", side)?;
     let projects = phone.until("the new worktree", |update| match update {
         Update::Projects(projects) if projects.iter().any(|listed| listed.worktrees.len() > 1) => {
             Some(projects.clone())

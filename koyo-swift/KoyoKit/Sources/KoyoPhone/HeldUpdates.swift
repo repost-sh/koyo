@@ -1,11 +1,11 @@
 import KoyoWire
 
-/// What changed while a screen transition held updates back (`Phone.holdCards`): each terminal's
-/// newest screen, each chat's updates, and any project, thread, terminal-list or layout updates;
-/// flushed in order once the transition finishes (`Phone.letCardsGo`).
+/// What changed while a swipe between a tab's panes held updates back (`Phone.holdUpdates`): each
+/// terminal's newest screen, each chat's updates, and any project, thread, terminal-list or layout
+/// updates; flushed in order once the swipe lands (`Phone.letUpdatesGo`).
 @MainActor
-final class CardHold {
-    /// How many overlapping transitions currently hold updates.
+final class HeldUpdates {
+    /// How many overlapping swipes currently hold updates.
     var depth = 1
     /// Each terminal's newest screen, by its terminal.
     private(set) var screens: [TerminalKey: TerminalFrame] = [:]
@@ -76,8 +76,8 @@ final class CardHold {
     }
 }
 
-/// What a chat was told while a transition held updates: the last layout of it, if one came, and
-/// what streamed into its items since, in order.
+/// What a chat was told while a swipe held updates: the last layout of it, if one came, and what
+/// streamed into its items since, in order.
 struct HeldChat {
     var view: ThreadView?
     var appended: [Appended] = []

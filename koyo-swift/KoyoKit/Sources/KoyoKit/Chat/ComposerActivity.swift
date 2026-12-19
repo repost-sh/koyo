@@ -183,11 +183,6 @@ struct ComposerFade: Equatable, Sendable {
         changedSince = now
         return true
     }
-
-    func changing(at now: Date) -> Bool {
-        guard let since = changedSince else { return false }
-        return now < since.addingTimeInterval(span)
-    }
 }
 
 /// The continuous rounded-rectangle path of the Liquid Glass composer, with its perimeter,

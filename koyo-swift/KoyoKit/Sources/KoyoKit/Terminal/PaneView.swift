@@ -11,7 +11,6 @@ struct PaneView: View {
     let name: String
     let fontSize: Double
     var active = true
-    var focused = true
     var visible = true
     @Environment(Phone.self) private var phone
 
@@ -27,7 +26,6 @@ struct PaneView: View {
                 name: name,
                 fontSize: fontSize,
                 active: active,
-                focused: focused,
                 visible: visible
             )
             .padding(.horizontal, Metrics.Page.side)
@@ -43,22 +41,18 @@ struct PaneView: View {
     }
 }
 
-/// A pane's grid: its session's view, in the font size Settings gives, at the zoom it's drawn at,
-/// told when the zoom changes in an animation, which its view lets end before it sizes its
-/// drawable for the zoom it came to.
+/// A pane's grid: its session's view, in the font size Settings gives, engaged while it's the
+/// pane shown.
 private struct TerminalPane: UIViewRepresentable {
     let session: TerminalSession
     let input: TerminalInput
     let name: String
     let fontSize: Double
     let active: Bool
-    let focused: Bool
     let visible: Bool
-    @Environment(\.terminalZoom) private var zoom
 
     private var engagement: TerminalSession.Engagement {
-        if !active { return .inactive }
-        return focused ? .focused : .background
+        active ? .focused : .inactive
     }
 
     func makeUIView(context: Context) -> TerminalView {
@@ -67,7 +61,6 @@ private struct TerminalPane: UIViewRepresentable {
             input: input,
             name: name,
             pointSize: fontSize,
-            zoom: zoom,
             engagement: engagement,
             visible: visible
         )
@@ -78,14 +71,5 @@ private struct TerminalPane: UIViewRepresentable {
         view.size(fontSize)
         view.setVisible(visible)
         view.setEngagement(engagement)
-        if context.transaction.animation != nil, view.zoom != zoom {
-            let finish = view.beginZoomAnimation(to: zoom)
-            context.animate {
-            } completion: {
-                finish()
-            }
-        } else {
-            view.setZoom(zoom)
-        }
     }
 }

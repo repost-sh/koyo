@@ -371,9 +371,10 @@ struct PhoneTests {
         #expect(phone.arrivals == Array(every[4...5]))
     }
 
-    /// While a screen transition holds updates, streaming terminal frames, chat deltas, and host
-    /// list updates wait without triggering observations, and flush once every hold releases.
-    @Test func transitionHoldFreezesStreamingUpdatesUntilReleased() throws {
+    /// While a swipe between a tab's panes holds updates, streaming terminal frames, chat deltas,
+    /// and host list updates wait without triggering observations, and flush once every hold
+    /// releases.
+    @Test func swipeHoldFreezesStreamingUpdatesUntilReleased() throws {
         let threadUpdate = try Fixtures.decode(Update.self, "update-thread-said.json")
         guard case .thread(let host, let view) = threadUpdate,
             case .threadAppended(let grown) = try Fixtures.decode(
@@ -397,8 +398,8 @@ struct PhoneTests {
         var drawn: [TerminalFrame] = []
         terminal.shown = { drawn.append($0) }
         terminal.layOut(Grid(cols: 40, rows: 12, cellWidthPx: 24, cellHeightPx: 51))
-        phone.holdCards()
-        phone.holdCards()
+        phone.holdUpdates()
+        phone.holdUpdates()
         let invalidated = OSAllocatedUnfairLock(initialState: false)
         withObservationTracking {
             _ = (answer.shows, phone.threads[host], phone.screens[frame.key])
@@ -411,9 +412,9 @@ struct PhoneTests {
         phone.take(.update(.threads(host: host, threads: listedThreads)))
         #expect(!invalidated.withLock { $0 })
         #expect(drawn.isEmpty)
-        phone.letCardsGo()
+        phone.letUpdatesGo()
         #expect(drawn.isEmpty && phone.screens[frame.key] == nil)
-        phone.letCardsGo()
+        phone.letUpdatesGo()
         #expect(drawn == [frame] && phone.screens[frame.key] == frame)
         #expect(phone.threads[host] == listedThreads)
         if case .answer(let item) = answer.shows, case .assistantText(let text) = item.body {
@@ -423,7 +424,7 @@ struct PhoneTests {
         }
     }
 
-    @Test func retainWatchOnlyIncrementsAnActiveOverviewWatch() {
+    @Test func retainWatchOnlyIncrementsAWatchAlreadyHeld() {
         let key = TerminalKey(
             host: DeviceKey(hex: String(repeating: "02", count: 32)),
             terminal: "term-1"

@@ -176,14 +176,15 @@ pub fn capture(host: &Host, out: &Path) -> Result<(), Failed> {
         (listed.worktrees.iter()).any(|worktree| worktree.checkout.path == project)
     };
     let listed = listed.iter().find(main).ok_or("the pool's list hasn't the host's project")?;
-    worktrees::capture(host, &phone, out, device, (&project, listed))?;
+    worktrees::capture(&phone, out, device, (&project, listed))?;
     chats::capture(&phone, out, device, &project)?;
     terminals::capture(host, &phone, out, device, &project)?;
     let checkout = (listed.worktrees.iter())
         .find(|worktree| worktree.checkout.path == project)
         .map(|worktree| worktree.checkout.id.clone())
         .ok_or("the pool's list hasn't the project's main checkout")?;
-    errors.extend(layouts::capture(host, &phone, out, device, (&project, &checkout))?);
+    let placed = (project.as_path(), &checkout, &listed.key);
+    errors.extend(layouts::capture(host, &phone, out, device, placed)?);
     errors.extend(live_errors(&phone, device));
     errors.extend(made::errors().into_iter().map(Err));
     let errors: Vec<String> = errors.iter().map(outcome).collect();

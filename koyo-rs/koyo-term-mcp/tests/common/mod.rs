@@ -103,6 +103,8 @@ pub fn answers(call: &Call) -> Value {
         }
         "project_list" => serde_json::to_value(ProjectListOutput {
             projects: Vec::new(),
+            spaces: Vec::new(),
+            shown_space: 1,
         })
         .unwrap(),
         "tab_list" => serde_json::to_value(TabListOutput {

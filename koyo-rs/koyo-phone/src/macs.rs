@@ -103,7 +103,10 @@ pub fn watch_look(phone: &Arc<Shared>, host: DeviceId) -> Result<Box<dyn Watchin
 }
 
 /// A follow of `F` under way, what's told of each state after the first and of its stream's end,
-/// and the update each of its states makes.
+/// and the update each of its states makes. An update is handed on only when it says something
+/// other than the one before, as the app's follows send a state only when it changed: a follow
+/// that reads less of a state than the app sends, as the spaces of the projects, hands on nothing
+/// while what it reads stays the same. Woken, it hands on what it is now again.
 struct Watch<F: Follow, S> {
     following: Following<F>,
     nudged: Receiver<()>,
@@ -112,9 +115,16 @@ struct Watch<F: Follow, S> {
 
 impl<F: Follow, S: Fn(F::State) -> Update + Send> Watching for Watch<F, S> {
     fn hand_on(&self, phone: &Shared, followed: &Followed, woken: &Receiver<()>) -> bool {
+        let mut last: Option<Update> = None;
         loop {
             match self.following.latest() {
-                Some(state) => phone.feed.update((self.said)(state)),
+                Some(state) => {
+                    let said = (self.said)(state);
+                    if last.as_ref() != Some(&said) {
+                        phone.feed.update(said.clone());
+                        last = Some(said);
+                    }
+                }
                 None => return true,
             }
             select! {
@@ -123,6 +133,7 @@ impl<F: Follow, S: Fn(F::State) -> Update + Send> Watching for Watch<F, S> {
                     if !phone.follows.follows(followed) {
                         return false;
                     }
+                    last = None;
                 }
                 recv(phone.stop) -> _ => return false,
             }
@@ -131,7 +142,7 @@ impl<F: Follow, S: Fn(F::State) -> Update + Send> Watching for Watch<F, S> {
 }
 
 /// `F`, asked `asked`, followed on `mac`'s app, each state handed on as `said` words it.
-fn watch<F: Follow>(
+pub(crate) fn watch<F: Follow>(
     phone: &Arc<Shared>,
     mac: DeviceId,
     asked: F::Asked,

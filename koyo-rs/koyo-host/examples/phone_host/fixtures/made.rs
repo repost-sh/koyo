@@ -204,7 +204,11 @@ fn layouts(thread: &ThreadId) -> Vec<Request> {
         Request::LeaveCheckout { host, worktree },
     ];
     requests.extend(acts.into_iter().map(|act| Request::Pane { host, act }));
-    requests.extend([Request::Settings { host }, Request::Look { host }]);
+    requests.extend([
+        Request::Settings { host },
+        Request::Look { host },
+        Request::Sidebar { host },
+    ]);
     requests
 }
 

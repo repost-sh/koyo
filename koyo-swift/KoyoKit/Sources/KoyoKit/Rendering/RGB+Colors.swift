@@ -8,7 +8,7 @@ import SwiftUI
 extension RGB {
     /// The ground a terminal is drawn on until its screen says its own: the dark pair's
     /// background the core gives every terminal's engine as it attaches it (`koyo_phone_colors`),
-    /// so a page or a card with no screen yet stands on what its screen will.
+    /// so a page with no screen yet stands on what its screen will.
     static let terminalGround: RGB = {
         let ground = koyo_phone_colors().dark.background
         return RGB(red: ground.0, green: ground.1, blue: ground.2)

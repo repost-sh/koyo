@@ -57,8 +57,8 @@ package enum TerminalAct: Encodable, Hashable, Sendable {
     case colors(TerminalColors)
     /// Lets it go; watched, it's watched still, and gives control back.
     case detach
-    /// Watches it without taking control, as a card shows it: its screens come as frames, at
-    /// the size another device leads, and it takes no keys.
+    /// Watches it without taking control, as a split tab keeps each of its terminals: its screens
+    /// come as frames, at the size another device leads, and it takes no keys.
     case watch
     /// Watches it no more.
     case unwatch

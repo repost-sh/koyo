@@ -1,7 +1,7 @@
 import KoyoWire
 
 /// Bounded LRU retention, staleness tracking, and non-cancelling priority preloader for
-/// `ChatSession` instances so opening any chat from the list or overview renders on frame 0.
+/// `ChatSession` instances so opening any chat from the list renders on frame 0.
 @MainActor
 final class ChatCache {
     /// How many recent chat sessions to retain in memory (strictly larger than the core's
@@ -125,7 +125,7 @@ final class ChatCache {
         drain(on: phone)
     }
 
-    /// Moves `key` to the front of the preload queue when its row scrolls into view in List mode.
+    /// Moves `key` to the front of the preload queue when its row scrolls into view on the list.
     func prioritize(_ key: ChatKey, updatedAt: String?, on phone: Phone) {
         guard !paused, activeHosts.contains(key.host), !inFlight.contains(key) else { return }
         let stamp = updatedAt ?? phone.updatedAt(of: key)

@@ -53,7 +53,8 @@ enum Given {
     }
 
     /// A layout update from `name` (default `"update-layout"`), with its placeholder terminal and
-    /// chat bound to the fixture home's handles so `TabSpace` resolves the split tab in full.
+    /// chat bound to the fixture home's handles so a session's screen resolves the split tab in
+    /// full.
     static func layout(
         _ name: String = "update-layout",
         terminal: String,

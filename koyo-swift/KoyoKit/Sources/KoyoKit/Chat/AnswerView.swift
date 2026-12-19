@@ -4,7 +4,7 @@ import SwiftUI
 /// came: while it `streams` and what's drawn here moves (`liveAnimations`), what streams in is
 /// revealed word by word as the display refreshes, by drawing alone (`AnswerReveal`), so the row
 /// stands as tall as what came, as the timeline measures it; else it's shown as it came. Its
-/// reveal starts from what shows as it's drawn, so an answer scrolled to, or a card drawn,
+/// reveal starts from what shows as it's drawn, so an answer scrolled to, or a pane swiped to,
 /// mid-stream shows what came and reveals only what comes after.
 struct AnswerView: View {
     let text: String

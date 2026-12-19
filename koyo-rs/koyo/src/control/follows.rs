@@ -222,11 +222,12 @@ pub(crate) fn shell_changed(cx: &mut App) {
     mark::<TabList>(cx);
 }
 
-/// Marks what the settings feed whenever a setting changes, and applies a change of the
-/// control policy.
+/// Marks what the settings feed whenever a setting changes, the spaces the projects are listed
+/// in among them, and applies a change of the control policy.
 pub(crate) fn follow_settings(cx: &mut App) -> Subscription {
     settings::observe_app(cx, |cx| {
         mark::<AppStatus>(cx);
+        mark::<ProjectList>(cx);
         mark::<SettingsGet>(cx);
         mark::<Theme>(cx);
         super::policy_changed(cx);

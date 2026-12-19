@@ -1,7 +1,7 @@
 //! What the phone hands the app as it changes: its state (`state`), the pool's projects and a
 //! host's lists followed, an open thread as it is now and the text that streams into it, an
 //! attached terminal's screen, and what's followed of the pool's Macs: a worktree's layout, a
-//! Mac's branch prefix and its look; and what's followed of a worktree's checkout. Plain data that
+//! Mac's branch prefix, its look and its spaces; and what's followed of a worktree's checkout. Plain data that
 //! serializes, so it crosses a C boundary as JSON, a screen as its packed bytes.
 
 use std::collections::HashMap;
@@ -27,6 +27,7 @@ use crate::info::Info;
 use crate::macs::Layout;
 use crate::projects::Project;
 use crate::said::{Words, said};
+use crate::spaces::Sidebar;
 use crate::state::State;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -109,6 +110,12 @@ pub enum Update {
     /// How terminals look on the Mac `host`, followed since `Request::Look`, as it is now: none
     /// while its app can't be reached.
     Look { host: DeviceId, look: Option<Look> },
+    /// The spaces of the Mac `host`'s sidebar, followed since `Request::Sidebar`, as they are
+    /// now: none while its app can't be reached.
+    Sidebar {
+        host: DeviceId,
+        sidebar: Option<Sidebar>,
+    },
 }
 
 /// A thread in its host's list, with what goes on in it as the Mac's row of it says.

@@ -14,9 +14,9 @@ import Observation
 package final class TerminalSession {
     /// How engaged the user is with this terminal:
     /// - `inactive`: not the active pane of its tab (detached back to observe mode).
-    /// - `background`: active pane, but zoomed out to the overview or app backgrounded (live stream
-    ///   kept warm, resizes paused, pending lead cleared).
-    /// - `focused`: active pane up close in the foreground (attaches, resizes, and claims lead).
+    /// - `background`: active pane while the app is in the background (live stream kept warm,
+    ///   resizes paused, pending lead cleared).
+    /// - `focused`: active pane in the foreground (attaches, resizes, and claims lead).
     package enum Engagement: Equatable {
         case inactive
         case background
@@ -59,7 +59,7 @@ package final class TerminalSession {
     }
 
     /// The terminal `terminal` on `host`, showing `frame`, the last screen it showed on this
-    /// phone, until its own come: what its view draws first is what its card drew.
+    /// phone, until its own come: what its view draws first.
     package init(
         phone: Phone,
         host: DeviceKey,
@@ -237,7 +237,7 @@ package final class TerminalSession {
         pendingGrid = nil
     }
 
-    /// Does `act` to the terminal once every act before it, its own and its cards', is done.
+    /// Does `act` to the terminal once every act before it, its own and its watchers', is done.
     func act(_ act: TerminalAct) {
         let asked = phone.act(act, on: key)
         let previous = last

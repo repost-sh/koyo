@@ -4,14 +4,14 @@ import SwiftUI
 struct AddHostGlyph: View {
     var body: some View {
         Image(systemName: "globe")
-            .font(Metrics.Overview.addHost)
+            .font(Metrics.AddHost.globe)
             .foregroundStyle(Palette.muted)
             .overlay(alignment: .bottomLeading) {
                 Image(systemName: "plus.circle.fill")
-                    .font(Metrics.Overview.addHostPlus)
+                    .font(Metrics.AddHost.plus)
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(Color(uiColor: .systemBackground), .primary)
-                    .offset(x: -Metrics.Overview.addHostPlusOut, y: Metrics.Overview.addHostPlusOut)
+                    .offset(x: -Metrics.AddHost.plusOut, y: Metrics.AddHost.plusOut)
             }
             .accessibilityHidden(true)
     }

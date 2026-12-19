@@ -4,9 +4,8 @@ import os
 
 /// What every terminal's drawing shares on the GPU: the device, one command queue, the three
 /// pipelines (solid rectangles; glyphs from the mask atlas, tinted; glyphs from the colour atlas,
-/// in their own colours) and the sampler that reads the atlases, trilinear so a glyph scaled down
-/// by a pinch reads from the atlas's smaller levels and stays steady. Its shaders are compiled as
-/// the app is built (`Shaders.metal`), and it's made off the main thread as the app starts
+/// in their own colours) and the sampler that reads the atlases, linear. Its shaders are compiled
+/// as the app is built (`Shaders.metal`), and it's made off the main thread as the app starts
 /// (`warm`), so the first terminal draws at once.
 final class TerminalGPU: Sendable {
     static let shared = TerminalGPU()
@@ -59,7 +58,6 @@ final class TerminalGPU: Sendable {
         let sampling = MTLSamplerDescriptor()
         sampling.minFilter = .linear
         sampling.magFilter = .linear
-        sampling.mipFilter = .linear
         sampling.sAddressMode = .clampToEdge
         sampling.tAddressMode = .clampToEdge
         guard let sampler = device.makeSamplerState(descriptor: sampling) else { return nil }
@@ -92,7 +90,6 @@ final class TerminalGPU: Sendable {
 struct TerminalUniforms {
     var viewport: SIMD2<Float>
     var origin: SIMD2<Float>
-    var scale: Float
 }
 
 /// A solid rectangle in the grid's pixels, in a colour with its alpha.

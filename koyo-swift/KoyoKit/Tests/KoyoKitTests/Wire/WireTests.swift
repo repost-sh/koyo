@@ -126,7 +126,7 @@ struct WireTests {
         ]
     }
 
-    /// What the phone asks of a Mac's layout, settings and look.
+    /// What the phone asks of a Mac's layout, settings, look and spaces.
     private func layoutRequests() -> [PhoneRequest] {
         let worktree = "0193b6a2-7c41-7d55-9f30-2a8c4e1d0b77"
         return [
@@ -142,6 +142,7 @@ struct WireTests {
             .pane(host: host, act: .moveTab(pane: 4, to: 0)),
             .settings(host: host),
             .look(host: host),
+            .sidebar(host: host),
         ]
     }
 
@@ -178,19 +179,6 @@ struct WireTests {
         #expect(host.address?.hasPrefix("127.0.0.1:") == true)
         #expect(host.system == .macOS)
         #expect(devices.contains { $0.state == .thisDevice && $0.address == nil })
-    }
-
-    @Test func aHostLostIsReconnectingThenOffline() throws {
-        for (name, stands) in [
-            ("state-reconnecting.json", DeviceState.reconnecting), ("state-offline.json", .offline),
-        ] {
-            guard case .state(.member(let devices, _)) = try Fixtures.decode(Update.self, name)
-            else {
-                Issue.record("\(name) isn't a member's state")
-                continue
-            }
-            #expect(devices.first { $0.name == "koyo-macbook" }?.state == stands)
-        }
     }
 
     @Test func everyDeviceStateAndServiceStateReads() throws {

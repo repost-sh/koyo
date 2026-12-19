@@ -2,13 +2,11 @@ import SwiftUI
 
 extension View {
     /// Blurs and fades what scrolls under a session's header, the top `height` of the page, into
-    /// the page's `ground`, as strongly as the header `shows`, from 0 to 1.
-    func headerShade(height: CGFloat, ground: Color, shows: CGFloat) -> some View {
+    /// the page's `ground`.
+    func headerShade(height: CGFloat, ground: Color) -> some View {
         overlay(alignment: .top) {
-            if shows > 0, height > 0 {
+            if height > 0 {
                 HeaderShade(height: height, ground: ground)
-                    .opacity(shows)
-                    .animation(.easeOut(duration: 0.2), value: shows)
             }
         }
     }

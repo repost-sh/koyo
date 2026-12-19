@@ -129,7 +129,8 @@ package final class ChatSession {
     }
 
     /// A screen follows the chat: increments the follower count synchronously so a handoff
-    /// between card and page never tears down the host subscription, syncing to the core in order.
+    /// between its tab and its page never tears down the host subscription, syncing to the core in
+    /// order.
     @discardableResult
     package func open() -> Task<Void, Never>? {
         followers += 1

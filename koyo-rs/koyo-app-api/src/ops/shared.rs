@@ -165,6 +165,8 @@ pub enum PaneTree {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeInfo {
+    /// What it's known by on every host, whatever folder git moves it to.
+    pub id: String,
     /// The checkout's path.
     pub path: String,
     /// What it has checked out: `branch`, or `detached` with its `commit`.
@@ -256,8 +258,29 @@ pub struct ProjectInfo {
     /// Why it can't be read, when it can't.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// Its worktrees, the main checkout first.
+    /// Its worktrees in the order the sidebar lists them, the main checkout first until the
+    /// person moves one.
     pub worktrees: Vec<WorktreeInfo>,
+    /// What it's known by on every host that holds it.
+    pub key: ProjectKey,
+}
+
+/// What a project is known by on every host that holds it, so the same repository on two hosts
+/// is one project.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ProjectKey {
+    /// Its repository's remote, normalised: `github.com/owner/repo`.
+    Remote {
+        /// The remote.
+        remote: String,
+    },
+    /// The key a host minted for it, as its repository has no remote, or only one that names a
+    /// folder.
+    Minted {
+        /// The key.
+        id: String,
+    },
 }
 
 /// Where a pane is: its worktree, its tab and itself.

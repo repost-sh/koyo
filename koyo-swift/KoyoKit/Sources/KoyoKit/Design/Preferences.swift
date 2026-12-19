@@ -20,9 +20,6 @@ enum Preferences {
     /// How much of what an agent did along the way a chat shows, by the name of the Mac's
     /// verbosity (`VerbosityPreset`).
     static let chatVerbosity = Preference(key: "chatVerbosity", initial: VerbosityPreset.normal)
-    /// How the home shows the sessions, as a list or as a grid of live cards, as the eye last
-    /// left it (`HomeDisplay`).
-    static let homeDisplay = Preference(key: "homeDisplay", initial: HomeDisplay.list)
     /// Whether the person said they have Tailscale, which the first screen asks.
     static let tailscaleAcknowledged = Preference(key: "tailscaleAcknowledged", initial: false)
 }

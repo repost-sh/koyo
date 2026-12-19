@@ -12,7 +12,7 @@ struct LayoutFollowing: ViewModifier {
     @State private var followed: Set<LayoutKey> = []
 
     func body(content: Content) -> some View {
-        let open = Directory(phone).repos.flatMap(\.places).map {
+        let open = Directory(unordered: phone).repos.flatMap(\.places).map {
             LayoutKey(host: $0.worktree.host, worktree: $0.worktree.id)
         }
         content.task(id: Asked(open: Set(open), states: phone.hosts.map(\.state))) {

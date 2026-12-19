@@ -11,9 +11,8 @@ import UIKit
 /// laid out alone by Core Text, a grapheme cluster as one, a wide character or an emoji across
 /// its two cells; a character the core draws as a sprite (box drawing, blocks, Powerline,
 /// `koyo_phone_sprite`) is filled from the shapes the core gives for the cell, as the Mac fills
-/// them. Each atlas starts small and grows as it fills (`AtlasSheet`); each keeps smaller levels,
-/// made when a terminal is drawn small, each glyph on a boundary of four texels with four
-/// between, so it reads them without one glyph bleeding into the next.
+/// them. Each atlas starts small and grows as it fills (`AtlasSheet`), each glyph on a boundary of
+/// four texels with four between, so reading one never bleeds into the next.
 @MainActor
 final class GlyphAtlas {
     /// Where a glyph is: its texels in its atlas, and where they sit from the cell's top left in
@@ -152,15 +151,6 @@ final class GlyphAtlas {
         )
         underlines[style] = entry
         return entry
-    }
-
-    /// Makes the smaller levels of each atlas glyphs were added to since, before a frame drawn at
-    /// `scale` of the grid's pixels reads them: only a frame drawn smaller reads them.
-    func prepare(_ buffer: any MTLCommandBuffer, scale: CGFloat) {
-        let sheets = [mask, colors].compactMap(\.self).filter { $0.needsLevels(at: scale) }
-        guard !sheets.isEmpty, let blit = buffer.makeBlitCommandEncoder() else { return }
-        for sheet in sheets { sheet.makeLevels(blit) }
-        blit.endEncoding()
     }
 
     private func sprite(_ key: Key) -> Entry? {

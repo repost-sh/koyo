@@ -3,26 +3,24 @@ import KoyoWire
 import SwiftUI
 
 extension View {
-    /// Draws the ground of the page `tab` shows behind a session's screen, as far as it `shows`,
-    /// and the navigation bar over it in the appearance that page reads in: of `session`, open in
-    /// `worktree`, whose tab it is.
+    /// Draws the ground of the page `tab` shows behind a session's screen, and the navigation bar
+    /// over it in the appearance that page reads in: of `session`, open in `worktree`, whose tab
+    /// it is.
     func sessionGround(
-        of tab: SpaceTab?,
+        of tab: OpenTab?,
         showing session: SessionID?,
-        in worktree: Worktree?,
-        shows: Double = 1
+        in worktree: Worktree?
     ) -> some View {
-        modifier(SessionGround(tab: tab, session: session, worktree: worktree, shows: shows))
+        modifier(SessionGround(tab: tab, session: session, worktree: worktree))
     }
 }
 
 /// Reads which pane shows, and a terminal's ground, apart from the screen it's on, so moving
 /// between a tab's panes redraws nothing but the ground and the bar.
 private struct SessionGround: ViewModifier {
-    let tab: SpaceTab?
+    let tab: OpenTab?
     let session: SessionID?
     let worktree: Worktree?
-    let shows: Double
     @Environment(Navigator.self) private var navigator
     /// The system's appearance, which all but a terminal's page is drawn in.
     @Environment(\.colorScheme) private var system
@@ -33,14 +31,9 @@ private struct SessionGround: ViewModifier {
             tab == nil || (terminal?.isDark ?? (system == .dark)) ? .dark : .light
         content
             .background {
-                ZStack {
-                    Palette.canvas
-                    (tab == nil ? Palette.canvas : terminal?.color ?? Palette.chat)
-                        .opacity(shows)
-                        .environment(\.colorScheme, scheme)
-                }
-                .animation(shows == 0 ? Zoom.coming : Zoom.going, value: shows)
-                .ignoresSafeArea()
+                (tab == nil ? Palette.canvas : terminal?.color ?? Palette.chat)
+                    .environment(\.colorScheme, scheme)
+                    .ignoresSafeArea()
             }
             .toolbarColorScheme(scheme, for: .navigationBar)
     }

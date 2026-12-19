@@ -2,15 +2,13 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// A live chat tab shown up close, mirroring `TerminalPage`: drawn by `TabPanes`, so the panes of
+/// A live chat tab on its screen, mirroring `TerminalPage`: drawn by `TabPanes`, so the panes of
 /// the tab of a Mac's layout that shows the chat, or the chat alone when no tab does, and their
 /// info are swiped seamlessly at 120fps with `PaneStrip` and `LayoutMap`.
 struct SplitChatPage: View {
     let tab: ChatTab
     let worktree: Worktree?
     let insets: EdgeInsets
-    let composer: CGFloat
-    let follows: Bool
     @AppStorage(Preferences.fontSize) private var fontSize: Double
     @AppStorage(Preferences.haptics) private var haptics: Bool
     @AppStorage(Preferences.keys) private var keys: String
@@ -25,8 +23,6 @@ struct SplitChatPage: View {
             terminals: tab.terminals,
             primaryChat: tab,
             insets: insets,
-            chrome: composer,
-            follows: follows,
             fontSize: fontSize,
             keys: keys
         )

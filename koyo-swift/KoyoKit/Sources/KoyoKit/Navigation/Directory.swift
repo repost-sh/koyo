@@ -2,16 +2,20 @@ import Foundation
 import KoyoPhone
 import KoyoWire
 
-/// The pool's sessions as the home lists them and the overview pages them: by repository, each
-/// project of the pool once, in the pool's order, one repository on every host that holds it, as
-/// the core keys a project (`Project.Key`); under it, its worktrees with a chat or a terminal
-/// open, on the hosts shown, every host or the one picked, in the project's order of them, each
-/// with the host it's on; then the chats and the terminals open in each, as their hosts list them.
-/// A chat is in the worktree its folder is in, a terminal in the worktree its host says. Narrowed
-/// to the sessions `shown` keeps whose words hold `query`, and the one `open` up close, whatever
-/// they keep and whichever host is picked, as its page is drawn from here. Apart, for the home, a
-/// repository's worktrees in Cloud with no session open whose container is being made, or failed
-/// to be, as the Mac's rows say them.
+/// The pool's sessions as the home lists them and a session's header lists their worktrees: by
+/// repository, each project of the pool once, one repository on every host that holds it, as the
+/// core keys a project (`Project.Key`); under it, its worktrees with a chat or a terminal open, on
+/// the hosts shown, every host or the one picked, each with the host it's on; then the chats and
+/// the terminals open in each. All of it in the order a Mac lists it (`MacSidebar`, `MacLayout`):
+/// the repositories space by space (`pages`), each space's in its sidebar's order, a worktree's in
+/// the sidebar's order of them, and its sessions in the order of the Mac's tabs and their panes;
+/// what a Mac doesn't list comes after what it does, in the pool's order, and with no Mac's spaces
+/// known the repositories are on one page, in the pool's order. A chat is in the worktree its
+/// folder is in, a terminal in the worktree its host says. Narrowed to the sessions `shown` keeps
+/// whose words hold `query`, and the one `open` on its screen, whatever they keep and whichever
+/// host is picked, as its header is drawn from here. Apart, for the home, a repository's worktrees
+/// in Cloud with no session open whose container is being made, or failed to be, as the Mac's rows
+/// say them.
 struct Directory: Equatable {
     /// A repository on the hosts shown: the project, the hosts of those that hold it, its
     /// worktrees with sessions open, and those in Cloud with none whose container is being made
@@ -24,6 +28,8 @@ struct Directory: Equatable {
 
         var id: Project.Key { project.key }
         var name: String { project.name }
+        /// What goes on in its worktrees, all of it.
+        var activity: Activity { places.map(\.activity).together }
     }
 
     /// A worktree with sessions open, the project it's of, and the host it's on.
@@ -55,7 +61,12 @@ struct Directory: Equatable {
         }
     }
 
-    let repos: [Repo]
+    /// The pages the home's list swipes between: the Mac's spaces, or the one page.
+    let pages: [Page]
+    /// The repositories, page by page.
+    var repos: [Repo] { pages.flatMap(\.repos) }
+    /// The repositories with sessions open, which a session's header lists the worktrees of.
+    var withSessions: [Repo] { repos.filter { !$0.places.isEmpty } }
 
     init(
         hosts: [Device],
@@ -65,14 +76,15 @@ struct Directory: Equatable {
         host picked: DeviceKey? = nil,
         shown: Shown = .all,
         query: String = "",
-        open: SessionID? = nil
+        open: SessionID? = nil,
+        order: Order = Order()
     ) {
         let query = query.trimmingCharacters(in: .whitespaces)
         let byKey = Dictionary(hosts.map { ($0.key, $0) }) { first, _ in first }
         let hosts = Self.shown(hosts, picked: picked)
         let listed = Set(hosts.map(\.key))
-        repos = projects.compactMap { project in
-            let here = project.worktrees.compactMap { worktree in
+        let found: [Repo] = projects.compactMap { project in
+            let here = order.worktrees(of: project).compactMap { worktree in
                 byKey[worktree.host].map { (worktree: worktree, host: $0) }
             }
             let places = here.compactMap { entry -> Place? in
@@ -84,7 +96,7 @@ struct Directory: Equatable {
                     .map { Session.terminal(host: host.key, $0) }
                 let isListed = listed.contains(host.key)
                 let words = [host.name, project.name, worktree.head.shown]
-                let sessions = (chats + shells).filter { session in
+                let sessions = order.sessions(chats + shells, in: worktree).filter { session in
                     session.id == open
                         || isListed && shown.keeps(session)
                             && (query.isEmpty
@@ -125,10 +137,11 @@ struct Directory: Equatable {
                 making: making
             )
         }
+        pages = order.pages(of: found)
     }
 
     /// The pool's sessions as `phone` last heard them, on the host `picked`, or on every host, and
-    /// the one `open` up close.
+    /// the one `open` on its screen.
     @MainActor
     init(
         _ phone: Phone,
@@ -145,7 +158,21 @@ struct Directory: Equatable {
             host: picked,
             shown: shown,
             query: query,
-            open: open
+            open: open,
+            order: Order(sidebar: phone.sidebar(near: picked), tabs: phone.tabOrders)
+        )
+    }
+
+    /// The pool's sessions as `phone` last heard them, on every host, in the pool's order: for
+    /// what needs which sessions are open and where, not the order a Mac lists them in, so it
+    /// doesn't follow the Macs' spaces and tabs.
+    @MainActor
+    init(unordered phone: Phone) {
+        self.init(
+            hosts: phone.hosts,
+            projects: phone.projects,
+            threads: phone.threads,
+            terminals: phone.terminalLists
         )
     }
 
