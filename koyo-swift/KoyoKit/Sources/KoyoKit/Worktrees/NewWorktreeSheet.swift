@@ -8,6 +8,7 @@ import SwiftUI
 /// environment and **Base on koyo/environment** where it's offered; **Work on this branch**; then
 /// Cancel and Create.
 struct NewWorktreeSheet: View {
+    @Environment(\.palette) private var palette
     @Bindable var ask: NewWorktreeAsk
     /// Told what opening a chat in the worktree made came to: its failure, or nil.
     let opened: (Worktree, PhoneFailure?) -> Void
@@ -38,7 +39,7 @@ struct NewWorktreeSheet: View {
                     }
                 } footer: {
                     if let failure = ask.failure {
-                        Text(failure).foregroundStyle(Palette.failed)
+                        Text(failure).foregroundStyle(palette.failed)
                     }
                 }
             }
@@ -82,7 +83,7 @@ struct NewWorktreeSheet: View {
                 }
             }
             .font(.footnote.monospaced())
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(palette.muted)
         }
     }
 
@@ -145,7 +146,7 @@ struct NewWorktreeSheet: View {
                 let shown = ask.form.shown(bases.branches)
                 if shown.isEmpty {
                     Text(bases.branches.isEmpty ? Words.noBranches : Words.noBranchMatches)
-                        .foregroundStyle(Palette.muted)
+                        .foregroundStyle(palette.muted)
                 }
                 ForEach(shown, id: \.branch) { base in
                     branchRow(base.branch, isDefault: base.branch == bases.default)
@@ -183,7 +184,7 @@ struct NewWorktreeSheet: View {
                 if isDefault {
                     Text(Words.defaultBranch)
                         .font(.caption)
-                        .foregroundStyle(Palette.muted)
+                        .foregroundStyle(palette.muted)
                 }
                 Spacer()
                 if ask.form.picked == branch { Image(systemName: "checkmark") }
@@ -207,7 +208,7 @@ struct NewWorktreeSheet: View {
                     if let why {
                         Text(why)
                             .font(.footnote)
-                            .foregroundStyle(Palette.muted)
+                            .foregroundStyle(palette.muted)
                     }
                 }
                 Spacer()

@@ -93,8 +93,12 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     case pane(host: DeviceKey, act: PaneAct)
     /// Follows what new branches go under on the Mac `host`, as updates.
     case settings(host: DeviceKey)
-    /// Follows how terminals look on the Mac `host`, as updates.
+    /// Follows the colour theme of the Mac `host`, as updates, which the core draws its
+    /// terminals in.
     case look(host: DeviceKey)
+    /// Says the appearance the phone shows, dark when `dark`: the core draws the Macs' terminals
+    /// in their themes for it.
+    case appearance(dark: Bool)
     /// Follows the spaces of the Mac `host`'s sidebar, as updates.
     case sidebar(host: DeviceKey)
 
@@ -133,7 +137,7 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
         case leaveLayout = "leave_layout"
         case checkout
         case leaveCheckout = "leave_checkout"
-        case pane, settings, look, sidebar
+        case pane, settings, look, appearance, sidebar
     }
 
     enum CreateWorktreeCodingKeys: String, CodingKey {

@@ -339,10 +339,7 @@ impl TerminalView {
 
     /// The terminal's default colours, as its look has them.
     fn colors(&self) -> Colors {
-        Colors {
-            foreground: self.look.foreground,
-            background: self.look.background,
-        }
+        self.look.colors
     }
 
     pub fn set_option_as_alt(&mut self, option: OptionAsAlt) {

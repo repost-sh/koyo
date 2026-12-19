@@ -1,16 +1,15 @@
-//! Sizes, the light and dark palettes, and the System/Light/Dark preference that picks one.
-
-use std::rc::Rc;
+//! Sizes, the palette drawn from the colour theme of the appearance on screen (`koyo_themes`),
+//! and the System/Light/Dark preference that picks the appearance.
 
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::component::{ActiveTheme as _, Theme};
-use gpui_kit::{Action, App, Hsla, Window, WindowAppearance, actions};
+use gpui_kit::{Action, App, Hsla, Rgba, Window, WindowAppearance, actions};
+use koyo_themes::{Rgb, Shade};
 use serde::{Deserialize, Serialize};
 
-use crate::{gradient, settings};
+use crate::settings;
 
-mod accent;
-pub use accent::hex;
+mod kit;
 pub mod card;
 pub mod fonts;
 pub mod frosted;
@@ -18,12 +17,8 @@ pub mod header;
 pub mod held;
 pub mod hover;
 pub mod into_focus;
-#[cfg(target_os = "macos")]
-mod system_accent;
 pub mod terminal;
 mod text;
-#[cfg(feature = "visual-check")]
-pub mod visual;
 
 /// How tall the top row is: a pane's header's height and a gutter above and below it, so what
 /// stands in the row is centred on the same line as the panes' headers.
@@ -54,31 +49,32 @@ pub const SETTINGS_PAGE_WIDTH: f32 = 680.;
 pub struct Palette {
     /// The family code is in, which goes wherever colours for it do.
     pub mono: &'static str,
-    /// The window's blur shows through this, so its alpha sets how glassy the rails look.
+    /// A shade off the theme's ground, which the window's blur shows through as much as the
+    /// settings' transparency leaves it.
     pub rail_tint: Hsla,
     /// Painted over `rail_tint`, which covers the whole window, so the two alphas stack; and
-    /// only by the card itself, as what's in it painting it again would stack a third.
-    /// Tinted by the gradient theme's first colour (`tinted`).
+    /// only by the card itself, as what's in it painting it again would stack a third. The
+    /// theme's ground, as transparent as the rails: a terminal, which paints no ground of its own,
+    /// stands on it, so at solid it's the theme's ground exactly, as on a phone.
     pub card: Hsla,
     pub sunken: Hsla,
     pub raised: Hsla,
     pub hairline: Hsla,
-    /// The hairline round the pane of a split the person is in: 6% brighter than `hairline`
-    /// in the dark appearance, 6% darker in the light.
+    /// The hairline round the pane of a split the person is in: the theme's text, thicker than
+    /// in `hairline`.
     pub focus_line: Hsla,
     /// Laid over an island the person isn't in, fading it: 28% black in the dark appearance,
     /// 10% white in the light, so it fades towards what's round it either way.
     pub away: Hsla,
     /// What stands apart from the text it's in, in a chat and wherever markdown shows: a message a
-    /// person sent, code inline, a table's head. A shade of the theme laid thin over the card, so
-    /// the card shows through it as the window shows through the card. Tinted by the gradient
-    /// theme's first colour, as the card is.
+    /// person sent, code inline, a table's head. The theme's text laid thin over the card, so the
+    /// card shows through it as the window shows through the card.
     pub wash: Hsla,
     /// Fainter than `wash`, for what's set apart over more room: a code block, a table's body, what
-    /// a tool gave back. Tinted as `wash` is.
+    /// a tool gave back.
     pub faint_wash: Hsla,
     /// The lines round and through what's washed: a code block's edge, a table's rules, a quote's
-    /// bar. Tinted as `wash` is.
+    /// bar.
     pub wash_line: Hsla,
     pub text: Hsla,
     /// Solid, for marks drawn on a `text`-colored fill.
@@ -86,9 +82,11 @@ pub struct Palette {
     pub muted: Hsla,
     pub hover: Hsla,
     pub selected: Hsla,
-    /// Switched-on switches and links: the system's accent on macOS, `ACCENT` elsewhere. It has
-    /// nothing to do with the theme, so what stands in the theme's colours isn't drawn in it.
+    /// Switched-on switches, links and what's chosen: the theme's own accent.
     pub accent: Hsla,
+    /// Text and marks on an `accent` fill: the theme's ground or its text, whichever stands out
+    /// from the accent more.
+    pub on_accent: Hsla,
     /// Errors, and what can't be undone.
     pub danger: Hsla,
     /// Lines and files a change added, and the counts of them.
@@ -97,13 +95,14 @@ pub struct Palette {
     pub removed: Hsla,
     /// Files changed in place.
     pub modified: Hsla,
-    /// What's at work: the spinner on a chat's tab, its project's row and its space's mark. An
-    /// amber, to be told at a glance from what waits for the person.
+    /// What's at work: the spinner on a chat's tab, its project's row and its space's mark. The
+    /// theme's yellow, to be told at a glance from what waits for the person.
     pub working: Hsla,
     /// What runs in the background with no agent at it: `working`, faded.
     pub working_faded: Hsla,
     /// What waits for the person: the dot on a tab's row, its project's row and its space's
-    /// mark. An indigo, apart from the amber of what's at work and the red of what went wrong.
+    /// mark. The theme's magenta, apart from the yellow of what's at work and the red of what went
+    /// wrong.
     pub waiting: Hsla,
     /// The colours of code by kind of token.
     pub code: Code,
@@ -130,10 +129,6 @@ pub struct Code {
     pub attribute: Hsla,
 }
 
-const fn hsl(h: f32, s: f32, l: f32) -> Hsla {
-    Hsla { h, s, l, a: 1. }
-}
-
 pub const fn gray(lightness: f32, alpha: f32) -> Hsla {
     Hsla {
         h: 0.,
@@ -143,86 +138,70 @@ pub const fn gray(lightness: f32, alpha: f32) -> Hsla {
     }
 }
 
-const ACCENT: Hsla = hsl(0.59, 0.9, 0.56);
-const DANGER: Hsla = hsl(0., 0.75, 0.6);
+/// The palette of `theme`, its ground lying `opacity` over the window's blur, code in `mono`.
+pub fn palette_of(theme: &koyo_themes::Theme, opacity: f32, mono: &'static str) -> Palette {
+    let ui = theme.ui();
+    let dark = theme.dark;
+    let code = ui.code;
+    Palette {
+        mono,
+        rail_tint: thin(ui.rail, opacity),
+        card: thin(ui.canvas, opacity),
+        sunken: gray(0., if dark { 0.2 } else { 0.03 }),
+        raised: thin(ui.text, 0.05),
+        hairline: shade(ui.hairline),
+        focus_line: shade(ui.focus_line),
+        away: if dark { gray(0., 0.28) } else { gray(1., 0.1) },
+        wash: shade(ui.wash),
+        faint_wash: shade(ui.faint_wash),
+        wash_line: shade(ui.wash_line),
+        text: solid(ui.text),
+        on_text: solid(ui.on_text),
+        muted: shade(ui.muted),
+        hover: shade(ui.hover),
+        selected: shade(ui.selected),
+        accent: solid(ui.accent),
+        on_accent: solid(ui.on_accent),
+        danger: solid(ui.danger),
+        added: solid(ui.added),
+        removed: solid(ui.removed),
+        modified: solid(ui.modified),
+        working: solid(ui.working),
+        working_faded: solid(ui.working_faded),
+        waiting: solid(ui.waiting),
+        code: Code {
+            comment: solid(code.comment),
+            keyword: solid(code.keyword),
+            string: solid(code.string),
+            number: solid(code.number),
+            function: solid(code.function),
+            kind: solid(code.kind),
+            tag: solid(code.tag),
+            attribute: solid(code.attribute),
+        },
+    }
+}
 
-const DARK_CODE: Code = Code {
-    comment: gray(1., 0.42),
-    keyword: hsl(0.78, 0.6, 0.74),
-    string: hsl(0.27, 0.42, 0.66),
-    number: hsl(0.07, 0.7, 0.67),
-    function: hsl(0.58, 0.75, 0.72),
-    kind: hsl(0.12, 0.65, 0.68),
-    tag: hsl(0.99, 0.62, 0.68),
-    attribute: hsl(0.08, 0.6, 0.7),
-};
+/// `rgb`, solid.
+pub fn solid(rgb: Rgb) -> Hsla {
+    thin(rgb, 1.)
+}
 
-const LIGHT_CODE: Code = Code {
-    comment: gray(0., 0.45),
-    keyword: hsl(0.78, 0.55, 0.45),
-    string: hsl(0.33, 0.6, 0.3),
-    number: hsl(0.07, 0.75, 0.43),
-    function: hsl(0.6, 0.7, 0.42),
-    kind: hsl(0.1, 0.8, 0.33),
-    tag: hsl(0.98, 0.6, 0.45),
-    attribute: hsl(0.07, 0.7, 0.4),
-};
+/// `rgb`, covering `alpha` of what's under it.
+pub fn thin([r, g, b]: Rgb, alpha: f32) -> Hsla {
+    let channel = |value: u8| f32::from(value) / 255.;
+    Rgba {
+        r: channel(r),
+        g: channel(g),
+        b: channel(b),
+        a: alpha,
+    }
+    .into()
+}
 
-const DARK: Palette = Palette {
-    mono: fonts::MONO,
-    rail_tint: gray(0.08, 0.55),
-    card: gray(0.1, 0.6),
-    sunken: gray(0., 0.2),
-    raised: gray(1., 0.05),
-    hairline: gray(1., 0.08),
-    focus_line: gray(1., 0.14),
-    away: gray(0., 0.28),
-    wash: gray(0.78, 0.14),
-    faint_wash: gray(0.78, 0.05),
-    wash_line: gray(0.8, 0.12),
-    text: gray(1., 0.9),
-    on_text: gray(0.1, 1.),
-    muted: gray(1., 0.5),
-    hover: gray(1., 0.05),
-    selected: gray(1., 0.1),
-    accent: ACCENT,
-    danger: DANGER,
-    added: hsl(0.38, 0.55, 0.58),
-    removed: hsl(0.0, 0.7, 0.64),
-    modified: hsl(0.11, 0.75, 0.6),
-    working: hsl(0.105, 0.98, 0.56),
-    working_faded: hsl(0.105, 0.30, 0.38),
-    waiting: hsl(0.655, 0.92, 0.72),
-    code: DARK_CODE,
-};
-
-const LIGHT: Palette = Palette {
-    mono: fonts::MONO,
-    rail_tint: gray(0.96, 0.55),
-    card: gray(1., 0.65),
-    sunken: gray(0., 0.03),
-    raised: gray(0., 0.05),
-    hairline: gray(0., 0.09),
-    focus_line: gray(0., 0.15),
-    away: gray(1., 0.1),
-    wash: gray(0.35, 0.07),
-    faint_wash: gray(0.35, 0.03),
-    wash_line: gray(0.3, 0.12),
-    text: gray(0., 0.87),
-    on_text: gray(1., 1.),
-    muted: gray(0., 0.5),
-    hover: gray(0., 0.04),
-    selected: gray(0., 0.07),
-    accent: ACCENT,
-    danger: DANGER,
-    added: hsl(0.38, 0.6, 0.36),
-    removed: hsl(0.0, 0.65, 0.48),
-    modified: hsl(0.1, 0.8, 0.4),
-    working: hsl(0.095, 0.96, 0.46),
-    working_faded: hsl(0.095, 0.38, 0.72),
-    waiting: hsl(0.672, 0.78, 0.58),
-    code: LIGHT_CODE,
-};
+fn shade(shade: Shade) -> Hsla {
+    thin(shade.rgb, shade.alpha)
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ThemePreference {
@@ -292,23 +271,13 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &UseSystemTheme, cx| set_preference(ThemePreference::System, cx));
     cx.on_action(|_: &UseLightTheme, cx| set_preference(ThemePreference::Light, cx));
     cx.on_action(|_: &UseDarkTheme, cx| set_preference(ThemePreference::Dark, cx));
-    lift_dark_popovers(cx);
-    #[cfg(target_os = "macos")]
-    system_accent::follow(cx);
+    cx.on_action(|settings::PickTheme(theme): &settings::PickTheme, cx| {
+        settings::update(cx, |settings| settings.themes.pick(theme));
+    });
+    kit::follow(cx);
     set_preference(settings::get(cx).appearance, cx);
     text::init(cx);
 }
-
-/// gpui-kit's dark popovers are near black, a hole in the window under a hover card or a
-/// menu; they're lifted to a grey above the card instead, as the light ones sit white on it.
-fn lift_dark_popovers(cx: &mut App) {
-    let theme = Theme::global_mut(cx);
-    let mut dark = (*theme.dark_theme).clone();
-    dark.colors.popover = Some(hex(DARK_POPOVER));
-    theme.dark_theme = Rc::new(dark);
-}
-
-const DARK_POPOVER: Hsla = gray(0.17, 1.);
 
 /// Keeps the theme on the window's appearance: the forced one while a preference forces
 /// it, the system's otherwise. gpui only reports appearance changes per window.
@@ -318,49 +287,16 @@ pub fn follow_window_appearance(window: &Window) {
         .detach();
 }
 
-/// The palette of the appearance on screen, in the accent in use.
+/// The palette of the appearance on screen: its theme's, as the settings pick it.
 pub fn palette(cx: &App) -> Palette {
-    let dark = cx.theme().mode.is_dark();
-    let palette = if dark { DARK } else { LIGHT };
-    let primary = gradient::current(cx).primary();
-    Palette {
-        mono: fonts::code(cx),
-        accent: accent::get(dark, cx),
-        card: tinted(palette.card, primary, CARD_SATURATION),
-        wash: tinted(palette.wash, primary, WASH_SATURATION),
-        faint_wash: tinted(palette.faint_wash, primary, WASH_SATURATION),
-        wash_line: tinted(palette.wash_line, primary, WASH_SATURATION),
-        ..palette
-    }
+    let themes = &settings::get(cx).themes;
+    let theme = themes.theme(cx.theme().mode.is_dark());
+    palette_of(theme, themes.opacity(), fonts::code(cx))
 }
 
-/// How much of the theme colour's saturation the card keeps: enough to read as a shade of
-/// it, little enough not to compete with what's on the card.
-const CARD_SATURATION: f32 = 0.5;
-
-/// `shade` tinted as the card is, in the gradient theme's hue: a terminal's ground.
-pub fn card_tinted(shade: Hsla, cx: &App) -> Hsla {
-    card_tinted_in(shade, gradient::current(cx))
-}
-
-/// `shade` tinted as the card is in `theme`'s hue, whichever appearance it's the theme of.
-pub fn card_tinted_in(shade: Hsla, theme: &gradient::GradientTheme) -> Hsla {
-    tinted(shade, theme.primary(), CARD_SATURATION)
-}
-
-/// How much of the theme colour's saturation the washes keep: more than the card, as they're laid
-/// thinner over it, and their hue is what sets them apart from it.
-const WASH_SATURATION: f32 = 0.6;
-
-/// `shade` in the hue of `primary`, the gradient theme's first colour, keeping `saturation` of
-/// that colour's, at the shade's own lightness and alpha: the card, in the dark, a deep shade of
-/// the theme, not gray. Gray while no colour is picked.
-fn tinted(shade: Hsla, primary: Option<Hsla>, saturation: f32) -> Hsla {
-    primary.map_or(shade, |colour| Hsla {
-        h: colour.h,
-        s: colour.s * saturation,
-        ..shade
-    })
+/// The colour theme of the appearance on screen.
+pub fn current(cx: &App) -> &'static koyo_themes::Theme {
+    settings::get(cx).themes.theme(cx.theme().mode.is_dark())
 }
 
 pub fn preference(cx: &App) -> ThemePreference {
@@ -374,6 +310,3 @@ fn set_preference(preference: ThemePreference, cx: &mut App) {
     cx.set_window_appearance(forced);
     Theme::change(forced.unwrap_or_else(|| cx.window_appearance()), None, cx);
 }
-
-#[cfg(test)]
-mod workbench;

@@ -14,10 +14,8 @@ agent_desktop control
 agent_desktop modal
 agent_desktop settings
 agent_desktop theme
-backdrop gradient
 bottom theme
 browser control
-browser gradient
 browser history
 browser keyboard
 browser menu
@@ -83,7 +81,6 @@ files viewer
 go_to_file modal
 go_to_file shell
 go_to_file theme
-gradient settings
 history browser
 history settings
 key_repeat settings
@@ -144,10 +141,6 @@ new_worktree toggle
 pane model
 pane shell
 pane theme
-picker backdrop
-picker gradient
-picker popup
-picker theme
 popup keyboard
 popup native
 popup settings
@@ -174,7 +167,6 @@ right_panel theme
 settings browser
 settings chat_backdrop
 settings control
-settings gradient
 settings key_repeat
 settings quitting
 settings spaces
@@ -187,12 +179,10 @@ settings_view chat_backdrop
 settings_view control
 settings_view devices
 settings_view go_to_file
-settings_view gradient
 settings_view launcher
 settings_view modal
 settings_view model
 settings_view native
-settings_view picker
 settings_view projects
 settings_view settings
 settings_view shell
@@ -201,13 +191,11 @@ settings_view toggle
 settings_view viewer
 shell accounts
 shell agent_desktop
-shell backdrop
 shell bottom
 shell browser
 shell chat
 shell chat_backdrop
 shell devices
-shell gradient
 shell history
 shell key_repeat
 shell keyboard
@@ -216,7 +204,6 @@ shell modal
 shell model
 shell native
 shell pane
-shell picker
 shell popup
 shell projects
 shell right_panel
@@ -232,7 +219,6 @@ terminals responsive
 terminals settings
 terminals shell
 terminals theme
-theme gradient
 theme settings
 toggle native
 toggle theme

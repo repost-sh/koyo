@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::{AppContext as _, TestAppContext, point, px, size};
+use gpui_kit::{AppContext as _, TestAppContext, px, size};
 use koyo_agent::verbosity::{Preset, Shows, Step};
 
 use super::file;
@@ -9,7 +9,6 @@ use super::migration::migrate;
 use super::*;
 use crate::blocking::in_test;
 use crate::budget::{settle, wakes_a_minute};
-use crate::gradient::Harmony;
 use crate::test_support::{Blank, in_front, in_window, init_settings, scratch};
 
 /// What the settings file at `path` holds.
@@ -63,9 +62,9 @@ fn settings_survive_a_round_trip() {
         branch_prefix: BranchPrefix::Custom("me".into()),
         ..Settings::default()
     };
-    settings.dark_theme.dots = vec![point(250., 120.), point(110., 240.)];
-    settings.dark_theme.harmony = Harmony::Complementary;
-    settings.light_theme.texture = 0.5;
+    settings.themes.pick(koyo_themes::Theme::find("dracula-default").unwrap());
+    settings.themes.pick(koyo_themes::Theme::find("solarized-light").unwrap());
+    settings.themes.opacity = 0.8;
     let json = serde_json::to_vec(&settings).unwrap();
     assert_eq!(serde_json::from_slice::<Settings>(&json).unwrap(), settings);
 }
@@ -79,7 +78,7 @@ fn missing_fields_fall_back_to_defaults() {
     let settings: Settings = serde_json::from_str(r#"{ "tabs": "Sidebar" }"#).unwrap();
     assert_eq!(settings.tabs, Tabs::Sidebar);
     assert_eq!(settings.sidebar_width, theme::SIDEBAR_WIDTH);
-    assert_eq!(settings.dark_theme, GradientTheme::default());
+    assert_eq!(settings.themes, Themes::default());
     assert_eq!(settings.branch_prefix, BranchPrefix::GitHubUser);
     assert_eq!(settings.chat_activity, ChatActivity::Subtle);
 }
@@ -274,28 +273,36 @@ fn a_file_with_the_editors_settings_reads_with_the_rest_and_saves_without_them()
     }
 }
 
-/// A file from a build that gave each space a theme of its own reads with the window's one
-/// theme as it was, each space as it was but for its theme, and saves without them.
+/// A file from a build that drew the window in gradient glass, the window's and each space's,
+/// reads with Koyo's own themes, each space as it was but for its glass, and saves without any.
 #[test]
-fn a_file_with_themes_of_each_space_reads_and_saves_without_them() {
-    let path = scratch("settings-space-themes").join(FILE);
-    let mut own = GradientTheme::default();
-    own.move_primary(point(300., 120.));
-    let own = serde_json::to_value(own).unwrap();
+fn a_file_with_gradient_glass_reads_with_koyos_themes_and_saves_without_it() {
+    let path = scratch("settings-gradient-glass").join(FILE);
+    let glass = serde_json::json!({
+        "dots": [{ "x": 300., "y": 120. }],
+        "kind": "Free",
+        "harmony": "Floating",
+        "lightness": 50.,
+        "opacity": 0.9,
+        "texture": 0.25
+    });
     let old = serde_json::json!({
+        "light_theme": glass,
+        "dark_theme": glass,
         "spaces": [
-            { "id": 1, "name": "Work", "light_theme": own, "dark_theme": own },
-            { "id": 2, "name": "Side projects", "dark_theme": own }
+            { "id": 1, "name": "Work", "light_theme": glass, "dark_theme": glass },
+            { "id": 2, "name": "Side projects", "dark_theme": glass }
         ],
         "space": 1
     });
-    let themed = |value: &serde_json::Value| {
-        (value["spaces"].as_array().unwrap().iter())
-            .any(|space| space.get("light_theme").is_some() || space.get("dark_theme").is_some())
+    let glassy = |value: &serde_json::Value| {
+        let spaces = value["spaces"].as_array().unwrap();
+        (std::iter::once(value).chain(spaces))
+            .any(|object| object.get("light_theme").is_some() || object.get("dark_theme").is_some())
     };
     let mut value = old.clone();
     migrate(&mut value);
-    assert!(!themed(&value), "{value}");
+    assert!(!glassy(&value), "{value}");
     assert_eq!(value["spaces"][1]["name"], "Side projects");
 
     std::fs::write(&path, old.to_string()).unwrap();
@@ -303,10 +310,9 @@ fn a_file_with_themes_of_each_space_reads_and_saves_without_them() {
     let names: Vec<_> = (settings.spaces.iter()).map(|space| space.name.as_str()).collect();
     assert_eq!(names, ["Work", "Side projects"]);
     assert_eq!(settings.space, 1);
-    assert_eq!(settings.light_theme, GradientTheme::default());
-    assert_eq!(settings.dark_theme, GradientTheme::default(), "no space's theme is the window's");
+    assert_eq!(settings.themes, Themes::default());
     let saved = serde_json::to_value(&settings).unwrap();
-    assert!(!themed(&saved), "{saved}");
+    assert!(!glassy(&saved), "{saved}");
 }
 
 #[test]

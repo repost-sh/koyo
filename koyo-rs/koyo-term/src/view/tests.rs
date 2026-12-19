@@ -11,11 +11,11 @@ use std::time::Duration;
 
 use futures::StreamExt as _;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Entity, TestAppContext, VisualTestContext, font, hsla, px,
+    AnyWindowHandle, AppContext as _, Entity, TestAppContext, VisualTestContext, font, px,
 };
 use koyo_frame::{Behind, Side};
-use koyo_term_control::{DaemonCommand, EventKind, Handle, NameFrom, OwnDaemon, TermDir};
-use koyo_term_engine::{Engine, Frame, Rgb, Size};
+use koyo_term_control::{Colors, DaemonCommand, EventKind, Handle, NameFrom, OwnDaemon, TermDir};
+use koyo_term_engine::{Engine, Frame, Size};
 
 use super::{BLINK, Source, TerminalEvent, TerminalView};
 use crate::glyphs::Look;
@@ -32,18 +32,16 @@ fn look() -> Look {
         font_size: px(13.),
         line_height: koyo_term_look::LINE_HEIGHT,
         padding: px(4.),
-        foreground: Rgb {
-            r: 220,
-            g: 220,
-            b: 220,
+        colors: Colors {
+            foreground: [220; 3],
+            background: [20; 3],
+            cursor: [255; 3],
+            cursor_text: [20; 3],
+            selection_background: [60, 90, 140],
+            selection_foreground: [220; 3],
+            accent: [230, 180, 80],
+            palette: [[128; 3]; 16],
         },
-        background: Rgb {
-            r: 20,
-            g: 20,
-            b: 20,
-        },
-        cursor: hsla(0., 0., 1., 1.),
-        selection: hsla(0.6, 0.5, 0.5, 0.4),
     }
 }
 

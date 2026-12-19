@@ -56,7 +56,7 @@ final class PaneTerminals {
     /// The ground of the terminal `session` names, as its screen has it; nil for any other session.
     func ground(of session: SessionID?) -> RGB? {
         guard case .terminal(let key) = session else { return nil }
-        return self.session(for: key).background ?? .terminalGround
+        return self.session(for: key).background ?? phone.terminalColors(of: key.host)?.background
     }
 
     /// Keeps every terminal pane in `tab` watched as an observer while the split tab is open.

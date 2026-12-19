@@ -37,4 +37,4 @@ pub use ops::app::{APP_LAUNCH, APP_LAUNCH_DESCRIPTION, APP_LAUNCH_TITLE};
 pub use rpc::CALL_TIMEOUT;
 pub use schema::object_schema;
 pub use scope::Scope;
-pub use session::{ClientInfo, Introduction, Look, TerminalColors, Welcome};
+pub use session::{ClientInfo, Introduction, Look, Welcome};

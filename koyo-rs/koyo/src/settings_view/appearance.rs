@@ -1,57 +1,47 @@
-//! Appearance: light, dark or the system's, the gradient glass of each, and whether the panes
-//! of a split a person isn't in are faded; the layout: where the
-//! tabs, the address bar and the Changes button go, whether the unpinned pages are each
-//! space's or shared, and how far in the sidebar's rows step (`docs/layout.md`,
+//! Appearance: light, dark or the system's, the colour theme of each and how much of the window's
+//! blur shows through it, and whether the panes of a split a person isn't in are faded; the
+//! layout: where the tabs, the address bar and the Changes button go, whether the unpinned pages
+//! are each space's or shared, and how far in the sidebar's rows step (`docs/layout.md`,
 //! Settings); the wallpaper behind chats; the fonts; and, in debug builds, the transitions to
 //! tune.
 
 use gpui_kit::App;
-use gpui_kit::component::ActiveTheme as _;
 
-use super::components::{MenuButton, PillButton, SettingRow, SettingsSection};
+use super::components::{MenuButton, SettingRow, SettingsSection, slider};
+use super::native_slider::NativeSlider;
 use super::native_switch::NativeSwitch;
 use super::{chat_backdrop, fonts};
-use crate::gradient::{self, GradientTheme};
-use crate::picker;
-use crate::settings::{self, Settings};
+use crate::settings::{self, Settings, Themes, theme_menu};
 use crate::theme;
 
 pub fn sections(cx: &App) -> Vec<SettingsSection> {
     let preference = theme::preference(cx);
-    let appearance = if cx.theme().mode.is_dark() {
-        "dark"
-    } else {
-        "light"
-    };
-    let glass_is_default = *gradient::current(cx) == GradientTheme::default();
     let mut sections = vec![
         SettingsSection::new("Theme")
             .row(
                 SettingRow::new("Appearance")
-                    .description("Follow the system, or keep Koyo light or dark.")
+                    .description(
+                        "Follow the system, or keep Koyo light or dark: which of the two themes \
+                         Koyo is drawn in.",
+                    )
                     .control(MenuButton::new("appearance", preference.label(), |cx| {
                         theme::preference(cx).menu()
                     })),
             )
-            .row(
-                SettingRow::new("Glass")
-                    .description(format!(
-                        "The gradient tinting the window's glass in the {appearance} appearance. \
-                     Light and dark each keep their own."
-                    ))
-                    .control(
-                        PillButton::new("reset-glass", "Reset")
-                            .disabled(glass_is_default)
-                            .on_click(|_, _, cx| {
-                                gradient::update(cx, |glass| *glass = GradientTheme::default());
-                            }),
-                    )
-                    .control(PillButton::new("edit-glass", "Edit").on_click(
-                        |event, window, cx| {
-                            picker::open(event.position(), window, cx);
-                        },
-                    )),
-            )
+            .rows([theme_row(true, cx), theme_row(false, cx)])
+            .row(slider(
+                (
+                    "Transparency",
+                    "How much of what's behind the window shows through the theme.",
+                ),
+                NativeSlider::new(
+                    "theme-opacity",
+                    &Themes::OPACITY_STOPS,
+                    |settings| settings.themes.opacity(),
+                    |settings, stop| settings.themes.opacity = stop,
+                ),
+                ("Glassy", "Solid"),
+            ))
             .row(
                 SettingRow::new("Fade inactive tabs")
                     .description("In a split, the panes you aren't in are dimmed.")
@@ -67,6 +57,29 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
     ];
     sections.extend(tuning(cx));
     sections
+}
+
+/// The row picking the theme of the dark appearance when `dark`, else of the light.
+fn theme_row(dark: bool, cx: &App) -> SettingRow {
+    let picked = settings::get(cx).themes.theme(dark);
+    let (title, id, description) = if dark {
+        (
+            "Dark theme",
+            "dark-theme",
+            "What Koyo and its terminals are drawn in while it's dark, here and on your phone.",
+        )
+    } else {
+        (
+            "Light theme",
+            "light-theme",
+            "What Koyo and its terminals are drawn in while it's light, here and on your phone.",
+        )
+    };
+    SettingRow::new(title)
+        .description(description)
+        .control(MenuButton::new(id, picked.name, move |cx| {
+            theme_menu(dark, settings::get(cx).themes.theme(dark))
+        }))
 }
 
 /// What a debug build shows for the owner to tune before its defaults are picked: the

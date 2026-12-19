@@ -5,6 +5,7 @@ import SwiftUI
 /// worktree it's open in, which opens a glass popover of the worktrees with sessions open under
 /// their repositories, to switch to.
 struct SessionHeader: View {
+    @Environment(\.palette) private var palette
     let session: Session
     var stacked = false
     /// The repositories shown with sessions open, and the worktree the session is in; nil while
@@ -39,7 +40,7 @@ struct SessionHeader: View {
                                 .font(.system(size: 10, weight: .semibold))
                         }
                         .font(Metrics.Header.subtitle)
-                        .foregroundStyle(Palette.muted)
+                        .foregroundStyle(palette.muted)
                         .lineLimit(1)
                         .fixedSize()
                     }

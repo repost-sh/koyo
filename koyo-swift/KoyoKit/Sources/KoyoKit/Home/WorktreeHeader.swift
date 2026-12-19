@@ -9,6 +9,7 @@ import SwiftUI
 /// that folds its sessions away, as a tap on its name does. Held, a worktree that isn't the main
 /// checkout offers Delete Worktree.
 struct WorktreeHeader: View {
+    @Environment(\.palette) private var palette
     let place: Directory.Place
     let project: Project
     /// Told what making a session there came to: its failure, or nil.
@@ -23,7 +24,7 @@ struct WorktreeHeader: View {
                     HostBadge(host: place.host)
                         .frame(width: Metrics.Home.badge.width, alignment: .leading)
                         .padding(.trailing, Metrics.Home.hostNameGap)
-                    FittedTitle(title: place.name, titleStyle: AnyShapeStyle(Palette.muted))
+                    FittedTitle(title: place.name, titleStyle: AnyShapeStyle(palette.muted))
                         .font(Metrics.Home.worktree)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("section-\(place.name)")
@@ -64,7 +65,7 @@ struct WorktreeHeader: View {
             }
             .accessibilityLabel(folded ? Words.expand : Words.collapse)
         }
-        .foregroundStyle(Palette.muted)
+        .foregroundStyle(palette.muted)
         .padding(.leading, Metrics.Home.inset)
         .padding(.trailing, Metrics.Home.worktreeTrailing)
         .contextMenu {

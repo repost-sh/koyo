@@ -16,7 +16,7 @@ use koyo_app_api::{Details, ErrorCode};
 use koyo_gateway_control::DeviceId;
 use koyo_host::daemons::Machine;
 use koyo_phone::{
-    Answer, Layout, PaneAct, PaneWith, PhoneError, Request, Service, ServiceState, State, Update,
+    Answer, Layout, PaneAct, PaneWith, PhoneError, Request, Themed, Service, ServiceState, State, Update,
 };
 use koyo_rpc::Caller;
 use koyo_workspace_control::{Key, Prefix, WorktreeId};
@@ -280,10 +280,10 @@ fn a_macs_branch_prefix_look_and_spaces_are_followed() {
         Update::Look {
             host: of,
             look: Some(look),
-        } if *of == host => Some(*look),
+        } if *of == host => Some(**look),
         _ => None,
     });
-    assert_eq!(look, LOOK);
+    assert_eq!(look, Themed::from(LOOK));
     let (worktree, key) = (WorktreeId("w".to_owned()), Key::Minted { id: "k".to_owned() });
     mac.lists(sidebar(&project, &worktree, &key));
     assert_eq!(ask(&phone, Request::Sidebar { host }), Answer::Done);

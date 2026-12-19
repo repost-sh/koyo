@@ -27,6 +27,7 @@ pub mod lane;
 mod links;
 pub mod look;
 pub mod opencode;
+pub mod themes;
 mod panel;
 mod paste;
 mod stop;

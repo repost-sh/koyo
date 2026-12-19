@@ -1,7 +1,7 @@
 //! A terminal's look on every device, the Mac's renderer (`koyo-term`) and the phone's
 //! (`koyo-phone`, which hands it to its Metal renderer): what it draws itself rather than take
-//! from its font, after Ghostty's sprite font (`src/font/sprite`), the cell it draws in, and its
-//! default colours (`colors`).
+//! from its font, after Ghostty's sprite font (`src/font/sprite`), and the cell it draws in. The
+//! colours it's drawn in are the theme's (`koyo-themes`).
 //!
 //! A sprite is shapes in its cell's device pixels, so lines join across cells and blocks tile
 //! without a seam at any scale: box drawing, U+2500 to U+257F; block elements, U+2580 to
@@ -11,7 +11,6 @@
 
 mod blocks;
 mod canvas;
-mod colors;
 mod geometry;
 mod legacy;
 mod lines;
@@ -24,7 +23,6 @@ mod supplement;
 #[cfg(test)]
 mod tests;
 
-pub use colors::{Colors, DARK, LIGHT};
 pub use metrics::{Font, LINE_HEIGHT, Metrics};
 
 /// A cell to draw a sprite in, in device pixels, and how thick its light lines are.

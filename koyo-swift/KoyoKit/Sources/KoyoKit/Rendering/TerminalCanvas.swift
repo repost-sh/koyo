@@ -27,7 +27,10 @@ class TerminalCanvas: UIView {
     /// Whether at least one real terminal frame has been presented to the Metal layer.
     private var hasDrawnFrame = false
     /// Last background colour written to `metalLayer.backgroundColor`.
-    private var drawnBackground: RGB = .terminalGround
+    private var drawnBackground: RGB?
+    /// The theme's colours the core draws this terminal in: its ground before a screen says one,
+    /// and what selected text stands on; nil before the core gives a theme.
+    private var colors: ThemeColors?
     /// Snapshot of the inputs last presented so redundant `display(_:)` passes skip drawing twice.
     private var drawnState: DrawnState?
 
@@ -60,7 +63,14 @@ class TerminalCanvas: UIView {
         metalLayer.allowsNextDrawableTimeout = false
         metalLayer.isOpaque = true
         metalLayer.contentsGravity = .topLeft
-        metalLayer.backgroundColor = RGB.terminalGround.cgColor
+    }
+
+    /// Draws the terminal in `colors`, its Mac's theme for the phone's appearance, from now on.
+    func paint(_ colors: ThemeColors?) {
+        guard colors != self.colors else { return }
+        self.colors = colors
+        needsDraw = true
+        if visible { redraw() }
     }
 
     @available(*, unavailable)
@@ -144,9 +154,9 @@ class TerminalCanvas: UIView {
             width: max(1, (bounds.width * screen).rounded()),
             height: max(1, (bounds.height * screen).rounded())
         )
-        let background = shown?.background ?? .terminalGround
+        guard let background = shown?.background ?? colors?.background else { return }
         syncLayer(contentsScale: screen, drawable: drawable, background: background)
-        guard let frame = shown else { return clear(gpu, state: state) }
+        guard let frame = shown else { return clear(gpu, to: background, state: state) }
         let size = fontSize(for: frame)
         guard let atlas = GlyphAtlas.of(pointSize: size, scale: screen, device: gpu.device) else {
             return
@@ -198,7 +208,7 @@ class TerminalCanvas: UIView {
     }
 
     /// The view before its terminal's first screen, on the terminal's own ground.
-    private func clear(_ gpu: TerminalGPU, state: DrawnState) {
+    private func clear(_ gpu: TerminalGPU, to background: RGB, state: DrawnState) {
         guard let target = metalLayer.nextDrawable(), let buffer = gpu.queue.makeCommandBuffer()
         else {
             needsDraw = true
@@ -209,7 +219,7 @@ class TerminalCanvas: UIView {
         pass.colorAttachments[0].texture = target.texture
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].storeAction = .store
-        pass.colorAttachments[0].clearColor = RGB.terminalGround.clear
+        pass.colorAttachments[0].clearColor = background.clear
         buffer.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
         buffer.present(target)
         buffer.commit()
@@ -239,20 +249,11 @@ class TerminalCanvas: UIView {
         return size
     }
 
-    /// The selection's colour: the tint, at a third.
+    /// The selection's colour: the theme's, solid, as the Mac draws a selection; none before the
+    /// core gives a theme, when there's no screen to select on.
     private var selection: SIMD4<UInt8> {
-        var red: CGFloat = 0
-        var green: CGFloat = 0
-        var blue: CGFloat = 0
-        var alpha: CGFloat = 0
-        tintColor.resolvedColor(with: traitCollection).getRed(
-            &red,
-            green: &green,
-            blue: &blue,
-            alpha: &alpha
-        )
-        let byte = { (value: CGFloat) in UInt8((value.clamped(to: 0...1) * 255).rounded()) }
-        return SIMD4(byte(red), byte(green), byte(blue), byte(0.35))
+        guard let ground = colors?.selectionBackground else { return .zero }
+        return SIMD4(ground.red, ground.green, ground.blue, 255)
     }
 }
 

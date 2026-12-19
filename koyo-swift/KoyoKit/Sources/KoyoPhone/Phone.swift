@@ -38,9 +38,11 @@ public final class Phone {
     /// What new branches go under on each Mac followed, as the core last said; none while its
     /// app can't be reached, when New Worktree takes the default.
     package private(set) var branchPrefixes: [DeviceKey: BranchPrefix] = [:]
-    /// How each Mac followed draws terminals, as the core last said; none while its app can't
-    /// be reached.
-    package private(set) var looks: [DeviceKey: TerminalLook] = [:]
+    /// Each Mac followed's colour theme, as the core last said it, kept while its app can't be
+    /// reached, as the core keeps drawing its terminals in it.
+    package private(set) var looks: [DeviceKey: MacTheme] = [:]
+    /// Koyo's own theme, the core's, which the screens draw in until a Mac's comes.
+    package private(set) var ownTheme: MacTheme?
     /// The spaces of each Mac followed, as the core last said; none while its app can't be
     /// reached.
     package private(set) var sidebars: [DeviceKey: MacSidebar] = [:]
@@ -57,6 +59,15 @@ public final class Phone {
         didSet {
             guard verbosity != oldValue else { return }
             tellVerbosity()
+        }
+    }
+
+    /// Whether the phone shows the dark appearance: told the core as it starts and each time it
+    /// changes, as the Macs' terminals are drawn in their themes for it.
+    package var dark = true {
+        didSet {
+            guard dark != oldValue else { return }
+            tellAppearance()
         }
     }
 
@@ -135,8 +146,10 @@ public final class Phone {
             ) { [weak self] delivery in
                 self?.take(delivery)
             }
+            ownTheme = try PhoneCore.ownTheme()
             failure = nil
             tellVerbosity()
+            tellAppearance()
         } catch {
             failure = String(describing: error)
         }
@@ -396,8 +409,10 @@ public final class Phone {
             checkouts[LayoutKey(host: host, worktree: worktree)] = checkout
         case .update(.settings(let host, let prefix)):
             branchPrefixes[host] = prefix
-        case .update(.look(let host, let look)):
+        case .update(.look(let host, let look?)):
             looks[host] = look
+        case .update(.look(_, nil)):
+            break
         case .update(.sidebar(let host, let sidebar)):
             sidebars[host] = sidebar
         case .frames(let frames):

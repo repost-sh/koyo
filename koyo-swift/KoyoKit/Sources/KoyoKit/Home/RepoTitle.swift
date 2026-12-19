@@ -9,6 +9,7 @@ import SwiftUI
 /// failed with. A tap on its name folds its worktrees away and brings them back, a chevron after
 /// the name saying which way, and folded it says what goes on in them.
 struct RepoTitle: View {
+    @Environment(\.palette) private var palette
     let repo: Directory.Repo
     /// What asking each host something last failed with, in the phone's words.
     let failures: [DeviceKey: String]
@@ -31,7 +32,7 @@ struct RepoTitle: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(Metrics.Home.hostMore)
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(palette.muted)
                     .frame(width: Metrics.Home.titleRow, height: Metrics.Home.titleRow)
                     .contentShape(.rect)
             }
@@ -53,7 +54,7 @@ struct RepoTitle: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("repo-\(repo.name)")
                 FoldChevron(folded: folded)
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(palette.muted)
                     .accessibilityHidden(true)
                 if folded {
                     ActivitySign(activity: repo.activity)
@@ -85,7 +86,7 @@ struct RepoTitle: View {
             }
         }
         .font(.footnote)
-        .foregroundStyle(Palette.muted)
+        .foregroundStyle(palette.muted)
     }
 
     /// New Chat and New Terminal in any of its worktrees, by host, and New Worktree, read from

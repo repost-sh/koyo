@@ -6,6 +6,7 @@ import SwiftUI
 /// after it, quieter, and at its end what goes on in it, or a chevron while there's nothing to
 /// say; it opens the session's screen.
 struct SessionRow: View {
+    @Environment(\.palette) private var palette
     let session: Session
     var stacked = false
     @Environment(Navigator.self) private var navigator
@@ -27,7 +28,7 @@ struct SessionRow: View {
                 if session.activity == Activity() {
                     Image(systemName: "chevron.right")
                         .font(Metrics.Home.chevron)
-                        .foregroundStyle(Palette.chevron)
+                        .foregroundStyle(palette.chevron)
                 } else {
                     ActivitySign(activity: session.activity)
                 }

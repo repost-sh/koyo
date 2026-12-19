@@ -36,6 +36,7 @@ koyo-term-control = { path = "../koyo-term-control" }
 koyo-term-engine = { path = "../koyo-term-engine" }
 # The room between a terminal's lines, which the phone gives them too.
 koyo-term-look = { path = "../koyo-term-look" }
+koyo-themes = { path = "../koyo-themes" }
 koyo-termd = { path = "../koyo-termd" }
 koyo-term-mcp = { path = "../koyo-term-mcp" }
 # The agent desktop (`docs/agent-desktop.md`): what the app and its host agree on.

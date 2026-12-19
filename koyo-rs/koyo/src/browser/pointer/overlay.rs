@@ -14,7 +14,7 @@ use gpui_kit::{
 use super::{Glow, Next, Pointer, Shot, glow};
 use crate::browser::responsive::to_window;
 use crate::browser::view::BrowserView;
-use crate::gradient;
+use crate::theme;
 
 /// The arrow, its tip at the origin and pointing right: its wings' reach back and out, the
 /// notch between them, and how round its tip, wings and notch are.
@@ -173,12 +173,10 @@ fn shown(page: &Entity<BrowserView>, area: Bounds<Pixels>, cx: &App) -> Shown {
     }
 }
 
-/// The colour of the marks: the hue of the theme the person set, its first colour, kept
-/// light and dark enough to show on a page; a neutral grey with no theme set.
+/// The colour of the marks: the hue of the theme's accent, kept light and dark enough to show on
+/// a page.
 pub(crate) fn tint(cx: &App) -> Hsla {
-    let Some(color) = gradient::current(cx).primary() else {
-        return gpui_kit::hsla(0., 0., 0.45, 1.);
-    };
+    let color = theme::palette(cx).accent;
     let s = if color.s > 0.04 {
         color.s.max(0.6)
     } else {

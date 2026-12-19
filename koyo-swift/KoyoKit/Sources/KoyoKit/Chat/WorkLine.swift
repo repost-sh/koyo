@@ -8,6 +8,7 @@ import SwiftUI
 /// chose, as `shown` says it. A touch on its line opens it on all of it, or closes all of it to
 /// its line, when it has anything to show.
 struct WorkLine: View {
+    @Environment(\.palette) private var palette
     let item: Item
     let shown: WorkShown
     let session: ChatSession
@@ -41,7 +42,7 @@ struct WorkLine: View {
     var body: some View {
         let open = shown.opens && showing != .line
         let thought: Bool = if case .reasoning = item.body { true } else { false }
-        let tone = item.status == .failed ? Palette.failed : Palette.muted
+        let tone = item.status == .failed ? palette.failed : palette.muted
         VStack(alignment: .leading, spacing: 6) {
             WorkHead(
                 open: open,
@@ -109,6 +110,7 @@ struct WorkLine: View {
 /// How many lines a change added and removed, in green and red, as the Mac counts them beside
 /// an edit's line; nothing for a change of none.
 struct ChangeCounts: View {
+    @Environment(\.palette) private var palette
     let added: Int
     let removed: Int
 
@@ -126,8 +128,8 @@ struct ChangeCounts: View {
     var body: some View {
         if added + removed > 0 {
             HStack(spacing: 4) {
-                Text("+\(added)").foregroundStyle(Palette.added)
-                Text("\u{2212}\(removed)").foregroundStyle(Palette.removed)
+                Text("+\(added)").foregroundStyle(palette.added)
+                Text("\u{2212}\(removed)").foregroundStyle(palette.removed)
             }
             .font(.caption.monospacedDigit())
             .fixedSize()

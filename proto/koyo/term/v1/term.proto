@@ -716,7 +716,7 @@ message SetThemeRequest {
   Theme theme = 1;
 }
 
-// The app's theme, which every terminal's program is told.
+// The app's theme, which every terminal's program is told and every device draws terminals in.
 message Theme {
   // Default foreground, 0xRRGGBB.
   uint32 foreground = 1;
@@ -724,6 +724,19 @@ message Theme {
   uint32 background = 2;
   // Whether it is dark.
   bool dark = 3;
+  // The cursor, 0xRRGGBB.
+  uint32 cursor = 4;
+  // The text under a block cursor, 0xRRGGBB.
+  uint32 cursor_text = 5;
+  // The ground of selected text, 0xRRGGBB.
+  uint32 selection_background = 6;
+  // Selected text, 0xRRGGBB.
+  uint32 selection_foreground = 7;
+  // The sixteen colours a program names by number, 0xRRGGBB each: black, red, green, yellow,
+  // blue, magenta, cyan and white, then their bright forms.
+  repeated uint32 palette = 8;
+  // What the theme sets apart in, 0xRRGGBB: links, switches, what's chosen.
+  uint32 accent = 9;
 }
 
 // A theme set.

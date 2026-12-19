@@ -6,7 +6,9 @@ use koyo_proto::term::v1 as term;
 use koyo_rpc::call::{Invalid, required};
 
 use crate::convert::{enumerated, given};
-use crate::session::{ClientInfo, Introduction, Look, TerminalColors, Welcome};
+use koyo_term_api::Colors;
+
+use crate::session::{ClientInfo, Introduction, Look, Welcome};
 
 impl From<Introduction> for pb::OpenSessionRequest {
     fn from(value: Introduction) -> Self {
@@ -68,12 +70,8 @@ impl TryFrom<pb::Welcome> for Welcome {
 }
 
 /// `colors` as the terminals' theme, dark or not.
-fn theme(colors: TerminalColors, dark: bool) -> term::Theme {
-    term::Theme {
-        foreground: colors.foreground,
-        background: colors.background,
-        dark,
-    }
+fn theme(colors: Colors, dark: bool) -> term::Theme {
+    koyo_term_api::Theme { colors, dark }.into()
 }
 
 impl From<Look> for pb::FollowLookResponse {
@@ -88,11 +86,8 @@ impl From<Look> for pb::FollowLookResponse {
 }
 
 /// The colours of `theme`, a look's for one appearance.
-fn colors(theme: term::Theme) -> TerminalColors {
-    TerminalColors {
-        foreground: theme.foreground,
-        background: theme.background,
-    }
+fn colors(theme: term::Theme) -> Result<Colors, Invalid> {
+    koyo_term_api::Theme::try_from(theme).map(|theme| theme.colors)
 }
 
 impl TryFrom<pb::FollowLookResponse> for Look {
@@ -101,8 +96,8 @@ impl TryFrom<pb::FollowLookResponse> for Look {
     fn try_from(value: pb::FollowLookResponse) -> Result<Self, Invalid> {
         let look = required(value.look, "the look")?;
         Ok(Look {
-            dark: colors(required(look.dark, "the dark appearance's look")?),
-            light: colors(required(look.light, "the light appearance's look")?),
+            dark: colors(required(look.dark, "the dark appearance's look")?)?,
+            light: colors(required(look.light, "the light appearance's look")?)?,
         })
     }
 }

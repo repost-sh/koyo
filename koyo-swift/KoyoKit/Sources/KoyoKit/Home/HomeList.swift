@@ -10,6 +10,7 @@ import SwiftUI
 /// it. Kept in its own view so pushing onto `Navigator.stack` never forces the list `ForEach` to
 /// re-evaluate on the tap frame.
 struct HomeList: View {
+    @Environment(\.palette) private var palette
     /// The status bar's bottom, which each page starts under.
     let status: CGFloat
     /// What asking each host something last failed with, in the phone's words.
@@ -47,7 +48,7 @@ struct HomeList: View {
             SystemBarBlur()
                 .ignoresSafeArea()
         }
-        .background(Palette.canvas)
+        .background(palette.canvas)
         .contentShape(.rect)
         .simultaneousGesture(
             TapGesture().onEnded { navigator.blurSearch() },

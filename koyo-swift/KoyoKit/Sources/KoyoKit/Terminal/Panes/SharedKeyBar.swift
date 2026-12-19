@@ -10,11 +10,15 @@ struct SharedKeyBar: View {
     let session: TerminalSession?
     let terminals: PaneTerminals
     let keys: String
+    @Environment(Phone.self) private var phone
+    @Environment(\.colorScheme) private var appearance
 
     var body: some View {
         let shownKeys = KeyBarKeys(stored: keys).shown
-        let colorScheme: ColorScheme =
-            (session?.background ?? .terminalGround).isDark ? .dark : .light
+        let ground = session.flatMap {
+            $0.background ?? phone.terminalColors(of: $0.key.host)?.background
+        }
+        let colorScheme: ColorScheme = ground.map { $0.isDark ? .dark : .light } ?? appearance
         KeyBar(
             input: terminals.input,
             keys: shownKeys,

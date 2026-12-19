@@ -8,10 +8,10 @@
 //! dialog quitting opens then, which names it; its Stop Everything stops the agent host, which
 //! nothing starts again.
 //!
-//! `--visual-check-chat-theme`: a chat in a gradient theme of a colour, blue going to violet, whose
-//! answer holds what markdown sets apart from its text (a table, code inline and in a block, a
-//! quote), dark and light, in `.artifacts/qa/chat-theme/`: whether what's set apart takes the
-//! theme's colour and lets the card show through. The fake provider says back what it's told, so
+//! `--visual-check-chat-theme`: a chat whose answer holds what markdown sets apart from its text (a
+//! table, code inline and in a block, a quote), in Ayu, Koyo's own themes, and in Catppuccin, dark
+//! and light, in `.artifacts/qa/chat-theme/`: whether what's set apart, and the code's colours,
+//! take each theme's and let the card show through. The fake provider says back what it's told, so
 //! the person's message is the markdown and the answer draws it.
 //!
 //! `--visual-check-chat-markdown`: markdown in a chat's messages and composer, its floating
@@ -20,7 +20,7 @@
 //! `--visual-check-chat-progress`: the plan a chat's agent keeps, in its details card, in
 //! `.artifacts/qa/chat-progress/` (`visual/progress.rs`).
 //!
-//! Each check keeps its settings in its own folder, as the theme check changes the gradient theme:
+//! Each check keeps its settings in its own folder, as the theme check changes the themes:
 //! the theme check's is `.artifacts/qa/chat-theme/config`.
 //!
 //! ```sh
@@ -37,10 +37,10 @@ mod providers;
 
 use std::time::{Duration, Instant};
 
-use gpui_kit::{Action, point};
+use gpui_kit::Action;
 use koyo_agent::verbosity::Preset;
+use koyo_themes::Theme;
 
-use crate::gradient::{DotKind, GradientTheme, Harmony};
 use crate::modal;
 use crate::quitting::{Quit, QuitDialog};
 use crate::settings;
@@ -189,23 +189,28 @@ fn quitting(drawn: &mut Drawn) -> Result<std::path::PathBuf> {
 
 fn draw_theme() -> Result<Vec<String>> {
     let mut drawn = Drawn::open_on_checkout(THEME_OUT, &[])?;
-    drawn.cx.update(|cx| {
-        settings::update(cx, |settings| {
-            settings.dark_theme = blue_to_violet(DotKind::Free);
-            settings.light_theme = blue_to_violet(DotKind::FixedLightness);
-        });
-    });
     drawn.chat_saying(&checkout()?, SAID_IN_MARKDOWN)?;
     answered(&mut drawn)?;
-    let themes: [(&dyn Action, &str); 2] = [(&UseDarkTheme, "dark"), (&UseLightTheme, "light")];
     let mut said = Vec::new();
-    for (theme, name) in themes {
-        drawn.cx.update(|cx| cx.dispatch_action(theme));
-        let path = drawn.save(&format!("chat-theme-{name}.png"))?;
-        said.push(format!("saved {}", path.display()));
+    for id in THEMES {
+        let theme = Theme::find(id).ok_or_else(|| format!("no theme {id}"))?;
+        let appearance: &dyn Action = if theme.dark {
+            &UseDarkTheme
+        } else {
+            &UseLightTheme
+        };
+        drawn.cx.update(|cx| {
+            settings::update(cx, |settings| settings.themes.pick(theme));
+            cx.dispatch_action(appearance);
+        });
+        let path = drawn.save(&format!("chat-theme-{id}.png"))?;
+        said.push(format!("{}: saved {}", theme.name, path.display()));
     }
     Ok(said)
 }
+
+/// The themes the theme check draws the chat in: Koyo's own, and another family's.
+const THEMES: [&str; 4] = ["ayu-dark", "ayu-light", "catppuccin-mocha", "catppuccin-latte"];
 
 /// Gives the chat the time it takes to take in what the fake provider did.
 fn answered(drawn: &mut Drawn) -> Result<()> {
@@ -215,19 +220,3 @@ fn answered(drawn: &mut Drawn) -> Result<()> {
     })
 }
 
-/// Two dots a quarter of the way out, blue (235°) and violet (275°): a deep blue going to violet
-/// on the dark theme, as `Free` dots that near the centre are dark, and a pale one on the light,
-/// as `FixedLightness` ones there are light.
-fn blue_to_violet(kind: DotKind) -> GradientTheme {
-    let at = |degrees: f32| {
-        let (sin, cos) = degrees.to_radians().sin_cos();
-        point(180. + 48.5 * cos, 180. + 48.5 * sin)
-    };
-    GradientTheme {
-        dots: vec![at(235.), at(275.)],
-        kind,
-        harmony: Harmony::Floating,
-        lightness: 80.,
-        ..GradientTheme::default()
-    }
-}

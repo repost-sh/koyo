@@ -10,6 +10,7 @@ import SwiftUI
 /// timeline's, as anywhere on it. It's changed where it shows, leaving what's being written in the
 /// composer alone, the keyboard its own while it is, with Cancel and Save under it.
 struct QueuedMessage: View {
+    @Environment(\.palette) private var palette
     let run: Run
     let session: ChatSession
     @FocusState private var writing: Bool
@@ -72,7 +73,7 @@ struct QueuedMessage: View {
                 .accessibilityLabel(Words.edit)
                 .accessibilityIdentifier("queued-edit")
             } else if !run.prompt.text.isEmpty {
-                Text(run.prompt.text).foregroundStyle(Palette.muted)
+                Text(run.prompt.text).foregroundStyle(palette.muted)
             }
         }
     }

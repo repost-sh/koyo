@@ -66,8 +66,12 @@ struct LayoutWireTests {
             return
         }
         #expect(prefix == .custom("me"))
-        #expect(look.dark == TerminalColors(foreground: 0xffffff, background: 0x1c1a2b))
-        #expect(look.light.background == 0xf6f2ff)
+        let ground = RGB(red: 0x1C, green: 0x1A, blue: 0x2B)
+        #expect(look.dark.colors.background == ground)
+        #expect(look.dark.colors.palette.count == 16)
+        #expect(look.dark.ui.canvas == ground)
+        #expect(look.dark.ui.accent == RGB(red: 0xB4, green: 0xBE, blue: 0xFE))
+        #expect(look.light.colors.background == RGB(red: 0xF6, green: 0xF2, blue: 0xFF))
     }
 
     @Test func aMacsSpacesReadTheirProjectsAndWorktreesInOrder() throws {

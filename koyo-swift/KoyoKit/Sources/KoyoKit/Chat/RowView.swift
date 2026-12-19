@@ -13,6 +13,7 @@ import SwiftUI
 /// their own, and the rest as quiet lines; with the room the Mac leaves under it. It reads its
 /// row alone, so it's drawn again only as that row changes.
 struct RowView: View {
+    @Environment(\.palette) private var palette
     let row: ChatRow
     let session: ChatSession
 
@@ -46,15 +47,15 @@ struct RowView: View {
                 systemImage: level == .info ? "info.circle" : "exclamationmark.triangle"
             )
             .font(.callout)
-            .foregroundStyle(level == .error ? Palette.failed : Palette.muted)
+            .foregroundStyle(level == .error ? palette.failed : palette.muted)
         case .failure:
             Label(words.line ?? "", systemImage: "exclamationmark.octagon")
                 .font(.callout)
-                .foregroundStyle(Palette.failed)
+                .foregroundStyle(palette.failed)
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
-                    Palette.failed.opacity(0.12),
+                    palette.failed.opacity(0.12),
                     in: .rect(cornerRadius: Metrics.Chat.cardCorners, style: .continuous)
                 )
         case .stopped:
@@ -70,7 +71,7 @@ struct RowView: View {
     private func said(_ line: String?, systemImage: String) -> some View {
         Label(line ?? "", systemImage: systemImage)
             .font(.callout)
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(palette.muted)
     }
 
     /// The room under a row of `kind` before the next, matching the Mac's spacing (`gap_after`)

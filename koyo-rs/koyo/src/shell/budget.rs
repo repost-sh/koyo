@@ -7,13 +7,10 @@ use std::cell::Cell;
 
 use gpui_kit::{AppContext as _, TestAppContext, point, px};
 
-use crate::budget::{
-    Built, built_after, built_again, built_during, frame_of, ratchet, settle, within,
-};
+use crate::budget::{Built, built_after, built_again, built_during, frame_of, ratchet, settle};
 use crate::browser::profiles::{self, AgentPages};
 use crate::checkout::Touched;
 use crate::keyboard::{self, Holder};
-use crate::popup::{self, Kind};
 use super::Shared;
 use crate::navigation::SettingsPage;
 use crate::settings::{self, Tabs};
@@ -240,25 +237,18 @@ fn the_sidebar_resized_renders_the_shell_once_and_its_save_not_at_all(cx: &mut T
     assert!(file.exists(), "the settings were saved");
 }
 
-/// A step of a drag in the theme picker, as each move of the pointer along its opacity slider
-/// makes, changes the theme, and what's drawn in its colours is built again: in the shell's
-/// window, the launcher and its field in the launcher pane of the branch with no tab among it,
-/// and in the picker's own, which shows the theme it picks.
+/// A stop of the transparency slider, as Settings → Appearance moves it, changes the window's
+/// colours, and what's drawn in them is built again: in the shell's window, the launcher and its
+/// field in the launcher pane of the branch with no tab among it.
 #[gpui_kit::test]
-fn a_theme_picker_drag_step_builds_what_the_theme_colours(cx: &mut TestAppContext) {
+fn a_transparency_stop_builds_what_the_theme_colours(cx: &mut TestAppContext) {
     let (window, _, _) = shell_on("budget-theme", cx);
-    settle(cx);
-    let opened = cx.update_window(window, |_, window, cx| {
-        crate::picker::open(point(px(40.), px(40.)), window, cx);
-    });
-    opened.unwrap();
-    let picker = cx.read(|cx| popup::window(Kind::Picker, cx)).expect("the picker is up");
     settle(cx);
     let along = Cell::new(0.5);
     let step = |cx: &mut TestAppContext| {
         along.set(1.3 - along.get());
         let opacity = along.get();
-        cx.update(|cx| crate::gradient::update(cx, |theme| theme.set_opacity(opacity)));
+        cx.update(|cx| settings::update(cx, |settings| settings.themes.opacity = opacity));
     };
 
     let shell = Built {
@@ -266,13 +256,7 @@ fn a_theme_picker_drag_step_builds_what_the_theme_colours(cx: &mut TestAppContex
         views: 4,
         frames: 1,
     };
-    ratchet(built_again(window, cx, step), shell, "a drag step, the shell's window");
-    let own = Built {
-        shell: 1,
-        views: 1,
-        frames: 1,
-    };
-    within(built_again(picker, cx, step), own, "a drag step, the picker's window");
+    ratchet(built_again(window, cx, step), shell, "a transparency stop, the shell's window");
 }
 
 /// The chat backdrop turned off or on in the settings builds what draws it, or the card in its

@@ -5,7 +5,7 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, App, Context, Div, InteractiveElement as _, KeyBinding, KeyContext,
-    ModifiersChangedEvent, MouseButton, MouseDownEvent, NavigationDirection, ParentElement as _,
+    ModifiersChangedEvent, MouseButton, NavigationDirection, ParentElement as _,
     Subscription, Window, actions,
 };
 
@@ -19,7 +19,7 @@ use crate::projects::{self, NewWorktree};
 use crate::settings_view::{
     self, EditBranchPrefix, EditPagesOpenAt, RemoveAccount, ReplaceAccountToken, ShowPage,
 };
-use crate::{browser, picker, terminals};
+use crate::{browser, terminals};
 
 actions!(
     koyo,
@@ -33,7 +33,6 @@ actions!(
         CloseTab,
         SwitchTab,
         SwitchTabBack,
-        EditTheme,
         /// Minimizes the window to the Dock. No key: ⌘M would be a key the window has never
         /// taken, and isn't bound until it's been seen on screen.
         Minimize,
@@ -199,14 +198,6 @@ impl Shell {
             .on_drag_move(cx.listener(Self::resize_chat_details))
             .child(Self::hearing_let_go(cx))
             .child(crate::popup::listener())
-            .on_action(cx.listener(|this, _: &EditTheme, window, cx| {
-                picker::open(this.right_clicked_at, window, cx);
-            }))
-            .capture_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, _, _| {
-                if event.button == MouseButton::Right {
-                    this.right_clicked_at = event.position;
-                }
-            }))
             .map(|root| with_menu(root, |_, cx| layout_items(NativeMenu::new(), cx)))
     }
 }

@@ -2,14 +2,12 @@
 //! empty places opens (`docs/layout.md`, Right-click menus): the sidebar's, the top rail's, the
 //! tab area's and the address bar's. Each picks the layout's settings from where the person is,
 //! a choice applying at once as the Settings row does, and ends in Settings (`with_settings`).
-//! The theme picker goes on the press that opens any of them, as every floating window does on
-//! a press in the window (`popup::listener`), so none closes it itself.
 
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{App, InteractiveElement, MouseButton, MouseDownEvent, Window};
 
 use super::spaces::space_menu;
-use super::{EditTheme, ToggleSidebar};
+use super::ToggleSidebar;
 use crate::navigation::OpenSettings;
 use crate::settings::{self, LoosePages, SetLoosePages, SetTabs, Tabs, checked_items, checked_menu};
 use crate::theme;
@@ -74,14 +72,13 @@ pub fn address_bar_menu(cx: &App) -> NativeMenu {
     with_settings(settings::get(cx).address_bar.menu())
 }
 
-/// `menu` with the items the sidebar's and the top rail's menus share appended: the theme, the
-/// sidebar, each layout setting's choices with the current one checked, and Settings. Appended
+/// `menu` with the items the sidebar's and the top rail's menus share appended: the appearance,
+/// the sidebar, each layout setting's choices with the current one checked, and Settings. Appended
 /// to an empty menu, it's the menu of the top rail's empty glass, and of what else in the window
 /// has no menu of its own.
 pub(super) fn layout_items(menu: NativeMenu, cx: &App) -> NativeMenu {
     let settings = settings::get(cx);
     let menu = menu
-        .menu("Edit Theme", Box::new(EditTheme))
         .submenu("Appearance", theme::preference(cx).menu())
         .menu("Toggle Sidebar", Box::new(ToggleSidebar))
         .submenu("Tabs", settings.tabs.menu())

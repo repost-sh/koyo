@@ -33,6 +33,7 @@ koyo-proto = { path = "../koyo-proto" }
 koyo-term-engine = { path = "../koyo-term-engine" }
 # Box drawing, blocks and Powerline glyphs as the Mac draws them, for the renderer.
 koyo-term-look = { path = "../koyo-term-look" }
+koyo-themes = { path = "../koyo-themes" }
 koyo-term-session = { path = "../koyo-term-session" }
 koyo-term-api = { path = "../koyo-term-api" }
 # The runtime gRPC runs on beside the phone's threads, where a follow's end is waited for, and

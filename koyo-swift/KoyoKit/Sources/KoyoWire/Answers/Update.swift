@@ -33,8 +33,8 @@ package enum Update: Decodable, Hashable, Sendable {
     /// What new branches go under on the Mac `host`, as it is now: nil while its app can't be
     /// reached, when New Worktree takes the default.
     case settings(host: DeviceKey, branchPrefix: BranchPrefix?)
-    /// How terminals look on the Mac `host`, as it is now: nil while its app can't be reached.
-    case look(host: DeviceKey, look: TerminalLook?)
+    /// The colour theme of the Mac `host`, as it is now: nil while its app can't be reached.
+    case look(host: DeviceKey, look: MacTheme?)
     /// The spaces of the Mac `host`'s sidebar, as they are now: nil while its app can't be
     /// reached.
     case sidebar(host: DeviceKey, sidebar: MacSidebar?)
@@ -81,7 +81,7 @@ package enum Update: Decodable, Hashable, Sendable {
     }
     private struct Look: Decodable {
         let host: DeviceKey
-        let look: TerminalLook?
+        let look: MacTheme?
     }
     private struct Spaces: Decodable {
         let host: DeviceKey

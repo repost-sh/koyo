@@ -4,15 +4,15 @@
 //! whenever something that could change it happens, only when it changed, and never while it's
 //! hidden (the host's `canvas.rs`). The app asks nothing and wakes for nothing.
 
-use gpui_kit::{Context, Hsla};
+use gpui_kit::Context;
 
 use super::view::BrowserView;
 
 impl BrowserView {
     /// The page said the colour of its canvas, as red, green and blue: kept, and the view drawn
     /// again, only if it changed.
-    pub(super) fn painted(&mut self, canvas: crate::gradient::Rgb, cx: &mut Context<Self>) {
-        let canvas = Hsla::from(crate::gradient::rgba(canvas, 1.));
+    pub(super) fn painted(&mut self, canvas: [u8; 3], cx: &mut Context<Self>) {
+        let canvas = crate::theme::solid(canvas);
         if self.canvas != Some(canvas) {
             self.canvas = Some(canvas);
             cx.notify();

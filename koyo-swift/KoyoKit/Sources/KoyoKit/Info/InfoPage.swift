@@ -10,6 +10,7 @@ import SwiftUI
 /// What's read of the checkout is followed while the page `follows`, so a page nobody is looking
 /// at asks its host nothing.
 struct InfoPage: View {
+    @Environment(\.palette) private var palette
     let worktree: Worktree?
     let chat: ChatSession?
     let insets: EdgeInsets
@@ -52,8 +53,8 @@ struct InfoPage: View {
                 ContentUnavailableView(Words.noInfo, systemImage: TabPage.infoSymbol)
             }
         }
-        .background(Palette.canvas)
-        .headerShade(height: insets.top, ground: Palette.canvas)
+        .background(palette.canvas)
+        .headerShade(height: insets.top, ground: palette.canvas)
         .followingCheckout(of: place, on: phone, while: follows)
         .accessibilityIdentifier("tab-info")
     }

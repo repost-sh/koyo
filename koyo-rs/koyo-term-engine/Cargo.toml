@@ -11,6 +11,7 @@ publish.workspace = true
 # 1.4.0-main at commit 83fb956 (the lockfile keeps the full version). Built from Ghostty's
 # source tarball with the Zig that script/zig pins (see .cargo/config.toml).
 ghostty-vt = { version = "=0.8.0", features = ["log"] }
+koyo-themes = { path = "../koyo-themes" }
 log = "0.4"
 # The prompt scanner skips plain text to the next ESC with it, many bytes at a time.
 memchr = "2"

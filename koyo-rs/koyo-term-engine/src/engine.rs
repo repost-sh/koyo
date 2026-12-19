@@ -11,6 +11,7 @@ use ghostty_vt::screen::{CellWide, RowSemanticPrompt};
 use ghostty_vt::style::{RgbColor, StyleColor, Underline as StyleUnderline};
 use ghostty_vt::terminal::{ColorScheme, Event, Mode, ProgressState, ScrollViewport};
 use ghostty_vt::{Terminal, TerminalOptions};
+use koyo_themes::Colors;
 
 use crate::Result;
 use crate::frame::{
@@ -224,12 +225,19 @@ impl Engine {
         });
     }
 
-    /// The default colours, from the theme; the program's OSC overrides still win.
-    pub fn set_default_colors(&mut self, foreground: Rgb, background: Rgb) -> Result<()> {
+    /// The default colours, from the theme: the text, the ground, the cursor and the sixteen
+    /// colours a program names by number over the 256 it picks from; the program's OSC overrides
+    /// still win.
+    pub fn set_colors(&mut self, colors: &Colors) -> Result<()> {
+        let mut palette = self.term.default_color_palette()?;
+        for (entry, colour) in palette.0.iter_mut().zip(colors.palette) {
+            *entry = theme_color(colour);
+        }
         self.term
-            .set_default_fg_color(Some(rgb_color(foreground)))?;
-        self.term
-            .set_default_bg_color(Some(rgb_color(background)))?;
+            .set_default_fg_color(Some(theme_color(colors.foreground)))?
+            .set_default_bg_color(Some(theme_color(colors.background)))?
+            .set_default_cursor_color(Some(theme_color(colors.cursor)))?
+            .set_default_color_palette(Some(palette))?;
         Ok(())
     }
 
@@ -468,12 +476,8 @@ fn rgb(color: RgbColor) -> Rgb {
     }
 }
 
-fn rgb_color(color: Rgb) -> RgbColor {
-    RgbColor {
-        r: color.r,
-        g: color.g,
-        b: color.b,
-    }
+fn theme_color([r, g, b]: koyo_themes::Rgb) -> RgbColor {
+    RgbColor { r, g, b }
 }
 
 #[cfg(test)]

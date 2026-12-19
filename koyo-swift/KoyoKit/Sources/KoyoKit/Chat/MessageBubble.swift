@@ -7,6 +7,7 @@ import SwiftUI
 /// said yet. A touch anywhere on it is a touch on it, inside the dashes too. A row places it with
 /// `messagePlaced`.
 struct MessageBubble<Content: View>: View {
+    @Environment(\.palette) private var palette
     let attachments: [Attachment]
     let waits: Bool
     @ViewBuilder let content: Content
@@ -20,16 +21,16 @@ struct MessageBubble<Content: View>: View {
             ForEach(attachments, id: \.self) { attachment in
                 Label(attachment.name, systemImage: attachment.symbol)
                     .font(.caption)
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(palette.muted)
             }
             content
         }
         .padding(Metrics.Chat.bubble)
         .background {
             if waits {
-                shape.strokeBorder(Palette.muted, style: StrokeStyle(lineWidth: 1, dash: [4]))
+                shape.strokeBorder(palette.muted, style: StrokeStyle(lineWidth: 1, dash: [4]))
             } else {
-                shape.fill(Palette.bubble)
+                shape.fill(palette.bubble)
             }
         }
         .contentShape(shape)

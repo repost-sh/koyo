@@ -13,7 +13,7 @@ const OLD_CHAT_SIZES: [f64; 7] = [13., 14., 15., 16., 18., 20., 22.];
 /// where a list is on the way, in each of its entries. A key that changes what it means goes
 /// here under its old name. The projects and the folder new worktrees go in are the host's now,
 /// carried into its workspace service's store as the app launches (`workspace_service::carry`).
-const RETIRED: [(&[&str], &str); 35] = [
+const RETIRED: [(&[&str], &str); 37] = [
     (&[], "files_width"),
     (&[], "files_panel_width"),
     (&[], "changes_width"),
@@ -49,6 +49,8 @@ const RETIRED: [(&[&str], &str); 35] = [
     (&["chat_backdrop", "surfaces"], "explorer"),
     (&["chat_details"], "height"),
     (&["chat_details"], "editor"),
+    (&[], "light_theme"),
+    (&[], "dark_theme"),
 ];
 
 /// Brings settings read from a file to what the app has now: retired keys are dropped, so

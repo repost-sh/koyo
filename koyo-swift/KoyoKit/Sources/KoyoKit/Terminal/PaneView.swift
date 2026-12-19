@@ -26,7 +26,8 @@ struct PaneView: View {
                 name: name,
                 fontSize: fontSize,
                 active: active,
-                visible: visible
+                visible: visible,
+                colors: phone.terminalColors(of: session.key.host)
             )
             .padding(.horizontal, Metrics.Page.side)
             .padding(.top, Metrics.Page.top)
@@ -50,13 +51,15 @@ private struct TerminalPane: UIViewRepresentable {
     let fontSize: Double
     let active: Bool
     let visible: Bool
+    /// The theme's colours its Mac draws it in, for the phone's appearance.
+    let colors: ThemeColors?
 
     private var engagement: TerminalSession.Engagement {
         active ? .focused : .inactive
     }
 
     func makeUIView(context: Context) -> TerminalView {
-        TerminalView(
+        let view = TerminalView(
             session: session,
             input: input,
             name: name,
@@ -64,6 +67,8 @@ private struct TerminalPane: UIViewRepresentable {
             engagement: engagement,
             visible: visible
         )
+        view.paint(colors)
+        return view
     }
 
     func updateUIView(_ view: TerminalView, context: Context) {
@@ -71,5 +76,6 @@ private struct TerminalPane: UIViewRepresentable {
         view.size(fontSize)
         view.setVisible(visible)
         view.setEngagement(engagement)
+        view.paint(colors)
     }
 }

@@ -189,6 +189,7 @@ struct Composer: View {
 /// How full the conversation is, as the Mac's composer shows it: a ring filled that far, red
 /// once it's nearly full, which says the numbers when touched.
 private struct ContextRing: View {
+    @Environment(\.palette) private var palette
     let context: ChatInfo.Context
     @State private var told = false
 
@@ -201,7 +202,7 @@ private struct ContextRing: View {
                 Circle()
                     .trim(from: 0, to: CGFloat(context.percent) / 100)
                     .stroke(
-                        context.nearlyFull ? Palette.failed : Palette.muted,
+                        context.nearlyFull ? palette.failed : palette.muted,
                         style: StrokeStyle(lineWidth: 3, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
@@ -215,7 +216,7 @@ private struct ContextRing: View {
         .popover(isPresented: $told) {
             Text(context.says)
                 .font(.footnote)
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(palette.muted)
                 .padding()
                 .presentationCompactAdaptation(.popover)
         }

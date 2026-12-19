@@ -11,6 +11,7 @@ import SwiftUI
 /// turns the bar into a glass field, its words narrowing the home as they're typed, and a round
 /// close that clears them; the dots give way to it.
 struct HomeBar: View {
+    @Environment(\.palette) private var palette
     /// The marks of the spaces the list swipes between; none with one page.
     var marks: SpaceMarks?
     @FocusState private var typing: Bool
@@ -119,7 +120,7 @@ struct HomeBar: View {
         return Group {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(palette.muted)
                     .accessibilityHidden(true)
                 TextField(Words.search, text: $navigator.query)
                     .focused($typing)

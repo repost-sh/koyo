@@ -1,19 +1,9 @@
-import KoyoPhoneCore
 import KoyoWire
 import Metal
 import SwiftUI
 
-/// A colour of the packed frame as the screens draw it: in SwiftUI, Core Graphics and Metal, and
-/// the terminal's own ground before its screen says one.
+/// A colour of the packed frame as the screens draw it: in SwiftUI, Core Graphics and Metal.
 extension RGB {
-    /// The ground a terminal is drawn on until its screen says its own: the dark pair's
-    /// background the core gives every terminal's engine as it attaches it (`koyo_phone_colors`),
-    /// so a page with no screen yet stands on what its screen will.
-    static let terminalGround: RGB = {
-        let ground = koyo_phone_colors().dark.background
-        return RGB(red: ground.0, green: ground.1, blue: ground.2)
-    }()
-
     var color: Color {
         Color(red: Double(red) / 255, green: Double(green) / 255, blue: Double(blue) / 255)
     }

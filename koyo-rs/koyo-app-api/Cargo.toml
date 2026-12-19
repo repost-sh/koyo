@@ -28,6 +28,7 @@ koyo-daemon = { path = "../koyo-daemon", optional = true }
 # The wire, `koyo.app.v1`, and how a client and the app speak it.
 koyo-proto = { path = "../koyo-proto" }
 koyo-rpc = { path = "../koyo-rpc" }
+koyo-term-api = { path = "../koyo-term-api" }
 log = "0.4"
 parking_lot = { version = "0.12", optional = true }
 prost = "0.14"
@@ -42,6 +43,7 @@ tokio = { version = "1", features = ["rt", "sync", "time"] }
 tonic = { version = "0.14", default-features = false, features = ["codegen", "transport", "channel"] }
 
 [dev-dependencies]
+koyo-themes = { path = "../koyo-themes" }
 # The stand-in, which the CLI's tests reach as it reaches the app.
 koyo-app-api = { path = ".", features = ["stand-in"] }
 # The terminals' catalog, which app tool names must not collide with.

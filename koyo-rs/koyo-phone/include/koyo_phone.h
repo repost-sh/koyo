@@ -152,13 +152,13 @@
  *     "done": {"settings": {"host", "branch_prefix"}} now and each time it changes, the prefix as
  *     "branches" takes it, or null while its app can't be reached, when New Worktree takes the
  *     default.
- *   {"look": {"host"}} follows how terminals look on the Mac "host", answering "done":
- *     {"look": {"host", "look"}} now and each time its theme changes, "look" {"dark", "light"},
- *     each {"foreground", "background"}, 0xRRGGBB as a number, what the Mac draws a terminal's
- *     text and ground in, in that appearance, tinted as its theme tints it; or null while its app
- *     can't be reached. An attached terminal takes the pair for the phone's appearance with
- *     {"terminal": {"host", "terminal", "act": {"colors": {"colors": {"foreground",
- *     "background"}}}}}, as its text and ground where its program sets none.
+ *   {"look": {"host"}} follows the theme of the Mac "host", answering "done":
+ *     {"look": {"host", "look"}} now and each time its theme changes, "look" as
+ *     koyo_phone_own_look gives Koyo's own, {"dark", "light"}, each the theme's terminal colours
+ *     {"colors"} and the interface's drawn from them {"ui"}; or null while its app can't be
+ *     reached. The core draws the Mac's terminals in it from then on.
+ *   {"appearance": {"dark"}} says the appearance the phone shows, answering "done": the
+ *     terminals are drawn in their Mac's theme for it from then on, and recoloured now.
  *
  * The callback runs on the phone's feed thread, one thread for the phone's whole life, one
  * call at a time and in order. It may call koyo_phone_request from there, which is safe but
@@ -289,24 +289,12 @@ KoyoPhoneCell koyo_phone_cell(float size, float advance, float ascent, float des
                               float scale);
 
 /*
- * The colours every device starts a terminal from, untinted, as the Mac's renderer has them: the
- * ground cells with no colour of their own are drawn on, and the text drawn with none, each red,
- * green and blue, for the dark appearance and the light one. The core gives a terminal's engine
- * the dark pair when it attaches it, so a page with no screen yet stands on the dark pair's
- * background; a frame says the terminal's own once one comes, as its program may set them. The
- * light pair is for when the app tells the core its appearance. Needs no phone.
+ * Koyo's own theme, the one every Mac starts on, as JSON: koyo-phone's Themed, the look an
+ * Update's "look" carries, {"dark": {"colors", "ui"}, "light": {...}}, each colour [r, g, b] and
+ * each shade {"rgb", "alpha"}. What the app draws in until a Mac's look comes. Free it with
+ * koyo_phone_free. Needs no phone.
  */
-typedef struct KoyoPhoneColorPair {
-    uint8_t foreground[3];
-    uint8_t background[3];
-} KoyoPhoneColorPair;
-
-typedef struct KoyoPhoneColors {
-    KoyoPhoneColorPair dark;
-    KoyoPhoneColorPair light;
-} KoyoPhoneColors;
-
-KoyoPhoneColors koyo_phone_colors(void);
+char *koyo_phone_own_look(void);
 
 /*
  * The shapes the terminal draws `character` with, rather than take it from the font, in a cell

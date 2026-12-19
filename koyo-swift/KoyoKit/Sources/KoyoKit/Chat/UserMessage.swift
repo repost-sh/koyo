@@ -5,6 +5,7 @@ import SwiftUI
 /// (`MessageBubble`), its words markdown as an answer's are, cut to a few lines until a touch on
 /// Show More opens it.
 struct UserMessage: View {
+    @Environment(\.palette) private var palette
     let item: Item
     @State private var open = false
     /// How tall its words are, all of them.
@@ -31,7 +32,7 @@ struct UserMessage: View {
                         withAnimation(.snappy) { open.toggle() }
                     }
                     .font(.caption)
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(palette.muted)
                     .buttonStyle(.plain)
                 }
             }

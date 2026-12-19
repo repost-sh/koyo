@@ -10,7 +10,6 @@
 use std::cell::Cell;
 
 use koyo_gateway_control::DeviceId;
-use koyo_phone::ffi::koyo_phone_colors;
 use koyo_phone::packed::{LEADS_ELSEWHERE, MOUSE_TRACKING, Unpacked};
 use koyo_phone::{Act, Answer, PhoneError, Request, Service, ServiceState, Update};
 use koyo_term_control::{Handle, Size};
@@ -122,7 +121,7 @@ fn a_phone_types_into_a_hosts_terminal_reads_it_and_leads_its_size_once_it_types
     });
     assert_eq!(
         seen.background,
-        koyo_phone_colors().dark.background,
+        koyo_themes::Theme::default_for(true).colors.background,
         "the first screen after attaching isn't on the terminal's ground"
     );
     first.screen(

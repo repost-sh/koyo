@@ -67,6 +67,7 @@ koyo-pool-api = { path = "../koyo-pool-api" }
 # The phone's core, which the phone tests join a host with and work its projects and chats
 # through.
 koyo-phone = { path = "../koyo-phone" }
+koyo-themes = { path = "../koyo-themes" }
 # The lists a workspace client hears, which the move tests wait on: the version the service's
 # client already builds.
 crossbeam-channel = "0.5"

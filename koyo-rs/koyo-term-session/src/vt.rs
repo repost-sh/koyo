@@ -15,7 +15,7 @@ use futures::channel::mpsc::UnboundedSender;
 use koyo_term_api::client::Typist;
 use koyo_term_api::{ClientKind, EventKind, Size};
 use koyo_term_engine::{
-    Effect, Engine, Frame, Geometry, GridPoint, KeyAction, MouseInput, OptionAsAlt, Rgb, Scroll,
+    Effect, Engine, Frame, Geometry, GridPoint, KeyAction, MouseInput, OptionAsAlt, Scroll,
     SelectUnit,
 };
 use parking_lot::Mutex;
@@ -93,12 +93,9 @@ pub enum Update {
     Disconnected,
 }
 
-/// A terminal's default colours: what the program's text and the cells it leaves are drawn in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Colors {
-    pub foreground: Rgb,
-    pub background: Rgb,
-}
+/// A terminal's default colours, the theme's: what the program's text and the cells it leaves
+/// are drawn in, its cursor, and the sixteen colours it names by number.
+pub use koyo_term_api::Colors;
 
 /// The view's side of its VT thread.
 pub struct Vt {
@@ -292,7 +289,7 @@ impl Thread {
 
     fn apply_colors(&mut self) {
         if let Some(engine) = &mut self.engine
-            && let Err(error) = engine.set_default_colors(self.colors.foreground, self.colors.background)
+            && let Err(error) = engine.set_colors(&self.colors)
         {
             log::warn!("couldn't set the terminal's colours: {error}");
         }

@@ -7,9 +7,10 @@ struct FadingWords: View {
     let text: Text
     let em: CGFloat
     let clock: AnswerReveal
+    @Environment(\.palette) private var palette
 
     var body: some View {
-        text.textRenderer(MarkdownRenderer(em: em, now: clock.now))
+        text.textRenderer(MarkdownRenderer(em: em, palette: palette, now: clock.now))
     }
 }
 

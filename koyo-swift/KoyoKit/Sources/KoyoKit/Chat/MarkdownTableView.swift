@@ -4,6 +4,7 @@ import SwiftUI
 /// sideways past the screen's; its head bold, each cell lined and padded, lined up as its column
 /// says, and every other row of its body washed.
 struct MarkdownTableView: View {
+    @Environment(\.palette) private var palette
     let table: MarkdownTable
     /// How big its words are.
     let em: CGFloat
@@ -27,7 +28,7 @@ struct MarkdownTableView: View {
                 }
             }
             .overlay {
-                Rectangle().strokeBorder(Primer.line, lineWidth: 0.5)
+                Rectangle().strokeBorder(palette.washLine, lineWidth: 0.5)
             }
         }
         .scrollIndicators(.hidden)
@@ -45,14 +46,14 @@ struct MarkdownTableView: View {
     ) -> some View {
         let alignment = table.columns.indices.contains(column) ? table.columns[column] : .leading
         return MarkdownWords.text(styled(words))
-            .textRenderer(MarkdownRenderer(em: em))
+            .textRenderer(MarkdownRenderer(em: em, palette: palette))
             .font(.system(size: em, weight: head ? .semibold : .regular))
             .multilineTextAlignment(alignment.text)
             .padding(Primer.cell)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment.frame)
-            .background(washed ? Primer.wash : Primer.ground)
+            .background(washed ? palette.codeWash : palette.chat)
             .overlay {
-                Rectangle().strokeBorder(Primer.line, lineWidth: 0.5)
+                Rectangle().strokeBorder(palette.washLine, lineWidth: 0.5)
             }
     }
 }

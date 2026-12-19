@@ -7,6 +7,7 @@ import SwiftUI
 /// one failed, opening on a line for each, along a hairline; and a settled turn's work behind
 /// the line it folded into, opening on a line for each of its steps.
 struct WorkGroup: View {
+    @Environment(\.palette) private var palette
     /// What the group says, all in one.
     let line: String?
     /// Each step, as the core shows it.
@@ -28,15 +29,15 @@ struct WorkGroup: View {
                     id: folded ? "chat-fold" : "chat-work",
                     turn: { open.toggle() }
                 ) {
-                    FittedTitle(title: line ?? "", titleStyle: AnyShapeStyle(Palette.muted))
+                    FittedTitle(title: line ?? "", titleStyle: AnyShapeStyle(palette.muted))
                     if steps.contains(where: { $0.item.status == .failed }) {
                         Image(systemName: "xmark.circle")
                             .font(.caption)
-                            .foregroundStyle(Palette.failed)
+                            .foregroundStyle(palette.failed)
                             .accessibilityLabel(Words.failedStep)
                     }
                 }
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(palette.muted)
                 if open {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(steps) { step in
@@ -46,7 +47,7 @@ struct WorkGroup: View {
                     .padding(.leading, folded ? 0 : 12)
                     .overlay(alignment: .leading) {
                         if !folded {
-                            Rectangle().fill(Palette.hairline).frame(width: 1)
+                            Rectangle().fill(palette.hairline).frame(width: 1)
                         }
                     }
                 }

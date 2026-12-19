@@ -51,10 +51,10 @@ fn on_palette(style: TextViewStyle, p: Palette) -> TextViewStyle {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{StyleRefinement, TestAppContext, point};
+    use gpui_kit::{Hsla, StyleRefinement, TestAppContext};
 
     use super::*;
-    use crate::gradient;
+    use crate::settings;
     use crate::theme::{ThemePreference, set_preference};
 
     /// The app as it starts, in the dark theme.
@@ -93,23 +93,18 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn code_and_tables_take_the_gradient_theme_s_colour(cx: &mut TestAppContext) {
+    fn code_and_tables_take_the_themes_text_laid_thin(cx: &mut TestAppContext) {
         dark(cx);
-        let gray = drawn_on_palette(cx);
-        assert!(
-            gray.wash.s.abs() < f32::EPSILON,
-            "gray with no colour picked"
-        );
-        cx.update(|cx| gradient::update(cx, |theme| theme.move_primary(point(300., 180.))));
-        let red = drawn_on_palette(cx);
-        assert!(
-            red.wash.s > 0.3,
-            "the wash takes the theme's colour: {:?}",
-            red.wash
-        );
-        assert!(
-            (red.wash.l - gray.wash.l).abs() < f32::EPSILON,
-            "at its own lightness"
+        let ayu = drawn_on_palette(cx);
+        let dracula = koyo_themes::Theme::find("dracula-default").unwrap();
+        cx.update(|cx| settings::update(cx, |settings| settings.themes.pick(dracula)));
+        let picked = drawn_on_palette(cx);
+        assert_ne!(ayu.wash, picked.wash, "the wash follows the theme picked");
+        let text = crate::theme::solid(dracula.colors.foreground);
+        assert_eq!(
+            Hsla { a: 1., ..picked.wash },
+            text,
+            "the wash is the theme's text, laid thin"
         );
     }
 }

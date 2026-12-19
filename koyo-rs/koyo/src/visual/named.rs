@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use crate::{
     accounts, browser, chat, chat_backdrop, devices, go_to_file, launcher, right_panel,
-    settings_view, shell, terminals, theme,
+    settings_view, shell, terminals,
 };
 
 /// Runs the visual check the arguments name, if they name one: in the data folder
@@ -41,8 +41,8 @@ pub fn run_named() -> Option<ExitCode> {
     if named("--visual-check-accounts") {
         return Some(accounts::visual::run());
     }
-    if named("--visual-check-accent") {
-        return Some(theme::visual::run());
+    if named("--visual-check-themes") {
+        return Some(terminals::visual::themes::run());
     }
     if named("--visual-check-downloads") {
         return Some(browser::check_downloads());

@@ -3,6 +3,7 @@ import SwiftUI
 
 /// A chat's subagents: those working now, then those done with, behind a line that opens them.
 struct SubagentsInfo: View {
+    @Environment(\.palette) private var palette
     let agents: [ChatInfo.Agent]
     let provider: Provider?
     @State private var previous = false
@@ -18,7 +19,7 @@ struct SubagentsInfo: View {
                 } under: {
                     ForEach(done) { SubagentRow(agent: $0, provider: provider) }
                 }
-                .listRowBackground(Palette.card)
+                .listRowBackground(palette.card)
             }
         }
     }
@@ -26,6 +27,7 @@ struct SubagentsInfo: View {
 
 /// A subagent: what it was asked to do, and under it how it's doing and for how long.
 private struct SubagentRow: View {
+    @Environment(\.palette) private var palette
     let agent: ChatInfo.Agent
     let provider: Provider?
 
@@ -41,7 +43,7 @@ private struct SubagentRow: View {
                     }
                 }
                 .font(.footnote)
-                .foregroundStyle(agent.failed ? Palette.failed : Palette.muted)
+                .foregroundStyle(agent.failed ? palette.failed : palette.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if agent.working {
@@ -49,12 +51,13 @@ private struct SubagentRow: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .listRowBackground(Palette.card)
+        .listRowBackground(palette.card)
     }
 }
 
 /// How full a chat's conversation is, red once it's about to want compacting.
 struct ContextInfo: View {
+    @Environment(\.palette) private var palette
     let context: ChatInfo.Context
 
     var body: some View {
@@ -66,15 +69,15 @@ struct ContextInfo: View {
                     Text(context.says)
                         .font(.subheadline)
                         .monospacedDigit()
-                        .foregroundStyle(Palette.muted)
+                        .foregroundStyle(palette.muted)
                 }
                 ProgressView(value: Double(context.percent), total: 100)
-                    .tint(context.nearlyFull ? Palette.failed : Palette.muted)
+                    .tint(context.nearlyFull ? palette.failed : palette.muted)
                     .accessibilityHidden(true)
             }
             .padding(.vertical, 4)
             .accessibilityElement(children: .combine)
-            .listRowBackground(Palette.card)
+            .listRowBackground(palette.card)
         }
     }
 }

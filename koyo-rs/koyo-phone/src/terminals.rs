@@ -29,8 +29,8 @@ use koyo_term_api::{
     AttachOptions, Handle, Naming, OpenRequest, Place, Program, Selector, Size, TerminalRecord,
     TerminalSummary, clamp_pin_cells,
 };
-use koyo_term_engine::{Frame, GridPoint, KeyAction, Rgb, chord};
-use koyo_term_session::{Colors, Command, OwnedKey, Vt};
+use koyo_term_engine::{Frame, GridPoint, KeyAction, chord};
+use koyo_term_session::{Command, OwnedKey, Vt};
 use parking_lot::Mutex;
 
 use crate::error::PhoneError;
@@ -39,6 +39,7 @@ use crate::request::Answer;
 use crate::shared::Shared;
 
 mod act;
+mod colours;
 mod following;
 mod pointer;
 
@@ -92,12 +93,6 @@ pub fn act(
         Act::ClearSelection => clear_selection(shared, host, terminal),
         Act::Lead => input(shared, host, terminal, Command::Lead),
         Act::Resize { grid } => resize(shared, host, terminal, within(grid)),
-        Act::Colors { colors } => {
-            let (foreground, background) = (rgb(colors.foreground), rgb(colors.background));
-            let attached = shared.terminals_open.get(host, terminal)?;
-            attached.vt.send(Command::Colors(Colors { foreground, background }));
-            Ok(())
-        }
         Act::Detach => detach(shared, host, terminal),
         Act::Watch => watch(shared, host, terminal),
         Act::Unwatch => unwatch(shared, host, terminal),
@@ -108,11 +103,6 @@ pub fn act(
 }
 
 /// `color`, 0xRRGGBB.
-fn rgb(color: u32) -> Rgb {
-    let [_, red, green, blue] = color.to_be_bytes();
-    Rgb::from([red, green, blue])
-}
-
 /// The phone's `grid`, each side within `PIN_CELLS`, which the daemon holds every size to: a
 /// view laid out narrower or shorter than two cells shows the corner of a terminal of two.
 fn within(grid: Size) -> Size {
@@ -140,10 +130,11 @@ struct Attached {
     linked: AtomicBool,
 }
 
-/// The terminals attached, by host.
+/// The terminals attached, by host, and what they're drawn in.
 #[derive(Default)]
 pub struct Terminals {
     attached: Mutex<HashMap<(DeviceId, Handle), Arc<Attached>>>,
+    colours: colours::Colours,
 }
 
 impl Terminals {
@@ -256,11 +247,7 @@ fn start(
         .attach(terminal, attach_options(grid, None, true));
     let attachment = shared.answer(host, attaching)?;
     let (updates, received) = unbounded();
-    let base = koyo_term_look::DARK;
-    let colors = Colors {
-        foreground: Rgb::from(base.foreground),
-        background: Rgb::from(base.background),
-    };
+    let colors = shared.terminals_open.colors(host);
     let vt = Vt::start(terminal.as_str(), attachment.typist, attachment.stream, colors, updates)
         .map_err(|error| PhoneError::Failed(error.to_string()))?;
     let attached = Arc::new(Attached {

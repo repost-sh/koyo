@@ -52,9 +52,20 @@ fn fed(host: &Host) -> (Arc<TermClient>, Typist, Program, Feed) {
 
 /// The colours a test's terminal is drawn in, none the engine's own.
 const COLORS: Colors = Colors {
-    foreground: Rgb { r: 1, g: 2, b: 3 },
-    background: Rgb { r: 26, g: 27, b: 28 },
+    foreground: [1, 2, 3],
+    background: [26, 27, 28],
+    cursor: [4, 5, 6],
+    cursor_text: [26, 27, 28],
+    selection_background: [7, 8, 9],
+    selection_foreground: [1, 2, 3],
+    accent: [10, 11, 12],
+    palette: [[13, 14, 15]; 16],
 };
+
+/// A colour of `COLORS` as a frame says it.
+fn rgb([r, g, b]: [u8; 3]) -> Rgb {
+    Rgb { r, g, b }
+}
 
 fn output(offset: u64, text: &'static str) -> Frame {
     Frame::Output(Output {
@@ -109,7 +120,10 @@ fn the_first_frame_is_drawn_in_the_colours_the_thread_started_with() {
     program.frames.send(output(0, "first")).unwrap();
     assert!(framed(&mut updates, PATIENCE), "a frame of what came");
     let frame = vt.take_frame().unwrap();
-    assert_eq!((frame.foreground, frame.background), (COLORS.foreground, COLORS.background));
+    assert_eq!(
+        (frame.foreground, frame.background, frame.cursor_color),
+        (rgb(COLORS.foreground), rgb(COLORS.background), Some(rgb(COLORS.cursor)))
+    );
 }
 
 /// Out of sight, the engine takes the program's output in and no frame is made of it; seen

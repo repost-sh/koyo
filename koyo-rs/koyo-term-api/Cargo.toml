@@ -15,6 +15,7 @@ crossbeam-channel = "0.5"
 koyo-frame = { path = "../koyo-frame" }
 koyo-proto = { path = "../koyo-proto" }
 koyo-rpc = { path = "../koyo-rpc" }
+koyo-themes = { path = "../koyo-themes" }
 # A signal's number on the system the daemon runs on (`Signal::number`).
 libc = "0.2"
 log = "0.4"

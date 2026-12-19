@@ -123,6 +123,7 @@ struct ChatControls: View {
 /// One thing a chat is set to, on a small glass capsule: its mark, and its name while
 /// `labelled`, bright while `lit`.
 private struct Chip<Icon: View>: View {
+    @Environment(\.palette) private var palette
     let label: String
     let labelled: Bool
     var lit = false
@@ -152,7 +153,7 @@ private struct Chip<Icon: View>: View {
         }
         .labelStyle(Labelled(shown: labelled))
         .font(.footnote.weight(.medium))
-        .foregroundStyle(lit ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.muted))
+        .foregroundStyle(lit ? AnyShapeStyle(.primary) : AnyShapeStyle(palette.muted))
         .fixedSize()
         .padding(.horizontal, labelled ? 10 : 8)
         .frame(minWidth: 30, minHeight: 30)

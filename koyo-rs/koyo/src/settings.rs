@@ -31,6 +31,7 @@ mod migration;
 mod picks;
 mod placement;
 mod project_scripts;
+mod themes;
 #[cfg(target_os = "macos")]
 mod watch;
 
@@ -66,9 +67,9 @@ pub use placement::SetAddressBar;
 pub use placement::{AddressBar, SetTabs, Tabs};
 pub(crate) use migration::objects_within;
 pub use project_scripts::{ProjectScript, ProjectScripts};
+pub use themes::{PickTheme, Themes, theme_menu};
 
 use crate::blocking::{self, Blocking};
-use crate::gradient::GradientTheme;
 use crate::key_repeat::KeyRepeat;
 use crate::place::before::Naming;
 use crate::theme::{self, ThemePreference};
@@ -94,9 +95,10 @@ pub enum BranchPrefix {
     reason = "a settings file: each switch is one"
 )]
 pub struct Settings {
+    /// Whether the window follows the system's appearance or keeps to the light or the dark.
     pub appearance: ThemePreference,
-    pub light_theme: GradientTheme,
-    pub dark_theme: GradientTheme,
+    /// The colour theme of each appearance, and how much of the window's blur shows through.
+    pub themes: Themes,
     /// What text is in, and how big a chat's is.
     pub fonts: Fonts,
     /// How long a tab shown in another's place, or a page coming back, takes to come into
@@ -219,23 +221,6 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// The gradient theme for the dark or the light appearance.
-    pub fn theme(&self, dark: bool) -> &GradientTheme {
-        if dark {
-            &self.dark_theme
-        } else {
-            &self.light_theme
-        }
-    }
-
-    pub fn theme_mut(&mut self, dark: bool) -> &mut GradientTheme {
-        if dark {
-            &mut self.dark_theme
-        } else {
-            &mut self.light_theme
-        }
-    }
-
     /// The folder downloads go to without asking: `downloads_dir`, unless the file names it by a
     /// path that isn't absolute, else the Downloads folder; none with no home folder, or a `HOME`
     /// that isn't absolute (`koyo_daemon::user_dir`).
@@ -260,8 +245,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             appearance: ThemePreference::default(),
-            light_theme: GradientTheme::default(),
-            dark_theme: GradientTheme::default(),
+            themes: Themes::default(),
             fonts: Fonts::default(),
             focus_fade_ms: 300,
             focus_blur_pt: 8.,

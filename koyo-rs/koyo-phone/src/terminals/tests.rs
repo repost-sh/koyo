@@ -35,3 +35,27 @@ fn a_wheel_or_a_tap_over_a_cell_is_told_at_that_cell_to_a_program_tracking_the_m
         "a tap isn't a click of the left button at the cell drawn"
     );
 }
+
+/// A Mac's terminals are drawn in Koyo's own theme until its look comes, then in its look for the
+/// phone's appearance, and a Mac that can't be reached leaves them in the look it last had.
+#[test]
+fn a_macs_terminals_take_its_look_for_the_phones_appearance() {
+    let terminals = super::Terminals::default();
+    let host = koyo_pool_api::DeviceId::from_bytes([7; 32]);
+    let own = koyo_themes::Theme::default_for(true).colors;
+    assert_eq!(terminals.colors(host), own);
+    let [dracula, latte] = ["dracula-default", "catppuccin-latte"]
+        .map(|id| koyo_themes::Theme::find(id).unwrap().colors);
+    let look = koyo_app_api::Look {
+        dark: dracula,
+        light: latte,
+    };
+    terminals.take_look(host, Some(look));
+    assert_eq!(terminals.colors(host), dracula);
+    terminals.take_appearance(false);
+    assert_eq!(terminals.colors(host), latte);
+    terminals.take_look(host, None);
+    assert_eq!(terminals.colors(host), latte);
+    let other = koyo_pool_api::DeviceId::from_bytes([8; 32]);
+    assert_eq!(terminals.colors(other), koyo_themes::Theme::default_for(false).colors);
+}

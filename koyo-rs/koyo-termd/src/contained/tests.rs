@@ -439,8 +439,7 @@ fn a_held_client_has_nothing_of_the_daemons_own() {
     let server = server("termd-held-daemon");
     let held = held(&server, ClientKind::App);
     let theme = Theme {
-        foreground: [0; 3],
-        background: [255; 3],
+        colors: koyo_themes::Theme::default_for(false).colors,
         dark: false,
     };
     assert_eq!(held.ask(|c| c.set_theme(theme)), Err(ErrorCode::ScopeDenied), "theme");

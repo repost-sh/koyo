@@ -6,6 +6,7 @@ import SwiftUI
 /// with how many subagents work up and right of it once there's more than one. Each shows whatever
 /// the other does, nothing when there's nothing to say, and it says aloud what it shows.
 struct ActivitySign: View {
+    @Environment(\.palette) private var palette
     let activity: Activity
 
     var body: some View {
@@ -13,7 +14,7 @@ struct ActivitySign: View {
             HStack(spacing: Metrics.Sign.gap) {
                 if activity.attention != nil {
                     Circle()
-                        .fill(Palette.waiting)
+                        .fill(palette.waiting)
                         .frame(width: Metrics.Sign.dot, height: Metrics.Sign.dot)
                 }
                 if let pace = activity.work.pace {
@@ -22,7 +23,7 @@ struct ActivitySign: View {
                         if activity.work.beside.subagents > 1 {
                             Text("x\(activity.work.beside.subagents)")
                                 .font(Metrics.Sign.count)
-                                .foregroundStyle(Palette.muted)
+                                .foregroundStyle(palette.muted)
                                 .offset(y: -Metrics.Sign.raised)
                         }
                     }
@@ -41,6 +42,7 @@ struct ActivitySign: View {
 /// one left running in the background. Each is as far round as every other, and stands still
 /// while what's drawn here doesn't move (`liveAnimations`).
 struct Spinner: View {
+    @Environment(\.palette) private var palette
     let pace: Work.Pace
     var size = Metrics.Sign.spinner
     @Environment(\.liveAnimations) private var live
@@ -56,7 +58,7 @@ struct Spinner: View {
                 .inset(by: line / 2)
                 .trim(from: 0, to: Self.drawn)
                 .stroke(
-                    pace == .agent ? Palette.working : Palette.workingFaded,
+                    pace == .agent ? palette.working : palette.workingFaded,
                     style: StrokeStyle(lineWidth: line, lineCap: .round)
                 )
                 .rotationEffect(.degrees(live ? Self.angle(at: context.date) : 0))

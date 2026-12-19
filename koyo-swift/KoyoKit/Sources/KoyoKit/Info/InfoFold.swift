@@ -22,6 +22,7 @@ struct InfoFold<Line: View, Under: View>: View {
 /// A line that opens and closes at a touch, under it `detail` while it's open, if there's any, and
 /// its chevron, turned down then.
 struct FoldButton<Label: View>: View {
+    @Environment(\.palette) private var palette
     @Binding var open: Bool
     var detail: String?
     @ViewBuilder let label: () -> Label
@@ -35,7 +36,7 @@ struct FoldButton<Label: View>: View {
                     label()
                     Image(systemName: "chevron.right")
                         .font(Metrics.Home.chevron)
-                        .foregroundStyle(Palette.chevron)
+                        .foregroundStyle(palette.chevron)
                         .rotationEffect(.degrees(open ? 90 : 0))
                         .accessibilityHidden(true)
                 }

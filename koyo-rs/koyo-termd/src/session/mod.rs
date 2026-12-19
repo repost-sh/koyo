@@ -173,7 +173,7 @@ impl Session {
     pub(super) fn set_theme(&mut self, theme: Theme) {
         *self.live.theme.lock() = Some(theme);
         let report = (self.engine)
-            .set_default_colors(theme.foreground.into(), theme.background.into())
+            .set_colors(&theme.colors)
             .and_then(|()| self.engine.set_color_scheme(theme.dark));
         match report {
             Ok(Some(report)) => self.write_pty(&report),

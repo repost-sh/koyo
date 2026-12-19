@@ -52,9 +52,6 @@ package enum TerminalAct: Encodable, Hashable, Sendable {
     /// Makes this phone's view lead the terminal's size and theme without writing to its program.
     case lead
     case resize(Grid)
-    /// Its text and ground where its program sets none, from now on: the pair of a Mac's look
-    /// for the phone's appearance.
-    case colors(TerminalColors)
     /// Lets it go; watched, it's watched still, and gives control back.
     case detach
     /// Watches it without taking control, as a split tab keeps each of its terminals: its screens
@@ -67,7 +64,7 @@ package enum TerminalAct: Encodable, Hashable, Sendable {
     /// Whether this act runs purely on the local VT thread with no network RPC.
     package var isLocal: Bool {
         switch self {
-        case .select, .clearSelection, .copy, .colors: true
+        case .select, .clearSelection, .copy: true
         default: false
         }
     }
@@ -112,7 +109,6 @@ package enum TerminalAct: Encodable, Hashable, Sendable {
         case .copy: try encoder.variant("copy")
         case .lead: try encoder.variant("lead")
         case .resize(let grid): try encoder.variant("resize", ["grid": grid])
-        case .colors(let colors): try encoder.variant("colors", ["colors": colors])
         case .detach: try encoder.variant("detach")
         case .watch: try encoder.variant("watch")
         case .unwatch: try encoder.variant("unwatch")

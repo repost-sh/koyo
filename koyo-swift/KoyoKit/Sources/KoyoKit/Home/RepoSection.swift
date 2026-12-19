@@ -7,6 +7,7 @@ import SwiftUI
 /// then, unless they're folded away, each of its worktrees with sessions open, on every host, and
 /// those whose container is being made, or "No sessions".
 struct RepoSection: View {
+    @Environment(\.palette) private var palette
     let repo: Directory.Repo
     /// What asking each host something last failed with, in the phone's words.
     let failures: [DeviceKey: String]
@@ -30,7 +31,7 @@ struct RepoSection: View {
             if repo.places.isEmpty, repo.making.isEmpty {
                 Text(Words.noSessions)
                     .font(Metrics.Home.title)
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(palette.muted)
                     .padding(.leading, Metrics.Home.inset)
                     .padding(.top, Metrics.Home.emptyTop)
             }

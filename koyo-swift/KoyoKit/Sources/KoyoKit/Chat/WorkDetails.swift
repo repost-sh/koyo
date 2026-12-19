@@ -7,6 +7,7 @@ import SwiftUI
 /// that open the rest, `more`; how a command that failed ended; a list of to-dos, each marked by
 /// how far it got. `showing` is how much of it shows.
 struct WorkDetails: View {
+    @Environment(\.palette) private var palette
     let item: Item
     let shown: WorkShown
     let showing: Shows
@@ -18,7 +19,7 @@ struct WorkDetails: View {
             Text(text.trimmingCharacters(in: .whitespacesAndNewlines))
                 .italic()
                 .font(Metrics.Chat.work)
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(palette.muted)
                 .textSelection(.enabled)
         case .tool(let tool):
             VStack(alignment: .leading, spacing: 4) {
@@ -37,7 +38,7 @@ struct WorkDetails: View {
                 if let code = tool.exitCode, code != 0 {
                     Text(Words.exited(code))
                         .font(.caption)
-                        .foregroundStyle(Palette.failed)
+                        .foregroundStyle(palette.failed)
                 }
             }
         case .todos(let todos):
@@ -58,7 +59,7 @@ struct WorkDetails: View {
     private func printedPreview(_ preview: OutputPreview, last: Bool) -> some View {
         let opens = Button(preview.more, action: more)
             .font(.caption)
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(palette.muted)
             .buttonStyle(.plain)
         if last { opens }
         OutputBlock(text: preview.kept)
@@ -69,13 +70,14 @@ struct WorkDetails: View {
 /// What a tool printed, in a small mono face on the wash code is shown on, as tall as it is up
 /// to a height past which it scrolls.
 struct OutputBlock: View {
+    @Environment(\.palette) private var palette
     let text: String
 
     var body: some View {
         ScrollView([.vertical, .horizontal]) {
             Text(text)
                 .font(.caption.monospaced())
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(palette.muted)
                 .textSelection(.enabled)
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -84,12 +86,13 @@ struct OutputBlock: View {
         .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: Metrics.Chat.outputHeight)
         .fixedSize(horizontal: false, vertical: true)
-        .background(Primer.wash, in: .rect(cornerRadius: 8, style: .continuous))
+        .background(palette.codeWash, in: .rect(cornerRadius: 8, style: .continuous))
     }
 }
 
 /// A to-do as the Mac lists it: done, under way, or not started, by its mark.
 private struct TodoLine: View {
+    @Environment(\.palette) private var palette
     let todo: ItemBody.Todo
 
     var body: some View {
@@ -101,7 +104,7 @@ private struct TodoLine: View {
             Text(todo.text)
         }
         .foregroundStyle(
-            todo.status == .inProgress ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.muted)
+            todo.status == .inProgress ? AnyShapeStyle(.primary) : AnyShapeStyle(palette.muted)
         )
     }
 

@@ -11,16 +11,13 @@ use koyo_term_control::{
 
 use super::{Client, Shows as _, StopOnDrop, connect, own, test_dir, wait_until};
 
-const LIGHT: Theme = Theme {
-    foreground: [20, 20, 22],
-    background: [250, 250, 250],
-    dark: false,
-};
-const DARK: Theme = Theme {
-    foreground: [230, 230, 230],
-    background: [10, 10, 12],
-    dark: true,
-};
+/// Koyo's own theme for the dark appearance when `dark`, else for the light.
+fn theme(dark: bool) -> Theme {
+    Theme {
+        colors: koyo_themes::Theme::default_for(dark).colors,
+        dark,
+    }
+}
 
 /// A program that, at each `q` it reads, asks the terminal whether its theme is light or dark
 /// and prints the answer with the size, and reads past every other key, until its input ends.
@@ -79,8 +76,8 @@ fn the_size_and_theme_follow_the_view_last_focused_and_stay_after_it_leaves() {
     let phone = device(&dir, ClientKind::Mobile);
     let cli = connect(&dir, ClientKind::Cli);
     let relay = connect(&dir, ClientKind::Relay);
-    said(&mac, LIGHT);
-    said(&phone, DARK);
+    said(&mac, theme(false));
+    said(&phone, theme(true));
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let (terminal, _) = mac.open("devices", &cwd, &["/bin/sh", "-c", ASKS], false);
     let handle = terminal.handle;

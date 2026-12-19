@@ -51,6 +51,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [dev-dependencies]
+koyo-themes = { path = "../koyo-themes" }
 # The harnesses, by their words, whose copies a container's session is given.
 koyo-chat-api = { path = "../koyo-chat-api" }
 # The MCP server end to end over an in-memory pipe (`tests/daemon/mcp.rs`).

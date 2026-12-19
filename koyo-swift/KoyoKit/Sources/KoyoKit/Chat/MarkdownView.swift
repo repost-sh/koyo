@@ -14,6 +14,7 @@ import SwiftUI
 /// answer `reveal`s it, the words of the last block that came lately are drawn as they show,
 /// each fading in from its time (`TailWords`).
 struct MarkdownView: View, Equatable {
+    @Environment(\.palette) private var palette
     let text: String
     let fills: Bool
     let reveal: AnswerReveal?
@@ -46,7 +47,7 @@ struct MarkdownView: View, Equatable {
             }
         }
         .textSelection(.enabled)
-        .tint(Primer.accent)
+        .tint(palette.accent)
         .frame(maxWidth: fills ? .infinity : nil, alignment: .leading)
     }
 }
@@ -78,6 +79,7 @@ struct MarkdownSectionView: View, Equatable {
 /// `quoted`, in a quote's quieter words; the first as far from `after`, the block before them, as
 /// Primer leaves it; the last's words revealed lately fading in, its `tail`.
 struct MarkdownBlocks: View {
+    @Environment(\.palette) private var palette
     let blocks: [MarkdownBlock]
     let em: CGFloat
     let quoted: Bool
@@ -97,7 +99,7 @@ struct MarkdownBlocks: View {
                 .padding(.top, room(over: at))
             }
         }
-        .foregroundStyle(quoted ? Primer.muted : Primer.text)
+        .foregroundStyle(quoted ? palette.muted : palette.text)
     }
 
     /// The room over the block at `at`, after the one before it here, or `after` for the first.
@@ -122,6 +124,7 @@ struct MarkdownBlocks: View {
 /// words revealed lately fading in, its `tail`: drawn again only as it changes, so a block
 /// finished above the one an answer is revealed into is laid out once.
 struct MarkdownBlockView: View, Equatable {
+    @Environment(\.palette) private var palette
     let block: MarkdownBlock
     let em: CGFloat
     let quoted: Bool
@@ -145,28 +148,31 @@ struct MarkdownBlockView: View, Equatable {
                 .padding(.leading, em * 1.25)
                 .padding(.trailing, em)
                 .overlay(alignment: .leading) {
-                    Rectangle().fill(Primer.line).frame(width: em * 0.25)
+                    Rectangle().fill(palette.washLine).frame(width: em * 0.25)
                 }
         case .code(let code):
             ScrollView(.horizontal) {
                 words(AttributedString(code))
                     .font(.system(size: em * Primer.code, design: .monospaced))
                     .lineSpacing(em * Primer.code * 0.25)
-                    .foregroundStyle(Primer.text)
+                    .foregroundStyle(palette.text)
                     .padding(Primer.codePadding)
             }
             .scrollIndicators(.hidden)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Primer.wash, in: .rect(cornerRadius: Primer.corners, style: .continuous))
+            .background(
+                palette.codeWash,
+                in: .rect(cornerRadius: Primer.corners, style: .continuous)
+            )
             .overlay {
                 RoundedRectangle(cornerRadius: Primer.corners, style: .continuous)
-                    .strokeBorder(Primer.line, lineWidth: Primer.codeLine)
+                    .strokeBorder(palette.washLine, lineWidth: Primer.codeLine)
             }
         case .table(let table):
             MarkdownTableView(table: table, em: em, styled: styled)
         case .rule:
-            Rectangle().fill(Primer.line).frame(height: em * 0.25)
+            Rectangle().fill(palette.washLine).frame(height: em * 0.25)
         }
     }
 
@@ -181,7 +187,7 @@ struct MarkdownBlockView: View, Equatable {
                 clock: tail.clock
             )
         } else {
-            MarkdownWords.text(text).textRenderer(MarkdownRenderer(em: em))
+            MarkdownWords.text(text).textRenderer(MarkdownRenderer(em: em, palette: palette))
         }
     }
 
@@ -197,12 +203,12 @@ struct MarkdownBlockView: View, Equatable {
     private func heading(_ level: Int, _ words: AttributedString) -> some View {
         self.words(styled(words))
             .font(.system(size: em * Primer.size(ofHeading: level), weight: .semibold))
-            .foregroundStyle(level >= 6 || quoted ? Primer.muted : Primer.text)
+            .foregroundStyle(level >= 6 || quoted ? palette.muted : palette.text)
             .padding(.bottom, level <= 2 ? em * Primer.size(ofHeading: level) * 0.3 : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .bottom) {
                 if level <= 2 {
-                    Rectangle().fill(Primer.faintLine).frame(height: 1)
+                    Rectangle().fill(palette.hairline).frame(height: 1)
                 }
             }
             .accessibilityAddTraits(.isHeader)
@@ -220,7 +226,7 @@ struct MarkdownBlockView: View, Equatable {
                     Text("\(ordinal).").monospacedDigit()
                 case .task(let done):
                     Image(systemName: done ? "checkmark.square.fill" : "square")
-                        .foregroundStyle(done ? Primer.accent : Primer.muted)
+                        .foregroundStyle(done ? palette.accent : palette.muted)
                         .accessibilityLabel(done ? Words.done : Words.notDone)
                 case nil:
                     Text(verbatim: "")
@@ -258,7 +264,7 @@ struct MarkdownBlockView: View, Equatable {
                 styled[run.range].link = picture
             }
             if run.link != nil || run.imageURL != nil {
-                styled[run.range].foregroundColor = Primer.accent
+                styled[run.range].foregroundColor = palette.accent
             }
         }
         return styled

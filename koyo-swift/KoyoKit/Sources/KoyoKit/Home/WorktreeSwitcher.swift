@@ -6,6 +6,7 @@ import SwiftUI
 /// one showing checked, each switching to itself. Two worktrees of one name are told apart by the
 /// repositories they're under and the hosts they're on.
 struct WorktreeSwitcher: View {
+    @Environment(\.palette) private var palette
     let repos: [Directory.Repo]
     let current: String
     let choose: (Directory.Place) -> Void
@@ -15,7 +16,7 @@ struct WorktreeSwitcher: View {
             ForEach(repos) { repo in
                 Text(repo.name)
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(palette.muted)
                     .padding(.top, 8)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(repo.places) { place in

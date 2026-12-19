@@ -1,7 +1,6 @@
 mod accounts;
 mod agent_desktop;
 mod ago;
-mod backdrop;
 mod beat;
 mod blocking;
 mod bottom;
@@ -26,7 +25,6 @@ mod files;
 mod former_name;
 mod gateway_feed;
 mod go_to_file;
-mod gradient;
 mod history;
 mod hosted;
 mod hosts;
@@ -46,7 +44,6 @@ mod native;
 mod navigation;
 mod new_worktree;
 mod pane;
-mod picker;
 mod place;
 mod pool_records;
 mod popup;
@@ -303,8 +300,6 @@ fn bar() -> Vec<Menu> {
             MenuItem::action("Editor", editor::ShowEditor),
             MenuItem::action("Changes", editor::ShowChanges),
             MenuItem::action("Downloads", browser::ToggleDownloads),
-            MenuItem::separator(),
-            MenuItem::action("Edit Theme", shell::EditTheme),
         ]),
         Menu::new("Page").items([
             MenuItem::action("Open Address", launcher::OpenAddress),

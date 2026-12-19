@@ -3,6 +3,7 @@ import SwiftUI
 /// A line of a tab's info: what marks it, what it says, whole, wrapping onto the lines it takes,
 /// and what goes with it at its far side.
 struct InfoRow<Aside: View>: View {
+    @Environment(\.palette) private var palette
     let symbol: String
     let says: String
     @ViewBuilder let aside: () -> Aside
@@ -11,7 +12,7 @@ struct InfoRow<Aside: View>: View {
         HStack(alignment: .firstTextBaseline, spacing: Metrics.Info.markGap) {
             Image(systemName: symbol)
                 .font(Metrics.Info.rowMark)
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(palette.muted)
                 .frame(width: Metrics.Info.mark)
                 .accessibilityHidden(true)
             Text(says)
@@ -19,7 +20,7 @@ struct InfoRow<Aside: View>: View {
             aside()
         }
         .accessibilityElement(children: .combine)
-        .listRowBackground(Palette.card)
+        .listRowBackground(palette.card)
     }
 }
 

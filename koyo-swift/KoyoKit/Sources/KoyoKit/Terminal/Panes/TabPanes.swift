@@ -279,9 +279,13 @@ private struct TerminalSplitPane: View {
     let fontSize: Double
     let active: Bool
     let visible: Bool
+    @Environment(Phone.self) private var phone
+    @Environment(\.colorScheme) private var appearance
+    @Environment(\.palette) private var palette
 
     var body: some View {
-        let background = session.background ?? .terminalGround
+        let background =
+            session.background ?? phone.terminalColors(of: session.key.host)?.background
         let bottomReserve = SharedPaneBar.bottomOffset(
             for: info,
             insetBottom: insets.bottom,
@@ -302,7 +306,7 @@ private struct TerminalSplitPane: View {
                 .frame(height: PaneStrip.height + bottomReserve)
                 .allowsHitTesting(false)
         }
-        .background(background.color)
-        .environment(\.colorScheme, background.isDark ? .dark : .light)
+        .background(background?.color ?? palette.terminalCard)
+        .environment(\.colorScheme, background.map { $0.isDark ? .dark : .light } ?? appearance)
     }
 }

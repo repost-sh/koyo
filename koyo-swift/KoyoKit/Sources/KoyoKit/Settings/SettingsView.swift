@@ -7,6 +7,7 @@ import SwiftUI
 /// agent's work a chat shows, the Mac's verbosity; the terminal's font size; and the key bar's
 /// feel and keys. What's set here is this phone's own.
 struct SettingsView: View {
+    @Environment(\.palette) private var palette
     @Environment(Phone.self) private var phone
     @State private var adding = false
     @AppStorage(Preferences.fontSize) private var fontSize: Double
@@ -21,7 +22,7 @@ struct SettingsView: View {
                     ForEach(phone.hosts) { host in
                         HStack(spacing: 12) {
                             Image(systemName: host.glyph)
-                                .foregroundStyle(Palette.muted)
+                                .foregroundStyle(palette.muted)
                                 .frame(width: 28)
                                 .accessibilityHidden(true)
                             Text(host.name)

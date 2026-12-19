@@ -3,6 +3,7 @@ import SwiftUI
 /// Writing a command at length before it's sent: several lines, dictated or pasted, then Send
 /// pastes it into the terminal as its program reads a paste, and presses Return.
 struct ComposeSheet: View {
+    @Environment(\.palette) private var palette
     let input: TerminalInput
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -15,7 +16,7 @@ struct ComposeSheet: View {
                 .focused($focused)
                 .scrollContentBackground(.hidden)
                 .padding(.horizontal, 12)
-                .background(Palette.canvas)
+                .background(palette.canvas)
                 .accessibilityIdentifier("compose-text")
                 .navigationTitle(Words.compose)
                 .navigationBarTitleDisplayMode(.inline)

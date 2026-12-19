@@ -6,7 +6,7 @@
 //! takes a pane or a tab out and keeps it to bring back, a move reorders the tabs; and which the
 //! person at the Mac changes too, splitting a pane or showing a terminal in a tab of its own.
 //! Every change is sent to the layout's followers, as the Mac sends one. It says what new branches go under,
-//! `me`, and how its terminals look, a tinted pair for each appearance; it lists the projects and
+//! `me`, and a theme of its own in each appearance; it lists the projects and
 //! the spaces it's told to (`MacApp::lists`), and none before; and it tells its caller each call
 //! it answered, a follow's reads among them, with who made it.
 
@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use koyo_app_api::Look;
-use koyo_app_api::TerminalColors;
+use koyo_term_control::Colors;
 use koyo_app_api::ops::project::{ProjectList, ProjectListOutput, SpaceInfo};
 use koyo_app_api::ops::settings::{
     AddressBar, Appearance, BranchPrefix, Devtools, DevtoolsDock, LoosePages, SettingsValues, Tabs,
@@ -33,15 +33,27 @@ use serde_json::{Value, json};
 
 use crate::host::Failed;
 
-/// The look the Mac says: each appearance's ground tinted.
+/// The look the Mac says: a theme of its own for each appearance, none of Koyo's.
 pub const LOOK: Look = Look {
-    dark: TerminalColors {
-        foreground: 0xffffff,
-        background: 0x1c1a2b,
+    dark: Colors {
+        background: [0x1c, 0x1a, 0x2b],
+        foreground: [0xff; 3],
+        cursor: [0xf5, 0xe0, 0xdc],
+        cursor_text: [0x1c, 0x1a, 0x2b],
+        selection_background: [0x35, 0x37, 0x48],
+        selection_foreground: [0xff; 3],
+        accent: [0xb4, 0xbe, 0xfe],
+        palette: [[0x45, 0x47, 0x5a]; 16],
     },
-    light: TerminalColors {
-        foreground: 0x1a1a1a,
-        background: 0xf6f2ff,
+    light: Colors {
+        background: [0xf6, 0xf2, 0xff],
+        foreground: [0x1a; 3],
+        cursor: [0xdc, 0x8a, 0x78],
+        cursor_text: [0xf6, 0xf2, 0xff],
+        selection_background: [0xd6, 0xdb, 0xe5],
+        selection_foreground: [0x1a; 3],
+        accent: [0x72, 0x87, 0xfd],
+        palette: [[0x5c, 0x5f, 0x77]; 16],
     },
 };
 

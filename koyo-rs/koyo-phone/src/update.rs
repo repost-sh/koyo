@@ -17,6 +17,7 @@ use koyo_chat_api::verbosity::{Shows, Verbosity, chosen, stands_alone};
 use koyo_chat_api::words::{held_queue, work_line};
 use koyo_chat_api::work::Work;
 use koyo_app_api::Look;
+use koyo_themes::{Colors, Theme, Ui};
 use koyo_pool_api::DeviceId;
 use koyo_term_api::{Handle, TerminalSummary};
 use koyo_workspace_api::{Prefix, WorktreeId};
@@ -107,9 +108,9 @@ pub enum Update {
         host: DeviceId,
         branch_prefix: Option<Prefix>,
     },
-    /// How terminals look on the Mac `host`, followed since `Request::Look`, as it is now: none
-    /// while its app can't be reached.
-    Look { host: DeviceId, look: Option<Look> },
+    /// The theme of the Mac `host`, followed since `Request::Look`, as it is now: none while its
+    /// app can't be reached.
+    Look { host: DeviceId, look: Option<Box<Themed>> },
     /// The spaces of the Mac `host`'s sidebar, followed since `Request::Sidebar`, as they are
     /// now: none while its app can't be reached.
     Sidebar {
@@ -362,5 +363,48 @@ pub(crate) fn slim_item(item: &Item, keep_output: bool, keep_patch: bool) -> Ite
         status: item.status,
         seq: item.seq,
         body,
+    }
+}
+
+/// A Mac's theme as the phone draws it, in each appearance.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Themed {
+    pub dark: Scheme,
+    pub light: Scheme,
+}
+
+/// A theme's colours in one appearance: its terminals', and the interface's drawn from them, as
+/// the Mac draws its own (`koyo_themes::Ui`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Scheme {
+    pub colors: Colors,
+    pub ui: Ui,
+}
+
+impl Scheme {
+    fn of(colors: Colors, dark: bool) -> Scheme {
+        Scheme {
+            colors,
+            ui: Ui::of(&colors, dark),
+        }
+    }
+}
+
+impl From<Look> for Themed {
+    fn from(look: Look) -> Self {
+        Themed {
+            dark: Scheme::of(look.dark, true),
+            light: Scheme::of(look.light, false),
+        }
+    }
+}
+
+impl Themed {
+    /// Koyo's own theme, which every Mac starts on: what the phone draws in until a Mac's comes.
+    pub fn own() -> Themed {
+        Themed::from(Look {
+            dark: Theme::default_for(true).colors,
+            light: Theme::default_for(false).colors,
+        })
     }
 }

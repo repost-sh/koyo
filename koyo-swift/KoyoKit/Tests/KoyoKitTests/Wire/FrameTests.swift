@@ -35,10 +35,10 @@ struct FrameTests {
     }
 
     @Test(arguments: ["frame-echo", "frame-styles"])
-    func aTerminalTheCoreAttachedStandsOnTheGroundItsCardStoodOnBeforeItsScreen(
+    func aTerminalTheCoreAttachedStandsOnKoyosOwnDarkGroundBeforeItsMacsThemeComes(
         _ name: String
     ) throws {
-        #expect(try Fixtures.screen(name).background == RGB.terminalGround)
+        #expect(try Fixtures.screen(name).background == RGB(red: 0x0B, green: 0x0E, blue: 0x14))
     }
 
     @Test func aStyledLineKeepsItsColorsUnderlineWideCharacterAndInverse() throws {

@@ -10,6 +10,8 @@ import SwiftUI
 /// `now` moves and never laid out again for it. A line with neither is drawn as it's laid out.
 struct MarkdownRenderer: TextRenderer {
     let em: CGFloat
+    /// The colours code's box is drawn in.
+    let palette: Palette
     var now: CFTimeInterval?
 
     var displayPadding: EdgeInsets {
@@ -72,8 +74,8 @@ struct MarkdownRenderer: TextRenderer {
             cornerRadius: em * Primer.codeCorners,
             style: .continuous
         )
-        drawn.fill(box, with: .color(Primer.codeWash))
-        drawn.stroke(box, with: .color(Primer.line), lineWidth: Primer.codeLine)
+        drawn.fill(box, with: .color(palette.bubble))
+        drawn.stroke(box, with: .color(palette.washLine), lineWidth: Primer.codeLine)
     }
 
     /// How far `run` has faded in at `now`: whole unless it came lately, clear before it shows.

@@ -96,15 +96,12 @@ fn scrolls_the_viewport_into_history() {
 #[test]
 fn programs_are_told_the_hosts_theme() {
     let mut engine = Engine::new(Size::cells(10, 3), 1 << 20).unwrap();
+    let ayu = koyo_themes::Theme::default_for(false).colors;
     engine
-        .set_default_colors(
-            Rgb { r: 0, g: 0, b: 0 },
-            Rgb {
-                r: 255,
-                g: 255,
-                b: 255,
-            },
-        )
+        .set_colors(&Colors {
+            background: [0xff; 3],
+            ..ayu
+        })
         .unwrap();
     assert_eq!(engine.set_color_scheme(false).unwrap(), None);
     engine.write(b"\x1b]11;?\x07\x1b[?996n");
@@ -128,6 +125,28 @@ fn programs_are_told_the_hosts_theme() {
         engine.set_color_scheme(false).unwrap(),
         Some(b"\x1b[?997;2n".to_vec())
     );
+}
+
+/// The theme's sixteen colours are what a program's numbered colours draw in and what it's told
+/// they are, and its cursor is the frame's.
+#[test]
+fn a_programs_numbered_colours_and_the_cursor_are_the_themes() {
+    let mut engine = Engine::new(Size::cells(10, 3), 1 << 20).unwrap();
+    let ayu = koyo_themes::Theme::default_for(true).colors;
+    engine.set_colors(&ayu).unwrap();
+    engine.write(b"\x1b[31mr\x1b[0m\x1b]4;9;?\x07");
+    let frame = engine.frame().unwrap();
+    let [r, g, b] = ayu.palette[1];
+    assert_eq!(frame.rows[0].cells[0].fg, Some(Rgb { r, g, b }));
+    let [r, g, b] = ayu.cursor;
+    assert_eq!(frame.cursor_color, Some(Rgb { r, g, b }));
+    let replies: Vec<Vec<u8>> = (engine.take_effects().into_iter())
+        .filter_map(|effect| match effect {
+            Effect::WriteBack(bytes) => Some(bytes),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(replies, [b"\x1b]4;9;rgb:f0f0/7171/7878\x07".to_vec()]);
 }
 
 #[test]

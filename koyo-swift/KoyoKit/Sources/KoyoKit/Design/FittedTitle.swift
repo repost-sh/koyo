@@ -5,6 +5,7 @@ import SwiftUI
 /// one line that's never cut with an ellipsis: both while they fit; else the title alone; and a
 /// title too long for the line alone ends under a short fade, gone before its edge.
 struct FittedTitle: View {
+    @Environment(\.palette) private var palette
     let title: String
     var place = ""
     var titleStyle = AnyShapeStyle(.primary)
@@ -15,7 +16,7 @@ struct FittedTitle: View {
                 named
                 if !place.isEmpty {
                     Text(place)
-                        .foregroundStyle(Palette.muted)
+                        .foregroundStyle(palette.muted)
                 }
             }
             .fixedSize()

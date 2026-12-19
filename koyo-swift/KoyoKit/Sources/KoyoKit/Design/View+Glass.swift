@@ -15,24 +15,49 @@ extension View {
         glassEffect(interactive ? .regular.interactive() : .regular, in: .capsule)
     }
 
-    /// Drawn on the dark card code is shown on, whatever the appearance, `edged` with a hairline.
+    /// Drawn on the card code is shown on, the theme's terminal ground, `edged` with a hairline.
     func codeCard(cornerRadius: CGFloat, edged: Bool = false) -> some View {
-        background(Palette.terminalCard, in: .rect(cornerRadius: cornerRadius, style: .continuous))
-            .overlay {
-                if edged {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(Palette.hairline.opacity(0.6), lineWidth: 0.5)
-                }
-            }
-            .environment(\.colorScheme, .dark)
+        modifier(CodeCard(cornerRadius: cornerRadius, edged: edged))
     }
 
     /// Drawn on a card raised over the canvas, with a hairline around it.
     func card(cornerRadius: CGFloat = 20) -> some View {
-        background(Palette.card, in: .rect(cornerRadius: cornerRadius, style: .continuous))
+        modifier(RaisedCard(cornerRadius: cornerRadius))
+    }
+}
+
+/// The card code is shown on, in the palette's colours (`View.codeCard`).
+private struct CodeCard: ViewModifier {
+    let cornerRadius: CGFloat
+    let edged: Bool
+    @Environment(\.palette) private var palette
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                palette.terminalCard,
+                in: .rect(cornerRadius: cornerRadius, style: .continuous)
+            )
+            .overlay {
+                if edged {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(palette.hairline, lineWidth: 0.5)
+                }
+            }
+    }
+}
+
+/// A card raised over the canvas, in the palette's colours (`View.card`).
+private struct RaisedCard: ViewModifier {
+    let cornerRadius: CGFloat
+    @Environment(\.palette) private var palette
+
+    func body(content: Content) -> some View {
+        content
+            .background(palette.card, in: .rect(cornerRadius: cornerRadius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Palette.hairline.opacity(0.5), lineWidth: 0.5)
+                    .strokeBorder(palette.hairline, lineWidth: 0.5)
             }
     }
 }

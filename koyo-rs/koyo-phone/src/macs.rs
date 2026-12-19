@@ -26,7 +26,7 @@ use crate::error::PhoneError;
 use crate::follows::{self, Followed, Watching};
 use crate::lists;
 use crate::shared::Shared;
-use crate::update::Update;
+use crate::update::{Themed, Update};
 
 /// A worktree's tabs as a Mac's app lays them out.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -94,11 +94,18 @@ pub fn watch_settings(
     })
 }
 
-/// Follows how terminals look on the Mac `host`'s app.
+/// Follows the theme of the Mac `host`'s app, which its terminals on the phone take up as it
+/// comes.
 pub fn watch_look(phone: &Arc<Shared>, host: DeviceId) -> Result<Box<dyn Watching>, PhoneError> {
-    watch::<FollowLook>(phone, host, NoInput {}, move |look: Look| Update::Look {
-        host,
-        look: Some(look),
+    let held = Arc::downgrade(phone);
+    watch::<FollowLook>(phone, host, NoInput {}, move |look: Look| {
+        if let Some(phone) = held.upgrade() {
+            phone.terminals_open.take_look(host, Some(look));
+        }
+        Update::Look {
+            host,
+            look: Some(Box::new(Themed::from(look))),
+        }
     })
 }
 

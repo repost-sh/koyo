@@ -18,6 +18,7 @@ extension View {
 /// Reads which pane shows, and a terminal's ground, apart from the screen it's on, so moving
 /// between a tab's panes redraws nothing but the ground and the bar.
 private struct SessionGround: ViewModifier {
+    @Environment(\.palette) private var palette
     let tab: OpenTab?
     let session: SessionID?
     let worktree: Worktree?
@@ -31,7 +32,7 @@ private struct SessionGround: ViewModifier {
             tab == nil || (terminal?.isDark ?? (system == .dark)) ? .dark : .light
         content
             .background {
-                (tab == nil ? Palette.canvas : terminal?.color ?? Palette.chat)
+                (tab == nil ? palette.canvas : terminal?.color ?? palette.chat)
                     .environment(\.colorScheme, scheme)
                     .ignoresSafeArea()
             }

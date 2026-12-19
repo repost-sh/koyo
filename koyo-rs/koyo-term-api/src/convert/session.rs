@@ -6,31 +6,57 @@ use koyo_proto::term::v1 as pb;
 
 use super::{Invalid, text};
 use crate::protocol::{ClientKind, Hello};
-use crate::theme::Theme;
+use crate::theme::{Colors, Theme};
 
 impl From<Theme> for pb::Theme {
-    fn from(theme: Theme) -> Self {
-        let rgb = |[r, g, b]: [u8; 3]| u32::from_be_bytes([0, r, g, b]);
+    fn from(Theme { colors, dark }: Theme) -> Self {
         pb::Theme {
-            foreground: rgb(theme.foreground),
-            background: rgb(theme.background),
-            dark: theme.dark,
+            foreground: rgb(colors.foreground),
+            background: rgb(colors.background),
+            dark,
+            cursor: rgb(colors.cursor),
+            cursor_text: rgb(colors.cursor_text),
+            selection_background: rgb(colors.selection_background),
+            selection_foreground: rgb(colors.selection_foreground),
+            palette: colors.palette.map(rgb).to_vec(),
+            accent: rgb(colors.accent),
         }
     }
 }
 
-impl From<pb::Theme> for Theme {
-    fn from(theme: pb::Theme) -> Self {
-        let rgb = |number: u32| {
-            let [_, r, g, b] = number.to_be_bytes();
-            [r, g, b]
-        };
-        Theme {
-            foreground: rgb(theme.foreground),
-            background: rgb(theme.background),
+/// A theme as the wire says it, with the sixteen colours of its palette, no more and no fewer.
+impl TryFrom<pb::Theme> for Theme {
+    type Error = Invalid;
+
+    fn try_from(theme: pb::Theme) -> Result<Self, Invalid> {
+        let count = theme.palette.len();
+        let palette: [u32; 16] = (theme.palette.try_into())
+            .map_err(|_said: Vec<u32>| Invalid(format!("a theme's palette of {count} colours, not 16")))?;
+        Ok(Theme {
+            colors: Colors {
+                background: from_rgb(theme.background),
+                foreground: from_rgb(theme.foreground),
+                cursor: from_rgb(theme.cursor),
+                cursor_text: from_rgb(theme.cursor_text),
+                selection_background: from_rgb(theme.selection_background),
+                selection_foreground: from_rgb(theme.selection_foreground),
+                accent: from_rgb(theme.accent),
+                palette: palette.map(from_rgb),
+            },
             dark: theme.dark,
-        }
+        })
     }
+}
+
+/// `[r, g, b]` as the wire says a colour: 0xRRGGBB.
+fn rgb([r, g, b]: [u8; 3]) -> u32 {
+    u32::from_be_bytes([0, r, g, b])
+}
+
+/// 0xRRGGBB as `[r, g, b]`.
+fn from_rgb(number: u32) -> [u8; 3] {
+    let [_, r, g, b] = number.to_be_bytes();
+    [r, g, b]
 }
 
 impl From<&Hello> for pb::WatchRequest {

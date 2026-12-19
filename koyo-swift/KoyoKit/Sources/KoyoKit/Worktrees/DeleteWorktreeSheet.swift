@@ -7,6 +7,7 @@ import SwiftUI
 /// its note under it, in red while it's on and some commits would go; Cancel and Delete, Delete
 /// off until the host has said.
 struct DeleteWorktreeSheet: View {
+    @Environment(\.palette) private var palette
     @Bindable var ask: DeleteWorktreeAsk
     /// Told why the branch stayed, once deleted, when it was to go and couldn't.
     let deleted: (String?) -> Void
@@ -22,7 +23,7 @@ struct DeleteWorktreeSheet: View {
                         }
                     } else if ask.failure == nil {
                         Standing(words: Words.checkingLoss, working: true)
-                            .foregroundStyle(Palette.muted)
+                            .foregroundStyle(palette.muted)
                     }
                 } header: {
                     Text(ask.worktree.path)
@@ -36,14 +37,14 @@ struct DeleteWorktreeSheet: View {
                             Text(branch.note)
                                 .foregroundStyle(
                                     branch.warns && ask.deleteBranch
-                                        ? Palette.failed : Palette.muted
+                                        ? palette.failed : palette.muted
                                 )
                         }
                         .accessibilityIdentifier("delete-worktree-branch")
                     }
                 }
                 if let failure = ask.failure {
-                    Text(failure).foregroundStyle(Palette.failed)
+                    Text(failure).foregroundStyle(palette.failed)
                 }
             }
             .disabled(ask.busy)

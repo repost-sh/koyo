@@ -6,6 +6,7 @@ import SwiftUI
 /// order the Mac's sidebar lists them (`RepoSection`), or "No projects"; scrolling up and down
 /// under the status bar on its own, as the bar floats over its foot.
 struct SpacePage: View {
+    @Environment(\.palette) private var palette
     let page: Directory.Page
     /// The status bar's height, which the page starts under.
     let status: CGFloat
@@ -30,7 +31,7 @@ struct SpacePage: View {
                 if page.repos.isEmpty {
                     Text(Words.noProjects)
                         .font(Metrics.Home.title)
-                        .foregroundStyle(Palette.muted)
+                        .foregroundStyle(palette.muted)
                         .padding(.leading, Metrics.Home.inset)
                 }
                 ForEach(page.repos) { repo in

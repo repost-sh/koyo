@@ -15,7 +15,7 @@ use serde::Serialize;
 use crate::error::PhoneError;
 use crate::phone::{Config, Phone};
 use crate::request::{Answer, Request};
-use crate::update::Update;
+use crate::update::{Themed, Update};
 
 /// An update as JSON: an [`Update`] other than a frame.
 pub const UPDATE_JSON: u32 = 1;
@@ -267,34 +267,11 @@ pub extern "C" fn koyo_phone_cell(
     }
 }
 
-/// A terminal's default foreground and background, red, green and blue.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KoyoPhoneColorPair {
-    pub foreground: [u8; 3],
-    pub background: [u8; 3],
-}
-
-/// A terminal's default colours in either appearance.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KoyoPhoneColors {
-    pub dark: KoyoPhoneColorPair,
-    pub light: KoyoPhoneColorPair,
-}
-
-/// The colours every device starts a terminal from, untinted (`koyo_term_look`). See
-/// `koyo_phone_colors` in `include/koyo_phone.h`.
+/// Koyo's own theme, as JSON, which the library gives and `koyo_phone_free` frees. See
+/// `koyo_phone_own_look` in `include/koyo_phone.h`.
 #[unsafe(no_mangle)]
-pub extern "C" fn koyo_phone_colors() -> KoyoPhoneColors {
-    let pair = |colors: koyo_term_look::Colors| KoyoPhoneColorPair {
-        foreground: colors.foreground,
-        background: colors.background,
-    };
-    KoyoPhoneColors {
-        dark: pair(koyo_term_look::DARK),
-        light: pair(koyo_term_look::LIGHT),
-    }
+pub extern "C" fn koyo_phone_own_look() -> *mut c_char {
+    serde_json::to_string(&Themed::own()).map_or(std::ptr::null_mut(), given)
 }
 
 /// Packs the shapes of `character` in a cell `width` by `height` device pixels, its light lines
@@ -372,19 +349,17 @@ mod tests {
     }
 
     #[test]
-    fn the_colours_cross_as_the_looks_pairs_dark_first_three_bytes_each() {
-        let colors = koyo_phone_colors();
-        assert_eq!(
-            (colors.dark.foreground, colors.dark.background),
-            (koyo_term_look::DARK.foreground, koyo_term_look::DARK.background)
-        );
-        assert_eq!(
-            (colors.light.foreground, colors.light.background),
-            (koyo_term_look::LIGHT.foreground, koyo_term_look::LIGHT.background)
-        );
-        assert_eq!(size_of::<KoyoPhoneColors>(), 12);
-        assert_eq!(std::mem::offset_of!(KoyoPhoneColors, light), 6);
-        assert_eq!(std::mem::offset_of!(KoyoPhoneColorPair, background), 3);
+    fn koyos_own_look_crosses_as_json_ayu_dark_first() {
+        let given = koyo_phone_own_look();
+        // SAFETY: the library gave it, zero-terminated, and it's freed once below.
+        let text = unsafe { CStr::from_ptr(given) }.to_str().unwrap().to_owned();
+        // SAFETY: what the library gave, not freed before.
+        unsafe { koyo_phone_free(given) };
+        let look: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(look["dark"]["colors"]["background"], json!([0x0b, 0x0e, 0x14]));
+        assert_eq!(look["light"]["colors"]["background"], json!([0xf8, 0xf9, 0xfa]));
+        assert_eq!(look["dark"]["ui"]["accent"], json!([0xe6, 0xb4, 0x50]));
+        assert_eq!(look["light"]["ui"]["muted"]["alpha"], json!(0.6));
     }
 
     #[test]

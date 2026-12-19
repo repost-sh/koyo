@@ -61,7 +61,7 @@ impl Painter<'_> {
                 while c < cells.len() && cells[c].attrs.contains(Attrs::SELECTED) {
                     c += 1;
                 }
-                window.paint_quad(fill(self.span(r, start, c), self.look.selection));
+                window.paint_quad(fill(self.span(r, start, c), self.look.selection()));
             }
         }
     }

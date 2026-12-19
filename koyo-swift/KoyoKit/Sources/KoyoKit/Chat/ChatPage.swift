@@ -16,6 +16,7 @@ import SwiftUI
 /// its chat while it shows; what the chat's agent offers the composer is asked for once the agent
 /// is known, and again as the agent changes.
 struct ChatPage: View {
+    @Environment(\.palette) private var palette
     let tab: ChatTab
     let insets: EdgeInsets
     var active = true
@@ -52,7 +53,7 @@ struct ChatPage: View {
             }
             .animation(.snappy, value: atEnd)
         }
-        .headerShade(height: insets.top, ground: Palette.chat)
+        .headerShade(height: insets.top, ground: palette.chat)
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 Color.clear.frame(height: insets.top)
@@ -85,7 +86,7 @@ struct ChatPage: View {
             FailureBanner(failure: session.failure, host: phone.device(session.key.host))
                 .padding(.top, insets.top)
         }
-        .background(Palette.chat)
+        .background(palette.chat)
         .followChat(session)
         .readsChat(session, while: active)
         .task(id: session.thread?.provider) {

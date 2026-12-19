@@ -21,7 +21,7 @@ use crate::ops::device::DeviceTapInput;
 use crate::ops::settings::{BranchPrefix, SettingsSetInput};
 use crate::ops::shared::{Axis, Controller, Head, OpenKind, PaneSpec, PaneTree};
 use crate::ops::tab::{TabListOutput, WorktreeTabs};
-use crate::{CallError, ControlError, Details, ErrorCode, Look, Scope, TerminalColors};
+use crate::{CallError, ControlError, Details, ErrorCode, Look, Scope};
 
 /// A record or an answer through the wire and back.
 fn round<D, P>(value: D) -> D
@@ -130,14 +130,8 @@ fn shapes_of_their_own_come_back_as_they_went() {
         assert_eq!(round::<_, pb::ActivityEntry>(entry.clone()), entry);
     }
     let look = Look {
-        dark: TerminalColors {
-            foreground: 0xffffff,
-            background: 0x1a1a2e,
-        },
-        light: TerminalColors {
-            foreground: 0x111111,
-            background: 0xf4f0ff,
-        },
+        dark: koyo_themes::Theme::default_for(true).colors,
+        light: koyo_themes::Theme::default_for(false).colors,
     };
     assert_eq!(round::<_, pb::FollowLookResponse>(look), look);
 }

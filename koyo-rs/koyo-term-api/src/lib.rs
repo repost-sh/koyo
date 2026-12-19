@@ -32,5 +32,5 @@ pub use terminal::{
     Progress, Selector, Size, Status, TerminalRecord, TerminalSummary, WorktreeRef,
     clamp_pin_cells, pin_cells_error, worktree_root,
 };
-pub use theme::Theme;
+pub use theme::{Colors, Theme};
 pub use ulid::now_ms;

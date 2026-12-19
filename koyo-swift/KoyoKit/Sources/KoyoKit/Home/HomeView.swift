@@ -98,6 +98,7 @@ struct HomeView: View {
             .sheet(isPresented: $navigator.settings) {
                 SettingsView()
             }
+            .themed(phone.theme(near: navigator.host))
     }
 
     private var navigation: some View {
@@ -149,7 +150,8 @@ struct HomeView: View {
     }
 
     /// Follows `host`'s projects, chats and terminals concurrently so one unavailable service never
-    /// blocks the others, and a Mac's spaces, which stand behind while its app can't be reached.
+    /// blocks the others, and a Mac's spaces and theme, which stand behind while its app can't be
+    /// reached.
     /// The first failure of the three, if any failed.
     private func follow(_ host: DeviceKey) async -> PhoneFailure? {
         async let projects = phone.followProjects(on: host)
@@ -162,10 +164,12 @@ struct HomeView: View {
         return projectsFailure ?? threadsFailure ?? terminalsFailure
     }
 
-    /// Follows the spaces of `host` when it's a Mac.
+    /// Follows the spaces of `host` and its colour theme when it's a Mac.
     private func followSpaces(of host: DeviceKey) async {
         guard phone.device(host)?.system == .macOS else { return }
-        _ = await phone.followSidebar(on: host)
+        async let sidebar = phone.followSidebar(on: host)
+        async let look = phone.followLook(on: host)
+        _ = await (sidebar, look)
     }
 
     /// Open chats in top-to-bottom visual order as shown in the Home directory so the chats right

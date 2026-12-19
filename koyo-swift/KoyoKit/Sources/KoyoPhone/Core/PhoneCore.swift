@@ -103,6 +103,18 @@ final class PhoneCore: Sendable {
         }
     }
 
+    /// Koyo's own theme, as the core gives it (`koyo_phone_own_look`): the one every Mac starts on.
+    static func ownTheme() throws -> MacTheme {
+        guard let given = koyo_phone_own_look() else {
+            throw StartFailure(description: "no own look")
+        }
+        defer { koyo_phone_free(given) }
+        return try JSONDecoder().decode(
+            MacTheme.self,
+            from: Data(bytes: given, count: strlen(given))
+        )
+    }
+
     /// Stops the core once every request asked before has its answer: its connections close and
     /// no update comes after.
     func stop() async {

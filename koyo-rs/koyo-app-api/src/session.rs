@@ -1,6 +1,7 @@
 //! Who calls, as a client opens its session (`AppService.OpenSession`), and what the app says
 //! it may do; and how terminals look in the theme, which a phone draws them in.
 
+use koyo_term_api::Colors;
 use serde::{Deserialize, Serialize};
 
 use crate::Scope;
@@ -70,17 +71,10 @@ pub struct Welcome {
     pub grant: Vec<Scope>,
 }
 
-/// How terminals look in the theme: what the Mac draws a terminal's text and ground in, for
-/// each appearance, the ground tinted as the card is in that appearance's gradient theme.
+/// How terminals look in the theme, and the theme the rest is drawn from: the colours of the
+/// Mac's theme for each appearance, as a terminal is drawn in them on every device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Look {
-    pub dark: TerminalColors,
-    pub light: TerminalColors,
-}
-
-/// A terminal's default colours, each 0xRRGGBB.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TerminalColors {
-    pub foreground: u32,
-    pub background: u32,
+    pub dark: Colors,
+    pub light: Colors,
 }

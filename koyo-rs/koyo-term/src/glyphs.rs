@@ -10,9 +10,11 @@ use gpui_kit::{
     Font, FontId, FontStyle, FontWeight, GlyphId, Pixels, SharedString, TextRun, Window, px,
 };
 use koyo_term_look::{Cell, Shape};
+use koyo_term_session::Colors;
 
-/// What a terminal looks like: the font and its size, the room between lines, the colours
-/// the program doesn't set.
+/// What a terminal looks like: the font and its size, the room between lines, and the theme's
+/// colours, which the program's text, ground, cursor and numbered colours are drawn in where it
+/// sets none, and selected text stands on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
     pub font: Font,
@@ -20,10 +22,31 @@ pub struct Look {
     /// Line height over the font's own ascent and descent.
     pub line_height: f32,
     pub padding: Pixels,
-    pub foreground: koyo_term_engine::Rgb,
-    pub background: koyo_term_engine::Rgb,
-    pub cursor: gpui_kit::Hsla,
-    pub selection: gpui_kit::Hsla,
+    pub colors: Colors,
+}
+
+impl Look {
+    pub fn foreground(&self) -> koyo_term_engine::Rgb {
+        rgb(self.colors.foreground)
+    }
+
+    pub fn background(&self) -> koyo_term_engine::Rgb {
+        rgb(self.colors.background)
+    }
+
+    /// The cursor, where the program sets no colour of its own for it.
+    pub fn cursor(&self) -> gpui_kit::Hsla {
+        crate::paint::hsla(rgb(self.colors.cursor))
+    }
+
+    /// What selected text stands on.
+    pub fn selection(&self) -> gpui_kit::Hsla {
+        crate::paint::hsla(rgb(self.colors.selection_background))
+    }
+}
+
+fn rgb([r, g, b]: [u8; 3]) -> koyo_term_engine::Rgb {
+    koyo_term_engine::Rgb { r, g, b }
 }
 
 /// The size of a cell and where text sits in it, snapped to device pixels so the grid

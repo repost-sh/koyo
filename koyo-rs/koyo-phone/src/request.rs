@@ -188,9 +188,13 @@ pub enum Request {
     /// `Update::Settings` now and each time it changes, with none while its app can't be reached.
     /// Answered done.
     Settings { host: DeviceId },
-    /// Follows how terminals look on the Mac `host`, in either appearance: `Update::Look` now and
-    /// each time its theme changes, with none while its app can't be reached. Answered done.
+    /// Follows the theme of the Mac `host`, in either appearance, which its terminals on the phone
+    /// are drawn in: `Update::Look` now and each time its theme changes, with none while its app
+    /// can't be reached. Answered done.
     Look { host: DeviceId },
+    /// Says the appearance the phone shows, dark when `dark`, which the Macs' terminals are
+    /// drawn in the theme of from now on. Answered done.
+    Appearance { dark: bool },
     /// Follows the spaces of the Mac `host`'s sidebar, each with its projects and their
     /// worktrees in the sidebar's order: `Update::Sidebar` now and each time they change, with
     /// none while its app can't be reached. Answered done.
@@ -315,6 +319,10 @@ pub fn handle(
         }
         Request::Settings { host } => macs::settings(shared, host).map(|()| Answer::Done),
         Request::Look { host } => macs::look(shared, host).map(|()| Answer::Done),
+        Request::Appearance { dark } => {
+            shared.terminals_open.take_appearance(dark);
+            Ok(Answer::Done)
+        }
         Request::Sidebar { host } => spaces::follow(shared, host).map(|()| Answer::Done),
         worktree => handle_worktree(shared, worktree),
     }

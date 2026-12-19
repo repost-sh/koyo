@@ -5,6 +5,7 @@ import SwiftUI
 /// device, launcher): its glyph, its title, and under them a page's address or file's path, else
 /// what kind of pane it is on the Mac.
 struct PaneCard: View {
+    @Environment(\.palette) private var palette
     let info: PaneInfo
 
     var body: some View {
@@ -12,19 +13,19 @@ struct PaneCard: View {
             PaneGlyph(kind: info.kind, size: 28)
                 .font(.title2)
                 .imageScale(.large)
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(palette.muted)
             Text(info.title)
                 .font(.headline)
                 .multilineTextAlignment(.center)
             Text(detail)
                 .font(.subheadline)
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(palette.muted)
                 .multilineTextAlignment(.center)
                 .lineLimit(3)
         }
         .padding(Metrics.Page.side * 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Palette.canvas)
+        .background(palette.canvas)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pane-\(info.pane)")
     }

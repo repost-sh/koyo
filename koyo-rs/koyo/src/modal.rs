@@ -1,5 +1,5 @@
-//! Dialogs. A dialog sits in a window of its own over the window that opened it, like the menus
-//! and the theme picker, filled in the palette so it follows light and dark; it floats as the
+//! Dialogs. A dialog sits in a window of its own over the window that opened it, like the menus,
+//! filled in the palette so it follows the theme; it floats as the
 //! app's floating windows do (`popup.rs`). One is open at a time; Escape closes it, and so do a press in the window behind
 //! it and focus leaving them both; but a held one, whose view closes it itself ([`open_held`]). Also the pieces dialogs are made of, and the dialog that asks
 //! for a name (`rename`).

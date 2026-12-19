@@ -1,6 +1,5 @@
 //! What the mobile app asks of a terminal on a host (`terminals::act`).
 
-use koyo_app_api::TerminalColors;
 use koyo_term_api::Size;
 use serde::{Deserialize, Serialize};
 
@@ -46,9 +45,6 @@ pub enum Act {
     Lead,
     /// Shows it in `grid` from now on, as the phone turns or its keyboard comes and goes.
     Resize { grid: Size },
-    /// Draws its text and ground in `colors` from now on, where its program sets none: the pair
-    /// of a Mac's look for the phone's appearance (`Update::Look`), tinted as the Mac draws it.
-    Colors { colors: TerminalColors },
     /// Lets it go; it runs on. Watched, it's watched still, and leaves control without snapping
     /// the terminal's size back to another device.
     Detach,

@@ -9,7 +9,7 @@ use std::rc::Rc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle,
+    IntoElement, MouseButton, ParentElement as _, Render, ScrollHandle,
     SharedString, Styled, Subscription, Task, Window, div, px,
 };
 
@@ -18,7 +18,7 @@ use crate::navigation::{OpenSettings, SettingsPage};
 use crate::right_panel::RightPanel;
 use crate::settings;
 use crate::settings_view::PageList;
-use crate::{backdrop, chat_backdrop, gradient, keyboard, theme};
+use crate::{chat_backdrop, keyboard, theme};
 
 mod actions;
 mod browser_tabs;
@@ -78,7 +78,7 @@ mod visits;
 #[cfg(feature = "visual-check")]
 pub use actions::StopTerminal;
 pub use actions::{
-    CloseTab, EditTheme, Minimize, NewChat, NewBrowserIn, NewChatIn, NewEditorIn, NewTerminal, NewTerminalIn,
+    CloseTab, Minimize, NewChat, NewBrowserIn, NewChatIn, NewEditorIn, NewTerminal, NewTerminalIn,
     ReopenClosedTab, SwitchTab, ToggleBottomPanel, ToggleSidebar, Zoom, init,
 };
 pub(crate) use closing::{ToAsk, confirm};
@@ -136,9 +136,6 @@ pub struct Shell {
     pub focus: FocusHandle,
     /// What's still to happen to the keyboard, which only the person moves (`keys`).
     keys: keys::Handing,
-    /// Where the window was last right-clicked, for the theme picker the sidebar's and the top
-    /// rail's menus open (`layout_menus`).
-    pub(crate) right_clicked_at: Point<Pixels>,
     /// The tile or space mark in the sidebar under the pointer, and its card.
     pub(crate) sidebar_hover: sidebar::Hover,
     /// The sidebar's controls and address bar for the page shown.
@@ -240,7 +237,6 @@ impl Shell {
             swipe: spaces::Swipe::default(),
             sidebar_scroll: ScrollHandle::new(),
             focus,
-            right_clicked_at: Point::default(),
             sidebar_hover: sidebar::Hover::default(),
             sidebar_top: sidebar::Top::new(cx),
             downloads,
@@ -417,12 +413,9 @@ impl Render for Shell {
             .relative()
             .flex()
             .flex_col()
-            .when(gradient::current(cx).dots.is_empty(), |root| {
-                root.bg(p.rail_tint)
-            })
+            .bg(p.rail_tint)
             .text_color(p.text)
             .child(torn::heard_let_go(self, cx))
-            .child(backdrop::backdrop(cx))
             .child(self.frame(shown, (sidebar, card), window, cx))
             .child(div().h(px(theme::GUTTER)).flex_shrink_0())
             .child(pictures::taker())

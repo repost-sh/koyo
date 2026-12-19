@@ -210,7 +210,7 @@ impl TerminalService for Service {
         request: Request<pb::SetThemeRequest>,
     ) -> Answer<pb::SetThemeResponse> {
         self.call(request, |set: pb::SetThemeRequest, reply| {
-            let theme = required(set.theme, "theme")?.into();
+            let theme = required(set.theme, "theme")?.try_into()?;
             Ok(RequestBody::Theme { theme, reply })
         })
         .await?;

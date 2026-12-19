@@ -1,6 +1,3 @@
 # Files over script/hygiene's 500-line limit, with their size when they were listed. Each
 # entry is debt, not an exemption: the file may shrink but not grow, and comes off the list
 # once it's under the limit.
-
-# The theme picker's pad, presets, opacity slider and texture dial.
-koyo/src/picker.rs  # 984 lines

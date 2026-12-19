@@ -2,8 +2,11 @@ import SwiftUI
 import Testing
 import UIKit
 
+@testable import KoyoKit
+@testable import KoyoPhone
+
 /// A screen of the phone's, drawn in a window of the app's own at the iPhone's size, with its
-/// safe areas, light and then dark, once it has settled: once two drawings in a row are the same
+/// safe areas, in Koyo's own theme, light and then dark, once it has settled: once two drawings in a row are the same
 /// as a check counts them, so a spinner turning in it doesn't keep it from settling.
 /// Each drawing is checked against the picture kept of it in koyo-swift/Screens, named for the
 /// screen and the appearance: no more than a few of its pixels may differ, else the test fails
@@ -21,8 +24,9 @@ enum Screen {
 
     /// Draws `screen`, called `name`, light and dark, and checks each drawing.
     static func check(_ name: String, _ screen: some View) async throws {
+        let themed = AnyView(screen.themed(try PhoneCore.ownTheme()))
         for look in [UIUserInterfaceStyle.light, .dark] {
-            let drawn = try await settled(AnyView(screen), look: look)
+            let drawn = try await settled(themed, look: look)
             try compare(drawn, named: "\(name)-\(look == .dark ? "dark" : "light")")
         }
     }

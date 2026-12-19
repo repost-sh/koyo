@@ -54,7 +54,7 @@ impl TerminalView {
     /// what the terminal shows: the grid takes the room below it. While the terminals restart, a
     /// spinner turns beside it.
     pub(super) fn notice_strip(&self, message: SharedString) -> Div {
-        let foreground = crate::paint::hsla(self.look.foreground);
+        let foreground = crate::paint::hsla(self.look.foreground());
         let restarting = matches!(self.link, Link::Replacing);
         div()
             .debug_selector(|| "terminal-notice".to_owned())
@@ -84,8 +84,8 @@ impl TerminalView {
         behind: Option<&Behind>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let foreground = crate::paint::hsla(self.look.foreground);
-        let background = crate::paint::hsla(self.look.background);
+        let foreground = crate::paint::hsla(self.look.foreground());
+        let background = crate::paint::hsla(self.look.background());
         let said: SharedString = match behind {
             Some(behind) => format!("{behind}.").into(),
             None => "Terminals are served by another build of Koyo; restart them to use this \

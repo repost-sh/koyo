@@ -34,6 +34,7 @@ struct WorktreeInfo: View {
 
 /// The branch's pull request: its number and title, and how it stands.
 private struct PullRequestRow: View {
+    @Environment(\.palette) private var palette
     let pull: Checkout.PullRequest
 
     var body: some View {
@@ -45,32 +46,33 @@ private struct PullRequestRow: View {
             }
         }
         .foregroundStyle(.primary)
-        .listRowBackground(Palette.card)
+        .listRowBackground(palette.card)
         .accessibilityIdentifier("info-pull-request")
     }
 
     private var color: Color {
         switch pull.state {
-        case .open: Palette.added
-        case .draft: Palette.muted
+        case .open: palette.added
+        case .draft: palette.muted
         case .merged: .purple
-        case .closed: Palette.removed
+        case .closed: palette.removed
         }
     }
 }
 
 /// How many files changed, and the lines they add and remove.
 private struct ChangesRow: View {
+    @Environment(\.palette) private var palette
     let checkout: Checkout
 
     var body: some View {
         InfoRow(symbol: "plus.forwardslash.minus", says: checkout.changes) {
             HStack(spacing: 8) {
                 if checkout.added > 0 {
-                    Text("+\(checkout.added)").foregroundStyle(Palette.added)
+                    Text("+\(checkout.added)").foregroundStyle(palette.added)
                 }
                 if checkout.removed > 0 {
-                    Text("−\(checkout.removed)").foregroundStyle(Palette.removed)
+                    Text("−\(checkout.removed)").foregroundStyle(palette.removed)
                 }
             }
             .font(.subheadline)

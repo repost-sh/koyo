@@ -6,6 +6,7 @@ import SwiftUI
 /// under way is open until a person closes it. Under them, what the agent says it's doing, or why
 /// nothing runs.
 struct PlanInfo: View {
+    @Environment(\.palette) private var palette
     let plan: Plan
     /// Whether the chat works now, without which nothing runs a step the plan says runs.
     let working: Bool
@@ -23,7 +24,7 @@ struct PlanInfo: View {
         } footer: {
             PlanFoot(plan: plan)
         }
-        .listRowBackground(Palette.card)
+        .listRowBackground(palette.card)
     }
 
     @ViewBuilder
@@ -75,6 +76,7 @@ struct PlanInfo: View {
 /// The share of the plan done, large, its phases done and how long the task has gone on, over a
 /// bar of the share.
 private struct PlanHead: View {
+    @Environment(\.palette) private var palette
     let plan: Plan
 
     var body: some View {
@@ -94,10 +96,10 @@ private struct PlanHead: View {
                 }
                 .font(.subheadline)
                 .monospacedDigit()
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(palette.muted)
             }
             ProgressView(value: plan.share ?? 0)
-                .tint(plan.closed ? Palette.added : .primary)
+                .tint(plan.closed ? palette.added : .primary)
                 .accessibilityHidden(true)
         }
         .padding(.vertical, 4)
@@ -110,6 +112,7 @@ private struct PlanHead: View {
 /// A phase's line, or a sub-step's, a `part` of one: its mark, its title, whole, and its count of
 /// sub-steps done and how long it took. What's under way reads as the text, the rest muted.
 private struct PlanLine: View {
+    @Environment(\.palette) private var palette
     let step: Plan.Step
     let count: String?
     let part: Bool
@@ -129,17 +132,18 @@ private struct PlanLine: View {
             }
             .font(.footnote)
             .monospacedDigit()
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(palette.muted)
         }
         .accessibilityElement(children: .combine)
     }
 
-    private var muted: AnyShapeStyle { AnyShapeStyle(Palette.muted) }
+    private var muted: AnyShapeStyle { AnyShapeStyle(palette.muted) }
 }
 
 /// What marks a step of each status. A running one is still while the chat doesn't work, and one
 /// waiting on the person is in the colour of what waits for them.
 private struct PlanMark: View {
+    @Environment(\.palette) private var palette
     let status: Plan.Status
     let part: Bool
     let working: Bool
@@ -171,21 +175,22 @@ private struct PlanMark: View {
 
     private var color: Color {
         switch status {
-        case .done: Palette.added
-        case .blocked: Palette.waiting
-        case .pending, .running, .skipped: Palette.muted
+        case .done: palette.added
+        case .blocked: palette.waiting
+        case .pending, .running, .skipped: palette.muted
         }
     }
 }
 
 /// What a step covers, under its line.
 struct PlanDetail: View {
+    @Environment(\.palette) private var palette
     let says: String
 
     var body: some View {
         Text(says)
             .font(.footnote)
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(palette.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, Metrics.Info.mark + Metrics.Info.markGap)
     }
@@ -194,19 +199,20 @@ struct PlanDetail: View {
 /// What the agent says it's doing while the chat works, and, once the plan has gone unchanged long
 /// enough to doubt, since when; or, while the chat is at rest with work open, why nothing runs.
 private struct PlanFoot: View {
+    @Environment(\.palette) private var palette
     let plan: Plan
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let note = plan.note {
                 Text(note.says)
-                    .foregroundStyle(note.kind == .waiting ? Palette.waiting : Palette.muted)
+                    .foregroundStyle(note.kind == .waiting ? palette.waiting : palette.muted)
             }
             if let doubted = plan.doubted {
                 TimelineView(.periodic(from: doubted.updated, by: 60)) { context in
                     if context.date >= doubted.at {
                         Text(Words.planLastUpdated(context.date.timeIntervalSince(doubted.updated)))
-                            .foregroundStyle(Palette.working)
+                            .foregroundStyle(palette.working)
                     }
                 }
             }

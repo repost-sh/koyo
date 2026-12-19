@@ -6,6 +6,7 @@ import SwiftUI
 /// on has taken, once it's taken a second, counting on each second while what's drawn here moves
 /// (`liveAnimations`), and as it was when drawn while it doesn't.
 struct LiveLine: View {
+    @Environment(\.palette) private var palette
     let line: String
     /// What it works on, by its item's id: the time is told from when that came.
     let working: String?
@@ -17,7 +18,7 @@ struct LiveLine: View {
             Elapsed(timed: Timed(from: since, until: nil)) { Words.taken(seconds: Int($0)) }
         }
         .font(Metrics.Chat.work)
-        .foregroundStyle(Palette.muted)
+        .foregroundStyle(palette.muted)
         .onChange(of: working) { since = .now }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("chat-live")
@@ -29,6 +30,7 @@ struct LiveLine: View {
 /// going across them every two seconds, drawn twenty times a second while what's drawn here moves
 /// (`liveAnimations`), and still while it doesn't.
 struct Glowing: View {
+    @Environment(\.palette) private var palette
     let text: String
     @Environment(\.colorScheme) private var scheme
     @Environment(\.liveAnimations) private var live
@@ -39,7 +41,7 @@ struct Glowing: View {
     private static let reach: CGFloat = 0.3
 
     var body: some View {
-        FittedTitle(title: text, titleStyle: AnyShapeStyle(Palette.muted))
+        FittedTitle(title: text, titleStyle: AnyShapeStyle(palette.muted))
             .overlay {
                 TimelineView(.animation(minimumInterval: 1 / 20, paused: !live)) { context in
                     FittedTitle(title: text, titleStyle: AnyShapeStyle(Color.white))

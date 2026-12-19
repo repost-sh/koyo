@@ -8,6 +8,7 @@ import SwiftUI
 /// it, above it in a header and to its side in a caption. It says nothing aloud; the title beside
 /// it does.
 struct SessionBadge: View {
+    @Environment(\.palette) private var palette
     enum Kind: Hashable, Sendable {
         case terminal
         case chat(provider: Provider)
@@ -50,7 +51,7 @@ struct SessionBadge: View {
     /// A card stacked behind the face.
     private var card: some View {
         shape
-            .fill(isChat ? Color.white.opacity(0.85) : Palette.badge)
+            .fill(isChat ? Color.white.opacity(0.85) : palette.badge)
             .overlay { edged }
             .frame(width: size.width, height: size.height)
     }
@@ -63,8 +64,8 @@ struct SessionBadge: View {
                     : AnyShapeStyle(
                         LinearGradient(
                             stops: [
-                                .init(color: Palette.badgeTop, location: 0),
-                                .init(color: Palette.badge, location: 0.5),
+                                .init(color: palette.badgeTop, location: 0),
+                                .init(color: palette.badge, location: 0.5),
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -80,16 +81,16 @@ struct SessionBadge: View {
     private var edged: some View {
         ZStack {
             shape.strokeBorder(
-                isChat ? Color.black.opacity(0.12) : Palette.badgeEdge,
+                isChat ? Color.black.opacity(0.12) : palette.badgeEdge,
                 lineWidth: 0.7
             )
             if !isChat {
                 shape.inset(by: 0.7).strokeBorder(
                     LinearGradient(
                         stops: [
-                            .init(color: Palette.badgeRimTop, location: 0),
-                            .init(color: Palette.badgeRim, location: 0.3),
-                            .init(color: Palette.badgeRimBottom, location: 1),
+                            .init(color: palette.badgeRimTop, location: 0),
+                            .init(color: palette.badgeRim, location: 0.3),
+                            .init(color: palette.badgeRimBottom, location: 1),
                         ],
                         startPoint: .top,
                         endPoint: .bottom
@@ -106,7 +107,7 @@ struct SessionBadge: View {
         case .terminal:
             PromptGlyph()
                 .stroke(
-                    Palette.prompt,
+                    palette.prompt,
                     style: StrokeStyle(
                         lineWidth: size.height * 0.058,
                         lineCap: .round,

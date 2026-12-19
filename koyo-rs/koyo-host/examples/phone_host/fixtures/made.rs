@@ -10,7 +10,6 @@ use koyo_agent::methods::{RespondParams, UpdateParams};
 use koyo_agent::model::{Effort, Mode};
 use koyo_agent::requests::{Decision, PlanDecision, Response};
 use koyo_agent::verbosity::Preset;
-use koyo_app_api::TerminalColors;
 use koyo_app_api::ops::shared::Edge;
 use koyo_gateway_control::{Build, DeviceId, System};
 use koyo_phone::{
@@ -207,6 +206,7 @@ fn layouts(thread: &ThreadId) -> Vec<Request> {
     requests.extend([
         Request::Settings { host },
         Request::Look { host },
+        Request::Appearance { dark: false },
         Request::Sidebar { host },
     ]);
     requests
@@ -351,12 +351,6 @@ fn acts() -> Vec<Request> {
             row: 10,
         },
         Act::Resize { grid },
-        Act::Colors {
-            colors: TerminalColors {
-                foreground: 0xffffff,
-                background: 0x1c1a2b,
-            },
-        },
         Act::Detach,
         Act::Watch,
         Act::Unwatch,

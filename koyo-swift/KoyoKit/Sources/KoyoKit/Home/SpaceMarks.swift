@@ -83,6 +83,7 @@ struct SpaceMarks: View {
 /// One space's mark: a capsule while its space is shown, else a dot, dimmed, with what goes on in
 /// its space laid over it, taking no room, so nothing moves as it comes and goes.
 private struct SpaceMark: View {
+    @Environment(\.palette) private var palette
     let shown: Bool
     let activity: Activity
 
@@ -117,7 +118,7 @@ private struct SpaceMark: View {
         }
         if !shown, activity.attention != nil {
             Circle()
-                .fill(Palette.waiting)
+                .fill(palette.waiting)
                 .frame(width: Metrics.SpaceMark.pill, height: Metrics.SpaceMark.pill)
                 .offset(
                     x: activity.work.pace == nil

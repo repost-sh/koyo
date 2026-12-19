@@ -4,6 +4,7 @@ import SwiftUI
 
 /// The subagents a turn runs, on a card: each one's description, and what it's doing or did.
 struct SubagentsCard: View {
+    @Environment(\.palette) private var palette
     let agents: [SubagentShown]
     var provider: Provider?
 
@@ -18,7 +19,7 @@ struct SubagentsCard: View {
                         if !agent.line.isEmpty {
                             Text(agent.line)
                                 .font(.caption)
-                                .foregroundStyle(Palette.muted)
+                                .foregroundStyle(palette.muted)
                         }
                     }
                 }

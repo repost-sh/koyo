@@ -220,7 +220,7 @@ impl Element for TerminalElement {
         let background = self
             .frame
             .as_ref()
-            .map_or(self.look.background, |frame| frame.background);
+            .map_or(self.look.background(), |frame| frame.background);
         let cells = if let Some(drawn) = prepainted.pinned {
             window.paint_quad(fill(drawn, hsla(background)));
             drawn
@@ -312,7 +312,7 @@ impl TerminalElement {
         if !cursor.visible() {
             return;
         }
-        let color = painter.frame.cursor_color.map_or(self.look.cursor, hsla);
+        let color = painter.frame.cursor_color.map_or(self.look.cursor(), hsla);
         if !self.focused {
             window.paint_quad(outline(area, color, BorderStyle::Solid));
             return;
