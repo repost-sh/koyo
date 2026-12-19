@@ -42,6 +42,11 @@
 #
 # `app` and `test` make it of the debug core again.
 #
+# `dev` makes Koyo Dev of the working tree for the owner's iPhone: the optimised core for an
+# iPhone (`aarch64-apple-ios`) and the Release app with KOYO_DEV=YES, whose own bundle and name
+# (koyo-swift/KoyoApp.xcconfig) put it beside Koyo from TestFlight, signed for the owner's team as
+# Xcode's signed-in account provisions it, then installs it on the iPhone connected to this Mac.
+#
 # `test` builds the Simulator core (`aarch64-apple-ios-sim`) and updates the XCFramework when
 # changed, builds the app and its tests for the Simulator once, and runs them all at once on an
 # iPhone Simulator of the script's own, made in a device set of its own, .artifacts/phone/simulators, which xcodebuild is pointed at and which is
@@ -81,7 +86,7 @@ TARGETS="aarch64-apple-ios aarch64-apple-ios-sim"
 DEVICE_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-17
 
 usage() {
-  echo "usage: script/phone core|engine|app|test|record|release|archive|testflight" >&2
+  echo "usage: script/phone core|engine|app|dev|test|record|release|archive|testflight" >&2
   exit 2
 }
 
@@ -337,6 +342,43 @@ xcode() {
     -authenticationKeyIssuerID "$APPLE_API_ISSUER"
 }
 
+# Koyo Dev for the owner's iPhone, installed on the first iPhone connected and paired; with none,
+# where the app is, to install once one is.
+dev_app() {
+  team=$(owners_team dev)
+  build_core
+  make_xcframework
+  xcode build -quiet -project koyo-swift/Koyo.xcodeproj -scheme Koyo -configuration Release \
+    -destination "generic/platform=iOS" -derivedDataPath "$ROOT/$PHONE/derived/device-dev" \
+    "KOYO_COMMIT=$COMMIT" KOYO_DEV=YES "DEVELOPMENT_TEAM=$team"
+  app="$PHONE/derived/device-dev/Build/Products/Release-iphoneos/Koyo.app"
+  echo "Koyo Dev for an iPhone: $app"
+  listed="$ROOT/$PHONE/devices.json"
+  xcrun devicectl list devices --json-output "$listed" >/dev/null
+  iphone=$(python3 -c '
+import json, sys
+
+for device in json.load(open(sys.argv[1]))["result"]["devices"]:
+    properties = device.get("hardwareProperties", {})
+    connection = device.get("connectionProperties", {})
+    if (
+        properties.get("deviceType") == "iPhone"
+        and properties.get("reality") == "physical"
+        and connection.get("pairingState") == "paired"
+        and connection.get("tunnelState") != "unavailable"
+    ):
+        print(device["identifier"])
+        break
+' "$listed")
+  rm -f "$listed"
+  if [ -z "$iphone" ]; then
+    echo "No iPhone is connected: connect one, then xcrun devicectl device install app --device <its id> $app"
+    return
+  fi
+  xcrun devicectl device install app --device "$iphone" "$app"
+  echo "Koyo Dev is installed on the iPhone $iphone."
+}
+
 # The app archived at $ARCHIVE, by its release and its build: "Koyo 0.2.0 (20261218.1010)".
 archived() {
   plist="$ARCHIVE/Products/Applications/Koyo.app/Info.plist"
@@ -447,6 +489,11 @@ case "$cmd" in
     ;;
   app)
     build_app
+    ;;
+  dev)
+    TARGETS=aarch64-apple-ios
+    PROFILE=release
+    dev_app
     ;;
   test)
     TARGETS=aarch64-apple-ios-sim

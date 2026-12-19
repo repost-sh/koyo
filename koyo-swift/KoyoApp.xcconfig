@@ -1,10 +1,17 @@
 // The app target's settings, over the project's in Koyo.xcconfig: its name, its bundle, what its
 // Info.plist says, and where it finds the frameworks it embeds.
 
+// Koyo Dev, the app `script/phone dev` makes of the working tree with KOYO_DEV=YES, has a bundle
+// and a name of its own, so it sits beside Koyo on the same iPhone: each keeps its own device key
+// in the Keychain, which holds every app's apart, and joins the pool as a device of its own.
+KOYO_BUNDLE_SUFFIX_YES = .dev
+KOYO_DISPLAY_NAME_ = Koyo
+KOYO_DISPLAY_NAME_YES = Koyo Dev
+
 PRODUCT_NAME = Koyo
-PRODUCT_BUNDLE_IDENTIFIER = codes.koyo.phone
+PRODUCT_BUNDLE_IDENTIFIER = codes.koyo.phone$(KOYO_BUNDLE_SUFFIX_$(KOYO_DEV))
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
-INFOPLIST_KEY_CFBundleDisplayName = Koyo
+INFOPLIST_KEY_CFBundleDisplayName = $(KOYO_DISPLAY_NAME_$(KOYO_DEV))
 INFOPLIST_KEY_NSCameraUsageDescription = Koyo scans the code your computer shows, to join your devices.
 INFOPLIST_KEY_NSLocalNetworkUsageDescription = Koyo connects to your computers on the local network.
 INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES
