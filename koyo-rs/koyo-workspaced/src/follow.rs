@@ -325,8 +325,11 @@ impl Following {
         }
     }
 
-    /// Lists the worktrees again, watches what they now have, and sends the list if it changed.
+    /// Watches the project's git folders as they are now, lists the worktrees again, and sends
+    /// the list if it changed. The folders are watched before the list is read, so whatever git
+    /// writes in a new worktree's folders after the list was read wakes this again.
     fn look(&mut self) {
+        self.armed.rewatch(&self.project);
         let listing = match self.service.list(&self.project) {
             Ok(listing) => listing,
             Err(failure) => {
@@ -334,7 +337,6 @@ impl Following {
                 return;
             }
         };
-        self.armed.rewatch(&self.project);
         if listing == self.last {
             return;
         }
