@@ -17,6 +17,7 @@
 mod fixtures;
 #[expect(dead_code, reason = "tests/phone builds the rest of the host it shares")]
 mod host;
+mod look;
 #[expect(dead_code, reason = "tests/phone builds the rest of the Mac's app it shares")]
 mod mac;
 mod serve;

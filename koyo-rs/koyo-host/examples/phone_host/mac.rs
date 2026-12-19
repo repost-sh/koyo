@@ -16,7 +16,6 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use koyo_app_api::Look;
-use koyo_term_control::Colors;
 use koyo_app_api::ops::project::{ProjectList, ProjectListOutput, SpaceInfo};
 use koyo_app_api::ops::settings::{
     AddressBar, Appearance, BranchPrefix, Devtools, DevtoolsDock, LoosePages, SettingsValues, Tabs,
@@ -25,37 +24,15 @@ use koyo_app_api::ops::shared::{
     Axis, Edge, Head, PaneInfo, PaneKind, PanePlace, PaneTree, ProjectInfo, ProjectKey, WorktreeInfo,
 };
 use koyo_app_api::ops::tab::{TabInfo, TabList, TabListOutput, WorktreeTabs};
-use koyo_app_api::rpc::control_folder;
+use koyo_app_api::rpc::{FollowLook, control_folder};
 use koyo_app_api::stand_in::{Answer, Call, StandIn};
 use koyo_app_api::{ControlError, Details, ErrorCode, Scope};
 use koyo_workspace_control::{Key, WorktreeId};
 use serde_json::{Value, json};
 
 use crate::host::Failed;
+use crate::look::LOOK;
 
-/// The look the Mac says: a theme of its own for each appearance, none of Koyo's.
-pub const LOOK: Look = Look {
-    dark: Colors {
-        background: [0x1c, 0x1a, 0x2b],
-        foreground: [0xff; 3],
-        cursor: [0xf5, 0xe0, 0xdc],
-        cursor_text: [0x1c, 0x1a, 0x2b],
-        selection_background: [0x35, 0x37, 0x48],
-        selection_foreground: [0xff; 3],
-        accent: [0xb4, 0xbe, 0xfe],
-        palette: [[0x45, 0x47, 0x5a]; 16],
-    },
-    light: Colors {
-        background: [0xf6, 0xf2, 0xff],
-        foreground: [0x1a; 3],
-        cursor: [0xdc, 0x8a, 0x78],
-        cursor_text: [0xf6, 0xf2, 0xff],
-        selection_background: [0xd6, 0xdb, 0xe5],
-        selection_foreground: [0x1a; 3],
-        accent: [0x72, 0x87, 0xfd],
-        palette: [[0x5c, 0x5f, 0x77]; 16],
-    },
-};
 
 /// The title of the chat at work in the first tab, which a close stops.
 pub const AT_WORK: &str = "Fix the login";
@@ -77,6 +54,8 @@ struct Panes {
     kept: Vec<(u64, Vec<TabInfo>)>,
     /// The projects and the spaces the Mac lists, once it's told them.
     sidebar: Option<ProjectListOutput>,
+    /// The theme the Mac draws in, its own until it's told another.
+    look: Look,
 }
 
 impl MacApp {
@@ -146,6 +125,15 @@ impl MacApp {
         self.app.push::<ProjectList>();
     }
 
+    /// Draws in `look` from now on, as the person at the Mac picks another theme: the look's
+    /// followers are sent it.
+    pub fn show_look(&self, look: Look) {
+        let mut panes = self.layout.lock().unwrap_or_else(PoisonError::into_inner);
+        panes.look = look;
+        drop(panes);
+        self.app.push::<FollowLook>();
+    }
+
     /// Shows the terminal `handle` in a tab of its own on the Mac, the first, as the person at
     /// the Mac opens a terminal another device made: the layout's followers are sent it.
     pub fn show_first(&self, handle: &str) {
@@ -198,6 +186,7 @@ impl Panes {
             next_close: 1,
             kept: Vec::new(),
             sidebar: None,
+            look: LOOK,
         }
     }
 
@@ -208,7 +197,7 @@ impl Panes {
         let (said, changes) = match call.operation {
             "tab_list" => (serde_json::to_value(self.listed()), false),
             "settings_get" => (serde_json::to_value(settings()), false),
-            "look" => (serde_json::to_value(LOOK), false),
+            "look" => (serde_json::to_value(self.look), false),
             "project_list" => {
                 let listed = self.sidebar.as_ref().ok_or_else(|| {
                     ControlError::internal("the Mac's stand-in lists no projects yet")

@@ -5,17 +5,18 @@ use gpui_kit::TestAppContext;
 use koyo_app_api::ops::settings::{SettingsGet, SettingsValues};
 use koyo_app_api::ops::shared::NoInput;
 use koyo_app_api::ops::tab::{TabList, TabListInput, TabListOutput};
-use koyo_app_api::{ErrorCode, Scope};
+use koyo_app_api::{ErrorCode, Look, Scope};
 use serde_json::json;
 
 use super::{
     CONFIRM, activity, allow, call, controlled, external, op, read_shell, send, slot, taken,
     terminal,
 };
-use crate::control::follows::{Asking, BATCH, Followed, Told};
+use crate::control::follows::{Asking, BATCH, Followed, Theme, Told};
 use crate::control::{ActivityKind, Caller, Decision, Request, handle};
 use crate::model::PaneKind;
 use crate::model::Win;
+use crate::settings;
 use crate::test_support::{repo, select};
 
 #[gpui_kit::test]
@@ -266,4 +267,26 @@ fn followers_are_told_a_change_once_it_settles(cx: &mut TestAppContext) {
     cx.update(|cx| handle(Request::Ended { session }, cx));
     assert!(tabs.has_changed().is_err(), "a session ended follows nothing");
     assert!(settings.has_changed().is_err(), "a session ended follows nothing");
+}
+
+/// A theme picked on the Mac is told the look's followers, a phone among them, as its colours.
+#[gpui_kit::test]
+fn a_theme_picked_is_told_the_looks_followers_as_its_colours(cx: &mut TestAppContext) {
+    let root = repo("control-look", &[("README.md", "hi\n")]);
+    let rig = controlled("control-look", &[&root], cx);
+    select(&rig.shell, &root, cx);
+    let agent = terminal("term_1");
+    let mut look = follow::<Theme>(&agent, (), cx);
+    let told = |look: &mut Told<_>| Look::try_from(look.borrow_and_update().clone().unwrap()).unwrap();
+    let own = told(&mut look);
+    assert_eq!(own.dark, koyo_themes::Theme::default_for(true).colors);
+    assert_eq!(own.light, koyo_themes::Theme::default_for(false).colors);
+    let dracula = koyo_themes::Theme::find("dracula-default").unwrap();
+    cx.update(|cx| settings::update(cx, |settings| settings.themes.pick(dracula)));
+    cx.executor().advance_clock(BATCH);
+    cx.run_until_parked();
+    assert!(look.has_changed().unwrap(), "the look's followers are told");
+    let picked = told(&mut look);
+    assert_eq!(picked.dark, dracula.colors);
+    assert_eq!(picked.light, own.light);
 }

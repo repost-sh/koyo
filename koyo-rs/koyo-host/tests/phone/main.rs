@@ -18,6 +18,8 @@ mod ffi;
 #[path = "../../examples/phone_host/host.rs"]
 mod host;
 mod layouts;
+#[path = "../../examples/phone_host/look.rs"]
+mod look;
 #[path = "../../examples/phone_host/mac.rs"]
 mod mac;
 mod pool;

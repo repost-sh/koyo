@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use koyo_app_api::ops::shared::Edge;
 use koyo_app_api::stand_in::Call;
-use koyo_app_api::{Details, ErrorCode};
+use koyo_app_api::{Details, ErrorCode, Look};
 use koyo_gateway_control::DeviceId;
 use koyo_host::daemons::Machine;
 use koyo_phone::{
@@ -23,7 +23,8 @@ use koyo_workspace_control::{Key, Prefix, WorktreeId};
 use serde_json::json;
 
 use super::host::Host;
-use super::mac::{AT_WORK, LOOK, MacApp, sidebar};
+use super::look::LOOK;
+use super::mac::{AT_WORK, MacApp, sidebar};
 use super::{TestPhone, WAIT, started, started_as, stands};
 
 /// The host's project `koyo`, made now, and the id of its main checkout, once the pool's list
@@ -284,6 +285,18 @@ fn a_macs_branch_prefix_look_and_spaces_are_followed() {
         _ => None,
     });
     assert_eq!(look, Themed::from(LOOK));
+    let picked = Look {
+        dark: LOOK.light,
+        light: LOOK.dark,
+    };
+    mac.show_look(picked);
+    phone.until("the theme picked on the Mac", |update| match update {
+        Update::Look {
+            host: of,
+            look: Some(look),
+        } if *of == host && **look == Themed::from(picked) => Some(()),
+        _ => None,
+    });
     let (worktree, key) = (WorktreeId("w".to_owned()), Key::Minted { id: "k".to_owned() });
     mac.lists(sidebar(&project, &worktree, &key));
     assert_eq!(ask(&phone, Request::Sidebar { host }), Answer::Done);

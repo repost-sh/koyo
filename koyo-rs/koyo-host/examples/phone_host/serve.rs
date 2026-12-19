@@ -4,6 +4,9 @@
 //! the line's address first, then runs until its standard input closes, and stops its daemons.
 //!
 //! - `code`: a new code to join the host with, written as the Mac shows it, for a test to type.
+//! - `look <dark> <light>`: the Mac's app, started on `koyo` the first time, draws in the themes
+//!   those ids name (`koyo_themes`), as the person at the Mac picks them, and tells the phones
+//!   following its look.
 //!
 //! Each is answered on a line, `failed: <why>` when it failed, and the connection closed.
 
@@ -14,7 +17,11 @@ use std::time::Duration;
 
 use koyo_host::daemons::Machine;
 
+use koyo_app_api::Look;
+use koyo_themes::Theme;
+
 use crate::host::{Failed, Host};
+use crate::mac::MacApp;
 
 /// How long a code is good for: a whole run of the app's UI tests.
 const CODE_LIFETIME: Duration = Duration::from_mins(30);
@@ -24,8 +31,9 @@ const CODE_LIFETIME: Duration = Duration::from_mins(30);
 pub fn serve(folder: &Path, program: &Path, agent_host: &Path) -> Result<(), Failed> {
     let programs = (program, agent_host);
     let host = Host::start(folder, "koyo-macbook", programs, Machine::Mac)?;
-    host.project("koyo")?;
+    let koyo = host.project("koyo")?;
     host.project("site")?;
+    let mut mac = None;
     let control = TcpListener::bind("127.0.0.1:0")?;
     let address = control.local_addr()?;
     let mut out = io::stdout().lock();
@@ -45,12 +53,36 @@ pub fn serve(folder: &Path, program: &Path, agent_host: &Path) -> Result<(), Fai
                 |error| format!("failed: {error}"),
                 |code| code.to_string(),
             ),
-            command => format!("failed: no command {command:?}"),
+            command => match command.split_whitespace().collect::<Vec<_>>().as_slice() {
+                ["look", dark, light] => picked(dark, light)
+                    .and_then(|look| {
+                        if mac.is_none() {
+                            let started = MacApp::start(&host.data(), &koyo);
+                            mac = Some(started.map_err(|error| error.to_string())?);
+                        }
+                        if let Some(mac) = &mac {
+                            mac.show_look(look);
+                        }
+                        Ok(format!("{dark} and {light}"))
+                    })
+                    .unwrap_or_else(|why| format!("failed: {why}")),
+                _ => format!("failed: no command {command:?}"),
+            },
         };
         writeln!(&stream, "{answer}")?;
     }
+    drop(mac);
     drop(host);
     Ok(())
+}
+
+/// The look of the themes `dark` and `light` name, for the dark and the light appearance.
+fn picked(dark: &str, light: &str) -> Result<Look, String> {
+    let theme = |id: &str| Theme::find(id).map(|theme| theme.colors).ok_or_else(|| format!("no theme {id}"));
+    Ok(Look {
+        dark: theme(dark)?,
+        light: theme(light)?,
+    })
 }
 
 /// Tells a running `phone_host serve` listening at `address` to stop and drop its host.
