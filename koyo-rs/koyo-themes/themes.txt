@@ -1,0 +1,2816 @@
+# Koyo's colour themes, written by script/themes from terminalcolors.com: each variant the
+# site tags dark or light, its name and accent from the tag pages, its terminal colours from
+# its Ghostty download. Edit nothing here by hand; run script/themes again.
+
+[apprentice-default]
+name = Apprentice
+family = Apprentice
+variant = Default
+appearance = dark
+accent = #5f875f
+background = #262626
+foreground = #bcbcbc
+cursor-color = #bcbcbc
+cursor-text = #262626
+selection-background = #87afd7
+selection-foreground = #262626
+palette = 0=#1c1c1c
+palette = 1=#af5f5f
+palette = 2=#5f875f
+palette = 3=#87875f
+palette = 4=#5f87af
+palette = 5=#5f5f87
+palette = 6=#5f8787
+palette = 7=#6c6c6c
+palette = 8=#444444
+palette = 9=#ff8700
+palette = 10=#87af87
+palette = 11=#ffffaf
+palette = 12=#87afd7
+palette = 13=#8787af
+palette = 14=#5fafaf
+palette = 15=#ffffff
+
+[ayu-dark]
+name = Ayu Dark
+family = Ayu
+variant = Dark
+appearance = dark
+accent = #e6b450
+background = #0b0e14
+foreground = #bfbdb6
+cursor-color = #bfbdb6
+cursor-text = #0b0e14
+selection-background = #1b3a5b
+selection-foreground = #bfbdb6
+palette = 0=#1e232b
+palette = 1=#ea6c73
+palette = 2=#7fd962
+palette = 3=#f9af4f
+palette = 4=#53bdfa
+palette = 5=#cda1fa
+palette = 6=#90e1c6
+palette = 7=#c7c7c7
+palette = 8=#686868
+palette = 9=#f07178
+palette = 10=#aad94c
+palette = 11=#ffb454
+palette = 12=#59c2ff
+palette = 13=#d2a6ff
+palette = 14=#95e6cb
+palette = 15=#ffffff
+
+[ayu-mirage]
+name = Ayu Mirage
+family = Ayu
+variant = Mirage
+appearance = dark
+accent = #ffcc66
+background = #1f2430
+foreground = #cccac2
+cursor-color = #cccac2
+cursor-text = #1f2430
+selection-background = #274364
+selection-foreground = #cccac2
+palette = 0=#171b24
+palette = 1=#ed8274
+palette = 2=#87d96c
+palette = 3=#facc6e
+palette = 4=#6dcbfa
+palette = 5=#dabafa
+palette = 6=#90e1c6
+palette = 7=#c7c7c7
+palette = 8=#686868
+palette = 9=#f28779
+palette = 10=#d5ff80
+palette = 11=#ffd173
+palette = 12=#73d0ff
+palette = 13=#dfbfff
+palette = 14=#95e6cb
+palette = 15=#ffffff
+
+[catppuccin-mocha]
+name = Catppuccin Mocha
+family = Catppuccin
+variant = Mocha
+appearance = dark
+accent = #b4befe
+background = #1e1e2e
+foreground = #cdd6f4
+cursor-color = #f5e0dc
+cursor-text = #11111b
+selection-background = #353748
+selection-foreground = #cdd6f4
+palette = 0=#45475a
+palette = 1=#f38ba8
+palette = 2=#a6e3a1
+palette = 3=#f9e2af
+palette = 4=#89b4fa
+palette = 5=#f5c2e7
+palette = 6=#94e2d5
+palette = 7=#a6adc8
+palette = 8=#585b70
+palette = 9=#f37799
+palette = 10=#89d88b
+palette = 11=#ebd391
+palette = 12=#74a8fc
+palette = 13=#f2aede
+palette = 14=#6bd7ca
+palette = 15=#bac2de
+
+[catppuccin-macchiato]
+name = Catppuccin Macchiato
+family = Catppuccin
+variant = Macchiato
+appearance = dark
+accent = #b7bdf8
+background = #24273a
+foreground = #cad3f5
+cursor-color = #f4dbd6
+cursor-text = #181926
+selection-background = #3a3e53
+selection-foreground = #cad3f5
+palette = 0=#494d64
+palette = 1=#ed8796
+palette = 2=#a6da95
+palette = 3=#eed49f
+palette = 4=#8aadf4
+palette = 5=#f5bde6
+palette = 6=#8bd5ca
+palette = 7=#a5adcb
+palette = 8=#5b6078
+palette = 9=#ec7486
+palette = 10=#8ccf7f
+palette = 11=#e1c682
+palette = 12=#78a1f6
+palette = 13=#f2a9dd
+palette = 14=#63cbc0
+palette = 15=#b8c0e0
+
+[catppuccin-frappe]
+name = Catppuccin Frappé
+family = Catppuccin
+variant = Frappé
+appearance = dark
+accent = #babbf1
+background = #303446
+foreground = #c6d0f5
+cursor-color = #f2d5cf
+cursor-text = #232634
+selection-background = #44495d
+selection-foreground = #c6d0f5
+palette = 0=#51576d
+palette = 1=#e78284
+palette = 2=#a6d189
+palette = 3=#e5c890
+palette = 4=#8caaee
+palette = 5=#f4b8e4
+palette = 6=#81c8be
+palette = 7=#a5adce
+palette = 8=#626880
+palette = 9=#e67172
+palette = 10=#8ec772
+palette = 11=#d9ba73
+palette = 12=#7b9ef0
+palette = 13=#f2a4db
+palette = 14=#5abfb5
+palette = 15=#b5bfe2
+
+[cobalt2-default]
+name = Cobalt2
+family = Cobalt2
+variant = Default
+appearance = dark
+accent = #ffc600
+background = #122738
+foreground = #ffffff
+cursor-color = #ffffff
+cursor-text = #122738
+selection-background = #0050a4
+selection-foreground = #ffffff
+palette = 0=#000000
+palette = 1=#ff628c
+palette = 2=#3ad900
+palette = 3=#ffc600
+palette = 4=#0088ff
+palette = 5=#fb94ff
+palette = 6=#80fcff
+palette = 7=#ffffff
+palette = 8=#0050a4
+palette = 9=#ff628c
+palette = 10=#3ad900
+palette = 11=#ffc600
+palette = 12=#0088ff
+palette = 13=#fb94ff
+palette = 14=#80fcff
+palette = 15=#ffffff
+
+[deus-default]
+name = Deus
+family = Deus
+variant = Default
+appearance = dark
+accent = #98c379
+background = #2c323b
+foreground = #eaeaea
+cursor-color = #eaeaea
+cursor-text = #2c323b
+selection-background = #eaeaea
+selection-foreground = #2c323b
+palette = 0=#242a32
+palette = 1=#d54e53
+palette = 2=#98c379
+palette = 3=#e5c07b
+palette = 4=#83a598
+palette = 5=#c678dd
+palette = 6=#70c0ba
+palette = 7=#eaeaea
+palette = 8=#666666
+palette = 9=#ec3e45
+palette = 10=#90c966
+palette = 11=#edbf69
+palette = 12=#73ba9f
+palette = 13=#c858e9
+palette = 14=#2bcec2
+palette = 15=#ffffff
+
+[dracula-default]
+name = Dracula
+family = Dracula
+variant = Default
+appearance = dark
+accent = #ff79c6
+background = #282a36
+foreground = #f8f8f2
+cursor-color = #f8f8f2
+cursor-text = #282a36
+selection-background = #44475a
+selection-foreground = #f8f8f2
+palette = 0=#21222c
+palette = 1=#ff5555
+palette = 2=#50fa7b
+palette = 3=#f1fa8c
+palette = 4=#bd93f9
+palette = 5=#ff79c6
+palette = 6=#8be9fd
+palette = 7=#f8f8f2
+palette = 8=#6272a4
+palette = 9=#ff6e6e
+palette = 10=#69ff94
+palette = 11=#ffffa5
+palette = 12=#d6acff
+palette = 13=#ff92df
+palette = 14=#a4ffff
+palette = 15=#ffffff
+
+[dracula-soft]
+name = Dracula Soft
+family = Dracula
+variant = Soft
+appearance = dark
+accent = #f286c4
+background = #282a36
+foreground = #f6f6f4
+cursor-color = #f6f6f4
+cursor-text = #282a36
+selection-background = #44475a
+selection-foreground = #f6f6f4
+palette = 0=#262626
+palette = 1=#ee6666
+palette = 2=#62e884
+palette = 3=#e7ee98
+palette = 4=#bf9eee
+palette = 5=#f286c4
+palette = 6=#97e1f1
+palette = 7=#f6f6f4
+palette = 8=#7b7f8b
+palette = 9=#f07c7c
+palette = 10=#78f09a
+palette = 11=#f6f6ae
+palette = 12=#d6b4f7
+palette = 13=#f49dda
+palette = 14=#adf6f6
+palette = 15=#ffffff
+
+[everforest-dark]
+name = Everforest Dark
+family = Everforest
+variant = Dark
+appearance = dark
+accent = #83c092
+background = #2d353b
+foreground = #d3c6aa
+cursor-color = #d3c6aa
+cursor-text = #2d353b
+selection-background = #414b51
+selection-foreground = #d3c6aa
+palette = 0=#343f44
+palette = 1=#e67e80
+palette = 2=#a7c080
+palette = 3=#dbbc7f
+palette = 4=#7fbbb3
+palette = 5=#d699b6
+palette = 6=#83c092
+palette = 7=#d3c6aa
+palette = 8=#859289
+palette = 9=#e67e80
+palette = 10=#a7c080
+palette = 11=#dbbc7f
+palette = 12=#7fbbb3
+palette = 13=#d699b6
+palette = 14=#83c092
+palette = 15=#d3c6aa
+
+[github-dark]
+name = GitHub Dark
+family = GitHub
+variant = Dark
+appearance = dark
+accent = #f78166
+background = #010409
+foreground = #e6edf3
+cursor-color = #e6edf3
+cursor-text = #010409
+selection-background = #264f78
+selection-foreground = #e6edf3
+palette = 0=#484f58
+palette = 1=#ff7b72
+palette = 2=#3fb950
+palette = 3=#d29922
+palette = 4=#58a6ff
+palette = 5=#bc8cff
+palette = 6=#39c5cf
+palette = 7=#b1bac4
+palette = 8=#6e7681
+palette = 9=#ffa198
+palette = 10=#56d364
+palette = 11=#e3b341
+palette = 12=#79c0ff
+palette = 13=#d2a8ff
+palette = 14=#56d4dd
+palette = 15=#ffffff
+
+[github-dark-dimmed]
+name = GitHub Dark Dimmed
+family = GitHub
+variant = Dark Dimmed
+appearance = dark
+accent = #ec775c
+background = #1c2128
+foreground = #adbac7
+cursor-color = #adbac7
+cursor-text = #1c2128
+selection-background = #264f78
+selection-foreground = #adbac7
+palette = 0=#545d68
+palette = 1=#f47067
+palette = 2=#57ab5a
+palette = 3=#c69026
+palette = 4=#539bf5
+palette = 5=#b083f0
+palette = 6=#39c5cf
+palette = 7=#909dab
+palette = 8=#636e7b
+palette = 9=#ff938a
+palette = 10=#6bc46d
+palette = 11=#daaa3f
+palette = 12=#6cb6ff
+palette = 13=#dcbdfb
+palette = 14=#56d4dd
+palette = 15=#cdd9e5
+
+[github-dark-high-contrast]
+name = GitHub Dark High Contrast
+family = GitHub
+variant = Dark High Contrast
+appearance = dark
+accent = #ff967d
+background = #010409
+foreground = #f0f3f6
+cursor-color = #f0f3f6
+cursor-text = #010409
+selection-background = #ffffff
+selection-foreground = #f0f3f6
+palette = 0=#7a828e
+palette = 1=#ff9492
+palette = 2=#26cd4d
+palette = 3=#f0b72f
+palette = 4=#71b7ff
+palette = 5=#cb9eff
+palette = 6=#39c5cf
+palette = 7=#d9dee3
+palette = 8=#9ea7b3
+palette = 9=#ffb1af
+palette = 10=#4ae168
+palette = 11=#f7c843
+palette = 12=#91cbff
+palette = 13=#dbb7ff
+palette = 14=#56d4dd
+palette = 15=#ffffff
+
+[github-dark-colorblind]
+name = GitHub Dark Colorblind
+family = GitHub
+variant = Dark Colorblind
+appearance = dark
+accent = #f78166
+background = #010409
+foreground = #c9d1d9
+cursor-color = #c9d1d9
+cursor-text = #010409
+selection-background = #264f78
+selection-foreground = #c9d1d9
+palette = 0=#484f58
+palette = 1=#ec8e2c
+palette = 2=#58a6ff
+palette = 3=#d29922
+palette = 4=#58a6ff
+palette = 5=#bc8cff
+palette = 6=#39c5cf
+palette = 7=#b1bac4
+palette = 8=#6e7681
+palette = 9=#fdac54
+palette = 10=#79c0ff
+palette = 11=#e3b341
+palette = 12=#79c0ff
+palette = 13=#d2a8ff
+palette = 14=#56d4dd
+palette = 15=#ffffff
+
+[gotham-default]
+name = Gotham
+family = Gotham
+variant = Default
+appearance = dark
+accent = #2aa889
+background = #0c1014
+foreground = #99d1ce
+cursor-color = #99d1ce
+cursor-text = #11151c
+selection-background = #0a3749
+selection-foreground = #99d1ce
+palette = 0=#0c1014
+palette = 1=#c23127
+palette = 2=#2aa889
+palette = 3=#edb443
+palette = 4=#195466
+palette = 5=#4e5166
+palette = 6=#33859e
+palette = 7=#99d1ce
+palette = 8=#0c1014
+palette = 9=#c23127
+palette = 10=#2aa889
+palette = 11=#edb443
+palette = 12=#195466
+palette = 13=#4e5166
+palette = 14=#33859e
+palette = 15=#99d1ce
+
+[gruvbox-dark]
+name = Gruvbox Dark
+family = Gruvbox
+variant = Dark
+appearance = dark
+accent = #d65d0e
+background = #282828
+foreground = #ebdbb2
+cursor-color = #ebdbb2
+cursor-text = #282828
+selection-background = #ebdbb2
+selection-foreground = #282828
+palette = 0=#282828
+palette = 1=#cc241d
+palette = 2=#98971a
+palette = 3=#d79921
+palette = 4=#458588
+palette = 5=#b16286
+palette = 6=#689d6a
+palette = 7=#a89984
+palette = 8=#928374
+palette = 9=#fb4934
+palette = 10=#b8bb26
+palette = 11=#fabd2f
+palette = 12=#83a598
+palette = 13=#d3869b
+palette = 14=#8ec07c
+palette = 15=#ebdbb2
+
+[gruvbox-dark-hard-contrast]
+name = Gruvbox Dark Hard Contrast
+family = Gruvbox
+variant = Dark Hard Contrast
+appearance = dark
+accent = #d65d0e
+background = #1d2021
+foreground = #ebdbb2
+cursor-color = #ebdbb2
+cursor-text = #1d2021
+selection-background = #ebdbb2
+selection-foreground = #1d2021
+palette = 0=#1d2021
+palette = 1=#cc241d
+palette = 2=#98971a
+palette = 3=#d79921
+palette = 4=#458588
+palette = 5=#b16286
+palette = 6=#689d6a
+palette = 7=#a89984
+palette = 8=#928374
+palette = 9=#fb4934
+palette = 10=#b8bb26
+palette = 11=#fabd2f
+palette = 12=#83a598
+palette = 13=#d3869b
+palette = 14=#8ec07c
+palette = 15=#ebdbb2
+
+[gruvbox-dark-soft-contrast]
+name = Gruvbox Dark Soft Contrast
+family = Gruvbox
+variant = Dark Soft Contrast
+appearance = dark
+accent = #fe8019
+background = #32302f
+foreground = #ebdbb2
+cursor-color = #ebdbb2
+cursor-text = #32302f
+selection-background = #ebdbb2
+selection-foreground = #32302f
+palette = 0=#32302f
+palette = 1=#cc241d
+palette = 2=#98971a
+palette = 3=#d79921
+palette = 4=#458588
+palette = 5=#b16286
+palette = 6=#689d6a
+palette = 7=#a89984
+palette = 8=#928374
+palette = 9=#fb4934
+palette = 10=#b8bb26
+palette = 11=#fabd2f
+palette = 12=#83a598
+palette = 13=#d3869b
+palette = 14=#8ec07c
+palette = 15=#ebdbb2
+
+[iceberg-dark]
+name = Iceberg Dark
+family = Iceberg
+variant = Dark
+appearance = dark
+accent = #89b8c2
+background = #161821
+foreground = #c6c8d1
+cursor-color = #c6c8d1
+cursor-text = #161821
+selection-background = #272c42
+selection-foreground = #c6c8d1
+palette = 0=#1e2132
+palette = 1=#e27878
+palette = 2=#b4be82
+palette = 3=#e2a478
+palette = 4=#84a0c6
+palette = 5=#a093c7
+palette = 6=#89b8c2
+palette = 7=#c6c8d1
+palette = 8=#6b7089
+palette = 9=#e98989
+palette = 10=#c0ca8e
+palette = 11=#e9b189
+palette = 12=#91acd1
+palette = 13=#ada0d3
+palette = 14=#95c4ce
+palette = 15=#d2d4de
+
+[jellybeans-default]
+name = Jellybeans
+family = Jellybeans
+variant = Default
+appearance = dark
+accent = #ffba7b
+background = #121212
+foreground = #dedede
+cursor-color = #ffa560
+cursor-text = #ffffff
+selection-background = #474e91
+selection-foreground = #f4f4f4
+palette = 0=#929292
+palette = 1=#e27373
+palette = 2=#94b979
+palette = 3=#ffba7b
+palette = 4=#97bedc
+palette = 5=#e1c0fa
+palette = 6=#00988e
+palette = 7=#dedede
+palette = 8=#bdbdbd
+palette = 9=#ffa1a1
+palette = 10=#bddeab
+palette = 11=#ffdca0
+palette = 12=#b1d8f6
+palette = 13=#fbdaff
+palette = 14=#1ab2a8
+palette = 15=#ffffff
+
+[kanagawa-wave]
+name = Kanagawa Wave
+family = Kanagawa
+variant = Wave
+appearance = dark
+accent = #dcd7ba
+background = #1f1f28
+foreground = #dcd7ba
+cursor-color = #dcd7ba
+cursor-text = #1f1f28
+selection-background = #2d4f67
+selection-foreground = #c8c093
+palette = 0=#16161d
+palette = 1=#c34043
+palette = 2=#76946a
+palette = 3=#c0a36e
+palette = 4=#7e9cd8
+palette = 5=#957fb8
+palette = 6=#6a9589
+palette = 7=#c8c093
+palette = 8=#727169
+palette = 9=#e82424
+palette = 10=#98bb6c
+palette = 11=#e6c384
+palette = 12=#7fb4ca
+palette = 13=#938aa9
+palette = 14=#7aa89f
+palette = 15=#dcd7ba
+
+[kanagawa-dragon]
+name = Kanagawa Dragon
+family = Kanagawa
+variant = Dragon
+appearance = dark
+accent = #c5c9c5
+background = #181616
+foreground = #c5c9c5
+cursor-color = #c5c9c5
+cursor-text = #181616
+selection-background = #2d4f67
+selection-foreground = #c8c093
+palette = 0=#0d0c0c
+palette = 1=#c4746e
+palette = 2=#8a9a7b
+palette = 3=#c4b28a
+palette = 4=#8ba4b0
+palette = 5=#a292a3
+palette = 6=#8ea4a2
+palette = 7=#c8c093
+palette = 8=#a6a69c
+palette = 9=#e46876
+palette = 10=#87a987
+palette = 11=#e6c384
+palette = 12=#7fb4ca
+palette = 13=#938aa9
+palette = 14=#7aa89f
+palette = 15=#c5c9c5
+
+[lucario-default]
+name = Lucario
+family = Lucario
+variant = Default
+appearance = dark
+accent = #f0cc04
+background = #2b3e50
+foreground = #f8f8f2
+cursor-color = #f8f8f2
+cursor-text = #2b3e50
+selection-background = #f8f8f2
+selection-foreground = #2b3e50
+palette = 0=#19242f
+palette = 1=#e94b35
+palette = 2=#199c4b
+palette = 3=#f0cc04
+palette = 4=#5c98cd
+palette = 5=#ca94ff
+palette = 6=#8be0fd
+palette = 7=#f8f8f2
+palette = 8=#2f3943
+palette = 9=#ff6541
+palette = 10=#72cc5a
+palette = 11=#ffffa5
+palette = 12=#d6acff
+palette = 13=#d4a9ff
+palette = 14=#b9ecfd
+palette = 15=#ffffff
+
+[miasma-default]
+name = Miasma
+family = Miasma
+variant = Default
+appearance = dark
+accent = #b36d43
+background = #222222
+foreground = #c2c2b0
+cursor-color = #c7c7c7
+cursor-text = #eeeeee
+selection-background = #e5c47b
+selection-foreground = #000000
+palette = 0=#000000
+palette = 1=#685742
+palette = 2=#5f875f
+palette = 3=#b36d43
+palette = 4=#78824b
+palette = 5=#bb7744
+palette = 6=#c9a554
+palette = 7=#d7c483
+palette = 8=#666666
+palette = 9=#685742
+palette = 10=#5f875f
+palette = 11=#b36d43
+palette = 12=#78824b
+palette = 13=#bb7744
+palette = 14=#c9a554
+palette = 15=#d7c483
+
+[moonfly-default]
+name = Moonfly
+family = Moonfly
+variant = Default
+appearance = dark
+accent = #80a0ff
+background = #080808
+foreground = #bdbdbd
+cursor-color = #9e9e9e
+cursor-text = #080808
+selection-background = #b2ceee
+selection-foreground = #080808
+palette = 0=#323437
+palette = 1=#ff5454
+palette = 2=#8cc85f
+palette = 3=#e3c78a
+palette = 4=#80a0ff
+palette = 5=#cf87e8
+palette = 6=#79dac8
+palette = 7=#c6c6c6
+palette = 8=#949494
+palette = 9=#ff5189
+palette = 10=#36c692
+palette = 11=#c6c684
+palette = 12=#74b2ff
+palette = 13=#ae81ff
+palette = 14=#85dc85
+palette = 15=#e4e4e4
+
+[night-owl-dark]
+name = Night Owl Dark
+family = Night Owl
+variant = Dark
+appearance = dark
+accent = #5f7e97
+background = #011627
+foreground = #cccccc
+cursor-color = #cccccc
+cursor-text = #011627
+selection-background = #093b5e
+selection-foreground = #cccccc
+palette = 0=#011627
+palette = 1=#ef5350
+palette = 2=#22da6e
+palette = 3=#c5e478
+palette = 4=#82aaff
+palette = 5=#c792ea
+palette = 6=#21c7a8
+palette = 7=#ffffff
+palette = 8=#575656
+palette = 9=#ef5350
+palette = 10=#22da6e
+palette = 11=#ffeb95
+palette = 12=#82aaff
+palette = 13=#c792ea
+palette = 14=#7fdbca
+palette = 15=#ffffff
+
+[nightfly-default]
+name = Nightfly
+family = Nightfly
+variant = Default
+appearance = dark
+accent = #80a0ff
+background = #011627
+foreground = #bdc1c6
+cursor-color = #9ca1aa
+cursor-text = #080808
+selection-background = #b2ceee
+selection-foreground = #080808
+palette = 0=#1d3b53
+palette = 1=#fc514e
+palette = 2=#a1cd5e
+palette = 3=#e7d37a
+palette = 4=#82aaff
+palette = 5=#c792ea
+palette = 6=#7fdbca
+palette = 7=#a1aab8
+palette = 8=#7c8f8f
+palette = 9=#ff5874
+palette = 10=#21c7a8
+palette = 11=#ecc48d
+palette = 12=#82aaff
+palette = 13=#ae81ff
+palette = 14=#7fdbca
+palette = 15=#d6deeb
+
+[nightfox-default]
+name = Nightfox
+family = Nightfox
+variant = Default
+appearance = dark
+accent = #63cdcf
+background = #192330
+foreground = #cdcecf
+cursor-color = #cdcecf
+cursor-text = #192330
+selection-background = #2b3b51
+selection-foreground = #cdcecf
+palette = 0=#393b44
+palette = 1=#c94f6d
+palette = 2=#81b29a
+palette = 3=#dbc074
+palette = 4=#719cd6
+palette = 5=#9d79d6
+palette = 6=#63cdcf
+palette = 7=#dfdfe0
+palette = 8=#575860
+palette = 9=#d16983
+palette = 10=#8ebaa4
+palette = 11=#e0c989
+palette = 12=#86abdc
+palette = 13=#baa1e2
+palette = 14=#7ad5d6
+palette = 15=#e4e4e5
+
+[nightfox-duskfox]
+name = Nightfox Duskfox
+family = Nightfox
+variant = Duskfox
+appearance = dark
+accent = #9ccfd8
+background = #232136
+foreground = #e0def4
+cursor-color = #e0def4
+cursor-text = #232136
+selection-background = #433c59
+selection-foreground = #e0def4
+palette = 0=#393552
+palette = 1=#eb6f92
+palette = 2=#a3be8c
+palette = 3=#f6c177
+palette = 4=#569fba
+palette = 5=#c4a7e7
+palette = 6=#9ccfd8
+palette = 7=#e0def4
+palette = 8=#47407d
+palette = 9=#f083a2
+palette = 10=#b1d196
+palette = 11=#f9cb8c
+palette = 12=#65b1cd
+palette = 13=#ccb1ed
+palette = 14=#a6dae3
+palette = 15=#e2e0f7
+
+[nightfox-nordfox]
+name = Nightfox Nordfox
+family = Nightfox
+variant = Nordfox
+appearance = dark
+accent = #88c0d0
+background = #2e3440
+foreground = #cdcecf
+cursor-color = #cdcecf
+cursor-text = #2e3440
+selection-background = #3e4a5b
+selection-foreground = #cdcecf
+palette = 0=#3b4252
+palette = 1=#bf616a
+palette = 2=#a3be8c
+palette = 3=#ebcb8b
+palette = 4=#81a1c1
+palette = 5=#b48ead
+palette = 6=#88c0d0
+palette = 7=#e5e9f0
+palette = 8=#465780
+palette = 9=#d06f79
+palette = 10=#b1d196
+palette = 11=#f0d399
+palette = 12=#8cafd2
+palette = 13=#c895bf
+palette = 14=#93ccdc
+palette = 15=#e7ecf4
+
+[nightfox-terafox]
+name = Nightfox Terafox
+family = Nightfox
+variant = Terafox
+appearance = dark
+accent = #a1cdd8
+background = #152528
+foreground = #e6eaea
+cursor-color = #e6eaea
+cursor-text = #152528
+selection-background = #293e40
+selection-foreground = #e6eaea
+palette = 0=#2f3239
+palette = 1=#e85c51
+palette = 2=#7aa4a1
+palette = 3=#fda47f
+palette = 4=#5a93aa
+palette = 5=#ad5c7c
+palette = 6=#a1cdd8
+palette = 7=#ebebeb
+palette = 8=#4e5157
+palette = 9=#eb746b
+palette = 10=#8eb2af
+palette = 11=#fdb292
+palette = 12=#73a3b7
+palette = 13=#b97490
+palette = 14=#afd4de
+palette = 15=#eeeeee
+
+[noctis-default]
+name = Noctis
+family = Noctis
+variant = Default
+appearance = dark
+accent = #40d4e7
+background = #03191b
+foreground = #b2cacd
+cursor-color = #b2cacd
+cursor-text = #03191b
+selection-background = #083d44
+selection-foreground = #b2cacd
+palette = 0=#324a4d
+palette = 1=#e66533
+palette = 2=#49e9a6
+palette = 3=#e4b781
+palette = 4=#49ace9
+palette = 5=#df769b
+palette = 6=#49d6e9
+palette = 7=#b2cacd
+palette = 8=#47686c
+palette = 9=#e97749
+palette = 10=#60ebb1
+palette = 11=#e69533
+palette = 12=#60b6eb
+palette = 13=#e798b3
+palette = 14=#60dbeb
+palette = 15=#c1d4d7
+
+[noctis-azureus]
+name = Noctis Azureus
+family = Noctis
+variant = Azureus
+appearance = dark
+accent = #49ace9
+background = #051b29
+foreground = #becfda
+cursor-color = #becfda
+cursor-text = #051b29
+selection-background = #0b3a58
+selection-foreground = #becfda
+palette = 0=#28353e
+palette = 1=#e66533
+palette = 2=#49e9a6
+palette = 3=#e4b781
+palette = 4=#49ace9
+palette = 5=#df769b
+palette = 6=#49d6e9
+palette = 7=#aec3d0
+palette = 8=#475e6c
+palette = 9=#e97749
+palette = 10=#60ebb1
+palette = 11=#e69533
+palette = 12=#60b6eb
+palette = 13=#e798b3
+palette = 14=#60dbeb
+palette = 15=#becfda
+
+[noctis-bordo]
+name = Noctis Bordo
+family = Noctis
+variant = Bordo
+appearance = dark
+accent = #f18eb0
+background = #272022
+foreground = #cbbec2
+cursor-color = #cbbec2
+cursor-text = #272022
+selection-background = #4d3c42
+selection-foreground = #cbbec2
+palette = 0=#47393e
+palette = 1=#e66533
+palette = 2=#49e9a6
+palette = 3=#e4b781
+palette = 4=#49ace9
+palette = 5=#df769b
+palette = 6=#49d6e9
+palette = 7=#b9acb0
+palette = 8=#69545b
+palette = 9=#e97749
+palette = 10=#60ebb1
+palette = 11=#e69533
+palette = 12=#60b6eb
+palette = 13=#e798b3
+palette = 14=#60dbeb
+palette = 15=#cbbec2
+
+[noctis-minimus]
+name = Noctis Minimus
+family = Noctis
+variant = Minimus
+appearance = dark
+accent = #5998c0
+background = #0e1920
+foreground = #c5cdd3
+cursor-color = #c5cdd3
+cursor-text = #0e1920
+selection-background = #213541
+selection-foreground = #c5cdd3
+palette = 0=#182a35
+palette = 1=#c08872
+palette = 2=#72c09f
+palette = 3=#c8a984
+palette = 4=#6196b8
+palette = 5=#c28097
+palette = 6=#72b7c0
+palette = 7=#c5cdd3
+palette = 8=#425866
+palette = 9=#ca8468
+palette = 10=#84c8ab
+palette = 11=#d1aa7b
+palette = 12=#68a4ca
+palette = 13=#c88da2
+palette = 14=#84c0c8
+palette = 15=#c5d1d3
+
+[nord-default]
+name = Nord
+family = Nord
+variant = Default
+appearance = dark
+accent = #88c0d0
+background = #2e3440
+foreground = #d8dee9
+cursor-color = #d8dee9
+cursor-text = #2e3440
+selection-background = #3f4758
+selection-foreground = #d8dee9
+palette = 0=#3b4252
+palette = 1=#bf616a
+palette = 2=#a3be8c
+palette = 3=#ebcb8b
+palette = 4=#81a1c1
+palette = 5=#b48ead
+palette = 6=#88c0d0
+palette = 7=#e5e9f0
+palette = 8=#4c566a
+palette = 9=#bf616a
+palette = 10=#a3be8c
+palette = 11=#ebcb8b
+palette = 12=#81a1c1
+palette = 13=#b48ead
+palette = 14=#8fbcbb
+palette = 15=#eceff4
+
+[nordic-default]
+name = Nordic
+family = Nordic
+variant = Default
+appearance = dark
+accent = #ebcb8b
+background = #242933
+foreground = #bbc3d4
+cursor-color = #bbc3d4
+cursor-text = #191d24
+selection-background = #1b1f26
+selection-foreground = #bbc3d4
+palette = 0=#191d24
+palette = 1=#bf616a
+palette = 2=#a3be8c
+palette = 3=#ebcb8b
+palette = 4=#5e81ac
+palette = 5=#b48ead
+palette = 6=#8fbcbb
+palette = 7=#bbc3d4
+palette = 8=#3b4252
+palette = 9=#c5727a
+palette = 10=#b1c89d
+palette = 11=#efd49f
+palette = 12=#88c0d0
+palette = 13=#be9d88
+palette = 14=#9fc6c5
+palette = 15=#d8dee9
+
+[one-dark]
+name = One Dark
+family = One
+variant = Dark
+appearance = dark
+accent = #61afef
+background = #282c34
+foreground = #abb2bf
+cursor-color = #abb2bf
+cursor-text = #282c34
+selection-background = #abb2bf
+selection-foreground = #282c34
+palette = 0=#1e2127
+palette = 1=#e06c75
+palette = 2=#98c379
+palette = 3=#d19a66
+palette = 4=#61afef
+palette = 5=#c678dd
+palette = 6=#56b6c2
+palette = 7=#abb2bf
+palette = 8=#5c6370
+palette = 9=#e06c75
+palette = 10=#98c379
+palette = 11=#d19a66
+palette = 12=#61afef
+palette = 13=#c678dd
+palette = 14=#56b6c2
+palette = 15=#ffffff
+
+[one-half-dark]
+name = One Half Dark
+family = One Half
+variant = Dark
+appearance = dark
+accent = #98c379
+background = #282c34
+foreground = #dcdfe4
+cursor-color = #a3b3cc
+cursor-text = #dcdfe4
+selection-background = #474e5d
+selection-foreground = #dcdfe4
+palette = 0=#282c34
+palette = 1=#e06c75
+palette = 2=#98c379
+palette = 3=#e5c07b
+palette = 4=#61afef
+palette = 5=#c678dd
+palette = 6=#56b6c2
+palette = 7=#dcdfe4
+palette = 8=#282c34
+palette = 9=#e06c75
+palette = 10=#98c379
+palette = 11=#e5c07b
+palette = 12=#61afef
+palette = 13=#c678dd
+palette = 14=#56b6c2
+palette = 15=#dcdfe4
+
+[panda-default]
+name = Panda
+family = Panda
+variant = Default
+appearance = dark
+accent = #19f9d8
+background = #292a2b
+foreground = #cccccc
+cursor-color = #cccccc
+cursor-text = #292a2b
+selection-background = #5f4e3b
+selection-foreground = #cccccc
+palette = 0=#000000
+palette = 1=#ff2c6d
+palette = 2=#19f9d8
+palette = 3=#ffb86c
+palette = 4=#45a9f9
+palette = 5=#ff75b5
+palette = 6=#b084eb
+palette = 7=#cdcdcd
+palette = 8=#757575
+palette = 9=#ff2c6d
+palette = 10=#19f9d8
+palette = 11=#ffcc95
+palette = 12=#6fc1ff
+palette = 13=#ff9ac1
+palette = 14=#bcaafe
+palette = 15=#e6e6e6
+
+[posterpole-default]
+name = Posterpole
+family = Posterpole
+variant = Default
+appearance = dark
+accent = #778c73
+background = #25222a
+foreground = #c6c0b9
+cursor-color = #c6c0b9
+cursor-text = #25222a
+selection-background = #4d4d4d
+selection-foreground = #25222a
+palette = 0=#2c2c30
+palette = 1=#a97070
+palette = 2=#778c73
+palette = 3=#cc9166
+palette = 4=#6c7f93
+palette = 5=#b894af
+palette = 6=#8ea4a2
+palette = 7=#afa79d
+palette = 8=#a5a59c
+palette = 9=#bc8f8f
+palette = 10=#92a38f
+palette = 11=#d9ac8c
+palette = 12=#8a99a8
+palette = 13=#ccb3c6
+palette = 14=#aabbba
+palette = 15=#c6c0b9
+
+[posterpole-gray]
+name = Posterpole Gray
+family = Posterpole
+variant = Gray
+appearance = dark
+accent = #778c73
+background = #1f1f1f
+foreground = #c6c0b9
+cursor-color = #c6c0b9
+cursor-text = #1f1f1f
+selection-background = #4d4d4d
+selection-foreground = #1f1f1f
+palette = 0=#2c2c30
+palette = 1=#a97070
+palette = 2=#778c73
+palette = 3=#cc9166
+palette = 4=#6c7f93
+palette = 5=#b894af
+palette = 6=#8ea4a2
+palette = 7=#afa79d
+palette = 8=#a5a59c
+palette = 9=#bc8f8f
+palette = 10=#92a38f
+palette = 11=#d9ac8c
+palette = 12=#8a99a8
+palette = 13=#ccb3c6
+palette = 14=#aabbba
+palette = 15=#c6c0b9
+
+[rose-pine-default]
+name = Rosé Pine
+family = Rosé Pine
+variant = Default
+appearance = dark
+accent = #e0def4
+background = #1f1d2e
+foreground = #e0def4
+cursor-color = #e0def4
+cursor-text = #1f1d2e
+selection-background = #2f2c40
+selection-foreground = #e0def4
+palette = 0=#26233a
+palette = 1=#eb6f92
+palette = 2=#31748f
+palette = 3=#f6c177
+palette = 4=#9ccfd8
+palette = 5=#c4a7e7
+palette = 6=#ebbcba
+palette = 7=#e0def4
+palette = 8=#908caa
+palette = 9=#eb6f92
+palette = 10=#31748f
+palette = 11=#f6c177
+palette = 12=#9ccfd8
+palette = 13=#c4a7e7
+palette = 14=#ebbcba
+palette = 15=#e0def4
+
+[rose-pine-moon]
+name = Rosé Pine Moon
+family = Rosé Pine
+variant = Moon
+appearance = dark
+accent = #e0def4
+background = #2a273f
+foreground = #e0def4
+cursor-color = #e0def4
+cursor-text = #2a273f
+selection-background = #37344d
+selection-foreground = #e0def4
+palette = 0=#393552
+palette = 1=#eb6f92
+palette = 2=#3e8fb0
+palette = 3=#f6c177
+palette = 4=#9ccfd8
+palette = 5=#c4a7e7
+palette = 6=#ea9a97
+palette = 7=#e0def4
+palette = 8=#908caa
+palette = 9=#eb6f92
+palette = 10=#3e8fb0
+palette = 11=#f6c177
+palette = 12=#9ccfd8
+palette = 13=#c4a7e7
+palette = 14=#ea9a97
+palette = 15=#e0def4
+
+[seoul256-dark]
+name = Seoul256 Dark
+family = Seoul256
+variant = Dark
+appearance = dark
+accent = #d8af5f
+background = #3a3a3a
+foreground = #d0d0d0
+cursor-color = #d0d0d0
+cursor-text = #3a3a3a
+selection-background = #005f5f
+selection-foreground = #d0d0d0
+palette = 0=#4e4e4e
+palette = 1=#d68787
+palette = 2=#5f865f
+palette = 3=#d8af5f
+palette = 4=#85add4
+palette = 5=#d7afaf
+palette = 6=#87afaf
+palette = 7=#d0d0d0
+palette = 8=#626262
+palette = 9=#d75f87
+palette = 10=#87af87
+palette = 11=#ffd787
+palette = 12=#add4fb
+palette = 13=#ffafaf
+palette = 14=#87d7d7
+palette = 15=#e4e4e4
+
+[shades-of-purple-default]
+name = Shades of Purple
+family = Shades of Purple
+variant = Default
+appearance = dark
+accent = #fad000
+background = #1e1e3f
+foreground = #ffffff
+cursor-color = #ffffff
+cursor-text = #1e1e3f
+selection-background = #6d42a5
+selection-foreground = #ffffff
+palette = 0=#000000
+palette = 1=#e43937
+palette = 2=#3ad900
+palette = 3=#fad000
+palette = 4=#7857fe
+palette = 5=#ff2c70
+palette = 6=#80fcff
+palette = 7=#ffffff
+palette = 8=#5c5c61
+palette = 9=#e43937
+palette = 10=#3ad900
+palette = 11=#fad000
+palette = 12=#6943ff
+palette = 13=#fb94ff
+palette = 14=#80fcff
+palette = 15=#ffffff
+
+[shades-of-purple-super-dark]
+name = Shades of Purple Super Dark
+family = Shades of Purple
+variant = Super Dark
+appearance = dark
+accent = #fad000
+background = #15152b
+foreground = #ffffff
+cursor-color = #ffffff
+cursor-text = #15152b
+selection-background = #380d6a
+selection-foreground = #ffffff
+palette = 0=#000000
+palette = 1=#e33937
+palette = 2=#3ad900
+palette = 3=#fad000
+palette = 4=#7857fe
+palette = 5=#ff2c70
+palette = 6=#80fcff
+palette = 7=#ffffff
+palette = 8=#5c5c61
+palette = 9=#e33937
+palette = 10=#3ad900
+palette = 11=#fad000
+palette = 12=#6943ff
+palette = 13=#fb94ff
+palette = 14=#80fcff
+palette = 15=#ffffff
+
+[solarized-dark]
+name = Solarized Dark
+family = Solarized
+variant = Dark
+appearance = dark
+accent = #b58900
+background = #002b36
+foreground = #839496
+cursor-color = #839496
+cursor-text = #002b36
+selection-background = #073642
+selection-foreground = #93a1a1
+palette = 0=#073642
+palette = 1=#dc322f
+palette = 2=#859900
+palette = 3=#b58900
+palette = 4=#268bd2
+palette = 5=#d33682
+palette = 6=#2aa198
+palette = 7=#eee8d5
+palette = 8=#002b36
+palette = 9=#cb4b16
+palette = 10=#586e75
+palette = 11=#657b83
+palette = 12=#839496
+palette = 13=#6c71c4
+palette = 14=#93a1a1
+palette = 15=#fdf6e3
+
+[sonokai-default]
+name = Sonokai
+family = Sonokai
+variant = Default
+appearance = dark
+accent = #e7c664
+background = #2c2e34
+foreground = #e2e2e3
+cursor-color = #e2e2e3
+cursor-text = #2c2e34
+selection-background = #3b3e48
+selection-foreground = #e2e2e3
+palette = 0=#181819
+palette = 1=#fc5d7c
+palette = 2=#9ed072
+palette = 3=#e7c664
+palette = 4=#76cce0
+palette = 5=#b39df3
+palette = 6=#f39660
+palette = 7=#e2e2e3
+palette = 8=#7f8490
+palette = 9=#fc5d7c
+palette = 10=#9ed072
+palette = 11=#e7c664
+palette = 12=#76cce0
+palette = 13=#b39df3
+palette = 14=#f39660
+palette = 15=#e2e2e3
+
+[sonokai-atlantis]
+name = Sonokai Atlantis
+family = Sonokai
+variant = Atlantis
+appearance = dark
+accent = #eacb64
+background = #2a2f38
+foreground = #e1e3e4
+cursor-color = #e1e3e4
+cursor-text = #2a2f38
+selection-background = #3d4455
+selection-foreground = #e1e3e4
+palette = 0=#181a1c
+palette = 1=#ff6578
+palette = 2=#9dd274
+palette = 3=#eacb64
+palette = 4=#72cce8
+palette = 5=#ba9cf3
+palette = 6=#f69c5e
+palette = 7=#e1e3e4
+palette = 8=#828a9a
+palette = 9=#ff6578
+palette = 10=#9dd274
+palette = 11=#eacb64
+palette = 12=#72cce8
+palette = 13=#ba9cf3
+palette = 14=#f69c5e
+palette = 15=#e1e3e4
+
+[sonokai-andromeda]
+name = Sonokai Andromeda
+family = Sonokai
+variant = Andromeda
+appearance = dark
+accent = #edc763
+background = #2b2d3a
+foreground = #e1e3e4
+cursor-color = #e1e3e4
+cursor-text = #2b2d3a
+selection-background = #393e53
+selection-foreground = #e1e3e4
+palette = 0=#181a1c
+palette = 1=#fb617e
+palette = 2=#9ed06c
+palette = 3=#edc763
+palette = 4=#6dcae8
+palette = 5=#bb97ee
+palette = 6=#f89860
+palette = 7=#e1e3e4
+palette = 8=#7e8294
+palette = 9=#fb617e
+palette = 10=#9ed06c
+palette = 11=#edc763
+palette = 12=#6dcae8
+palette = 13=#bb97ee
+palette = 14=#f89860
+palette = 15=#e1e3e4
+
+[sonokai-shusia]
+name = Sonokai Shusia
+family = Sonokai
+variant = Shusia
+appearance = dark
+accent = #e5c463
+background = #2d2a2e
+foreground = #e3e1e4
+cursor-color = #e3e1e4
+cursor-text = #2d2a2e
+selection-background = #423f46
+selection-foreground = #e3e1e4
+palette = 0=#1a181a
+palette = 1=#f85e84
+palette = 2=#9ecd6f
+palette = 3=#e5c463
+palette = 4=#7accd7
+palette = 5=#ab9df2
+palette = 6=#ef9062
+palette = 7=#e3e1e4
+palette = 8=#848089
+palette = 9=#f85e84
+palette = 10=#9ecd6f
+palette = 11=#e5c463
+palette = 12=#7accd7
+palette = 13=#ab9df2
+palette = 14=#ef9062
+palette = 15=#e3e1e4
+
+[sonokai-maia]
+name = Sonokai Maia
+family = Sonokai
+variant = Maia
+appearance = dark
+accent = #e3d367
+background = #273136
+foreground = #e1e2e3
+cursor-color = #e1e2e3
+cursor-text = #273136
+selection-background = #3a444b
+selection-foreground = #e1e2e3
+palette = 0=#1c1e1f
+palette = 1=#f76c7c
+palette = 2=#9cd57b
+palette = 3=#e3d367
+palette = 4=#78cee9
+palette = 5=#baa0f8
+palette = 6=#f3a96a
+palette = 7=#e1e2e3
+palette = 8=#82878b
+palette = 9=#f76c7c
+palette = 10=#9cd57b
+palette = 11=#e3d367
+palette = 12=#78cee9
+palette = 13=#baa0f8
+palette = 14=#f3a96a
+palette = 15=#e1e2e3
+
+[sonokai-espresso]
+name = Sonokai Espresso
+family = Sonokai
+variant = Espresso
+appearance = dark
+accent = #f0c66f
+background = #312c2b
+foreground = #e4e3e1
+cursor-color = #e4e3e1
+cursor-text = #312c2b
+selection-background = #49403c
+selection-foreground = #e4e3e1
+palette = 0=#1f1e1c
+palette = 1=#f86882
+palette = 2=#a6cd77
+palette = 3=#f0c66f
+palette = 4=#81d0c9
+palette = 5=#9fa0e1
+palette = 6=#f08d71
+palette = 7=#e4e3e1
+palette = 8=#90817b
+palette = 9=#f86882
+palette = 10=#a6cd77
+palette = 11=#f0c66f
+palette = 12=#81d0c9
+palette = 13=#9fa0e1
+palette = 14=#f08d71
+palette = 15=#e4e3e1
+
+[srcery-default]
+name = Srcery
+family = Srcery
+variant = Default
+appearance = dark
+accent = #fbb829
+background = #1c1b19
+foreground = #fce8c3
+cursor-color = #fbb829
+cursor-text = #1c1b19
+selection-background = #fce8c3
+selection-foreground = #1c1b19
+palette = 0=#1c1b19
+palette = 1=#ef2f27
+palette = 2=#519f50
+palette = 3=#fbb829
+palette = 4=#2c78bf
+palette = 5=#e02c6d
+palette = 6=#0aaeb3
+palette = 7=#baa67f
+palette = 8=#918175
+palette = 9=#f75341
+palette = 10=#98bc37
+palette = 11=#fed06e
+palette = 12=#68a8e4
+palette = 13=#ff5c8f
+palette = 14=#2be4d0
+palette = 15=#fce8c3
+
+[tender-default]
+name = Tender
+family = Tender
+variant = Default
+appearance = dark
+accent = #ffc24b
+background = #282828
+foreground = #eeeeee
+cursor-color = #eeeeee
+cursor-text = #282828
+selection-background = #293b44
+selection-foreground = #eeeeee
+palette = 0=#282828
+palette = 1=#f43753
+palette = 2=#c9d05c
+palette = 3=#ffc24b
+palette = 4=#b3deef
+palette = 5=#d3b987
+palette = 6=#73cef4
+palette = 7=#eeeeee
+palette = 8=#1d1d1d
+palette = 9=#f43753
+palette = 10=#c9d05c
+palette = 11=#ffc24b
+palette = 12=#b3deef
+palette = 13=#d3b987
+palette = 14=#73cef4
+palette = 15=#ffffff
+
+[tokyo-night-default]
+name = Tokyo Night
+family = Tokyo Night
+variant = Default
+appearance = dark
+accent = #7aa2f7
+background = #1a1b26
+foreground = #c0caf5
+cursor-color = #c0caf5
+cursor-text = #1a1b26
+selection-background = #283457
+selection-foreground = #c0caf5
+palette = 0=#15161e
+palette = 1=#f7768e
+palette = 2=#9ece6a
+palette = 3=#e0af68
+palette = 4=#7aa2f7
+palette = 5=#bb9af7
+palette = 6=#7dcfff
+palette = 7=#a9b1d6
+palette = 8=#414868
+palette = 9=#f7768e
+palette = 10=#9ece6a
+palette = 11=#e0af68
+palette = 12=#7aa2f7
+palette = 13=#bb9af7
+palette = 14=#7dcfff
+palette = 15=#c0caf5
+
+[tokyo-night-storm]
+name = Tokyo Night Storm
+family = Tokyo Night
+variant = Storm
+appearance = dark
+accent = #7aa2f7
+background = #24283b
+foreground = #c0caf5
+cursor-color = #c0caf5
+cursor-text = #24283b
+selection-background = #2e3c64
+selection-foreground = #c0caf5
+palette = 0=#1d202f
+palette = 1=#f7768e
+palette = 2=#9ece6a
+palette = 3=#e0af68
+palette = 4=#7aa2f7
+palette = 5=#bb9af7
+palette = 6=#7dcfff
+palette = 7=#a9b1d6
+palette = 8=#414868
+palette = 9=#f7768e
+palette = 10=#9ece6a
+palette = 11=#e0af68
+palette = 12=#7aa2f7
+palette = 13=#bb9af7
+palette = 14=#7dcfff
+palette = 15=#c0caf5
+
+[tokyo-night-moon]
+name = Tokyo Night Moon
+family = Tokyo Night
+variant = Moon
+appearance = dark
+accent = #82aaff
+background = #222436
+foreground = #c8d3f5
+cursor-color = #c8d3f5
+cursor-text = #222436
+selection-background = #2d3f76
+selection-foreground = #c8d3f5
+palette = 0=#1b1d2b
+palette = 1=#ff757f
+palette = 2=#c3e88d
+palette = 3=#ffc777
+palette = 4=#82aaff
+palette = 5=#c099ff
+palette = 6=#86e1fc
+palette = 7=#828bb8
+palette = 8=#444a73
+palette = 9=#ff757f
+palette = 10=#c3e88d
+palette = 11=#ffc777
+palette = 12=#82aaff
+palette = 13=#c099ff
+palette = 14=#86e1fc
+palette = 15=#c8d3f5
+
+[tomorrow-night]
+name = Tomorrow Night
+family = Tomorrow
+variant = Night
+appearance = dark
+accent = #f0c674
+background = #1d1f21
+foreground = #c5c8c6
+cursor-color = #c5c8c6
+cursor-text = #1d1f21
+selection-background = #373b41
+selection-foreground = #c5c8c6
+palette = 0=#000000
+palette = 1=#cc6666
+palette = 2=#b5bd68
+palette = 3=#f0c674
+palette = 4=#81a2be
+palette = 5=#b294bb
+palette = 6=#8abeb7
+palette = 7=#ffffff
+palette = 8=#000000
+palette = 9=#cc6666
+palette = 10=#b5bd68
+palette = 11=#f0c674
+palette = 12=#81a2be
+palette = 13=#b294bb
+palette = 14=#8abeb7
+palette = 15=#ffffff
+
+[tomorrow-night-eighties]
+name = Tomorrow Night Eighties
+family = Tomorrow
+variant = Night Eighties
+appearance = dark
+accent = #ffcc66
+background = #2d2d2d
+foreground = #cccccc
+cursor-color = #cccccc
+cursor-text = #2d2d2d
+selection-background = #515151
+selection-foreground = #cccccc
+palette = 0=#000000
+palette = 1=#f2777a
+palette = 2=#99cc99
+palette = 3=#ffcc66
+palette = 4=#6699cc
+palette = 5=#cc99cc
+palette = 6=#66cccc
+palette = 7=#ffffff
+palette = 8=#000000
+palette = 9=#f2777a
+palette = 10=#99cc99
+palette = 11=#ffcc66
+palette = 12=#6699cc
+palette = 13=#cc99cc
+palette = 14=#66cccc
+palette = 15=#ffffff
+
+[tomorrow-night-blue]
+name = Tomorrow Night Blue
+family = Tomorrow
+variant = Night Blue
+appearance = dark
+accent = #ffeead
+background = #002451
+foreground = #ffffff
+cursor-color = #ffffff
+cursor-text = #003f8e
+selection-background = #003f8e
+selection-foreground = #ffffff
+palette = 0=#000000
+palette = 1=#ff9da4
+palette = 2=#d1f1a9
+palette = 3=#ffeead
+palette = 4=#bbdaff
+palette = 5=#ebbbff
+palette = 6=#99ffff
+palette = 7=#ffffff
+palette = 8=#000000
+palette = 9=#ff9da4
+palette = 10=#d1f1a9
+palette = 11=#ffeead
+palette = 12=#bbdaff
+palette = 13=#ebbbff
+palette = 14=#99ffff
+palette = 15=#ffffff
+
+[tomorrow-night-bright]
+name = Tomorrow Night Bright
+family = Tomorrow
+variant = Night Bright
+appearance = dark
+accent = #e7c547
+background = #000000
+foreground = #eaeaea
+cursor-color = #eaeaea
+cursor-text = #000000
+selection-background = #424242
+selection-foreground = #eaeaea
+palette = 0=#000000
+palette = 1=#d54e53
+palette = 2=#b9ca4a
+palette = 3=#e7c547
+palette = 4=#7aa6da
+palette = 5=#c397d8
+palette = 6=#70c0b1
+palette = 7=#ffffff
+palette = 8=#000000
+palette = 9=#d54e53
+palette = 10=#b9ca4a
+palette = 11=#e7c547
+palette = 12=#7aa6da
+palette = 13=#c397d8
+palette = 14=#70c0b1
+palette = 15=#ffffff
+
+[zenbones-zenwritten-dark]
+name = Zenbones Zenwritten Dark
+family = Zenbones
+variant = Zenwritten Dark
+appearance = dark
+accent = #b77e64
+background = #191919
+foreground = #bbbbbb
+cursor-color = #c9c9c9
+cursor-text = #191919
+selection-background = #404040
+selection-foreground = #bbbbbb
+palette = 0=#191919
+palette = 1=#de6e7c
+palette = 2=#819b69
+palette = 3=#b77e64
+palette = 4=#6099c0
+palette = 5=#b279a7
+palette = 6=#66a5ad
+palette = 7=#bbbbbb
+palette = 8=#3d3839
+palette = 9=#e8838f
+palette = 10=#8bae68
+palette = 11=#d68c67
+palette = 12=#61abda
+palette = 13=#cf86c1
+palette = 14=#65b8c1
+palette = 15=#8e8e8e
+
+[zenbones-neobones-dark]
+name = Zenbones Neobones Dark
+family = Zenbones
+variant = Neobones Dark
+appearance = dark
+accent = #b77e64
+background = #0f191f
+foreground = #c6d5cf
+cursor-color = #ceddd7
+cursor-text = #0f191f
+selection-background = #3a3e3d
+selection-foreground = #c6d5cf
+palette = 0=#0f191f
+palette = 1=#de6e7c
+palette = 2=#90ff6b
+palette = 3=#b77e64
+palette = 4=#8190d4
+palette = 5=#b279a7
+palette = 6=#66a5ad
+palette = 7=#c6d5cf
+palette = 8=#263945
+palette = 9=#e8838f
+palette = 10=#a0ff85
+palette = 11=#d68c67
+palette = 12=#92a0e2
+palette = 13=#cf86c1
+palette = 14=#65b8c1
+palette = 15=#98a39e
+
+[zenbones-rosebones-dark]
+name = Zenbones Rosebones Dark
+family = Zenbones
+variant = Rosebones Dark
+appearance = dark
+accent = #f6c074
+background = #1a1825
+foreground = #e1d4d4
+cursor-color = #e7dddd
+cursor-text = #1a1825
+selection-background = #523a39
+selection-foreground = #e1d4d4
+palette = 0=#1a1825
+palette = 1=#eb7193
+palette = 2=#317490
+palette = 3=#f6c074
+palette = 4=#9ccfd8
+palette = 5=#c4a7e7
+palette = 6=#9ccfd8
+palette = 7=#e1d4d4
+palette = 8=#3a3651
+palette = 9=#f289a4
+palette = 10=#358daf
+palette = 11=#f9ca8e
+palette = 12=#94dae6
+palette = 13=#ceb3ef
+palette = 14=#94dae6
+palette = 15=#bf9b99
+
+[zenbones-forestbones-dark]
+name = Zenbones Forestbones Dark
+family = Zenbones
+variant = Forestbones Dark
+appearance = dark
+accent = #ddbd7f
+background = #2c343a
+foreground = #e7dcc4
+cursor-color = #ebe2cf
+cursor-text = #2c343a
+selection-background = #615b51
+selection-foreground = #e7dcc4
+palette = 0=#2c343a
+palette = 1=#e67c7f
+palette = 2=#a9c181
+palette = 3=#ddbd7f
+palette = 4=#7fbcb4
+palette = 5=#d69ab7
+palette = 6=#83c193
+palette = 7=#e7dcc4
+palette = 8=#45525c
+palette = 9=#ed9294
+palette = 10=#b0ce7b
+palette = 11=#edc77a
+palette = 12=#7ac9c0
+palette = 13=#e5a7c4
+palette = 14=#7dd093
+palette = 15=#b2a790
+
+[ayu-light]
+name = Ayu Light
+family = Ayu
+variant = Light
+appearance = light
+accent = #ffaa33
+background = #f8f9fa
+foreground = #5c6166
+cursor-color = #5c6166
+cursor-text = #f8f9fa
+selection-background = #d3e1f5
+selection-foreground = #5c6166
+palette = 0=#000000
+palette = 1=#ea6c6d
+palette = 2=#6cbf43
+palette = 3=#eca944
+palette = 4=#3199e1
+palette = 5=#9e75c7
+palette = 6=#46ba94
+palette = 7=#c7c7c7
+palette = 8=#686868
+palette = 9=#f07171
+palette = 10=#86b300
+palette = 11=#f2ae49
+palette = 12=#399ee6
+palette = 13=#a37acc
+palette = 14=#4cbf99
+palette = 15=#d1d1d1
+
+[catppuccin-latte]
+name = Catppuccin Latte
+family = Catppuccin
+variant = Latte
+appearance = light
+accent = #7287fd
+background = #eff1f5
+foreground = #4c4f69
+cursor-color = #dc8a78
+cursor-text = #eff1f5
+selection-background = #d8dae1
+selection-foreground = #4c4f69
+palette = 0=#5c5f77
+palette = 1=#d20f39
+palette = 2=#40a02b
+palette = 3=#df8e1d
+palette = 4=#1e66f5
+palette = 5=#ea76cb
+palette = 6=#179299
+palette = 7=#acb0be
+palette = 8=#6c6f85
+palette = 9=#de293e
+palette = 10=#49af3d
+palette = 11=#eea02d
+palette = 12=#456eff
+palette = 13=#fe85d8
+palette = 14=#2d9fa8
+palette = 15=#bcc0cc
+
+[everforest-light]
+name = Everforest Light
+family = Everforest
+variant = Light
+appearance = light
+accent = #35a77c
+background = #fdf6e3
+foreground = #5c6a72
+cursor-color = #5c6a72
+cursor-text = #fdf6e3
+selection-background = #efe9d5
+selection-foreground = #5c6a72
+palette = 0=#5c6a72
+palette = 1=#f85552
+palette = 2=#8da101
+palette = 3=#dfa000
+palette = 4=#3a94c5
+palette = 5=#df69ba
+palette = 6=#35a77c
+palette = 7=#939f91
+palette = 8=#5c6a72
+palette = 9=#f85552
+palette = 10=#8da101
+palette = 11=#dfa000
+palette = 12=#3a94c5
+palette = 13=#df69ba
+palette = 14=#35a77c
+palette = 15=#f4f0d9
+
+[github-light]
+name = GitHub Light
+family = GitHub
+variant = Light
+appearance = light
+accent = #fd8c73
+background = #f6f8fa
+foreground = #1f2328
+cursor-color = #1f2328
+cursor-text = #f6f8fa
+selection-background = #264f78
+selection-foreground = #1f2328
+palette = 0=#24292f
+palette = 1=#cf222e
+palette = 2=#116329
+palette = 3=#4d2d00
+palette = 4=#0969da
+palette = 5=#8250df
+palette = 6=#1b7c83
+palette = 7=#6e7781
+palette = 8=#57606a
+palette = 9=#a40e26
+palette = 10=#1a7f37
+palette = 11=#633c01
+palette = 12=#218bff
+palette = 13=#a475f9
+palette = 14=#3192aa
+palette = 15=#8c959f
+
+[github-light-high-contrast]
+name = GitHub Light High Contrast
+family = GitHub
+variant = Light High Contrast
+appearance = light
+accent = #ef5b48
+background = #ffffff
+foreground = #0e1116
+cursor-color = #0e1116
+cursor-text = #ffffff
+selection-background = #0e1116
+selection-foreground = #0e1116
+palette = 0=#0e1116
+palette = 1=#a0111f
+palette = 2=#024c1a
+palette = 3=#3f2200
+palette = 4=#0349b4
+palette = 5=#622cbc
+palette = 6=#1b7c83
+palette = 7=#66707b
+palette = 8=#4b535d
+palette = 9=#86061d
+palette = 10=#055d20
+palette = 11=#4e2c00
+palette = 12=#1168e3
+palette = 13=#844ae7
+palette = 14=#3192aa
+palette = 15=#88929d
+
+[github-light-colorblind]
+name = GitHub Light Colorblind
+family = GitHub
+variant = Light Colorblind
+appearance = light
+accent = #fd8c73
+background = #f6f8fa
+foreground = #24292f
+cursor-color = #24292f
+cursor-text = #f6f8fa
+selection-background = #264f78
+selection-foreground = #24292f
+palette = 0=#24292f
+palette = 1=#b35900
+palette = 2=#0550ae
+palette = 3=#4d2d00
+palette = 4=#0969da
+palette = 5=#8250df
+palette = 6=#1b7c83
+palette = 7=#6e7781
+palette = 8=#57606a
+palette = 9=#8a4600
+palette = 10=#0969da
+palette = 11=#633c01
+palette = 12=#218bff
+palette = 13=#a475f9
+palette = 14=#3192aa
+palette = 15=#8c959f
+
+[github-light-legacy]
+name = GitHub Light (Legacy)
+family = GitHub
+variant = Light (Legacy)
+appearance = light
+accent = #f9826c
+background = #f6f8fa
+foreground = #586069
+cursor-color = #586069
+cursor-text = #f6f8fa
+selection-background = #d2e2f5
+selection-foreground = #586069
+palette = 0=#24292e
+palette = 1=#d73a49
+palette = 2=#28a745
+palette = 3=#dbab09
+palette = 4=#0366d6
+palette = 5=#5a32a3
+palette = 6=#1b7c83
+palette = 7=#6a737d
+palette = 8=#959da5
+palette = 9=#cb2431
+palette = 10=#22863a
+palette = 11=#b08800
+palette = 12=#005cc5
+palette = 13=#5a32a3
+palette = 14=#3192aa
+palette = 15=#d1d5da
+
+[gruvbox-light]
+name = Gruvbox Light
+family = Gruvbox
+variant = Light
+appearance = light
+accent = #d65d0e
+background = #fbf1c7
+foreground = #3c3836
+cursor-color = #3c3836
+cursor-text = #fbf1c7
+selection-background = #3c3836
+selection-foreground = #fbf1c7
+palette = 0=#fbf1c7
+palette = 1=#cc241d
+palette = 2=#98971a
+palette = 3=#d79921
+palette = 4=#458588
+palette = 5=#b16286
+palette = 6=#689d6a
+palette = 7=#7c6f64
+palette = 8=#928374
+palette = 9=#9d0006
+palette = 10=#79740e
+palette = 11=#b57614
+palette = 12=#076678
+palette = 13=#8f3f71
+palette = 14=#427b58
+palette = 15=#3c3836
+
+[gruvbox-light-hard-contrast]
+name = Gruvbox Light Hard Contrast
+family = Gruvbox
+variant = Light Hard Contrast
+appearance = light
+accent = #d65d0e
+background = #f9f5d7
+foreground = #3c3836
+cursor-color = #3c3836
+cursor-text = #f9f5d7
+selection-background = #3c3836
+selection-foreground = #f9f5d7
+palette = 0=#f9f5d7
+palette = 1=#cc241d
+palette = 2=#98971a
+palette = 3=#d79921
+palette = 4=#458588
+palette = 5=#b16286
+palette = 6=#689d6a
+palette = 7=#7c6f64
+palette = 8=#928374
+palette = 9=#9d0006
+palette = 10=#79740e
+palette = 11=#b57614
+palette = 12=#076678
+palette = 13=#8f3f71
+palette = 14=#427b58
+palette = 15=#3c3836
+
+[gruvbox-light-soft-contrast]
+name = Gruvbox Light Soft Contrast
+family = Gruvbox
+variant = Light Soft Contrast
+appearance = light
+accent = #af3a03
+background = #f2e5bc
+foreground = #3c3836
+cursor-color = #3c3836
+cursor-text = #f2e5bc
+selection-background = #3c3836
+selection-foreground = #f2e5bc
+palette = 0=#f2e5bc
+palette = 1=#cc241d
+palette = 2=#98971a
+palette = 3=#d79921
+palette = 4=#458588
+palette = 5=#b16286
+palette = 6=#689d6a
+palette = 7=#7c6f64
+palette = 8=#928374
+palette = 9=#9d0006
+palette = 10=#79740e
+palette = 11=#b57614
+palette = 12=#076678
+palette = 13=#8f3f71
+palette = 14=#427b58
+palette = 15=#3c3836
+
+[iceberg-light]
+name = Iceberg Light
+family = Iceberg
+variant = Light
+appearance = light
+accent = #3f83a6
+background = #e8e9ec
+foreground = #33374c
+cursor-color = #33374c
+cursor-text = #e8e9ec
+selection-background = #cacdd7
+selection-foreground = #33374c
+palette = 0=#dcdfe7
+palette = 1=#cc517a
+palette = 2=#668e3d
+palette = 3=#c57339
+palette = 4=#2d539e
+palette = 5=#7759b4
+palette = 6=#3f83a6
+palette = 7=#33374c
+palette = 8=#8389a3
+palette = 9=#cc3768
+palette = 10=#598030
+palette = 11=#b6662d
+palette = 12=#22478e
+palette = 13=#6845ad
+palette = 14=#327698
+palette = 15=#262a3f
+
+[kanagawa-lotus]
+name = Kanagawa Lotus
+family = Kanagawa
+variant = Lotus
+appearance = light
+accent = #545464
+background = #f2ecbc
+foreground = #545464
+cursor-color = #545464
+cursor-text = #f2ecbc
+selection-background = #c9cbd1
+selection-foreground = #43436c
+palette = 0=#1f1f28
+palette = 1=#c84053
+palette = 2=#6f894e
+palette = 3=#77713f
+palette = 4=#4d699b
+palette = 5=#b35b79
+palette = 6=#597b75
+palette = 7=#545464
+palette = 8=#8a8980
+palette = 9=#d7474b
+palette = 10=#6e915f
+palette = 11=#836f4a
+palette = 12=#6693bf
+palette = 13=#624c83
+palette = 14=#5e857a
+palette = 15=#43436c
+
+[night-owl-light]
+name = Night Owl Light
+family = Night Owl
+variant = Light
+appearance = light
+accent = #2aa298
+background = #f6f6f6
+foreground = #403f53
+cursor-color = #403f53
+cursor-text = #f6f6f6
+selection-background = #e0e0e0
+selection-foreground = #403f53
+palette = 0=#403f53
+palette = 1=#de3d3b
+palette = 2=#08916a
+palette = 3=#e0af02
+palette = 4=#288ed7
+palette = 5=#d6438a
+palette = 6=#2aa298
+palette = 7=#93a1a1
+palette = 8=#403f53
+palette = 9=#de3d3b
+palette = 10=#08916a
+palette = 11=#daaa01
+palette = 12=#288ed7
+palette = 13=#d6438a
+palette = 14=#2aa298
+palette = 15=#93a1a1
+
+[nightfox-dayfox]
+name = Nightfox Dayfox
+family = Nightfox
+variant = Dayfox
+appearance = light
+accent = #287980
+background = #f6f2ee
+foreground = #3d2b5a
+cursor-color = #3d2b5a
+cursor-text = #f6f2ee
+selection-background = #e7d2be
+selection-foreground = #3d2b5a
+palette = 0=#352c24
+palette = 1=#a5222f
+palette = 2=#396847
+palette = 3=#ac5402
+palette = 4=#2848a9
+palette = 5=#6e33ce
+palette = 6=#287980
+palette = 7=#f2e9e1
+palette = 8=#534c45
+palette = 9=#b3434e
+palette = 10=#577f63
+palette = 11=#b86e28
+palette = 12=#4863b6
+palette = 13=#8452d5
+palette = 14=#488d93
+palette = 15=#f4ece6
+
+[nightfox-dawnfox]
+name = Nightfox Dawnfox
+family = Nightfox
+variant = Dawnfox
+appearance = light
+accent = #56949f
+background = #faf4ed
+foreground = #575279
+cursor-color = #575279
+cursor-text = #faf4ed
+selection-background = #d0d8d8
+selection-foreground = #575279
+palette = 0=#575279
+palette = 1=#b4637a
+palette = 2=#618774
+palette = 3=#ea9d34
+palette = 4=#286983
+palette = 5=#907aa9
+palette = 6=#56949f
+palette = 7=#e5e9f0
+palette = 8=#5f5695
+palette = 9=#c26d85
+palette = 10=#629f81
+palette = 11=#eea846
+palette = 12=#2d81a3
+palette = 13=#9a80b9
+palette = 14=#5ca7b4
+palette = 15=#e6ebf3
+
+[noctis-lux]
+name = Noctis Lux
+family = Noctis
+variant = Lux
+appearance = light
+accent = #00c6e0
+background = #f6edda
+foreground = #005661
+cursor-color = #005661
+cursor-text = #f6edda
+selection-background = #d4e8e2
+selection-foreground = #005661
+palette = 0=#003b42
+palette = 1=#e34e1c
+palette = 2=#00b368
+palette = 3=#f49725
+palette = 4=#0094f0
+palette = 5=#ff5792
+palette = 6=#00bdd6
+palette = 7=#8ca6a6
+palette = 8=#004d57
+palette = 9=#ff4000
+palette = 10=#00d17a
+palette = 11=#ff8c00
+palette = 12=#0fa3ff
+palette = 13=#ff6b9f
+palette = 14=#00cbe6
+palette = 15=#bbc3c4
+
+[noctis-lilac]
+name = Noctis Lilac
+family = Noctis
+variant = Lilac
+appearance = light
+accent = #00c6e0
+background = #e9e7f3
+foreground = #0c006b
+cursor-color = #0c006b
+cursor-text = #e9e7f3
+selection-background = #d0ccef
+selection-foreground = #0c006b
+palette = 0=#0c006b
+palette = 1=#e34e1c
+palette = 2=#00b368
+palette = 3=#f49725
+palette = 4=#0094f0
+palette = 5=#ff5792
+palette = 6=#00bdd6
+palette = 7=#8ca6a6
+palette = 8=#0f0080
+palette = 9=#ff4000
+palette = 10=#00d17a
+palette = 11=#ff8c00
+palette = 12=#0fa3ff
+palette = 13=#ff6b9f
+palette = 14=#00cbe6
+palette = 15=#bbc3c4
+
+[noctis-hibernus]
+name = Noctis Hibernus
+family = Noctis
+variant = Hibernus
+appearance = light
+accent = #00c6e0
+background = #e1eeef
+foreground = #005661
+cursor-color = #005661
+cursor-text = #e1eeef
+selection-background = #c9e8ed
+selection-foreground = #005661
+palette = 0=#003b42
+palette = 1=#e34e1c
+palette = 2=#00b368
+palette = 3=#f49725
+palette = 4=#0094f0
+palette = 5=#ff5792
+palette = 6=#00bdd6
+palette = 7=#8ca6a6
+palette = 8=#004d57
+palette = 9=#ff4000
+palette = 10=#00d17a
+palette = 11=#ff8c00
+palette = 12=#0fa3ff
+palette = 13=#ff6b9f
+palette = 14=#00cbe6
+palette = 15=#bbc3c4
+
+[one-light]
+name = One Light
+family = One
+variant = Light
+appearance = light
+accent = #2f5af3
+background = #f8f8f8
+foreground = #2a2b33
+cursor-color = #2a2b33
+cursor-text = #f8f8f8
+selection-background = #2a2b33
+selection-foreground = #f8f8f8
+palette = 0=#000000
+palette = 1=#de3d35
+palette = 2=#3e953a
+palette = 3=#d2b67b
+palette = 4=#2f5af3
+palette = 5=#a00095
+palette = 6=#3e953a
+palette = 7=#bbbbbb
+palette = 8=#000000
+palette = 9=#de3d35
+palette = 10=#3e953a
+palette = 11=#d2b67b
+palette = 12=#2f5af3
+palette = 13=#a00095
+palette = 14=#3e953a
+palette = 15=#ffffff
+
+[one-half-light]
+name = One Half Light
+family = One Half
+variant = Light
+appearance = light
+accent = #50a14f
+background = #fafafa
+foreground = #383a42
+cursor-color = #bfceff
+cursor-text = #383a42
+selection-background = #bfceff
+selection-foreground = #383a42
+palette = 0=#383a42
+palette = 1=#e45649
+palette = 2=#50a14f
+palette = 3=#c18401
+palette = 4=#0184bc
+palette = 5=#a626a4
+palette = 6=#0997b3
+palette = 7=#fafafa
+palette = 8=#4f525e
+palette = 9=#e06c75
+palette = 10=#98c379
+palette = 11=#e5c07b
+palette = 12=#61afef
+palette = 13=#c678dd
+palette = 14=#56b6c2
+palette = 15=#ffffff
+
+[rose-pine-dawn]
+name = Rosé Pine Dawn
+family = Rosé Pine
+variant = Dawn
+appearance = light
+accent = #575279
+background = #fffaf3
+foreground = #575279
+cursor-color = #575279
+cursor-text = #fffaf3
+selection-background = #f3eeea
+selection-foreground = #575279
+palette = 0=#f2e9e1
+palette = 1=#b4637a
+palette = 2=#286983
+palette = 3=#ea9d34
+palette = 4=#56949f
+palette = 5=#907aa9
+palette = 6=#d7827e
+palette = 7=#575279
+palette = 8=#797593
+palette = 9=#b4637a
+palette = 10=#286983
+palette = 11=#ea9d34
+palette = 12=#56949f
+palette = 13=#907aa9
+palette = 14=#d7827e
+palette = 15=#575279
+
+[seoul256-light]
+name = Seoul256 Light
+family = Seoul256
+variant = Light
+appearance = light
+accent = #5f885f
+background = #dadada
+foreground = #4e4e4e
+cursor-color = #4e4e4e
+cursor-text = #dadada
+selection-background = #afd7d7
+selection-foreground = #4e4e4e
+palette = 0=#4e4e4e
+palette = 1=#af5f5f
+palette = 2=#5f885f
+palette = 3=#af8760
+palette = 4=#5f87ae
+palette = 5=#875f87
+palette = 6=#5f8787
+palette = 7=#e4e4e4
+palette = 8=#3a3a3a
+palette = 9=#870100
+palette = 10=#005f00
+palette = 11=#d8865f
+palette = 12=#0087af
+palette = 13=#87025f
+palette = 14=#008787
+palette = 15=#eeeeee
+
+[solarized-light]
+name = Solarized Light
+family = Solarized
+variant = Light
+appearance = light
+accent = #2aa198
+background = #fdf6e3
+foreground = #657b83
+cursor-color = #657b83
+cursor-text = #fdf6e3
+selection-background = #eee8d5
+selection-foreground = #586e75
+palette = 0=#073642
+palette = 1=#dc322f
+palette = 2=#859900
+palette = 3=#b58900
+palette = 4=#268bd2
+palette = 5=#d33682
+palette = 6=#2aa198
+palette = 7=#eee8d5
+palette = 8=#002b36
+palette = 9=#cb4b16
+palette = 10=#586e75
+palette = 11=#657b83
+palette = 12=#839496
+palette = 13=#6c71c4
+palette = 14=#93a1a1
+palette = 15=#fdf6e3
+
+[tokyo-night-day]
+name = Tokyo Night Day
+family = Tokyo Night
+variant = Day
+appearance = light
+accent = #2e7de9
+background = #e1e2e7
+foreground = #3760bf
+cursor-color = #3760bf
+cursor-text = #e1e2e7
+selection-background = #b7c1e3
+selection-foreground = #3760bf
+palette = 0=#b4b5b9
+palette = 1=#f52a65
+palette = 2=#587539
+palette = 3=#8c6c3e
+palette = 4=#2e7de9
+palette = 5=#9854f1
+palette = 6=#007197
+palette = 7=#6172b0
+palette = 8=#a1a6c5
+palette = 9=#f52a65
+palette = 10=#587539
+palette = 11=#8c6c3e
+palette = 12=#2e7de9
+palette = 13=#9854f1
+palette = 14=#007197
+palette = 15=#3760bf
+
+[tomorrow-default]
+name = Tomorrow
+family = Tomorrow
+variant = Default
+appearance = light
+accent = #eab700
+background = #ffffff
+foreground = #4d4d4c
+cursor-color = #4d4d4c
+cursor-text = #ffffff
+selection-background = #d6d6d6
+selection-foreground = #4d4d4c
+palette = 0=#000000
+palette = 1=#c82829
+palette = 2=#718c00
+palette = 3=#eab700
+palette = 4=#4271ae
+palette = 5=#8959a8
+palette = 6=#3e999f
+palette = 7=#ffffff
+palette = 8=#000000
+palette = 9=#c82829
+palette = 10=#718c00
+palette = 11=#eab700
+palette = 12=#4271ae
+palette = 13=#8959a8
+palette = 14=#3e999f
+palette = 15=#ffffff
+
+[zenbones-zenwritten-light]
+name = Zenbones Zenwritten Light
+family = Zenbones
+variant = Zenwritten Light
+appearance = light
+accent = #944927
+background = #eeeeee
+foreground = #353535
+cursor-color = #353535
+cursor-text = #eeeeee
+selection-background = #d7d7d7
+selection-foreground = #353535
+palette = 0=#eeeeee
+palette = 1=#a8334c
+palette = 2=#4f6c31
+palette = 3=#944927
+palette = 4=#286486
+palette = 5=#88507d
+palette = 6=#3b8992
+palette = 7=#353535
+palette = 8=#c6c3c3
+palette = 9=#94253e
+palette = 10=#3f5a22
+palette = 11=#803d1c
+palette = 12=#1d5573
+palette = 13=#7b3b70
+palette = 14=#2b747c
+palette = 15=#5c5c5c
+
+[zenbones-neobones-light]
+name = Zenbones Neobones Light
+family = Zenbones
+variant = Neobones Light
+appearance = light
+accent = #944927
+background = #e5ede6
+foreground = #202e18
+cursor-color = #202e18
+cursor-text = #e5ede6
+selection-background = #ade48c
+selection-foreground = #202e18
+palette = 0=#e5ede6
+palette = 1=#a8334c
+palette = 2=#567a30
+palette = 3=#944927
+palette = 4=#286486
+palette = 5=#88507d
+palette = 6=#3b8992
+palette = 7=#202e18
+palette = 8=#b3c6b6
+palette = 9=#94253e
+palette = 10=#3f5a22
+palette = 11=#803d1c
+palette = 12=#1d5573
+palette = 13=#7b3b70
+palette = 14=#2b747c
+palette = 15=#415934
+
+[zenbones-vimbones]
+name = Zenbones Vimbones
+family = Zenbones
+variant = Vimbones
+appearance = light
+accent = #944927
+background = #f0f0ca
+foreground = #353535
+cursor-color = #353535
+cursor-text = #f0f0ca
+selection-background = #d7d7d7
+selection-foreground = #353535
+palette = 0=#f0f0ca
+palette = 1=#a8334c
+palette = 2=#4f6c31
+palette = 3=#944927
+palette = 4=#286486
+palette = 5=#88507d
+palette = 6=#3b8992
+palette = 7=#353535
+palette = 8=#c6c6a3
+palette = 9=#94253e
+palette = 10=#3f5a22
+palette = 11=#803d1c
+palette = 12=#1d5573
+palette = 13=#7b3b70
+palette = 14=#2b747c
+palette = 15=#5c5c5c
+
+[zenbones-rosebones-light]
+name = Zenbones Rosebones Light
+family = Zenbones
+variant = Rosebones Light
+appearance = light
+accent = #ec9d33
+background = #fbf6f0
+foreground = #724341
+cursor-color = #724341
+cursor-text = #fbf6f0
+selection-background = #eadddc
+selection-foreground = #724341
+palette = 0=#fbf6f0
+palette = 1=#b5637a
+palette = 2=#286a84
+palette = 3=#ec9d33
+palette = 4=#5795a0
+palette = 5=#917ba9
+palette = 6=#5795a0
+palette = 7=#724341
+palette = 8=#e8c48b
+palette = 9=#a54a66
+palette = 10=#1c5970
+palette = 11=#c68223
+palette = 12=#407d88
+palette = 13=#855aac
+palette = 14=#407d88
+palette = 15=#a4635f

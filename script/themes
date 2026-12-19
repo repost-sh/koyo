@@ -1,0 +1,110 @@
+#!/bin/sh
+# Fetches the colour themes Koyo ships, every variant terminalcolors.com tags dark or light, and
+# writes them as koyo-rs/koyo-themes/themes.txt, which koyo-themes' build turns into its
+# catalogue. Each theme's name and accent come from the site's tag pages, its terminal colours
+# from its Ghostty download (https://terminalcolors.com/downloads/ghostty/<family>-<variant>).
+# Run it to take up the site's changes; themes.txt is committed, so builds need neither the
+# network nor Python nor this.
+set -eu
+cd "$(dirname "$0")/.."
+
+OUT=koyo-rs/koyo-themes/themes.txt
+WORK=.superpowers/themes
+SITE=https://terminalcolors.com
+rm -rf "$WORK"
+mkdir -p "$WORK/pages" "$WORK/ghostty"
+
+for tag in dark light; do
+  curl -fsSL "$SITE/tags/$tag/" -o "$WORK/pages/$tag.html"
+done
+
+python3 -I - "$WORK/pages/dark.html" "$WORK/pages/light.html" >"$WORK/variants.txt" <<'PY'
+import html
+import json
+import re
+import sys
+
+def islands(page):
+    """Each family the page's islands describe: its id, name, and variants' ids, names, accents."""
+    for raw in re.findall(r'props="([^"]*)"', page):
+        props = json.loads(html.unescape(raw))
+        if "theme" not in props:
+            continue
+        family = props["theme"][1]
+        variants = [v[1] for v in family["variants"][1]]
+        yield family["id"][1], family["name"][1], [
+            (v["id"][1], v["name"][1], v["accent"][1]) for v in variants
+        ]
+
+seen = {}
+for tag, path in zip(("dark", "light"), sys.argv[1:]):
+    page = open(path, encoding="utf-8").read()
+    tagged = re.findall(r'href="/themes/([^/"]+)/([^/"]+)/"', page)
+    known = {}
+    for family, family_name, variants in islands(page):
+        for variant, variant_name, accent in variants:
+            known[(family, variant)] = (family_name, variant_name, accent)
+    for family, variant in dict.fromkeys(tagged):
+        if (family, variant) in seen:
+            sys.exit(f"{family}/{variant} is tagged both dark and light")
+        family_name, variant_name, accent = known[(family, variant)]
+        name = family_name if variant == "default" else f"{family_name} {variant_name}"
+        seen[(family, variant)] = tag
+        print(f"{family}-{variant}\t{tag}\t{name}\t{family_name}\t{variant_name}\t{accent}")
+PY
+
+cut -f1 "$WORK/variants.txt" | while read -r id; do
+  curl -fsSL "$SITE/downloads/ghostty/$id" -o "$WORK/ghostty/$id"
+done
+
+python3 -I - "$WORK/variants.txt" "$WORK/ghostty" "$OUT" <<'PY'
+import re
+import sys
+
+variants, folder, out = sys.argv[1:]
+HEX = re.compile(r"#[0-9a-f]{6}")
+KEYS = (
+    "background",
+    "foreground",
+    "cursor-color",
+    "cursor-text",
+    "selection-background",
+    "selection-foreground",
+)
+
+def colour(value, where):
+    value = value.strip().lower()
+    if not HEX.fullmatch(value):
+        sys.exit(f"{where}: {value!r} is no #rrggbb colour")
+    return value
+
+lines = [
+    "# Koyo's colour themes, written by script/themes from terminalcolors.com: each variant the",
+    "# site tags dark or light, its name and accent from the tag pages, its terminal colours from",
+    "# its Ghostty download. Edit nothing here by hand; run script/themes again.",
+]
+count = {"dark": 0, "light": 0}
+for row in open(variants, encoding="utf-8").read().splitlines():
+    theme, tag, name, family, variant, accent = row.split("\t")
+    fields, palette = {}, {}
+    for line in open(f"{folder}/{theme}", encoding="utf-8").read().splitlines():
+        if "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if key == "palette":
+            index, value = value.split("=", 1)
+            palette[int(index)] = colour(value, theme)
+        elif key in KEYS:
+            fields[key] = colour(value, theme)
+    missing = [key for key in KEYS if key not in fields]
+    if missing or sorted(palette) != list(range(16)):
+        sys.exit(f"{theme}: missing {missing or 'palette entries'}")
+    lines += ["", f"[{theme}]", f"name = {name}", f"family = {family}", f"variant = {variant}"]
+    lines.append(f"appearance = {tag}")
+    lines.append(f"accent = {colour(accent, theme)}")
+    lines += [f"{key} = {fields[key]}" for key in KEYS]
+    lines += [f"palette = {index}={palette[index]}" for index in range(16)]
+    count[tag] += 1
+open(out, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+print(f"wrote {count['dark']} dark and {count['light']} light themes to {out}")
+PY
