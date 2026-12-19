@@ -5,7 +5,7 @@
 //! lists until a person has seen it, and a chat closed on one phone told to another that has it
 //! open (D13).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 
 use koyo_agent::activity::{Activity, Attention};
@@ -147,15 +147,18 @@ fn a_chat_left_working_in_the_background_is_unread_on_every_phone_until_one_has_
         assert!(matches!(listed, Ok(Answer::Threads(_))), "{listed:?}");
     }
     open(&first, host, &thread.id);
-    let says = |phone: &TestPhone, what: &str, attention: Option<Attention>| -> Activity {
-        phone.until(what, |update| match update {
+    let listed = |update: &Update, attention: Option<Attention>| -> Option<Activity> {
+        match update {
             Update::Threads { threads, .. } => (threads.iter())
                 .find(|listed| listed.summary.id == thread.id)
                 .map(|listed| listed.activity)
                 .filter(|says| says.work.beside.tasks == 1 && !says.work.turn)
                 .filter(|says| says.attention == attention),
             _ => None,
-        })
+        }
+    };
+    let says = |phone: &TestPhone, what: &str, attention: Option<Attention>| -> Activity {
+        phone.until(what, |update| listed(update, attention))
     };
 
     let send = Request::Send {
@@ -165,15 +168,24 @@ fn a_chat_left_working_in_the_background_is_unread_on_every_phone_until_one_has_
         files: Vec::new(),
     };
     assert_eq!(first.phone().request(send).unwrap(), Answer::Done);
-    for phone in [&first, &second] {
-        says(phone, "the chat unread, its task running", Some(Attention::Unread));
-    }
-    first.until("the open chat at work beside its turn", |update| match update {
-        Update::Thread { thread: view, .. } => {
-            (view.work.beside.tasks == 1 && !view.work.turn).then_some(())
-        }
-        _ => None,
-    });
+    says(&second, "the chat unread, its task running", Some(Attention::Unread));
+    let unread = Cell::new(false);
+    let at_work = Cell::new(false);
+    first.until(
+        "the chat unread, its task running, and the open chat at work beside its turn",
+        |update| {
+            if listed(update, Some(Attention::Unread)).is_some() {
+                unread.set(true);
+            }
+            if let Update::Thread { thread: view, .. } = update
+                && view.work.beside.tasks == 1
+                && !view.work.turn
+            {
+                at_work.set(true);
+            }
+            (unread.get() && at_work.get()).then_some(())
+        },
+    );
 
     let read = Request::ReadThread {
         host,
