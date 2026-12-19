@@ -64,11 +64,11 @@ fn a_word_that_names_no_command_is_answered_with_the_commands() {
         let output = scratch.program(words).output().unwrap();
         assert!(!output.status.success(), "{words:?}");
         let usage = if cfg!(target_os = "linux") {
-            "usage: koyo <termd | mcp | cli-chat | container | workspace | gateway | harnesses | remote \
-             | install | update> [ARGS]\n"
+            "usage: koyo <termd | holder | mcp | cli-chat | container | workspace | gateway | harnesses \
+             | remote | install | update> [ARGS]\n"
         } else {
-            "usage: koyo <termd | mcp | cli-chat | container | workspace | gateway | harnesses | remote> \
-             [ARGS]\n"
+            "usage: koyo <termd | holder | mcp | cli-chat | container | workspace | gateway | harnesses \
+             | remote> [ARGS]\n"
         };
         assert_eq!(said(&output), usage, "{words:?}");
     }
