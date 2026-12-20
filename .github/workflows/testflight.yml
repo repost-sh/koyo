@@ -143,8 +143,21 @@ jobs:
           script/swiftlint
 
       - name: Test phone
+        id: test
         if: inputs.skip-tests != true
         run: script/phone test
+
+      # What the phone's tests said and drew, kept when they fail: the result bundle, which
+      # names each failure and its cause, and the screens as this runner drew them.
+      - name: Keep the phone tests' results
+        if: failure() && steps.test.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phone-test-results
+          path: |
+            .artifacts/phone/results/test.xcresult
+            .artifacts/qa/phone
+          retention-days: 14
 
       - name: Archive and upload to TestFlight
         env:
