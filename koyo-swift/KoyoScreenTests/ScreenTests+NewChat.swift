@@ -29,6 +29,9 @@ extension ScreenTests {
         }
     }
 
+    /// A split shows its new pane at once, and the Mac's layout that holds it comes a moment
+    /// later, as it does over the network, the phone drawing in between: the pager slides to the
+    /// pane once the layout brings it.
     @Test(.timeLimit(.minutes(1)))
     func splitPaneSpawnsNewPaneThenSlidesToIt() async throws {
         let harness = try splitTabHarness(layout: "update-layout", openTerminal: true)
@@ -58,6 +61,7 @@ extension ScreenTests {
             #expect(scroll.contentOffset.x < 1, "expected pager at initial pane 0")
 
             harness.navigator.panes.show(newPane, of: harness.layoutKey)
+            try await Task.sleep(for: .milliseconds(200))
             harness.phone.take(.update(splitUpdate))
 
             var sawIntermediate = false

@@ -89,10 +89,12 @@ final class PanePagerController<
     private var paneEntries: [Pane: PaneEntry] = [:]
     private var panes: [Pane] = []
     private var current: Pane?
+    /// The pane the pager was last told to show that its panes hold. A pane asked for before the
+    /// layout holds it, as one a split makes is until the Mac's layout comes, is applied once the
+    /// layout brings it, and slid to then.
     private var appliedCurrent: Pane?
     private var visibleRange = 0...0
     private var swiping = false
-    private var pendingSlide: Task<Void, Never>?
     private var onSwiping: (Bool) -> Void = { _ in }
     private var onLanded: (Pane) -> Void = { _ in }
     /// Where each pane puts the bottom bar and the toolbar, as the latest update says: read each
@@ -190,7 +192,6 @@ final class PanePagerController<
         let size = view.bounds.size
         guard size.width > 0, size.height > 0 else { return }
         if layoutPages(in: size) {
-            cancelPendingSlide()
             snapToCurrent(in: size)
         }
         positionOverlaysForCurrentPage()
@@ -198,7 +199,6 @@ final class PanePagerController<
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        cancelPendingSlide()
         setSwiping(false)
     }
 
@@ -209,10 +209,11 @@ final class PanePagerController<
         let previousCurrent = current
         let hadPanes = !panes.isEmpty
         let panesChanged = pager.panes != panes
-        let externalChange = pager.current != appliedCurrent
-        appliedCurrent = pager.current
+        let held = pager.panes.contains(pager.current)
+        let externalChange = held && pager.current != appliedCurrent
+        if held { appliedCurrent = pager.current }
         panes = pager.panes
-        if panesChanged || externalChange {
+        if held, panesChanged || externalChange {
             current = pager.current
         }
         onSwiping = pager.onSwiping
@@ -251,45 +252,28 @@ final class PanePagerController<
         let size = view.bounds.size
         guard size.width > 0, size.height > 0 else { return }
         if let fromIndex = slideFromIndex {
-            prepareSlide(from: fromIndex, to: pager.current, in: size)
+            slide(from: fromIndex, to: pager.current, in: size)
         } else if panesChanged {
-            cancelPendingSlide()
             layoutPages(in: size)
             if !swiping { snapToCurrent(in: size) }
         } else if externalChange, !scrollView.isTracking, !scrollView.isDecelerating {
-            cancelPendingSlide()
             scrollTo(pager.current, in: size, animated: true)
         }
         positionOverlaysForCurrentPage()
     }
 
-    /// Mounts and lays out a newly added pane while holding the scroll position on the previous
-    /// pane, then slides to `target` on the next turn so the new pane renders before moving in.
-    private func prepareSlide(from fromIndex: Int, to target: Pane, in size: CGSize) {
-        cancelPendingSlide()
+    /// Lays out a newly added pane while holding the scroll position on the previous pane, and
+    /// starts sliding to `target` in the same update: the scroll view first moves on the frame
+    /// after the one that draws the new pane, so it renders before it moves in, and the slide
+    /// waits on no later turn of the main queue, which a busy main thread puts off for seconds.
+    private func slide(from fromIndex: Int, to target: Pane, in size: CGSize) {
         layoutPages(in: size)
         let fromX = CGFloat(fromIndex) * size.width
         if abs(scrollView.contentOffset.x - fromX) > 0.5 {
             scrollView.setContentOffset(CGPoint(x: fromX, y: 0), animated: false)
         }
         setPage(CGFloat(fromIndex))
-        pendingSlide = Task { @MainActor [weak self] in
-            await Task.yield()
-            guard !Task.isCancelled, let self,
-                self.current == target,
-                !self.scrollView.isTracking,
-                !self.scrollView.isDecelerating
-            else { return }
-            self.pendingSlide = nil
-            let bounds = self.view.bounds.size
-            guard bounds.width > 0, bounds.height > 0 else { return }
-            self.scrollTo(target, in: bounds, animated: true)
-        }
-    }
-
-    private func cancelPendingSlide() {
-        pendingSlide?.cancel()
-        pendingSlide = nil
+        scrollTo(target, in: size, animated: true)
     }
 
     private func syncPaneHosts(
@@ -468,7 +452,6 @@ final class PanePagerController<
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        cancelPendingSlide()
         if panes.count > 1 { setSwiping(true) }
     }
 
