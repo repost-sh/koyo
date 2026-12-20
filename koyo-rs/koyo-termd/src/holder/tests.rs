@@ -11,8 +11,10 @@ use koyo_term_control::{Handle, Size};
 use super::spec::{Spec, Start};
 use super::*;
 
-/// A holder running `script` in `sh`, served on the connections the test makes.
+/// A holder running `script` in `sh`, served on the connections the test makes, the test's
+/// process let have as many files open as a daemon is (`koyo_daemon::claim`).
 fn holding(script: &str) -> Arc<Held> {
+    koyo_daemon::open_as_many_as_allowed().unwrap();
     let start = Start {
         handle: Handle("term_holder_test".into()),
         spec: Spec {

@@ -56,6 +56,7 @@ impl Drop for Server {
 }
 
 fn server(name: &str) -> Server {
+    koyo_daemon::open_as_many_as_allowed().unwrap();
     let standin = Standin::here(name).unwrap();
     let root = standin.socket.with_file_name("layout");
     fs::create_dir(&root).unwrap();

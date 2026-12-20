@@ -26,6 +26,7 @@ pub mod agent_host;
 mod app;
 pub mod backoff;
 mod claim;
+mod open_files;
 pub mod editor;
 pub mod gateway;
 pub mod harnesses;
@@ -41,6 +42,7 @@ pub use app::{
     APP_ID, FORMER_APP_ID, app_folder, data_dir, env_path, home_dir, own_data_dir, user_dir,
 };
 pub use claim::{Claimed, Closed, claim, listening, other_build, running_daemon, same_user};
+pub use open_files::open_as_many_as_allowed;
 pub use serve::{Stopper, Stopping, Woken, serve, stopper};
 pub use socket::{SOCKET_PATH_MAX, bind, connect, socket_address, way_from_here, work_in};
 pub use thread::spawn;

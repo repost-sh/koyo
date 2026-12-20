@@ -52,8 +52,10 @@ impl Claimed {
 /// lock, its build into the version file before the socket listens, its daemon number `number`
 /// first, then `about`, lines of what else it's built of, and the socket made the user's alone
 /// (0600). A socket left by a daemon gone is replaced; one that still answers without its lock
-/// held is refused.
+/// held is refused. The process is let have as many files open as it may first
+/// (`open_as_many_as_allowed`), as a daemon serves many at once.
 pub fn claim(dir: &DaemonDir, daemon: &str, (number, about): (u32, &str)) -> io::Result<Claimed> {
+    crate::open_as_many_as_allowed()?;
     fs::create_dir_all(dir.root())?;
     fs::set_permissions(dir.root(), fs::Permissions::from_mode(0o700))?;
     let lock_path = dir.lock();
