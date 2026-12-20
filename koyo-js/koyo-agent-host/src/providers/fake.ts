@@ -219,6 +219,8 @@ export class FakeSession implements ProviderSession {
   failInterrupt: Error | undefined;
 
   readonly #onStart: OnStart | undefined;
+  /** What waits for the session to be asked to stop its turn, each told once it is. */
+  readonly #stops: (() => void)[] = [];
 
   constructor(spec: SessionSpec, sink: SessionSink, onStart?: OnStart, places?: Places) {
     this.spec = spec;
@@ -241,9 +243,22 @@ export class FakeSession implements ProviderSession {
 
   async interrupt(): Promise<void> {
     this.interrupts += 1;
-    await (this.failInterrupt === undefined
-      ? Promise.resolve()
-      : Promise.reject(this.failInterrupt));
+    if (this.failInterrupt !== undefined) {
+      throw this.failInterrupt;
+    }
+    for (const stop of this.#stops.splice(0)) {
+      stop();
+    }
+    await Promise.resolve();
+  }
+
+  /** Resolves once the session is next asked to stop its turn, and the ask went through. */
+  async stopped(): Promise<void> {
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    this.#stops.push(() => {
+      resolve(undefined);
+    });
+    await promise;
   }
 
   configure(change: SessionChange): "applied" | "reopen" {

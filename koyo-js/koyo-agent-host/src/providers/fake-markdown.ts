@@ -1,6 +1,6 @@
 /**
  * What the fake answers a turn that starts `Show your markdown` with, for a chat's look to be
- * checked as an agent's would read (the phone's UI journey): it thinks for a few seconds, does
+ * checked as an agent's would read: it thinks for a few seconds, does
  * the work `Show your work` does, and answers with markdown that holds what a chat sets apart
  * from its words: headings, lists of each kind, a quote, code inline and in a block, a table, a
  * rule, a link and a picture.

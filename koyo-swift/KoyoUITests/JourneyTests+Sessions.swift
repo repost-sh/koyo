@@ -21,14 +21,14 @@ extension JourneyTests {
         homeBack.tap()
     }
 
-    /// A message sent while the agent works, which the fake agent does for a few seconds when
-    /// asked for its markdown, waits in the chat's queue, where a stop of the turn holds it: the
-    /// composer offers to send what waits; a long touch on it while the keyboard is up opens its
-    /// menu, the keyboard staying up and the message where it was; it's changed where it shows,
-    /// and once it's let go it's answered as changed in a turn of its own, which a message that
-    /// joined the turn at work never is.
+    /// A message sent while the agent works, which the fake agent does until the turn is stopped
+    /// when asked to, however long typing the message takes, waits in the chat's queue, where a
+    /// stop of the turn holds it: the composer offers to send what waits; a long touch on it while
+    /// the keyboard is up opens its menu, the keyboard staying up and the message where it was;
+    /// it's changed where it shows, and once it's let go it's answered as changed in a turn of its
+    /// own, which a message that joined the turn at work never is.
     private func queues(from composer: XCUIElement) throws {
-        send("Show your markdown", from: composer)
+        send("Work until stopped", from: composer)
         send("Is it held?", from: composer)
         app.buttons["Stop"].tap()
         let sendHeld = app.buttons["queue-send"]

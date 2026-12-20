@@ -18,6 +18,13 @@ export const KOYO_TOOLS_OFF = "Koyo's tools are off in this chat.";
 const SHOW_WORK = "Show your work";
 /** What a turn starts with for the fake to leave a task running in the background. */
 const IN_BACKGROUND = "Keep working in the background";
+/**
+ * What a turn starts with for the fake to think until it's asked to stop, and only then end,
+ * interrupted: a turn at work for as long as a stop takes to come.
+ */
+export const UNTIL_STOPPED = "Work until stopped";
+/** What the fake thinks while it works until it's stopped. */
+const STOPPED_THOUGHT = "Working on it until I'm asked to stop.";
 type ToolPayload = Extract<ItemBody, { kind: "tool" }>["payload"];
 
 /** What a turn starts with for the fake to keep a plan, moving it along until it's all done. */
@@ -225,6 +232,12 @@ export function answer(session: FakeSession, turn: TurnInput): void {
     });
     return;
   }
+  if (turn.text.startsWith(UNTIL_STOPPED)) {
+    workedUntilStopped(session, count).then(() => {}, (error: unknown) => {
+      log.warn("The fake's work until stopped failed", error);
+    });
+    return;
+  }
   if (turn.text.startsWith(SHOW_WORK)) {
     work(session, count);
   }
@@ -265,6 +278,18 @@ async function shownMarkdown(session: FakeSession, turn: number): Promise<void> 
   session.report({ type: "item.updated", key, item: thought, status: "completed" });
   work(session, turn);
   told(session, turn, MARKDOWN);
+}
+
+/**
+ * Thinks until the session is asked to stop the turn, then ends it interrupted, as a driver
+ * reports a turn its agent stopped: what was open left for the turn's end to close.
+ */
+async function workedUntilStopped(session: FakeSession, turn: number): Promise<void> {
+  const key = `thinking-${String(turn)}`;
+  const thought: ItemBody = { kind: "reasoning", payload: { text: STOPPED_THOUGHT } };
+  session.report({ type: "item.started", key, item: thought });
+  await session.stopped();
+  session.finished("interrupted");
 }
 
 /** Answers with `text`, whole, as the turn's one completed answer, and ends the turn. */
