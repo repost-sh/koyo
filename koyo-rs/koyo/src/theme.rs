@@ -96,13 +96,13 @@ pub struct Palette {
     /// Files changed in place.
     pub modified: Hsla,
     /// What's at work: the spinner on a chat's tab, its project's row and its space's mark. The
-    /// theme's yellow, to be told at a glance from what waits for the person.
+    /// theme's accent.
     pub working: Hsla,
     /// What runs in the background with no agent at it: `working`, faded.
     pub working_faded: Hsla,
     /// What waits for the person: the dot on a tab's row, its project's row and its space's
-    /// mark. The theme's magenta, apart from the yellow of what's at work and the red of what went
-    /// wrong.
+    /// mark. The theme's accent, a dot where what's at work is a spinner, apart from the red of
+    /// what went wrong.
     pub waiting: Hsla,
     /// The colours of code by kind of token.
     pub code: Code,

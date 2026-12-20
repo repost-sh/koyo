@@ -1,5 +1,5 @@
 //! A tab's row in the sidebar says what goes on in the tab (`docs/activity.md`) at the row's end,
-//! where its × is: the spinner for its work, and an indigo dot once something in it waits for the
+//! where its × is: the spinner for its work, and a dot of the theme's accent once something in it waits for the
 //! person.
 
 use gpui_kit::{Modifiers, TestAppContext, VisualTestContext, point, px};

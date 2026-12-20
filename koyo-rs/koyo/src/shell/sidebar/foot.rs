@@ -12,7 +12,7 @@
 //! strength easing, so the eye follows the switch rather than seeing it jump.
 //!
 //! A space that isn't shown says what its projects would (`docs/activity.md`): a spinner up and
-//! right of its mark while something works, an indigo dot while something in it waits for the
+//! right of its mark while something works, a dot of the theme's accent while something in it waits for the
 //! person, in the spinner's place, or up and left of the mark while the spinner has that.
 
 use std::time::Duration;

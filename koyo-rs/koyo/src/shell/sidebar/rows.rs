@@ -352,7 +352,7 @@ fn split_halves(faces: &[Face], look: Look, cx: &Context<Shell>) -> Div {
 }
 
 /// What a row of the sidebar, known as `place`, says of its `activity` (`docs/activity.md`): its
-/// work, and in an indigo dot that something in it waits for the person.
+/// work, and in a dot of the theme's accent that something in it waits for the person.
 pub(super) fn sign(
     activity: Activity,
     place: impl FnOnce() -> String,

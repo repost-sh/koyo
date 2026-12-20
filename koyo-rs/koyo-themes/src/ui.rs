@@ -1,6 +1,6 @@
 //! The colours the interface is drawn in, drawn from a theme's: its ground and text, its accent,
-//! and its ANSI colours for what a colour says (red for what went wrong, green for what a change
-//! added). The Mac's window and the phone's screens take them alike.
+//! which also marks what's at work and what waits for the person, and its ANSI colours for what a
+//! colour says (red for what went wrong, green for what a change added). The Mac's window and the phone's screens take them alike.
 
 use serde::{Deserialize, Serialize};
 
@@ -62,10 +62,12 @@ pub struct Ui {
     pub added: Rgb,
     pub removed: Rgb,
     pub modified: Rgb,
-    /// What's at work: the theme's yellow; and, faded towards the ground, what runs with no agent.
+    /// What's at work, a spinner: the theme's accent; and, faded towards the ground, what runs
+    /// with no agent.
     pub working: Rgb,
     pub working_faded: Rgb,
-    /// What waits for the person: the theme's magenta, apart from what's at work.
+    /// What waits for the person, a dot: the theme's accent too, told from what's at work by its
+    /// shape.
     pub waiting: Rgb,
     pub code: Code,
 }
@@ -139,9 +141,9 @@ impl Ui {
             added: palette[GREEN],
             removed: palette[RED],
             modified: palette[YELLOW],
-            working: palette[YELLOW],
-            working_faded: mix(palette[YELLOW], ground, 0.55),
-            waiting: palette[MAGENTA],
+            working: accent,
+            working_faded: mix(accent, ground, 0.55),
+            waiting: accent,
             code: Code {
                 comment: mix(text, ground, 0.45),
                 keyword: palette[MAGENTA],

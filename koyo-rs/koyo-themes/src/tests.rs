@@ -41,6 +41,7 @@ fn the_interface_stands_on_the_themes_ground_in_its_text_and_accent() {
         assert_eq!(ui.accent, theme.colors.accent, "{}", theme.id);
         assert_eq!(ui.removed, theme.colors.palette[1], "{}", theme.id);
         assert_eq!(ui.added, theme.colors.palette[2], "{}", theme.id);
+        assert_eq!((ui.working, ui.waiting), (theme.colors.accent, theme.colors.accent), "{}", theme.id);
     }
     let ayu = Theme::default_for(true).ui();
     assert_eq!(ayu.on_accent, ayu.canvas, "dark ground on Ayu's amber");

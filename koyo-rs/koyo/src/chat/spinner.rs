@@ -1,7 +1,7 @@
 //! The spinner that says a chat is at work (`docs/chat.md` 5.3), wherever one's said to be: on
 //! its tab, its checkout's row, its project's row and its space's mark. A small ring with a gap
-//! in it, its line bold for its size, going round: in amber while an agent's at it, and in a
-//! faded amber while all there is is what one left running in the background.
+//! in it, its line bold for its size, going round: in the theme's accent while an agent's at it,
+//! and in the accent faded while all there is is what one left running in the background.
 //!
 //! It turns at the beat (`crate::beat`), all of them together, in the same frames, whichever app
 //! is in front: a chat works while its person is elsewhere, and a spinner standing still there
