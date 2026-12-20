@@ -94,11 +94,17 @@ fn on_project(drawn: &mut Drawn, slot: Option<usize>) -> Result<usize> {
         })
     });
     settle(drawn)?;
+    unfocused(drawn)?;
+    Ok(slot)
+}
+
+/// Takes the keyboard from whatever holds it, as when the window has just come forward, and
+/// draws: a project with no tab shows New Tab, whose field takes the keyboard as it's shown.
+fn unfocused(drawn: &mut Drawn) -> Result<()> {
     (drawn.cx)
         .update_window(drawn.window, |_, window, cx| window.blur(cx))
         .map_err(|error| error.to_string())?;
-    drawn.draw()?;
-    Ok(slot)
+    drawn.draw()
 }
 
 /// With nothing focused: ⌥→ shows the next project; from the space's last project it slides to
@@ -131,9 +137,11 @@ fn between_spaces(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     if space(drawn) != 1 {
         return Err("⌥→ didn't show the second space's project".into());
     }
+    unfocused(drawn)?;
     let gave = gives(drawn, "alt-right", "keys-last-project-gives.png", said)?;
     if space(drawn) != 1 || gave >= 0. {
-        return Err("⌥→ past the last project didn't give and stay".into());
+        let seen = format!("on space {}, gave {gave:.1} pt", space(drawn));
+        return Err(format!("⌥→ past the last project didn't give and stay: {seen}"));
     }
     let (action, _) = press(drawn, "alt-shift-right")?;
     settle(drawn)?;
