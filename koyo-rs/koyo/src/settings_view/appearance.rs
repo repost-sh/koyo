@@ -50,6 +50,19 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
                         |settings| settings.fade_inactive_tabs,
                         |settings, on| settings.fade_inactive_tabs = on,
                     )),
+            )
+            .rows(fade_strength(cx))
+            .row(
+                SettingRow::new("Blur transitions")
+                    .description(
+                        "A tab shown in another's place, or a page coming back, comes into focus \
+                         from blurred.",
+                    )
+                    .control(NativeSwitch::new(
+                        "blur-transitions",
+                        |settings| settings.blur_transitions,
+                        |settings, on| settings.blur_transitions = on,
+                    )),
             ),
         layout(cx),
         chat_backdrop::section(cx),
@@ -57,6 +70,22 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
     ];
     sections.extend(tuning(cx));
     sections
+}
+
+/// How strongly the panes you aren't in are faded, while they are.
+fn fade_strength(cx: &App) -> Option<SettingRow> {
+    settings::get(cx).fade_inactive_tabs.then(|| {
+        slider(
+            ("Fade", "How much the panes you aren't in are dimmed."),
+            NativeSlider::new(
+                "fade-strength",
+                &Settings::FADE_STOPS,
+                Settings::fade_strength,
+                |settings, stop| settings.fade_strength = stop,
+            ),
+            ("Faint", "Strong"),
+        )
+    })
 }
 
 /// The row picking the theme of the dark appearance when `dark`, else of the light.

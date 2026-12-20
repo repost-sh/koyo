@@ -109,6 +109,9 @@ pub struct Settings {
     /// spreads each colour (a standard deviation), which eases to nothing over `focus_fade_ms`
     /// (`theme::into_focus::paint`).
     pub focus_blur_pt: f32,
+    /// Whether what the window shows anew comes into focus from blurred: with it off, it's
+    /// sharp at once ([`Settings::focus_fade`]). On unless turned off.
+    pub blur_transitions: bool,
     /// Where every tab is.
     pub tabs: Tabs,
     /// Where the address of the page shown is, with back, forward and reload.
@@ -122,6 +125,9 @@ pub struct Settings {
     pub focus_follows_mouse: bool,
     /// Whether the panes of a split the person isn't in are faded. Off unless turned on.
     pub fade_inactive_tabs: bool,
+    /// How strongly they're faded while that's on, from [`Settings::FADE_STOPS`]'s first,
+    /// faintest, to its last. Read through [`Settings::fade_strength`].
+    pub fade_strength: f32,
     /// The spaces the sidebar shows the projects in (`docs/sidebar.md` 9), each its projects in
     /// the order the sidebar lists them, and the one it shows, by its place among them. The
     /// projects are their hosts' (`workspace_service`).
@@ -249,6 +255,7 @@ impl Default for Settings {
             fonts: Fonts::default(),
             focus_fade_ms: 300,
             focus_blur_pt: 8.,
+            blur_transitions: true,
             tabs: Tabs::default(),
             address_bar: AddressBar::default(),
             sidebar_width: theme::SIDEBAR_WIDTH,
@@ -256,6 +263,7 @@ impl Default for Settings {
             sidebar_open_on_launch: true,
             focus_follows_mouse: true,
             fade_inactive_tabs: false,
+            fade_strength: 1.,
             spaces: Vec::new(),
             space: 0,
             project_looks: crate::spaces::ProjectLooks::new(),

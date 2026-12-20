@@ -1,16 +1,29 @@
 //! How what the window shows anew comes into focus (`docs/layout.md`, Coming into focus;
 //! `docs/native-pages.md` 5): how long a tab shown in another's place, or a page coming back,
-//! takes, and how blurred the tab is at first.
+//! takes, and how blurred the tab is at first, or that it's sharp at once; and how strongly the
+//! panes of a split the person isn't in are faded.
 
 use std::time::Duration;
 
 use super::Settings;
 
 impl Settings {
+    /// The fade slider's stops, a share of the theme's own fade (`Palette::away`), from the
+    /// faintest to the strongest.
+    pub const FADE_STOPS: [f32; 8] = [0.25, 0.5, 0.75, 1., 1.5, 2., 2.5, 3.];
+
     /// How long a tab shown in another's place, or a page coming back, takes to come into
-    /// focus.
+    /// focus: no time with the blur turned off, so it's sharp at once.
     pub fn focus_fade(&self) -> Duration {
-        Duration::from_millis(self.focus_fade_ms)
+        let length = if self.blur_transitions { self.focus_fade_ms } else { 0 };
+        Duration::from_millis(length)
+    }
+
+    /// How strongly the panes of a split the person isn't in are faded, a share of the
+    /// theme's own fade, within the slider's stops.
+    pub fn fade_strength(&self) -> f32 {
+        let [faintest, .., strongest] = Self::FADE_STOPS;
+        self.fade_strength.clamp(faintest, strongest)
     }
 }
 
@@ -45,5 +58,14 @@ mod tests {
             (back.focus_fade(), back.focus_blur_pt),
             (Duration::from_millis(400), 40.)
         );
+    }
+
+    #[test]
+    fn with_the_blur_off_what_the_window_shows_anew_is_sharp_at_once() {
+        let off = Settings {
+            blur_transitions: false,
+            ..Settings::default()
+        };
+        assert_eq!(off.focus_fade(), Duration::ZERO);
     }
 }

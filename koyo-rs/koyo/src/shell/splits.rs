@@ -237,7 +237,7 @@ impl Shell {
                     .min_w_0()
                     .child(self.pane_content(pane, p, cx)),
             )
-            .when(dimmed, |part| part.child(away(p)))
+            .when(dimmed, |part| part.child(away(p.away_by(settings::get(cx).fade_strength()))))
             .when(in_hand, |part| {
                 part.children(drop_zones(pane.id, p, cx).into_iter().map(deferred))
                     .child(deferred(self.tear_zone(p, cx)))

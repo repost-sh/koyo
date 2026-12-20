@@ -117,6 +117,8 @@ pub(super) fn branch_tabs(
     let workspace = &shell.shared.read(cx).workspace;
     let unit = &workspace.projects[project_index].branches[branch_index];
     let link = Hosts::global(cx).on_row(&unit.host).link;
+    let picked = (listed.iter())
+        .position(|&tab_index| shown == Some((project_index, branch_index, tab_index)));
     let rows: Vec<_> = (listed.iter().zip(says).enumerate())
         .map(|(place, (&tab_index, says))| {
             let (at, tab) = (
@@ -133,7 +135,8 @@ pub(super) fn branch_tabs(
                 away_row((at, tab, link.as_ref()), (active, restores), look, cx)
             };
             let row = div().relative().child(row);
-            let row = row.when(place > 0, |row| row.child(between(look)));
+            let lined = place > 0 && picked != Some(place) && picked != Some(place - 1);
+            let row = row.when(lined, |row| row.child(between(look)));
             (key, row.into_any_element())
         })
         .collect();
@@ -168,7 +171,8 @@ fn card(rows: impl IntoElement, look: Look) -> Div {
 }
 
 /// The hairline over a card's row that has another over it, from where its title starts to a
-/// row's end in from the card's end.
+/// row's end in from the card's end; none beside the row lit, as an iOS list has none by the row
+/// picked in it.
 fn between(look: Look) -> Div {
     div()
         .absolute()

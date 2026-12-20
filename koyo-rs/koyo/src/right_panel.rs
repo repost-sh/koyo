@@ -134,7 +134,7 @@ impl RightPanel {
                         .flex_shrink_0()
                         .child(hears)
                         .child(panel.into_any_element())
-                        .when(!here, |island| island.child(theme::card::away(p))),
+                        .when(!here, |island| island.child(theme::card::away(p.away))),
                 ),
         )
     }

@@ -83,12 +83,12 @@ pub fn hairlined<E: Styled>(surface: E, p: Palette) -> E {
     surface.border(px(HAIRLINE)).border_color(p.hairline)
 }
 
-/// Laid over a pane the person isn't in, fading it, where they have that on (Settings ›
-/// Appearance), rounded as the island is inside its hairline: deferred, so it's drawn over a
-/// page's native view too, which lies over all else GPUI draws. It takes no hitbox, so presses
-/// and the pointer go on to what's under it.
-pub fn away(p: Palette) -> Deferred {
-    let fade = div().absolute().inset_0().rounded(px(INSIDE_RADIUS)).bg(p.away);
+/// Laid over a pane the person isn't in, fading it in `fade` (`Palette::away_by`), where they
+/// have that on (Settings › Appearance), rounded as the island is inside its hairline: deferred,
+/// so it's drawn over a page's native view too, which lies over all else GPUI draws. It takes no
+/// hitbox, so presses and the pointer go on to what's under it.
+pub fn away(fade: Hsla) -> Deferred {
+    let fade = div().absolute().inset_0().rounded(px(INSIDE_RADIUS)).bg(fade);
     deferred(fade.debug_selector(|| "pane-away".to_owned()))
 }
 

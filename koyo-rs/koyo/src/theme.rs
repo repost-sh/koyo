@@ -115,6 +115,11 @@ impl Palette {
     pub fn floating(self) -> Hsla {
         Hsla { a: 1., ..self.card }
     }
+
+    /// The fade laid over a pane the person isn't in, `strength` times as strong as `away`.
+    pub fn away_by(self, strength: f32) -> Hsla {
+        Hsla { a: (self.away.a * strength).min(1.), ..self.away }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
