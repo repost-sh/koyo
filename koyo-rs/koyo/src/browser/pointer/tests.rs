@@ -143,23 +143,3 @@ fn less_motion_jumps_and_the_person_taking_the_page_hides_it() {
     assert!(pointer.opacity(at(start, 1100)) < 1.);
     assert_eq!(pointer.shot(at(start, 1300)), None);
 }
-
-#[test]
-fn the_glow_comes_and_goes_from_where_it_was() {
-    let start = Instant::now();
-    let mut glow = glow();
-    assert!(glow.level(start).abs() < 1e-6);
-    glow.set(true, start);
-    assert!(glow.changing(at(start, 100)));
-    assert!((glow.level(at(start, 500)) - 1.).abs() < 1e-6);
-    assert!(!glow.changing(at(start, 500)));
-    glow.set(false, at(start, 1000));
-    let midway = glow.level(at(start, 1200));
-    assert!(midway > 0. && midway < 1.);
-    glow.set(true, at(start, 1200));
-    assert!(
-        (glow.level(at(start, 1200)) - midway).abs() < 1e-6,
-        "no jump"
-    );
-    assert!((glow.level(at(start, 2000)) - 1.).abs() < 1e-6);
-}

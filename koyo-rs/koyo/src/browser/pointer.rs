@@ -3,7 +3,7 @@
 //! the heading it had, so it leaves as it last travelled. Along the arc it eases in and out,
 //! by arc length, the arrow's tip on the arc and its heading the arc's, a train on its rails.
 //! A click sends a ring out from the tip; after [`IDLE`] without a move or a click it fades
-//! away. The glow round the page while an agent holds it fades in and out in [`Glow`].
+//! away.
 //!
 //! Positions are in the page's own logical pixels, so a pane that moves or scales keeps the
 //! pointer where it is on the page. Everything here is told the time, so tests tell it too.
@@ -15,10 +15,8 @@ use gpui_kit::{Point, Size, point};
 
 use crate::fade::{progress, smooth};
 
-mod glow;
 mod overlay;
 
-pub use glow::{Glow, glow};
 pub(super) use overlay::{Marks, overlay};
 pub(crate) use overlay::{paint_pointer, tint};
 
@@ -35,8 +33,6 @@ const RIPPLE: Duration = Duration::from_millis(560);
 const PRESS: Duration = Duration::from_millis(220);
 /// How long the arrow takes to turn onto an arc that doesn't leave on its heading.
 const TURN: Duration = Duration::from_millis(160);
-/// How long the glow stays brighter after the pointer stops.
-const BUSY_FADE: Duration = Duration::from_millis(700);
 
 /// The shortest move that travels: anything shorter just clicks where it is.
 const MIN_TRAVEL: f32 = 3.;
@@ -353,20 +349,6 @@ impl Pointer {
         }
     }
 
-    /// How busy it is at `now`, from 0 to 1: moving, or just stopped.
-    pub fn busy(&self, now: Instant) -> f32 {
-        let Some(rests) = self.rests else {
-            return 0.;
-        };
-        let moving = self.glide.as_ref().is_some_and(|glide| now < glide.end());
-        let stopped = 1. - smooth(progress(rests, BUSY_FADE, now));
-        if moving {
-            1.
-        } else {
-            stopped * self.opacity(now)
-        }
-    }
-
     /// It as drawn at `now`, unless it's hidden.
     pub fn shot(&self, now: Instant) -> Option<Shot> {
         let opacity = self.opacity(now);
@@ -403,7 +385,6 @@ impl Pointer {
             self.clicked.map(|clicked| clicked + RIPPLE),
             self.appeared.map(|appeared| appeared + FADE_IN),
             self.dismissed.map(|since| since + DISMISS),
-            Some(rests + BUSY_FADE),
         ];
         let fading = rests + IDLE;
         if ends.into_iter().flatten().any(|end| now < end) || now >= fading {

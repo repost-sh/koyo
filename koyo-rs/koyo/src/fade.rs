@@ -1,5 +1,5 @@
 //! What comes and goes over time from wherever it had got to, eased so it neither pops in nor
-//! stops short: the glow round a page an agent holds, the line round a working chat's composer.
+//! stops short: the line round a working chat's composer.
 //! Everything here is told the time, so tests tell it too.
 
 use std::time::{Duration, Instant};

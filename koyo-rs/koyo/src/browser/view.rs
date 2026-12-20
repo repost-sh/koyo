@@ -192,7 +192,7 @@ pub struct BrowserView {
     visited: Option<String>,
     /// Responsive mode: the page at a chosen size or as a device, and how it shows.
     pub(super) responsive: super::responsive::State,
-    /// What shows an agent at work on the page: its pointer, and the glow while it holds it.
+    /// What shows an agent at work on the page: its pointer.
     pub(super) marks: super::pointer::Marks,
     /// The passkey the page asked for, while it waits on the system's sheet.
     pub(super) passkey: super::passkeys::Passkey,

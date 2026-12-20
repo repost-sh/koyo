@@ -1,17 +1,16 @@
-//! What an agent's work looks like over its page: a glow inside the page's edges while it
-//! holds the page, round where the page's view is round, and its pointer, a navigation arrow riding its arcs, with the ring its
-//! clicks send out, drawn over the page among the window's overlays, frame by frame while they
-//! move or fade. Nothing in them takes the pointer.
+//! What an agent's work looks like over its page: its pointer, a navigation arrow riding its
+//! arcs, with the ring its clicks send out, drawn over the page among the window's overlays,
+//! frame by frame while they move or fade. Nothing in them takes the pointer.
 
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    AnyElement, App, BorderStyle, Bounds, BoxShadow, ContentMask, Context, Corners, Entity, Hsla,
+    AnyElement, App, BorderStyle, Bounds, ContentMask, Context, Corners, Entity, Hsla,
     IntoElement as _, PathBuilder, Pixels, Point, Styled as _, Task, Window, canvas, deferred,
     point, px, quad, size, transparent_black,
 };
 
-use super::{Glow, Next, Pointer, Shot, glow};
+use super::{Next, Pointer, Shot};
 use crate::browser::responsive::to_window;
 use crate::browser::view::BrowserView;
 use crate::theme;
@@ -28,27 +27,12 @@ const RIM: (f32, f32) = (4.5, 0.96);
 const BODY: f32 = 0.06;
 /// The ring a click sends out: how wide it's stroked, and how much of the tint it shows.
 const RING: (f32, f32) = (1.25, 0.55);
-/// The glow inside the page's edges, gone some 30 px in: how much of the tint each of its
-/// shadows shows and how blurred it is, GPUI's way, from a soft one to a tight bright one.
-const GLOW: [(f32, f32); 3] = [(0.6, 16.), (0.42, 6.), (0.5, 2.)];
-/// How much of the tint the hairline at the page's edge shows.
-const HAIRLINE: f32 = 0.45;
 
-/// A page's agent marks: its pointer, its glow, and the wake-up for the pointer's fade.
+/// A page's agent marks: its pointer, and the wake-up for the pointer's fade.
+#[derive(Default)]
 pub struct Marks {
     pub pointer: Pointer,
-    pub glow: Glow,
     wake: Option<(Instant, Task<()>)>,
-}
-
-impl Default for Marks {
-    fn default() -> Self {
-        Marks {
-            pointer: Pointer::default(),
-            glow: glow(),
-            wake: None,
-        }
-    }
 }
 
 impl BrowserView {
@@ -96,17 +80,14 @@ pub(in crate::browser) fn overlay(
     cx: &mut Context<BrowserView>,
 ) -> Option<AnyElement> {
     let now = Instant::now();
-    view.marks.glow.set(view.lease.control.agent().is_some(), now);
     if view.lease.control.person_holds() {
         view.marks.pointer.dismiss(now);
     }
     let accent = tint(cx);
     let marks = &mut view.marks;
-    let glow = marks.glow.level(now);
-    let busy = marks.pointer.busy(now);
     let shot = marks.pointer.shot(now);
     let moving = marks.pointer.next(now);
-    if moving == Next::Frame || marks.glow.changing(now) {
+    if moving == Next::Frame {
         window.request_animation_frame();
     }
     match moving {
@@ -120,25 +101,18 @@ pub(in crate::browser) fn overlay(
         }
         Next::Frame | Next::At(_) | Next::Never => {}
     }
-    if glow <= 0. && shot.is_none() {
-        return None;
-    }
+    let shot = shot?;
     let page = cx.entity();
     let marks = canvas(
         |_, _, _| (),
         move |bounds, (), window, cx| {
             let shown = shown(&page, bounds, cx);
-            if glow > 0. {
-                paint_glow(&shown, accent, glow * (0.8 + 0.2 * busy), window);
-            }
-            if let Some(shot) = shot {
-                let mask = ContentMask { bounds: shown.bounds };
-                window.with_content_mask(Some(mask), |window| {
-                    let place =
-                        |at: Point<f32>| to_window(point(px(at.x), px(at.y)), shown.origin, shown.fit);
-                    paint_pointer(&shot, place, accent, window);
-                });
-            }
+            let mask = ContentMask { bounds: shown.bounds };
+            window.with_content_mask(Some(mask), |window| {
+                let place =
+                    |at: Point<f32>| to_window(point(px(at.x), px(at.y)), shown.origin, shown.fit);
+                paint_pointer(&shot, place, accent, window);
+            });
         },
     )
     .absolute()
@@ -148,12 +122,10 @@ pub(in crate::browser) fn overlay(
     Some(deferred(marks).into_any_element())
 }
 
-/// Where a page shows, for its marks: what of the element they're drawn in it covers, how
-/// round its view is at each corner, where its top left is, whether it shows or not, and how
-/// much of its true size it shows at.
+/// Where a page shows, for its marks: what of the element they're drawn in it covers, where its
+/// top left is, and how much of its true size it shows at.
 struct Shown {
     bounds: Bounds<Pixels>,
-    radii: Corners<Pixels>,
     origin: Point<Pixels>,
     fit: f32,
 }
@@ -167,7 +139,6 @@ fn shown(page: &Entity<BrowserView>, area: Bounds<Pixels>, cx: &App) -> Shown {
     };
     Shown {
         bounds,
-        radii: view.corner_radii(),
         origin,
         fit: view.fit(),
     }
@@ -187,30 +158,6 @@ pub(crate) fn tint(cx: &App) -> Hsla {
         l: color.l.clamp(0.45, 0.62),
         ..color
     }
-}
-
-/// The glow inside the edges of the page `shown`, `level` of it: its shadows, and a hairline
-/// at the edge, both round where the page's view is. The view rounds the corners it shares
-/// with its island, and a glow square there showed past them, on the window's glass round the
-/// island (the owner, 2026-12-06).
-fn paint_glow(shown: &Shown, accent: Hsla, level: f32, window: &mut Window) {
-    let shadow = |alpha: f32, blur: f32| BoxShadow {
-        color: accent.opacity(alpha * level),
-        offset: point(px(0.), px(0.)),
-        blur_radius: px(blur),
-        spread_radius: px(0.),
-        inset: true,
-    };
-    let shadows = GLOW.map(|(alpha, blur)| shadow(alpha, blur));
-    window.paint_inset_shadows(shown.bounds, shown.radii, &shadows);
-    window.paint_quad(quad(
-        shown.bounds,
-        shown.radii,
-        transparent_black(),
-        px(1.),
-        accent.opacity(HAIRLINE * level),
-        BorderStyle::Solid,
-    ));
 }
 
 /// The pointer as `shot` shows it, its page points put in the window by `place`. The arrow
@@ -303,5 +250,3 @@ fn paint(path: Option<gpui_kit::Path<Pixels>>, color: Hsla, window: &mut Window)
     }
 }
 
-#[cfg(test)]
-mod tests;
