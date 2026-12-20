@@ -341,6 +341,47 @@ copyright = Copyright (c) 2015 - present Microsoft Corporation
 text = https://raw.githubusercontent.com/microsoft/vscode/3597498a2a02f2dc5f72af3ba442156359cd47c6/LICENSE.txt
 note = VS Code's default themes, as its terminal draws them: their ground and text from the theme, their sixteen colours, and a cursor and selection the theme leaves out, from VS Code's own defaults.
 
+[credit cyberdream]
+name = Cyberdream
+repo = https://github.com/scottmckendry/cyberdream.nvim
+licence = MIT
+copyright = Copyright (c) 2023 Scott McKendry
+text = https://raw.githubusercontent.com/scottmckendry/cyberdream.nvim/90502e88f77026c9819b2ca1da1489fc91b21c33/LICENSE
+
+[credit synthwave]
+name = SynthWave '84
+repo = https://github.com/robb0wen/synthwave-vscode
+licence = MIT
+copyright = Copyright (c) 2019 Robb Owen
+text = https://raw.githubusercontent.com/robb0wen/synthwave-vscode/ecfa2fe1279f7233663fa3f98a96e6756000567b/LICENSE
+note = Its VS Code theme names twelve of the sixteen terminal colours and no terminal ground; the rest are as VS Code draws them, from its editor and VS Code's own defaults.
+
+[credit horizon]
+name = Horizon
+repo = https://github.com/jolaleye/horizon-theme-vscode
+licence = MIT
+copyright = Copyright (c) 2018 Jonathan Olaleye
+text = https://raw.githubusercontent.com/jolaleye/horizon-theme-vscode/5ae91b6d49bf291e0a34c0a1cb277d9738aadd90/LICENSE
+note = Its VS Code themes name twelve of the sixteen terminal colours and no terminal ground; the rest are as VS Code draws them, from its editor and VS Code's own defaults.
+
+[credit andromeda]
+name = Andromeda
+repo = https://github.com/EliverLara/Andromeda
+licence = MIT
+copyright = Copyright (c) 2017 EliverLara
+text = https://raw.githubusercontent.com/EliverLara/Andromeda/d1abb48c69493000aa0133a32d594eb25e523d4f/LICENSE.md
+note = Its VS Code theme names twelve of the sixteen terminal colours and no terminal ground or text; the rest are as VS Code draws them, from its editor and VS Code's own defaults.
+
+[andromeda-default]
+name = Andromeda
+family = Andromeda
+variant = Default
+appearance = dark
+accent = #00e8c6
+credit = andromeda
+source = https://raw.githubusercontent.com/EliverLara/Andromeda/d1abb48c69493000aa0133a32d594eb25e523d4f/themes/Andromeda-color-theme.json
+format = vscode
+
 [apprentice-default]
 name = Apprentice
 family = Apprentice
@@ -420,6 +461,16 @@ accent = #ffc600
 credit = cobalt2
 source = https://raw.githubusercontent.com/wesbos/cobalt2-vscode/c4e9574372b85afad1682ed0fdd1ac0411c62512/theme/cobalt2.json
 format = vscode
+
+[cyberdream-dark]
+name = Cyberdream Dark
+family = Cyberdream
+variant = Dark
+appearance = dark
+accent = #5ef1ff
+credit = cyberdream
+source = https://raw.githubusercontent.com/scottmckendry/cyberdream.nvim/90502e88f77026c9819b2ca1da1489fc91b21c33/extras/ghostty/cyberdream
+format = ghostty
 
 [deus-default]
 name = Deus
@@ -590,6 +641,16 @@ background = #282828
 foreground = #d4be98
 selection-background = #45403d
 palette = #5a524c #ea6962 #a9b665 #d8a657 #7daea3 #d3869b #89b482 #d4be98 #5a524c #ea6962 #a9b665 #d8a657 #7daea3 #d3869b #89b482 #d4be98
+
+[horizon-dark]
+name = Horizon Dark
+family = Horizon
+variant = Dark
+appearance = dark
+accent = #e95378
+credit = horizon
+source = https://raw.githubusercontent.com/jolaleye/horizon-theme-vscode/5ae91b6d49bf291e0a34c0a1cb277d9738aadd90/themes/horizon.json
+format = vscode
 
 [iceberg-dark]
 name = Iceberg Dark
@@ -1045,6 +1106,18 @@ credit = srcery
 source = https://raw.githubusercontent.com/srcery-colors/srcery-terminal/d1ef18fbd4ae8a510bd4bd3662a92c6c3aa6db45/ghostty/srcery
 format = ghostty
 
+[synthwave-84]
+name = SynthWave '84
+family = SynthWave '84
+variant = Default
+appearance = dark
+accent = #ff7edb
+credit = synthwave
+source = https://raw.githubusercontent.com/robb0wen/synthwave-vscode/ecfa2fe1279f7233663fa3f98a96e6756000567b/themes/synthwave-color-theme.json
+format = vscode
+cursor-text = #262335
+why = its cursor is a light cyan with white text under it, which hides the letter the cursor is on; the text takes the ground
+
 [tender-default]
 name = Tender
 family = Tender
@@ -1202,6 +1275,16 @@ credit = catppuccin
 source = https://raw.githubusercontent.com/catppuccin/ghostty/92b40c1137b647bdc21f999c098d19d3f59a0227/themes/catppuccin-latte.conf
 format = ghostty
 
+[cyberdream-light]
+name = Cyberdream Light
+family = Cyberdream
+variant = Light
+appearance = light
+accent = #008c99
+credit = cyberdream
+source = https://raw.githubusercontent.com/scottmckendry/cyberdream.nvim/90502e88f77026c9819b2ca1da1489fc91b21c33/extras/ghostty/cyberdream-light
+format = ghostty
+
 [doom-one-light]
 name = Doom One Light
 family = Doom One
@@ -1327,6 +1410,16 @@ background = #fbf1c7
 foreground = #654735
 selection-background = #eee0b7
 palette = #654735 #c14a4a #6c782e #b47109 #45707a #945e80 #4c7a5d #ddccab #654735 #c14a4a #6c782e #b47109 #45707a #945e80 #4c7a5d #ddccab
+
+[horizon-bright]
+name = Horizon Bright
+family = Horizon
+variant = Bright
+appearance = light
+accent = #e84a72
+credit = horizon
+source = https://raw.githubusercontent.com/jolaleye/horizon-theme-vscode/5ae91b6d49bf291e0a34c0a1cb277d9738aadd90/themes/horizon-bright.json
+format = vscode
 
 [iceberg-light]
 name = Iceberg Light

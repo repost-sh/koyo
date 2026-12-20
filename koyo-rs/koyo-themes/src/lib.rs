@@ -91,7 +91,8 @@ impl Theme {
         ALL.iter().filter(move |theme| theme.dark == dark)
     }
 
-    /// The theme Koyo starts on in the dark appearance when `dark`, else in the light: Ayu's.
+    /// The theme Koyo starts on in the dark appearance when `dark`, Andromeda, else in the light,
+    /// Kanso Pearl.
     pub fn default_for(dark: bool) -> &'static Theme {
         if dark { DEFAULT_DARK } else { DEFAULT_LIGHT }
     }

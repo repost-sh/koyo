@@ -349,16 +349,16 @@ mod tests {
     }
 
     #[test]
-    fn koyos_own_look_crosses_as_json_ayu_dark_first() {
+    fn koyos_own_look_crosses_as_json_andromeda_first() {
         let given = koyo_phone_own_look();
         // SAFETY: the library gave it, zero-terminated, and it's freed once below.
         let text = unsafe { CStr::from_ptr(given) }.to_str().unwrap().to_owned();
         // SAFETY: what the library gave, not freed before.
         unsafe { koyo_phone_free(given) };
         let look: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(look["dark"]["colors"]["background"], json!([0x0b, 0x0e, 0x14]));
-        assert_eq!(look["light"]["colors"]["background"], json!([0xf8, 0xf9, 0xfa]));
-        assert_eq!(look["dark"]["ui"]["accent"], json!([0xe6, 0xb4, 0x50]));
+        assert_eq!(look["dark"]["colors"]["background"], json!([0x23, 0x26, 0x2e]));
+        assert_eq!(look["light"]["colors"]["background"], json!([0xf2, 0xf1, 0xef]));
+        assert_eq!(look["dark"]["ui"]["accent"], json!([0x00, 0xe8, 0xc6]));
         assert_eq!(look["light"]["ui"]["muted"]["alpha"], json!(0.6));
     }
 

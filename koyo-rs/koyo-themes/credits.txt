@@ -1,6 +1,12 @@
 # Whose work Koyo's colour themes are, written by script/themes from sources.txt: each
 # source's name, repository and licence, the licence's text in licences/<key>.txt.
 
+[andromeda]
+name = Andromeda
+repo = https://github.com/EliverLara/Andromeda
+licence = MIT
+note = Its VS Code theme names twelve of the sixteen terminal colours and no terminal ground or text; the rest are as VS Code draws them, from its editor and VS Code's own defaults.
+
 [apprentice]
 name = Apprentice
 repo = https://github.com/romainl/Apprentice
@@ -24,6 +30,11 @@ licence = MIT
 [cobalt2]
 name = Cobalt2
 repo = https://github.com/wesbos/cobalt2-vscode
+licence = MIT
+
+[cyberdream]
+name = Cyberdream
+repo = https://github.com/scottmckendry/cyberdream.nvim
 licence = MIT
 
 [deus]
@@ -81,6 +92,12 @@ name = Gruvbox Material
 repo = https://github.com/sainnhe/gruvbox-material
 licence = MIT
 note = Gruvbox Material has no terminal file of its own, so its colours are read from its Vim palette, as its colour scheme maps them to the terminal, at its medium contrast.
+
+[horizon]
+name = Horizon
+repo = https://github.com/jolaleye/horizon-theme-vscode
+licence = MIT
+note = Its VS Code themes name twelve of the sixteen terminal colours and no terminal ground; the rest are as VS Code draws them, from its editor and VS Code's own defaults.
 
 [iceberg]
 name = Iceberg
@@ -211,6 +228,12 @@ note = Sonokai has no terminal file of its own, so its colours are read from its
 name = Srcery
 repo = https://github.com/srcery-colors/srcery-terminal
 licence = MIT
+
+[synthwave]
+name = SynthWave '84
+repo = https://github.com/robb0wen/synthwave-vscode
+licence = MIT
+note = Its VS Code theme names twelve of the sixteen terminal colours and no terminal ground; the rest are as VS Code draws them, from its editor and VS Code's own defaults.
 
 [tender]
 name = Tender

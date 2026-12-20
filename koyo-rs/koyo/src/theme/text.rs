@@ -95,11 +95,11 @@ mod tests {
     #[gpui_kit::test]
     fn code_and_tables_take_the_themes_text_laid_thin(cx: &mut TestAppContext) {
         dark(cx);
-        let ayu = drawn_on_palette(cx);
+        let own = drawn_on_palette(cx);
         let dracula = koyo_themes::Theme::find("dracula-default").unwrap();
         cx.update(|cx| settings::update(cx, |settings| settings.themes.pick(dracula)));
         let picked = drawn_on_palette(cx);
-        assert_ne!(ayu.wash, picked.wash, "the wash follows the theme picked");
+        assert_ne!(own.wash, picked.wash, "the wash follows the theme picked");
         let text = crate::theme::solid(dracula.colors.foreground);
         assert_eq!(
             Hsla { a: 1., ..picked.wash },

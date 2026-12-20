@@ -19,12 +19,13 @@ pub struct Themes {
     pub opacity: f32,
 }
 
+/// Koyo starts on its own themes (`Theme::default_for`), its ground two stops short of solid.
 impl Default for Themes {
     fn default() -> Self {
         Themes {
             dark: Theme::default_for(true).id.to_owned(),
             light: Theme::default_for(false).id.to_owned(),
-            opacity: 0.6,
+            opacity: Self::OPACITY_STOPS[Self::OPACITY_STOPS.len() - 3],
         }
     }
 }

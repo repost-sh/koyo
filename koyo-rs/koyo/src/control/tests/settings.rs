@@ -114,7 +114,7 @@ fn settings_set_picks_the_colour_themes_by_their_ids(cx: &mut TestAppContext) {
     let read = call(&agent, "settings_get", json!({}), cx).unwrap();
     assert_eq!(
         (read["darkTheme"].clone(), read["lightTheme"].clone()),
-        (json!("ayu-dark"), json!("ayu-light"))
+        (json!("andromeda-default"), json!("kanso-pearl"))
     );
     let set = json!({ "darkTheme": "github-dark", "lightTheme": "github-light" });
     let after = call(&agent, "settings_set", set, cx).unwrap();

@@ -307,17 +307,44 @@ def xresources(text, scheme):
     }
 
 
+# What VS Code's terminal draws where a theme names no colour of its own, for a dark theme and a
+# light one: its terminal colour registry's defaults (src/vs/workbench/contrib/terminal/common/
+# terminalColorRegistry.ts), and its editor's selection (editorColors.ts).
+VSCODE = {
+    "dark": {
+        "foreground": "#cccccc",
+        "selection": "#264f78",
+        "palette": "#000000 #cd3131 #0dbc79 #e5e510 #2472c8 #bc3fbc #11a8cd #e5e5e5 "
+        "#666666 #f14c4c #23d18b #f5f543 #3b8eea #d670d6 #29b8db #e5e5e5",
+    },
+    "light": {
+        "foreground": "#333333",
+        "selection": "#add6ff",
+        "palette": "#000000 #cd3131 #107c10 #949800 #0451a5 #bc05bc #0598bc #555555 "
+        "#666666 #f14c4c #14ce14 #b5ba00 #3b8eea #d670d6 #29b8db #a5a5a5",
+    },
+}
+
+
 def vscode(text, _scheme):
-    c = jsonc(text).get("colors", {})
+    """A VS Code theme's terminal colours, as VS Code draws them: what its terminal keys leave
+    out, from its panel's and editor's colours where it says them, else from VS Code's own
+    defaults for a theme of its type."""
+    theme = jsonc(text)
+    c = theme.get("colors", {})
+    default = VSCODE["light" if theme.get("type") == "light" else "dark"]
     ansi = ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White"]
+    keys = [f"terminal.ansi{n}" for n in ansi] + [f"terminal.ansiBright{n}" for n in ansi]
     return {
-        "background": c.get("terminal.background", c.get("editor.background")),
-        "foreground": c.get("terminal.foreground", c.get("editor.foreground")),
+        "background": c.get("terminal.background", c.get("panel.background", c.get("editor.background"))),
+        "foreground": c.get("terminal.foreground", c.get("editor.foreground", default["foreground"])),
         "cursor": c.get("terminalCursor.foreground"),
         "cursor-text": c.get("terminalCursor.background"),
-        "selection-background": c.get("terminal.selectionBackground", c.get("editor.selectionBackground")),
+        "selection-background": c.get(
+            "terminal.selectionBackground", c.get("editor.selectionBackground", default["selection"])
+        ),
         "selection-foreground": c.get("terminal.selectionForeground"),
-        "palette": [c.get(f"terminal.ansi{n}") for n in ansi] + [c.get(f"terminal.ansiBright{n}") for n in ansi],
+        "palette": [c.get(key, fallback) for key, fallback in zip(keys, default["palette"].split())],
     }
 
 

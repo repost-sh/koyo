@@ -1,6 +1,36 @@
 # Koyo's colour themes, written by script/themes from each theme's own repository, as
 # sources.txt names it. Edit nothing here by hand; edit sources.txt and run script/themes.
 
+[andromeda-default]
+name = Andromeda
+family = Andromeda
+variant = Default
+appearance = dark
+credit = andromeda
+accent = #00e8c6
+background = #23262e
+foreground = #d5ced9
+cursor-color = #ffe66d
+cursor-text = #23262e
+selection-background = #3d4352
+selection-foreground = #d5ced9
+palette = 0=#000000
+palette = 1=#ee5d43
+palette = 2=#96e072
+palette = 3=#ffe66d
+palette = 4=#7cb7ff
+palette = 5=#ff00aa
+palette = 6=#00e8c6
+palette = 7=#e5e5e5
+palette = 8=#666666
+palette = 9=#ee5d43
+palette = 10=#96e072
+palette = 11=#ffe66d
+palette = 12=#7cb7ff
+palette = 13=#ff00aa
+palette = 14=#00e8c6
+palette = 15=#e5e5e5
+
 [apprentice-default]
 name = Apprentice
 family = Apprentice
@@ -239,6 +269,36 @@ palette = 11=#ffc600
 palette = 12=#0088ff
 palette = 13=#fb94ff
 palette = 14=#80fcff
+palette = 15=#ffffff
+
+[cyberdream-dark]
+name = Cyberdream Dark
+family = Cyberdream
+variant = Dark
+appearance = dark
+credit = cyberdream
+accent = #5ef1ff
+background = #16181a
+foreground = #ffffff
+cursor-color = #ffffff
+cursor-text = #16181a
+selection-background = #3c4048
+selection-foreground = #ffffff
+palette = 0=#16181a
+palette = 1=#ff6e5e
+palette = 2=#5eff6c
+palette = 3=#f1ff5e
+palette = 4=#5ea1ff
+palette = 5=#bd5eff
+palette = 6=#5ef1ff
+palette = 7=#ffffff
+palette = 8=#3c4048
+palette = 9=#ff6e5e
+palette = 10=#5eff6c
+palette = 11=#f1ff5e
+palette = 12=#5ea1ff
+palette = 13=#bd5eff
+palette = 14=#5ef1ff
 palette = 15=#ffffff
 
 [deus-default]
@@ -690,6 +750,36 @@ palette = 12=#7daea3
 palette = 13=#d3869b
 palette = 14=#89b482
 palette = 15=#d4be98
+
+[horizon-dark]
+name = Horizon Dark
+family = Horizon
+variant = Dark
+appearance = dark
+credit = horizon
+accent = #e95378
+background = #1c1e26
+foreground = #d5d8da
+cursor-color = #44475d
+cursor-text = #d5d8da
+selection-background = #343647
+selection-foreground = #d5d8da
+palette = 0=#000000
+palette = 1=#e95678
+palette = 2=#29d398
+palette = 3=#fab795
+palette = 4=#26bbd9
+palette = 5=#ee64ac
+palette = 6=#59e1e3
+palette = 7=#e5e5e5
+palette = 8=#666666
+palette = 9=#ec6a88
+palette = 10=#3fdaa4
+palette = 11=#fbc3a7
+palette = 12=#3fc4de
+palette = 13=#f075b5
+palette = 14=#6be4e6
+palette = 15=#e5e5e5
 
 [iceberg-dark]
 name = Iceberg Dark
@@ -1951,6 +2041,36 @@ palette = 13=#ff5c8f
 palette = 14=#2be4d0
 palette = 15=#fce8c3
 
+[synthwave-84]
+name = SynthWave '84
+family = SynthWave '84
+variant = Default
+appearance = dark
+credit = synthwave
+accent = #ff7edb
+background = #262335
+foreground = #ffffff
+cursor-color = #03edf9
+cursor-text = #262335
+selection-background = #413f4e
+selection-foreground = #ffffff
+palette = 0=#000000
+palette = 1=#fe4450
+palette = 2=#72f1b8
+palette = 3=#f3e70f
+palette = 4=#03edf9
+palette = 5=#ff7edb
+palette = 6=#03edf9
+palette = 7=#e5e5e5
+palette = 8=#666666
+palette = 9=#fe4450
+palette = 10=#72f1b8
+palette = 11=#fede5d
+palette = 12=#03edf9
+palette = 13=#ff7edb
+palette = 14=#03edf9
+palette = 15=#e5e5e5
+
 [tender-default]
 name = Tender
 family = Tender
@@ -2401,6 +2521,36 @@ palette = 13=#fe85d8
 palette = 14=#2d9fa8
 palette = 15=#bcc0cc
 
+[cyberdream-light]
+name = Cyberdream Light
+family = Cyberdream
+variant = Light
+appearance = light
+credit = cyberdream
+accent = #008c99
+background = #ffffff
+foreground = #16181a
+cursor-color = #16181a
+cursor-text = #ffffff
+selection-background = #acacac
+selection-foreground = #16181a
+palette = 0=#ffffff
+palette = 1=#d11500
+palette = 2=#008b0c
+palette = 3=#997b00
+palette = 4=#0057d1
+palette = 5=#a018ff
+palette = 6=#008c99
+palette = 7=#16181a
+palette = 8=#acacac
+palette = 9=#d11500
+palette = 10=#008b0c
+palette = 11=#997b00
+palette = 12=#0057d1
+palette = 13=#a018ff
+palette = 14=#008c99
+palette = 15=#16181a
+
 [doom-one-light]
 name = Doom One Light
 family = Doom One
@@ -2588,11 +2738,11 @@ variant = Light (Legacy)
 appearance = light
 credit = github-primer
 accent = #f9826c
-background = #ffffff
+background = #f6f8fa
 foreground = #586069
 cursor-color = #005cc5
 cursor-text = #d1d5da
-selection-background = #dae9f9
+selection-background = #d3e3f5
 selection-foreground = #586069
 palette = 0=#24292e
 palette = 1=#d73a49
@@ -2730,6 +2880,36 @@ palette = 12=#45707a
 palette = 13=#945e80
 palette = 14=#4c7a5d
 palette = 15=#ddccab
+
+[horizon-bright]
+name = Horizon Bright
+family = Horizon
+variant = Bright
+appearance = light
+credit = horizon
+accent = #e84a72
+background = #fdf0ed
+foreground = #06060c
+cursor-color = #fad8d0
+cursor-text = #06060c
+selection-background = #fbdfd8
+selection-foreground = #06060c
+palette = 0=#000000
+palette = 1=#e95678
+palette = 2=#29d398
+palette = 3=#fab795
+palette = 4=#26bbd9
+palette = 5=#ee64ac
+palette = 6=#59e1e3
+palette = 7=#555555
+palette = 8=#666666
+palette = 9=#ec6a88
+palette = 10=#3fdaa4
+palette = 11=#fbc3a7
+palette = 12=#3fc4de
+palette = 13=#f075b5
+palette = 14=#6be4e6
+palette = 15=#a5a5a5
 
 [iceberg-light]
 name = Iceberg Light

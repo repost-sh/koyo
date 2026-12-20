@@ -9,8 +9,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 /// The themes Koyo starts on, in the dark appearance and in the light.
-const DEFAULT_DARK: &str = "ayu-dark";
-const DEFAULT_LIGHT: &str = "ayu-light";
+const DEFAULT_DARK: &str = "andromeda-default";
+const DEFAULT_LIGHT: &str = "kanso-pearl";
 
 /// The colours of a section, by their names in `themes.txt`, in the order `Colors` keeps them.
 const COLOURS: [(&str, &str); 7] = [

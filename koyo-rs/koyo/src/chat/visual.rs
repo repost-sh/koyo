@@ -9,7 +9,7 @@
 //! nothing starts again.
 //!
 //! `--visual-check-chat-theme`: a chat whose answer holds what markdown sets apart from its text (a
-//! table, code inline and in a block, a quote), in Ayu, Koyo's own themes, and in Catppuccin, dark
+//! table, code inline and in a block, a quote), in Andromeda and Kanso Pearl, Koyo's own themes, and in Catppuccin, dark
 //! and light, in `.artifacts/qa/chat-theme/`: whether what's set apart, and the code's colours,
 //! take each theme's and let the card show through. The fake provider says back what it's told, so
 //! the person's message is the markdown and the answer draws it.
@@ -210,7 +210,7 @@ fn draw_theme() -> Result<Vec<String>> {
 }
 
 /// The themes the theme check draws the chat in: Koyo's own, and another family's.
-const THEMES: [&str; 4] = ["ayu-dark", "ayu-light", "catppuccin-mocha", "catppuccin-latte"];
+const THEMES: [&str; 4] = ["andromeda-default", "kanso-pearl", "catppuccin-mocha", "catppuccin-latte"];
 
 /// Gives the chat the time it takes to take in what the fake provider did.
 fn answered(drawn: &mut Drawn) -> Result<()> {
