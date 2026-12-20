@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 /// A folder of its own for a stand-in for `name`, under the build's target folder, emptied: the
 /// first of the name's folders no stand-in holds, each named by a few digits of a hash of `name`
 /// and its number, as a socket's path holds about a hundred bytes. The lock beside it holds it,
-/// which its stand-in keeps while it listens, until its process ends: two processes that run one
+/// which its stand-in keeps while it listens, until the test drops it: two processes that run one
 /// test at once, or two stand-ins started for one name, never share a folder, nor does a client
 /// of one reach the other. A test that needs sockets of its own and no stand-in takes one too,
 /// and keeps it while it runs.

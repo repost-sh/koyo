@@ -8,14 +8,11 @@
 //! kills it (137). [`Program::Missing`] exits 127 and [`Program::Unstartable`] never starts, as
 //! Incus reports them. [`Program::Real`] is a process of this machine's (`run`), which the
 //! control socket's signals, window sizes and closing reach. Every exec of an instance that
-//! stops is killed (137), and one whose program hasn't started never starts.
-//!
-//! Each connection is read by one thread, and written by any through a writer of its own, which
-//! sends whole frames.
+//! stops is killed (137), and one whose program hasn't started never starts. As the stand-in
+//! stops, every exec's websockets end, as Incus's daemon going ends them, which kills what still
+//! runs (137), and no websocket joins one after ([`Execs::stop`]).
 
 use std::collections::{BTreeMap, HashMap};
-use std::io::Write as _;
-use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -23,12 +20,9 @@ use std::thread;
 
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-use tungstenite::handshake::derive_accept_key;
-use tungstenite::protocol::Role;
-use tungstenite::protocol::frame::Frame;
-use tungstenite::protocol::frame::coding::{Data, OpCode};
-use tungstenite::{Message, WebSocket};
+use tungstenite::Message;
 
+use super::conn::Conn;
 use super::run::{self, Real};
 use super::{Request, Shared};
 use crate::Config;
@@ -116,9 +110,18 @@ impl Exec {
     }
 }
 
-#[derive(Default)]
 pub(super) struct Execs {
-    sessions: Mutex<HashMap<String, Arc<Session>>>,
+    /// Each exec not yet done, by its operation's id; none once the stand-in has stopped, when it
+    /// keeps none.
+    sessions: Mutex<Option<HashMap<String, Arc<Session>>>>,
+}
+
+impl Default for Execs {
+    fn default() -> Execs {
+        Execs {
+            sessions: Mutex::new(Some(HashMap::new())),
+        }
+    }
 }
 
 pub(super) struct Session {
@@ -145,67 +148,6 @@ pub(super) struct Progress {
     /// Whether the client ended a terminal's input, which Incus waits for.
     input_ended: bool,
     completed: bool,
-}
-
-pub(super) struct Conn {
-    writer: Mutex<UnixStream>,
-    reader: Mutex<Option<WebSocket<UnixStream>>>,
-}
-
-impl Conn {
-    /// Switches `stream` to the websocket `request` asks for, answering its handshake as Incus
-    /// does, and pings it, as Incus does once it's joined.
-    pub(super) fn accept(request: &Request, mut stream: UnixStream) -> Option<Arc<Conn>> {
-        let key = request.header("Sec-WebSocket-Key")?;
-        let accepted = derive_accept_key(key.as_bytes());
-        let head = format!(
-            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accepted}\r\n\r\n"
-        );
-        let reading = (stream.write_all(head.as_bytes()))
-            .and_then(|()| stream.try_clone())
-            .ok()?;
-        let conn = Arc::new(Conn {
-            writer: Mutex::new(stream),
-            reader: Mutex::new(Some(WebSocket::from_raw_socket(reading, Role::Server, None))),
-        });
-        conn.ping();
-        Some(conn)
-    }
-
-    /// A ping, as Incus sends one to keep a websocket.
-    pub(super) fn ping(&self) {
-        self.send(Frame::ping(b"keepalive".to_vec()));
-    }
-
-    fn send(&self, frame: Frame) {
-        let mut bytes = Vec::new();
-        if frame.format(&mut bytes).is_ok() {
-            let _ = self.writer.lock().write_all(&bytes);
-        }
-    }
-
-    pub(super) fn binary(&self, data: &[u8]) {
-        self.send(Frame::message(data.to_vec(), OpCode::Data(Data::Binary), true));
-    }
-
-    /// A text message: an event, or, empty, Incus's end of a stream ([`barrier`](Conn::barrier)).
-    pub(super) fn text(&self, text: &str) {
-        let frame = Frame::message(text.as_bytes().to_vec(), OpCode::Data(Data::Text), true);
-        self.send(frame);
-    }
-
-    /// Incus's end of a stream: an empty text message.
-    fn barrier(&self) {
-        self.text("");
-    }
-
-    pub(super) fn shutdown(&self) {
-        let _ = self.writer.lock().shutdown(Shutdown::Both);
-    }
-
-    pub(super) fn reader(&self) -> Option<WebSocket<UnixStream>> {
-        self.reader.lock().take()
-    }
 }
 
 impl Execs {
@@ -238,31 +180,34 @@ impl Execs {
             progress: Mutex::new(Progress::default()),
             real: OnceLock::new(),
         };
-        self.sessions.lock().insert(id, Arc::new(session));
+        if let Some(sessions) = self.sessions.lock().as_mut() {
+            sessions.insert(id, Arc::new(session));
+        }
         started
     }
 
     /// Takes the websocket `request` asks for, and runs the program once all are joined.
     pub fn join(&self, shared: &Arc<Shared>, id: &str, request: &Request, stream: UnixStream) {
-        let Some(session) = self.sessions.lock().get(id).cloned() else {
-            return;
-        };
         let secret = request.query("secret").unwrap_or_default();
-        let Some(fd) = (session.secrets.iter())
-            .find(|(_, known)| **known == secret)
-            .map(|(fd, _)| fd.clone())
-        else {
-            return;
-        };
-        let Some(conn) = Conn::accept(request, stream) else {
-            return;
-        };
         let all_joined = {
+            let sessions = self.sessions.lock();
+            let Some(session) = sessions.as_ref().and_then(|sessions| sessions.get(id)) else {
+                return;
+            };
+            let Some(fd) = (session.secrets.iter())
+                .find(|(_, known)| **known == secret)
+                .map(|(fd, _)| fd.clone())
+            else {
+                return;
+            };
+            let Some(conn) = Conn::accept(request, stream) else {
+                return;
+            };
             let mut conns = session.conns.lock();
             conns.insert(fd, conn);
-            conns.len() == session.secrets.len()
+            (conns.len() == session.secrets.len()).then(|| session.clone())
         };
-        if all_joined {
+        if let Some(session) = all_joined {
             run(shared, &session);
         }
     }
@@ -271,7 +216,7 @@ impl Execs {
     /// stops: a process, with `SIGKILL`; a program the stand-in plays, ending it as killed.
     pub fn end(&self, shared: &Arc<Shared>, project: &str, instance: &str) {
         let place = Some((project.to_owned(), instance.to_owned()));
-        let ending: Vec<Arc<Session>> = (self.sessions.lock().values())
+        let ending: Vec<Arc<Session>> = (self.sessions.lock().iter().flat_map(HashMap::values))
             .filter(|session| session.instance == place)
             .cloned()
             .collect();
@@ -284,6 +229,24 @@ impl Execs {
             match real {
                 Some(real) => real.kill(libc::SIGKILL),
                 None => finish(shared, &session, 128 + libc::SIGKILL),
+            }
+        }
+    }
+
+    /// Lets go of the exec `id`, which is done.
+    fn forget(&self, id: &str) {
+        if let Some(sessions) = self.sessions.lock().as_mut() {
+            sessions.remove(id);
+        }
+    }
+
+    /// Ends every exec's websockets, as Incus's daemon going ends them, and keeps no exec from
+    /// then on: what still runs is killed as its control socket ends, and nothing joins one.
+    pub fn stop(&self) {
+        let sessions = self.sessions.lock().take().into_iter().flat_map(HashMap::into_values);
+        for session in sessions {
+            for conn in session.conns.lock().values() {
+                conn.shutdown();
             }
         }
     }
@@ -468,7 +431,8 @@ pub(super) fn finish(shared: &Arc<Shared>, session: &Arc<Session>, status: i32) 
     }
 }
 
-/// Ends the exec's operation as Incus renders it, and closes its connections.
+/// Ends the exec's operation as Incus renders it, closes its connections, and forgets the exec,
+/// as Incus forgets one it's done with: what it holds goes once nothing still runs for it.
 fn complete(shared: &Shared, session: &Session) {
     let status = {
         let mut progress = session.progress.lock();
@@ -491,5 +455,6 @@ fn complete(shared: &Shared, session: &Session) {
     for conn in session.conns.lock().values() {
         conn.shutdown();
     }
+    shared.execs.forget(&session.id);
     shared.event(format!("closed {}", session.id));
 }

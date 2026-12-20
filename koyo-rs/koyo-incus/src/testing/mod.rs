@@ -5,11 +5,14 @@
 //! (`exec`). A [`Model`] keeps what it's asked to make, as Incus keeps it, and a stand-in serving
 //! it ([`Standin::model`]) answers as it holds, its execs ending as their instance stops, and
 //! sends its listeners each lifecycle event of their project (`events`); [`Standin::here`]
-//! answers with this machine's processes and files instead (`here`, `run`).
+//! answers with this machine's processes and files instead (`here`, `run`). It listens until the
+//! test drops it, which stops it as Incus's daemon going does (`listening`).
 
+mod conn;
 mod events;
 mod exec;
 mod here;
+mod listening;
 mod model;
 mod run;
 mod scratch;
@@ -18,10 +21,11 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::thread;
+use std::sync::atomic::AtomicBool;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
@@ -107,8 +111,8 @@ type Route = Box<dyn Fn(&Request) -> Reply + Send + Sync>;
 struct Shared {
     route: Route,
     requests: Mutex<Vec<Request>>,
-    /// Operations by id, each with its rendering once it has ended.
-    operations: Mutex<HashMap<String, Option<Value>>>,
+    operations: Mutex<Operations>,
+    /// Tells what waits for an operation that one ended, or that the stand-in stopped.
     ended: Condvar,
     /// What the stand-in saw, in order: "pong control", "control {…}", "killed"…
     events: Mutex<Vec<String>>,
@@ -118,10 +122,27 @@ struct Shared {
     listeners: Listeners,
 }
 
-/// A stand-in Incus, listening until the test's process ends.
+/// The operations a stand-in started, as what waits for one sees them.
+#[derive(Default)]
+struct Operations {
+    /// Each by its id, with its rendering once it has ended.
+    by_id: HashMap<String, Option<Value>>,
+    /// Whether the stand-in has stopped, which lets go what waits for one still running.
+    stopped: bool,
+}
+
+/// A stand-in Incus, listening until the test drops it: then it takes no more connections and
+/// ends those it holds, as Incus's daemon going ends them, and lets go of its folder
+/// (`listening`).
 pub struct Standin {
     pub socket: PathBuf,
     shared: Arc<Shared>,
+    /// Tells the thread that takes its connections to stop.
+    stopping: Arc<AtomicBool>,
+    /// The thread that takes its connections, until it's dropped.
+    accepting: Option<JoinHandle<()>>,
+    /// The lock on the folder it took for itself, held until it no longer listens.
+    held: Option<File>,
 }
 
 impl Standin {
@@ -168,38 +189,6 @@ impl Standin {
         let standin = Standin::listen(socket, held, Box::new(route))?;
         model.serve(&standin.shared);
         Ok(standin)
-    }
-
-    /// A stand-in listening at `socket`, answering as `route` says, which keeps `held`, the lock
-    /// on the folder it took for itself, while it listens.
-    fn listen(socket: &Path, held: Option<File>, route: Route) -> io::Result<Standin> {
-        let listener = UnixListener::bind(socket)?;
-        let shared = Arc::new(Shared {
-            route,
-            requests: Mutex::new(Vec::new()),
-            operations: Mutex::new(HashMap::new()),
-            ended: Condvar::new(),
-            events: Mutex::new(Vec::new()),
-            happened: Condvar::new(),
-            execs: Execs::default(),
-            listeners: Listeners::default(),
-        });
-        let serving = shared.clone();
-        thread::Builder::new()
-            .name("incus-standin".to_owned())
-            .spawn(move || {
-                let _held = held;
-                for stream in listener.incoming().flatten() {
-                    let shared = serving.clone();
-                    let _ = thread::Builder::new()
-                        .name("incus-standin-request".to_owned())
-                        .spawn(move || serve(&shared, stream));
-                }
-            })?;
-        Ok(Standin {
-            socket: socket.to_owned(),
-            shared,
-        })
     }
 
     /// A client of the stand-in, for the project `koyo`.
@@ -286,23 +275,26 @@ impl Shared {
     /// A new operation, running; its rendering as `wait` answers it.
     fn operation(&self, metadata: &Value) -> Value {
         let mut operations = self.operations.lock();
-        let id = format!("op-{}", operations.len() + 1);
-        operations.insert(id.clone(), None);
+        let id = format!("op-{}", operations.by_id.len() + 1);
+        operations.by_id.insert(id.clone(), None);
         json!({ "id": id, "status": "Running", "status_code": 103, "metadata": metadata })
     }
 
     /// Ends the operation `id` as `ended` renders it.
     fn end(&self, id: &str, ended: Value) {
-        self.operations.lock().insert(id.to_owned(), Some(ended));
+        self.operations.lock().by_id.insert(id.to_owned(), Some(ended));
         self.ended.notify_all();
     }
 
-    fn wait(&self, id: &str) -> Option<Value> {
+    /// How a wait for the operation `id` is answered, once it has ended; not at all for one
+    /// still running as the stand-in stops, as Incus's daemon going leaves it unanswered.
+    fn wait(&self, id: &str) -> Option<Reply> {
         let mut operations = self.operations.lock();
         loop {
-            match operations.get(id) {
-                None => return None,
-                Some(Some(ended)) => return Some(ended.clone()),
+            match operations.by_id.get(id) {
+                None => return Some(Reply::Error(404, "Operation not found".to_owned())),
+                Some(Some(ended)) => return Some(Reply::Sync(ended.clone())),
+                Some(None) if operations.stopped => return None,
                 Some(None) => self.ended.wait(&mut operations),
             }
         }
@@ -325,11 +317,10 @@ fn serve(shared: &Arc<Shared>, stream: UnixStream) {
     }
     if let Some(rest) = path.strip_prefix("/1.0/operations/") {
         if let Some(id) = rest.strip_suffix("/wait") {
-            let reply = match shared.wait(id) {
-                Some(ended) => Reply::Sync(ended),
-                None => Reply::Error(404, "Operation not found".to_owned()),
-            };
-            return write_answer(&stream, answer(shared, reply));
+            if let Some(reply) = shared.wait(id) {
+                write_answer(&stream, answer(shared, reply));
+            }
+            return;
         }
         if let Some(id) = rest.strip_suffix("/websocket") {
             return shared.execs.join(shared, id, &request, stream);

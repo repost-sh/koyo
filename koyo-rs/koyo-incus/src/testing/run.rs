@@ -23,7 +23,8 @@ use parking_lot::Mutex;
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 use super::Shared;
-use super::exec::{Conn, Session, finish, input, take_control};
+use super::conn::Conn;
+use super::exec::{Session, finish, input, take_control};
 use crate::Config;
 
 type Input = Box<dyn Write + Send>;

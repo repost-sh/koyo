@@ -1,11 +1,11 @@
 //! The stand-in's lifecycle events (`GET /1.0/events?type=lifecycle&project=…`): each listener
 //! is a websocket that gets every lifecycle event of its project sent from then on, as Incus
-//! renders one, until it closes, or until Incus's daemon goes ([`Listeners::close`]). It's
-//! pinged as it joins and each time it says nothing for a while, every [`PING`] as Incus 6.0.4
-//! pings one or as often as the test says ([`Listeners::ping_every`]), and let go once it leaves
-//! more than [`UNANSWERED`] pings unanswered, as Incus lets one go
-//! (`internal/server/events/connections.go`). The stand-in sees its pongs ("pong events of
-//! <project>").
+//! renders one, until it closes, until Incus's daemon goes ([`Listeners::close`]), or until the
+//! stand-in stops, after which none joins ([`Listeners::stop`]). It's pinged as it joins and each
+//! time it says nothing for a while, every [`PING`] as Incus 6.0.4 pings one or as often as the
+//! test says ([`Listeners::ping_every`]), and let go once it leaves more than [`UNANSWERED`]
+//! pings unanswered, as Incus lets one go (`internal/server/events/connections.go`). The
+//! stand-in sees its pongs ("pong events of <project>").
 
 use std::io;
 use std::os::unix::net::UnixStream;
@@ -17,7 +17,7 @@ use parking_lot::Mutex;
 use serde_json::json;
 use tungstenite::Message;
 
-use super::exec::Conn;
+use super::conn::Conn;
 use super::{Request, Shared};
 
 /// How long a listener may say nothing before Incus pings it.
@@ -26,7 +26,8 @@ const PING: Duration = Duration::from_secs(10);
 const UNANSWERED: u32 = 2;
 
 pub(super) struct Listeners {
-    joined: Mutex<Vec<Listener>>,
+    /// Each listener joined; none once the stand-in has stopped, when none joins.
+    joined: Mutex<Option<Vec<Listener>>>,
     /// How long a listener joining may say nothing before it's pinged.
     every: Mutex<Duration>,
 }
@@ -34,7 +35,7 @@ pub(super) struct Listeners {
 impl Default for Listeners {
     fn default() -> Listeners {
         Listeners {
-            joined: Mutex::default(),
+            joined: Mutex::new(Some(Vec::new())),
             every: Mutex::new(PING),
         }
     }
@@ -51,7 +52,10 @@ impl Listeners {
     pub fn join(&self, shared: &Arc<Shared>, request: &Request, stream: UnixStream) {
         let project = request.project();
         let conn = {
-            let mut joined = self.joined.lock();
+            let mut kept = self.joined.lock();
+            let Some(joined) = kept.as_mut() else {
+                return;
+            };
             let Some(conn) = Conn::accept(request, stream) else {
                 return;
             };
@@ -87,7 +91,7 @@ impl Listeners {
             "metadata": metadata,
         });
         let text = event.to_string();
-        for listener in self.joined.lock().iter() {
+        for listener in self.joined.lock().iter().flatten() {
             if listener.project == project {
                 listener.conn.text(&text);
             }
@@ -96,7 +100,14 @@ impl Listeners {
 
     /// Closes every listener, as Incus's daemon going closes its connections.
     pub fn close(&self) {
-        for listener in self.joined.lock().iter() {
+        for listener in self.joined.lock().iter().flatten() {
+            listener.conn.shutdown();
+        }
+    }
+
+    /// Closes every listener, as the stand-in stops, and keeps none from then on: none joins.
+    pub fn stop(&self) {
+        for listener in self.joined.lock().take().into_iter().flatten() {
             listener.conn.shutdown();
         }
     }
@@ -129,6 +140,7 @@ fn listen(shared: &Shared, conn: &Arc<Conn>, project: &str, every: Duration) {
             }
         }
     }
-    let mut joined = shared.listeners.joined.lock();
-    joined.retain(|listener| !Arc::ptr_eq(&listener.conn, conn));
+    if let Some(joined) = shared.listeners.joined.lock().as_mut() {
+        joined.retain(|listener| !Arc::ptr_eq(&listener.conn, conn));
+    }
 }
