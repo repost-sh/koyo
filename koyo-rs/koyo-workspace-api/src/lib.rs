@@ -60,4 +60,4 @@ pub use session::{Followed, FollowedEnvironment, Notice, Session};
 /// (`koyo_daemon::claim`): the app has its own service of another build replaced by its own
 /// (`koyo_workspace_control::OwnWorkspace`); a host's is the host's. Any change to what the service
 /// runs bumps it (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 66;
+pub const DAEMON_VERSION: u32 = 67;

@@ -132,13 +132,13 @@ fn programs_are_told_the_hosts_theme() {
 #[test]
 fn a_programs_numbered_colours_and_the_cursor_are_the_themes() {
     let mut engine = Engine::new(Size::cells(10, 3), 1 << 20).unwrap();
-    let ayu = koyo_themes::Theme::default_for(true).colors;
-    engine.set_colors(&ayu).unwrap();
+    let colors = koyo_themes::Theme::default_for(true).colors;
+    engine.set_colors(&colors).unwrap();
     engine.write(b"\x1b[31mr\x1b[0m\x1b]4;9;?\x07");
     let frame = engine.frame().unwrap();
-    let [r, g, b] = ayu.palette[1];
+    let [r, g, b] = colors.palette[1];
     assert_eq!(frame.rows[0].cells[0].fg, Some(Rgb { r, g, b }));
-    let [r, g, b] = ayu.cursor;
+    let [r, g, b] = colors.cursor;
     assert_eq!(frame.cursor_color, Some(Rgb { r, g, b }));
     let replies: Vec<Vec<u8>> = (engine.take_effects().into_iter())
         .filter_map(|effect| match effect {
@@ -146,7 +146,9 @@ fn a_programs_numbered_colours_and_the_cursor_are_the_themes() {
             _ => None,
         })
         .collect();
-    assert_eq!(replies, [b"\x1b]4;9;rgb:f0f0/7171/7878\x07".to_vec()]);
+    let [r, g, b] = colors.palette[9];
+    let said = format!("\x1b]4;9;rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}\x07");
+    assert_eq!(replies, [said.into_bytes()]);
 }
 
 #[test]
@@ -162,4 +164,20 @@ fn a_link_a_program_prints_covers_its_cells() {
     assert_eq!(links[1].cols, 13..16);
     assert_eq!(&*links[1].uri, "https://example.com/");
     assert!(frame.rows[1].links.is_empty());
+}
+
+#[test]
+fn the_cursor_blinks_until_a_program_asks_for_a_steady_one_and_again_once_one_resets_it() {
+    let mut engine = Engine::new(Size::cells(10, 3), 1 << 20).unwrap();
+    let blinks = |engine: &mut Engine| engine.frame().unwrap().cursor.unwrap().blinking();
+    assert!(blinks(&mut engine), "a new terminal's cursor blinks");
+    engine.write(b"\x1b[2 q");
+    assert!(!blinks(&mut engine), "a steady block, as asked");
+    engine.write(b"\x1b[0 q");
+    assert!(blinks(&mut engine), "reset to the default, which blinks");
+    engine.write(b"\x1b[2 q");
+    let mut restored = Engine::restore(&engine.snapshot().unwrap()).unwrap();
+    assert!(!blinks(&mut restored), "restored as the program left it");
+    restored.write(b"\x1b[0 q");
+    assert!(blinks(&mut restored), "and blinking again once reset");
 }

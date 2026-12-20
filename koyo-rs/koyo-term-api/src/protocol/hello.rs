@@ -9,7 +9,7 @@ use crate::terminal::Actor;
 /// The daemon's build, in `Welcome::daemon_version`: the app has its own daemon of another
 /// build restarted for its own; a host's daemon is the host's. Any change to what the daemon
 /// runs bumps it (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 36;
+pub const DAEMON_VERSION: u32 = 37;
 
 /// Who opens a session.
 #[derive(Clone, Debug, PartialEq, Eq)]

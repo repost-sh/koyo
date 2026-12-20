@@ -115,13 +115,15 @@ impl std::fmt::Debug for Engine {
 }
 
 impl Engine {
-    /// A terminal of `size` keeping about `scrollback_bytes` of history.
+    /// A terminal of `size` keeping about `scrollback_bytes` of history, its cursor blinking as
+    /// Ghostty's does until a program asks for a steady one, and again once one resets it.
     pub fn new(size: Size, scrollback_bytes: usize) -> Result<Engine> {
-        let term = Terminal::new(TerminalOptions {
+        let mut term = Terminal::new(TerminalOptions {
             cols: size.cols.max(1),
             rows: size.rows.max(1),
             max_scrollback: scrollback_bytes,
         })?;
+        term.set_mode(Mode::CURSOR_BLINKING, true)?;
         let mut engine = Engine::around(term)?;
         if size.cell_width_px > 0 && size.cell_height_px > 0 {
             engine.resize(size)?;
@@ -129,13 +131,16 @@ impl Engine {
         Ok(engine)
     }
 
-    /// An engine restored from a snapshot another engine encoded (the same build of it).
+    /// An engine restored from a snapshot another engine encoded (the same build of it): its
+    /// cursor as the program left it.
     pub fn restore(snapshot: &[u8]) -> Result<Engine> {
         let term = ghostty_vt::snapshot::Decoder::from_slice(snapshot).decode()?;
         Engine::around(term)
     }
 
-    fn around(term: Terminal) -> Result<Engine> {
+    /// The engine around `term`, whose cursor blinks again once a program resets it.
+    fn around(mut term: Terminal) -> Result<Engine> {
+        term.set_default_cursor_blink(Some(true))?;
         Ok(Engine {
             term,
             encoders: crate::input::Encoders::new()?,
