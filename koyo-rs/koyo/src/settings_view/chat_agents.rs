@@ -25,8 +25,9 @@ use crate::theme::{self, Palette};
 
 /// The agents, one row each: Gemini CLI's among them whether it's on or off, as its row
 /// turns it on.
-pub fn section(cx: &App) -> SettingsSection {
-    SettingsSection::new("Agents").rows(harness::Harness::ALL.map(|provider| agent(provider, cx)))
+pub fn section(agents: &[ProviderStatus], cx: &App) -> SettingsSection {
+    let rows = harness::Harness::ALL.map(|provider| agent(provider, status(provider, agents), cx));
+    SettingsSection::new("Agents").rows(rows)
 }
 
 /// What a chat on an agent starts, as the person would type it: its program's name, then
@@ -54,17 +55,14 @@ fn part_id(provider: harness::Harness, part: &str) -> SharedString {
     format!("agent-{}-{part}", provider.word()).into()
 }
 
-/// What this machine's host last said of `provider`, as the window's chats heard it: the page
-/// is built from the app alone.
-pub(super) fn status(provider: harness::Harness, cx: &App) -> Option<&ProviderStatus> {
-    let (_, shell) = crate::control::main_shell(cx)?;
-    shell.read(cx).shared.read(cx).provider_status(provider.word(), cx)
+/// What this machine's host last said of `provider`, of all it said of its agents (`agents`).
+pub(super) fn status(provider: harness::Harness, agents: &[ProviderStatus]) -> Option<&ProviderStatus> {
+    agents.iter().find(|status| status.provider == provider.word())
 }
 
-/// `provider`'s row.
-fn agent(provider: harness::Harness, cx: &App) -> SettingRow {
+/// `provider`'s row, as its host last said it stands (`status`).
+fn agent(provider: harness::Harness, status: Option<&ProviderStatus>, cx: &App) -> SettingRow {
     let current = settings::get(cx);
-    let status = status(provider, cx);
     let chat = current.chat_cli(provider);
     let id = |part: &str| part_id(provider, part);
     let off = provider == harness::Harness::Gemini && !current.gemini_enabled;
@@ -262,12 +260,14 @@ mod tests {
     use crate::navigation::SettingsPage;
     use crate::test_support::{in_front, in_window, init_settings};
 
-    /// The Chat page in a window of its own.
-    struct Page;
+    /// The Chat page in a window of its own, its agents as `agents` says they stand.
+    struct Page {
+        agents: Vec<ProviderStatus>,
+    }
 
     impl Render for Page {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(super::super::page(SettingsPage::Chat, cx))
+            div().size_full().child(super::super::page(SettingsPage::Chat, &self.agents, cx))
         }
     }
 
@@ -285,7 +285,7 @@ mod tests {
     fn every_agent_has_its_row_and_what_the_host_says_under_its_name(cx: &mut TestAppContext) {
         cx.update(init_settings);
         let names = harness::Harness::ALL.map(harness::Harness::name);
-        cx.update(|cx| assert_eq!(section(cx).titles(), names));
+        cx.update(|cx| assert_eq!(section(&[], cx).titles(), names));
         let cli = CliStatus {
             adds: vec!["--plugin-dir".into(), "/host/plugin".into()],
             arguments: vec!["--permission-mode".into(), "bypassPermissions".into()],
@@ -307,9 +307,8 @@ mod tests {
         let cli = crate::test_support::cli_said("/bin/claude");
         let claude = harness::Harness::Claude;
         let said = crate::test_support::said(claude, Some(cli));
-        crate::test_support::shell_with(&[], cx);
-        cx.update(|cx| crate::test_support::agents_said(vec![said], cx));
-        let (window, _) = in_window(size(px(900.), px(1700.)), cx, |_, cx| cx.new(|_| Page));
+        let agents = vec![said];
+        let (window, _) = in_window(size(px(900.), px(1700.)), cx, |_, cx| cx.new(|_| Page { agents }));
         in_front(window, true, cx);
         let cx = &mut VisualTestContext::from_window(window, cx);
         cx.run_until_parked();

@@ -80,12 +80,6 @@ impl Shared {
         self.chat_tabs.of(host)
     }
 
-    /// What this machine's agent host last said of the provider it knows as `id`, as the
-    /// Settings pages show it: none before it said anything (`Chats::provider_status`).
-    pub(crate) fn provider_status<'a>(&self, id: &str, cx: &'a App) -> Option<&'a ProviderStatus> {
-        self.chats().read(cx).provider_status(id, cx)
-    }
-
     /// What `host`'s agent host last said of every provider.
     pub(crate) fn provider_statuses(&self, host: &HostId, cx: &App) -> Vec<ProviderStatus> {
         let chats = self.chat_tabs.of(host);

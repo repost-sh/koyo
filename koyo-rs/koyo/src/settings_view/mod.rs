@@ -45,6 +45,7 @@ pub use page_list::{PageList, ShowPage, tab};
 
 use crate::navigation::SettingsPage;
 use components::{SettingsPageColumn, SettingsSection};
+use koyo_agent::methods::ProviderStatus;
 
 /// The headings of the Settings tab's list of pages, and the pages under each, in order.
 const PAGE_GROUPS: [(&str, &[SettingsPage]); 2] = [
@@ -101,10 +102,11 @@ impl SettingsPage {
         }
     }
 
-    fn sections(self, cx: &App) -> Vec<SettingsSection> {
+    /// The page's sections, the Chat page's agents as `agents` says they stand.
+    fn sections(self, agents: &[ProviderStatus], cx: &App) -> Vec<SettingsSection> {
         match self {
             SettingsPage::General => general::sections(cx),
-            SettingsPage::Chat => chat::sections(cx),
+            SettingsPage::Chat => chat::sections(agents, cx),
             SettingsPage::Accounts => accounts::sections(cx),
             SettingsPage::Appearance => appearance::sections(cx),
             SettingsPage::Browser => browser::sections(cx),
@@ -120,11 +122,11 @@ impl SettingsPage {
 
     /// Whether the page's title or anything on it mentions `query`, which must already be
     /// trimmed and lowercase. Searches the same sections the page shows.
-    fn matches(self, query: &str, cx: &App) -> bool {
+    fn matches(self, query: &str, agents: &[ProviderStatus], cx: &App) -> bool {
         query.is_empty()
             || self.title().to_lowercase().contains(query)
             || self
-                .sections(cx)
+                .sections(agents, cx)
                 .iter()
                 .any(|section| section.matches(query))
     }
@@ -139,8 +141,8 @@ pub fn init(cx: &mut App) {
 }
 
 /// The page's contents, beside the Settings tab's list of pages.
-fn page(page: SettingsPage, cx: &App) -> impl IntoElement {
-    SettingsPageColumn::new(page).children(page.sections(cx))
+fn page(page: SettingsPage, agents: &[ProviderStatus], cx: &App) -> impl IntoElement {
+    SettingsPageColumn::new(page).children(page.sections(agents, cx))
 }
 
 #[cfg(test)]
@@ -161,7 +163,7 @@ mod tests {
 
     impl Render for General {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(page(SettingsPage::General, cx))
+            div().size_full().child(page(SettingsPage::General, &[], cx))
         }
     }
 

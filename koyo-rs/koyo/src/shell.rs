@@ -180,7 +180,8 @@ impl Shell {
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let settings_pages = cx.new(|cx| PageList::new(window, cx));
+        let agents = shared.read(cx).chats().read(cx).providers().clone();
+        let settings_pages = cx.new(|cx| PageList::new(agents, window, cx));
         let downloads = cx.new(crate::browser::DownloadsButton::new);
         let into_focus = cx.new(|_| into_focus::IntoFocus::default());
         let _subscriptions = [

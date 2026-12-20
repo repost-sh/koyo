@@ -141,8 +141,8 @@ fn chat(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 fn launcher_on_opencode(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<AnyWindowHandle> {
     let shell = drawn.shell.clone();
     let known = drawn.cx.read(|cx| {
-        let shared = shell.read(cx).shared.read(cx);
-        shared.provider_status(OPENCODE, cx).is_some()
+        let chats = shell.read(cx).shared.read(cx).chats().read(cx);
+        chats.provider_status(OPENCODE, cx).is_some()
     });
     said.push(format!("before ⌘T, the host had said how OpenCode stands: {known}"));
     drawn.cx.simulate_keystrokes(drawn.window, "cmd-t");
@@ -151,7 +151,8 @@ fn launcher_on_opencode(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<Any
     drawn.press(launcher, "tab")?;
     drawn.until(HOST, |drawn| {
         let runs = |cx: &gpui_kit::App| {
-            let status = shell.read(cx).shared.read(cx).provider_status(OPENCODE, cx);
+            let chats = shell.read(cx).shared.read(cx).chats().read(cx);
+            let status = chats.provider_status(OPENCODE, cx);
             status.is_some_and(|status| status.cli.is_some())
         };
         Ok(drawn.cx.read(runs))

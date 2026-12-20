@@ -21,15 +21,17 @@ use crate::settings::{
     chat_verbosity_turns_menu,
 };
 use crate::theme;
+use koyo_agent::methods::ProviderStatus;
 
 /// The stops of the effort slider, one for each of [`Effort::ALL`].
 const EFFORT_STOPS: [f32; 5] = [0., 1., 2., 3., 4.];
 
-pub fn sections(cx: &App) -> Vec<SettingsSection> {
+/// The Chat page, its agents as `agents` says they stand.
+pub fn sections(agents: &[ProviderStatus], cx: &App) -> Vec<SettingsSection> {
     vec![
         new_chats(cx),
-        chat_agents::section(cx),
-        koyo(cx),
+        chat_agents::section(agents, cx),
+        koyo(agents, cx),
         layout(cx),
         composer(cx),
         progress(),
@@ -53,7 +55,7 @@ fn effort_at(stop: f32) -> Effort {
 
 /// What Koyo adds to a chat: its tools, and its instructions, whose words for each agent
 /// are folded under their switch, to read and not to change.
-fn koyo(cx: &App) -> SettingsSection {
+fn koyo(agents: &[ProviderStatus], cx: &App) -> SettingsSection {
     let p = theme::palette(cx);
     let gemini = settings::get(cx).gemini_enabled;
     let words = |title: String, words: Option<String>| {
@@ -64,7 +66,7 @@ fn koyo(cx: &App) -> SettingsSection {
         .filter(|provider| providers::is_enabled(provider.word(), gemini))
         .flat_map(|provider| {
             let name = provider.name();
-            let status = chat_agents::status(provider, cx);
+            let status = chat_agents::status(provider, agents);
             let hosted = status.and_then(|status| status.chat_view.as_ref()?.instructions.clone());
             let in_cli = status.and_then(|status| status.cli.as_ref()?.instructions.clone());
             [

@@ -16,6 +16,7 @@ use super::{PAGE_GROUPS, SettingsPage};
 use crate::model::SettingsTab;
 use crate::shell::{icon, row, section_label};
 use crate::theme;
+use koyo_agent::methods::ProviderStatus;
 
 /// How wide the list of pages is.
 const WIDTH: f32 = 220.;
@@ -27,20 +28,27 @@ pub struct ShowPage(pub SettingsPage);
 
 /// The list of pages' search field, a view of its own so the window drawing the Settings tab
 /// again doesn't build it again; and what's typed in it, which the list keeps between the times
-/// the tab is open.
+/// the tab is open; and what this machine's agent host last said of each agent, which the Chat
+/// page shows and its search reads.
 pub struct PageList {
     search: Entity<InputState>,
+    agents: Entity<Vec<ProviderStatus>>,
     /// The search text, trimmed and lowercased for matching.
     query: String,
     _search: Subscription,
 }
 
 impl PageList {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        agents: Entity<Vec<ProviderStatus>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let _search = cx.subscribe_in(&search, window, Self::on_search_event);
         PageList {
             search,
+            agents,
             query: String::new(),
             _search,
         }
@@ -78,7 +86,7 @@ impl PageList {
                 let pages: Vec<_> = pages
                     .iter()
                     .copied()
-                    .filter(|page| page.matches(&self.query, cx))
+                    .filter(|page| page.matches(&self.query, self.agents.read(cx), cx))
                     .collect();
                 (!pages.is_empty()).then_some((*heading, pages))
             })
@@ -107,11 +115,12 @@ impl Render for PageList {
 /// The Settings tab's content on `page`: the pages `list` lists at its left, and the page beside
 /// them.
 pub fn tab(list: &Entity<PageList>, page: SettingsPage, cx: &App) -> impl IntoElement {
+    let agents = list.read(cx).agents.read(cx);
     div()
         .size_full()
         .flex()
         .child(pages(list, page, cx))
-        .child(div().flex_1().min_w_0().h_full().child(super::page(page, cx)))
+        .child(div().flex_1().min_w_0().h_full().child(super::page(page, agents, cx)))
 }
 
 /// The list of pages, `page` picked, under `list`'s search field.

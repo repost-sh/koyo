@@ -206,7 +206,7 @@ mod tests {
             control::allow_denied("Windsurf", cx);
         });
         let matches = |query: &str, cx: &mut TestAppContext| {
-            cx.read(|cx| SettingsPage::McpServer.matches(query, cx))
+            cx.read(|cx| SettingsPage::McpServer.matches(query, &[], cx))
         };
         assert!(matches("windsurf", cx), "the clients are listed");
         assert!(!matches("recent activity", cx));

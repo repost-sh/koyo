@@ -285,3 +285,14 @@ fn pages_switch_inside_the_settings_tab_and_back_and_forward_walk_them(cx: &mut 
     assert!(!on_general(window, cx), "Forward to Appearance");
     assert!(settings_tab(window, Tabs::TopRail, cx).is_some());
 }
+
+/// The Chat page, drawn in the window it shows in, takes how this machine's agents stand from
+/// the chats the shell holds, never by reading the window being drawn.
+#[gpui_kit::test]
+fn the_chat_page_draws_in_the_window_it_shows_in(cx: &mut TestAppContext) {
+    let (window, _) = chat_shell("settings-chat-page", Tabs::Sidebar, cx);
+    open_settings(window, cx);
+    act(window, crate::settings_view::ShowPage(SettingsPage::Chat), cx);
+    draw(window, cx);
+    assert!(shows_settings(window, cx));
+}

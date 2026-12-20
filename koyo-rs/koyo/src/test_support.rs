@@ -61,7 +61,9 @@ pub use tabs::{
 pub use providers::agents;
 #[cfg(test)]
 pub use providers::two_agents;
-pub use providers::{agents_said, cli_said, said};
+#[cfg(feature = "visual-check")]
+pub use providers::agents_said;
+pub use providers::{cli_said, said};
 pub use started::init;
 #[cfg(feature = "visual-check")]
 pub use started::launch;

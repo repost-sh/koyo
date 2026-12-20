@@ -77,7 +77,7 @@ fn the_page_says_how_remote_access_stands_and_lists_your_devices_as_the_feed_say
             hosts,
         ]
     );
-    assert!(cx.read(|cx| SettingsPage::RemoteAccess.matches("koyo 1.9.0", cx)));
+    assert!(cx.read(|cx| SettingsPage::RemoteAccess.matches("koyo 1.9.0", &[], cx)));
 }
 
 /// What a device's row says of it standing as `state`, running this app's build.

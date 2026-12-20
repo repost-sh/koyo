@@ -106,7 +106,7 @@ mod tests {
 
     impl Render for About {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(super::super::page(SettingsPage::About, cx))
+            div().size_full().child(super::super::page(SettingsPage::About, &[], cx))
         }
     }
 
