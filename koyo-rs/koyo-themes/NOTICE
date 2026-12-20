@@ -34,6 +34,37 @@ SOFTWARE.
 
 ==============================================================================
 
+Aura
+
+Themes: Aura Dark
+Source: https://github.com/daltonmenezes/aura-theme
+Licence: MIT
+From: https://raw.githubusercontent.com/daltonmenezes/aura-theme/20924aa0a43975420edd0e0b2f919e07a3eff9c9/packages/kitty/aura-theme.conf
+
+MIT License
+
+Copyright (c) 2021 - * Dalton Menezes
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+
 Ayu
 
 Themes: Ayu Dark, Ayu Mirage, Ayu Light
@@ -163,6 +194,38 @@ SOFTWARE.
 
 ==============================================================================
 
+Doom One, ported by NTBBloodbath
+
+Themes: Doom One Dark, Doom One Light
+Source: https://github.com/NTBBloodbath/doom-one.nvim
+Licence: MIT
+From: https://raw.githubusercontent.com/NTBBloodbath/doom-one.nvim/960d8bf49904001b7cf37fdc34ca18dffb21b024/extras/kitty-dark.conf
+From: https://raw.githubusercontent.com/NTBBloodbath/doom-one.nvim/960d8bf49904001b7cf37fdc34ca18dffb21b024/extras/kitty-light.conf
+
+Doom One is Henrik Lissner's, from Doom Emacs (github.com/doomemacs/themes, MIT, Copyright (c) 2016-2026 Henrik Lissner). Emacs has no terminal file, so these are the terminal colours of its Neovim port.
+
+Copyright (c) 2021 NTBBloodbath
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+
 Dracula
 
 Themes: Dracula
@@ -239,6 +302,38 @@ Everforest has no terminal file of its own, so its colours are read from its Vim
 MIT License
 
 Copyright (c) 2019 sainnhe
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+
+Flexoki
+
+Themes: Flexoki Dark, Flexoki Light
+Source: https://github.com/kepano/flexoki
+Licence: MIT
+From: https://raw.githubusercontent.com/kepano/flexoki/8d723bac4a9ac46adfdf99d42155286977aac72a/kitty/flexoki_dark.conf
+From: https://raw.githubusercontent.com/kepano/flexoki/8d723bac4a9ac46adfdf99d42155286977aac72a/kitty/flexoki_light.conf
+
+MIT License
+
+Copyright (c) 2023 Steph Ango
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -358,6 +453,40 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 
+Gruvbox Material
+
+Themes: Gruvbox Material Dark, Gruvbox Material Light
+Source: https://github.com/sainnhe/gruvbox-material
+Licence: MIT
+From: https://raw.githubusercontent.com/sainnhe/gruvbox-material/831b471aa32642bbe0ee746bb972759176ef9383/autoload/gruvbox_material.vim
+From: https://raw.githubusercontent.com/sainnhe/gruvbox-material/831b471aa32642bbe0ee746bb972759176ef9383/colors/gruvbox-material.vim
+
+Gruvbox Material has no terminal file of its own, so its colours are read from its Vim palette, as its colour scheme maps them to the terminal, at its medium contrast.
+
+MIT License
+
+Copyright (c) 2020 sainnhe
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+
 Iceberg
 
 Themes: Iceberg Dark, Iceberg Light
@@ -459,6 +588,40 @@ SOFTWARE.
 
 ==============================================================================
 
+Kanso
+
+Themes: Kanso Zen, Kanso Ink, Kanso Mist, Kanso Pearl
+Source: https://github.com/webhooked/kanso.nvim
+Licence: MIT
+From: https://raw.githubusercontent.com/webhooked/kanso.nvim/1afbbb449aa0254823dbe1932e3cbb51886ff9fe/extras/ghostty/kanso-ink
+From: https://raw.githubusercontent.com/webhooked/kanso.nvim/1afbbb449aa0254823dbe1932e3cbb51886ff9fe/extras/ghostty/kanso-mist
+From: https://raw.githubusercontent.com/webhooked/kanso.nvim/1afbbb449aa0254823dbe1932e3cbb51886ff9fe/extras/ghostty/kanso-pearl
+From: https://raw.githubusercontent.com/webhooked/kanso.nvim/1afbbb449aa0254823dbe1932e3cbb51886ff9fe/extras/ghostty/kanso-zen
+
+MIT License
+
+Copyright (c) 2025 Webhooked
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+
 Lucario
 
 Themes: Lucario
@@ -469,6 +632,38 @@ From: https://raw.githubusercontent.com/raphamorim/lucario/a9cf850453268d3e62d16
 MIT License
 
 Copyright (c) 2014-present Raphael Amorim
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+
+Melange
+
+Themes: Melange Dark, Melange Light
+Source: https://github.com/savq/melange-nvim
+Licence: MIT
+From: https://raw.githubusercontent.com/savq/melange-nvim/ce42f6b629beeaa00591ba73a77d3eeac4cf28ce/term/ghostty/melange_dark
+From: https://raw.githubusercontent.com/savq/melange-nvim/ce42f6b629beeaa00591ba73a77d3eeac4cf28ce/term/ghostty/melange_light
+
+MIT License
+
+Copyright (c) 2021 Sergio Alejandro Vargas
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -1070,6 +1265,25 @@ Any thing you build with this should also be MIT licensed.
 
 ==============================================================================
 
+Snazzy
+
+Themes: Snazzy
+Source: https://github.com/sindresorhus/iterm2-snazzy
+Licence: MIT
+From: https://raw.githubusercontent.com/sindresorhus/iterm2-snazzy/27b3156992a87ccb36c44448592e85da70f61acc/Snazzy.itermcolors
+
+MIT License
+
+Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+
 Solarized
 
 Themes: Solarized Dark, Solarized Light
@@ -1448,6 +1662,42 @@ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
 LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+
+Visual Studio Code
+
+Themes: VS Code Dark Modern, VS Code Light Modern
+Source: https://github.com/microsoft/vscode
+Licence: MIT
+From: https://raw.githubusercontent.com/microsoft/vscode/3597498a2a02f2dc5f72af3ba442156359cd47c6/extensions/theme-defaults/themes/dark_modern.json
+From: https://raw.githubusercontent.com/microsoft/vscode/3597498a2a02f2dc5f72af3ba442156359cd47c6/extensions/theme-defaults/themes/light_modern.json
+From: https://raw.githubusercontent.com/microsoft/vscode/3597498a2a02f2dc5f72af3ba442156359cd47c6/src/vs/platform/theme/common/colors/editorColors.ts
+From: https://raw.githubusercontent.com/microsoft/vscode/3597498a2a02f2dc5f72af3ba442156359cd47c6/src/vs/workbench/contrib/terminal/common/terminalColorRegistry.ts
+
+VS Code's default themes, as its terminal draws them: their ground and text from the theme, their sixteen colours, and a cursor and selection the theme leaves out, from VS Code's own defaults.
+
+MIT License
+
+Copyright (c) 2015 - present Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ==============================================================================
 

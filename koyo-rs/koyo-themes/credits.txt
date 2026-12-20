@@ -6,6 +6,11 @@ name = Apprentice
 repo = https://github.com/romainl/Apprentice
 licence = MIT
 
+[aura]
+name = Aura
+repo = https://github.com/daltonmenezes/aura-theme
+licence = MIT
+
 [ayu]
 name = Ayu
 repo = https://github.com/ayu-theme/vscode-ayu
@@ -26,6 +31,12 @@ name = Deus
 repo = https://github.com/ajmwagar/vim-deus
 licence = MIT
 
+[doom-one]
+name = Doom One, ported by NTBBloodbath
+repo = https://github.com/NTBBloodbath/doom-one.nvim
+licence = MIT
+note = Doom One is Henrik Lissner's, from Doom Emacs (github.com/doomemacs/themes, MIT, Copyright (c) 2016-2026 Henrik Lissner). Emacs has no terminal file, so these are the terminal colours of its Neovim port.
+
 [dracula]
 name = Dracula
 repo = https://github.com/dracula/ghostty
@@ -42,6 +53,11 @@ name = Everforest
 repo = https://github.com/sainnhe/everforest
 licence = MIT
 note = Everforest has no terminal file of its own, so its colours are read from its Vim palette.
+
+[flexoki]
+name = Flexoki
+repo = https://github.com/kepano/flexoki
+licence = MIT
 
 [github]
 name = GitHub themes, ported by projekt0n
@@ -60,6 +76,12 @@ repo = https://github.com/morhetz/gruvbox
 licence = MIT
 note = Gruvbox's README gives its licence as MIT/X11 and names no copyright holder; its author is morhetz. It has no terminal file of its own, so its colours are read from its Vim colour scheme.
 
+[gruvbox-material]
+name = Gruvbox Material
+repo = https://github.com/sainnhe/gruvbox-material
+licence = MIT
+note = Gruvbox Material has no terminal file of its own, so its colours are read from its Vim palette, as its colour scheme maps them to the terminal, at its medium contrast.
+
 [iceberg]
 name = Iceberg
 repo = https://github.com/cocopon/iceberg.vim
@@ -77,9 +99,19 @@ name = Kanagawa
 repo = https://github.com/rebelot/kanagawa.nvim
 licence = MIT
 
+[kanso]
+name = Kanso
+repo = https://github.com/webhooked/kanso.nvim
+licence = MIT
+
 [lucario]
 name = Lucario
 repo = https://github.com/raphamorim/lucario
+licence = MIT
+
+[melange]
+name = Melange
+repo = https://github.com/savq/melange-nvim
 licence = MIT
 
 [miasma]
@@ -159,6 +191,11 @@ name = Shades of Purple
 repo = https://github.com/ahmadawais/shades-of-purple-vscode
 licence = MIT
 
+[snazzy]
+name = Snazzy
+repo = https://github.com/sindresorhus/iterm2-snazzy
+licence = MIT
+
 [solarized]
 name = Solarized
 repo = https://github.com/altercation/solarized
@@ -191,6 +228,12 @@ note = Tokyo Night is enkia's (github.com/tokyo-night/tokyo-night-vscode-theme, 
 name = Tomorrow
 repo = https://github.com/chriskempson/tomorrow-theme
 licence = MIT
+
+[vscode]
+name = Visual Studio Code
+repo = https://github.com/microsoft/vscode
+licence = MIT
+note = VS Code's default themes, as its terminal draws them: their ground and text from the theme, their sixteen colours, and a cursor and selection the theme leaves out, from VS Code's own defaults.
 
 [zenbones]
 name = Zenbones

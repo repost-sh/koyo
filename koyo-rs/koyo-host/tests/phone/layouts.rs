@@ -303,7 +303,7 @@ fn a_macs_branch_prefix_look_and_spaces_are_followed() {
     let Answer::Themes(themes) = ask(&phone, Request::Themes {}) else {
         panic!("the themes weren't listed");
     };
-    assert_eq!(themes.iter().filter(|theme| theme.dark).count(), 68);
+    assert_eq!(themes.iter().filter(|theme| theme.dark).count(), 78);
     assert!(themes.iter().any(|theme| theme.id == "nord-default" && theme.name == "Nord"));
     let nord = Request::PickTheme {
         host,

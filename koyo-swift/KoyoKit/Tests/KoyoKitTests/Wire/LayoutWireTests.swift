@@ -92,10 +92,10 @@ struct LayoutWireTests {
             Issue.record("the themes read as another answer")
             return
         }
-        #expect(themes.filter(\.dark).count == 68)
-        #expect(themes.filter { !$0.dark }.count == 29)
+        #expect(themes.filter(\.dark).count == 78)
+        #expect(themes.filter { !$0.dark }.count == 35)
         #expect(themes.first { $0.id == "ayu-mirage" }?.variant == "Mirage")
-        let darkFirst = themes.prefix(68).allSatisfy(\.dark)
+        let darkFirst = themes.prefix(78).allSatisfy(\.dark)
         #expect(darkFirst)
     }
 }

@@ -221,7 +221,7 @@ licence = MIT
 copyright = Copyright (c) 2017 Junegunn Choi
 text = https://raw.githubusercontent.com/junegunn/seoul256.vim/0357ff3e44faab66c98bc98dfc89c834e37012da/colors/seoul256.vim
 lines = 13-34
-prefix = " 
+prefix = "
 
 [credit shades-of-purple]
 name = Shades of Purple
@@ -282,6 +282,65 @@ licence = MIT
 copyright = Copyright (c) 2022 Michael Chris Lopez
 text = https://raw.githubusercontent.com/zenbones-theme/zenbones.nvim/8304d8df9b823ff11e103afa62f38c39f534abe6/LICENSE
 
+[credit flexoki]
+name = Flexoki
+repo = https://github.com/kepano/flexoki
+licence = MIT
+copyright = Copyright (c) 2023 Steph Ango
+text = https://raw.githubusercontent.com/kepano/flexoki/8d723bac4a9ac46adfdf99d42155286977aac72a/LICENSE
+
+[credit gruvbox-material]
+name = Gruvbox Material
+repo = https://github.com/sainnhe/gruvbox-material
+licence = MIT
+copyright = Copyright (c) 2020 sainnhe
+text = https://raw.githubusercontent.com/sainnhe/gruvbox-material/831b471aa32642bbe0ee746bb972759176ef9383/LICENSE
+note = Gruvbox Material has no terminal file of its own, so its colours are read from its Vim palette, as its colour scheme maps them to the terminal, at its medium contrast.
+
+[credit doom-one]
+name = Doom One, ported by NTBBloodbath
+repo = https://github.com/NTBBloodbath/doom-one.nvim
+licence = MIT
+copyright = Copyright (c) 2021 NTBBloodbath
+text = https://raw.githubusercontent.com/NTBBloodbath/doom-one.nvim/960d8bf49904001b7cf37fdc34ca18dffb21b024/LICENSE
+note = Doom One is Henrik Lissner's, from Doom Emacs (github.com/doomemacs/themes, MIT, Copyright (c) 2016-2026 Henrik Lissner). Emacs has no terminal file, so these are the terminal colours of its Neovim port.
+
+[credit snazzy]
+name = Snazzy
+repo = https://github.com/sindresorhus/iterm2-snazzy
+licence = MIT
+copyright = Copyright (c) Sindre Sorhus
+text = https://raw.githubusercontent.com/sindresorhus/iterm2-snazzy/27b3156992a87ccb36c44448592e85da70f61acc/license
+
+[credit aura]
+name = Aura
+repo = https://github.com/daltonmenezes/aura-theme
+licence = MIT
+copyright = Copyright (c) 2021 Dalton Menezes
+text = https://raw.githubusercontent.com/daltonmenezes/aura-theme/20924aa0a43975420edd0e0b2f919e07a3eff9c9/LICENSE
+
+[credit melange]
+name = Melange
+repo = https://github.com/savq/melange-nvim
+licence = MIT
+copyright = Copyright (c) 2021 Sergio Alejandro Vargas
+text = https://raw.githubusercontent.com/savq/melange-nvim/ce42f6b629beeaa00591ba73a77d3eeac4cf28ce/LICENSE
+
+[credit kanso]
+name = Kanso
+repo = https://github.com/webhooked/kanso.nvim
+licence = MIT
+copyright = Copyright (c) 2025 Webhooked
+text = https://raw.githubusercontent.com/webhooked/kanso.nvim/1afbbb449aa0254823dbe1932e3cbb51886ff9fe/LICENSE
+
+[credit vscode]
+name = Visual Studio Code
+repo = https://github.com/microsoft/vscode
+licence = MIT
+copyright = Copyright (c) 2015 - present Microsoft Corporation
+text = https://raw.githubusercontent.com/microsoft/vscode/3597498a2a02f2dc5f72af3ba442156359cd47c6/LICENSE.txt
+note = VS Code's default themes, as its terminal draws them: their ground and text from the theme, their sixteen colours, and a cursor and selection the theme leaves out, from VS Code's own defaults.
+
 [apprentice-default]
 name = Apprentice
 family = Apprentice
@@ -291,6 +350,16 @@ accent = #5f875f
 credit = apprentice
 source = https://raw.githubusercontent.com/romainl/Apprentice/2a4557410fe6b5e3906c5290d42c4e4d8813b0d8/README.md
 format = xresources
+
+[aura-dark]
+name = Aura Dark
+family = Aura
+variant = Dark
+appearance = dark
+accent = #a277ff
+credit = aura
+source = https://raw.githubusercontent.com/daltonmenezes/aura-theme/20924aa0a43975420edd0e0b2f919e07a3eff9c9/packages/kitty/aura-theme.conf
+format = kitty
 
 [ayu-dark]
 name = Ayu Dark
@@ -363,6 +432,16 @@ source = https://raw.githubusercontent.com/ajmwagar/vim-deus/1be965e7bc1c01e7db5
 format = alacritty
 scheme = schemes.deus
 
+[doom-one-dark]
+name = Doom One Dark
+family = Doom One
+variant = Dark
+appearance = dark
+accent = #51afef
+credit = doom-one
+source = https://raw.githubusercontent.com/NTBBloodbath/doom-one.nvim/960d8bf49904001b7cf37fdc34ca18dffb21b024/extras/kitty-dark.conf
+format = kitty
+
 [dracula-default]
 name = Dracula
 family = Dracula
@@ -398,6 +477,16 @@ format = inline
 background = #2d353b
 foreground = #d3c6aa
 palette = #343f44 #e67e80 #a7c080 #dbbc7f #7fbbb3 #d699b6 #83c092 #d3c6aa #859289 #e67e80 #a7c080 #dbbc7f #7fbbb3 #d699b6 #83c092 #d3c6aa
+
+[flexoki-dark]
+name = Flexoki Dark
+family = Flexoki
+variant = Dark
+appearance = dark
+accent = #4385be
+credit = flexoki
+source = https://raw.githubusercontent.com/kepano/flexoki/8d723bac4a9ac46adfdf99d42155286977aac72a/kitty/flexoki_dark.conf
+format = kitty
 
 [github-dark]
 name = GitHub Dark
@@ -488,6 +577,20 @@ background = #32302f
 foreground = #ebdbb2
 palette = #32302f #cc241d #98971a #d79921 #458588 #b16286 #689d6a #a89984 #928374 #fb4934 #b8bb26 #fabd2f #83a598 #d3869b #8ec07c #ebdbb2
 
+[gruvbox-material-dark]
+name = Gruvbox Material Dark
+family = Gruvbox Material
+variant = Dark
+appearance = dark
+accent = #e78a4e
+credit = gruvbox-material
+source = https://raw.githubusercontent.com/sainnhe/gruvbox-material/831b471aa32642bbe0ee746bb972759176ef9383/autoload/gruvbox_material.vim https://raw.githubusercontent.com/sainnhe/gruvbox-material/831b471aa32642bbe0ee746bb972759176ef9383/colors/gruvbox-material.vim
+format = inline
+background = #282828
+foreground = #d4be98
+selection-background = #45403d
+palette = #5a524c #ea6962 #a9b665 #d8a657 #7daea3 #d3869b #89b482 #d4be98 #5a524c #ea6962 #a9b665 #d8a657 #7daea3 #d3869b #89b482 #d4be98
+
 [iceberg-dark]
 name = Iceberg Dark
 family = Iceberg
@@ -536,6 +639,36 @@ credit = kanagawa
 source = https://raw.githubusercontent.com/rebelot/kanagawa.nvim/bb85e4bfc8d89b0e62c8fa53ccdd13d12e2f77b3/extras/ghostty/kanagawa-dragon
 format = ghostty
 
+[kanso-zen]
+name = Kanso Zen
+family = Kanso
+variant = Zen
+appearance = dark
+accent = #7fb4ca
+credit = kanso
+source = https://raw.githubusercontent.com/webhooked/kanso.nvim/1afbbb449aa0254823dbe1932e3cbb51886ff9fe/extras/ghostty/kanso-zen
+format = ghostty
+
+[kanso-ink]
+name = Kanso Ink
+family = Kanso
+variant = Ink
+appearance = dark
+accent = #7fb4ca
+credit = kanso
+source = https://raw.githubusercontent.com/webhooked/kanso.nvim/1afbbb449aa0254823dbe1932e3cbb51886ff9fe/extras/ghostty/kanso-ink
+format = ghostty
+
+[kanso-mist]
+name = Kanso Mist
+family = Kanso
+variant = Mist
+appearance = dark
+accent = #7fb4ca
+credit = kanso
+source = https://raw.githubusercontent.com/webhooked/kanso.nvim/1afbbb449aa0254823dbe1932e3cbb51886ff9fe/extras/ghostty/kanso-mist
+format = ghostty
+
 [lucario-default]
 name = Lucario
 family = Lucario
@@ -545,6 +678,16 @@ accent = #f0cc04
 credit = lucario
 source = https://raw.githubusercontent.com/raphamorim/lucario/a9cf850453268d3e62d16516f92d399d3587058a/alacritty/lucario.toml
 format = alacritty
+
+[melange-dark]
+name = Melange Dark
+family = Melange
+variant = Dark
+appearance = dark
+accent = #e49b5d
+credit = melange
+source = https://raw.githubusercontent.com/savq/melange-nvim/ce42f6b629beeaa00591ba73a77d3eeac4cf28ce/term/ghostty/melange_dark
+format = ghostty
 
 [miasma-default]
 name = Miasma
@@ -794,6 +937,16 @@ format = vscode
 cursor-text = #15152b
 why = its cursor and the text under it are one colour, which hides the letter the cursor is on; the text takes the ground
 
+[snazzy-default]
+name = Snazzy
+family = Snazzy
+variant = Default
+appearance = dark
+accent = #57c7ff
+credit = snazzy
+source = https://raw.githubusercontent.com/sindresorhus/iterm2-snazzy/27b3156992a87ccb36c44448592e85da70f61acc/Snazzy.itermcolors
+format = iterm
+
 [solarized-dark]
 name = Solarized Dark
 family = Solarized
@@ -975,6 +1128,20 @@ credit = tomorrow
 source = https://raw.githubusercontent.com/chriskempson/tomorrow-theme/ccf6666d888198d341b26b3a99d0bc96500ad503/Xdefaults/XresourceTomorrowNightBright
 format = xresources
 
+[vscode-dark-modern]
+name = VS Code Dark Modern
+family = VS Code
+variant = Dark Modern
+appearance = dark
+accent = #0078d4
+credit = vscode
+source = https://raw.githubusercontent.com/microsoft/vscode/3597498a2a02f2dc5f72af3ba442156359cd47c6/extensions/theme-defaults/themes/dark_modern.json https://raw.githubusercontent.com/microsoft/vscode/3597498a2a02f2dc5f72af3ba442156359cd47c6/src/vs/workbench/contrib/terminal/common/terminalColorRegistry.ts https://raw.githubusercontent.com/microsoft/vscode/3597498a2a02f2dc5f72af3ba442156359cd47c6/src/vs/platform/theme/common/colors/editorColors.ts
+format = inline
+background = #181818
+foreground = #cccccc
+selection-background = #264f78
+palette = #000000 #cd3131 #0dbc79 #e5e510 #2472c8 #bc3fbc #11a8cd #e5e5e5 #666666 #f14c4c #23d18b #f5f543 #3b8eea #d670d6 #29b8db #e5e5e5
+
 [zenbones-zenwritten-dark]
 name = Zenbones Zenwritten Dark
 family = Zenbones
@@ -1035,6 +1202,16 @@ credit = catppuccin
 source = https://raw.githubusercontent.com/catppuccin/ghostty/92b40c1137b647bdc21f999c098d19d3f59a0227/themes/catppuccin-latte.conf
 format = ghostty
 
+[doom-one-light]
+name = Doom One Light
+family = Doom One
+variant = Light
+appearance = light
+accent = #4078f2
+credit = doom-one
+source = https://raw.githubusercontent.com/NTBBloodbath/doom-one.nvim/960d8bf49904001b7cf37fdc34ca18dffb21b024/extras/kitty-light.conf
+format = kitty
+
 [everforest-light]
 name = Everforest Light
 family = Everforest
@@ -1047,6 +1224,16 @@ format = inline
 background = #fdf6e3
 foreground = #5c6a72
 palette = #5c6a72 #f85552 #8da101 #dfa000 #3a94c5 #df69ba #35a77c #939f91 #5c6a72 #f85552 #8da101 #dfa000 #3a94c5 #df69ba #35a77c #f4f0d9
+
+[flexoki-light]
+name = Flexoki Light
+family = Flexoki
+variant = Light
+appearance = light
+accent = #205ea6
+credit = flexoki
+source = https://raw.githubusercontent.com/kepano/flexoki/8d723bac4a9ac46adfdf99d42155286977aac72a/kitty/flexoki_light.conf
+format = kitty
 
 [github-light]
 name = GitHub Light
@@ -1127,6 +1314,20 @@ background = #f2e5bc
 foreground = #3c3836
 palette = #f2e5bc #cc241d #98971a #d79921 #458588 #b16286 #689d6a #7c6f64 #928374 #9d0006 #79740e #b57614 #076678 #8f3f71 #427b58 #3c3836
 
+[gruvbox-material-light]
+name = Gruvbox Material Light
+family = Gruvbox Material
+variant = Light
+appearance = light
+accent = #c35e0a
+credit = gruvbox-material
+source = https://raw.githubusercontent.com/sainnhe/gruvbox-material/831b471aa32642bbe0ee746bb972759176ef9383/autoload/gruvbox_material.vim https://raw.githubusercontent.com/sainnhe/gruvbox-material/831b471aa32642bbe0ee746bb972759176ef9383/colors/gruvbox-material.vim
+format = inline
+background = #fbf1c7
+foreground = #654735
+selection-background = #eee0b7
+palette = #654735 #c14a4a #6c782e #b47109 #45707a #945e80 #4c7a5d #ddccab #654735 #c14a4a #6c782e #b47109 #45707a #945e80 #4c7a5d #ddccab
+
 [iceberg-light]
 name = Iceberg Light
 family = Iceberg
@@ -1148,6 +1349,26 @@ appearance = light
 accent = #545464
 credit = kanagawa
 source = https://raw.githubusercontent.com/rebelot/kanagawa.nvim/bb85e4bfc8d89b0e62c8fa53ccdd13d12e2f77b3/extras/ghostty/kanagawa-lotus
+format = ghostty
+
+[kanso-pearl]
+name = Kanso Pearl
+family = Kanso
+variant = Pearl
+appearance = light
+accent = #4d699b
+credit = kanso
+source = https://raw.githubusercontent.com/webhooked/kanso.nvim/1afbbb449aa0254823dbe1932e3cbb51886ff9fe/extras/ghostty/kanso-pearl
+format = ghostty
+
+[melange-light]
+name = Melange Light
+family = Melange
+variant = Light
+appearance = light
+accent = #bc5c00
+credit = melange
+source = https://raw.githubusercontent.com/savq/melange-nvim/ce42f6b629beeaa00591ba73a77d3eeac4cf28ce/term/ghostty/melange_light
 format = ghostty
 
 [night-owl-light]
@@ -1280,6 +1501,21 @@ accent = #eab700
 credit = tomorrow
 source = https://raw.githubusercontent.com/chriskempson/tomorrow-theme/ccf6666d888198d341b26b3a99d0bc96500ad503/Xdefaults/XresourceTomorrow
 format = xresources
+
+[vscode-light-modern]
+name = VS Code Light Modern
+family = VS Code
+variant = Light Modern
+appearance = light
+accent = #005fb8
+credit = vscode
+source = https://raw.githubusercontent.com/microsoft/vscode/3597498a2a02f2dc5f72af3ba442156359cd47c6/extensions/theme-defaults/themes/light_modern.json https://raw.githubusercontent.com/microsoft/vscode/3597498a2a02f2dc5f72af3ba442156359cd47c6/src/vs/workbench/contrib/terminal/common/terminalColorRegistry.ts https://raw.githubusercontent.com/microsoft/vscode/3597498a2a02f2dc5f72af3ba442156359cd47c6/src/vs/platform/theme/common/colors/editorColors.ts
+format = inline
+background = #f8f8f8
+foreground = #3b3b3b
+cursor = #005fb8
+selection-background = #add6ff
+palette = #000000 #cd3131 #107c10 #949800 #0451a5 #bc05bc #0598bc #555555 #666666 #f14c4c #14ce14 #b5ba00 #3b8eea #d670d6 #29b8db #a5a5a5
 
 [zenbones-zenwritten-light]
 name = Zenbones Zenwritten Light

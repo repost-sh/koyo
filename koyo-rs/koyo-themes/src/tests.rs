@@ -2,8 +2,8 @@ use super::{ALL, Theme};
 
 #[test]
 fn every_variant_the_site_tags_is_a_theme_with_a_name_of_its_own() {
-    assert_eq!(Theme::all(true).count(), 68);
-    assert_eq!(Theme::all(false).count(), 29);
+    assert_eq!(Theme::all(true).count(), 78);
+    assert_eq!(Theme::all(false).count(), 35);
     let mut ids: Vec<_> = ALL.iter().map(|theme| theme.id).collect();
     let mut names: Vec<_> = ALL.iter().map(|theme| theme.name).collect();
     ids.sort_unstable();

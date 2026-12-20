@@ -31,6 +31,36 @@ palette = 13=#8787af
 palette = 14=#5fafaf
 palette = 15=#ffffff
 
+[aura-dark]
+name = Aura Dark
+family = Aura
+variant = Dark
+appearance = dark
+credit = aura
+accent = #a277ff
+background = #21202e
+foreground = #edecee
+cursor-color = #edecee
+cursor-text = #21202e
+selection-background = #1c1b22
+selection-foreground = #edecee
+palette = 0=#1c1b22
+palette = 1=#ff6767
+palette = 2=#61ffca
+palette = 3=#ffca85
+palette = 4=#a277ff
+palette = 5=#a277ff
+palette = 6=#61ffca
+palette = 7=#edecee
+palette = 8=#4d4d4d
+palette = 9=#ffca85
+palette = 10=#a277ff
+palette = 11=#ffca85
+palette = 12=#a277ff
+palette = 13=#a277ff
+palette = 14=#61ffca
+palette = 15=#edecee
+
 [ayu-dark]
 name = Ayu Dark
 family = Ayu
@@ -241,6 +271,36 @@ palette = 13=#c858e9
 palette = 14=#2bcec2
 palette = 15=#ffffff
 
+[doom-one-dark]
+name = Doom One Dark
+family = Doom One
+variant = Dark
+appearance = dark
+credit = doom-one
+accent = #51afef
+background = #282c34
+foreground = #bbc2cf
+cursor-color = #51afef
+cursor-text = #282c34
+selection-background = #2257a0
+selection-foreground = #bbc2cf
+palette = 0=#282c34
+palette = 1=#ff6c6b
+palette = 2=#98be65
+palette = 3=#ecbe7b
+palette = 4=#51afef
+palette = 5=#a9a1e1
+palette = 6=#46d9ff
+palette = 7=#bbc2cf
+palette = 8=#3f444a
+palette = 9=#ff6c6b
+palette = 10=#98be65
+palette = 11=#da8548
+palette = 12=#51afef
+palette = 13=#a9a1e1
+palette = 14=#46d9ff
+palette = 15=#efefef
+
 [dracula-default]
 name = Dracula
 family = Dracula
@@ -330,6 +390,36 @@ palette = 12=#7fbbb3
 palette = 13=#d699b6
 palette = 14=#83c092
 palette = 15=#d3c6aa
+
+[flexoki-dark]
+name = Flexoki Dark
+family = Flexoki
+variant = Dark
+appearance = dark
+credit = flexoki
+accent = #4385be
+background = #100f0f
+foreground = #cecdc3
+cursor-color = #cecdc3
+cursor-text = #100f0f
+selection-background = #403e3c
+selection-foreground = #cecdc3
+palette = 0=#100f0f
+palette = 1=#af3029
+palette = 2=#66800b
+palette = 3=#ad8301
+palette = 4=#205ea6
+palette = 5=#a02f6f
+palette = 6=#24837b
+palette = 7=#878580
+palette = 8=#6f6e69
+palette = 9=#d14d41
+palette = 10=#879a39
+palette = 11=#d0a215
+palette = 12=#4385be
+palette = 13=#ce5d97
+palette = 14=#3aa99f
+palette = 15=#cecdc3
 
 [github-dark]
 name = GitHub Dark
@@ -571,6 +661,36 @@ palette = 13=#d3869b
 palette = 14=#8ec07c
 palette = 15=#ebdbb2
 
+[gruvbox-material-dark]
+name = Gruvbox Material Dark
+family = Gruvbox Material
+variant = Dark
+appearance = dark
+credit = gruvbox-material
+accent = #e78a4e
+background = #282828
+foreground = #d4be98
+cursor-color = #d4be98
+cursor-text = #282828
+selection-background = #45403d
+selection-foreground = #d4be98
+palette = 0=#5a524c
+palette = 1=#ea6962
+palette = 2=#a9b665
+palette = 3=#d8a657
+palette = 4=#7daea3
+palette = 5=#d3869b
+palette = 6=#89b482
+palette = 7=#d4be98
+palette = 8=#5a524c
+palette = 9=#ea6962
+palette = 10=#a9b665
+palette = 11=#d8a657
+palette = 12=#7daea3
+palette = 13=#d3869b
+palette = 14=#89b482
+palette = 15=#d4be98
+
 [iceberg-dark]
 name = Iceberg Dark
 family = Iceberg
@@ -691,6 +811,96 @@ palette = 13=#938aa9
 palette = 14=#7aa89f
 palette = 15=#c5c9c5
 
+[kanso-zen]
+name = Kanso Zen
+family = Kanso
+variant = Zen
+appearance = dark
+credit = kanso
+accent = #7fb4ca
+background = #090e13
+foreground = #c5c9c7
+cursor-color = #c5c9c7
+cursor-text = #090e13
+selection-background = #22262d
+selection-foreground = #c5c9c7
+palette = 0=#090e13
+palette = 1=#c4746e
+palette = 2=#8a9a7b
+palette = 3=#c4b28a
+palette = 4=#8ba4b0
+palette = 5=#a292a3
+palette = 6=#8ea4a2
+palette = 7=#a4a7a4
+palette = 8=#5c6066
+palette = 9=#e46876
+palette = 10=#87a987
+palette = 11=#e6c384
+palette = 12=#7fb4ca
+palette = 13=#938aa9
+palette = 14=#7aa89f
+palette = 15=#c5c9c7
+
+[kanso-ink]
+name = Kanso Ink
+family = Kanso
+variant = Ink
+appearance = dark
+credit = kanso
+accent = #7fb4ca
+background = #14171d
+foreground = #c5c9c7
+cursor-color = #c5c9c7
+cursor-text = #14171d
+selection-background = #3e424a
+selection-foreground = #c5c9c7
+palette = 0=#14171d
+palette = 1=#c4746e
+palette = 2=#8a9a7b
+palette = 3=#c4b28a
+palette = 4=#8ba4b0
+palette = 5=#a292a3
+palette = 6=#8ea4a2
+palette = 7=#a4a7a4
+palette = 8=#5c6066
+palette = 9=#e46876
+palette = 10=#87a987
+palette = 11=#e6c384
+palette = 12=#7fb4ca
+palette = 13=#938aa9
+palette = 14=#7aa89f
+palette = 15=#c5c9c7
+
+[kanso-mist]
+name = Kanso Mist
+family = Kanso
+variant = Mist
+appearance = dark
+credit = kanso
+accent = #7fb4ca
+background = #23262d
+foreground = #c5c9c7
+cursor-color = #c5c9c7
+cursor-text = #23262d
+selection-background = #43464e
+selection-foreground = #c5c9c7
+palette = 0=#23262d
+palette = 1=#c4746e
+palette = 2=#8a9a7b
+palette = 3=#c4b28a
+palette = 4=#8ba4b0
+palette = 5=#a292a3
+palette = 6=#8ea4a2
+palette = 7=#a4a7a4
+palette = 8=#5c6066
+palette = 9=#e46876
+palette = 10=#87a987
+palette = 11=#e6c384
+palette = 12=#7fb4ca
+palette = 13=#938aa9
+palette = 14=#7aa89f
+palette = 15=#c5c9c7
+
 [lucario-default]
 name = Lucario
 family = Lucario
@@ -720,6 +930,36 @@ palette = 12=#d6acff
 palette = 13=#d4a9ff
 palette = 14=#b9ecfd
 palette = 15=#ffffff
+
+[melange-dark]
+name = Melange Dark
+family = Melange
+variant = Dark
+appearance = dark
+credit = melange
+accent = #e49b5d
+background = #292522
+foreground = #ece1d7
+cursor-color = #ece1d7
+cursor-text = #292522
+selection-background = #403a36
+selection-foreground = #ece1d7
+palette = 0=#34302c
+palette = 1=#bd8183
+palette = 2=#78997a
+palette = 3=#e49b5d
+palette = 4=#7f91b2
+palette = 5=#b380b0
+palette = 6=#7b9695
+palette = 7=#c1a78e
+palette = 8=#867462
+palette = 9=#d47766
+palette = 10=#85b695
+palette = 11=#ebc06d
+palette = 12=#a3a9ce
+palette = 13=#cf9bc2
+palette = 14=#89b3b6
+palette = 15=#ece1d7
 
 [miasma-default]
 name = Miasma
@@ -1441,6 +1681,36 @@ palette = 13=#fb94ff
 palette = 14=#80fcff
 palette = 15=#ffffff
 
+[snazzy-default]
+name = Snazzy
+family = Snazzy
+variant = Default
+appearance = dark
+credit = snazzy
+accent = #57c7ff
+background = #282a36
+foreground = #eff0eb
+cursor-color = #eaeaea
+cursor-text = #282a36
+selection-background = #92bcd0
+selection-foreground = #000000
+palette = 0=#000000
+palette = 1=#ff5c57
+palette = 2=#5af78e
+palette = 3=#f3f99d
+palette = 4=#57c7ff
+palette = 5=#ff6ac1
+palette = 6=#9aedfe
+palette = 7=#f1f1f0
+palette = 8=#686868
+palette = 9=#ff5c57
+palette = 10=#5af78e
+palette = 11=#f3f99d
+palette = 12=#57c7ff
+palette = 13=#ff6ac1
+palette = 14=#9aedfe
+palette = 15=#f1f1f0
+
 [solarized-dark]
 name = Solarized Dark
 family = Solarized
@@ -1921,6 +2191,36 @@ palette = 13=#b777e0
 palette = 14=#54ced6
 palette = 15=#2a2a2a
 
+[vscode-dark-modern]
+name = VS Code Dark Modern
+family = VS Code
+variant = Dark Modern
+appearance = dark
+credit = vscode
+accent = #0078d4
+background = #181818
+foreground = #cccccc
+cursor-color = #cccccc
+cursor-text = #181818
+selection-background = #264f78
+selection-foreground = #cccccc
+palette = 0=#000000
+palette = 1=#cd3131
+palette = 2=#0dbc79
+palette = 3=#e5e510
+palette = 4=#2472c8
+palette = 5=#bc3fbc
+palette = 6=#11a8cd
+palette = 7=#e5e5e5
+palette = 8=#666666
+palette = 9=#f14c4c
+palette = 10=#23d18b
+palette = 11=#f5f543
+palette = 12=#3b8eea
+palette = 13=#d670d6
+palette = 14=#29b8db
+palette = 15=#e5e5e5
+
 [zenbones-zenwritten-dark]
 name = Zenbones Zenwritten Dark
 family = Zenbones
@@ -2101,6 +2401,36 @@ palette = 13=#fe85d8
 palette = 14=#2d9fa8
 palette = 15=#bcc0cc
 
+[doom-one-light]
+name = Doom One Light
+family = Doom One
+variant = Light
+appearance = light
+credit = doom-one
+accent = #4078f2
+background = #fafafa
+foreground = #383a42
+cursor-color = #4078f2
+cursor-text = #fafafa
+selection-background = #a0bcf8
+selection-foreground = #383a42
+palette = 0=#fafafa
+palette = 1=#e45649
+palette = 2=#50a14f
+palette = 3=#986801
+palette = 4=#4078f2
+palette = 5=#b751b6
+palette = 6=#0184bc
+palette = 7=#383a42
+palette = 8=#9ca0a4
+palette = 9=#e45649
+palette = 10=#50a14f
+palette = 11=#da8548
+palette = 12=#4078f2
+palette = 13=#b751b6
+palette = 14=#0184bc
+palette = 15=#efefef
+
 [everforest-light]
 name = Everforest Light
 family = Everforest
@@ -2130,6 +2460,36 @@ palette = 12=#3a94c5
 palette = 13=#df69ba
 palette = 14=#35a77c
 palette = 15=#f4f0d9
+
+[flexoki-light]
+name = Flexoki Light
+family = Flexoki
+variant = Light
+appearance = light
+credit = flexoki
+accent = #205ea6
+background = #fffcf0
+foreground = #100f0f
+cursor-color = #100f0f
+cursor-text = #fffcf0
+selection-background = #cecdc3
+selection-foreground = #100f0f
+palette = 0=#100f0f
+palette = 1=#d14d41
+palette = 2=#879a39
+palette = 3=#d0a215
+palette = 4=#4385be
+palette = 5=#ce5d97
+palette = 6=#3aa99f
+palette = 7=#fffcf0
+palette = 8=#6f6e69
+palette = 9=#af3029
+palette = 10=#66800b
+palette = 11=#ad8301
+palette = 12=#205ea6
+palette = 13=#a02f6f
+palette = 14=#24837b
+palette = 15=#f2f0e5
 
 [github-light]
 name = GitHub Light
@@ -2341,6 +2701,36 @@ palette = 13=#8f3f71
 palette = 14=#427b58
 palette = 15=#3c3836
 
+[gruvbox-material-light]
+name = Gruvbox Material Light
+family = Gruvbox Material
+variant = Light
+appearance = light
+credit = gruvbox-material
+accent = #c35e0a
+background = #fbf1c7
+foreground = #654735
+cursor-color = #654735
+cursor-text = #fbf1c7
+selection-background = #eee0b7
+selection-foreground = #654735
+palette = 0=#654735
+palette = 1=#c14a4a
+palette = 2=#6c782e
+palette = 3=#b47109
+palette = 4=#45707a
+palette = 5=#945e80
+palette = 6=#4c7a5d
+palette = 7=#ddccab
+palette = 8=#654735
+palette = 9=#c14a4a
+palette = 10=#6c782e
+palette = 11=#b47109
+palette = 12=#45707a
+palette = 13=#945e80
+palette = 14=#4c7a5d
+palette = 15=#ddccab
+
 [iceberg-light]
 name = Iceberg Light
 family = Iceberg
@@ -2400,6 +2790,66 @@ palette = 12=#6693bf
 palette = 13=#624c83
 palette = 14=#5e857a
 palette = 15=#43436c
+
+[kanso-pearl]
+name = Kanso Pearl
+family = Kanso
+variant = Pearl
+appearance = light
+credit = kanso
+accent = #4d699b
+background = #f2f1ef
+foreground = #22262d
+cursor-color = #22262d
+cursor-text = #f2f1ef
+selection-background = #e2e1df
+selection-foreground = #22262d
+palette = 0=#22262d
+palette = 1=#c84053
+palette = 2=#6f894e
+palette = 3=#77713f
+palette = 4=#4d699b
+palette = 5=#b35b79
+palette = 6=#597b75
+palette = 7=#9f9f99
+palette = 8=#5c6066
+palette = 9=#d7474b
+palette = 10=#6e915f
+palette = 11=#836f4a
+palette = 12=#6693bf
+palette = 13=#624c83
+palette = 14=#5e857a
+palette = 15=#f2f1ef
+
+[melange-light]
+name = Melange Light
+family = Melange
+variant = Light
+appearance = light
+credit = melange
+accent = #bc5c00
+background = #f1f1f1
+foreground = #54433a
+cursor-color = #54433a
+cursor-text = #f1f1f1
+selection-background = #d9d3ce
+selection-foreground = #54433a
+palette = 0=#e9e1db
+palette = 1=#c77b8b
+palette = 2=#6e9b72
+palette = 3=#bc5c00
+palette = 4=#7892bd
+palette = 5=#be79bb
+palette = 6=#739797
+palette = 7=#7d6658
+palette = 8=#a98a78
+palette = 9=#bf0021
+palette = 10=#3a684a
+palette = 11=#a06d00
+palette = 12=#465aa4
+palette = 13=#904180
+palette = 14=#3d6568
+palette = 15=#54433a
 
 [night-owl-light]
 name = Night Owl Light
@@ -2790,6 +3240,36 @@ palette = 12=#4271ae
 palette = 13=#b777e0
 palette = 14=#54ced6
 palette = 15=#efefef
+
+[vscode-light-modern]
+name = VS Code Light Modern
+family = VS Code
+variant = Light Modern
+appearance = light
+credit = vscode
+accent = #005fb8
+background = #f8f8f8
+foreground = #3b3b3b
+cursor-color = #005fb8
+cursor-text = #f8f8f8
+selection-background = #add6ff
+selection-foreground = #3b3b3b
+palette = 0=#000000
+palette = 1=#cd3131
+palette = 2=#107c10
+palette = 3=#949800
+palette = 4=#0451a5
+palette = 5=#bc05bc
+palette = 6=#0598bc
+palette = 7=#555555
+palette = 8=#666666
+palette = 9=#f14c4c
+palette = 10=#14ce14
+palette = 11=#b5ba00
+palette = 12=#3b8eea
+palette = 13=#d670d6
+palette = 14=#29b8db
+palette = 15=#a5a5a5
 
 [zenbones-zenwritten-light]
 name = Zenbones Zenwritten Light
