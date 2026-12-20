@@ -1,7 +1,7 @@
 //! Settings → Remote access on a lane (RA-A), for the lane check (`visual::lane`): the page as it
 //! stands, the switch, Add Device with the code another device joins with, Join with the right
-//! code, a wrong one and an address nothing answers on, Remove, Stay awake, the question switching
-//! off asks while a terminal runs, and the row that adds a server over SSH. The switches are the
+//! code, a wrong one and an address nothing answers on, Remove, Stay awake, switching off and on
+//! while a terminal runs, which it outlives, and the row that adds a server over SSH. The switches are the
 //! system's own, so they're flipped as they flip; every other control is pressed where it's drawn.
 
 use gpui_kit::{AnyWindowHandle, Focusable as _};
@@ -39,7 +39,7 @@ pub fn steps(id: &str) -> Option<fn(&mut Lane, &Step) -> Ran> {
         "RA-A-08" => switching::joined_notice,
         "RA-A-09" => switching::removed,
         "RA-A-10" => switching::stay_awake,
-        "RA-A-11" => switching::asks,
+        "RA-A-11" => switching::outlived,
         "RA-A-12" => add_host_row,
         _ => return None,
     })

@@ -2,14 +2,13 @@
 //! it switches, and alone then, beside a spinner; and while it's on, where the gateway listens,
 //! staying awake while plugged in, and your devices as the gateway's feed says them, each
 //! another's to remove, this Mac's with a code to show (`add_device`) and a pool to join (`join`).
-//! What it shows is `crate::remote_access`'s, and every act is `koyo remote`'s, asked first when it
-//! would end the terminals running here, as a quit asks. Each other device's row says the build it
-//! runs after how it stands, and one of another build than this app's has Update beside it (7.6):
-//! two builds have no order, so Update brings it to this one's. It asks first when the update
-//! would end its terminals or its chats at work (`update`) and shows each step in its row. Add
-//! Server over SSH installs Koyo on a Linux server and adds it (`add_host`), and a server's row
-//! says how Cloud stands there, as the app follows it, with Try Again while it isn't ready
-//! (`docs/cloud.md` 6.5). Nothing here is reachable by `settings_set`.
+//! What it shows is `crate::remote_access`'s, and every act is `koyo remote`'s. Each other device's
+//! row says the build it runs after how it stands, and one of another build than this app's has
+//! Update beside it (7.6): two builds have no order, so Update brings it to this one's. It asks
+//! first when the update would end its terminals or its chats at work (`update`) and shows each
+//! step in its row. Add Server over SSH installs Koyo on a Linux server and adds it (`add_host`),
+//! and a server's row says how Cloud stands there, as the app follows it, with Try Again while it
+//! isn't ready (`docs/cloud.md` 6.5). Nothing here is reachable by `settings_set`.
 
 mod add_device;
 mod add_host;
@@ -27,7 +26,7 @@ mod why;
 use gpui_kit::{App, ElementId, SharedString, Window};
 use koyo_gateway_control::update::{Daemon, Step};
 use koyo_gateway_control::{Listening, Member, Status};
-use koyo_host::remote::{self, Listed, Running};
+use koyo_host::remote::{self, Listed};
 use koyo_workspace_control::Readiness;
 
 use super::components::{PillButton, SettingRow, SettingsSection};
@@ -60,11 +59,10 @@ const TURNING_OFF: &str = "Turning off";
 const LOOKING: &str = "Looking for them";
 
 /// Has remote access read at launch and, on a Mac, the daemons' jobs loaded over SSH taken over
-/// (`docs/remote.md` 7.4), asking over the window first while terminals run; and says once, as a
-/// notice, each device that joins.
+/// (`docs/remote.md` 7.4); and says once, as a notice, each device that joins.
 pub fn follow(cx: &mut App) {
     let access = remote_access(cx);
-    cx.subscribe(&access, |_, event, cx| match event {
+    cx.subscribe(&access, |_, event, _| match event {
         Event::Joined(member) => {
             let (device, said) = (member.device, joining(member));
             #[cfg(target_os = "macos")]
@@ -73,8 +71,6 @@ pub fn follow(cx: &mut App) {
             log::info!("remote access: {device}: {said}");
         }
         Event::On => {}
-        #[cfg(target_os = "macos")]
-        Event::TakeOver(running) => ask_take_over(running, cx),
     })
     .detach();
     crate::remote_access::start(cx);
@@ -361,96 +357,9 @@ pub(super) fn ask_to_update(member: Member, end_terminals: bool, cx: &mut App) {
     .detach();
 }
 
-/// Flips the switch, asking first when it would end the terminals running here.
+/// Flips the switch.
 fn flip(on: bool, cx: &mut App) {
-    let switching = remote_access(cx).update(cx, |access, cx| access.switch(on, false, cx));
-    cx.spawn(async move |cx| {
-        if let Some(running) = switching.await {
-            cx.update(|cx| ask_switch(on, &running, cx));
-        }
-    })
-    .detach();
-}
-
-/// Asks whether to switch remote access on or off though it ends `running`, as a quit asks
-/// whether to stop what runs.
-fn ask_switch(on: bool, running: &[Running], cx: &mut App) {
-    let question = switching(on, running);
-    over_window(cx, move |window, cx| {
-        let switch = move |cx: &mut App| {
-            let access = remote_access(cx);
-            access
-                .update(cx, |access, cx| access.switch(on, true, cx))
-                .detach();
-        };
-        modal::confirm(question, switch, window, cx);
-    });
-}
-
-/// What's asked before switching remote access on or off ends `running`.
-fn switching(on: bool, running: &[Running]) -> Confirm {
-    let (title, doing, yes) = if on {
-        (
-            "Turn on remote access?",
-            "Switching remote access on",
-            "Turn On",
-        )
-    } else {
-        (
-            "Turn off remote access?",
-            "Switching remote access off",
-            "Turn Off",
-        )
-    };
-    Confirm {
-        title: title.to_owned(),
-        text: ending(doing, running),
-        yes,
-        no: "Cancel",
-        tone: Tone::Danger,
-    }
-}
-
-/// Asks, at launch, whether the daemons started over SSH may restart in this login, which ends
-/// `running` (`docs/remote.md` 7.4); a no leaves them, to ask again at the next launch.
-#[cfg(target_os = "macos")]
-fn ask_take_over(running: &[Running], cx: &mut App) {
-    let question = taking_over(running);
-    over_window(cx, move |window, cx| {
-        let restart = |cx: &mut App| {
-            remote_access(cx).update(cx, |access, cx| access.take_over(true, cx));
-        };
-        modal::confirm(question, restart, window, cx);
-    });
-}
-
-/// What's asked before the daemons started over SSH restart in this login, ending `running`.
-#[cfg(target_os = "macos")]
-fn taking_over(running: &[Running]) -> Confirm {
-    Confirm {
-        title: "Restart Koyo's services?".to_owned(),
-        text: format!(
-            "Koyo's services were started over SSH. Restarted in your login, they can read the \
-             Keychain. {}",
-            ending("Restarting them", running)
-        ),
-        yes: "Restart",
-        no: "Cancel",
-        tone: Tone::Danger,
-    }
-}
-
-/// What `doing` ends, as `koyo remote` says it: "Switching remote access on ends the terminals
-/// running on this Mac: build, serve."
-fn ending(doing: &str, running: &[Running]) -> String {
-    let names: Vec<&str> = running
-        .iter()
-        .map(|terminal| terminal.name.as_str())
-        .collect();
-    format!(
-        "{doing} ends the terminals running on this Mac: {}.",
-        names.join(", ")
-    )
+    remote_access(cx).update(cx, |access, cx| access.switch(on, cx));
 }
 
 /// Asks whether to remove `member` from your devices, as a removal asks.

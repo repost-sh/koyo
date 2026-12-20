@@ -9,18 +9,8 @@ use koyo_daemon::service::Manager;
 use koyo_gateway_control::local::{JoinedPool, Listening, Member};
 
 use super::gateway::{CODE_LIFETIME, CODE_NOTE, listed, named};
-use super::switch::Refused;
-use super::{Asked, END_TERMINALS, GATEWAY_OFF, NO_TAILSCALE, OFF, Remote, columns, qr, written};
+use super::{Asked, GATEWAY_OFF, NO_TAILSCALE, OFF, Remote, columns, qr, written};
 use crate::blocking::Blocking;
-
-/// What a command that may end terminals is doing, as a sentence names it.
-const SWITCHING_ON: &str = "Switching remote access on";
-const SWITCHING_OFF: &str = "Switching remote access off";
-const REMOVING_THIS: &str = if cfg!(target_os = "macos") {
-    "Removing this Mac"
-} else {
-    "Removing this computer"
-};
 
 /// How a command that did what it was asked left this host.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,9 +33,9 @@ impl<M: Manager> Remote<'_, M> {
         may: Blocking<'_>,
     ) -> Result<Done, String> {
         match asked {
-            Asked::On { end_terminals } => self.say_on(end_terminals, out, may),
-            Asked::Off { end_terminals } => {
-                (self.switch_off(end_terminals, may)).map_err(|why| refused(why, SWITCHING_OFF))?;
+            Asked::On => self.say_on(out, may),
+            Asked::Off => {
+                self.switch_off(may)?;
                 let _ = writeln!(out, "{OFF}");
                 Ok(Done::Kept)
             }
@@ -58,14 +48,11 @@ impl<M: Manager> Remote<'_, M> {
                 let _ = writeln!(out, "{CODE_NOTE}");
                 Ok(Done::Kept)
             }
-            Asked::Join {
-                code,
-                end_terminals,
-            } => {
+            Asked::Join { code } => {
                 let done = if self.is_on(may)? {
                     Done::Kept
                 } else {
-                    self.say_on(end_terminals, out, may)?
+                    self.say_on(out, may)?
                 };
                 let joined = self.join(code, true, may).map_err(|why| why.to_string())?;
                 let _ = writeln!(out, "{}", joined_said(joined));
@@ -75,24 +62,16 @@ impl<M: Manager> Remote<'_, M> {
                 let _ = write!(out, "{}", devices(self.devices(may)?));
                 Ok(Done::Kept)
             }
-            Asked::Remove {
-                device,
-                end_terminals,
-            } => {
-                self.say_removed(&device, end_terminals, out, may)?;
+            Asked::Remove { device } => {
+                self.say_removed(&device, out, may)?;
                 Ok(Done::Kept)
             }
         }
     }
 
     /// Turns remote access on and says where the gateway listens; and how it left this host.
-    fn say_on(
-        &self,
-        end_terminals: bool,
-        out: &mut impl Write,
-        may: Blocking<'_>,
-    ) -> Result<Done, String> {
-        let on = (self.switch_on(end_terminals, may)).map_err(|why| refused(why, SWITCHING_ON))?;
+    fn say_on(&self, out: &mut impl Write, may: Blocking<'_>) -> Result<Done, String> {
+        let on = self.switch_on(may)?;
         let _ = writeln!(out, "{}", listening(on.status.listening)?);
         Ok(match on.until_logout {
             Some(user) => Done::UntilLogout(until_logout(&on.status.name, &user)),
@@ -105,13 +84,12 @@ impl<M: Manager> Remote<'_, M> {
     fn say_removed(
         &self,
         given: &str,
-        end_terminals: bool,
         out: &mut impl Write,
         may: Blocking<'_>,
     ) -> Result<(), String> {
         let members = self.devices(may)?;
         let member = named(&members, given)?;
-        (self.remove(member, end_terminals, may)).map_err(|why| refused(why, REMOVING_THIS))?;
+        self.remove(member, may)?;
         let _ = writeln!(out, "Removed {} from your devices.", member.name);
         if member.this_device {
             let _ = writeln!(out, "{OFF}");
@@ -137,20 +115,6 @@ fn until_logout(host: &str, user: &str) -> String {
     format!(
         "Koyo can't keep running on {host} after you log out. An administrator can let it with: \
          sudo loginctl enable-linger {user}"
-    )
-}
-
-/// Why `doing` wasn't done, as a sentence: the terminals it would end, one a line, and how to
-/// go ahead; or why it couldn't.
-fn refused(why: Refused, doing: &str) -> String {
-    let running = match why {
-        Refused::Failed(sentence) => return sentence,
-        Refused::TerminalsRun(running) => running,
-    };
-    let rows = (running.iter()).map(|terminal| (terminal.name.as_str(), terminal.cwd.display()));
-    format!(
-        "{doing} ends the terminals running here:\n{}Add {END_TERMINALS} to go ahead.",
-        columns("  ", rows)
     )
 }
 

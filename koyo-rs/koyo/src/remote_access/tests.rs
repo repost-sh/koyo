@@ -6,7 +6,7 @@ use koyo_agent::harness::Harness;
 use koyo_daemon::harnesses::record::{self, Bringing};
 use koyo_gateway_control::update::Outcome;
 use koyo_gateway_control::{Key, kinds};
-use koyo_host::remote::{Held, Refused, Running};
+use koyo_host::remote::Held;
 
 use super::stand_in::{alone, among_three, member, this_build};
 use super::*;
@@ -114,26 +114,11 @@ fn remote_access_read_as_on_says_so_until_the_feed_lists_its_devices(cx: &mut Te
 }
 
 #[gpui_kit::test]
-fn an_act_refused_for_the_terminals_it_would_end_answers_them_and_says_nothing_else(
-    cx: &mut TestAppContext,
-) {
+fn an_act_that_failed_says_why(cx: &mut TestAppContext) {
     cx.update(crate::test_support::init);
     let access = cx.update(|cx| remote_access(cx));
-    let running = vec![Running {
-        name: "build".to_owned(),
-        cwd: "/Users/person/koyo".into(),
-    }];
-    let refused = Refused::TerminalsRun(running.clone());
-    let answered = cx.update(|cx| access.update(cx, |access, cx| access.refused(Err(refused), cx)));
-    assert_eq!(answered, Some(running));
-    assert_eq!(
-        cx.read(|cx| access.read(cx).said().map(str::to_owned)),
-        None
-    );
-
-    let failed = Refused::Failed("The service manager failed.".to_owned());
-    let answered = cx.update(|cx| access.update(cx, |access, cx| access.refused(Err(failed), cx)));
-    assert_eq!(answered, None);
+    let failed = Ok((Err("The service manager failed.".to_owned()), Ok(State::Off)));
+    cx.update(|cx| access.update(cx, |access, cx| access.acted(failed, cx)));
     assert_eq!(
         cx.read(|cx| access.read(cx).said().map(str::to_owned)),
         Some("The service manager failed.".to_owned())

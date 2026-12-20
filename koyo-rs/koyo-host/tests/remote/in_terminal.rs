@@ -1,8 +1,9 @@
-//! A switch typed in a terminal it ends (`docs/remote.md` 7.4): this test runs itself again in a
-//! terminal of the terminal daemon a client started, under a shell as a person's command runs,
-//! and there turns remote access on, told it may end the terminals. Its own terminal ends under
-//! it as the daemon stops, and the switch finishes all the same. It runs with a home of its own,
-//! where this user's service manager keeps none of the host's jobs: the fake keeps them.
+//! A switch typed in a terminal of the daemon it stops (`docs/remote.md` 7.4): this test runs
+//! itself again in a terminal of the terminal daemon a client started, under a shell as a
+//! person's command runs, and there turns remote access on. The daemon stops under it, leaving
+//! the terminal to its holder, the job's daemon takes it back, and the switch finishes in it, the
+//! shell running on after. It runs with a home of its own, where this user's service manager
+//! keeps none of the host's jobs: the fake keeps them.
 
 use std::io;
 use std::path::Path;
@@ -20,10 +21,10 @@ const INSIDE: &str = "KOYO_REMOTE_TEST_INSIDE";
 /// What the run inside the terminal leaves in the host's folder: how the switch went.
 const SWITCHED: &str = "switched";
 /// This test's name, which the run inside the terminal is asked for.
-const NAME: &str = "in_terminal::a_switch_typed_in_a_terminal_it_ends_finishes";
+const NAME: &str = "in_terminal::a_switch_typed_in_a_terminal_leaves_it_running";
 
 #[test]
-fn a_switch_typed_in_a_terminal_it_ends_finishes() {
+fn a_switch_typed_in_a_terminal_leaves_it_running() {
     if let Some(root) = std::env::var_os(INSIDE) {
         switch_inside(Path::new(&root));
         return;
@@ -36,7 +37,7 @@ fn a_switch_typed_in_a_terminal_it_ends_finishes() {
     let this = this.to_str().unwrap();
     let typed = [
         "-c",
-        "\"$@\"; true",
+        "\"$@\"; exec /bin/sleep 60",
         "sh",
         this,
         "--exact",
@@ -80,20 +81,15 @@ fn a_switch_typed_in_a_terminal_it_ends_finishes() {
     assert_eq!(std::fs::read_to_string(&switched).unwrap(), "Ok(Kept)");
     assert_eq!(alpha.registered(), 4);
     assert!(alpha.gateway_listens());
-    assert!(
-        running(&terminals).is_empty(),
-        "the terminal outlived the switch"
-    );
+    assert_eq!(running(&terminals), ["switch"], "the terminal outlived the switch");
 }
 
 /// Inside the terminal: turns remote access on for the host in `root`, saying what it did on
 /// the terminal, and leaves how it went in the host's folder.
 fn switch_inside(root: &Path) {
     let (daemons, manager) = super::parts(root, "alpha");
-    let on = Asked::On {
-        end_terminals: true,
-    };
-    let ran = Remote::new(&daemons, &manager, RELEASE).run(on, &mut io::stdout(), Blocking::lent());
+    let ran =
+        Remote::new(&daemons, &manager, RELEASE).run(Asked::On, &mut io::stdout(), Blocking::lent());
     let part = root.join("switched.part");
     std::fs::write(&part, format!("{ran:?}")).unwrap();
     std::fs::rename(part, root.join(SWITCHED)).unwrap();

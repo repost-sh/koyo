@@ -1,7 +1,7 @@
 use gpui_kit::TestAppContext;
 use koyo_gateway_control::update::{Daemon, Step, Terminal};
 use koyo_gateway_control::{JoinCode, Snapshot, System};
-use koyo_host::remote::{Held, Running, State};
+use koyo_host::remote::{Held, State};
 use koyo_workspace_control::{Check, Unready};
 
 use super::super::SettingsPage;
@@ -120,33 +120,6 @@ fn while_remote_access_switches_the_row_says_so_and_the_switch_shows_where_it_go
     let off = "Remote access: Reach your other computers' chats and terminals, and this one's from \
                them, over Tailscale.";
     assert_eq!(stands(cx), (words(&[switch, off]), None, (false, true)));
-}
-
-#[test]
-fn switching_while_terminals_run_asks_naming_them() {
-    let running = ["build", "serve"].map(|name| Running {
-        name: name.to_owned(),
-        cwd: "/Users/person/koyo".into(),
-    });
-    let on = switching(true, &running);
-    assert_eq!(
-        (on.title.as_str(), on.text.as_str(), on.yes),
-        (
-            "Turn on remote access?",
-            "Switching remote access on ends the terminals running on this Mac: build, serve.",
-            "Turn On"
-        )
-    );
-    let off = switching(false, &running[..1]);
-    assert_eq!(
-        (off.title.as_str(), off.text.as_str(), off.yes),
-        (
-            "Turn off remote access?",
-            "Switching remote access off ends the terminals running on this Mac: build.",
-            "Turn Off"
-        )
-    );
-    assert!(on.tone == Tone::Danger && off.tone == Tone::Danger);
 }
 
 #[test]

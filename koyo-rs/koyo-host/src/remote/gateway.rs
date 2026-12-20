@@ -11,7 +11,6 @@ use koyo_daemon::service::Manager;
 use koyo_gateway_control::local::{Code, JoinedPool, Member};
 use koyo_gateway_control::{ErrorCode, Failure, JoinCode};
 
-use super::switch::Refused;
 use super::{NO_TAILSCALE, Remote, THIS, written};
 use crate::blocking::Blocking;
 
@@ -96,18 +95,9 @@ impl<M: Manager> Remote<'_, M> {
 
     /// Removes `member` from the pool for good. This device removed, its gateway forgets its
     /// key and its pool, takes its own job away and ends, and the other three daemons' jobs
-    /// are removed: remote access is off, which ends the terminals running here, so it's
-    /// refused while some run, unless `end_terminals`.
-    pub fn remove(
-        &self,
-        member: &Member,
-        end_terminals: bool,
-        may: Blocking<'_>,
-    ) -> Result<(), Refused> {
+    /// are removed: remote access is off.
+    pub fn remove(&self, member: &Member, may: Blocking<'_>) -> Result<(), String> {
         let client = self.gateway_client(may)?;
-        if member.this_device {
-            self.terminals_may_end(end_terminals, may)?;
-        }
         (client.remove_device(member.device))
             .map_err(|failure| told(&failure, &format!("remove {}", member.name)))?;
         if member.this_device {

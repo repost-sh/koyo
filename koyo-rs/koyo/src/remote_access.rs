@@ -9,9 +9,10 @@
 //! same count of this device's own joins ([`Event::Joined`]): the pool this device's own join
 //! brought is where it starts from, as from the first. The member a code of this Mac's admitted,
 //! the feed says by the code's id, as an enrolment follows it ([`RemoteAccess::admitted`]). On a
-//! Mac, the daemons' jobs loaded over SSH are taken over at launch, once the terminals they'd end
-//! may end ([`Event::TakeOver`]). Another device asked to update says each step it takes
-//! ([`Updating`]), until the feed shows it back, running this app's build ([`runs_this_build`]).
+//! Mac, the daemons' jobs loaded over SSH are taken over at launch ([`start`]), the terminals
+//! running here left to their holders as the daemons restart. Another device asked to update
+//! says each step it takes ([`Updating`]), until the feed shows it back, running this app's build
+//! ([`runs_this_build`]).
 //! Read as on before the feed listed its devices, it says so ([`Event::On`]), and the gateway's
 //! followers reach it then, not at their next attempt ([`looks`]). It follows the pool's records of
 //! the harnesses too, by which a chat on a host says why Koyo couldn't put a harness there
@@ -38,7 +39,7 @@ use koyo_gateway_control::{
     Admitted, Build, Code, DeviceId, JoinCode, JoinedPool, Listening, Member, Snapshot, Status,
 };
 use koyo_host::daemons::All;
-use koyo_host::remote::{self, NotJoined, Refused, Remote, Running, State};
+use koyo_host::remote::{self, NotJoined, Remote, State};
 
 use crate::blocking::{self, Blocking};
 use crate::updates;
@@ -77,10 +78,6 @@ pub enum Event {
     /// Remote access was read as on, and its feed has listed no devices: the gateway answers
     /// now, so whoever follows its feed reaches it at once.
     On,
-    /// This install's daemons' jobs were loaded over SSH, and taking them over ends these
-    /// terminals.
-    #[cfg(target_os = "macos")]
-    TakeOver(Vec<Running>),
 }
 
 /// Where an update asked of another device stands.
@@ -157,13 +154,12 @@ pub fn looks(cx: &mut App) -> Receiver<()> {
     asked
 }
 
-/// At launch: on a Mac, takes over the jobs loaded over SSH first (`docs/remote.md` 7.4),
-/// asking through [`Event::TakeOver`] while terminals run; then reads whether remote access is
-/// on.
+/// At launch: on a Mac, takes over the jobs loaded over SSH first (`docs/remote.md` 7.4); then
+/// reads whether remote access is on.
 pub fn start(cx: &mut App) {
     remote_access(cx).update(cx, |access, cx| {
         #[cfg(target_os = "macos")]
-        access.take_over(false, cx);
+        access.take_over(cx);
         #[cfg(not(target_os = "macos"))]
         access.read(cx);
         access.read_adds(cx);
@@ -296,39 +292,31 @@ impl RemoteAccess {
         cx.notify();
     }
 
-    /// Switches remote access on or off, ending the terminals running here if `end_terminals`:
-    /// [`switching`](Self::switching) there until it's done and remote access read after it.
-    /// Answers the terminals it would end when it wasn't told it may, and did nothing; why it
-    /// failed is [`said`](Self::said).
-    pub fn switch(
-        &mut self,
-        on: bool,
-        end_terminals: bool,
-        cx: &mut Context<Self>,
-    ) -> Task<Option<Vec<Running>>> {
+    /// Switches remote access on or off: [`switching`](Self::switching) there until it's done
+    /// and remote access read after it; why it failed is [`said`](Self::said).
+    pub fn switch(&mut self, on: bool, cx: &mut Context<Self>) {
         self.switching = Some(on);
         self.said = None;
         cx.notify();
         let switching = then_read(cx, move |remote, may| {
             if on {
-                remote.switch_on(end_terminals, may).map(drop)
+                remote.switch_on(may).map(drop)
             } else {
-                remote.switch_off(end_terminals, may)
+                remote.switch_off(may)
             }
         });
         cx.spawn(async move |this, cx| {
             let switched = switching.await;
-            (this.update(cx, |this, cx| this.switched(switched, cx)))
-                .ok()
-                .flatten()
+            (this.update(cx, |this, cx| this.switched(switched, cx))).ok();
         })
+        .detach();
     }
 
     /// The switch under way done, as `switched` says: no longer under way, and remote access
     /// shown as read after it ([`acted`](Self::acted)).
-    fn switched(&mut self, switched: Acted, cx: &mut Context<Self>) -> Option<Vec<Running>> {
+    fn switched(&mut self, switched: Acted, cx: &mut Context<Self>) {
         self.switching = None;
-        self.acted(switched, cx)
+        self.acted(switched, cx);
     }
 
     /// A code for a device to join with, shown in the window; why there's none is
@@ -356,36 +344,36 @@ impl RemoteAccess {
     }
 
     /// Removes `member` from the pool for good, as Remove on its row does; the feed says it's
-    /// gone. It never ends the terminals running here: this device, removed, would switch remote
-    /// access off, so while they run it stays.
+    /// gone.
     pub fn remove(&mut self, member: Member, cx: &mut Context<Self>) {
-        let removing = self.acting(move |remote, may| remote.remove(&member, false, may), cx);
+        let removing = self.acting(move |remote, may| remote.remove(&member, may), cx);
         removing.detach();
     }
 
     /// Has the gateway keep the Mac awake while it's plugged in, or not.
     pub fn stay_awake(&mut self, on: bool, cx: &mut Context<Self>) {
-        let setting = self.acting(move |remote, may| Ok(remote.stay_awake(on, may)?), cx);
+        let setting = self.acting(move |remote, may| remote.stay_awake(on, may), cx);
         setting.detach();
     }
 
-    /// Takes over the jobs loaded over SSH, if any were, ending the terminals running here if
-    /// `end_terminals`; with some running and not told it may, asks through
-    /// [`Event::TakeOver`]. Then reads remote access again.
+    /// Takes over the jobs loaded over SSH, if any were, the terminals running here left to
+    /// their holders as the daemons restart; why it failed is [`said`](Self::said). Then reads
+    /// remote access again.
     #[cfg(target_os = "macos")]
-    pub fn take_over(&mut self, end_terminals: bool, cx: &mut Context<Self>) {
-        let taking = work(cx, move |remote, may| remote.take_over(end_terminals, may));
+    pub fn take_over(&mut self, cx: &mut Context<Self>) {
+        #[expect(
+            clippy::redundant_closure_for_method_calls,
+            reason = "the method's path names one lifetime of the remote it's lent; the closure \
+                      takes any"
+        )]
+        let taking = work(cx, |remote, may| remote.take_over(may));
         cx.spawn(async move |this, cx| {
             let taken = taking.await;
             (this.update(cx, |this, cx| {
                 match taken {
                     Ok(true) => log::info!("remote access: took over the jobs loaded over SSH"),
                     Ok(false) => {}
-                    Err(refused) => {
-                        if let Some(running) = this.refused(Err(refused), cx) {
-                            cx.emit(Event::TakeOver(running));
-                        }
-                    }
+                    Err(why) => this.failed(why, cx),
                 }
                 this.read(cx);
             }))
@@ -394,67 +382,53 @@ impl RemoteAccess {
         .detach();
     }
 
-    /// Works `act` off the main thread, then reads remote access again there: answers the
-    /// terminals it would have ended, if it was refused for them; why it failed otherwise is
+    /// Works `act` off the main thread, then reads remote access again there; why it failed is
     /// [`said`](Self::said).
     fn acting(
         &mut self,
-        act: impl FnOnce(&Remote<'_, System>, Blocking<'_>) -> Result<(), Refused> + Send + 'static,
+        act: impl FnOnce(&Remote<'_, System>, Blocking<'_>) -> Result<(), String> + Send + 'static,
         cx: &mut Context<Self>,
-    ) -> Task<Option<Vec<Running>>> {
+    ) -> Task<()> {
         self.said = None;
         cx.notify();
         let acting = then_read(cx, act);
         cx.spawn(async move |this, cx| {
             let acted = acting.await;
-            (this.update(cx, |this, cx| this.acted(acted, cx)))
-                .ok()
-                .flatten()
+            (this.update(cx, |this, cx| this.acted(acted, cx))).ok();
         })
     }
 
-    /// An act done and remote access read after it, as `acted` says: shown as read, and the
-    /// terminals the act would have ended, if it was refused for them; why it failed otherwise
-    /// said. Where this install's remote access couldn't be worked, neither was done, for the
-    /// same reason.
-    fn acted(&mut self, acted: Acted, cx: &mut Context<Self>) -> Option<Vec<Running>> {
+    /// An act done and remote access read after it, as `acted` says: shown as read, and why the
+    /// act failed said, if it did. Where this install's remote access couldn't be worked, neither
+    /// was done, for the same reason.
+    fn acted(&mut self, acted: Acted, cx: &mut Context<Self>) {
         let (done, state) = match acted {
             Ok(acted) => acted,
-            Err(why) => (Err(Refused::Failed(why.clone())), Err(why)),
+            Err(why) => (Err(why.clone()), Err(why)),
         };
         self.read_as(state, cx);
-        self.refused(done, cx)
+        if let Err(why) = done {
+            self.failed(why, cx);
+        }
     }
 
-    /// The terminals `done` would have ended, if it was refused for them; why it failed
-    /// otherwise said.
-    fn refused(
-        &mut self,
-        done: Result<(), Refused>,
-        cx: &mut Context<Self>,
-    ) -> Option<Vec<Running>> {
-        let refused = done.err()?;
-        match refused {
-            Refused::TerminalsRun(running) => Some(running),
-            Refused::Failed(why) => {
-                log::warn!("remote access: {why}");
-                self.said = Some(why);
-                cx.notify();
-                None
-            }
-        }
+    /// An act failed, `why`: said until the next.
+    fn failed(&mut self, why: String, cx: &mut Context<Self>) {
+        log::warn!("remote access: {why}");
+        self.said = Some(why);
+        cx.notify();
     }
 }
 
 /// How an act on remote access went, and remote access as read after it; or why this install's
 /// remote access couldn't be worked.
-type Acted = Result<(Result<(), Refused>, Result<State, String>), String>;
+type Acted = Result<(Result<(), String>, Result<State, String>), String>;
 
 /// Works `act` on this install's remote access off the main thread, then reads there how remote
 /// access stands after it.
 fn then_read(
     cx: &App,
-    act: impl FnOnce(&Remote<'_, System>, Blocking<'_>) -> Result<(), Refused> + Send + 'static,
+    act: impl FnOnce(&Remote<'_, System>, Blocking<'_>) -> Result<(), String> + Send + 'static,
 ) -> Task<Acted> {
     work(cx, move |remote, may| Ok((act(remote, may), remote.state(may))))
 }

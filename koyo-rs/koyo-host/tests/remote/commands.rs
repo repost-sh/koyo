@@ -320,58 +320,32 @@ fn a_join_that_fails_says_why_in_plain_words() {
     assert_eq!(beta.said(&["devices"]), format!("beta  {THIS}\n"));
 }
 
+/// A switch asks for nothing while terminals run here, and each terminal outlives it: the
+/// terminal daemon a client started, the job's that takes its place, and the one a client starts
+/// once remote access is off again each take it back.
 #[test]
-fn a_switch_that_would_end_terminals_names_them_and_waits_for_the_word() {
+fn the_terminals_running_here_outlive_each_switch_and_nothing_asks_first() {
     let alpha = Host::new("alpha");
     let state = || alpha.access().state(Blocking::lent()).unwrap();
     assert_eq!(state(), State::Off);
     let terminals = alpha.daemons.terminals();
-    super::terminals::start(&terminals, super::program(&alpha.root, &["termd"]));
+    let termd = || super::program(&alpha.root, &["termd"]);
+    super::terminals::start(&terminals, termd());
     open(&terminals, "build", &alpha.home());
-    let cwd = alpha.home();
-    let names = |doing: &str, name: &str| {
-        format!(
-            "{doing} ends the terminals running here:\n  {name}  {}\nAdd --end-terminals to go \
-             ahead.",
-            cwd.display()
-        )
-    };
 
-    assert_eq!(
-        alpha.refused(&["on"]),
-        (String::new(), names("Switching remote access on", "build"))
-    );
-    assert_eq!(alpha.registered(), 0);
-    let said = alpha.said(&["on", "--end-terminals"]);
-    assert_eq!(said, format!("On at {}.\n", alpha.address()));
+    assert_eq!(alpha.said(&["on"]), format!("On at {}.\n", alpha.address()));
     let State::On(status) = state() else {
         panic!("remote access isn't on");
     };
     assert_eq!(status.listening, Listening::At(vec![alpha.address()]));
-    assert!(
-        running(&terminals).is_empty(),
-        "the terminal outlived the switch"
-    );
-
-    open(&terminals, "serve", &alpha.home());
-    let removing = if cfg!(target_os = "macos") {
-        "Removing this Mac"
-    } else {
-        "Removing this computer"
-    };
-    assert_eq!(
-        alpha.refused(&["remove", "alpha"]),
-        (String::new(), names(removing, "serve"))
-    );
-    assert_eq!(alpha.said(&["devices"]), format!("alpha  {THIS}\n"));
-    assert_eq!(
-        alpha.refused(&["off"]),
-        (String::new(), names("Switching remote access off", "serve"))
-    );
     assert_eq!(alpha.registered(), 4);
-    assert_eq!(alpha.said(&["off", "--end-terminals"]), format!("{OFF}\n"));
+    assert_eq!(running(&terminals), ["build"], "the terminal outlived the switch on");
+
+    assert_eq!(alpha.said(&["off"]), format!("{OFF}\n"));
     assert_eq!(alpha.registered(), 0);
     assert_eq!(state(), State::Off);
+    super::terminals::start(&terminals, termd());
+    assert_eq!(running(&terminals), ["build"], "the terminal outlived the switch off");
 }
 
 /// Whether `device` is among `members` and connected.

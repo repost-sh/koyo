@@ -463,10 +463,11 @@ fn program() -> io::Result<PathBuf> {
     })
 }
 
-/// Runs `switch` with the hang-up held off. A switch stops the terminal daemon, whose terminals
-/// end, the one this command was typed in among them: their hang-up comes while the switch
-/// runs and is let go, so the switch finishes, and what the command says after goes nowhere,
-/// its writes to the terminal gone failing unheard.
+/// Runs `switch` with the hang-up held off. A terminal daemon from before holders
+/// (`koyo_term_control::HELD_SINCE`) ends its terminals as it stops, the one this command was
+/// typed in among them: their hang-up comes while the switch runs and is let go, so the switch
+/// finishes, and what the command says after goes nowhere, its writes to the terminal gone
+/// failing unheard.
 pub(crate) fn through_hang_up<T>(switch: impl FnOnce() -> T) -> T {
     // SAFETY: `signal` takes a signal number and the system's own `SIG_IGN`, and touches no
     // memory of this process's.

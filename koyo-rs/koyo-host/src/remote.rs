@@ -5,9 +5,9 @@
 //! The gateway runs either way, keeping the pool's records: off, its clients start it on no
 //! network; on, its job keeps it on Tailscale. Switching changes where it's reached, never what
 //! it keeps.
-//! Switching moves the daemons between a client's own start and the manager's, which ends the
-//! terminals: a command that would end some names them and does nothing, unless it's told
-//! `--end-terminals`. What a command says goes to the standard output; why it failed, to the
+//! Switching moves the daemons between a client's own start and the manager's, and the terminals
+//! running here outlive it: each program is left to its holder for the terminal daemon started
+//! next to take back. What a command says goes to the standard output; why it failed, to the
 //! standard error, with a failing exit. A command that switched remote access on where Koyo
 //! stops as this user logs out, an administrator alone able to let it run on, says so on the
 //! standard error and exits [`UNTIL_LOGOUT`], remote access on (8.4). Each command does what
@@ -26,7 +26,7 @@ mod updating;
 pub use command::Done;
 pub use gateway::{CODE_LIFETIME, CODE_NOTE, Listed, NotJoined, listed};
 pub use qr::modules;
-pub use switch::{On, Refused, Running, State, removed};
+pub use switch::{On, Running, State, removed};
 pub use updating::Held;
 
 use std::fmt::{Display, Write as _};
@@ -42,7 +42,7 @@ use crate::daemons::All;
 
 /// The command's word.
 pub const REMOTE: &str = "remote";
-/// The word that lets a command end the terminals running here.
+/// The word that lets `koyo update` end the terminals and the chats at work here.
 pub(crate) const END_TERMINALS: &str = "--end-terminals";
 /// The exit of a command that switched remote access on where Koyo stops as this user logs out:
 /// only an administrator can let it run on (`docs/remote.md` 8.4).
@@ -52,50 +52,44 @@ pub const UNTIL_LOGOUT: u8 = 3;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asked {
     /// Turn remote access on.
-    On { end_terminals: bool },
+    On,
     /// Turn remote access off.
-    Off { end_terminals: bool },
+    Off,
     /// Show a code that lets a device join the pool.
     Code,
     /// Join the pool of the host that showed `code`, turning remote access on first.
-    Join { code: JoinCode, end_terminals: bool },
+    Join { code: JoinCode },
     /// List the pool's devices.
     Devices,
     /// Remove the device `device` names from the pool for good.
-    Remove { device: String, end_terminals: bool },
+    Remove { device: String },
 }
 
 /// Reads the words after `remote`; an error is the usage.
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Asked, String> {
-    let mut words: Vec<String> = args.into_iter().collect();
-    let end_terminals = words.iter().any(|word| word == END_TERMINALS);
-    words.retain(|word| word != END_TERMINALS);
+    let words: Vec<String> = args.into_iter().collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let asked = match words.as_slice() {
-        ["on"] => Some(Asked::On { end_terminals }),
-        ["off"] => Some(Asked::Off { end_terminals }),
-        ["code"] if !end_terminals => Some(Asked::Code),
+        ["on"] => Some(Asked::On),
+        ["off"] => Some(Asked::Off),
+        ["code"] => Some(Asked::Code),
         ["join", code @ ..] => JoinCode::typed(&code.join(" "))
             .ok()
-            .map(|code| Asked::Join {
-                code,
-                end_terminals,
-            }),
-        ["devices"] if !end_terminals => Some(Asked::Devices),
+            .map(|code| Asked::Join { code }),
+        ["devices"] => Some(Asked::Devices),
         ["remove", device @ ..] if !device.is_empty() => Some(Asked::Remove {
             device: device.join(" "),
-            end_terminals,
         }),
         _ => None,
     };
     asked.ok_or_else(|| {
         format!(
-            "usage: koyo {REMOTE} on [{END_TERMINALS}]\n       \
-             koyo {REMOTE} off [{END_TERMINALS}]\n       \
+            "usage: koyo {REMOTE} on\n       \
+             koyo {REMOTE} off\n       \
              koyo {REMOTE} code\n       \
-             koyo {REMOTE} join <address> <code> [{END_TERMINALS}]\n       \
+             koyo {REMOTE} join <address> <code>\n       \
              koyo {REMOTE} devices\n       \
-             koyo {REMOTE} remove <device> [{END_TERMINALS}]"
+             koyo {REMOTE} remove <device>"
         )
     })
 }

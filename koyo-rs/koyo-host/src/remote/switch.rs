@@ -3,9 +3,10 @@
 //! access. A daemon a client started is stopped before its job is registered, or the job's would
 //! find it holding the daemon's claim, both under the daemon's start lock, which a client holds to
 //! start one, so none starts another in between; a job removed stops its daemon. Either way the
-//! terminal daemon's terminals end, so a switch that would end some names them and does nothing,
-//! unless it's told it may. On a Mac, the jobs loaded over SSH with nobody at the screen are the
-//! app's to take over once it's opened there.
+//! terminal daemon is stopped by a signal, which leaves each terminal's program to its holder for
+//! the daemon started next to take back (`OwnDaemon::stop`), so a switch asks nothing first; a
+//! daemon from before holders (`HELD_SINCE`) ends its programs as it stops. On a Mac, the jobs
+//! loaded over SSH with nobody at the screen are the app's to take over once it's opened there.
 
 use std::fs::File;
 use std::io;
@@ -62,21 +63,6 @@ pub struct Running {
     pub cwd: PathBuf,
 }
 
-/// Why an act that may end the terminals running here wasn't done.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Refused {
-    /// It would end these, and wasn't told it may.
-    TerminalsRun(Vec<Running>),
-    /// Why it couldn't, a sentence.
-    Failed(String),
-}
-
-impl From<String> for Refused {
-    fn from(sentence: String) -> Refused {
-        Refused::Failed(sentence)
-    }
-}
-
 impl<M: Manager> Remote<'_, M> {
     /// Whether remote access is on: the gateway's job is registered. A host removed from the
     /// pool has its gateway's job taken away and is off, though the other three's stay
@@ -99,8 +85,8 @@ impl<M: Manager> Remote<'_, M> {
     /// says what the gateway says of itself, where it listens among it. On Linux it makes sure this
     /// user lingers, so the daemons run once they log out, and says whether they do: where only an
     /// administrator can let them, remote access is on all the same, for as long as the user is
-    /// logged in. Refused while terminals run that it would end, unless `end_terminals`.
-    pub fn switch_on(&self, end_terminals: bool, may: Blocking<'_>) -> Result<On, Refused> {
+    /// logged in.
+    pub fn switch_on(&self, may: Blocking<'_>) -> Result<On, String> {
         #[cfg(target_os = "macos")]
         crate::install::mac::keep(self.release, may)?;
         let mut registering = Vec::new();
@@ -112,10 +98,6 @@ impl<M: Manager> Remote<'_, M> {
             }
         }
         let other_builds = self.other_builds(&registering);
-        let ending = (registering.iter().map(|(daemon, _)| daemon)).chain(&other_builds);
-        if ending.into_iter().any(|daemon| *daemon == Daemon::Terminals) {
-            self.terminals_may_end(end_terminals, may)?;
-        }
         #[cfg(target_os = "linux")]
         let until_logout = service::linger(self.manager).map_err(|error| {
             format!("Koyo can't tell whether it keeps running here after you log out: {error}.")
@@ -131,22 +113,18 @@ impl<M: Manager> Remote<'_, M> {
         })
     }
 
-    /// Turns remote access off: each daemon's job is removed, which stops the daemon. Refused
-    /// while terminals run, unless `end_terminals`.
-    pub fn switch_off(&self, end_terminals: bool, may: Blocking<'_>) -> Result<(), Refused> {
-        if self.registered(Daemon::Terminals, may)? {
-            self.terminals_may_end(end_terminals, may)?;
-        }
+    /// Turns remote access off: each daemon's job is removed, which stops the daemon.
+    pub fn switch_off(&self, _: Blocking<'_>) -> Result<(), String> {
         let all: Vec<Daemon> = All::ALL.into_iter().rev().collect();
-        Ok(through_hang_up(|| self.unregister(&all))?)
+        through_hang_up(|| self.unregister(&all))
     }
 
     /// Keeps a Mac to one set of jobs, the app's at the screen: the four daemons' jobs loaded over
     /// SSH with nobody at the screen move to the screen's login, where they read the Keychain.
-    /// Their daemons restart; the terminal daemon's terminals end with it, so it's refused while
-    /// some run, unless `end_terminals`. Whether any moved.
+    /// Their daemons restart, the terminals running here left to their holders for the terminal
+    /// daemon started next to take back. Whether any moved.
     #[cfg(target_os = "macos")]
-    pub fn take_over(&self, end_terminals: bool, may: Blocking<'_>) -> Result<bool, Refused> {
+    pub fn take_over(&self, may: Blocking<'_>) -> Result<bool, String> {
         crate::install::mac::keep(self.release, may)?;
         let jobs = (All::ALL.into_iter())
             .map(|daemon| (self.daemons.job(daemon)).map_err(|error| cant(daemon, &error)))
@@ -157,10 +135,6 @@ impl<M: Manager> Remote<'_, M> {
         let over_ssh = service::loaded_over_ssh(&jobs, self.manager).map_err(loaded)?;
         if over_ssh.is_empty() {
             return Ok(false);
-        }
-        let terminal = service::label(self.daemons.dir(Daemon::Terminals));
-        if over_ssh.iter().any(|job| job.label() == terminal) {
-            self.terminals_may_end(end_terminals, may)?;
         }
         service::take_over(&jobs, self.manager).map_err(|error| {
             format!("The service manager failed to move Koyo's daemons' jobs: {error}.")
@@ -295,24 +269,6 @@ impl<M: Manager> Remote<'_, M> {
     fn start_gateway(&self, _: Blocking<'_>) -> Result<(), String> {
         service::start(self.daemons.dir(Daemon::Gateway), self.manager)
             .map_err(|error| unanswered(&error))
-    }
-
-    /// Nothing, when the act ends no terminal or `end_terminals` lets it; else the terminals
-    /// it would end.
-    pub(super) fn terminals_may_end(
-        &self,
-        end_terminals: bool,
-        may: Blocking<'_>,
-    ) -> Result<(), Refused> {
-        if end_terminals {
-            return Ok(());
-        }
-        let running = self.running_terminals(may)?;
-        if running.is_empty() {
-            Ok(())
-        } else {
-            Err(Refused::TerminalsRun(running))
-        }
     }
 
     /// The terminals whose process runs, of the terminal daemon if it's running, asked in a
