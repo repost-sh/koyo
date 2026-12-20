@@ -1,7 +1,8 @@
 #!/bin/sh
 # Pins the Zig that builds libghostty-vt (through the ghostty-vt-sys crate) into .tools, so a
-# build never depends on whatever Zig the machine has. Prints the binary's path, which
-# koyo-rs/.cargo/config.toml gives cargo as ZIG; run it once before the first build.
+# build never depends on whatever Zig the machine has, fetching it the first time. Prints the
+# binary's path, which koyo-rs/.cargo/config.toml gives cargo as ZIG; script/cargo runs it before
+# every build.
 set -eu
 cd "$(dirname "$0")/.."
 

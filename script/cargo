@@ -68,6 +68,11 @@ if [ ! -x "$GC" ]; then
   rm "$GC_DIR/cargo-gc.tar.gz"
 fi
 
+# The Zig that builds libghostty-vt, pinned into .tools by script/zig, fetched on the first
+# build here as cargo-gc is, in this checkout and in each of script/linux's containers alike:
+# koyo-rs/.cargo/config.toml hands it to cargo.
+script/zig >/dev/null
+
 cd koyo-rs
 # Everything after `--` is cargo's, its own options included.
 exec "../$GC" -- "$@"

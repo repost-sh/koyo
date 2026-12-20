@@ -94,7 +94,6 @@ usage() {
 PROFILE=debug
 
 build_core() {
-  script/zig >/dev/null
   for target in $TARGETS; do
     if [ "$PROFILE" = release ]; then
       script/cargo build -p koyo-phone --lib --target "$target" --release
@@ -479,9 +478,6 @@ case "$cmd" in
     echo "Its C header: koyo-rs/koyo-phone/include/koyo_phone.h"
     ;;
   engine)
-    # The Zig that builds libghostty-vt, fetched on first use; koyo-rs/.cargo/config.toml hands
-    # it to cargo.
-    script/zig >/dev/null
     for target in $TARGETS; do
       script/cargo rustc -p koyo-term-engine --lib --crate-type staticlib --target "$target"
     done

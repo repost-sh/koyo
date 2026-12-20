@@ -2,7 +2,8 @@
 # paths are relative to koyo-rs/, the workspace; the tools live at the checkout's root.
 [env]
 # The Zig that builds libghostty-vt (ghostty-vt-sys's build script), pinned by script/zig into
-# .tools so a build never depends on the machine's Zig. A ZIG already in the environment wins.
+# .tools, which script/cargo fetches before each build, so a build never depends on the machine's
+# Zig. A ZIG already in the environment wins.
 ZIG = { value = "../.tools/zig-0.17.0/zig", relative = true }
 # The build script gives Zig a local cache only, so Zig would keep its global cache (the
 # compiled standard library, fetched packages) in ~/.cache/zig. It stays in the checkout.
